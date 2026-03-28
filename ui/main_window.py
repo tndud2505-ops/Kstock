@@ -10,10 +10,12 @@ from services.stock_service import StockService
 from services.scan_service import ScanService
 from services.rs_service import RSService
 from services.chart_service import ChartService
+from services.recommendation_service import RecommendationService
 from services.models import MainRowData, RSComputedData, ScanItemResult, SymbolMeta
 from ui.pages.main_page import MainPage
 from ui.pages.rs_page import RSPage
 from ui.pages.chart_page import ChartPage
+from ui.pages.recommend_page import RecommendPage
 
 
 class MainWindow(QMainWindow):
@@ -28,11 +30,13 @@ class MainWindow(QMainWindow):
         self.scan_service = ScanService(self.client, collector=self.collector)
         self.rs_service = RSService()
         self.chart_service = ChartService()
+        self.recommend_service = RecommendationService()
 
         self.scan_results: Dict[str, MainRowData] = {}
         self.scan_items_by_code: Dict[str, ScanItemResult] = {}
         self.rs_results: RSComputedData | None = None
         self.collected_by_code: Dict[str, object] = {}
+        self.all_main_rows: list[MainRowData] = []
 
         self.default_universe = self.collector.build_default_universe()
         self.default_meta_map = {m.code: m for m in self.default_universe}
@@ -46,8 +50,10 @@ class MainWindow(QMainWindow):
         self.main_page = MainPage()
         self.rs_page = RSPage()
         self.chart_page = ChartPage()
+        self.recommend_page = RecommendPage()
 
         self.tabs.addTab(self.main_page, "Main")
+        self.tabs.addTab(self.recommend_page, "추천")
         self.tabs.addTab(self.rs_page, "RS")
         self.tabs.addTab(self.chart_page, "Chart")
 
@@ -66,6 +72,9 @@ class MainWindow(QMainWindow):
         self.rs_page.row_selected = self.handle_select_code
 
         self.chart_page.request_refresh = self.handle_analyze
+
+        self.recommend_page.row_selected = self.handle_select_code
+        self.recommend_page.refresh_requested = self._refresh_recommendations
 
         self.scan_service.on_log = self.main_page.append_log
         self.scan_service.on_progress = self.main_page.update_progress
@@ -105,8 +114,10 @@ class MainWindow(QMainWindow):
         self.scan_items_by_code.clear()
         self.rs_results = None
         self.collected_by_code.clear()
+        self.all_main_rows.clear()
         self.main_page.clear_results()
         self.rs_page.clear_results()
+        self.recommend_page.clear_results()
         self.scan_service.start(metas)
 
     def handle_stop(self) -> None:
@@ -182,7 +193,38 @@ class MainWindow(QMainWindow):
             self.scan_items_by_code,
             self.rs_results,
         )
-        self.main_page.set_grade_results(grade1_rows, grade2_rows)
+        # 전체 행 (필터용)
+        self.all_main_rows = self.scan_service.build_all_main_rows(
+            self.scan_items_by_code,
+            self.rs_results,
+        )
+        self.main_page.set_all_rows(self.all_main_rows)
+        self._refresh_recommendations()
+
+    def _refresh_recommendations(self) -> None:
+        if not self.all_main_rows:
+            self.recommend_page.clear_results()
+            return
+        weights = self.recommend_page.get_weights()
+        grade_filter = self.recommend_page.get_grade_filter()
+        recs = self.recommend_service.build_recommendations(
+            self.all_main_rows, weights=weights, grade_filter=grade_filter,
+        )
+        self.recommend_page.set_results(recs)
+        # JSON snapshot 저장
+        self._save_snapshot(recs, weights)
+
+    def _save_snapshot(
+        self,
+        recs: list,
+        weights=None,
+    ) -> None:
+        try:
+            snapshot = self.recommend_service.build_snapshot(recs, weights=weights)
+            path = self.recommend_service.save_snapshot_json(snapshot)
+            self.main_page.append_log(f"스캔 결과 저장: {path}")
+        except Exception as exc:
+            self.main_page.append_log(f"스캔 결과 저장 실패: {exc}")
 
     def _on_scan_finished(self, msg: str) -> None:
         self.collected_by_code.update(self.scan_service.collected_cache_all)

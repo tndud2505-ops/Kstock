@@ -92,6 +92,13 @@ class MainRowData:
     similarity: float | None = None
     rs_gap: float | None = None
     is_laggard_candidate: bool = False
+    # -- 품질/필터 표시용 --
+    gap20: float | None = None
+    atr: float | None = None
+    gap60: float | None = None
+    pullback20: float | None = None
+    rebound20: float | None = None
+    vol_ratio: float | None = None
 
 
 
@@ -145,3 +152,76 @@ class RSGroupResult:
 class RSComputedData:
     groups: list[RSGroupResult] = field(default_factory=list)
     by_code: dict[str, RSItem] = field(default_factory=dict)
+
+
+# ---------------------------------------------------------------------------
+# Filter / Recommendation models
+# ---------------------------------------------------------------------------
+
+@dataclass
+class FilterCriteria:
+    """Main 탐색 페이지용 필터 조건."""
+    patterns: list[str] = field(default_factory=list)
+    min_pattern_score: float = 0.0
+    min_rs_score: float = 0.0
+    min_similarity: float = 0.0
+    group_keys: list[str] = field(default_factory=list)
+    # basic quality
+    gap20_min: float | None = None
+    gap20_max: float | None = None
+    atr_max: float | None = None
+    # advanced quality
+    gap60_min: float | None = None
+    gap60_max: float | None = None
+    pullback20_min: float | None = None
+    pullback20_max: float | None = None
+    rebound20_min: float | None = None
+    rebound20_max: float | None = None
+    vol_ratio_min: float | None = None
+    vol_ratio_max: float | None = None
+
+
+@dataclass
+class RecommendationWeights:
+    """TotalScore 가중치. 합이 100이 아니어도 자동 정규화."""
+    rs: float = 50.0
+    pattern: float = 35.0
+    quality: float = 15.0
+
+    def normalized(self) -> tuple[float, float, float]:
+        total = self.rs + self.pattern + self.quality
+        if total <= 0:
+            return (1.0 / 3, 1.0 / 3, 1.0 / 3)
+        return (self.rs / total, self.pattern / total, self.quality / total)
+
+
+@dataclass
+class RecommendationRowData:
+    """추천 창 테이블 행 데이터."""
+    rank: int
+    total_score: float
+    grade: str
+    code: str
+    name: str
+    group_key: str
+    pattern_name: str
+    pattern_score: float
+    rs_score: float
+    quality_score: float
+    reason: str
+    similarity: float | None = None
+    gap20: float | None = None
+    gap60: float | None = None
+    atr: float | None = None
+    pullback20: float | None = None
+    rebound20: float | None = None
+    vol_ratio: float | None = None
+
+
+@dataclass
+class RecommendationSnapshot:
+    """스캔/추천 결과 전체를 JSON 직렬화 가능한 단위로 묶는 모델."""
+    scanned_at: str                        # ISO-8601 문자열
+    weights: RecommendationWeights
+    items: list[RecommendationRowData] = field(default_factory=list)
+    schema_version: int = 1

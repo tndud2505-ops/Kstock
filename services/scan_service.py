@@ -180,6 +180,7 @@ class ScanService:
             if grade is None:
                 continue
 
+            feature = dict(item.feature_dict or {})
             row = MainRowData(
                 code=item.code,
                 name=item.name,
@@ -193,6 +194,12 @@ class ScanService:
                 similarity=self._safe_float(getattr(rs_item, "similarity", None)),
                 rs_gap=self._safe_float(getattr(rs_item, "rs_gap", None)),
                 is_laggard_candidate=bool(getattr(rs_item, "is_laggard_candidate", False)),
+                gap20=self._safe_float(feature.get("gap_ma20_pct")),
+                atr=self._safe_float(feature.get("atr_pct")),
+                gap60=self._safe_float(feature.get("gap_ma60_pct")),
+                pullback20=self._safe_float(feature.get("pullback_from_20d_high_pct")),
+                rebound20=self._safe_float(feature.get("rebound_from_20d_low_pct")),
+                vol_ratio=self._safe_float(feature.get("vol_ratio_5_20")),
             )
             scan_results[code] = row
             if grade == "1등급":
@@ -203,6 +210,44 @@ class ScanService:
         grade1_rows.sort(key=lambda row: ((row.rs_score or 0.0), row.pattern_score), reverse=True)
         grade2_rows.sort(key=lambda row: ((row.rs_score or 0.0), row.pattern_score), reverse=True)
         return scan_results, grade1_rows, grade2_rows
+
+    def build_all_main_rows(
+        self,
+        scan_items_by_code: Dict[str, ScanItemResult],
+        rs_data: RSComputedData | None = None,
+    ) -> list[MainRowData]:
+        """모든 scan-pass 항목을 MainRowData 로 변환. 등급 판정 포함 (미통과 = '미분류')."""
+        by_code = (rs_data.by_code if rs_data is not None else {}) or {}
+        rows: list[MainRowData] = []
+        for code, item in scan_items_by_code.items():
+            if not item.ok:
+                continue
+            rs_item = by_code.get(code)
+            grade = self._grade_scan_item(item, rs_item) or "미분류"
+            feature = dict(item.feature_dict or {})
+            row = MainRowData(
+                code=item.code,
+                name=item.name,
+                group_key=item.display_group,
+                grade=grade,
+                ma_status=item.ma_status,
+                pattern_name=item.pattern_name,
+                pattern_score=item.pattern_score,
+                warnings=item.warnings_text,
+                rs_score=self._safe_float(getattr(rs_item, "total_score", None)),
+                similarity=self._safe_float(getattr(rs_item, "similarity", None)),
+                rs_gap=self._safe_float(getattr(rs_item, "rs_gap", None)),
+                is_laggard_candidate=bool(getattr(rs_item, "is_laggard_candidate", False)),
+                gap20=self._safe_float(feature.get("gap_ma20_pct")),
+                atr=self._safe_float(feature.get("atr_pct")),
+                gap60=self._safe_float(feature.get("gap_ma60_pct")),
+                pullback20=self._safe_float(feature.get("pullback_from_20d_high_pct")),
+                rebound20=self._safe_float(feature.get("rebound_from_20d_low_pct")),
+                vol_ratio=self._safe_float(feature.get("vol_ratio_5_20")),
+            )
+            rows.append(row)
+        rows.sort(key=lambda r: (r.pattern_score, r.rs_score or 0.0), reverse=True)
+        return rows
 
     def _step(self) -> None:
         if not self._running:
