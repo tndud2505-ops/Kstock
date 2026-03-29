@@ -6,11 +6,9 @@ from PyQt5.QtWidgets import QMainWindow, QWidget, QVBoxLayout, QTabWidget, QMess
 
 from kiwoom_client import KiwoomClient
 from data.collector import MarketDataCollector
-from services.stock_service import StockService
-from services.scan_service import ScanService
-from services.rs_service import RSService
-from services.chart_service import ChartService
-from services.recommendation_service import RecommendationService
+from services.screener_service import (
+    StockService, ScanService, RSService, ChartService, RecommendationService,
+)
 from services.models import MainRowData, RSComputedData, ScanItemResult, SymbolMeta
 from ui.pages.main_page import MainPage
 from ui.pages.rs_page import RSPage
@@ -189,7 +187,7 @@ class MainWindow(QMainWindow):
         self.scan_items_by_code[item.code] = item
 
     def _apply_main_rows(self) -> None:
-        self.scan_results, grade1_rows, grade2_rows = self.scan_service.build_main_rows(
+        self.scan_results, bullish_rows, bearish_rows = self.scan_service.build_main_rows(
             self.scan_items_by_code,
             self.rs_results,
         )
@@ -206,9 +204,9 @@ class MainWindow(QMainWindow):
             self.recommend_page.clear_results()
             return
         weights = self.recommend_page.get_weights()
-        grade_filter = self.recommend_page.get_grade_filter()
+        signal_filter = self.recommend_page.get_signal_filter()
         recs = self.recommend_service.build_recommendations(
-            self.all_main_rows, weights=weights, grade_filter=grade_filter,
+            self.all_main_rows, weights=weights, signal_filter=signal_filter,
         )
         self.recommend_page.set_results(recs)
         # JSON snapshot 저장

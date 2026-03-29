@@ -10,7 +10,7 @@ from PyQt5.QtWidgets import (
 )
 
 from services.models import RecommendationRowData, RecommendationWeights
-from services.recommendation_service import WEIGHT_PRESETS
+from logic.core_logic import WEIGHT_PRESETS
 
 # ---------------------------------------------------------------------------
 # 추천 로직 설명 텍스트
@@ -101,25 +101,25 @@ _REC_HELP: dict[str, str] = {
         "  · 안정형 30  → 정규화 0.30\n\n"
         "값을 높이면 변동성 낮고 이평선 근처인 안정 종목이 유리합니다."
     ),
-    "Grade": (
-        "등급은 종목 분류 정보입니다 (순위와 별개).\n\n"
-        "[ 등급 판정 기준 (scan_service._grade_scan_item) ]\n"
-        "  1등급 조건 (모두 충족):\n"
-        "    · PatternScore ≥ 55\n"
-        "    · 핵심 패턴 (TIGHT_BASE, EARLY_TURN, BREAKOUT_READY 등)\n"
-        "    · RS Score ≥ 40\n"
-        "    · Similarity ≥ 0.5\n\n"
-        "  2등급 조건 (모두 충족):\n"
-        "    · 핵심 패턴 보유\n"
-        "    · RS Score ≥ 30\n"
-        "    · Similarity ≥ 0.3\n\n"
-        "  미분류: 스캔 통과했지만 위 조건 미달\n\n"
-        "[ 등급 필터 옵션 ]\n"
-        "  · 전체: 1등급 + 2등급 + 미분류 모두 표시\n"
-        "  · 1등급만: 1등급인 종목만\n"
-        "  · 1등급 + 2등급: 미분류 제외\n\n"
-        "등급 필터는 표시할 종목을 제한하며,\n"
-        "순위 자체는 TotalScore가 결정합니다."
+    "Signal": (
+        "종목의 시그널 상태입니다.\n\n"
+        "[ 시그널 종류 ]\n"
+        "  · BULLISH_CANDIDATE (상승 후보)\n"
+        "    bullish_score ≥ 45 & bearish_score < 40\n"
+        "    상승 추세 진입 가능성이 높은 종목\n\n"
+        "  · BEARISH_WATCH (하락 주의)\n"
+        "    bearish_score ≥ 40 & bullish_score < 45\n"
+        "    하락 추세 진입 또는 약세 전환 가능성\n\n"
+        "  · BREAKDOWN (이탈)\n"
+        "    breakdown_score ≥ 35\n"
+        "    지지선/이평선 이탈 이벤트 발생\n\n"
+        "  · NEUTRAL (중립)\n"
+        "    어느 방향으로도 명확한 신호 없음\n\n"
+        "[ 시그널 필터 옵션 ]\n"
+        "  · 전체: 모든 시그널 표시\n"
+        "  · 상승후보만: BULLISH_CANDIDATE만\n"
+        "  · 하락주의만: BEARISH_WATCH + BREAKDOWN\n"
+        "  · 이탈만: BREAKDOWN만"
     ),
     "QualityScore": (
         "현재 자리의 숫자적 품질을 0~100으로 평가합니다.\n"
@@ -252,12 +252,12 @@ class RecommendPage(QWidget):
         wg_lay.addWidget(self._make_help_btn("Quality 가중치"))
         settings_row.addWidget(weight_group)
 
-        # -- 등급 필터 --
-        settings_row.addWidget(QLabel("Grade"))
-        self._grade_combo = QComboBox()
-        self._grade_combo.addItems(["전체", "1등급만", "1등급 + 2등급"])
-        settings_row.addWidget(self._grade_combo)
-        settings_row.addWidget(self._make_help_btn("Grade"))
+        # -- 시그널 필터 --
+        settings_row.addWidget(QLabel("Signal"))
+        self._signal_combo = QComboBox()
+        self._signal_combo.addItems(["전체", "상승후보만", "하락주의만", "이탈만"])
+        settings_row.addWidget(self._signal_combo)
+        settings_row.addWidget(self._make_help_btn("Signal"))
 
         # -- 패턴/점수 설명 --
         settings_row.addWidget(self._make_help_btn("Pattern"))
@@ -290,8 +290,9 @@ class RecommendPage(QWidget):
     # 테이블
     # ------------------------------------------------------------------
     _HEADERS = [
-        "Rank", "TotalScore", "Grade", "Code", "Name",
-        "Group", "Pattern", "PatternScore", "RS", "QualityScore", "Reason",
+        "Rank", "TotalScore", "Signal", "Code", "Name",
+        "Group", "Pattern", "PatternScore", "RS", "QualityScore",
+        "Bullish", "Bearish", "Reason",
     ]
 
     def _create_table(self) -> QTableWidget:
@@ -313,9 +314,9 @@ class RecommendPage(QWidget):
             quality=self._w_qual.value(),
         )
 
-    def get_grade_filter(self) -> str:
-        idx = self._grade_combo.currentIndex()
-        return ["all", "1", "1+2"][idx]
+    def get_signal_filter(self) -> str:
+        idx = self._signal_combo.currentIndex()
+        return ["all", "bullish", "bearish", "breakdown"][idx]
 
     def set_results(self, rows: list[RecommendationRowData]) -> None:
         self._rows = list(rows)
@@ -351,7 +352,7 @@ class RecommendPage(QWidget):
     def _show_all_help(self) -> None:
         lines = []
         score_keys = ["추천 모드", "TotalScore", "RS 가중치", "Pattern 가중치",
-                      "Quality 가중치", "QualityScore", "PatternScore", "Grade", "Reason"]
+                      "Quality 가중치", "QualityScore", "PatternScore", "Signal", "Reason"]
         pattern_key = "Pattern"
         lines.append("━━━ 추천 점수 로직 ━━━")
         for key in score_keys:
@@ -371,7 +372,7 @@ class RecommendPage(QWidget):
         values = [
             str(row.rank),
             f"{row.total_score:.1f}",
-            row.grade,
+            row.signal_state,
             row.code,
             row.name,
             row.group_key,
@@ -379,11 +380,21 @@ class RecommendPage(QWidget):
             f"{row.pattern_score:.1f}",
             f"{row.rs_score:.1f}",
             f"{row.quality_score:.1f}",
+            f"{row.bullish_score:.0f}",
+            f"{row.bearish_score:.0f}",
             row.reason,
         ]
         for c, v in enumerate(values):
             item = QTableWidgetItem(v)
             item.setFlags(item.flags() & ~Qt.ItemIsEditable)
+            # Signal state 색상
+            if c == 2:
+                if row.signal_state == "BULLISH_CANDIDATE":
+                    item.setForeground(Qt.darkGreen)
+                elif row.signal_state == "BEARISH_WATCH":
+                    item.setForeground(Qt.darkRed)
+                elif row.signal_state == "BREAKDOWN":
+                    item.setForeground(Qt.red)
             self._table.setItem(r, c, item)
 
     def _on_preset_changed(self, name: str) -> None:

@@ -12,12 +12,47 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import QPoint
 
 from services.models import FilterCriteria, MainRowData
-from services.recommendation_service import FILTER_PRESETS, apply_filter
+from logic.core_logic import FILTER_PRESETS, apply_main_filter as apply_filter
 
 # ---------------------------------------------------------------------------
 # 필터 설명 텍스트 (한국어)
 # ---------------------------------------------------------------------------
 _HELP_TEXTS: dict[str, str] = {
+    "Signal": (
+        "종목의 양방향 시그널 상태입니다.\n\n"
+        "[ 시그널 종류 ]\n"
+        "  · BULLISH_CANDIDATE (상승 후보)\n"
+        "    bullish_score ≥ 45 & bearish_score < 40\n"
+        "    정배열 또는 의미있는 패턴을 가진 상승 후보\n\n"
+        "  · BEARISH_WATCH (하락 주의)\n"
+        "    bearish_score ≥ 40 & bullish_score < 45\n"
+        "    MA 하향, 이평선 아래, 반등 약화 등 약세 신호\n\n"
+        "  · BREAKDOWN (이탈)\n"
+        "    breakdown_score ≥ 35\n"
+        "    박스 하단, 20일선, 60일선 이탈 이벤트\n\n"
+        "  · NEUTRAL (중립)\n"
+        "    어느 방향으로도 명확한 신호 없음"
+    ),
+    "Bullish": (
+        "상승 시그널 점수 (0~100)입니다.\n\n"
+        "기존 PatternScore를 기반으로 MA 정배열 보너스,\n"
+        "상향 기울기 보너스를 더해 계산합니다.\n"
+        "45 이상이면 상승 후보로 분류합니다."
+    ),
+    "Bearish": (
+        "하락 시그널 점수 (0~100)입니다.\n"
+        "(상승 점수의 역이 아니라 별도로 채점합니다)\n\n"
+        "[ 채점 요소 ]\n"
+        "  · 20일선 기울기 음수: 최대 20점\n"
+        "  · 60일선 기울기 음수: 최대 12점\n"
+        "  · 현재가 20일선 아래: 최대 15점\n"
+        "  · 현재가 60일선 아래: 최대 10점\n"
+        "  · 고점 대비 하락폭 큼: 최대 12점\n"
+        "  · 반등 약화 (3% 미만): 최대 8점\n"
+        "  · 변동성 급등 (ATR>3%): 최대 10점\n"
+        "  · 거래량 위축/패닉: 최대 13점\n\n"
+        "40 이상이면 하락 주의 종목으로 분류합니다."
+    ),
     "PatternScore": (
         "차트 패턴의 종합 품질 점수입니다 (0~100).\n\n"
         "[ 기본점수 구성 (최대 100점) ]\n"
@@ -554,15 +589,11 @@ class MainPage(QWidget):
         self._all_rows = list(rows)
         self._on_apply_filter()
 
-    # 기존 호환용 — MainWindow._apply_main_rows 에서 아직 호출할 수 있음
-    def set_grade_results(self, grade1_rows: list[MainRowData], grade2_rows: list[MainRowData]) -> None:
-        combined = list(grade1_rows) + list(grade2_rows)
-        self.set_all_rows(combined)
-
     # ------------------------------------------------------------------
     # 테이블
     # ------------------------------------------------------------------
-    _HEADERS = ["Code", "Name", "Group", "Pattern", "PatternScore", "RS", "gap20", "ATR"]
+    _HEADERS = ["Code", "Name", "Signal", "Group", "Pattern", "PatternScore",
+                "Bullish", "Bearish", "RS", "gap20", "ATR"]
 
     def _create_result_table(self) -> QTableWidget:
         table = QTableWidget(0, len(self._HEADERS))
@@ -584,9 +615,12 @@ class MainPage(QWidget):
         values = [
             row.code,
             row.name,
+            row.signal_state,
             row.group_key,
             row.pattern_name,
             f"{row.pattern_score:.1f}",
+            f"{row.bullish_score:.1f}",
+            f"{row.bearish_score:.1f}",
             f"{row.rs_score:.1f}" if row.rs_score is not None else "-",
             f"{row.gap20:.1f}" if row.gap20 is not None else "-",
             f"{row.atr:.2f}" if row.atr is not None else "-",
@@ -594,6 +628,14 @@ class MainPage(QWidget):
         for c, v in enumerate(values):
             item = QTableWidgetItem(v)
             item.setFlags(item.flags() & ~Qt.ItemIsEditable)
+            # Signal state 색상
+            if c == 2:
+                if row.signal_state == "BULLISH_CANDIDATE":
+                    item.setForeground(Qt.darkGreen)
+                elif row.signal_state == "BEARISH_WATCH":
+                    item.setForeground(Qt.darkRed)
+                elif row.signal_state == "BREAKDOWN":
+                    item.setForeground(Qt.red)
             table.setItem(r, c, item)
 
     def _on_double_click(self, row: int, _col: int) -> None:

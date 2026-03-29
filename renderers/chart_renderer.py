@@ -44,12 +44,6 @@ class ChartRenderer:
         self.lookback = min(self.max_lookback, int(self.lookback * 1.25))
         self._clamp_lookback()
 
-    def pan_left(self, step: int = 20) -> None:
-        self.offset += max(1, int(step))
-
-    def pan_right(self, step: int = 20) -> None:
-        self.offset = max(0, self.offset - max(1, int(step)))
-
     def reset_view(self, lookback: int = 120) -> None:
         self.lookback = max(self.min_lookback, min(self.max_lookback, int(lookback)))
         self.offset = 0
@@ -113,28 +107,6 @@ class ChartRenderer:
             self.offset = 0
 
         return start_idx, end_idx
-
-    def _format_overlay_value(self, key: str, value: Any) -> str | None:
-        if value is None:
-            return None
-        if key in {"foreign_avg", "foreign_gap_pct"} and isinstance(value, dict):
-            order = ["5", "20", "40"]
-            parts: list[str] = []
-            for subkey in order:
-                subvalue = value.get(subkey)
-                if subvalue is None:
-                    continue
-                if isinstance(subvalue, (int, float)) and subvalue == subvalue:
-                    if key == "foreign_avg":
-                        parts.append(f"{subkey}:{subvalue:,.0f}")
-                    else:
-                        parts.append(f"{subkey}:{subvalue:.2f}%")
-            return f"{key}: {' | '.join(parts)}" if parts else None
-        if isinstance(value, float) and value == value:
-            if abs(value) >= 1000:
-                return f"{key}: {value:,.0f}"
-            return f"{key}: {value:.4f}".rstrip("0").rstrip(".")
-        return f"{key}: {value}"
 
     def render(self, fig: Figure, df: Any, title: str, feat: Any = None) -> None:
         if df is None:

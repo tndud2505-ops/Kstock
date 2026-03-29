@@ -1,0 +1,207 @@
+────────────────────────────────────────────────────────────────────────────
+제목: 전체 코드베이스 상세 구조/기능/함수/데이터 보고서
+작성일: 2026-03-29
+프로젝트: KIWOM (PyQt + FastAPI)
+동기화 대상: KIWOMWEB docs
+────────────────────────────────────────────────────────────────────────────
+
+1. 작업 목적
+- 요청사항: 특정 모듈이 아닌 전체 폴더(전체 코드) 기준으로 현재 구조를 상세 기록.
+- 문서 목적: 기능, 함수, 입출력, 데이터 구조를 한 파일에서 추적 가능하도록 정리.
+- 운영 목적: 작업 종료 시 KIWOM/ KIWOMWEB 양쪽 docs에 동일 문서를 남겨 협업 간 해석 오차 방지.
+
+2. 코드베이스 폴더별 현재 구조
+- 루트
+  - app.py: PyQt 실행 진입점
+  - api_server.py: FastAPI 실행 진입점(스냅샷/관심종목 조회 API)
+  - kiwoom_client.py: OpenAPI 래퍼(로그인/TR 조회/보조 전처리)
+  - style.py: 공통 Qt 스타일 적용
+  - universe_kr_template.py: 기본 유니버스 템플릿
+- common/
+  - debug_utils.py: JSONL 디버그 로깅 유틸
+- data/
+  - collector.py: 원천 시세 수집/정규화/검증/메타 구성
+- logic/
+  - core_logic.py: 순수 계산(피처, 패턴, 점수, 시그널, RS)
+- services/
+  - models.py: dataclass 데이터 계약
+  - screener_service.py: 앱 서비스 계층(수집/스캔/RS/추천/차트)
+- storage/
+  - snapshot_store.py: 추천 스냅샷 JSON 직렬화/역직렬화/저장
+  - watchlist_store.py: 사용자 관심종목 저장소
+- renderers/
+  - chart_renderer.py: matplotlib 차트 렌더/줌/팬 상태
+- ui/
+  - main_window.py: UI 오케스트레이션(서비스 조립 + 이벤트 흐름)
+  - pages/main_page.py: 메인 스캔 화면
+  - pages/recommend_page.py: 추천 화면
+  - pages/chart_page.py: 차트 화면
+  - pages/rs_page.py: RS 그룹 화면
+- cache/
+  - all_stocks.json: 종목 캐시
+  - latest_scan.json: 최근 스캔 결과 캐시
+  - watchlist.json: 관심종목 저장 파일
+  - daily/: 일봉 raw/가공 캐시(pkl)
+  - debug/: 모듈별 JSONL 실행 로그
+
+3. 기능 목록(전체)
+- 로그인/연결
+  - KiwoomClient.ensure_login/login/CommConnect로 세션 확보
+- 유니버스 구성
+  - 기본 템플릿 기반 또는 사용자 코드 입력 기반으로 스캔 대상 결정
+- 데이터 수집
+  - 종목별 일봉 수집 + DataFrame 표준화(컬럼/타입/정렬)
+- 신호 계산
+  - 피처 계산 -> 패턴 분류 -> 점수 계산 -> 시그널 상태(bullish/bearish/breakdown) 결정
+- 메인 결과 생성
+  - UI 테이블용 MainRowData 목록 생성/필터링
+- RS 계산
+  - 그룹별 상대강도(리더/라가드) 계산
+- 추천 랭킹
+  - 가중치 기반 점수 산출, 사유(reason) 생성, 상위 N 추출
+- 스냅샷 저장/복원
+  - RecommendationSnapshot JSON 저장/로드
+- 차트 렌더링
+  - 캔들 + 이동평균 + 오버레이(거래량/보조정보) 표시
+- API 제공
+  - 시그널, 종목상세, 차트, 관심종목, 메타 조회
+
+4. 데이터 구조(핵심 계약)
+- services/models.py
+  - SymbolMeta: code, name, market, group
+  - CollectedSymbolData: code/meta/df/current_price/ok/error/warnings/foreign_avg_prices
+  - AnalysisResult: 피처/패턴/점수/시그널/이유 등 분석 결과
+  - MainRowData: 메인 표 렌더용 행 데이터
+  - RecommendationWeights: bullish/bearish/breakdown 가중치
+  - RecommendationRowData: 추천 테이블 행(총점/사유/신호)
+  - RecommendationSnapshot: scanned_at, items, weights
+  - RSItem/RSGroupResult/RSComputedData: RS 그룹 계산 결과
+  - FilterCriteria: 메인 필터 파라미터
+- snapshot_store JSON 스키마
+  - root: { scanned_at, weights, items[] }
+  - item: 코드/이름/점수/개별점수/시그널/이유/메타
+- watchlist_store JSON 스키마
+  - root: { users: { user_id: [ {code,name,added_at}, ... ] } }
+
+5. 함수/메서드 입출력(모듈별 요약)
+- app.py
+  - _set_qt_plugin_path() -> None
+  - main() -> int
+- kiwoom_client.py
+  - ensure_login() -> None
+  - get_codes_kospi_kosdaq() -> list[str]
+  - get_daily(code, end_yyyymmdd) -> DataFrame 유사
+  - get_current_price(code) -> Optional[int]
+  - get_foreign_avg_prices(code, end_yyyymmdd, windows) -> Dict[str, Optional[float]]
+  - get_meta_map(codes) -> Dict[str, Dict[str, Any]]
+- data/collector.py (MarketDataCollector)
+  - collect_daily(code, end_yyyymmdd=None, meta=None) -> CollectedSymbolData
+  - build_default_universe() -> list[SymbolMeta]
+  - _normalize_daily_df(raw) -> (DataFrame, warnings)
+  - _validate_daily_df(df, warnings) -> (ok: bool, error: Optional[str])
+- logic/core_logic.py
+  - compute_feature_bundle(df) -> Dict[str, Any]
+  - classify_pattern(feature, ma_status, df=None) -> str
+  - score_pattern(pattern, feature, ma_status) -> float
+  - analyze_collected(collected, current_price=None) -> AnalysisResult
+  - decide_scan_pass(analysis) -> ScanDecision
+  - compute_bullish_score(...), compute_bearish_score(...), compute_breakdown_score(...) -> float
+  - decide_signal_state(bullish, bearish, breakdown) -> str
+  - build_signal_reasons(...) -> list[str]
+  - compute_rs_groups(...) -> list[RSGroupResult]
+  - compute_foreign_avg_prices(df, windows=(5,20,40)) -> Dict[str, Optional[float]]
+- services/screener_service.py
+  - StockService.analyze_code(code, intraday=False) -> AnalysisResult
+  - StockService.analyze_cached(code, daily_df, current_price, meta=None) -> AnalysisResult
+  - ScanService.start(metas_or_codes) -> None
+  - ScanService.stop() -> None
+  - ScanService.build_main_rows(...) / build_all_main_rows(...) -> list[MainRowData]
+  - RSService.compute_from_collected(collected_map, analysis_map) -> list[RSGroupResult]
+  - ChartService.from_analysis(result) -> ChartPayload
+  - RecommendationService.build_recommendations(all_rows, weights, signal_filter) -> list[RecommendationRowData]
+  - RecommendationService.build_snapshot(rows, weights) -> RecommendationSnapshot
+  - get_top_recommendations(...), search_recommendations(...), get_stock_detail(...), get_snapshot_meta(...)
+- storage/snapshot_store.py
+  - snapshot_to_dict(snap) -> dict
+  - dict_to_snapshot(data) -> RecommendationSnapshot
+  - save_snapshot_json(path, snap) -> None
+  - load_snapshot_json(path) -> RecommendationSnapshot
+- storage/watchlist_store.py (WatchlistStore)
+  - get_watchlist(user_id) -> list[WatchlistItem]
+  - add_item(user_id, code, name="") -> bool
+  - remove_item(user_id, code) -> bool
+  - list_users() -> list[str]
+- renderers/chart_renderer.py (ChartRenderer)
+  - set_offset(offset, total_rows) -> None
+  - zoom_in(), zoom_out(), reset_view(lookback=120)
+  - render(fig, df, title, feat=None) -> None
+- ui/main_window.py (MainWindow)
+  - handle_connect(), handle_scan(), handle_stop(), handle_analyze(), handle_compute_rs()
+  - handle_select_code(code), _refresh_recommendations(), _save_snapshot(...)
+- ui/pages/main_page.py
+  - get_codes()/set_codes(), get_single_code()/set_single_code()
+  - _read_criteria() -> FilterCriteria, _load_criteria(c)
+  - set_all_rows(rows), clear_results(), update_progress(...)
+- ui/pages/recommend_page.py
+  - get_weights() -> RecommendationWeights
+  - get_signal_filter() -> str
+  - set_results(rows), clear_results()
+- ui/pages/chart_page.py
+  - set_code(code), set_payload(payload), clear_chart(message), _rerender()
+- ui/pages/rs_page.py
+  - set_results(...), clear_results(), _resolve_leader_item(group)
+- api_server.py (FastAPI)
+  - /api/signals/bullish
+  - /api/signals/bearish
+  - /api/signals/breakdown
+  - /api/signals/search
+  - /api/stocks/{code}
+  - /api/stocks/{code}/chart
+  - /api/stocks/{code}/events
+  - /api/watchlist/{user_id} GET/POST/DELETE
+  - /api/watchlist/{user_id}/signals
+  - /api/meta/snapshot
+  - /api/meta/filters
+  - /, /health
+
+6. 주요 호출 흐름
+- 데스크톱 흐름
+  - app.main -> MainWindow 생성
+  - MainWindow.handle_scan -> ScanService.start
+  - ScanService가 순차 수집/분석 -> MainRowData 누적
+  - MainWindow._apply_main_rows -> MainPage/RecommendPage/ChartPage/RSPage 반영
+- API 흐름
+  - api_server 엔드포인트 호출
+  - snapshot_store/load + watchlist_store 조회 + 캐시 DataFrame 로드
+  - 정규화 후 JSON 응답
+
+7. 현재 검증 상태
+- 미사용 로직 정리 이후 코드베이스 오류 검사: 문제 없음(정적 에러 0).
+- 본 문서 작성 전 전체 python 파일 목록/함수/메서드 인벤토리 재수집 완료.
+
+8. 리스크 및 주의사항
+- cache/daily 데이터 품질(컬럼명/인코딩/결측) 편차가 큰 경우 분석 품질 영향 가능.
+- watchlist/snapshot는 파일 기반 저장이므로 동시 쓰기 경쟁 상황에서 원자성 관리 필요.
+- API 차트 이벤트는 placeholder 성격 함수가 포함되어 있어 확장 시 계약 문서 선반영 필요.
+
+9. 다음 작업 제안
+- 보고서 자동 생성 스크립트(파일 인벤토리 + 함수 시그니처 추출 + 템플릿 렌더) 도입.
+- API_CONTRACT_CURRENT.txt와 본 보고서의 엔드포인트 정의를 주기적으로 동기화.
+- cache schema 버전 필드 추가로 역호환 이슈 최소화.
+
+10. 이번 변경분만 상세 (이번 작업 하단 전용)
+- 변경 목적
+  - "전체코드(모든 폴더) 기준"으로 문서를 재작성해 단일 모듈 요약이 아닌 전체 구조를 반영.
+- 실제 수행
+  - 전 파일 스캔(.venv/__pycache__ 제외)으로 Python 소스 26개 기준 인벤토리 확보.
+  - top-level 함수/클래스 + 클래스 메서드 목록을 재추출하여 본문 5번 항목에 반영.
+  - 기능/입출력/데이터구조/호출흐름 섹션을 전체 기준으로 확장.
+- 제외/비변경
+  - 코드 로직 변경 없음.
+  - 실행 동작/알고리즘/엔드포인트 계약 변경 없음.
+- 동기화
+  - 본 파일을 KIWOM docs 원본으로 갱신 후 KIWOMWEB docs 동일 파일로 복제 동기화.
+
+────────────────────────────────────────────────────────────────────────────
+END OF REPORT
+────────────────────────────────────────────────────────────────────────────

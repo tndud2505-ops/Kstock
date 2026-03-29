@@ -64,12 +64,6 @@ class MarketDataCollector:
             debug_info=debug_info,
         )
 
-    def collect_many(self, metas: List[SymbolMeta], end_yyyymmdd: Optional[str] = None) -> Dict[str, CollectedSymbolData]:
-        out: Dict[str, CollectedSymbolData] = {}
-        for meta in metas:
-            out[meta.code] = self.collect_daily(meta.code, end_yyyymmdd=end_yyyymmdd, meta=meta)
-        return out
-
     def build_default_universe(self) -> list[SymbolMeta]:
         return build_template_universe()
 

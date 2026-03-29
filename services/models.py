@@ -83,10 +83,14 @@ class MainRowData:
     code: str
     name: str
     group_key: str
-    grade: str
+    signal_state: str          # BULLISH_CANDIDATE / BEARISH_WATCH / BREAKDOWN / NEUTRAL
     ma_status: str
     pattern_name: str
     pattern_score: float
+    bullish_score: float = 0.0
+    bearish_score: float = 0.0
+    breakdown_score: float = 0.0
+    signal_reasons: list[str] = field(default_factory=list)
     warnings: str = ""
     rs_score: float | None = None
     similarity: float | None = None
@@ -99,6 +103,9 @@ class MainRowData:
     pullback20: float | None = None
     rebound20: float | None = None
     vol_ratio: float | None = None
+    # -- 박스권/지지선 --
+    box_upper: float | None = None
+    box_lower: float | None = None
 
 
 
@@ -200,7 +207,7 @@ class RecommendationRowData:
     """추천 창 테이블 행 데이터."""
     rank: int
     total_score: float
-    grade: str
+    signal_state: str           # BULLISH_CANDIDATE / BEARISH_WATCH / BREAKDOWN / NEUTRAL
     code: str
     name: str
     group_key: str
@@ -209,6 +216,9 @@ class RecommendationRowData:
     rs_score: float
     quality_score: float
     reason: str
+    bullish_score: float = 0.0
+    bearish_score: float = 0.0
+    breakdown_score: float = 0.0
     similarity: float | None = None
     gap20: float | None = None
     gap60: float | None = None
@@ -224,4 +234,4 @@ class RecommendationSnapshot:
     scanned_at: str                        # ISO-8601 문자열
     weights: RecommendationWeights
     items: list[RecommendationRowData] = field(default_factory=list)
-    schema_version: int = 1
+    schema_version: int = 2
