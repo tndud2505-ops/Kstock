@@ -1,229 +1,128 @@
 from __future__ import annotations
 
-from typing import Callable, List
+from typing import Callable
 
 from PyQt5.QtCore import Qt
+from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QLineEdit,
-    QPlainTextEdit, QTableWidget, QTableWidgetItem, QHeaderView, QGroupBox,
-    QCheckBox, QComboBox, QDoubleSpinBox, QGridLayout, QFrame,
-    QToolButton, QMessageBox, QToolTip,
+    QCheckBox,
+    QComboBox,
+    QDoubleSpinBox,
+    QFrame,
+    QGridLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QPlainTextEdit,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
 )
-from PyQt5.QtCore import QPoint
 
-from services.models import FilterCriteria, MainRowData
+from services.models import ComparisonRule, FilterCriteria, MainRowData
 from logic.core_logic import FILTER_PRESETS, apply_main_filter as apply_filter
 
-# ---------------------------------------------------------------------------
-# 필터 설명 텍스트 (한국어)
-# ---------------------------------------------------------------------------
+_PATTERN_ITEMS: list[tuple[str, str]] = [
+    ("EARLY_TURN", "초기 반전"),
+    ("TIGHT_BASE", "눌림 베이스"),
+    ("BREAKOUT_READY", "돌파 직전"),
+    ("UP_CHANNEL", "상승 채널"),
+]
+_PATTERN_LABELS = {k: v for k, v in _PATTERN_ITEMS}
+
+_MA_STATE_ITEMS: list[tuple[str, str]] = [
+    ("", "전체"),
+    ("BULLISH", "정배열"),
+    ("MIXED", "혼합"),
+]
+_MA_EVENT_ITEMS: list[tuple[str, str]] = [
+    ("", "전체"),
+    ("정배열 최근 5일", "최근 5일 내 정배열 전환"),
+    ("정배열 최근 10일", "최근 10일 내 정배열 전환"),
+    ("5일선 상향돌파 최근 5일", "최근 5일 내 5일선 상향돌파"),
+    ("5일선 상향돌파 최근 10일", "최근 10일 내 5일선 상향돌파"),
+]
+_DROP_EVENT_ITEMS: list[tuple[str, str]] = [
+    ("", "전체"),
+    ("최근 큰하락 후 반등", "최근 큰하락 후 반등"),
+    ("최근 큰하락 후 정배열", "최근 큰하락 후 정배열"),
+    ("박스 상단 근접", "박스 상단 근접"),
+]
+
+_RULE_FIELDS: list[tuple[str, str]] = [
+    ("", "(사용 안 함)"),
+    ("현재가", "현재가"),
+    ("MA5", "5일선"),
+    ("MA20", "20일선"),
+    ("MA60", "60일선"),
+    ("MA120", "120일선"),
+    ("gap5", "5일선 이격"),
+    ("gap20", "20일선 이격"),
+    ("gap60", "60일선 이격"),
+    ("slope5", "5일선 기울기"),
+    ("slope20", "20일선 기울기"),
+    ("slope60", "60일선 기울기"),
+    ("vol_ratio", "거래량 비율"),
+    ("similarity", "RS 유사도"),
+    ("box_width_pct", "박스폭"),
+    ("breakout_proximity_pct", "박스 상단까지 거리"),
+    ("recent_large_drop_pct_20d", "최근 20일 최대 하락폭"),
+    ("recent_large_drop_pct_60d", "최근 60일 최대 하락폭"),
+]
+_RULE_OPERATORS: list[tuple[str, str]] = [
+    (">", ">"),
+    ("≥", ">="),
+    ("<", "<"),
+    ("≤", "<="),
+    ("상향돌파", "cross_up"),
+    ("하향이탈", "cross_down"),
+]
+_WITHIN_ITEMS: list[tuple[int | None, str]] = [
+    (None, "현재"),
+    (3, "최근 3일"),
+    (5, "최근 5일"),
+    (10, "최근 10일"),
+    (20, "최근 20일"),
+]
 _HELP_TEXTS: dict[str, str] = {
-    "Signal": (
-        "종목의 양방향 시그널 상태입니다.\n\n"
-        "[ 시그널 종류 ]\n"
-        "  · BULLISH_CANDIDATE (상승 후보)\n"
-        "    bullish_score ≥ 45 & bearish_score < 40\n"
-        "    정배열 또는 의미있는 패턴을 가진 상승 후보\n\n"
-        "  · BEARISH_WATCH (하락 주의)\n"
-        "    bearish_score ≥ 40 & bullish_score < 45\n"
-        "    MA 하향, 이평선 아래, 반등 약화 등 약세 신호\n\n"
-        "  · BREAKDOWN (이탈)\n"
-        "    breakdown_score ≥ 35\n"
-        "    박스 하단, 20일선, 60일선 이탈 이벤트\n\n"
-        "  · NEUTRAL (중립)\n"
-        "    어느 방향으로도 명확한 신호 없음"
-    ),
-    "Bullish": (
-        "상승 시그널 점수 (0~100)입니다.\n\n"
-        "기존 PatternScore를 기반으로 MA 정배열 보너스,\n"
-        "상향 기울기 보너스를 더해 계산합니다.\n"
-        "45 이상이면 상승 후보로 분류합니다."
-    ),
-    "Bearish": (
-        "하락 시그널 점수 (0~100)입니다.\n"
-        "(상승 점수의 역이 아니라 별도로 채점합니다)\n\n"
-        "[ 채점 요소 ]\n"
-        "  · 20일선 기울기 음수: 최대 20점\n"
-        "  · 60일선 기울기 음수: 최대 12점\n"
-        "  · 현재가 20일선 아래: 최대 15점\n"
-        "  · 현재가 60일선 아래: 최대 10점\n"
-        "  · 고점 대비 하락폭 큼: 최대 12점\n"
-        "  · 반등 약화 (3% 미만): 최대 8점\n"
-        "  · 변동성 급등 (ATR>3%): 최대 10점\n"
-        "  · 거래량 위축/패닉: 최대 13점\n\n"
-        "40 이상이면 하락 주의 종목으로 분류합니다."
-    ),
-    "PatternScore": (
-        "차트 패턴의 종합 품질 점수입니다 (0~100).\n\n"
-        "[ 기본점수 구성 (최대 100점) ]\n"
-        "  · slope20 (20일선 기울기)  : 최대 22점\n"
-        "    max(0, min(slope20, 0.20)) / 0.20 × 22\n"
-        "  · slope60 (60일선 기울기)  : 최대 13점\n"
-        "    max(0, min(slope60, 0.12)) / 0.12 × 13\n"
-        "  · gap_ma20 (20일선 괴리)   : 최대 12점\n"
-        "    -2%~6% 범위, 1.5% 부근이 이상적\n"
-        "  · gap_ma60 (60일선 괴리)   : 최대 8점\n"
-        "    -3% 이상이면 만점\n"
-        "  · pullback (고점 대비 눌림) : 최대 10점\n"
-        "    3~15% 범위가 유효\n"
-        "  · rebound (저점 대비 반등)  : 최대 10점\n"
-        "    5% 이상 시 점수 부여 (상한 15%)\n"
-        "  · ATR (변동성)             : 최대 15점\n"
-        "    (1 - ATR/3) × 15, 낮을수록 고점수\n"
-        "  · 거래량 비율              : 최대 10점\n"
-        "    0.9~1.8이면 +10, 0.7~2.5이면 +6\n\n"
-        "[ 패턴별 보너스/페널티 ]\n"
-        "  EARLY_TURN    : +8점\n"
-        "  TIGHT_BASE    : +10점\n"
-        "  UP_CHANNEL    : +6점\n"
-        "  BREAKOUT_READY: +8점\n"
-        "  WEAK_MIXED    : -10점\n"
-        "  EXTENDED      : -20점\n"
-        "  NONE          : -15점\n\n"
-        "[ MA 상태 페널티 ]\n"
-        "  MIXED 상태이면 추가 -3점\n\n"
-        "최종 점수 = min(100, max(0, 기본점수 합 + 보너스))\n"
-        "보통 45 이상이면 의미 있는 패턴으로 봅니다."
-    ),
-    "EARLY_TURN": (
-        "■ 초기 반전 (EARLY_TURN)\n\n"
-        "[ 의미 ]\n"
-        "  조정 후 초기 반전 신호가 감지된 상태입니다.\n"
-        "  20일선 기울기가 위로 꺾이기 시작하고,\n"
-        "  저점 대비 반등이 나타나는 초기 단계입니다.\n\n"
-        "[ 감지 조건 (모두 충족) ]\n"
-        "  · MA 상태 = MIXED (아직 완전 정배열 전)\n"
-        "  · slope20 > 0.03 (20일선 기울기 상향)\n"
-        "  · slope60 >= 0.0 (60일선 기울기 수평 이상)\n"
-        "  · -2.5% ≤ gap20 ≤ 4.0% (20일선 근처)\n"
-        "  · gap60 ≥ -3.0% (60일선에서 너무 안 떨어짐)\n"
-        "  · rebound20 ≥ 5.0% (저점 대비 5%이상 반등)\n"
-        "  · ATR < 3.0% (변동성 적당)\n\n"
-        "[ PatternScore 보너스: +8점 ]\n\n"
-        "▸ 눌림목 진입이나 추세 전환 초기 접근에 적합합니다."
-    ),
-    "TIGHT_BASE": (
-        "■ 눌림 베이스 (TIGHT_BASE)\n\n"
-        "[ 의미 ]\n"
-        "  상승 추세 중 좁은 범위에서 횡보하며\n"
-        "  다음 상승을 위한 에너지를 축적하는 구간입니다.\n"
-        "  변동성이 낮고 이평선 가까이 눌려 있습니다.\n\n"
-        "[ 감지 조건 (모두 충족) ]\n"
-        "  · slope20 > 0.02 (20일선 상향 유지)\n"
-        "  · slope60 >= 0.0 (60일선 수평 이상)\n"
-        "  · -2.0% ≤ gap20 ≤ 3.0% (이평선 밀착)\n"
-        "  · 3.0% ≤ pullback20 ≤ 12.0% (적당한 눌림)\n"
-        "  · ATR < 1.8% (낮은 변동성)\n\n"
-        "[ PatternScore 보너스: +10점 (최고) ]\n\n"
-        "▸ 가장 신뢰도 높은 패턴. 돌파 시 강한 상승 기대."
-    ),
-    "BREAKOUT_READY": (
-        "■ 돌파 대기 (BREAKOUT_READY)\n\n"
-        "[ 의미 ]\n"
-        "  최근 고점에 바짝 다가서면서\n"
-        "  거래량이 유지되는 돌파 직전 상태입니다.\n"
-        "  고점 대비 눌림이 4% 이하로 매우 작습니다.\n\n"
-        "[ 감지 조건 (모두 충족) ]\n"
-        "  · slope20 >= 0.0 (20일선 수평 이상)\n"
-        "  · slope60 >= 0.0 (60일선 수평 이상)\n"
-        "  · 0.0% ≤ pullback20 ≤ 4.0% (고점 근접)\n"
-        "  · gap20 ≥ -1.0% (20일선 위)\n"
-        "  · vol_ratio ≥ 0.9 (거래량 유지/증가)\n\n"
-        "[ PatternScore 보너스: +8점 ]\n\n"
-        "▸ 돌파 성공 시 급등 가능. 거래량 동반 확인 필수."
-    ),
-    "UP_CHANNEL": (
-        "■ 상승 채널 (UP_CHANNEL)\n\n"
-        "[ 의미 ]\n"
-        "  20일선·60일선 모두 우상향하며\n"
-        "  꾸준히 상승 추세를 이어가는 상태입니다.\n"
-        "  정배열이 유지되고 있습니다.\n\n"
-        "[ 감지 조건 (모두 충족) ]\n"
-        "  · slope20 > 0.03 (20일선 확실한 상향)\n"
-        "  · slope60 > 0.01 (60일선 상향)\n"
-        "  · -1.5% ≤ gap20 ≤ 8.0% (이평선 위)\n"
-        "  · ATR < 3.8% (과도한 변동성 아님)\n\n"
-        "[ PatternScore 보너스: +6점 ]\n\n"
-        "▸ 추세 추종 매매에 적합. 이탈 시 손절 기준 명확."
-    ),
-    "EXTENDED": (
-        "■ 과열 (EXTENDED)\n\n"
-        "[ 의미 ]\n"
-        "  현재가가 20일 이평선보다 12% 이상 위에 있어\n"
-        "  단기 과열 구간에 진입한 상태입니다.\n"
-        "  조정 가능성이 높습니다.\n\n"
-        "[ 감지 조건 ]\n"
-        "  · gap20 > 12.0% (20일선 괴리 과대)\n\n"
-        "[ PatternScore 페널티: -20점 ]\n\n"
-        "▸ 매수보다는 관망/차익실현이 적합한 구간입니다."
-    ),
-    "WEAK_MIXED": (
-        "■ 약한 혼합 (WEAK_MIXED)\n\n"
-        "[ 의미 ]\n"
-        "  MA 상태가 MIXED이지만 어떤 명확한 패턴에도\n"
-        "  해당하지 않는 애매한 상태입니다.\n"
-        "  추세 방향이 불분명합니다.\n\n"
-        "[ 감지 조건 ]\n"
-        "  · MA 상태 = MIXED\n"
-        "  · EARLY_TURN 등 다른 패턴 조건 미충족\n\n"
-        "[ PatternScore 페널티: -10점 ]\n\n"
-        "▸ 매매 신호가 약하므로 추가 확인 필요."
-    ),
-    "NONE": (
-        "■ 패턴 없음 (NONE)\n\n"
-        "[ 의미 ]\n"
-        "  어떤 기술적 패턴에도 해당하지 않거나\n"
-        "  필수 데이터가 충분하지 않은 상태입니다.\n\n"
-        "[ 감지 조건 ]\n"
-        "  · 모든 패턴 조건 불충족\n"
-        "  · 또는 필수 값(slope, gap 등)이 NaN\n\n"
-        "[ PatternScore 페널티: -15점 ]\n\n"
-        "▸ 현재로서는 매매 근거가 부족합니다."
-    ),
-    "RS": (
-        "그룹 내 리더 대비 후발 추종 강도 점수입니다 (0~100).\n"
-        "높을수록 리더를 잘 따라가는 후발주입니다.\n"
-        "40 이상이면 유력한 후발 후보로 봅니다."
-    ),
-    "Similarity": (
-        "리더 종목과의 일간 수익률 상관계수입니다 (0~1).\n"
-        "1에 가까울수록 리더와 움직임이 비슷합니다.\n"
-        "0.5 이상이면 유의미한 추종으로 판단합니다."
-    ),
-    "gap20": (
-        "현재가가 20일 이동평균선에서 얼마나 떨어져 있는지(%)입니다.\n"
-        "너무 높으면 과열, 너무 낮으면 약세일 수 있습니다.\n"
-        "보통 20일선 근처(0~4%)가 진입에 유리합니다."
-    ),
-    "gap60": (
-        "현재가가 60일 이동평균선에서 얼마나 떨어져 있는지(%)입니다.\n"
-        "60일선 위에 있으면 중기 추세가 양호한 것이고,\n"
-        "너무 멀면 단기 조정 가능성이 있습니다."
-    ),
-    "ATR": (
-        "최근 14일 평균 변동폭(%) — 변동성 지표입니다.\n"
-        "낮을수록 안정적이고 관리하기 쉬운 종목입니다.\n"
-        "보통 2% 이하면 저변동성, 3% 이상이면 고변동성입니다."
-    ),
-    "pullback20": (
-        "최근 20일 고점 대비 현재가 하락폭(%)입니다.\n"
-        "적당한 눌림(3~12%)이 있으면 진입 자리가 좋습니다.\n"
-        "너무 크면 추세 이탈, 너무 작으면 아직 고점 부근입니다."
-    ),
-    "rebound20": (
-        "최근 20일 저점 대비 현재가 반등폭(%)입니다.\n"
-        "높을수록 저점에서 힘차게 반등한 것입니다.\n"
-        "5% 이상이면 반등 모멘텀이 있는 것으로 봅니다."
-    ),
-    "vol_ratio": (
-        "최근 5일 평균 거래량 ÷ 20일 평균 거래량입니다.\n"
-        "1 이상이면 최근 거래가 활발해지는 중이고,\n"
-        "0.7 미만이면 관심이 줄고 있는 상태입니다."
-    ),
+    "시그널": "상승 후보 / 하락 주의 / 지지 이탈 중 어떤 상태의 종목을 볼지 고릅니다.",
+    "패턴": "초기 반전, 눌림 베이스, 돌파 직전, 상승 채널 같은 차트 패턴으로 좁힙니다.",
+    "MA 상태": "현재 MA 상태가 정배열인지, 혼합인지 고릅니다.",
+    "최근 추세 변화": "최근 며칠 안에 정배열 전환이나 5일선 상향돌파가 있었는지 찾습니다.",
+    "최근 급락·회복": "큰 하락 후 반등, 큰 하락 후 정배열, 박스 상단 근접 같은 상황을 찾습니다.",
+    "수치 필터": "이격, 눌림폭, 반등폭, 변동성, 거래량 비율 같은 숫자 조건을 함께 좁힙니다.",
+    "차트 모양으로 찾기": "최대 6개의 규칙을 AND로 묶습니다. 예: 5일선 > 20일선, 20일선 기울기 > 0, 최근 5일 내 5일선 상향돌파 20일선",
 }
+
+_SIGNAL_LABELS = {
+    "BULLISH_CANDIDATE": "상승 후보",
+    "BEARISH_WATCH": "하락 주의",
+    "BREAKDOWN": "지지 이탈",
+    "NEUTRAL": "중립",
+}
+_MA_STATE_LABELS = {"BULLISH": "정배열", "MIXED": "혼합", "INSUFFICIENT": "데이터 부족", "ERROR": "계산 오류"}
+
+
+def _pattern_label(name: str) -> str:
+    return _PATTERN_LABELS.get(name, name)
+
+
+def _signal_label(name: str) -> str:
+    return _SIGNAL_LABELS.get(name, name)
+
+
+def _ma_state_label(name: str) -> str:
+    return _MA_STATE_LABELS.get(name, name)
 
 
 class MainPage(QWidget):
+    _HEADERS = ["코드", "종목명", "시그널", "MA 상태", "패턴", "패턴점수", "RS 점수", "20일선 이격", "변동성", "리스크", "대응"]
+
     def __init__(self) -> None:
         super().__init__()
         self.connect_clicked: Callable[[], None] | None = None
@@ -234,12 +133,29 @@ class MainPage(QWidget):
         self.filter_applied: Callable[[FilterCriteria], None] | None = None
 
         self._all_rows: list[MainRowData] = []
-        self._show_advanced = False
+        self._signal_filter = "all"
+        self._rule_widgets: list[dict[str, object]] = []
 
         root = QVBoxLayout(self)
+        root.setSpacing(8)
 
-        # === 상단: 접속 / 스캔 컨트롤 ===
+        root.addLayout(self._build_top_bar())
+        root.addWidget(self._build_filter_area())
+
+        self.summary_label = QLabel("결과 0개")
+        root.addWidget(self.summary_label)
+
+        self.result_table = self._create_result_table()
+        root.addWidget(self.result_table)
+
+        self.log = QPlainTextEdit()
+        self.log.setReadOnly(True)
+        self.log.setMaximumHeight(120)
+        root.addWidget(self.log)
+
+    def _build_top_bar(self) -> QHBoxLayout:
         top = QHBoxLayout()
+        top.setSpacing(6)
         self.status_label = QLabel("Disconnected")
         self.status_label.setObjectName("StatusBadge")
         self.codes_edit = QLineEdit()
@@ -252,178 +168,150 @@ class MainPage(QWidget):
         btn_stop = QPushButton("Stop")
         btn_analyze = QPushButton("Show Chart")
         for w in [QLabel("Codes"), self.codes_edit, QLabel("Code"), self.code_edit,
-                   btn_connect, btn_scan, btn_stop, btn_analyze, self.status_label]:
+                  btn_connect, btn_scan, btn_stop, btn_analyze, self.status_label]:
             top.addWidget(w)
-        root.addLayout(top)
-
-        # === 필터 영역 ===
-        filter_frame = self._build_filter_area()
-        root.addWidget(filter_frame)
-
-        # === 요약 ===
-        self.summary_label = QLabel("결과 0개")
-        root.addWidget(self.summary_label)
-
-        # === 결과 테이블 (단일) ===
-        self.result_table = self._create_result_table()
-        root.addWidget(self.result_table)
-
-        # === 로그 ===
-        self.log = QPlainTextEdit()
-        self.log.setReadOnly(True)
-        self.log.setMaximumHeight(120)
-        root.addWidget(self.log)
-
-        # 시그널 연결
         btn_connect.clicked.connect(lambda: self.connect_clicked and self.connect_clicked())
         btn_scan.clicked.connect(lambda: self.scan_clicked and self.scan_clicked())
         btn_stop.clicked.connect(lambda: self.stop_clicked and self.stop_clicked())
         btn_analyze.clicked.connect(lambda: self.analyze_clicked and self.analyze_clicked())
+        return top
 
-    # ------------------------------------------------------------------
-    # 도우미: 설명 버튼
-    # ------------------------------------------------------------------
     @staticmethod
     def _make_help_button(help_text: str) -> QToolButton:
         btn = QToolButton()
         btn.setText("?")
-        btn.setFixedSize(20, 20)
+        btn.setFixedSize(18, 18)
         btn.setStyleSheet(
-            "QToolButton { border: 1px solid #94a3b8; border-radius: 10px; "
-            "font-weight: bold; font-size: 11px; color: #2563eb; background: #eef2f7; }"
+            "QToolButton { border: 1px solid #94a3b8; border-radius: 9px; font-weight: bold; "
+            "font-size: 10px; color: #2563eb; background: #eef2f7; }"
             "QToolButton:hover { background: #dbeafe; }"
         )
         btn.setToolTip(help_text)
-        btn.clicked.connect(lambda _checked=False, t=help_text:
-                            QMessageBox.information(None, "필터 설명", t))
         return btn
 
-    def _show_help(self, text: str) -> None:
-        QToolTip.showText(self.mapToGlobal(QPoint(200, 80)), text, self, self.rect(), 5000)
+    def _group_title_row(self, parent_layout: QVBoxLayout, title: str, help_key: str) -> None:
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        lbl = QLabel(title)
+        lbl.setStyleSheet("font-weight: 600;")
+        row.addWidget(lbl)
+        row.addWidget(self._make_help_button(_HELP_TEXTS.get(help_key, "")))
+        row.addStretch(1)
+        parent_layout.addLayout(row)
 
-    def _add_label_with_help(self, layout, label_text: str, help_key: str,
-                              row: int = -1, col: int = -1) -> QLabel:
-        """라벨 + ? 버튼을 layout 에 추가. QGridLayout 이면 row/col 사용, 아니면 addWidget."""
-        lbl = QLabel(label_text)
-        btn = self._make_help_button(_HELP_TEXTS.get(help_key, ""))
-        container = QHBoxLayout()
-        container.setContentsMargins(0, 0, 0, 0)
-        container.setSpacing(2)
-        container.addWidget(lbl)
-        container.addWidget(btn)
-        container.addStretch(1)
-        wrapper = QWidget()
-        wrapper.setLayout(container)
-        if isinstance(layout, QGridLayout) and row >= 0 and col >= 0:
-            layout.addWidget(wrapper, row, col)
-        else:
-            layout.addWidget(wrapper)
-        return lbl
-
-    def _show_all_help(self) -> None:
-        lines = []
-        # 패턴 설명과 필터 설명 구분
-        pattern_keys = ["EARLY_TURN", "TIGHT_BASE", "BREAKOUT_READY",
-                        "UP_CHANNEL", "EXTENDED", "WEAK_MIXED", "NONE"]
-        filter_keys = [k for k in _HELP_TEXTS if k not in pattern_keys]
-        lines.append("━━━ 필터 항목 설명 ━━━")
-        for key in filter_keys:
-            lines.append(f"\n■ {key}\n{_HELP_TEXTS[key]}")
-        lines.append("\n━━━ 패턴 종류 설명 ━━━")
-        for key in pattern_keys:
-            if key in _HELP_TEXTS:
-                lines.append(f"\n{_HELP_TEXTS[key]}")
-        QMessageBox.information(self, "필터 & 패턴 설명", "\n".join(lines))
-
-    # ------------------------------------------------------------------
-    # 필터 UI 구축
-    # ------------------------------------------------------------------
     def _build_filter_area(self) -> QFrame:
         frame = QFrame()
         outer = QVBoxLayout(frame)
         outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(8)
 
-        row1 = QHBoxLayout()
+        top_row = QHBoxLayout()
+        top_row.setSpacing(8)
 
-        # -- 패턴 필터 --
-        pat_group = QGroupBox("패턴 필터")
-        pat_lay = QVBoxLayout(pat_group)
-        self._pat_checks: dict[str, QCheckBox] = {}
-        for p in ["EARLY_TURN", "TIGHT_BASE", "BREAKOUT_READY", "UP_CHANNEL"]:
-            cb = QCheckBox(p)
-            self._pat_checks[p] = cb
-            row_h = QHBoxLayout()
-            row_h.setContentsMargins(0, 0, 0, 0)
-            row_h.setSpacing(4)
-            row_h.addWidget(cb)
-            row_h.addWidget(self._make_help_button(_HELP_TEXTS.get(p, "")))
-            row_h.addStretch(1)
-            pat_lay.addLayout(row_h)
-        pat_score_lay = QHBoxLayout()
-        self._add_label_with_help(pat_score_lay, "최소 PatternScore", "PatternScore")
+        common_group = QGroupBox("기본 조건")
+        common_lay = QGridLayout(common_group)
+        common_lay.setHorizontalSpacing(8)
+        common_lay.setVerticalSpacing(6)
+
+        common_lay.addWidget(QLabel("시그널"), 0, 0)
+        self._signal_combo = QComboBox()
+        self._signal_combo.addItems(["전체", "상승 후보", "하락 주의", "지지 이탈"])
+        self._signal_combo.currentIndexChanged.connect(self._on_signal_filter_changed)
+        common_lay.addWidget(self._signal_combo, 0, 1)
+        common_lay.addWidget(self._make_help_button(_HELP_TEXTS["시그널"]), 0, 2)
+
+        common_lay.addWidget(QLabel("MA 상태"), 0, 3)
+        self._ma_state_combo = QComboBox()
+        for value, label in _MA_STATE_ITEMS:
+            self._ma_state_combo.addItem(label, value)
+        common_lay.addWidget(self._ma_state_combo, 0, 4)
+        common_lay.addWidget(self._make_help_button(_HELP_TEXTS["MA 상태"]), 0, 5)
+
+        common_lay.addWidget(QLabel("최근 추세 변화"), 1, 0)
+        self._recent_ma_event_combo = QComboBox()
+        for value, label in _MA_EVENT_ITEMS:
+            self._recent_ma_event_combo.addItem(label, value)
+        common_lay.addWidget(self._recent_ma_event_combo, 1, 1, 1, 2)
+        common_lay.addWidget(self._make_help_button(_HELP_TEXTS["최근 추세 변화"]), 1, 3)
+
+        common_lay.addWidget(QLabel("최근 급락·회복"), 1, 4)
+        self._recent_drop_event_combo = QComboBox()
+        for value, label in _DROP_EVENT_ITEMS:
+            self._recent_drop_event_combo.addItem(label, value)
+        common_lay.addWidget(self._recent_drop_event_combo, 1, 5, 1, 2)
+        common_lay.addWidget(self._make_help_button(_HELP_TEXTS["최근 급락·회복"]), 1, 7)
+
+        common_lay.addWidget(QLabel("패턴 점수 ≥"), 2, 0)
         self._min_pattern_score = QDoubleSpinBox()
         self._min_pattern_score.setRange(0, 100)
-        self._min_pattern_score.setValue(0)
-        pat_score_lay.addWidget(self._min_pattern_score)
-        pat_lay.addLayout(pat_score_lay)
-        row1.addWidget(pat_group)
+        self._min_pattern_score.setDecimals(1)
+        common_lay.addWidget(self._min_pattern_score, 2, 1)
 
-        # -- RS 필터 --
-        rs_group = QGroupBox("RS 필터")
-        rs_lay = QGridLayout(rs_group)
-        self._add_label_with_help(rs_lay, "최소 RS", "RS", row=0, col=0)
+        common_lay.addWidget(QLabel("RS 점수 ≥"), 2, 2)
         self._min_rs = QDoubleSpinBox()
         self._min_rs.setRange(0, 100)
-        self._min_rs.setValue(0)
-        rs_lay.addWidget(self._min_rs, 0, 1)
-        self._add_label_with_help(rs_lay, "최소 Similarity", "Similarity", row=1, col=0)
+        self._min_rs.setDecimals(1)
+        common_lay.addWidget(self._min_rs, 2, 3)
+
+        common_lay.addWidget(QLabel("유사도 ≥"), 2, 4)
         self._min_sim = QDoubleSpinBox()
         self._min_sim.setRange(0, 1)
         self._min_sim.setSingleStep(0.05)
         self._min_sim.setDecimals(2)
-        self._min_sim.setValue(0)
-        rs_lay.addWidget(self._min_sim, 1, 1)
-        row1.addWidget(rs_group)
+        common_lay.addWidget(self._min_sim, 2, 5)
 
-        # -- 퀄리티 필터 (기본) --
-        qual_group = QGroupBox("퀄리티 필터")
-        qual_lay = QGridLayout(qual_group)
-        self._add_label_with_help(qual_lay, "gap20 최소", "gap20", row=0, col=0)
-        self._gap20_min = self._opt_spin(-50, 50, None)
-        qual_lay.addWidget(self._gap20_min, 0, 1)
-        self._add_label_with_help(qual_lay, "gap20 최대", "gap20", row=0, col=2)
-        self._gap20_max = self._opt_spin(-50, 50, None)
-        qual_lay.addWidget(self._gap20_max, 0, 3)
-        self._add_label_with_help(qual_lay, "ATR 최대", "ATR", row=1, col=0)
-        self._atr_max = self._opt_spin(0, 20, None)
-        qual_lay.addWidget(self._atr_max, 1, 1)
-        row1.addWidget(qual_group)
+        pat_row = QHBoxLayout()
+        pat_row.setSpacing(8)
+        pat_row.addWidget(QLabel("패턴"))
+        pat_row.addWidget(self._make_help_button(_HELP_TEXTS["패턴"]))
+        self._pat_checks: dict[str, QCheckBox] = {}
+        for value, label in _PATTERN_ITEMS:
+            cb = QCheckBox(label)
+            self._pat_checks[value] = cb
+            pat_row.addWidget(cb)
+        pat_row.addStretch(1)
+        common_lay.addLayout(pat_row, 3, 0, 1, 8)
 
-        outer.addLayout(row1)
+        top_row.addWidget(common_group, 3)
 
-        # -- 고급 퀄리티 필터 (접히기) --
-        self._adv_group = QGroupBox("고급 퀄리티 필터")
-        self._adv_group.setVisible(False)
-        adv_lay = QGridLayout(self._adv_group)
-        field_defs = [
-            ("gap60 최소", "_gap60_min", -50, 50, "gap60"),
-            ("gap60 최대", "_gap60_max", -50, 50, "gap60"),
-            ("pullback20 최소", "_pb20_min", 0, 50, "pullback20"),
-            ("pullback20 최대", "_pb20_max", 0, 50, "pullback20"),
-            ("rebound20 최소", "_rb20_min", 0, 50, "rebound20"),
-            ("rebound20 최대", "_rb20_max", 0, 50, "rebound20"),
-            ("vol_ratio 최소", "_vr_min", 0, 10, "vol_ratio"),
-            ("vol_ratio 최대", "_vr_max", 0, 10, "vol_ratio"),
+        numeric_group = QGroupBox("수치 필터")
+        numeric_lay = QGridLayout(numeric_group)
+        numeric_lay.setHorizontalSpacing(8)
+        numeric_lay.setVerticalSpacing(6)
+        fields = [
+            ("20일선 이격", "_gap20_min", "_gap20_max", -50, 50),
+            ("60일선 이격", "_gap60_min", "_gap60_max", -50, 50),
+            ("눌림폭", "_pb20_min", "_pb20_max", 0, 60),
+            ("반등폭", "_rb20_min", "_rb20_max", 0, 60),
+            ("거래량 비율", "_vr_min", "_vr_max", 0, 10),
         ]
-        for i, (label, attr, lo, hi, help_key) in enumerate(field_defs):
-            r, c = divmod(i, 4)
-            self._add_label_with_help(adv_lay, label, help_key, row=r, col=c * 2)
-            spin = self._opt_spin(lo, hi, None)
-            setattr(self, attr, spin)
-            adv_lay.addWidget(spin, r, c * 2 + 1)
-        outer.addWidget(self._adv_group)
+        for row_idx, (label, min_attr, max_attr, lo, hi) in enumerate(fields):
+            numeric_lay.addWidget(QLabel(label), row_idx, 0)
+            min_spin = self._opt_spin(lo, hi)
+            max_spin = self._opt_spin(lo, hi)
+            setattr(self, min_attr, min_spin)
+            setattr(self, max_attr, max_spin)
+            numeric_lay.addWidget(QLabel("최소"), row_idx, 1)
+            numeric_lay.addWidget(min_spin, row_idx, 2)
+            numeric_lay.addWidget(QLabel("최대"), row_idx, 3)
+            numeric_lay.addWidget(max_spin, row_idx, 4)
+        numeric_lay.addWidget(QLabel("변동성 최대"), len(fields), 0)
+        self._atr_max = self._opt_spin(0, 20)
+        numeric_lay.addWidget(self._atr_max, len(fields), 2)
+        top_row.addWidget(numeric_group, 2)
 
-        # -- 버튼 행 --
+        outer.addLayout(top_row)
+
+        rule_group = QGroupBox("차트 모양으로 찾기")
+        rule_box = QVBoxLayout(rule_group)
+        note = QLabel("규칙은 최대 6개까지 AND로 적용됩니다. 예: 20일선 < 5일선 (최근 5일) / 20일선 기울기 > 0 / 현재가 > 20일선")
+        note.setWordWrap(True)
+        note.setStyleSheet("color: #475569;")
+        rule_box.addWidget(note)
+        for idx in range(6):
+            rule_box.addLayout(self._build_rule_row(idx + 1))
+        outer.addWidget(rule_group)
+
         btn_row = QHBoxLayout()
         self._btn_apply = QPushButton("필터 적용")
         self._btn_apply.setObjectName("PrimaryButton")
@@ -434,45 +322,119 @@ class MainPage(QWidget):
         self._btn_reset.clicked.connect(self._on_reset_filter)
         btn_row.addWidget(self._btn_reset)
 
-        self._btn_adv_toggle = QPushButton("고급 ▼")
-        self._btn_adv_toggle.clicked.connect(self._toggle_advanced)
-        btn_row.addWidget(self._btn_adv_toggle)
-
         btn_row.addWidget(QLabel("프리셋"))
         self._preset_combo = QComboBox()
         self._preset_combo.addItems(["(선택)", *FILTER_PRESETS.keys()])
         self._preset_combo.currentTextChanged.connect(self._on_preset_selected)
         btn_row.addWidget(self._preset_combo)
 
-        btn_help_all = QPushButton("📖 필터 설명")
-        btn_help_all.clicked.connect(self._show_all_help)
-        btn_row.addWidget(btn_help_all)
-
         btn_row.addStretch(1)
         outer.addLayout(btn_row)
 
         return frame
 
-    def _opt_spin(self, lo: float, hi: float, val: float | None) -> QDoubleSpinBox:
+    def _build_rule_row(self, order: int) -> QHBoxLayout:
+        row = QHBoxLayout()
+        row.setSpacing(4)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(QLabel(f"조건 {order}"))
+
+        left = QComboBox()
+        left.setMinimumWidth(120)
+        for value, label in _RULE_FIELDS:
+            left.addItem(label, value)
+        row.addWidget(left)
+
+        op = QComboBox()
+        op.setMinimumWidth(84)
+        for value, label in _RULE_OPERATORS:
+            op.addItem(label, value)
+        row.addWidget(op)
+
+        number_toggle = QCheckBox("숫자")
+        number_toggle.setToolTip("체크하면 숫자와 비교하고, 해제하면 다른 항목과 비교합니다.")
+        row.addWidget(number_toggle)
+
+        right = QComboBox()
+        right.setMinimumWidth(120)
+        for value, label in _RULE_FIELDS[1:]:
+            right.addItem(label, value)
+        row.addWidget(right)
+
+        value_spin = QDoubleSpinBox()
+        value_spin.setRange(-9999.0, 9999.0)
+        value_spin.setDecimals(2)
+        value_spin.setSingleStep(0.5)
+        value_spin.setVisible(False)
+        value_spin.setMinimumWidth(90)
+        row.addWidget(value_spin)
+
+        row.addWidget(QLabel("최근"))
+        within = QComboBox()
+        within.setMinimumWidth(90)
+        for value, label in _WITHIN_ITEMS:
+            within.addItem(label, value)
+        row.addWidget(within)
+        row.addStretch(1)
+
+        rule = {
+            "left": left,
+            "op": op,
+            "number_toggle": number_toggle,
+            "right": right,
+            "value_spin": value_spin,
+            "within": within,
+        }
+        self._rule_widgets.append(rule)
+
+        number_toggle.toggled.connect(lambda _=False, rule=rule: self._sync_rule_widgets(rule))
+        op.currentIndexChanged.connect(lambda _=0, rule=rule: self._sync_rule_widgets(rule))
+        left.currentIndexChanged.connect(lambda _=0, rule=rule: self._sync_rule_widgets(rule))
+        self._sync_rule_widgets(rule)
+        return row
+
+    @staticmethod
+    def _opt_spin(lo: float, hi: float) -> QDoubleSpinBox:
         spin = QDoubleSpinBox()
         spin.setDecimals(2)
         spin.setRange(lo, hi)
         spin.setSpecialValueText("-")
-        spin.setValue(lo)  # lo = special "무시" 값
+        spin.setValue(lo)
+        spin.setMinimumWidth(70)
         return spin
 
-    def _spin_val(self, spin: QDoubleSpinBox) -> float | None:
+    @staticmethod
+    def _spin_val(spin: QDoubleSpinBox) -> float | None:
         if spin.text() == "-" or spin.value() == spin.minimum():
             return None
-        return spin.value()
+        return float(spin.value())
 
-    # ------------------------------------------------------------------
-    # 필터 이벤트
-    # ------------------------------------------------------------------
-    def _toggle_advanced(self) -> None:
-        self._show_advanced = not self._show_advanced
-        self._adv_group.setVisible(self._show_advanced)
-        self._btn_adv_toggle.setText("고급 ▲" if self._show_advanced else "고급 ▼")
+    def _sync_rule_widgets(self, rule: dict[str, object]) -> None:
+        left: QComboBox = rule["left"]  # type: ignore[assignment]
+        op: QComboBox = rule["op"]  # type: ignore[assignment]
+        number_toggle: QCheckBox = rule["number_toggle"]  # type: ignore[assignment]
+        right: QComboBox = rule["right"]  # type: ignore[assignment]
+        value_spin: QDoubleSpinBox = rule["value_spin"]  # type: ignore[assignment]
+        within: QComboBox = rule["within"]  # type: ignore[assignment]
+
+        left_value = str(left.currentData() or "")
+        operator = str(op.currentData() or ">")
+        enabled = bool(left_value)
+        for widget in (op, number_toggle, right, value_spin, within):
+            widget.setEnabled(enabled)
+
+        is_cross = operator in {"cross_up", "cross_down"}
+        if is_cross:
+            number_toggle.setChecked(False)
+            number_toggle.setEnabled(False)
+            right.setVisible(True)
+            value_spin.setVisible(False)
+        else:
+            number_toggle.setEnabled(enabled)
+            use_value = number_toggle.isChecked()
+            right.setVisible(not use_value)
+            value_spin.setVisible(use_value)
+        within.setVisible(enabled)
 
     def _on_preset_selected(self, name: str) -> None:
         if name in FILTER_PRESETS:
@@ -480,83 +442,173 @@ class MainPage(QWidget):
             self._on_apply_filter()
 
     def _on_reset_filter(self) -> None:
+        self._signal_combo.setCurrentIndex(0)
+        self._ma_state_combo.setCurrentIndex(0)
+        self._recent_ma_event_combo.setCurrentIndex(0)
+        self._recent_drop_event_combo.setCurrentIndex(0)
         for cb in self._pat_checks.values():
             cb.setChecked(False)
         self._min_pattern_score.setValue(0)
         self._min_rs.setValue(0)
         self._min_sim.setValue(0)
-        for attr in ("_gap20_min", "_gap20_max", "_atr_max",
-                      "_gap60_min", "_gap60_max", "_pb20_min", "_pb20_max",
-                      "_rb20_min", "_rb20_max", "_vr_min", "_vr_max"):
-            spin: QDoubleSpinBox = getattr(self, attr, None)
-            if spin is not None:
+        for attr in (
+            "_gap20_min", "_gap20_max", "_gap60_min", "_gap60_max",
+            "_pb20_min", "_pb20_max", "_rb20_min", "_rb20_max",
+            "_vr_min", "_vr_max", "_atr_max",
+        ):
+            spin = getattr(self, attr, None)
+            if isinstance(spin, QDoubleSpinBox):
                 spin.setValue(spin.minimum())
+        for rule in self._rule_widgets:
+            cast_left: QComboBox = rule["left"]  # type: ignore[assignment]
+            cast_op: QComboBox = rule["op"]  # type: ignore[assignment]
+            cast_toggle: QCheckBox = rule["number_toggle"]  # type: ignore[assignment]
+            cast_right: QComboBox = rule["right"]  # type: ignore[assignment]
+            cast_value: QDoubleSpinBox = rule["value_spin"]  # type: ignore[assignment]
+            cast_within: QComboBox = rule["within"]  # type: ignore[assignment]
+            cast_left.setCurrentIndex(0)
+            cast_op.setCurrentIndex(0)
+            cast_toggle.setChecked(False)
+            cast_right.setCurrentIndex(0)
+            cast_value.setValue(0.0)
+            cast_within.setCurrentIndex(0)
+            self._sync_rule_widgets(rule)
         self._preset_combo.setCurrentIndex(0)
         self._on_apply_filter()
+
+    def _read_criteria(self) -> FilterCriteria:
+        patterns = [value for value, cb in self._pat_checks.items() if cb.isChecked()]
+        ma_state = self._ma_state_combo.currentData()
+        comparison_rules: list[ComparisonRule] = []
+        for rule in self._rule_widgets:
+            left: QComboBox = rule["left"]  # type: ignore[assignment]
+            op: QComboBox = rule["op"]  # type: ignore[assignment]
+            number_toggle: QCheckBox = rule["number_toggle"]  # type: ignore[assignment]
+            right: QComboBox = rule["right"]  # type: ignore[assignment]
+            value_spin: QDoubleSpinBox = rule["value_spin"]  # type: ignore[assignment]
+            within: QComboBox = rule["within"]  # type: ignore[assignment]
+            left_value = left.currentData()
+            if not left_value:
+                continue
+            operator = str(op.currentData() or ">")
+            use_value = number_toggle.isChecked() and operator not in {"cross_up", "cross_down"}
+            comparison_rules.append(
+                ComparisonRule(
+                    enabled=True,
+                    left=str(left_value),
+                    operator=operator,
+                    right_mode="value" if use_value else "field",
+                    right=str(right.currentData() or ""),
+                    value=float(value_spin.value()) if use_value else None,
+                    within_days=within.currentData(),
+                )
+            )
+        return FilterCriteria(
+            patterns=patterns,
+            ma_states=[str(ma_state)] if ma_state else [],
+            min_pattern_score=float(self._min_pattern_score.value()),
+            min_rs_score=float(self._min_rs.value()),
+            min_similarity=float(self._min_sim.value()),
+            gap20_min=self._spin_val(self._gap20_min),
+            gap20_max=self._spin_val(self._gap20_max),
+            atr_max=self._spin_val(self._atr_max),
+            gap60_min=self._spin_val(self._gap60_min),
+            gap60_max=self._spin_val(self._gap60_max),
+            pullback20_min=self._spin_val(self._pb20_min),
+            pullback20_max=self._spin_val(self._pb20_max),
+            rebound20_min=self._spin_val(self._rb20_min),
+            rebound20_max=self._spin_val(self._rb20_max),
+            vol_ratio_min=self._spin_val(self._vr_min),
+            vol_ratio_max=self._spin_val(self._vr_max),
+            recent_ma_event=self._recent_ma_event_combo.currentData(),
+            recent_drop_recovery_event=self._recent_drop_event_combo.currentData(),
+            comparison_rules=comparison_rules,
+        )
+
+    def _load_criteria(self, c: FilterCriteria) -> None:
+        for key, cb in self._pat_checks.items():
+            cb.setChecked(key in c.patterns)
+        target_ma_state = c.ma_states[0] if c.ma_states else ""
+        idx = self._ma_state_combo.findData(target_ma_state)
+        self._ma_state_combo.setCurrentIndex(max(0, idx))
+        idx = self._recent_ma_event_combo.findData(c.recent_ma_event)
+        self._recent_ma_event_combo.setCurrentIndex(max(0, idx))
+        idx = self._recent_drop_event_combo.findData(c.recent_drop_recovery_event)
+        self._recent_drop_event_combo.setCurrentIndex(max(0, idx))
+        self._min_pattern_score.setValue(c.min_pattern_score)
+        self._min_rs.setValue(c.min_rs_score)
+        self._min_sim.setValue(c.min_similarity)
+        for attr, value in [
+            ("_gap20_min", c.gap20_min), ("_gap20_max", c.gap20_max),
+            ("_gap60_min", c.gap60_min), ("_gap60_max", c.gap60_max),
+            ("_pb20_min", c.pullback20_min), ("_pb20_max", c.pullback20_max),
+            ("_rb20_min", c.rebound20_min), ("_rb20_max", c.rebound20_max),
+            ("_vr_min", c.vol_ratio_min), ("_vr_max", c.vol_ratio_max),
+            ("_atr_max", c.atr_max),
+        ]:
+            spin = getattr(self, attr)
+            if value is None:
+                spin.setValue(spin.minimum())
+            else:
+                spin.setValue(float(value))
+        for idx, rule in enumerate(self._rule_widgets):
+            if idx < len(c.comparison_rules):
+                item = c.comparison_rules[idx]
+                left: QComboBox = rule["left"]  # type: ignore[assignment]
+                op: QComboBox = rule["op"]  # type: ignore[assignment]
+                toggle: QCheckBox = rule["number_toggle"]  # type: ignore[assignment]
+                right: QComboBox = rule["right"]  # type: ignore[assignment]
+                value_spin: QDoubleSpinBox = rule["value_spin"]  # type: ignore[assignment]
+                within: QComboBox = rule["within"]  # type: ignore[assignment]
+                left.setCurrentIndex(max(0, left.findData(item.left)))
+                op.setCurrentIndex(max(0, op.findData(item.operator)))
+                toggle.setChecked(item.right_mode == "value")
+                right.setCurrentIndex(max(0, right.findData(item.right)))
+                value_spin.setValue(item.value or 0.0)
+                within.setCurrentIndex(max(0, within.findData(item.within_days)))
+                self._sync_rule_widgets(rule)
+            else:
+                self._rule_widgets[idx]["left"].setCurrentIndex(0)  # type: ignore[index]
+                self._sync_rule_widgets(self._rule_widgets[idx])
+
+    def _build_summary_text(self, criteria: FilterCriteria, shown_count: int) -> str:
+        parts = [f"결과 {shown_count}개 / 전체 {len(self._all_rows)}개"]
+        if self._signal_filter != "all":
+            parts.append(f"시그널: {self._signal_combo.currentText()}")
+        if criteria.ma_states:
+            parts.append(f"MA 상태: {_ma_state_label(criteria.ma_states[0])}")
+        if criteria.patterns:
+            parts.append("패턴: " + ", ".join(_pattern_label(p) for p in criteria.patterns))
+        if criteria.recent_ma_event:
+            parts.append(self._recent_ma_event_combo.currentText())
+        if criteria.recent_drop_recovery_event:
+            parts.append(self._recent_drop_event_combo.currentText())
+        if criteria.min_pattern_score > 0:
+            parts.append(f"패턴점수≥{criteria.min_pattern_score:.0f}")
+        if criteria.min_rs_score > 0:
+            parts.append(f"RS 점수≥{criteria.min_rs_score:.0f}")
+        if criteria.comparison_rules:
+            parts.append(f"차트 모양 규칙 {len(criteria.comparison_rules)}개")
+        return "  |  ".join(parts)
 
     def _on_apply_filter(self) -> None:
         criteria = self._read_criteria()
         filtered = apply_filter(self._all_rows, criteria)
+        if self._signal_filter == "bullish":
+            filtered = [r for r in filtered if r.signal_state == "BULLISH_CANDIDATE"]
+        elif self._signal_filter == "bearish":
+            filtered = [r for r in filtered if r.signal_state == "BEARISH_WATCH"]
+        elif self._signal_filter == "breakdown":
+            filtered = [r for r in filtered if r.signal_state == "BREAKDOWN"]
         self._populate_table(self.result_table, filtered)
-        self.summary_label.setText(f"결과 {len(filtered)}개 (전체 {len(self._all_rows)}개)")
+        self.summary_label.setText(self._build_summary_text(criteria, len(filtered)))
         if self.filter_applied:
             self.filter_applied(criteria)
 
-    def _read_criteria(self) -> FilterCriteria:
-        patterns = [p for p, cb in self._pat_checks.items() if cb.isChecked()]
-        return FilterCriteria(
-            patterns=patterns,
-            min_pattern_score=self._min_pattern_score.value(),
-            min_rs_score=self._min_rs.value(),
-            min_similarity=self._min_sim.value(),
-            gap20_min=self._spin_val(self._gap20_min),
-            gap20_max=self._spin_val(self._gap20_max),
-            atr_max=self._spin_val(self._atr_max),
-            gap60_min=self._spin_val(self._gap60_min) if hasattr(self, '_gap60_min') else None,
-            gap60_max=self._spin_val(self._gap60_max) if hasattr(self, '_gap60_max') else None,
-            pullback20_min=self._spin_val(self._pb20_min) if hasattr(self, '_pb20_min') else None,
-            pullback20_max=self._spin_val(self._pb20_max) if hasattr(self, '_pb20_max') else None,
-            rebound20_min=self._spin_val(self._rb20_min) if hasattr(self, '_rb20_min') else None,
-            rebound20_max=self._spin_val(self._rb20_max) if hasattr(self, '_rb20_max') else None,
-            vol_ratio_min=self._spin_val(self._vr_min) if hasattr(self, '_vr_min') else None,
-            vol_ratio_max=self._spin_val(self._vr_max) if hasattr(self, '_vr_max') else None,
-        )
+    def _on_signal_filter_changed(self, idx: int) -> None:
+        self._signal_filter = ["all", "bullish", "bearish", "breakdown"][idx]
+        self._on_apply_filter()
 
-    def _load_criteria(self, c: FilterCriteria) -> None:
-        for p, cb in self._pat_checks.items():
-            cb.setChecked(p in c.patterns)
-        self._min_pattern_score.setValue(c.min_pattern_score)
-        self._min_rs.setValue(c.min_rs_score)
-        self._min_sim.setValue(c.min_similarity)
-        self._set_spin(self._gap20_min, c.gap20_min)
-        self._set_spin(self._gap20_max, c.gap20_max)
-        self._set_spin(self._atr_max, c.atr_max)
-        if hasattr(self, '_gap60_min'):
-            self._set_spin(self._gap60_min, c.gap60_min)
-        if hasattr(self, '_gap60_max'):
-            self._set_spin(self._gap60_max, c.gap60_max)
-        if hasattr(self, '_pb20_min'):
-            self._set_spin(self._pb20_min, c.pullback20_min)
-        if hasattr(self, '_pb20_max'):
-            self._set_spin(self._pb20_max, c.pullback20_max)
-        if hasattr(self, '_rb20_min'):
-            self._set_spin(self._rb20_min, c.rebound20_min)
-        if hasattr(self, '_rb20_max'):
-            self._set_spin(self._rb20_max, c.rebound20_max)
-        if hasattr(self, '_vr_min'):
-            self._set_spin(self._vr_min, c.vol_ratio_min)
-        if hasattr(self, '_vr_max'):
-            self._set_spin(self._vr_max, c.vol_ratio_max)
-
-    def _set_spin(self, spin: QDoubleSpinBox, val: float | None) -> None:
-        if val is None:
-            spin.setValue(spin.minimum())
-        else:
-            spin.setValue(val)
-
-    # ------------------------------------------------------------------
-    # 공개 API  (MainWindow 에서 호출)
-    # ------------------------------------------------------------------
     def get_codes(self) -> list[str]:
         text = self.codes_edit.text().strip()
         return [x.strip() for x in text.replace("\n", ",").split(",") if x.strip()]
@@ -585,15 +637,8 @@ class MainPage(QWidget):
         self.summary_label.setText("결과 0개")
 
     def set_all_rows(self, rows: list[MainRowData]) -> None:
-        """전체 행 설정 후 현재 필터 자동 적용."""
         self._all_rows = list(rows)
         self._on_apply_filter()
-
-    # ------------------------------------------------------------------
-    # 테이블
-    # ------------------------------------------------------------------
-    _HEADERS = ["Code", "Name", "Signal", "Group", "Pattern", "PatternScore",
-                "Bullish", "Bearish", "RS", "gap20", "ATR"]
 
     def _create_result_table(self) -> QTableWidget:
         table = QTableWidget(0, len(self._HEADERS))
@@ -615,30 +660,29 @@ class MainPage(QWidget):
         values = [
             row.code,
             row.name,
-            row.signal_state,
-            row.group_key,
-            row.pattern_name,
+            _signal_label(row.signal_state),
+            _ma_state_label(row.ma_status),
+            _pattern_label(row.pattern_name),
             f"{row.pattern_score:.1f}",
-            f"{row.bullish_score:.1f}",
-            f"{row.bearish_score:.1f}",
             f"{row.rs_score:.1f}" if row.rs_score is not None else "-",
-            f"{row.gap20:.1f}" if row.gap20 is not None else "-",
-            f"{row.atr:.2f}" if row.atr is not None else "-",
+            f"{row.gap20:.1f}%" if row.gap20 is not None else "-",
+            f"{row.atr:.2f}%" if row.atr is not None else "-",
+            " / ".join((row.risk_reasons or [])[:2]),
+            row.action_hint or "관찰 유지",
         ]
-        for c, v in enumerate(values):
-            item = QTableWidgetItem(v)
+        for c, value in enumerate(values):
+            item = QTableWidgetItem(value)
             item.setFlags(item.flags() & ~Qt.ItemIsEditable)
-            # Signal state 색상
             if c == 2:
                 if row.signal_state == "BULLISH_CANDIDATE":
-                    item.setForeground(Qt.darkGreen)
+                    item.setForeground(QColor("#15803d"))
                 elif row.signal_state == "BEARISH_WATCH":
-                    item.setForeground(Qt.darkRed)
+                    item.setForeground(QColor("#b91c1c"))
                 elif row.signal_state == "BREAKDOWN":
-                    item.setForeground(Qt.red)
+                    item.setForeground(QColor("#dc2626"))
             table.setItem(r, c, item)
 
     def _on_double_click(self, row: int, _col: int) -> None:
-        item = self.result_table.item(row, 0)  # Code 컬럼
+        item = self.result_table.item(row, 0)
         if item and self.row_selected:
             self.row_selected(item.text().strip())

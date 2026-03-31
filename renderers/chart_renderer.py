@@ -213,6 +213,22 @@ class ChartRenderer:
                 if isinstance(value, (int, float)) and value == value:
                     ax.axhline(float(value), linewidth=1.0, linestyle=":", color=color, alpha=0.8, label=label)
 
+        box_upper = info.get("box_upper") if isinstance(info, dict) else None
+        box_lower = info.get("box_lower") if isinstance(info, dict) else None
+        if isinstance(box_upper, (int, float)) and isinstance(box_lower, (int, float)) and box_upper > box_lower:
+            ax.axhspan(float(box_lower), float(box_upper), color="#93c5fd", alpha=0.10)
+            ax.axhline(float(box_upper), linewidth=1.2, linestyle='--', color="#2563eb", alpha=0.9, label='박스 상단')
+            ax.axhline(float(box_lower), linewidth=1.2, linestyle='--', color="#f97316", alpha=0.9, label='박스 하단')
+            proximity = info.get("breakout_proximity_pct")
+            width_pct = info.get("box_width_pct")
+            note_parts = ["박스권"]
+            if isinstance(width_pct, (int, float)):
+                note_parts.append(f"폭 {width_pct:.1f}%")
+            if isinstance(proximity, (int, float)):
+                note_parts.append(f"상단거리 {proximity:.1f}%")
+            ax.text(0.02, 0.98, " / ".join(note_parts), transform=ax.transAxes, va='top', fontsize=8,
+                    bbox=dict(boxstyle="round,pad=0.2", facecolor="white", alpha=0.6, edgecolor="none"))
+
         ax.legend(loc="upper left", fontsize=8)
         ax.grid(True, linewidth=0.3)
 

@@ -83,7 +83,7 @@ class MainRowData:
     code: str
     name: str
     group_key: str
-    signal_state: str          # BULLISH_CANDIDATE / BEARISH_WATCH / BREAKDOWN / NEUTRAL
+    signal_state: str
     ma_status: str
     pattern_name: str
     pattern_score: float
@@ -91,22 +91,42 @@ class MainRowData:
     bearish_score: float = 0.0
     breakdown_score: float = 0.0
     signal_reasons: list[str] = field(default_factory=list)
+    risk_reasons: list[str] = field(default_factory=list)
+    action_hint: str = "관찰 유지"
     warnings: str = ""
     rs_score: float | None = None
     similarity: float | None = None
     rs_gap: float | None = None
     is_laggard_candidate: bool = False
-    # -- 품질/필터 표시용 --
+    ma5: float | None = None
+    ma20: float | None = None
+    ma60: float | None = None
+    ma120: float | None = None
+    gap5: float | None = None
     gap20: float | None = None
-    atr: float | None = None
     gap60: float | None = None
+    atr: float | None = None
+    slope5: float | None = None
+    slope20: float | None = None
+    slope60: float | None = None
     pullback20: float | None = None
     rebound20: float | None = None
     vol_ratio: float | None = None
-    # -- 박스권/지지선 --
     box_upper: float | None = None
     box_lower: float | None = None
-
+    box_width_pct: float | None = None
+    breakout_proximity_pct: float | None = None
+    days_since_bullish_alignment: int | None = None
+    days_since_ma5_cross_ma20: int | None = None
+    days_since_ma20_cross_ma60: int | None = None
+    days_since_ma5_cross_down_ma20: int | None = None
+    days_since_ma20_cross_down_ma60: int | None = None
+    days_since_price_cross_above_ma5: int | None = None
+    days_since_price_cross_above_ma20: int | None = None
+    days_since_price_cross_below_ma5: int | None = None
+    days_since_price_cross_below_ma20: int | None = None
+    recent_large_drop_pct_20d: float | None = None
+    recent_large_drop_pct_60d: float | None = None
 
 
 @dataclass
@@ -123,23 +143,20 @@ class ChartPayload:
     row_count: int = 0
     last_date: str | None = None
     last_close: float | None = None
-# ---------------------------------------------------------------------------
-# RS (Relative Strength) result models
-# ---------------------------------------------------------------------------
+
 
 @dataclass
 class RSItem:
-    """Per-code RS result within a group."""
     code: str
     name: str
     group_key: str
     leader_code: str | None
     leader_name: str | None
-    rs_value: float | None       # recent N-day return of this code
-    rs_gap: float | None         # leader_rs_value - rs_value  (positive = lagging)
-    similarity: float | None     # Pearson ρ of daily returns vs leader
-    trend_score: float | None    # 0..1  (MA position + slope sign)
-    total_score: float | None    # 0..100 composite laggard score
+    rs_value: float | None
+    rs_gap: float | None
+    similarity: float | None
+    trend_score: float | None
+    total_score: float | None
     is_leader: bool = False
     is_laggard_candidate: bool = False
     notes: list[str] = field(default_factory=list)
@@ -147,7 +164,6 @@ class RSItem:
 
 @dataclass
 class RSGroupResult:
-    """RS results for a single group."""
     group_key: str
     leader_code: str | None
     leader_name: str | None
@@ -161,23 +177,28 @@ class RSComputedData:
     by_code: dict[str, RSItem] = field(default_factory=dict)
 
 
-# ---------------------------------------------------------------------------
-# Filter / Recommendation models
-# ---------------------------------------------------------------------------
+@dataclass
+class ComparisonRule:
+    enabled: bool = False
+    left: str = ""
+    operator: str = ">"
+    right_mode: str = "field"
+    right: str = ""
+    value: float | None = None
+    within_days: int | None = None
+
 
 @dataclass
 class FilterCriteria:
-    """Main 탐색 페이지용 필터 조건."""
     patterns: list[str] = field(default_factory=list)
+    ma_states: list[str] = field(default_factory=list)
     min_pattern_score: float = 0.0
     min_rs_score: float = 0.0
     min_similarity: float = 0.0
     group_keys: list[str] = field(default_factory=list)
-    # basic quality
     gap20_min: float | None = None
     gap20_max: float | None = None
     atr_max: float | None = None
-    # advanced quality
     gap60_min: float | None = None
     gap60_max: float | None = None
     pullback20_min: float | None = None
@@ -186,11 +207,13 @@ class FilterCriteria:
     rebound20_max: float | None = None
     vol_ratio_min: float | None = None
     vol_ratio_max: float | None = None
+    recent_ma_event: str | None = None
+    recent_drop_recovery_event: str | None = None
+    comparison_rules: list[ComparisonRule] = field(default_factory=list)
 
 
 @dataclass
 class RecommendationWeights:
-    """TotalScore 가중치. 합이 100이 아니어도 자동 정규화."""
     rs: float = 50.0
     pattern: float = 35.0
     quality: float = 15.0
@@ -204,10 +227,9 @@ class RecommendationWeights:
 
 @dataclass
 class RecommendationRowData:
-    """추천 창 테이블 행 데이터."""
     rank: int
     total_score: float
-    signal_state: str           # BULLISH_CANDIDATE / BEARISH_WATCH / BREAKDOWN / NEUTRAL
+    signal_state: str
     code: str
     name: str
     group_key: str
@@ -216,6 +238,7 @@ class RecommendationRowData:
     rs_score: float
     quality_score: float
     reason: str
+    is_watchlist: bool = False
     bullish_score: float = 0.0
     bearish_score: float = 0.0
     breakdown_score: float = 0.0
@@ -230,8 +253,7 @@ class RecommendationRowData:
 
 @dataclass
 class RecommendationSnapshot:
-    """스캔/추천 결과 전체를 JSON 직렬화 가능한 단위로 묶는 모델."""
-    scanned_at: str                        # ISO-8601 문자열
+    scanned_at: str
     weights: RecommendationWeights
     items: list[RecommendationRowData] = field(default_factory=list)
     schema_version: int = 2

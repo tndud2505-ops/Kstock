@@ -108,6 +108,70 @@ def _safe_float(value: Any) -> float | None:
         return None
 
 
+def _dedupe_limit(items: list[str], limit: int = 4) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        text = (item or "").strip()
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        out.append(text)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _build_risk_reasons(
+    *, signal_state: str, bearish_score: float, breakdown_score: float,
+    gap20: float | None, rebound20: float | None, pullback20: float | None,
+    vol_ratio: float | None, rs_score: float | None, fallback: list[str],
+) -> list[str]:
+    reasons: list[str] = []
+
+    if signal_state == "BREAKDOWN":
+        reasons.extend(["지지선 이탈 경계", "구조 훼손 진행"])
+        if gap20 is not None and gap20 < 0:
+            reasons.append("20일선 하방 이격 확대")
+        if rebound20 is None or rebound20 <= 0:
+            reasons.append("반등 실패 후 재하락 가능성")
+        elif rebound20 < 2.0:
+            reasons.append("반등 탄력 부족")
+    elif signal_state == "BEARISH_WATCH":
+        reasons.append("약세 전환 주의")
+        if gap20 is not None and gap20 < 0:
+            reasons.append("20일선 하방 이격 확대")
+        if rs_score is not None and rs_score < 40.0:
+            reasons.append("RS 약화")
+        if pullback20 is not None and pullback20 >= 10.0:
+            reasons.append("낙폭 확대 구간")
+        if vol_ratio is not None and vol_ratio >= 1.5 and bearish_score >= 40.0:
+            reasons.append("거래량 동반 변동성 확대")
+
+    if breakdown_score >= bearish_score and signal_state in {"BREAKDOWN", "BEARISH_WATCH"}:
+        reasons = [r for r in reasons if r != "약세 전환 주의"]
+        if signal_state == "BREAKDOWN":
+            reasons.insert(0, "구조 훼손 진행")
+
+    reasons.extend(fallback)
+    trimmed = _dedupe_limit(reasons, limit=4)
+    if len(trimmed) < 2:
+        trimmed = _dedupe_limit(trimmed + ["관찰 필요", "추가 확인 필요"], limit=2)
+    return trimmed
+
+
+def _build_action_hint(*, signal_state: str, bearish_score: float, breakdown_score: float) -> str:
+    if signal_state == "BREAKDOWN":
+        if breakdown_score >= 60.0:
+            return "비중 축소 검토"
+        return "이탈 경계"
+    if signal_state == "BEARISH_WATCH":
+        if bearish_score >= 60.0:
+            return "반등 확인 전 보수적 접근"
+        return "신규 진입 보류"
+    return "관찰 유지"
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 # StockService  — single-symbol analysis orchestration
 # ═══════════════════════════════════════════════════════════════════════════
@@ -299,6 +363,24 @@ class ScanService:
             )
             box_upper, box_lower = compute_box_levels(daily_df) if daily_df is not None else (None, None)
 
+            rs_score = _safe_float(getattr(rs_item, "total_score", None))
+            risk_reasons = _build_risk_reasons(
+                signal_state=state,
+                bearish_score=bear,
+                breakdown_score=bd,
+                gap20=_safe_float(feature.get("gap_ma20_pct")),
+                rebound20=_safe_float(feature.get("rebound_from_20d_low_pct")),
+                pullback20=_safe_float(feature.get("pullback_from_20d_high_pct")),
+                vol_ratio=_safe_float(feature.get("vol_ratio_5_20")),
+                rs_score=rs_score,
+                fallback=reasons,
+            )
+            action_hint = _build_action_hint(
+                signal_state=state,
+                bearish_score=bear,
+                breakdown_score=bd,
+            )
+
             row = MainRowData(
                 code=item.code, name=item.name,
                 group_key=item.display_group, signal_state=state,
@@ -306,18 +388,41 @@ class ScanService:
                 pattern_score=item.pattern_score,
                 bullish_score=bull, bearish_score=bear,
                 breakdown_score=bd, signal_reasons=reasons,
+                risk_reasons=risk_reasons, action_hint=action_hint,
                 warnings=item.warnings_text,
-                rs_score=_safe_float(getattr(rs_item, "total_score", None)),
+                rs_score=rs_score,
                 similarity=_safe_float(getattr(rs_item, "similarity", None)),
                 rs_gap=_safe_float(getattr(rs_item, "rs_gap", None)),
                 is_laggard_candidate=bool(getattr(rs_item, "is_laggard_candidate", False)),
+                ma5=_safe_float(feature.get("ma5")),
+                ma20=_safe_float(feature.get("ma20")),
+                ma60=_safe_float(feature.get("ma60")),
+                ma120=_safe_float(feature.get("ma120")),
+                gap5=_safe_float(feature.get("gap_ma5_pct")),
                 gap20=_safe_float(feature.get("gap_ma20_pct")),
                 atr=_safe_float(feature.get("atr_pct")),
                 gap60=_safe_float(feature.get("gap_ma60_pct")),
+                slope5=_safe_float(feature.get("slope_ma5_pct")),
+                slope20=_safe_float(feature.get("slope_ma20_pct")),
+                slope60=_safe_float(feature.get("slope_ma60_pct")),
                 pullback20=_safe_float(feature.get("pullback_from_20d_high_pct")),
                 rebound20=_safe_float(feature.get("rebound_from_20d_low_pct")),
                 vol_ratio=_safe_float(feature.get("vol_ratio_5_20")),
-                box_upper=box_upper, box_lower=box_lower,
+                box_upper=_safe_float(feature.get("box_upper")) if feature.get("box_upper") is not None else box_upper,
+                box_lower=_safe_float(feature.get("box_lower")) if feature.get("box_lower") is not None else box_lower,
+                box_width_pct=_safe_float(feature.get("box_width_pct")),
+                breakout_proximity_pct=_safe_float(feature.get("breakout_proximity_pct")),
+                days_since_bullish_alignment=int(feature.get("days_since_bullish_alignment")) if feature.get("days_since_bullish_alignment") is not None else None,
+                days_since_ma5_cross_ma20=int(feature.get("days_since_ma5_cross_ma20")) if feature.get("days_since_ma5_cross_ma20") is not None else None,
+                days_since_ma20_cross_ma60=int(feature.get("days_since_ma20_cross_ma60")) if feature.get("days_since_ma20_cross_ma60") is not None else None,
+                days_since_ma5_cross_down_ma20=int(feature.get("days_since_ma5_cross_down_ma20")) if feature.get("days_since_ma5_cross_down_ma20") is not None else None,
+                days_since_ma20_cross_down_ma60=int(feature.get("days_since_ma20_cross_down_ma60")) if feature.get("days_since_ma20_cross_down_ma60") is not None else None,
+                days_since_price_cross_above_ma5=int(feature.get("days_since_price_cross_above_ma5")) if feature.get("days_since_price_cross_above_ma5") is not None else None,
+                days_since_price_cross_above_ma20=int(feature.get("days_since_price_cross_above_ma20")) if feature.get("days_since_price_cross_above_ma20") is not None else None,
+                days_since_price_cross_below_ma5=int(feature.get("days_since_price_cross_below_ma5")) if feature.get("days_since_price_cross_below_ma5") is not None else None,
+                days_since_price_cross_below_ma20=int(feature.get("days_since_price_cross_below_ma20")) if feature.get("days_since_price_cross_below_ma20") is not None else None,
+                recent_large_drop_pct_20d=_safe_float(feature.get("recent_large_drop_pct_20d")),
+                recent_large_drop_pct_60d=_safe_float(feature.get("recent_large_drop_pct_60d")),
             )
             scan_results[code] = row
             if state == "BULLISH_CANDIDATE":
@@ -356,6 +461,24 @@ class ScanService:
             )
             box_upper, box_lower = compute_box_levels(daily_df) if daily_df is not None else (None, None)
 
+            rs_score = _safe_float(getattr(rs_item, "total_score", None))
+            risk_reasons = _build_risk_reasons(
+                signal_state=state,
+                bearish_score=bear,
+                breakdown_score=bd,
+                gap20=_safe_float(feature.get("gap_ma20_pct")),
+                rebound20=_safe_float(feature.get("rebound_from_20d_low_pct")),
+                pullback20=_safe_float(feature.get("pullback_from_20d_high_pct")),
+                vol_ratio=_safe_float(feature.get("vol_ratio_5_20")),
+                rs_score=rs_score,
+                fallback=reasons,
+            )
+            action_hint = _build_action_hint(
+                signal_state=state,
+                bearish_score=bear,
+                breakdown_score=bd,
+            )
+
             row = MainRowData(
                 code=item.code, name=item.name,
                 group_key=item.display_group, signal_state=state,
@@ -363,18 +486,41 @@ class ScanService:
                 pattern_score=item.pattern_score,
                 bullish_score=bull, bearish_score=bear,
                 breakdown_score=bd, signal_reasons=reasons,
+                risk_reasons=risk_reasons, action_hint=action_hint,
                 warnings=item.warnings_text,
-                rs_score=_safe_float(getattr(rs_item, "total_score", None)),
+                rs_score=rs_score,
                 similarity=_safe_float(getattr(rs_item, "similarity", None)),
                 rs_gap=_safe_float(getattr(rs_item, "rs_gap", None)),
                 is_laggard_candidate=bool(getattr(rs_item, "is_laggard_candidate", False)),
+                ma5=_safe_float(feature.get("ma5")),
+                ma20=_safe_float(feature.get("ma20")),
+                ma60=_safe_float(feature.get("ma60")),
+                ma120=_safe_float(feature.get("ma120")),
+                gap5=_safe_float(feature.get("gap_ma5_pct")),
                 gap20=_safe_float(feature.get("gap_ma20_pct")),
                 atr=_safe_float(feature.get("atr_pct")),
                 gap60=_safe_float(feature.get("gap_ma60_pct")),
+                slope5=_safe_float(feature.get("slope_ma5_pct")),
+                slope20=_safe_float(feature.get("slope_ma20_pct")),
+                slope60=_safe_float(feature.get("slope_ma60_pct")),
                 pullback20=_safe_float(feature.get("pullback_from_20d_high_pct")),
                 rebound20=_safe_float(feature.get("rebound_from_20d_low_pct")),
                 vol_ratio=_safe_float(feature.get("vol_ratio_5_20")),
-                box_upper=box_upper, box_lower=box_lower,
+                box_upper=_safe_float(feature.get("box_upper")) if feature.get("box_upper") is not None else box_upper,
+                box_lower=_safe_float(feature.get("box_lower")) if feature.get("box_lower") is not None else box_lower,
+                box_width_pct=_safe_float(feature.get("box_width_pct")),
+                breakout_proximity_pct=_safe_float(feature.get("breakout_proximity_pct")),
+                days_since_bullish_alignment=int(feature.get("days_since_bullish_alignment")) if feature.get("days_since_bullish_alignment") is not None else None,
+                days_since_ma5_cross_ma20=int(feature.get("days_since_ma5_cross_ma20")) if feature.get("days_since_ma5_cross_ma20") is not None else None,
+                days_since_ma20_cross_ma60=int(feature.get("days_since_ma20_cross_ma60")) if feature.get("days_since_ma20_cross_ma60") is not None else None,
+                days_since_ma5_cross_down_ma20=int(feature.get("days_since_ma5_cross_down_ma20")) if feature.get("days_since_ma5_cross_down_ma20") is not None else None,
+                days_since_ma20_cross_down_ma60=int(feature.get("days_since_ma20_cross_down_ma60")) if feature.get("days_since_ma20_cross_down_ma60") is not None else None,
+                days_since_price_cross_above_ma5=int(feature.get("days_since_price_cross_above_ma5")) if feature.get("days_since_price_cross_above_ma5") is not None else None,
+                days_since_price_cross_above_ma20=int(feature.get("days_since_price_cross_above_ma20")) if feature.get("days_since_price_cross_above_ma20") is not None else None,
+                days_since_price_cross_below_ma5=int(feature.get("days_since_price_cross_below_ma5")) if feature.get("days_since_price_cross_below_ma5") is not None else None,
+                days_since_price_cross_below_ma20=int(feature.get("days_since_price_cross_below_ma20")) if feature.get("days_since_price_cross_below_ma20") is not None else None,
+                recent_large_drop_pct_20d=_safe_float(feature.get("recent_large_drop_pct_20d")),
+                recent_large_drop_pct_60d=_safe_float(feature.get("recent_large_drop_pct_60d")),
             )
             rows.append(row)
         rows.sort(key=lambda r: (r.bullish_score, r.pattern_score), reverse=True)
@@ -555,14 +701,33 @@ class ChartService:
 # ═══════════════════════════════════════════════════════════════════════════
 
 class RecommendationService:
+    def __init__(self, watchlist_store: WatchlistStore | None = None, user_id: str = "default") -> None:
+        self.watchlist_store = watchlist_store or WatchlistStore()
+        self.user_id = user_id
+
+    def list_watchlist_items(self) -> list[Any]:
+        return self.watchlist_store.get_watchlist(self.user_id)
+
+    def get_watchlist_code_set(self) -> set[str]:
+        return {str(item.code) for item in self.list_watchlist_items()}
+
+    def add_watchlist_item(self, code: str, name: str = "") -> bool:
+        return self.watchlist_store.add_item(self.user_id, code, name)
+
+    def remove_watchlist_item(self, code: str) -> bool:
+        return self.watchlist_store.remove_item(self.user_id, code)
+
     def build_recommendations(
         self,
         all_rows: List[MainRowData],
         weights: RecommendationWeights | None = None,
         signal_filter: str = "all",
+        watchlist_codes: set[str] | None = None,
     ) -> List[RecommendationRowData]:
         if weights is None:
             weights = WEIGHT_PRESETS["균형형"]
+        if watchlist_codes is None:
+            watchlist_codes = self.get_watchlist_code_set()
 
         results: list[RecommendationRowData] = []
         for r in all_rows:
@@ -577,7 +742,7 @@ class RecommendationService:
                 code=r.code, name=r.name, group_key=r.group_key,
                 pattern_name=r.pattern_name, pattern_score=r.pattern_score,
                 rs_score=float(r.rs_score or 0), quality_score=quality,
-                reason="",
+                reason="", is_watchlist=(r.code in watchlist_codes),
                 bullish_score=r.bullish_score, bearish_score=r.bearish_score,
                 breakdown_score=r.breakdown_score,
                 similarity=r.similarity,

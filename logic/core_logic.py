@@ -32,6 +32,7 @@ from services.models import (
     MainRowData,
     RecommendationRowData,
     RecommendationWeights,
+    ComparisonRule,
     RSGroupResult,
     RSItem,
     ScanDecision,
@@ -140,12 +141,48 @@ def _is_nan(v: float) -> bool:
     return v != v
 
 
-def compute_feature_bundle(df: pd.DataFrame) -> Dict[str, Any]:
-    """Extract all technical features from a daily DataFrame.
+def _cross_days_ago(left: List[float], right: List[float], *, direction: str, max_lookback: int = 60) -> Optional[int]:
+    n = min(len(left), len(right))
+    if n < 2:
+        return None
+    start = max(1, n - max_lookback)
+    last_match: Optional[int] = None
+    for i in range(start, n):
+        a0, b0 = left[i - 1], right[i - 1]
+        a1, b1 = left[i], right[i]
+        if any(v != v for v in (a0, b0, a1, b1)):
+            continue
+        if direction == "up" and a0 <= b0 and a1 > b1:
+            last_match = n - 1 - i
+        elif direction == "down" and a0 >= b0 and a1 < b1:
+            last_match = n - 1 - i
+    return last_match
 
-    Returns a dict with keys like ma5, ma20, slope_ma20_pct, atr_pct, etc.
-    Values may be None when the data is insufficient.
-    """
+
+def _days_since_bool_transition(values: List[bool], max_lookback: int = 120) -> Optional[int]:
+    if len(values) < 2 or not values[-1]:
+        return None
+    start = max(1, len(values) - max_lookback)
+    last_match: Optional[int] = None
+    for i in range(start, len(values)):
+        if (not values[i - 1]) and values[i]:
+            last_match = len(values) - 1 - i
+    return last_match
+
+
+def _recent_large_drop(close_arr: List[float], window: int) -> Optional[float]:
+    if len(close_arr) < window or window < 2:
+        return None
+    chunk = close_arr[-window:]
+    peak = max(chunk)
+    trough = min(chunk)
+    if peak <= 0:
+        return None
+    return round((peak - trough) / peak * 100.0, 2)
+
+
+def compute_feature_bundle(df: pd.DataFrame) -> Dict[str, Any]:
+    """Extract technical features and recent-event metrics from a daily DataFrame."""
     result: Dict[str, Any] = {}
     if df is None or len(df) < 20 or "close" not in df.columns:
         return result
@@ -158,30 +195,74 @@ def compute_feature_bundle(df: pd.DataFrame) -> Dict[str, Any]:
     def _ma(w: int) -> Optional[float]:
         return round(sum(arr[-w:]) / w, 2) if n >= w else None
 
+    def _ma_series(window: int) -> List[float]:
+        out = [float("nan")] * n
+        rolling = close_ser.rolling(window).mean().tolist()
+        for i, v in enumerate(rolling):
+            try:
+                out[i] = float(v)
+            except Exception:
+                out[i] = float("nan")
+        return out
+
     ma5, ma20, ma60, ma120 = _ma(5), _ma(20), _ma(60), _ma(120)
+    ma5_series = _ma_series(5)
+    ma20_series = _ma_series(20)
+    ma60_series = _ma_series(60)
+    ma120_series = _ma_series(120)
     result.update({"ma5": ma5, "ma20": ma20, "ma60": ma60, "ma120": ma120})
 
+    slope5 = _linreg_slope_pct(arr, 5)
     slope20 = _linreg_slope_pct(arr, 20)
     slope60 = _linreg_slope_pct(arr, 60)
     atr = _atr_pct(arr, 14)
     cur = arr[-1]
     recent_high_20 = _rolling_max(arr, 20)
     recent_low_20 = _rolling_min(arr, 20)
+    gap_ma5 = _safe_pct(cur, ma5)
     gap_ma20 = _safe_pct(cur, ma20)
     gap_ma60 = _safe_pct(cur, ma60)
     pullback = (-1.0 * _safe_pct(cur, recent_high_20)) if recent_high_20 is not None else float("nan")
     rebound = _safe_pct(cur, recent_low_20) if recent_low_20 is not None else float("nan")
     vol_ratio = _avg_volume_ratio(df, 5, 20)
 
+    box_upper, box_lower = compute_box_levels(df, 40)
+    box_width_pct = None
+    breakout_proximity_pct = None
+    if box_upper is not None and box_lower is not None and box_lower > 0:
+        box_width_pct = round((box_upper - box_lower) / box_lower * 100.0, 2)
+        breakout_proximity_pct = round((box_upper - cur) / box_upper * 100.0, 2) if box_upper > 0 else None
+
+    bullish_seq: List[bool] = []
+    for a, b, c, d in zip(ma5_series, ma20_series, ma60_series, ma120_series):
+        bullish_seq.append(not any(v != v for v in (a, b, c, d)) and a > b > c > d)
+
     result.update({
+        "slope_ma5_pct": round(slope5, 4) if not _is_nan(slope5) else None,
         "slope_ma20_pct": round(slope20, 4) if not _is_nan(slope20) else None,
         "slope_ma60_pct": round(slope60, 4) if not _is_nan(slope60) else None,
         "atr_pct": round(atr, 4) if not _is_nan(atr) else None,
+        "gap_ma5_pct": round(gap_ma5, 2) if not _is_nan(gap_ma5) else None,
         "gap_ma20_pct": round(gap_ma20, 2) if not _is_nan(gap_ma20) else None,
         "gap_ma60_pct": round(gap_ma60, 2) if not _is_nan(gap_ma60) else None,
         "pullback_from_20d_high_pct": round(pullback, 2) if not _is_nan(pullback) else None,
         "rebound_from_20d_low_pct": round(rebound, 2) if not _is_nan(rebound) else None,
         "vol_ratio_5_20": round(vol_ratio, 3) if not _is_nan(vol_ratio) else None,
+        "box_upper": box_upper,
+        "box_lower": box_lower,
+        "box_width_pct": box_width_pct,
+        "breakout_proximity_pct": breakout_proximity_pct,
+        "recent_large_drop_pct_20d": _recent_large_drop(arr, 20),
+        "recent_large_drop_pct_60d": _recent_large_drop(arr, 60),
+        "days_since_bullish_alignment": _days_since_bool_transition(bullish_seq, 120),
+        "days_since_ma5_cross_ma20": _cross_days_ago(ma5_series, ma20_series, direction="up", max_lookback=60),
+        "days_since_ma20_cross_ma60": _cross_days_ago(ma20_series, ma60_series, direction="up", max_lookback=90),
+        "days_since_ma5_cross_down_ma20": _cross_days_ago(ma5_series, ma20_series, direction="down", max_lookback=60),
+        "days_since_ma20_cross_down_ma60": _cross_days_ago(ma20_series, ma60_series, direction="down", max_lookback=90),
+        "days_since_price_cross_above_ma5": _cross_days_ago(arr, ma5_series, direction="up", max_lookback=30),
+        "days_since_price_cross_above_ma20": _cross_days_ago(arr, ma20_series, direction="up", max_lookback=45),
+        "days_since_price_cross_below_ma5": _cross_days_ago(arr, ma5_series, direction="down", max_lookback=30),
+        "days_since_price_cross_below_ma20": _cross_days_ago(arr, ma20_series, direction="down", max_lookback=45),
         "cur": cur,
     })
     return result
@@ -541,15 +622,31 @@ def compute_bullish_score(feature: Dict[str, Any], ma_status: str, pattern_score
 def compute_box_levels(
     df: pd.DataFrame, window: int = 40,
 ) -> tuple[float | None, float | None]:
-    """Return (box_upper, box_lower) based on recent window's high/low."""
-    if df is None or len(df) < window:
+    """Return a trimmed, user-meaningful box range from recent candles.
+
+    Uses quantile-trimmed high/low instead of raw extremes so that one-off spikes do not
+    create unrealistically huge boxes. If the resulting range is still too wide, the box is
+    treated as not meaningful and omitted.
+    """
+    if df is None or len(df) < max(20, window // 2):
         return None, None
     try:
-        high = pd.to_numeric(df["high"], errors="coerce").tail(window)
-        low = pd.to_numeric(df["low"], errors="coerce").tail(window)
-        upper = float(high.max())
-        lower = float(low.min())
-        if pd.isna(upper) or pd.isna(lower) or lower <= 0:
+        high = pd.to_numeric(df["high"], errors="coerce").dropna().tail(window)
+        low = pd.to_numeric(df["low"], errors="coerce").dropna().tail(window)
+        close = pd.to_numeric(df["close"], errors="coerce").dropna().tail(window)
+        if len(high) < max(20, window // 2) or len(low) < max(20, window // 2):
+            return None, None
+
+        upper = float(high.quantile(0.82))
+        lower = float(low.quantile(0.18))
+        if pd.isna(upper) or pd.isna(lower) or lower <= 0 or upper <= lower:
+            return None, None
+
+        width_pct = (upper - lower) / lower * 100.0
+        closes_in_band = ((close >= lower) & (close <= upper)).sum()
+        if width_pct < 4.0 or width_pct > 35.0:
+            return None, None
+        if closes_in_band < max(6, int(len(close) * 0.30)):
             return None, None
         return round(upper, 2), round(lower, 2)
     except Exception:
@@ -652,7 +749,7 @@ def build_signal_reasons(
         if pattern_name not in ("NONE", "WEAK_MIXED", "EXTENDED"):
             reasons.append(f"패턴 {pattern_name}")
         if rs_score is not None and rs_score >= 40:
-            reasons.append(f"RS {rs_score:.0f}")
+            reasons.append(f"RS 점수 {rs_score:.0f}")
     elif signal_state == "BEARISH_WATCH":
         reasons.append(f"하락주의 (bearish {bearish_score:.0f})")
         s20 = _safe_float(feature.get("slope_ma20_pct"))
@@ -740,7 +837,7 @@ def compute_total_score(
 def build_reason(row: RecommendationRowData) -> str:
     parts: list[str] = [f"{row.signal_state}", row.pattern_name]
     if row.rs_score:
-        parts.append(f"RS {row.rs_score:.0f}")
+        parts.append(f"RS 점수 {row.rs_score:.0f}")
     if row.gap20 is not None:
         parts.append(f"gap20 {row.gap20:.1f}")
     if row.atr is not None:
@@ -754,11 +851,181 @@ def build_reason(row: RecommendationRowData) -> str:
     return " / ".join(parts)
 
 
+_FIELD_ALIASES: dict[str, str] = {
+    "현재가": "close",
+    "close": "close",
+    "MA5": "ma5",
+    "MA20": "ma20",
+    "MA60": "ma60",
+    "MA120": "ma120",
+    "5일선": "ma5",
+    "20일선": "ma20",
+    "60일선": "ma60",
+    "120일선": "ma120",
+    "5일선 이격": "gap5",
+    "20일선 이격": "gap20",
+    "60일선 이격": "gap60",
+    "5일선 기울기": "slope5",
+    "20일선 기울기": "slope20",
+    "60일선 기울기": "slope60",
+    "거래량 비율": "vol_ratio",
+    "리더 유사도": "similarity",
+    "박스폭": "box_width_pct",
+    "박스 상단까지 거리": "breakout_proximity_pct",
+    "최근 20일 최대 하락폭": "recent_large_drop_pct_20d",
+    "최근 60일 최대 하락폭": "recent_large_drop_pct_60d",
+    "gap5": "gap5",
+    "gap20": "gap20",
+    "gap60": "gap60",
+    "slope5": "slope5",
+    "slope20": "slope20",
+    "slope60": "slope60",
+    "vol_ratio": "vol_ratio",
+    "similarity": "similarity",
+    "box_width_pct": "box_width_pct",
+    "breakout_proximity_pct": "breakout_proximity_pct",
+    "recent_large_drop_pct_20d": "recent_large_drop_pct_20d",
+    "recent_large_drop_pct_60d": "recent_large_drop_pct_60d",
+}
+
+_EVENT_ALIAS_MAP: dict[tuple[str, str, str], str] = {
+    ("MA5", "MA20", "cross_up"): "days_since_ma5_cross_ma20",
+    ("MA20", "MA60", "cross_up"): "days_since_ma20_cross_ma60",
+    ("현재가", "MA5", "cross_up"): "days_since_price_cross_above_ma5",
+    ("현재가", "MA20", "cross_up"): "days_since_price_cross_above_ma20",
+    ("MA5", "MA20", "cross_down"): "days_since_ma5_cross_down_ma20",
+    ("MA20", "MA60", "cross_down"): "days_since_ma20_cross_down_ma60",
+    ("현재가", "MA5", "cross_down"): "days_since_price_cross_below_ma5",
+    ("현재가", "MA20", "cross_down"): "days_since_price_cross_below_ma20",
+}
+
+
+_RELATION_EVENT_ATTRS: dict[tuple[str, str, str], str] = {
+    ("MA5", "MA20", ">"): "days_since_ma5_cross_ma20",
+    ("MA5", "MA20", ">="): "days_since_ma5_cross_ma20",
+    ("MA20", "MA5", "<"): "days_since_ma5_cross_ma20",
+    ("MA20", "MA5", "<="): "days_since_ma5_cross_ma20",
+    ("MA20", "MA60", ">"): "days_since_ma20_cross_ma60",
+    ("MA20", "MA60", ">="): "days_since_ma20_cross_ma60",
+    ("MA60", "MA20", "<"): "days_since_ma20_cross_ma60",
+    ("MA60", "MA20", "<="): "days_since_ma20_cross_ma60",
+    ("현재가", "MA5", ">"): "days_since_price_cross_above_ma5",
+    ("현재가", "MA5", ">="): "days_since_price_cross_above_ma5",
+    ("MA5", "현재가", "<"): "days_since_price_cross_above_ma5",
+    ("MA5", "현재가", "<="): "days_since_price_cross_above_ma5",
+    ("현재가", "MA20", ">"): "days_since_price_cross_above_ma20",
+    ("현재가", "MA20", ">="): "days_since_price_cross_above_ma20",
+    ("MA20", "현재가", "<"): "days_since_price_cross_above_ma20",
+    ("MA20", "현재가", "<="): "days_since_price_cross_above_ma20",
+    ("MA5", "MA20", "<"): "days_since_ma5_cross_down_ma20",
+    ("MA5", "MA20", "<="): "days_since_ma5_cross_down_ma20",
+    ("MA20", "MA5", ">"): "days_since_ma5_cross_down_ma20",
+    ("MA20", "MA5", ">="): "days_since_ma5_cross_down_ma20",
+    ("MA20", "MA60", "<"): "days_since_ma20_cross_down_ma60",
+    ("MA20", "MA60", "<="): "days_since_ma20_cross_down_ma60",
+    ("MA60", "MA20", ">"): "days_since_ma20_cross_down_ma60",
+    ("MA60", "MA20", ">="): "days_since_ma20_cross_down_ma60",
+    ("현재가", "MA5", "<"): "days_since_price_cross_below_ma5",
+    ("현재가", "MA5", "<="): "days_since_price_cross_below_ma5",
+    ("MA5", "현재가", ">"): "days_since_price_cross_below_ma5",
+    ("MA5", "현재가", ">="): "days_since_price_cross_below_ma5",
+    ("현재가", "MA20", "<"): "days_since_price_cross_below_ma20",
+    ("현재가", "MA20", "<="): "days_since_price_cross_below_ma20",
+    ("MA20", "현재가", ">"): "days_since_price_cross_below_ma20",
+    ("MA20", "현재가", ">="): "days_since_price_cross_below_ma20",
+}
+
+
+def _resolve_row_value(row: MainRowData, field_name: str) -> Optional[float]:
+    key = _FIELD_ALIASES.get(str(field_name), str(field_name))
+    if key == "close":
+        if row.ma20 is not None and row.gap20 is not None:
+            try:
+                return float(row.ma20) * (1.0 + float(row.gap20) / 100.0)
+            except Exception:
+                return None
+        return None
+    return _safe_float(getattr(row, key, None))
+
+
+def _match_recent_event(row: MainRowData, event_name: str | None) -> bool:
+    if not event_name:
+        return True
+    mapping = {
+        "정배열 최근 5일": lambda r: r.days_since_bullish_alignment is not None and r.days_since_bullish_alignment <= 5,
+        "정배열 최근 10일": lambda r: r.days_since_bullish_alignment is not None and r.days_since_bullish_alignment <= 10,
+        "5일선 상향돌파 최근 5일": lambda r: r.days_since_ma5_cross_ma20 is not None and r.days_since_ma5_cross_ma20 <= 5,
+        "5일선 상향돌파 최근 10일": lambda r: r.days_since_ma5_cross_ma20 is not None and r.days_since_ma5_cross_ma20 <= 10,
+    }
+    fn = mapping.get(event_name)
+    return True if fn is None else bool(fn(row))
+
+
+def _match_drop_recovery_event(row: MainRowData, event_name: str | None) -> bool:
+    if not event_name:
+        return True
+    mapping = {
+        "최근 큰하락 후 반등": lambda r: (r.recent_large_drop_pct_20d or 0) >= 12.0 and (r.rebound20 or 0) >= 5.0,
+        "최근 큰하락 후 정배열": lambda r: (r.recent_large_drop_pct_60d or 0) >= 18.0 and r.ma_status == "BULLISH",
+        "박스 상단 근접": lambda r: (r.breakout_proximity_pct is not None) and r.breakout_proximity_pct <= 3.0,
+    }
+    fn = mapping.get(event_name)
+    return True if fn is None else bool(fn(row))
+
+
+def _evaluate_comparison_rule(row: MainRowData, rule: ComparisonRule) -> bool:
+    if not rule.enabled or not rule.left or not rule.operator:
+        return True
+    op = rule.operator
+    left_name = str(rule.left)
+    right_name = str(rule.right)
+    if op in {"cross_up", "cross_down"}:
+        event_attr = _EVENT_ALIAS_MAP.get((left_name, right_name, op))
+        if not event_attr:
+            return False
+        days = getattr(row, event_attr, None)
+        if days is None:
+            return False
+        if rule.within_days is not None and rule.within_days > 0:
+            return days <= rule.within_days
+        return True
+
+    left_val = _resolve_row_value(row, left_name)
+    if left_val is None:
+        return False
+    right_val = _safe_float(rule.value) if rule.right_mode == "value" else _resolve_row_value(row, right_name)
+    if right_val is None:
+        return False
+    if op == ">":
+        matched = left_val > right_val
+    elif op == ">=":
+        matched = left_val >= right_val
+    elif op == "<":
+        matched = left_val < right_val
+    elif op == "<=":
+        matched = left_val <= right_val
+    else:
+        return False
+
+    if not matched:
+        return False
+    if rule.within_days is not None and rule.within_days > 0 and rule.right_mode == "field":
+        event_attr = _RELATION_EVENT_ATTRS.get((left_name, right_name, op))
+        if event_attr:
+            days = getattr(row, event_attr, None)
+            if days is None:
+                return False
+            return days <= rule.within_days
+    return True
+
+
 def apply_main_filter(rows: List[MainRowData], criteria: FilterCriteria) -> List[MainRowData]:
     """FilterCriteria에 맞는 MainRowData만 반환."""
     result: list[MainRowData] = []
     for r in rows:
         if criteria.patterns and r.pattern_name not in criteria.patterns:
+            continue
+        if criteria.ma_states and r.ma_status not in criteria.ma_states:
             continue
         if r.pattern_score < criteria.min_pattern_score:
             continue
@@ -789,6 +1056,12 @@ def apply_main_filter(rows: List[MainRowData], criteria: FilterCriteria) -> List
         if criteria.vol_ratio_min is not None and (r.vol_ratio is None or r.vol_ratio < criteria.vol_ratio_min):
             continue
         if criteria.vol_ratio_max is not None and (r.vol_ratio is None or r.vol_ratio > criteria.vol_ratio_max):
+            continue
+        if not _match_recent_event(r, criteria.recent_ma_event):
+            continue
+        if not _match_drop_recovery_event(r, criteria.recent_drop_recovery_event):
+            continue
+        if any(not _evaluate_comparison_rule(r, rule) for rule in (criteria.comparison_rules or [])):
             continue
         result.append(r)
     return result
@@ -1218,7 +1491,13 @@ FILTER_PRESETS: Dict[str, FilterCriteria] = {
         patterns=["TIGHT_BASE"], pullback20_min=3.0, pullback20_max=12.0, atr_max=1.8,
     ),
     "돌파대기형": FilterCriteria(
-        patterns=["BREAKOUT_READY"], min_pattern_score=50, vol_ratio_min=0.9,
+        patterns=["BREAKOUT_READY"], min_pattern_score=50, vol_ratio_min=0.9, recent_drop_recovery_event="박스 상단 근접",
+    ),
+    "막정배열형": FilterCriteria(
+        ma_states=["BULLISH"], recent_ma_event="정배열 최근 10일",
+    ),
+    "큰하락후회복형": FilterCriteria(
+        recent_drop_recovery_event="최근 큰하락 후 반등", rebound20_min=5.0,
     ),
     "후발강세형": FilterCriteria(
         min_rs_score=40.0, min_similarity=0.5,

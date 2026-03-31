@@ -73,6 +73,8 @@ class MainWindow(QMainWindow):
 
         self.recommend_page.row_selected = self.handle_select_code
         self.recommend_page.refresh_requested = self._refresh_recommendations
+        self.recommend_page.watchlist_add_requested = self._add_to_watchlist
+        self.recommend_page.watchlist_remove_requested = self._remove_from_watchlist
 
         self.scan_service.on_log = self.main_page.append_log
         self.scan_service.on_progress = self.main_page.update_progress
@@ -205,12 +207,33 @@ class MainWindow(QMainWindow):
             return
         weights = self.recommend_page.get_weights()
         signal_filter = self.recommend_page.get_signal_filter()
+        watchlist_codes = self.recommend_service.get_watchlist_code_set()
         recs = self.recommend_service.build_recommendations(
-            self.all_main_rows, weights=weights, signal_filter=signal_filter,
+            self.all_main_rows, weights=weights, signal_filter=signal_filter, watchlist_codes=watchlist_codes,
         )
         self.recommend_page.set_results(recs)
+        self.recommend_page.set_watchlist_items(self.recommend_service.list_watchlist_items())
         # JSON snapshot 저장
         self._save_snapshot(recs, weights)
+
+
+    def _add_to_watchlist(self, code: str, name: str) -> None:
+        try:
+            ok = self.recommend_service.add_watchlist_item(code, name)
+            self.recommend_page.set_watchlist_items(self.recommend_service.list_watchlist_items())
+            self._refresh_recommendations()
+            self.main_page.append_log(("관심종목 추가" if ok else "이미 관심종목에 있음") + f": {code} {name}")
+        except Exception as exc:
+            self.main_page.append_log(f"관심종목 추가 실패: {code} / {exc}")
+
+    def _remove_from_watchlist(self, code: str) -> None:
+        try:
+            ok = self.recommend_service.remove_watchlist_item(code)
+            self.recommend_page.set_watchlist_items(self.recommend_service.list_watchlist_items())
+            self._refresh_recommendations()
+            self.main_page.append_log(("관심종목 삭제" if ok else "관심종목에 없음") + f": {code}")
+        except Exception as exc:
+            self.main_page.append_log(f"관심종목 삭제 실패: {code} / {exc}")
 
     def _save_snapshot(
         self,

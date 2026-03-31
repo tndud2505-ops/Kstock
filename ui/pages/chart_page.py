@@ -20,6 +20,17 @@ from PyQt5.QtCore import Qt
 from renderers.chart_renderer import ChartRenderer
 from services.models import ChartPayload
 
+_PATTERN_LABELS = {
+    "EARLY_TURN": "초기 반전",
+    "TIGHT_BASE": "눌림 베이스",
+    "BREAKOUT_READY": "돌파 직전",
+    "UP_CHANNEL": "상승 채널",
+    "EXTENDED": "과열",
+    "WEAK_MIXED": "애매한 흐름",
+    "NONE": "패턴 없음",
+}
+_MA_LABELS = {"BULLISH": "정배열", "MIXED": "혼합", "INSUFFICIENT": "데이터 부족", "ERROR": "계산 오류"}
+
 
 class ChartPage(QWidget):
     def __init__(self) -> None:
@@ -187,17 +198,30 @@ class ChartPage(QWidget):
             ("ma_status", "MA 상태"),
             ("pattern_name", "패턴"),
             ("pattern_score", "패턴점수"),
+            ("gap_ma5_pct", "5일선 이격"),
             ("gap_ma20_pct", "20일선 이격"),
+            ("gap_ma60_pct", "60일선 이격"),
+            ("slope_ma5_pct", "5일선 기울기"),
             ("slope_ma20_pct", "20일선 기울기"),
             ("slope_ma60_pct", "60일선 기울기"),
             ("atr_pct", "ATR"),
+            ("box_width_pct", "박스폭"),
+            ("breakout_proximity_pct", "상단거리"),
+            ("days_since_bullish_alignment", "정배열 전환후"),
+            ("days_since_ma5_cross_ma20", "MA5>MA20 전환후"),
         ]
         for key, label in key_order:
             value = info.get(key)
             if value is None:
                 continue
+            if key == "ma_status":
+                lines.append(f"{label}: {_MA_LABELS.get(str(value), str(value))}")
+                continue
+            if key == "pattern_name":
+                lines.append(f"{label}: {_PATTERN_LABELS.get(str(value), str(value))}")
+                continue
             if isinstance(value, float):
-                suffix = "%" if "pct" in key or key == "atr_pct" else ""
+                suffix = "%" if ("pct" in key or key == "atr_pct") else ("일" if key.startswith("days_since_") else "")
                 lines.append(f"{label}: {value:.2f}{suffix}")
             else:
                 lines.append(f"{label}: {value}")

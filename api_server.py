@@ -30,8 +30,9 @@ import pandas as pd
 # ── FastAPI import ────────────────────────────────────────────────────────
 try:
     from fastapi import FastAPI, Query
-    from fastapi.responses import JSONResponse
+    from fastapi.responses import FileResponse, JSONResponse
     from fastapi.middleware.cors import CORSMiddleware
+    from fastapi.staticfiles import StaticFiles
     from pydantic import BaseModel
 except ImportError as exc:
     raise SystemExit(
@@ -59,6 +60,10 @@ from storage.watchlist_store import WatchlistStore
 # ── 상수 ────────────────────────────────────────────────────────────────
 _KST = timezone(timedelta(hours=9))
 _WATCHLIST_PATH = Path("cache/watchlist.json")
+# 웹 루트 결정: KIWOM에 index.html이 있으면 사용, 아니면 KIWOMWEB 사용
+_WEB_ROOT_CHECK = _ROOT / "index.html"
+_WEB_ROOT = _ROOT if _WEB_ROOT_CHECK.exists() else _ROOT.parent / "KIWOMWEB"
+_INDEX_HTML = _WEB_ROOT / "index.html"
 
 # watchlist 인스턴스 (프로세스 공유)
 _watchlist_store = WatchlistStore(_WATCHLIST_PATH)
@@ -80,6 +85,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# ── 정적 파일 라우트 핸들러로 서빙 (GET /css/, /js/) ──────────────────────────
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -173,9 +180,111 @@ def _row_to_reason_list(row: Any) -> list[str]:
     return chunks
 
 
+def _raw_float(v: Any) -> float | None:
+    if v is None:
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    if math.isnan(f) or math.isinf(f):
+        return None
+    return f
+
+
+def _limit_unique(items: list[str], limit: int = 4) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        text = (item or "").strip()
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        out.append(text)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _build_risk_reasons(data: dict[str, Any]) -> list[str]:
+    state = str(data.get("signal_state") or "")
+    bearish_score = _raw_float(data.get("bearish_score")) or 0.0
+    breakdown_score = _raw_float(data.get("breakdown_score")) or 0.0
+    gap20 = _raw_float(data.get("gap20"))
+    rebound20 = _raw_float(data.get("rebound20"))
+    pullback20 = _raw_float(data.get("pullback20"))
+    vol_ratio = _raw_float(data.get("vol_ratio"))
+    rs_score = _raw_float(data.get("rs_score"))
+
+    reasons: list[str] = []
+
+    if state == "BREAKDOWN":
+        reasons.extend(["지지선 이탈 경계", "구조 훼손 진행"])
+        if gap20 is not None and gap20 < 0:
+            reasons.append("20일선 하방 이격 확대")
+        if rebound20 is None or rebound20 <= 0:
+            reasons.append("반등 실패 후 재하락 가능성")
+        elif rebound20 < 2.0:
+            reasons.append("반등 탄력 부족")
+    elif state == "BEARISH_WATCH":
+        reasons.append("약세 전환 주의")
+        if gap20 is not None and gap20 < 0:
+            reasons.append("20일선 하방 이격 확대")
+        if rs_score is not None and rs_score < 40.0:
+            reasons.append("RS 약화")
+        if pullback20 is not None and pullback20 >= 10.0:
+            reasons.append("낙폭 확대 구간")
+        if rebound20 is not None and rebound20 < 2.0:
+            reasons.append("반등 탄력 부족")
+        if vol_ratio is not None and vol_ratio >= 1.5 and bearish_score >= 40.0:
+            reasons.append("거래량 동반 변동성 확대")
+
+    if breakdown_score >= bearish_score and state in {"BREAKDOWN", "BEARISH_WATCH"}:
+        reasons = [r for r in reasons if r != "약세 전환 주의"] + (["구조 훼손 진행"] if state == "BREAKDOWN" else [])
+    elif bearish_score > breakdown_score and state == "BREAKDOWN":
+        reasons.insert(0, "약세 전환 심화")
+
+    fallback_reasons = data.get("signal_reasons") or []
+    if not fallback_reasons:
+        raw_reason = str(data.get("reason") or "").strip()
+        if raw_reason:
+            fallback_reasons = [chunk.strip() for chunk in raw_reason.split("/") if chunk.strip()]
+    reasons.extend(fallback_reasons)
+
+    trimmed = _limit_unique(reasons, limit=4)
+    return trimmed[:4] if len(trimmed) >= 2 else _limit_unique(trimmed + ["관찰 필요", "추가 확인 필요"], limit=2)
+
+
+def _build_action_hint(data: dict[str, Any]) -> str:
+    state = str(data.get("signal_state") or "")
+    bearish_score = _raw_float(data.get("bearish_score")) or 0.0
+    breakdown_score = _raw_float(data.get("breakdown_score")) or 0.0
+
+    if state == "BREAKDOWN":
+        if breakdown_score >= 60.0:
+            return "비중 축소 검토"
+        return "이탈 경계"
+    if state == "BEARISH_WATCH":
+        if bearish_score >= 60.0:
+            return "반등 확인 전 보수적 접근"
+        return "신규 진입 보류"
+    return "관찰 유지"
+
+
+def _watchlist_signal_sort_key(item: dict[str, Any]) -> tuple[int, float, float, str]:
+    state = item.get("signal_state")
+    if item.get("in_snapshot") is False:
+        return (3, 0.0, 0.0, item.get("code", ""))
+    if state == "BREAKDOWN":
+        return (0, -(_raw_float(item.get("breakdown_score")) or 0.0), -(_raw_float(item.get("bearish_score")) or 0.0), item.get("code", ""))
+    if state == "BEARISH_WATCH":
+        return (1, -(_raw_float(item.get("bearish_score")) or 0.0), -(_raw_float(item.get("breakdown_score")) or 0.0), item.get("code", ""))
+    return (2, -(_raw_float(item.get("bearish_score")) or 0.0), -(_raw_float(item.get("breakdown_score")) or 0.0), item.get("code", ""))
+
+
 def _row_to_dict(row) -> dict:
     """RecommendationRowData dataclass → plain dict (JSON 안전)."""
-    return {
+    data = {
         "rank": row.rank,
         "code": row.code,
         "name": row.name,
@@ -202,6 +311,9 @@ def _row_to_dict(row) -> dict:
         "signal_reasons": _row_to_reason_list(row),
         "scanned_at": getattr(row, "scanned_at", None),
     }
+    data["risk_reasons"] = _build_risk_reasons(data)
+    data["action_hint"] = _build_action_hint(data)
+    return data
 
 
 def _ok(data: Any, total: int | None = None) -> dict:
@@ -455,25 +567,35 @@ def get_watchlist_signals(user_id: str):
         row = snap_map.get(it.code)
         entry: dict = {"code": it.code, "name": it.name, "added_at": it.added_at}
         if row:
+            row_data = _row_to_dict(row)
             entry.update({
-                "signal_state": row.signal_state,
-                "bullish_score": _safe(row.bullish_score),
-                "bearish_score": _safe(row.bearish_score),
-                "breakdown_score": _safe(row.breakdown_score),
-                "total_score": _safe(row.total_score),
-                "pattern_name": row.pattern_name,
-                "pattern": row.pattern_name,  # 하위호환성 alias
-                "rs_score": _safe(row.rs_score),
+                "signal_state": row_data.get("signal_state"),
+                "bullish_score": row_data.get("bullish_score"),
+                "bearish_score": row_data.get("bearish_score"),
+                "breakdown_score": row_data.get("breakdown_score"),
+                "total_score": row_data.get("total_score"),
+                "pattern_name": row_data.get("pattern_name"),
+                "pattern": row_data.get("pattern"),
+                "rs_score": row_data.get("rs_score"),
+                "risk_reasons": row_data.get("risk_reasons", []),
+                "action_hint": row_data.get("action_hint"),
+                "last_risk_summary": (row_data.get("risk_reasons") or [""])[0],
                 "in_snapshot": True,
                 "last_event_summary": "",  # placeholder
             })
         else:
             entry.update({
                 "signal_state": None,
+                "bearish_score": None,
+                "breakdown_score": None,
+                "risk_reasons": [],
+                "action_hint": "관찰 유지",
+                "last_risk_summary": "",
                 "in_snapshot": False,
                 "note": "최신 스냅샷에 포함되지 않은 종목",
             })
         result.append(entry)
+    result.sort(key=_watchlist_signal_sort_key)
     scanned_at = snap.scanned_at if snap else None
     return _ok({"user_id": user_id, "scanned_at": scanned_at, "items": result, "total": len(result)})
 
@@ -545,8 +667,35 @@ def meta_filters():
 
 @app.get("/", include_in_schema=False)
 def root():
+    if _INDEX_HTML.is_file():
+        return FileResponse(str(_INDEX_HTML))
     return {"service": "Kiwoom Screener API", "version": "2.0.0",
             "docs": "/docs", "status": "ok"}
+
+
+@app.get("/index.html", include_in_schema=False)
+def index_html():
+    if _INDEX_HTML.is_file():
+        return FileResponse(str(_INDEX_HTML))
+    raise _err(404, "FRONTEND_NOT_FOUND", "index.html 파일을 찾을 수 없습니다.")
+
+
+@app.get("/css/{filename}", include_in_schema=False)
+def serve_css(filename: str):
+    """정적 CSS 파일 서빙"""
+    file_path = _WEB_ROOT / "css" / filename
+    if file_path.exists() and file_path.is_file():
+        return FileResponse(str(file_path), media_type="text/css")
+    raise _err(404, "CSS_NOT_FOUND", f"{filename}을 찾을 수 없습니다.")
+
+
+@app.get("/js/{filename}", include_in_schema=False)
+def serve_js(filename: str):
+    """정적 JS 파일 서빙"""
+    file_path = _WEB_ROOT / "js" / filename
+    if file_path.exists() and file_path.is_file():
+        return FileResponse(str(file_path), media_type="text/javascript")
+    raise _err(404, "JS_NOT_FOUND", f"{filename}을 찾을 수 없습니다.")
 
 
 @app.get("/health", summary="헬스체크")
@@ -559,6 +708,28 @@ def health():
         "snapshot_at": snap.scanned_at if snap else None,
         "server_time": datetime.now(_KST).isoformat(timespec="seconds"),
     }
+
+
+@app.get("/_debug", include_in_schema=False)
+def debug():
+    """경로 디버깅"""
+    return {
+        "_ROOT": str(_ROOT),
+        "_WEB_ROOT": str(_WEB_ROOT),
+        "_INDEX_HTML": str(_INDEX_HTML),
+        "_INDEX_HTML.exists()": _INDEX_HTML.exists(),
+        "CSS exists": (_WEB_ROOT / "css").exists(),
+        "JS exists": (_WEB_ROOT / "js").exists(),
+        "main.css exists": (_WEB_ROOT / "css" / "main.css").exists(),
+        "api.js exists": (_WEB_ROOT / "js" / "api.js").exists(),
+    }
+
+
+if (_WEB_ROOT / "css").is_dir():
+    app.mount("/css", StaticFiles(directory=_WEB_ROOT / "css"), name="css")
+
+if (_WEB_ROOT / "js").is_dir():
+    app.mount("/js", StaticFiles(directory=_WEB_ROOT / "js"), name="js")
 
 
 # ════════════════════════════════════════════════════════════════════════════
