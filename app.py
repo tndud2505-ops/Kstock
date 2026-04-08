@@ -26,7 +26,7 @@ if struct.calcsize("P") * 8 != 32:
     print("=" * 70)
     sys.exit(1)
 
-print(f"✓ Python {struct.calcsize('P')*8}-bit 환경 확인")
+print(f"[OK] Python {struct.calcsize('P')*8}-bit 환경 확인")
 
 # pykiwoom 내부 TR 스펝 로그 억제
 import logging as _logging

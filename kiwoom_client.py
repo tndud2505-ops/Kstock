@@ -6,7 +6,7 @@ import time
 import struct
 import sys
 import shutil
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional, Sequence
 
@@ -165,23 +165,51 @@ class KiwoomClient:
         except Exception:
             return False
 
+    _KST = timezone(timedelta(hours=9))
+
+    def _is_cache_fresh(self, cache_path: Path) -> bool:
+        """캐시 파일이 오늘(KST 기준) 생성된 경우에만 유효."""
+        try:
+            mtime = cache_path.stat().st_mtime
+            cached_date = datetime.fromtimestamp(mtime, tz=self._KST).date()
+            today = datetime.now(self._KST).date()
+            return cached_date >= today
+        except Exception:
+            return False
+
+    def clear_daily_cache(self) -> int:
+        """cache/daily/*.pkl 파일을 모두 삭제한다. 삭제된 파일 수를 반환."""
+        count = 0
+        for pkl in self._daily_cache_dir.glob("*.pkl"):
+            try:
+                pkl.unlink(missing_ok=True)
+                count += 1
+            except Exception as exc:
+                append_jsonl_debug("kiwoom_client", "cache_delete_failed", {"path": str(pkl), "error": str(exc)})
+        append_jsonl_debug("kiwoom_client", "daily_cache_cleared", {"deleted": count})
+        return count
+
     def get_daily(self, code: str, end_yyyymmdd: str):
         cache_path = self._daily_cache_dir / f"{code}.pkl"
         if cache_path.exists():
-            try:
-                with cache_path.open("rb") as f:
-                    obj = pickle.load(f)
-                if self._validate_daily_df(obj):
-                    append_jsonl_debug("kiwoom_client", "daily_cache_hit", {"code": code})
-                    return obj
+            if not self._is_cache_fresh(cache_path):
                 cache_path.unlink(missing_ok=True)
-                append_jsonl_debug("kiwoom_client", "daily_cache_invalid", {"code": code, "path": str(cache_path)})
-            except Exception as exc:
-                append_jsonl_debug("kiwoom_client", "daily_cache_read_failed", {"code": code, "error": str(exc)})
+                append_jsonl_debug("kiwoom_client", "daily_cache_expired", {"code": code})
+            else:
                 try:
+                    with cache_path.open("rb") as f:
+                        obj = pickle.load(f)
+                    if self._validate_daily_df(obj):
+                        append_jsonl_debug("kiwoom_client", "daily_cache_hit", {"code": code})
+                        return obj
                     cache_path.unlink(missing_ok=True)
-                except Exception:
-                    pass
+                    append_jsonl_debug("kiwoom_client", "daily_cache_invalid", {"code": code, "path": str(cache_path)})
+                except Exception as exc:
+                    append_jsonl_debug("kiwoom_client", "daily_cache_read_failed", {"code": code, "error": str(exc)})
+                    try:
+                        cache_path.unlink(missing_ok=True)
+                    except Exception:
+                        pass
         self.ensure_login()
         self._throttle()
         df = self._api().block_request(

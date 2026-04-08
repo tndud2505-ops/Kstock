@@ -1,0 +1,92 @@
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+import pandas as pd
+
+from domains.scan.domain.analysis_logic import analyze_collected
+from domains.scan.infra.market_data_collector import MarketDataCollector
+from shared.analysis.price_features import _pct_gap, compute_foreign_avg_prices
+from shared.models import AnalysisResult, CollectedSymbolData
+
+
+def _resolve_reference_price(daily_df: pd.DataFrame, current_price: int | None) -> float | None:
+    if current_price is not None:
+        try:
+            return float(current_price)
+        except Exception:
+            pass
+    if daily_df is None or len(daily_df) == 0 or "close" not in daily_df.columns:
+        return None
+    try:
+        close_ser = pd.to_numeric(daily_df["close"], errors="coerce").dropna()
+        return float(close_ser.iloc[-1]) if not close_ser.empty else None
+    except Exception:
+        return None
+
+
+class StockService:
+    def __init__(self, client: Any, collector: MarketDataCollector | None = None):
+        self.client = client
+        self.collector = collector or MarketDataCollector(client)
+
+    def _attach_foreign_metrics(
+        self,
+        ar: AnalysisResult,
+        collected: CollectedSymbolData,
+        *,
+        current_price: int | None,
+        today: str,
+    ) -> AnalysisResult:
+        fa5 = fa20 = fa40 = fg5 = fg20 = fg40 = None
+        fsrc = None
+        try:
+            if collected.ok and hasattr(self.client, "get_foreign_avg_prices"):
+                avg_map = self.client.get_foreign_avg_prices(collected.code, end_yyyymmdd=today, windows=(5, 20, 40))
+                ref_price = _resolve_reference_price(collected.daily_df, current_price)
+                fa5, fa20, fa40 = avg_map.get("5"), avg_map.get("20"), avg_map.get("40")
+                fg5 = _pct_gap(ref_price, fa5)
+                fg20 = _pct_gap(ref_price, fa20)
+                fg40 = _pct_gap(ref_price, fa40)
+                if hasattr(self.client, "get_foreign_avg_price_source"):
+                    fsrc = self.client.get_foreign_avg_price_source(collected.code, end_yyyymmdd=today, count=200)
+            elif collected.ok and hasattr(self.client, "get_foreign_avg_price_source"):
+                fsrc = self.client.get_foreign_avg_price_source(collected.code, end_yyyymmdd=today, count=200)
+                fa5, fa20, fa40, fg5, fg20, fg40 = compute_foreign_avg_prices(fsrc, collected.daily_df)
+
+            if collected.ok:
+                ar.feature_dict["foreign_avg"] = {"5": fa5, "20": fa20, "40": fa40}
+                ar.feature_dict["foreign_gap_pct"] = {"5": fg5, "20": fg20, "40": fg40}
+        except Exception as exc:
+            ar.warnings.append(f"foreign_analysis_failed:{exc}")
+            ar.feature_dict.setdefault("foreign_avg", {"5": None, "20": None, "40": None})
+            ar.feature_dict.setdefault("foreign_gap_pct", {"5": None, "20": None, "40": None})
+
+        ar.foreign_avg_5, ar.foreign_avg_20, ar.foreign_avg_40 = fa5, fa20, fa40
+        ar.foreign_gap_5, ar.foreign_gap_20, ar.foreign_gap_40 = fg5, fg20, fg40
+        ar.foreign_source_df = fsrc
+        return ar
+
+    def analyze_cached(self, collected: CollectedSymbolData, *, intraday: bool = False) -> AnalysisResult:
+        today = datetime.now().strftime("%Y%m%d")
+        current_price: int | None = None
+        if intraday and hasattr(self.client, "get_current_price"):
+            try:
+                current_price = self.client.get_current_price(collected.code)
+            except Exception:
+                current_price = None
+        ar = analyze_collected(collected, current_price=current_price)
+        return self._attach_foreign_metrics(ar, collected, current_price=current_price, today=today)
+
+    def analyze_code(self, code: str, *, intraday: bool = False) -> AnalysisResult:
+        today = datetime.now().strftime("%Y%m%d")
+        collected = self.collector.collect_daily(code, end_yyyymmdd=today)
+        current_price: int | None = None
+        if intraday and hasattr(self.client, "get_current_price"):
+            try:
+                current_price = self.client.get_current_price(code)
+            except Exception:
+                current_price = None
+        ar = analyze_collected(collected, current_price=current_price)
+        return self._attach_foreign_metrics(ar, collected, current_price=current_price, today=today)

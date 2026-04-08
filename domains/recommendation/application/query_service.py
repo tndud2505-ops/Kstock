@@ -1,0 +1,105 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from domains.recommendation.domain.scoring_logic import compute_total_score
+from shared.config.presets import WEIGHT_PRESETS
+from shared.models import RecommendationRowData
+from storage.snapshot_store import DEFAULT_SNAPSHOT_PATH, load_snapshot_json
+
+
+def get_top_recommendations(
+    n: int = 10,
+    *,
+    signal_filter: str = "all",
+    preset: str | None = None,
+    path: str | Path = DEFAULT_SNAPSHOT_PATH,
+) -> list[RecommendationRowData]:
+    snap = load_snapshot_json(path)
+    if snap is None:
+        return []
+    items = list(snap.items)
+    if preset and preset in WEIGHT_PRESETS:
+        weights = WEIGHT_PRESETS[preset]
+        for row in items:
+            row.total_score = compute_total_score(
+                rs_score=row.rs_score,
+                pattern_score=row.pattern_score,
+                quality_score=row.quality_score,
+                weights=weights,
+            )
+    if signal_filter == "bullish":
+        items = [r for r in items if r.signal_state == "BULLISH_CANDIDATE"]
+    elif signal_filter == "bearish":
+        items = [r for r in items if r.signal_state in ("BEARISH_WATCH", "BREAKDOWN")]
+    elif signal_filter == "breakdown":
+        items = [r for r in items if r.signal_state == "BREAKDOWN"]
+
+    items.sort(key=lambda r: r.total_score, reverse=True)
+    for i, r in enumerate(items, 1):
+        r.rank = i
+    return items[:n]
+
+
+def search_recommendations(
+    *,
+    keyword: str | None = None,
+    group: str | None = None,
+    pattern: str | None = None,
+    min_total_score: float = 0.0,
+    signal_filter: str = "all",
+    path: str | Path = DEFAULT_SNAPSHOT_PATH,
+) -> list[RecommendationRowData]:
+    snap = load_snapshot_json(path)
+    if snap is None:
+        return []
+
+    results: list[RecommendationRowData] = []
+    kw = (keyword or "").strip().upper()
+    for row in snap.items:
+        if kw and kw not in row.code and kw not in row.name.upper():
+            continue
+        if group and row.group_key != group:
+            continue
+        if pattern and row.pattern_name != pattern:
+            continue
+        if row.total_score < min_total_score:
+            continue
+        if signal_filter == "bullish" and row.signal_state != "BULLISH_CANDIDATE":
+            continue
+        if signal_filter == "bearish" and row.signal_state not in ("BEARISH_WATCH", "BREAKDOWN"):
+            continue
+        if signal_filter == "breakdown" and row.signal_state != "BREAKDOWN":
+            continue
+        results.append(row)
+
+    results.sort(key=lambda r: r.total_score, reverse=True)
+    for i, r in enumerate(results, 1):
+        r.rank = i
+    return results
+
+
+def get_stock_detail(code: str, *, path: str | Path = DEFAULT_SNAPSHOT_PATH) -> RecommendationRowData | None:
+    snap = load_snapshot_json(path)
+    if snap is None:
+        return None
+    for row in snap.items:
+        if row.code == code:
+            return row
+    return None
+
+
+def get_snapshot_meta(path: str | Path = DEFAULT_SNAPSHOT_PATH) -> dict[str, Any]:
+    snap = load_snapshot_json(path)
+    if snap is None:
+        return {"scanned_at": None, "total_items": 0, "signal_counts": {}}
+
+    counts: dict[str, int] = {}
+    for row in snap.items:
+        counts[row.signal_state] = counts.get(row.signal_state, 0) + 1
+    return {
+        "scanned_at": snap.scanned_at,
+        "total_items": len(snap.items),
+        "signal_counts": counts,
+    }
