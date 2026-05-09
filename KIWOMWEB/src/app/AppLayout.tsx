@@ -17,15 +17,15 @@ export function AppLayout({ children }: PropsWithChildren) {
   }, [backendState, clearSelectedStock]);
 
   return (
-    <div className="workbench-shell">
+    <div className="workbench-shell app-shell-console">
       <SideNav />
-      <div className="workspace-shell">
+      <div className="workspace-shell workspace-shell-console">
         <TopStatusBar />
-        <main className="workspace-content">
+        <main className="workspace-content workspace-content-console">
           {backendState === "unreachable" ? (
             <div className="engine-gate">
               <strong>백엔드 연결이 필요합니다.</strong>
-              <p>현재 응답이 모두 실패해 이전 화면을 정상 상태처럼 보여주지 않았습니다.</p>
+              <p>현재 응답이 모두 실패해 이전 화면을 정상 상태처럼 보여주지 않습니다.</p>
             </div>
           ) : backendReachable || backendState === "checking" ? (
             children ?? <Outlet />

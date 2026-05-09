@@ -342,6 +342,229 @@ a {
   gap: 14px;
 }
 
+.app-shell-console {
+  grid-template-columns: 228px minmax(0, 1fr);
+  background:
+    linear-gradient(90deg, rgba(10, 16, 25, 0.985) 0, rgba(10, 16, 25, 0.985) 228px, transparent 228px),
+    radial-gradient(circle at top left, rgba(36, 74, 120, 0.12), transparent 26%),
+    linear-gradient(160deg, #f6f9fc 0%, var(--bg) 56%, var(--bg-2) 100%);
+}
+
+.sidebar-shell {
+  gap: 14px;
+  padding: 16px 14px;
+  background:
+    radial-gradient(circle at top right, rgba(62, 102, 150, 0.3), transparent 34%),
+    linear-gradient(180deg, #0b121c 0%, #101b29 52%, #0a131f 100%);
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.04);
+}
+
+.brand-panel.compact {
+  padding: 14px 12px;
+  border: 1px solid rgba(180, 199, 225, 0.1);
+  border-radius: 18px;
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.03)),
+    rgba(255, 255, 255, 0.02);
+}
+
+.brand-panel.compact h1 {
+  font-size: 0.96rem;
+  letter-spacing: 0.22em;
+}
+
+.side-nav-console {
+  gap: 10px;
+}
+
+.side-nav-link {
+  position: relative;
+  overflow: hidden;
+  min-height: 62px;
+  padding: 11px 12px 11px 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.03);
+}
+
+.side-nav-link::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 12px;
+  bottom: 12px;
+  width: 2px;
+  border-radius: 999px;
+  background: transparent;
+  transition: background 150ms ease;
+}
+
+.side-nav-link strong {
+  letter-spacing: -0.01em;
+}
+
+.side-nav-link.active {
+  border-color: rgba(167, 190, 222, 0.14);
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.1), rgba(54, 91, 138, 0.18)),
+    rgba(19, 31, 46, 0.74);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 12px 22px rgba(3, 10, 19, 0.24);
+}
+
+.side-nav-link.active::before {
+  background: rgba(229, 238, 248, 0.78);
+}
+
+.side-nav-link:hover:not(.active):not(.disabled) {
+  border-color: rgba(167, 190, 222, 0.08);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.side-nav-link.disabled::before {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.sidebar-console-footer {
+  display: grid;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+.sidebar-note-console {
+  border: 1px solid rgba(180, 199, 225, 0.12);
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at top right, rgba(78, 112, 156, 0.26), transparent 38%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.065), rgba(255, 255, 255, 0.028));
+  backdrop-filter: blur(18px);
+}
+
+.sidebar-note-console strong,
+.sidebar-mini-note-console strong {
+  font-family: "IBM Plex Mono", "Cascadia Code", "Consolas", monospace;
+  font-size: 0.72rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.sidebar-note-console p {
+  margin: 0;
+  color: rgba(232, 241, 252, 0.88);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.sidebar-mini-note-console {
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid rgba(180, 199, 225, 0.12);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.sidebar-mini-note-console span {
+  color: rgba(232, 241, 252, 0.68);
+}
+
+.workspace-shell-console {
+  position: relative;
+  gap: 14px;
+  padding: 24px 24px 28px;
+}
+
+.workspace-shell-console::before {
+  content: "";
+  position: absolute;
+  inset: 18px 18px auto;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(104, 124, 148, 0.2), rgba(104, 124, 148, 0));
+  pointer-events: none;
+}
+
+.workspace-content-console {
+  position: relative;
+  z-index: 1;
+}
+
+.status-strip-console {
+  position: relative;
+  gap: 16px;
+  padding: 16px 18px;
+  border: 1px solid rgba(104, 124, 148, 0.14);
+  border-radius: 24px;
+  background:
+    radial-gradient(circle at top right, rgba(36, 74, 120, 0.1), transparent 28%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(245, 248, 252, 0.84));
+  box-shadow:
+    0 16px 34px rgba(12, 24, 38, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.88);
+  overflow: hidden;
+}
+
+.status-strip-console::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgba(17, 24, 39, 0.03) 1px, transparent 1px),
+    linear-gradient(180deg, rgba(17, 24, 39, 0.028) 1px, transparent 1px);
+  background-size: 28px 28px;
+  opacity: 0.16;
+  pointer-events: none;
+}
+
+.status-strip-main-console,
+.status-strip-side {
+  position: relative;
+  z-index: 1;
+}
+
+.status-strip-main-console {
+  flex: 1;
+  min-width: 280px;
+}
+
+.status-strip-side {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  min-width: 220px;
+}
+
+.status-strip-kicker {
+  color: #708092;
+  font-family: "IBM Plex Mono", "Cascadia Code", "Consolas", monospace;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.status-strip-notice {
+  max-width: 52ch;
+  color: #162132;
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: right;
+}
+
+.status-strip-console .status-strip-meta {
+  font-family: "IBM Plex Mono", "Cascadia Code", "Consolas", monospace;
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.engine-gate {
+  border-radius: 20px;
+  box-shadow:
+    0 14px 30px rgba(132, 31, 31, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
 .page-grid,
 .detail-grid {
   display: grid;
@@ -2956,6 +3179,12 @@ tbody tr:hover {
     height: auto;
   }
 
+  .app-shell-console {
+    background:
+      radial-gradient(circle at top left, rgba(36, 74, 120, 0.12), transparent 26%),
+      linear-gradient(160deg, #f6f9fc 0%, var(--bg) 56%, var(--bg-2) 100%);
+  }
+
   .page-grid,
   .detail-grid,
   .hero-summary-grid,
@@ -3000,6 +3229,10 @@ tbody tr:hover {
     padding: 16px;
   }
 
+  .workspace-shell-console {
+    padding: 18px 16px 22px;
+  }
+
   .panel-card {
     padding: 16px;
   }
@@ -3010,9 +3243,19 @@ tbody tr:hover {
   .result-card-row,
   .autotrade-console-head,
   .detail-quick-actions,
-  .toolbar-meta {
+  .toolbar-meta,
+  .status-strip-console {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .status-strip-side {
+    justify-items: start;
+    min-width: 0;
+  }
+
+  .status-strip-notice {
+    text-align: left;
   }
 
   .control-strip {

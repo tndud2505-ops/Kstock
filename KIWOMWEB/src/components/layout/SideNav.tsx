@@ -3,11 +3,14 @@ import { useAppStatusStore } from "../../stores/appStatusStore";
 import { useSelectedStockStore } from "../../stores/selectedStockStore";
 
 export function SideNav() {
-  const { backendReachable, backendState } = useAppStatusStore();
+  const { backendReachable, backendState, kiwoomConnected, latestNotice, mode } = useAppStatusStore();
   const { selectedCode, selectedName } = useSelectedStockStore();
   const showSelected = backendReachable && Boolean(selectedCode);
-  const selectedHint =
-    backendState === "checking" ? "상태 확인 중" : backendReachable ? "선택 없음" : "백엔드 연결 필요";
+  const selectedHint = backendState === "checking" ? "상태 확인 중" : backendReachable ? "선택 없음" : "백엔드 연결 필요";
+  const modeLabel = mode === "real" ? "REAL MODE" : mode === "paper" ? "PAPER MODE" : "READ ONLY";
+  const backendLabel =
+    backendState === "reachable" ? "API ONLINE" : backendState === "checking" ? "CHECKING API" : "API OFFLINE";
+  const sessionLabel = kiwoomConnected ? "KIWOOM LINKED" : backendReachable ? "KIWOOM IDLE" : "WAITING SESSION";
 
   return (
     <aside className="sidebar-shell">
@@ -17,7 +20,7 @@ export function SideNav() {
         </div>
       </div>
 
-      <nav className="side-nav" aria-label="Primary">
+      <nav className="side-nav side-nav-console" aria-label="Primary">
         <NavLink to="/scan" className={({ isActive }) => `side-nav-link${isActive ? " active" : ""}`}>
           <strong>스캔</strong>
           <span>실시간 결과</span>
@@ -40,6 +43,17 @@ export function SideNav() {
           <span>계좌와 주문</span>
         </NavLink>
       </nav>
+
+      <div className="sidebar-console-footer">
+        <div className="sidebar-note compact sidebar-note-console">
+          <strong>{modeLabel}</strong>
+          <p>{sessionLabel}</p>
+        </div>
+        <div className="sidebar-mini-note sidebar-mini-note-console">
+          <strong>{backendLabel}</strong>
+          <span>{latestNotice}</span>
+        </div>
+      </div>
     </aside>
   );
 }

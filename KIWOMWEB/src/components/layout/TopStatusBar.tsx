@@ -142,7 +142,7 @@ function buildBadges({
 }
 
 export function TopStatusBar() {
-  const { mode, latestNotice, setShellStatus, setLatestNotice } = useAppStatusStore();
+  const { lastSyncAt, mode, latestNotice, setShellStatus, setLatestNotice } = useAppStatusStore();
 
   const [health, dashboard, autotrade, account] = useQueries({
     queries: [
@@ -209,10 +209,11 @@ export function TopStatusBar() {
       }),
     [autotrade.data, backendState, dashboard.data, hasSnapshot],
   );
+  const syncLabel = lastSyncAt ? formatDateTime(lastSyncAt) : "PENDING";
 
   return (
-    <section className="status-strip">
-      <div className="status-strip-main">
+    <section className="status-strip status-strip-console">
+      <div className="status-strip-main status-strip-main-console">
         {badges.backend}
         {badges.scan}
         {badges.autotrade}
@@ -220,7 +221,11 @@ export function TopStatusBar() {
           {mode === "real" ? "실거래" : mode === "paper" ? "모의" : "조회"} 모드
         </StatusBadge>
       </div>
-      <span className="status-strip-meta">{latestNotice}</span>
+      <div className="status-strip-side">
+        <span className="status-strip-kicker">CONTROL ROOM</span>
+        <strong className="status-strip-notice">{latestNotice}</strong>
+        <span className="status-strip-meta">SYNC {syncLabel}</span>
+      </div>
     </section>
   );
 }
