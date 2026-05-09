@@ -3,6 +3,6 @@
 Use domains.recommendation.ui.recommend_page for new code.
 """
 
-from domains.recommendation.ui.recommend_page import RecommendPage
+from domains.recommendation.recommend_page_ui import RecommendPage
 
 __all__ = ["RecommendPage"]

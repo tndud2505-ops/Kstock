@@ -1,0 +1,239 @@
+export type AutoTradeMode = "paper" | "real" | "readonly";
+
+export type AutoTradeControlAvailability = {
+  available?: boolean;
+  enabled?: boolean;
+  reason?: string | null;
+};
+
+export type AutoTradePriceError = {
+  code?: string;
+  error?: string;
+};
+
+export type AutoTradeSkippedBuy = {
+  code?: string;
+  reason?: string;
+};
+
+export type AutoTradeAction = {
+  code?: string;
+  name?: string;
+  action?: string;
+  reason?: string;
+  price?: number | null;
+  qty?: number | null;
+  cash_delta?: number | null;
+  mode?: string;
+};
+
+export type AutoTradeCycleSummary = {
+  ran: boolean;
+  reason?: string;
+  cycle_at?: string | null;
+  mode?: string;
+  candidate_count?: number;
+  actionable_count?: number;
+  buy_window_open?: boolean;
+  buy_gate_reason?: string | null;
+  pause_reason?: string | null;
+  snapshot_age_minutes?: number | null;
+  snapshot_refresh_due?: boolean;
+  tracked_codes?: number;
+  price_source_counts?: Record<string, number>;
+  price_errors?: AutoTradePriceError[];
+  buy_actions?: AutoTradeAction[];
+  sell_actions?: AutoTradeAction[];
+  skipped_buys?: AutoTradeSkippedBuy[];
+  pending_orders?: number;
+  positions_open?: number;
+  paper_cash_balance?: number | null;
+  live_sync_status?: string | null;
+  live_sync_error?: string | null;
+};
+
+export type AutoTradeReadiness = {
+  requested_mode: "paper" | "real";
+  live_ready: boolean;
+  live_blockers: string[];
+  can_start: boolean;
+  account?: Record<string, unknown>;
+};
+
+export type AutoTradeState = {
+  generated_at?: string;
+  engine_state: string;
+  mode: string;
+  last_updated_at?: string | null;
+  cycle_count?: number;
+  last_cycle_at?: string | null;
+  last_cycle_status?: string | null;
+  last_cycle_error?: string | null;
+  last_cycle_summary?: AutoTradeCycleSummary | null;
+  last_actions?: AutoTradeAction[];
+  last_price_sources?: Record<string, number>;
+  last_price_errors?: AutoTradePriceError[];
+  pending_orders_count?: number;
+  working_live_orders_count?: number;
+  stop_warning?: string | null;
+  paper_cash_balance?: number | null;
+  last_account_sync_at?: string | null;
+  last_account_sync_error?: string | null;
+  last_live_sync_at?: string | null;
+  last_live_sync_status?: string | null;
+  last_live_sync_error?: string | null;
+  last_live_chejan_sync_at?: string | null;
+  last_live_orders_sync_at?: string | null;
+  last_live_order_history_sync_at?: string | null;
+  last_live_positions_sync_at?: string | null;
+  live_positions_count?: number;
+  live_open_orders_count?: number;
+  live_order_history_count?: number;
+  live_chejan_events_count?: number;
+  positions_open?: number;
+  orders_today_realized_pnl?: number;
+  buy_window_open?: boolean;
+  buy_gate_reason?: string | null;
+  market_phase?: string | null;
+  pause_reason?: string | null;
+  snapshot_built_at?: string | null;
+  snapshot_scanned_at?: string | null;
+  snapshot_age_minutes?: number | null;
+  snapshot_refresh_due?: boolean;
+  candidate_count?: number;
+  max_new_buys_per_cycle?: number;
+  readiness?: AutoTradeReadiness | null;
+  control_available?: boolean;
+  control_reason?: string | null;
+  unavailable_reason?: string | null;
+  start_available?: boolean;
+  start_reason?: string | null;
+  stop_available?: boolean;
+  stop_reason?: string | null;
+  mode_switch_available?: boolean;
+  mode_switch_reason?: string | null;
+  paper_mode_available?: boolean;
+  paper_mode_reason?: string | null;
+  real_mode_available?: boolean;
+  real_mode_reason?: string | null;
+  live_trading_available?: boolean;
+  live_trading_reason?: string | null;
+  available_modes?: string[];
+  mode_options?: string[];
+  controls?: {
+    start?: AutoTradeControlAvailability;
+    stop?: AutoTradeControlAvailability;
+    modes?: Partial<Record<"paper" | "real", AutoTradeControlAvailability>>;
+  };
+};
+
+export type AutoTradeCandidate = {
+  code: string;
+  name: string;
+  group_key?: string;
+  signal_state?: string;
+  pattern_name?: string;
+  total_score?: number;
+  rs_score?: number;
+  quality_score?: number;
+  pattern_score?: number | null;
+  bullish_score?: number | null;
+  bearish_score?: number | null;
+  breakdown_score?: number | null;
+  trade_setup?: string;
+  execution_status?: string;
+  runtime_execution_status?: string;
+  entry_min?: number | null;
+  entry_max?: number | null;
+  stop_loss?: number | null;
+  target_1?: number | null;
+  target_2?: number | null;
+  risk_reward_1?: number | null;
+  risk_reward_2?: number | null;
+  suggested_position_pct?: number | null;
+  atr?: number | null;
+  gap20?: number | null;
+  gap60?: number | null;
+  vol_ratio?: number | null;
+  box_upper?: number | null;
+  box_lower?: number | null;
+  pullback20?: number | null;
+  rebound20?: number | null;
+  warning_text?: string;
+  block_reason?: string | null;
+  snapshot_price?: number | null;
+  current_price?: number | null;
+  latest_price?: number | null;
+  latest_price_time?: string | null;
+  distance_to_entry_pct?: number | null;
+  last_checked_at?: string | null;
+  reason?: string;
+  watch_level?: string | null;
+  watch_reason?: string | null;
+  watch_interval_sec?: number | null;
+  candidate_tier?: string | null;
+  preflight_ready?: boolean;
+  preflight_blockers?: string[];
+  price_source?: string | null;
+};
+
+export type PositionRow = {
+  code: string;
+  name: string;
+  group_key?: string;
+  qty: number;
+  sellable_qty?: number;
+  avg_price: number;
+  stop_loss?: number | null;
+  target_1?: number | null;
+  target_2?: number | null;
+  partial_taken?: boolean;
+  status: string;
+  last_action?: string;
+  updated_at?: string;
+  synced_at?: string;
+  current_price?: number | null;
+  unrealized_pct?: number | null;
+  unrealized_pnl?: number | null;
+};
+
+export type OrderRow = {
+  action: string;
+  code: string;
+  name?: string;
+  price: number;
+  qty: number;
+  reason?: string;
+  realized_pnl?: number;
+  status?: string;
+  broker_mode?: string;
+  order_id?: string;
+  order_no?: string;
+  original_order_no?: string;
+  submitted_price?: number | null;
+  fill_price?: number | null;
+  last_fill_qty?: number | null;
+  filled_qty?: number | null;
+  remaining_qty?: number | null;
+  fill_pending?: boolean;
+  updated_at?: string;
+  order_time?: string;
+  ts: string;
+};
+
+export type AutoTradeSummary = {
+  state: AutoTradeState;
+  candidates: AutoTradeCandidate[];
+  candidate_pool?: AutoTradeCandidate[];
+  watch_targets?: AutoTradeCandidate[];
+  watch_counts?: Record<string, number>;
+  positions: PositionRow[];
+  orders: OrderRow[];
+  live_pending_orders?: OrderRow[];
+};
+
+export type AutoTradeControlResult = {
+  ok?: boolean;
+  message?: string;
+  state?: AutoTradeState;
+};

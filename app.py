@@ -10,6 +10,7 @@ warnings.filterwarnings("ignore", message="Glyph.*missing from current font", ca
 #sksms52e
 #tndud250
 #Sksms52ek!
+
 # Python 비트 체크 (Kiwoom OpenAPI+는 32비트만 지원)
 if struct.calcsize("P") * 8 != 32:
     print("=" * 70)
@@ -29,6 +30,7 @@ if struct.calcsize("P") * 8 != 32:
 print(f"[OK] Python {struct.calcsize('P')*8}-bit 환경 확인")
 
 # pykiwoom 내부 TR 스펝 로그 억제
+# pykiwoom 내부 TR 수신 로그 억제
 import logging as _logging
 _logging.getLogger("pykiwoom").setLevel(_logging.WARNING)
 _logging.getLogger("matplotlib").setLevel(_logging.WARNING)

@@ -1,0 +1,38 @@
+export type AccountAuthStatus =
+  | "disconnected"
+  | "needs_password"
+  | "connected"
+  | "ready"
+  | "error";
+
+export type AccountOverview = {
+  generated_at: string;
+  backend: string;
+  connected: boolean;
+  server_gubun?: string;
+  server_mode: "real" | "simulation" | "unknown";
+  credential_source?: "runtime" | "env" | "none";
+  runtime_credentials_active?: boolean;
+  runtime_credentials_updated_at?: string | null;
+  account_hint?: string;
+  resolved_account_no?: string | null;
+  accounts_total?: number;
+  password_configured: boolean;
+  auth_status: AccountAuthStatus;
+  financial_snapshot_ready?: boolean;
+  last_error?: string | null;
+  account_no?: string | null;
+  deposit?: number | null;
+  orderable_cash?: number | null;
+  withdrawable_cash?: number | null;
+  d2_estimated_cash?: number | null;
+  total_eval_amount?: number | null;
+  total_buy_amount?: number | null;
+  total_pnl_amount?: number | null;
+  total_return_pct?: number | null;
+};
+
+export type AccountConfigPayload = {
+  account_hint: string;
+  password: string;
+};

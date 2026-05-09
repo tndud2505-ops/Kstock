@@ -1,0 +1,2110 @@
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import os
+from pathlib import Path
+import queue
+import subprocess
+import sys
+import threading
+import time
+from dataclasses import asdict
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from typing import Any
+
+from common.debug_utils import append_jsonl_debug
+from domains.analysis_gateway.view_models_domain import AutoTradeCandidateView
+from domains.execution.account_service_application import AccountService, AccountSnapshot
+from domains.execution.order_logic_domain import compute_stop_width_pct
+from domains.execution.autotrade_state_store_infra import AutoTradeStateStore
+from domains.execution.broker_client_infra import BrokerClient
+from domains.execution.execution_service_application import ExecutionService
+from domains.execution.order_store_infra import OrderStore
+from domains.position.position_service_application import PositionService
+from domains.recommendation.query_service_application import (
+    get_snapshot_meta,
+    get_top_recommendations,
+)
+from domains.risk.risk_service_application import RiskService
+from domains.watchlist.watchlist_store_infra import WatchlistStore
+from kiwoom_client import KiwoomClient
+from shared.config.presets import FILTER_PRESETS, WEIGHT_PRESETS
+from storage.snapshot_store import DEFAULT_SNAPSHOT_PATH, load_snapshot_json
+
+_KST = timezone(timedelta(hours=9))
+_DEFAULT_PAPER_CASH = 50_000_000.0
+_SNAPSHOT_REFRESH_MINUTES = 15
+_LIVE_SYNC_MIN_INTERVAL_SEC = 20.0
+_ACCOUNT_REFRESH_WAIT_TIMEOUT_SEC = 6.0
+_ACCOUNT_BUNDLE_TIMEOUT_SEC = 70.0
+_ACCOUNT_AUTH_CACHE_TTL_SEC = 1.5
+_WORKSPACE_ROOT = Path(__file__).resolve().parents[2]
+_ACCOUNT_BUNDLE_HELPER = Path(__file__).resolve().with_name("account_bundle_cli.py")
+_ACTIVE_ENGINE_STATES = {
+    "INIT_DATA_LOADING",
+    "ACCOUNT_SYNCING",
+    "BUILDING_SNAPSHOT",
+    "PRICE_WARMUP",
+    "READY",
+    "RUNNING",
+    "PAUSED",
+}
+_WATCH_LEVEL_RANK = {"FAST": 0, "MEDIUM": 1, "SLOW": 2, "NONE": 3}
+_ACCOUNT_FINANCIAL_KEYS = (
+    "account_no",
+    "deposit",
+    "orderable_cash",
+    "withdrawable_cash",
+    "d2_estimated_cash",
+    "total_eval_amount",
+    "total_buy_amount",
+    "total_pnl_amount",
+    "total_return_pct",
+)
+_ACCOUNT_FINANCIAL_REQUIRED_KEYS = (
+    "deposit",
+    "orderable_cash",
+    "withdrawable_cash",
+    "d2_estimated_cash",
+    "total_eval_amount",
+    "total_buy_amount",
+    "total_pnl_amount",
+)
+
+
+def _now_iso() -> str:
+    return datetime.now(_KST).isoformat(timespec="seconds")
+
+
+def _now_kst() -> datetime:
+    return datetime.now(_KST)
+
+
+def _financial_snapshot_ready(payload: dict[str, Any] | None) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    return any(payload.get(key) is not None for key in _ACCOUNT_FINANCIAL_REQUIRED_KEYS)
+
+
+def _safe_number(value: Any, digits: int = 4) -> float | None:
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return round(number, digits)
+
+
+def _parse_iso_datetime(value: Any) -> datetime | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=_KST)
+    return parsed.astimezone(_KST)
+
+
+def _age_minutes(value: Any, *, now: datetime | None = None) -> float | None:
+    parsed = _parse_iso_datetime(value)
+    if parsed is None:
+        return None
+    current = now or _now_kst()
+    delta = current - parsed
+    return max(0.0, delta.total_seconds() / 60.0)
+
+
+def _trade_plan_to_dict(trade_plan: Any | None) -> dict[str, Any] | None:
+    if trade_plan is None:
+        return None
+    return {
+        "trade_side": getattr(trade_plan, "trade_side", None),
+        "trade_setup": getattr(trade_plan, "trade_setup", None),
+        "entry_min": _safe_number(getattr(trade_plan, "entry_min", None), 2),
+        "entry_max": _safe_number(getattr(trade_plan, "entry_max", None), 2),
+        "stop_loss": _safe_number(getattr(trade_plan, "stop_loss", None), 2),
+        "target_1": _safe_number(getattr(trade_plan, "target_1", None), 2),
+        "target_2": _safe_number(getattr(trade_plan, "target_2", None), 2),
+        "risk_reward_1": _safe_number(getattr(trade_plan, "risk_reward_1", None), 2),
+        "risk_reward_2": _safe_number(getattr(trade_plan, "risk_reward_2", None), 2),
+        "suggested_position_pct": _safe_number(getattr(trade_plan, "suggested_position_pct", None), 2),
+        "execution_status": getattr(trade_plan, "execution_status", None),
+        "execution_reason": getattr(trade_plan, "execution_reason", None),
+        "warning_text": getattr(trade_plan, "warning_text", None),
+    }
+
+
+def _recommendation_to_dict(row: Any) -> dict[str, Any]:
+    trade_plan = getattr(row, "trade_plan", None)
+    return {
+        "rank": getattr(row, "rank", 0),
+        "code": getattr(row, "code", ""),
+        "name": getattr(row, "name", ""),
+        "group_key": getattr(row, "group_key", ""),
+        "signal_state": getattr(row, "signal_state", ""),
+        "pattern_name": getattr(row, "pattern_name", ""),
+        "pattern_score": _safe_number(getattr(row, "pattern_score", None), 2),
+        "rs_score": _safe_number(getattr(row, "rs_score", None), 2),
+        "quality_score": _safe_number(getattr(row, "quality_score", None), 2),
+        "total_score": _safe_number(getattr(row, "total_score", None), 2),
+        "reason": getattr(row, "reason", ""),
+        "trade_plan": _trade_plan_to_dict(trade_plan),
+    }
+
+
+def _candidate_block_reason(row: Any) -> str | None:
+    trade_plan = getattr(row, "trade_plan", None)
+    trade_setup = str(getattr(trade_plan, "trade_setup", "none") or "none")
+    execution_status = str(getattr(trade_plan, "execution_status", "wait") or "wait")
+    warning_text = str(getattr(trade_plan, "warning_text", "") or "")
+    pattern_name = str(getattr(row, "pattern_name", "") or "")
+    signal_state = str(getattr(row, "signal_state", "") or "")
+    total_score = _safe_number(getattr(row, "total_score", None), 2) or 0.0
+    risk_reward_1 = _safe_number(getattr(trade_plan, "risk_reward_1", None), 2)
+
+    if signal_state != "BULLISH_CANDIDATE":
+        return "bullish signal only"
+    if trade_setup not in {"pullback", "breakout", "rebound"}:
+        return "unsupported trade setup"
+    if execution_status not in {"now", "wait"}:
+        return "execution status blocked"
+    if total_score < 55.0:
+        return "score below threshold"
+    if risk_reward_1 is None or risk_reward_1 < 1.5:
+        return "risk/reward below threshold"
+    if pattern_name == "EXTENDED":
+        return "extended pattern blocked"
+    lowered_warning = warning_text.lower()
+    if "금지" in warning_text or "forbid" in lowered_warning or "blocked" in lowered_warning:
+        return "warning text blocked"
+    if "금지" in warning_text:
+        return "warning text blocked"
+    return None
+
+
+def _derive_snapshot_price(row: Any) -> float | None:
+    ma20 = getattr(row, "ma20", None)
+    gap20 = getattr(row, "gap20", None)
+    if ma20 is None or gap20 is None:
+        trade_plan = getattr(row, "trade_plan", None)
+        entry_min = _safe_number(getattr(trade_plan, "entry_min", None), 2)
+        entry_max = _safe_number(getattr(trade_plan, "entry_max", None), 2)
+        if entry_min is not None and entry_max is not None:
+            return round((entry_min + entry_max) / 2.0, 2)
+        if entry_min is not None:
+            return entry_min
+        if entry_max is not None:
+            return entry_max
+        return None
+    try:
+        return float(ma20) * (1.0 + float(gap20) / 100.0)
+    except Exception:
+        return None
+
+
+def _autotrade_candidate_to_dict(
+    row: Any,
+    *,
+    snapshot_scanned_at: str | None = None,
+    snapshot_built_at: str | None = None,
+) -> dict[str, Any]:
+    trade_plan = getattr(row, "trade_plan", None)
+    current_price = _safe_number(_derive_snapshot_price(row), 2)
+    entry_min = _safe_number(getattr(trade_plan, "entry_min", None), 2)
+    entry_max = _safe_number(getattr(trade_plan, "entry_max", None), 2)
+    entry_mid = None
+    if entry_min is not None and entry_max is not None:
+        entry_mid = round((entry_min + entry_max) / 2.0, 2)
+    elif entry_min is not None:
+        entry_mid = entry_min
+    elif entry_max is not None:
+        entry_mid = entry_max
+    stop_loss = _safe_number(getattr(trade_plan, "stop_loss", None), 2)
+    stop_width_pct = None
+    anchor_price = entry_mid or current_price
+    if anchor_price is not None and stop_loss is not None:
+        stop_width_pct = _safe_number(compute_stop_width_pct(current_price=float(anchor_price), stop_loss=float(stop_loss)), 4)
+    entry_window_pct = None
+    if entry_min is not None and entry_max is not None and entry_mid not in (None, 0):
+        entry_window_pct = _safe_number(((entry_max - entry_min) / entry_mid) * 100.0, 4)
+    suggested_position_pct = _safe_number(getattr(trade_plan, "suggested_position_pct", None), 2)
+    candidate = AutoTradeCandidateView(
+        code=getattr(row, "code", ""),
+        name=getattr(row, "name", ""),
+        group_key=getattr(row, "group_key", ""),
+        signal_state=getattr(row, "signal_state", ""),
+        pattern_name=getattr(row, "pattern_name", ""),
+        total_score=_safe_number(getattr(row, "total_score", None), 2) or 0.0,
+        rs_score=_safe_number(getattr(row, "rs_score", None), 2) or 0.0,
+        quality_score=_safe_number(getattr(row, "quality_score", None), 2) or 0.0,
+        pattern_score=_safe_number(getattr(row, "pattern_score", None), 2),
+        bullish_score=_safe_number(getattr(row, "bullish_score", None), 2),
+        bearish_score=_safe_number(getattr(row, "bearish_score", None), 2),
+        breakdown_score=_safe_number(getattr(row, "breakdown_score", None), 2),
+        trade_setup=str(getattr(trade_plan, "trade_setup", "none") or "none"),
+        execution_status=str(getattr(trade_plan, "execution_status", "wait") or "wait"),
+        entry_min=entry_min,
+        entry_max=entry_max,
+        stop_loss=stop_loss,
+        target_1=_safe_number(getattr(trade_plan, "target_1", None), 2),
+        target_2=_safe_number(getattr(trade_plan, "target_2", None), 2),
+        risk_reward_1=_safe_number(getattr(trade_plan, "risk_reward_1", None), 2),
+        risk_reward_2=_safe_number(getattr(trade_plan, "risk_reward_2", None), 2),
+        suggested_position_pct=suggested_position_pct,
+        atr=_safe_number(getattr(row, "atr", None), 2),
+        gap20=_safe_number(getattr(row, "gap20", None), 2),
+        gap60=_safe_number(getattr(row, "gap60", None), 2),
+        vol_ratio=_safe_number(getattr(row, "vol_ratio", None), 2),
+        box_upper=_safe_number(getattr(row, "box_upper", None), 2),
+        box_lower=_safe_number(getattr(row, "box_lower", None), 2),
+        pullback20=_safe_number(getattr(row, "pullback20", None), 2),
+        rebound20=_safe_number(getattr(row, "rebound20", None), 2),
+        warning_text=str(getattr(trade_plan, "warning_text", "") or ""),
+        block_reason=_candidate_block_reason(row),
+        snapshot_price=current_price,
+        current_price=current_price,
+        latest_price=current_price,
+        latest_price_time=_now_iso(),
+        distance_to_entry_pct=_distance_to_entry_pct_v2(current_price=current_price, entry_min=entry_min, entry_max=entry_max),
+        watch_level="NONE",
+        watch_reason="",
+        watch_interval_sec=None,
+        last_checked_at=_now_iso(),
+    )
+    payload = asdict(candidate)
+    payload["reason"] = getattr(row, "reason", "")
+    payload["trade_plan"] = _trade_plan_to_dict(trade_plan)
+    payload["pattern_name"] = getattr(row, "pattern_name", "")
+    payload["watch_level"] = "NONE"
+    payload["watch_reason"] = ""
+    payload["watch_interval_sec"] = None
+    payload["entry_mid"] = entry_mid
+    payload["entry_window_pct"] = entry_window_pct
+    payload["stop_width_pct"] = stop_width_pct
+    payload["suggested_position_pct"] = suggested_position_pct
+    payload["snapshot_scanned_at"] = snapshot_scanned_at
+    payload["snapshot_built_at"] = snapshot_built_at
+    payload["candidate_tier"] = "monitor" if payload.get("block_reason") is None else "blocked"
+    return payload
+
+
+def _distance_to_entry_pct_v2(*, current_price: float | None, entry_min: float | None, entry_max: float | None) -> float | None:
+    if current_price is None or current_price <= 0 or entry_min is None or entry_max is None:
+        return None
+    if entry_min <= current_price <= entry_max:
+        return 0.0
+    target = entry_min if current_price < entry_min else entry_max
+    return round(abs(float(current_price) - float(target)) / float(target) * 100.0, 4)
+
+
+def _watch_interval_for_level(level: str) -> int | None:
+    return {
+        "FAST": 3,
+        "MEDIUM": 10,
+        "SLOW": 30,
+    }.get(level)
+
+
+class WebShellService:
+    def __init__(
+        self,
+        *,
+        watchlist_store: WatchlistStore | None = None,
+        position_service: PositionService | None = None,
+        order_store: OrderStore | None = None,
+        state_store: AutoTradeStateStore | None = None,
+        client: KiwoomClient | None = None,
+        account_service: AccountService | None = None,
+        risk_service: RiskService | None = None,
+        broker_client: BrokerClient | None = None,
+        execution_service: ExecutionService | None = None,
+    ) -> None:
+        self.watchlist_store = watchlist_store or WatchlistStore()
+        self.position_service = position_service or PositionService()
+        self.order_store = order_store or OrderStore()
+        self.state_store = state_store or AutoTradeStateStore()
+        self.client = client or KiwoomClient()
+        self.account_service = account_service or AccountService(self.client)
+        self.risk_service = risk_service or RiskService()
+        self.broker_client = broker_client or BrokerClient(
+            mode=str(self.state_store.load().get("mode", "paper") or "paper"),
+            client=self.client,
+            account_context_provider=self._get_broker_account_context,
+        )
+        self.execution_service = execution_service or ExecutionService(
+            position_service=self.position_service,
+            risk_service=self.risk_service,
+            broker_client=self.broker_client,
+            order_store=self.order_store,
+            state_store=self.state_store,
+        )
+        self._last_account_overview: dict[str, Any] | None = None
+        self._last_account_error: str | None = None
+        self._runtime_account_hint: str | None = None
+        self._runtime_account_password: str | None = None
+        self._runtime_credentials_updated_at: str | None = None
+        self._runtime_task: asyncio.Task[Any] | None = None
+        self._account_refresh_lock = threading.Lock()
+        self._live_sync_lock = threading.Lock()
+        self._account_bundle_service_lock = threading.Lock()
+        self._account_bundle_service_proc: subprocess.Popen[str] | None = None
+        self._account_bundle_service_stdout_queue: queue.Queue[str] = queue.Queue()
+        self._account_bundle_service_stderr_lines: list[str] = []
+        self._account_bundle_service_stdout_thread: threading.Thread | None = None
+        self._account_bundle_service_stderr_thread: threading.Thread | None = None
+        self._account_refresh_worker: threading.Thread | None = None
+        self._account_refresh_started_at: str | None = None
+        self._account_refresh_result_payload: dict[str, Any] | None = None
+        self._account_auth_cache_payload: dict[str, Any] | None = None
+        self._account_auth_cache_expires_at: float = 0.0
+
+    def _is_engine_active_state(self, state: str | None) -> bool:
+        return str(state or "").upper() in _ACTIVE_ENGINE_STATES
+
+    def _set_engine_state(self, state: str, **updates: Any) -> None:
+        if hasattr(self.execution_service, "set_engine_state"):
+            self.execution_service.set_engine_state(state)
+        else:
+            self._save_state_patch(engine_state=str(state or "").upper())
+        if updates:
+            self._save_state_patch(**updates)
+
+    def attach_runtime_loop(self) -> None:
+        if self._runtime_task is not None and not self._runtime_task.done():
+            return
+        loop = asyncio.get_running_loop()
+        self._runtime_task = loop.create_task(self._runtime_loop(), name="kiwoom-autotrade-loop")
+
+    async def shutdown_runtime_loop(self) -> None:
+        task = self._runtime_task
+        self._runtime_task = None
+        self._stop_account_bundle_service()
+        if task is None:
+            return
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+    async def _runtime_loop(self) -> None:
+        while True:
+            try:
+                state = self.state_store.load()
+                engine_state = str(state.get("engine_state", "STOPPED")).upper()
+                if self._is_engine_active_state(engine_state):
+                    await asyncio.to_thread(self.run_autotrade_cycle)
+                    delay = max(5, int(self.execution_service.config.monitor_interval_sec))
+                else:
+                    delay = 1
+            except Exception as exc:
+                append_jsonl_debug("autotrade_loop", "cycle_failed", {"error": str(exc)})
+                self._set_engine_state("ERROR")
+                self._save_state_patch(
+                    last_cycle_at=_now_iso(),
+                    last_cycle_status="ERROR",
+                    last_cycle_error=str(exc),
+                )
+                delay = 3
+            await asyncio.sleep(delay)
+
+    def _save_state_patch(self, **updates: Any) -> dict[str, Any]:
+        state = self.state_store.load()
+        state.update(updates)
+        self.state_store.save(state)
+        return state
+
+    def _cached_account_payload(self) -> dict[str, Any] | None:
+        if isinstance(self._last_account_overview, dict):
+            return dict(self._last_account_overview)
+        state = self.state_store.load()
+        cached = state.get("account_snapshot")
+        return cached if isinstance(cached, dict) else None
+
+    def _account_snapshot_matches_auth(
+        self,
+        auth_payload: dict[str, Any] | None,
+        snapshot_payload: dict[str, Any] | None,
+    ) -> bool:
+        if not isinstance(auth_payload, dict) or not isinstance(snapshot_payload, dict):
+            return False
+        checks = (
+            "backend",
+            "connected",
+            "server_mode",
+            "account_hint",
+            "resolved_account_no",
+            "password_configured",
+            "credential_source",
+            "runtime_credentials_active",
+        )
+        for key in checks:
+            if auth_payload.get(key) != snapshot_payload.get(key):
+                return False
+        resolved_account_no = str(auth_payload.get("resolved_account_no") or "").strip()
+        if not resolved_account_no:
+            return False
+        if str(auth_payload.get("auth_status") or "") == "disconnected":
+            return False
+        return True
+
+    def _merge_current_auth_with_snapshot(
+        self,
+        auth_payload: dict[str, Any],
+        snapshot_payload: dict[str, Any] | None,
+    ) -> dict[str, Any]:
+        if not self._account_snapshot_matches_auth(auth_payload, snapshot_payload):
+            return dict(auth_payload)
+        merged = dict(auth_payload)
+        assert isinstance(snapshot_payload, dict)
+        for key in _ACCOUNT_FINANCIAL_KEYS:
+            if snapshot_payload.get(key) is not None:
+                merged[key] = snapshot_payload.get(key)
+        merged["financial_snapshot_ready"] = _financial_snapshot_ready(merged)
+        if str(snapshot_payload.get("auth_status") or "") == "ready" or bool(merged["financial_snapshot_ready"]):
+            merged["auth_status"] = "ready"
+        return merged
+
+    def _paper_cash_balance(self) -> float:
+        state = self.state_store.load()
+        try:
+            return float(state.get("paper_cash_balance", _DEFAULT_PAPER_CASH) or _DEFAULT_PAPER_CASH)
+        except (TypeError, ValueError):
+            return _DEFAULT_PAPER_CASH
+
+    def _candidate_namespace(self, payload: dict[str, Any]) -> Any:
+        return SimpleNamespace(**payload)
+
+    def _available_cash_from_account(self, payload: dict[str, Any] | None) -> float:
+        if not isinstance(payload, dict):
+            return 0.0
+        try:
+            return float(payload.get("orderable_cash") or 0.0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    def _price_seed_from_positions(self) -> dict[str, float]:
+        seeds: dict[str, float] = {}
+        for pos in self.position_service.list_positions():
+            code = str(pos.get("code") or "").upper()
+            if not code:
+                continue
+            for key in ("current_price", "avg_price"):
+                try:
+                    value = float(pos.get(key) or 0.0)
+                except (TypeError, ValueError):
+                    value = 0.0
+                if value > 0:
+                    seeds[code] = value
+                    break
+        return seeds
+
+    def _collect_current_prices(
+        self,
+        *,
+        mode: str,
+        candidates: list[dict[str, Any]],
+    ) -> tuple[dict[str, float], dict[str, str], list[dict[str, Any]]]:
+        price_map = self._price_seed_from_positions()
+        source_by_code = {code: "position_cache" for code in price_map}
+        candidate_by_code = {str(item.get("code") or "").upper(): item for item in candidates}
+        errors: list[dict[str, Any]] = []
+
+        for code, item in candidate_by_code.items():
+            try:
+                candidate_price = float(item.get("current_price") or 0.0)
+            except (TypeError, ValueError):
+                candidate_price = 0.0
+            if candidate_price > 0:
+                price_map[code] = candidate_price
+                source_by_code[code] = "snapshot"
+
+        if mode == "real" and self.client.is_connected():
+            tracked_codes = list(dict.fromkeys([*candidate_by_code.keys(), *price_map.keys()]))
+            for code in tracked_codes:
+                try:
+                    live_price = self.client.get_current_price(code)
+                except Exception as exc:
+                    errors.append({"code": code, "error": str(exc)})
+                    continue
+                if live_price is None:
+                    continue
+                try:
+                    normalized_price = float(live_price)
+                except (TypeError, ValueError):
+                    continue
+                if normalized_price > 0:
+                    price_map[code] = normalized_price
+                    source_by_code[code] = "live"
+
+        return price_map, source_by_code, errors
+
+    def _refresh_account_for_loop(self, *, force: bool = False) -> dict[str, Any] | None:
+        cached = self._cached_account_payload()
+        live_auth = self.get_account_auth_status()
+        if not force:
+            merged_cached = self._merge_current_auth_with_snapshot(live_auth, cached)
+            if isinstance(cached, dict) and merged_cached == cached:
+                return cached
+            if str(live_auth.get("auth_status") or "") != "ready":
+                return live_auth
+        try:
+            payload = self.refresh_account_overview() if self.client.is_connected() else live_auth
+        except Exception as exc:
+            payload = self._build_account_overview_payload(last_error=str(exc))
+        self._save_state_patch(
+            account_snapshot=payload,
+            last_account_sync_at=payload.get("generated_at"),
+            last_account_sync_error=payload.get("last_error"),
+        )
+        return payload
+
+    def _load_candidate_snapshot(self, *, limit: int = 50, force: bool = False) -> dict[str, Any]:
+        state = self.state_store.load()
+        cached = state.get("candidate_snapshot")
+        meta = get_snapshot_meta()
+        scanned_at = meta.get("scanned_at")
+        now = _now_kst()
+        cached_age = _age_minutes((cached or {}).get("built_at"), now=now) if isinstance(cached, dict) else None
+        refresh_due = (
+            force
+            or not isinstance(cached, dict)
+            or cached_age is None
+            or cached_age >= float(_SNAPSHOT_REFRESH_MINUTES)
+            or cached.get("scanned_at") != scanned_at
+        )
+        if not refresh_due and isinstance(cached, dict):
+            return cached
+
+        rows = get_top_recommendations(n=max(limit, 100), signal_filter="bullish")
+        built_at = _now_iso()
+        candidates = [
+            _autotrade_candidate_to_dict(
+                row,
+                snapshot_scanned_at=scanned_at,
+                snapshot_built_at=built_at,
+            )
+            for row in rows
+        ]
+        payload = {
+            "built_at": built_at,
+            "scanned_at": scanned_at,
+            "refresh_minutes": _SNAPSHOT_REFRESH_MINUTES,
+            "candidate_count": len(candidates),
+            "candidates": candidates,
+        }
+        self._save_state_patch(
+            candidate_snapshot=payload,
+            last_snapshot_built_at=built_at,
+            last_snapshot_scanned_at=scanned_at,
+            last_snapshot_refresh_due=False,
+        )
+        return payload
+
+    def _buy_window_status(self) -> tuple[bool, str | None]:
+        return self.risk_service.buy_window_status(now=_now_kst())
+
+    def _runtime_execution_status(self, payload: dict[str, Any]) -> str:
+        current_price = _safe_number(payload.get("effective_current_price"), 2)
+        entry_min = _safe_number(payload.get("entry_min"), 2)
+        entry_max = _safe_number(payload.get("entry_max"), 2)
+        if current_price is None or entry_min is None or entry_max is None:
+            return str(payload.get("execution_status") or "wait")
+        if current_price < entry_min:
+            return "wait"
+        if current_price > (entry_max * 1.01):
+            return "chase_forbidden"
+        if entry_min <= current_price <= entry_max:
+            return "now"
+        return "wait"
+
+    def _candidate_tier_for_runtime(self, payload: dict[str, Any]) -> str:
+        if payload.get("block_reason"):
+            return "blocked"
+        if str(payload.get("runtime_execution_status") or "") == "now":
+            return "ready"
+        if payload.get("preflight_ready"):
+            return "priority"
+        return "monitor"
+
+    def _watch_level_for_candidate(self, payload: dict[str, Any]) -> tuple[str, str]:
+        if payload.get("block_reason"):
+            return "NONE", str(payload.get("block_reason"))
+        blockers = list(payload.get("preflight_blockers") or [])
+        current_price = _safe_number(payload.get("effective_current_price"), 2)
+        runtime_execution_status = str(payload.get("runtime_execution_status") or payload.get("execution_status") or "wait")
+        if runtime_execution_status == "chase_forbidden":
+            return "NONE", "Price is above the allowed chase range."
+        if runtime_execution_status == "now" and payload.get("preflight_ready") and current_price is not None:
+            return "FAST", "Entry conditions are live now."
+        if payload.get("preflight_ready"):
+            return "MEDIUM", "Candidate is eligible but not in the live entry window yet."
+        if blockers:
+            return "SLOW", blockers[0]
+        return "SLOW", "Candidate is watch-only for now."
+
+    def _decorate_candidate_for_runtime(
+        self,
+        payload: dict[str, Any],
+        *,
+        mode: str,
+        available_cash: float,
+        account_equity: float,
+        price_map: dict[str, float] | None = None,
+        source_by_code: dict[str, str] | None = None,
+        buy_window_open: bool,
+        buy_gate_reason: str | None,
+        snapshot_built_at: str | None,
+    ) -> dict[str, Any]:
+        item = dict(payload)
+        code = str(item.get("code") or "").upper()
+        effective_price = None
+        if price_map is not None:
+            effective_price = _safe_number(price_map.get(code), 2)
+        if effective_price is None:
+            effective_price = _safe_number(item.get("current_price"), 2)
+        item["effective_current_price"] = effective_price
+        item["latest_price"] = effective_price
+        item["latest_price_time"] = _now_iso() if effective_price is not None else item.get("latest_price_time")
+        item["price_source"] = (source_by_code or {}).get(code, "snapshot")
+        snapshot_age_minutes = _age_minutes(snapshot_built_at or item.get("snapshot_built_at"))
+        item["snapshot_age_minutes"] = _safe_number(snapshot_age_minutes, 3)
+        item["snapshot_refresh_due"] = bool(snapshot_age_minutes is not None and snapshot_age_minutes >= float(_SNAPSHOT_REFRESH_MINUTES))
+        item["buy_window_open"] = buy_window_open
+        item["buy_gate_reason"] = buy_gate_reason
+        item["distance_to_entry_pct"] = _distance_to_entry_pct_v2(
+            current_price=effective_price,
+            entry_min=_safe_number(item.get("entry_min"), 2),
+            entry_max=_safe_number(item.get("entry_max"), 2),
+        )
+
+        preflight = self.risk_service.build_buy_preflight(
+            daily_realized_pnl=self.order_store.realized_pnl_today(),
+            current_group_count=sum(
+                1
+                for pos in self.position_service.list_positions()
+                if str(pos.get("group_key") or "") == str(item.get("group_key") or "")
+            ),
+            current_open_positions=len(self.position_service.list_positions()),
+            today_buy_count_total=self.execution_service._buy_count_today_total(),
+            today_symbol_buy_count=self.execution_service._buy_count_today(code=code),
+            max_buys_per_symbol_per_day=int(self.execution_service.config.max_buys_per_symbol_per_day),
+            consecutive_stop_losses=self.execution_service._consecutive_stop_loss_count(),
+            current_price=float(effective_price or 0.0),
+            available_cash=float(available_cash),
+            account_equity=float(account_equity),
+            stop_loss=item.get("stop_loss"),
+            target_1=item.get("target_1"),
+            risk_reward_1=item.get("risk_reward_1"),
+            suggested_position_pct=item.get("suggested_position_pct"),
+            snapshot_age_minutes=snapshot_age_minutes,
+            has_position=self.position_service.get_position(code) is not None,
+            has_pending_buy=self.execution_service._has_pending_order(code=code, action="BUY"),
+            now=_now_kst(),
+        )
+        item["runtime_execution_status"] = self._runtime_execution_status(item)
+        item["preflight_ready"] = bool(preflight.get("ok")) and not item.get("block_reason")
+        item["preflight_blockers"] = list(preflight.get("blockers") or [])
+        item["preflight"] = preflight
+        item["candidate_tier"] = self._candidate_tier_for_runtime(item)
+        watch_level, watch_reason = self._watch_level_for_candidate(item)
+        item["watch_level"] = watch_level
+        item["watch_reason"] = watch_reason
+        item["watch_rank"] = _WATCH_LEVEL_RANK.get(watch_level, _WATCH_LEVEL_RANK["NONE"])
+        item["watch_interval_sec"] = _watch_interval_for_level(watch_level)
+        item["live_mode"] = mode == "real"
+        return item
+
+    def _account_equity(self, account_payload: dict[str, Any] | None, *, cash_balance: float) -> float:
+        if not isinstance(account_payload, dict):
+            return float(cash_balance)
+        deposit = _safe_number(account_payload.get("deposit"), 4) or 0.0
+        total_eval_amount = _safe_number(account_payload.get("total_eval_amount"), 4) or 0.0
+        orderable_cash = _safe_number(account_payload.get("orderable_cash"), 4) or 0.0
+        return max(float(cash_balance), float(orderable_cash), float(deposit + total_eval_amount))
+
+    def _sync_positions_from_live_account(self) -> dict[str, Any]:
+        chejan_events: list[dict[str, Any]] = []
+        open_orders: list[dict[str, Any]] = []
+        order_history: list[dict[str, Any]] = []
+        holdings: list[dict[str, Any]] = []
+        sync_at = _now_iso()
+        try:
+            if hasattr(self.client, "drain_chejan_events"):
+                chejan_events = list(self.client.drain_chejan_events(limit=200) or [])
+            if chejan_events:
+                self.order_store.apply_chejan_events(chejan_events)
+
+            bundle = self._load_live_account_bundle(
+                include_snapshot=True,
+                include_holdings=True,
+                include_open_orders=True,
+                include_order_history=True,
+            )
+            open_orders = list(bundle.get("open_orders") or [])
+            if open_orders:
+                self.order_store.apply_open_orders(open_orders)
+
+            order_history = list(bundle.get("order_history") or [])
+            if order_history:
+                self.order_store.apply_order_history(order_history)
+
+            holdings = list(bundle.get("holdings") or [])
+        except Exception as exc:
+            self._save_state_patch(
+                last_holdings_sync_at=_now_iso(),
+                last_holdings_sync_error=str(exc),
+            )
+            return {"ok": False, "error": str(exc), "count": 0}
+
+        synced_positions = self.position_service.replace_positions_from_account(holdings)
+        for row in holdings:
+            code = str(row.get("code") or "").upper()
+            if not code:
+                continue
+            fill_price = _safe_number(row.get("current_price"), 2) or _safe_number(row.get("avg_price"), 2)
+            self.order_store.mark_submitted_filled(
+                code=code,
+                action="BUY",
+                fill_price=fill_price,
+                metadata={"source": "account_holdings_sync"},
+            )
+
+        live_codes = {str(row.get("code") or "").upper() for row in holdings if str(row.get("code") or "").strip()}
+        for pending in self.order_store.list_pending(200):
+            if str(pending.get("action", "")).upper() != "SELL":
+                continue
+            code = str(pending.get("code") or "").upper()
+            if code and code not in live_codes:
+                self.order_store.mark_submitted_filled(
+                    code=code,
+                    action="SELL",
+                    fill_price=_safe_number(pending.get("submitted_price"), 2),
+                    metadata={"source": "account_holdings_sync"},
+                )
+
+        self._save_state_patch(
+            last_holdings_sync_at=sync_at,
+            last_holdings_sync_error=None,
+            last_live_sync_at=sync_at,
+            last_live_chejan_sync_at=sync_at,
+            last_live_orders_sync_at=sync_at,
+            last_live_order_history_sync_at=sync_at,
+            last_live_positions_sync_at=sync_at,
+            live_positions_count=len(synced_positions),
+            live_open_orders_count=len(open_orders),
+            live_order_history_count=len(order_history),
+            live_chejan_events_count=len(chejan_events),
+        )
+        return {
+            "ok": True,
+            "count": len(synced_positions),
+            "open_orders": len(open_orders),
+            "order_history": len(order_history),
+            "chejan_events": len(chejan_events),
+        }
+
+    def _resolve_account_credentials(self) -> tuple[str, str, str]:
+        runtime_hint = str(self._runtime_account_hint or "").strip()
+        runtime_password = str(self._runtime_account_password or "").strip()
+        if runtime_hint or runtime_password:
+            return runtime_hint, runtime_password, "runtime"
+
+        state = self.state_store.load()
+        persisted_hint = str(state.get("runtime_account_hint") or "").strip()
+        persisted_password = str(state.get("runtime_account_password") or "").strip()
+        persisted_updated_at = str(state.get("runtime_credentials_updated_at") or "").strip() or None
+        if persisted_hint or persisted_password:
+            self._runtime_account_hint = persisted_hint
+            self._runtime_account_password = persisted_password
+            self._runtime_credentials_updated_at = persisted_updated_at
+            return persisted_hint, persisted_password, "runtime"
+
+        account_hint = os.getenv("KIWOM_ACCOUNT_HINT", "").strip()
+        password = os.getenv("KIWOM_ACCOUNT_PW", "").strip()
+        if account_hint or password:
+            return account_hint, password, "env"
+        return "", "", "none"
+
+    def _load_account_credentials(self) -> tuple[str, str, str]:
+        account_hint, password, source = self._resolve_account_credentials()
+        self.account_service.account_no = account_hint
+        self.account_service.password = password
+        return account_hint, password, source
+
+    def _account_bundle_python(self) -> str:
+        return str(Path(sys.executable).resolve())
+
+    def _account_bundle_service_command(self) -> list[str]:
+        return [self._account_bundle_python(), "-u", str(_ACCOUNT_BUNDLE_HELPER), "serve"]
+
+    def _drain_account_bundle_stdout_queue(self) -> None:
+        while True:
+            try:
+                self._account_bundle_service_stdout_queue.get_nowait()
+            except queue.Empty:
+                return
+
+    def _account_bundle_service_pipe_reader(self, stream: Any, *, is_stdout: bool) -> None:
+        try:
+            for raw in iter(stream.readline, ""):
+                line = str(raw or "").strip()
+                if not line:
+                    continue
+                if is_stdout:
+                    self._account_bundle_service_stdout_queue.put(line)
+                else:
+                    self._account_bundle_service_stderr_lines.append(line)
+                    if len(self._account_bundle_service_stderr_lines) > 50:
+                        self._account_bundle_service_stderr_lines = self._account_bundle_service_stderr_lines[-50:]
+        except Exception:
+            return
+
+    def _stop_account_bundle_service(self) -> None:
+        proc = self._account_bundle_service_proc
+        self._account_bundle_service_proc = None
+        if proc is not None:
+            try:
+                self._terminate_process_tree(proc.pid)
+            except Exception:
+                with contextlib.suppress(Exception):
+                    proc.kill()
+        self._account_bundle_service_stdout_thread = None
+        self._account_bundle_service_stderr_thread = None
+        self._drain_account_bundle_stdout_queue()
+        self._account_bundle_service_stderr_lines = []
+
+    def _ensure_account_bundle_service(self) -> subprocess.Popen[str]:
+        proc = self._account_bundle_service_proc
+        if proc is not None and proc.poll() is None:
+            return proc
+        self._stop_account_bundle_service()
+        proc = subprocess.Popen(
+            self._account_bundle_service_command(),
+            cwd=str(_WORKSPACE_ROOT),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            bufsize=1,
+        )
+        if proc.stdin is None or proc.stdout is None or proc.stderr is None:
+            self._stop_account_bundle_service()
+            raise RuntimeError("account_bundle_cli service failed to open stdio pipes")
+        self._account_bundle_service_proc = proc
+        self._account_bundle_service_stdout_thread = threading.Thread(
+            target=self._account_bundle_service_pipe_reader,
+            args=(proc.stdout,),
+            kwargs={"is_stdout": True},
+            daemon=True,
+            name="account-bundle-service-stdout",
+        )
+        self._account_bundle_service_stderr_thread = threading.Thread(
+            target=self._account_bundle_service_pipe_reader,
+            args=(proc.stderr,),
+            kwargs={"is_stdout": False},
+            daemon=True,
+            name="account-bundle-service-stderr",
+        )
+        self._account_bundle_service_stdout_thread.start()
+        self._account_bundle_service_stderr_thread.start()
+        self._drain_account_bundle_stdout_queue()
+        self._account_bundle_service_stderr_lines = []
+        return proc
+
+    def _request_account_bundle_service(
+        self,
+        request_payload: dict[str, Any],
+        *,
+        timeout_sec: float,
+    ) -> dict[str, Any]:
+        with self._account_bundle_service_lock:
+            proc = self._ensure_account_bundle_service()
+            if proc.stdin is None:
+                self._stop_account_bundle_service()
+                raise RuntimeError("account_bundle_cli service stdin is unavailable")
+            self._drain_account_bundle_stdout_queue()
+            self._account_bundle_service_stderr_lines = []
+            try:
+                proc.stdin.write(json.dumps(request_payload, ensure_ascii=True) + "\n")
+                proc.stdin.flush()
+            except Exception as exc:
+                self._stop_account_bundle_service()
+                raise RuntimeError(f"account_bundle_cli service write failed: {exc}") from exc
+            try:
+                response_line = self._account_bundle_service_stdout_queue.get(timeout=timeout_sec)
+            except queue.Empty as exc:
+                stderr_preview = "; ".join(self._account_bundle_service_stderr_lines[-5:])
+                self._stop_account_bundle_service()
+                raise TimeoutError(
+                    f"account_bundle_cli timed out after {timeout_sec:.1f} seconds"
+                    + (f"; stderr={stderr_preview}" if stderr_preview else "")
+                ) from exc
+            try:
+                response = json.loads(response_line)
+            except json.JSONDecodeError as exc:
+                self._stop_account_bundle_service()
+                raise RuntimeError(f"account_bundle_cli returned invalid JSON: {response_line[:400]}") from exc
+            if not isinstance(response, dict):
+                raise RuntimeError("account_bundle_cli returned a non-object payload")
+            return response
+
+    def _terminate_process_tree(self, pid: int) -> None:
+        if pid <= 0:
+            return
+        try:
+            subprocess.run(
+                ["taskkill", "/PID", str(pid), "/T", "/F"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+        except Exception:
+            return
+
+    def _account_refresh_active(self) -> bool:
+        with self._account_refresh_lock:
+            worker = self._account_refresh_worker
+            return worker is not None and worker.is_alive()
+
+    def _load_live_account_bundle(
+        self,
+        *,
+        include_snapshot: bool = True,
+        include_holdings: bool = True,
+        include_open_orders: bool = True,
+        include_order_history: bool = True,
+    ) -> dict[str, Any]:
+        account_hint, password, credential_source = self._load_account_credentials()
+        request_payload = {
+            "account_hint": account_hint,
+            "password": password,
+            "order_date": _now_kst().strftime("%Y%m%d"),
+            "include_snapshot": bool(include_snapshot),
+            "include_holdings": bool(include_holdings),
+            "include_open_orders": bool(include_open_orders),
+            "include_order_history": bool(include_order_history),
+            # Fresh helper sessions are prone to hanging on the first account TR
+            # if we hit OPW requests immediately after login.
+            "post_login_delay_sec": 12.0,
+        }
+        bundle = self._request_account_bundle_service(
+            request_payload,
+            timeout_sec=_ACCOUNT_BUNDLE_TIMEOUT_SEC,
+        )
+
+        errors = bundle.get("errors")
+        if not isinstance(errors, dict):
+            errors = {}
+        else:
+            errors = dict(errors)
+        if self._account_bundle_service_stderr_lines:
+            errors.setdefault("stderr", "; ".join(self._account_bundle_service_stderr_lines[-5:]))
+        bundle["errors"] = errors
+        bundle["account_hint"] = str(bundle.get("account_hint") or account_hint)
+        bundle["credential_source"] = str(bundle.get("credential_source") or credential_source)
+
+        snapshot = bundle.get("snapshot")
+        snapshot_present = isinstance(snapshot, dict) and bool(snapshot.get("account_no"))
+        password_present = len(password) == 4 and password.isdigit()
+        bundle["password_configured"] = bool(bundle.get("password_configured")) or password_present or snapshot_present
+        return bundle
+
+    def _warm_account_bundle_service_session(self) -> dict[str, Any]:
+        return self._request_account_bundle_service(
+            {
+                "action": "connect",
+                "account_hint": "",
+                "password": "",
+                "order_date": _now_kst().strftime("%Y%m%d"),
+                "include_snapshot": False,
+                "include_holdings": False,
+                "include_open_orders": False,
+                "include_order_history": False,
+                "post_login_delay_sec": 8.0,
+            },
+            timeout_sec=40.0,
+        )
+
+    def _get_account_bundle_status(self) -> dict[str, Any]:
+        account_hint, password, _ = self._load_account_credentials()
+        return self._request_account_bundle_service(
+            {
+                "action": "status",
+                "account_hint": account_hint,
+                "password": password,
+            },
+            timeout_sec=15.0,
+        )
+
+    def _snapshot_from_bundle(self, bundle: dict[str, Any] | None) -> AccountSnapshot | None:
+        if not isinstance(bundle, dict):
+            return None
+        raw = bundle.get("snapshot")
+        if not isinstance(raw, dict):
+            return None
+        account_no = str(raw.get("account_no") or bundle.get("resolved_account_no") or "").strip()
+        if not account_no:
+            return None
+        return AccountSnapshot(
+            account_no=account_no,
+            deposit=_safe_number(raw.get("deposit"), 4),
+            orderable_cash=_safe_number(raw.get("orderable_cash"), 4),
+            withdrawable_cash=_safe_number(raw.get("withdrawable_cash"), 4),
+            d2_estimated_cash=_safe_number(raw.get("d2_estimated_cash"), 4),
+            total_eval_amount=_safe_number(raw.get("total_eval_amount"), 4),
+            total_buy_amount=_safe_number(raw.get("total_buy_amount"), 4),
+            total_pnl_amount=_safe_number(raw.get("total_pnl_amount"), 4),
+            total_return_pct=_safe_number(raw.get("total_return_pct"), 4),
+        )
+
+    def _invalidate_account_auth_cache(self) -> None:
+        self._account_auth_cache_payload = None
+        self._account_auth_cache_expires_at = 0.0
+
+    def _build_payload_from_bundle(
+        self,
+        bundle: dict[str, Any] | None,
+        *,
+        last_error: str | None = None,
+    ) -> dict[str, Any]:
+        snapshot = self._snapshot_from_bundle(bundle)
+        bundle_dict = bundle if isinstance(bundle, dict) else {}
+        account_hint, password, credential_source = self._load_account_credentials()
+        effective_error = last_error or str(bundle_dict.get("error") or "").strip() or None
+        errors = bundle_dict.get("errors")
+        errors_dict = dict(errors) if isinstance(errors, dict) else {}
+
+        connected = bool(bundle_dict.get("connected"))
+        accounts = list(bundle_dict.get("accounts") or [])
+        server_gubun = str(bundle_dict.get("server_gubun") or "")
+        server_mode = str(bundle_dict.get("server_mode") or ("real" if connected else "unknown"))
+        resolved_account_no = str(
+            bundle_dict.get("resolved_account_no") or (snapshot.account_no if snapshot is not None else "")
+        ).strip() or None
+        password_configured = bool(bundle_dict.get("password_configured")) or (
+            len(password) == 4 and password.isdigit()
+        ) or snapshot is not None
+        snapshot_data = self._snapshot_to_dict(snapshot)
+        financial_snapshot_ready = _financial_snapshot_ready(snapshot_data)
+
+        auth_status = "disconnected"
+        if connected:
+            auth_status = "connected"
+            if financial_snapshot_ready:
+                auth_status = "ready"
+            elif not password_configured:
+                auth_status = "needs_password"
+            elif effective_error:
+                auth_status = "error"
+
+        payload = {
+            "generated_at": _now_iso(),
+            "backend": str(bundle_dict.get("backend") or "unknown"),
+            "connected": connected,
+            "server_gubun": server_gubun,
+            "server_mode": server_mode,
+            "account_hint": str(bundle_dict.get("account_hint") or account_hint),
+            "resolved_account_no": resolved_account_no,
+            "accounts_total": len(accounts),
+            "password_configured": password_configured,
+            "credential_source": str(bundle_dict.get("credential_source") or credential_source),
+            "runtime_credentials_active": str(bundle_dict.get("credential_source") or credential_source) == "runtime",
+            "runtime_credentials_updated_at": self._runtime_credentials_updated_at,
+            "auth_status": auth_status,
+            "financial_snapshot_ready": financial_snapshot_ready,
+            "last_error": effective_error,
+            **snapshot_data,
+        }
+        if errors_dict:
+            payload["sync_errors"] = errors_dict
+
+        self._last_account_overview = payload
+        self._last_account_error = effective_error
+        self._invalidate_account_auth_cache()
+        self._save_state_patch(
+            account_snapshot=payload,
+            last_account_sync_at=payload.get("generated_at"),
+            last_account_sync_error=effective_error,
+        )
+        return payload
+
+    def set_runtime_account_credentials(self, *, account_hint: str = "", password: str) -> dict[str, Any]:
+        incoming_hint = str(account_hint or "").strip()
+        normalized_password = str(password or "").strip()
+        if len(normalized_password) != 4 or not normalized_password.isdigit():
+            raise ValueError("Account password must be exactly 4 digits.")
+
+        normalized_hint = incoming_hint or str(self._runtime_account_hint or "").strip()
+        if not normalized_hint:
+            with contextlib.suppress(Exception):
+                existing_state = self._load_state()
+                normalized_hint = str(existing_state.get("runtime_account_hint") or "").strip()
+
+        self._runtime_account_hint = normalized_hint
+        self._runtime_account_password = normalized_password
+        self._runtime_credentials_updated_at = _now_iso()
+        self._save_state_patch(
+            runtime_account_hint=normalized_hint,
+            runtime_account_password=normalized_password,
+            runtime_credentials_updated_at=self._runtime_credentials_updated_at,
+        )
+        self._invalidate_account_auth_cache()
+        payload = self.get_account_auth_status()
+        payload["credentials_saved"] = True
+        return payload
+
+    def _resolve_account_from_hint(self, account_hint: str, accounts: list[str]) -> str | None:
+        hint = str(account_hint or "").strip()
+        if not accounts:
+            return None
+        if hint:
+            exact = next((acc for acc in accounts if acc == hint), None)
+            if exact is not None:
+                return exact
+            prefix_matches = [acc for acc in accounts if acc.startswith(hint)]
+            if len(prefix_matches) == 1:
+                return prefix_matches[0]
+            return None
+        if len(accounts) == 1:
+            return accounts[0]
+        return None
+
+    def _server_context(self) -> tuple[str, str]:
+        if not self.client.is_connected():
+            return "", "unknown"
+        try:
+            server_gubun = self.client.get_server_gubun()
+        except Exception:
+            server_gubun = ""
+        if server_gubun == "1":
+            return server_gubun, "simulation"
+        if server_gubun:
+            return server_gubun, "real"
+        return server_gubun, "real"
+
+    def _cached_runtime_account_context(self) -> dict[str, Any]:
+        cached = self._cached_account_payload() or {}
+        account_hint, password, credential_source = self._load_account_credentials()
+        password_configured = len(password) == 4 and password.isdigit()
+        resolved_account_no = str(cached.get("resolved_account_no") or "").strip() or None
+        connected = bool(cached.get("connected"))
+        accounts_total = int(cached.get("accounts_total", 0) or 0)
+        server_gubun = str(cached.get("server_gubun") or "")
+        server_mode = str(cached.get("server_mode") or ("real" if connected else "unknown"))
+        auth_status = str(cached.get("auth_status") or ("connected" if connected else "disconnected"))
+        if connected and not password_configured:
+            auth_status = "needs_password"
+        if not connected:
+            auth_status = "disconnected"
+        return {
+            "generated_at": _now_iso(),
+            "backend": str(cached.get("backend") or "unknown"),
+            "connected": connected,
+            "server_gubun": server_gubun,
+            "server_mode": server_mode,
+            "account_hint": account_hint,
+            "resolved_account_no": resolved_account_no,
+            "accounts_total": accounts_total,
+            "password_configured": password_configured,
+            "credential_source": credential_source,
+            "runtime_credentials_active": credential_source == "runtime",
+            "runtime_credentials_updated_at": self._runtime_credentials_updated_at,
+            "auth_status": auth_status,
+            "financial_snapshot_ready": _financial_snapshot_ready(cached),
+            "last_error": str(cached.get("last_error") or "") or self._last_account_error,
+            "account_no": cached.get("account_no"),
+            "deposit": cached.get("deposit"),
+            "orderable_cash": cached.get("orderable_cash"),
+            "withdrawable_cash": cached.get("withdrawable_cash"),
+            "d2_estimated_cash": cached.get("d2_estimated_cash"),
+            "total_eval_amount": cached.get("total_eval_amount"),
+            "total_buy_amount": cached.get("total_buy_amount"),
+            "total_pnl_amount": cached.get("total_pnl_amount"),
+            "total_return_pct": cached.get("total_return_pct"),
+        }
+
+    def _snapshot_to_dict(self, snapshot: AccountSnapshot | None) -> dict[str, Any]:
+        if snapshot is None:
+            return {
+                "account_no": None,
+                "deposit": None,
+                "orderable_cash": None,
+                "withdrawable_cash": None,
+                "d2_estimated_cash": None,
+                "total_eval_amount": None,
+                "total_buy_amount": None,
+                "total_pnl_amount": None,
+                "total_return_pct": None,
+            }
+        return {
+            "account_no": snapshot.account_no,
+            "deposit": _safe_number(snapshot.deposit, 4),
+            "orderable_cash": _safe_number(snapshot.orderable_cash, 4),
+            "withdrawable_cash": _safe_number(snapshot.withdrawable_cash, 4),
+            "d2_estimated_cash": _safe_number(snapshot.d2_estimated_cash, 4),
+            "total_eval_amount": _safe_number(snapshot.total_eval_amount, 4),
+            "total_buy_amount": _safe_number(snapshot.total_buy_amount, 4),
+            "total_pnl_amount": _safe_number(snapshot.total_pnl_amount, 4),
+            "total_return_pct": _safe_number(snapshot.total_return_pct, 4),
+        }
+
+    def _build_account_overview_payload(
+        self,
+        *,
+        snapshot: AccountSnapshot | None = None,
+        last_error: str | None = None,
+        allow_live_probe: bool = True,
+        persist: bool = True,
+    ) -> dict[str, Any]:
+        account_hint, password, credential_source = self._load_account_credentials()
+        if allow_live_probe:
+            backend = self.client.backend_status() if hasattr(self.client, "backend_status") else {"backend": "unknown", "connected": False}
+            connected = bool(backend.get("connected"))
+            accounts = self.client.get_account_numbers() if connected else []
+            resolved_account_no = self._resolve_account_from_hint(account_hint, accounts)
+            server_gubun, server_mode = self._server_context()
+        else:
+            cached_context = self._cached_runtime_account_context()
+            backend = {
+                "backend": cached_context.get("backend", "unknown"),
+                "connected": bool(cached_context.get("connected")),
+            }
+            connected = bool(cached_context.get("connected"))
+            accounts = [""] * int(cached_context.get("accounts_total", 0) or 0)
+            resolved_account_no = cached_context.get("resolved_account_no")
+            server_gubun = str(cached_context.get("server_gubun") or "")
+            server_mode = str(cached_context.get("server_mode") or ("real" if connected else "unknown"))
+        password_configured = len(password) == 4 and password.isdigit()
+        effective_password_configured = password_configured or snapshot is not None
+        snapshot_data = self._snapshot_to_dict(snapshot)
+        financial_snapshot_ready = _financial_snapshot_ready(snapshot_data)
+
+        auth_status = "disconnected"
+        if connected:
+            auth_status = "connected"
+            if financial_snapshot_ready:
+                auth_status = "ready"
+            elif not effective_password_configured:
+                auth_status = "needs_password"
+            elif last_error:
+                auth_status = "error"
+
+        payload = {
+            "generated_at": _now_iso(),
+            "backend": str(backend.get("backend", "unknown")),
+            "connected": connected,
+            "server_gubun": server_gubun,
+            "server_mode": server_mode,
+            "account_hint": account_hint,
+            "resolved_account_no": resolved_account_no,
+            "accounts_total": len(accounts),
+            "password_configured": effective_password_configured,
+            "credential_source": credential_source,
+            "runtime_credentials_active": credential_source == "runtime",
+            "runtime_credentials_updated_at": self._runtime_credentials_updated_at,
+            "auth_status": auth_status,
+            "financial_snapshot_ready": financial_snapshot_ready,
+            "last_error": last_error,
+            **snapshot_data,
+        }
+        self._last_account_overview = payload
+        self._last_account_error = last_error
+        self._invalidate_account_auth_cache()
+        if persist:
+            self._save_state_patch(
+                account_snapshot=payload,
+                last_account_sync_at=payload.get("generated_at"),
+                last_account_sync_error=last_error,
+            )
+        return payload
+
+    def _build_account_refresh_error_payload(self, *, last_error: str | None = None) -> dict[str, Any]:
+        cached_auth = self._cached_runtime_account_context()
+        payload = dict(cached_auth)
+        payload["generated_at"] = _now_iso()
+        payload["last_error"] = last_error
+
+        connected = bool(payload.get("connected"))
+        password_configured = bool(payload.get("password_configured"))
+        payload["financial_snapshot_ready"] = _financial_snapshot_ready(payload)
+        if connected:
+            payload["auth_status"] = "error" if last_error else ("ready" if payload.get("deposit") is not None else "connected")
+            if not password_configured:
+                payload["auth_status"] = "needs_password"
+        else:
+            payload["auth_status"] = "disconnected"
+
+        self._last_account_overview = payload
+        self._last_account_error = last_error
+        self._invalidate_account_auth_cache()
+        self._save_state_patch(
+            account_snapshot=payload,
+            last_account_sync_at=payload.get("generated_at"),
+            last_account_sync_error=last_error,
+        )
+        return payload
+
+    def get_account_auth_status(self) -> dict[str, Any]:
+        self._consume_account_refresh_result()
+        now_ts = time.monotonic()
+        cached_auth = self._account_auth_cache_payload
+        if cached_auth is not None and now_ts < self._account_auth_cache_expires_at:
+            return dict(cached_auth)
+        cached_snapshot = None
+        if isinstance(self._last_account_overview, dict):
+            cached_snapshot = dict(self._last_account_overview)
+        else:
+            state = self.state_store.load()
+            candidate = state.get("account_snapshot")
+            if isinstance(candidate, dict):
+                cached_snapshot = dict(candidate)
+        allow_live_probe = (not self._account_refresh_active()) and (not self._live_sync_lock.locked())
+        if allow_live_probe:
+            live_auth = self._build_account_overview_payload(
+                last_error=self._last_account_error,
+                allow_live_probe=True,
+                persist=False,
+            )
+        else:
+            live_auth = self._build_account_overview_payload(
+                last_error=self._last_account_error,
+                allow_live_probe=False,
+                persist=False,
+            )
+        merged = self._merge_current_auth_with_snapshot(live_auth, cached_snapshot)
+        if merged != live_auth:
+            merged["generated_at"] = _now_iso()
+            self._last_account_overview = merged
+            self._last_account_error = merged.get("last_error")
+        self._account_auth_cache_payload = dict(merged)
+        self._account_auth_cache_expires_at = now_ts + _ACCOUNT_AUTH_CACHE_TTL_SEC
+        return merged
+
+    def get_account_overview(self) -> dict[str, Any]:
+        self._load_account_credentials()
+        self._consume_account_refresh_result()
+        auth_payload = self.get_account_auth_status()
+        cached = self._cached_account_payload()
+        return self._merge_current_auth_with_snapshot(auth_payload, cached)
+
+    def refresh_account_overview(self) -> dict[str, Any]:
+        self._load_account_credentials()
+        self._invalidate_account_auth_cache()
+        completed_payload = self._consume_account_refresh_result()
+        if completed_payload is not None:
+            return completed_payload
+        auth_payload = self.get_account_auth_status()
+        if str(auth_payload.get("auth_status") or "") == "disconnected":
+            return self._merge_current_auth_with_snapshot(auth_payload, self._cached_account_payload())
+        if not bool(auth_payload.get("password_configured")):
+            payload = self._merge_current_auth_with_snapshot(auth_payload, self._cached_account_payload())
+            payload["last_error"] = "A 4-digit account password must be provided first."
+            return payload
+        with self._account_refresh_lock:
+            worker = self._account_refresh_worker
+            if worker is None or not worker.is_alive():
+                self._account_refresh_result_payload = None
+                self._account_refresh_started_at = _now_iso()
+                worker = threading.Thread(
+                    target=self._run_account_refresh_worker,
+                    name="kiwoom-account-refresh",
+                    daemon=True,
+                )
+                self._account_refresh_worker = worker
+                worker.start()
+        deadline = time.time() + _ACCOUNT_REFRESH_WAIT_TIMEOUT_SEC
+        while time.time() < deadline:
+            completed_payload = self._consume_account_refresh_result()
+            if completed_payload is not None:
+                return completed_payload
+            time.sleep(0.05)
+        completed_payload = self._consume_account_refresh_result()
+        if completed_payload is not None:
+            return completed_payload
+        payload = self._merge_current_auth_with_snapshot(self.get_account_auth_status(), self._cached_account_payload())
+        if self._account_refresh_started_at is not None:
+            payload["refresh_in_progress"] = True
+            payload["refresh_started_at"] = self._account_refresh_started_at
+            payload["last_error"] = str(payload.get("last_error") or "") or "Account refresh is still running in the background."
+        return payload
+
+    def _run_account_refresh_worker(self) -> None:
+        payload: dict[str, Any] | None = None
+        try:
+            account_hint, password, _credential_source = self._load_account_credentials()
+            snapshot_service = AccountService(
+                self.client,
+                account_no=account_hint or None,
+                password=password or "",
+            )
+            snapshot = snapshot_service.get_snapshot()
+            if snapshot is None:
+                payload = self._build_account_refresh_error_payload(
+                    last_error="Account overview query returned no data.",
+                )
+            else:
+                payload = self._build_account_overview_payload(
+                    snapshot=snapshot,
+                    last_error=None,
+                )
+        except Exception as exc:
+            payload = self._build_account_refresh_error_payload(last_error=str(exc))
+        with self._account_refresh_lock:
+            self._account_refresh_result_payload = payload
+
+    def _consume_account_refresh_result(self) -> dict[str, Any] | None:
+        with self._account_refresh_lock:
+            worker = self._account_refresh_worker
+            if worker is None:
+                return None
+            if worker.is_alive():
+                return None
+            payload = self._account_refresh_result_payload
+            self._account_refresh_worker = None
+            self._account_refresh_started_at = None
+            self._account_refresh_result_payload = None
+        if isinstance(payload, dict):
+            self._invalidate_account_auth_cache()
+        return dict(payload) if isinstance(payload, dict) else None
+
+    def show_account_window(self) -> dict[str, Any]:
+        self._load_account_credentials()
+        self._invalidate_account_auth_cache()
+        last_error: str | None = None
+        try:
+            if not self.client.is_connected():
+                return self._build_account_overview_payload(
+                    last_error="Kiwoom session is not connected. Click 'Connect Kiwoom API' first.",
+                    persist=False,
+                )
+            self.client.show_account_window()
+        except Exception as exc:
+            last_error = str(exc)
+        if last_error is not None:
+            return self._build_account_overview_payload(last_error=last_error, persist=False)
+        payload = self._build_account_overview_payload(last_error=None, allow_live_probe=True, persist=False)
+        payload["account_window_opened"] = True
+        payload["next_step"] = "In the Kiwoom account window, register the inquiry password and enable AUTO."
+        return payload
+
+    def connect_account_api(self) -> dict[str, Any]:
+        self._load_account_credentials()
+        self._invalidate_account_auth_cache()
+        last_error: str | None = None
+        login_requested = False
+        try:
+            login_requested = True
+            self.client.login(timeout_sec=210.0)
+        except Exception as exc:
+            last_error = str(exc)
+        if last_error is not None:
+            return self._build_account_overview_payload(last_error=last_error, persist=False)
+        payload = self._build_account_overview_payload(last_error=None, allow_live_probe=True, persist=False)
+        payload["login_requested"] = login_requested
+        payload["login_completed"] = bool(payload.get("connected"))
+        if login_requested and not payload["login_completed"] and not payload.get("last_error"):
+            payload["last_error"] = "Kiwoom login was not completed."
+        if payload.get("connected") and str(payload.get("server_mode") or "") == "real":
+            try:
+                self.client.show_account_window()
+                payload["account_window_opened"] = True
+            except Exception as exc:
+                payload["account_window_opened"] = False
+                payload["account_window_error"] = str(exc)
+            payload["next_step"] = "In the Kiwoom account window, register the inquiry password and enable AUTO before refresh."
+        return payload
+
+    def _maybe_sync_positions_from_live_account(self, *, force: bool = False) -> dict[str, Any]:
+        auth_payload = self.get_account_auth_status()
+        if str(auth_payload.get("auth_status") or "") != "ready":
+            return {"ok": False, "skipped": True, "reason": "account_not_ready"}
+        state = self.state_store.load()
+        if not force:
+            last_sync_at = _parse_iso_datetime(state.get("last_live_sync_at"))
+            if last_sync_at is not None:
+                age_sec = max(0.0, (_now_kst() - last_sync_at).total_seconds())
+                if age_sec < _LIVE_SYNC_MIN_INTERVAL_SEC:
+                    return {"ok": True, "skipped": True, "reason": "sync_recent", "age_sec": round(age_sec, 2)}
+        if not self._live_sync_lock.acquire(blocking=False):
+            return {"ok": True, "skipped": True, "reason": "sync_in_progress"}
+        try:
+            self._save_state_patch(last_live_sync_status="SYNCING", last_live_sync_error=None)
+            result = self._sync_positions_from_live_account()
+            self._save_state_patch(
+                last_live_sync_status="OK" if result.get("ok") else "ERROR",
+                last_live_sync_error=result.get("error"),
+            )
+            return result
+        finally:
+            self._live_sync_lock.release()
+
+    def run_autotrade_cycle(self) -> dict[str, Any]:
+        state = self.state_store.load()
+        engine_state = str(state.get("engine_state", "STOPPED")).upper()
+        if not self._is_engine_active_state(engine_state):
+            summary = {
+                "ran": False,
+                "reason": "engine_stopped",
+                "cycle_at": _now_iso(),
+            }
+            self._save_state_patch(last_cycle_at=summary["cycle_at"], last_cycle_status="IDLE", last_cycle_summary=summary)
+            return summary
+
+        mode = self._normalize_autotrade_mode(state.get("mode", "paper"))
+        cycle_started_at = _now_iso()
+        self._set_engine_state("INIT_DATA_LOADING", cycle_started_at=cycle_started_at)
+        buy_window_open, buy_gate_reason = self._buy_window_status()
+
+        self._set_engine_state("ACCOUNT_SYNCING")
+        account_snapshot = self._cached_account_payload()
+        sync_status = "paper"
+        sync_error: str | None = None
+        if mode == "real":
+            account_snapshot = self._refresh_account_for_loop(force=bool(self.order_store.list_pending(100)) or account_snapshot is None)
+            sync_status = "account_only" if account_snapshot is not None else "account_sync_failed"
+            if isinstance(account_snapshot, dict):
+                sync_error = str(account_snapshot.get("last_error") or "") or None
+
+        self._set_engine_state("BUILDING_SNAPSHOT")
+        candidate_snapshot = self._load_candidate_snapshot(limit=100, force=False)
+        raw_candidates = list(candidate_snapshot.get("candidates") or [])
+        snapshot_built_at = candidate_snapshot.get("built_at")
+        snapshot_age_minutes = _age_minutes(snapshot_built_at)
+
+        self._set_engine_state("PRICE_WARMUP")
+        price_map, price_sources, price_errors = self._collect_current_prices(mode=mode, candidates=raw_candidates)
+        sell_actions = self.execution_service.monitor_and_sell(current_price_by_code=price_map)
+
+        paper_cash = self._paper_cash_balance()
+        cash_balance = paper_cash + sum(float(item.get("cash_delta") or 0.0) for item in sell_actions)
+
+        if mode == "real":
+            cash_balance = self._available_cash_from_account(account_snapshot)
+            if isinstance(account_snapshot, dict) and str(account_snapshot.get("auth_status") or "") == "ready":
+                holdings_sync = self._sync_positions_from_live_account()
+                if holdings_sync.get("ok"):
+                    sync_status = "holdings_synced"
+                else:
+                    sync_status = "holdings_sync_failed"
+                    sync_error = str(holdings_sync.get("error") or sync_error or "Holdings sync failed.")
+
+        account_equity = self._account_equity(account_snapshot, cash_balance=float(cash_balance))
+        self._set_engine_state("READY")
+        candidates = [
+            self._decorate_candidate_for_runtime(
+                item,
+                mode=mode,
+                available_cash=float(cash_balance),
+                account_equity=float(account_equity),
+                price_map=price_map,
+                source_by_code=price_sources,
+                buy_window_open=buy_window_open,
+                buy_gate_reason=buy_gate_reason,
+                snapshot_built_at=snapshot_built_at,
+            )
+            for item in raw_candidates
+        ]
+        candidates.sort(
+            key=lambda item: (
+                item.get("watch_rank", _WATCH_LEVEL_RANK["NONE"]),
+                -(1.0 if item.get("runtime_execution_status") == "now" else 0.0),
+                -(item.get("total_score") or 0.0),
+                -(item.get("rs_score") or 0.0),
+                -(item.get("quality_score") or 0.0),
+            )
+        )
+        actionable = [
+            item
+            for item in candidates
+            if item.get("preflight_ready") and str(item.get("runtime_execution_status") or "") == "now"
+        ]
+
+        buy_actions: list[dict[str, Any]] = []
+        skipped_buys: list[dict[str, Any]] = []
+        for item in actionable:
+            code = str(item.get("code") or "").upper()
+            current_price = price_map.get(code)
+            if current_price is None or current_price <= 0:
+                skipped_buys.append({"code": code, "reason": "Current price is unavailable."})
+                continue
+            positions = self.position_service.list_positions()
+            current_group_count = sum(1 for pos in positions if str(pos.get("group_key") or "") == str(item.get("group_key") or ""))
+            result = self.execution_service.evaluate_and_buy(
+                candidate=self._candidate_namespace(item),
+                available_cash=float(cash_balance),
+                account_equity=float(account_equity),
+                current_price=float(current_price),
+                current_group_count=current_group_count,
+                snapshot_age_minutes=snapshot_age_minutes,
+                now=_now_kst(),
+            )
+            if result.get("ok"):
+                buy_actions.append(result)
+                cash_balance += float(result.get("cash_delta") or 0.0)
+                if len(buy_actions) >= int(self.execution_service.config.max_new_buys_per_cycle):
+                    break
+            else:
+                skipped_buys.append(
+                    {
+                        "code": code,
+                        "reason": str(result.get("reason") or "Buy blocked."),
+                        "blockers": list(result.get("blockers") or []),
+                    }
+                )
+
+        pending_orders = self.order_store.list_pending(200)
+        if mode == "real" and (buy_actions or sell_actions or pending_orders):
+            account_snapshot = self._refresh_account_for_loop(force=True)
+            sync_status = "account_only" if account_snapshot is not None else "account_sync_failed"
+            if isinstance(account_snapshot, dict):
+                sync_error = str(account_snapshot.get("last_error") or "") or None
+                if str(account_snapshot.get("auth_status") or "") == "ready":
+                    holdings_sync = self._sync_positions_from_live_account()
+                    if holdings_sync.get("ok"):
+                        sync_status = "holdings_synced"
+                    else:
+                        sync_status = "holdings_sync_failed"
+                        sync_error = str(holdings_sync.get("error") or sync_error or "Holdings sync failed.")
+
+        if mode == "paper":
+            self._save_state_patch(paper_cash_balance=round(float(cash_balance), 4))
+
+        price_source_counts: dict[str, int] = {}
+        for source in price_sources.values():
+            price_source_counts[source] = price_source_counts.get(source, 0) + 1
+
+        cycle_count = int(state.get("cycle_count", 0) or 0) + 1
+        final_state = "RUNNING"
+        pause_reason = None
+        if not buy_window_open:
+            final_state = "PAUSED"
+            pause_reason = buy_gate_reason
+        elif mode == "real" and sync_status in {"account_sync_failed", "holdings_sync_failed"}:
+            final_state = "PAUSED"
+            pause_reason = sync_error or "Live account synchronization is incomplete."
+
+        summary = {
+            "ran": True,
+            "cycle_at": _now_iso(),
+            "mode": mode,
+            "engine_state": final_state,
+            "candidate_count": len(candidates),
+            "actionable_count": len(actionable),
+            "tracked_codes": len(price_map),
+            "price_source_counts": price_source_counts,
+            "price_errors": price_errors[:10],
+            "buy_actions": buy_actions,
+            "sell_actions": sell_actions,
+            "skipped_buys": skipped_buys[:20],
+            "pending_orders": len(pending_orders),
+            "positions_open": len(self.position_service.list_positions()),
+            "paper_cash_balance": round(float(cash_balance), 4) if mode == "paper" else None,
+            "live_sync_status": sync_status,
+            "live_sync_error": sync_error,
+            "snapshot_built_at": snapshot_built_at,
+            "snapshot_age_minutes": _safe_number(snapshot_age_minutes, 3),
+            "snapshot_refresh_due": bool(snapshot_age_minutes is not None and snapshot_age_minutes >= float(_SNAPSHOT_REFRESH_MINUTES)),
+            "buy_window_open": buy_window_open,
+            "buy_gate_reason": buy_gate_reason,
+            "pause_reason": pause_reason,
+            "max_new_buys_per_cycle": int(self.execution_service.config.max_new_buys_per_cycle),
+        }
+        self._set_engine_state(final_state)
+        self._save_state_patch(
+            cycle_count=cycle_count,
+            last_cycle_at=summary["cycle_at"],
+            last_cycle_status="OK",
+            last_cycle_error=None,
+            last_cycle_summary=summary,
+            last_price_sources=price_source_counts,
+            last_price_errors=price_errors[:10],
+            last_actions=(sell_actions + buy_actions)[-20:],
+            pending_orders_count=len(pending_orders),
+            positions_open=len(self.position_service.list_positions()),
+            account_snapshot=account_snapshot if isinstance(account_snapshot, dict) else state.get("account_snapshot"),
+            last_live_sync_status=sync_status,
+            last_live_sync_error=sync_error,
+            last_snapshot_refresh_due=summary["snapshot_refresh_due"],
+            pause_reason=pause_reason,
+            candidate_snapshot=candidate_snapshot,
+        )
+        append_jsonl_debug(
+            "autotrade_loop",
+            "cycle_ok",
+            {
+                "mode": mode,
+                "candidate_count": len(candidates),
+                "actionable_count": len(actionable),
+                "buy_actions": len(buy_actions),
+                "sell_actions": len(sell_actions),
+                "pending_orders": len(pending_orders),
+                "engine_state": final_state,
+            },
+        )
+        return summary
+
+    def _normalize_autotrade_mode(self, mode: str | None) -> str:
+        normalized = str(mode or "paper").strip().lower()
+        if normalized not in {"paper", "real"}:
+            raise ValueError(f"Unsupported autotrade mode: {mode}")
+        return normalized
+
+    def _resolve_runtime_account_no(self) -> str | None:
+        account_hint, _, _ = self._load_account_credentials()
+        if not self.client.is_connected():
+            return None
+        accounts = self.client.get_account_numbers()
+        return self._resolve_account_from_hint(account_hint, accounts)
+
+    def _build_autotrade_readiness(
+        self,
+        *,
+        target_mode: str | None = None,
+        account_payload: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        mode = self._normalize_autotrade_mode(target_mode or self.state_store.load().get("mode", "paper"))
+        live_auth = self.get_account_auth_status()
+        overview = self._merge_current_auth_with_snapshot(live_auth, account_payload)
+        blockers: list[str] = []
+
+        if str(overview.get("backend") or "") != "real":
+            blockers.append("Kiwoom real backend is unavailable in this runtime.")
+        if not bool(overview.get("connected")):
+            blockers.append("Kiwoom login is required.")
+        if str(overview.get("server_mode") or "") != "real":
+            blockers.append("A live server session is required for real trading.")
+        if not str(overview.get("resolved_account_no") or "").strip():
+            blockers.append("A resolved Kiwoom account number is required.")
+        if not bool(overview.get("password_configured")):
+            blockers.append("A 4-digit account password must be provided first.")
+        if str(overview.get("auth_status") or "") != "ready":
+            blockers.append("Account overview/authentication is not ready yet.")
+        if not bool(overview.get("financial_snapshot_ready")):
+            blockers.append("Account financial snapshot is incomplete.")
+
+        live_ready = len(blockers) == 0
+        return {
+            "requested_mode": mode,
+            "live_ready": live_ready,
+            "live_blockers": blockers,
+            "can_start": mode == "paper" or live_ready,
+            "account": overview,
+        }
+
+    def _get_broker_account_context(self) -> dict[str, Any]:
+        overview = self.get_account_auth_status()
+        readiness = self._build_autotrade_readiness(target_mode="real", account_payload=overview)
+        return {
+            "account_no": str(overview.get("resolved_account_no") or "").strip(),
+            "live_ready": readiness["live_ready"],
+            "reason": "; ".join(readiness["live_blockers"]) if readiness["live_blockers"] else "",
+        }
+
+    def set_autotrade_mode(self, *, mode: str) -> dict[str, Any]:
+        normalized_mode = self._normalize_autotrade_mode(mode)
+        current_state = self.state_store.load()
+        current_engine_state = str(current_state.get("engine_state", "STOPPED")).upper()
+        if self._is_engine_active_state(current_engine_state) and normalized_mode != str(current_state.get("mode", "paper")).lower():
+            raise RuntimeError("Stop the autotrade engine before changing mode.")
+        self.execution_service.set_mode(normalized_mode)
+        if normalized_mode == "paper":
+            self._save_state_patch(paper_cash_balance=current_state.get("paper_cash_balance", _DEFAULT_PAPER_CASH))
+        return self.get_autotrade_state()
+
+    def start_autotrade(self, *, mode: str | None = None, confirm_live: bool = False) -> dict[str, Any]:
+        current_state = self.state_store.load()
+        current_engine_state = str(current_state.get("engine_state", "STOPPED")).upper()
+        if self._is_engine_active_state(current_engine_state):
+            raise RuntimeError("Autotrade engine is already active.")
+
+        requested_mode = self._normalize_autotrade_mode(mode or self.state_store.load().get("mode", "paper"))
+        if requested_mode == "real" and not confirm_live:
+            raise PermissionError("Real autotrade start requires confirm_live=true.")
+
+        account_payload = (
+            self.refresh_account_overview()
+            if requested_mode == "real"
+            else self.get_account_auth_status()
+        )
+        readiness = self._build_autotrade_readiness(target_mode=requested_mode, account_payload=account_payload)
+        if requested_mode == "real" and not readiness["live_ready"]:
+            raise RuntimeError("; ".join(readiness["live_blockers"]))
+
+        self.execution_service.start(requested_mode)
+        self._save_state_patch(
+            start_requested_at=_now_iso(),
+            stop_requested_at=None,
+            pause_reason=None,
+            last_cycle_status="STARTING",
+            last_cycle_error=None,
+            pending_orders_count=len(self.order_store.list_pending(200)),
+            paper_cash_balance=current_state.get("paper_cash_balance", _DEFAULT_PAPER_CASH),
+            account_snapshot=account_payload if isinstance(account_payload, dict) else current_state.get("account_snapshot"),
+        )
+        return self.get_autotrade_state()
+
+    def stop_autotrade(self) -> dict[str, Any]:
+        state = self.state_store.load()
+        current_engine_state = str(state.get("engine_state", "STOPPED")).upper()
+        if not self._is_engine_active_state(current_engine_state):
+            return self.get_autotrade_state()
+
+        pending_orders = self.order_store.list_pending(200)
+        live_pending_orders = [
+            row for row in pending_orders if str(row.get("broker_mode") or state.get("mode") or "").lower() == "real"
+        ]
+        stop_warning = None
+        if live_pending_orders:
+            stop_warning = "Engine stop does not cancel submitted live orders. Check working orders before leaving the console."
+        self._set_engine_state("STOPPING", stop_requested_at=_now_iso())
+        self.execution_service.stop()
+        self._save_state_patch(
+            stop_requested_at=_now_iso(),
+            last_cycle_status="STOPPED",
+            pause_reason=None,
+            stop_warning=stop_warning,
+            pending_orders_count=len(pending_orders),
+        )
+        return self.get_autotrade_state()
+
+    def get_dashboard(self, *, user_id: str = "default", preview: int = 5) -> dict[str, Any]:
+        snapshot_meta = get_snapshot_meta()
+        snapshot = load_snapshot_json(DEFAULT_SNAPSHOT_PATH)
+        bullish_preview = [_recommendation_to_dict(row) for row in get_top_recommendations(n=preview, signal_filter="bullish")]
+        bearish_preview = [_recommendation_to_dict(row) for row in get_top_recommendations(n=preview, signal_filter="bearish")]
+        breakdown_preview = [_recommendation_to_dict(row) for row in get_top_recommendations(n=preview, signal_filter="breakdown")]
+        watchlist_items = self.watchlist_store.get_watchlist(user_id)
+
+        return {
+            "generated_at": _now_iso(),
+            "user_id": user_id,
+            "snapshot": {
+                "scanned_at": snapshot_meta.get("scanned_at"),
+                "total_scanned": snapshot_meta.get("total_items", 0),
+                "signal_counts": snapshot_meta.get("signal_counts", {}),
+                "weights": {
+                    "rs": snapshot.weights.rs,
+                    "pattern": snapshot.weights.pattern,
+                    "quality": snapshot.weights.quality,
+                } if snapshot else None,
+                "schema_version": snapshot.schema_version if snapshot else None,
+            },
+            "watchlist": {
+                "total": len(watchlist_items),
+                "items": [
+                    {"code": item.code, "name": item.name, "added_at": item.added_at}
+                    for item in watchlist_items[:preview]
+                ],
+            },
+            "recommendations": {
+                "bullish": bullish_preview,
+                "bearish": bearish_preview,
+                "breakdown": breakdown_preview,
+            },
+            "meta": {
+                "weight_presets": {
+                    name: {"rs": weight.rs, "pattern": weight.pattern, "quality": weight.quality}
+                    for name, weight in WEIGHT_PRESETS.items()
+                },
+                "filter_presets": list(FILTER_PRESETS.keys()),
+            },
+        }
+
+    def list_autotrade_candidates(self, *, limit: int = 20) -> list[dict[str, Any]]:
+        state = self.state_store.load()
+        mode = self._normalize_autotrade_mode(state.get("mode", "paper"))
+        candidate_snapshot = self._load_candidate_snapshot(limit=max(limit, 100), force=False)
+        raw_candidates = list(candidate_snapshot.get("candidates") or [])
+        snapshot_built_at = candidate_snapshot.get("built_at")
+
+        account_snapshot = self._cached_account_payload()
+        available_cash = self._paper_cash_balance()
+        if mode == "real":
+            account_snapshot = self.get_account_auth_status()
+            available_cash = self._available_cash_from_account(account_snapshot)
+        account_equity = self._account_equity(account_snapshot, cash_balance=float(available_cash))
+
+        buy_window_open, buy_gate_reason = self._buy_window_status()
+        price_map, price_sources, _ = self._collect_current_prices(mode=mode, candidates=raw_candidates)
+        candidates = [
+            self._decorate_candidate_for_runtime(
+                item,
+                mode=mode,
+                available_cash=float(available_cash),
+                account_equity=float(account_equity),
+                price_map=price_map,
+                source_by_code=price_sources,
+                buy_window_open=buy_window_open,
+                buy_gate_reason=buy_gate_reason,
+                snapshot_built_at=snapshot_built_at,
+            )
+            for item in raw_candidates
+        ]
+        candidates.sort(
+            key=lambda item: (
+                item.get("watch_rank", _WATCH_LEVEL_RANK["NONE"]),
+                -(1.0 if item.get("runtime_execution_status") == "now" else 0.0),
+                -(item.get("total_score") or 0.0),
+                -(item.get("rs_score") or 0.0),
+                -(item.get("quality_score") or 0.0),
+            )
+        )
+        return candidates[:limit]
+
+    def get_autotrade_state(self) -> dict[str, Any]:
+        state = self.state_store.load()
+        positions = self.position_service.list_positions()
+        mode = self._normalize_autotrade_mode(state.get("mode", "paper"))
+        overview = self.get_account_auth_status()
+        readiness = self._build_autotrade_readiness(target_mode=mode, account_payload=overview)
+        engine_state = str(state.get("engine_state", "STOPPED")).upper()
+        is_active = self._is_engine_active_state(engine_state)
+        live_reason = "; ".join(readiness["live_blockers"]) if readiness["live_blockers"] else ""
+        mode_switch_reason = "Stop the autotrade engine before switching mode." if is_active else ""
+        last_cycle_summary = state.get("last_cycle_summary") if isinstance(state.get("last_cycle_summary"), dict) else None
+        candidate_snapshot = state.get("candidate_snapshot") if isinstance(state.get("candidate_snapshot"), dict) else {}
+        snapshot_built_at = candidate_snapshot.get("built_at")
+        snapshot_age_minutes = _age_minutes(snapshot_built_at)
+        buy_window_open, buy_gate_reason = self._buy_window_status()
+        start_available = (not is_active) and (mode == "paper" or readiness["live_ready"])
+        pending_orders = self.order_store.list_pending(200)
+        live_pending_orders = [
+            row for row in pending_orders if str(row.get("broker_mode") or mode or "").lower() == "real"
+        ]
+        stop_available = is_active
+        return {
+            "generated_at": _now_iso(),
+            "engine_state": engine_state,
+            "mode": mode,
+            "last_updated_at": state.get("last_updated_at"),
+            "cycle_count": int(state.get("cycle_count", 0) or 0),
+            "last_cycle_at": state.get("last_cycle_at"),
+            "last_cycle_status": state.get("last_cycle_status"),
+            "last_cycle_error": state.get("last_cycle_error"),
+            "last_cycle_summary": last_cycle_summary,
+            "last_actions": state.get("last_actions", []),
+            "last_price_sources": state.get("last_price_sources", {}),
+            "last_price_errors": state.get("last_price_errors", []),
+            "pending_orders_count": int(state.get("pending_orders_count", 0) or 0),
+            "working_live_orders_count": len(live_pending_orders),
+            "stop_warning": state.get("stop_warning"),
+            "paper_cash_balance": _safe_number(state.get("paper_cash_balance"), 2) if mode == "paper" else None,
+            "last_account_sync_at": state.get("last_account_sync_at"),
+            "last_account_sync_error": state.get("last_account_sync_error"),
+            "last_live_sync_at": state.get("last_live_sync_at"),
+            "last_live_sync_status": state.get("last_live_sync_status"),
+            "last_live_sync_error": state.get("last_live_sync_error"),
+            "last_live_chejan_sync_at": state.get("last_live_chejan_sync_at"),
+            "last_live_orders_sync_at": state.get("last_live_orders_sync_at"),
+            "last_live_order_history_sync_at": state.get("last_live_order_history_sync_at"),
+            "last_live_positions_sync_at": state.get("last_live_positions_sync_at"),
+            "live_positions_count": int(state.get("live_positions_count", 0) or 0),
+            "live_open_orders_count": int(state.get("live_open_orders_count", 0) or 0),
+            "live_order_history_count": int(state.get("live_order_history_count", 0) or 0),
+            "live_chejan_events_count": int(state.get("live_chejan_events_count", 0) or 0),
+            "positions_open": len(positions),
+            "orders_today_realized_pnl": round(self.order_store.realized_pnl_today(), 4),
+            "buy_window_open": buy_window_open,
+            "buy_gate_reason": buy_gate_reason,
+            "market_phase": "buy_window" if buy_window_open else "restricted",
+            "pause_reason": state.get("pause_reason"),
+            "snapshot_built_at": snapshot_built_at,
+            "snapshot_scanned_at": candidate_snapshot.get("scanned_at"),
+            "snapshot_age_minutes": _safe_number(snapshot_age_minutes, 3),
+            "snapshot_refresh_due": bool(snapshot_age_minutes is not None and snapshot_age_minutes >= float(_SNAPSHOT_REFRESH_MINUTES)),
+            "candidate_count": int(candidate_snapshot.get("candidate_count", 0) or 0),
+            "max_new_buys_per_cycle": int(self.execution_service.config.max_new_buys_per_cycle),
+            "readiness": readiness,
+            "control_available": True,
+            "control_reason": None,
+            "available_modes": ["paper", "real"],
+            "mode_options": ["paper", "real"],
+            "start_available": start_available,
+            "start_reason": "" if start_available else (
+                "Engine is already active." if is_active else live_reason or "Autotrade start requirements are not satisfied."
+            ),
+            "stop_available": stop_available,
+            "stop_reason": "" if stop_available else "Engine is already stopped.",
+            "mode_switch_available": not is_active,
+            "mode_switch_reason": mode_switch_reason or None,
+            "paper_mode_available": not is_active and mode != "paper",
+            "paper_mode_reason": None if (not is_active and mode != "paper") else (
+                "Already in paper mode." if mode == "paper" else mode_switch_reason or "Paper mode switch is unavailable."
+            ),
+            "real_mode_available": (not is_active) and mode != "real" and readiness["live_ready"],
+            "real_mode_reason": None if ((not is_active) and mode != "real" and readiness["live_ready"]) else (
+                "Already in real mode." if mode == "real" else live_reason or mode_switch_reason or "Real mode switch is unavailable."
+            ),
+            "live_trading_available": readiness["live_ready"],
+            "live_trading_reason": None if readiness["live_ready"] else live_reason,
+            "controls": {
+                "start": {
+                    "available": start_available,
+                    "enabled": start_available,
+                    "reason": "" if start_available else (
+                        "Engine is already active." if is_active else live_reason or "Autotrade start requirements are not satisfied."
+                    ),
+                },
+                "stop": {
+                    "available": stop_available,
+                    "enabled": stop_available,
+                    "reason": "" if stop_available else "Engine is already stopped.",
+                },
+                "modes": {
+                    "paper": {
+                        "available": not is_active and mode != "paper",
+                        "enabled": not is_active and mode != "paper",
+                        "reason": None if (not is_active and mode != "paper") else (
+                            "Already in paper mode." if mode == "paper" else mode_switch_reason or "Paper mode switch is unavailable."
+                        ),
+                    },
+                    "real": {
+                        "available": (not is_active) and mode != "real" and readiness["live_ready"],
+                        "enabled": (not is_active) and mode != "real" and readiness["live_ready"],
+                        "reason": None if ((not is_active) and mode != "real" and readiness["live_ready"]) else (
+                            "Already in real mode." if mode == "real" else live_reason or mode_switch_reason or "Real mode switch is unavailable."
+                        ),
+                    },
+                },
+            },
+        }
+
+    def list_positions(self) -> list[dict[str, Any]]:
+        state = self.state_store.load()
+        mode = self._normalize_autotrade_mode(state.get("mode", "paper"))
+        if mode == "real":
+            self._maybe_sync_positions_from_live_account(force=False)
+        return self.position_service.list_positions()
+
+    def list_orders(self, *, limit: int = 50) -> list[dict[str, Any]]:
+        return self.order_store.list_recent(limit)
+
+    def get_autotrade_summary(self, *, limit: int = 10) -> dict[str, Any]:
+        candidates = self.list_autotrade_candidates(limit=max(limit, 100))
+        watch_targets = [item for item in candidates if str(item.get("watch_level") or "") != "NONE"]
+        return {
+            "state": self.get_autotrade_state(),
+            "candidates": candidates[:limit],
+            "candidate_pool": candidates,
+            "watch_targets": watch_targets[:30],
+            "watch_counts": {
+                "FAST": sum(1 for item in candidates if str(item.get("watch_level") or "") == "FAST"),
+                "MEDIUM": sum(1 for item in candidates if str(item.get("watch_level") or "") == "MEDIUM"),
+                "SLOW": sum(1 for item in candidates if str(item.get("watch_level") or "") == "SLOW"),
+                "NONE": sum(1 for item in candidates if str(item.get("watch_level") or "") == "NONE"),
+            },
+            "positions": self.list_positions(),
+            "orders": self.list_orders(limit=limit),
+            "live_pending_orders": [
+                row
+                for row in self.list_orders(limit=200)
+                if str(row.get("status") or "").upper() in {"SUBMITTED", "PARTIAL", "ACCEPTED"}
+            ],
+        }

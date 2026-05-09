@@ -3,4 +3,4 @@
 Use domains.events.domain.event_summary for new code.
 """
 
-from domains.events.domain.event_summary import *  # noqa: F401,F403
+from domains.events.event_summary_domain import *  # noqa: F401,F403

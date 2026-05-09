@@ -1,0 +1,258 @@
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+_KST = timezone(timedelta(hours=9))
+_WORKING_STATUSES = {"SUBMITTED", "PARTIAL", "ACCEPTED"}
+
+
+def _now_iso() -> str:
+    return datetime.now(_KST).isoformat(timespec="seconds")
+
+
+class OrderStore:
+    def __init__(self, path: str | Path = "cache/orders.json") -> None:
+        self._path = Path(path)
+
+    def _load(self) -> dict[str, Any]:
+        if not self._path.exists():
+            return {"orders": []}
+        try:
+            return json.loads(self._path.read_text(encoding="utf-8"))
+        except Exception:
+            return {"orders": []}
+
+    def _save(self, data: dict[str, Any]) -> None:
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        self._path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def _normalize_code(self, value: Any) -> str:
+        text = str(value or "").strip().upper()
+        if text.startswith("A") and len(text) >= 7:
+            text = text[1:]
+        return text[-6:] if len(text) >= 6 else text
+
+    def _normalize_action(self, value: Any) -> str:
+        text = str(value or "").strip().upper()
+        if not text:
+            return ""
+        if "BUY" in text or "매수" in text:
+            return "BUY"
+        if "SELL" in text or "매도" in text:
+            return "SELL"
+        return text
+
+    def _working(self, row: dict[str, Any]) -> bool:
+        status = str(row.get("status", "")).upper()
+        if bool(row.get("fill_pending")):
+            return True
+        return status in _WORKING_STATUSES
+
+    def _status_from_quantities(
+        self,
+        *,
+        requested_qty: int,
+        filled_qty_total: int,
+        remaining_qty: int | None,
+        status_hint: str | None = None,
+        rejected: bool = False,
+    ) -> str:
+        if rejected:
+            return "REJECTED"
+        hint = str(status_hint or "").strip().upper()
+        if hint in {"REJECTED", "CANCELLED", "CANCELED"}:
+            return hint
+        if remaining_qty is not None:
+            if remaining_qty <= 0 and filled_qty_total > 0:
+                return "FILLED"
+            if remaining_qty > 0 and filled_qty_total > 0:
+                return "PARTIAL"
+            if remaining_qty > 0:
+                return "SUBMITTED"
+        if requested_qty > 0 and filled_qty_total >= requested_qty:
+            return "FILLED"
+        if filled_qty_total > 0:
+            return "PARTIAL"
+        if hint:
+            return hint
+        return "SUBMITTED"
+
+    def _find_matching_index(
+        self,
+        rows: list[dict[str, Any]],
+        *,
+        order_no: str = "",
+        code: str = "",
+        action: str = "",
+    ) -> int | None:
+        normalized_order_no = str(order_no or "").strip()
+        normalized_code = self._normalize_code(code)
+        normalized_action = self._normalize_action(action)
+
+        if normalized_order_no:
+            for index in range(len(rows) - 1, -1, -1):
+                if str(rows[index].get("order_no") or "").strip() == normalized_order_no:
+                    return index
+
+        for index in range(len(rows) - 1, -1, -1):
+            row = rows[index]
+            if normalized_code and self._normalize_code(row.get("code")) != normalized_code:
+                continue
+            if normalized_action and self._normalize_action(row.get("action")) != normalized_action:
+                continue
+            if self._working(row):
+                return index
+        return None
+
+    def add(self, payload: dict[str, Any]) -> None:
+        db = self._load()
+        item = dict(payload)
+        item.setdefault("ts", _now_iso())
+        item["code"] = self._normalize_code(item.get("code"))
+        if item.get("action") is not None:
+            item["action"] = self._normalize_action(item.get("action"))
+        db.setdefault("orders", []).append(item)
+        self._save(db)
+
+    def list_recent(self, limit: int = 200) -> list[dict[str, Any]]:
+        rows = self._load().get("orders", [])
+        return list(rows[-max(1, int(limit)):])
+
+    def list_pending(self, limit: int = 200) -> list[dict[str, Any]]:
+        rows = self.list_recent(limit)
+        return [row for row in rows if self._working(row)]
+
+    def realized_pnl_today(self) -> float:
+        today = datetime.now(_KST).date().isoformat()
+        total = 0.0
+        for row in self._load().get("orders", []):
+            ts = str(row.get("ts", ""))
+            if ts.startswith(today):
+                total += float(row.get("realized_pnl", 0.0) or 0.0)
+        return total
+
+    def upsert_live_order(self, payload: dict[str, Any]) -> dict[str, Any]:
+        db = self._load()
+        rows = db.setdefault("orders", [])
+        code = self._normalize_code(payload.get("code"))
+        action = self._normalize_action(payload.get("action"))
+        order_no = str(payload.get("order_no") or "").strip()
+        index = self._find_matching_index(rows, order_no=order_no, code=code, action=action)
+        row = dict(rows[index]) if index is not None else {}
+
+        requested_qty = int(abs(float(payload.get("order_qty") or row.get("qty") or row.get("order_qty") or 0)))
+        filled_qty_total = int(abs(float(payload.get("filled_qty_total") or row.get("filled_qty") or 0)))
+        remaining_qty_raw = payload.get("remaining_qty")
+        remaining_qty = None if remaining_qty_raw in (None, "") else int(abs(float(remaining_qty_raw or 0)))
+        status = self._status_from_quantities(
+            requested_qty=requested_qty,
+            filled_qty_total=filled_qty_total,
+            remaining_qty=remaining_qty,
+            status_hint=str(payload.get("order_status") or row.get("status") or ""),
+        )
+
+        row.update(
+            {
+                "ts": row.get("ts") or _now_iso(),
+                "updated_at": _now_iso(),
+                "broker_mode": str(payload.get("broker_mode") or row.get("broker_mode") or "real"),
+                "code": code or row.get("code"),
+                "name": payload.get("name") or row.get("name"),
+                "action": action or row.get("action"),
+                "status": status,
+                "fill_pending": status in _WORKING_STATUSES,
+                "qty": requested_qty or int(abs(float(row.get("qty") or 0))),
+                "order_qty": requested_qty or int(abs(float(row.get("order_qty") or 0))),
+                "filled_qty": filled_qty_total,
+                "remaining_qty": remaining_qty,
+                "submitted_price": payload.get("submitted_price", row.get("submitted_price")),
+                "fill_price": payload.get("fill_price", row.get("fill_price")),
+                "last_fill_qty": payload.get("last_fill_qty", row.get("last_fill_qty")),
+                "order_no": order_no or row.get("order_no"),
+                "original_order_no": payload.get("original_order_no", row.get("original_order_no")),
+                "account_no": payload.get("account_no", row.get("account_no")),
+                "order_status_text": payload.get("order_status", row.get("order_status_text")),
+                "order_time": payload.get("order_time", row.get("order_time")),
+                "sync_source": payload.get("source", row.get("sync_source")),
+                "last_sync_at": _now_iso(),
+            }
+        )
+
+        if payload.get("metadata") is not None:
+            row["sync_metadata"] = payload.get("metadata")
+        if row["status"] == "FILLED":
+            row["filled_at"] = row.get("filled_at") or _now_iso()
+
+        if index is None:
+            rows.append(row)
+        else:
+            rows[index] = row
+        self._save(db)
+        return row
+
+    def apply_chejan_events(self, events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        updated: list[dict[str, Any]] = []
+        for event in events:
+            if str(event.get("event_type") or "") != "order":
+                continue
+            updated.append(
+                self.upsert_live_order(
+                    {
+                        "source": "chejan",
+                        "account_no": event.get("account_no"),
+                        "order_no": event.get("order_no"),
+                        "original_order_no": event.get("original_order_no"),
+                        "code": event.get("code"),
+                        "name": event.get("name"),
+                        "action": event.get("action"),
+                        "order_status": event.get("order_status"),
+                        "order_qty": event.get("order_qty"),
+                        "remaining_qty": event.get("unfilled_qty"),
+                        "filled_qty_total": event.get("filled_qty_total"),
+                        "submitted_price": event.get("order_price"),
+                        "fill_price": event.get("fill_price"),
+                        "last_fill_qty": event.get("unit_fill_qty") or event.get("fill_qty"),
+                        "order_time": event.get("order_time"),
+                        "metadata": {"event_at": event.get("event_at"), "raw_fids": event.get("raw_fids", {})},
+                    }
+                )
+            )
+        return updated
+
+    def apply_open_orders(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [self.upsert_live_order(row) for row in rows]
+
+    def apply_order_history(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [self.upsert_live_order(row) for row in rows]
+
+    def mark_submitted_filled(
+        self,
+        *,
+        code: str,
+        action: str,
+        fill_price: float | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> bool:
+        rows = self._load().setdefault("orders", [])
+        index = self._find_matching_index(rows, code=code, action=action)
+        if index is None:
+            return False
+        row = dict(rows[index])
+        requested_qty = int(abs(float(row.get("qty") or row.get("order_qty") or 0)))
+        self.upsert_live_order(
+            {
+                "source": "legacy_mark_filled",
+                "order_no": row.get("order_no"),
+                "code": row.get("code"),
+                "action": row.get("action"),
+                "order_qty": requested_qty,
+                "filled_qty_total": requested_qty,
+                "remaining_qty": 0,
+                "fill_price": fill_price if fill_price is not None else row.get("submitted_price"),
+                "metadata": metadata,
+            }
+        )
+        return True

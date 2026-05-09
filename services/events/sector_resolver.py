@@ -3,4 +3,4 @@
 Use domains.events.domain.sector_resolver for new code.
 """
 
-from domains.events.domain.sector_resolver import *  # noqa: F401,F403
+from domains.events.sector_resolver_domain import *  # noqa: F401,F403

@@ -18,9 +18,14 @@
 """
 from __future__ import annotations
 
+import asyncio
+import concurrent.futures
+import json
 import math
 import pickle
+import importlib.util
 import sys
+import threading
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Any, Optional
@@ -32,7 +37,6 @@ try:
     from fastapi import FastAPI, Query
     from fastapi.responses import FileResponse, JSONResponse
     from fastapi.middleware.cors import CORSMiddleware
-    from fastapi.staticfiles import StaticFiles
     from pydantic import BaseModel
 except ImportError as exc:
     raise SystemExit(
@@ -46,13 +50,13 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 # ── 기존 서비스 계층 ───────────────────────────────────────────────────────
-from domains.recommendation.application.query_service import (
+from domains.recommendation.query_service_application import (
     get_snapshot_meta,
     get_stock_detail,
     get_top_recommendations,
     search_recommendations,
 )
-from domains.events.application.watchlist_event_service import (
+from domains.events.watchlist_event_service_application import (
     CallableSearchProvider,
     GoogleNewsRssProvider,
     SampleSamsungProvider,
@@ -60,23 +64,202 @@ from domains.events.application.watchlist_event_service import (
     build_stock_event_payload_from_provider,
     build_watchlist_signal_entries_with_events,
 )
-from domains.events.infra.event_store import EventStore
+from domains.events.event_store_infra import EventStore
+from domains.scan.filter_logic_domain import apply_main_filter
 from shared.config.presets import FILTER_PRESETS, WEIGHT_PRESETS
+from shared.analysis.price_features import compute_feature_bundle, compute_ma_status
+from shared.models import ComparisonRule, FilterCriteria, MainRowData
 from storage.snapshot_store import DEFAULT_SNAPSHOT_PATH, load_snapshot_json
-from domains.watchlist.infra.watchlist_store import WatchlistStore
+from domains.watchlist.watchlist_store_infra import WatchlistStore
+from kiwoom_client import KiwoomClient
 
 # ── 상수 ────────────────────────────────────────────────────────────────
 _KST = timezone(timedelta(hours=9))
 _WATCHLIST_PATH = Path("cache/watchlist.json")
 _EVENT_CACHE_PATH = Path("cache/event_cache.json")
-# 웹 루트 결정: KIWOM에 index.html이 있으면 사용, 아니면 KIWOMWEB 사용
-_WEB_ROOT_CHECK = _ROOT / "index.html"
-_WEB_ROOT = _ROOT if _WEB_ROOT_CHECK.exists() else _ROOT.parent / "KIWOMWEB"
+_UNIVERSE_CACHE_PATH = Path("cache/universe_today.json")
+_PWA_DIST_ROOT = _ROOT / "KIWOMWEB" / "dist"
+_MA_STATE_OPTIONS = [
+    {"value": "", "label": "전체"},
+    {"value": "BULLISH", "label": "정배열"},
+    {"value": "MIXED", "label": "혼합"},
+]
+_RECENT_MA_EVENT_OPTIONS = [
+    {"value": "", "label": "전체"},
+    {"value": "정배열 최근 5일", "label": "최근 5일 내 정배열 전환"},
+    {"value": "정배열 최근 10일", "label": "최근 10일 내 정배열 전환"},
+    {"value": "5일선 상향돌파 최근 5일", "label": "최근 5일 내 MA5 상향돌파"},
+    {"value": "5일선 상향돌파 최근 10일", "label": "최근 10일 내 MA5 상향돌파"},
+]
+_RECENT_DROP_EVENT_OPTIONS = [
+    {"value": "", "label": "전체"},
+    {"value": "최근 큰하락후반등", "label": "최근 큰 하락 후 반등"},
+    {"value": "최근 큰하락후정배열", "label": "최근 큰 하락 후 정배열"},
+    {"value": "박스 상단 근접", "label": "박스 상단 근접"},
+]
+_RULE_FIELD_OPTIONS = [
+    {"value": "", "label": "(사용 안 함)"},
+    {"value": "현재가", "label": "현재가"},
+    {"value": "MA5", "label": "5일선"},
+    {"value": "MA20", "label": "20일선"},
+    {"value": "MA60", "label": "60일선"},
+    {"value": "MA120", "label": "120일선"},
+    {"value": "gap5", "label": "5일선 이격"},
+    {"value": "gap20", "label": "20일선 이격"},
+    {"value": "gap60", "label": "60일선 이격"},
+    {"value": "slope5", "label": "5일선 기울기"},
+    {"value": "slope20", "label": "20일선 기울기"},
+    {"value": "slope60", "label": "60일선 기울기"},
+    {"value": "vol_ratio", "label": "거래량 비율"},
+    {"value": "similarity", "label": "RS 유사도"},
+    {"value": "box_width_pct", "label": "박스폭"},
+    {"value": "breakout_proximity_pct", "label": "박스 상단까지 거리"},
+    {"value": "recent_large_drop_pct_20d", "label": "최근 20일 최대 하락폭"},
+    {"value": "recent_large_drop_pct_60d", "label": "최근 60일 최대 하락폭"},
+]
+_RULE_OPERATOR_OPTIONS = [
+    {"value": ">", "label": ">"},
+    {"value": ">=", "label": ">="},
+    {"value": "<", "label": "<"},
+    {"value": "<=", "label": "<="},
+    {"value": "cross_up", "label": "상향돌파"},
+    {"value": "cross_down", "label": "하향이탈"},
+]
+_WITHIN_DAY_OPTIONS = [
+    {"value": None, "label": "현재"},
+    {"value": 3, "label": "최근 3일"},
+    {"value": 5, "label": "최근 5일"},
+    {"value": 10, "label": "최근 10일"},
+    {"value": 20, "label": "최근 20일"},
+]
+
+
+_WEB_ROOT = _PWA_DIST_ROOT
 _INDEX_HTML = _WEB_ROOT / "index.html"
+_LEGACY_STATIC_PREFIXES = ("css/", "js/", "src/")
+_SHELL_CACHE_HEADERS = {
+    "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+    "Pragma": "no-cache",
+    "Expires": "0",
+}
+_ASSET_CACHE_HEADERS = {
+    "Cache-Control": "public, max-age=31536000, immutable",
+}
 
 # watchlist 인스턴스 (프로세스 공유)
 _watchlist_store = WatchlistStore(_WATCHLIST_PATH)
 _event_store = EventStore(_EVENT_CACHE_PATH)
+
+
+def _load_web_shell_service():
+    target = Path(__file__).resolve().with_name("web_shell_service.py")
+    spec = importlib.util.spec_from_file_location("kiwoom_web_shell_service", target)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Cannot load web shell service module: {target}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.WebShellService
+
+
+_web_shell_service = None
+_web_shell_service_error: Exception | None = None
+_main_thread_kiwoom_proxy = None
+
+
+class _MainThreadKiwoomProxy:
+    def __init__(self, client: KiwoomClient, loop: asyncio.AbstractEventLoop, timeout_sec: float = 90.0) -> None:
+        self._client = client
+        self._loop = loop
+        self._timeout_sec = timeout_sec
+
+    def _invoke(self, method_name: str, *args: Any, **kwargs: Any) -> Any:
+        method = getattr(self._client, method_name)
+        if threading.current_thread() is threading.main_thread():
+            return method(*args, **kwargs)
+
+        fut: concurrent.futures.Future[Any] = concurrent.futures.Future()
+
+        def runner() -> None:
+            try:
+                fut.set_result(getattr(self._client, method_name)(*args, **kwargs))
+            except Exception as exc:
+                fut.set_exception(exc)
+
+        self._loop.call_soon_threadsafe(runner)
+        return fut.result(timeout=self._timeout_sec)
+
+    def __getattr__(self, name: str) -> Any:
+        def wrapped(*args: Any, **kwargs: Any) -> Any:
+            return self._invoke(name, *args, **kwargs)
+
+        return wrapped
+
+
+def _get_web_shell_service():
+    global _web_shell_service, _web_shell_service_error, _main_thread_kiwoom_proxy
+    if _web_shell_service is not None:
+        return _web_shell_service
+    if _web_shell_service_error is not None:
+        raise _err(
+            503,
+            "WEB_SHELL_UNAVAILABLE",
+            f"웹 셸 집계 서비스를 불러오지 못했습니다: {_web_shell_service_error}",
+        )
+    try:
+        kwargs: dict[str, Any] = {"watchlist_store": _watchlist_store}
+        if _main_thread_kiwoom_proxy is not None:
+            kwargs["client"] = _main_thread_kiwoom_proxy
+        _web_shell_service = _load_web_shell_service()(**kwargs)
+    except Exception as exc:
+        _web_shell_service_error = exc
+        raise _err(
+            503,
+            "WEB_SHELL_UNAVAILABLE",
+            f"웹 셸 집계 서비스를 불러오지 못했습니다: {exc}",
+        ) from exc
+    return _web_shell_service
+
+
+def _ensure_frontend_ready() -> None:
+    if not _INDEX_HTML.is_file():
+        raise _err(
+            503,
+            "FRONTEND_BUILD_REQUIRED",
+            "KIWOMWEB 빌드 산출물이 없습니다. `cd KIWOMWEB && npm run build` 후 서버를 다시 시작해 주세요.",
+        )
+
+
+def _resolve_static_file(root: Path, *parts: str) -> Path | None:
+    base = root.resolve()
+    try:
+        candidate = base.joinpath(*parts).resolve()
+    except OSError:
+        return None
+    try:
+        candidate.relative_to(base)
+    except ValueError:
+        return None
+    if candidate.is_file():
+        return candidate
+    return None
+
+
+def _file_response(
+    path: Path,
+    *,
+    media_type: str | None = None,
+    headers: dict[str, str] | None = None,
+) -> FileResponse:
+    return FileResponse(
+        str(path),
+        media_type=media_type,
+        headers=dict(headers) if headers else None,
+    )
+
+
+def _is_legacy_static_path(frontend_path: str) -> bool:
+    normalized = frontend_path.lstrip("/")
+    return normalized.startswith(_LEGACY_STATIC_PREFIXES)
 
 
 def _resolve_event_provider(*, use_sample_data: bool = False):
@@ -95,6 +278,27 @@ app = FastAPI(
     description="KIWOM 스크리너 백엔드 API — 양방향 시그널 + 스냅샷 기반 조회",
     version="2.0.0",
 )
+
+
+@app.on_event("startup")
+async def _prime_web_shell_service_on_startup() -> None:
+    global _web_shell_service, _web_shell_service_error, _main_thread_kiwoom_proxy
+    try:
+        loop = asyncio.get_running_loop()
+        _main_thread_kiwoom_proxy = _MainThreadKiwoomProxy(KiwoomClient(), loop)
+        _web_shell_service = _load_web_shell_service()(watchlist_store=_watchlist_store, client=_main_thread_kiwoom_proxy)
+        _web_shell_service.attach_runtime_loop()
+        _web_shell_service_error = None
+    except Exception as exc:
+        _web_shell_service_error = exc
+        print(f"[WARN] Web shell service warmup failed: {exc}")
+
+
+@app.on_event("shutdown")
+async def _shutdown_web_shell_service_runtime() -> None:
+    if _web_shell_service is not None and hasattr(_web_shell_service, "shutdown_runtime_loop"):
+        await _web_shell_service.shutdown_runtime_loop()
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -299,8 +503,45 @@ def _watchlist_signal_sort_key(item: dict[str, Any]) -> tuple[int, float, float,
     return (2, -(_raw_float(item.get("bearish_score")) or 0.0), -(_raw_float(item.get("breakdown_score")) or 0.0), item.get("code", ""))
 
 
+def _to_iso_from_timestamp(timestamp: float | None) -> str | None:
+    if timestamp is None:
+        return None
+    return datetime.fromtimestamp(timestamp, _KST).isoformat(timespec="seconds")
+
+
+def _read_universe_cache_summary() -> dict[str, Any]:
+    universe_total = 0
+    universe_updated_at = None
+
+    if _UNIVERSE_CACHE_PATH.is_file():
+        universe_updated_at = _to_iso_from_timestamp(_UNIVERSE_CACHE_PATH.stat().st_mtime)
+        try:
+            with _UNIVERSE_CACHE_PATH.open("r", encoding="utf-8-sig") as handle:
+                payload = json.load(handle)
+            if isinstance(payload, dict):
+                items = payload.get("items")
+                if isinstance(items, list):
+                    universe_total = len(items)
+        except (OSError, json.JSONDecodeError, TypeError, ValueError):
+            universe_total = 0
+
+    snapshot_updated_at = _to_iso_from_timestamp(DEFAULT_SNAPSHOT_PATH.stat().st_mtime) if DEFAULT_SNAPSHOT_PATH.is_file() else None
+    snapshot_is_stale = bool(
+        universe_updated_at
+        and snapshot_updated_at
+        and universe_updated_at > snapshot_updated_at
+    )
+    return {
+        "universe_total": universe_total,
+        "universe_updated_at": universe_updated_at,
+        "snapshot_updated_at": snapshot_updated_at,
+        "snapshot_is_stale": snapshot_is_stale,
+    }
+
+
 def _row_to_dict(row) -> dict:
     """RecommendationRowData dataclass → plain dict (JSON 안전)."""
+    trade_plan = getattr(row, "trade_plan", None)
     data = {
         "rank": row.rank,
         "code": row.code,
@@ -327,6 +568,21 @@ def _row_to_dict(row) -> dict:
         "reason": row.reason,
         "signal_reasons": _row_to_reason_list(row),
         "scanned_at": getattr(row, "scanned_at", None),
+        "trade_plan": {
+            "trade_side": getattr(trade_plan, "trade_side", None),
+            "trade_setup": getattr(trade_plan, "trade_setup", None),
+            "entry_min": _safe(getattr(trade_plan, "entry_min", None)),
+            "entry_max": _safe(getattr(trade_plan, "entry_max", None)),
+            "stop_loss": _safe(getattr(trade_plan, "stop_loss", None)),
+            "target_1": _safe(getattr(trade_plan, "target_1", None)),
+            "target_2": _safe(getattr(trade_plan, "target_2", None)),
+            "risk_reward_1": _safe(getattr(trade_plan, "risk_reward_1", None)),
+            "risk_reward_2": _safe(getattr(trade_plan, "risk_reward_2", None)),
+            "suggested_position_pct": _safe(getattr(trade_plan, "suggested_position_pct", None)),
+            "execution_status": getattr(trade_plan, "execution_status", None),
+            "execution_reason": getattr(trade_plan, "execution_reason", None),
+            "warning_text": getattr(trade_plan, "warning_text", None),
+        } if trade_plan is not None else None,
     }
     data["risk_reasons"] = _build_risk_reasons(data)
     data["action_hint"] = _build_action_hint(data)
@@ -422,6 +678,155 @@ def _to_foreign_avg_placeholder(df: pd.DataFrame) -> dict[str, float | None]:
     return out
 
 
+def _coalesce_metric(*values: Any) -> float | int | None:
+    for value in values:
+        number = _raw_float(value)
+        if number is None:
+            continue
+        if float(number).is_integer():
+            return int(number)
+        return number
+    return None
+
+
+def _snapshot_row_to_main_row(snapshot_row) -> MainRowData:
+    df = _load_daily_cache_df(snapshot_row.code)
+    features = compute_feature_bundle(df) if len(df) else {}
+    ma_status = compute_ma_status(df) if len(df) else "INSUFFICIENT"
+    base_data = _row_to_dict(snapshot_row)
+    return MainRowData(
+        code=snapshot_row.code,
+        name=snapshot_row.name,
+        group_key=getattr(snapshot_row, "group_key", "") or "",
+        signal_state=getattr(snapshot_row, "signal_state", "NEUTRAL") or "NEUTRAL",
+        ma_status=ma_status,
+        pattern_name=getattr(snapshot_row, "pattern_name", None) or "NONE",
+        pattern_score=_raw_float(getattr(snapshot_row, "pattern_score", None)) or 0.0,
+        bullish_score=_raw_float(getattr(snapshot_row, "bullish_score", None)) or 0.0,
+        bearish_score=_raw_float(getattr(snapshot_row, "bearish_score", None)) or 0.0,
+        breakdown_score=_raw_float(getattr(snapshot_row, "breakdown_score", None)) or 0.0,
+        signal_reasons=base_data.get("signal_reasons") or [],
+        risk_reasons=base_data.get("risk_reasons") or [],
+        action_hint=base_data.get("action_hint") or "관찰 유지",
+        warnings=str(getattr(snapshot_row, "reason", "") or ""),
+        rs_score=_raw_float(getattr(snapshot_row, "rs_score", None)),
+        similarity=_raw_float(getattr(snapshot_row, "similarity", None)),
+        ma5=_coalesce_metric(features.get("ma5")),
+        ma20=_coalesce_metric(features.get("ma20")),
+        ma60=_coalesce_metric(features.get("ma60")),
+        ma120=_coalesce_metric(features.get("ma120")),
+        gap5=_coalesce_metric(features.get("gap_ma5_pct")),
+        gap20=_coalesce_metric(getattr(snapshot_row, "gap20", None), features.get("gap_ma20_pct")),
+        gap60=_coalesce_metric(getattr(snapshot_row, "gap60", None), features.get("gap_ma60_pct")),
+        atr=_coalesce_metric(getattr(snapshot_row, "atr", None), features.get("atr_pct")),
+        slope5=_coalesce_metric(features.get("slope_ma5_pct")),
+        slope20=_coalesce_metric(features.get("slope_ma20_pct")),
+        slope60=_coalesce_metric(features.get("slope_ma60_pct")),
+        pullback20=_coalesce_metric(getattr(snapshot_row, "pullback20", None), features.get("pullback_from_20d_high_pct")),
+        rebound20=_coalesce_metric(getattr(snapshot_row, "rebound20", None), features.get("rebound_from_20d_low_pct")),
+        vol_ratio=_coalesce_metric(getattr(snapshot_row, "vol_ratio", None), features.get("vol_ratio_5_20")),
+        box_upper=_coalesce_metric(features.get("box_upper")),
+        box_lower=_coalesce_metric(features.get("box_lower")),
+        box_width_pct=_coalesce_metric(features.get("box_width_pct")),
+        breakout_proximity_pct=_coalesce_metric(features.get("breakout_proximity_pct")),
+        days_since_bullish_alignment=_coalesce_metric(features.get("days_since_bullish_alignment")),
+        days_since_ma5_cross_ma20=_coalesce_metric(features.get("days_since_ma5_cross_ma20")),
+        days_since_ma20_cross_ma60=_coalesce_metric(features.get("days_since_ma20_cross_ma60")),
+        days_since_ma5_cross_down_ma20=_coalesce_metric(features.get("days_since_ma5_cross_down_ma20")),
+        days_since_ma20_cross_down_ma60=_coalesce_metric(features.get("days_since_ma20_cross_down_ma60")),
+        days_since_price_cross_above_ma5=_coalesce_metric(features.get("days_since_price_cross_above_ma5")),
+        days_since_price_cross_above_ma20=_coalesce_metric(features.get("days_since_price_cross_above_ma20")),
+        days_since_price_cross_below_ma5=_coalesce_metric(features.get("days_since_price_cross_below_ma5")),
+        days_since_price_cross_below_ma20=_coalesce_metric(features.get("days_since_price_cross_below_ma20")),
+        recent_large_drop_pct_20d=_coalesce_metric(features.get("recent_large_drop_pct_20d")),
+        recent_large_drop_pct_60d=_coalesce_metric(features.get("recent_large_drop_pct_60d")),
+    )
+
+
+def _main_row_to_dict(row: MainRowData, snapshot_row) -> dict[str, Any]:
+    data = _row_to_dict(snapshot_row)
+    data.update(
+        {
+            "ma_status": row.ma_status,
+            "ma5": _safe(row.ma5),
+            "ma20": _safe(row.ma20),
+            "ma60": _safe(row.ma60),
+            "ma120": _safe(row.ma120),
+            "gap5": _safe(row.gap5),
+            "gap20": _safe(row.gap20),
+            "gap60": _safe(row.gap60),
+            "atr": _safe(row.atr),
+            "slope5": _safe(row.slope5),
+            "slope20": _safe(row.slope20),
+            "slope60": _safe(row.slope60),
+            "pullback20": _safe(row.pullback20),
+            "rebound20": _safe(row.rebound20),
+            "vol_ratio": _safe(row.vol_ratio),
+            "box_upper": _safe(row.box_upper),
+            "box_lower": _safe(row.box_lower),
+            "box_width_pct": _safe(row.box_width_pct),
+            "breakout_proximity_pct": _safe(row.breakout_proximity_pct),
+            "days_since_bullish_alignment": row.days_since_bullish_alignment,
+            "days_since_ma5_cross_ma20": row.days_since_ma5_cross_ma20,
+            "days_since_ma20_cross_ma60": row.days_since_ma20_cross_ma60,
+            "days_since_ma5_cross_down_ma20": row.days_since_ma5_cross_down_ma20,
+            "days_since_ma20_cross_down_ma60": row.days_since_ma20_cross_down_ma60,
+            "days_since_price_cross_above_ma5": row.days_since_price_cross_above_ma5,
+            "days_since_price_cross_above_ma20": row.days_since_price_cross_above_ma20,
+            "days_since_price_cross_below_ma5": row.days_since_price_cross_below_ma5,
+            "days_since_price_cross_below_ma20": row.days_since_price_cross_below_ma20,
+            "recent_large_drop_pct_20d": _safe(row.recent_large_drop_pct_20d),
+            "recent_large_drop_pct_60d": _safe(row.recent_large_drop_pct_60d),
+            "warnings": row.warnings,
+        }
+    )
+    return data
+
+
+def _build_scan_rows() -> list[tuple[MainRowData, Any]]:
+    snap = _require_snapshot()
+    rows: list[tuple[MainRowData, Any]] = []
+    for snapshot_row in snap.items:
+        rows.append((_snapshot_row_to_main_row(snapshot_row), snapshot_row))
+    return rows
+
+
+def _serialize_filter_preset(criteria: FilterCriteria) -> dict[str, Any]:
+    return {
+        "patterns": criteria.patterns,
+        "ma_states": criteria.ma_states,
+        "min_pattern_score": criteria.min_pattern_score,
+        "min_rs_score": criteria.min_rs_score,
+        "min_similarity": criteria.min_similarity,
+        "group_keys": criteria.group_keys,
+        "gap20_min": criteria.gap20_min,
+        "gap20_max": criteria.gap20_max,
+        "atr_max": criteria.atr_max,
+        "gap60_min": criteria.gap60_min,
+        "gap60_max": criteria.gap60_max,
+        "pullback20_min": criteria.pullback20_min,
+        "pullback20_max": criteria.pullback20_max,
+        "rebound20_min": criteria.rebound20_min,
+        "rebound20_max": criteria.rebound20_max,
+        "vol_ratio_min": criteria.vol_ratio_min,
+        "vol_ratio_max": criteria.vol_ratio_max,
+        "recent_ma_event": criteria.recent_ma_event,
+        "recent_drop_recovery_event": criteria.recent_drop_recovery_event,
+        "comparison_rules": [
+            {
+                "enabled": rule.enabled,
+                "left": rule.left,
+                "operator": rule.operator,
+                "right_mode": rule.right_mode,
+                "right": rule.right,
+                "value": rule.value,
+                "within_days": rule.within_days,
+            }
+            for rule in criteria.comparison_rules
+        ],
+    }
+
+
 # ════════════════════════════════════════════════════════════════════════════
 # A. 시그널 목록 API
 # ════════════════════════════════════════════════════════════════════════════
@@ -469,6 +874,42 @@ def search_signals(
 # ════════════════════════════════════════════════════════════════════════════
 # B. 종목 상세 API
 # ════════════════════════════════════════════════════════════════════════════
+
+@app.get("/api/scan/results", summary="원본 필터용 확장 스캔 결과")
+def get_scan_results(
+    keyword: Optional[str] = Query(None, description="종목코드 또는 이름 키워드"),
+    signal_filter: str = Query("all", description="all / bullish / bearish / breakdown"),
+    preset: Optional[str] = Query(None, description="필터 프리셋 이름"),
+):
+    built_rows = _build_scan_rows()
+    rows = [row for row, _ in built_rows]
+    snapshot_lookup = {snapshot_row.code: snapshot_row for _, snapshot_row in built_rows}
+
+    if preset and preset in FILTER_PRESETS:
+        rows = apply_main_filter(rows, FILTER_PRESETS[preset])
+
+    if keyword:
+        needle = keyword.strip().lower()
+        rows = [row for row in rows if needle in row.code.lower() or needle in row.name.lower()]
+
+    if signal_filter == "bullish":
+        rows = [row for row in rows if row.signal_state == "BULLISH_CANDIDATE"]
+    elif signal_filter == "bearish":
+        rows = [row for row in rows if row.signal_state == "BEARISH_WATCH"]
+    elif signal_filter == "breakdown":
+        rows = [row for row in rows if row.signal_state == "BREAKDOWN"]
+
+    def _sort_key(item: MainRowData) -> tuple[float, float, float, str]:
+        snapshot_row = snapshot_lookup.get(item.code)
+        total_score = _raw_float(getattr(snapshot_row, "total_score", None)) or 0.0
+        bullish_score = _raw_float(getattr(snapshot_row, "bullish_score", None)) or 0.0
+        pattern_score = _raw_float(getattr(snapshot_row, "pattern_score", None)) or 0.0
+        return (total_score, bullish_score, pattern_score, item.code)
+
+    rows.sort(key=_sort_key, reverse=True)
+    payload = [_main_row_to_dict(row, snapshot_lookup[row.code]) for row in rows if row.code in snapshot_lookup]
+    return _ok(payload, total=len(payload))
+
 
 @app.get("/api/stocks/{code}", summary="종목 상세 (스냅샷 기반)")
 def get_stock(code: str):
@@ -543,9 +984,35 @@ def get_stock_events(
 # C. 관심종목 (Watchlist) API
 # ════════════════════════════════════════════════════════════════════════════
 
+class _AccountCredentialBody(BaseModel):
+    account_hint: str = ""
+    password: str
+
+
+@app.post("/api/account/runtime-credentials", summary="Runtime account credential update")
+def account_runtime_credentials(body: _AccountCredentialBody):
+    try:
+        payload = _get_web_shell_service().set_runtime_account_credentials(
+            account_hint=body.account_hint,
+            password=body.password,
+        )
+    except ValueError as exc:
+        raise _err(400, "INVALID_ACCOUNT_CREDENTIALS", str(exc))
+    return _ok(payload)
+
+
 class _WatchlistAddBody(BaseModel):
     code: str
     name: str = ""
+
+
+class _AutotradeModeBody(BaseModel):
+    mode: str
+
+
+class _AutotradeStartBody(BaseModel):
+    mode: str | None = None
+    confirm_live: bool = False
 
 
 @app.get("/api/watchlist/{user_id}", summary="관심종목 목록 조회")
@@ -593,6 +1060,7 @@ def get_watchlist_signals(
         if row:
             row_data = _row_to_dict(row)
             entry.update({
+                "name": row.name or it.name or it.code,
                 "signal_state": row_data.get("signal_state"),
                 "bullish_score": row_data.get("bullish_score"),
                 "bearish_score": row_data.get("bearish_score"),
@@ -669,6 +1137,7 @@ def get_watchlist_issues(
 def meta_snapshot():
     meta = get_snapshot_meta()
     snap = load_snapshot_json(DEFAULT_SNAPSHOT_PATH)
+    cache_summary = _read_universe_cache_summary()
     return _ok({
         "scanned_at": meta.get("scanned_at"),
         "total_scanned": meta.get("total_items", 0),
@@ -679,6 +1148,10 @@ def meta_snapshot():
             "quality": snap.weights.quality,
         } if snap else None,
         "schema_version": snap.schema_version if snap else None,
+        "universe_total": cache_summary["universe_total"],
+        "universe_updated_at": cache_summary["universe_updated_at"],
+        "snapshot_updated_at": cache_summary["snapshot_updated_at"],
+        "snapshot_is_stale": cache_summary["snapshot_is_stale"],
     })
 
 
@@ -688,23 +1161,12 @@ def meta_filters():
         name: {"rs": w.rs, "pattern": w.pattern, "quality": w.quality}
         for name, w in WEIGHT_PRESETS.items()
     }
-    filter_list = {
-        name: {
-            "patterns": c.patterns,
-            "min_pattern_score": c.min_pattern_score,
-            "min_rs_score": c.min_rs_score,
-            "min_similarity": c.min_similarity,
-            "gap20_min": c.gap20_min,
-            "gap20_max": c.gap20_max,
-            "atr_max": c.atr_max,
-        }
-        for name, c in FILTER_PRESETS.items()
-    }
+    filter_list = {name: _serialize_filter_preset(c) for name, c in FILTER_PRESETS.items()}
     snap = load_snapshot_json(DEFAULT_SNAPSHOT_PATH)
     group_keys = sorted({r.group_key for r in snap.items}) if snap else []
-    pattern_names = sorted({r.pattern_name for r in snap.items}) if snap else [
-        "EARLY_TURN", "TIGHT_BASE", "BREAKOUT_READY", "UP_CHANNEL", "EXTENDED", "WEAK_MIXED", "NONE"
-    ]
+    default_patterns = {"EARLY_TURN", "TIGHT_BASE", "BREAKOUT_READY", "UP_CHANNEL", "EXTENDED", "WEAK_MIXED", "NONE"}
+    snapshot_patterns = {r.pattern_name for r in snap.items} if snap else set()
+    pattern_names = sorted(default_patterns | snapshot_patterns)
 
     return _ok({
         "group_keys": group_keys,
@@ -716,10 +1178,118 @@ def meta_filters():
             {"value": "bearish_score", "label": "하락 점수"},
             {"value": "breakdown_score", "label": "이탈 점수"},
             {"value": "rs_score", "label": "RS 점수"},
+            {"value": "pattern_score", "label": "패턴 점수"},
+            {"value": "gap20", "label": "20일선 이격"},
         ],
+        "ma_state_options": _MA_STATE_OPTIONS,
+        "recent_ma_event_options": _RECENT_MA_EVENT_OPTIONS,
+        "recent_drop_event_options": _RECENT_DROP_EVENT_OPTIONS,
+        "rule_field_options": _RULE_FIELD_OPTIONS,
+        "rule_operator_options": _RULE_OPERATOR_OPTIONS,
+        "within_day_options": _WITHIN_DAY_OPTIONS,
         "weight_presets": weight_list,
         "filter_presets": filter_list,
     })
+
+
+@app.get("/api/dashboard", summary="웹 앱 대시보드 집계")
+def dashboard(
+    user_id: str = Query("default", description="관심종목 사용자 ID"),
+    preview: int = Query(5, ge=1, le=20, description="섹션별 미리보기 개수"),
+):
+    payload = _get_web_shell_service().get_dashboard(user_id=user_id, preview=preview)
+    return _ok(payload)
+
+@app.get("/api/account/auth-status", summary="실계좌 인증 상태")
+def account_auth_status():
+    return _ok(_get_web_shell_service().get_account_auth_status())
+
+
+@app.get("/api/account/overview", summary="실계좌 요약")
+def account_overview():
+    return _ok(_get_web_shell_service().get_account_overview())
+
+
+@app.post("/api/account/refresh", summary="실계좌 요약 새로고침")
+def account_refresh():
+    return _ok(_get_web_shell_service().refresh_account_overview())
+
+
+@app.post("/api/account/show-account-window", summary="계좌 비밀번호 설정창 열기")
+def account_show_account_window():
+    return _ok(_get_web_shell_service().show_account_window())
+
+
+@app.post("/api/account/connect", summary="키움 로그인/API 연결")
+def account_connect():
+    return _ok(_get_web_shell_service().connect_account_api())
+
+
+@app.get("/api/autotrade/state", summary="자동매매 상태 요약")
+@app.get("/api/autotrade/status", summary="자동매매 상태 요약")
+def autotrade_state():
+    return _ok(_get_web_shell_service().get_autotrade_state())
+
+
+@app.post("/api/autotrade/mode", summary="자동매매 모드 설정")
+def autotrade_mode(body: _AutotradeModeBody):
+    try:
+        payload = _get_web_shell_service().set_autotrade_mode(mode=body.mode)
+    except ValueError as exc:
+        raise _err(400, "INVALID_AUTOTRADE_MODE", str(exc))
+    except RuntimeError as exc:
+        raise _err(409, "AUTOTRADE_MODE_CHANGE_BLOCKED", str(exc))
+    return _ok(payload)
+
+
+@app.post("/api/autotrade/start", summary="자동매매 시작")
+def autotrade_start(body: _AutotradeStartBody):
+    try:
+        payload = _get_web_shell_service().start_autotrade(
+            mode=body.mode,
+            confirm_live=body.confirm_live,
+        )
+    except ValueError as exc:
+        raise _err(400, "INVALID_AUTOTRADE_START", str(exc))
+    except PermissionError as exc:
+        raise _err(409, "AUTOTRADE_CONFIRMATION_REQUIRED", str(exc))
+    except RuntimeError as exc:
+        raise _err(409, "AUTOTRADE_NOT_READY", str(exc))
+    return _ok(payload)
+
+
+@app.post("/api/autotrade/stop", summary="자동매매 중지")
+def autotrade_stop():
+    return _ok(_get_web_shell_service().stop_autotrade())
+
+
+@app.get("/api/autotrade/candidates", summary="자동매매 후보 목록")
+def autotrade_candidates(
+    limit: int = Query(20, ge=1, le=100, description="최대 반환 수"),
+):
+    rows = _get_web_shell_service().list_autotrade_candidates(limit=limit)
+    return _ok(rows, total=len(rows))
+
+
+@app.get("/api/autotrade/positions", summary="자동매매 보유 포지션 목록")
+def autotrade_positions():
+    rows = _get_web_shell_service().list_positions()
+    return _ok(rows, total=len(rows))
+
+
+@app.get("/api/autotrade/orders", summary="자동매매 주문/체결 이력")
+def autotrade_orders(
+    limit: int = Query(50, ge=1, le=200, description="최대 반환 수"),
+):
+    rows = _get_web_shell_service().list_orders(limit=limit)
+    return _ok(rows, total=len(rows))
+
+
+@app.get("/api/autotrade/summary", summary="자동매매 통합 요약")
+def autotrade_summary(
+    limit: int = Query(10, ge=1, le=50, description="후보/주문 미리보기 개수"),
+):
+    return _ok(_get_web_shell_service().get_autotrade_summary(limit=limit))
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -728,35 +1298,49 @@ def meta_filters():
 
 @app.get("/", include_in_schema=False)
 def root():
-    if _INDEX_HTML.is_file():
-        return FileResponse(str(_INDEX_HTML))
-    return {"service": "Kiwoom Screener API", "version": "2.0.0",
-            "docs": "/docs", "status": "ok"}
+    _ensure_frontend_ready()
+    return _file_response(_INDEX_HTML, headers=_SHELL_CACHE_HEADERS)
 
 
 @app.get("/index.html", include_in_schema=False)
 def index_html():
-    if _INDEX_HTML.is_file():
-        return FileResponse(str(_INDEX_HTML))
-    raise _err(404, "FRONTEND_NOT_FOUND", "index.html 파일을 찾을 수 없습니다.")
+    _ensure_frontend_ready()
+    return _file_response(_INDEX_HTML, headers=_SHELL_CACHE_HEADERS)
 
 
-@app.get("/css/{filename}", include_in_schema=False)
-def serve_css(filename: str):
-    """정적 CSS 파일 서빙"""
-    file_path = _WEB_ROOT / "css" / filename
-    if file_path.exists() and file_path.is_file():
-        return FileResponse(str(file_path), media_type="text/css")
-    raise _err(404, "CSS_NOT_FOUND", f"{filename}을 찾을 수 없습니다.")
+@app.get("/assets/{asset_path:path}", include_in_schema=False)
+def serve_assets(asset_path: str):
+    _ensure_frontend_ready()
+    file_path = _resolve_static_file(_WEB_ROOT / "assets", asset_path)
+    if file_path is not None:
+        return _file_response(file_path, headers=_ASSET_CACHE_HEADERS)
+    raise _err(404, "ASSET_NOT_FOUND", f"{asset_path}을 찾을 수 없습니다.")
 
 
-@app.get("/js/{filename}", include_in_schema=False)
-def serve_js(filename: str):
-    """정적 JS 파일 서빙"""
-    file_path = _WEB_ROOT / "js" / filename
-    if file_path.exists() and file_path.is_file():
-        return FileResponse(str(file_path), media_type="text/javascript")
-    raise _err(404, "JS_NOT_FOUND", f"{filename}을 찾을 수 없습니다.")
+@app.get("/manifest.webmanifest", include_in_schema=False)
+def serve_manifest():
+    _ensure_frontend_ready()
+    file_path = _resolve_static_file(_WEB_ROOT, "manifest.webmanifest")
+    if file_path is not None:
+        return _file_response(
+            file_path,
+            media_type="application/manifest+json",
+            headers=_SHELL_CACHE_HEADERS,
+        )
+    raise _err(404, "MANIFEST_NOT_FOUND", "manifest.webmanifest 파일을 찾을 수 없습니다.")
+
+
+@app.get("/sw.js", include_in_schema=False)
+def serve_service_worker():
+    _ensure_frontend_ready()
+    file_path = _resolve_static_file(_WEB_ROOT, "sw.js")
+    if file_path is not None:
+        return _file_response(
+            file_path,
+            media_type="text/javascript",
+            headers=_SHELL_CACHE_HEADERS,
+        )
+    raise _err(404, "SERVICE_WORKER_NOT_FOUND", "sw.js 파일을 찾을 수 없습니다.")
 
 
 @app.get("/health", summary="헬스체크")
@@ -776,21 +1360,31 @@ def debug():
     """경로 디버깅"""
     return {
         "_ROOT": str(_ROOT),
+        "_PWA_DIST_ROOT": str(_PWA_DIST_ROOT),
         "_WEB_ROOT": str(_WEB_ROOT),
         "_INDEX_HTML": str(_INDEX_HTML),
         "_INDEX_HTML.exists()": _INDEX_HTML.exists(),
-        "CSS exists": (_WEB_ROOT / "css").exists(),
-        "JS exists": (_WEB_ROOT / "js").exists(),
-        "main.css exists": (_WEB_ROOT / "css" / "main.css").exists(),
-        "api.js exists": (_WEB_ROOT / "js" / "api.js").exists(),
+        "frontend_build_required": not _INDEX_HTML.is_file(),
+        "assets exists": (_WEB_ROOT / "assets").exists(),
     }
 
 
-if (_WEB_ROOT / "css").is_dir():
-    app.mount("/css", StaticFiles(directory=_WEB_ROOT / "css"), name="css")
 
-if (_WEB_ROOT / "js").is_dir():
-    app.mount("/js", StaticFiles(directory=_WEB_ROOT / "js"), name="js")
+
+@app.get("/{frontend_path:path}", include_in_schema=False)
+def frontend_fallback(frontend_path: str):
+    if not frontend_path or frontend_path.startswith("api/"):
+        raise _err(404, "NOT_FOUND", "요청한 경로를 찾을 수 없습니다.")
+    _ensure_frontend_ready()
+    if _is_legacy_static_path(frontend_path):
+        raise _err(404, "LEGACY_STATIC_DISABLED", f"{frontend_path} route is disabled.")
+    target = _resolve_static_file(_WEB_ROOT, frontend_path)
+    if target is not None:
+        headers = _ASSET_CACHE_HEADERS if frontend_path.startswith("assets/") else _SHELL_CACHE_HEADERS
+        return _file_response(target, headers=headers)
+    if Path(frontend_path).suffix:
+        raise _err(404, "STATIC_NOT_FOUND", f"{frontend_path}을 찾을 수 없습니다.")
+    return _file_response(_INDEX_HTML, headers=_SHELL_CACHE_HEADERS)
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -802,4 +1396,4 @@ if __name__ == "__main__":
         import uvicorn
     except ImportError:
         raise SystemExit("uvicorn 이 설치되어 있지 않습니다. pip install uvicorn")
-    uvicorn.run("api_server:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run(app, host="0.0.0.0", port=8000)

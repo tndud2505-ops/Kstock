@@ -3,19 +3,19 @@
 New code should import from shared.analysis and domains.*.domain modules.
 """
 
-from domains.recommendation.domain.scoring_logic import (
+from domains.recommendation.scoring_logic_domain import (
     build_reason,
     compute_quality_score,
     compute_total_score,
 )
-from domains.rs.domain.rs_logic import LaggardConfig, compute_rs_groups
-from domains.scan.domain.analysis_logic import (
+from domains.rs.rs_logic_domain import LaggardConfig, compute_rs_groups
+from domains.scan.analysis_logic_domain import (
     analyze_collected,
     classify_pattern,
     score_pattern,
 )
-from domains.scan.domain.filter_logic import apply_main_filter
-from domains.scan.domain.signal_logic import (
+from domains.scan.filter_logic_domain import apply_main_filter
+from domains.scan.signal_logic_domain import (
     build_signal_reasons,
     compute_bearish_score,
     compute_breakdown_score,

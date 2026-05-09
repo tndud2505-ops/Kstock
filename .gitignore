@@ -28,6 +28,10 @@ Thumbs.db
 # Cache / debug logs
 cache/
 *.jsonl
+tmp/
+output/
+.playwright-cli/
+KIWOMWEB/node_modules/
 
 # Sensitive / credentials
 *.env

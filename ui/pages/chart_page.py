@@ -3,6 +3,6 @@
 Use domains.chart.ui.chart_page for new code.
 """
 
-from domains.chart.ui.chart_page import ChartPage
+from domains.chart.chart_page_ui import ChartPage
 
 __all__ = ["ChartPage"]

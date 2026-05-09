@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+import json
+import re
+from functools import lru_cache
+from pathlib import Path
+
 from services.models import SymbolMeta
 
 # 운영 원칙
@@ -9,6 +14,7 @@ from services.models import SymbolMeta
 
 GROUP_KEYS = [
     "semiconductor",
+    "holding",
     "auto",
     "battery",
     "bio",
@@ -38,6 +44,107 @@ GROUP_KEYS = [
     "medical_device",
     "pharma",
     "food",
+    "other",
+]
+
+AUTO_UNIVERSE_TARGET = 1200
+ALL_STOCKS_PATH = Path(__file__).resolve().parent / "cache" / "all_stocks.json"
+MANUAL_UNIVERSE_PATH = Path(__file__).resolve().parent / "data" / "manual_universe_kr.json"
+
+GROUP_LABELS = {
+    "semiconductor": "반도체",
+    "holding": "지주사",
+    "auto": "자동차",
+    "battery": "이차전지",
+    "bio": "바이오",
+    "shipbuilding": "조선",
+    "internet": "인터넷",
+    "defense": "방산",
+    "bank": "은행",
+    "insurance": "보험",
+    "securities": "증권",
+    "steel": "철강",
+    "chemical": "화학",
+    "energy": "에너지",
+    "utility": "유틸리티",
+    "retail": "유통",
+    "consumer": "소비재",
+    "telecom": "통신",
+    "construction": "건설",
+    "machinery": "기계",
+    "display": "디스플레이",
+    "software": "소프트웨어",
+    "game": "게임",
+    "entertainment": "엔터테인먼트",
+    "logistics": "물류",
+    "semicon_equipment": "반도체장비",
+    "semicon_material": "반도체소재",
+    "platform": "플랫폼",
+    "medical_device": "의료기기",
+    "pharma": "제약",
+    "food": "식품",
+    "other": "기타",
+}
+
+ETF_NAME_KEYWORDS = (
+    "TIGER",
+    "KODEX",
+    "KOSEF",
+    "KBSTAR",
+    "HANARO",
+    "ARIRANG",
+    "ACE",
+    "RISE",
+    "TIMEFOLIO",
+    "PLUS",
+    "SOL",
+    "TREX",
+    "FOCUS",
+    "QV",
+    "SMART",
+    "ETN",
+    "ETF",
+    "스팩",
+    "리츠",
+    "인버스",
+    "레버리지",
+    "액티브",
+    "선물",
+    "채권",
+)
+
+PREFERRED_STOCK_PATTERN = re.compile(r"(?:우|우B|1우|2우B|3우B|전환우|우선주)$")
+
+GROUP_KEYWORDS: list[tuple[str, tuple[str, ...]]] = [
+    ("semiconductor", ("반도체", "하이닉스", "실리콘", "칩", "파운드리")),
+    ("semicon_equipment", ("베큠", "장비", "테크닉스", "주성엔지니어링", "유진테크", "원익ips", "sfa반도체")),
+    ("semicon_material", ("머트리얼", "qnc", "케미칼", "첨단소재", "웨이퍼", "포토", "마스크")),
+    ("battery", ("배터리", "전지", "양극재", "음극재", "전해질", "분리막", "리튬", "에너지솔루션")),
+    ("auto", ("자동차", "모비스", "기아", "현대차", "타이어", "만도", "위아", "오토텍", "한온", "에스엘")),
+    ("shipbuilding", ("조선", "중공업", "오션", "조선해양", "해양플랜트", "엔진")),
+    ("defense", ("방산", "항공우주", "한화에어로", "lig넥스원", "로템", "쎄트렉", "휴니드")),
+    ("bank", ("금융지주", "은행", "뱅크", "저축은행")),
+    ("insurance", ("손해보험", "화재", "생명", "보험", "코리안리")),
+    ("securities", ("증권", "선물", "자산운용", "투자증권", "금융투자")),
+    ("steel", ("제철", "철강", "스틸", "특수강", "금속")),
+    ("chemical", ("화학", "케미칼", "케미", "소재", "신소재", "첨단소재")),
+    ("utility", ("한국전력", "가스공사", "발전", "전력", "전기")),
+    ("energy", ("에너지", "가스", "오일", "석유", "정유", "풍력", "태양광", "수소")),
+    ("construction", ("건설", "토건", "개발", "플랜트", "엔지니어링")),
+    ("machinery", ("기계", "로봇", "자동화", "산업", "유압", "중장비")),
+    ("display", ("디스플레이", "oled", "lcd", "패널")),
+    ("telecom", ("텔레콤", "통신", "kt", "lg유플러스")),
+    ("platform", ("페이", "결제", "kcp", "이니시스", "모빌리언스", "머니트리")),
+    ("internet", ("naver", "카카오", "포털", "인터넷")),
+    ("software", ("소프트", "소프트웨어", "클라우드", "데이터", "솔루션", "erp", "보안", "ai")),
+    ("game", ("게임", "크래프톤", "넷마블", "펄어비스", "위메이드", "엔씨", "컴투스", "네오위즈")),
+    ("entertainment", ("엔터", "ent.", "하이브", "jyp", "sm ", "yg", "스튜디오", "콘텐츠", "미디어")),
+    ("medical_device", ("의료기기", "임플란트", "메디칼", "치과", "클래시스", "레이", "오스템")),
+    ("pharma", ("제약", "약품", "생명과학", "바이오", "헬스케어", "메디")),
+    ("food", ("식품", "푸드", "제과", "제당", "음료", "사료", "주류", "농심", "오리온")),
+    ("retail", ("리테일", "백화점", "마트", "쇼핑", "면세점", "편의점")),
+    ("consumer", ("화장품", "패션", "의류", "생활", "코스메", "애경", "아모레", "f&f")),
+    ("logistics", ("물류", "택배", "해운", "항공", "운수", "대한통운", "hmm")),
 ]
 
 UNIVERSE_KR = [
@@ -465,11 +572,203 @@ UNIVERSE_KR = [
 ]
 
 def build_default_universe() -> list[SymbolMeta]:
+    manual = _load_manual_universe()
+    if manual:
+        return manual
+
     unique: list[SymbolMeta] = []
     seen_codes: set[str] = set()
     for meta in UNIVERSE_KR:
         if meta.code in seen_codes:
             continue
         seen_codes.add(meta.code)
-        unique.append(meta)
+        unique.append(_ensure_industry(meta))
+
+    if len(unique) < AUTO_UNIVERSE_TARGET:
+        for meta in _load_auto_universe(tuple(sorted(seen_codes))):
+            if meta.code in seen_codes:
+                continue
+            seen_codes.add(meta.code)
+            unique.append(meta)
+            if len(unique) >= AUTO_UNIVERSE_TARGET:
+                break
     return unique
+
+
+def _load_manual_universe() -> list[SymbolMeta]:
+    if not MANUAL_UNIVERSE_PATH.is_file():
+        return []
+    try:
+        raw = json.loads(MANUAL_UNIVERSE_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return []
+    if not isinstance(raw, list):
+        return []
+
+    out: list[SymbolMeta] = []
+    seen_codes: set[str] = set()
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        code = str(item.get("code") or "").strip().upper()
+        name = str(item.get("name") or "").strip()
+        if not code or not name or code in seen_codes:
+            continue
+        seen_codes.add(code)
+        group_key = str(item.get("group_key") or "other").strip() or "other"
+        out.append(
+            SymbolMeta(
+                code=code,
+                name=name,
+                market=item.get("market"),
+                industry=str(item.get("industry") or GROUP_LABELS.get(group_key, GROUP_LABELS["other"])),
+                sub_industry=item.get("sub_industry"),
+                is_etf=bool(item.get("is_etf", False)),
+                group_key=group_key,
+            )
+        )
+    return out
+
+
+def _ensure_industry(meta: SymbolMeta) -> SymbolMeta:
+    group_key = meta.group_key or "other"
+    return SymbolMeta(
+        code=meta.code,
+        name=meta.name,
+        market=meta.market,
+        industry=meta.industry or GROUP_LABELS.get(group_key, GROUP_LABELS["other"]),
+        sub_industry=meta.sub_industry,
+        is_etf=meta.is_etf,
+        group_key=group_key,
+    )
+
+
+def _looks_like_common_stock(code: str, name: str) -> bool:
+    text = (name or "").strip()
+    upper = text.upper()
+    return (
+        len(code) == 6
+        and code.isdigit()
+        and not PREFERRED_STOCK_PATTERN.search(text)
+        and not any(token in upper for token in ETF_NAME_KEYWORDS)
+    )
+
+
+def _classify_group(code: str, name: str, curated_group_by_code: dict[str, str]) -> str:
+    if code in curated_group_by_code:
+        return curated_group_by_code[code]
+
+    text = (name or "").strip()
+    lower = text.lower()
+    upper = text.upper()
+    for group_key, keywords in GROUP_KEYWORDS:
+        for keyword in keywords:
+            probe = keyword.lower() if keyword.isascii() else keyword
+            haystack = lower if keyword.isascii() else text
+            if probe in haystack:
+                return group_key
+
+    if any(token in text for token in ("바이오", "유전자", "항체", "세포", "진단")):
+        return "bio"
+    if any(token in text for token in ("제약", "약품", "파마", "헬스", "메디")):
+        return "pharma"
+    if any(token in text for token in ("의료", "임플란트", "치과", "뷰티", "피부", "에스테틱")):
+        return "medical_device"
+    if any(token in text for token in ("반도체", "웨이퍼", "칩", "실리콘")):
+        return "semiconductor"
+    if any(token in text for token in ("디스플레이", "패널", "oled", "lcd", "led", "루멘", "광학")):
+        return "display"
+    if any(token in text for token in ("전자", "전기", "시스템", "소프트", "솔루션", "정보", "데이터", "테크", "테크노", "컴퓨터", "네트웍", "네트워크")):
+        return "software"
+    if any(token in text for token in ("중공", "정밀", "기계", "기공", "기전", "산업", "공업", "유압", "로봇", "모터")):
+        return "machinery"
+    if any(token in text for token in ("건설", "토건", "시멘트", "레미콘", "건재")):
+        return "construction"
+    if any(token in text for token in ("철강", "스틸", "금속", "강관", "제강", "제철")):
+        return "steel"
+    if any(token in text for token in ("화학", "케미", "소재", "폴리머", "합성", "수지")):
+        return "chemical"
+    if any(token in text for token in ("식품", "푸드", "음료", "주류", "사료", "제당", "제과")):
+        return "food"
+    if any(token in text for token in ("유통", "쇼핑", "마트", "백화점", "상사", "면세점")):
+        return "retail"
+    if any(token in text for token in ("패션", "의류", "화장품", "생활", "섬유", "제지", "코스메", "아웃도어")):
+        return "consumer"
+    if any(token in text for token in ("통운", "해운", "항공", "운수", "물류", "로지스", "택배")):
+        return "logistics"
+    if any(token in text for token in ("에너지", "석유", "가스", "오일", "풍력", "태양광", "태양", "수소", "발전", "전력")):
+        return "energy"
+    if any(token in text for token in ("텔레콤", "통신", "모바일")):
+        return "telecom"
+    if any(token in text for token in ("증권", "캐피탈", "투자", "금융")):
+        return "securities"
+    if any(token in text for token in ("보험", "화재", "생명")):
+        return "insurance"
+    if any(token in text for token in ("게임", "넷마블", "엔씨", "펄어비스", "크래프톤", "컴투스", "위메이드")):
+        return "game"
+    if any(token in text for token in ("엔터", "미디어", "스튜디오", "콘텐츠", "뮤직", "방송")):
+        return "entertainment"
+    if any(token in text for token in ("자동차", "모비스", "오토", "타이어", "모터스", "기아", "차")):
+        return "auto"
+
+    if "바이오" in text:
+        return "bio"
+    if "플랫폼" in text:
+        return "platform"
+    if "통운" in text or "해운" in text:
+        return "logistics"
+    if upper.endswith("HOLDINGS") or "홀딩스" in text or "지주" in text:
+        return "other"
+    return "other"
+
+
+@lru_cache(maxsize=1)
+def _curated_group_by_code() -> dict[str, str]:
+    out: dict[str, str] = {}
+    for meta in UNIVERSE_KR:
+        if meta.code not in out:
+            out[meta.code] = meta.group_key or "other"
+    return out
+
+
+@lru_cache(maxsize=1)
+def _all_stocks() -> list[dict[str, str]]:
+    if not ALL_STOCKS_PATH.is_file():
+        return []
+    try:
+        raw = json.loads(ALL_STOCKS_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return []
+    if not isinstance(raw, list):
+        return []
+    out: list[dict[str, str]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        code = str(item.get("code") or "").strip()
+        name = str(item.get("name") or "").strip()
+        if code and name:
+            out.append({"code": code, "name": name})
+    return out
+
+
+@lru_cache(maxsize=1)
+def _load_auto_universe(existing_codes_key: tuple[str, ...]) -> list[SymbolMeta]:
+    existing_codes = set(existing_codes_key)
+    curated_map = _curated_group_by_code()
+    generated: list[SymbolMeta] = []
+    for item in _all_stocks():
+        code = item["code"]
+        name = item["name"]
+        if code in existing_codes or not _looks_like_common_stock(code, name):
+            continue
+        group_key = _classify_group(code, name, curated_map)
+        generated.append(
+            SymbolMeta(
+                code=code,
+                name=name,
+                industry=GROUP_LABELS.get(group_key, GROUP_LABELS["other"]),
+                group_key=group_key,
+            )
+        )
+    return generated
