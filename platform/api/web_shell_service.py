@@ -509,6 +509,7 @@ class WebShellService:
         *,
         mode: str,
         candidates: list[dict[str, Any]],
+        allow_live_prices: bool = True,
     ) -> tuple[dict[str, float], dict[str, str], list[dict[str, Any]]]:
         price_map = self._price_seed_from_positions()
         source_by_code = {code: "position_cache" for code in price_map}
@@ -524,7 +525,7 @@ class WebShellService:
                 price_map[code] = candidate_price
                 source_by_code[code] = "snapshot"
 
-        if mode == "real" and self.client.is_connected():
+        if allow_live_prices and mode == "real" and self.client.is_connected():
             tracked_codes = list(dict.fromkeys([*candidate_by_code.keys(), *price_map.keys()]))
             for code in tracked_codes:
                 try:
@@ -936,23 +937,43 @@ class WebShellService:
             except Exception as exc:
                 self._stop_account_bundle_service()
                 raise RuntimeError(f"account_bundle_cli service write failed: {exc}") from exc
-            try:
-                response_line = self._account_bundle_service_stdout_queue.get(timeout=timeout_sec)
-            except queue.Empty as exc:
-                stderr_preview = "; ".join(self._account_bundle_service_stderr_lines[-5:])
-                self._stop_account_bundle_service()
-                raise TimeoutError(
-                    f"account_bundle_cli timed out after {timeout_sec:.1f} seconds"
-                    + (f"; stderr={stderr_preview}" if stderr_preview else "")
-                ) from exc
-            try:
-                response = json.loads(response_line)
-            except json.JSONDecodeError as exc:
-                self._stop_account_bundle_service()
-                raise RuntimeError(f"account_bundle_cli returned invalid JSON: {response_line[:400]}") from exc
-            if not isinstance(response, dict):
-                raise RuntimeError("account_bundle_cli returned a non-object payload")
-            return response
+            deadline = time.monotonic() + timeout_sec
+            stdout_noise: list[str] = []
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    stderr_preview = "; ".join(self._account_bundle_service_stderr_lines[-5:])
+                    noise_preview = "; ".join(stdout_noise[-5:])
+                    self._stop_account_bundle_service()
+                    detail = stderr_preview or noise_preview
+                    raise TimeoutError(
+                        f"account_bundle_cli timed out after {timeout_sec:.1f} seconds"
+                        + (f"; details={detail}" if detail else "")
+                    )
+                try:
+                    response_line = self._account_bundle_service_stdout_queue.get(timeout=remaining)
+                except queue.Empty as exc:
+                    stderr_preview = "; ".join(self._account_bundle_service_stderr_lines[-5:])
+                    noise_preview = "; ".join(stdout_noise[-5:])
+                    self._stop_account_bundle_service()
+                    detail = stderr_preview or noise_preview
+                    raise TimeoutError(
+                        f"account_bundle_cli timed out after {timeout_sec:.1f} seconds"
+                        + (f"; details={detail}" if detail else "")
+                    ) from exc
+                response_text = str(response_line or "").strip()
+                if not response_text:
+                    continue
+                try:
+                    response = json.loads(response_text)
+                except json.JSONDecodeError:
+                    stdout_noise.append(response_text[:400])
+                    if len(stdout_noise) > 10:
+                        stdout_noise = stdout_noise[-10:]
+                    continue
+                if not isinstance(response, dict):
+                    raise RuntimeError("account_bundle_cli returned a non-object payload")
+                return response
 
     def _terminate_process_tree(self, pid: int) -> None:
         if pid <= 0:
@@ -1088,6 +1109,7 @@ class WebShellService:
         resolved_account_no = str(
             bundle_dict.get("resolved_account_no") or (snapshot.account_no if snapshot is not None else "")
         ).strip() or None
+        account_options = self._build_account_options(accounts, resolved_account_no)
         password_configured = bool(bundle_dict.get("password_configured")) or (
             len(password) == 4 and password.isdigit()
         ) or snapshot is not None
@@ -1113,6 +1135,7 @@ class WebShellService:
             "account_hint": str(bundle_dict.get("account_hint") or account_hint),
             "resolved_account_no": resolved_account_no,
             "accounts_total": len(accounts),
+            "account_options": account_options,
             "password_configured": password_configured,
             "credential_source": str(bundle_dict.get("credential_source") or credential_source),
             "runtime_credentials_active": str(bundle_dict.get("credential_source") or credential_source) == "runtime",
@@ -1176,6 +1199,26 @@ class WebShellService:
             return accounts[0]
         return None
 
+    def _build_account_options(self, accounts: list[str], resolved_account_no: str | None = None) -> list[dict[str, Any]]:
+        options: list[dict[str, Any]] = []
+        normalized_resolved = str(resolved_account_no or "").strip()
+        for raw_account in accounts:
+            account_no = str(raw_account or "").strip()
+            if not account_no:
+                continue
+            masked = f"{account_no[:-2]}**" if len(account_no) > 2 else account_no
+            selected = bool(normalized_resolved) and account_no == normalized_resolved
+            label = f"{masked} (selected)" if selected else masked
+            options.append(
+                {
+                    "value": account_no,
+                    "label": label,
+                    "masked": masked,
+                    "selected": selected,
+                }
+            )
+        return options
+
     def _server_context(self) -> tuple[str, str]:
         if not self.client.is_connected():
             return "", "unknown"
@@ -1196,6 +1239,7 @@ class WebShellService:
         resolved_account_no = str(cached.get("resolved_account_no") or "").strip() or None
         connected = bool(cached.get("connected"))
         accounts_total = int(cached.get("accounts_total", 0) or 0)
+        account_options = list(cached.get("account_options") or [])
         server_gubun = str(cached.get("server_gubun") or "")
         server_mode = str(cached.get("server_mode") or ("real" if connected else "unknown"))
         auth_status = str(cached.get("auth_status") or ("connected" if connected else "disconnected"))
@@ -1212,6 +1256,7 @@ class WebShellService:
             "account_hint": account_hint,
             "resolved_account_no": resolved_account_no,
             "accounts_total": accounts_total,
+            "account_options": account_options,
             "password_configured": password_configured,
             "credential_source": credential_source,
             "runtime_credentials_active": credential_source == "runtime",
@@ -1269,6 +1314,7 @@ class WebShellService:
             connected = bool(backend.get("connected"))
             accounts = self.client.get_account_numbers() if connected else []
             resolved_account_no = self._resolve_account_from_hint(account_hint, accounts)
+            account_options = self._build_account_options(accounts, resolved_account_no)
             server_gubun, server_mode = self._server_context()
         else:
             cached_context = self._cached_runtime_account_context()
@@ -1279,6 +1325,7 @@ class WebShellService:
             connected = bool(cached_context.get("connected"))
             accounts = [""] * int(cached_context.get("accounts_total", 0) or 0)
             resolved_account_no = cached_context.get("resolved_account_no")
+            account_options = list(cached_context.get("account_options") or [])
             server_gubun = str(cached_context.get("server_gubun") or "")
             server_mode = str(cached_context.get("server_mode") or ("real" if connected else "unknown"))
         password_configured = len(password) == 4 and password.isdigit()
@@ -1305,6 +1352,7 @@ class WebShellService:
             "account_hint": account_hint,
             "resolved_account_no": resolved_account_no,
             "accounts_total": len(accounts),
+            "account_options": account_options,
             "password_configured": effective_password_configured,
             "credential_source": credential_source,
             "runtime_credentials_active": credential_source == "runtime",
@@ -1403,10 +1451,15 @@ class WebShellService:
         auth_payload = self.get_account_auth_status()
         if str(auth_payload.get("auth_status") or "") == "disconnected":
             return self._merge_current_auth_with_snapshot(auth_payload, self._cached_account_payload())
-        if not bool(auth_payload.get("password_configured")):
-            payload = self._merge_current_auth_with_snapshot(auth_payload, self._cached_account_payload())
-            payload["last_error"] = "A 4-digit account password must be provided first."
-            return payload
+        if (
+            bool(auth_payload.get("connected"))
+            and int(auth_payload.get("accounts_total") or 0) > 1
+            and not str(auth_payload.get("resolved_account_no") or "").strip()
+            and not str(auth_payload.get("account_hint") or "").strip()
+        ):
+            return self._build_account_refresh_error_payload(
+                last_error="Multiple Kiwoom accounts were found. Choose the live account before refreshing account balances."
+            )
         with self._account_refresh_lock:
             worker = self._account_refresh_worker
             if worker is None or not worker.is_alive():
@@ -1446,8 +1499,24 @@ class WebShellService:
             )
             snapshot = snapshot_service.get_snapshot()
             if snapshot is None:
+                resolved_account_no = snapshot_service.resolve_account_no()
+                if not resolved_account_no:
+                    if self.client.is_connected():
+                        accounts = self.client.get_account_numbers() if hasattr(self.client, "get_account_numbers") else []
+                    else:
+                        accounts = []
+                    if len(accounts) > 1 and not str(account_hint or "").strip():
+                        last_error = "Multiple Kiwoom accounts were found. Choose the live account before refreshing account balances."
+                    elif not str(password or "").strip():
+                        last_error = "Account overview returned no data. Register the inquiry password in Kiwoom or save the 4-digit account password first."
+                    else:
+                        last_error = "Account overview query returned no data."
+                else:
+                    last_error = (
+                        "Account overview returned no data. Confirm the Kiwoom account password registration window and try refresh again."
+                    )
                 payload = self._build_account_refresh_error_payload(
-                    last_error="Account overview query returned no data.",
+                    last_error=last_error,
                 )
             else:
                 payload = self._build_account_overview_payload(
@@ -1519,6 +1588,18 @@ class WebShellService:
                 payload["account_window_opened"] = False
                 payload["account_window_error"] = str(exc)
             payload["next_step"] = "In the Kiwoom account window, register the inquiry password and enable AUTO before refresh."
+        should_try_refresh = bool(payload.get("connected")) and (
+            bool(payload.get("password_configured"))
+            or int(payload.get("accounts_total") or 0) == 1
+            or bool(payload.get("resolved_account_no"))
+        )
+        if should_try_refresh:
+            with contextlib.suppress(Exception):
+                refreshed = self.refresh_account_overview()
+                if isinstance(refreshed, dict):
+                    payload = refreshed
+                    payload["login_requested"] = login_requested
+                    payload["login_completed"] = bool(payload.get("connected"))
         return payload
 
     def _maybe_sync_positions_from_live_account(self, *, force: bool = False) -> dict[str, Any]:
@@ -1770,6 +1851,7 @@ class WebShellService:
         account_payload: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         mode = self._normalize_autotrade_mode(target_mode or self.state_store.load().get("mode", "paper"))
+        state = self.state_store.load()
         live_auth = self.get_account_auth_status()
         overview = self._merge_current_auth_with_snapshot(live_auth, account_payload)
         blockers: list[str] = []
@@ -1788,6 +1870,15 @@ class WebShellService:
             blockers.append("Account overview/authentication is not ready yet.")
         if not bool(overview.get("financial_snapshot_ready")):
             blockers.append("Account financial snapshot is incomplete.")
+        if mode == "real":
+            last_live_sync_status = str(state.get("last_live_sync_status") or "").upper()
+            last_live_sync_at = str(state.get("last_live_sync_at") or "").strip()
+            last_live_sync_error = str(state.get("last_live_sync_error") or "").strip()
+            if last_live_sync_status == "ERROR":
+                detail = last_live_sync_error or "Latest live account sync failed."
+                blockers.append(f"Latest live account sync failed. {detail}")
+            elif not last_live_sync_at:
+                blockers.append("A successful live account sync is required before real trading.")
 
         live_ready = len(blockers) == 0
         return {
@@ -1917,7 +2008,7 @@ class WebShellService:
             },
         }
 
-    def list_autotrade_candidates(self, *, limit: int = 20) -> list[dict[str, Any]]:
+    def list_autotrade_candidates(self, *, limit: int = 20, allow_live_prices: bool = True) -> list[dict[str, Any]]:
         state = self.state_store.load()
         mode = self._normalize_autotrade_mode(state.get("mode", "paper"))
         candidate_snapshot = self._load_candidate_snapshot(limit=max(limit, 100), force=False)
@@ -1932,7 +2023,11 @@ class WebShellService:
         account_equity = self._account_equity(account_snapshot, cash_balance=float(available_cash))
 
         buy_window_open, buy_gate_reason = self._buy_window_status()
-        price_map, price_sources, _ = self._collect_current_prices(mode=mode, candidates=raw_candidates)
+        price_map, price_sources, _ = self._collect_current_prices(
+            mode=mode,
+            candidates=raw_candidates,
+            allow_live_prices=allow_live_prices,
+        )
         candidates = [
             self._decorate_candidate_for_runtime(
                 item,
@@ -2087,10 +2182,15 @@ class WebShellService:
         return self.order_store.list_recent(limit)
 
     def get_autotrade_summary(self, *, limit: int = 10) -> dict[str, Any]:
-        candidates = self.list_autotrade_candidates(limit=max(limit, 100))
+        state = self.get_autotrade_state()
+        allow_live_prices = self._is_engine_active_state(str(state.get("engine_state", "STOPPED")).upper())
+        candidates = self.list_autotrade_candidates(
+            limit=max(limit, 30),
+            allow_live_prices=allow_live_prices,
+        )
         watch_targets = [item for item in candidates if str(item.get("watch_level") or "") != "NONE"]
         return {
-            "state": self.get_autotrade_state(),
+            "state": state,
             "candidates": candidates[:limit],
             "candidate_pool": candidates,
             "watch_targets": watch_targets[:30],

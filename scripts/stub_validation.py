@@ -857,10 +857,113 @@ def summarize_bool_map(name: str, data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _api_endpoints_from_validation(details: dict[str, Any]) -> list[dict[str, Any]]:
+    path_map = {
+        "root_html": "/",
+        "health": "/health",
+        "dashboard": "/api/dashboard",
+        "meta_snapshot": "/api/meta/snapshot",
+        "signals_bullish": "/api/signals/bullish",
+        "signals_search": "/api/signals/search",
+        "stock_detail": "/api/stocks/{code}",
+        "stock_chart": "/api/stocks/{code}/chart",
+        "stock_events": "/api/stocks/{code}/events",
+        "watchlist_get": "/api/watchlist/{user_id}",
+        "watchlist_signals": "/api/watchlist/{user_id}/signals",
+        "watchlist_issues": "/api/watchlist/{user_id}/issues",
+        "autotrade_summary": "/api/autotrade/summary",
+        "watchlist_add_remove": "/api/watchlist/{user_id}",
+        "frontend_assets": "/assets/*",
+    }
+    endpoints: list[dict[str, Any]] = []
+    for name, ok in details.items():
+        endpoints.append({
+            "name": name,
+            "path": path_map.get(name, name),
+            "ok": bool(ok),
+            "response_shape_valid": bool(ok),
+        })
+    return endpoints
+
+
+def _write_standard_run_files(run_dir: Path, report: dict[str, Any]) -> None:
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    api_details = dict(report.get("api", {}).get("details", {}))
+    desktop_details = dict(report.get("desktop", {}).get("details", {}))
+    generated_at = str(report.get("generated_at") or now_iso())
+
+    run_summary = {
+        "run_id": run_dir.name,
+        "task_id": "stub-validation",
+        "started_at": generated_at,
+        "finished_at": generated_at,
+        "duration_sec": 0,
+        "modules": ["platform-contracts", "web-frontend", "desktop-runtime", "scan-analysis", "decisioning-trading"],
+        "status": "success" if report.get("overall_passed") else "failed",
+        "overall_passed": bool(report.get("overall_passed")),
+        "summary": "Stub validation for API, desktop flow, and frontend asset serving.",
+    }
+    (run_dir / "run-summary.json").write_text(json.dumps(run_summary, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    api_report = {
+        "generated_at": generated_at,
+        "passed": bool(report.get("api", {}).get("passed")),
+        "endpoints": _api_endpoints_from_validation(api_details),
+        "failed_checks": list(report.get("api", {}).get("failed_keys", [])),
+    }
+    (run_dir / "api-report.json").write_text(json.dumps(api_report, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    desktop_report = {
+        "generated_at": generated_at,
+        "passed": bool(report.get("desktop", {}).get("passed")),
+        "scan_completed": bool(desktop_details.get("scan_items")),
+        "scan_result_count": int(desktop_details.get("main_rows") or 0),
+        "rs_group_count": int(desktop_details.get("rs_groups") or 0),
+        "chart_payload_valid": bool(desktop_details.get("chart_payload_valid")),
+        "autotrade_state": "STOPPED" if desktop_details.get("autotrade_start_stop") else "UNKNOWN",
+        "warnings": list(report.get("desktop", {}).get("failed_keys", [])),
+        "details": desktop_details,
+    }
+    (run_dir / "desktop-report.json").write_text(json.dumps(desktop_report, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    artifacts = {
+        "generated_at": generated_at,
+        "screenshots": [],
+        "logs": [str(run_dir / "stub_validation_report.json")],
+        "samples": [],
+    }
+    (run_dir / "artifacts.json").write_text(json.dumps(artifacts, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    report_md = "\n".join(
+        [
+            f"task_id: stub-validation",
+            f"module: cross-module",
+            f"status: {'success' if report.get('overall_passed') else 'failed'}",
+            "changed_contracts: []",
+            "open_questions: []",
+            "next_consumer: chief",
+            f"summary: api_passed={report.get('api', {}).get('passed')} desktop_passed={report.get('desktop', {}).get('passed')}",
+            "",
+            f"- generated_at: {generated_at}",
+            f"- stub_universe_count: {report.get('stub_universe_count')}",
+            f"- watchlist_seed_count: {report.get('watchlist_seed_count')}",
+            f"- api_failed_keys: {report.get('api', {}).get('failed_keys', [])}",
+            f"- desktop_failed_keys: {report.get('desktop', {}).get('failed_keys', [])}",
+        ]
+    )
+    (run_dir / "report.md").write_text(report_md, encoding="utf-8")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Generate stub data and validate KIWOM flows against it.")
     parser.add_argument("--keep-stubs", action="store_true", help="Do not restore original cache files after validation.")
     parser.add_argument("--report", default="cache/stub_validation_report.json", help="Path to write the JSON report.")
+    parser.add_argument(
+        "--emit-run-files",
+        action="store_true",
+        help="Write run-summary/api-report/desktop-report/artifacts/report.md next to the report file.",
+    )
     args = parser.parse_args()
 
     report_path = ROOT / args.report
@@ -885,6 +988,8 @@ def main() -> int:
         }
         report["overall_passed"] = report["api"]["passed"] and report["desktop"]["passed"]
         report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        if args.emit_run_files:
+            _write_standard_run_files(report_path.parent, report)
         print(json.dumps(report, ensure_ascii=False, indent=2))
 
     return 0

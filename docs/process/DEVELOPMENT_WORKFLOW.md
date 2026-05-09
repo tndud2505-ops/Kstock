@@ -30,11 +30,11 @@
 2. `web-frontend`
    - 소유 범위: `KIWOMWEB/src/*`, `KIWOMWEB/public/*`, `frontend/*`
 3. `broker-integration`
-   - 소유 범위: `kiwoom_client.py`, `domains/execution/account_service_application.py`, 브로커 연동 관련 코드
+   - 소유 범위: `kiwoom_client.py`, `domains/execution/account_service_application.py`, `domains/execution/broker_client_infra.py`, 브로커 연동 관련 코드
 4. `scan-analysis`
    - 소유 범위: `domains/scan/*`, `domains/rs/*`, `domains/chart/*`, `domains/universe/*`, `shared/analysis/*`
 5. `decisioning-trading`
-   - 소유 범위: `domains/recommendation/*`, `domains/execution/*`, `domains/position/*`, `domains/risk/*`, `domains/autotrade/*`
+   - 소유 범위: `domains/recommendation/*`, `domains/analysis_gateway/*`, `domains/execution/execution_service_application.py`, `domains/execution/order_logic_domain.py`, `domains/execution/order_store_infra.py`, `domains/execution/autotrade_state_store_infra.py`, `domains/position/*`, `domains/risk/*`, `domains/autotrade/*`
 6. `platform-contracts`
    - 소유 범위: `platform/*`, `storage/*`, `domains/events/*`, `domains/watchlist/*`, `shared/models/*`, `shared/config/*`
 

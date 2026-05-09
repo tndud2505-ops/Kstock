@@ -136,6 +136,12 @@ function localizeReason(value?: string | null) {
           return "이미 모의 모드입니다.";
         case "Stop width is too tight.":
           return "손절 폭이 너무 좁습니다.";
+        case "Multiple Kiwoom accounts were found. Choose the live account before refreshing account balances.":
+          return "?곌껐??ㅺ굅??怨꾩쥖媛 ?ъ뼱 媛쒖엯?덈떎. ?곹깭瑜??덈줈怨좎묠?섍린 ?꾩뿉 ?ъ슜??怨꾩쥖瑜?癒쇱? ?좏깮??二쇱꽭??";
+        case "Account overview returned no data. Register the inquiry password in Kiwoom or save the 4-digit account password first.":
+          return "怨꾩쥖 議고쉶 ?곗씠?곌? 鍮꾩뼱 ?덉뒿?덈떎. ?ㅼ? 怨꾩쥖李쎌뿉??議고쉶 鍮꾨?踰덊샇瑜??깅줉?섍굹 4?먮━ 鍮꾨?踰덊샇瑜?癒쇱? ??λ맂?댁＜?몄슂.";
+        case "Account overview returned no data. Confirm the Kiwoom account password registration window and try refresh again.":
+          return "怨꾩쥖 議고쉶 ?곗씠?곌? 鍮꾩뼱 ?덉뒿?덈떎. ?ㅼ? 怨꾩쥖 鍮꾨?踰덊샇 李쎌뿉??議고쉶 鍮꾨?踰덊샇 ?깅줉 ?곹깭瑜??뺤씤???ㅼ떆 ?덈줈怨좎묠?댁＜?몄슂.";
         default:
           return part;
       }
@@ -759,15 +765,15 @@ export function AutoTradePage() {
   const [ledgerTab, setLedgerTab] = useState<"positions" | "orders">("positions");
 
   const summaryQuery = useQuery({
-    queryKey: ["autotrade", "summary"],
+    queryKey: ["autotrade", "summary", 30],
     queryFn: () => fetchAutoTradeSummary(30),
-    refetchInterval: authFlowPending ? false : 20_000,
+    refetchInterval: authFlowPending ? false : 30_000,
   });
 
   const accountQuery = useQuery({
     queryKey: ["account", "auth-status"],
     queryFn: () => fetchAccountAuthStatus(),
-    refetchInterval: authFlowPending ? false : 20_000,
+    refetchInterval: authFlowPending ? false : 30_000,
   });
 
   const summary = summaryQuery.data ?? null;
@@ -785,6 +791,7 @@ export function AutoTradePage() {
     account_hint: "",
     resolved_account_no: null,
     accounts_total: 0,
+    account_options: [],
     password_configured: false,
     auth_status: "disconnected",
     financial_snapshot_ready: false,
@@ -931,6 +938,10 @@ export function AutoTradePage() {
     await Promise.all([accountQuery.refetch(), summaryQuery.refetch()]);
   }
 
+  function refreshSummaryInBackground() {
+    void summaryQuery.refetch().catch(() => undefined);
+  }
+
   async function runAccountAction(action: "connect" | "window" | "refresh") {
     try {
       setActionBusy(action);
@@ -939,7 +950,8 @@ export function AutoTradePage() {
         setAuthFlowPending(true);
         const result = await connectAccountApi();
         setAuthFlowPending(false);
-        await Promise.all([accountQuery.refetch(), summaryQuery.refetch()]);
+        await accountQuery.refetch();
+        refreshSummaryInBackground();
         if (result.connected) {
           const accountWindowOpened = Boolean((result as { account_window_opened?: boolean }).account_window_opened);
           setActionMessage(
@@ -960,7 +972,8 @@ export function AutoTradePage() {
         setAuthFlowPending(false);
         await refreshAccountOverview();
         setActionMessage("계좌 개요를 새로고침했습니다.");
-        await refreshConsole();
+        await accountQuery.refetch();
+        refreshSummaryInBackground();
       }
     } catch (error) {
       setActionMessage(getErrorMessage(error));
@@ -987,7 +1000,20 @@ export function AutoTradePage() {
       }
       setAuthFlowPending(false);
       setAccountPasswordInput("");
-      await Promise.all([accountQuery.refetch(), summaryQuery.refetch()]);
+      const refreshedAccount = await accountQuery.refetch();
+      void (async () => {
+        try {
+          await refreshAccountOverview();
+          await accountQuery.refetch();
+          refreshSummaryInBackground();
+        } catch (error) {
+          setActionMessage(getErrorMessage(error));
+        }
+      })();
+      if (refreshedAccount.data) {
+        setActionMessage(`${accountLabel(refreshedAccount.data)} ?곹깭濡?媛깆떊?덉뒿?덈떎.`);
+        return;
+      }
       setActionMessage(accountQuery.data ? `${accountLabel(accountQuery.data)} 상태로 갱신했습니다.` : "런타임 계좌 인증 정보를 적용했습니다.");
     } catch (error) {
       setActionMessage(getErrorMessage(error));
@@ -1021,6 +1047,7 @@ export function AutoTradePage() {
   const currentSummary = summary ?? { state: fallbackState, candidates: [], positions: [], orders: [] };
   const currentAccount = account ?? fallbackAccount;
   const currentState = currentSummary.state;
+  const accountOptions = currentAccount.account_options ?? [];
   const mode = normalizeMode(currentState.mode);
   const controlSurface = buildControlSurface(currentAccount, currentState, liveStartConfirmed);
   const readinessStages = buildReadinessStages(currentAccount, currentState.readiness, currentState);
@@ -1044,6 +1071,7 @@ export function AutoTradePage() {
     currentAccount.password_configured &&
     currentAccount.auth_status !== "needs_password" &&
     !allowCredentialEdit;
+  const hasSelectableAccounts = accountOptions.length > 0;
   const primaryTabs: Array<[Extract<AutoTradeTab, "watch" | "recommendations">, string, string]> = [
     ["watch", "감시 후보", `${watchBoard.length}`],
     ["recommendations", "전체 추천", `${derivedCandidates.length}`],
@@ -1553,14 +1581,29 @@ export function AutoTradePage() {
               <div className="autotrade-form-grid autotrade-form-grid-single">
                 <label>
                   계좌 힌트
-                  <input
-                    value={accountHintInput}
-                    onChange={(event) => setAccountHintInput(event.target.value.replace(/[^\d]/g, ""))}
-                    placeholder="00000000"
-                    inputMode="numeric"
-                    autoComplete="off"
-                    disabled={actionBusy !== null || credentialsLocked}
-                  />
+                  {hasSelectableAccounts ? (
+                    <select
+                      value={accountHintInput}
+                      onChange={(event) => setAccountHintInput(event.target.value)}
+                      disabled={actionBusy !== null || credentialsLocked}
+                    >
+                      <option value="">?ъ슜??怨꾩쥖 ?좏깮</option>
+                      {accountOptions.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      value={accountHintInput}
+                      onChange={(event) => setAccountHintInput(event.target.value.replace(/[^\d]/g, ""))}
+                      placeholder="00000000"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      disabled={actionBusy !== null || credentialsLocked}
+                    />
+                  )}
                 </label>
                 <label>
                   4자리 비밀번호
@@ -1575,6 +1618,9 @@ export function AutoTradePage() {
                   />
                 </label>
               </div>
+              {hasSelectableAccounts ? (
+                <p className="autotrade-control-note">?ㅺ굅??怨꾩쥖媛 ?ъ뼱 媛쒖엯?덈떎. ?щ컮瑜?怨꾩쥖瑜??좏깮???щ퀎醫뚯슂?ъ쟾??4?먮━ 鍮꾨?踰덊샇瑜??곸슜??二쇱꽭??</p>
+              ) : null}
 
               <div className="autotrade-console-actions autotrade-console-actions-column">
                 {!connectLocked ? (

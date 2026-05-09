@@ -38,13 +38,13 @@
   - 수정: 화면, 프런트 계약 소비, 사용자 피드백
 - `broker-integration`
   - 읽기: `kiwoom_client.py`, 계좌/브로커 관련 서비스
-  - 수정: OpenAPI 어댑터, 로그인/TR/계좌 조회, mock/real 모드 구분
+  - 수정: OpenAPI 어댑터, 로그인/TR/계좌 조회, `domains/execution/broker_client_infra.py`, `domains/execution/account_service_application.py`, mock/real 모드 구분
 - `scan-analysis`
   - 읽기: `domains/scan/*`, `domains/rs/*`, `domains/chart/*`, `domains/universe/*`, `shared/analysis/*`
   - 수정: 수집, 분석, 필터, RS, 차트 payload
 - `decisioning-trading`
-  - 읽기: `domains/recommendation/*`, `domains/execution/*`, `domains/position/*`, `domains/risk/*`
-  - 수정: 추천 점수, 자동매매 판단, 주문/포지션/리스크
+  - 읽기: `domains/recommendation/*`, `domains/analysis_gateway/*`, `domains/execution/execution_service_application.py`, `domains/execution/order_logic_domain.py`, `domains/execution/order_store_infra.py`, `domains/execution/autotrade_state_store_infra.py`, `domains/position/*`, `domains/risk/*`
+  - 수정: 추천 점수, 자동매매 판단, 조회 게이트웨이, 주문/포지션/리스크
 - `platform-contracts`
   - 읽기: `platform/*`, `storage/*`, `domains/events/*`, `domains/watchlist/*`, `shared/models/*`
   - 수정: API 어댑터, JSON 스키마, 캐시/리포트 구조, 계약 문서

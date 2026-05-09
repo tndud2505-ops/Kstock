@@ -106,25 +106,22 @@ output/runs/<run_id>/
 ```json
 {
   "schema_version": 3,
-  "generated_at": "<ISO_DATETIME>",
-  "source": "scan-analysis",
-  "payload": {
-    "scanned_at": "<ISO_DATETIME>",
-    "weights": {
-      "rs": 50.0,
-      "pattern": 35.0,
-      "quality": 15.0
-    },
-    "items": []
-  }
+  "scanned_at": "<ISO_DATETIME>",
+  "weights": {
+    "rs": 50.0,
+    "pattern": 35.0,
+    "quality": 15.0
+  },
+  "items": []
 }
 ```
 
 필수 규칙:
 
-- `group_key` 사용, `group`는 신규 계약에서 사용하지 않음
-- `pattern_name` 사용, `pattern`은 신규 계약에서 사용하지 않음
+- 저장 스냅샷 JSON은 `group`, `pattern` 키를 사용한다.
+- 앱 내부 read model/dataclass에서는 `group_key`, `pattern_name`을 사용한다.
 - 계산 불가 값은 `null`, 실제 0은 `0`
+- `trade_plan`은 nullable object이며 있으면 실행 힌트까지 함께 저장한다.
 
 ### 2. Scan Result Row
 
@@ -134,10 +131,10 @@ API/파일 공통 읽기 모델의 최소 필드:
 {
   "code": "005930",
   "name": "삼성전자",
-  "group_key": "반도체",
-  "signal_state": "BULLISH | WATCH | BEARISH | BREAKDOWN",
-  "ma_status": "BULLISH | MIXED | BEARISH",
-  "pattern_name": "BOX | PULLBACK | NONE",
+  "group": "반도체",
+  "signal_state": "BULLISH_CANDIDATE | BEARISH_WATCH | BREAKDOWN | NEUTRAL",
+  "ma_status": "BULLISH | MIXED | INSUFFICIENT",
+  "pattern": "EARLY_TURN | TIGHT_BASE | BREAKOUT_READY | UP_CHANNEL | EXTENDED | WEAK_MIXED | NONE",
   "pattern_score": 0.0,
   "rs_score": 0.0,
   "similarity": null,
@@ -151,21 +148,30 @@ API/파일 공통 읽기 모델의 최소 필드:
 
 ```json
 {
-  "schema_version": 1,
-  "generated_at": "<ISO_DATETIME>",
-  "payload": {
-    "code": "005930",
-    "direct_events": [],
-    "sector_events": [],
-    "macro_events": [],
-    "top_risks": [],
-    "top_catalysts": []
+  "items": {
+    "005930": {
+      "cached_at": "<ISO_DATETIME>",
+      "payload": {
+        "code": "005930",
+        "name": "삼성전자",
+        "last_updated_at": "<ISO_DATETIME>",
+        "last_event_summary": "",
+        "event_direction": "positive | neutral | negative",
+        "event_severity": 0,
+        "direct_events": [],
+        "sector_events": [],
+        "macro_events": [],
+        "risk_tags": [],
+        "catalyst_tags": []
+      }
+    }
   }
 }
 ```
 
 필수 규칙:
 
+- top-level 캐시는 종목코드별 `items` 맵 구조를 사용한다.
 - 시간은 ISO 8601
 - 외부 원본 날짜는 필요 시 `raw_*` 필드로 별도 보관
 - `event_direction`, `event_severity`, `event_type`은 enum 고정

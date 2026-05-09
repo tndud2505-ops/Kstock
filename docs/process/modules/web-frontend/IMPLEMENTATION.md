@@ -4,8 +4,8 @@
 
 ### 현재 구조
 
-- 신규 앱: `KIWOMWEB/src/*`
-- 레거시 셸: `frontend/*`
+- 실제 서빙 앱: `KIWOMWEB/src/*` → build output `KIWOMWEB/dist/*`
+- 레거시 참고 구현: `frontend/*`
 - 서버 웹 루트 해석: `platform/api/api_server.py`
 
 ### 설계 원칙
@@ -42,5 +42,6 @@
 
 주의:
 
-- `dist` 유무에 따라 서빙 화면이 달라질 수 있으므로 운영 기준을 명시한다.
+- 현재 서버는 `KIWOMWEB/dist`만 서빙한다. `frontend/*`는 호환 참고용 정적 자산이며 FastAPI의 주 웹 루트가 아니다.
+- `dist`가 없으면 FastAPI는 `FRONTEND_BUILD_REQUIRED` 오류를 반환하므로, 운영 검증은 `KIWOMWEB` build 상태를 기준으로 한다.
 - 페이지 담당자가 공용 타입과 API 클라이언트를 직접 수정하지 않게 경계를 유지한다.

@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from "react";
 import { useQueries } from "@tanstack/react-query";
-import { fetchAccountOverview } from "../../api/accountApi";
+import { fetchAccountAuthStatus } from "../../api/accountApi";
 import { fetchAutoTradeSummary } from "../../api/autotradeApi";
 import { fetchDashboard, fetchHealth } from "../../api/kiwoomApi";
 import { useAppStatusStore } from "../../stores/appStatusStore";
@@ -146,10 +146,10 @@ export function TopStatusBar() {
 
   const [health, dashboard, autotrade, account] = useQueries({
     queries: [
-      { queryKey: ["shell", "health"], queryFn: fetchHealth, refetchInterval: 20_000 },
+      { queryKey: ["shell", "health"], queryFn: fetchHealth, refetchInterval: 30_000 },
       { queryKey: ["shell", "dashboard"], queryFn: () => fetchDashboard("default", 4), refetchInterval: 25_000 },
-      { queryKey: ["autotrade", "summary", "shell"], queryFn: () => fetchAutoTradeSummary(6), refetchInterval: 20_000 },
-      { queryKey: ["account", "overview", "shell"], queryFn: fetchAccountOverview, refetchInterval: 20_000 },
+      { queryKey: ["autotrade", "summary", 30], queryFn: () => fetchAutoTradeSummary(30), refetchInterval: 30_000 },
+      { queryKey: ["account", "auth-status"], queryFn: fetchAccountAuthStatus, refetchInterval: 30_000 },
     ],
   });
 

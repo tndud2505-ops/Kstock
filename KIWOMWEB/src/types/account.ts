@@ -17,6 +17,12 @@ export type AccountOverview = {
   account_hint?: string;
   resolved_account_no?: string | null;
   accounts_total?: number;
+  account_options?: Array<{
+    value: string;
+    label: string;
+    masked?: string;
+    selected?: boolean;
+  }>;
   password_configured: boolean;
   auth_status: AccountAuthStatus;
   financial_snapshot_ready?: boolean;

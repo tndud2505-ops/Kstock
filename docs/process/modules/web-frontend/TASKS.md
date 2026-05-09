@@ -21,6 +21,7 @@
 완료 조건:
 
 - 웹 루트 해석과 운영 문서가 혼동되지 않는다.
+- `frontend/*`가 현재는 비서빙 참고 구현이라는 점이 문서에 명시된다.
 
 ### WF-003 UI/계약 테스트 도입
 
@@ -30,4 +31,5 @@
 
 완료 조건:
 
-- E2E 또는 smoke 결과가 `output/runs/<run_id>/api-report.json` 및 `artifacts.json`에 남는다.
+- 현재 기준 최소 자동화는 `scripts/stub_validation.py` 결과와 `KIWOMWEB` build/typecheck 증거다.
+- 이후 전용 브라우저 smoke를 추가해 `output/runs/<run_id>/api-report.json` 및 `artifacts.json`에 남긴다.

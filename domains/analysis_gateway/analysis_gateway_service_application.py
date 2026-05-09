@@ -27,6 +27,29 @@ def _derive_snapshot_price(row: Any) -> float | None:
         return None
 
 
+def _safe_float(value: Any) -> float | None:
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except Exception:
+        return None
+
+
+def _distance_to_entry_pct(price: float | None, entry_min: float | None, entry_max: float | None) -> float | None:
+    if price is None:
+        return None
+    low = _safe_float(entry_min)
+    high = _safe_float(entry_max)
+    if low is None and high is None:
+        return None
+    if low is not None and price < low and low != 0:
+        return round(((low - price) / low) * 100.0, 2)
+    if high is not None and price > high and high != 0:
+        return round(((price - high) / high) * 100.0, 2)
+    return 0.0
+
+
 class AnalysisGatewayService:
     """UI/API/실행엔진이 공통으로 쓰는 조회·통합 파사드.
 
@@ -200,6 +223,9 @@ class AnalysisGatewayService:
 
         out: list[AutoTradeCandidateView] = []
         for item in bundle:
+            row = getattr(item, "raw", None)
+            plan = getattr(row, "trade_plan", None)
+            snapshot_price = _derive_snapshot_price(row)
             block_reason = None
             if item.signal_state != "BULLISH_CANDIDATE":
                 block_reason = "상승 후보 아님"
@@ -222,6 +248,7 @@ class AnalysisGatewayService:
                     name=item.name,
                     group_key=item.group_key,
                     signal_state=item.signal_state,
+                    pattern_name=item.pattern_name,
                     total_score=item.total_score,
                     rs_score=item.rs_score,
                     quality_score=item.quality_score,
@@ -234,8 +261,24 @@ class AnalysisGatewayService:
                     target_2=item.target_2,
                     risk_reward_1=item.risk_reward_1,
                     warning_text=item.warning_text,
+                    risk_reward_2=getattr(plan, "risk_reward_2", None),
+                    suggested_position_pct=getattr(plan, "suggested_position_pct", None),
+                    pattern_score=_safe_float(getattr(row, "pattern_score", None)),
+                    bullish_score=_safe_float(getattr(row, "bullish_score", None)),
+                    bearish_score=_safe_float(getattr(row, "bearish_score", None)),
+                    breakdown_score=_safe_float(getattr(row, "breakdown_score", None)),
+                    atr=_safe_float(getattr(row, "atr", None)),
+                    gap20=_safe_float(getattr(row, "gap20", None)),
+                    gap60=_safe_float(getattr(row, "gap60", None)),
+                    vol_ratio=_safe_float(getattr(row, "vol_ratio", None)),
+                    pullback20=_safe_float(getattr(row, "pullback20", None)),
+                    rebound20=_safe_float(getattr(row, "rebound20", None)),
                     block_reason=block_reason,
-                    current_price=_derive_snapshot_price(getattr(item, "raw", None)),
+                    snapshot_price=snapshot_price,
+                    current_price=snapshot_price,
+                    latest_price=snapshot_price,
+                    latest_price_time=now,
+                    distance_to_entry_pct=_distance_to_entry_pct(snapshot_price, item.entry_min, item.entry_max),
                     last_checked_at=now,
                 )
             )

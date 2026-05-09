@@ -7,14 +7,17 @@ Kiwoom/OpenAPI 브로커 연동을 안정적으로 감싸고, 앱 나머지 부�
 ## 소유 범위
 
 - `kiwoom_client.py`
+- `domains/execution/account_service_application.py`
+- `domains/execution/broker_client_infra.py`
 - 계좌/브로커 연동 관련 서비스
 
 ## 읽기 우선순위
 
 1. `kiwoom_client.py`
 2. `domains/execution/account_service_application.py`
-3. `docs/KIWOOM_OPENAPI_COLLECTOR_REFERENCE.md`
-4. `docs/KIWOOM_OPENAPI_PLUS_DEVGUIDE_DETAILED.md`
+3. `domains/execution/broker_client_infra.py`
+4. `docs/reference/kiwoom/KIWOOM_OPENAPI_COLLECTOR_REFERENCE.md`
+5. `docs/reference/kiwoom/KIWOOM_OPENAPI_PLUS_DEVGUIDE_DETAILED.md`
 
 ## 수정 가능 범위
 

@@ -7,7 +7,11 @@
 ## 소유 범위
 
 - `domains/recommendation/*`
-- `domains/execution/*`
+- `domains/analysis_gateway/*`
+- `domains/execution/execution_service_application.py`
+- `domains/execution/order_logic_domain.py`
+- `domains/execution/order_store_infra.py`
+- `domains/execution/autotrade_state_store_infra.py`
 - `domains/position/*`
 - `domains/risk/*`
 - `domains/autotrade/*`

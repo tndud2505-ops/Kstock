@@ -3,6 +3,11 @@
 작성일: 2026-04-07 (최초: 2026-04-02)
 기준: vertical-slice + Clean Architecture 혼합 구조
 
+주의:
+- 아래의 `application/domain/infra/ui` 구분은 현재 저장소의 "개념적 레이어"를 설명한다.
+- 실제 파일 배치는 중첩 폴더 대신 `*_application.py`, `*_domain.py`, `*_infra.py`, `*_ui.py` 같은 flat suffix naming을 주로 사용한다.
+- 예: `domains/scan/scan_service_application.py`, `domains/scan/analysis_logic_domain.py`, `domains/watchlist/watchlist_store_infra.py`
+
 ---
 
 ## 0) 폴더를 나누는 기준 (설계 원칙)

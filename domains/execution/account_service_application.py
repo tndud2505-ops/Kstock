@@ -113,6 +113,27 @@ class AccountService:
                     },
                 )
                 continue
+            financial_values = (
+                info.get("deposit"),
+                info.get("orderable_cash"),
+                info.get("withdrawable_cash"),
+                info.get("d2_estimated_cash"),
+                info.get("total_eval_amount"),
+                info.get("total_buy_amount"),
+                info.get("total_pnl_amount"),
+            )
+            if all(value is None for value in financial_values):
+                last_error = "Account overview returned empty financial fields."
+                append_jsonl_debug(
+                    "account_service",
+                    "snapshot_attempt_empty",
+                    {
+                        "account_no": account_no,
+                        "password_len": len(candidate_pw),
+                        "error": last_error,
+                    },
+                )
+                continue
             append_jsonl_debug(
                 "account_service",
                 "snapshot_loaded",
