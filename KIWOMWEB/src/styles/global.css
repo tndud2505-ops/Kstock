@@ -488,6 +488,349 @@ a {
   z-index: 1;
 }
 
+.page-grid,
+.detail-grid {
+  gap: 18px;
+}
+
+.panel-card.scan-workspace,
+.panel-card.detail-workspace,
+.panel-card.detail-rail-panel,
+.panel-card.detail-chart-panel,
+.panel-card.detail-events-panel {
+  background:
+    radial-gradient(circle at top right, rgba(36, 74, 120, 0.08), transparent 28%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.93), rgba(246, 249, 252, 0.88));
+  box-shadow:
+    0 18px 38px rgba(12, 24, 38, 0.055),
+    inset 0 1px 0 rgba(255, 255, 255, 0.88);
+}
+
+.panel-card.scan-workspace::before,
+.panel-card.detail-workspace::before,
+.panel-card.detail-rail-panel::before,
+.panel-card.detail-chart-panel::before,
+.panel-card.detail-events-panel::before {
+  height: 3px;
+  background: linear-gradient(90deg, rgba(17, 24, 39, 0.92), rgba(36, 74, 120, 0.7), rgba(104, 124, 148, 0.18));
+}
+
+.scan-workspace .panel-card-head,
+.detail-workspace .panel-card-head,
+.detail-rail-panel .panel-card-head,
+.detail-chart-panel .panel-card-head,
+.detail-events-panel .panel-card-head {
+  margin-bottom: 18px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid rgba(104, 124, 148, 0.12);
+}
+
+.scan-workspace .panel-card-head h2,
+.detail-workspace .panel-card-head h2,
+.detail-rail-panel .panel-card-head h2,
+.detail-chart-panel .panel-card-head h2,
+.detail-events-panel .panel-card-head h2 {
+  letter-spacing: -0.04em;
+}
+
+.scan-hero-grid,
+.detail-hero-grid {
+  margin-bottom: 18px;
+}
+
+.summary-card,
+.scan-overview-card,
+.metric-card,
+.empty-state,
+.detail-note,
+.toolbar-block,
+.watchlist-inline-panel,
+.watchlist-inline-card,
+.rule-summary-card,
+.watchlist-tip,
+.result-card,
+.toolbar-meta-panel,
+.table-shell {
+  border-color: rgba(104, 124, 148, 0.14);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.88), rgba(247, 249, 252, 0.84));
+  box-shadow:
+    0 14px 30px rgba(12, 24, 38, 0.045),
+    inset 0 1px 0 rgba(255, 255, 255, 0.84);
+}
+
+.summary-card,
+.scan-overview-card,
+.metric-card,
+.detail-note,
+.toolbar-block,
+.result-card,
+.watchlist-inline-card,
+.watchlist-inline-panel,
+.rule-summary-card,
+.watchlist-tip {
+  border-radius: 22px;
+}
+
+.summary-card-label,
+.scan-overview-label,
+.metric-card-label,
+.result-card-label,
+.toolbar-label,
+.toolbar-token-label {
+  color: #6a7a8d;
+  font-family: "IBM Plex Mono", "Cascadia Code", "Consolas", monospace;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.summary-card {
+  padding: 22px 24px;
+}
+
+.summary-card-accent,
+.scan-overview-card-accent,
+.metric-card-accent {
+  background:
+    radial-gradient(circle at top right, rgba(36, 74, 120, 0.12), transparent 36%),
+    linear-gradient(135deg, rgba(17, 24, 39, 0.02), rgba(36, 74, 120, 0.08)),
+    rgba(255, 255, 255, 0.96);
+}
+
+.summary-card h3 {
+  margin: 8px 0 16px;
+  font-size: clamp(1.5rem, 2vw, 2.15rem);
+  letter-spacing: -0.05em;
+}
+
+.summary-card-note {
+  color: #667587;
+  line-height: 1.6;
+}
+
+.summary-facts div {
+  border: 1px solid rgba(104, 124, 148, 0.12);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.66);
+}
+
+.summary-facts span {
+  font-family: "IBM Plex Mono", "Cascadia Code", "Consolas", monospace;
+  font-size: 0.68rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.summary-facts strong {
+  letter-spacing: -0.03em;
+}
+
+.scan-overview-card {
+  position: relative;
+  gap: 10px;
+  padding: 18px 18px 20px;
+  overflow: hidden;
+}
+
+.scan-overview-card::before {
+  content: "";
+  position: absolute;
+  left: 18px;
+  top: 18px;
+  width: 32px;
+  height: 2px;
+  border-radius: 999px;
+  background: rgba(17, 24, 39, 0.28);
+}
+
+.scan-overview-card strong {
+  margin-top: 10px;
+  font-size: 1.1rem;
+  letter-spacing: -0.03em;
+}
+
+.scan-overview-card p {
+  color: #667587;
+}
+
+.metric-card {
+  gap: 10px;
+  padding: 18px;
+}
+
+.metric-card-head {
+  align-items: center;
+}
+
+.metric-card-value {
+  font-size: clamp(1.02rem, 1.45vw, 1.3rem);
+  letter-spacing: -0.03em;
+}
+
+.metric-card-hint {
+  color: #68788a;
+}
+
+.empty-state {
+  display: grid;
+  gap: 10px;
+  padding: 28px 24px;
+  border-radius: 24px;
+  text-align: left;
+}
+
+.empty-state strong {
+  font-size: 1.05rem;
+  letter-spacing: -0.02em;
+}
+
+.empty-state p {
+  margin: 0;
+  max-width: 62ch;
+  color: #67788b;
+}
+
+.toolbar-block {
+  position: relative;
+  gap: 16px;
+  padding: 18px 18px 20px;
+  overflow: hidden;
+}
+
+.toolbar-block::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgba(17, 24, 39, 0.022) 1px, transparent 1px),
+    linear-gradient(180deg, rgba(17, 24, 39, 0.018) 1px, transparent 1px);
+  background-size: 24px 24px;
+  opacity: 0.22;
+  pointer-events: none;
+}
+
+.toolbar-block > * {
+  position: relative;
+  z-index: 1;
+}
+
+.toolbar-block-head {
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(104, 124, 148, 0.12);
+}
+
+.toolbar-caption,
+.scan-inline-status span,
+.empty-chip-hint,
+.detail-note p,
+.detail-note ul,
+.watchlist-inline-head p,
+.watchlist-inline-card p,
+.rule-summary-card p,
+.watchlist-tip p {
+  color: #68788a;
+}
+
+.toolbar-meta-panel {
+  border-radius: 18px;
+}
+
+.filter-count {
+  border: 1px solid rgba(36, 74, 120, 0.12);
+  background: rgba(36, 74, 120, 0.06);
+  color: #17324f;
+}
+
+.empty-chip-hint {
+  margin-bottom: 0;
+  border-style: solid;
+  border-color: rgba(104, 124, 148, 0.12);
+  border-radius: 18px;
+  background: rgba(250, 251, 252, 0.78);
+}
+
+.scan-workspace input,
+.scan-workspace select,
+.detail-workspace input,
+.detail-workspace select {
+  border-radius: 14px;
+  border-color: rgba(104, 124, 148, 0.16);
+  background: rgba(255, 255, 255, 0.92);
+}
+
+.scan-workspace .tab-button span {
+  margin-left: 8px;
+}
+
+.table-shell {
+  border-radius: 22px;
+  overflow: hidden;
+}
+
+.table-shell th {
+  background: #f4f7fa;
+  color: #6b7887;
+  letter-spacing: 0.14em;
+}
+
+.table-shell tbody tr:hover {
+  background: rgba(17, 24, 39, 0.028);
+}
+
+.detail-table-shell {
+  background: rgba(252, 252, 253, 0.92);
+}
+
+.detail-note {
+  gap: 8px;
+  padding: 16px 18px;
+}
+
+.detail-note strong {
+  font-family: "IBM Plex Mono", "Cascadia Code", "Consolas", monospace;
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.detail-note-strong {
+  background:
+    radial-gradient(circle at top right, rgba(36, 74, 120, 0.12), transparent 34%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.94), rgba(246, 249, 252, 0.88));
+}
+
+.chart-legend-console {
+  gap: 10px;
+}
+
+.legend-chip {
+  border-radius: 18px;
+  border: 1px solid rgba(104, 124, 148, 0.12);
+  background: rgba(255, 255, 255, 0.8);
+}
+
+.chart-stage-console {
+  border: 1px solid rgba(104, 124, 148, 0.12);
+  border-radius: 24px;
+  background:
+    radial-gradient(circle at top right, rgba(36, 74, 120, 0.08), transparent 32%),
+    linear-gradient(180deg, rgba(250, 251, 252, 0.94), rgba(242, 246, 250, 0.92));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.88),
+    0 16px 34px rgba(12, 24, 38, 0.05);
+}
+
+.result-card {
+  padding: 16px;
+}
+
+.engine-gate {
+  border-radius: 20px;
+  box-shadow:
+    0 14px 30px rgba(132, 31, 31, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
 .status-strip-console {
   position: relative;
   gap: 16px;

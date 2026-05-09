@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { fetchStockChart, fetchStockDetail, fetchStockEvents } from "../api/stockApi";
@@ -178,22 +178,69 @@ export function StockDetailPage() {
   }
 
   const lastCandle = chart?.candles?.length ? chart.candles[chart.candles.length - 1] : undefined;
+  const tradePlan = detail.trade_plan;
+  const heroFacts = [
+    { label: "실행 상태", value: executionLabel[tradePlan?.execution_status || "wait"] || tradePlan?.execution_status || "--" },
+    { label: "전략", value: setupLabel[tradePlan?.trade_setup || "none"] || tradePlan?.trade_setup || "--" },
+    { label: "손절", value: formatNumber(tradePlan?.stop_loss, 0) },
+    { label: "패턴", value: detail.pattern_name || "패턴 없음" },
+  ];
 
   return (
     <div className="detail-grid">
       <Panel
         title={`${detail.name || detail.code} 상세`}
         eyebrow={detail.code}
-        className="page-main page-main-wide"
+        className="page-main page-main-wide detail-workspace"
         actions={
           <div className="inline-actions">
             <Link to="/scan" className="soft-button">스캔으로</Link>
-            <button type="button" className={`star-button${inWatchlist ? " is-active" : ""}`} onClick={() => watchlistMutation.mutate()} disabled={watchlistMutation.isPending}>
-              ★
+            <button type="button" className={`soft-button${inWatchlist ? " is-selected" : ""}`} onClick={() => watchlistMutation.mutate()} disabled={watchlistMutation.isPending}>
+              {inWatchlist ? "관심 해제" : "관심 추가"}
             </button>
           </div>
         }
       >
+        <div className="hero-summary-grid detail-hero-grid">
+          <article className="summary-card summary-card-accent">
+            <span className="summary-card-label">Signal Brief</span>
+            <h3>{signalLabel[detail.signal_state] || detail.signal_state}</h3>
+            <div className="summary-facts">
+              {heroFacts.map((fact) => (
+                <div key={fact.label}>
+                  <span>{fact.label}</span>
+                  <strong>{fact.value}</strong>
+                </div>
+              ))}
+            </div>
+            <p className="summary-card-note">{tradePlan?.execution_reason || detail.action_hint || detail.reason || "실행 판단 설명이 아직 없습니다."}</p>
+          </article>
+
+          <article className="summary-card">
+            <span className="summary-card-label">Price Anatomy</span>
+            <h3>{formatNumber(detail.total_score, 1)} pts</h3>
+            <div className="summary-facts">
+              <div>
+                <span>RS</span>
+                <strong>{formatNumber(detail.rs_score, 1)}</strong>
+              </div>
+              <div>
+                <span>20D Gap</span>
+                <strong>{formatNumber(detail.gap20, 2)}</strong>
+              </div>
+              <div>
+                <span>60D Gap</span>
+                <strong>{formatNumber(detail.gap60, 2)}</strong>
+              </div>
+              <div>
+                <span>ATR / Vol</span>
+                <strong>{formatNumber(detail.atr, 2)} / {formatNumber(detail.vol_ratio, 2)}</strong>
+              </div>
+            </div>
+            <p className="summary-card-note">MA 상태 {maStateLabel[detail.ma_status || ""] || detail.ma_status || "--"} 기준으로 현재 포지션 구조를 요약합니다.</p>
+          </article>
+        </div>
+
         <div className="summary-grid">
           <MetricCard
             label="신호"
@@ -207,41 +254,41 @@ export function StockDetailPage() {
         </div>
       </Panel>
 
-      <Panel title="매매 계획" eyebrow="실행 판단" className="page-main">
+      <Panel title="매매 계획" eyebrow="Execution Map" className="page-main detail-rail-panel">
         <div className="stack-list">
-          <div className="detail-note">
+          <div className="detail-note detail-note-strong">
             <strong>전략</strong>
-            <p>{setupLabel[detail.trade_plan?.trade_setup || "none"] || detail.trade_plan?.trade_setup || "--"}</p>
+            <p>{setupLabel[tradePlan?.trade_setup || "none"] || tradePlan?.trade_setup || "--"}</p>
           </div>
           <div className="detail-note">
             <strong>실행 상태</strong>
-            <p>{executionLabel[detail.trade_plan?.execution_status || "wait"] || detail.trade_plan?.execution_status || "--"}</p>
+            <p>{executionLabel[tradePlan?.execution_status || "wait"] || tradePlan?.execution_status || "--"}</p>
           </div>
           <div className="detail-note">
             <strong>진입 / 손절</strong>
             <p>
-              {formatNumber(detail.trade_plan?.entry_min, 0)} ~ {formatNumber(detail.trade_plan?.entry_max, 0)} / 손절 {formatNumber(detail.trade_plan?.stop_loss, 0)}
+              {formatNumber(tradePlan?.entry_min, 0)} ~ {formatNumber(tradePlan?.entry_max, 0)} / 손절 {formatNumber(tradePlan?.stop_loss, 0)}
             </p>
           </div>
           <div className="detail-note">
             <strong>설명</strong>
-            <p>{detail.trade_plan?.execution_reason || detail.action_hint || detail.reason || "--"}</p>
+            <p>{tradePlan?.execution_reason || detail.action_hint || detail.reason || "--"}</p>
           </div>
-          {detail.trade_plan?.warning_text ? (
+          {tradePlan?.warning_text ? (
             <div className="detail-note warning-note">
               <strong>주의</strong>
-              <p>{detail.trade_plan.warning_text}</p>
+              <p>{tradePlan.warning_text}</p>
             </div>
           ) : null}
         </div>
       </Panel>
 
-      <Panel title="차트 요약" eyebrow="최근 60봉" className="page-sidebar">
+      <Panel title="차트 요약" eyebrow="Market Structure" className="page-sidebar detail-chart-panel">
         {chartQuery.isError ? (
           <EmptyState title="차트 데이터를 불러오지 못했습니다" description="/api/stocks/{code}/chart 응답이 없습니다." />
         ) : chart && chartView ? (
           <div className="stack-list">
-            <div className="chart-legend">
+            <div className="chart-legend chart-legend-console">
               <div className="legend-chip">
                 <span className="legend-swatch is-candle" />
                 <div>
@@ -271,7 +318,7 @@ export function StockDetailPage() {
                 </div>
               </div>
             </div>
-            <div className="chart-stage rich-chart is-price-focused">
+            <div className="chart-stage rich-chart is-price-focused chart-stage-console">
               <svg viewBox={`0 0 ${chartView.width} ${chartView.height}`} role="img" aria-label={`${detail.name || detail.code} price chart`}>
                 <line className="volume-separator" x1="0" y1={chartView.volumeTop - 8} x2={chartView.width} y2={chartView.volumeTop - 8} />
                 {chartView.boxUpperY != null ? <line className="chart-box-upper" x1="0" y1={chartView.boxUpperY} x2={chartView.width} y2={chartView.boxUpperY} /> : null}
@@ -308,7 +355,7 @@ export function StockDetailPage() {
               <strong>박스 범위</strong>
               <p>상단 {formatNumber(chart.box_upper, 0)} / 하단 {formatNumber(chart.box_lower, 0)}</p>
             </div>
-            <div className="table-shell">
+            <div className="table-shell detail-table-shell">
               <table className="insight-table">
                 <thead>
                   <tr>
@@ -336,7 +383,7 @@ export function StockDetailPage() {
         )}
       </Panel>
 
-      <Panel title="이벤트 / 리스크" eyebrow="뉴스와 촉매" className="page-main page-main-wide">
+      <Panel title="이벤트 / 리스크" eyebrow="Catalyst Ledger" className="page-main page-main-wide detail-events-panel">
         {eventsQuery.isError ? (
           <EmptyState title="이벤트 데이터를 불러오지 못했습니다" description="/api/stocks/{code}/events 응답이 없습니다." />
         ) : events ? (
@@ -353,4 +400,3 @@ export function StockDetailPage() {
     </div>
   );
 }
-

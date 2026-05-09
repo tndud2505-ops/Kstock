@@ -358,9 +358,15 @@ export function ScanPage() {
     navigate(`/stocks/${row.code}`);
   };
 
+  const bullishCount = allRows.filter((row) => row.signal_state === "BULLISH_CANDIDATE").length;
+  const bearishCount = allRows.filter((row) => row.signal_state === "BEARISH_WATCH").length;
+  const breakdownCount = allRows.filter((row) => row.signal_state === "BREAKDOWN").length;
+  const signalMixLabel =
+    bullishCount >= Math.max(bearishCount, breakdownCount) ? "매수 아이디어 우세" : breakdownCount > bearishCount ? "방어 우선 흐름" : "리스크 점검 우세";
+
   return (
     <div className="page-grid">
-      <Panel title="종목 스캔 · 결과" eyebrow="필터 상단 · 결과 하단" className="page-main page-main-wide">
+      <Panel title="종목 스캔 · 결과" eyebrow="Signal Workbench" className="page-main page-main-wide scan-workspace">
         {metaUnavailable ? (
           <EmptyState
             title="필터 메타를 불러오지 못했습니다"
@@ -373,6 +379,74 @@ export function ScanPage() {
           />
         ) : (
           <>
+            <div className="hero-summary-grid scan-hero-grid">
+              <article className="summary-card summary-card-accent">
+                <span className="summary-card-label">Universe Snapshot</span>
+                <h3>{formatInteger(snapshotMeta?.universe_total ?? allRows.length)} 종목</h3>
+                <div className="summary-facts">
+                  <div>
+                    <span>최신 스냅샷</span>
+                    <strong>{snapshotMeta?.scanned_at ? new Date(snapshotMeta.scanned_at).toLocaleString("ko-KR") : "없음"}</strong>
+                  </div>
+                  <div>
+                    <span>표시 결과</span>
+                    <strong>{formatInteger(visibleRows.length)}</strong>
+                  </div>
+                  <div>
+                    <span>관심종목</span>
+                    <strong>{formatInteger(watchlistRows.length)}</strong>
+                  </div>
+                  <div>
+                    <span>현재 뷰</span>
+                    <strong>{tabs.find((item) => item.key === tab)?.label || "전체 결과"}</strong>
+                  </div>
+                </div>
+                <p className="summary-card-note">필터와 정렬 조건이 바뀌어도 이 스냅샷을 기준으로 현재 시장 지형을 읽습니다.</p>
+              </article>
+
+              <article className="summary-card">
+                <span className="summary-card-label">Signal Balance</span>
+                <h3>{signalMixLabel}</h3>
+                <div className="summary-facts">
+                  <div>
+                    <span>상승 후보</span>
+                    <strong>{formatInteger(bullishCount)}</strong>
+                  </div>
+                  <div>
+                    <span>하락 주의</span>
+                    <strong>{formatInteger(bearishCount)}</strong>
+                  </div>
+                  <div>
+                    <span>지지 이탈</span>
+                    <strong>{formatInteger(breakdownCount)}</strong>
+                  </div>
+                  <div>
+                    <span>적용 조건</span>
+                    <strong>{formatInteger(activeChips.length)}</strong>
+                  </div>
+                </div>
+                <p className="summary-card-note">이번 화면은 과한 카드 나열 대신, 조건 추가와 결과 판독이 한 호흡으로 이어지도록 재배치했습니다.</p>
+              </article>
+            </div>
+
+            <div className="scan-overview-strip">
+              <article className="scan-overview-card scan-overview-card-accent">
+                <span className="scan-overview-label">Bullish Flow</span>
+                <strong>{formatInteger(bullishCount)}개</strong>
+                <p>즉시 검토가 가능한 상승 후보와 추세 진입 기회를 모아봅니다.</p>
+              </article>
+              <article className="scan-overview-card">
+                <span className="scan-overview-label">Risk Pressure</span>
+                <strong>{formatInteger(bearishCount + breakdownCount)}개</strong>
+                <p>하락 주의와 지지 이탈을 합쳐 현재 시장의 압박 구간을 빠르게 읽습니다.</p>
+              </article>
+              <article className="scan-overview-card">
+                <span className="scan-overview-label">Watchlist Memory</span>
+                <strong>{formatInteger(watchlistRows.length)}개</strong>
+                <p>관심종목과 현재 스캔 결과를 겹쳐서 다음 탐색의 우선순위를 정합니다.</p>
+              </article>
+            </div>
+
             <div className="scan-inline-workbench">
               <div className="toolbar-block toolbar-block-strong">
                 <div className="scan-toolbar scan-toolbar-compact">
