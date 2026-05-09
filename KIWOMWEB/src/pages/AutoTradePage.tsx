@@ -1185,7 +1185,7 @@ export function AutoTradePage() {
       <Panel
         title="자동매매 운영 화면"
         eyebrow="실계좌 상태, 매수 후보, 보유 종목, 주문 흐름"
-        className="page-main page-main-wide"
+        className="page-main page-main-wide autotrade-workspace"
         actions={
           <div className="autotrade-badge-row">
             <StatusBadge tone={accountTone(currentAccount)}>{accountLabel(currentAccount)}</StatusBadge>
