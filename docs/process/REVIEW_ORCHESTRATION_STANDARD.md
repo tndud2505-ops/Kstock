@@ -115,6 +115,11 @@ status: approved | rework | blocked
 target: <page or concern>
 files_checked: [..]
 runtime_checked: [..]
+findings:
+- severity: critical | high | medium | low
+  file: <repo path>
+  line: <line or range>
+  recommendation: <concrete change>
 verified:
 - ...
 unmet:
@@ -129,6 +134,10 @@ next_action:
 2. 어떤 파일 또는 runtime 경로를 확인했는지
 3. 무엇이 통과했는지
 4. 정확히 무엇이 아직 부족한지
+5. 고쳐야 할 항목은 `severity / file / line / recommendation`으로 남겼는지
+
+문서/구조 리뷰어는 예외적으로 read-only `rg`, `Test-Path`, 파일 목록 검증을 사용할 수 있다.
+단, 코드 수정은 하지 않고 실제 경로와 문서 경로의 불일치만 보고한다.
 
 ## UI 리뷰 승인 기준
 

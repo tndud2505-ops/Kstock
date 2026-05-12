@@ -31,7 +31,7 @@ class RiskConfig:
     per_trade_risk_pct: float = 0.006
     min_stop_width_pct: float = 0.8
     max_stop_width_pct: float = 12.0
-    snapshot_refresh_minutes: int = 15
+    snapshot_refresh_minutes: int = 180
     buy_start_hour: int = 9
     buy_start_minute: int = 15
     buy_end_hour: int = 15

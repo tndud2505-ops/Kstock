@@ -1343,22 +1343,34 @@ class KiwoomClient:
 
         while time.time() < deadline:
             attempt += 1
-            try:
-                ret = self._api().CommConnect(block=False)
-                last_ret = ret
+            if attempt == 1:
+                try:
+                    ret = self._api().CommConnect(block=False)
+                    last_ret = ret
+                    append_jsonl_debug(
+                        "kiwoom_client",
+                        "login_request_sent",
+                        {
+                            "attempt": attempt,
+                            "ret": ret,
+                            "auto_login_enabled": auto_login_enabled,
+                            "prefer_real_server": prefer_real_server,
+                        },
+                    )
+                except KeyboardInterrupt:
+                    ret = 0
+                    last_ret = ret
+            else:
+                ret = last_ret
                 append_jsonl_debug(
                     "kiwoom_client",
-                    "login_request_sent",
+                    "login_request_not_repeated",
                     {
                         "attempt": attempt,
-                        "ret": ret,
+                        "last_ret": last_ret,
                         "auto_login_enabled": auto_login_enabled,
-                        "prefer_real_server": prefer_real_server,
                     },
                 )
-            except KeyboardInterrupt:
-                ret = 0
-                last_ret = ret
             if auto_login_enabled:
                 automation_timeout = max(8.0, min(45.0, deadline - time.time()))
                 result = self.automate_login_window(
@@ -1479,6 +1491,9 @@ class KiwoomClient:
 
     def request_login(self) -> None:
         append_jsonl_debug("kiwoom_client", "login_request_start", self.backend_status())
+        if self.is_connected():
+            append_jsonl_debug("kiwoom_client", "login_request_noop_connected", self.backend_status())
+            return
         self._api().CommConnect(block=False)
 
     def ensure_login(self) -> None:
@@ -1927,16 +1942,7 @@ class KiwoomClient:
             connected_before = self.is_connected()
             if not connected_before:
                 append_jsonl_debug("kiwoom_client", "account_no_not_connected", self.backend_status())
-                # Recover from transient disconnect state when caller expects account list.
-                try:
-                    self.ensure_login()
-                except Exception as exc:
-                    append_jsonl_debug("kiwoom_client", "account_no_relogin_failed", {"error": str(exc)})
-                    return []
-
-                if not self.is_connected():
-                    append_jsonl_debug("kiwoom_client", "account_no_still_disconnected", self.backend_status())
-                    return []
+                return []
 
             acc = self._api().GetLoginInfo("ACCNO")
             accounts: list[str] = []

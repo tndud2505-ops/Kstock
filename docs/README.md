@@ -29,8 +29,10 @@
 ## 지금 가장 먼저 보는 문서
 
 - `strategy/AUTOTRADE_RECOMMENDATION_AND_RISK_LOGIC_2026-05-05.md`
-- `product/KIWOM_기능정리.md`
 - `architecture/project_structure_and_dataflow.md`
+- `process/DISCORD_REMOTE_AUTOTRADE_RUNBOOK.md`
+- `process/AUTOTRADE_PREMARKET_READINESS_AND_AUTOSTART.md`
+- `product/KIWOM_기능정리.md` (legacy desktop 참고용)
 - `process/README.md`
 - `process/DEVELOPMENT_WORKFLOW.md`
 - `reference/kiwoom/KIWOOM_OPENAPI_COLLECTOR_REFERENCE.md`

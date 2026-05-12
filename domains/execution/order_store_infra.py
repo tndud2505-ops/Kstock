@@ -125,6 +125,18 @@ class OrderStore:
         rows = self.list_recent(limit)
         return [row for row in rows if self._working(row)]
 
+    def has_working_order(self, *, code: str, action: str, limit: int = 1000) -> bool:
+        normalized_code = self._normalize_code(code)
+        normalized_action = self._normalize_action(action)
+        for row in reversed(self.list_recent(limit)):
+            if normalized_code and self._normalize_code(row.get("code")) != normalized_code:
+                continue
+            if normalized_action and self._normalize_action(row.get("action")) != normalized_action:
+                continue
+            if self._working(row):
+                return True
+        return False
+
     def realized_pnl_today(self) -> float:
         today = datetime.now(_KST).date().isoformat()
         total = 0.0

@@ -1,5 +1,9 @@
 # KIWOM 기능 정리
 
+> 상태: legacy desktop 기능 정리입니다.
+> 현재 실제 운영 화면과 원격 운영 기준은 `KIWOMWEB/`, `platform/api/`, `docs/process/DISCORD_REMOTE_AUTOTRADE_RUNBOOK.md`, `docs/process/AUTOTRADE_PREMARKET_READINESS_AND_AUTOSTART.md`를 우선합니다.
+> 이 문서는 과거 PyQt 탭 기능을 이해하기 위한 참고용이며, KIWOMWEB 기준 제품 문서와 충돌하면 KIWOMWEB/운영 문서를 우선합니다.
+
 작성일: 2026-04-28  
 대상 범위: `C:\DeVelop\주식\KIWOM`  
 제외 범위: `KIWOMWEB` 프로젝트 전체
@@ -515,4 +519,3 @@ API로 가능한 사용자 기능:
 - `KIWOMWEB`의 SPA 화면
 - `KIWOMWEB` 전용 API
 - 웹 전용 필터 팝업/카드 UI
-

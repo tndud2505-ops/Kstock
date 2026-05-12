@@ -16,7 +16,10 @@
 3. `docs/process/RESULT_CONTRACT.md`
 4. `docs/process/AGENT_COMMUNICATION_PROTOCOL.md`
 5. `docs/process/REVIEW_ORCHESTRATION_STANDARD.md`
-6. `docs/archive/reviews/MAINTENANCE_REVIEW_AND_AGENT_PLAN_2026-05-05.md`
+6. `docs/process/DISCORD_REMOTE_AUTOTRADE_RUNBOOK.md`
+7. `docs/process/AUTOTRADE_PREMARKET_READINESS_AND_AUTOSTART.md`
+
+`docs/archive/*`는 참고용이다. 현재 문서와 충돌하면 `docs/process`, `docs/architecture`, `KIWOMWEB`, `platform/api` 기준을 우선한다.
 
 ## 매크로 모듈
 

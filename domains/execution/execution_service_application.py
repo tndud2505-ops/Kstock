@@ -133,16 +133,7 @@ class ExecutionService:
         return 0.75
 
     def _has_pending_order(self, *, code: str, action: str) -> bool:
-        target_code = str(code or "").upper()
-        target_action = str(action or "").upper()
-        for row in reversed(self.order_store.list_recent(200)):
-            if str(row.get("code", "")).upper() != target_code:
-                continue
-            if str(row.get("action", "")).upper() != target_action:
-                continue
-            if str(row.get("status", "")).upper() == "SUBMITTED":
-                return True
-        return False
+        return self.order_store.has_working_order(code=code, action=action)
 
     def _record_order(
         self,
@@ -355,12 +346,29 @@ class ExecutionService:
             "order_plan": order_plan,
         }
 
-    def monitor_and_sell(self, *, current_price_by_code: dict[str, float]) -> list[dict[str, Any]]:
+    def monitor_and_sell(
+        self,
+        *,
+        current_price_by_code: dict[str, float],
+        price_source_by_code: dict[str, str] | None = None,
+        require_live_prices: bool = False,
+    ) -> list[dict[str, Any]]:
         actions: list[dict[str, Any]] = []
         positions = self.position_service.list_positions()
         for pos in positions:
             code = str(pos.get("code", "")).upper()
             if code not in current_price_by_code:
+                continue
+            if require_live_prices and str((price_source_by_code or {}).get(code) or "") != "live":
+                actions.append(
+                    {
+                        "code": code,
+                        "action": "SELL_SKIPPED",
+                        "reason": "live_quote_required",
+                        "message": "Live quote is required before real sell decisions.",
+                        "ok": False,
+                    }
+                )
                 continue
             cur = float(current_price_by_code[code])
             self.position_service.update_mark_price(code, cur)

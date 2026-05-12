@@ -54,9 +54,8 @@ function deriveBackendState(results: Array<{ status: string; data?: unknown }>) 
   return "unreachable" as const;
 }
 
-function deriveKiwoomConnected(account?: AccountOverview | null, hasSnapshot?: boolean) {
-  if (account?.connected) return true;
-  return Boolean(hasSnapshot);
+function deriveKiwoomConnected(account?: AccountOverview | null) {
+  return Boolean(account?.connected && account.server_mode === "real" && account.auth_status === "ready");
 }
 
 function deriveAutotradeStatus(state?: AutoTradeState | null) {
@@ -186,7 +185,7 @@ export function TopStatusBar() {
   ]);
   const backendReachable = backendState === "reachable";
   const derivedMode = normalizeMode(autotrade.data?.state?.mode);
-  const kiwoomConnected = deriveKiwoomConnected(account.data, hasSnapshot);
+  const kiwoomConnected = deriveKiwoomConnected(account.data);
   const autotradeStatus = backendReachable ? deriveAutotradeStatus(autotrade.data?.state) : "unavailable";
   const scanStatus = backendReachable ? (hasSnapshot ? "completed" : "idle") : backendState === "checking" ? "idle" : "unavailable";
 

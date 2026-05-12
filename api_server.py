@@ -155,7 +155,7 @@ def main() -> None:
     except ImportError:
         raise SystemExit("uvicorn is not installed. Run `pip install uvicorn` first.")
 
-    host = os.environ.get("KIWOM_API_HOST", "0.0.0.0")
+    host = os.environ.get("KIWOM_API_HOST", "127.0.0.1")
     port_text = os.environ.get("KIWOM_API_PORT", "8000")
     try:
         port = int(port_text)

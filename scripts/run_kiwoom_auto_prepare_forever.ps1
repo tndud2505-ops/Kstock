@@ -10,11 +10,24 @@ $ErrorActionPreference = "Continue"
 $projectRoot = "C:\DeVelop\KIWOM"
 $logPath = Join-Path $projectRoot ("tmp\run_kiwoom_auto_prepare_forever_{0}.log" -f (Get-Date -Format "yyyy-MM-dd"))
 $pausePath = Join-Path $projectRoot "tmp\auto_prepare.paused"
+$breakerPath = Join-Path $projectRoot "tmp\auto_prepare_breaker.json"
 New-Item -ItemType Directory -Force -Path (Split-Path $logPath) | Out-Null
 
 function Write-Log($message) {
     $line = "[{0}] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $message
     Add-Content -LiteralPath $logPath -Value $line
+}
+
+function Write-BreakerPause([string]$Reason, [int]$ConsecutiveFailures) {
+    $payload = @{
+        paused_at = (Get-Date).ToString("s")
+        reason = $Reason
+        consecutive_failures = $ConsecutiveFailures
+        source = "run_kiwoom_auto_prepare_forever.ps1"
+    }
+    $payload | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $breakerPath -Encoding UTF8
+    "auto prepare paused: $Reason" | Set-Content -LiteralPath $pausePath -Encoding UTF8
+    Write-Log ("circuit breaker opened reason={0} consecutive_failures={1}" -f $Reason, $ConsecutiveFailures)
 }
 
 function Acquire-LoopMutex() {
@@ -37,6 +50,7 @@ $loopMutex = $null
 try {
     $loopMutex = Acquire-LoopMutex
     Write-Log ("forever auto-prepare loop started pid={0}" -f $PID)
+    $consecutiveFailures = 0
 
     while ($true) {
         if (Test-Path $pausePath) {
@@ -53,6 +67,18 @@ try {
             Write-Log ("prepare run exit_code={0}" -f $prepareExitCode)
         } catch {
             Write-Log ("prepare run exception: {0}" -f $_.Exception.Message)
+        }
+        if ($prepareExitCode -eq 0) {
+            $consecutiveFailures = 0
+        } elseif ($prepareExitCode -eq 2) {
+            Write-BreakerPause -Reason "simulation server session detected" -ConsecutiveFailures $consecutiveFailures
+            exit 2
+        } else {
+            $consecutiveFailures += 1
+            if ($consecutiveFailures -ge 3) {
+                Write-BreakerPause -Reason "prepare failed repeatedly" -ConsecutiveFailures $consecutiveFailures
+                exit 1
+            }
         }
         $sleepSec = if ($prepareExitCode -eq 0) {
             [Math]::Max(30, $ReadyLoopDelaySec)

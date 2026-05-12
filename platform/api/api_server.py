@@ -4,7 +4,7 @@
 
 실행:
     # 프로젝트 루트에서 (venv 활성화 상태)
-    uvicorn api_server:app --host 0.0.0.0 --port 8000 --reload
+    uvicorn api_server:app --host 127.0.0.1 --port 8000 --reload
 
 의존:
     pip install fastapi uvicorn
@@ -514,6 +514,19 @@ def _to_iso_from_timestamp(timestamp: float | None) -> str | None:
     if timestamp is None:
         return None
     return datetime.fromtimestamp(timestamp, _KST).isoformat(timespec="seconds")
+
+
+def _age_minutes_from_iso(value: Any) -> float | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=_KST)
+    return max(0.0, (datetime.now(_KST) - parsed.astimezone(_KST)).total_seconds() / 60.0)
 
 
 def _market_stale_guard_active(now: datetime | None = None) -> bool:
@@ -1429,11 +1442,16 @@ def serve_service_worker():
 @app.get("/health", summary="헬스체크")
 def health():
     snap = load_snapshot_json(DEFAULT_SNAPSHOT_PATH)
+    snapshot_age_minutes = _age_minutes_from_iso(snap.scanned_at if snap else None)
+    snapshot_stale = bool(snapshot_age_minutes is None or snapshot_age_minutes > 180.0) if snap else True
     return {
         "ok": True,
         "snapshot_loaded": snap is not None,
         "snapshot_items": len(snap.items) if snap else 0,
         "snapshot_at": snap.scanned_at if snap else None,
+        "snapshot_age_minutes": round(snapshot_age_minutes, 3) if snapshot_age_minutes is not None else None,
+        "snapshot_data_status": "stale" if snapshot_stale else "fresh",
+        "snapshot_is_stale": snapshot_stale,
         "server_time": datetime.now(_KST).isoformat(timespec="seconds"),
     }
 
@@ -1479,4 +1497,4 @@ if __name__ == "__main__":
         import uvicorn
     except ImportError:
         raise SystemExit("uvicorn 이 설치되어 있지 않습니다. pip install uvicorn")
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host="127.0.0.1", port=8000)

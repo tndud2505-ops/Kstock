@@ -7,6 +7,7 @@
 - 아래의 `application/domain/infra/ui` 구분은 현재 저장소의 "개념적 레이어"를 설명한다.
 - 실제 파일 배치는 중첩 폴더 대신 `*_application.py`, `*_domain.py`, `*_infra.py`, `*_ui.py` 같은 flat suffix naming을 주로 사용한다.
 - 예: `domains/scan/scan_service_application.py`, `domains/scan/analysis_logic_domain.py`, `domains/watchlist/watchlist_store_infra.py`
+- 현재 사용자-facing 앱은 `KIWOMWEB/` React 프론트엔드와 `platform/api/` FastAPI API를 중심으로 본다. PyQt 문서는 legacy desktop 흐름을 설명할 때만 참고한다.
 
 ---
 
@@ -78,8 +79,9 @@ from domains.watchlist.infra.watchlist_store import *  # 새 위치로 위임
 
 ## 1) 전체 구조 개요
 
-이 프로젝트는 아래 4개 축으로 구성된다.
+이 프로젝트는 아래 5개 축으로 구성된다.
 
+- KIWOMWEB: React 기반 웹 UI. 사용자가 주로 보는 `/scan`, `/stocks/:code`, `/autotrade` 화면을 담당한다.
 - app: 애플리케이션 조립(bootstrap)
 - domains: 기능(도메인)별 실제 구현(application/domain/infra/ui)
 - shared: 도메인 공통 모델/분석/설정
@@ -88,9 +90,23 @@ from domains.watchlist.infra.watchlist_store import *  # 새 위치로 위임
 기본 원칙:
 
 - 한 기능 = 한 진입점
+- KIWOMWEB은 `platform/api/api_server.py`의 API와 `KIWOMWEB/dist` 정적 서빙을 통해 동작한다.
 - main(app.py)은 실행 조립만 담당
 - UI/Service/Domain/Storage/API 책임 분리
 - 기존 import 경로는 wrapper 파일로 호환 유지
+
+### 현재 웹 앱 데이터 흐름
+
+```text
+KIWOMWEB/src
+  -> npm build
+  -> KIWOMWEB/dist
+  -> platform/api/api_server.py static files / SPA fallback
+  -> platform/api/web_shell_service.py
+  -> domains/* + cache/*.json + Kiwoom OpenAPI helper
+```
+
+운영 검증은 PyQt 탭이 아니라 웹 화면과 API 응답을 기준으로 한다.
 
 ---
 

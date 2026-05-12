@@ -3886,7 +3886,29 @@ tbody tr:hover {
 }
 
 .result-card-list {
-  display: none;
+  display: grid;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.scan-directory-list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.scan-directory-card {
+  box-shadow: none;
+}
+
+.scan-directory-name {
+  display: block;
+  margin-top: 4px;
+  font-size: 1.02rem;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.scan-directory-actions {
+  justify-content: flex-start;
 }
 
 .result-card {
@@ -4694,6 +4716,10 @@ tbody tr:hover {
     display: grid;
     gap: 10px;
     margin-bottom: 12px;
+  }
+
+  .scan-directory-list {
+    grid-template-columns: 1fr;
   }
 
   .scan-toolbar-main-row,

@@ -1,13 +1,12 @@
 import type { PropsWithChildren } from "react";
 import { useEffect } from "react";
-import { Outlet, useLocation } from "react-router-dom";
+import { Outlet } from "react-router-dom";
 import { SideNav } from "../components/layout/SideNav";
 import { TopStatusBar } from "../components/layout/TopStatusBar";
 import { useAppStatusStore } from "../stores/appStatusStore";
 import { useSelectedStockStore } from "../stores/selectedStockStore";
 
 export function AppLayout({ children }: PropsWithChildren) {
-  const location = useLocation();
   const { backendReachable, backendState } = useAppStatusStore();
   const { clearSelectedStock } = useSelectedStockStore();
 
@@ -17,13 +16,11 @@ export function AppLayout({ children }: PropsWithChildren) {
     }
   }, [backendState, clearSelectedStock]);
 
-  const hideTopStatusBar = location.pathname.startsWith("/autotrade");
-
   return (
     <div className="workbench-shell app-shell-console">
       <SideNav />
       <div className="workspace-shell workspace-shell-console">
-        <div className={hideTopStatusBar ? "top-status-shell is-hidden" : "top-status-shell"} aria-hidden={hideTopStatusBar}>
+        <div className="top-status-shell">
           <TopStatusBar />
         </div>
         <main className="workspace-content workspace-content-console">

@@ -46,6 +46,7 @@ _ACCOUNT_REFRESH_WAIT_TIMEOUT_SEC = 6.0
 _ACCOUNT_BUNDLE_TIMEOUT_SEC = 70.0
 _ACCOUNT_AUTH_CACHE_TTL_SEC = 15.0
 _LIVE_WATCH_SET_LIMIT = 15
+_REAL_SCAN_MAX_AGE_MINUTES = 180.0
 _SIMULATION_SERVER_MESSAGE = (
     "Kiwoom is connected to the simulation server. Close the current Kiwoom/OpenAPI "
     "session and log in to the live server before real trading."
@@ -100,7 +101,7 @@ def _now_kst() -> datetime:
 def _financial_snapshot_ready(payload: dict[str, Any] | None) -> bool:
     if not isinstance(payload, dict):
         return False
-    return any(payload.get(key) is not None for key in _ACCOUNT_FINANCIAL_REQUIRED_KEYS)
+    return all(payload.get(key) is not None for key in _ACCOUNT_FINANCIAL_REQUIRED_KEYS)
 
 
 def _safe_number(value: Any, digits: int = 4) -> float | None:
@@ -133,6 +134,15 @@ def _age_minutes(value: Any, *, now: datetime | None = None) -> float | None:
     current = now or _now_kst()
     delta = current - parsed
     return max(0.0, delta.total_seconds() / 60.0)
+
+
+def _scan_freshness_reason(scanned_at: Any, *, max_age_minutes: float = _REAL_SCAN_MAX_AGE_MINUTES) -> tuple[bool, str | None, float | None]:
+    age = _age_minutes(scanned_at)
+    if age is None:
+        return False, "Candidate scan time is unknown.", None
+    if age > float(max_age_minutes):
+        return False, f"Candidate scan is older than {int(max_age_minutes)} minutes.", age
+    return True, None, age
 
 
 def _normalized_live_sync_context(state: dict[str, Any] | None) -> dict[str, str | None]:
@@ -233,34 +243,12 @@ def _candidate_block_reason(row: Any) -> str | None:
     if pattern_name == "EXTENDED":
         return "extended pattern blocked"
     lowered_warning = warning_text.lower()
-    if "금지" in warning_text or "forbid" in lowered_warning or "blocked" in lowered_warning:
+    if warning_text.strip():
         return "warning text blocked"
-    if "금지" in warning_text:
+    if any(token in lowered_warning for token in ("forbid", "blocked", "chase", "warning")):
         return "warning text blocked"
-    return None
-
-
-def _candidate_block_reason(row: Any) -> str | None:
-    trade_plan = getattr(row, "trade_plan", None)
-    trade_setup = str(getattr(trade_plan, "trade_setup", "none") or "none")
-    execution_status = str(getattr(trade_plan, "execution_status", "wait") or "wait")
-    pattern_name = str(getattr(row, "pattern_name", "") or "")
-    signal_state = str(getattr(row, "signal_state", "") or "")
-    total_score = _safe_number(getattr(row, "total_score", None), 2) or 0.0
-    risk_reward_1 = _safe_number(getattr(trade_plan, "risk_reward_1", None), 2)
-
-    if signal_state != "BULLISH_CANDIDATE":
-        return "bullish signal only"
-    if trade_setup not in {"pullback", "breakout", "rebound"}:
-        return "unsupported trade setup"
-    if execution_status not in {"now", "wait"}:
-        return "execution status blocked"
-    if total_score < 55.0:
-        return "score below threshold"
-    if risk_reward_1 is None or risk_reward_1 < 1.5:
-        return "risk/reward below threshold"
-    if pattern_name == "EXTENDED":
-        return "extended pattern blocked"
+    if any(token in warning_text for token in ("금지", "차단", "보류", "추격", "湲덉?")):
+        return "warning text blocked"
     return None
 
 
@@ -777,7 +765,8 @@ class WebShellService:
         cached_age = _age_minutes((cached or {}).get("built_at"), now=now) if isinstance(cached, dict) else None
         cached_candidates = list((cached or {}).get("candidates") or []) if isinstance(cached, dict) else []
         stale_warning_block_cache = any(
-            str(item.get("block_reason") or "") == "warning text blocked"
+            str(((item.get("trade_plan") or {}).get("warning_text") if isinstance(item.get("trade_plan"), dict) else item.get("warning_text")) or "").strip()
+            and str(item.get("block_reason") or "") != "warning text blocked"
             for item in cached_candidates
             if isinstance(item, dict)
         )
@@ -794,6 +783,7 @@ class WebShellService:
 
         rows = get_top_recommendations(n=max(limit, 100), signal_filter="bullish")
         built_at = _now_iso()
+        source_age_minutes = _age_minutes(scanned_at)
         candidates = [
             _autotrade_candidate_to_dict(
                 row,
@@ -805,6 +795,8 @@ class WebShellService:
         payload = {
             "built_at": built_at,
             "scanned_at": scanned_at,
+            "source_age_minutes": _safe_number(source_age_minutes, 3),
+            "source_stale": bool(source_age_minutes is None or source_age_minutes >= float(self.risk_service.config.snapshot_refresh_minutes)),
             "refresh_minutes": _SNAPSHOT_REFRESH_MINUTES,
             "candidate_count": len(candidates),
             "candidates": candidates,
@@ -813,7 +805,7 @@ class WebShellService:
             candidate_snapshot=payload,
             last_snapshot_built_at=built_at,
             last_snapshot_scanned_at=scanned_at,
-            last_snapshot_refresh_due=False,
+            last_snapshot_refresh_due=bool(source_age_minutes is None or source_age_minutes >= float(self.risk_service.config.snapshot_refresh_minutes)),
         )
         return payload
 
@@ -871,6 +863,7 @@ class WebShellService:
         buy_window_open: bool,
         buy_gate_reason: str | None,
         snapshot_built_at: str | None,
+        snapshot_scanned_at: str | None,
     ) -> dict[str, Any]:
         item = dict(payload)
         code = str(item.get("code") or "").upper()
@@ -883,8 +876,10 @@ class WebShellService:
         item["latest_price"] = effective_price
         item["latest_price_time"] = _now_iso() if effective_price is not None else item.get("latest_price_time")
         item["price_source"] = (source_by_code or {}).get(code, "snapshot")
-        snapshot_age_minutes = _age_minutes(snapshot_built_at or item.get("snapshot_built_at"))
+        snapshot_age_minutes = _age_minutes(snapshot_scanned_at or item.get("snapshot_scanned_at"))
+        built_age_minutes = _age_minutes(snapshot_built_at or item.get("snapshot_built_at"))
         item["snapshot_age_minutes"] = _safe_number(snapshot_age_minutes, 3)
+        item["snapshot_built_age_minutes"] = _safe_number(built_age_minutes, 3)
         item["snapshot_refresh_due"] = bool(snapshot_age_minutes is not None and snapshot_age_minutes >= float(_SNAPSHOT_REFRESH_MINUTES))
         item["buy_window_open"] = buy_window_open
         item["buy_gate_reason"] = buy_gate_reason
@@ -919,9 +914,20 @@ class WebShellService:
             now=_now_kst(),
         )
         item["runtime_execution_status"] = self._runtime_execution_status(item)
-        item["preflight_ready"] = bool(preflight.get("ok")) and not item.get("block_reason")
-        item["preflight_blockers"] = list(preflight.get("blockers") or [])
+        blockers = list(preflight.get("blockers") or [])
+        if mode == "real":
+            scan_fresh, scan_reason, scan_age = _scan_freshness_reason(snapshot_scanned_at or item.get("snapshot_scanned_at"))
+            item["real_scan_fresh"] = scan_fresh
+            item["real_scan_age_minutes"] = _safe_number(scan_age, 3)
+            if not scan_fresh and scan_reason:
+                blockers.append(scan_reason)
+            if item["price_source"] != "live":
+                blockers.append("Live quote is required for real trading.")
+        item["preflight_ready"] = bool(preflight.get("ok")) and not blockers and not item.get("block_reason")
+        item["preflight_blockers"] = blockers
         item["preflight"] = preflight
+        item["preflight"]["blockers"] = blockers
+        item["preflight"]["ok"] = not blockers
         item["candidate_tier"] = self._candidate_tier_for_runtime(item)
         watch_level, watch_reason = self._watch_level_for_candidate(item)
         item["watch_level"] = watch_level
@@ -2121,17 +2127,28 @@ class WebShellService:
         account_snapshot = self._cached_account_payload()
         sync_status = "paper"
         sync_error: str | None = None
+        live_sync_ok_for_trading = mode != "real"
         if mode == "real":
             account_snapshot = self._refresh_account_for_loop(force=bool(self.order_store.list_pending(100)) or account_snapshot is None)
             sync_status = "account_only" if account_snapshot is not None else "account_sync_failed"
             if isinstance(account_snapshot, dict):
                 sync_error = str(account_snapshot.get("last_error") or "") or None
+                if str(account_snapshot.get("auth_status") or "") == "ready":
+                    holdings_sync = self._maybe_sync_positions_from_live_account(force=True)
+                    if holdings_sync.get("ok") and str(holdings_sync.get("reason") or "") != "sync_in_progress":
+                        live_sync_ok_for_trading = True
+                        sync_status = "holdings_synced" if not holdings_sync.get("skipped") else "live_sync_recent"
+                        sync_error = None
+                    else:
+                        sync_status = "holdings_sync_failed"
+                        sync_error = str(holdings_sync.get("error") or holdings_sync.get("reason") or "Live account synchronization failed.")
 
         self._set_engine_state("BUILDING_SNAPSHOT")
         candidate_snapshot = self._load_candidate_snapshot(limit=100, force=False)
         raw_candidates = list(candidate_snapshot.get("candidates") or [])
         snapshot_built_at = candidate_snapshot.get("built_at")
-        snapshot_age_minutes = _age_minutes(snapshot_built_at)
+        snapshot_scanned_at = candidate_snapshot.get("scanned_at")
+        snapshot_age_minutes = _age_minutes(snapshot_scanned_at)
         positions_before_cycle = self.position_service.list_positions()
         pending_orders_for_cycle = self.order_store.list_pending(100)
         live_price_codes = self._live_price_watch_codes(
@@ -2147,14 +2164,21 @@ class WebShellService:
             allow_live_prices=bool(live_price_codes),
             live_price_codes=live_price_codes,
         )
-        sell_actions = self.execution_service.monitor_and_sell(current_price_by_code=price_map)
+        if mode == "real" and not live_sync_ok_for_trading:
+            sell_actions = []
+        else:
+            sell_actions = self.execution_service.monitor_and_sell(
+                current_price_by_code=price_map,
+                price_source_by_code=price_sources,
+                require_live_prices=mode == "real",
+            )
 
         paper_cash = self._paper_cash_balance()
         cash_balance = paper_cash + sum(float(item.get("cash_delta") or 0.0) for item in sell_actions)
 
         if mode == "real":
             cash_balance = self._available_cash_from_account(account_snapshot)
-            if isinstance(account_snapshot, dict) and str(account_snapshot.get("auth_status") or "") == "ready":
+            if live_sync_ok_for_trading and isinstance(account_snapshot, dict) and str(account_snapshot.get("auth_status") or "") == "ready":
                 holdings_sync = self._maybe_sync_positions_from_live_account(
                     force=bool(pending_orders_for_cycle),
                 )
@@ -2167,6 +2191,7 @@ class WebShellService:
                     else:
                         sync_status = "holdings_sync_failed"
                         sync_error = str(holdings_sync.get("error") or sync_error or "Holdings sync failed.")
+                        live_sync_ok_for_trading = False
 
         account_equity = self._account_equity(account_snapshot, cash_balance=float(cash_balance))
         self._set_engine_state("READY")
@@ -2181,6 +2206,7 @@ class WebShellService:
                 buy_window_open=buy_window_open,
                 buy_gate_reason=buy_gate_reason,
                 snapshot_built_at=snapshot_built_at,
+                snapshot_scanned_at=snapshot_scanned_at,
             )
             for item in raw_candidates
         ]
@@ -2214,6 +2240,12 @@ class WebShellService:
         skipped_buys: list[dict[str, Any]] = []
         for item in actionable:
             code = str(item.get("code") or "").upper()
+            if mode == "real" and not live_sync_ok_for_trading:
+                skipped_buys.append({"code": code, "reason": sync_error or "Live account synchronization is incomplete."})
+                continue
+            if mode == "real" and price_sources.get(code) != "live":
+                skipped_buys.append({"code": code, "reason": "Live quote is required for real trading."})
+                continue
             current_price = price_map.get(code)
             if current_price is None or current_price <= 0:
                 skipped_buys.append({"code": code, "reason": "Current price is unavailable."})
@@ -2406,6 +2438,12 @@ class WebShellService:
         if not bool(overview.get("financial_snapshot_ready")):
             blockers.append("Account financial snapshot is incomplete.")
         if mode == "real":
+            if _auto_prepare_paused():
+                blockers.append("Real autotrade is paused by tmp/auto_prepare.paused.")
+            candidate_snapshot = state.get("candidate_snapshot") if isinstance(state.get("candidate_snapshot"), dict) else {}
+            scan_fresh, scan_reason, _scan_age = _scan_freshness_reason(candidate_snapshot.get("scanned_at"))
+            if not scan_fresh and scan_reason:
+                blockers.append(scan_reason)
             sync_context = _normalized_live_sync_context(state)
             last_live_sync_status = str(sync_context.get("status") or "").upper()
             last_live_sync_at = str(sync_context.get("at") or "").strip()
@@ -2417,6 +2455,11 @@ class WebShellService:
                     blockers.append("Latest live account sync failed.")
             elif not last_live_sync_at:
                 blockers.append("A successful live account sync is required before real trading.")
+            else:
+                live_sync_age = _age_minutes(last_live_sync_at)
+                max_live_sync_age = (_LIVE_SYNC_MIN_INTERVAL_SEC * 2.0) / 60.0
+                if live_sync_age is None or live_sync_age > max_live_sync_age:
+                    blockers.append("A fresh live account sync is required before real trading.")
 
         live_ready = len(blockers) == 0
         return {
@@ -2464,6 +2507,10 @@ class WebShellService:
             if requested_mode == "real"
             else self.get_account_auth_status()
         )
+        if requested_mode == "real":
+            self._load_candidate_snapshot(limit=100, force=False)
+            if isinstance(account_payload, dict) and str(account_payload.get("auth_status") or "") == "ready":
+                self._maybe_sync_positions_from_live_account(force=True)
         readiness = self._build_autotrade_readiness(target_mode=requested_mode, account_payload=account_payload)
         if requested_mode == "real" and not readiness["live_ready"]:
             raise RuntimeError("; ".join(readiness["live_blockers"]))
@@ -2561,6 +2608,7 @@ class WebShellService:
         candidate_snapshot = self._load_candidate_snapshot(limit=max(limit, 100), force=False)
         raw_candidates = list(candidate_snapshot.get("candidates") or [])
         snapshot_built_at = candidate_snapshot.get("built_at")
+        snapshot_scanned_at = candidate_snapshot.get("scanned_at")
 
         account_snapshot = self._cached_account_payload()
         available_cash = self._paper_cash_balance()
@@ -2601,6 +2649,7 @@ class WebShellService:
                 buy_window_open=buy_window_open,
                 buy_gate_reason=buy_gate_reason,
                 snapshot_built_at=snapshot_built_at,
+                snapshot_scanned_at=snapshot_scanned_at,
             )
             for item in raw_candidates
         ]
@@ -2621,14 +2670,17 @@ class WebShellService:
         mode = self._normalize_autotrade_mode(state.get("mode", "paper"))
         overview = self.get_account_auth_status()
         readiness = self._build_autotrade_readiness(target_mode=mode, account_payload=overview)
+        real_readiness = self._build_autotrade_readiness(target_mode="real", account_payload=overview)
         engine_state = str(state.get("engine_state", "STOPPED")).upper()
         is_active = self._is_engine_active_state(engine_state)
-        live_reason = "; ".join(readiness["live_blockers"]) if readiness["live_blockers"] else ""
+        real_live_ready = bool(real_readiness["live_ready"])
+        live_reason = "; ".join(real_readiness["live_blockers"]) if real_readiness["live_blockers"] else ""
         mode_switch_reason = "Stop the autotrade engine before switching mode." if is_active else ""
         last_cycle_summary = state.get("last_cycle_summary") if isinstance(state.get("last_cycle_summary"), dict) else None
         candidate_snapshot = state.get("candidate_snapshot") if isinstance(state.get("candidate_snapshot"), dict) else {}
         snapshot_built_at = candidate_snapshot.get("built_at")
-        snapshot_age_minutes = _age_minutes(snapshot_built_at)
+        snapshot_scanned_at = candidate_snapshot.get("scanned_at")
+        snapshot_age_minutes = _age_minutes(snapshot_scanned_at)
         buy_window_open, buy_gate_reason = self._buy_window_status()
         pending_orders = self.order_store.list_pending(200)
         live_pending_orders = [
@@ -2683,12 +2735,13 @@ class WebShellService:
             "market_phase": "buy_window" if buy_window_open else "restricted",
             "pause_reason": state.get("pause_reason"),
             "snapshot_built_at": snapshot_built_at,
-            "snapshot_scanned_at": candidate_snapshot.get("scanned_at"),
+            "snapshot_scanned_at": snapshot_scanned_at,
             "snapshot_age_minutes": _safe_number(snapshot_age_minutes, 3),
             "snapshot_refresh_due": bool(snapshot_age_minutes is not None and snapshot_age_minutes >= float(_SNAPSHOT_REFRESH_MINUTES)),
             "candidate_count": int(candidate_snapshot.get("candidate_count", 0) or 0),
             "max_new_buys_per_cycle": int(self.execution_service.config.max_new_buys_per_cycle),
             "readiness": readiness,
+            "real_readiness": real_readiness,
             "control_available": True,
             "control_reason": None,
             "available_modes": ["paper", "real"],
@@ -2703,12 +2756,12 @@ class WebShellService:
             "paper_mode_reason": None if (not is_active and mode != "paper") else (
                 "Already in paper mode." if mode == "paper" else mode_switch_reason or "Paper mode switch is unavailable."
             ),
-            "real_mode_available": (not is_active) and mode != "real" and readiness["live_ready"],
-            "real_mode_reason": None if ((not is_active) and mode != "real" and readiness["live_ready"]) else (
+            "real_mode_available": (not is_active) and mode != "real" and real_live_ready,
+            "real_mode_reason": None if ((not is_active) and mode != "real" and real_live_ready) else (
                 "Already in real mode." if mode == "real" else live_reason or mode_switch_reason or "Real mode switch is unavailable."
             ),
-            "live_trading_available": readiness["live_ready"],
-            "live_trading_reason": None if readiness["live_ready"] else live_reason,
+            "live_trading_available": real_live_ready,
+            "live_trading_reason": None if real_live_ready else live_reason,
             "controls": {
                 "start": {
                     "available": start_available,
@@ -2729,9 +2782,9 @@ class WebShellService:
                         ),
                     },
                     "real": {
-                        "available": (not is_active) and mode != "real" and readiness["live_ready"],
-                        "enabled": (not is_active) and mode != "real" and readiness["live_ready"],
-                        "reason": None if ((not is_active) and mode != "real" and readiness["live_ready"]) else (
+                        "available": (not is_active) and mode != "real" and real_live_ready,
+                        "enabled": (not is_active) and mode != "real" and real_live_ready,
+                        "reason": None if ((not is_active) and mode != "real" and real_live_ready) else (
                             "Already in real mode." if mode == "real" else live_reason or mode_switch_reason or "Real mode switch is unavailable."
                         ),
                     },

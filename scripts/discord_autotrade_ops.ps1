@@ -161,6 +161,13 @@ function Get-SafeStateSnapshot() {
     if ($auth -and (-not $auth.financial_snapshot_ready)) {
         $liveBlockers += "financial snapshot not ready"
     }
+    if ($health -and $health.snapshot_is_stale) {
+        $liveBlockers += ("scan snapshot stale: {0} minutes old" -f $health.snapshot_age_minutes)
+    }
+    $pauseMarker = Join-Path $tmpDir "auto_prepare.paused"
+    if (Test-Path -LiteralPath $pauseMarker) {
+        $liveBlockers += "auto prepare paused"
+    }
 
     return [ordered]@{
         generated_at = (Get-Date).ToString("o")
@@ -169,6 +176,9 @@ function Get-SafeStateSnapshot() {
                 ok = $health.ok
                 snapshot_loaded = $health.snapshot_loaded
                 snapshot_items = $health.snapshot_items
+                snapshot_data_status = $health.snapshot_data_status
+                snapshot_age_minutes = $health.snapshot_age_minutes
+                snapshot_is_stale = [bool]$health.snapshot_is_stale
             }
         } else { $null }
         account = if ($auth) {
@@ -189,6 +199,7 @@ function Get-SafeStateSnapshot() {
                 engine_state = $state.engine_state
                 mode = $state.mode
                 live_ready = if ($state.readiness) { [bool]$state.readiness.live_ready } else { $false }
+                real_live_ready = if ($state.real_readiness) { [bool]$state.real_readiness.live_ready } else { $false }
                 live_trading_available = [bool]$state.live_trading_available
                 start_available = [bool]$state.start_available
                 start_reason = $state.start_reason
@@ -481,15 +492,32 @@ try {
             $snapshot = $snapshotStep.value
             $scheduler = $schedulerStep.value
             $audit = $auditStep.value
-            $status = if (
+            $serverReady = (
                 $ensureStep.ok -and
                 $snapshotStep.ok -and
                 ($ensure.exit_code -eq 0) -and
                 $snapshot.health -and
                 $snapshot.health.ok
-            ) { "ok" } else { "blocked" }
-            $message = "doctor collected server, account, automation, and audit state"
+            )
+            $tradeReady = (
+                $serverReady -and
+                $snapshot.account -and
+                $snapshot.account.connected -and
+                $snapshot.account.password_configured -and
+                $snapshot.account.financial_snapshot_ready -and
+                $snapshot.autotrade -and
+                $snapshot.autotrade.real_live_ready -and
+                (@($snapshot.blockers).Count -eq 0)
+            )
+            $status = if ($serverReady -and $tradeReady) { "ok" } else { "blocked" }
+            $message = if ($tradeReady) {
+                "doctor collected server, account, automation, and audit state; trade_ready=true"
+            } else {
+                "doctor collected state; trade_ready=false, see blockers"
+            }
             $details = [ordered]@{
+                server_ready = [bool]$serverReady
+                trade_ready = [bool]$tradeReady
                 ensure = $ensure
                 snapshot = $snapshot
                 scheduler = $scheduler

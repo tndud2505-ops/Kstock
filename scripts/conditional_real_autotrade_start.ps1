@@ -19,6 +19,17 @@ function Post-Json($url, $body) {
     return Invoke-RestMethod -UseBasicParsing -Method Post -Uri $url -ContentType "application/json" -Body $json -TimeoutSec 30
 }
 
+function Mask-Account($value) {
+    $text = [string]$value
+    if ([string]::IsNullOrWhiteSpace($text)) {
+        return ""
+    }
+    if ($text.Length -le 4) {
+        return "****"
+    }
+    return ("{0}****{1}" -f $text.Substring(0, 2), $text.Substring($text.Length - 2))
+}
+
 try {
     Write-Log "conditional real start begin"
     if (Test-Path -LiteralPath $pausePath) {
@@ -34,11 +45,11 @@ try {
         $null = Post-Json "$root/api/account/refresh" @{}
         Write-Log "account refresh posted"
     } catch {
-        Write-Log ("account refresh failed but continuing: {0}" -f $_.Exception.Message)
+        throw ("account refresh failed: {0}" -f $_.Exception.Message)
     }
 
     $overview = (Get-Json "$root/api/account/overview").data
-    Write-Log ("overview connected={0} auth_status={1} account={2} deposit={3} orderable={4}" -f $overview.connected, $overview.auth_status, $overview.resolved_account_no, $overview.deposit, $overview.orderable_cash)
+    Write-Log ("overview connected={0} auth_status={1} account={2} deposit_set={3} orderable_set={4}" -f $overview.connected, $overview.auth_status, (Mask-Account $overview.resolved_account_no), ($null -ne $overview.deposit), ($null -ne $overview.orderable_cash))
     if (-not $overview.connected) {
         throw "Kiwoom login is not connected."
     }
