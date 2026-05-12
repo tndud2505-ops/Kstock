@@ -3,14 +3,15 @@ import { useAppStatusStore } from "../../stores/appStatusStore";
 import { useSelectedStockStore } from "../../stores/selectedStockStore";
 
 export function SideNav() {
-  const { backendReachable, backendState, kiwoomConnected, latestNotice, mode } = useAppStatusStore();
+  const { backendReachable, backendState, kiwoomConnected, mode } = useAppStatusStore();
   const { selectedCode, selectedName } = useSelectedStockStore();
+
   const showSelected = backendReachable && Boolean(selectedCode);
-  const selectedHint = backendState === "checking" ? "상태 확인 중" : backendReachable ? "선택 없음" : "백엔드 연결 필요";
-  const modeLabel = mode === "real" ? "REAL MODE" : mode === "paper" ? "PAPER MODE" : "READ ONLY";
-  const backendLabel =
-    backendState === "reachable" ? "API ONLINE" : backendState === "checking" ? "CHECKING API" : "API OFFLINE";
-  const sessionLabel = kiwoomConnected ? "KIWOOM LINKED" : backendReachable ? "KIWOOM IDLE" : "WAITING SESSION";
+  const selectedHint =
+    backendState === "checking" ? "상태 확인 중" : backendReachable ? "선택 없음" : "백엔드 연결 필요";
+  const modeLabel = mode === "real" ? "실거래" : mode === "paper" ? "모의" : "조회";
+  const backendLabel = backendState === "reachable" ? "API 정상" : backendState === "checking" ? "API 확인 중" : "API 오프라인";
+  const sessionLabel = kiwoomConnected ? "키움 연결됨" : backendReachable ? "로그인 대기" : "세션 대기";
 
   return (
     <aside className="sidebar-shell">
@@ -45,13 +46,9 @@ export function SideNav() {
       </nav>
 
       <div className="sidebar-console-footer">
-        <div className="sidebar-note compact sidebar-note-console">
-          <strong>{modeLabel}</strong>
-          <p>{sessionLabel}</p>
-        </div>
         <div className="sidebar-mini-note sidebar-mini-note-console">
           <strong>{backendLabel}</strong>
-          <span>{latestNotice}</span>
+          <span>{modeLabel} 모드 · {sessionLabel}</span>
         </div>
       </div>
     </aside>

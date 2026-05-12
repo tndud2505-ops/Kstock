@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+﻿import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { fetchStockChart, fetchStockDetail, fetchStockEvents } from "../api/stockApi";
@@ -52,40 +52,93 @@ function formatNumber(value: number | null | undefined, digits = 1) {
   }).format(value);
 }
 
+function formatInteger(value: number | null | undefined) {
+  return formatNumber(value, 0);
+}
+
 function formatDateTime(value: string | null | undefined) {
   if (!value) return "--";
   return new Date(value).toLocaleString("ko-KR");
 }
 
+function formatChartDate(value: string | null | undefined) {
+  if (!value) return "--";
+  const digits = value.replace(/\D/g, "");
+  if (digits.length === 8) {
+    return `${digits.slice(4, 6)}.${digits.slice(6, 8)}`;
+  }
+  return value;
+}
+
+function formatCompactVolume(value: number | null | undefined) {
+  if (value === null || value === undefined || Number.isNaN(value)) return "--";
+  return new Intl.NumberFormat("ko-KR", { notation: "compact", maximumFractionDigits: 1 }).format(value);
+}
+
+const defaultChartToggles = {
+  volume: true,
+  ma5: false,
+  ma20: true,
+  ma60: true,
+  ma120: false,
+  box: true,
+  tradePlan: true,
+} as const;
+
 export function StockDetailPage() {
+  const chartFetchPeriod = 240;
+  const defaultChartWindow = 120;
   const { code = "" } = useParams();
   const queryClient = useQueryClient();
   const { setSelectedStock } = useSelectedStockStore();
   const userId = "default";
+  const [chartWindow, setChartWindow] = useState(defaultChartWindow);
+  const [chartToggles, setChartToggles] = useState(defaultChartToggles);
 
-  const detailQuery = useQuery({ queryKey: ["stock", "detail", code], queryFn: () => fetchStockDetail(code), enabled: Boolean(code) });
-  const chartQuery = useQuery({ queryKey: ["stock", "chart", code], queryFn: () => fetchStockChart(code, 60), enabled: Boolean(code) });
-  const eventsQuery = useQuery({ queryKey: ["stock", "events", code], queryFn: () => fetchStockEvents(code), enabled: Boolean(code) });
-  const watchlistQuery = useQuery({ queryKey: ["scan", "watchlist", userId], queryFn: () => fetchWatchlist(userId) });
+  const detailQuery = useQuery({
+    queryKey: ["stock", "detail", code],
+    queryFn: () => fetchStockDetail(code),
+    enabled: Boolean(code),
+  });
+  const chartQuery = useQuery({
+    queryKey: ["stock", "chart", code],
+    queryFn: () => fetchStockChart(code, chartFetchPeriod),
+    enabled: Boolean(code),
+  });
+  const eventsQuery = useQuery({
+    queryKey: ["stock", "events", code],
+    queryFn: () => fetchStockEvents(code),
+    enabled: Boolean(code),
+  });
+  const watchlistQuery = useQuery({
+    queryKey: ["scan", "watchlist", userId],
+    queryFn: () => fetchWatchlist(userId),
+  });
 
   const detail = detailQuery.data;
   const chart = chartQuery.data;
   const events = eventsQuery.data;
-  const watchlistCodes = useMemo(() => new Set((watchlistQuery.data?.items ?? []).map((item) => item.code)), [watchlistQuery.data]);
+  const watchlistCodes = useMemo(
+    () => new Set((watchlistQuery.data?.items ?? []).map((item) => item.code)),
+    [watchlistQuery.data],
+  );
   const inWatchlist = code ? watchlistCodes.has(code) : false;
+
   const chartView = useMemo(() => {
     const candles = chart?.candles ?? [];
     if (!candles.length) return null;
 
-    const visibleCandles = candles.slice(-40);
-    const width = 860;
-    const height = 360;
-    const padding = { top: 18, right: 18, bottom: 38, left: 18 };
-    const volumeHeight = 78;
-    const priceHeight = height - padding.top - padding.bottom - volumeHeight - 16;
+    const visibleCount = Math.max(20, Math.min(chartWindow, candles.length));
+    const visibleCandles = candles.slice(-visibleCount);
+    const width = 1120;
+    const height = 460;
+    const padding = { top: 18, right: 18, bottom: 36, left: 20 };
+    const volumeHeight = chartToggles.volume ? 86 : 0;
+    const volumeGap = chartToggles.volume ? 14 : 0;
+    const priceHeight = height - padding.top - padding.bottom - volumeHeight - volumeGap;
     const plotWidth = width - padding.left - padding.right;
     const candleStep = plotWidth / Math.max(visibleCandles.length, 1);
-    const candleBodyWidth = Math.max(6, Math.min(14, candleStep * 0.56));
+    const candleBodyWidth = Math.max(5, Math.min(11, candleStep * 0.52));
 
     const highs = visibleCandles.map((item) => item.high);
     const lows = visibleCandles.map((item) => item.low);
@@ -93,8 +146,10 @@ export function StockDetailPage() {
     const minPrice = Math.min(...lows);
     const priceRange = Math.max(maxPrice - minPrice, 1);
     const maxVolume = Math.max(...visibleCandles.map((item) => item.volume || 0), 1);
-    const volumeTop = padding.top + priceHeight + 16;
+    const volumeTop = padding.top + priceHeight + volumeGap;
     const volumeBottom = volumeTop + volumeHeight;
+    const midPrice = maxPrice - priceRange / 2;
+    const midVolume = maxVolume / 2;
 
     const priceY = (value: number) => padding.top + ((maxPrice - value) / priceRange) * priceHeight;
     const volumeY = (value: number) => volumeBottom - ((value || 0) / maxVolume) * volumeHeight;
@@ -137,19 +192,29 @@ export function StockDetailPage() {
       plotted,
       maxPrice,
       minPrice,
+      midPrice,
+      maxVolume,
+      midVolume,
       boxUpperY: chart?.box_upper != null ? priceY(chart.box_upper) : null,
       boxLowerY: chart?.box_lower != null ? priceY(chart.box_lower) : null,
       volumeTop,
       volumeBottom,
       linePath,
+      visibleCount,
+      priceY,
     };
-  }, [chart]);
+  }, [chart, chartWindow, chartToggles.volume]);
 
   useEffect(() => {
     if (detail?.code) {
       setSelectedStock({ code: detail.code, name: detail.name, source: "deep-link" });
     }
   }, [detail?.code, detail?.name, setSelectedStock]);
+
+  useEffect(() => {
+    const candleCount = chart?.candles?.length ?? defaultChartWindow;
+    setChartWindow(Math.min(defaultChartWindow, candleCount || defaultChartWindow));
+  }, [chart?.candles?.length]);
 
   const watchlistMutation = useMutation({
     mutationFn: async () => {
@@ -166,235 +231,490 @@ export function StockDetailPage() {
   });
 
   if (!code) {
-    return <EmptyState title="종목 코드가 없습니다" description="스캔 결과나 관심종목에서 종목을 다시 선택하세요." />;
+    return (
+      <EmptyState
+        title="종목 코드가 없습니다"
+        description="스캔 결과나 관심종목에서 종목을 다시 선택해 주세요."
+      />
+    );
   }
 
   if (detailQuery.isError) {
-    return <EmptyState title="종목 상세를 불러오지 못했습니다" description="/api/stocks/{code} 응답이 없어 상세 화면을 표시할 수 없습니다." />;
+    return (
+      <EmptyState
+        title="종목 상세를 불러오지 못했습니다"
+        description="/api/stocks/{code} 응답이 없어 상세 화면을 표시할 수 없습니다."
+      />
+    );
   }
 
   if (!detail) {
-    return <EmptyState title="종목 상세를 불러오는 중입니다" description="백엔드 응답을 기다리고 있습니다." />;
+    return (
+      <EmptyState
+        title="종목 상세를 불러오는 중입니다"
+        description="백엔드 응답을 기다리고 있습니다."
+      />
+    );
   }
 
   const lastCandle = chart?.candles?.length ? chart.candles[chart.candles.length - 1] : undefined;
-  const tradePlan = detail.trade_plan;
-  const heroFacts = [
-    { label: "실행 상태", value: executionLabel[tradePlan?.execution_status || "wait"] || tradePlan?.execution_status || "--" },
-    { label: "전략", value: setupLabel[tradePlan?.trade_setup || "none"] || tradePlan?.trade_setup || "--" },
-    { label: "손절", value: formatNumber(tradePlan?.stop_loss, 0) },
-    { label: "패턴", value: detail.pattern_name || "패턴 없음" },
-  ];
+  const chartFirstTick = chartView?.plotted[0];
+  const chartMidTick = chartView?.plotted[Math.floor(((chartView?.plotted.length ?? 1) - 1) / 2)];
+  const chartLastTick = chartView ? chartView.plotted[chartView.plotted.length - 1] : undefined;
+  const maxChartWindow = chart?.candles?.length ?? defaultChartWindow;
+  const wholeWindowSelected = chartWindow >= maxChartWindow;
+  const extraIndicatorsEnabled = Number(chartToggles.ma5) + Number(chartToggles.ma120);
+  const currentPriceY = chartView && lastCandle ? chartView.priceY(lastCandle.close) : null;
+  const tradePlanLines = chartView
+    ? {
+        entryMinY: detail.trade_plan?.entry_min != null ? chartView.priceY(detail.trade_plan.entry_min) : null,
+        entryMaxY: detail.trade_plan?.entry_max != null ? chartView.priceY(detail.trade_plan.entry_max) : null,
+        stopLossY: detail.trade_plan?.stop_loss != null ? chartView.priceY(detail.trade_plan.stop_loss) : null,
+        target1Y: detail.trade_plan?.target_1 != null ? chartView.priceY(detail.trade_plan.target_1) : null,
+        target2Y: detail.trade_plan?.target_2 != null ? chartView.priceY(detail.trade_plan.target_2) : null,
+      }
+    : null;
+
+  const tradePlanSummary = detail.trade_plan
+    ? [
+        `진입 ${formatInteger(detail.trade_plan.entry_min)} ~ ${formatInteger(detail.trade_plan.entry_max)}`,
+        `손절 ${formatInteger(detail.trade_plan.stop_loss)}`,
+        `목표 ${formatInteger(detail.trade_plan.target_1)} / ${formatInteger(detail.trade_plan.target_2)}`,
+      ].join(" / ")
+    : "--";
+
+  const rewardRiskSummary = detail.trade_plan
+    ? `R:R ${formatNumber(detail.trade_plan.risk_reward_1, 2)} / ${formatNumber(detail.trade_plan.risk_reward_2, 2)}`
+    : "--";
+
+  const boxWidthSummary =
+    detail.box_width_pct != null ? `${formatNumber(detail.box_width_pct, 2)}%` : "--";
+
+  const latestVolumeRatio =
+    detail.vol_ratio != null ? `${formatNumber(detail.vol_ratio, 2)}배` : "--";
+
+  const toggleIndicator = (key: keyof typeof chartToggles) => {
+    setChartToggles((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const restoreDefaultIndicators = () => {
+    setChartToggles({ ...defaultChartToggles });
+  };
+
+  const toggleLabel = (active: boolean, label: string) => `${active ? "✓ " : ""}${label}`;
 
   return (
     <div className="detail-grid">
       <Panel
         title={`${detail.name || detail.code} 상세`}
         eyebrow={detail.code}
-        className="page-main page-main-wide detail-workspace"
+        className="page-main page-main-wide detail-summary-panel"
         actions={
           <div className="inline-actions">
-            <Link to="/scan" className="soft-button">스캔으로</Link>
-            <button type="button" className={`soft-button${inWatchlist ? " is-selected" : ""}`} onClick={() => watchlistMutation.mutate()} disabled={watchlistMutation.isPending}>
-              {inWatchlist ? "관심 해제" : "관심 추가"}
+            <Link to="/scan" className="soft-button">
+              스캔으로
+            </Link>
+            <button
+              type="button"
+              className={`star-button${inWatchlist ? " is-active" : ""}`}
+              onClick={() => watchlistMutation.mutate()}
+              disabled={watchlistMutation.isPending}
+            >
+              ★
             </button>
           </div>
         }
       >
-        <div className="hero-summary-grid detail-hero-grid">
-          <article className="summary-card summary-card-accent">
-            <span className="summary-card-label">Signal Brief</span>
-            <h3>{signalLabel[detail.signal_state] || detail.signal_state}</h3>
-            <div className="summary-facts">
-              {heroFacts.map((fact) => (
-                <div key={fact.label}>
-                  <span>{fact.label}</span>
-                  <strong>{fact.value}</strong>
-                </div>
-              ))}
-            </div>
-            <p className="summary-card-note">{tradePlan?.execution_reason || detail.action_hint || detail.reason || "실행 판단 설명이 아직 없습니다."}</p>
-          </article>
-
-          <article className="summary-card">
-            <span className="summary-card-label">Price Anatomy</span>
-            <h3>{formatNumber(detail.total_score, 1)} pts</h3>
-            <div className="summary-facts">
-              <div>
-                <span>RS</span>
-                <strong>{formatNumber(detail.rs_score, 1)}</strong>
-              </div>
-              <div>
-                <span>20D Gap</span>
-                <strong>{formatNumber(detail.gap20, 2)}</strong>
-              </div>
-              <div>
-                <span>60D Gap</span>
-                <strong>{formatNumber(detail.gap60, 2)}</strong>
-              </div>
-              <div>
-                <span>ATR / Vol</span>
-                <strong>{formatNumber(detail.atr, 2)} / {formatNumber(detail.vol_ratio, 2)}</strong>
-              </div>
-            </div>
-            <p className="summary-card-note">MA 상태 {maStateLabel[detail.ma_status || ""] || detail.ma_status || "--"} 기준으로 현재 포지션 구조를 요약합니다.</p>
-          </article>
-        </div>
-
         <div className="summary-grid">
           <MetricCard
             label="신호"
-            value={<StatusBadge tone={signalTone[detail.signal_state] || "muted"}>{signalLabel[detail.signal_state] || detail.signal_state}</StatusBadge>}
+            value={
+              <StatusBadge tone={signalTone[detail.signal_state] || "muted"}>
+                {signalLabel[detail.signal_state] || detail.signal_state}
+              </StatusBadge>
+            }
             hint={detail.pattern_name || "패턴 없음"}
             accent
           />
-          <MetricCard label="종합 점수" value={formatNumber(detail.total_score, 1)} hint={`RS ${formatNumber(detail.rs_score, 1)}`} />
-          <MetricCard label="20일선 이격" value={formatNumber(detail.gap20, 2)} hint={`60일선 ${formatNumber(detail.gap60, 2)}`} />
-          <MetricCard label="ATR / 거래량" value={`${formatNumber(detail.atr, 2)} / ${formatNumber(detail.vol_ratio, 2)}`} hint={maStateLabel[detail.ma_status || ""] || detail.ma_status || "--"} />
+          <MetricCard
+            label="총점"
+            value={formatNumber(detail.total_score, 1)}
+            hint={`RS ${formatNumber(detail.rs_score, 1)} / 품질 ${formatNumber(detail.quality_score, 1)}`}
+          />
+          <MetricCard
+            label="추세"
+            value={maStateLabel[detail.ma_status || ""] || detail.ma_status || "--"}
+            hint={`20일선 ${formatNumber(detail.gap20, 2)} / 60일선 ${formatNumber(detail.gap60, 2)}`}
+          />
+          <MetricCard
+            label="거래량"
+            value={latestVolumeRatio}
+            hint={`ATR ${formatNumber(detail.atr, 2)} / 박스폭 ${boxWidthSummary}`}
+          />
         </div>
       </Panel>
 
-      <Panel title="매매 계획" eyebrow="Execution Map" className="page-main detail-rail-panel">
-        <div className="stack-list">
-          <div className="detail-note detail-note-strong">
-            <strong>전략</strong>
-            <p>{setupLabel[tradePlan?.trade_setup || "none"] || tradePlan?.trade_setup || "--"}</p>
-          </div>
-          <div className="detail-note">
-            <strong>실행 상태</strong>
-            <p>{executionLabel[tradePlan?.execution_status || "wait"] || tradePlan?.execution_status || "--"}</p>
-          </div>
-          <div className="detail-note">
-            <strong>진입 / 손절</strong>
-            <p>
-              {formatNumber(tradePlan?.entry_min, 0)} ~ {formatNumber(tradePlan?.entry_max, 0)} / 손절 {formatNumber(tradePlan?.stop_loss, 0)}
-            </p>
-          </div>
-          <div className="detail-note">
-            <strong>설명</strong>
-            <p>{tradePlan?.execution_reason || detail.action_hint || detail.reason || "--"}</p>
-          </div>
-          {tradePlan?.warning_text ? (
-            <div className="detail-note warning-note">
-              <strong>주의</strong>
-              <p>{tradePlan.warning_text}</p>
-            </div>
-          ) : null}
-        </div>
-      </Panel>
-
-      <Panel title="차트 요약" eyebrow="Market Structure" className="page-sidebar detail-chart-panel">
+      <Panel title="차트" eyebrow={`최근 ${chartView?.visibleCount ?? chartWindow}봉`} className="page-main page-main-wide detail-chart-panel detail-chart-workspace">
         {chartQuery.isError ? (
-          <EmptyState title="차트 데이터를 불러오지 못했습니다" description="/api/stocks/{code}/chart 응답이 없습니다." />
+          <EmptyState
+            title="차트 데이터를 불러오지 못했습니다"
+            description="/api/stocks/{code}/chart 응답이 없습니다."
+          />
         ) : chart && chartView ? (
-          <div className="stack-list">
-            <div className="chart-legend chart-legend-console">
-              <div className="legend-chip">
-                <span className="legend-swatch is-candle" />
-                <div>
-                  <strong>캔들</strong>
-                  <p>최근 40봉</p>
+          <div className="stack-list chart-workspace-stack">
+            <div className="chart-toolbar-shell">
+              <div className="chart-control-strip">
+                <div className="chart-control-group">
+                  <span className="chart-control-label">보기 범위</span>
+                  <div className="chart-control-row">
+                    <div className="chart-panel-actions chart-panel-actions-left">
+                      <button
+                        type="button"
+                        className={`soft-button soft-button-inline${chartWindow === 20 ? " is-selected" : ""}`}
+                        onClick={() => setChartWindow(20)}
+                      >
+                        20봉
+                      </button>
+                      <button
+                        type="button"
+                        className={`soft-button soft-button-inline${chartWindow === Math.min(60, maxChartWindow) ? " is-selected" : ""}`}
+                        onClick={() => setChartWindow(Math.min(60, maxChartWindow))}
+                      >
+                        60봉
+                      </button>
+                      <button
+                        type="button"
+                        className={`soft-button soft-button-inline${chartWindow === Math.min(120, maxChartWindow) ? " is-selected" : ""}`}
+                        onClick={() => setChartWindow(Math.min(120, maxChartWindow))}
+                      >
+                        120봉
+                      </button>
+                      <button
+                        type="button"
+                        className={`soft-button soft-button-inline${wholeWindowSelected ? " is-selected" : ""}`}
+                        onClick={() => setChartWindow(maxChartWindow)}
+                      >
+                        전체
+                      </button>
+                    </div>
+                    <div className="chart-panel-actions chart-panel-actions-secondary">
+                      <button
+                        type="button"
+                        className="soft-button soft-button-inline"
+                        onClick={() => setChartWindow((prev) => Math.max(20, prev - 10))}
+                        disabled={chartWindow <= 20}
+                      >
+                        범위 줄이기
+                      </button>
+                      <button
+                        type="button"
+                        className="soft-button soft-button-inline"
+                        onClick={() => setChartWindow((prev) => Math.min(maxChartWindow, prev + 10))}
+                        disabled={wholeWindowSelected}
+                      >
+                        범위 늘리기
+                      </button>
+                    </div>
+                  </div>
                 </div>
-              </div>
-              <div className="legend-chip">
-                <span className="legend-swatch ma5" />
-                <div>
-                  <strong>MA5</strong>
-                  <p>단기 추세</p>
-                </div>
-              </div>
-              <div className="legend-chip">
-                <span className="legend-swatch ma20" />
-                <div>
-                  <strong>MA20</strong>
-                  <p>중심선</p>
-                </div>
-              </div>
-              <div className="legend-chip">
-                <span className="legend-swatch ma60" />
-                <div>
-                  <strong>MA60</strong>
-                  <p>중기 추세</p>
+
+                <div className="chart-control-group">
+                  <span className="chart-control-label">지표 표시</span>
+                  <div className="chart-toggle-row" aria-label="차트 지표 토글">
+                    <button
+                      type="button"
+                      className={`soft-button soft-button-inline${chartToggles.volume ? " is-selected" : ""}`}
+                      onClick={() => toggleIndicator("volume")}
+                    >
+                      {toggleLabel(chartToggles.volume, "거래량")}
+                    </button>
+                    <button
+                      type="button"
+                      className={`soft-button soft-button-inline${chartToggles.ma20 ? " is-selected" : ""}`}
+                      onClick={() => toggleIndicator("ma20")}
+                    >
+                      {toggleLabel(chartToggles.ma20, "20일선")}
+                    </button>
+                    <button
+                      type="button"
+                      className={`soft-button soft-button-inline${chartToggles.ma60 ? " is-selected" : ""}`}
+                      onClick={() => toggleIndicator("ma60")}
+                    >
+                      {toggleLabel(chartToggles.ma60, "60일선")}
+                    </button>
+                    <button
+                      type="button"
+                      className={`soft-button soft-button-inline${chartToggles.box ? " is-selected" : ""}`}
+                      onClick={() => toggleIndicator("box")}
+                    >
+                      {toggleLabel(chartToggles.box, "박스 구간")}
+                    </button>
+                    <button
+                      type="button"
+                      className={`soft-button soft-button-inline${chartToggles.tradePlan ? " is-selected" : ""}`}
+                      onClick={() => toggleIndicator("tradePlan")}
+                    >
+                      {toggleLabel(chartToggles.tradePlan, "매매 계획선")}
+                    </button>
+                  </div>
+                  <details className="chart-extra-toggle">
+                    <summary>{`추가 지표${extraIndicatorsEnabled ? ` (${extraIndicatorsEnabled}개 표시)` : ""}`}</summary>
+                    <div className="chart-toggle-row chart-toggle-row-secondary">
+                      <button
+                        type="button"
+                        className={`soft-button soft-button-inline${chartToggles.ma5 ? " is-selected" : ""}`}
+                        onClick={() => toggleIndicator("ma5")}
+                      >
+                        {toggleLabel(chartToggles.ma5, "5일선")}
+                      </button>
+                      <button
+                        type="button"
+                        className={`soft-button soft-button-inline${chartToggles.ma120 ? " is-selected" : ""}`}
+                        onClick={() => toggleIndicator("ma120")}
+                      >
+                        {toggleLabel(chartToggles.ma120, "120일선")}
+                      </button>
+                    </div>
+                  </details>
+                  <div className="chart-toggle-row chart-toggle-row-secondary">
+                    <button type="button" className="soft-button soft-button-inline" onClick={restoreDefaultIndicators}>
+                      기본값 복원
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
-            <div className="chart-stage rich-chart is-price-focused chart-stage-console">
+
+            <div className="chart-inline-meta">
+              <span className="chart-inline-pill">캔들 {chartView.visibleCount}봉</span>
+              {chartToggles.ma20 ? <span className="chart-inline-pill">MA20</span> : null}
+              {chartToggles.ma60 ? <span className="chart-inline-pill">MA60</span> : null}
+              {chartToggles.box ? (
+                <span className="chart-inline-pill">
+                  박스 {formatInteger(chart.box_lower)} ~ {formatInteger(chart.box_upper)}
+                </span>
+              ) : null}
+              {chartToggles.tradePlan ? <span className="chart-inline-pill">플랜선</span> : null}
+            </div>
+
+            <div className="chart-stage rich-chart is-price-focused">
               <svg viewBox={`0 0 ${chartView.width} ${chartView.height}`} role="img" aria-label={`${detail.name || detail.code} price chart`}>
-                <line className="volume-separator" x1="0" y1={chartView.volumeTop - 8} x2={chartView.width} y2={chartView.volumeTop - 8} />
-                {chartView.boxUpperY != null ? <line className="chart-box-upper" x1="0" y1={chartView.boxUpperY} x2={chartView.width} y2={chartView.boxUpperY} /> : null}
-                {chartView.boxLowerY != null ? <line className="chart-box-lower" x1="0" y1={chartView.boxLowerY} x2={chartView.width} y2={chartView.boxLowerY} /> : null}
+                <line className="chart-guide" x1="0" y1="18" x2={chartView.width} y2="18" />
+                <line
+                  className="chart-guide"
+                  x1="0"
+                  y1={(18 + (chartView.volumeTop - 14)) / 2}
+                  x2={chartView.width}
+                  y2={(18 + (chartView.volumeTop - 14)) / 2}
+                />
+                <line className="chart-guide" x1="0" y1={chartView.volumeTop - 14} x2={chartView.width} y2={chartView.volumeTop - 14} />
+                {chartToggles.volume ? <line className="volume-separator" x1="0" y1={chartView.volumeTop - 8} x2={chartView.width} y2={chartView.volumeTop - 8} /> : null}
+                {chartToggles.box && chartView.boxUpperY != null ? <line className="chart-box-upper" x1="0" y1={chartView.boxUpperY} x2={chartView.width} y2={chartView.boxUpperY} /> : null}
+                {chartToggles.box && chartView.boxLowerY != null ? <line className="chart-box-lower" x1="0" y1={chartView.boxLowerY} x2={chartView.width} y2={chartView.boxLowerY} /> : null}
+                {currentPriceY != null ? <line className="chart-current-line" x1="0" y1={currentPriceY} x2={chartView.width} y2={currentPriceY} /> : null}
+                {chartToggles.tradePlan && tradePlanLines?.entryMinY != null && tradePlanLines?.entryMaxY != null ? (
+                  <rect
+                    className="chart-plan-band"
+                    x="0"
+                    y={Math.min(tradePlanLines.entryMinY, tradePlanLines.entryMaxY)}
+                    width={chartView.width}
+                    height={Math.abs(tradePlanLines.entryMaxY - tradePlanLines.entryMinY)}
+                  />
+                ) : null}
+                {chartToggles.tradePlan && tradePlanLines?.entryMinY != null ? <line className="chart-plan-entry" x1="0" y1={tradePlanLines.entryMinY} x2={chartView.width} y2={tradePlanLines.entryMinY} /> : null}
+                {chartToggles.tradePlan && tradePlanLines?.entryMaxY != null ? <line className="chart-plan-entry" x1="0" y1={tradePlanLines.entryMaxY} x2={chartView.width} y2={tradePlanLines.entryMaxY} /> : null}
+                {chartToggles.tradePlan && tradePlanLines?.stopLossY != null ? <line className="chart-plan-stop" x1="0" y1={tradePlanLines.stopLossY} x2={chartView.width} y2={tradePlanLines.stopLossY} /> : null}
+                {chartToggles.tradePlan && tradePlanLines?.target1Y != null ? <line className="chart-plan-target" x1="0" y1={tradePlanLines.target1Y} x2={chartView.width} y2={tradePlanLines.target1Y} /> : null}
+                {chartToggles.tradePlan && tradePlanLines?.target2Y != null ? <line className="chart-plan-target" x1="0" y1={tradePlanLines.target2Y} x2={chartView.width} y2={tradePlanLines.target2Y} /> : null}
                 {chartView.plotted.map((candle) => {
                   const rising = candle.close >= candle.open;
                   const bodyTop = Math.min(candle.openY, candle.closeY);
                   const bodyHeight = Math.max(Math.abs(candle.closeY - candle.openY), 1.5);
                   return (
                     <g key={candle.date}>
-                      <line className={`candle-wick ${rising ? "candle-up" : "candle-down"}`} x1={candle.x} y1={candle.highY} x2={candle.x} y2={candle.lowY} />
-                      <rect className={`candle-body ${rising ? "candle-up" : "candle-down"}`} x={candle.x - chartView.candleBodyWidth / 2} y={bodyTop} width={chartView.candleBodyWidth} height={bodyHeight} rx="2" />
-                      <rect className={`volume-bar ${rising ? "candle-up" : "candle-down"}`} x={candle.x - chartView.candleBodyWidth / 2} y={candle.volumeY} width={chartView.candleBodyWidth} height={chartView.volumeBottom - candle.volumeY} rx="1.5" />
+                      <line
+                        className={`candle-wick ${rising ? "candle-up" : "candle-down"}`}
+                        x1={candle.x}
+                        y1={candle.highY}
+                        x2={candle.x}
+                        y2={candle.lowY}
+                      />
+                      <rect
+                        className={`candle-body ${rising ? "candle-up" : "candle-down"}`}
+                        x={candle.x - chartView.candleBodyWidth / 2}
+                        y={bodyTop}
+                        width={chartView.candleBodyWidth}
+                        height={bodyHeight}
+                        rx="2"
+                      />
+                      {chartToggles.volume ? (
+                        <rect
+                          className={`volume-bar ${rising ? "volume-up" : "volume-down"}`}
+                          x={candle.x - chartView.candleBodyWidth / 2}
+                          y={candle.volumeY}
+                          width={chartView.candleBodyWidth}
+                          height={chartView.volumeBottom - candle.volumeY}
+                          rx="1.5"
+                        />
+                      ) : null}
                     </g>
                   );
                 })}
-                {chartView.linePath("ma5Y") ? <path className="ma-line ma5" d={chartView.linePath("ma5Y")} /> : null}
-                {chartView.linePath("ma20Y") ? <path className="ma-line ma20" d={chartView.linePath("ma20Y")} /> : null}
-                {chartView.linePath("ma60Y") ? <path className="ma-line ma60" d={chartView.linePath("ma60Y")} /> : null}
-                {chartView.linePath("ma120Y") ? <path className="ma-line ma120" d={chartView.linePath("ma120Y")} /> : null}
-                <text className="chart-axis-label" x="8" y="18">{formatNumber(chartView.maxPrice, 0)}</text>
-                <text className="chart-axis-label" x="8" y={chartView.volumeTop - 14}>{formatNumber(chartView.minPrice, 0)}</text>
-                <text className="chart-axis-label" x="8" y={chartView.volumeBottom + 16}>거래량</text>
-                <text className="chart-axis-label" x={chartView.width - 88} y={chartView.height - 10}>
-                  {chartView.plotted[chartView.plotted.length - 1]?.date ?? ""}
+                {chartToggles.ma5 && chartView.linePath("ma5Y") ? <path className="ma-line ma5" d={chartView.linePath("ma5Y")} /> : null}
+                {chartToggles.ma20 && chartView.linePath("ma20Y") ? <path className="ma-line ma20" d={chartView.linePath("ma20Y")} /> : null}
+                {chartToggles.ma60 && chartView.linePath("ma60Y") ? <path className="ma-line ma60" d={chartView.linePath("ma60Y")} /> : null}
+                {chartToggles.ma120 && chartView.linePath("ma120Y") ? <path className="ma-line ma120" d={chartView.linePath("ma120Y")} /> : null}
+                <text className="chart-axis-label" x="8" y="18">
+                  {formatInteger(chartView.maxPrice)}
                 </text>
+                <text className="chart-axis-label" x="8" y={(18 + (chartView.volumeTop - 14)) / 2}>
+                  {formatInteger(chartView.midPrice)}
+                </text>
+                <text className="chart-axis-label" x="8" y={chartView.volumeTop - 14}>
+                  {formatInteger(chartView.minPrice)}
+                </text>
+                {chartToggles.volume ? (
+                  <text className="chart-axis-label" x="8" y={chartView.volumeTop + 16}>
+                    거래량 {formatCompactVolume(chartView.maxVolume)}
+                  </text>
+                ) : null}
+                {chartToggles.volume ? (
+                  <text className="chart-axis-label" x="8" y={(chartView.volumeTop + chartView.volumeBottom) / 2 + 4}>
+                    50% {formatCompactVolume(chartView.midVolume)}
+                  </text>
+                ) : null}
+                {chartToggles.volume ? (
+                  <text className="chart-axis-label" x="8" y={chartView.volumeBottom - 4}>
+                    0
+                  </text>
+                ) : null}
+                <text className="chart-axis-label" x={chartFirstTick?.x ?? 0} y={chartView.height - 10} textAnchor="start">
+                  {formatChartDate(chartFirstTick?.date)}
+                </text>
+                <text
+                  className="chart-axis-label"
+                  x={chartMidTick?.x ?? chartView.width / 2}
+                  y={chartView.height - 10}
+                  textAnchor="middle"
+                >
+                  {formatChartDate(chartMidTick?.date)}
+                </text>
+                <text
+                  className="chart-axis-label"
+                  x={chartLastTick?.x ?? chartView.width - 8}
+                  y={chartView.height - 10}
+                  textAnchor="end"
+                >
+                  {formatChartDate(chartLastTick?.date)}
+                </text>
+                {currentPriceY != null ? (
+                  <text className="chart-overlay-label current" x={chartView.width - 10} y={currentPriceY - 6} textAnchor="end">
+                    현재가 {formatInteger(lastCandle?.close)}
+                  </text>
+                ) : null}
+                {chartToggles.tradePlan && tradePlanLines?.entryMaxY != null ? (
+                  <text className="chart-overlay-label entry" x={chartView.width - 10} y={tradePlanLines.entryMaxY - 6} textAnchor="end">
+                    진입
+                  </text>
+                ) : null}
+                {chartToggles.tradePlan && tradePlanLines?.stopLossY != null ? (
+                  <text className="chart-overlay-label stop" x={chartView.width - 10} y={tradePlanLines.stopLossY - 6} textAnchor="end">
+                    손절
+                  </text>
+                ) : null}
+                {chartToggles.tradePlan && tradePlanLines?.target1Y != null ? (
+                  <text className="chart-overlay-label target" x={chartView.width - 10} y={tradePlanLines.target1Y - 6} textAnchor="end">
+                    1차 목표
+                  </text>
+                ) : null}
+                {chartToggles.tradePlan && tradePlanLines?.target2Y != null ? (
+                  <text className="chart-overlay-label target" x={chartView.width - 10} y={tradePlanLines.target2Y - 6} textAnchor="end">
+                    2차 목표
+                  </text>
+                ) : null}
               </svg>
             </div>
-            <div className="detail-note">
-              <strong>마지막 봉</strong>
-              <p>{lastCandle ? `${lastCandle.date} / 종가 ${formatNumber(lastCandle.close, 0)} / 거래량 ${formatNumber(lastCandle.volume, 0)}` : "--"}</p>
+
+            <div className="detail-note detail-chart-stats">
+              <strong>매매 계획</strong>
+              <div className="chart-plan-grid">
+                <div className="chart-plan-row">
+                  <span>진입·손절·목표</span>
+                  <strong>{tradePlanSummary}</strong>
+                </div>
+                <div className="chart-plan-row">
+                  <span>박스·R:R·거래량</span>
+                  <strong>박스 {formatInteger(chart.box_lower)} ~ {formatInteger(chart.box_upper)} / {rewardRiskSummary} / {latestVolumeRatio}</strong>
+                </div>
+                <div className="chart-plan-row">
+                  <span>마지막 봉</span>
+                  <strong>{lastCandle ? `${formatChartDate(lastCandle.date)} / 종가 ${formatInteger(lastCandle.close)} / 거래량 ${formatInteger(lastCandle.volume)}` : "--"}</strong>
+                </div>
+              </div>
             </div>
-            <div className="detail-note">
-              <strong>박스 범위</strong>
-              <p>상단 {formatNumber(chart.box_upper, 0)} / 하단 {formatNumber(chart.box_lower, 0)}</p>
-            </div>
-            <div className="table-shell detail-table-shell">
-              <table className="insight-table">
-                <thead>
-                  <tr>
-                    <th>일자</th>
-                    <th>종가</th>
-                    <th>거래량</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(chart.candles || []).slice(-5).reverse().map((candle) => (
-                    <tr key={candle.date}>
-                      <td>{candle.date}</td>
-                      <td>{formatNumber(candle.close, 0)}</td>
-                      <td>{formatNumber(candle.volume, 0)}</td>
-                    </tr>
+
+            <details className="detail-disclosure">
+              <summary>설명 · 경고 · 최근 5봉 보기</summary>
+              <div className="chart-history-list">
+                <div className="mini-line chart-history-row">
+                  <strong>실행 판단</strong>
+                  <span>{detail.trade_plan?.execution_reason || detail.action_hint || detail.reason || "--"}</span>
+                </div>
+                {detail.trade_plan?.warning_text ? (
+                  <div className="mini-line chart-history-row chart-plan-warning-row">
+                    <strong>주의</strong>
+                    <span>{detail.trade_plan.warning_text}</span>
+                  </div>
+                ) : null}
+              </div>
+              <div className="chart-history-list" aria-label="최근 5봉 요약">
+                {(chart.candles || [])
+                  .slice(-5)
+                  .reverse()
+                  .map((candle) => (
+                    <div key={candle.date} className="mini-line chart-history-row">
+                      <strong>{formatChartDate(candle.date)}</strong>
+                      <span>종가 {formatInteger(candle.close)} / 거래량 {formatInteger(candle.volume)}</span>
+                    </div>
                   ))}
-                </tbody>
-              </table>
-            </div>
+              </div>
+            </details>
           </div>
         ) : chart ? (
-          <EmptyState title="표시할 차트 봉이 없습니다" description="차트 응답은 왔지만 화면에 그릴 캔들 데이터가 비어 있습니다." />
+          <EmptyState
+            title="표시할 차트 봉이 없습니다"
+            description="차트 응답은 왔지만 화면에 그릴 캔들 데이터가 비어 있습니다."
+          />
         ) : (
-          <EmptyState title="차트 데이터를 불러오는 중입니다" description="백엔드 차트 응답을 기다리고 있습니다." />
+          <EmptyState
+            title="차트 데이터를 불러오는 중입니다"
+            description="백엔드 차트 응답을 기다리고 있습니다."
+          />
         )}
       </Panel>
 
-      <Panel title="이벤트 / 리스크" eyebrow="Catalyst Ledger" className="page-main page-main-wide detail-events-panel">
+      <Panel title="이벤트 · 리스크" eyebrow="뉴스와 촉매" className="page-main page-main-wide detail-events-panel">
         {eventsQuery.isError ? (
-          <EmptyState title="이벤트 데이터를 불러오지 못했습니다" description="/api/stocks/{code}/events 응답이 없습니다." />
+          <EmptyState
+            title="이벤트 데이터를 불러오지 못했습니다"
+            description="/api/stocks/{code}/events 응답이 없습니다."
+          />
         ) : events ? (
           <div className="summary-grid">
-            <MetricCard label="총 이벤트" value={events.total_events} hint={`업데이트 ${formatDateTime(events.last_updated_at)}`} />
+            <MetricCard
+              label="총 이벤트"
+              value={events.total_events}
+              hint={`업데이트 ${formatDateTime(events.last_updated_at)}`}
+            />
             <MetricCard label="상위 리스크" value={events.top_risks[0] || "없음"} />
             <MetricCard label="상위 촉매" value={events.top_catalysts[0] || "없음"} />
             <MetricCard label="최근 요약" value={events.last_event_summary || "없음"} />
           </div>
         ) : (
-          <EmptyState title="이벤트 데이터를 불러오는 중입니다" description="백엔드 이벤트 응답을 기다리고 있습니다." />
+          <EmptyState
+            title="이벤트 데이터를 불러오는 중입니다"
+            description="백엔드 이벤트 응답을 기다리고 있습니다."
+          />
         )}
       </Panel>
     </div>

@@ -263,7 +263,11 @@ export function ScanPage() {
   const watchlistCodes = useMemo(() => new Set((watchlistQuery.data?.items ?? []).map((item) => item.code)), [watchlistQuery.data]);
   const snapshotMeta = snapshotQuery.data;
   const snapshotStale = Boolean(snapshotMeta?.snapshot_is_stale);
-  const metaUnavailable = filterQuery.isError || !filterQuery.data;
+  const metaLoading = filterQuery.isPending || snapshotQuery.isPending;
+  const resultsLoading = signalsQuery.isPending;
+  const screenLoading = metaLoading || resultsLoading;
+  const metaUnavailable = filterQuery.isError || snapshotQuery.isError;
+  const resultsUnavailable = signalsQuery.isError;
 
   const watchlistMutation = useMutation({
     mutationFn: async (row: SignalRow | WatchlistSignalItem) => {
@@ -284,9 +288,9 @@ export function ScanPage() {
   const tabs = useMemo(
     () => [
       { key: "all" as const, label: "전체 결과", count: allRows.length },
-      { key: "bullish" as const, label: "상승 가능성 높음", count: allRows.filter((row) => row.signal_state === "BULLISH_CANDIDATE").length },
-      { key: "bearish" as const, label: "하락 주의", count: allRows.filter((row) => row.signal_state === "BEARISH_WATCH").length },
-      { key: "breakdown" as const, label: "지지 이탈", count: allRows.filter((row) => row.signal_state === "BREAKDOWN").length },
+      { key: "bullish" as const, label: "상승", count: allRows.filter((row) => row.signal_state === "BULLISH_CANDIDATE").length },
+      { key: "bearish" as const, label: "하락", count: allRows.filter((row) => row.signal_state === "BEARISH_WATCH").length },
+      { key: "breakdown" as const, label: "이탈", count: allRows.filter((row) => row.signal_state === "BREAKDOWN").length },
       { key: "watchlist" as const, label: "관심종목", count: watchlistRows.length },
     ],
     [allRows, watchlistRows.length],
@@ -317,7 +321,10 @@ export function ScanPage() {
     });
   }, [allRows, compareRule, deferredSearch, executionStatus, maState, metricRule, pattern, tab, tradeSetup, watchlistRows]);
 
-  const visibleRows = useMemo(() => (snapshotStale || metaUnavailable ? [] : sortRows(baseRows, sortBy)), [baseRows, metaUnavailable, snapshotStale, sortBy]);
+  const visibleRows = useMemo(
+    () => (snapshotStale || metaUnavailable || screenLoading ? [] : sortRows(baseRows, sortBy)),
+    [baseRows, metaUnavailable, screenLoading, snapshotStale, sortBy],
+  );
   const totalPages = Math.max(1, Math.ceil(visibleRows.length / PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
   const pagedRows = visibleRows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
@@ -367,7 +374,12 @@ export function ScanPage() {
   return (
     <div className="page-grid">
       <Panel title="종목 스캔 · 결과" eyebrow="Signal Workbench" className="page-main page-main-wide scan-workspace">
-        {metaUnavailable ? (
+        {screenLoading ? (
+          <div className="scan-loading-workspace" role="status" aria-live="polite">
+            <strong>스캔 데이터와 필터 정보를 불러오는 중입니다.</strong>
+            <p>첫 화면이 오류처럼 보이지 않도록, 현재는 결과와 조건 상태를 먼저 정리하고 있습니다.</p>
+          </div>
+        ) : metaUnavailable ? (
           <EmptyState
             title="필터 메타를 불러오지 못했습니다"
             description="/api/meta/filters 응답이 없어서 예전 하드코딩 필터 화면을 숨겼습니다. 서버 상태를 먼저 확인하세요."
@@ -379,73 +391,9 @@ export function ScanPage() {
           />
         ) : (
           <>
-            <div className="hero-summary-grid scan-hero-grid">
-              <article className="summary-card summary-card-accent">
-                <span className="summary-card-label">Universe Snapshot</span>
-                <h3>{formatInteger(snapshotMeta?.universe_total ?? allRows.length)} 종목</h3>
-                <div className="summary-facts">
-                  <div>
-                    <span>최신 스냅샷</span>
-                    <strong>{snapshotMeta?.scanned_at ? new Date(snapshotMeta.scanned_at).toLocaleString("ko-KR") : "없음"}</strong>
-                  </div>
-                  <div>
-                    <span>표시 결과</span>
-                    <strong>{formatInteger(visibleRows.length)}</strong>
-                  </div>
-                  <div>
-                    <span>관심종목</span>
-                    <strong>{formatInteger(watchlistRows.length)}</strong>
-                  </div>
-                  <div>
-                    <span>현재 뷰</span>
-                    <strong>{tabs.find((item) => item.key === tab)?.label || "전체 결과"}</strong>
-                  </div>
-                </div>
-                <p className="summary-card-note">필터와 정렬 조건이 바뀌어도 이 스냅샷을 기준으로 현재 시장 지형을 읽습니다.</p>
-              </article>
-
-              <article className="summary-card">
-                <span className="summary-card-label">Signal Balance</span>
-                <h3>{signalMixLabel}</h3>
-                <div className="summary-facts">
-                  <div>
-                    <span>상승 후보</span>
-                    <strong>{formatInteger(bullishCount)}</strong>
-                  </div>
-                  <div>
-                    <span>하락 주의</span>
-                    <strong>{formatInteger(bearishCount)}</strong>
-                  </div>
-                  <div>
-                    <span>지지 이탈</span>
-                    <strong>{formatInteger(breakdownCount)}</strong>
-                  </div>
-                  <div>
-                    <span>적용 조건</span>
-                    <strong>{formatInteger(activeChips.length)}</strong>
-                  </div>
-                </div>
-                <p className="summary-card-note">이번 화면은 과한 카드 나열 대신, 조건 추가와 결과 판독이 한 호흡으로 이어지도록 재배치했습니다.</p>
-              </article>
-            </div>
-
-            <div className="scan-overview-strip">
-              <article className="scan-overview-card scan-overview-card-accent">
-                <span className="scan-overview-label">Bullish Flow</span>
-                <strong>{formatInteger(bullishCount)}개</strong>
-                <p>즉시 검토가 가능한 상승 후보와 추세 진입 기회를 모아봅니다.</p>
-              </article>
-              <article className="scan-overview-card">
-                <span className="scan-overview-label">Risk Pressure</span>
-                <strong>{formatInteger(bearishCount + breakdownCount)}개</strong>
-                <p>하락 주의와 지지 이탈을 합쳐 현재 시장의 압박 구간을 빠르게 읽습니다.</p>
-              </article>
-              <article className="scan-overview-card">
-                <span className="scan-overview-label">Watchlist Memory</span>
-                <strong>{formatInteger(watchlistRows.length)}개</strong>
-                <p>관심종목과 현재 스캔 결과를 겹쳐서 다음 탐색의 우선순위를 정합니다.</p>
-              </article>
-            </div>
+            <p className="scan-headline-summary">
+              스냅샷 {snapshotMeta?.scanned_at ? new Date(snapshotMeta.scanned_at).toLocaleString("ko-KR") : "없음"} · 표시 {formatInteger(visibleRows.length)} / 기준 {formatInteger(baseRows.length)} · 유니버스 {formatInteger(snapshotMeta?.universe_total ?? allRows.length)} · 관심 {formatInteger(watchlistRows.length)}
+            </p>
 
             <div className="scan-inline-workbench">
               <div className="toolbar-block toolbar-block-strong">
@@ -466,17 +414,13 @@ export function ScanPage() {
                       <span className="filter-count">적용 조건 {activeChips.length}개</span>
                     </div>
                   </div>
-                  <div className="scan-inline-status scan-inline-status-compact">
-                    <span>스냅샷 {snapshotMeta?.scanned_at ? new Date(snapshotMeta.scanned_at).toLocaleString("ko-KR") : "없음"}</span>
-                    <span>표시 {formatInteger(visibleRows.length)} / 기준 {formatInteger(baseRows.length)}</span>
-                    <span>페이지 {safePage} / {totalPages}</span>
-                    <span>관심종목 {formatInteger(watchlistRows.length)}</span>
-                    <span>유니버스 {formatInteger(snapshotMeta?.universe_total ?? allRows.length)}</span>
-                  </div>
+                  <p className="scan-toolbar-caption">
+                    페이지 {safePage}/{totalPages} · {signalMixLabel} · 상승 {formatInteger(bullishCount)} · 하락 {formatInteger(bearishCount)} · 이탈 {formatInteger(breakdownCount)}
+                  </p>
                   <div className="tab-row">
                     {tabs.map((item) => (
                       <button key={item.key} type="button" className={`tab-button${tab === item.key ? " active" : ""}`} onClick={() => setTab(item.key)}>
-                        {item.label} <span>{item.count}</span>
+                        {item.label} <span className="tab-button-meta">{item.count}</span>
                       </button>
                     ))}
                   </div>
@@ -535,96 +479,99 @@ export function ScanPage() {
                     </label>
                   </div>
 
-                  <div className="scan-inline-rule-row">
-                    <span className="toolbar-token-label">추가할 필터</span>
-                    <div className="rule-grid metric-rule-grid">
-                      {effectiveAddFilterKind ? (
-                        <>
-                          <select value={effectiveAddFilterKind} onChange={(event) => setAddFilterKind(event.target.value as AddFilterKind)}>
-                            {availableAddFilterKinds.map((item) => (
-                              <option key={item.value} value={item.value}>{item.label}</option>
-                            ))}
-                          </select>
+                  <details className="scan-advanced-panel">
+                    <summary>고급 필터 열기</summary>
+                    <div className="scan-inline-rule-row">
+                      <span className="toolbar-token-label">추가할 필터</span>
+                      <div className="rule-grid metric-rule-grid">
+                        {effectiveAddFilterKind ? (
+                          <>
+                            <select value={effectiveAddFilterKind} onChange={(event) => setAddFilterKind(event.target.value as AddFilterKind)}>
+                              {availableAddFilterKinds.map((item) => (
+                                <option key={item.value} value={item.value}>{item.label}</option>
+                              ))}
+                            </select>
 
-                          {effectiveAddFilterKind === "pattern" ? (
-                            <>
-                              <select value={patternDraft} onChange={(event) => setPatternDraft(event.target.value)}>
-                                <option value="">패턴 선택</option>
-                                {meta.pattern_names.filter((item) => item !== "NONE").map((item) => (
-                                  <option key={item} value={item}>{patternDisplayName(item)}</option>
-                                ))}
-                              </select>
-                              <button
-                                type="button"
-                                className="primary-button"
-                                onClick={() => {
-                                  setPattern(patternDraft);
-                                  setPatternDraft("");
-                                }}
-                                disabled={!patternDraft}
-                              >
-                                적용
-                              </button>
-                            </>
-                          ) : null}
+                            {effectiveAddFilterKind === "pattern" ? (
+                              <>
+                                <select value={patternDraft} onChange={(event) => setPatternDraft(event.target.value)}>
+                                  <option value="">패턴 선택</option>
+                                  {meta.pattern_names.filter((item) => item !== "NONE").map((item) => (
+                                    <option key={item} value={item}>{patternDisplayName(item)}</option>
+                                  ))}
+                                </select>
+                                <button
+                                  type="button"
+                                  className="primary-button"
+                                  onClick={() => {
+                                    setPattern(patternDraft);
+                                    setPatternDraft("");
+                                  }}
+                                  disabled={!patternDraft}
+                                >
+                                  적용
+                                </button>
+                              </>
+                            ) : null}
 
-                          {effectiveAddFilterKind === "metric" ? (
-                            <>
-                              <select value={metricDraft.field} onChange={(event) => setMetricDraft((prev) => ({ ...prev, field: event.target.value as NumericField }))}>
-                                {numericFieldOptions.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-                              </select>
-                              <select value={metricDraft.operator} onChange={(event) => setMetricDraft((prev) => ({ ...prev, operator: event.target.value as NumericRule["operator"] }))}>
-                                <option value=">=">이상</option>
-                                <option value=">">초과</option>
-                                <option value="<=">이하</option>
-                                <option value="<">미만</option>
-                              </select>
-                              <input type="number" step="0.1" value={metricDraft.value} onChange={(event) => setMetricDraft((prev) => ({ ...prev, value: Number(event.target.value || 0) }))} />
-                              <button type="button" className="primary-button" onClick={() => setMetricRule(metricDraft)}>적용</button>
-                            </>
-                          ) : null}
+                            {effectiveAddFilterKind === "metric" ? (
+                              <>
+                                <select value={metricDraft.field} onChange={(event) => setMetricDraft((prev) => ({ ...prev, field: event.target.value as NumericField }))}>
+                                  {numericFieldOptions.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                                </select>
+                                <select value={metricDraft.operator} onChange={(event) => setMetricDraft((prev) => ({ ...prev, operator: event.target.value as NumericRule["operator"] }))}>
+                                  <option value=">=">이상</option>
+                                  <option value=">">초과</option>
+                                  <option value="<=">이하</option>
+                                  <option value="<">미만</option>
+                                </select>
+                                <input type="number" step="0.1" value={metricDraft.value} onChange={(event) => setMetricDraft((prev) => ({ ...prev, value: Number(event.target.value || 0) }))} />
+                                <button type="button" className="primary-button" onClick={() => setMetricRule(metricDraft)}>적용</button>
+                              </>
+                            ) : null}
 
-                          {effectiveAddFilterKind === "compare" ? (
-                            <>
-                              <select
-                                value={compareDraft.left}
-                                onChange={(event) => {
-                                  const nextLeft = event.target.value as NumericField;
-                                  const nextRight = comparableFieldMap[nextLeft][0];
-                                  setCompareDraft((prev) => ({ ...prev, left: nextLeft, rightMode: "field", right: nextRight, value: null }));
-                                }}
-                              >
-                                {numericFieldOptions.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-                              </select>
-                              <select value={compareDraft.operator} onChange={(event) => setCompareDraft((prev) => ({ ...prev, operator: event.target.value as CompareRule["operator"] }))}>
-                                <option value=">=">이상</option>
-                                <option value=">">초과</option>
-                                <option value="<=">이하</option>
-                                <option value="<">미만</option>
-                              </select>
-                              <select value={compareDraft.right} onChange={(event) => setCompareDraft((prev) => ({ ...prev, rightMode: "field", right: event.target.value as NumericField }))}>
-                                {compareRightOptions.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-                              </select>
-                              <button
-                                type="button"
-                                className="primary-button"
-                                onClick={() => setCompareRule({ ...compareDraft, rightMode: "field", value: null })}
-                              >
-                                적용
-                              </button>
-                            </>
-                          ) : null}
-                        </>
-                      ) : (
-                        <div className="empty-chip-hint">추가형 필터가 모두 적용되었습니다. 변경하려면 아래 칩을 눌러 먼저 해제하세요.</div>
-                      )}
-                    </div>
-                    {effectiveAddFilterKind === "compare" ? (
-                      <div className="empty-chip-hint">
-                        {numericFieldOptions.find((item) => item.value === compareDraft.left)?.label}과 비교 가능한 항목만 오른쪽에 보여줍니다.
+                            {effectiveAddFilterKind === "compare" ? (
+                              <>
+                                <select
+                                  value={compareDraft.left}
+                                  onChange={(event) => {
+                                    const nextLeft = event.target.value as NumericField;
+                                    const nextRight = comparableFieldMap[nextLeft][0];
+                                    setCompareDraft((prev) => ({ ...prev, left: nextLeft, rightMode: "field", right: nextRight, value: null }));
+                                  }}
+                                >
+                                  {numericFieldOptions.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                                </select>
+                                <select value={compareDraft.operator} onChange={(event) => setCompareDraft((prev) => ({ ...prev, operator: event.target.value as CompareRule["operator"] }))}>
+                                  <option value=">=">이상</option>
+                                  <option value=">">초과</option>
+                                  <option value="<=">이하</option>
+                                  <option value="<">미만</option>
+                                </select>
+                                <select value={compareDraft.right} onChange={(event) => setCompareDraft((prev) => ({ ...prev, rightMode: "field", right: event.target.value as NumericField }))}>
+                                  {compareRightOptions.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                                </select>
+                                <button
+                                  type="button"
+                                  className="primary-button"
+                                  onClick={() => setCompareRule({ ...compareDraft, rightMode: "field", value: null })}
+                                >
+                                  적용
+                                </button>
+                              </>
+                            ) : null}
+                          </>
+                        ) : (
+                          <div className="empty-chip-hint">추가형 필터가 모두 적용되었습니다. 변경하려면 아래 칩을 눌러 먼저 해제하세요.</div>
+                        )}
                       </div>
-                    ) : null}
-                  </div>
+                      {effectiveAddFilterKind === "compare" ? (
+                        <div className="empty-chip-hint">
+                          {numericFieldOptions.find((item) => item.value === compareDraft.left)?.label}과 비교 가능한 항목만 오른쪽에 보여줍니다.
+                        </div>
+                      ) : null}
+                    </div>
+                  </details>
 
                   <div className="chip-stack is-inline workbench-chip-stack scan-active-chip-stack">
                     {activeChips.length ? (
@@ -642,7 +589,7 @@ export function ScanPage() {
               </div>
             </div>
 
-            {signalsQuery.isError ? (
+            {resultsUnavailable ? (
               <EmptyState title="스캔 결과를 불러오지 못했습니다" description="/api/scan/results 응답이 없어 결과 표시를 중단했습니다." />
             ) : pagedRows.length ? (
               <>
@@ -655,6 +602,7 @@ export function ScanPage() {
                         <th>신호</th>
                         <th>점수</th>
                         <th>전략</th>
+                        <th style={{ width: 86, textAlign: "center" }}>상세</th>
                         <th style={{ width: 64, textAlign: "center" }}>관심</th>
                       </tr>
                     </thead>
@@ -689,11 +637,18 @@ export function ScanPage() {
                             </div>
                           </td>
                           <td style={{ textAlign: "center" }}>
+                            <button type="button" className="soft-button soft-button-inline" onClick={() => openDetail(row)}>
+                              상세
+                            </button>
+                          </td>
+                          <td style={{ textAlign: "center" }}>
                             <button
                               type="button"
                               className={`star-button${watchlistCodes.has(row.code) ? " is-active" : ""}`}
                               onClick={() => watchlistMutation.mutate(row)}
                               disabled={watchlistMutation.isPending}
+                              aria-label={watchlistCodes.has(row.code) ? `${row.name || row.code} 관심종목 해제` : `${row.name || row.code} 관심종목 추가`}
+                              title={watchlistCodes.has(row.code) ? "관심종목 해제" : "관심종목 추가"}
                             >
                               ★
                             </button>

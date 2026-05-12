@@ -32,7 +32,7 @@
 
 추가 확인 (`2026-05-07 22:46 KST`, chief 재점검):
 
-- `POST /api/account/connect`는 `curl` 기준 즉시 응답하며 `connected=true`, `resolved_account_no=0000000000`, `auth_status=needs_password`까지는 올라간다.
+- `POST /api/account/connect`는 `curl` 기준 즉시 응답하며 `connected=true`, `resolved_account_no=<masked-account>`, `auth_status=needs_password`까지는 올라간다.
 - 그러나 `POST /api/account/refresh`는 여전히 `GET /health`까지 함께 timeout 시킬 정도로 서버를 묶는다.
 - `account_overview_start_v2` 이후 `opw00001 / opw00018` 성공/실패 로그가 남지 않아, overview TR 진입 후 main-thread blocking 또는 hang 가능성이 높다.
 - 예외 처리 경로에서 추가 timeout을 만드는 문제는 일부 완화했지만, 근본 원인인 live TR 실행 모델 문제는 아직 남아 있다.

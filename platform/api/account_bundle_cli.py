@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import json
+import os
+import queue
 import sys
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -12,10 +15,17 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from domains.execution.account_service_application import AccountService  # noqa: E402
-from kiwoom_client import KiwoomClient  # noqa: E402
+from kiwoom_client import KiwoomClient, _ensure_qt_application_main_thread  # noqa: E402
 
 _KST = timezone(timedelta(hours=9))
 _ACCOUNT_TR_WARMUP_SEC = 12.0
+
+
+def _env_flag_enabled(name: str, default: bool = False) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return bool(default)
+    return str(raw).strip().lower() in {"1", "true", "yes", "y", "on"}
 
 
 def _now_iso() -> str:
@@ -65,6 +75,8 @@ def _execute_request(client: KiwoomClient, request: dict[str, Any]) -> dict[str,
     include_open_orders = bool(request.get("include_open_orders", default_include_account_data))
     include_order_history = bool(request.get("include_order_history", default_include_account_data))
     post_login_delay_sec = max(0.0, float(request.get("post_login_delay_sec", 0.0) or 0.0))
+    enable_auto_requested = bool(request.get("enable_auto", True))
+    enable_auto = enable_auto_requested and _env_flag_enabled("KIWOOM_ENABLE_ACCOUNT_WINDOW_AUTOMATION")
 
     result: dict[str, Any] = {
         "ok": False,
@@ -82,6 +94,9 @@ def _execute_request(client: KiwoomClient, request: dict[str, Any]) -> dict[str,
         "order_history": [],
         "errors": {},
         "error": None,
+        "account_window_automation": None,
+        "account_window_automation_enabled": enable_auto,
+        "account_window_automation_requested": enable_auto_requested,
     }
 
     try:
@@ -94,12 +109,24 @@ def _execute_request(client: KiwoomClient, request: dict[str, Any]) -> dict[str,
                 _mark_login_completed(client)
             if (not was_connected) and post_login_delay_sec > 0:
                 time.sleep(post_login_delay_sec)
-        elif action == "show_account_window":
+        elif action in {"show_account_window", "prepare"}:
             client.ensure_login()
             if client.is_connected():
                 _mark_login_completed(client)
             if hasattr(client, "show_account_window"):
                 client.show_account_window()
+            if (
+                enable_auto
+                and len(password) == 4
+                and password.isdigit()
+                and hasattr(client, "automate_account_password_window")
+            ):
+                result["account_window_automation"] = client.automate_account_password_window(
+                    password=password,
+                    account_hint=account_hint,
+                    enable_auto=True,
+                    timeout_sec=12.0,
+                )
             if (not was_connected) and post_login_delay_sec > 0:
                 time.sleep(post_login_delay_sec)
         else:
@@ -183,6 +210,7 @@ def _snapshot_to_dict(snapshot: Any) -> dict[str, Any] | None:
 
 def _main() -> int:
     request = _load_request()
+    _ensure_qt_application_main_thread()
     client = KiwoomClient()
     result = _execute_request(client, request)
     sys.stdout.write(json.dumps(result, ensure_ascii=True))
@@ -190,11 +218,59 @@ def _main() -> int:
 
 
 def _serve() -> int:
+    try:
+        from PyQt5.QtCore import QTimer
+    except Exception:
+        client = KiwoomClient()
+        for raw in sys.stdin:
+            text = str(raw or "").strip()
+            if not text:
+                continue
+            try:
+                request = json.loads(text)
+                if not isinstance(request, dict):
+                    raise ValueError("request must be an object")
+            except Exception as exc:
+                response = {"ok": False, "generated_at": _now_iso(), "error": f"invalid_request: {exc}"}
+            else:
+                response = _execute_request(client, request)
+            sys.stdout.write(json.dumps(response, ensure_ascii=True) + "\n")
+            sys.stdout.flush()
+        return 0
+
+    app = _ensure_qt_application_main_thread()
     client = KiwoomClient()
-    for raw in sys.stdin:
+    request_queue: queue.Queue[str | None] = queue.Queue()
+    reader_done = threading.Event()
+
+    def _reader() -> None:
+        try:
+            for raw in sys.stdin:
+                request_queue.put(str(raw or ""))
+        finally:
+            reader_done.set()
+            request_queue.put(None)
+
+    threading.Thread(target=_reader, name="account-bundle-cli-stdin", daemon=True).start()
+    timer = QTimer()
+
+    def _drain_request_queue() -> None:
+        try:
+            raw = request_queue.get_nowait()
+        except queue.Empty:
+            if reader_done.is_set():
+                timer.stop()
+                if app is not None:
+                    app.quit()
+            return
+        if raw is None:
+            timer.stop()
+            if app is not None:
+                app.quit()
+            return
         text = str(raw or "").strip()
         if not text:
-            continue
+            return
         try:
             request = json.loads(text)
             if not isinstance(request, dict):
@@ -205,7 +281,14 @@ def _serve() -> int:
             response = _execute_request(client, request)
         sys.stdout.write(json.dumps(response, ensure_ascii=True) + "\n")
         sys.stdout.flush()
-    return 0
+        if reader_done.is_set() and request_queue.empty():
+            timer.stop()
+            if app is not None:
+                app.quit()
+
+    timer.timeout.connect(_drain_request_queue)
+    timer.start(50)
+    return int(app.exec_()) if app is not None else 0
 
 
 if __name__ == "__main__":

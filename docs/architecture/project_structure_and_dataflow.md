@@ -140,7 +140,7 @@ from domains.watchlist.infra.watchlist_store import *  # 새 위치로 위임
 
 아래 폴더는 대부분 wrapper 역할이다.
 
-- services/, logic/, data/, renderers/, storage/, ui/
+- services/, logic/, data/, storage/, ui/
 
 목적:
 
@@ -767,11 +767,9 @@ _refresh_recommendations()
 - services/screener_service.py -> domains.* services + query/presets
 - logic/core_logic.py -> shared.analysis + domains.scan/recommendation/rs logic
 - data/collector.py -> domains.scan.infra.market_data_collector
-- renderers/chart_renderer.py -> domains.chart.infra.chart_renderer
 - storage/snapshot_store.py -> platform/persistence/snapshot_store.py 동적 로딩
 - storage/watchlist_store.py -> domains.watchlist.infra.watchlist_store
 - storage/event_store.py -> domains.events.infra.event_store
-- ui/pages/*.py -> domains.*.ui.*
 - ui/main_window.py -> app/bootstrap/main_window.py 동적 로딩
 - api_server.py -> platform/api/api_server.py 동적 로딩
 

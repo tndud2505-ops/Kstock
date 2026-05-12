@@ -1,6 +1,6 @@
 # KIWOM File Placement Guide
 
-이 문서는 현재 KIWOM 저장소에서 문서, 코드, 캐시, 산출물을 어디에 두는지 정리한다.
+이 문서는 현재 KIWOM 저장소에서 문서, 코드, 캐시, 검증 산출물을 어디에 두는지 정리한다.
 
 ## 운영 문서 위치
 
@@ -12,7 +12,7 @@
 - `docs/process/FILE_PLACEMENT_GUIDE.md`
 - `docs/process/RESULT_CONTRACT.md`
 
-## 구조 기준
+## 코드 기준 경로
 
 - `app/`
   - 앱 조립과 실행 진입점
@@ -24,17 +24,13 @@
   - 시스템 경계(API, persistence)
 - `KIWOMWEB/`
   - 주 웹 프론트엔드
-- `frontend/`
-  - 레거시 웹 셸
 
 ## 문서 배치
 
-현재 구조에서는 모듈 폴더마다 `docs/`를 넣기보다 중앙 문서 방식을 우선 사용한다.
-
-- 전체 구조/제품/참조 문서: `docs/`
+- 전체 구조, 제품, 참조 문서: `docs/`
 - 운영 프로세스 문서: `docs/process/`
 - 매크로 모듈 문서: `docs/process/modules/<macro-module>/`
-- 과거 리뷰/계획/템플릿: `docs/archive/`
+- 과거 리뷰, 계획, 템플릿: `docs/archive/`
 
 권장 파일:
 
@@ -61,13 +57,13 @@
   - 재생성 가능한 런타임 상태
   - 예: latest scan, watchlist cache, event cache, positions, orders
 - `data/`
-  - 입력 원본, 시드 데이터, 수작업 보관 데이터
+  - 입력 원본, 시드 데이터, 수작업 보강 데이터
 - `output/`
-  - 검증 리포트, 스크린샷, 사람 검토용 산출물
+  - 검증 리포트, 스크린샷, 실행 결과물
 
 ## 금지 사항
 
-- `cache/` 안에 공식 보고서 누적
-- `output/` 안에 런타임 상태 저장
-- `logic/`, `storage/`, `services/` 래퍼 위치를 새 기준 구현 폴더처럼 사용
-- `node_modules/`, `.venv/`, `dist/` 직접 수정
+- `cache/`에 공식 보고용 결과를 영구 저장하지 않는다.
+- `output/`을 런타임 상태 저장소처럼 사용하지 않는다.
+- `logic/`, `storage/`, `services/` 호환 경로를 신규 기준 구현처럼 사용하지 않는다.
+- `node_modules/`, `.venv/`, `dist/`를 직접 수정하지 않는다.

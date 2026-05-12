@@ -66,7 +66,7 @@ from universe_kr_template import build_default_universe
 
 KST = timezone(timedelta(hours=9))
 CACHE_DIR = ROOT / "cache"
-DAILY_CACHE_DIR = CACHE_DIR / "daily"
+DAILY_CACHE_DIR = CACHE_DIR / "stub" / "daily"
 TARGETS = [
     CACHE_DIR / "latest_scan.json",
     CACHE_DIR / "watchlist.json",
@@ -74,7 +74,7 @@ TARGETS = [
     CACHE_DIR / "orders.json",
     CACHE_DIR / "positions.json",
     CACHE_DIR / "autotrade_state.json",
-    DAILY_CACHE_DIR,
+    CACHE_DIR / "stub",
 ]
 
 

@@ -17,6 +17,20 @@ from typing import Any, Dict, Optional, Sequence
 
 import pandas as pd
 
+_WIN32_GUI_AVAILABLE = False
+_WIN32_GUI_IMPORT_ERROR = ""
+try:
+    import win32api as _win32api
+    import win32con as _win32con
+    import win32gui as _win32gui
+
+    _WIN32_GUI_AVAILABLE = True
+except Exception as exc:
+    _WIN32_GUI_IMPORT_ERROR = str(exc)
+    _win32api = None
+    _win32con = None
+    _win32gui = None
+
 _KIWOOM_AVAILABLE = False
 _KIWOOM_IMPORT_ERROR = ""
 _QT_APP = None
@@ -119,6 +133,312 @@ except Exception as e:
     _pykiwoom_pythoncom = None
 
 from common.debug_utils import append_jsonl_debug
+
+
+def _normalize_window_text(value: Any) -> str:
+    text = str(value or "").strip().lower()
+    return (
+        text.replace(" ", "")
+        .replace("\t", "")
+        .replace("&", "")
+        .replace("_", "")
+        .replace("-", "")
+    )
+
+
+def _safe_window_text(hwnd: int) -> str:
+    if not _WIN32_GUI_AVAILABLE:
+        return ""
+    with contextlib.suppress(Exception):
+        return str(_win32gui.GetWindowText(hwnd) or "")
+    return ""
+
+
+def _safe_class_name(hwnd: int) -> str:
+    if not _WIN32_GUI_AVAILABLE:
+        return ""
+    with contextlib.suppress(Exception):
+        return str(_win32gui.GetClassName(hwnd) or "")
+    return ""
+
+
+def _enum_top_windows() -> list[int]:
+    if not _WIN32_GUI_AVAILABLE:
+        return []
+    handles: list[int] = []
+    with contextlib.suppress(Exception):
+        _win32gui.EnumWindows(lambda hwnd, acc: acc.append(int(hwnd)), handles)
+    return handles
+
+
+def _enum_child_windows(hwnd: int) -> list[int]:
+    if not _WIN32_GUI_AVAILABLE:
+        return []
+    handles: list[int] = []
+    with contextlib.suppress(Exception):
+        _win32gui.EnumChildWindows(hwnd, lambda child, acc: acc.append(int(child)), handles)
+    return handles
+
+
+def _is_window_visible(hwnd: int) -> bool:
+    if not _WIN32_GUI_AVAILABLE:
+        return False
+    with contextlib.suppress(Exception):
+        return bool(_win32gui.IsWindowVisible(hwnd))
+    return False
+
+
+def _is_window_enabled(hwnd: int) -> bool:
+    if not _WIN32_GUI_AVAILABLE:
+        return False
+    with contextlib.suppress(Exception):
+        return bool(_win32gui.IsWindowEnabled(hwnd))
+    return False
+
+
+def _is_interactive_window(hwnd: int) -> bool:
+    return _is_window_visible(hwnd) and _is_window_enabled(hwnd)
+
+
+def _get_dlg_item(hwnd: int, control_id: int) -> int:
+    if not _WIN32_GUI_AVAILABLE:
+        return 0
+    with contextlib.suppress(Exception):
+        return int(_win32gui.GetDlgItem(hwnd, int(control_id)) or 0)
+    return 0
+
+
+def _env_flag_enabled(name: str, default: bool = False) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return bool(default)
+    return str(raw).strip().lower() in {"1", "true", "yes", "y", "on"}
+
+
+def _control_snapshot(hwnd: int) -> dict[str, Any]:
+    visible = False
+    enabled = False
+    ctrl_id = None
+    if _WIN32_GUI_AVAILABLE:
+        visible = _is_window_visible(hwnd)
+        enabled = _is_window_enabled(hwnd)
+        with contextlib.suppress(Exception):
+            ctrl_id = int(_win32gui.GetDlgCtrlID(hwnd))
+    return {
+        "hwnd": int(hwnd),
+        "class_name": _safe_class_name(hwnd),
+        "text": _safe_window_text(hwnd),
+        "visible": visible,
+        "enabled": enabled,
+        "control_id": ctrl_id,
+    }
+
+
+def _dialog_controls(hwnd: int) -> list[dict[str, Any]]:
+    return [_control_snapshot(child) for child in _enum_child_windows(hwnd)]
+
+
+def _capture_debug_window_screenshot(prefix: str, hwnd: int = 0) -> str:
+    output_dir = Path("C:/DeVelop/KIWOM/tmp/window_captures")
+    with contextlib.suppress(Exception):
+        output_dir.mkdir(parents=True, exist_ok=True)
+        from PyQt5.QtWidgets import QApplication
+
+        app = QApplication.instance()
+        if app is None:
+            return ""
+        screen = app.primaryScreen()
+        if screen is None:
+            return ""
+        target_hwnd = int(hwnd or 0)
+        pixmap = screen.grabWindow(target_hwnd)
+        if pixmap.isNull() and target_hwnd:
+            pixmap = screen.grabWindow(0)
+        if pixmap.isNull():
+            return ""
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        path = output_dir / f"{prefix}_{stamp}.png"
+        if pixmap.save(str(path), "PNG"):
+            return str(path)
+    return ""
+
+
+def _attach_debug_screenshot(payload: dict[str, Any], prefix: str, hwnd: int = 0) -> None:
+    screenshot_path = _capture_debug_window_screenshot(prefix, hwnd=hwnd)
+    if screenshot_path:
+        payload.setdefault("screenshots", []).append(screenshot_path)
+
+
+def _is_account_dialog_structure(class_name: str, controls: list[dict[str, Any]]) -> bool:
+    if class_name != "#32770":
+        return False
+    edit_count = sum(
+        1 for item in controls
+        if str(item.get("class_name") or "").lower() == "edit" and item.get("enabled")
+    )
+    combo_count = sum(
+        1 for item in controls
+        if str(item.get("class_name") or "").lower() == "combobox" and item.get("enabled")
+    )
+    button_texts = [
+        str(item.get("text") or "")
+        for item in controls
+        if str(item.get("class_name") or "").lower() == "button" and item.get("enabled")
+    ]
+    normalized_button_texts = [_normalize_window_text(text) for text in button_texts]
+    has_auto = any("auto" in text for text in normalized_button_texts)
+    has_register = any(("save" in text) or ("등록" in raw_text) for text, raw_text in zip(normalized_button_texts, button_texts))
+    return bool(edit_count >= 1 and combo_count >= 1 and has_auto and has_register)
+
+
+def _find_window_by_caption(caption: str) -> int:
+    if not _WIN32_GUI_AVAILABLE:
+        return 0
+    normalized_caption = _normalize_window_text(caption)
+    with contextlib.suppress(Exception):
+        hwnd = int(_win32gui.FindWindow(None, caption))
+        if hwnd:
+            return hwnd
+    for hwnd in _enum_top_windows():
+        title = _safe_window_text(hwnd)
+        if normalized_caption and normalized_caption in _normalize_window_text(title):
+            return int(hwnd)
+    return 0
+
+
+def _window_candidate_score(title: str, class_name: str, controls: list[dict[str, Any]]) -> int:
+    normalized_title = _normalize_window_text(title)
+    score = 0
+    if class_name == "#32770":
+        score += 2
+    for keyword in ("계좌비밀번호", "계좌비번", "비밀번호저장", "accountpassword", "saveaccountpassword"):
+        if keyword in normalized_title:
+            score += 9
+    if "openapi" in normalized_title or "openapi+" in normalized_title:
+        score += 2
+    if "계좌" in title and "비밀번호" in title:
+        score += 6
+    button_texts = [_normalize_window_text(item.get("text")) for item in controls if str(item.get("class_name") or "").lower() == "button"]
+    if any("auto" in text for text in button_texts):
+        score += 6
+    if any(("등록" in str(item.get("text") or "")) or ("save" in _normalize_window_text(item.get("text"))) for item in controls):
+        score += 4
+    if any(str(item.get("class_name") or "").lower() == "edit" and item.get("enabled") for item in controls):
+        score += 3
+    return score
+
+
+def _find_best_account_dialog() -> tuple[int | None, list[dict[str, Any]], list[dict[str, Any]]]:
+    candidates: list[dict[str, Any]] = []
+    for hwnd in _enum_top_windows():
+        title = _safe_window_text(hwnd)
+        class_name = _safe_class_name(hwnd)
+        if not title and class_name != "#32770":
+            continue
+        controls = _dialog_controls(hwnd)
+        score = _window_candidate_score(title, class_name, controls)
+        if not _is_account_dialog_structure(class_name, controls) and score < 15:
+            continue
+        candidates.append(
+            {
+                "hwnd": int(hwnd),
+                "title": title,
+                "class_name": class_name,
+                "score": score,
+                "controls": controls,
+            }
+        )
+    candidates.sort(key=lambda item: int(item.get("score", 0)), reverse=True)
+    if not candidates:
+        return None, [], []
+    best = candidates[0]
+    return int(best["hwnd"]), list(best.get("controls") or []), candidates[:5]
+
+
+def _find_best_login_dialog() -> tuple[int | None, list[dict[str, Any]], list[dict[str, Any]]]:
+    candidates: list[dict[str, Any]] = []
+    for hwnd in _enum_top_windows():
+        if not _is_interactive_window(hwnd):
+            continue
+        title = _safe_window_text(hwnd)
+        class_name = _safe_class_name(hwnd)
+        controls = _dialog_controls(hwnd)
+        control_ids = {int(item.get("control_id") or 0) for item in controls if item.get("control_id") is not None}
+        button_ids = {
+            int(item.get("control_id") or 0)
+            for item in controls
+            if str(item.get("class_name") or "").lower() == "button"
+        }
+        normalized_title = _normalize_window_text(title)
+        score = 0
+        if class_name == "#32770":
+            score += 2
+        if any(token in normalized_title for token in ("openapi", "login", "kiwoom")):
+            score += 4
+        if 0x3E8 in control_ids and 0x3E9 in control_ids:
+            score += 10
+        if 0x3EA in control_ids:
+            score += 2
+        if 0x1 in button_ids:
+            score += 4
+        if any(str(item.get("class_name") or "").lower() == "edit" for item in controls):
+            score += 2
+        if score <= 0:
+            continue
+        candidates.append(
+            {
+                "hwnd": int(hwnd),
+                "title": title,
+                "class_name": class_name,
+                "score": score,
+                "controls": controls,
+            }
+        )
+    candidates.sort(key=lambda item: int(item.get("score", 0)), reverse=True)
+    if not candidates:
+        return None, [], []
+    best = candidates[0]
+    return int(best["hwnd"]), list(best.get("controls") or []), candidates[:5]
+
+
+def _top_window_snapshots(limit: int = 12) -> list[dict[str, Any]]:
+    snapshots: list[dict[str, Any]] = []
+    for hwnd in _enum_top_windows():
+        title = _safe_window_text(hwnd)
+        class_name = _safe_class_name(hwnd)
+        if not title and class_name not in {"#32770", "Qt5152QWindowIcon"}:
+            continue
+        normalized_title = _normalize_window_text(title)
+        if not (
+            "open" in normalized_title
+            or "api" in normalized_title
+            or "login" in normalized_title
+            or "kiwoom" in normalized_title
+            or class_name in {"#32770", "Qt5152QWindowIcon"}
+        ):
+            continue
+        snapshots.append(
+            {
+                "hwnd": int(hwnd),
+                "title": title,
+                "class_name": class_name,
+                "visible": bool(_win32gui.IsWindowVisible(hwnd)) if _WIN32_GUI_AVAILABLE else False,
+                "enabled": bool(_win32gui.IsWindowEnabled(hwnd)) if _WIN32_GUI_AVAILABLE else False,
+                "controls": [
+                    {
+                        "control_id": item.get("control_id"),
+                        "class_name": item.get("class_name"),
+                        "text": item.get("text"),
+                        "visible": item.get("visible"),
+                        "enabled": item.get("enabled"),
+                    }
+                    for item in _dialog_controls(hwnd)[:20]
+                ],
+            }
+        )
+        if len(snapshots) >= max(1, int(limit)):
+            break
+    return snapshots
 
 
 def _ensure_qt_application_main_thread() -> Any | None:
@@ -407,6 +727,540 @@ class KiwoomClient:
         self.koa_functions("ShowAccountWindow", "")
         append_jsonl_debug("kiwoom_client", "show_account_window_done", self.backend_status())
 
+    def _set_foreground_window(self, hwnd: int) -> None:
+        if not _WIN32_GUI_AVAILABLE:
+            return
+        with contextlib.suppress(Exception):
+            _win32gui.ShowWindow(hwnd, _win32con.SW_RESTORE)
+        with contextlib.suppress(Exception):
+            _win32gui.BringWindowToTop(hwnd)
+        with contextlib.suppress(Exception):
+            _win32gui.SetForegroundWindow(hwnd)
+
+    def _process_qt_events(self) -> None:
+        app = _ensure_qt_application_main_thread()
+        if app is None:
+            return
+        with contextlib.suppress(Exception):
+            app.processEvents()
+
+    def _set_edit_text(self, hwnd: int, value: str) -> None:
+        if not _WIN32_GUI_AVAILABLE:
+            return
+        with contextlib.suppress(Exception):
+            _win32gui.SendMessage(hwnd, _win32con.WM_SETTEXT, 0, str(value))
+        with contextlib.suppress(Exception):
+            _win32api.Sleep(120)
+
+    def _click_button(self, hwnd: int) -> None:
+        if not _WIN32_GUI_AVAILABLE:
+            return
+        with contextlib.suppress(Exception):
+            _win32gui.SendMessage(hwnd, _win32con.BM_CLICK, 0, 0)
+        with contextlib.suppress(Exception):
+            _win32api.Sleep(220)
+
+    def _combobox_item_count(self, hwnd: int) -> int:
+        if not _WIN32_GUI_AVAILABLE:
+            return 0
+        with contextlib.suppress(Exception):
+            count = int(_win32gui.SendMessage(hwnd, _win32con.CB_GETCOUNT, 0, 0))
+            return max(0, count)
+        return 0
+
+    def _close_dialog_by_button(self, hwnd: int, controls: list[dict[str, Any]]) -> bool:
+        closers = {"닫기", "close", "취소", "cancel", "확인", "ok"}
+        button = next(
+            (
+                item for item in controls
+                if str(item.get("class_name") or "").lower() == "button"
+                and item.get("enabled")
+                and _normalize_window_text(item.get("text")) in closers
+            ),
+            None,
+        )
+        if button is None:
+            return False
+        self._set_foreground_window(hwnd)
+        self._click_button(int(button["hwnd"]))
+        return True
+
+    def _select_combobox_text(self, hwnd: int, account_hint: str) -> bool:
+        if not _WIN32_GUI_AVAILABLE:
+            return False
+        if self._combobox_item_count(hwnd) <= 0:
+            return False
+        normalized_hint = str(account_hint or "").strip()
+        if not normalized_hint:
+            return False
+        candidates = [normalized_hint]
+        if len(normalized_hint) >= 4:
+            candidates.append(normalized_hint[-4:])
+        for candidate in candidates:
+            with contextlib.suppress(Exception):
+                index = int(_win32gui.SendMessage(hwnd, _win32con.CB_SELECTSTRING, -1, candidate))
+                if index >= 0:
+                    with contextlib.suppress(Exception):
+                        control_id = int(_win32gui.GetDlgCtrlID(hwnd))
+                        notify = (_win32con.CBN_SELCHANGE << 16) | (control_id & 0xFFFF)
+                        _win32gui.SendMessage(_win32gui.GetParent(hwnd), _win32con.WM_COMMAND, notify, hwnd)
+                    return True
+        return False
+
+    def _dismiss_modal_confirmations(self, *, exclude_hwnd: int | None = None, timeout_sec: float = 2.0) -> list[str]:
+        dismissed: list[str] = []
+        if not _WIN32_GUI_AVAILABLE:
+            return dismissed
+        deadline = time.time() + max(0.0, float(timeout_sec))
+        while time.time() < deadline:
+            found = False
+            for hwnd in _enum_top_windows():
+                if exclude_hwnd is not None and int(hwnd) == int(exclude_hwnd):
+                    continue
+                title = _safe_window_text(hwnd)
+                class_name = _safe_class_name(hwnd)
+                if class_name != "#32770":
+                    continue
+                controls = _dialog_controls(hwnd)
+                button = next(
+                    (
+                        item for item in controls
+                        if str(item.get("class_name") or "").lower() == "button"
+                        and item.get("enabled")
+                        and _normalize_window_text(item.get("text")) in {"확인", "ok", "예", "yes"}
+                    ),
+                    None,
+                )
+                if button is None:
+                    continue
+                self._set_foreground_window(hwnd)
+                self._click_button(int(button["hwnd"]))
+                dismissed.append(title or class_name or f"hwnd:{hwnd}")
+                found = True
+                break
+            if not found:
+                break
+            time.sleep(0.25)
+        return dismissed
+
+    def _load_login_credentials(self) -> dict[str, str]:
+        user_id = os.getenv("KIWOM_API_USER_ID", "").strip()
+        user_password = os.getenv("KIWOM_API_USER_PASSWORD", "").strip()
+        cert_password = os.getenv("KIWOM_API_CERT_PASSWORD", "").strip() or os.getenv("KIWOM_CERT_PASSWORD", "").strip()
+        server_mode = (os.getenv("KIWOOM_API_LOGIN_SERVER", "real").strip() or "real").lower()
+        return {
+            "user_id": user_id,
+            "user_password": user_password,
+            "cert_password": cert_password,
+            "server_mode": server_mode,
+        }
+
+    def _close_popup_if_matches(self, hwnd: int, title: str, controls: list[dict[str, Any]]) -> str | None:
+        normalized_title = _normalize_window_text(title)
+        body_text = " ".join(str(item.get("text") or "") for item in controls)
+        normalized_body = _normalize_window_text(body_text)
+        closers = {"확인", "ok", "예", "yes", "닫기", "close"}
+        button = next(
+            (
+                item for item in controls
+                if str(item.get("class_name") or "").lower() == "button"
+                and item.get("enabled")
+                and _normalize_window_text(item.get("text")) in closers
+            ),
+            None,
+        )
+        if "계좌비밀번호" in normalized_title or "계좌비밀번호" in normalized_body:
+            if button is not None:
+                self._set_foreground_window(hwnd)
+                self._click_button(int(button["hwnd"]))
+                return "dismissed_stale_account_password_window"
+            return None
+        stale_tokens = (
+            "핸들값이없습니다",
+            "프로그램을종료합니다",
+            "통신연결이끊겼습니다",
+            "재접속",
+        )
+        if any(token in normalized_body or token in normalized_title for token in stale_tokens):
+            if button is not None:
+                self._set_foreground_window(hwnd)
+                self._click_button(int(button["hwnd"]))
+                return "dismissed_stale_openapi_popup"
+            return "stale_openapi_popup"
+        fatal_tokens = (
+            "횟수초과",
+            "로그인제한",
+            "이용정지",
+            "접속불가",
+            "비밀번호오류",
+            "비밀번호불일치",
+        )
+        if any(token in normalized_body or token in normalized_title for token in fatal_tokens):
+            if button is not None:
+                self._set_foreground_window(hwnd)
+                self._click_button(int(button["hwnd"]))
+            return "fatal_login_popup"
+        if button is None:
+            return None
+        if any(token in normalized_body or token in normalized_title for token in ("업그레이드확인", "버전처리", "안내", "notice")):
+            self._set_foreground_window(hwnd)
+            self._click_button(int(button["hwnd"]))
+            return "dismissed_notice"
+        if any(token in normalized_body or token in normalized_title for token in ("실패", "오류", "error")):
+            self._set_foreground_window(hwnd)
+            self._click_button(int(button["hwnd"]))
+            return "dismissed_error"
+        return None
+
+    def _handle_login_popups(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {"fatal_error": None, "dismissed": []}
+        if not _WIN32_GUI_AVAILABLE:
+            return payload
+        for hwnd in _enum_top_windows():
+            title = _safe_window_text(hwnd)
+            if not title:
+                continue
+            normalized_title = _normalize_window_text(title)
+            if "openapilogin" in normalized_title:
+                continue
+            if _safe_class_name(hwnd) != "#32770":
+                continue
+            controls = _dialog_controls(hwnd)
+            result = self._close_popup_if_matches(hwnd, title, controls)
+            if result == "fatal_login_popup":
+                payload["fatal_error"] = title or "fatal_login_popup"
+                break
+            if result:
+                payload["dismissed"].append({"title": title, "result": result})
+        return payload
+
+    def automate_login_window(
+        self,
+        *,
+        user_id: str,
+        user_password: str,
+        cert_password: str = "",
+        prefer_real_server: bool = True,
+        timeout_sec: float = 45.0,
+        retry_interval_sec: float = 1.5,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "attempted": False,
+            "success": False,
+            "window_found": False,
+            "credentials_filled": False,
+            "login_clicked": False,
+            "prefer_real_server": bool(prefer_real_server),
+            "simulation_checkbox_found": False,
+            "simulation_checkbox_checked_before": None,
+            "simulation_checkbox_changed": False,
+            "fatal_error": None,
+            "dismissed_dialogs": [],
+            "error": None,
+            "top_candidates": [],
+        }
+        normalized_user_id = str(user_id or "").strip()
+        normalized_user_password = str(user_password or "").strip()
+        normalized_cert_password = str(cert_password or "").strip()
+        if not _WIN32_GUI_AVAILABLE:
+            payload["error"] = f"pywin32 is unavailable: {_WIN32_GUI_IMPORT_ERROR}"
+            return payload
+        if not normalized_user_id or not normalized_user_password:
+            payload["error"] = "Kiwoom login credentials are missing."
+            return payload
+        payload["attempted"] = True
+        deadline = time.time() + max(5.0, float(timeout_sec or 0.0))
+        last_clicked_at = 0.0
+        last_probe_logged_at = 0.0
+        while time.time() < deadline:
+            self._process_qt_events()
+            if self.is_connected():
+                payload["success"] = True
+                return payload
+            popup_result = self._handle_login_popups()
+            if popup_result.get("dismissed"):
+                payload["dismissed_dialogs"].extend(list(popup_result.get("dismissed") or []))
+            if popup_result.get("fatal_error"):
+                payload["fatal_error"] = str(popup_result["fatal_error"])
+                payload["error"] = "Fatal Kiwoom login popup detected."
+                return payload
+
+            hwnd, controls, top_candidates = _find_best_login_dialog()
+            payload["top_candidates"] = [
+                {
+                    "title": item.get("title"),
+                    "class_name": item.get("class_name"),
+                    "score": item.get("score"),
+                }
+                for item in top_candidates
+            ]
+            if hwnd is None:
+                now_ts = time.time()
+                if now_ts - last_probe_logged_at >= 5.0:
+                    append_jsonl_debug(
+                        "kiwoom_client",
+                        "login_window_probe",
+                        {
+                            "top_candidates": payload["top_candidates"],
+                            "windows": _top_window_snapshots(),
+                        },
+                    )
+                    last_probe_logged_at = now_ts
+                time.sleep(0.25)
+                continue
+
+            payload["window_found"] = True
+            self._set_foreground_window(hwnd)
+            edit_id = _get_dlg_item(hwnd, 0x3E8)
+            edit_password = _get_dlg_item(hwnd, 0x3E9)
+            edit_cert = _get_dlg_item(hwnd, 0x3EA)
+            cert_toggle = _get_dlg_item(hwnd, 0x3ED)
+            button_login = _get_dlg_item(hwnd, 0x1)
+
+            if not edit_id or not edit_password or not button_login:
+                payload["error"] = "Open API Login controls were not found."
+                time.sleep(0.5)
+                continue
+
+            simulation_checkbox = next(
+                (
+                    item
+                    for item in controls
+                    if str(item.get("class_name") or "").lower() == "button"
+                    and any(
+                        token in _normalize_window_text(item.get("text"))
+                        for token in ("모의", "mock", "simulation", "simulated")
+                    )
+                ),
+                None,
+            )
+            if simulation_checkbox is not None:
+                payload["simulation_checkbox_found"] = True
+                with contextlib.suppress(Exception):
+                    checkbox_hwnd = int(simulation_checkbox["hwnd"])
+                    check_state = int(_win32gui.SendMessage(checkbox_hwnd, _win32con.BM_GETCHECK, 0, 0))
+                    payload["simulation_checkbox_checked_before"] = check_state == _win32con.BST_CHECKED
+                    should_be_checked = not bool(prefer_real_server)
+                    if (check_state == _win32con.BST_CHECKED) != should_be_checked:
+                        self._click_button(checkbox_hwnd)
+                        payload["simulation_checkbox_changed"] = True
+                        time.sleep(0.2)
+
+            if cert_toggle:
+                with contextlib.suppress(Exception):
+                    cert_enabled = bool(_win32gui.IsWindowEnabled(edit_cert))
+                    if normalized_cert_password and not cert_enabled:
+                        self._click_button(cert_toggle)
+                        time.sleep(0.2)
+                    elif (not normalized_cert_password) and cert_enabled:
+                        self._click_button(cert_toggle)
+                        time.sleep(0.2)
+
+            self._set_edit_text(edit_id, normalized_user_id)
+            self._set_edit_text(edit_password, normalized_user_password)
+            if normalized_cert_password and edit_cert:
+                self._set_edit_text(edit_cert, normalized_cert_password)
+            payload["credentials_filled"] = True
+
+            now_ts = time.time()
+            if now_ts - last_clicked_at >= max(0.8, float(retry_interval_sec or 0.0)):
+                self._click_button(button_login)
+                payload["login_clicked"] = True
+                last_clicked_at = now_ts
+            time.sleep(0.5)
+
+        payload["error"] = "Login automation timed out."
+        return payload
+
+    def automate_account_password_window(
+        self,
+        *,
+        password: str,
+        account_hint: str = "",
+        enable_auto: bool = True,
+        timeout_sec: float = 12.0,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "attempted": False,
+            "success": False,
+            "window_found": False,
+            "password_entered": False,
+            "account_selected": False,
+            "register_clicked": False,
+            "auto_requested": bool(enable_auto),
+            "auto_checked": False,
+            "dismissed_dialogs": [],
+            "error": None,
+            "screenshots": [],
+        }
+        normalized_password = str(password or "").strip()
+        normalized_hint = str(account_hint or "").strip()
+        if self._backend != "real":
+            payload["error"] = "Kiwoom real backend is not available."
+            return payload
+        if not _WIN32_GUI_AVAILABLE:
+            payload["error"] = f"pywin32 is unavailable: {_WIN32_GUI_IMPORT_ERROR}"
+            return payload
+        if len(normalized_password) != 4 or not normalized_password.isdigit():
+            payload["error"] = "Account password must be exactly 4 digits."
+            return payload
+
+        payload["attempted"] = True
+        deadline = time.time() + max(1.0, float(timeout_sec or 0.0))
+        hwnd: int | None = None
+        controls: list[dict[str, Any]] = []
+        top_candidates: list[dict[str, Any]] = []
+        last_screenshot_at = 0.0
+        while time.time() < deadline:
+            hwnd, controls, top_candidates = _find_best_account_dialog()
+            if hwnd is not None:
+                payload["window_found"] = True
+                break
+            now_ts = time.time()
+            if now_ts - last_screenshot_at >= 2.0:
+                _attach_debug_screenshot(payload, "account_wait")
+                last_screenshot_at = now_ts
+            time.sleep(0.25)
+        if hwnd is None:
+            payload["error"] = "Account password window was not found."
+            payload["top_candidates"] = top_candidates
+            _attach_debug_screenshot(payload, "account_missing")
+            append_jsonl_debug("kiwoom_client", "account_window_automation_missing", payload)
+            return payload
+
+        self._set_foreground_window(hwnd)
+        _attach_debug_screenshot(payload, "account_window_found", hwnd=hwnd)
+        payload["window_title"] = _safe_window_text(hwnd)
+        payload["window_class_name"] = _safe_class_name(hwnd)
+        payload["top_candidates"] = [
+            {
+                "title": item.get("title"),
+                "class_name": item.get("class_name"),
+                "score": item.get("score"),
+            }
+            for item in top_candidates
+        ]
+        payload["controls"] = [
+            {
+                "control_id": item.get("control_id"),
+                "class_name": item.get("class_name"),
+                "text": item.get("text"),
+                "enabled": item.get("enabled"),
+                "visible": item.get("visible"),
+            }
+            for item in controls[:30]
+        ]
+
+        combo_boxes = [
+            item for item in controls
+            if str(item.get("class_name") or "").lower() == "combobox" and item.get("enabled")
+        ]
+        combo_counts: list[int] = []
+        for combo in combo_boxes:
+            combo_count = self._combobox_item_count(int(combo["hwnd"]))
+            combo_counts.append(combo_count)
+            payload["account_combo_counts"] = combo_counts
+            if combo_count <= 0:
+                continue
+            if self._select_combobox_text(int(combo["hwnd"]), normalized_hint):
+                payload["account_selected"] = True
+                payload["account_selector_id"] = combo.get("control_id")
+                time.sleep(0.2)
+                break
+        if not combo_boxes or not any(count > 0 for count in combo_counts):
+            payload["error"] = (
+                "Account password window has no account choices. Close it and retry live-server login; "
+                "Kiwoom has not loaded the account list into this dialog yet."
+            )
+            payload["window_closed"] = self._close_dialog_by_button(hwnd, controls)
+            _attach_debug_screenshot(payload, "account_empty_combo", hwnd=hwnd)
+            append_jsonl_debug("kiwoom_client", "account_window_empty_accounts", payload)
+            return payload
+        if normalized_hint and not payload["account_selected"]:
+            payload["error"] = "Configured account was not found in the account password window."
+            payload["window_closed"] = self._close_dialog_by_button(hwnd, controls)
+            _attach_debug_screenshot(payload, "account_hint_missing", hwnd=hwnd)
+            append_jsonl_debug("kiwoom_client", "account_window_hint_missing", payload)
+            return payload
+
+        edits = [
+            item for item in controls
+            if str(item.get("class_name") or "").lower() == "edit" and item.get("enabled")
+        ]
+        if not edits:
+            payload["error"] = "No editable password field was found in the account window."
+            _attach_debug_screenshot(payload, "account_no_edit", hwnd=hwnd)
+            append_jsonl_debug("kiwoom_client", "account_window_automation_failed", payload)
+            return payload
+        target_edit = edits[0]
+        self._set_edit_text(int(target_edit["hwnd"]), normalized_password)
+        payload["password_entered"] = True
+        payload["password_field_id"] = target_edit.get("control_id")
+        time.sleep(0.2)
+        _attach_debug_screenshot(payload, "account_password_filled", hwnd=hwnd)
+
+        buttons = [
+            item for item in controls
+            if str(item.get("class_name") or "").lower() == "button" and item.get("enabled")
+        ]
+        register_button: dict[str, Any] | None = None
+        auto_button: dict[str, Any] | None = None
+        for button in buttons:
+            normalized_text = _normalize_window_text(button.get("text"))
+            if "auto" in normalized_text:
+                auto_button = button
+                continue
+            if any(keyword in normalized_text for keyword in ("닫기", "취소", "cancel", "close")):
+                continue
+            if (
+                ("전체" in str(button.get("text") or "") or "all" in normalized_text)
+                and any(token in normalized_text for token in ("등록", "save"))
+            ):
+                if register_button is None or not payload["account_selected"]:
+                    register_button = button
+                    if not payload["account_selected"]:
+                        break
+            elif any(token in normalized_text for token in ("등록", "save")) and register_button is None:
+                register_button = button
+        if register_button is None:
+            payload["error"] = "No registration button was found in the account window."
+            _attach_debug_screenshot(payload, "account_no_register", hwnd=hwnd)
+            append_jsonl_debug("kiwoom_client", "account_window_automation_failed", payload)
+            return payload
+
+        payload["register_button_text"] = register_button.get("text")
+        payload["register_button_id"] = register_button.get("control_id")
+        self._click_button(int(register_button["hwnd"]))
+        payload["register_clicked"] = True
+        time.sleep(0.4)
+        _attach_debug_screenshot(payload, "account_register_clicked", hwnd=hwnd)
+        payload["dismissed_dialogs"] = self._dismiss_modal_confirmations(exclude_hwnd=hwnd, timeout_sec=2.5)
+
+        if enable_auto and auto_button is not None:
+            with contextlib.suppress(Exception):
+                check_state = int(_win32gui.SendMessage(int(auto_button["hwnd"]), _win32con.BM_GETCHECK, 0, 0))
+                payload["auto_checked_before"] = check_state
+                if check_state != _win32con.BST_CHECKED:
+                    self._click_button(int(auto_button["hwnd"]))
+                    time.sleep(0.2)
+                    payload["dismissed_dialogs"].extend(
+                        self._dismiss_modal_confirmations(exclude_hwnd=hwnd, timeout_sec=1.5)
+                    )
+                    _attach_debug_screenshot(payload, "account_auto_toggled", hwnd=hwnd)
+                final_state = int(_win32gui.SendMessage(int(auto_button["hwnd"]), _win32con.BM_GETCHECK, 0, 0))
+                payload["auto_checked"] = final_state == _win32con.BST_CHECKED
+                payload["auto_control_id"] = auto_button.get("control_id")
+
+        payload["success"] = bool(payload["password_entered"] and payload["register_clicked"] and (payload["auto_checked"] or not enable_auto))
+        if not payload["success"] and payload["error"] is None:
+            payload["error"] = "Account password window automation did not complete all steps."
+        append_jsonl_debug(
+            "kiwoom_client",
+            "account_window_automation_done" if payload["success"] else "account_window_automation_failed",
+            payload,
+        )
+        return payload
+
     def submit_stock_order(
         self,
         *,
@@ -474,31 +1328,154 @@ class KiwoomClient:
 
     def login(self, timeout_sec: float = 60.0) -> None:
         append_jsonl_debug("kiwoom_client", "login_start", self.backend_status())
-        try:
-            ret = self._api().CommConnect(block=True)
-        except KeyboardInterrupt:
-            # pykiwoom의 pythoncom.PumpWaitingMessages() 루프가
-            # PyQt5 이벤트 루프와 충돌할 때 KeyboardInterrupt를 發생시킨다.
-            # OnEventConnect 콜백은 이미 수신된 상태이므로 폴링으로 확인한다.
-            ret = 0
         deadline = time.time() + timeout_sec
         last_state = None
+        last_ret = None
+        attempt = 0
+        credentials = self._load_login_credentials()
+        auto_login_enabled = (
+            _env_flag_enabled("KIWOOM_ENABLE_OPENAPI_LOGIN_AUTOMATION")
+            and bool(credentials.get("user_id") and credentials.get("user_password"))
+        )
+        prefer_real_server = str(credentials.get("server_mode") or "real").lower() != "simulation"
+        last_automation_payload: dict[str, Any] | None = None
+        fatal_automation_error: str | None = None
+
         while time.time() < deadline:
+            attempt += 1
             try:
-                state = self._api().GetConnectState()
-                last_state = state
-                if state == 1:
-                    append_jsonl_debug("kiwoom_client", "login_ok", {"ret": ret, **self.backend_status()})
-                    return
-            except Exception:
-                pass
-            time.sleep(0.2)
+                ret = self._api().CommConnect(block=False)
+                last_ret = ret
+                append_jsonl_debug(
+                    "kiwoom_client",
+                    "login_request_sent",
+                    {
+                        "attempt": attempt,
+                        "ret": ret,
+                        "auto_login_enabled": auto_login_enabled,
+                        "prefer_real_server": prefer_real_server,
+                    },
+                )
+            except KeyboardInterrupt:
+                ret = 0
+                last_ret = ret
+            if auto_login_enabled:
+                automation_timeout = max(8.0, min(45.0, deadline - time.time()))
+                result = self.automate_login_window(
+                    user_id=str(credentials.get("user_id") or ""),
+                    user_password=str(credentials.get("user_password") or ""),
+                    cert_password=str(credentials.get("cert_password") or ""),
+                    prefer_real_server=prefer_real_server,
+                    timeout_sec=automation_timeout,
+                    retry_interval_sec=min(3.0, 1.0 + (attempt * 0.3)),
+                )
+                last_automation_payload = result
+                append_jsonl_debug(
+                    "kiwoom_client",
+                    "login_automation_result",
+                    {
+                        "attempt": attempt,
+                        "success": bool(result.get("success")),
+                        "window_found": bool(result.get("window_found")),
+                        "fatal_error": result.get("fatal_error"),
+                        "error": result.get("error"),
+                        "simulation_checkbox_found": bool(result.get("simulation_checkbox_found")),
+                        "simulation_checkbox_changed": bool(result.get("simulation_checkbox_changed")),
+                        "top_candidates": result.get("top_candidates"),
+                    },
+                )
+                if result.get("fatal_error"):
+                    fatal_automation_error = str(result.get("fatal_error"))
+            else:
+                wait_deadline = min(deadline, time.time() + 20.0)
+                while time.time() < wait_deadline:
+                    self._process_qt_events()
+                    popup_result = self._handle_login_popups()
+                    if popup_result.get("fatal_error"):
+                        fatal_automation_error = str(popup_result.get("fatal_error"))
+                        break
+                    with contextlib.suppress(Exception):
+                        state = self._api().GetConnectState()
+                        last_state = state
+                        if state == 1:
+                            if prefer_real_server and self.is_simulation_server():
+                                fatal_automation_error = (
+                                    "Kiwoom login connected to the simulation server; live server login is required."
+                                )
+                                append_jsonl_debug(
+                                    "kiwoom_client",
+                                    "login_simulation_blocked",
+                                    {"ret": ret, "attempt": attempt, **self.backend_status()},
+                                )
+                                break
+                            append_jsonl_debug(
+                                "kiwoom_client",
+                                "login_ok",
+                                {"ret": ret, "attempt": attempt, **self.backend_status()},
+                            )
+                            return
+                    time.sleep(0.2)
+
+            settle_deadline = min(deadline, time.time() + 8.0)
+            while time.time() < settle_deadline:
+                self._process_qt_events()
+                try:
+                    state = self._api().GetConnectState()
+                    last_state = state
+                    if state == 1:
+                        if prefer_real_server and self.is_simulation_server():
+                            fatal_automation_error = (
+                                "Kiwoom login connected to the simulation server; live server login is required."
+                            )
+                            append_jsonl_debug(
+                                "kiwoom_client",
+                                "login_simulation_blocked",
+                                {"ret": ret, "attempt": attempt, **self.backend_status()},
+                            )
+                            break
+                        append_jsonl_debug(
+                            "kiwoom_client",
+                            "login_ok",
+                            {"ret": ret, "attempt": attempt, **self.backend_status()},
+                        )
+                        return
+                except Exception:
+                    pass
+                time.sleep(0.2)
+
+            if fatal_automation_error:
+                break
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                break
+            backoff = min(5.0, 1.0 + attempt)
+            append_jsonl_debug(
+                "kiwoom_client",
+                "login_retry_wait",
+                {
+                    "attempt": attempt,
+                    "backoff_sec": round(backoff, 2),
+                    "remaining_sec": round(remaining, 2),
+                    "auto_login_enabled": auto_login_enabled,
+                },
+            )
+            time.sleep(min(backoff, remaining))
         append_jsonl_debug(
             "kiwoom_client",
             "login_timeout",
-            {"ret": ret, "last_state": last_state, **self.backend_status()},
+            {
+                "ret": last_ret,
+                "last_state": last_state,
+                "attempts": attempt,
+                "auto_login_enabled": auto_login_enabled,
+                "fatal_automation_error": fatal_automation_error,
+                "last_automation_error": (last_automation_payload or {}).get("error") if isinstance(last_automation_payload, dict) else None,
+                **self.backend_status(),
+            },
         )
-        raise RuntimeError(f"Login timeout. GetConnectState={last_state}, CommConnect_ret={ret}")
+        if fatal_automation_error:
+            raise RuntimeError(f"Kiwoom login stopped: {fatal_automation_error}")
+        raise RuntimeError(f"Login timeout. GetConnectState={last_state}, CommConnect_ret={last_ret}")
 
     def request_login(self) -> None:
         append_jsonl_debug("kiwoom_client", "login_request_start", self.backend_status())

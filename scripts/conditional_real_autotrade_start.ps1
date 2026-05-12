@@ -1,7 +1,8 @@
 $ErrorActionPreference = "Stop"
 
 $root = "http://127.0.0.1:8000"
-$logPath = "C:\DeVelop\KIWOM\tmp\conditional_real_autotrade_start_2026-05-08.log"
+$pausePath = "C:\DeVelop\KIWOM\tmp\auto_prepare.paused"
+$logPath = "C:\DeVelop\KIWOM\tmp\conditional_real_autotrade_start_{0}.log" -f (Get-Date -Format "yyyy-MM-dd")
 New-Item -ItemType Directory -Force -Path (Split-Path $logPath) | Out-Null
 
 function Write-Log($message) {
@@ -20,6 +21,10 @@ function Post-Json($url, $body) {
 
 try {
     Write-Log "conditional real start begin"
+    if (Test-Path -LiteralPath $pausePath) {
+        throw "Real autotrade start is paused by tmp\auto_prepare.paused."
+    }
+
     $health = Get-Json "$root/health"
     if (-not $health.ok) {
         throw "Health check failed."
@@ -46,6 +51,9 @@ try {
 
     $stateBefore = (Get-Json "$root/api/autotrade/state").data
     Write-Log ("state before engine={0} mode={1} start_available={2} buy_gate_reason={3}" -f $stateBefore.engine_state, $stateBefore.mode, $stateBefore.start_available, $stateBefore.buy_gate_reason)
+    if (-not $stateBefore.start_available) {
+        throw ("Autotrade start is not available: {0}" -f $stateBefore.start_reason)
+    }
 
     if ($stateBefore.mode -ne "real") {
         $modeResp = Post-Json "$root/api/autotrade/mode" @{ mode = "real" }

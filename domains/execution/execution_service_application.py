@@ -224,6 +224,11 @@ class ExecutionService:
             return {"ok": False, "reason": "Price is too close to the first target."}
 
         daily_pnl = self.order_store.realized_pnl_today()
+        capital_profile = self.risk_service.build_capital_profile(
+            account_equity=float(account_equity or available_cash),
+            available_cash=float(available_cash),
+            current_price=float(current_price),
+        )
         preflight = self.risk_service.build_buy_preflight(
             daily_realized_pnl=daily_pnl,
             current_group_count=current_group_count,
@@ -262,11 +267,14 @@ class ExecutionService:
             atr_pct=getattr(candidate, "atr", None),
             risk_reward_1=getattr(candidate, "risk_reward_1", None),
             same_group_penalty=(current_group_count > 0),
-            max_account_risk_pct=float(self.risk_service.config.per_trade_risk_pct),
+            max_account_risk_pct=float(capital_profile.per_trade_risk_pct),
+            cash_reserve_pct=float(capital_profile.cash_reserve_pct),
             min_stop_width_pct=float(self.risk_service.config.min_stop_width_pct),
             strategy_multiplier=self._strategy_multiplier(str(getattr(candidate, "trade_setup", "") or "")),
             volume_heat_penalty=self._volume_heat_penalty(getattr(candidate, "vol_ratio", None)),
             drawdown_penalty=self._drawdown_penalty(daily_pnl),
+            position_pct_multiplier=float(capital_profile.position_pct_multiplier),
+            allocation_cap=float(capital_profile.position_pct_cap),
         )
         qty = int(order_plan["qty"])
         if qty <= 0:

@@ -38,9 +38,61 @@ class RiskConfig:
     buy_end_minute: int = 0
 
 
+@dataclass(frozen=True)
+class CapitalProfile:
+    name: str
+    capital_base: float
+    daily_loss_limit: float
+    max_group_positions: int
+    max_open_positions: int
+    max_daily_new_positions: int
+    per_trade_risk_pct: float
+    cash_reserve_pct: float
+    position_pct_multiplier: float
+    position_pct_cap: float
+
+
 class RiskService:
     def __init__(self, config: RiskConfig | None = None) -> None:
         self.config = config or RiskConfig()
+
+    def build_capital_profile(
+        self,
+        *,
+        account_equity: float | None = None,
+        available_cash: float | None = None,
+        current_price: float | None = None,
+    ) -> CapitalProfile:
+        capital_base = max(
+            float(account_equity or 0.0),
+            float(available_cash or 0.0),
+            float(current_price or 0.0),
+        )
+        if capital_base <= 12_000_000:
+            return CapitalProfile(
+                name="small_seed_10m",
+                capital_base=capital_base,
+                daily_loss_limit=min(float(self.config.daily_loss_limit), max(80_000.0, capital_base * 0.012)),
+                max_group_positions=min(int(self.config.max_group_positions), 1),
+                max_open_positions=min(int(self.config.max_open_positions), 3),
+                max_daily_new_positions=min(int(self.config.max_daily_new_positions), 2),
+                per_trade_risk_pct=min(float(self.config.per_trade_risk_pct), 0.004),
+                cash_reserve_pct=0.10,
+                position_pct_multiplier=0.78,
+                position_pct_cap=0.12,
+            )
+        return CapitalProfile(
+            name="default",
+            capital_base=capital_base,
+            daily_loss_limit=float(self.config.daily_loss_limit),
+            max_group_positions=int(self.config.max_group_positions),
+            max_open_positions=int(self.config.max_open_positions),
+            max_daily_new_positions=int(self.config.max_daily_new_positions),
+            per_trade_risk_pct=float(self.config.per_trade_risk_pct),
+            cash_reserve_pct=0.02,
+            position_pct_multiplier=1.0,
+            position_pct_cap=0.30,
+        )
 
     def buy_window_status(self, *, now: datetime | None = None) -> tuple[bool, str | None]:
         current = now or datetime.now(_KST)
@@ -52,8 +104,9 @@ class RiskService:
             end_minute=self.config.buy_end_minute,
         )
 
-    def compute_risk_budget(self, *, account_equity: float) -> float:
-        return max(0.0, float(account_equity) * float(self.config.per_trade_risk_pct))
+    def compute_risk_budget(self, *, account_equity: float, per_trade_risk_pct: float | None = None) -> float:
+        risk_pct = float(self.config.per_trade_risk_pct if per_trade_risk_pct is None else per_trade_risk_pct)
+        return max(0.0, float(account_equity) * risk_pct)
 
     def validate_open(
         self,
@@ -65,16 +118,18 @@ class RiskService:
         today_symbol_buy_count: int = 0,
         max_buys_per_symbol_per_day: int = 1,
         consecutive_stop_losses: int = 0,
+        profile: CapitalProfile | None = None,
     ) -> tuple[bool, str | None]:
+        effective_profile = profile or self.build_capital_profile()
         ok, reason = can_open_new_position(
             daily_realized_pnl=daily_realized_pnl,
-            daily_loss_limit=self.config.daily_loss_limit,
+            daily_loss_limit=effective_profile.daily_loss_limit,
         )
         if not ok:
             return False, reason
         blocked, reason = daily_buy_limit_blocked(
             today_buy_count_total=today_buy_count_total,
-            max_daily_new_positions=self.config.max_daily_new_positions,
+            max_daily_new_positions=effective_profile.max_daily_new_positions,
         )
         if blocked:
             return False, reason
@@ -86,7 +141,7 @@ class RiskService:
             return False, reason
         blocked, reason = total_positions_blocked(
             current_open_positions=current_open_positions,
-            max_open_positions=self.config.max_open_positions,
+            max_open_positions=effective_profile.max_open_positions,
         )
         if blocked:
             return False, reason
@@ -98,7 +153,7 @@ class RiskService:
             return False, reason
         blocked, reason = group_exposure_blocked(
             current_group_count=current_group_count,
-            max_group_positions=self.config.max_group_positions,
+            max_group_positions=effective_profile.max_group_positions,
         )
         if blocked:
             return False, reason
@@ -126,6 +181,11 @@ class RiskService:
         has_pending_buy: bool,
         now: datetime | None = None,
     ) -> dict[str, Any]:
+        profile = self.build_capital_profile(
+            account_equity=account_equity,
+            available_cash=available_cash,
+            current_price=current_price,
+        )
         blockers: list[str] = []
         ok, reason = self.validate_open(
             daily_realized_pnl=daily_realized_pnl,
@@ -135,6 +195,7 @@ class RiskService:
             today_symbol_buy_count=today_symbol_buy_count,
             max_buys_per_symbol_per_day=max_buys_per_symbol_per_day,
             consecutive_stop_losses=consecutive_stop_losses,
+            profile=profile,
         )
         if not ok and reason:
             blockers.append(reason)
@@ -194,8 +255,21 @@ class RiskService:
                         float(account_equity or 0.0),
                         float(available_cash or 0.0),
                         float(current_price or 0.0),
-                    )
+                    ),
+                    per_trade_risk_pct=profile.per_trade_risk_pct,
                 ),
                 4,
             ),
+            "capital_profile": {
+                "name": profile.name,
+                "capital_base": round(profile.capital_base, 4),
+                "daily_loss_limit": round(profile.daily_loss_limit, 4),
+                "max_group_positions": int(profile.max_group_positions),
+                "max_open_positions": int(profile.max_open_positions),
+                "max_daily_new_positions": int(profile.max_daily_new_positions),
+                "per_trade_risk_pct": round(profile.per_trade_risk_pct, 6),
+                "cash_reserve_pct": round(profile.cash_reserve_pct, 4),
+                "position_pct_multiplier": round(profile.position_pct_multiplier, 4),
+                "position_pct_cap": round(profile.position_pct_cap, 4),
+            },
         }

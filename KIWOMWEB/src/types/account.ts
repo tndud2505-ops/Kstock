@@ -2,6 +2,7 @@ export type AccountAuthStatus =
   | "disconnected"
   | "needs_password"
   | "connected"
+  | "simulation"
   | "ready"
   | "error";
 

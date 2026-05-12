@@ -24,6 +24,7 @@ import json
 import math
 import pickle
 import importlib.util
+import subprocess
 import sys
 import threading
 from datetime import datetime, timezone, timedelta
@@ -78,6 +79,12 @@ _KST = timezone(timedelta(hours=9))
 _WATCHLIST_PATH = Path("cache/watchlist.json")
 _EVENT_CACHE_PATH = Path("cache/event_cache.json")
 _UNIVERSE_CACHE_PATH = Path("cache/universe_today.json")
+_DAILY_CACHE_DIR = Path("cache/daily")
+_REFRESH_DAILY_SCRIPT = _ROOT / "scripts" / "refresh_daily_cache.py"
+_VENV_PYTHON = _ROOT / ".venv" / "Scripts" / "python.exe"
+_UNIVERSE_STALE_GRACE_MINUTES = 15
+_UNIVERSE_STALE_GUARD_START_MINUTES = 8 * 60 + 30
+_UNIVERSE_STALE_GUARD_END_MINUTES = 15 * 60 + 30
 _PWA_DIST_ROOT = _ROOT / "KIWOMWEB" / "dist"
 _MA_STATE_OPTIONS = [
     {"value": "", "label": "전체"},
@@ -509,12 +516,22 @@ def _to_iso_from_timestamp(timestamp: float | None) -> str | None:
     return datetime.fromtimestamp(timestamp, _KST).isoformat(timespec="seconds")
 
 
+def _market_stale_guard_active(now: datetime | None = None) -> bool:
+    current = now or datetime.now(_KST)
+    if current.weekday() >= 5:
+        return False
+    minutes = current.hour * 60 + current.minute
+    return _UNIVERSE_STALE_GUARD_START_MINUTES <= minutes <= _UNIVERSE_STALE_GUARD_END_MINUTES
+
+
 def _read_universe_cache_summary() -> dict[str, Any]:
     universe_total = 0
     universe_updated_at = None
+    universe_updated_ts = None
 
     if _UNIVERSE_CACHE_PATH.is_file():
-        universe_updated_at = _to_iso_from_timestamp(_UNIVERSE_CACHE_PATH.stat().st_mtime)
+        universe_updated_ts = _UNIVERSE_CACHE_PATH.stat().st_mtime
+        universe_updated_at = _to_iso_from_timestamp(universe_updated_ts)
         try:
             with _UNIVERSE_CACHE_PATH.open("r", encoding="utf-8-sig") as handle:
                 payload = json.load(handle)
@@ -525,17 +542,29 @@ def _read_universe_cache_summary() -> dict[str, Any]:
         except (OSError, json.JSONDecodeError, TypeError, ValueError):
             universe_total = 0
 
-    snapshot_updated_at = _to_iso_from_timestamp(DEFAULT_SNAPSHOT_PATH.stat().st_mtime) if DEFAULT_SNAPSHOT_PATH.is_file() else None
+    snapshot_updated_ts = DEFAULT_SNAPSHOT_PATH.stat().st_mtime if DEFAULT_SNAPSHOT_PATH.is_file() else None
+    snapshot_updated_at = _to_iso_from_timestamp(snapshot_updated_ts)
+    now = datetime.now(_KST)
+    stale_delta_minutes = None
+    same_trade_day = False
+    if universe_updated_ts is not None and snapshot_updated_ts is not None:
+        universe_dt = datetime.fromtimestamp(universe_updated_ts, _KST)
+        snapshot_dt = datetime.fromtimestamp(snapshot_updated_ts, _KST)
+        stale_delta_minutes = round((universe_updated_ts - snapshot_updated_ts) / 60.0, 3)
+        same_trade_day = universe_dt.date() == snapshot_dt.date() == now.date()
     snapshot_is_stale = bool(
-        universe_updated_at
-        and snapshot_updated_at
-        and universe_updated_at > snapshot_updated_at
+        _market_stale_guard_active(now)
+        and same_trade_day
+        and stale_delta_minutes is not None
+        and stale_delta_minutes > float(_UNIVERSE_STALE_GRACE_MINUTES)
     )
     return {
         "universe_total": universe_total,
         "universe_updated_at": universe_updated_at,
         "snapshot_updated_at": snapshot_updated_at,
         "snapshot_is_stale": snapshot_is_stale,
+        "snapshot_stale_delta_minutes": stale_delta_minutes,
+        "snapshot_stale_guard_active": _market_stale_guard_active(now),
     }
 
 
@@ -629,7 +658,7 @@ def _require_snapshot():
 
 
 def _load_daily_cache_df(code: str) -> pd.DataFrame:
-    cache_path = Path("cache/daily") / f"{code}.pkl"
+    cache_path = _DAILY_CACHE_DIR / f"{code}.pkl"
     if not cache_path.is_file():
         return pd.DataFrame()
     try:
@@ -638,6 +667,48 @@ def _load_daily_cache_df(code: str) -> pd.DataFrame:
     except Exception:
         return pd.DataFrame()
     return _normalize_daily_df(raw)
+
+
+def _looks_like_stub_daily_cache(cache_path: Path, df: pd.DataFrame) -> bool:
+    if len(df) == 0:
+        return False
+    required = {"date", "open", "high", "low", "close", "volume"}
+    if not required.issubset(set(map(str, df.columns))):
+        return False
+    try:
+        return cache_path.stat().st_size == 10022 and len(df) == 180
+    except Exception:
+        return False
+
+
+def _refresh_live_daily_cache(code: str) -> bool:
+    if not _REFRESH_DAILY_SCRIPT.is_file() or not _VENV_PYTHON.is_file():
+        return False
+    end_date = datetime.now(_KST).strftime("%Y%m%d")
+    try:
+        result = subprocess.run(
+            [str(_VENV_PYTHON), str(_REFRESH_DAILY_SCRIPT), "--code", code, "--end-date", end_date],
+            cwd=str(_ROOT),
+            capture_output=True,
+            text=True,
+            timeout=90,
+            check=False,
+        )
+    except Exception:
+        return False
+    return result.returncode == 0
+
+
+def _load_chart_daily_df(code: str) -> pd.DataFrame:
+    df = _load_daily_cache_df(code)
+    cache_path = _DAILY_CACHE_DIR / f"{code}.pkl"
+    if len(df) and not _looks_like_stub_daily_cache(cache_path, df):
+        return df
+    if _refresh_live_daily_cache(code):
+        refreshed = _load_daily_cache_df(code)
+        if len(refreshed) and not _looks_like_stub_daily_cache(cache_path, refreshed):
+            return refreshed
+    return pd.DataFrame()
 
 
 def _to_chart_candles(df: pd.DataFrame, period: int) -> list[dict[str, Any]]:
@@ -916,7 +987,12 @@ def get_stock(code: str):
     row = get_stock_detail(code.upper())
     if row is None:
         raise _err(404, "NOT_FOUND", "종목을 찾을 수 없습니다.")
-    return _ok(_row_to_dict(row))
+    payload = _row_to_dict(row)
+    if not payload.get("scanned_at"):
+        meta = load_snapshot_meta()
+        if isinstance(meta, dict):
+            payload["scanned_at"] = meta.get("scanned_at")
+    return _ok(payload)
 
 
 @app.get("/api/stocks/{code}/chart", summary="종목 차트 데이터 (스냅샷 기반 수치)")
@@ -935,11 +1011,11 @@ def get_stock_chart(
     row = get_stock_detail(code)
     if row is None:
         raise _err(404, "NOT_FOUND", "종목을 찾을 수 없습니다.")
-    df = _load_daily_cache_df(code)
+    df = _load_chart_daily_df(code)
     candles = _to_chart_candles(df, period)
 
     if not candles:
-        raise _err(404, "CHART_CACHE_MISSING", f"차트 캐시가 없습니다. cache/daily/{code}.pkl 파일을 확인하세요.")
+        raise _err(404, "CHART_CACHE_MISSING", f"실차트 캐시를 준비하지 못했습니다. cache/daily/{code}.pkl 또는 live refresh 상태를 확인하세요.")
 
     closes = pd.to_numeric(df["close"], errors="coerce")
     box_upper = _safe_number(closes.tail(40).max(), 2)
@@ -1152,6 +1228,8 @@ def meta_snapshot():
         "universe_updated_at": cache_summary["universe_updated_at"],
         "snapshot_updated_at": cache_summary["snapshot_updated_at"],
         "snapshot_is_stale": cache_summary["snapshot_is_stale"],
+        "snapshot_stale_delta_minutes": cache_summary["snapshot_stale_delta_minutes"],
+        "snapshot_stale_guard_active": cache_summary["snapshot_stale_guard_active"],
     })
 
 
@@ -1225,6 +1303,11 @@ def account_connect():
     return _ok(_get_web_shell_service().connect_account_api())
 
 
+@app.post("/api/account/prepare", summary="Prepare Kiwoom account session")
+def account_prepare():
+    return _ok(_get_web_shell_service().prepare_account_session())
+
+
 @app.get("/api/autotrade/state", summary="자동매매 상태 요약")
 @app.get("/api/autotrade/status", summary="자동매매 상태 요약")
 def autotrade_state():
@@ -1273,7 +1356,7 @@ def autotrade_candidates(
 
 @app.get("/api/autotrade/positions", summary="자동매매 보유 포지션 목록")
 def autotrade_positions():
-    rows = _get_web_shell_service().list_positions()
+    rows = _get_web_shell_service().list_positions(refresh_live=True)
     return _ok(rows, total=len(rows))
 
 

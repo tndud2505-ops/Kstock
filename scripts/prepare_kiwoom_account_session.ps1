@@ -1,0 +1,281 @@
+param(
+    [string]$RootUrl = "http://127.0.0.1:8000",
+    [string]$AccountHint = "",
+    [string]$Password = "",
+    [string]$UserId = "",
+    [string]$UserPassword = "",
+    [string]$CertPassword = "",
+    [int]$MaxAttempts = 120,
+    [int]$RetryDelaySec = 15,
+    [int]$ApiTimeoutSec = 240,
+    [switch]$PersistCredentials,
+    [switch]$RestartServer
+)
+
+$ErrorActionPreference = "Stop"
+
+$projectRoot = "C:\DeVelop\KIWOM"
+$logPath = Join-Path $projectRoot ("tmp\prepare_kiwoom_account_session_{0}.log" -f (Get-Date -Format "yyyy-MM-dd"))
+$pausePath = Join-Path $projectRoot "tmp\auto_prepare.paused"
+New-Item -ItemType Directory -Force -Path (Split-Path $logPath) | Out-Null
+
+function Write-Log($message) {
+    $line = "[{0}] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $message
+    Add-Content -LiteralPath $logPath -Value $line
+}
+
+if (Test-Path $pausePath) {
+    Write-Log ("prepare skipped because auto-prepare pause marker exists: {0}" -f $pausePath)
+    exit 0
+}
+
+function Invoke-JsonPost($url, $body) {
+    $json = $body | ConvertTo-Json -Compress
+    return Invoke-RestMethod -UseBasicParsing -Method Post -Uri $url -ContentType "application/json" -Body $json -TimeoutSec $ApiTimeoutSec
+}
+
+function Test-ContainsAnyText([string]$Text, [string[]]$Candidates) {
+    $normalized = [string]$Text
+    foreach ($candidate in $Candidates) {
+        if ([string]::IsNullOrWhiteSpace($candidate)) {
+            continue
+        }
+        if ($normalized.IndexOf($candidate, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
+            return $true
+        }
+    }
+    return $false
+}
+
+function Get-FirstNonEmpty([string[]]$Values) {
+    foreach ($value in $Values) {
+        if (-not [string]::IsNullOrWhiteSpace($value)) {
+            return [string]$value
+        }
+    }
+    return ""
+}
+
+function Load-UserCredentialEnvsIfMissing() {
+    if ([string]::IsNullOrWhiteSpace($script:UserId)) {
+        $script:UserId = Get-FirstNonEmpty @(
+            [Environment]::GetEnvironmentVariable("KIWOM_API_USER_ID", "User"),
+            [Environment]::GetEnvironmentVariable("KIWOM_API_USER_ID", "Machine")
+        )
+    }
+    if ([string]::IsNullOrWhiteSpace($script:UserPassword)) {
+        $script:UserPassword = Get-FirstNonEmpty @(
+            [Environment]::GetEnvironmentVariable("KIWOM_API_USER_PASSWORD", "User"),
+            [Environment]::GetEnvironmentVariable("KIWOM_API_USER_PASSWORD", "Machine")
+        )
+    }
+    if ([string]::IsNullOrWhiteSpace($script:CertPassword)) {
+        $script:CertPassword = Get-FirstNonEmpty @(
+            [Environment]::GetEnvironmentVariable("KIWOM_API_CERT_PASSWORD", "User"),
+            [Environment]::GetEnvironmentVariable("KIWOM_API_CERT_PASSWORD", "Machine"),
+            [Environment]::GetEnvironmentVariable("KIWOM_CERT_PASSWORD", "User"),
+            [Environment]::GetEnvironmentVariable("KIWOM_CERT_PASSWORD", "Machine")
+        )
+    }
+    if ([string]::IsNullOrWhiteSpace($script:AccountHint)) {
+        $script:AccountHint = Get-FirstNonEmpty @(
+            [Environment]::GetEnvironmentVariable("KIWOM_ACCOUNT_HINT", "User"),
+            [Environment]::GetEnvironmentVariable("KIWOM_ACCOUNT_HINT", "Machine")
+        )
+    }
+    if ([string]::IsNullOrWhiteSpace($script:Password)) {
+        $script:Password = Get-FirstNonEmpty @(
+            [Environment]::GetEnvironmentVariable("KIWOM_ACCOUNT_PW", "User"),
+            [Environment]::GetEnvironmentVariable("KIWOM_ACCOUNT_PW", "Machine")
+        )
+    }
+}
+
+function Set-ProcessCredentialEnvs() {
+    if (-not [string]::IsNullOrWhiteSpace($UserId)) {
+        $env:KIWOM_API_USER_ID = $UserId
+    }
+    if (-not [string]::IsNullOrWhiteSpace($UserPassword)) {
+        $env:KIWOM_API_USER_PASSWORD = $UserPassword
+    }
+    if (-not [string]::IsNullOrWhiteSpace($CertPassword)) {
+        $env:KIWOM_API_CERT_PASSWORD = $CertPassword
+    }
+    if (-not [string]::IsNullOrWhiteSpace($AccountHint)) {
+        $env:KIWOM_ACCOUNT_HINT = $AccountHint
+    }
+    if (-not [string]::IsNullOrWhiteSpace($Password)) {
+        $env:KIWOM_ACCOUNT_PW = $Password
+    }
+}
+
+function Save-UserCredentialEnvs() {
+    if (-not $PersistCredentials) {
+        return
+    }
+    if (-not [string]::IsNullOrWhiteSpace($UserId)) {
+        [Environment]::SetEnvironmentVariable("KIWOM_API_USER_ID", $UserId, "User")
+    }
+    if (-not [string]::IsNullOrWhiteSpace($UserPassword)) {
+        [Environment]::SetEnvironmentVariable("KIWOM_API_USER_PASSWORD", $UserPassword, "User")
+    }
+    if (-not [string]::IsNullOrWhiteSpace($CertPassword)) {
+        [Environment]::SetEnvironmentVariable("KIWOM_API_CERT_PASSWORD", $CertPassword, "User")
+    }
+    if (-not [string]::IsNullOrWhiteSpace($AccountHint)) {
+        [Environment]::SetEnvironmentVariable("KIWOM_ACCOUNT_HINT", $AccountHint, "User")
+    }
+    if (-not [string]::IsNullOrWhiteSpace($Password)) {
+        [Environment]::SetEnvironmentVariable("KIWOM_ACCOUNT_PW", $Password, "User")
+    }
+}
+
+function Stop-ApiServerIfRequested() {
+    if (-not $RestartServer) {
+        return
+    }
+    try {
+        $connections = Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction Stop
+        foreach ($conn in $connections) {
+            if ($conn.OwningProcess -gt 0) {
+                Stop-Process -Id $conn.OwningProcess -Force -ErrorAction SilentlyContinue
+                Write-Log ("stopped existing api server pid={0}" -f $conn.OwningProcess)
+            }
+        }
+        Start-Sleep -Seconds 2
+    } catch {
+        Write-Log ("api server restart skip: {0}" -f $_.Exception.Message)
+    }
+}
+
+function Wait-ForApiHealth($rootUrl, $timeoutSec = 30) {
+    $deadline = (Get-Date).AddSeconds($timeoutSec)
+    while ((Get-Date) -lt $deadline) {
+        try {
+            $health = Invoke-RestMethod -UseBasicParsing -Uri "$rootUrl/health" -TimeoutSec 5
+            if ($health.ok) {
+                return
+            }
+        } catch {
+        }
+        Start-Sleep -Seconds 2
+    }
+    throw "API server health check did not become ready in time."
+}
+
+function Acquire-PrepareMutex() {
+    $createdNew = $false
+    $mutex = New-Object System.Threading.Mutex($true, "Global\KIWOM_AUTO_PREPARE_MUTEX", [ref]$createdNew)
+    if (-not $createdNew) {
+        try {
+            if (-not $mutex.WaitOne(0)) {
+                throw "Another prepare session is already running."
+            }
+        } catch {
+            $mutex.Dispose()
+            throw
+        }
+    }
+    return $mutex
+}
+
+$prepareMutex = $null
+try {
+    $prepareMutex = Acquire-PrepareMutex
+    Write-Log "prepare account session begin"
+
+    Load-UserCredentialEnvsIfMissing
+    Set-ProcessCredentialEnvs
+    Save-UserCredentialEnvs
+    Stop-ApiServerIfRequested
+
+    Write-Log (
+        "credential availability login_id={0} login_pw={1} cert_pw={2} account_hint={3} account_pw={4}" -f
+        (-not [string]::IsNullOrWhiteSpace($UserId)),
+        (-not [string]::IsNullOrWhiteSpace($UserPassword)),
+        (-not [string]::IsNullOrWhiteSpace($CertPassword)),
+        (-not [string]::IsNullOrWhiteSpace($AccountHint)),
+        (-not [string]::IsNullOrWhiteSpace($Password))
+    )
+
+    & (Join-Path $projectRoot "scripts\ensure_api_server.ps1")
+    Wait-ForApiHealth -rootUrl $RootUrl
+
+    if (-not [string]::IsNullOrWhiteSpace($Password)) {
+        if ($Password -notmatch '^\d{4}$') {
+            throw "Password must be exactly 4 digits."
+        }
+        $credentialPayload = @{
+            account_hint = $AccountHint
+            password = $Password
+        }
+        $credentialResponse = Invoke-JsonPost "$RootUrl/api/account/runtime-credentials" $credentialPayload
+        Write-Log ("runtime credentials saved account_hint={0} auth_status={1}" -f $AccountHint, $credentialResponse.data.auth_status)
+    }
+
+    for ($attempt = 1; $attempt -le [Math]::Max(1, $MaxAttempts); $attempt++) {
+        $prepareResponse = Invoke-JsonPost "$RootUrl/api/account/prepare" @{}
+        $data = if ($prepareResponse.data) { $prepareResponse.data } else { $prepareResponse }
+        $automation = if ($data.account_window_automation) { $data.account_window_automation } else { $null }
+        $automationSuccess = if ($automation) { [bool]$automation.success } else { $false }
+        Write-Log (
+            "attempt={0} connected={1} server_mode={2} auth_status={3} account={4} automation_success={5} next_step={6}" -f
+            $attempt, $data.connected, $data.server_mode, $data.auth_status, $data.resolved_account_no, $automationSuccess, $data.next_step
+        )
+
+        if ($data.auth_status -eq "ready") {
+            Write-Log "prepare account session done"
+            exit 0
+        }
+
+        $nextStep = [string]$data.next_step
+        $authStatus = [string]$data.auth_status
+        $serverMode = [string]$data.server_mode
+        $connected = [bool]$data.connected
+
+        if (($serverMode -eq "simulation") -or ($authStatus -eq "simulation")) {
+            Write-Log "prepare account session blocked: Kiwoom is connected to the simulation server; live-server relogin is required."
+            exit 2
+        }
+
+        $fatalText = ""
+        if ($automation -and $automation.fatal_error) {
+            $fatalText = [string]$automation.fatal_error
+        } elseif ($data.last_error) {
+            $fatalText = [string]$data.last_error
+        }
+        if (Test-ContainsAnyText -Text $fatalText -Candidates @("fatal popup")) {
+            throw ("fatal login condition detected: {0}" -f $fatalText)
+        }
+        if (
+            ($attempt -ge 1) -and (
+                (-not $connected) -or
+                ($authStatus -in @("connected", "needs_password")) -or
+                (Test-ContainsAnyText -Text $nextStep -Candidates @(
+                    "Complete the Kiwoom login window",
+                    "Choose the live account",
+                    "register the inquiry password",
+                    "enable AUTO"
+                ))
+            )
+        ) {
+            Write-Log ("prepare account session pausing for outer loop retry auth_status={0} next_step={1}" -f $authStatus, $nextStep)
+            exit 1
+        }
+        Start-Sleep -Seconds ([Math]::Max(3, $RetryDelaySec))
+    }
+
+    Write-Log "prepare account session exhausted retries"
+    exit 1
+} catch {
+    Write-Log ("prepare account session failed: {0}" -f $_.Exception.Message)
+    exit 1
+} finally {
+    if ($prepareMutex -ne $null) {
+        try {
+            $prepareMutex.ReleaseMutex() | Out-Null
+        } catch {
+        }
+        $prepareMutex.Dispose()
+    }
+}

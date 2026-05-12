@@ -6,6 +6,7 @@ import { fetchDashboard, fetchHealth } from "../../api/kiwoomApi";
 import { useAppStatusStore } from "../../stores/appStatusStore";
 import type { AccountOverview } from "../../types/account";
 import type { AutoTradeMode, AutoTradeState } from "../../types/autotrade";
+import { localizeSystemReason } from "../../utils/localizeSystemReason";
 import { StatusBadge } from "../common/StatusBadge";
 
 type BadgeTone = "danger" | "warning" | "positive" | "muted" | "info";
@@ -80,14 +81,14 @@ function buildLatestNotice({
 }) {
   if (backendState === "checking") return "백엔드 상태 확인 중";
   if (backendState === "unreachable") return "백엔드 연결 없음";
-  if (account?.last_error) return `계좌 ${account.last_error}`;
+  if (account?.last_error) return `계좌 ${localizeSystemReason(account.last_error)}`;
   const controlReason = firstText(
     autotrade?.unavailable_reason,
     autotrade?.control_reason,
     autotrade?.live_trading_reason,
     autotrade?.real_mode_reason,
   );
-  if (controlReason) return `자동매매 ${controlReason}`;
+  if (controlReason) return `자동매매 ${localizeSystemReason(controlReason)}`;
   if (snapshotAt) return `최근 스캔 ${formatDateTime(snapshotAt)}`;
   if (account?.connected) return "계좌 연결됨";
   return "스캔 데이터 없음";
@@ -115,8 +116,8 @@ function buildBadges({
   if (backendState === "unreachable") {
     return {
       backend: <StatusBadge tone="danger">백엔드 오프라인</StatusBadge>,
-      scan: <StatusBadge tone="muted">스캔 unavailable</StatusBadge>,
-      autotrade: <StatusBadge tone="muted">자동매매 unavailable</StatusBadge>,
+      scan: <StatusBadge tone="muted">스캔 불가</StatusBadge>,
+      autotrade: <StatusBadge tone="muted">자동매매 불가</StatusBadge>,
     };
   }
 
@@ -146,10 +147,34 @@ export function TopStatusBar() {
 
   const [health, dashboard, autotrade, account] = useQueries({
     queries: [
-      { queryKey: ["shell", "health"], queryFn: fetchHealth, refetchInterval: 30_000 },
-      { queryKey: ["shell", "dashboard"], queryFn: () => fetchDashboard("default", 4), refetchInterval: 25_000 },
-      { queryKey: ["autotrade", "summary", 30], queryFn: () => fetchAutoTradeSummary(30), refetchInterval: 30_000 },
-      { queryKey: ["account", "auth-status"], queryFn: fetchAccountAuthStatus, refetchInterval: 30_000 },
+      {
+        queryKey: ["shell", "health"],
+        queryFn: fetchHealth,
+        refetchInterval: 60_000,
+        refetchOnWindowFocus: false,
+        staleTime: 30_000,
+      },
+      {
+        queryKey: ["shell", "dashboard"],
+        queryFn: () => fetchDashboard("default", 4),
+        refetchInterval: 60_000,
+        refetchOnWindowFocus: false,
+        staleTime: 45_000,
+      },
+      {
+        queryKey: ["autotrade", "summary", 30],
+        queryFn: () => fetchAutoTradeSummary(30),
+        refetchInterval: 90_000,
+        refetchOnWindowFocus: false,
+        staleTime: 60_000,
+      },
+      {
+        queryKey: ["account", "auth-status"],
+        queryFn: fetchAccountAuthStatus,
+        refetchInterval: 90_000,
+        refetchOnWindowFocus: false,
+        staleTime: 60_000,
+      },
     ],
   });
 
@@ -222,9 +247,8 @@ export function TopStatusBar() {
         </StatusBadge>
       </div>
       <div className="status-strip-side">
-        <span className="status-strip-kicker">CONTROL ROOM</span>
         <strong className="status-strip-notice">{latestNotice}</strong>
-        <span className="status-strip-meta">SYNC {syncLabel}</span>
+        <span className="status-strip-meta">업데이트 {syncLabel}</span>
       </div>
     </section>
   );

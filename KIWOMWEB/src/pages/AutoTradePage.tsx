@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { connectAccountApi, fetchAccountAuthStatus, openAccountWindow, refreshAccountOverview, saveAccountConfig } from "../api/accountApi";
+import { connectAccountApi, fetchAccountAuthStatus, openAccountWindow, prepareAccountSession, refreshAccountOverview, saveAccountConfig } from "../api/accountApi";
 import { fetchAutoTradeSummary, setAutoTradeMode, startAutoTrade, stopAutoTrade } from "../api/autotradeApi";
 import { EmptyState } from "../components/common/EmptyState";
 import { Panel } from "../components/common/Panel";
@@ -9,9 +9,10 @@ import { StatusBadge } from "../components/common/StatusBadge";
 import { useSelectedStockStore } from "../stores/selectedStockStore";
 import type { AccountOverview } from "../types/account";
 import type { AutoTradeCandidate, AutoTradeCycleSummary, AutoTradeMode, AutoTradeReadiness, AutoTradeState, OrderRow, PositionRow } from "../types/autotrade";
+import { localizeSystemReason } from "../utils/localizeSystemReason";
 
 type AutoTradeTab = "watch" | "recommendations" | "positions" | "orders";
-type BusyAction = "connect" | "window" | "refresh" | "apply" | "start" | "stop" | "paper" | "real";
+type BusyAction = "connect" | "prepare" | "window" | "refresh" | "apply" | "start" | "stop" | "paper" | "real";
 type BadgeTone = "danger" | "warning" | "positive" | "muted" | "info";
 type ControlMode = "paper" | "real";
 type CandidateTier = "ready" | "priority" | "monitor" | "blocked";
@@ -54,10 +55,9 @@ type StageCard = {
   detail: string;
 };
 
-type MachineNode = {
+type ChecklistItem = {
   label: string;
-  value: string;
-  tone: BadgeTone;
+  done: boolean;
   detail: string;
 };
 
@@ -109,44 +109,8 @@ function formatToken(value?: string | null) {
 }
 
 function localizeReason(value?: string | null) {
-  if (!value) return value || "";
-  return value
-    .split(";")
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .map((part) => {
-      switch (part) {
-        case "New buys stop after 15:00 KST.":
-          return "15:00 이후에는 신규매수를 중지합니다.";
-        case "Kiwoom login is required.":
-          return "키움 로그인이 필요합니다.";
-        case "A live server session is required for real trading.":
-          return "실거래를 하려면 실서버 세션이 필요합니다.";
-        case "A resolved Kiwoom account number is required.":
-          return "확인된 키움 계좌번호가 필요합니다.";
-        case "A 4-digit account password must be provided first.":
-          return "4자리 주문 비밀번호를 먼저 적용해야 합니다.";
-        case "Account overview/authentication is not ready yet.":
-          return "계좌 개요와 인증 준비가 아직 완료되지 않았습니다.";
-        case "Account overview unavailable. Check account password registration.":
-          return "계좌 개요를 불러오지 못했습니다. 계좌 비밀번호 등록 상태를 확인하세요.";
-        case "Engine is already stopped.":
-          return "엔진이 이미 중지되어 있습니다.";
-        case "Already in paper mode.":
-          return "이미 모의 모드입니다.";
-        case "Stop width is too tight.":
-          return "손절 폭이 너무 좁습니다.";
-        case "Multiple Kiwoom accounts were found. Choose the live account before refreshing account balances.":
-          return "?곌껐??ㅺ굅??怨꾩쥖媛 ?ъ뼱 媛쒖엯?덈떎. ?곹깭瑜??덈줈怨좎묠?섍린 ?꾩뿉 ?ъ슜??怨꾩쥖瑜?癒쇱? ?좏깮??二쇱꽭??";
-        case "Account overview returned no data. Register the inquiry password in Kiwoom or save the 4-digit account password first.":
-          return "怨꾩쥖 議고쉶 ?곗씠?곌? 鍮꾩뼱 ?덉뒿?덈떎. ?ㅼ? 怨꾩쥖李쎌뿉??議고쉶 鍮꾨?踰덊샇瑜??깅줉?섍굹 4?먮━ 鍮꾨?踰덊샇瑜?癒쇱? ??λ맂?댁＜?몄슂.";
-        case "Account overview returned no data. Confirm the Kiwoom account password registration window and try refresh again.":
-          return "怨꾩쥖 議고쉶 ?곗씠?곌? 鍮꾩뼱 ?덉뒿?덈떎. ?ㅼ? 怨꾩쥖 鍮꾨?踰덊샇 李쎌뿉??議고쉶 鍮꾨?踰덊샇 ?깅줉 ?곹깭瑜??뺤씤???ㅼ떆 ?덈줈怨좎묠?댁＜?몄슂.";
-        default:
-          return part;
-      }
-    })
-    .join(" / ");
+  value = value ?? "";
+  return localizeSystemReason(value);
 }
 
 function formatPriceSources(sources?: Record<string, number> | null) {
@@ -187,6 +151,8 @@ function accountTone(account?: AccountOverview | null): BadgeTone {
   switch (account?.auth_status) {
     case "ready":
       return "positive";
+    case "simulation":
+      return "danger";
     case "connected":
     case "needs_password":
       return "warning";
@@ -201,6 +167,8 @@ function accountLabel(account?: AccountOverview | null) {
   switch (account?.auth_status) {
     case "ready":
       return "계좌 준비 완료";
+    case "simulation":
+      return "모의 서버";
     case "connected":
       return "세션 연결됨";
     case "needs_password":
@@ -216,6 +184,8 @@ function accountSummary(account?: AccountOverview | null) {
   switch (account?.auth_status) {
     case "ready":
       return "실계좌 정보와 주문용 인증 정보가 준비되어 있습니다.";
+    case "simulation":
+      return "현재 모의 서버로 연결되어 실매매가 차단되었습니다. KHOpenAPI/Kiwoom 창을 종료한 뒤 실서버로 다시 로그인하세요.";
     case "connected":
       return "키움 세션은 연결됐지만 계좌 힌트 또는 4자리 비밀번호 확인이 더 필요합니다.";
     case "needs_password":
@@ -340,26 +310,17 @@ function executionStateLabel(value?: string | null) {
   }
 }
 
-function marketPhaseLabel(value?: string | null) {
-  switch (value) {
-    case "preopen":
-      return "장전";
-    case "open_freeze":
-      return "장초반 제한";
-    case "live":
-      return "장중";
-    case "closing":
-      return "마감 관리";
-    case "closed":
-      return "장마감";
-    default:
-      return formatToken(value);
-  }
-}
-
 function candidateWhy(row: DerivedCandidate) {
   const executionReason = (row as DerivedCandidate & { trade_plan?: { execution_reason?: string | null } }).trade_plan?.execution_reason;
   return localizeReason(executionReason || row.watch_reason || row.reason || row.warning_text || row.block_reason) || "현재 추천 근거가 아직 비어 있습니다.";
+}
+
+function reasonSteps(value?: string | null, limit = 3) {
+  return (value || "")
+    .split(/\/|;|\.(?:\s|$)|\n/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .slice(0, limit);
 }
 
 function candidateRestriction(row: DerivedCandidate) {
@@ -370,6 +331,23 @@ function candidateRestriction(row: DerivedCandidate) {
   if (!row.actionable && row.execution_status === "chase_forbidden") return "진입 구간을 넘어 추격매수 금지 상태입니다.";
   if (row.actionable) return "현재 조건상 매수 검토가 가능한 후보입니다.";
   return "현재는 감시 전용 후보입니다.";
+}
+
+function renderStepList(items: string[], emptyText: string, className = "inline-step-list") {
+  if (!items.length) {
+    return <span className="cell-subtle">{emptyText}</span>;
+  }
+  return (
+    <ol className={className}>
+      {items.map((item, index) => (
+        <li key={`${index}-${item}`}>{item}</li>
+      ))}
+    </ol>
+  );
+}
+
+function renderIndexedMeta(items: string[], emptyText: string) {
+  return renderStepList(items, emptyText, "inline-step-list inline-step-list-compact");
 }
 
 function positionExitPlan(row: PositionRow) {
@@ -521,37 +499,6 @@ function buildReadinessStages(account: AccountOverview, readiness: AutoTradeRead
       value: liveReady ? "가능" : "차단",
       tone: liveReady ? "positive" : "danger",
       detail: liveReady ? "제어 조건도 열리면 실거래 모드 전환이 가능합니다." : localizeReason(blockers[0] || state.live_trading_reason) || "실거래 전제 조건이 아직 부족합니다.",
-    },
-  ];
-}
-
-function buildMachineNodes(state: AutoTradeState, mode: AutoTradeMode): MachineNode[] {
-  const controlUnavailable = firstBoolean(state.control_available) === false;
-
-  return [
-    {
-      label: "요청 모드",
-      value: modeLabel(normalizeMode(state.readiness?.requested_mode)),
-      tone: modeTone(normalizeMode(state.readiness?.requested_mode)),
-      detail: `현재 모드 ${modeLabel(mode)}`,
-    },
-    {
-      label: "엔진",
-      value: engineLabel(state),
-      tone: engineTone(state),
-      detail: state.last_updated_at ? `업데이트 ${formatDateTime(state.last_updated_at)}` : "엔진 상태를 기다리는 중입니다.",
-    },
-    {
-      label: "사이클",
-      value: formatToken(state.last_cycle_status),
-      tone: state.last_cycle_status === "ERROR" ? "danger" : state.last_cycle_status === "OK" ? "positive" : "muted",
-      detail: state.last_cycle_at ? `최근 사이클 ${formatDateTime(state.last_cycle_at)}` : "아직 기록된 사이클이 없습니다.",
-    },
-    {
-      label: "제어 화면",
-      value: controlUnavailable ? "막힘" : "준비됨",
-      tone: controlUnavailable ? "danger" : "info",
-      detail: firstText(state.control_reason, state.unavailable_reason) || "백엔드 제어 경로는 응답 중입니다.",
     },
   ];
 }
@@ -722,31 +669,89 @@ function buildControlSurface(account: AccountOverview, state: AutoTradeState, li
   };
 }
 
-function summarizeCycle(summary?: AutoTradeCycleSummary | null): StageCard[] {
+function buildPreMarketChecklist(account: AccountOverview, state: AutoTradeState): ChecklistItem[] {
+  const liveReady = Boolean(state.readiness?.live_ready);
+  const liveServer = account.server_mode === "real";
+  const accountResolved = Boolean(account.resolved_account_no);
+  const cashReady =
+    liveServer &&
+    (account.financial_snapshot_ready === true ||
+      account.deposit != null ||
+      account.orderable_cash != null ||
+      account.withdrawable_cash != null);
+
   return [
     {
-      label: "후보",
-      value: formatNumber(summary?.candidate_count, 0),
-      tone: "muted",
-      detail: `즉시 검토 ${formatNumber(summary?.actionable_count, 0)}`,
+      label: "키움 로그인",
+      done: Boolean(account.connected && liveServer),
+      detail: account.connected
+        ? liveServer
+          ? "키움 실서버 세션이 연결되어 있습니다."
+          : "현재 모의 서버로 연결되어 있어 실서버 재로그인이 필요합니다."
+        : "출근 전에 키움 데스크톱 로그인부터 완료해야 합니다.",
     },
     {
-      label: "매수 / 매도",
-      value: `${formatNumber(summary?.buy_actions?.length, 0)} / ${formatNumber(summary?.sell_actions?.length, 0)}`,
-      tone: "info",
-      detail: `미체결 ${formatNumber(summary?.pending_orders, 0)}`,
+      label: "사용 계좌 확정",
+      done: accountResolved,
+      detail: accountResolved ? `선택 계좌 ${account.resolved_account_no}` : "자동매매에 사용할 계좌를 먼저 선택해야 합니다.",
     },
     {
-      label: "추적 종목",
-      value: formatNumber(summary?.tracked_codes, 0),
-      tone: "muted",
-      detail: formatPriceSources(summary?.price_source_counts),
+      label: "4자리 비밀번호 적용",
+      done: Boolean(account.password_configured),
+      detail: account.password_configured ? `출처 ${credentialSourceLabel(account)}` : "계좌 조회/주문용 4자리 비밀번호를 적용해야 합니다.",
     },
     {
-      label: "동기화",
-      value: formatToken(summary?.live_sync_status),
-      tone: summary?.live_sync_error ? "danger" : "positive",
-      detail: summary?.live_sync_error || "동기화 오류는 아직 보고되지 않았습니다.",
+      label: "예수금·주문가능금 확인",
+      done: cashReady,
+      detail: cashReady
+        ? `예수금 ${formatNumber(account.deposit, 0)} / 주문가능 ${formatNumber(account.orderable_cash, 0)}`
+        : "계좌 상태 새로고침으로 예수금과 주문가능금을 확인해야 합니다.",
+    },
+    {
+      label: "실거래 readiness 통과",
+      done: liveReady,
+      detail: liveReady
+        ? "실거래 전환과 시작 조건이 열려 있습니다."
+        : localizeReason((state.readiness?.live_blockers || [])[0] || state.start_reason || state.buy_gate_reason) || "실거래 readiness가 아직 막혀 있습니다.",
+    },
+  ];
+}
+
+function buildAutoStartFlow(account: AccountOverview, state: AutoTradeState): ChecklistItem[] {
+  const liveReady = Boolean(state.readiness?.live_ready);
+  const windowReady = Boolean(state.buy_window_open);
+  const hasStartScript = true;
+  const liveServer = account.server_mode === "real";
+
+  return [
+    {
+      label: "출근 전에 로그인·계좌 인증 1회 완료",
+      done: Boolean(account.connected && liveServer && account.resolved_account_no && account.password_configured),
+      detail: liveServer
+        ? "키움 로그인, 계좌 선택, 4자리 비밀번호 적용까지 먼저 끝냅니다."
+        : "모의 서버가 아니라 실서버 세션으로 로그인되어야 자동 시작이 가능합니다.",
+    },
+    {
+      label: "계좌 상태 새로고침",
+      done: Boolean(liveServer && account.financial_snapshot_ready),
+      detail: "예수금/주문가능금이 실제 값으로 보이는지 확인합니다.",
+    },
+    {
+      label: "실거래 readiness 확인",
+      done: liveReady,
+      detail: liveReady ? "실거래 시작 조건이 충족되었습니다." : "readiness가 막혀 있으면 자동 시작은 중단되고 로그만 남깁니다.",
+    },
+    {
+      label: "09:15 이후 조건부 자동 시작",
+      done: windowReady,
+      detail: hasStartScript
+        ? "scripts/conditional_real_autotrade_start.ps1 가 시작 가능 여부를 다시 확인한 뒤 real 전환과 엔진 시작을 시도합니다."
+        : "조건부 자동 시작 스크립트를 실행해야 합니다.",
+    },
+    {
+      label: "실패 시 로그 확인",
+      done: false,
+      detail: "tmp/conditional_real_autotrade_start_YYYY-MM-DD.log 와 cache/debug/*.jsonl 에 실패 이유가 남습니다.",
     },
   ];
 }
@@ -754,7 +759,7 @@ function summarizeCycle(summary?: AutoTradeCycleSummary | null): StageCard[] {
 export function AutoTradePage() {
   const navigate = useNavigate();
   const { setSelectedStock } = useSelectedStockStore();
-  const [activeTab, setActiveTab] = useState<AutoTradeTab>("watch");
+  const [activeTab, setActiveTab] = useState<AutoTradeTab>("recommendations");
   const [actionBusy, setActionBusy] = useState<BusyAction | null>(null);
   const [actionMessage, setActionMessage] = useState("");
   const [accountHintInput, setAccountHintInput] = useState("");
@@ -767,13 +772,17 @@ export function AutoTradePage() {
   const summaryQuery = useQuery({
     queryKey: ["autotrade", "summary", 30],
     queryFn: () => fetchAutoTradeSummary(30),
-    refetchInterval: authFlowPending ? false : 30_000,
+    refetchInterval: authFlowPending ? false : 90_000,
+    refetchOnWindowFocus: false,
+    staleTime: 60_000,
   });
 
   const accountQuery = useQuery({
     queryKey: ["account", "auth-status"],
     queryFn: () => fetchAccountAuthStatus(),
-    refetchInterval: authFlowPending ? false : 30_000,
+    refetchInterval: authFlowPending ? false : 90_000,
+    refetchOnWindowFocus: false,
+    staleTime: 60_000,
   });
 
   const summary = summaryQuery.data ?? null;
@@ -942,20 +951,35 @@ export function AutoTradePage() {
     void summaryQuery.refetch().catch(() => undefined);
   }
 
-  async function runAccountAction(action: "connect" | "window" | "refresh") {
+  async function runAccountAction(action: "connect" | "prepare" | "window" | "refresh") {
     try {
       setActionBusy(action);
       setActionMessage("");
-      if (action === "connect") {
+      if (action === "connect" || action === "prepare") {
         setAuthFlowPending(true);
-        const result = await connectAccountApi();
+        const result = action === "prepare" ? await prepareAccountSession() : await connectAccountApi();
         setAuthFlowPending(false);
         await accountQuery.refetch();
         refreshSummaryInBackground();
-        if (result.connected) {
+        if (action === "prepare") {
+          const prepared = Boolean((result as { prepare_completed?: boolean }).prepare_completed);
+          const nextStep = String((result as { next_step?: string }).next_step || "").trim();
+          if (prepared) {
+            setActionMessage("자동 준비가 완료됐습니다. 실거래 시작 전에 계좌 값이 최신인지 한 번만 확인해 주세요.");
+          } else if (nextStep) {
+            setActionMessage(nextStep);
+          } else if (result.last_error) {
+            setActionMessage(getErrorMessage(result.last_error));
+          } else {
+            setActionMessage("자동 준비를 시도했습니다. 로그인 창이나 계좌 창이 떴는지 확인해 주세요.");
+          }
+        } else if (result.connected) {
           const accountWindowOpened = Boolean((result as { account_window_opened?: boolean }).account_window_opened);
+          const nextStep = String((result as { next_step?: string }).next_step || "").trim();
           setActionMessage(
-            accountWindowOpened
+            nextStep
+              ? nextStep
+              : accountWindowOpened
               ? "키움 로그인 완료. 이어서 열린 계좌 비밀번호 창에서 조회 비밀번호를 등록하고 AUTO를 체크해 주세요."
               : "키움 로그인 완료. 계좌 비밀번호 창을 열어 조회 비밀번호를 등록하고 AUTO를 체크해 주세요.",
           );
@@ -966,8 +990,9 @@ export function AutoTradePage() {
         }
       } else if (action === "window") {
         setAuthFlowPending(true);
-        await openAccountWindow();
-        setActionMessage("계좌 인증 창을 열었습니다.");
+        const result = await openAccountWindow();
+        const nextStep = String((result as { next_step?: string }).next_step || "").trim();
+        setActionMessage(nextStep || "계좌 인증 창을 열었습니다.");
       } else {
         setAuthFlowPending(false);
         await refreshAccountOverview();
@@ -1011,7 +1036,7 @@ export function AutoTradePage() {
         }
       })();
       if (refreshedAccount.data) {
-        setActionMessage(`${accountLabel(refreshedAccount.data)} ?곹깭濡?媛깆떊?덉뒿?덈떎.`);
+        setActionMessage(`${accountLabel(refreshedAccount.data)} 상태로 갱신했습니다.`);
         return;
       }
       setActionMessage(accountQuery.data ? `${accountLabel(accountQuery.data)} 상태로 갱신했습니다.` : "런타임 계좌 인증 정보를 적용했습니다.");
@@ -1051,44 +1076,50 @@ export function AutoTradePage() {
   const mode = normalizeMode(currentState.mode);
   const controlSurface = buildControlSurface(currentAccount, currentState, liveStartConfirmed);
   const readinessStages = buildReadinessStages(currentAccount, currentState.readiness, currentState);
-  const machineNodes = buildMachineNodes(currentState, mode);
-  const cycleCards = summarizeCycle(currentState.last_cycle_summary);
+  const preMarketChecklist = buildPreMarketChecklist(currentAccount, currentState);
+  const autoStartFlow = buildAutoStartFlow(currentAccount, currentState);
   const liveBlockers = currentState.readiness?.live_blockers || [];
   const authInputValid = /^\d{4}$/.test(accountPasswordInput.trim()) && (accountHintInput.trim().length === 0 || accountHintInput.trim().length >= 4);
-  const connectLocked = currentAccount.connected;
+  const simulationServerConnected = currentAccount.server_mode === "simulation" || currentAccount.auth_status === "simulation";
+  const connectLocked = currentAccount.connected && !simulationServerConnected;
   const accountFinancialReady =
-    currentAccount.financial_snapshot_ready === true ||
-    currentAccount.auth_status === "ready" ||
-    currentAccount.deposit != null ||
-    currentAccount.orderable_cash != null ||
-    currentAccount.total_eval_amount != null;
+    !simulationServerConnected &&
+    (currentAccount.financial_snapshot_ready === true ||
+      currentAccount.auth_status === "ready" ||
+      currentAccount.deposit != null ||
+      currentAccount.orderable_cash != null ||
+      currentAccount.total_eval_amount != null);
   const connectedNeedsAccountWindow =
+    !simulationServerConnected &&
     currentAccount.auth_status === "connected" &&
     currentAccount.password_configured &&
     !accountFinancialReady;
   const credentialsLocked =
+    !simulationServerConnected &&
     currentAccount.connected &&
     currentAccount.password_configured &&
     currentAccount.auth_status !== "needs_password" &&
     !allowCredentialEdit;
   const hasSelectableAccounts = accountOptions.length > 0;
   const primaryTabs: Array<[Extract<AutoTradeTab, "watch" | "recommendations">, string, string]> = [
-    ["watch", "감시 후보", `${watchBoard.length}`],
-    ["recommendations", "전체 추천", `${derivedCandidates.length}`],
+    ["recommendations", "전체 추천", formatNumber(derivedCandidates.length, 0)],
+    ["watch", "감시 후보", formatNumber(watchBoard.length, 0)],
   ];
   const ledgerTabs: Array<[Extract<AutoTradeTab, "positions" | "orders">, string, string]> = [
-    ["positions", "보유 종목", `${positions.length}`],
-    ["orders", "주문 / 체결", `${orders.length}`],
+    ["positions", "보유 종목", formatNumber(positions.length, 0)],
+    ["orders", "주문 / 체결", formatNumber(orders.length, 0)],
   ];
   const operatorNotice =
     (isLoading ? "최신 계좌 상태와 엔진 상태를 불러오는 중입니다." : null) ||
+    actionMessage ||
     localizeReason(currentAccount.last_error) ||
     (hasQueryError ? localizeReason(getErrorMessage(summaryQuery.error || accountQuery.error)) : null) ||
-    actionMessage ||
     controlSurface.summary;
-  const operatorNoticeClass = currentAccount.last_error || hasQueryError ? "is-danger" : actionMessage ? "is-info" : "";
+  const operatorNoticeClass = simulationServerConnected || currentAccount.last_error || hasQueryError ? "is-danger" : actionMessage ? "is-info" : "";
   const authRailMessage =
-    actionBusy === "connect"
+    actionBusy === "prepare"
+      ? "저장된 계좌 정보로 로그인, 계좌 창 오픈, 계좌 새로고침까지 한 번에 준비하는 중입니다."
+      : actionBusy === "connect"
       ? "키움 로그인/API 연결을 요청했습니다. 로그인 창이나 보안 창이 뜰 때까지 잠시 기다려 주세요."
       : actionBusy === "window"
         ? "계좌 인증 창을 여는 중입니다. 창이 바로 안 보이면 작업표시줄이나 팝업 차단 여부를 확인해 주세요."
@@ -1096,6 +1127,8 @@ export function AutoTradePage() {
           ? "계좌 힌트와 4자리 비밀번호를 적용하는 중입니다."
           : actionBusy === "refresh"
             ? "계좌 상태를 다시 확인하는 중입니다."
+            : simulationServerConnected
+              ? "현재 모의 서버로 연결되어 실매매 준비가 차단되었습니다. KHOpenAPI/Kiwoom 창을 종료한 뒤 실서버로 다시 로그인하세요."
             : currentAccount.last_error
               ? localizeReason(currentAccount.last_error)
               : connectedNeedsAccountWindow
@@ -1107,74 +1140,101 @@ export function AutoTradePage() {
                   : currentAccount.auth_status === "needs_password"
                     ? "4자리 계좌 비밀번호를 저장 후 적용해야 실거래 준비가 완료됩니다."
                     : "계좌 인증 상태가 준비되었습니다. 필요하면 계좌 상태 새로고침으로 최신 상태를 다시 확인하세요.";
-  const authRailMessageClass = currentAccount.last_error ? "is-danger" : actionBusy ? "is-info" : "";
+  const authRailMessageClass = simulationServerConnected || currentAccount.last_error ? "is-danger" : actionBusy ? "is-info" : "";
+  const modeSummaryLabel = mode === "real" ? "실거래" : mode === "paper" ? "모의" : "조회 전용";
+  const modeSummaryDetail =
+    mode === "real"
+      ? "실거래 기준으로 엔진 시작과 중지만 노출합니다."
+      : mode === "paper"
+        ? "현재는 모의 기준으로 동작합니다. 운용 전 실거래 전환 상태를 다시 확인해 주세요."
+        : "백엔드 운용 모드가 아직 확정되지 않았습니다.";
+  const engineStateLabel = currentState.engine_state === "RUNNING" ? "실행 중" : "중지";
+  const engineStateDetail = currentState.engine_state === "RUNNING" ? controlSurface.stop.reason : controlSurface.start.reason;
   const readinessRows = [
     { label: "연결 계좌", value: currentAccount.resolved_account_no || "--", detail: `${accountLabel(currentAccount)} / ${credentialSourceLabel(currentAccount)}` },
     { label: "주문 가능 현금", value: formatNumber(currentAccount.orderable_cash, 0), detail: `예수금 ${formatNumber(currentAccount.deposit, 0)} / 출금가능 ${formatNumber(currentAccount.withdrawable_cash, 0)}` },
     { label: "최근 동기화", value: formatDateTime(currentState.last_account_sync_at), detail: `실계좌 동기화 ${formatDateTime(currentState.last_live_sync_at)}` },
   ];
-  const signalBands = [
-    { label: "시장 상태", value: marketPhaseLabel(currentState.market_phase), detail: localizeReason(currentState.buy_gate_reason) || "현재 매수 시간창이 열려 있습니다." },
-    { label: "엔진", value: engineLabel(currentState), detail: `사이클 ${formatToken(currentState.last_cycle_status)} / ${formatDateTime(currentState.last_cycle_at)}` },
-    { label: "운용 모드", value: modeLabel(mode), detail: currentState.readiness?.live_ready ? "실거래 준비 조건 충족." : localizeReason(liveBlockers[0] || currentState.live_trading_reason) || "현재는 모의 또는 조회 상태입니다." },
-    { label: "감시 종목", value: `${watchBoard.length}`, detail: `즉시 검토 ${tierCounts.ready} / 상위 감시 ${tierCounts.priority}` },
-    { label: "주문 흐름", value: `${orders.length}`, detail: currentState.working_live_orders_count ? `실시간 미체결 ${currentState.working_live_orders_count}` : latestOrderAt ? `최근 ${formatDateTime(latestOrderAt)}` : "최근 주문 없음" },
-  ];
-
-  const renderCandidateTable = (rows: DerivedCandidate[], emptyTitle: string, emptyDescription: string) =>
+  const renderCandidateOutlineList = (rows: DerivedCandidate[], emptyTitle: string, emptyDescription: string) =>
     rows.length ? (
-      <div className="table-shell autotrade-table-shell">
-        <table className="insight-table autotrade-table autotrade-table-dense">
-          <thead>
-            <tr>
-              <th>종목</th>
-              <th>왜 보는지</th>
-              <th>매수 계획</th>
-              <th>현재 상태</th>
-              <th>손절 / 익절</th>
-              <th>제한 / 메모</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.code}>
-                <td>
-                  <div className="cell-stack">
-                    <button type="button" className="link-button" onClick={() => openDetail(row.code, row.name)}>
-                      {row.name || row.code}
-                    </button>
-                    <span className="cell-subtle">{row.code} · {tradeSetupLabel(row.trade_setup)}</span>
+      <div className="autotrade-outline-shell">
+        <ol className="autotrade-outline-list autotrade-candidate-feed">
+          {rows.map((row, index) => {
+            const whySteps = reasonSteps(candidateWhy(row), 3);
+            const restrictionSteps = reasonSteps(candidateRestriction(row), 2);
+            const identityDetail = [row.code, row.pattern_name || row.group_key].filter(Boolean).join(" · ");
+            const primarySummary = whySteps[0] || "현재 추천 근거가 아직 비어 있습니다.";
+            const secondarySummary = whySteps.slice(1).join(" / ");
+            const planSummary = `진입 ${formatNumber(row.entry_min, 0)} ~ ${formatNumber(row.entry_max, 0)}`;
+            const planDetail = `손절 ${formatNumber(row.stop_loss, 0)} / 1차 ${formatNumber(row.target_1, 0)} / 2차 ${formatNumber(row.target_2, 0)}`;
+            const stateSummary = executionStateLabel(row.runtime_execution_status || row.execution_status);
+            const stateDetail = restrictionSteps.join(" / ") || "현재 제한 메모가 없습니다.";
+
+            return (
+              <li key={row.code} className="autotrade-candidate-item">
+                <span className="autotrade-candidate-index">{index + 1}</span>
+                <article className="autotrade-candidate-card autotrade-candidate-card-compact">
+                  <header className="autotrade-candidate-top">
+                    <div className="autotrade-candidate-ident">
+                      <button type="button" className="link-button" onClick={() => openDetail(row.code, row.name)}>
+                        {row.name || row.code}
+                      </button>
+                      <span className="cell-subtle">{identityDetail || row.code}</span>
+                    </div>
+                  </header>
+
+                  <div className="autotrade-candidate-summary">
+                    <p>{primarySummary}</p>
+                    {secondarySummary ? <small>{secondarySummary}</small> : null}
                   </div>
-                </td>
-                <td>
-                  <div className="cell-stack">
-                    <StatusBadge tone={row.watchTone}>{row.watchLabel}</StatusBadge>
-                    <span className="cell-subtle">{candidateWhy(row)}</span>
+
+                  <div className="autotrade-candidate-meta">
+                    <span>
+                      <strong>전략</strong>
+                      <small>{tradeSetupLabel(row.trade_setup)}</small>
+                    </span>
+                    <span>
+                      <strong>총점</strong>
+                      <small>{formatNumber(row.total_score, 1)}</small>
+                    </span>
+                    <span>
+                      <strong>진입 범위</strong>
+                      <small>{planSummary}</small>
+                    </span>
+                    <span>
+                      <strong>상태</strong>
+                      <small>{stateSummary}</small>
+                    </span>
                   </div>
-                </td>
-                <td>
-                  <div className="cell-stack">
-                    <strong>{formatNumber(row.entry_min, 0)} - {formatNumber(row.entry_max, 0)}</strong>
-                    <span className="cell-subtle">비중 {formatNumber(row.suggested_position_pct, 1)}% / RR {formatNumber(row.risk_reward_1, 2)}</span>
-                  </div>
-                </td>
-                <td>
-                  <div className="cell-stack">
-                    <strong>{formatNumber(row.current_price, 0)}</strong>
-                    <span className="cell-subtle">{executionStateLabel(row.runtime_execution_status || row.execution_status)} / {row.currentGapPct == null ? "--" : `${formatSignedNumber(row.currentGapPct, 2)}%`}</span>
-                  </div>
-                </td>
-                <td>
-                  <div className="cell-stack">
-                    <strong>손절 {formatNumber(row.stop_loss, 0)}</strong>
-                    <span className="cell-subtle">1차 {formatNumber(row.target_1, 0)} / 2차 {formatNumber(row.target_2, 0)}</span>
-                  </div>
-                </td>
-                <td>{candidateRestriction(row)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+
+                  <details className="autotrade-detail-disclosure autotrade-candidate-disclosure">
+                    <summary>세부 이유와 가격 보기</summary>
+                    <div className="autotrade-candidate-detail-grid">
+                      <div className="autotrade-candidate-detail-card">
+                        <span>선정 근거</span>
+                        <strong>{primarySummary}</strong>
+                        {secondarySummary ? <small>{secondarySummary}</small> : null}
+                      </div>
+                      <div className="autotrade-candidate-detail-card">
+                        <span>진입 계획</span>
+                        <strong>{planSummary}</strong>
+                        <small>{planDetail}</small>
+                      </div>
+                      <div className="autotrade-candidate-detail-card">
+                        <span>실행 상태</span>
+                        <strong>{stateSummary}</strong>
+                        <small>{stateDetail}</small>
+                      </div>
+                    </div>
+                    <p className="autotrade-candidate-detail-note">
+                      현재가 {formatNumber(row.current_price, 0)} / 진입 간격 {row.currentGapPct == null ? "미확인" : `${formatSignedNumber(row.currentGapPct, 2)}%`} / RS {formatNumber(row.rs_score, 1)} / 품질 {formatNumber(row.quality_score, 1)} / 감시 {row.watchLabel}
+                    </p>
+                  </details>
+                </article>
+              </li>
+            );
+          })}
+        </ol>
       </div>
     ) : (
       <EmptyState title={emptyTitle} description={emptyDescription} />
@@ -1221,58 +1281,8 @@ export function AutoTradePage() {
 
         <div className="autotrade-operator-shell">
           <section className="autotrade-operator-main">
-            <div className="autotrade-status-strip">
-              {signalBands.map((item) => (
-                <article key={item.label} className="autotrade-status-band">
-                  <span>{item.label}</span>
-                  <strong>{item.value}</strong>
-                  <p>{item.detail}</p>
-                </article>
-              ))}
-            </div>
-
-            <div className="autotrade-timeline-strip">
-              <div className="autotrade-timeline-column">
-                <div className="autotrade-stream-head">
-                  <div>
-                    <p className="eyebrow">운용 타임라인</p>
-                    <h3>시장 · 엔진 · 실행 사이클</h3>
-                  </div>
-                  <StatusBadge tone={engineTone(currentState)}>{engineLabel(currentState)}</StatusBadge>
-                </div>
-                <div className="autotrade-line-list">
-                  {machineNodes.map((node) => (
-                    <div key={node.label} className={`autotrade-line-item autotrade-line-item-${node.tone}`}>
-                      <span>{node.label}</span>
-                      <strong>{node.value}</strong>
-                      <p>{node.detail}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="autotrade-timeline-column">
-                <div className="autotrade-stream-head">
-                  <div>
-                    <p className="eyebrow">추천 흐름</p>
-                    <h3>추천 결과와 감시 압력</h3>
-                  </div>
-                  <StatusBadge tone={tierCounts.blocked > 0 ? "warning" : "positive"}>차단 {tierCounts.blocked}</StatusBadge>
-                </div>
-                <div className="autotrade-line-list">
-                  {cycleCards.map((card) => (
-                    <div key={card.label} className={`autotrade-line-item autotrade-line-item-${card.tone}`}>
-                      <span>{card.label}</span>
-                      <strong>{card.value}</strong>
-                      <p>{card.detail}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
             <div className="autotrade-data-grid">
-              <section className="autotrade-data-pane autotrade-data-pane-wide">
+              <section className="autotrade-data-pane autotrade-data-pane-wide autotrade-data-pane-balanced">
                 <div className="autotrade-stream-head">
                   <div>
                     <p className="eyebrow">매수 후보 흐름</p>
@@ -1288,63 +1298,22 @@ export function AutoTradePage() {
                   </div>
                 </div>
 
+                <div className="autotrade-pane-body">
+
                 {activeTab === "watch" ? (
                   watchBoard.length ? (
-                    <div className="autotrade-section-stack">
-                      <section className="autotrade-group-card">
-                        <div className="autotrade-group-head">
-                          <div>
-                            <p className="eyebrow">즉시 판단</p>
-                            <h4>지금 매수 검토</h4>
-                          </div>
-                          <StatusBadge tone="warning">{buyReviewCandidates.length}건</StatusBadge>
-                        </div>
-                        <p className="autotrade-group-copy">
-                          진입 구간 안에 들어와 있고, 현재 조건상 주문 직전 재확인만 남은 후보입니다.
-                        </p>
-                        {renderCandidateTable(
-                          buyReviewCandidates,
-                          "지금 바로 검토할 매수 후보가 없습니다.",
-                          "현재 시점에는 진입 구간에 들어온 후보가 없어, 감시만 유지하면 됩니다.",
-                        )}
-                      </section>
-
-                      <section className="autotrade-group-card">
-                        <div className="autotrade-group-head">
-                          <div>
-                            <p className="eyebrow">관찰 유지</p>
-                            <h4>감시만</h4>
-                          </div>
-                          <StatusBadge tone="info">{monitorOnlyCandidates.length}건</StatusBadge>
-                        </div>
-                        <p className="autotrade-group-copy">
-                          전략은 유효하지만 아직 가격, 시간, 리스크 조건이 덜 맞아서 더 지켜봐야 하는 후보입니다.
-                        </p>
-                        {renderCandidateTable(
-                          monitorOnlyCandidates,
-                          "감시만 유지할 후보가 없습니다.",
-                          "추천 후보가 비었거나, 현재는 즉시 검토 대상과 차단 대상만 남아 있습니다.",
-                        )}
-                      </section>
-
-                      <section className="autotrade-group-card">
-                        <div className="autotrade-group-head">
-                          <div>
-                            <p className="eyebrow">차단 사유</p>
-                            <h4>매수 금지</h4>
-                          </div>
-                          <StatusBadge tone="danger">{blockedCandidates.length}건</StatusBadge>
-                        </div>
-                        <p className="autotrade-group-copy">
-                          추격매수, 장후 시간대, 차단 규칙 같은 이유로 지금은 사면 안 되는 후보입니다.
-                        </p>
-                        {renderCandidateTable(
-                          blockedCandidates,
-                          "현재 차단된 후보가 없습니다.",
-                          "매수 금지 규칙에 걸린 후보가 없어, 감시/검토 후보만 남아 있습니다.",
-                        )}
-                      </section>
-                    </div>
+                    <>
+                      <div className="autotrade-watch-caption">
+                        <span>감시 후보 {watchBoard.length}</span>
+                        <span>즉시 검토 {buyReviewCandidates.length}</span>
+                        <span>차단 {blockedCandidates.length}</span>
+                      </div>
+                      {renderCandidateOutlineList(
+                        watchBoard,
+                        "감시 중인 후보가 없습니다.",
+                        "현재 감시 등급으로 유지 중인 후보가 없습니다.",
+                      )}
+                    </>
                   ) : (
                     <EmptyState
                       title="감시 중인 후보가 없습니다."
@@ -1355,66 +1324,30 @@ export function AutoTradePage() {
 
                 {activeTab === "recommendations" ? (
                   derivedCandidates.length ? (
-                    <div className="table-shell autotrade-table-shell">
-                      <table className="insight-table autotrade-table autotrade-table-dense">
-                        <thead>
-                          <tr>
-                            <th>종목</th>
-                            <th>전략 / 선정 이유</th>
-                            <th>점수</th>
-                            <th>매수 계획</th>
-                            <th>실행 상태</th>
-                            <th>차단 이유 / 메모</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {derivedCandidates.map((row) => (
-                            <tr key={row.code}>
-                              <td>
-                                <div className="cell-stack">
-                                  <button type="button" className="link-button" onClick={() => openDetail(row.code, row.name)}>
-                                    {row.name || row.code}
-                                  </button>
-                                  <span className="cell-subtle">{row.group_key || "--"} · {row.pattern_name || "--"}</span>
-                                </div>
-                              </td>
-                              <td>
-                                <div className="cell-stack">
-                                  <StatusBadge tone={row.tierTone}>{tradeSetupLabel(row.trade_setup)}</StatusBadge>
-                                  <span className="cell-subtle">{candidateWhy(row)}</span>
-                                </div>
-                              </td>
-                              <td>
-                                <div className="cell-stack">
-                                  <strong>{formatNumber(row.total_score, 1)}</strong>
-                                  <span className="cell-subtle">RS {formatNumber(row.rs_score, 1)} / 품질 {formatNumber(row.quality_score, 1)}</span>
-                                </div>
-                              </td>
-                              <td>
-                                <div className="cell-stack">
-                                  <strong>{formatNumber(row.entry_min, 0)} - {formatNumber(row.entry_max, 0)}</strong>
-                                  <span className="cell-subtle">손절 {formatNumber(row.stop_loss, 0)} / 1차 {formatNumber(row.target_1, 0)} / 2차 {formatNumber(row.target_2, 0)}</span>
-                                </div>
-                              </td>
-                              <td>
-                                <div className="cell-stack">
-                                  <strong>{executionStateLabel(row.runtime_execution_status || row.execution_status)}</strong>
-                                  <span className="cell-subtle">{row.watchLabel} / {row.tierLabel}</span>
-                                </div>
-                              </td>
-                              <td>{candidateRestriction(row)}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                    <>
+                      <div className="autotrade-watch-caption autotrade-watch-caption-spread">
+                        <span>전체 추천 {derivedCandidates.length}</span>
+                        <span>즉시 검토 {tierCounts.ready}</span>
+                        <span>차단 {blockedCandidates.length}</span>
+                      </div>
+                      {renderCandidateOutlineList(
+                        derivedCandidates,
+                        "추천 후보가 없습니다.",
+                        "이번 런타임 기준 추천 큐가 비어 있거나 아직 계산되지 않았습니다.",
+                      )}
+                    </>
                   ) : (
                     <EmptyState title="추천 후보가 없습니다." description="이번 런타임 기준 추천 큐가 비어 있거나 아직 계산되지 않았습니다." />
                   )
                 ) : null}
+                </div>
               </section>
 
-              <section className="autotrade-data-pane">
+            </div>
+          </section>
+
+          <aside className="autotrade-operator-side">
+            <section className="autotrade-side-group autotrade-side-ledger">
                 <div className="autotrade-stream-head">
                   <div>
                     <p className="eyebrow">보유·주문 원장</p>
@@ -1429,6 +1362,8 @@ export function AutoTradePage() {
                     ))}
                   </div>
                 </div>
+
+                <div className="autotrade-pane-body autotrade-pane-body-side">
 
                 {ledgerTab === "positions" ? (
                   positions.length ? (
@@ -1554,12 +1489,10 @@ export function AutoTradePage() {
                     />
                   )
                 ) : null}
+                </div>
               </section>
-            </div>
-          </section>
 
-          <aside className="autotrade-operator-side">
-            <section className="autotrade-side-group">
+            <section className="autotrade-side-group autotrade-side-account">
               <div className="autotrade-stream-head">
                 <div>
                   <p className="eyebrow">계좌 인증</p>
@@ -1568,9 +1501,9 @@ export function AutoTradePage() {
                 <StatusBadge tone={accountTone(currentAccount)}>{accountLabel(currentAccount)}</StatusBadge>
               </div>
 
-              <div className="autotrade-rail-kv">
+              <div className="autotrade-summary-grid">
                 {readinessRows.map((row) => (
-                  <div key={row.label} className="autotrade-kv-row">
+                  <div key={row.label} className="autotrade-summary-card">
                     <span>{row.label}</span>
                     <strong>{row.value}</strong>
                     <small>{row.detail}</small>
@@ -1587,7 +1520,7 @@ export function AutoTradePage() {
                       onChange={(event) => setAccountHintInput(event.target.value)}
                       disabled={actionBusy !== null || credentialsLocked}
                     >
-                      <option value="">?ъ슜??怨꾩쥖 ?좏깮</option>
+                      <option value="">사용할 계좌 선택</option>
                       {accountOptions.map((option) => (
                         <option key={option.value} value={option.value}>
                           {option.label}
@@ -1598,7 +1531,7 @@ export function AutoTradePage() {
                     <input
                       value={accountHintInput}
                       onChange={(event) => setAccountHintInput(event.target.value.replace(/[^\d]/g, ""))}
-                      placeholder="00000000"
+                      placeholder="계좌 앞/뒤 숫자"
                       inputMode="numeric"
                       autoComplete="off"
                       disabled={actionBusy !== null || credentialsLocked}
@@ -1619,13 +1552,21 @@ export function AutoTradePage() {
                 </label>
               </div>
               {hasSelectableAccounts ? (
-                <p className="autotrade-control-note">?ㅺ굅??怨꾩쥖媛 ?ъ뼱 媛쒖엯?덈떎. ?щ컮瑜?怨꾩쥖瑜??좏깮???щ퀎醫뚯슂?ъ쟾??4?먮━ 鍮꾨?踰덊샇瑜??곸슜??二쇱꽭??</p>
+                <p className="autotrade-control-note">실거래 계좌가 여러 개입니다. 사용할 계좌를 먼저 선택하고, 필요하면 4자리 비밀번호를 다시 적용해 주세요.</p>
+              ) : null}
+              {simulationServerConnected ? (
+                <p className="autotrade-control-note is-danger">
+                  모의 서버로 로그인되어 실매매 준비가 막혀 있습니다. KHOpenAPI/Kiwoom 창을 종료하고 실서버로 다시 로그인해야 합니다.
+                </p>
               ) : null}
 
               <div className="autotrade-console-actions autotrade-console-actions-column">
+                <button type="button" className="primary-button" onClick={() => runAccountAction("prepare")} disabled={actionBusy !== null}>
+                  {actionBusy === "prepare" ? "자동 준비 중..." : "자동 로그인 / 계좌 준비"}
+                </button>
                 {!connectLocked ? (
                   <button type="button" className="primary-button" onClick={() => runAccountAction("connect")} disabled={actionBusy !== null}>
-                  {actionBusy === "connect" ? "연결 중..." : "키움 로그인 / API 연결"}
+                  {actionBusy === "connect" ? "연결 중..." : simulationServerConnected ? "실서버 로그인 다시 시도" : "키움 로그인 / API 연결"}
                   </button>
                 ) : (
                   <div className="autotrade-control-note">키움 API는 이미 연결되어 있습니다.</div>
@@ -1646,13 +1587,80 @@ export function AutoTradePage() {
                 </button>
               </div>
               <p className={`autotrade-control-note ${authRailMessageClass}`.trim()}>{authRailMessage}</p>
+
+              {!controlSurface.start.enabled ? (
+                <div className="autotrade-start-warning">
+                  <span className="autotrade-start-warning-label">왜 지금 시작이 안 되나요?</span>
+                  <strong>{controlSurface.start.reason || "시작 가능 조건을 아직 확인하지 못했습니다."}</strong>
+                </div>
+              ) : null}
+
+              <div className="autotrade-checklist-grid">
+                <section className="autotrade-checklist-card">
+                  <div className="autotrade-side-subhead">
+                    <div>
+                      <p className="eyebrow">출근 전 체크</p>
+                      <h4>실매매 시작 전 확인</h4>
+                    </div>
+                  </div>
+                  <ol className="autotrade-number-list autotrade-number-list-compact">
+                    {preMarketChecklist.map((item, index) => (
+                      <li key={item.label} className="autotrade-number-item">
+                        <span className="autotrade-number-index">{index + 1}</span>
+                        <div className="autotrade-number-copy">
+                          <strong>{item.label}</strong>
+                          <p>{item.done ? "완료" : "필요"}</p>
+                          <small>{item.detail}</small>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                </section>
+
+                <section className="autotrade-checklist-card">
+                  <div className="autotrade-side-subhead">
+                    <div>
+                      <p className="eyebrow">자동 시작 절차</p>
+                      <h4>조건부 실거래 시작 흐름</h4>
+                    </div>
+                  </div>
+                  <ol className="autotrade-number-list autotrade-number-list-compact">
+                    {autoStartFlow.map((item, index) => (
+                      <li key={item.label} className="autotrade-number-item">
+                        <span className="autotrade-number-index">{index + 1}</span>
+                        <div className="autotrade-number-copy">
+                          <strong>{item.label}</strong>
+                          <p>{item.done ? "확인됨" : "대기 / 점검 필요"}</p>
+                          <small>{item.detail}</small>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                </section>
+              </div>
+
+              <details className="autotrade-detail-disclosure">
+                <summary>계좌 상세 보기</summary>
+                <ol className="autotrade-number-list">
+                  {readinessRows.map((row, index) => (
+                    <li key={row.label} className="autotrade-number-item">
+                      <span className="autotrade-number-index">{index + 1}</span>
+                      <div className="autotrade-number-copy">
+                        <strong>{row.label}</strong>
+                        <p>{row.value}</p>
+                        <small>{row.detail}</small>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </details>
             </section>
 
-            <section className="autotrade-side-group">
+            <section className="autotrade-side-group autotrade-side-engine">
               <div className="autotrade-stream-head">
                 <div>
                   <p className="eyebrow">운용 제어</p>
-                  <h3>운용 모드와 엔진</h3>
+                  <h3>실거래 엔진 제어</h3>
                 </div>
                 <StatusBadge tone={controlSurface.tone}>{controlSurface.label}</StatusBadge>
               </div>
@@ -1662,7 +1670,7 @@ export function AutoTradePage() {
                 <span>실거래 엔진 시작 요청임을 확인했습니다.</span>
               </label>
 
-              <div className="autotrade-mode-strip">
+              <div className="autotrade-engine-actions">
                 <button
                   type="button"
                   className="primary-button"
@@ -1681,73 +1689,66 @@ export function AutoTradePage() {
                 >
                   {actionBusy === "stop" ? "중지 중..." : "엔진 중지"}
                 </button>
-                <button
-                  type="button"
-                  className={`soft-button${controlSurface.paper.active ? " is-selected" : ""}`}
-                  onClick={() => runControlAction("paper", "paper")}
-                  disabled={actionBusy !== null || !controlSurface.paper.enabled}
-                  title={controlSurface.paper.reason}
-                >
-                  {actionBusy === "paper" ? "전환 중..." : controlSurface.paper.active ? "모의 활성" : "모의로 전환"}
-                </button>
-                <button
-                  type="button"
-                  className={`soft-button${controlSurface.real.active ? " is-selected" : ""}`}
-                  onClick={() => runControlAction("real", "real")}
-                  disabled={actionBusy !== null || !controlSurface.real.enabled}
-                  title={controlSurface.real.reason}
-                >
-                  {actionBusy === "real" ? "전환 중..." : controlSurface.real.active ? "실거래 활성" : "실거래로 전환"}
-                </button>
               </div>
 
-              <div className="autotrade-rail-kv">
-                <div className="autotrade-kv-row">
-                  <span>시작 가능 여부</span>
-                  <strong>{controlSurface.start.enabled ? "열림" : "차단"}</strong>
-                  <small>{controlSurface.start.reason}</small>
-                </div>
-                <div className="autotrade-kv-row">
-                  <span>모의 모드</span>
-                  <strong>{controlSurface.paper.active ? "활성" : controlSurface.paper.enabled ? "가능" : "차단"}</strong>
-                  <small>{controlSurface.paper.reason}</small>
-                </div>
-                <div className="autotrade-kv-row">
-                  <span>실거래 모드</span>
-                  <strong>{controlSurface.real.active ? "활성" : controlSurface.real.enabled ? "가능" : "차단"}</strong>
-                  <small>{controlSurface.real.reason}</small>
-                </div>
-              </div>
-            </section>
-
-            <section className="autotrade-side-group">
-              <div className="autotrade-stream-head">
-                <div>
-                  <p className="eyebrow">위험·동기화</p>
-                  <h3>실거래 차단 사유와 동기화</h3>
-                </div>
-                <StatusBadge tone={liveBlockers.length ? "danger" : "positive"}>{liveBlockers.length ? `${liveBlockers.length}개 차단` : "이상 없음"}</StatusBadge>
+              <div className="autotrade-control-summary-inline">
+                <strong>{controlSurface.start.enabled ? "실거래 시작 가능" : "실거래 시작 차단"}</strong>
+                <p>{controlSurface.start.reason || modeSummaryDetail}</p>
               </div>
 
-              <div className="autotrade-rail-kv">
-                {readinessStages.map((stage) => (
-                  <div key={stage.label} className="autotrade-kv-row">
-                    <span>{stage.label}</span>
-                    <strong>{stage.value}</strong>
-                    <small>{stage.detail}</small>
+              <details className="autotrade-detail-disclosure">
+                <summary>실행 조건 상세 보기</summary>
+                <div className="autotrade-control-summary-grid">
+                  <div className="autotrade-control-summary-card">
+                    <span>현재 운용</span>
+                    <strong>{modeSummaryLabel}</strong>
+                    <small>{modeSummaryDetail}</small>
                   </div>
-                ))}
-              </div>
+                  <div className="autotrade-control-summary-card">
+                    <span>시작 상태</span>
+                    <strong>{controlSurface.start.enabled ? "가능" : "차단"}</strong>
+                    <small>{controlSurface.start.reason}</small>
+                  </div>
+                  <div className="autotrade-control-summary-card">
+                    <span>엔진 상태</span>
+                    <strong>{engineStateLabel}</strong>
+                    <small>{engineStateDetail}</small>
+                  </div>
+                </div>
 
-              {controlSurface.safetyMessages.length ? (
-                <ul className="autotrade-safety-list">
-                  {controlSurface.safetyMessages.map((message) => (
-                    <li key={message}>{message}</li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="autotrade-control-note">추가 런타임 경고는 아직 보고되지 않았습니다.</p>
-              )}
+                <div className="autotrade-side-subsection">
+                  <div className="autotrade-side-subhead">
+                    <div>
+                      <p className="eyebrow">실거래 준비</p>
+                      <h4>차단 사유와 동기화</h4>
+                    </div>
+                    <StatusBadge tone={liveBlockers.length ? "danger" : "positive"}>{liveBlockers.length ? `${liveBlockers.length}개 차단` : "이상 없음"}</StatusBadge>
+                  </div>
+
+                  <ol className="autotrade-number-list autotrade-number-list-compact">
+                    {readinessStages.map((stage, index) => (
+                      <li key={stage.label} className="autotrade-number-item">
+                        <span className="autotrade-number-index">{index + 1}</span>
+                        <div className="autotrade-number-copy">
+                          <strong>{stage.label}</strong>
+                          <p>{stage.value}</p>
+                          <small>{stage.detail}</small>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+
+                  {controlSurface.safetyMessages.length ? (
+                    <ul className="autotrade-safety-list autotrade-safety-list-compact">
+                      {controlSurface.safetyMessages.map((message) => (
+                        <li key={message}>{message}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="autotrade-control-note">추가 런타임 경고는 아직 보고되지 않았습니다.</p>
+                  )}
+                </div>
+              </details>
             </section>
           </aside>
         </div>

@@ -27,6 +27,12 @@ export function connectAccountApi() {
   });
 }
 
+export function prepareAccountSession() {
+  return apiRequest<AccountOverview>("/api/account/prepare", {
+    method: "POST",
+  });
+}
+
 export function saveAccountConfig(payload: AccountConfigPayload) {
   return apiRequest<AccountOverview>("/api/account/runtime-credentials", {
     method: "POST",

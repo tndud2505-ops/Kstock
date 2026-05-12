@@ -17,7 +17,7 @@ class TradePlan:
     risk_reward_2: float | None = None
     suggested_position_pct: float = 5.0
     execution_status: Literal["now", "wait", "chase_forbidden"] = "wait"
-    execution_reason: str = "조건 확인 전 대기"
+    execution_reason: str = "조건 확인 후 대기"
     warning_text: str = "관망"
 
 
@@ -59,6 +59,7 @@ class RecommendationRowData:
     rebound20: float | None = None
     vol_ratio: float | None = None
     trade_plan: TradePlan | None = None
+    scanned_at: str | None = None
 
 
 @dataclass

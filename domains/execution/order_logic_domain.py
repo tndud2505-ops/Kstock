@@ -35,6 +35,8 @@ def build_order_plan(
     strategy_multiplier: float = 1.0,
     volume_heat_penalty: float = 1.0,
     drawdown_penalty: float = 1.0,
+    position_pct_multiplier: float = 1.0,
+    allocation_cap: float = 0.30,
 ) -> dict[str, Any]:
     if current_price <= 0:
         return {
@@ -48,7 +50,12 @@ def build_order_plan(
             "capped_by": "price",
         }
 
-    allocation_ratio = _clamp(float(suggested_position_pct or 0.0) / 100.0, 0.01, 0.30)
+    allocation_ratio = _clamp(
+        float(suggested_position_pct or 0.0) / 100.0,
+        0.01,
+        max(0.01, float(allocation_cap or 0.30)),
+    )
+    allocation_ratio *= _clamp(float(position_pct_multiplier or 1.0), 0.30, 1.20)
     if atr_pct is not None and float(atr_pct) >= 3.0:
         allocation_ratio *= 0.80
     if risk_reward_1 is not None and float(risk_reward_1) < 2.0:
@@ -58,6 +65,7 @@ def build_order_plan(
     allocation_ratio *= _clamp(float(strategy_multiplier or 1.0), 0.2, 1.2)
     allocation_ratio *= _clamp(float(volume_heat_penalty or 1.0), 0.3, 1.0)
     allocation_ratio *= _clamp(float(drawdown_penalty or 1.0), 0.2, 1.0)
+    allocation_ratio = _clamp(allocation_ratio, 0.005, max(0.01, float(allocation_cap or 0.30)))
 
     reserve_cash = max(0.0, float(available_cash) * _clamp(float(cash_reserve_pct), 0.0, 0.25))
     spendable_cash = max(0.0, float(available_cash) - reserve_cash)

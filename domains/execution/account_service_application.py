@@ -59,10 +59,25 @@ class AccountService:
                 )
                 return self.account_no
 
+            contains_matches = [acc for acc in accounts if hint in acc]
+            if len(contains_matches) == 1:
+                self.account_no = contains_matches[0]
+                append_jsonl_debug(
+                    "account_service",
+                    "resolve_contains_match",
+                    {"hint": hint, "resolved": self.account_no},
+                )
+                return self.account_no
+
             append_jsonl_debug(
                 "account_service",
                 "resolve_failed_hint_mismatch",
-                {"hint": hint, "matches": prefix_matches, "accounts": accounts},
+                {
+                    "hint": hint,
+                    "prefix_matches": prefix_matches,
+                    "contains_matches": contains_matches,
+                    "accounts": accounts,
+                },
             )
             return None
 
