@@ -1835,12 +1835,6 @@ a {
   padding-right: 4px;
 }
 
-.autotrade-candidate-feed {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
 .autotrade-candidate-item {
   display: grid;
   grid-template-columns: 28px minmax(0, 1fr);
@@ -3885,32 +3879,6 @@ tbody tr:hover {
   line-height: 1.5;
 }
 
-.result-card-list {
-  display: grid;
-  gap: 10px;
-  margin-bottom: 12px;
-}
-
-.scan-directory-list {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.scan-directory-card {
-  box-shadow: none;
-}
-
-.scan-directory-name {
-  display: block;
-  margin-top: 4px;
-  font-size: 1.02rem;
-  font-weight: 800;
-  line-height: 1.35;
-}
-
-.scan-directory-actions {
-  justify-content: flex-start;
-}
-
 .result-card {
   display: grid;
   gap: 12px;
@@ -4709,16 +4677,6 @@ tbody tr:hover {
   }
 
   .watchlist-inline-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .result-card-list {
-    display: grid;
-    gap: 10px;
-    margin-bottom: 12px;
-  }
-
-  .scan-directory-list {
     grid-template-columns: 1fr;
   }
 

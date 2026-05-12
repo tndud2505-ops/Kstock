@@ -315,14 +315,6 @@ function candidateWhy(row: DerivedCandidate) {
   return localizeReason(executionReason || row.watch_reason || row.reason || row.warning_text || row.block_reason) || "현재 추천 근거가 아직 비어 있습니다.";
 }
 
-function reasonSteps(value?: string | null, limit = 3) {
-  return (value || "")
-    .split(/\/|;|\.(?:\s|$)|\n/)
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .slice(0, limit);
-}
-
 function candidateRestriction(row: DerivedCandidate) {
   if (row.block_reason) return localizeReason(row.block_reason);
   if (row.preflight_blockers?.length) return localizeReason(row.preflight_blockers[0]);
@@ -1155,86 +1147,63 @@ export function AutoTradePage() {
     { label: "주문 가능 현금", value: formatNumber(currentAccount.orderable_cash, 0), detail: `예수금 ${formatNumber(currentAccount.deposit, 0)} / 출금가능 ${formatNumber(currentAccount.withdrawable_cash, 0)}` },
     { label: "최근 동기화", value: formatDateTime(currentState.last_account_sync_at), detail: `실계좌 동기화 ${formatDateTime(currentState.last_live_sync_at)}` },
   ];
-  const renderCandidateOutlineList = (rows: DerivedCandidate[], emptyTitle: string, emptyDescription: string) =>
+  const renderCandidateTable = (rows: DerivedCandidate[], emptyTitle: string, emptyDescription: string) =>
     rows.length ? (
-      <div className="autotrade-outline-shell">
-        <ol className="autotrade-outline-list autotrade-candidate-feed">
-          {rows.map((row, index) => {
-            const whySteps = reasonSteps(candidateWhy(row), 3);
-            const restrictionSteps = reasonSteps(candidateRestriction(row), 2);
-            const identityDetail = [row.code, row.pattern_name || row.group_key].filter(Boolean).join(" · ");
-            const primarySummary = whySteps[0] || "현재 추천 근거가 아직 비어 있습니다.";
-            const secondarySummary = whySteps.slice(1).join(" / ");
-            const planSummary = `진입 ${formatNumber(row.entry_min, 0)} ~ ${formatNumber(row.entry_max, 0)}`;
-            const planDetail = `손절 ${formatNumber(row.stop_loss, 0)} / 1차 ${formatNumber(row.target_1, 0)} / 2차 ${formatNumber(row.target_2, 0)}`;
-            const stateSummary = executionStateLabel(row.runtime_execution_status || row.execution_status);
-            const stateDetail = restrictionSteps.join(" / ") || "현재 제한 메모가 없습니다.";
-
-            return (
-              <li key={row.code} className="autotrade-candidate-item">
-                <span className="autotrade-candidate-index">{index + 1}</span>
-                <article className="autotrade-candidate-card autotrade-candidate-card-compact">
-                  <header className="autotrade-candidate-top">
-                    <div className="autotrade-candidate-ident">
-                      <button type="button" className="link-button" onClick={() => openDetail(row.code, row.name)}>
-                        {row.name || row.code}
-                      </button>
-                      <span className="cell-subtle">{identityDetail || row.code}</span>
-                    </div>
-                  </header>
-
-                  <div className="autotrade-candidate-summary">
-                    <p>{primarySummary}</p>
-                    {secondarySummary ? <small>{secondarySummary}</small> : null}
+      <div className="table-shell autotrade-table-shell">
+        <table className="insight-table autotrade-table autotrade-table-dense">
+          <thead>
+            <tr>
+              <th>종목</th>
+              <th>왜 보는지</th>
+              <th>매수 계획</th>
+              <th>현재 상태</th>
+              <th>손절 / 익절</th>
+              <th>제한 / 메모</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.code}>
+                <td>
+                  <div className="cell-stack">
+                    <button type="button" className="link-button" onClick={() => openDetail(row.code, row.name)}>
+                      {row.name || row.code}
+                    </button>
+                    <span className="cell-subtle">{row.code} · {tradeSetupLabel(row.trade_setup)}</span>
                   </div>
-
-                  <div className="autotrade-candidate-meta">
-                    <span>
-                      <strong>전략</strong>
-                      <small>{tradeSetupLabel(row.trade_setup)}</small>
-                    </span>
-                    <span>
-                      <strong>총점</strong>
-                      <small>{formatNumber(row.total_score, 1)}</small>
-                    </span>
-                    <span>
-                      <strong>진입 범위</strong>
-                      <small>{planSummary}</small>
-                    </span>
-                    <span>
-                      <strong>상태</strong>
-                      <small>{stateSummary}</small>
+                </td>
+                <td>
+                  <div className="cell-stack">
+                    <StatusBadge tone={row.watchTone}>{row.watchLabel}</StatusBadge>
+                    <span className="cell-subtle">{candidateWhy(row)}</span>
+                  </div>
+                </td>
+                <td>
+                  <div className="cell-stack">
+                    <strong>{formatNumber(row.entry_min, 0)} - {formatNumber(row.entry_max, 0)}</strong>
+                    <span className="cell-subtle">비중 {formatNumber(row.suggested_position_pct, 1)}% / RR {formatNumber(row.risk_reward_1, 2)}</span>
+                  </div>
+                </td>
+                <td>
+                  <div className="cell-stack">
+                    <strong>{executionStateLabel(row.runtime_execution_status || row.execution_status)}</strong>
+                    <span className="cell-subtle">
+                      현재가 {formatNumber(row.current_price, 0)}
+                      {row.currentGapPct == null ? "" : ` / 진입간격 ${formatSignedNumber(row.currentGapPct, 2)}%`}
                     </span>
                   </div>
-
-                  <details className="autotrade-detail-disclosure autotrade-candidate-disclosure">
-                    <summary>세부 이유와 가격 보기</summary>
-                    <div className="autotrade-candidate-detail-grid">
-                      <div className="autotrade-candidate-detail-card">
-                        <span>선정 근거</span>
-                        <strong>{primarySummary}</strong>
-                        {secondarySummary ? <small>{secondarySummary}</small> : null}
-                      </div>
-                      <div className="autotrade-candidate-detail-card">
-                        <span>진입 계획</span>
-                        <strong>{planSummary}</strong>
-                        <small>{planDetail}</small>
-                      </div>
-                      <div className="autotrade-candidate-detail-card">
-                        <span>실행 상태</span>
-                        <strong>{stateSummary}</strong>
-                        <small>{stateDetail}</small>
-                      </div>
-                    </div>
-                    <p className="autotrade-candidate-detail-note">
-                      현재가 {formatNumber(row.current_price, 0)} / 진입 간격 {row.currentGapPct == null ? "미확인" : `${formatSignedNumber(row.currentGapPct, 2)}%`} / RS {formatNumber(row.rs_score, 1)} / 품질 {formatNumber(row.quality_score, 1)} / 감시 {row.watchLabel}
-                    </p>
-                  </details>
-                </article>
-              </li>
-            );
-          })}
-        </ol>
+                </td>
+                <td>
+                  <div className="cell-stack">
+                    <strong>손절 {formatNumber(row.stop_loss, 0)}</strong>
+                    <span className="cell-subtle">1차 {formatNumber(row.target_1, 0)} / 2차 {formatNumber(row.target_2, 0)}</span>
+                  </div>
+                </td>
+                <td>{candidateRestriction(row)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     ) : (
       <EmptyState title={emptyTitle} description={emptyDescription} />
@@ -1308,7 +1277,7 @@ export function AutoTradePage() {
                         <span>즉시 검토 {buyReviewCandidates.length}</span>
                         <span>차단 {blockedCandidates.length}</span>
                       </div>
-                      {renderCandidateOutlineList(
+                      {renderCandidateTable(
                         watchBoard,
                         "감시 중인 후보가 없습니다.",
                         "현재 감시 등급으로 유지 중인 후보가 없습니다.",
@@ -1330,7 +1299,7 @@ export function AutoTradePage() {
                         <span>즉시 검토 {tierCounts.ready}</span>
                         <span>차단 {blockedCandidates.length}</span>
                       </div>
-                      {renderCandidateOutlineList(
+                      {renderCandidateTable(
                         derivedCandidates,
                         "추천 후보가 없습니다.",
                         "이번 런타임 기준 추천 큐가 비어 있거나 아직 계산되지 않았습니다.",

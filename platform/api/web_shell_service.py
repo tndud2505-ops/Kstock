@@ -94,6 +94,11 @@ def _auto_prepare_paused() -> bool:
     return _AUTO_PREPARE_PAUSE_PATH.exists()
 
 
+def _is_auto_prepare_pause_error(value: Any) -> bool:
+    text = str(value or "")
+    return "auto-prepare is paused" in text or "자동 로그인/계좌 준비가 일시정지" in text
+
+
 def _now_kst() -> datetime:
     return datetime.now(_KST)
 
@@ -1521,6 +1526,9 @@ class WebShellService:
             resolved_account_no = None
             accounts_total = 0
             account_options = []
+        cached_error = str(cached.get("last_error") or "") or self._last_account_error
+        if _is_auto_prepare_pause_error(cached_error):
+            cached_error = None
         return {
             "generated_at": _now_iso(),
             "backend": str(cached.get("backend") or "unknown"),
@@ -1540,7 +1548,7 @@ class WebShellService:
             "last_error": (
                 _SIMULATION_SERVER_MESSAGE
                 if simulation_context
-                else str(cached.get("last_error") or "") or self._last_account_error
+                else cached_error
             ),
             "account_no": None if simulation_context else cached.get("account_no"),
             "deposit": None if simulation_context else cached.get("deposit"),
@@ -1700,15 +1708,16 @@ class WebShellService:
             if isinstance(candidate, dict):
                 cached_snapshot = dict(candidate)
         allow_live_probe = (not self._account_refresh_active()) and (not self._live_sync_lock.locked())
+        current_error = None if _is_auto_prepare_pause_error(self._last_account_error) else self._last_account_error
         if allow_live_probe:
             live_auth = self._build_account_overview_payload(
-                last_error=self._last_account_error,
+                last_error=current_error,
                 allow_live_probe=True,
                 persist=False,
             )
         else:
             live_auth = self._build_account_overview_payload(
-                last_error=self._last_account_error,
+                last_error=current_error,
                 allow_live_probe=False,
                 persist=False,
             )
@@ -1828,19 +1837,6 @@ class WebShellService:
     def show_account_window(self) -> dict[str, Any]:
         account_hint, password, _credential_source = self._load_account_credentials()
         self._invalidate_account_auth_cache()
-        if _auto_prepare_paused():
-            payload = self._build_account_overview_payload(
-                last_error="Kiwoom auto-prepare is paused; account window/login automation will not be opened.",
-                allow_live_probe=False,
-                persist=False,
-            )
-            payload["account_window_opened"] = False
-            payload["auto_prepare_paused"] = True
-            payload["next_step"] = (
-                "자동 로그인/계좌 준비가 일시정지되어 Kiwoom 창을 열지 않았습니다. "
-                "반복 팝업 문제를 해결한 뒤 tmp/auto_prepare.paused 파일을 삭제하고 다시 시도하세요."
-            )
-            return payload
         current_payload = self.get_account_auth_status()
         if self._is_simulation_account_payload(current_payload):
             payload = dict(current_payload)
@@ -1887,20 +1883,6 @@ class WebShellService:
     def connect_account_api(self) -> dict[str, Any]:
         account_hint, password, _credential_source = self._load_account_credentials()
         self._invalidate_account_auth_cache()
-        if _auto_prepare_paused():
-            payload = self._build_account_overview_payload(
-                last_error="Kiwoom auto-prepare is paused; login automation will not be started.",
-                allow_live_probe=False,
-                persist=False,
-            )
-            payload["login_requested"] = False
-            payload["login_completed"] = False
-            payload["auto_prepare_paused"] = True
-            payload["next_step"] = (
-                "자동 로그인/계좌 준비가 일시정지되어 Kiwoom 로그인 창을 띄우지 않았습니다. "
-                "반복 팝업 문제를 해결한 뒤 tmp/auto_prepare.paused 파일을 삭제하고 다시 시도하세요."
-            )
-            return payload
         login_requested = False
         automation_payload: dict[str, Any] | None = None
         try:
@@ -2007,22 +1989,6 @@ class WebShellService:
     def prepare_account_session(self) -> dict[str, Any]:
         self._load_account_credentials()
         self._invalidate_account_auth_cache()
-
-        if _auto_prepare_paused():
-            payload = self._build_account_overview_payload(
-                last_error="Kiwoom auto-prepare is paused; prepare will not start login automation.",
-                allow_live_probe=False,
-                persist=False,
-            )
-            payload["prepare_requested"] = True
-            payload["prepare_steps"] = ["blocked_auto_prepare_paused"]
-            payload["prepare_completed"] = False
-            payload["auto_prepare_paused"] = True
-            payload["next_step"] = (
-                "자동 로그인/계좌 준비가 일시정지되어 준비 루프를 실행하지 않았습니다. "
-                "반복 팝업 문제를 해결한 뒤 tmp/auto_prepare.paused 파일을 삭제하고 다시 시도하세요."
-            )
-            return payload
 
         payload = self.get_account_auth_status()
         steps: list[str] = []

@@ -593,48 +593,6 @@ export function ScanPage() {
               <EmptyState title="스캔 결과를 불러오지 못했습니다" description="/api/scan/results 응답이 없어 결과 표시를 중단했습니다." />
             ) : pagedRows.length ? (
               <>
-                <div className="result-list-intro">
-                  <h3>목차형 결과</h3>
-                  <p>먼저 종목 이름과 핵심 근거만 훑고, 필요한 항목만 상세로 들어가세요.</p>
-                </div>
-                <div className="result-card-list scan-directory-list">
-                  {pagedRows.map((row, index) => (
-                    <article key={`directory-${row.code}-${row.scanned_at || "snapshot"}`} className="result-card scan-directory-card">
-                      <div className="result-card-head">
-                        <div>
-                          <span className="result-card-label">{index + 1 + (safePage - 1) * PAGE_SIZE}</span>
-                          <button type="button" className="link-button scan-directory-name" onClick={() => openDetail(row)}>
-                            {row.name || row.code}
-                          </button>
-                          <p className="cell-subtle">{row.code} · {row.group_key || row.group || "--"}</p>
-                        </div>
-                        <StatusBadge tone={signalTone[row.signal_state] || "muted"}>{signalLabel[row.signal_state] || row.signal_state}</StatusBadge>
-                      </div>
-                      <div className="result-card-row">
-                        <span className="result-card-label">근거</span>
-                        <span className="result-card-value">{patternDisplayName(row.pattern_name)} · 총점 {formatNumber(row.total_score, 1)} · RS {formatNumber(row.rs_score, 1)}</span>
-                      </div>
-                      <div className="result-card-row">
-                        <span className="result-card-label">전략</span>
-                        <span className="result-card-value">{setupLabel[row.trade_plan?.trade_setup || "none"] || row.trade_plan?.trade_setup || "--"} · {executionLabel[row.trade_plan?.execution_status || "wait"] || row.trade_plan?.execution_status || "--"}</span>
-                      </div>
-                      <div className="result-card-row scan-directory-actions">
-                        <button type="button" className="soft-button soft-button-inline" onClick={() => openDetail(row)}>
-                          상세 보기
-                        </button>
-                        <button
-                          type="button"
-                          className={`soft-button soft-button-inline${watchlistCodes.has(row.code) ? " active" : ""}`}
-                          onClick={() => watchlistMutation.mutate(row)}
-                          disabled={watchlistMutation.isPending}
-                        >
-                          {watchlistCodes.has(row.code) ? "관심 해제" : "관심 추가"}
-                        </button>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-
                 <div className="table-shell result-table-shell">
                   <table className="insight-table">
                     <thead>
