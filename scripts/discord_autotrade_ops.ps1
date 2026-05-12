@@ -400,13 +400,15 @@ try {
             $details = $snapshot
         }
         "prepare" {
+            $enableScript = Join-Path $projectRoot "scripts\enable_kiwoom_auto_login.ps1"
+            $enable = Invoke-ChildScript -scriptPath $enableScript -Arguments @("-StartNow") -TimeoutSec 60
             $ensure = Ensure-ApiServer
             $prepareScript = Join-Path $projectRoot "scripts\prepare_kiwoom_account_session.ps1"
             $prepare = Invoke-ChildScript -scriptPath $prepareScript -Arguments @("-MaxAttempts", "1", "-RetryDelaySec", "5", "-PersistCredentials") -TimeoutSec 180
             $snapshot = Get-SafeStateSnapshot
-            $status = if (($ensure.exit_code -eq 0) -and ($prepare.exit_code -eq 0) -and $snapshot.account -and $snapshot.account.auth_status -eq "ready") { "ok" } else { "blocked" }
-            $message = ("prepare exit_code={0}" -f $prepare.exit_code)
-            $details = [ordered]@{ ensure = $ensure; prepare = $prepare; snapshot = $snapshot }
+            $status = if (($enable.exit_code -eq 0) -and ($ensure.exit_code -eq 0) -and ($prepare.exit_code -eq 0) -and $snapshot.account -and $snapshot.account.auth_status -eq "ready") { "ok" } else { "blocked" }
+            $message = ("prepare enable_exit={0}; prepare_exit={1}" -f $enable.exit_code, $prepare.exit_code)
+            $details = [ordered]@{ enable_auto_login = $enable; ensure = $ensure; prepare = $prepare; snapshot = $snapshot }
         }
         "safe-start" {
             $ensure = Ensure-ApiServer
