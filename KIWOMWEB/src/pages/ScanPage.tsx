@@ -18,8 +18,8 @@ import type { FilterMeta, SignalRow, WatchlistSignalItem } from "../types/scan";
 
 const PAGE_SIZE = 20;
 
-type TabKey = "all" | "bullish" | "bearish" | "breakdown" | "watchlist";
-type AddFilterKind = "pattern" | "metric" | "compare";
+type TabKey = "all" | "bullish" | "neutral" | "bearish" | "breakdown" | "watchlist";
+type AddFilterKind = "metric" | "compare";
 type NumericField =
   | "pattern_score"
   | "rs_score"
@@ -133,7 +133,6 @@ const emptyMeta: FilterMeta = {
 };
 
 const addFilterKindOptions: Array<{ value: AddFilterKind; label: string }> = [
-  { value: "pattern", label: "패턴 선택" },
   { value: "metric", label: "점수/수치 조건" },
   { value: "compare", label: "비교 필터 추가" },
 ];
@@ -223,6 +222,10 @@ function patternDisplayName(value?: string | null) {
   return patternLabel[value] || value;
 }
 
+function getRowPattern(row: Pick<SignalRow, "pattern" | "pattern_name">) {
+  return row.pattern_name || row.pattern || "NONE";
+}
+
 export function ScanPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -236,8 +239,7 @@ export function ScanPage() {
   const [tradeSetup, setTradeSetup] = useState("");
   const [executionStatus, setExecutionStatus] = useState("");
   const [pattern, setPattern] = useState("");
-  const [addFilterKind, setAddFilterKind] = useState<AddFilterKind>("pattern");
-  const [patternDraft, setPatternDraft] = useState("");
+  const [addFilterKind, setAddFilterKind] = useState<AddFilterKind>("metric");
   const [metricDraft, setMetricDraft] = useState<NumericRule>({ field: "pattern_score", operator: ">=", value: 45 });
   const [metricRule, setMetricRule] = useState<NumericRule | null>(null);
   const [compareDraft, setCompareDraft] = useState<CompareRule>({
@@ -289,6 +291,7 @@ export function ScanPage() {
     () => [
       { key: "all" as const, label: "전체 결과", count: allRows.length },
       { key: "bullish" as const, label: "상승", count: allRows.filter((row) => row.signal_state === "BULLISH_CANDIDATE").length },
+      { key: "neutral" as const, label: "관망", count: allRows.filter((row) => row.signal_state === "NEUTRAL").length },
       { key: "bearish" as const, label: "하락", count: allRows.filter((row) => row.signal_state === "BEARISH_WATCH").length },
       { key: "breakdown" as const, label: "이탈", count: allRows.filter((row) => row.signal_state === "BREAKDOWN").length },
       { key: "watchlist" as const, label: "관심종목", count: watchlistRows.length },
@@ -302,16 +305,18 @@ export function ScanPage() {
         ? watchlistRows
         : tab === "bullish"
           ? allRows.filter((row) => row.signal_state === "BULLISH_CANDIDATE")
-          : tab === "bearish"
-            ? allRows.filter((row) => row.signal_state === "BEARISH_WATCH")
-            : tab === "breakdown"
-              ? allRows.filter((row) => row.signal_state === "BREAKDOWN")
-              : allRows;
+          : tab === "neutral"
+            ? allRows.filter((row) => row.signal_state === "NEUTRAL")
+            : tab === "bearish"
+              ? allRows.filter((row) => row.signal_state === "BEARISH_WATCH")
+              : tab === "breakdown"
+                ? allRows.filter((row) => row.signal_state === "BREAKDOWN")
+                : allRows;
 
     const keyword = deferredSearch.trim().toLowerCase();
     return scoped.filter((row) => {
       if (keyword && !`${row.code} ${row.name ?? ""}`.toLowerCase().includes(keyword)) return false;
-      if (pattern && (row.pattern_name || "NONE") !== pattern) return false;
+      if (pattern && getRowPattern(row) !== pattern) return false;
       if (maState && row.ma_status !== maState) return false;
       if (tradeSetup && row.trade_plan?.trade_setup !== tradeSetup) return false;
       if (executionStatus && row.trade_plan?.execution_status !== executionStatus) return false;
@@ -343,12 +348,11 @@ export function ScanPage() {
   const availableAddFilterKinds = useMemo(
     () =>
       addFilterKindOptions.filter((item) => {
-        if (item.value === "pattern") return !pattern;
         if (item.value === "metric") return !metricRule;
         if (item.value === "compare") return !compareRule;
         return true;
       }),
-    [compareRule, metricRule, pattern],
+    [compareRule, metricRule],
   );
 
   const effectiveAddFilterKind = availableAddFilterKinds.some((item) => item.value === addFilterKind)
@@ -366,6 +370,7 @@ export function ScanPage() {
   };
 
   const bullishCount = allRows.filter((row) => row.signal_state === "BULLISH_CANDIDATE").length;
+  const neutralCount = allRows.filter((row) => row.signal_state === "NEUTRAL").length;
   const bearishCount = allRows.filter((row) => row.signal_state === "BEARISH_WATCH").length;
   const breakdownCount = allRows.filter((row) => row.signal_state === "BREAKDOWN").length;
   const signalMixLabel =
@@ -415,7 +420,7 @@ export function ScanPage() {
                     </div>
                   </div>
                   <p className="scan-toolbar-caption">
-                    페이지 {safePage}/{totalPages} · {signalMixLabel} · 상승 {formatInteger(bullishCount)} · 하락 {formatInteger(bearishCount)} · 이탈 {formatInteger(breakdownCount)}
+                    페이지 {safePage}/{totalPages} · {signalMixLabel} · 상승 {formatInteger(bullishCount)} · 관망 {formatInteger(neutralCount)} · 하락 {formatInteger(bearishCount)} · 이탈 {formatInteger(breakdownCount)}
                   </p>
                   <div className="tab-row">
                     {tabs.map((item) => (
@@ -435,7 +440,6 @@ export function ScanPage() {
                     className="soft-button"
                     onClick={() => {
                       setPattern("");
-                      setPatternDraft("");
                       setMaState("");
                       setTradeSetup("");
                       setExecutionStatus("");
@@ -449,6 +453,15 @@ export function ScanPage() {
 
                 <div className="scan-filter-stack">
                   <div className="filter-grid scan-filter-grid">
+                    <label>
+                      패턴
+                      <select value={pattern} onChange={(event) => setPattern(event.target.value)}>
+                        <option value="">전체</option>
+                        {meta.pattern_names.filter((item) => item !== "NONE").map((item) => (
+                          <option key={item} value={item}>{patternDisplayName(item)}</option>
+                        ))}
+                      </select>
+                    </label>
                     <label>
                       MA 상태
                       <select value={maState} onChange={(event) => setMaState(event.target.value)}>
@@ -491,28 +504,6 @@ export function ScanPage() {
                                 <option key={item.value} value={item.value}>{item.label}</option>
                               ))}
                             </select>
-
-                            {effectiveAddFilterKind === "pattern" ? (
-                              <>
-                                <select value={patternDraft} onChange={(event) => setPatternDraft(event.target.value)}>
-                                  <option value="">패턴 선택</option>
-                                  {meta.pattern_names.filter((item) => item !== "NONE").map((item) => (
-                                    <option key={item} value={item}>{patternDisplayName(item)}</option>
-                                  ))}
-                                </select>
-                                <button
-                                  type="button"
-                                  className="primary-button"
-                                  onClick={() => {
-                                    setPattern(patternDraft);
-                                    setPatternDraft("");
-                                  }}
-                                  disabled={!patternDraft}
-                                >
-                                  적용
-                                </button>
-                              </>
-                            ) : null}
 
                             {effectiveAddFilterKind === "metric" ? (
                               <>
@@ -621,7 +612,7 @@ export function ScanPage() {
                           <td>
                             <div className="cell-stack">
                               <StatusBadge tone={signalTone[row.signal_state] || "muted"}>{signalLabel[row.signal_state] || row.signal_state}</StatusBadge>
-                              <span className="cell-subtle">{patternDisplayName(row.pattern_name)}</span>
+                              <span className="cell-subtle">{patternDisplayName(getRowPattern(row))}</span>
                             </div>
                           </td>
                           <td>

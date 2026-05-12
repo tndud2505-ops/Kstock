@@ -53,8 +53,6 @@ def classify_pattern(
         and atr < 1.8
     ):
         return "TIGHT_BASE"
-    if slope20 > 0.03 and slope60 > 0.01 and -1.5 <= gap_ma20_pct <= 8.0 and atr < 3.8:
-        return "UP_CHANNEL"
     if (
         slope20 >= 0.0
         and slope60 >= 0.0
@@ -63,6 +61,8 @@ def classify_pattern(
         and (not is_nan(vol_ratio_5_20) and vol_ratio_5_20 >= 0.9)
     ):
         return "BREAKOUT_READY"
+    if slope20 > 0.03 and slope60 > 0.01 and -1.5 <= gap_ma20_pct <= 8.0 and atr < 3.8:
+        return "UP_CHANNEL"
     if ma_status == "MIXED":
         return "WEAK_MIXED"
     return "NONE"

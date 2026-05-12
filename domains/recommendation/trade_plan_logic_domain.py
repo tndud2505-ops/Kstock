@@ -89,6 +89,10 @@ def build_trade_plan(row: MainRowData) -> TradePlan:
             and prox <= 2.8
             and (vol is None or vol >= 0.8)
             and row.bullish_score >= 55
+        ) or (
+            row.pattern_name == "BREAKOUT_READY"
+            and row.bullish_score >= 55
+            and (vol is None or vol >= 0.8)
         )
         is_pullback = (
             row.pattern_name in {"TIGHT_BASE", "UP_CHANNEL"}

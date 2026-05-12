@@ -67,6 +67,7 @@ from domains.events.watchlist_event_service_application import (
 )
 from domains.events.event_store_infra import EventStore
 from domains.scan.filter_logic_domain import apply_main_filter
+from domains.scan.analysis_logic_domain import classify_pattern, score_pattern
 from shared.config.presets import FILTER_PRESETS, WEIGHT_PRESETS
 from shared.analysis.price_features import compute_feature_bundle, compute_ma_status
 from shared.models import ComparisonRule, FilterCriteria, MainRowData
@@ -773,19 +774,66 @@ def _coalesce_metric(*values: Any) -> float | int | None:
     return None
 
 
+def _derive_pattern_from_features(ma_status: str, features: dict[str, Any]) -> tuple[str, float] | None:
+    required = (
+        "cur",
+        "slope_ma20_pct",
+        "slope_ma60_pct",
+        "gap_ma20_pct",
+        "gap_ma60_pct",
+        "atr_pct",
+        "pullback_from_20d_high_pct",
+        "rebound_from_20d_low_pct",
+    )
+    if any(features.get(key) is None for key in required):
+        return None
+    vol_ratio = features.get("vol_ratio_5_20")
+    pattern_name = classify_pattern(
+        ma_status=ma_status,
+        cur=float(features["cur"]),
+        ma5=features.get("ma5"),
+        ma20=features.get("ma20"),
+        ma60=features.get("ma60"),
+        slope20=float(features["slope_ma20_pct"]),
+        slope60=float(features["slope_ma60_pct"]),
+        gap_ma20_pct=float(features["gap_ma20_pct"]),
+        gap_ma60_pct=float(features["gap_ma60_pct"]),
+        atr=float(features["atr_pct"]),
+        pullback_from_20d_high_pct=float(features["pullback_from_20d_high_pct"]),
+        rebound_from_20d_low_pct=float(features["rebound_from_20d_low_pct"]),
+        vol_ratio_5_20=float(vol_ratio) if vol_ratio is not None else float("nan"),
+    )
+    pattern_score = score_pattern(
+        pattern_name=pattern_name,
+        ma_status=ma_status,
+        slope20=float(features["slope_ma20_pct"]),
+        slope60=float(features["slope_ma60_pct"]),
+        gap_ma20_pct=float(features["gap_ma20_pct"]),
+        gap_ma60_pct=float(features["gap_ma60_pct"]),
+        atr=float(features["atr_pct"]),
+        pullback_from_20d_high_pct=float(features["pullback_from_20d_high_pct"]),
+        rebound_from_20d_low_pct=float(features["rebound_from_20d_low_pct"]),
+        vol_ratio_5_20=float(vol_ratio) if vol_ratio is not None else float("nan"),
+    )
+    return pattern_name, pattern_score
+
+
 def _snapshot_row_to_main_row(snapshot_row) -> MainRowData:
     df = _load_daily_cache_df(snapshot_row.code)
     features = compute_feature_bundle(df) if len(df) else {}
     ma_status = compute_ma_status(df) if len(df) else "INSUFFICIENT"
     base_data = _row_to_dict(snapshot_row)
+    derived_pattern = _derive_pattern_from_features(ma_status, features) if features else None
+    pattern_name = derived_pattern[0] if derived_pattern else (getattr(snapshot_row, "pattern_name", None) or "NONE")
+    pattern_score = derived_pattern[1] if derived_pattern else (_raw_float(getattr(snapshot_row, "pattern_score", None)) or 0.0)
     return MainRowData(
         code=snapshot_row.code,
         name=snapshot_row.name,
         group_key=getattr(snapshot_row, "group_key", "") or "",
         signal_state=getattr(snapshot_row, "signal_state", "NEUTRAL") or "NEUTRAL",
         ma_status=ma_status,
-        pattern_name=getattr(snapshot_row, "pattern_name", None) or "NONE",
-        pattern_score=_raw_float(getattr(snapshot_row, "pattern_score", None)) or 0.0,
+        pattern_name=pattern_name,
+        pattern_score=pattern_score,
         bullish_score=_raw_float(getattr(snapshot_row, "bullish_score", None)) or 0.0,
         bearish_score=_raw_float(getattr(snapshot_row, "bearish_score", None)) or 0.0,
         breakdown_score=_raw_float(getattr(snapshot_row, "breakdown_score", None)) or 0.0,
@@ -832,6 +880,9 @@ def _main_row_to_dict(row: MainRowData, snapshot_row) -> dict[str, Any]:
     data.update(
         {
             "ma_status": row.ma_status,
+            "pattern_name": row.pattern_name,
+            "pattern": row.pattern_name,
+            "pattern_score": _safe(row.pattern_score),
             "ma5": _safe(row.ma5),
             "ma20": _safe(row.ma20),
             "ma60": _safe(row.ma60),
@@ -987,7 +1038,7 @@ def get_scan_results(
         snapshot_row = snapshot_lookup.get(item.code)
         total_score = _raw_float(getattr(snapshot_row, "total_score", None)) or 0.0
         bullish_score = _raw_float(getattr(snapshot_row, "bullish_score", None)) or 0.0
-        pattern_score = _raw_float(getattr(snapshot_row, "pattern_score", None)) or 0.0
+        pattern_score = _raw_float(item.pattern_score) or 0.0
         return (total_score, bullish_score, pattern_score, item.code)
 
     rows.sort(key=_sort_key, reverse=True)
