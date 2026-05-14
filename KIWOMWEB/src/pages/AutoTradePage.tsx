@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { connectAccountApi, fetchAccountAuthStatus, openAccountWindow, prepareAccountSession, refreshAccountOverview, saveAccountConfig } from "../api/accountApi";
+import { connectAccountApi, fetchAccountAuthStatus, openAccountWindow, prepareAccountSession, refreshAccountOverview, resetAccountSession, saveAccountConfig } from "../api/accountApi";
 import { fetchAutoTradeSummary, setAutoTradeMode, startAutoTrade, stopAutoTrade } from "../api/autotradeApi";
 import { EmptyState } from "../components/common/EmptyState";
 import { Panel } from "../components/common/Panel";
@@ -12,7 +12,7 @@ import type { AutoTradeCandidate, AutoTradeCycleSummary, AutoTradeMode, AutoTrad
 import { localizeSystemReason } from "../utils/localizeSystemReason";
 
 type AutoTradeTab = "watch" | "recommendations" | "positions" | "orders";
-type BusyAction = "connect" | "prepare" | "window" | "refresh" | "apply" | "start" | "stop" | "paper" | "real";
+type BusyAction = "connect" | "prepare" | "window" | "refresh" | "reset" | "apply" | "start" | "stop" | "paper" | "real";
 type BadgeTone = "danger" | "warning" | "positive" | "muted" | "info";
 type ControlMode = "paper" | "real";
 type CandidateTier = "ready" | "priority" | "monitor" | "blocked";
@@ -541,7 +541,7 @@ function buildControlSurface(account: AccountOverview, state: AutoTradeState, li
     start.reason = mode === "real" ? "현재 조건상 실거래 엔진 시작 요청이 가능합니다." : "현재 조건상 모의 엔진 시작 요청이 가능합니다.";
   }
 
-  const stop: ControlButtonState = { enabled: false, reason: "", active: !engineRunning };
+  const stop: ControlButtonState = { enabled: false, reason: "", active: engineRunning };
   if (!engineRunning) {
     stop.reason = "엔진이 이미 중지 상태입니다.";
   } else if (globalAvailable === false) {
@@ -551,6 +551,11 @@ function buildControlSurface(account: AccountOverview, state: AutoTradeState, li
   } else {
     stop.enabled = true;
     stop.reason = "즉시 엔진 중지 요청이 가능합니다.";
+  }
+
+  if (!engineRunning && globalAvailable !== false) {
+    stop.enabled = true;
+    stop.reason = "엔진이 이미 정지 상태여도 안전 확인용 중지 요청을 보낼 수 있습니다.";
   }
 
   const paper: ControlButtonState = { enabled: false, reason: "", active: mode === "paper" };
@@ -943,7 +948,7 @@ export function AutoTradePage() {
     void summaryQuery.refetch().catch(() => undefined);
   }
 
-  async function runAccountAction(action: "connect" | "prepare" | "window" | "refresh") {
+  async function runAccountAction(action: "connect" | "prepare" | "window" | "refresh" | "reset") {
     try {
       setActionBusy(action);
       setActionMessage("");
@@ -980,6 +985,13 @@ export function AutoTradePage() {
         } else {
           setActionMessage("키움 로그인 완료를 확인하지 못했습니다. 로그인 창을 마친 뒤 다시 상태를 확인해 주세요.");
         }
+      } else if (action === "reset") {
+        setAuthFlowPending(false);
+        const result = await resetAccountSession();
+        const nextStep = String((result as { next_step?: string }).next_step || "").trim();
+        setActionMessage(nextStep || "계좌 헬퍼 세션을 초기화했습니다. 로그인/API 연결을 다시 시도해 주세요.");
+        await accountQuery.refetch();
+        refreshSummaryInBackground();
       } else if (action === "window") {
         setAuthFlowPending(true);
         const result = await openAccountWindow();
@@ -1092,7 +1104,13 @@ export function AutoTradePage() {
     currentAccount.password_configured &&
     currentAccount.auth_status !== "needs_password" &&
     !allowCredentialEdit;
-  const hasSelectableAccounts = accountOptions.length > 0;
+  const accountSelectionLocked = Boolean(
+    currentAccount.account_hint &&
+      currentAccount.password_configured &&
+      currentAccount.runtime_credentials_active &&
+      !allowCredentialEdit,
+  );
+  const hasSelectableAccounts = accountOptions.length > 0 && !accountSelectionLocked;
   const primaryTabs: Array<[Extract<AutoTradeTab, "watch" | "recommendations">, string, string]> = [
     ["recommendations", "전체 추천", formatNumber(derivedCandidates.length, 0)],
     ["watch", "감시 후보", formatNumber(watchBoard.length, 0)],
@@ -1542,6 +1560,9 @@ export function AutoTradePage() {
                 )}
                 <button type="button" className="soft-button" onClick={() => runAccountAction("window")} disabled={actionBusy !== null}>
                   {actionBusy === "window" ? "여는 중..." : "계좌 비밀번호 창 열기"}
+                </button>
+                <button type="button" className="soft-button" onClick={() => runAccountAction("reset")} disabled={actionBusy !== null}>
+                  {actionBusy === "reset" ? "초기화 중..." : "계좌 세션 초기화"}
                 </button>
                 <button type="button" className="primary-button" onClick={applyAccountAuth} disabled={actionBusy !== null || credentialsLocked || !authInputValid}>
                   {actionBusy === "apply" ? "적용 중..." : "저장 후 적용"}

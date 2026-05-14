@@ -27,6 +27,7 @@ class AccountService:
 
     def _resolve_account_no(self) -> str | None:
         accounts = self.client.get_account_numbers()
+        hint = str(self.account_no or "").strip()
         append_jsonl_debug(
             "account_service",
             "resolve_start",
@@ -38,10 +39,16 @@ class AccountService:
             },
         )
         if not accounts:
+            if len(hint) >= 8 and hint.isdigit():
+                self.account_no = hint
+                append_jsonl_debug(
+                    "account_service",
+                    "resolve_fallback_explicit_account",
+                    {"resolved": self.account_no},
+                )
+                return self.account_no
             append_jsonl_debug("account_service", "resolve_failed_no_accounts", {"hint": self.account_no})
             return None
-
-        hint = str(self.account_no or "").strip()
 
         if hint:
             if len(hint) >= 10 and hint in accounts:

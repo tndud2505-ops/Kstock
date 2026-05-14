@@ -2,6 +2,8 @@ param(
     [int]$LoopDelaySec = 90,
     [int]$ReadyLoopDelaySec = 300,
     [int]$SimulationBlockDelaySec = 900,
+    [int]$FailureBackoffSec = 900,
+    [int]$FailureCircuitBreakerThreshold = 0,
     [int]$PrepareMaxAttempts = 120,
     [int]$PrepareRetryDelaySec = 15
 )
@@ -75,7 +77,7 @@ try {
             exit 2
         } else {
             $consecutiveFailures += 1
-            if ($consecutiveFailures -ge 3) {
+            if (($FailureCircuitBreakerThreshold -gt 0) -and ($consecutiveFailures -ge $FailureCircuitBreakerThreshold)) {
                 Write-BreakerPause -Reason "prepare failed repeatedly" -ConsecutiveFailures $consecutiveFailures
                 exit 1
             }
@@ -85,6 +87,9 @@ try {
         } elseif ($prepareExitCode -eq 2) {
             Write-Log "simulation server detected; backing off before retry to avoid repeated Kiwoom requests"
             [Math]::Max(300, $SimulationBlockDelaySec)
+        } elseif ($consecutiveFailures -ge 3) {
+            Write-Log ("prepare failed repeatedly; continuing with safe backoff consecutive_failures={0}" -f $consecutiveFailures)
+            [Math]::Max($LoopDelaySec, $FailureBackoffSec)
         } else {
             [Math]::Max(5, $LoopDelaySec)
         }

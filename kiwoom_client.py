@@ -1332,6 +1332,7 @@ class KiwoomClient:
         last_state = None
         last_ret = None
         attempt = 0
+        commconnect_requests = 0
         credentials = self._load_login_credentials()
         auto_login_enabled = (
             _env_flag_enabled("KIWOOM_ENABLE_OPENAPI_LOGIN_AUTOMATION")
@@ -1343,15 +1344,26 @@ class KiwoomClient:
 
         while time.time() < deadline:
             attempt += 1
-            if attempt == 1:
+            should_request_login = attempt == 1
+            if (
+                not should_request_login
+                and auto_login_enabled
+                and isinstance(last_automation_payload, dict)
+                and not bool(last_automation_payload.get("credentials_filled"))
+                and commconnect_requests < 3
+            ):
+                should_request_login = True
+            if should_request_login:
                 try:
                     ret = self._api().CommConnect(block=False)
+                    commconnect_requests += 1
                     last_ret = ret
                     append_jsonl_debug(
                         "kiwoom_client",
                         "login_request_sent",
                         {
                             "attempt": attempt,
+                            "request_count": commconnect_requests,
                             "ret": ret,
                             "auto_login_enabled": auto_login_enabled,
                             "prefer_real_server": prefer_real_server,
@@ -1389,6 +1401,8 @@ class KiwoomClient:
                         "attempt": attempt,
                         "success": bool(result.get("success")),
                         "window_found": bool(result.get("window_found")),
+                        "credentials_filled": bool(result.get("credentials_filled")),
+                        "login_clicked": bool(result.get("login_clicked")),
                         "fatal_error": result.get("fatal_error"),
                         "error": result.get("error"),
                         "simulation_checkbox_found": bool(result.get("simulation_checkbox_found")),

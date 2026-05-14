@@ -69,7 +69,7 @@ def _execute_request(client: KiwoomClient, request: dict[str, Any]) -> dict[str,
     account_hint = str(request.get("account_hint") or "").strip()
     password = str(request.get("password") or "").strip()
     order_date = str(request.get("order_date") or "").strip() or None
-    default_include_account_data = action not in {"status", "connect", "show_account_window"}
+    default_include_account_data = action not in {"status", "connect", "request_login", "show_account_window"}
     include_snapshot = bool(request.get("include_snapshot", default_include_account_data))
     include_holdings = bool(request.get("include_holdings", default_include_account_data))
     include_open_orders = bool(request.get("include_open_orders", default_include_account_data))
@@ -103,6 +103,8 @@ def _execute_request(client: KiwoomClient, request: dict[str, Any]) -> dict[str,
         was_connected = client.is_connected()
         if action == "status":
             pass
+        elif action == "request_login":
+            client.request_login()
         elif action == "connect":
             client.login(timeout_sec=180.0)
             if client.is_connected():

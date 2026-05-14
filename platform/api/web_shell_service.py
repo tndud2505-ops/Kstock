@@ -86,6 +86,13 @@ _ACCOUNT_FINANCIAL_REQUIRED_KEYS = (
 )
 
 
+def _env_flag_enabled(name: str, default: bool = False) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return bool(default)
+    return str(raw).strip().lower() in {"1", "true", "yes", "y", "on"}
+
+
 def _now_iso() -> str:
     return datetime.now(_KST).isoformat(timespec="seconds")
 
@@ -229,7 +236,6 @@ def _candidate_block_reason(row: Any) -> str | None:
     trade_plan = getattr(row, "trade_plan", None)
     trade_setup = str(getattr(trade_plan, "trade_setup", "none") or "none")
     execution_status = str(getattr(trade_plan, "execution_status", "wait") or "wait")
-    warning_text = str(getattr(trade_plan, "warning_text", "") or "")
     pattern_name = str(getattr(row, "pattern_name", "") or "")
     signal_state = str(getattr(row, "signal_state", "") or "")
     total_score = _safe_number(getattr(row, "total_score", None), 2) or 0.0
@@ -247,13 +253,6 @@ def _candidate_block_reason(row: Any) -> str | None:
         return "risk/reward below threshold"
     if pattern_name == "EXTENDED":
         return "extended pattern blocked"
-    lowered_warning = warning_text.lower()
-    if warning_text.strip():
-        return "warning text blocked"
-    if any(token in lowered_warning for token in ("forbid", "blocked", "chase", "warning")):
-        return "warning text blocked"
-    if any(token in warning_text for token in ("금지", "차단", "보류", "추격", "湲덉?")):
-        return "warning text blocked"
     return None
 
 
@@ -564,11 +563,15 @@ class WebShellService:
         return state
 
     def _cached_account_payload(self) -> dict[str, Any] | None:
-        if isinstance(self._last_account_overview, dict):
-            return dict(self._last_account_overview)
+        memory_payload = dict(self._last_account_overview) if isinstance(self._last_account_overview, dict) else None
         state = self.state_store.load()
         cached = state.get("account_snapshot")
-        return cached if isinstance(cached, dict) else None
+        state_payload = dict(cached) if isinstance(cached, dict) else None
+        if memory_payload is not None and _financial_snapshot_ready(memory_payload):
+            return memory_payload
+        if state_payload is not None and _financial_snapshot_ready(state_payload):
+            return state_payload
+        return memory_payload or state_payload
 
     def _background_account_refresh_due(
         self,
@@ -769,9 +772,8 @@ class WebShellService:
         now = _now_kst()
         cached_age = _age_minutes((cached or {}).get("built_at"), now=now) if isinstance(cached, dict) else None
         cached_candidates = list((cached or {}).get("candidates") or []) if isinstance(cached, dict) else []
-        stale_warning_block_cache = any(
-            str(((item.get("trade_plan") or {}).get("warning_text") if isinstance(item.get("trade_plan"), dict) else item.get("warning_text")) or "").strip()
-            and str(item.get("block_reason") or "") != "warning text blocked"
+        legacy_warning_block_cache = any(
+            str(item.get("block_reason") or "") == "warning text blocked"
             for item in cached_candidates
             if isinstance(item, dict)
         )
@@ -781,7 +783,7 @@ class WebShellService:
             or cached_age is None
             or cached_age >= float(_SNAPSHOT_REFRESH_MINUTES)
             or cached.get("scanned_at") != scanned_at
-            or stale_warning_block_cache
+            or legacy_warning_block_cache
         )
         if not refresh_due and isinstance(cached, dict):
             return cached
@@ -962,9 +964,11 @@ class WebShellService:
             if chejan_events:
                 self.order_store.apply_chejan_events(chejan_events)
             account_hint, password, _credential_source = self._load_account_credentials()
+            cached_account = self._cached_account_payload() or {}
+            resolved_account_no = str(cached_account.get("resolved_account_no") or "").strip()
             live_account_service = AccountService(
                 self.client,
-                account_no=account_hint or None,
+                account_no=resolved_account_no or account_hint or None,
                 password=password or "",
             )
             open_orders = list(live_account_service.get_open_orders() or [])
@@ -1099,6 +1103,29 @@ class WebShellService:
         self._account_bundle_service_stderr_thread = None
         self._drain_account_bundle_stdout_queue()
         self._account_bundle_service_stderr_lines = []
+
+    def reset_account_session(self) -> dict[str, Any]:
+        self._stop_account_bundle_service()
+        with self._account_refresh_lock:
+            self._account_refresh_worker = None
+            self._account_refresh_started_at = None
+            self._account_refresh_result_payload = None
+        self._last_account_overview = None
+        self._last_account_error = None
+        self._invalidate_account_auth_cache()
+        self._save_state_patch(
+            account_snapshot=None,
+            last_account_sync_at=None,
+            last_account_sync_error="Account helper session reset.",
+            last_live_sync_status="RESET",
+            last_live_sync_error=None,
+        )
+        return {
+            "ok": True,
+            "session_reset": True,
+            "generated_at": _now_iso(),
+            "next_step": "Kiwoom helper session was reset. Run Kiwoom login/API connect, then open the account password window only if needed.",
+        }
 
     def _ensure_account_bundle_service(self) -> subprocess.Popen[str]:
         proc = self._account_bundle_service_proc
@@ -1235,10 +1262,13 @@ class WebShellService:
             # if we hit OPW requests immediately after login.
             "post_login_delay_sec": 12.0,
         }
-        bundle = self._request_account_bundle_service(
-            request_payload,
-            timeout_sec=_ACCOUNT_BUNDLE_TIMEOUT_SEC,
-        )
+        try:
+            bundle = self._request_account_bundle_service(
+                request_payload,
+                timeout_sec=_ACCOUNT_BUNDLE_TIMEOUT_SEC,
+            )
+        finally:
+            self._stop_account_bundle_service()
 
         errors = bundle.get("errors")
         if not isinstance(errors, dict):
@@ -1596,12 +1626,13 @@ class WebShellService:
     ) -> dict[str, Any]:
         account_hint, password, credential_source = self._load_account_credentials()
         if allow_live_probe:
-            with contextlib.suppress(Exception):
-                bundle_status = self._get_account_bundle_status()
-                if isinstance(bundle_status, dict):
-                    return self._build_payload_from_bundle(bundle_status, last_error=last_error)
             backend = self.client.backend_status() if hasattr(self.client, "backend_status") else {"backend": "unknown", "connected": False}
             connected = bool(backend.get("connected"))
+            if not connected:
+                with contextlib.suppress(Exception):
+                    bundle_status = self._get_account_bundle_status()
+                    if isinstance(bundle_status, dict) and bool(bundle_status.get("connected")):
+                        return self._build_payload_from_bundle(bundle_status, last_error=last_error)
             accounts = self.client.get_account_numbers() if connected else []
             resolved_account_no = self._resolve_account_from_hint(account_hint, accounts)
             account_options = self._build_account_options(accounts, resolved_account_no)
@@ -1699,14 +1730,7 @@ class WebShellService:
         cached_auth = self._account_auth_cache_payload
         if cached_auth is not None and now_ts < self._account_auth_cache_expires_at:
             return dict(cached_auth)
-        cached_snapshot = None
-        if isinstance(self._last_account_overview, dict):
-            cached_snapshot = dict(self._last_account_overview)
-        else:
-            state = self.state_store.load()
-            candidate = state.get("account_snapshot")
-            if isinstance(candidate, dict):
-                cached_snapshot = dict(candidate)
+        cached_snapshot = self._cached_account_payload()
         allow_live_probe = (not self._account_refresh_active()) and (not self._live_sync_lock.locked())
         current_error = None if _is_auto_prepare_pause_error(self._last_account_error) else self._last_account_error
         if allow_live_probe:
@@ -1834,6 +1858,40 @@ class WebShellService:
             return {"attempted": True, "success": False, "error": str(exc)}
         return dict(result) if isinstance(result, dict) else None
 
+    def _needs_account_window(self, payload: dict[str, Any]) -> bool:
+        return bool(payload.get("connected")) and str(payload.get("server_mode") or "") == "real" and (
+            not bool(payload.get("password_configured"))
+            or str(payload.get("auth_status") or "") in {"connected", "needs_password"}
+            or (
+                str(payload.get("auth_status") or "") == "error"
+                and bool(payload.get("password_configured"))
+                and not bool(payload.get("financial_snapshot_ready"))
+            )
+            or (
+                int(payload.get("accounts_total") or 0) > 1
+                and not str(payload.get("resolved_account_no") or "").strip()
+            )
+        )
+
+    def _openapi_login_automation_enabled(self) -> bool:
+        return (
+            _env_flag_enabled("KIWOOM_ENABLE_OPENAPI_LOGIN_AUTOMATION")
+            and bool(os.getenv("KIWOM_API_USER_ID", "").strip())
+            and bool(os.getenv("KIWOM_API_USER_PASSWORD", "").strip())
+        )
+
+    def _ensure_primary_client_login(self, *, timeout_sec: float = 90.0) -> dict[str, Any]:
+        try:
+            if self.client.is_connected():
+                return {"attempted": False, "connected": True}
+            if hasattr(self.client, "login"):
+                self.client.login(timeout_sec=timeout_sec)
+            elif hasattr(self.client, "ensure_login"):
+                self.client.ensure_login()
+            return {"attempted": True, "connected": bool(self.client.is_connected())}
+        except Exception as exc:
+            return {"attempted": True, "connected": False, "error": str(exc)}
+
     def show_account_window(self) -> dict[str, Any]:
         account_hint, password, _credential_source = self._load_account_credentials()
         self._invalidate_account_auth_cache()
@@ -1880,11 +1938,57 @@ class WebShellService:
             payload["next_step"] = "In the Kiwoom account window, register the inquiry password and enable AUTO."
         return payload
 
-    def connect_account_api(self) -> dict[str, Any]:
+    def connect_account_api(
+        self,
+        *,
+        open_account_window: bool = False,
+        request_login_if_manual: bool = True,
+    ) -> dict[str, Any]:
         account_hint, password, _credential_source = self._load_account_credentials()
         self._invalidate_account_auth_cache()
         login_requested = False
         automation_payload: dict[str, Any] | None = None
+        login_automation_enabled = self._openapi_login_automation_enabled()
+        if not login_automation_enabled:
+            payload: dict[str, Any]
+            try:
+                if request_login_if_manual:
+                    login_requested = True
+                    bundle = self._request_account_bundle_action(
+                        "request_login",
+                        account_hint=account_hint,
+                        password=password,
+                        timeout_sec=15.0,
+                        include_snapshot=False,
+                        include_holdings=False,
+                        include_open_orders=False,
+                        include_order_history=False,
+                        post_login_delay_sec=0.0,
+                        enable_auto=False,
+                    )
+                    payload = self._build_payload_from_bundle(bundle, last_error=None)
+                else:
+                    payload = self._build_account_overview_payload(
+                        allow_live_probe=False,
+                        persist=False,
+                    )
+            except Exception as exc:
+                payload = self._build_account_overview_payload(
+                    last_error=str(exc),
+                    allow_live_probe=False,
+                    persist=False,
+                )
+            payload["login_requested"] = login_requested
+            payload["login_completed"] = bool(payload.get("connected"))
+            payload["login_automation_enabled"] = False
+            payload["account_window_opened"] = False
+            if not payload["login_completed"]:
+                payload["next_step"] = (
+                    "Kiwoom login window was requested. Complete the login window, then run account refresh."
+                    if login_requested
+                    else "OpenAPI login automation is disabled. Manual Kiwoom login is required before account prepare can continue."
+                )
+            return payload
         try:
             login_requested = True
             bundle = self._request_account_bundle_action(
@@ -1900,26 +2004,22 @@ class WebShellService:
                 enable_auto=False,
             )
         except Exception as exc:
+            self._stop_account_bundle_service()
             return self._build_account_overview_payload(last_error=str(exc), persist=False)
         payload = self._build_payload_from_bundle(bundle, last_error=None)
         payload["login_requested"] = login_requested
         payload["login_completed"] = bool(payload.get("connected"))
+        payload["login_automation_enabled"] = login_automation_enabled
         if login_requested and not payload["login_completed"] and not payload.get("last_error"):
             payload["last_error"] = "Kiwoom login was not completed."
         if self._is_simulation_account_payload(payload):
             payload["login_completed"] = False
             payload["account_window_opened"] = False
             payload["next_step"] = _SIMULATION_SERVER_MESSAGE
+            self._stop_account_bundle_service()
             return payload
-        needs_account_window = bool(payload.get("connected")) and str(payload.get("server_mode") or "") == "real" and (
-            not bool(payload.get("password_configured"))
-            or str(payload.get("auth_status") or "") in {"connected", "needs_password"}
-            or (
-                int(payload.get("accounts_total") or 0) > 1
-                and not str(payload.get("resolved_account_no") or "").strip()
-            )
-        )
-        if needs_account_window:
+        needs_account_window = self._needs_account_window(payload)
+        if needs_account_window and open_account_window:
             try:
                 window_bundle = self._request_account_bundle_action(
                     "show_account_window",
@@ -1954,6 +2054,10 @@ class WebShellService:
                 )
             else:
                 payload["next_step"] = "In the Kiwoom account window, register the inquiry password and enable AUTO before refresh."
+        elif needs_account_window:
+            payload["account_window_opened"] = False
+            payload["account_window_required"] = True
+            payload["next_step"] = "Kiwoom API login is connected. Open the account password window only if account authentication is still not ready."
         should_try_refresh = bool(payload.get("connected")) and (
             bool(payload.get("password_configured"))
             or int(payload.get("accounts_total") or 0) == 1
@@ -1984,6 +2088,38 @@ class WebShellService:
                                 str(automation_payload.get("error") or "").strip()
                                 or "Account window opened, but the automatic password/AUTO setup did not complete."
                             )
+        if self._needs_account_window(payload) and not bool(payload.get("account_window_opened")):
+            payload["account_window_required"] = True
+            if not str(payload.get("next_step") or "").strip():
+                payload["next_step"] = "Kiwoom API login is connected. Open the account password window only if account authentication is still not ready."
+        if not bool(payload.get("account_window_opened")):
+            self._stop_account_bundle_service()
+            if (
+                bool(payload.get("connected"))
+                and str(payload.get("server_mode") or "") == "real"
+                and not self._needs_account_window(payload)
+            ):
+                primary_login = self._ensure_primary_client_login(timeout_sec=90.0)
+                payload["primary_login"] = primary_login
+                payload["primary_connected"] = bool(primary_login.get("connected"))
+                if payload["primary_connected"]:
+                    with contextlib.suppress(Exception):
+                        primary_payload = self._build_account_overview_payload(
+                            allow_live_probe=True,
+                            persist=False,
+                        )
+                        payload = self._merge_current_auth_with_snapshot(primary_payload, payload)
+                        payload["login_requested"] = login_requested
+                        payload["login_completed"] = True
+                        payload["login_automation_enabled"] = login_automation_enabled
+                        payload["primary_login"] = primary_login
+                        payload["primary_connected"] = True
+                else:
+                    payload["login_completed"] = False
+                    payload["last_error"] = (
+                        str(primary_login.get("error") or "").strip()
+                        or "Primary Kiwoom session did not connect after account prepare."
+                    )
         return payload
 
     def prepare_account_session(self) -> dict[str, Any]:
@@ -1995,10 +2131,7 @@ class WebShellService:
 
         if not bool(payload.get("connected")):
             steps.append("connect")
-            payload = self.connect_account_api()
-        elif str(payload.get("server_mode") or "") == "real" and str(payload.get("auth_status") or "") != "ready":
-            steps.append("show_account_window")
-            payload = self.show_account_window()
+            payload = self.connect_account_api(open_account_window=False, request_login_if_manual=False)
 
         if self._is_simulation_account_payload(payload):
             payload = dict(payload)
@@ -2010,7 +2143,11 @@ class WebShellService:
             payload["next_step"] = _SIMULATION_SERVER_MESSAGE
             return payload
 
-        should_refresh = bool(payload.get("connected")) and (
+        ready_with_snapshot = (
+            str(payload.get("auth_status") or "") == "ready"
+            and bool(payload.get("financial_snapshot_ready"))
+        )
+        should_refresh = bool(payload.get("connected")) and not ready_with_snapshot and (
             bool(payload.get("password_configured"))
             or bool(str(payload.get("resolved_account_no") or "").strip())
             or int(payload.get("accounts_total") or 0) == 1
@@ -2027,10 +2164,43 @@ class WebShellService:
                     break
                 time.sleep(0.35)
 
+        ready_with_snapshot = (
+            str(payload.get("auth_status") or "") == "ready"
+            and bool(payload.get("financial_snapshot_ready"))
+        )
+        if (
+            bool(payload.get("connected"))
+            and str(payload.get("server_mode") or "") == "real"
+            and not ready_with_snapshot
+            and self._needs_account_window(payload)
+        ):
+            steps.append("show_account_window")
+            payload = self.show_account_window()
+            if self._is_simulation_account_payload(payload):
+                payload = dict(payload)
+                if "blocked_simulation_server" not in steps:
+                    steps.append("blocked_simulation_server")
+                payload["prepare_requested"] = True
+                payload["prepare_steps"] = steps
+                payload["prepare_completed"] = False
+                payload["next_step"] = _SIMULATION_SERVER_MESSAGE
+                return payload
+            ready_with_snapshot = (
+                str(payload.get("auth_status") or "") == "ready"
+                and bool(payload.get("financial_snapshot_ready"))
+            )
+
         payload = dict(payload)
+        if (
+            bool(payload.get("connected"))
+            and str(payload.get("server_mode") or "") == "real"
+            and not ready_with_snapshot
+            and self._needs_account_window(payload)
+        ):
+            payload["account_window_required"] = True
         payload["prepare_requested"] = True
         payload["prepare_steps"] = steps
-        payload["prepare_completed"] = str(payload.get("auth_status") or "") == "ready"
+        payload["prepare_completed"] = ready_with_snapshot
 
         if not str(payload.get("next_step") or "").strip():
             if payload["prepare_completed"]:
@@ -2042,8 +2212,10 @@ class WebShellService:
                 and not str(payload.get("resolved_account_no") or "").strip()
             ):
                 payload["next_step"] = "Choose the live account, then run prepare again."
+            elif bool(payload.get("account_window_required")):
+                payload["next_step"] = "Account/deposit refresh failed. Open the account password window only if refresh keeps failing."
             elif str(payload.get("auth_status") or "") in {"connected", "needs_password"}:
-                payload["next_step"] = "In the Kiwoom account window, register the inquiry password and enable AUTO."
+                payload["next_step"] = "Refresh the account overview first; open the account password window only after account/deposit refresh fails."
             else:
                 payload["next_step"] = "Refresh the account overview again after the Kiwoom session finishes warming up."
         return payload
@@ -2770,11 +2942,15 @@ class WebShellService:
 
     def get_autotrade_summary(self, *, limit: int = 10) -> dict[str, Any]:
         state = self.get_autotrade_state()
+        mode = self._normalize_autotrade_mode(state.get("mode", "paper"))
         candidates = self.list_autotrade_candidates(
             limit=max(limit, 30),
             allow_live_prices=False,
         )
         watch_targets = [item for item in candidates if str(item.get("watch_level") or "") != "NONE"]
+        positions = self.list_positions(refresh_live=mode == "real")
+        if mode == "real":
+            state = self.get_autotrade_state()
         return {
             "state": state,
             "candidates": candidates[:limit],
@@ -2786,7 +2962,7 @@ class WebShellService:
                 "SLOW": sum(1 for item in candidates if str(item.get("watch_level") or "") == "SLOW"),
                 "NONE": sum(1 for item in candidates if str(item.get("watch_level") or "") == "NONE"),
             },
-            "positions": self.list_positions(refresh_live=False),
+            "positions": positions,
             "orders": self.list_orders(limit=limit),
             "live_pending_orders": [
                 row

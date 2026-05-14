@@ -1357,6 +1357,11 @@ def account_refresh():
     return _ok(_get_web_shell_service().refresh_account_overview())
 
 
+@app.post("/api/account/session-reset", summary="Reset Kiwoom account helper session")
+def account_session_reset():
+    return _ok(_get_web_shell_service().reset_account_session())
+
+
 @app.post("/api/account/show-account-window", summary="계좌 비밀번호 설정창 열기")
 def account_show_account_window():
     return _ok(_get_web_shell_service().show_account_window())

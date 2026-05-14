@@ -239,11 +239,6 @@ class AnalysisGatewayService:
                 block_reason = "손익비 기준 미달"
             elif item.pattern_name == "EXTENDED":
                 block_reason = "과열 패턴 차단"
-            elif "금지" in item.warning_text:
-                block_reason = "경고 문구 차단"
-
-            if block_reason == "寃쎄퀬 臾멸뎄 李⑤떒":
-                block_reason = None
 
             out.append(
                 AutoTradeCandidateView(
