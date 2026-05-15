@@ -227,11 +227,6 @@ KIWOMWEB/src
     - main_page/rs_page/chart_page/recommend_page 화면 데이터 갱신
     - 추천 스냅샷 저장 요청
 
-- app/bootstrap/app.py
-  - 기능: QApplication 생성, 스타일 적용, MainWindow 실행
-  - 입력: sys.argv
-  - 출력: app.exec_() 반환 코드
-
 ## 4.2 domains/scan
 
 - domains/scan/infra/market_data_collector.py
@@ -780,8 +775,6 @@ _refresh_recommendations()
 대표 wrapper:
 
 - services/models.py -> shared.models
-- services/screener_service.py -> domains.* services + query/presets
-- logic/core_logic.py -> shared.analysis + domains.scan/recommendation/rs logic
 - data/collector.py -> domains.scan.infra.market_data_collector
 - storage/snapshot_store.py -> platform/persistence/snapshot_store.py 동적 로딩
 - storage/watchlist_store.py -> domains.watchlist.infra.watchlist_store

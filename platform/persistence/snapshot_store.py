@@ -1,7 +1,7 @@
 """storage.snapshot_store — Snapshot JSON persistence layer.
 
 Handles atomic save/load of RecommendationSnapshot to/from JSON files.
-Extracted from services.screener_service to separate persistence from orchestration.
+Extracted from the old screener facade into the platform persistence layer.
 """
 
 from __future__ import annotations
