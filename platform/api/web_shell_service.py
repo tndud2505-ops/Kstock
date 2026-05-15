@@ -2984,7 +2984,21 @@ class WebShellService:
 
         buy_actions: list[dict[str, Any]] = []
         skipped_buys: list[dict[str, Any]] = []
+        actionable_top_score = max((float(item.get("total_score") or 0.0) for item in actionable), default=0.0)
+        market_regime = self.risk_service.assess_market_regime(
+            actionable_candidates_count=len(actionable),
+            top_candidate_score=actionable_top_score,
+            consecutive_stop_losses=self.execution_service._consecutive_stop_loss_count(),
+            daily_realized_pnl=self.order_store.realized_pnl_today(),
+        )
+        cycle_buy_cap = min(
+            int(self.execution_service.config.max_new_buys_per_cycle),
+            int(market_regime.max_new_buys_per_cycle),
+        )
         for item in actionable:
+            if cycle_buy_cap <= 0:
+                skipped_buys.append({"code": str(item.get("code") or "").upper(), "reason": market_regime.reason})
+                continue
             code = str(item.get("code") or "").upper()
             if mode == "real" and not live_sync_ok_for_trading:
                 skipped_buys.append({"code": code, "reason": sync_error or "Live account synchronization is incomplete."})
@@ -3005,12 +3019,14 @@ class WebShellService:
                 current_price=float(current_price),
                 current_group_count=current_group_count,
                 snapshot_age_minutes=snapshot_age_minutes,
+                actionable_candidates_count=len(actionable),
+                top_candidate_score=actionable_top_score,
                 now=_now_kst(),
             )
             if result.get("ok"):
                 buy_actions.append(result)
                 cash_balance += float(result.get("cash_delta") or 0.0)
-                if len(buy_actions) >= int(self.execution_service.config.max_new_buys_per_cycle):
+                if len(buy_actions) >= cycle_buy_cap:
                     break
             else:
                 skipped_buys.append(
@@ -3086,6 +3102,15 @@ class WebShellService:
             "pause_reason": pause_reason,
             "stop_requested_during_cycle": bool(stop_requested),
             "max_new_buys_per_cycle": int(self.execution_service.config.max_new_buys_per_cycle),
+            "market_regime": {
+                "name": market_regime.name,
+                "target_investment_ratio": round(float(market_regime.target_investment_ratio), 4),
+                "target_position_count": int(market_regime.target_position_count),
+                "max_new_buys_per_cycle": int(market_regime.max_new_buys_per_cycle),
+                "allow_new_buys": bool(market_regime.allow_new_buys),
+                "reason": market_regime.reason,
+            },
+            "cycle_buy_cap": cycle_buy_cap,
         }
         if stop_requested:
             self.execution_service.stop()

@@ -37,6 +37,10 @@ def build_order_plan(
     drawdown_penalty: float = 1.0,
     position_pct_multiplier: float = 1.0,
     allocation_cap: float = 0.30,
+    current_investment_ratio: float | None = None,
+    target_investment_ratio: float | None = None,
+    target_position_count: int | None = None,
+    current_open_positions: int = 0,
 ) -> dict[str, Any]:
     if current_price <= 0:
         return {
@@ -70,13 +74,28 @@ def build_order_plan(
     reserve_cash = max(0.0, float(available_cash) * _clamp(float(cash_reserve_pct), 0.0, 0.25))
     spendable_cash = max(0.0, float(available_cash) - reserve_cash)
     allocation_budget = spendable_cash * allocation_ratio
+    target_floor_budget = 0.0
+
+    equity_base = max(float(account_equity or 0.0), float(available_cash), float(current_price))
+    current_invested_value = max(
+        0.0,
+        min(
+            equity_base,
+            equity_base * _clamp(float(current_investment_ratio or 0.0), 0.0, 1.0),
+        ),
+    )
+    if target_investment_ratio is not None and target_position_count is not None and equity_base > 0:
+        desired_total_investment = equity_base * _clamp(float(target_investment_ratio), 0.0, 0.95)
+        remaining_target_value = max(0.0, desired_total_investment - current_invested_value)
+        remaining_slots = max(1, int(target_position_count) - max(0, int(current_open_positions)))
+        target_floor_budget = min(spendable_cash, remaining_target_value / float(remaining_slots))
+        allocation_budget = min(spendable_cash, max(allocation_budget, target_floor_budget))
     budget_qty = int(allocation_budget // float(current_price))
 
     stop_width_pct = compute_stop_width_pct(current_price=float(current_price), stop_loss=stop_loss)
     normalized_stop_width = max(float(min_stop_width_pct), float(stop_width_pct or 0.0)) if stop_width_pct is not None else None
     risk_per_share = None if normalized_stop_width is None else float(current_price) * normalized_stop_width / 100.0
 
-    equity_base = max(float(account_equity or 0.0), float(available_cash), float(current_price))
     risk_budget = equity_base * max(0.001, float(max_account_risk_pct or 0.0))
     if same_group_penalty:
         risk_budget *= 0.80
@@ -104,6 +123,8 @@ def build_order_plan(
         "capped_by": capped_by,
         "allocation_ratio": round(allocation_ratio, 6),
         "reserve_cash": round(reserve_cash, 4),
+        "target_floor_budget": round(target_floor_budget, 4),
+        "current_investment_ratio": round(current_invested_value / equity_base, 6) if equity_base > 0 else 0.0,
     }
 
 

@@ -26,7 +26,7 @@ _ACTIVE_ENGINE_STATES = {
 @dataclass
 class EngineConfig:
     max_buys_per_symbol_per_day: int = 1
-    max_new_buys_per_cycle: int = 1
+    max_new_buys_per_cycle: int = 2
     monitor_interval_sec: int = 20
 
 
@@ -88,6 +88,20 @@ class ExecutionService:
             if str(row.get("action", "")).upper() != "BUY":
                 continue
             if str(row.get("status", "")).upper() == "REJECTED":
+                continue
+            count += 1
+        return count
+
+    def _trade_count_today_total(self) -> int:
+        today = datetime.now(_KST).date().isoformat()
+        count = 0
+        for row in self.order_store.list_recent(1000):
+            if not str(row.get("ts", "")).startswith(today):
+                continue
+            if str(row.get("status", "")).upper() == "REJECTED":
+                continue
+            action = str(row.get("action", "")).upper()
+            if action not in {"BUY", "SELL"}:
                 continue
             count += 1
         return count
@@ -204,6 +218,8 @@ class ExecutionService:
         current_group_count: int,
         account_equity: float | None = None,
         snapshot_age_minutes: float | None = None,
+        actionable_candidates_count: int = 0,
+        top_candidate_score: float | None = None,
         now: datetime | None = None,
     ) -> dict[str, Any]:
         if self._engine_state not in _ACTIVE_ENGINE_STATES:
@@ -220,6 +236,14 @@ class ExecutionService:
             return {"ok": False, "reason": "Price is too close to the first target."}
 
         daily_pnl = self.order_store.realized_pnl_today()
+        positions = self.position_service.list_positions()
+        current_open_positions = len(positions)
+        equity_base = max(float(account_equity or available_cash), float(available_cash), float(current_price))
+        current_investment_ratio = 0.0 if equity_base <= 0 else max(
+            0.0,
+            min(1.0, (equity_base - float(available_cash)) / equity_base),
+        )
+        consecutive_stop_losses = self._consecutive_stop_loss_count()
         capital_profile = self.risk_service.build_capital_profile(
             account_equity=float(account_equity or available_cash),
             available_cash=float(available_cash),
@@ -228,11 +252,14 @@ class ExecutionService:
         preflight = self.risk_service.build_buy_preflight(
             daily_realized_pnl=daily_pnl,
             current_group_count=current_group_count,
-            current_open_positions=len(self.position_service.list_positions()),
+            current_open_positions=current_open_positions,
             today_buy_count_total=self._buy_count_today_total(),
+            today_trade_count_total=self._trade_count_today_total(),
             today_symbol_buy_count=self._buy_count_today(code=candidate.code),
             max_buys_per_symbol_per_day=int(self.config.max_buys_per_symbol_per_day),
-            consecutive_stop_losses=self._consecutive_stop_loss_count(),
+            consecutive_stop_losses=consecutive_stop_losses,
+            actionable_candidates_count=actionable_candidates_count,
+            top_candidate_score=top_candidate_score,
             current_price=float(current_price),
             available_cash=float(available_cash),
             account_equity=float(account_equity or available_cash),
@@ -253,6 +280,7 @@ class ExecutionService:
                 "blockers": blockers,
                 "preflight": preflight,
             }
+        regime_info = preflight.get("market_regime") if isinstance(preflight.get("market_regime"), dict) else {}
 
         order_plan = build_order_plan(
             available_cash=float(available_cash),
@@ -271,6 +299,10 @@ class ExecutionService:
             drawdown_penalty=self._drawdown_penalty(daily_pnl),
             position_pct_multiplier=float(capital_profile.position_pct_multiplier),
             allocation_cap=float(capital_profile.position_pct_cap),
+            current_investment_ratio=current_investment_ratio,
+            target_investment_ratio=regime_info.get("target_investment_ratio"),
+            target_position_count=regime_info.get("target_position_count"),
+            current_open_positions=current_open_positions,
         )
         qty = int(order_plan["qty"])
         if qty <= 0:

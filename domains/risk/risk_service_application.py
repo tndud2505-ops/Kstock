@@ -24,9 +24,10 @@ _KST = timezone(timedelta(hours=9))
 @dataclass
 class RiskConfig:
     daily_loss_limit: float = 300000.0
+    max_daily_trade_actions: int = 15
     max_group_positions: int = 2
-    max_open_positions: int = 5
-    max_daily_new_positions: int = 3
+    max_open_positions: int = 10
+    max_daily_new_positions: int = 6
     max_consecutive_stop_losses: int = 3
     per_trade_risk_pct: float = 0.006
     min_stop_width_pct: float = 0.8
@@ -52,6 +53,16 @@ class CapitalProfile:
     position_pct_cap: float
 
 
+@dataclass(frozen=True)
+class MarketRegimeProfile:
+    name: str
+    target_investment_ratio: float
+    target_position_count: int
+    max_new_buys_per_cycle: int
+    allow_new_buys: bool
+    reason: str
+
+
 class RiskService:
     def __init__(self, config: RiskConfig | None = None) -> None:
         self.config = config or RiskConfig()
@@ -73,13 +84,13 @@ class RiskService:
                 name="small_seed_10m",
                 capital_base=capital_base,
                 daily_loss_limit=min(float(self.config.daily_loss_limit), max(80_000.0, capital_base * 0.012)),
-                max_group_positions=min(int(self.config.max_group_positions), 1),
-                max_open_positions=min(int(self.config.max_open_positions), 3),
-                max_daily_new_positions=min(int(self.config.max_daily_new_positions), 2),
+                max_group_positions=min(int(self.config.max_group_positions), 2),
+                max_open_positions=min(int(self.config.max_open_positions), 10),
+                max_daily_new_positions=min(int(self.config.max_daily_new_positions), 6),
                 per_trade_risk_pct=min(float(self.config.per_trade_risk_pct), 0.004),
-                cash_reserve_pct=0.10,
-                position_pct_multiplier=0.78,
-                position_pct_cap=0.12,
+                cash_reserve_pct=0.05,
+                position_pct_multiplier=0.95,
+                position_pct_cap=0.10,
             )
         return CapitalProfile(
             name="default",
@@ -89,9 +100,66 @@ class RiskService:
             max_open_positions=int(self.config.max_open_positions),
             max_daily_new_positions=int(self.config.max_daily_new_positions),
             per_trade_risk_pct=float(self.config.per_trade_risk_pct),
-            cash_reserve_pct=0.02,
+            cash_reserve_pct=0.03,
             position_pct_multiplier=1.0,
-            position_pct_cap=0.30,
+            position_pct_cap=0.12,
+        )
+
+    def assess_market_regime(
+        self,
+        *,
+        actionable_candidates_count: int,
+        top_candidate_score: float | None,
+        consecutive_stop_losses: int = 0,
+        daily_realized_pnl: float = 0.0,
+    ) -> MarketRegimeProfile:
+        score = float(top_candidate_score or 0.0)
+        actionables = max(0, int(actionable_candidates_count or 0))
+        daily_loss_limit = abs(float(self.config.daily_loss_limit))
+
+        if consecutive_stop_losses >= 2:
+            return MarketRegimeProfile(
+                name="risk_off",
+                target_investment_ratio=0.0,
+                target_position_count=0,
+                max_new_buys_per_cycle=0,
+                allow_new_buys=False,
+                reason="Consecutive stop-loss limit tightened the engine into risk-off mode.",
+            )
+        if daily_realized_pnl <= -(daily_loss_limit * 0.4):
+            return MarketRegimeProfile(
+                name="risk_off",
+                target_investment_ratio=0.0,
+                target_position_count=0,
+                max_new_buys_per_cycle=0,
+                allow_new_buys=False,
+                reason="Daily loss drawdown exceeded the defensive threshold.",
+            )
+        if actionables >= 6 and score >= 68.0 and daily_realized_pnl >= -(daily_loss_limit * 0.15):
+            return MarketRegimeProfile(
+                name="good",
+                target_investment_ratio=0.60,
+                target_position_count=6,
+                max_new_buys_per_cycle=2,
+                allow_new_buys=True,
+                reason="Candidate breadth and quality are strong enough to target 50%+ exposure.",
+            )
+        if actionables >= 3 and score >= 64.0 and daily_realized_pnl > -(daily_loss_limit * 0.4):
+            return MarketRegimeProfile(
+                name="neutral",
+                target_investment_ratio=0.35,
+                target_position_count=4,
+                max_new_buys_per_cycle=1,
+                allow_new_buys=True,
+                reason="Candidate breadth is acceptable, but exposure should stay moderate.",
+            )
+        return MarketRegimeProfile(
+            name="defensive",
+            target_investment_ratio=0.20,
+            target_position_count=3,
+            max_new_buys_per_cycle=1,
+            allow_new_buys=True,
+            reason="Candidate breadth or score quality is weak, so exposure stays defensive.",
         )
 
     def buy_window_status(self, *, now: datetime | None = None) -> tuple[bool, str | None]:
@@ -115,12 +183,24 @@ class RiskService:
         current_group_count: int,
         current_open_positions: int = 0,
         today_buy_count_total: int = 0,
+        today_trade_count_total: int = 0,
         today_symbol_buy_count: int = 0,
         max_buys_per_symbol_per_day: int = 1,
         consecutive_stop_losses: int = 0,
+        market_regime: MarketRegimeProfile | None = None,
         profile: CapitalProfile | None = None,
     ) -> tuple[bool, str | None]:
         effective_profile = profile or self.build_capital_profile()
+        effective_regime = market_regime or self.assess_market_regime(
+            actionable_candidates_count=0,
+            top_candidate_score=None,
+            consecutive_stop_losses=consecutive_stop_losses,
+            daily_realized_pnl=daily_realized_pnl,
+        )
+        if not effective_regime.allow_new_buys:
+            return False, effective_regime.reason
+        if today_trade_count_total >= int(self.config.max_daily_trade_actions):
+            return False, "Daily total trade limit has been reached."
         ok, reason = can_open_new_position(
             daily_realized_pnl=daily_realized_pnl,
             daily_loss_limit=effective_profile.daily_loss_limit,
@@ -166,9 +246,12 @@ class RiskService:
         current_group_count: int,
         current_open_positions: int = 0,
         today_buy_count_total: int = 0,
+        today_trade_count_total: int = 0,
         today_symbol_buy_count: int = 0,
         max_buys_per_symbol_per_day: int = 1,
         consecutive_stop_losses: int = 0,
+        actionable_candidates_count: int = 0,
+        top_candidate_score: float | None = None,
         current_price: float,
         available_cash: float,
         account_equity: float | None = None,
@@ -186,15 +269,23 @@ class RiskService:
             available_cash=available_cash,
             current_price=current_price,
         )
+        market_regime = self.assess_market_regime(
+            actionable_candidates_count=actionable_candidates_count,
+            top_candidate_score=top_candidate_score,
+            consecutive_stop_losses=consecutive_stop_losses,
+            daily_realized_pnl=daily_realized_pnl,
+        )
         blockers: list[str] = []
         ok, reason = self.validate_open(
             daily_realized_pnl=daily_realized_pnl,
             current_group_count=current_group_count,
             current_open_positions=current_open_positions,
             today_buy_count_total=today_buy_count_total,
+            today_trade_count_total=today_trade_count_total,
             today_symbol_buy_count=today_symbol_buy_count,
             max_buys_per_symbol_per_day=max_buys_per_symbol_per_day,
             consecutive_stop_losses=consecutive_stop_losses,
+            market_regime=market_regime,
             profile=profile,
         )
         if not ok and reason:
@@ -271,5 +362,13 @@ class RiskService:
                 "cash_reserve_pct": round(profile.cash_reserve_pct, 4),
                 "position_pct_multiplier": round(profile.position_pct_multiplier, 4),
                 "position_pct_cap": round(profile.position_pct_cap, 4),
+            },
+            "market_regime": {
+                "name": market_regime.name,
+                "target_investment_ratio": round(market_regime.target_investment_ratio, 4),
+                "target_position_count": int(market_regime.target_position_count),
+                "max_new_buys_per_cycle": int(market_regime.max_new_buys_per_cycle),
+                "allow_new_buys": bool(market_regime.allow_new_buys),
+                "reason": market_regime.reason,
             },
         }

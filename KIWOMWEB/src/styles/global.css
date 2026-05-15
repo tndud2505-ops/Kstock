@@ -2643,6 +2643,99 @@ a {
   grid-row: 2;
 }
 
+.autotrade-top-account-panel {
+  display: grid;
+  grid-template-columns: minmax(320px, 1fr) minmax(360px, 1.15fr) minmax(300px, 0.9fr);
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 14px;
+  border: 1px solid rgba(104, 124, 148, 0.14);
+  border-radius: 24px;
+  background:
+    radial-gradient(circle at top right, rgba(32, 159, 122, 0.08), transparent 34%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(247, 249, 252, 0.86));
+  box-shadow:
+    0 14px 34px rgba(12, 24, 38, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.autotrade-top-account-summary,
+.autotrade-top-account-form,
+.autotrade-top-account-actions {
+  min-width: 0;
+}
+
+.autotrade-top-account-summary {
+  display: grid;
+  gap: 10px;
+}
+
+.autotrade-top-account-head {
+  padding-bottom: 10px;
+}
+
+.autotrade-top-account-head h3 {
+  font-size: 1rem;
+}
+
+.autotrade-summary-grid-inline {
+  gap: 6px;
+}
+
+.autotrade-summary-grid-inline .autotrade-summary-card {
+  padding: 9px 10px;
+}
+
+.autotrade-top-account-form {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+.autotrade-top-account-form .autotrade-form-grid {
+  gap: 8px;
+}
+
+.autotrade-top-account-form label {
+  display: grid;
+  gap: 6px;
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.autotrade-top-account-form input,
+.autotrade-top-account-form select {
+  min-height: 40px;
+}
+
+.autotrade-top-account-actions {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+.autotrade-top-account-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.autotrade-top-account-actions .primary-button,
+.autotrade-top-account-actions .soft-button {
+  min-height: 40px;
+}
+
+.autotrade-control-note-compact {
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.autotrade-start-warning-compact {
+  margin: 0;
+  padding: 10px 12px;
+}
+
 .autotrade-readiness-strip {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -2957,6 +3050,11 @@ a {
   background: rgba(248, 250, 252, 0.84);
 }
 
+.autotrade-workspace .autotrade-control-note-compact {
+  padding: 8px 10px;
+  border-radius: 14px;
+}
+
 .autotrade-operator-side .autotrade-rail-kv {
   gap: 0;
 }
@@ -3008,7 +3106,8 @@ a {
 .autotrade-data-pane,
 .autotrade-side-group,
 .autotrade-status-strip,
-.autotrade-command-bar {
+.autotrade-command-bar,
+.autotrade-top-account-panel {
   animation: autotrade-fade-up 420ms ease both;
 }
 
@@ -3056,6 +3155,10 @@ a {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .autotrade-top-account-panel {
+    grid-template-columns: 1fr;
+  }
+
   .autotrade-candidate-grid {
     grid-template-columns: 1fr;
   }
@@ -3087,7 +3190,9 @@ a {
 
   .autotrade-engine-actions,
   .autotrade-mode-strip,
-  .autotrade-summary-grid {
+  .autotrade-summary-grid,
+  .autotrade-top-account-actions-grid,
+  .autotrade-top-account-form .autotrade-form-grid {
     grid-template-columns: 1fr;
   }
 

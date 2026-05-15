@@ -1239,6 +1239,118 @@ export function AutoTradePage() {
           ))}
         </div>
 
+        <section className="autotrade-top-account-panel" aria-label="계좌 연결과 인증">
+          <div className="autotrade-top-account-summary">
+            <div className="autotrade-stream-head autotrade-top-account-head">
+              <div>
+                <p className="eyebrow">계좌 인증</p>
+                <h3>계좌 연결과 인증</h3>
+              </div>
+              <StatusBadge tone={accountTone(currentAccount)}>{accountLabel(currentAccount)}</StatusBadge>
+            </div>
+
+            <div className="autotrade-summary-grid autotrade-summary-grid-inline">
+              {readinessRows.map((row) => (
+                <div key={row.label} className="autotrade-summary-card">
+                  <span>{row.label}</span>
+                  <strong>{row.value}</strong>
+                  <small>{row.detail}</small>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="autotrade-top-account-form">
+            <div className="autotrade-form-grid">
+              <label>
+                계좌 힌트
+                {hasSelectableAccounts ? (
+                  <select
+                    value={accountHintInput}
+                    onChange={(event) => setAccountHintInput(event.target.value)}
+                    disabled={actionBusy !== null || credentialsLocked}
+                  >
+                    <option value="">사용할 계좌 선택</option>
+                    {accountOptions.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    value={accountHintInput}
+                    onChange={(event) => setAccountHintInput(event.target.value.replace(/[^\d]/g, ""))}
+                    placeholder="계좌 앞/뒤 숫자"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    disabled={actionBusy !== null || credentialsLocked}
+                  />
+                )}
+              </label>
+              <label>
+                4자리 비밀번호
+                <input
+                  value={accountPasswordInput}
+                  onChange={(event) => setAccountPasswordInput(event.target.value.replace(/[^\d]/g, "").slice(0, 4))}
+                  placeholder="0000"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  type="password"
+                  disabled={actionBusy !== null || credentialsLocked}
+                />
+              </label>
+            </div>
+            {hasSelectableAccounts ? (
+              <p className="autotrade-control-note autotrade-control-note-compact">실거래 계좌가 여러 개입니다. 사용할 계좌를 먼저 선택하고 필요하면 4자리 비밀번호를 다시 적용해 주세요.</p>
+            ) : null}
+            {simulationServerConnected ? (
+              <p className="autotrade-control-note autotrade-control-note-compact is-danger">
+                모의 서버로 로그인되어 실매매 준비가 막혀 있습니다. KHOpenAPI/Kiwoom 창을 종료하고 실서버로 다시 로그인해야 합니다.
+              </p>
+            ) : null}
+            <p className={`autotrade-control-note autotrade-control-note-compact ${authRailMessageClass}`.trim()}>{authRailMessage}</p>
+          </div>
+
+          <div className="autotrade-top-account-actions">
+            <button type="button" className="primary-button" onClick={() => runAccountAction("prepare")} disabled={actionBusy !== null}>
+              {actionBusy === "prepare" ? "자동 준비 중..." : "자동 로그인 / 계좌 준비"}
+            </button>
+            {!connectLocked ? (
+              <button type="button" className="soft-button" onClick={() => runAccountAction("connect")} disabled={actionBusy !== null}>
+                {actionBusy === "connect" ? "연결 중..." : simulationServerConnected ? "실서버 로그인 다시 시도" : "키움 로그인 / API 연결"}
+              </button>
+            ) : (
+              <div className="autotrade-control-note autotrade-control-note-compact">키움 API는 이미 연결되어 있습니다.</div>
+            )}
+            <div className="autotrade-top-account-actions-grid">
+              <button type="button" className="soft-button" onClick={() => runAccountAction("window")} disabled={actionBusy !== null}>
+                {actionBusy === "window" ? "여는 중..." : "계좌 비밀번호 창 열기"}
+              </button>
+              <button type="button" className="soft-button" onClick={() => runAccountAction("reset")} disabled={actionBusy !== null}>
+                {actionBusy === "reset" ? "초기화 중..." : "계좌 세션 초기화"}
+              </button>
+              <button type="button" className="primary-button" onClick={applyAccountAuth} disabled={actionBusy !== null || credentialsLocked || !authInputValid}>
+                {actionBusy === "apply" ? "적용 중..." : "저장 후 적용"}
+              </button>
+              <button type="button" className="soft-button" onClick={() => runAccountAction("refresh")} disabled={actionBusy !== null}>
+                {actionBusy === "refresh" ? "새로고침 중..." : "계좌 상태 새로고침"}
+              </button>
+            </div>
+            {credentialsLocked ? (
+              <button type="button" className="soft-button" onClick={() => setAllowCredentialEdit(true)} disabled={actionBusy !== null}>
+                계좌 비밀번호 다시 입력
+              </button>
+            ) : null}
+            {!controlSurface.start.enabled ? (
+              <div className="autotrade-start-warning autotrade-start-warning-compact">
+                <span className="autotrade-start-warning-label">왜 지금 시작이 안 되나요?</span>
+                <strong>{controlSurface.start.reason || "시작 가능 조건을 아직 확인하지 못했습니다."}</strong>
+              </div>
+            ) : null}
+          </div>
+        </section>
+
         {hasQueryError || !summary || !account ? (
           <div className="readonly-box">
             <strong>일부 런타임 데이터가 비어 있습니다.</strong>
@@ -1466,113 +1578,6 @@ export function AutoTradePage() {
                 </div>
               </section>
 
-            <section className="autotrade-side-group autotrade-side-account">
-              <div className="autotrade-stream-head">
-                <div>
-                  <p className="eyebrow">계좌 인증</p>
-                  <h3>계좌 연결과 인증</h3>
-                </div>
-                <StatusBadge tone={accountTone(currentAccount)}>{accountLabel(currentAccount)}</StatusBadge>
-              </div>
-
-              <div className="autotrade-summary-grid">
-                {readinessRows.map((row) => (
-                  <div key={row.label} className="autotrade-summary-card">
-                    <span>{row.label}</span>
-                    <strong>{row.value}</strong>
-                    <small>{row.detail}</small>
-                  </div>
-                ))}
-              </div>
-
-              <div className="autotrade-form-grid autotrade-form-grid-single">
-                <label>
-                  계좌 힌트
-                  {hasSelectableAccounts ? (
-                    <select
-                      value={accountHintInput}
-                      onChange={(event) => setAccountHintInput(event.target.value)}
-                      disabled={actionBusy !== null || credentialsLocked}
-                    >
-                      <option value="">사용할 계좌 선택</option>
-                      {accountOptions.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      value={accountHintInput}
-                      onChange={(event) => setAccountHintInput(event.target.value.replace(/[^\d]/g, ""))}
-                      placeholder="계좌 앞/뒤 숫자"
-                      inputMode="numeric"
-                      autoComplete="off"
-                      disabled={actionBusy !== null || credentialsLocked}
-                    />
-                  )}
-                </label>
-                <label>
-                  4자리 비밀번호
-                  <input
-                    value={accountPasswordInput}
-                    onChange={(event) => setAccountPasswordInput(event.target.value.replace(/[^\d]/g, "").slice(0, 4))}
-                    placeholder="0000"
-                    inputMode="numeric"
-                    autoComplete="off"
-                    type="password"
-                    disabled={actionBusy !== null || credentialsLocked}
-                  />
-                </label>
-              </div>
-              {hasSelectableAccounts ? (
-                <p className="autotrade-control-note">실거래 계좌가 여러 개입니다. 사용할 계좌를 먼저 선택하고, 필요하면 4자리 비밀번호를 다시 적용해 주세요.</p>
-              ) : null}
-              {simulationServerConnected ? (
-                <p className="autotrade-control-note is-danger">
-                  모의 서버로 로그인되어 실매매 준비가 막혀 있습니다. KHOpenAPI/Kiwoom 창을 종료하고 실서버로 다시 로그인해야 합니다.
-                </p>
-              ) : null}
-
-              <div className="autotrade-console-actions autotrade-console-actions-column">
-                <button type="button" className="primary-button" onClick={() => runAccountAction("prepare")} disabled={actionBusy !== null}>
-                  {actionBusy === "prepare" ? "자동 준비 중..." : "자동 로그인 / 계좌 준비"}
-                </button>
-                {!connectLocked ? (
-                  <button type="button" className="primary-button" onClick={() => runAccountAction("connect")} disabled={actionBusy !== null}>
-                  {actionBusy === "connect" ? "연결 중..." : simulationServerConnected ? "실서버 로그인 다시 시도" : "키움 로그인 / API 연결"}
-                  </button>
-                ) : (
-                  <div className="autotrade-control-note">키움 API는 이미 연결되어 있습니다.</div>
-                )}
-                <button type="button" className="soft-button" onClick={() => runAccountAction("window")} disabled={actionBusy !== null}>
-                  {actionBusy === "window" ? "여는 중..." : "계좌 비밀번호 창 열기"}
-                </button>
-                <button type="button" className="soft-button" onClick={() => runAccountAction("reset")} disabled={actionBusy !== null}>
-                  {actionBusy === "reset" ? "초기화 중..." : "계좌 세션 초기화"}
-                </button>
-                <button type="button" className="primary-button" onClick={applyAccountAuth} disabled={actionBusy !== null || credentialsLocked || !authInputValid}>
-                  {actionBusy === "apply" ? "적용 중..." : "저장 후 적용"}
-                </button>
-                {credentialsLocked ? (
-                  <button type="button" className="soft-button" onClick={() => setAllowCredentialEdit(true)} disabled={actionBusy !== null}>
-                    계좌 비밀번호 다시 입력
-                  </button>
-                ) : null}
-                <button type="button" className="soft-button" onClick={() => runAccountAction("refresh")} disabled={actionBusy !== null}>
-                  {actionBusy === "refresh" ? "새로고침 중..." : "계좌 상태 새로고침"}
-                </button>
-              </div>
-              <p className={`autotrade-control-note ${authRailMessageClass}`.trim()}>{authRailMessage}</p>
-
-              {!controlSurface.start.enabled ? (
-                <div className="autotrade-start-warning">
-                  <span className="autotrade-start-warning-label">왜 지금 시작이 안 되나요?</span>
-                  <strong>{controlSurface.start.reason || "시작 가능 조건을 아직 확인하지 못했습니다."}</strong>
-                </div>
-              ) : null}
-            </section>
-
             <section className="autotrade-side-group autotrade-side-engine">
               <div className="autotrade-stream-head">
                 <div>
@@ -1611,16 +1616,6 @@ export function AutoTradePage() {
               <div className="autotrade-control-summary-inline">
                 <strong>{controlSurface.start.enabled ? "실거래 시작 가능" : "실거래 시작 차단"}</strong>
                 <p>{controlSurface.start.reason || modeSummaryDetail}</p>
-              </div>
-
-              <div className="autotrade-engine-account-compact" aria-label="계좌 상세 요약">
-                {readinessRows.map((row) => (
-                  <div key={row.label} className="autotrade-engine-account-row">
-                    <span>{row.label}</span>
-                    <strong>{row.value}</strong>
-                    <small>{row.detail}</small>
-                  </div>
-                ))}
               </div>
 
               <details className="autotrade-detail-disclosure">
