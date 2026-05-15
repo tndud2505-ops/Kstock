@@ -67,13 +67,8 @@ app/bootstrap/main_window.py 에서만 이벤트 흐름을 바인딩한다.
 
 ### 기준 6 — legacy wrapper 유지
 
-기존에 services/, logic/, storage/, ui/ 경로로 import 하던 코드가
-깨지지 않도록 각 폴더에 "wrapper 파일" 을 두어 새 위치로 재위임한다.
-
-```python
-# storage/watchlist_store.py (wrapper 예시)
-from domains.watchlist.infra.watchlist_store import *  # 새 위치로 위임
-```
+기존에 services/, storage/, ui/ 경로로 import 하던 일부 코드는
+필요한 최소 범위에서만 wrapper 파일로 새 위치에 재위임한다.
 
 ---
 
@@ -777,8 +772,6 @@ _refresh_recommendations()
 - services/models.py -> shared.models
 - data/collector.py -> domains.scan.infra.market_data_collector
 - storage/snapshot_store.py -> platform/persistence/snapshot_store.py 동적 로딩
-- storage/watchlist_store.py -> domains.watchlist.infra.watchlist_store
-- storage/event_store.py -> domains.events.infra.event_store
 - ui/main_window.py -> app/bootstrap/main_window.py 동적 로딩
 - api_server.py -> platform/api/api_server.py 동적 로딩
 

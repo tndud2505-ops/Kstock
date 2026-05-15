@@ -242,7 +242,7 @@ next_action:
 1. `docs/process/DEVELOPMENT_WORKFLOW.md`
 2. `docs/process/AGENT_COMMUNICATION_PROTOCOL.md`
 3. `docs/process/modules/web-frontend/SUB_AGENTS.md`
-4. `docs/archive/reviews/REVIEWER_AGENT_CHECKLIST.md`
+4. `docs/process/AI_HANDOFF_GUIDE.md`
 
 충돌 시:
 

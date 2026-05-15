@@ -14,8 +14,6 @@
 1. `KIWOMWEB/src/app/*`
 2. `KIWOMWEB/src/pages/*`
 3. `platform/api/api_server.py`
-4. `docs/archive/plans/KIWOM_PWA_plan.md`
-5. `docs/archive/reviews/KIWOMWEB_UI_리뷰_패키지.md`
 
 ## 수정 가능한 범위
 

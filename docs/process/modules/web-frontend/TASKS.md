@@ -29,5 +29,5 @@
 
 완료 조건:
 
-- 현재 기준 최소 자동화는 `scripts/stub_validation.py` 결과와 `KIWOMWEB` build/typecheck 증거다.
+- 현재 기준 최소 자동화는 `KIWOMWEB` build/typecheck 증거다.
 - 이후 전용 브라우저 smoke를 추가해 `output/runs/<run_id>/api-report.json` 및 `artifacts.json`에 남긴다.

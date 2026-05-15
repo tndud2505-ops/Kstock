@@ -30,7 +30,6 @@
 - 전체 구조, 제품, 참조 문서: `docs/`
 - 운영 프로세스 문서: `docs/process/`
 - 매크로 모듈 문서: `docs/process/modules/<macro-module>/`
-- 과거 리뷰, 계획, 템플릿: `docs/archive/`
 
 권장 파일:
 
