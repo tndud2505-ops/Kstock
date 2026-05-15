@@ -37,11 +37,11 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\discord_autotrad
 Supported commands:
 
 - `status`: Read-only health, account, readiness, engine, cash, blocker, and log path summary.
-- `prepare`: Ensure API server is alive, run one safe account preparation pass, then report readiness.
+- `prepare`: Ensure API server is alive, re-enable Kiwoom auto-login/auto-prepare if needed, run one account preparation pass, then report readiness.
 - `safe-start`: Run `conditional_real_autotrade_start.ps1`; it starts real trading only when readiness and time gates pass.
 - `stop`: Stop the autotrade engine. This does not cancel already submitted live broker orders.
 - `audit`: Summarize order storage and return the key debug log paths used to explain buys, sells, and skipped buys.
-- `restart-server`: Restart only the local API server process, then re-check health and readiness.
+- `restart-server`: Restart the local API server process, then re-check health and readiness. In fallback cases it may invoke the elevated bootstrap, which can also trigger account preparation and the auto-prepare loop.
 - `doctor`: Collect server, account, scheduler, automation, and audit state in one command. This is a workstation-side diagnostic and does not validate the Discord bridge itself.
 
 For Discord bridge verification:
@@ -50,7 +50,7 @@ For Discord bridge verification:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\discord_remote_ready_check.ps1 -Json
 ```
 
-- `discord_remote_ready_check.ps1`: Validate Discord bot liveness, Kiwoom channel registration, live Codex session attachment, ops script availability, and real-trading runtime readiness together.
+- `discord_remote_ready_check.ps1`: Validate Discord bot liveness, Kiwoom channel registration, a non-terminal Codex session record for the channel, ops script availability, strict real-trading readiness, and separate safe-start readiness signals together.
 
 For machine-readable Discord responses:
 
@@ -82,6 +82,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\discord_autotrad
 - If `prepare` still reports `connected=false`, treat it as a Kiwoom GUI/session problem and request manual intervention.
 - If `password_configured=false`, do not start trading. Run `prepare`; if still blocked, request manual intervention.
 - If `financial_snapshot_ready=false`, do not start trading. Run `prepare` or `status` again after the TTL window.
+- `prepare` is not a read-only check. It can clear pause/breaker markers and restart the auto-prepare path, so do not use it casually during an intentional trading pause.
 - If `safe-start` is blocked, do not retry in a tight loop. Report the blocker and wait for the next meaningful market checkpoint.
 - If Kiwoom shows over-request warnings, use `stop`, then `audit`, and avoid repeated account/chart refreshes.
 
@@ -102,5 +103,5 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\discord_autotrad
 - `safe-start` never starts real trading when readiness is false.
 - `audit` preserves enough evidence to explain bought, sold, skipped, or no-action outcomes.
 - `doctor` shows whether the Windows scheduled task and Codex automations exist.
-- `full remote check` means both workstation-side `doctor` and Discord-side `discord_remote_ready_check.ps1` pass.
+- `full remote check` means both workstation-side `doctor` and Discord-side `discord_remote_ready_check.ps1` pass, which implies strict real-trading readiness rather than merely an autofixable safe-start path.
 - `discord_remote_ready_check.ps1` fails when the Discord bot is down or the Kiwoom project is not registered to a Discord channel.

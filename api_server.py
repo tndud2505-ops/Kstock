@@ -13,8 +13,6 @@ import os
 from pathlib import Path
 import sys
 
-from fastapi.responses import JSONResponse
-
 
 _PROJECT_ROOT = Path(__file__).resolve().parent
 _EXPECTED_PYTHON = _PROJECT_ROOT / ".venv" / "Scripts" / "python.exe"
@@ -129,6 +127,7 @@ def _clear_runtime_marker() -> None:
 
 
 _ensure_workspace_runtime()
+from fastapi.responses import JSONResponse
 _module = _load_platform_api_module()
 app = _module.app
 

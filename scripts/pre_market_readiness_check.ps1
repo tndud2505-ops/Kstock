@@ -71,9 +71,9 @@ try {
     if (-not (Has-Value $overview.total_eval_amount)) { Add-Failure "overview.total_eval_amount missing" }
 
     $state = (Get-Json "$root/api/autotrade/state").data
-    Write-Log ("state engine={0} mode={1} live_trading_available={2} start_available={3} buy_gate_reason={4}" -f $state.engine_state, $state.mode, $state.live_trading_available, $state.start_available, $state.buy_gate_reason)
+    Write-Log ("state engine={0} mode={1} real_mode_available={2} live_trading_available={3} start_available={4} buy_gate_reason={5}" -f $state.engine_state, $state.mode, $state.real_mode_available, $state.live_trading_available, $state.start_available, $state.buy_gate_reason)
     if (-not $state.live_trading_available) { Add-Failure "live_trading_available=false" }
-    if (-not $state.start_available) { Add-Failure ("start_available=false reason={0}" -f $state.start_reason) }
+    if (-not $state.start_available) { Write-Log ("INFO start_available=false reason={0}" -f $state.start_reason) }
 
     $summary = (Get-Json "$root/api/autotrade/summary?limit=10").data
     Write-Log ("summary candidates={0} actionable={1} positions={2} orders={3}" -f $summary.total_candidates, $summary.actionable_count, $summary.position_count, $summary.pending_orders_count)

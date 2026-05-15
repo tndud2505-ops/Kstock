@@ -63,22 +63,22 @@ const sql = [
 const rows = db.prepare(sql).all();
 console.log(JSON.stringify(rows));
 "@
-    $tempScript = Join-Path $DiscordAgentRoot (".kiwom-discord-registrations-{0}.cjs" -f ([guid]::NewGuid().ToString("N")))
+    $stderrPath = [System.IO.Path]::GetTempFileName()
     try {
-        Set-Content -LiteralPath $tempScript -Value $nodeCode -Encoding UTF8
         Push-Location $DiscordAgentRoot
         try {
-            $output = & node.exe $tempScript 2>&1
+            $output = & node.exe -e $nodeCode 2> $stderrPath
             $exitCode = $LASTEXITCODE
         } finally {
             Pop-Location
         }
         if ($exitCode -ne 0) {
-            throw (($output | Out-String).Trim())
+            $stderr = (Get-Content -Raw -LiteralPath $stderrPath -ErrorAction SilentlyContinue).Trim()
+            throw $stderr
         }
         return ((($output | Out-String).Trim()) | ConvertFrom-Json)
     } finally {
-        Remove-Item -LiteralPath $tempScript -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $stderrPath -Force -ErrorAction SilentlyContinue
     }
 }
 
@@ -138,25 +138,36 @@ $attachedSessions = @($kiwomRegistrations | Where-Object {
     $_.session_id -and $_.status -and @("closed", "error", "stopped") -notcontains ([string]$_.status).ToLowerInvariant()
 })
 
-$kiwomReady = $false
+$safeStartAvailable = $false
+$strictTradeReady = $false
+$kiwomSafeStartReady = $false
+$kiwomRuntimeReady = $false
 if ($steps.kiwom_ops_doctor.ok -and $steps.kiwom_ops_doctor.value -and $steps.kiwom_ops_doctor.value.snapshot) {
     $snapshot = $steps.kiwom_ops_doctor.value.snapshot
     $details = $steps.kiwom_ops_doctor.value.details
-    $realTradingReady = $false
-    if ($details -and $null -ne $details.trade_ready) {
-        $realTradingReady = [bool]$details.trade_ready
-    } elseif ($null -ne $snapshot.autotrade.real_live_ready) {
-        $realTradingReady = [bool]$snapshot.autotrade.real_live_ready
-    } elseif ($null -ne $snapshot.autotrade.live_trading_available) {
-        $realTradingReady = [bool]$snapshot.autotrade.live_trading_available
-    } else {
-        $realTradingReady = [bool]$snapshot.autotrade.live_ready
+    if ($snapshot.autotrade -and $null -ne $snapshot.autotrade.start_available) {
+        $safeStartAvailable = [bool]$snapshot.autotrade.start_available
     }
-    $kiwomReady = [bool](
+    if ($details -and $null -ne $details.trade_ready) {
+        $strictTradeReady = [bool]$details.trade_ready
+    } elseif ($null -ne $snapshot.autotrade.real_live_ready) {
+        $strictTradeReady = [bool]$snapshot.autotrade.real_live_ready
+    } elseif ($null -ne $snapshot.autotrade.live_trading_available) {
+        $strictTradeReady = [bool]$snapshot.autotrade.live_trading_available
+    } else {
+        $strictTradeReady = [bool]$snapshot.autotrade.live_ready
+    }
+    $kiwomSafeStartReady = [bool](
         $snapshot.account.connected -and
         $snapshot.account.password_configured -and
         $snapshot.account.financial_snapshot_ready -and
-        $realTradingReady
+        $safeStartAvailable
+    )
+    $kiwomRuntimeReady = [bool](
+        $snapshot.account.connected -and
+        $snapshot.account.password_configured -and
+        $snapshot.account.financial_snapshot_ready -and
+        $strictTradeReady
     )
 }
 
@@ -167,7 +178,7 @@ if ($steps.bot_status.ok -and $steps.bot_status.value.stdout) {
 
 $registeredForKiwoom = $kiwomRegistrations.Count -gt 0
 $sessionAttached = $attachedSessions.Count -gt 0
-$ok = $botRunning -and $registeredForKiwoom -and $sessionAttached -and $kiwomReady -and $steps.runbook.value.exists -and $steps.ops_script.value.exists
+$ok = $botRunning -and $registeredForKiwoom -and $sessionAttached -and $kiwomRuntimeReady -and $steps.runbook.value.exists -and $steps.ops_script.value.exists
 
 $result = [ordered]@{
     ok = $ok
@@ -178,14 +189,18 @@ $result = [ordered]@{
     registered_kiwoom_channels = $kiwomRegistrations.Count
     codex_session_attached = $sessionAttached
     attached_kiwoom_sessions = $attachedSessions.Count
-    kiwom_runtime_ready = $kiwomReady
+    kiwom_runtime_ready = $kiwomRuntimeReady
+    kiwom_safe_start_ready = $kiwomSafeStartReady
+    safe_start_available = $safeStartAvailable
+    strict_trade_ready = $strictTradeReady
     safe_commands = @("status", "prepare", "safe-start", "stop", "audit", "restart-server", "doctor")
     steps = $steps
     next_actions = @(
         if (-not $botRunning) { "Start discord_agent with C:\DeVelop\discord_agent\win-start.bat" }
         if (-not $registeredForKiwoom) { "In Discord, run /register C:\DeVelop\KIWOM and /agent set type:kiwoom" }
         if ($registeredForKiwoom -and -not $sessionAttached) { "Reconnect the registered Discord channel to a live Codex session before remote operations." }
-        if (-not $kiwomReady) { "Run scripts\discord_autotrade_ops.ps1 -Command prepare and inspect blockers" }
+        if (-not $kiwomRuntimeReady -and $kiwomSafeStartReady) { "Use safe-start during the allowed window; the API start path will refresh stale scan/live sync automatically before trading." }
+        if (-not $kiwomRuntimeReady -and -not $kiwomSafeStartReady) { "Run scripts\discord_autotrade_ops.ps1 -Command prepare and inspect blockers" }
     )
 }
 
@@ -199,6 +214,9 @@ Write-Output ("bot_running: {0}" -f $result.bot_running)
 Write-Output ("registered_kiwoom_channels: {0}" -f $result.registered_kiwoom_channels)
 Write-Output ("codex_session_attached: {0}" -f $result.codex_session_attached)
 Write-Output ("kiwom_runtime_ready: {0}" -f $result.kiwom_runtime_ready)
+Write-Output ("kiwom_safe_start_ready: {0}" -f $result.kiwom_safe_start_ready)
+Write-Output ("safe_start_available: {0}" -f $result.safe_start_available)
+Write-Output ("strict_trade_ready: {0}" -f $result.strict_trade_ready)
 Write-Output ("safe_commands: {0}" -f ($result.safe_commands -join ", "))
 if ($result.next_actions.Count -gt 0) {
     Write-Output "next_actions:"

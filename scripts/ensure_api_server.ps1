@@ -2,6 +2,8 @@ $ErrorActionPreference = "SilentlyContinue"
 
 $projectRoot = "C:\DeVelop\KIWOM"
 $pythonPath = Join-Path $projectRoot ".venv\Scripts\python.exe"
+$apiEntry = Join-Path $projectRoot "api_server.py"
+$platformApiEntry = Join-Path $projectRoot "platform\api\api_server.py"
 $stdoutLog = Join-Path $projectRoot "tmp\api_server_stdout.log"
 $stderrLog = Join-Path $projectRoot "tmp\api_server_stderr.log"
 $launchLog = Join-Path $projectRoot "tmp\ensure_api_server_launch.log"
@@ -28,9 +30,28 @@ function Wait-ForHealth($timeoutSec = 20) {
     return $false
 }
 
+function Test-WorkspaceSignature() {
+    try {
+        $signature = Invoke-RestMethod -Uri "http://127.0.0.1:8000/__workspace_signature" -UseBasicParsing -TimeoutSec 5
+        if ($null -eq $signature) { return $false }
+        if ($signature.owner -ne "kiwoom-workspace-api") { return $false }
+        if ([string]$signature.project_root -ne $projectRoot) { return $false }
+        if ([string]$signature.api_entry -ne $apiEntry) { return $false }
+        if ([string]$signature.platform_api_entry -ne $platformApiEntry) { return $false }
+        if ([string]$signature.python_executable -ne $pythonPath) { return $false }
+        return $true
+    } catch {
+        return $false
+    }
+}
+
 try {
     if (Wait-ForHealth -timeoutSec 5) {
-        exit 0
+        if (Test-WorkspaceSignature) {
+            exit 0
+        }
+        Write-LaunchLog "health responded but workspace signature did not match expected workspace"
+        exit 1
     }
 } catch {
 }
@@ -42,7 +63,11 @@ try {
     if ($existing) {
         Write-LaunchLog ("api server process already exists pids={0}" -f (($existing | ForEach-Object { $_.ProcessId }) -join ","))
         if (Wait-ForHealth -timeoutSec 20) {
-            exit 0
+            if (Test-WorkspaceSignature) {
+                exit 0
+            }
+            Write-LaunchLog "api server process responded to health but workspace signature did not match expected workspace"
+            exit 1
         }
         Write-LaunchLog "api server process exists but health check did not become ready"
         exit 1
@@ -55,8 +80,12 @@ if (Test-Path $pythonPath) {
     Write-LaunchLog "starting api_server.py"
     Start-Process -FilePath $pythonPath -ArgumentList "api_server.py" -WorkingDirectory $projectRoot -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog -WindowStyle Hidden | Out-Null
     if (Wait-ForHealth -timeoutSec 25) {
-        Write-LaunchLog "api server health check became ready"
-        exit 0
+        if (Test-WorkspaceSignature) {
+            Write-LaunchLog "api server health check became ready"
+            exit 0
+        }
+        Write-LaunchLog "api server started but workspace signature did not match expected workspace"
+        exit 1
     }
     Write-LaunchLog "api server started but health check did not become ready"
     exit 1
