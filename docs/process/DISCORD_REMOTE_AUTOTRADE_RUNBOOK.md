@@ -9,6 +9,7 @@ This runbook defines how Discord should hand Kiwoom operation requests to Codex,
 - The trading authority remains in the local API server and its readiness checks.
 - The PC must be powered on, Windows must be logged in, and the Kiwoom desktop session must be available for real trading.
 - For Kiwoom operations, Codex should prefer `scripts/discord_autotrade_ops.ps1` instead of ad-hoc PowerShell/API calls.
+- For Discord bridge and registration verification, use `scripts/discord_remote_ready_check.ps1` in addition to workstation-side `doctor`.
 - Never expose passwords, certificate passwords, account passwords, or raw environment variables in Discord.
 
 ## Codex Command Mapping
@@ -21,7 +22,8 @@ When the Discord user sends ordinary language, map it like this:
 - "stop", "stop engine" -> `stop`
 - "audit", "why bought?", "why no trades?", "summarize logs" -> `audit`
 - "restart server", "open server again" -> `restart-server`
-- "doctor", "full remote check" -> `doctor`
+- "doctor", "workstation check" -> `doctor`
+- "remote ready", "discord bridge check", "full remote check" -> `discord_remote_ready_check.ps1`
 
 ## Local Safe Commands
 
@@ -39,7 +41,15 @@ Supported commands:
 - `stop`: Stop the autotrade engine. This does not cancel already submitted live broker orders.
 - `audit`: Summarize order storage and return the key debug log paths used to explain buys, sells, and skipped buys.
 - `restart-server`: Restart only the local API server process, then re-check health and readiness.
-- `doctor`: Collect server, account, scheduler, automation, and audit state in one command.
+- `doctor`: Collect server, account, scheduler, automation, and audit state in one command. This is a workstation-side diagnostic and does not validate the Discord bridge itself.
+
+For Discord bridge verification:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\discord_remote_ready_check.ps1 -Json
+```
+
+- `discord_remote_ready_check.ps1`: Validate Discord bot liveness, Kiwoom channel registration, ops script availability, and local runtime readiness together.
 
 For machine-readable Discord responses:
 
@@ -62,7 +72,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\discord_autotrad
 3. The bootstrap starts the API server and `scripts\run_kiwoom_auto_prepare_forever.ps1`.
 4. The prepare loop applies runtime account credentials and checks account readiness.
 5. Codex automations run at 08:55, 09:15, 09:20, and 15:35 KST for readiness, safe start, morning review, and close audit.
-6. Discord forwards user text to Codex; Codex can call `status`, `prepare`, `safe-start`, `stop`, `audit`, `restart-server`, or `doctor` at any point.
+6. Discord forwards user text to Codex; Codex can call `status`, `prepare`, `safe-start`, `stop`, `audit`, `restart-server`, `doctor`, or `discord_remote_ready_check.ps1` at any point.
 
 ## Failure Policy
 
@@ -90,3 +100,4 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\discord_autotrad
 - `safe-start` never starts real trading when readiness is false.
 - `audit` preserves enough evidence to explain bought, sold, skipped, or no-action outcomes.
 - `doctor` shows whether the Windows scheduled task and Codex automations exist.
+- `discord_remote_ready_check.ps1` fails when the Discord bot is down or the Kiwoom project is not registered to a Discord channel.

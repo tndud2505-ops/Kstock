@@ -14,6 +14,10 @@
   - 에이전트 분해 기준, 분야별 리뷰 분리, 승인 전 반복 규칙
 - `AUTOTRADE_PREMARKET_READINESS_AND_AUTOSTART.md`
   - 실매매 출근 전 체크리스트, readiness 기준, 조건부 자동 시작 절차
+- `CHIEF_HANDOFF_PREMARKET_REAL_TRADING_CHECKLIST_2026-05-08.md`
+  - 실거래 시작 전 go/no-go, stub contamination, 시작/중지 hang 점검 기준
+- `INITIAL_SESSION_GUIDE_AND_ROOT_CAUSE_2026-05-15.md`
+  - 반복 로그인, stuck scan refresh, 세션 중복 진입 원인과 복구 가이드
 - `RESULT_CONTRACT.md`
   - JSON, API, run report 계약 기준
 - `FILE_PLACEMENT_GUIDE.md`

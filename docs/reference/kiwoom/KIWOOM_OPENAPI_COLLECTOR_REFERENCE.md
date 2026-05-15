@@ -477,7 +477,7 @@ collector 시사점:
 1. 이 문서
 2. `docs/architecture/project_structure_and_dataflow.md`
 3. `docs/product/KIWOM_기능정리.md`
-4. 필요 시 `docs/process/modules/web-frontend/ROLE.md`
+4. 필요 시 `KIWOMWEB/src/pages/ScanPage.tsx`, `KIWOMWEB/src/pages/StockDetailPage.tsx`, `KIWOMWEB/src/pages/AutoTradePage.tsx`
 
 ---
 
