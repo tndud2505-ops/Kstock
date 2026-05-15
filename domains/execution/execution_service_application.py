@@ -146,6 +146,7 @@ class ExecutionService:
         reason: str,
         realized_pnl: float,
         order: OrderResult,
+        strategy_context: dict[str, Any] | None = None,
     ) -> None:
         payload: dict[str, Any] = {
             "action": action,
@@ -167,6 +168,10 @@ class ExecutionService:
             payload["broker_response_code"] = order.broker_response_code
         if order.metadata is not None:
             payload["metadata"] = order.metadata
+        if strategy_context:
+            for key in ("group_key", "stop_loss", "target_1", "target_2", "partial_taken"):
+                if key in strategy_context:
+                    payload[key] = strategy_context.get(key)
         self.order_store.add(payload)
 
     def set_mode(self, mode: str) -> None:
@@ -277,6 +282,13 @@ class ExecutionService:
             }
 
         order = self.broker.place_buy(code=candidate.code, qty=qty, price=current_price)
+        strategy_context = {
+            "group_key": getattr(candidate, "group_key", ""),
+            "stop_loss": getattr(candidate, "stop_loss", None),
+            "target_1": getattr(candidate, "target_1", None),
+            "target_2": getattr(candidate, "target_2", None),
+            "partial_taken": False,
+        }
         if not order.ok:
             return {
                 "ok": False,
@@ -294,6 +306,7 @@ class ExecutionService:
                 reason="rule_engine_buy",
                 realized_pnl=0.0,
                 order=order,
+                strategy_context=strategy_context,
             )
             return {
                 "ok": True,
@@ -329,6 +342,7 @@ class ExecutionService:
             reason="rule_engine_buy",
             realized_pnl=0.0,
             order=order,
+            strategy_context=strategy_context,
         )
         filled_cost = float(order.fill_price) * int(order.filled_qty)
         return {

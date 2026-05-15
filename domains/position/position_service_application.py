@@ -123,10 +123,10 @@ class PositionService:
                 "qty": qty,
                 "sellable_qty": int(row.get("sellable_qty") or row.get("orderable_qty") or qty),
                 "avg_price": avg_price,
-                "stop_loss": prev.get("stop_loss"),
-                "target_1": prev.get("target_1"),
-                "target_2": prev.get("target_2"),
-                "partial_taken": bool(prev.get("partial_taken", False)),
+                "stop_loss": prev.get("stop_loss", row.get("stop_loss")) if prev.get("stop_loss") is not None else row.get("stop_loss"),
+                "target_1": prev.get("target_1", row.get("target_1")) if prev.get("target_1") is not None else row.get("target_1"),
+                "target_2": prev.get("target_2", row.get("target_2")) if prev.get("target_2") is not None else row.get("target_2"),
+                "partial_taken": bool(prev.get("partial_taken", row.get("partial_taken", False))),
                 "status": "OPEN",
                 "last_action": str(prev.get("last_action") or "SYNC"),
                 "updated_at": now,
@@ -139,3 +139,35 @@ class PositionService:
         db["positions"] = synced
         self._store.save(db)
         return list(synced.values())
+
+    def merge_strategy_contexts(self, strategy_by_code: dict[str, dict[str, Any]]) -> list[str]:
+        db = self._store.load()
+        positions = db.setdefault("positions", {})
+        now = datetime.now(_KST).isoformat(timespec="seconds")
+        updated: list[str] = []
+
+        for raw_code, strategy in strategy_by_code.items():
+            code = str(raw_code or "").upper().strip()
+            if not code or code not in positions or not isinstance(strategy, dict):
+                continue
+            pos = positions[code]
+            changed = False
+            for key in ("group_key", "stop_loss", "target_1", "target_2"):
+                value = strategy.get(key)
+                if key == "group_key":
+                    if value is not None and str(value).strip() and not str(pos.get(key) or "").strip():
+                        pos[key] = str(value).strip()
+                        changed = True
+                elif value is not None and pos.get(key) is None:
+                    pos[key] = value
+                    changed = True
+            if "partial_taken" in strategy and "partial_taken" not in pos:
+                pos["partial_taken"] = bool(strategy.get("partial_taken"))
+                changed = True
+            if changed:
+                pos["updated_at"] = now
+                updated.append(code)
+
+        if updated:
+            self._store.save(db)
+        return updated

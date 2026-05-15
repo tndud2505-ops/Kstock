@@ -1,6 +1,7 @@
 $ErrorActionPreference = "Stop"
 
 $root = "http://127.0.0.1:8000"
+$startTimeoutSec = 1200
 $pausePath = "C:\DeVelop\KIWOM\tmp\auto_prepare.paused"
 $logPath = "C:\DeVelop\KIWOM\tmp\conditional_real_autotrade_start_{0}.log" -f (Get-Date -Format "yyyy-MM-dd")
 New-Item -ItemType Directory -Force -Path (Split-Path $logPath) | Out-Null
@@ -14,9 +15,9 @@ function Get-Json($url) {
     return Invoke-RestMethod -UseBasicParsing -Uri $url -TimeoutSec 20
 }
 
-function Post-Json($url, $body) {
+function Post-Json($url, $body, $timeoutSec = 30) {
     $json = $body | ConvertTo-Json -Compress
-    return Invoke-RestMethod -UseBasicParsing -Method Post -Uri $url -ContentType "application/json" -Body $json -TimeoutSec 30
+    return Invoke-RestMethod -UseBasicParsing -Method Post -Uri $url -ContentType "application/json" -Body $json -TimeoutSec $timeoutSec
 }
 
 function Mask-Account($value) {
@@ -61,7 +62,13 @@ try {
     }
 
     $stateBefore = (Get-Json "$root/api/autotrade/state").data
-    Write-Log ("state before engine={0} mode={1} start_available={2} buy_gate_reason={3}" -f $stateBefore.engine_state, $stateBefore.mode, $stateBefore.start_available, $stateBefore.buy_gate_reason)
+    Write-Log ("state before engine={0} active={1} mode={2} start_available={3} buy_gate_reason={4} snapshot_scanned_at={5} snapshot_age_min={6} real_scan_fresh={7} live_available={8}" -f $stateBefore.engine_state, $stateBefore.is_engine_active, $stateBefore.mode, $stateBefore.start_available, $stateBefore.buy_gate_reason, $stateBefore.snapshot_scanned_at, $stateBefore.snapshot_age_minutes, $stateBefore.real_scan_fresh, $stateBefore.live_trading_available)
+    if ($stateBefore.live_trading_reason) {
+        Write-Log ("state live reason={0}" -f $stateBefore.live_trading_reason)
+    }
+    if ($stateBefore.last_start_scan_refresh_status) {
+        Write-Log ("last start scan refresh status={0} at={1} error={2}" -f $stateBefore.last_start_scan_refresh_status, $stateBefore.last_start_scan_refresh_attempt_at, $stateBefore.last_start_scan_refresh_error)
+    }
     if (-not $stateBefore.start_available) {
         throw ("Autotrade start is not available: {0}" -f $stateBefore.start_reason)
     }
@@ -72,7 +79,7 @@ try {
         Write-Log ("mode switched to {0}" -f $modeValue)
     }
 
-    $startResp = Post-Json "$root/api/autotrade/start" @{ mode = "real"; confirm_live = $true }
+    $startResp = Post-Json "$root/api/autotrade/start" @{ mode = "real"; confirm_live = $true } $startTimeoutSec
     $startState = if ($startResp.data) { $startResp.data } else { $startResp }
     Write-Log ("start response engine={0} mode={1} last_cycle_status={2}" -f $startState.engine_state, $startState.mode, $startState.last_cycle_status)
     Write-Log "conditional real start done"

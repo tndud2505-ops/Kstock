@@ -1,9 +1,13 @@
-import unittest
+﻿import unittest
 import threading
+import tempfile
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
 from domains.execution.account_service_application import AccountService
+from domains.execution.order_store_infra import OrderStore
+from domains.position.position_service_application import PositionService
+from domains.position.position_store_infra import PositionStore
 
 _WEB_SHELL_SERVICE_PATH = Path(__file__).resolve().parents[1] / "platform" / "api" / "web_shell_service.py"
 _WEB_SHELL_SERVICE_SPEC = spec_from_file_location("kiwom_web_shell_service", _WEB_SHELL_SERVICE_PATH)
@@ -24,7 +28,7 @@ class _ConnectedPrimaryClient:
         return {"backend": "real", "connected": True}
 
     def get_account_numbers(self) -> list[str]:
-        return ["1234567602"]
+        return ["0000009999"]
 
     def is_connected(self) -> bool:
         return True
@@ -33,16 +37,167 @@ class _ConnectedPrimaryClient:
         return "0"
 
 
+class _HoldingOnlyAccountService:
+    holdings: list[dict] = []
+
+    def __init__(self, *_args, **_kwargs) -> None:
+        pass
+
+    def get_open_orders(self) -> list[dict]:
+        return []
+
+    def get_recent_order_history(self, order_date=None) -> list[dict]:
+        return []
+
+    def get_holdings(self) -> list[dict]:
+        return list(self.holdings)
+
+
 class LiveHoldingsSyncTests(unittest.TestCase):
+    def test_live_holdings_sync_restores_trade_plan_from_candidate_snapshot(self) -> None:
+        original_account_service = _WEB_SHELL_SERVICE_MODULE.AccountService
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            positions_path = Path(temp_dir) / "positions.json"
+            orders_path = Path(temp_dir) / "orders.json"
+            position_service = PositionService(PositionStore(positions_path))
+            order_store = OrderStore(orders_path)
+            order_store.add(
+                {
+                    "action": "BUY",
+                    "code": "108320",
+                    "qty": 1,
+                    "price": 61200.0,
+                    "reason": "rule_engine_buy",
+                    "status": "SUBMITTED",
+                    "broker_mode": "real",
+                    "fill_pending": True,
+                    "name": "LX세미콘",
+                }
+            )
+
+            service = object.__new__(WebShellService)
+            service.client = object()
+            service.position_service = position_service
+            service.order_store = order_store
+            service._load_account_credentials = lambda: ("9999", "1234", "runtime")
+            service._cached_account_payload = lambda: {"resolved_account_no": "0000009999"}
+            service._save_state_patch = lambda **_kwargs: None
+            service.state_store = type(
+                "StateStore",
+                (),
+                {
+                    "load": lambda _self: {
+                        "candidate_snapshot": {
+                            "candidates": [
+                                {
+                                    "code": "108320",
+                                    "name": "LX세미콘",
+                                    "group_key": "semiconductor",
+                                    "trade_plan": {
+                                        "stop_loss": 59306.4,
+                                        "target_1": 66401.68,
+                                        "target_2": 69239.79,
+                                    },
+                                }
+                            ]
+                        }
+                    }
+                },
+            )()
+
+            _HoldingOnlyAccountService.holdings = [
+                {
+                    "code": "108320",
+                    "name": "LX세미콘",
+                    "qty": 1,
+                    "sellable_qty": 1,
+                    "avg_price": 61200.0,
+                    "current_price": 61100.0,
+                }
+            ]
+            _WEB_SHELL_SERVICE_MODULE.AccountService = _HoldingOnlyAccountService
+            try:
+                result = WebShellService._sync_positions_from_live_account(service)
+                synced = position_service.get_position("108320")
+            finally:
+                _WEB_SHELL_SERVICE_MODULE.AccountService = original_account_service
+
+        self.assertTrue(result["ok"])
+        self.assertIsNotNone(synced)
+        self.assertEqual(synced["group_key"], "semiconductor")
+        self.assertEqual(synced["stop_loss"], 59306.4)
+        self.assertEqual(synced["target_1"], 66401.68)
+        self.assertEqual(synced["target_2"], 69239.79)
+
+    def test_live_holdings_sync_restores_trade_plan_from_recent_buy_order(self) -> None:
+        original_account_service = _WEB_SHELL_SERVICE_MODULE.AccountService
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            positions_path = Path(temp_dir) / "positions.json"
+            orders_path = Path(temp_dir) / "orders.json"
+            position_service = PositionService(PositionStore(positions_path))
+            order_store = OrderStore(orders_path)
+            order_store.add(
+                {
+                    "action": "BUY",
+                    "code": "005850",
+                    "qty": 1,
+                    "price": 64998.11,
+                    "reason": "rule_engine_buy",
+                    "status": "SUBMITTED",
+                    "broker_mode": "real",
+                    "fill_pending": True,
+                    "name": "에스엘",
+                    "group_key": "auto",
+                    "stop_loss": 62977.39,
+                    "target_1": 70555.11,
+                    "target_2": 73586.2,
+                }
+            )
+
+            service = object.__new__(WebShellService)
+            service.client = object()
+            service.position_service = position_service
+            service.order_store = order_store
+            service._load_account_credentials = lambda: ("9999", "1234", "runtime")
+            service._cached_account_payload = lambda: {"resolved_account_no": "0000009999"}
+            service._save_state_patch = lambda **_kwargs: None
+            service.state_store = type("StateStore", (), {"load": lambda _self: {}})()
+
+            _HoldingOnlyAccountService.holdings = [
+                {
+                    "code": "005850",
+                    "name": "에스엘",
+                    "qty": 1,
+                    "sellable_qty": 1,
+                    "avg_price": 64998.11,
+                    "current_price": 64998.11,
+                }
+            ]
+            _WEB_SHELL_SERVICE_MODULE.AccountService = _HoldingOnlyAccountService
+            try:
+                result = WebShellService._sync_positions_from_live_account(service)
+                synced = position_service.get_position("005850")
+            finally:
+                _WEB_SHELL_SERVICE_MODULE.AccountService = original_account_service
+
+        self.assertTrue(result["ok"])
+        self.assertIsNotNone(synced)
+        self.assertEqual(synced["group_key"], "auto")
+        self.assertEqual(synced["stop_loss"], 62977.39)
+        self.assertEqual(synced["target_1"], 70555.11)
+        self.assertEqual(synced["target_2"], 73586.2)
+
     def test_account_service_uses_explicit_full_account_when_account_list_is_temporarily_empty(self) -> None:
-        service = AccountService(_NoAccountsClient(), account_no="1234567602", password="1234")
+        service = AccountService(_NoAccountsClient(), account_no="0000009999", password="1234")
 
         resolved = service.resolve_account_no()
 
-        self.assertEqual(resolved, "1234567602")
+        self.assertEqual(resolved, "0000009999")
 
     def test_account_service_does_not_treat_partial_hint_as_resolved_account(self) -> None:
-        service = AccountService(_NoAccountsClient(), account_no="7602", password="1234")
+        service = AccountService(_NoAccountsClient(), account_no="9999", password="1234")
 
         resolved = service.resolve_account_no()
 
@@ -90,7 +245,7 @@ class LiveHoldingsSyncTests(unittest.TestCase):
         service = object.__new__(WebShellService)
         actions: list[str] = []
 
-        service._load_account_credentials = lambda: ("7602", "1234", "runtime")
+        service._load_account_credentials = lambda: ("9999", "1234", "runtime")
         service._invalidate_account_auth_cache = lambda: None
         service._is_simulation_account_payload = lambda payload: False
         service._openapi_login_automation_enabled = lambda: True
@@ -120,7 +275,7 @@ class LiveHoldingsSyncTests(unittest.TestCase):
         service = object.__new__(WebShellService)
         actions: list[str] = []
 
-        service._load_account_credentials = lambda: ("7602", "1234", "runtime")
+        service._load_account_credentials = lambda: ("9999", "1234", "runtime")
         service._invalidate_account_auth_cache = lambda: None
         service._openapi_login_automation_enabled = lambda: False
         service._build_account_overview_payload = lambda **kwargs: {
@@ -142,7 +297,7 @@ class LiveHoldingsSyncTests(unittest.TestCase):
         service = object.__new__(WebShellService)
         actions: list[str] = []
 
-        service._load_account_credentials = lambda: ("7602", "1234", "runtime")
+        service._load_account_credentials = lambda: ("9999", "1234", "runtime")
         service._invalidate_account_auth_cache = lambda: None
         service._openapi_login_automation_enabled = lambda: False
         service._build_payload_from_bundle = lambda bundle, last_error=None: {
@@ -170,11 +325,11 @@ class LiveHoldingsSyncTests(unittest.TestCase):
         self.assertTrue(payload["login_requested"])
         self.assertFalse(payload["login_completed"])
 
-    def test_prepare_opens_account_window_only_after_refresh_confirms_auth_failure(self) -> None:
+    def test_prepare_does_not_auto_open_account_window_after_refresh_failure(self) -> None:
         service = object.__new__(WebShellService)
         account_window_calls: list[bool] = []
 
-        service._load_account_credentials = lambda: ("7602", "1234", "runtime")
+        service._load_account_credentials = lambda: ("9999", "1234", "runtime")
         service._invalidate_account_auth_cache = lambda: None
         service.get_account_auth_status = lambda: {"connected": False, "auth_status": "disconnected"}
         service.connect_account_api = lambda open_account_window=False, request_login_if_manual=True: {
@@ -183,7 +338,7 @@ class LiveHoldingsSyncTests(unittest.TestCase):
             "auth_status": "connected",
             "password_configured": True,
             "accounts_total": 1,
-            "resolved_account_no": "7602",
+            "resolved_account_no": "9999",
             "financial_snapshot_ready": False,
         }
 
@@ -193,30 +348,36 @@ class LiveHoldingsSyncTests(unittest.TestCase):
             "auth_status": "ready",
             "password_configured": True,
             "accounts_total": 1,
-            "resolved_account_no": "7602",
+            "resolved_account_no": "9999",
             "financial_snapshot_ready": True,
             "account_window_opened": True,
             "account_window_automation_success": True,
         }
         service._needs_account_window = lambda payload: not bool(payload.get("financial_snapshot_ready"))
         service._is_simulation_account_payload = lambda payload: False
+        service._last_account_overview = None
+        service._account_auth_cache_payload = None
+        service.state_store = type("StateStore", (), {"load": lambda _self: {}})()
+        service._cached_runtime_account_context = lambda: {}
         service.refresh_account_overview = lambda: {
             "connected": True,
             "server_mode": "real",
             "auth_status": "connected",
             "password_configured": True,
             "accounts_total": 1,
-            "resolved_account_no": "7602",
+            "resolved_account_no": "9999",
             "financial_snapshot_ready": False,
             "next_step": "Account refresh failed; open the account password window if this keeps failing.",
         }
 
         payload = WebShellService.prepare_account_session(service)
 
-        self.assertEqual(payload["prepare_steps"][:3], ["connect", "refresh", "show_account_window"])
-        self.assertEqual(account_window_calls, [True])
-        self.assertTrue(payload["account_window_opened"])
-        self.assertTrue(payload["prepare_completed"])
+        self.assertEqual(payload["prepare_steps"][:2], ["connect", "refresh"])
+        self.assertEqual(account_window_calls, [])
+        self.assertFalse(payload["account_window_opened"])
+        self.assertTrue(payload["account_window_required"])
+        self.assertTrue(payload["account_window_auto_open_suppressed"])
+        self.assertFalse(payload["prepare_completed"])
 
     def test_account_session_reset_stops_helper_and_clears_account_cache(self) -> None:
         service = object.__new__(WebShellService)
@@ -246,35 +407,35 @@ class LiveHoldingsSyncTests(unittest.TestCase):
         service = object.__new__(WebShellService)
         stopped: list[bool] = []
 
-        service._load_account_credentials = lambda: ("7602", "1234", "runtime")
+        service._load_account_credentials = lambda: ("9999", "1234", "runtime")
         service._account_bundle_service_stderr_lines = []
         service._request_account_bundle_service = lambda request_payload, timeout_sec: {
             "connected": True,
             "server_mode": "real",
-            "accounts": ["1234567602"],
-            "resolved_account_no": "1234567602",
-            "snapshot": {"account_no": "1234567602", "deposit": 1000},
+            "accounts": ["0000009999"],
+            "resolved_account_no": "0000009999",
+            "snapshot": {"account_no": "0000009999", "deposit": 1000},
             "errors": {},
         }
         service._stop_account_bundle_service = lambda: stopped.append(True)
 
         bundle = WebShellService._load_live_account_bundle(service, include_holdings=False, include_open_orders=False)
 
-        self.assertEqual(bundle["resolved_account_no"], "1234567602")
+        self.assertEqual(bundle["resolved_account_no"], "0000009999")
         self.assertEqual(stopped, [True])
 
     def test_prepare_skips_refresh_when_account_is_already_ready(self) -> None:
         service = object.__new__(WebShellService)
         refresh_calls: list[bool] = []
 
-        service._load_account_credentials = lambda: ("7602", "1234", "runtime")
+        service._load_account_credentials = lambda: ("9999", "1234", "runtime")
         service._invalidate_account_auth_cache = lambda: None
         service.get_account_auth_status = lambda: {
             "connected": True,
             "server_mode": "real",
             "auth_status": "ready",
             "password_configured": True,
-            "resolved_account_no": "1234567602",
+            "resolved_account_no": "0000009999",
             "financial_snapshot_ready": True,
         }
         service._is_simulation_account_payload = lambda payload: False
@@ -283,7 +444,11 @@ class LiveHoldingsSyncTests(unittest.TestCase):
             "server_mode": "real",
             "auth_status": "ready",
             "password_configured": True,
-            "resolved_account_no": "1234567602",
+            "resolved_account_no": "0000009999",
+        }
+        service._ensure_primary_ready_payload = lambda payload: {
+            **payload,
+            "primary_connected": True,
         }
 
         payload = WebShellService.prepare_account_session(service)
@@ -292,12 +457,138 @@ class LiveHoldingsSyncTests(unittest.TestCase):
         self.assertEqual(payload["prepare_steps"], [])
         self.assertTrue(payload["prepare_completed"])
 
+    def test_prepare_restores_primary_client_before_trusting_cached_ready_context(self) -> None:
+        service = object.__new__(WebShellService)
+        primary_logins: list[float] = []
+
+        service._load_account_credentials = lambda: ("9999", "1234", "runtime")
+        service._invalidate_account_auth_cache = lambda: None
+        service.get_account_auth_status = lambda: {
+            "connected": False,
+            "auth_status": "disconnected",
+            "server_mode": "unknown",
+        }
+        service._cached_runtime_account_context = lambda: {
+            "connected": True,
+            "server_mode": "real",
+            "auth_status": "ready",
+            "password_configured": True,
+            "resolved_account_no": "0000009999",
+            "financial_snapshot_ready": True,
+            "deposit": 1000,
+            "orderable_cash": 900,
+        }
+        service._ensure_primary_client_login = lambda timeout_sec=90.0: primary_logins.append(timeout_sec) or {
+            "attempted": True,
+            "connected": True,
+        }
+        service._build_account_overview_payload = lambda **kwargs: {
+            "connected": True,
+            "server_mode": "real",
+            "auth_status": "ready",
+            "password_configured": True,
+            "resolved_account_no": "0000009999",
+            "financial_snapshot_ready": False,
+        }
+        service._merge_current_auth_with_snapshot = lambda auth, snap: {
+            **auth,
+            "financial_snapshot_ready": True,
+            "auth_status": "ready",
+            "deposit": snap.get("deposit"),
+            "orderable_cash": snap.get("orderable_cash"),
+        }
+        service._is_simulation_account_payload = lambda payload: False
+
+        payload = WebShellService.prepare_account_session(service)
+
+        self.assertEqual(primary_logins, [90.0])
+        self.assertTrue(payload["prepare_completed"])
+        self.assertTrue(payload["primary_connected"])
+        self.assertTrue(payload["login_requested"])
+
+    def test_restore_cached_position_strategy_context_from_candidate_snapshot(self) -> None:
+        service = object.__new__(WebShellService)
+        positions = [
+            {
+                "code": "108320",
+                "group_key": "",
+                "stop_loss": None,
+                "target_1": None,
+                "target_2": None,
+                "partial_taken": False,
+            }
+        ]
+        updates: list[dict[str, dict[str, object]]] = []
+
+        service.position_service = type(
+            "PositionServiceStub",
+            (),
+            {
+                "list_positions": lambda _self: positions,
+                "merge_strategy_contexts": lambda _self, payload: updates.append(payload) or list(payload.keys()),
+            },
+        )()
+        service.order_store = type("OrderStoreStub", (), {"list_recent": lambda _self, _limit: []})()
+
+        payload = WebShellService._restore_cached_position_strategy_context(
+            service,
+            {
+                "candidates": [
+                    {
+                        "code": "108320",
+                        "group_key": "semiconductor",
+                        "stop_loss": 59306.4,
+                        "target_1": 66401.68,
+                        "target_2": 69239.79,
+                    }
+                ]
+            },
+        )
+
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["updated"], 1)
+        self.assertEqual(updates[0]["108320"]["stop_loss"], 59306.4)
+        self.assertEqual(updates[0]["108320"]["group_key"], "semiconductor")
+
+    def test_restore_cached_position_strategy_context_ignores_partial_taken_only(self) -> None:
+        service = object.__new__(WebShellService)
+        positions = [
+            {
+                "code": "108320",
+                "group_key": "",
+                "stop_loss": None,
+                "target_1": None,
+                "target_2": None,
+                "partial_taken": False,
+            }
+        ]
+        updates: list[dict[str, dict[str, object]]] = []
+
+        service.position_service = type(
+            "PositionServiceStub",
+            (),
+            {
+                "list_positions": lambda _self: positions,
+                "merge_strategy_contexts": lambda _self, payload: updates.append(payload) or list(payload.keys()),
+            },
+        )()
+        service.order_store = type("OrderStoreStub", (), {"list_recent": lambda _self, _limit: []})()
+
+        payload = WebShellService._restore_cached_position_strategy_context(
+            service,
+            {"candidates": [{"code": "108320", "partial_taken": False}]},
+        )
+
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["updated"], 0)
+        self.assertEqual(updates, [])
+
     def test_account_overview_prefers_connected_primary_client_over_helper_status(self) -> None:
         service = object.__new__(WebShellService)
 
         service.client = _ConnectedPrimaryClient()
         service._runtime_credentials_updated_at = None
-        service._load_account_credentials = lambda: ("7602", "1234", "runtime")
+        service._load_account_credentials = lambda: ("9999", "1234", "runtime")
         service._get_account_bundle_status = lambda: {
             "backend": "real",
             "connected": False,
@@ -314,31 +605,31 @@ class LiveHoldingsSyncTests(unittest.TestCase):
         )
 
         self.assertTrue(payload["connected"])
-        self.assertEqual(payload["resolved_account_no"], "1234567602")
+        self.assertEqual(payload["resolved_account_no"], "0000009999")
         self.assertNotEqual(payload["auth_status"], "disconnected")
 
     def test_account_connect_logs_primary_client_after_helper_ready(self) -> None:
         service = object.__new__(WebShellService)
         primary_logins: list[bool] = []
 
-        service._load_account_credentials = lambda: ("7602", "1234", "runtime")
+        service._load_account_credentials = lambda: ("9999", "1234", "runtime")
         service._invalidate_account_auth_cache = lambda: None
         service._openapi_login_automation_enabled = lambda: True
         service._request_account_bundle_action = lambda action, **kwargs: {"ok": True}
         service._load_live_account_bundle = lambda **kwargs: {
             "connected": True,
             "server_mode": "real",
-            "resolved_account_no": "1234567602",
-            "snapshot": {"account_no": "1234567602", "deposit": 1000, "orderable_cash": 1000},
+            "resolved_account_no": "0000009999",
+            "snapshot": {"account_no": "0000009999", "deposit": 1000, "orderable_cash": 1000},
             "password_configured": True,
-            "accounts": ["1234567602"],
+            "accounts": ["0000009999"],
         }
         service._build_payload_from_bundle = lambda bundle, last_error=None: {
             "connected": True,
             "server_mode": "real",
             "auth_status": "ready",
             "password_configured": True,
-            "resolved_account_no": "1234567602",
+            "resolved_account_no": "0000009999",
             "financial_snapshot_ready": True,
         }
         service._needs_account_window = lambda payload: False
@@ -352,7 +643,7 @@ class LiveHoldingsSyncTests(unittest.TestCase):
             "server_mode": "real",
             "auth_status": "ready",
             "password_configured": True,
-            "resolved_account_no": "1234567602",
+            "resolved_account_no": "0000009999",
             "financial_snapshot_ready": True,
         }
 
@@ -366,7 +657,7 @@ class LiveHoldingsSyncTests(unittest.TestCase):
         service = object.__new__(WebShellService)
         primary_logins: list[float] = []
 
-        service._load_account_credentials = lambda: ("7602", "1234", "runtime")
+        service._load_account_credentials = lambda: ("9999", "1234", "runtime")
         service._invalidate_account_auth_cache = lambda: None
         service._openapi_login_automation_enabled = lambda: True
         service._ensure_primary_client_login = lambda timeout_sec=90.0: primary_logins.append(timeout_sec) or {
@@ -378,33 +669,33 @@ class LiveHoldingsSyncTests(unittest.TestCase):
             "server_mode": "real",
             "auth_status": "ready",
             "password_configured": True,
-            "resolved_account_no": "1234567602",
+            "resolved_account_no": "0000009999",
             "financial_snapshot_ready": False,
         }
         service._request_account_bundle_action = lambda action, **kwargs: {
             "connected": True,
             "server_mode": "real",
-            "resolved_account_no": "1234567602",
-            "snapshot": {"account_no": "1234567602", "deposit": 1000, "orderable_cash": 1000},
+            "resolved_account_no": "0000009999",
+            "snapshot": {"account_no": "0000009999", "deposit": 1000, "orderable_cash": 1000},
             "password_configured": True,
-            "accounts": ["1234567602"],
+            "accounts": ["0000009999"],
         }
         service._is_simulation_account_payload = lambda payload: False
         service._needs_account_window = lambda payload: False
         service._load_live_account_bundle = lambda **kwargs: {
             "connected": True,
             "server_mode": "real",
-            "resolved_account_no": "1234567602",
-            "snapshot": {"account_no": "1234567602", "deposit": 1000, "orderable_cash": 1000},
+            "resolved_account_no": "0000009999",
+            "snapshot": {"account_no": "0000009999", "deposit": 1000, "orderable_cash": 1000},
             "password_configured": True,
-            "accounts": ["1234567602"],
+            "accounts": ["0000009999"],
         }
         service._build_payload_from_bundle = lambda bundle, last_error=None: {
             "connected": True,
             "server_mode": "real",
             "auth_status": "ready",
             "password_configured": True,
-            "resolved_account_no": "1234567602",
+            "resolved_account_no": "0000009999",
             "financial_snapshot_ready": True,
         }
         service._stop_account_bundle_service = lambda: None
@@ -422,7 +713,7 @@ class LiveHoldingsSyncTests(unittest.TestCase):
             "connected": True,
             "auth_status": "connected",
             "financial_snapshot_ready": False,
-            "resolved_account_no": "1234567602",
+            "resolved_account_no": "0000009999",
         }
         service.state_store = type(
             "StateStore",
@@ -433,7 +724,7 @@ class LiveHoldingsSyncTests(unittest.TestCase):
                         "connected": True,
                         "auth_status": "ready",
                         "financial_snapshot_ready": True,
-                        "resolved_account_no": "1234567602",
+                        "resolved_account_no": "0000009999",
                         "deposit": 1000,
                         "orderable_cash": 1000,
                         "withdrawable_cash": 1000,

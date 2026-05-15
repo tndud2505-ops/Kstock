@@ -63,6 +63,7 @@ export type AutoTradeReadiness = {
 export type AutoTradeState = {
   generated_at?: string;
   engine_state: string;
+  is_engine_active?: boolean;
   mode: string;
   last_updated_at?: string | null;
   cycle_count?: number;
@@ -100,6 +101,16 @@ export type AutoTradeState = {
   snapshot_scanned_at?: string | null;
   snapshot_age_minutes?: number | null;
   snapshot_refresh_due?: boolean;
+  real_scan_fresh?: boolean;
+  real_scan_reason?: string | null;
+  real_scan_max_age_minutes?: number;
+  scan_refresh_in_progress?: boolean;
+  last_start_scan_refresh_attempt_at?: string | null;
+  last_start_scan_refresh_status?: string | null;
+  last_start_scan_refresh_error?: string | null;
+  last_start_scan_refresh_command?: string | null;
+  last_start_scan_refresh_result?: Record<string, unknown> | null;
+  start_scan_refresh_cooldown_until?: string | null;
   candidate_count?: number;
   max_new_buys_per_cycle?: number;
   readiness?: AutoTradeReadiness | null;

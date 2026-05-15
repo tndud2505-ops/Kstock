@@ -10,6 +10,7 @@ function Write-Log($message) {
 }
 
 $pausePath = Join-Path $projectRoot "tmp\auto_prepare.paused"
+$script:ApiRestartedForBootstrap = $false
 
 function Get-AutoPrepareLoopProcesses() {
     return @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
@@ -36,6 +37,7 @@ function Restart-ApiServerIfRequested() {
         return
     }
     Remove-Item -LiteralPath $markerPath -Force -ErrorAction SilentlyContinue
+    $script:ApiRestartedForBootstrap = $true
     Write-Log "restart marker detected; stopping API server before ensure"
 
     $stopped = @()
@@ -79,6 +81,17 @@ function Restart-ApiServerIfRequested() {
 Write-Log ("bootstrap start pid={0}" -f $PID)
 Restart-ApiServerIfRequested
 & (Join-Path $projectRoot "scripts\ensure_api_server.ps1")
+
+if ($script:ApiRestartedForBootstrap) {
+    Write-Log "api server was restarted; running immediate account prepare"
+    try {
+        & (Join-Path $projectRoot "scripts\prepare_kiwoom_account_session.ps1") -MaxAttempts 3 -RetryDelaySec 5 -PersistCredentials
+        $prepareExit = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+        Write-Log ("immediate account prepare exit={0}" -f $prepareExit)
+    } catch {
+        Write-Log ("immediate account prepare failed: {0}" -f $_.Exception.Message)
+    }
+}
 
 if (Test-Path $pausePath) {
     Write-Log ("auto-prepare loop start skipped by pause marker: {0}" -f $pausePath)

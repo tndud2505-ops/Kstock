@@ -1,5 +1,5 @@
 param(
-    [int]$ScanLimit = 250
+    [int]$ScanLimit = 0
 )
 
 $ErrorActionPreference = "Stop"
@@ -35,17 +35,24 @@ try {
         Write-Log ("account refresh failed: {0}" -f $_.Exception.Message)
     }
 
-    if ($ScanLimit -gt 0) {
+    if ($ScanLimit -ge 0) {
         $python = Join-Path $projectRoot ".venv\Scripts\python.exe"
         if (-not (Test-Path $python)) {
             $python = "python"
         }
-        Write-Log ("real scan start limit={0}" -f $ScanLimit)
-        & $python (Join-Path $projectRoot "scripts\run_real_scan.py") --limit $ScanLimit 2>&1 | ForEach-Object { Write-Log ("scan: {0}" -f $_) }
+        Write-Log ("real scan start limit={0}" -f $(if ($ScanLimit -gt 0) { $ScanLimit } else { "FULL" }))
+        if ($ScanLimit -gt 0) {
+            & $python (Join-Path $projectRoot "scripts\run_real_scan.py") --limit $ScanLimit 2>&1 | ForEach-Object { Write-Log ("scan: {0}" -f $_) }
+        } else {
+            & $python (Join-Path $projectRoot "scripts\run_real_scan.py") 2>&1 | ForEach-Object { Write-Log ("scan: {0}" -f $_) }
+        }
         $scanExit = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
         Write-Log ("real scan exit={0}" -f $scanExit)
+        if ($scanExit -ne 0) {
+            throw ("real scan failed with exit code {0}" -f $scanExit)
+        }
     } else {
-        Write-Log "real scan skipped because scan_limit<=0"
+        Write-Log "real scan skipped because scan_limit<0"
     }
 
     try {

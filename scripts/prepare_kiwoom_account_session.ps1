@@ -56,6 +56,40 @@ function Get-FirstNonEmpty([string[]]$Values) {
     return ""
 }
 
+function Test-LiveReadyPayload($data) {
+    if ($null -eq $data) {
+        return $false
+    }
+    return (
+        ([bool]$data.connected) -and
+        ([string]$data.server_mode -eq "real") -and
+        ([string]$data.auth_status -eq "ready") -and
+        (-not [string]::IsNullOrWhiteSpace([string]$data.resolved_account_no))
+    )
+}
+
+function Test-LiveConnectedPayload($data) {
+    if ($null -eq $data) {
+        return $false
+    }
+    $authStatus = [string]$data.auth_status
+    $resolvedAccount = [string]$data.resolved_account_no
+    if ([string]::IsNullOrWhiteSpace($resolvedAccount)) {
+        $resolvedAccount = [string]$data.account_no
+    }
+    $passwordConfigured = [bool]$data.password_configured
+    if (-not $passwordConfigured) {
+        $passwordConfigured = ($script:Password -match '^\d{4}$')
+    }
+    return (
+        ([bool]$data.connected) -and
+        ([string]$data.server_mode -eq "real") -and
+        ($authStatus -notin @("disconnected", "simulation")) -and
+        (-not [string]::IsNullOrWhiteSpace($resolvedAccount)) -and
+        $passwordConfigured
+    )
+}
+
 function Load-UserCredentialEnvsIfMissing() {
     if ([string]::IsNullOrWhiteSpace($script:UserId)) {
         $script:UserId = Get-FirstNonEmpty @(
@@ -211,6 +245,14 @@ try {
         }
         $credentialResponse = Invoke-JsonPost "$RootUrl/api/account/runtime-credentials" $credentialPayload
         Write-Log ("runtime credentials saved account_hint={0} auth_status={1}" -f $AccountHint, $credentialResponse.data.auth_status)
+        if (Test-LiveReadyPayload $credentialResponse.data) {
+            Write-Log ("prepare skipped because account is already ready account={0}" -f $credentialResponse.data.resolved_account_no)
+            exit 0
+        }
+        if (Test-LiveConnectedPayload $credentialResponse.data) {
+            Write-Log ("prepare skipped because Kiwoom is already connected; not reopening login/account windows account={0} auth_status={1}" -f $credentialResponse.data.resolved_account_no, $credentialResponse.data.auth_status)
+            exit 0
+        }
     }
 
     for ($attempt = 1; $attempt -le [Math]::Max(1, $MaxAttempts); $attempt++) {
@@ -225,6 +267,10 @@ try {
 
         if ($data.auth_status -eq "ready") {
             Write-Log "prepare account session done"
+            exit 0
+        }
+        if (Test-LiveConnectedPayload $data) {
+            Write-Log ("prepare account session soft-done; Kiwoom is already connected so GUI retry is suppressed auth_status={0} account={1}" -f $data.auth_status, $data.resolved_account_no)
             exit 0
         }
 

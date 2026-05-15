@@ -28,7 +28,11 @@ from domains.recommendation.query_service_application import (
     get_snapshot_meta,
     get_top_recommendations,
 )
+from domains.recommendation.recommendation_service_application import RecommendationService
 from domains.risk.risk_service_application import RiskService
+from domains.rs.rs_service_application import RSService
+from domains.scan.market_data_collector_infra import MarketDataCollector
+from domains.scan.scan_service_application import ScanService
 from domains.watchlist.watchlist_store_infra import WatchlistStore
 from kiwoom_client import KiwoomClient
 from shared.config.presets import FILTER_PRESETS, WEIGHT_PRESETS
@@ -47,6 +51,8 @@ _ACCOUNT_BUNDLE_TIMEOUT_SEC = 70.0
 _ACCOUNT_AUTH_CACHE_TTL_SEC = 15.0
 _LIVE_WATCH_SET_LIMIT = 15
 _REAL_SCAN_MAX_AGE_MINUTES = 180.0
+_START_SCAN_REFRESH_COOLDOWN_SEC = 600.0
+_START_SCAN_REFRESH_TIMEOUT_SEC = 900.0
 _SIMULATION_SERVER_MESSAGE = (
     "Kiwoom is connected to the simulation server. Close the current Kiwoom/OpenAPI "
     "session and log in to the live server before real trading."
@@ -91,6 +97,26 @@ def _env_flag_enabled(name: str, default: bool = False) -> bool:
     if raw is None:
         return bool(default)
     return str(raw).strip().lower() in {"1", "true", "yes", "y", "on"}
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.getenv(name)
+    if raw is None:
+        return float(default)
+    try:
+        return float(str(raw).strip())
+    except (TypeError, ValueError):
+        return float(default)
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = os.getenv(name)
+    if raw is None:
+        return int(default)
+    try:
+        return int(str(raw).strip())
+    except (TypeError, ValueError):
+        return int(default)
 
 
 def _now_iso() -> str:
@@ -157,6 +183,39 @@ def _scan_freshness_reason(scanned_at: Any, *, max_age_minutes: float = _REAL_SC
     return True, None, age
 
 
+def _is_scan_freshness_blocker(value: Any) -> bool:
+    text = str(value or "").strip()
+    return text.startswith("Candidate scan is older than ") or text == "Candidate scan time is unknown."
+
+
+def _is_start_autofixable_blocker(value: Any) -> bool:
+    text = str(value or "").strip()
+    return _is_scan_freshness_blocker(text) or text == "A fresh live account sync is required before real trading."
+
+
+def _only_start_autofixable_blockers(blockers: list[Any] | tuple[Any, ...]) -> bool:
+    return bool(blockers) and all(_is_start_autofixable_blocker(item) for item in blockers)
+
+
+def _real_scan_command(*, scan_limit: int = 0) -> list[str]:
+    command = [sys.executable, str(_WORKSPACE_ROOT / "scripts" / "run_real_scan.py")]
+    if int(scan_limit or 0) > 0:
+        command.extend(["--limit", str(int(scan_limit)), "--publish-partial"])
+    return command
+
+
+class _ExistingSessionOnlyKiwoomClient:
+    def __init__(self, delegate: Any) -> None:
+        self._delegate = delegate
+
+    def ensure_login(self) -> None:
+        if not bool(self._delegate.is_connected()):
+            raise RuntimeError("Existing Kiwoom session is not connected. Run account prepare before scanning.")
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._delegate, name)
+
+
 def _normalized_live_sync_context(state: dict[str, Any] | None) -> dict[str, str | None]:
     if not isinstance(state, dict):
         return {"status": None, "at": None, "error": None}
@@ -192,6 +251,58 @@ def _normalized_live_sync_context(state: dict[str, Any] | None) -> dict[str, str
         "at": at or None,
         "error": error or None,
     }
+
+
+def _normalize_symbol_code(value: Any) -> str:
+    text = str(value or "").strip().upper()
+    if text.startswith("A") and len(text) >= 7:
+        text = text[1:]
+    return text[-6:] if len(text) >= 6 else text
+
+
+def _first_present(*values: Any) -> Any:
+    for value in values:
+        if isinstance(value, str):
+            if value.strip():
+                return value.strip()
+            continue
+        if value is not None:
+            return value
+    return None
+
+
+def _latest_engine_buy_orders_by_code(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    latest: dict[str, dict[str, Any]] = {}
+    for row in reversed(list(rows or [])):
+        if str(row.get("action") or "").upper() != "BUY":
+            continue
+        code = _normalize_symbol_code(row.get("code"))
+        if not code or code in latest:
+            continue
+        latest[code] = dict(row)
+    return latest
+
+
+def _candidate_strategy_by_code(candidate_snapshot: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    if not isinstance(candidate_snapshot, dict):
+        return {}
+
+    mapped: dict[str, dict[str, Any]] = {}
+    for item in list(candidate_snapshot.get("candidates") or []):
+        if not isinstance(item, dict):
+            continue
+        code = _normalize_symbol_code(item.get("code"))
+        if not code:
+            continue
+        trade_plan = item.get("trade_plan") if isinstance(item.get("trade_plan"), dict) else {}
+        mapped[code] = {
+            "group_key": _first_present(item.get("group_key")),
+            "stop_loss": _first_present(item.get("stop_loss"), trade_plan.get("stop_loss")),
+            "target_1": _first_present(item.get("target_1"), trade_plan.get("target_1")),
+            "target_2": _first_present(item.get("target_2"), trade_plan.get("target_2")),
+            "partial_taken": False,
+        }
+    return mapped
 
 
 def _trade_plan_to_dict(trade_plan: Any | None) -> dict[str, Any] | None:
@@ -478,6 +589,7 @@ class WebShellService:
         self._account_refresh_result_payload: dict[str, Any] | None = None
         self._account_auth_cache_payload: dict[str, Any] | None = None
         self._account_auth_cache_expires_at: float = 0.0
+        self._start_scan_refresh_lock = threading.Lock()
 
     def _is_engine_active_state(self, state: str | None) -> bool:
         return str(state or "").upper() in _ACTIVE_ENGINE_STATES
@@ -489,6 +601,42 @@ class WebShellService:
             self._save_state_patch(engine_state=str(state or "").upper())
         if updates:
             self._save_state_patch(**updates)
+
+    def _stop_requested_since(self, cycle_started_at: str | None) -> bool:
+        if not cycle_started_at:
+            return False
+        state = self.state_store.load()
+        current_engine_state = str(state.get("engine_state") or "").upper()
+        if current_engine_state in {"STOPPING", "STOPPED"}:
+            return True
+        stop_requested_at = _parse_iso_datetime(state.get("stop_requested_at"))
+        cycle_started_dt = _parse_iso_datetime(cycle_started_at)
+        return bool(stop_requested_at and cycle_started_dt and stop_requested_at >= cycle_started_dt)
+
+    def _finish_stopped_cycle(self, *, cycle_started_at: str, mode: str, reason: str = "stop_requested") -> dict[str, Any]:
+        self.execution_service.stop()
+        summary = {
+            "ran": True,
+            "cycle_at": _now_iso(),
+            "mode": mode,
+            "engine_state": "STOPPED",
+            "reason": reason,
+            "stop_requested_during_cycle": True,
+        }
+        self._set_engine_state("STOPPED")
+        self._save_state_patch(
+            last_cycle_at=summary["cycle_at"],
+            last_cycle_status="STOPPED",
+            last_cycle_error=None,
+            last_cycle_summary=summary,
+            pause_reason=None,
+        )
+        append_jsonl_debug(
+            "autotrade_loop",
+            "cycle_stopped",
+            {"mode": mode, "cycle_started_at": cycle_started_at, "reason": reason},
+        )
+        return summary
 
     def attach_runtime_loop(self) -> None:
         if self._runtime_task is not None and not self._runtime_task.done():
@@ -757,6 +905,8 @@ class WebShellService:
             payload = self.refresh_account_overview() if self.client.is_connected() else live_auth
         except Exception as exc:
             payload = self._build_account_overview_payload(last_error=str(exc))
+        if isinstance(payload, dict):
+            payload = self._merge_current_auth_with_snapshot(payload, cached)
         self._save_state_patch(
             account_snapshot=payload,
             last_account_sync_at=payload.get("generated_at"),
@@ -815,6 +965,187 @@ class WebShellService:
             last_snapshot_refresh_due=bool(source_age_minutes is None or source_age_minutes >= float(self.risk_service.config.snapshot_refresh_minutes)),
         )
         return payload
+
+    def _run_real_scan_with_existing_session(self, *, scan_limit: int = 0) -> dict[str, Any]:
+        if not bool(self.client.is_connected()):
+            raise RuntimeError("Existing Kiwoom session is not connected. Run account prepare before scanning.")
+
+        client = _ExistingSessionOnlyKiwoomClient(self.client)
+        collector = MarketDataCollector(client)
+        scan_service = ScanService(client, collector=collector)
+        scan_service._timer = None
+        rs_service = RSService()
+        recommendation_service = RecommendationService()
+
+        universe = list(collector.build_default_universe())
+        full_universe_size = len(universe)
+        if int(scan_limit or 0) > 0:
+            universe = universe[: int(scan_limit)]
+        if not universe:
+            raise RuntimeError("No symbols resolved for start-time scan.")
+
+        scan_items_by_code: dict[str, Any] = {}
+
+        def on_item_done(item: Any) -> None:
+            scan_items_by_code[str(item.code)] = item
+            done = len(scan_items_by_code)
+            if done == len(universe) or done % 10 == 0:
+                self._save_state_patch(
+                    last_start_scan_refresh_progress={
+                        "done": done,
+                        "total": len(universe),
+                        "pass": len(scan_service.collected_cache_pass),
+                        "updated_at": _now_iso(),
+                    }
+                )
+
+        scan_service.on_item_done = on_item_done
+        started = time.time()
+        scan_service.start(universe)
+        elapsed = round(time.time() - started, 3)
+
+        collected_by_code = dict(scan_service.collected_cache_all)
+        rs_results = rs_service.compute_from_collected(collected_by_code)
+        all_main_rows = scan_service.build_all_main_rows(scan_items_by_code, rs_results)
+        recs = recommendation_service.build_recommendations(all_main_rows)
+        snapshot = recommendation_service.build_snapshot(recs)
+        path = recommendation_service.save_snapshot_json(snapshot, DEFAULT_SNAPSHOT_PATH)
+        return {
+            "path": str(path),
+            "duration_sec": elapsed,
+            "scanned_at": snapshot.scanned_at,
+            "items": len(snapshot.items),
+            "universe_size": len(universe),
+            "full_universe_size": full_universe_size,
+            "collected": len(collected_by_code),
+            "pass": len(scan_service.collected_cache_pass),
+        }
+
+    def _refresh_scan_before_real_start_if_needed(self) -> dict[str, Any]:
+        candidate_snapshot = self._load_candidate_snapshot(limit=100, force=False)
+        scan_fresh, scan_reason, scan_age = _scan_freshness_reason(candidate_snapshot.get("scanned_at"))
+        if scan_fresh:
+            return {
+                "ok": True,
+                "refreshed": False,
+                "reason": "scan_already_fresh",
+                "snapshot_scanned_at": candidate_snapshot.get("scanned_at"),
+                "snapshot_age_minutes": _safe_number(scan_age, 3),
+            }
+
+        state = self.state_store.load()
+        last_attempt_at = state.get("last_start_scan_refresh_attempt_at")
+        last_attempt_age = _age_minutes(last_attempt_at)
+        cooldown_minutes = _env_float(
+            "KIWOM_START_SCAN_REFRESH_COOLDOWN_SEC",
+            _START_SCAN_REFRESH_COOLDOWN_SEC,
+        ) / 60.0
+        last_status = str(state.get("last_start_scan_refresh_status") or "").lower()
+        if last_status == "running" and self._start_scan_refresh_lock.locked():
+            result = {
+                "ok": False,
+                "refreshed": False,
+                "reason": "start_scan_refresh_in_progress",
+                "scan_blocker": scan_reason,
+            }
+            self._save_state_patch(last_start_scan_refresh_result=result)
+            return result
+        if last_status == "running":
+            interrupted_result = {
+                "ok": False,
+                "refreshed": False,
+                "reason": "start_scan_refresh_interrupted",
+                "scan_blocker": scan_reason,
+                "error": "Previous scan refresh was interrupted before completion.",
+            }
+            self._save_state_patch(
+                last_start_scan_refresh_status="interrupted",
+                last_start_scan_refresh_error=interrupted_result["error"],
+                last_start_scan_refresh_result=interrupted_result,
+            )
+            last_status = "interrupted"
+            last_attempt_age = None
+        if last_attempt_age is not None and last_attempt_age < cooldown_minutes:
+            result = {
+                "ok": False,
+                "refreshed": False,
+                "reason": "start_scan_refresh_cooldown",
+                "scan_blocker": scan_reason,
+                "last_status": last_status or None,
+                "last_attempt_age_minutes": _safe_number(last_attempt_age, 3),
+            }
+            self._save_state_patch(last_start_scan_refresh_result=result)
+            return result
+
+        if not self._start_scan_refresh_lock.acquire(blocking=False):
+            result = {
+                "ok": False,
+                "refreshed": False,
+                "reason": "start_scan_refresh_in_progress",
+                "scan_blocker": scan_reason,
+            }
+            self._save_state_patch(last_start_scan_refresh_result=result)
+            return result
+
+        attempted_at = _now_iso()
+        started = time.time()
+        scan_limit = _env_int("KIWOM_START_SCAN_REFRESH_LIMIT", 0)
+        timeout_sec = _env_float("KIWOM_START_SCAN_REFRESH_TIMEOUT_SEC", _START_SCAN_REFRESH_TIMEOUT_SEC)
+        command_label = f"in-process existing Kiwoom session scan limit={scan_limit or 'FULL'} timeout={timeout_sec:g}s"
+        self._save_state_patch(
+            last_start_scan_refresh_attempt_at=attempted_at,
+            last_start_scan_refresh_status="running",
+            last_start_scan_refresh_error=None,
+            last_start_scan_refresh_command=command_label,
+            last_start_scan_refresh_progress={
+                "done": 0,
+                "total": None,
+                "pass": 0,
+                "updated_at": attempted_at,
+            },
+        )
+        try:
+            scan_result = self._run_real_scan_with_existing_session(scan_limit=scan_limit)
+            duration_sec = round(time.time() - started, 3)
+            candidate_snapshot = self._load_candidate_snapshot(limit=100, force=True)
+            fresh_after, fresh_reason_after, age_after = _scan_freshness_reason(candidate_snapshot.get("scanned_at"))
+            result = {
+                "ok": fresh_after,
+                "refreshed": True,
+                "reason": "start_scan_refresh_done" if fresh_after else "start_scan_refresh_still_stale",
+                "duration_sec": duration_sec,
+                "scan_result": scan_result,
+                "snapshot_scanned_at": candidate_snapshot.get("scanned_at"),
+                "snapshot_age_minutes": _safe_number(age_after, 3),
+                "scan_blocker": fresh_reason_after,
+            }
+            self._save_state_patch(
+                last_start_scan_refresh_status="ok" if fresh_after else "stale",
+                last_start_scan_refresh_error=fresh_reason_after,
+                last_start_scan_refresh_result=result,
+            )
+            append_jsonl_debug("autotrade_loop", "start_scan_refresh_done", result)
+            return result
+        except Exception as exc:
+            duration_sec = round(time.time() - started, 3)
+            error = str(exc)
+            result = {
+                "ok": False,
+                "refreshed": True,
+                "reason": "start_scan_refresh_failed",
+                "duration_sec": duration_sec,
+                "error": error,
+                "previous_scan_blocker": scan_reason,
+            }
+            self._save_state_patch(
+                last_start_scan_refresh_status="failed",
+                last_start_scan_refresh_error=error,
+                last_start_scan_refresh_result=result,
+            )
+            append_jsonl_debug("autotrade_loop", "start_scan_refresh_failed", result)
+            return result
+        finally:
+            self._start_scan_refresh_lock.release()
 
     def _buy_window_status(self) -> tuple[bool, str | None]:
         return self.risk_service.buy_window_status(now=_now_kst())
@@ -987,6 +1318,63 @@ class WebShellService:
             )
             return {"ok": False, "error": str(exc), "count": 0}
 
+        state = self.state_store.load()
+        existing_positions = {
+            _normalize_symbol_code(row.get("code")): dict(row)
+            for row in self.position_service.list_positions()
+            if _normalize_symbol_code(row.get("code"))
+        }
+        latest_buy_orders = _latest_engine_buy_orders_by_code(self.order_store.list_recent(500))
+        candidate_strategy = _candidate_strategy_by_code(state.get("candidate_snapshot"))
+        enriched_holdings: list[dict[str, Any]] = []
+        for row in holdings:
+            enriched = dict(row)
+            code = _normalize_symbol_code(enriched.get("code"))
+            if not code:
+                enriched_holdings.append(enriched)
+                continue
+
+            prev = existing_positions.get(code, {})
+            buy_order = latest_buy_orders.get(code, {})
+            candidate_seed = candidate_strategy.get(code, {}) if buy_order else {}
+
+            group_key = _first_present(
+                prev.get("group_key"),
+                buy_order.get("group_key"),
+                candidate_seed.get("group_key"),
+            )
+            stop_loss = _first_present(
+                prev.get("stop_loss"),
+                buy_order.get("stop_loss"),
+                candidate_seed.get("stop_loss"),
+            )
+            target_1 = _first_present(
+                prev.get("target_1"),
+                buy_order.get("target_1"),
+                candidate_seed.get("target_1"),
+            )
+            target_2 = _first_present(
+                prev.get("target_2"),
+                buy_order.get("target_2"),
+                candidate_seed.get("target_2"),
+            )
+
+            if group_key is not None:
+                enriched["group_key"] = group_key
+            if stop_loss is not None:
+                enriched["stop_loss"] = stop_loss
+            if target_1 is not None:
+                enriched["target_1"] = target_1
+            if target_2 is not None:
+                enriched["target_2"] = target_2
+            if prev.get("partial_taken") is not None:
+                enriched["partial_taken"] = bool(prev.get("partial_taken"))
+            elif "partial_taken" in buy_order:
+                enriched["partial_taken"] = bool(buy_order.get("partial_taken"))
+
+            enriched_holdings.append(enriched)
+
+        holdings = enriched_holdings
         synced_positions = self.position_service.replace_positions_from_account(holdings)
         for row in holdings:
             code = str(row.get("code") or "").upper()
@@ -1250,6 +1638,21 @@ class WebShellService:
         include_order_history: bool = True,
     ) -> dict[str, Any]:
         account_hint, password, credential_source = self._load_account_credentials()
+        try:
+            primary_connected = bool(self.client.is_connected())
+        except Exception:
+            primary_connected = False
+        if primary_connected:
+            return self._load_live_account_bundle_from_primary_session(
+                account_hint=account_hint,
+                password=password,
+                credential_source=credential_source,
+                include_snapshot=include_snapshot,
+                include_holdings=include_holdings,
+                include_open_orders=include_open_orders,
+                include_order_history=include_order_history,
+            )
+
         request_payload = {
             "account_hint": account_hint,
             "password": password,
@@ -1286,6 +1689,77 @@ class WebShellService:
         password_present = len(password) == 4 and password.isdigit()
         bundle["password_configured"] = bool(bundle.get("password_configured")) or password_present or snapshot_present
         return bundle
+
+    def _load_live_account_bundle_from_primary_session(
+        self,
+        *,
+        account_hint: str,
+        password: str,
+        credential_source: str,
+        include_snapshot: bool,
+        include_holdings: bool,
+        include_open_orders: bool,
+        include_order_history: bool,
+    ) -> dict[str, Any]:
+        errors: dict[str, str] = {}
+        backend_status = self.client.backend_status() if hasattr(self.client, "backend_status") else {}
+        connected = bool(backend_status.get("connected", True))
+        accounts = list(self.client.get_account_numbers() or []) if connected else []
+        try:
+            server_gubun = self.client.get_server_gubun() if connected and hasattr(self.client, "get_server_gubun") else ""
+        except Exception:
+            server_gubun = ""
+        account_service = AccountService(self.client, account_no=account_hint, password=password)
+        resolved_account_no = account_service.resolve_account_no() if connected else None
+
+        snapshot_dict: dict[str, Any] | None = None
+        holdings: list[dict[str, Any]] = []
+        open_orders: list[dict[str, Any]] = []
+        order_history: list[dict[str, Any]] = []
+        if include_snapshot:
+            try:
+                snapshot = account_service.get_snapshot()
+                snapshot_dict = self._snapshot_to_dict(snapshot) if snapshot is not None else None
+            except Exception as exc:
+                errors["snapshot"] = str(exc)
+        if include_holdings:
+            try:
+                holdings = list(account_service.get_holdings() or [])
+            except Exception as exc:
+                errors["holdings"] = str(exc)
+        if include_open_orders:
+            try:
+                open_orders = list(account_service.get_open_orders() or [])
+            except Exception as exc:
+                errors["open_orders"] = str(exc)
+        if include_order_history:
+            try:
+                order_history = list(account_service.get_recent_order_history(order_date=_now_kst().strftime("%Y%m%d")) or [])
+            except Exception as exc:
+                errors["order_history"] = str(exc)
+
+        snapshot_present = isinstance(snapshot_dict, dict) and bool(snapshot_dict.get("account_no"))
+        password_present = len(str(password or "").strip()) == 4 and str(password or "").strip().isdigit()
+        return {
+            "ok": True,
+            "generated_at": _now_iso(),
+            "source": "primary_session",
+            "account_hint": account_hint,
+            "connected": connected,
+            "backend": str(backend_status.get("backend") or "real"),
+            "server_gubun": server_gubun,
+            "server_mode": "simulation" if server_gubun == "1" else ("real" if connected else "unknown"),
+            "accounts": accounts,
+            "resolved_account_no": resolved_account_no,
+            "snapshot": snapshot_dict,
+            "holdings": holdings,
+            "open_orders": open_orders,
+            "order_history": order_history,
+            "errors": errors,
+            "error": None,
+            "credential_source": credential_source,
+            "password_configured": password_present or snapshot_present,
+        }
 
     def _warm_account_bundle_service_session(self) -> dict[str, Any]:
         return self._request_account_bundle_service(
@@ -1873,6 +2347,61 @@ class WebShellService:
             )
         )
 
+    def _has_live_connected_account_context(self, payload: dict[str, Any] | None) -> bool:
+        if not isinstance(payload, dict):
+            return False
+        auth_status = str(payload.get("auth_status") or "")
+        return (
+            bool(payload.get("connected"))
+            and str(payload.get("server_mode") or "") == "real"
+            and auth_status not in {"disconnected", "simulation"}
+            and bool(payload.get("password_configured"))
+            and bool(str(payload.get("resolved_account_no") or "").strip())
+        )
+
+    def _restore_cached_position_strategy_context(
+        self,
+        candidate_snapshot: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        strategies = _candidate_strategy_by_code(candidate_snapshot)
+        latest_buy_orders = _latest_engine_buy_orders_by_code(self.order_store.list_recent(500))
+        if not strategies and not latest_buy_orders:
+            return {"ok": True, "updated": 0, "reason": "no_strategy_context"}
+
+        updates: dict[str, dict[str, Any]] = {}
+        for pos in self.position_service.list_positions():
+            code = _normalize_symbol_code(pos.get("code"))
+            if not code:
+                continue
+            buy_order = latest_buy_orders.get(code, {})
+            candidate_seed = strategies.get(code, {})
+            strategy = {
+                "group_key": _first_present(pos.get("group_key"), buy_order.get("group_key"), candidate_seed.get("group_key")),
+                "stop_loss": _first_present(pos.get("stop_loss"), buy_order.get("stop_loss"), candidate_seed.get("stop_loss")),
+                "target_1": _first_present(pos.get("target_1"), buy_order.get("target_1"), candidate_seed.get("target_1")),
+                "target_2": _first_present(pos.get("target_2"), buy_order.get("target_2"), candidate_seed.get("target_2")),
+                "partial_taken": _first_present(pos.get("partial_taken"), buy_order.get("partial_taken"), candidate_seed.get("partial_taken")),
+            }
+            has_trade_strategy = (
+                bool(str(strategy.get("group_key") or "").strip())
+                or strategy.get("stop_loss") is not None
+                or strategy.get("target_1") is not None
+                or strategy.get("target_2") is not None
+            )
+            missing_strategy = (
+                not str(pos.get("group_key") or "").strip()
+                or pos.get("stop_loss") is None
+                or pos.get("target_1") is None
+                or pos.get("target_2") is None
+            )
+            if missing_strategy and has_trade_strategy:
+                updates[code] = strategy
+
+        if not updates:
+            return {"ok": True, "updated": 0, "reason": "already_complete"}
+        updated = self.position_service.merge_strategy_contexts(updates)
+        return {"ok": True, "updated": len(updated), "codes": sorted(updated)}
+
     def _openapi_login_automation_enabled(self) -> bool:
         return (
             _env_flag_enabled("KIWOOM_ENABLE_OPENAPI_LOGIN_AUTOMATION")
@@ -1891,6 +2420,41 @@ class WebShellService:
             return {"attempted": True, "connected": bool(self.client.is_connected())}
         except Exception as exc:
             return {"attempted": True, "connected": False, "error": str(exc)}
+
+    def _ensure_primary_ready_payload(
+        self,
+        payload: dict[str, Any],
+        *,
+        timeout_sec: float = 90.0,
+    ) -> dict[str, Any]:
+        primary_login = self._ensure_primary_client_login(timeout_sec=timeout_sec)
+        if not bool(primary_login.get("connected")):
+            blocked = dict(payload)
+            blocked["generated_at"] = _now_iso()
+            blocked["connected"] = False
+            blocked["auth_status"] = "disconnected"
+            blocked["financial_snapshot_ready"] = False
+            blocked["primary_login"] = primary_login
+            blocked["primary_connected"] = False
+            blocked["last_error"] = (
+                str(primary_login.get("error") or "").strip()
+                or "Primary Kiwoom session is not connected."
+            )
+            return blocked
+
+        primary_payload = self._build_account_overview_payload(
+            allow_live_probe=True,
+            persist=False,
+        )
+        snapshot_payload = payload
+        if not _financial_snapshot_ready(snapshot_payload):
+            cached_payload = self._cached_account_payload()
+            if isinstance(cached_payload, dict) and _financial_snapshot_ready(cached_payload):
+                snapshot_payload = cached_payload
+        merged = self._merge_current_auth_with_snapshot(primary_payload, snapshot_payload)
+        merged["primary_login"] = primary_login
+        merged["primary_connected"] = True
+        return merged
 
     def show_account_window(self) -> dict[str, Any]:
         account_hint, password, _credential_source = self._load_account_credentials()
@@ -2130,6 +2694,38 @@ class WebShellService:
         steps: list[str] = []
 
         if not bool(payload.get("connected")):
+            cached_payload: dict[str, Any] = {}
+            with contextlib.suppress(Exception):
+                cached_payload = self._cached_runtime_account_context()
+            if self._has_live_connected_account_context(cached_payload):
+                primary_login = self._ensure_primary_client_login(timeout_sec=90.0)
+                if bool(primary_login.get("connected")):
+                    self._invalidate_account_auth_cache()
+                    primary_payload = self._build_account_overview_payload(
+                        allow_live_probe=True,
+                        persist=False,
+                    )
+                    payload = self._merge_current_auth_with_snapshot(primary_payload, cached_payload)
+                    payload["primary_login"] = primary_login
+                    payload["primary_connected"] = True
+                    payload["prepare_requested"] = True
+                    payload["prepare_steps"] = steps
+                    payload["prepare_completed"] = (
+                        str(payload.get("auth_status") or "") == "ready"
+                        and bool(payload.get("financial_snapshot_ready"))
+                    )
+                    payload["prepare_skipped_gui"] = True
+                    payload["account_window_opened"] = False
+                    payload["login_requested"] = bool(primary_login.get("attempted"))
+                    payload["next_step"] = (
+                        "Primary Kiwoom session was restored from the connected live account context."
+                        if payload["prepare_completed"]
+                        else "Primary Kiwoom session was restored; refresh account overview once more."
+                    )
+                    if payload["prepare_completed"]:
+                        return payload
+                else:
+                    steps.append("primary_reconnect_failed")
             steps.append("connect")
             payload = self.connect_account_api(open_account_window=False, request_login_if_manual=False)
 
@@ -2168,27 +2764,23 @@ class WebShellService:
             str(payload.get("auth_status") or "") == "ready"
             and bool(payload.get("financial_snapshot_ready"))
         )
+        if ready_with_snapshot and str(payload.get("server_mode") or "") == "real":
+            payload = self._ensure_primary_ready_payload(payload)
+            ready_with_snapshot = (
+                str(payload.get("auth_status") or "") == "ready"
+                and bool(payload.get("financial_snapshot_ready"))
+                and bool(payload.get("primary_connected"))
+            )
         if (
             bool(payload.get("connected"))
             and str(payload.get("server_mode") or "") == "real"
             and not ready_with_snapshot
             and self._needs_account_window(payload)
         ):
-            steps.append("show_account_window")
-            payload = self.show_account_window()
-            if self._is_simulation_account_payload(payload):
-                payload = dict(payload)
-                if "blocked_simulation_server" not in steps:
-                    steps.append("blocked_simulation_server")
-                payload["prepare_requested"] = True
-                payload["prepare_steps"] = steps
-                payload["prepare_completed"] = False
-                payload["next_step"] = _SIMULATION_SERVER_MESSAGE
-                return payload
-            ready_with_snapshot = (
-                str(payload.get("auth_status") or "") == "ready"
-                and bool(payload.get("financial_snapshot_ready"))
-            )
+            payload = dict(payload)
+            payload["account_window_required"] = True
+            payload["account_window_opened"] = False
+            payload["account_window_auto_open_suppressed"] = True
 
         payload = dict(payload)
         if (
@@ -2281,6 +2873,9 @@ class WebShellService:
                         sync_status = "holdings_sync_failed"
                         sync_error = str(holdings_sync.get("error") or holdings_sync.get("reason") or "Live account synchronization failed.")
 
+        if self._stop_requested_since(cycle_started_at):
+            return self._finish_stopped_cycle(cycle_started_at=cycle_started_at, mode=mode)
+
         self._set_engine_state("BUILDING_SNAPSHOT")
         candidate_snapshot = self._load_candidate_snapshot(limit=100, force=False)
         raw_candidates = list(candidate_snapshot.get("candidates") or [])
@@ -2289,11 +2884,17 @@ class WebShellService:
         snapshot_age_minutes = _age_minutes(snapshot_scanned_at)
         positions_before_cycle = self.position_service.list_positions()
         pending_orders_for_cycle = self.order_store.list_pending(100)
+        strategy_restore = self._restore_cached_position_strategy_context(candidate_snapshot)
+        if strategy_restore.get("updated"):
+            positions_before_cycle = self.position_service.list_positions()
         live_price_codes = self._live_price_watch_codes(
             candidates=raw_candidates,
             positions=positions_before_cycle,
             pending_orders=pending_orders_for_cycle,
-        )
+            )
+
+        if self._stop_requested_since(cycle_started_at):
+            return self._finish_stopped_cycle(cycle_started_at=cycle_started_at, mode=mode)
 
         self._set_engine_state("PRICE_WARMUP")
         price_map, price_sources, price_errors = self._collect_current_prices(
@@ -2302,7 +2903,10 @@ class WebShellService:
             allow_live_prices=bool(live_price_codes),
             live_price_codes=live_price_codes,
         )
-        if mode == "real" and not live_sync_ok_for_trading:
+        stop_requested_before_orders = self._stop_requested_since(cycle_started_at)
+        if stop_requested_before_orders:
+            sell_actions = []
+        elif mode == "real" and not live_sync_ok_for_trading:
             sell_actions = []
         else:
             sell_actions = self.execution_service.monitor_and_sell(
@@ -2332,6 +2936,8 @@ class WebShellService:
                         live_sync_ok_for_trading = False
 
         account_equity = self._account_equity(account_snapshot, cash_balance=float(cash_balance))
+        if self._stop_requested_since(cycle_started_at):
+            return self._finish_stopped_cycle(cycle_started_at=cycle_started_at, mode=mode)
         self._set_engine_state("READY")
         candidates = [
             self._decorate_candidate_for_runtime(
@@ -2362,6 +2968,8 @@ class WebShellService:
             for item in candidates
             if item.get("preflight_ready") and str(item.get("runtime_execution_status") or "") == "now"
         ]
+        if stop_requested_before_orders:
+            actionable = []
         pattern_distribution = _count_by_key(candidates, "pattern_name", default="NONE")
         trade_setup_distribution = _count_by_key(
             [
@@ -2437,7 +3045,11 @@ class WebShellService:
         cycle_count = int(state.get("cycle_count", 0) or 0) + 1
         final_state = "RUNNING"
         pause_reason = None
-        if not buy_window_open:
+        stop_requested = self._stop_requested_since(cycle_started_at)
+        if stop_requested:
+            final_state = "STOPPED"
+            pause_reason = None
+        elif not buy_window_open:
             final_state = "PAUSED"
             pause_reason = buy_gate_reason
         elif mode == "real" and sync_status in {"account_sync_failed", "holdings_sync_failed"}:
@@ -2472,8 +3084,11 @@ class WebShellService:
             "buy_window_open": buy_window_open,
             "buy_gate_reason": buy_gate_reason,
             "pause_reason": pause_reason,
+            "stop_requested_during_cycle": bool(stop_requested),
             "max_new_buys_per_cycle": int(self.execution_service.config.max_new_buys_per_cycle),
         }
+        if stop_requested:
+            self.execution_service.stop()
         self._set_engine_state(final_state)
         self._save_state_patch(
             cycle_count=cycle_count,
@@ -2554,8 +3169,11 @@ class WebShellService:
     ) -> dict[str, Any]:
         mode = self._normalize_autotrade_mode(target_mode or self.state_store.load().get("mode", "paper"))
         state = self.state_store.load()
-        live_auth = self.get_account_auth_status()
-        overview = self._merge_current_auth_with_snapshot(live_auth, account_payload)
+        if isinstance(account_payload, dict):
+            overview = dict(account_payload)
+        else:
+            live_auth = self.get_account_auth_status()
+            overview = self._merge_current_auth_with_snapshot(live_auth, account_payload)
         blockers: list[str] = []
 
         if str(overview.get("backend") or "") != "real":
@@ -2609,7 +3227,10 @@ class WebShellService:
         }
 
     def _get_broker_account_context(self) -> dict[str, Any]:
-        overview = self.get_account_auth_status()
+        overview = self._ensure_primary_ready_payload(
+            self.get_account_auth_status(),
+            timeout_sec=20.0,
+        )
         readiness = self._build_autotrade_readiness(target_mode="real", account_payload=overview)
         return {
             "account_no": str(overview.get("resolved_account_no") or "").strip(),
@@ -2641,7 +3262,7 @@ class WebShellService:
             raise RuntimeError("Real autotrade start is paused by tmp/auto_prepare.paused.")
 
         account_payload = (
-            self.refresh_account_overview()
+            self.prepare_account_session()
             if requested_mode == "real"
             else self.get_account_auth_status()
         )
@@ -2649,6 +3270,10 @@ class WebShellService:
             self._load_candidate_snapshot(limit=100, force=False)
             if isinstance(account_payload, dict) and str(account_payload.get("auth_status") or "") == "ready":
                 self._maybe_sync_positions_from_live_account(force=True)
+            scan_refresh = self._refresh_scan_before_real_start_if_needed()
+            if not scan_refresh.get("ok"):
+                reason = str(scan_refresh.get("error") or scan_refresh.get("scan_blocker") or scan_refresh.get("reason") or "Start scan refresh failed.")
+                raise RuntimeError(f"Unable to refresh candidate scan before real start: {reason}")
         readiness = self._build_autotrade_readiness(target_mode=requested_mode, account_payload=account_payload)
         if requested_mode == "real" and not readiness["live_ready"]:
             raise RuntimeError("; ".join(readiness["live_blockers"]))
@@ -2813,6 +3438,8 @@ class WebShellService:
         is_active = self._is_engine_active_state(engine_state)
         real_live_ready = bool(real_readiness["live_ready"])
         live_reason = "; ".join(real_readiness["live_blockers"]) if real_readiness["live_blockers"] else ""
+        readiness_live_ready = bool(readiness["live_ready"])
+        readiness_start_autofixable = mode == "real" and _only_start_autofixable_blockers(list(readiness.get("live_blockers") or []))
         mode_switch_reason = "Stop the autotrade engine before switching mode." if is_active else ""
         last_cycle_summary = state.get("last_cycle_summary") if isinstance(state.get("last_cycle_summary"), dict) else None
         candidate_snapshot = state.get("candidate_snapshot") if isinstance(state.get("candidate_snapshot"), dict) else {}
@@ -2826,11 +3453,46 @@ class WebShellService:
         ]
         sync_context = _normalized_live_sync_context(state)
         has_active_work = bool(positions or pending_orders)
-        start_available = (not is_active) and (mode == "paper" or readiness["live_ready"]) and (buy_window_open or has_active_work)
+        start_readiness_ok = mode == "paper" or readiness_live_ready or readiness_start_autofixable
+        start_available = (not is_active) and start_readiness_ok and (buy_window_open or has_active_work)
         stop_available = is_active
+        last_scan_refresh_attempt_at = state.get("last_start_scan_refresh_attempt_at")
+        last_scan_refresh_status = str(state.get("last_start_scan_refresh_status") or "").lower() or None
+        scan_refresh_in_progress = last_scan_refresh_status == "running" and self._start_scan_refresh_lock.locked()
+        if last_scan_refresh_status == "running" and not scan_refresh_in_progress:
+            interrupted_result = {
+                "ok": False,
+                "refreshed": False,
+                "reason": "start_scan_refresh_interrupted",
+                "error": "Scan refresh was interrupted before completion.",
+                "previous_result": state.get("last_start_scan_refresh_result"),
+            }
+            self._save_state_patch(
+                last_start_scan_refresh_status="interrupted",
+                last_start_scan_refresh_error=interrupted_result["error"],
+                last_start_scan_refresh_result=interrupted_result,
+            )
+            state["last_start_scan_refresh_status"] = "interrupted"
+            state["last_start_scan_refresh_error"] = interrupted_result["error"]
+            state["last_start_scan_refresh_result"] = interrupted_result
+            last_scan_refresh_status = "interrupted"
+        last_scan_refresh_attempt_dt = _parse_iso_datetime(last_scan_refresh_attempt_at)
+        scan_refresh_cooldown_until = None
+        if last_scan_refresh_attempt_dt is not None:
+            scan_refresh_cooldown_until = (
+                last_scan_refresh_attempt_dt
+                + timedelta(
+                    seconds=float(
+                        _env_float("KIWOM_START_SCAN_REFRESH_COOLDOWN_SEC", _START_SCAN_REFRESH_COOLDOWN_SEC)
+                    )
+                )
+            ).isoformat()
+        real_scan_fresh, real_scan_reason, _real_scan_age = _scan_freshness_reason(snapshot_scanned_at)
         if is_active:
             start_reason = "Engine is already active."
-        elif mode == "real" and not readiness["live_ready"]:
+        elif readiness_start_autofixable:
+            start_reason = "Start will refresh stale scan/live sync before trading."
+        elif mode == "real" and not readiness_live_ready:
             start_reason = live_reason or "Autotrade start requirements are not satisfied."
         elif (not buy_window_open) and (not has_active_work):
             start_reason = buy_gate_reason or "Autotrade start is blocked outside the buy window."
@@ -2839,6 +3501,7 @@ class WebShellService:
         return {
             "generated_at": _now_iso(),
             "engine_state": engine_state,
+            "is_engine_active": is_active,
             "mode": mode,
             "last_updated_at": state.get("last_updated_at"),
             "cycle_count": int(state.get("cycle_count", 0) or 0),
@@ -2876,6 +3539,17 @@ class WebShellService:
             "snapshot_scanned_at": snapshot_scanned_at,
             "snapshot_age_minutes": _safe_number(snapshot_age_minutes, 3),
             "snapshot_refresh_due": bool(snapshot_age_minutes is not None and snapshot_age_minutes >= float(_SNAPSHOT_REFRESH_MINUTES)),
+            "real_scan_fresh": real_scan_fresh,
+            "real_scan_reason": real_scan_reason,
+            "real_scan_max_age_minutes": float(_REAL_SCAN_MAX_AGE_MINUTES),
+            "scan_refresh_in_progress": scan_refresh_in_progress,
+            "last_start_scan_refresh_attempt_at": last_scan_refresh_attempt_at,
+            "last_start_scan_refresh_status": last_scan_refresh_status,
+            "last_start_scan_refresh_error": state.get("last_start_scan_refresh_error"),
+            "last_start_scan_refresh_command": state.get("last_start_scan_refresh_command"),
+            "last_start_scan_refresh_result": state.get("last_start_scan_refresh_result"),
+            "last_start_scan_refresh_progress": state.get("last_start_scan_refresh_progress"),
+            "start_scan_refresh_cooldown_until": scan_refresh_cooldown_until,
             "candidate_count": int(candidate_snapshot.get("candidate_count", 0) or 0),
             "max_new_buys_per_cycle": int(self.execution_service.config.max_new_buys_per_cycle),
             "readiness": readiness,
