@@ -175,7 +175,14 @@
 - `last_start_scan_refresh_status`
 - `last_start_scan_refresh_error`
 
-문제는 UI 요약에서 `scan_refresh_in_progress`를 사실상 `last_start_scan_refresh_status == "running"`만 보고 계산한다는 점이다. 실제 프로세스 PID, heartbeat, 완료 시각 검증이 없다. 그래서 프로세스가 이미 죽었어도 `running`이 남으면 UI는 계속 "스캔 중"으로 보인다.
+당시 문제는 UI 요약에서 `scan_refresh_in_progress`를 사실상 `last_start_scan_refresh_status == "running"`만 보고 계산한다는 점이었다. 실제 프로세스 PID, heartbeat, 완료 시각 검증이 없어서 프로세스가 이미 죽었어도 `running`이 남으면 UI는 계속 "스캔 중"으로 보일 수 있었다.
+
+현재 코드는 이 부분을 일부 완화했다.
+
+- refresh lock을 함께 확인한다.
+- orphaned `running` 상태는 `interrupted`로 정리한다.
+
+따라서 이 섹션은 현재 동작 설명이라기보다, 왜 해당 보호 로직이 들어갔는지에 대한 역사적 원인 분석으로 읽는 것이 맞다.
 
 이번 실제 상태도 여기에 해당한다.
 

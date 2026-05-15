@@ -406,7 +406,7 @@ KIWOMWEB/src
 
 ## 4.6 domains/watchlist
 
-- domains/watchlist/infra/watchlist_store.py
+- domains/watchlist/watchlist_store_infra.py
   - 기능: user별 관심종목 JSON 저장/조회/삭제
   - 입력:
     - user_id, code, name
@@ -450,7 +450,7 @@ KIWOMWEB/src
   - 출력:
     - payload 또는 watchlist enriched entries
 
-- domains/events/infra/event_store.py
+- domains/events/event_store_infra.py
   - 기능: 이벤트 payload 캐시 저장/만료 조회
   - 입력: code, payload, max_age_minutes
   - 출력: cached payload or None

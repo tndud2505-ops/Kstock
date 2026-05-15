@@ -36,8 +36,9 @@
    - 실계좌 overview가 ready 상태인지 확인
 3. 자동매매 상태 확인
    - `/api/autotrade/state`
-   - `start_available=true` 인지 확인
-   - `start_reason`이 비어 있거나 시작 가능 메시지인지 확인
+   - `real_mode_available=true` 또는 `live_trading_available=true` 인지 확인
+   - `start_available`는 paper 모드에서도 true일 수 있으므로 실거래 readiness 단독 기준으로 쓰지 않는다.
+   - `start_reason`이 비어 있거나 시작 가능 메시지인지 확인한다.
 4. 실거래 모드 전환
    - 현재 모드가 `paper`면 `real`로 전환
 5. 엔진 시작
@@ -54,9 +55,11 @@
   - health 확인
   - account refresh 시도
   - overview ready 여부 확인
-  - `/api/autotrade/state`의 `start_available` 확인
-  - 불가 시 `start_reason`을 로그에 남기고 중단
-  - 가능 시에만 `real` 전환 후 start 요청
+  - wrapper 스크립트는 `/api/autotrade/state`의 `start_available`만 빠른 사전 차단 신호로 확인한다
+  - `start_available=false`면 `start_reason`을 로그에 남기고 중단한다
+  - `start_available=true`여도 그것만으로 실거래 readiness가 확정되는 것은 아니다
+  - wrapper 스크립트는 그다음 `real` 전환 후 start 요청만 전달한다
+  - authoritative real-trading gate는 API start 경로이며, 여기서 `real_mode_available`, `live_trading_available`, live blockers를 다시 강하게 검사한다
 
 ## 실패 로그 위치
 

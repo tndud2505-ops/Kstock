@@ -1,5 +1,8 @@
 # Chief Handoff For 2026-05-08 Pre-Market
 
+이 문서는 `2026-05-08` 기준 handoff 기록이다.
+현재 운영에서 그대로 복사해 상태 판정값으로 쓰지 말고, go/no-go 항목과 hang/stale/stub contamination 점검 포인트 위주로 참고한다.
+
 ## Purpose
 
 이 문서는 다른 총괄 담당이 `2026-05-08` 장 시작 전 KIWOM 자동매매를 점검하고, `실거래 시작 가능 / 불가`를 최종 판정하기 위한 운영 기준 문서다.
@@ -47,7 +50,7 @@
 - `resolved_account_no == null`
 - `connected != true`
 - `password_configured != true`
-- `GET /api/autotrade/state` 기준 `real_mode_available != true`
+- 현재 모드가 `paper`인데 `GET /api/autotrade/state` 기준 `real_mode_available != true`
 - `GET /api/autotrade/state` 기준 `live_trading_available != true`
 - `last_live_sync_at == null`
 - `last_live_positions_sync_at == null`
@@ -216,8 +219,8 @@
 - live sync timestamps 존재
 - 실보유/미체결 값이 실제와 일치
 - 화면에서 `왜 살 수 있는지 / 왜 못 사는지 / 왜 팔아야 하는지`가 보임
-- `real_mode_available=true`
 - `live_trading_available=true`
+- 현재 모드가 `paper`면 `real_mode_available=true`
 
 ## Decision Table
 
@@ -231,8 +234,8 @@
 - `resolved_account_no` 존재
 - `deposit > 0`
 - `orderable_cash >= 0`
-- `real_mode_available=true`
 - `live_trading_available=true`
+- 현재 모드가 `paper`면 `real_mode_available=true`
 - live sync timestamp 존재
 - `start/stop` timeout 없음
 - stale snapshot 아님
@@ -301,9 +304,9 @@
 - POST /api/autotrade/stop
 
 반드시 볼 로그:
-- C:\DeVelop\KIWOM\logs\kiwoom_client.jsonl
-- C:\DeVelop\KIWOM\logs\api_server_stdout.log
-- C:\DeVelop\KIWOM\logs\api_server_stderr.log
+- C:\DeVelop\KIWOM\cache\debug\kiwoom_client.jsonl
+- C:\DeVelop\KIWOM\tmp\api_server_stdout.log
+- C:\DeVelop\KIWOM\tmp\api_server_stderr.log
 - C:\DeVelop\KIWOM\cache\orders.json
 - C:\DeVelop\KIWOM\cache\positions.json
 
@@ -326,8 +329,8 @@
 - refresh/start/stop timeout 없음
 - live sync timestamps 존재
 - 실보유/미체결 값 실제와 일치
-- real_mode_available=true
 - live_trading_available=true
+- 현재 모드가 paper면 real_mode_available=true
 - 화면에서 왜 살 수 있는지 / 왜 못 사는지 / 왜 팔아야 하는지가 드러남
 
 최종 보고 형식:

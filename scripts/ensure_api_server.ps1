@@ -61,3 +61,7 @@ if (Test-Path $pythonPath) {
     Write-LaunchLog "api server started but health check did not become ready"
     exit 1
 }
+
+Write-LaunchLog ("workspace python missing: {0}" -f $pythonPath)
+Write-Error ("Workspace Python was not found: {0}" -f $pythonPath)
+exit 1

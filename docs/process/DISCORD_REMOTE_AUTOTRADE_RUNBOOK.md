@@ -23,7 +23,8 @@ When the Discord user sends ordinary language, map it like this:
 - "audit", "why bought?", "why no trades?", "summarize logs" -> `audit`
 - "restart server", "open server again" -> `restart-server`
 - "doctor", "workstation check" -> `doctor`
-- "remote ready", "discord bridge check", "full remote check" -> `discord_remote_ready_check.ps1`
+- "remote ready", "discord bridge check" -> `discord_remote_ready_check.ps1`
+- "full remote check" -> `doctor` then `discord_remote_ready_check.ps1`
 
 ## Local Safe Commands
 
@@ -49,7 +50,7 @@ For Discord bridge verification:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\discord_remote_ready_check.ps1 -Json
 ```
 
-- `discord_remote_ready_check.ps1`: Validate Discord bot liveness, Kiwoom channel registration, ops script availability, and local runtime readiness together.
+- `discord_remote_ready_check.ps1`: Validate Discord bot liveness, Kiwoom channel registration, live Codex session attachment, ops script availability, and real-trading runtime readiness together.
 
 For machine-readable Discord responses:
 
@@ -71,7 +72,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\discord_autotrad
 2. The task runs `scripts\start_kiwoom_auto_prepare_session.ps1`.
 3. The bootstrap starts the API server and `scripts\run_kiwoom_auto_prepare_forever.ps1`.
 4. The prepare loop applies runtime account credentials and checks account readiness.
-5. Codex automations run at 08:55, 09:15, 09:20, and 15:35 KST for readiness, safe start, morning review, and close audit.
+5. If enabled on this machine, Codex automations may run at 08:55, 09:15, 09:20, and 15:35 KST for readiness, safe start, morning review, and close audit.
+   - Use `doctor` to verify whether those automations are currently active or paused before relying on them.
 6. Discord forwards user text to Codex; Codex can call `status`, `prepare`, `safe-start`, `stop`, `audit`, `restart-server`, `doctor`, or `discord_remote_ready_check.ps1` at any point.
 
 ## Failure Policy
@@ -100,4 +102,5 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\discord_autotrad
 - `safe-start` never starts real trading when readiness is false.
 - `audit` preserves enough evidence to explain bought, sold, skipped, or no-action outcomes.
 - `doctor` shows whether the Windows scheduled task and Codex automations exist.
+- `full remote check` means both workstation-side `doctor` and Discord-side `discord_remote_ready_check.ps1` pass.
 - `discord_remote_ready_check.ps1` fails when the Discord bot is down or the Kiwoom project is not registered to a Discord channel.
