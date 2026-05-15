@@ -301,8 +301,21 @@ def _candidate_strategy_by_code(candidate_snapshot: dict[str, Any] | None) -> di
             "target_1": _first_present(item.get("target_1"), trade_plan.get("target_1")),
             "target_2": _first_present(item.get("target_2"), trade_plan.get("target_2")),
             "partial_taken": False,
+            "atr": _first_present(item.get("atr")),
+            "trade_setup": _first_present(item.get("trade_setup"), trade_plan.get("trade_setup")),
         }
     return mapped
+
+
+def _trade_setup_priority(value: Any) -> int:
+    trade_setup = str(value or "").strip().lower()
+    if trade_setup == "pullback":
+        return 0
+    if trade_setup == "rebound":
+        return 1
+    if trade_setup == "breakout":
+        return 2
+    return 3
 
 
 def _trade_plan_to_dict(trade_plan: Any | None) -> dict[str, Any] | None:
@@ -1251,7 +1264,6 @@ class WebShellService:
             has_pending_buy=self.execution_service._has_pending_order(code=code, action="BUY"),
             now=_now_kst(),
         )
-        item["runtime_execution_status"] = self._runtime_execution_status(item)
         blockers = list(preflight.get("blockers") or [])
         if mode == "real":
             scan_fresh, scan_reason, scan_age = _scan_freshness_reason(snapshot_scanned_at or item.get("snapshot_scanned_at"))
@@ -1262,6 +1274,19 @@ class WebShellService:
             if item["price_source"] != "live":
                 blockers.append("Live quote is required for real trading.")
         item["preflight_ready"] = bool(preflight.get("ok")) and not blockers and not item.get("block_reason")
+        item["preclose_entry_ready"] = bool(
+            item["preflight_ready"]
+            and str(item.get("trade_setup") or "").lower() == "pullback"
+            and effective_price is not None
+            and self.execution_service._is_preclose_window(_now_kst())
+            and item.get("entry_min") is not None
+            and item.get("stop_loss") is not None
+            and float(effective_price) <= float(item.get("entry_min")) * 1.01
+            and float(effective_price) > float(item.get("stop_loss")) * 1.02
+        )
+        item["runtime_execution_status"] = self._runtime_execution_status(item)
+        if item["preclose_entry_ready"] and str(item["runtime_execution_status"]) == "wait":
+            item["runtime_execution_status"] = "now"
         item["preflight_blockers"] = blockers
         item["preflight"] = preflight
         item["preflight"]["blockers"] = blockers
@@ -2958,6 +2983,7 @@ class WebShellService:
             key=lambda item: (
                 item.get("watch_rank", _WATCH_LEVEL_RANK["NONE"]),
                 -(1.0 if item.get("runtime_execution_status") == "now" else 0.0),
+                _trade_setup_priority((item.get("trade_plan") or {}).get("trade_setup")),
                 -(item.get("total_score") or 0.0),
                 -(item.get("rs_score") or 0.0),
                 -(item.get("quality_score") or 0.0),
@@ -3445,6 +3471,7 @@ class WebShellService:
             key=lambda item: (
                 item.get("watch_rank", _WATCH_LEVEL_RANK["NONE"]),
                 -(1.0 if item.get("runtime_execution_status") == "now" else 0.0),
+                _trade_setup_priority((item.get("trade_plan") or {}).get("trade_setup")),
                 -(item.get("total_score") or 0.0),
                 -(item.get("rs_score") or 0.0),
                 -(item.get("quality_score") or 0.0),

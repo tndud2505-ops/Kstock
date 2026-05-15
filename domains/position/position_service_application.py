@@ -19,7 +19,20 @@ class PositionService:
     def get_position(self, code: str) -> dict[str, Any] | None:
         return self._store.load().get("positions", {}).get(code.upper())
 
-    def upsert_buy(self, *, code: str, name: str, group_key: str, qty: int, price: float, stop_loss: float | None, target_1: float | None, target_2: float | None) -> None:
+    def upsert_buy(
+        self,
+        *,
+        code: str,
+        name: str,
+        group_key: str,
+        qty: int,
+        price: float,
+        stop_loss: float | None,
+        target_1: float | None,
+        target_2: float | None,
+        atr: float | None = None,
+        trade_setup: str | None = None,
+    ) -> None:
         db = self._store.load()
         positions = db.setdefault("positions", {})
         key = code.upper()
@@ -40,6 +53,13 @@ class PositionService:
                     "synced_at": now,
                 }
             )
+            if atr is not None:
+                prev["atr"] = float(atr)
+            if trade_setup:
+                prev["trade_setup"] = str(trade_setup)
+            if float(price) > float(prev.get("highest_price") or 0.0):
+                prev["highest_price"] = float(price)
+                prev["highest_price_at"] = now
         else:
             positions[key] = {
                 "code": key,
@@ -56,6 +76,10 @@ class PositionService:
                 "last_action": "BUY",
                 "updated_at": now,
                 "synced_at": now,
+                "atr": float(atr) if atr is not None else None,
+                "trade_setup": str(trade_setup or ""),
+                "highest_price": float(price),
+                "highest_price_at": now,
             }
         self._store.save(db)
 
@@ -79,6 +103,7 @@ class PositionService:
         pos["synced_at"] = pos["updated_at"]
         if reason.upper() == "TARGET1" and remaining > 0:
             pos["partial_taken"] = True
+            pos["stop_loss"] = max(float(pos.get("stop_loss") or 0.0), avg) if avg > 0 else pos.get("stop_loss")
         if remaining <= 0:
             pos["status"] = "CLOSED"
             del positions[code.upper()]
@@ -94,6 +119,23 @@ class PositionService:
         pnl_pct = compute_unrealized_pct(avg, current_price)
         pos["current_price"] = float(current_price)
         pos["unrealized_pct"] = round(pnl_pct, 4)
+        if float(current_price) > float(pos.get("highest_price") or 0.0):
+            pos["highest_price"] = float(current_price)
+            pos["highest_price_at"] = datetime.now(_KST).isoformat(timespec="seconds")
+        self._store.save(db)
+        return pos
+
+    def promote_stop_loss(self, code: str, stop_loss: float) -> dict[str, Any] | None:
+        db = self._store.load()
+        pos = db.setdefault("positions", {}).get(code.upper())
+        if pos is None:
+            return None
+        current = pos.get("stop_loss")
+        if current is not None and float(current) >= float(stop_loss):
+            return pos
+        pos["stop_loss"] = round(float(stop_loss), 4)
+        pos["updated_at"] = datetime.now(_KST).isoformat(timespec="seconds")
+        pos["synced_at"] = pos["updated_at"]
         self._store.save(db)
         return pos
 
@@ -134,7 +176,14 @@ class PositionService:
                 "current_price": float(current_price) if current_price is not None else prev.get("current_price"),
                 "unrealized_pct": float(unrealized_pct) if unrealized_pct is not None else prev.get("unrealized_pct"),
                 "unrealized_pnl": row.get("unrealized_pnl", prev.get("unrealized_pnl")),
+                "atr": prev.get("atr", row.get("atr")),
+                "trade_setup": prev.get("trade_setup", row.get("trade_setup")),
+                "highest_price": prev.get("highest_price", current_price or avg_price),
+                "highest_price_at": prev.get("highest_price_at", now),
             }
+            if current_price is not None and float(current_price) > float(synced[code].get("highest_price") or 0.0):
+                synced[code]["highest_price"] = float(current_price)
+                synced[code]["highest_price_at"] = now
 
         db["positions"] = synced
         self._store.save(db)
@@ -152,18 +201,28 @@ class PositionService:
                 continue
             pos = positions[code]
             changed = False
-            for key in ("group_key", "stop_loss", "target_1", "target_2"):
+            for key in ("group_key", "stop_loss", "target_1", "target_2", "atr", "trade_setup", "highest_price"):
                 value = strategy.get(key)
                 if key == "group_key":
+                    if value is not None and str(value).strip() and not str(pos.get(key) or "").strip():
+                        pos[key] = str(value).strip()
+                        changed = True
+                elif key == "trade_setup":
                     if value is not None and str(value).strip() and not str(pos.get(key) or "").strip():
                         pos[key] = str(value).strip()
                         changed = True
                 elif value is not None and pos.get(key) is None:
                     pos[key] = value
                     changed = True
-            if "partial_taken" in strategy and "partial_taken" not in pos:
+            if "partial_taken" in strategy:
                 pos["partial_taken"] = bool(strategy.get("partial_taken"))
                 changed = True
+            if "highest_price" in strategy and strategy.get("highest_price") is not None:
+                highest = float(strategy.get("highest_price") or 0.0)
+                if highest > float(pos.get("highest_price") or 0.0):
+                    pos["highest_price"] = highest
+                    pos["highest_price_at"] = now
+                    changed = True
             if changed:
                 pos["updated_at"] = now
                 updated.append(code)

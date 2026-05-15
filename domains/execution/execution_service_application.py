@@ -28,6 +28,18 @@ class EngineConfig:
     max_buys_per_symbol_per_day: int = 1
     max_new_buys_per_cycle: int = 2
     monitor_interval_sec: int = 20
+    preclose_entry_start_hour: int = 14
+    preclose_entry_start_minute: int = 40
+    preclose_entry_end_hour: int = 15
+    preclose_entry_end_minute: int = 0
+    preclose_entry_position_scale: float = 0.5
+    trailing_atr_multiplier: float = 0.8
+    trailing_stop_min_pct: float = 1.2
+    trailing_stop_max_pct: float = 2.2
+    opening_trailing_phase_end_hour: int = 10
+    opening_trailing_phase_end_minute: int = 0
+    close_trailing_phase_start_hour: int = 14
+    close_trailing_phase_start_minute: int = 30
 
 
 class ExecutionService:
@@ -183,10 +195,90 @@ class ExecutionService:
         if order.metadata is not None:
             payload["metadata"] = order.metadata
         if strategy_context:
-            for key in ("group_key", "stop_loss", "target_1", "target_2", "partial_taken"):
+            for key in ("group_key", "stop_loss", "target_1", "target_2", "partial_taken", "atr", "trade_setup", "highest_price", "preclose_entry"):
                 if key in strategy_context:
                     payload[key] = strategy_context.get(key)
         self.order_store.add(payload)
+
+    def _is_preclose_window(self, now: datetime | None) -> bool:
+        current = now or datetime.now(_KST)
+        start = current.replace(
+            hour=int(self.config.preclose_entry_start_hour),
+            minute=int(self.config.preclose_entry_start_minute),
+            second=0,
+            microsecond=0,
+        )
+        end = current.replace(
+            hour=int(self.config.preclose_entry_end_hour),
+            minute=int(self.config.preclose_entry_end_minute),
+            second=0,
+            microsecond=0,
+        )
+        return start <= current <= end
+
+    def _is_pullback_preclose_candidate(self, *, candidate: Any, current_price: float, now: datetime | None) -> bool:
+        if not bool(getattr(candidate, "preclose_entry_ready", False)):
+            return False
+        if str(getattr(candidate, "trade_setup", "") or "").lower() != "pullback":
+            return False
+        if not self._is_preclose_window(now):
+            return False
+        entry_min = getattr(candidate, "entry_min", None)
+        stop_loss = getattr(candidate, "stop_loss", None)
+        if entry_min is None or stop_loss is None:
+            return False
+        if float(current_price) > float(entry_min) * 1.01:
+            return False
+        if float(current_price) <= float(stop_loss) * 1.02:
+            return False
+        return True
+
+    def _intraday_trailing_phase(self, now: datetime | None) -> str:
+        current = now or datetime.now(_KST)
+        opening_end = current.replace(
+            hour=int(self.config.opening_trailing_phase_end_hour),
+            minute=int(self.config.opening_trailing_phase_end_minute),
+            second=0,
+            microsecond=0,
+        )
+        close_start = current.replace(
+            hour=int(self.config.close_trailing_phase_start_hour),
+            minute=int(self.config.close_trailing_phase_start_minute),
+            second=0,
+            microsecond=0,
+        )
+        if current < opening_end:
+            return "open"
+        if current >= close_start:
+            return "close"
+        return "regular"
+
+    def _trailing_stop_width_pct(self, *, atr_pct: float | None, now: datetime | None) -> float:
+        atr_base = float(atr_pct or 0.0) * float(self.config.trailing_atr_multiplier)
+        width = max(float(self.config.trailing_stop_min_pct), min(float(self.config.trailing_stop_max_pct), atr_base or 1.8))
+        phase = self._intraday_trailing_phase(now)
+        if phase == "open":
+            return round(width * 1.15, 4)
+        if phase == "close":
+            return round(width * 0.85, 4)
+        return round(width, 4)
+
+    def _dynamic_stop_price(self, *, pos: dict[str, Any], now: datetime | None) -> float | None:
+        stop_candidates: list[float] = []
+        stop_loss = pos.get("stop_loss")
+        avg_price = float(pos.get("avg_price") or 0.0)
+        highest_price = float(pos.get("highest_price") or 0.0)
+        if stop_loss is not None:
+            stop_candidates.append(float(stop_loss))
+        if bool(pos.get("partial_taken")) and avg_price > 0:
+            stop_candidates.append(avg_price)
+            if highest_price > 0:
+                width_pct = self._trailing_stop_width_pct(atr_pct=pos.get("atr"), now=now)
+                trailing_price = highest_price * (1.0 - (width_pct / 100.0))
+                stop_candidates.append(trailing_price)
+        if not stop_candidates:
+            return None
+        return max(stop_candidates)
 
     def set_mode(self, mode: str) -> None:
         self.broker.set_mode(self._normalize_mode(mode))
@@ -222,6 +314,7 @@ class ExecutionService:
         top_candidate_score: float | None = None,
         now: datetime | None = None,
     ) -> dict[str, Any]:
+        is_preclose_entry = self._is_pullback_preclose_candidate(candidate=candidate, current_price=float(current_price), now=now)
         if self._engine_state not in _ACTIVE_ENGINE_STATES:
             return {"ok": False, "reason": "Autotrade engine is not active."}
         if self.position_service.get_position(candidate.code) is not None:
@@ -230,7 +323,7 @@ class ExecutionService:
             return {"ok": False, "reason": "A submitted buy order is already pending for this symbol."}
         if self._buy_count_today(code=candidate.code) >= int(self.config.max_buys_per_symbol_per_day):
             return {"ok": False, "reason": "Daily buy limit already reached for this symbol."}
-        if not in_entry_range(current_price=current_price, entry_min=candidate.entry_min, entry_max=candidate.entry_max):
+        if not in_entry_range(current_price=current_price, entry_min=candidate.entry_min, entry_max=candidate.entry_max) and not is_preclose_entry:
             return {"ok": False, "reason": "Current price is outside the entry range."}
         if candidate.target_1 is not None and current_price >= float(candidate.target_1) * 0.99:
             return {"ok": False, "reason": "Price is too close to the first target."}
@@ -305,6 +398,8 @@ class ExecutionService:
             current_open_positions=current_open_positions,
         )
         qty = int(order_plan["qty"])
+        if is_preclose_entry and qty > 0:
+            qty = max(1, int(qty * float(self.config.preclose_entry_position_scale)))
         if qty <= 0:
             return {
                 "ok": False,
@@ -320,6 +415,10 @@ class ExecutionService:
             "target_1": getattr(candidate, "target_1", None),
             "target_2": getattr(candidate, "target_2", None),
             "partial_taken": False,
+            "atr": getattr(candidate, "atr", None),
+            "trade_setup": getattr(candidate, "trade_setup", None),
+            "highest_price": float(current_price),
+            "preclose_entry": is_preclose_entry,
         }
         if not order.ok:
             return {
@@ -351,6 +450,7 @@ class ExecutionService:
                 "status": order.status,
                 "fill_pending": True,
                 "cash_delta": 0.0,
+                "preclose_entry": is_preclose_entry,
                 "preflight": preflight,
                 "order_plan": order_plan,
             }
@@ -364,6 +464,8 @@ class ExecutionService:
             stop_loss=candidate.stop_loss,
             target_1=candidate.target_1,
             target_2=candidate.target_2,
+            atr=getattr(candidate, "atr", None),
+            trade_setup=getattr(candidate, "trade_setup", None),
         )
         self._record_order(
             action="BUY",
@@ -388,6 +490,7 @@ class ExecutionService:
             "status": order.status,
             "fill_pending": False,
             "cash_delta": -filled_cost,
+            "preclose_entry": is_preclose_entry,
             "preflight": preflight,
             "order_plan": order_plan,
         }
@@ -398,6 +501,7 @@ class ExecutionService:
         current_price_by_code: dict[str, float],
         price_source_by_code: dict[str, str] | None = None,
         require_live_prices: bool = False,
+        now: datetime | None = None,
     ) -> list[dict[str, Any]]:
         actions: list[dict[str, Any]] = []
         positions = self.position_service.list_positions()
@@ -417,26 +521,29 @@ class ExecutionService:
                 )
                 continue
             cur = float(current_price_by_code[code])
-            self.position_service.update_mark_price(code, cur)
-            qty = int(pos.get("qty", 0))
+            updated_pos = self.position_service.update_mark_price(code, cur) or pos
+            qty = int(updated_pos.get("qty", 0))
             if qty <= 0:
                 continue
             if self._has_pending_order(code=code, action="SELL"):
                 continue
 
-            stop_loss = pos.get("stop_loss")
-            target_1 = pos.get("target_1")
-            target_2 = pos.get("target_2")
-            partial_taken = bool(pos.get("partial_taken", False))
-
-            if stop_loss is not None and cur <= float(stop_loss):
+            dynamic_stop = self._dynamic_stop_price(pos=updated_pos, now=now)
+            avg_price = float(updated_pos.get("avg_price") or 0.0)
+            target_1 = updated_pos.get("target_1")
+            target_2 = updated_pos.get("target_2")
+            partial_taken = bool(updated_pos.get("partial_taken", False))
+            if dynamic_stop is not None:
+                self.position_service.promote_stop_loss(code, dynamic_stop)
+            if dynamic_stop is not None and cur <= float(dynamic_stop):
+                exit_reason = "trailing_stop" if partial_taken and float(dynamic_stop) > avg_price else "break_even_stop" if partial_taken else "stop_loss"
                 self._handle_sell_action(
                     actions=actions,
-                    pos=pos,
+                    pos=updated_pos,
                     code=code,
                     qty=qty,
                     current_price=cur,
-                    reason="stop_loss",
+                    reason=exit_reason,
                     label="SELL_ALL",
                 )
                 continue
@@ -445,7 +552,7 @@ class ExecutionService:
                 qty_part = max(1, qty // 2)
                 self._handle_sell_action(
                     actions=actions,
-                    pos=pos,
+                    pos=updated_pos,
                     code=code,
                     qty=qty_part,
                     current_price=cur,
@@ -457,7 +564,7 @@ class ExecutionService:
             if target_2 is not None and cur >= float(target_2):
                 self._handle_sell_action(
                     actions=actions,
-                    pos=pos,
+                    pos=updated_pos,
                     code=code,
                     qty=qty,
                     current_price=cur,
