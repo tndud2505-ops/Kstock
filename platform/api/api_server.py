@@ -197,6 +197,10 @@ class _MainThreadKiwoomProxy:
         return fut.result(timeout=self._timeout_sec)
 
     def __getattr__(self, name: str) -> Any:
+        attribute = getattr(self._client, name)
+        if not callable(attribute):
+            return attribute
+
         def wrapped(*args: Any, **kwargs: Any) -> Any:
             return self._invoke(name, *args, **kwargs)
 

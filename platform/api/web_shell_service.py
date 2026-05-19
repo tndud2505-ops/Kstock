@@ -3217,6 +3217,7 @@ class WebShellService:
         *,
         target_mode: str | None = None,
         account_payload: dict[str, Any] | None = None,
+        candidate_snapshot: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         mode = self._normalize_autotrade_mode(target_mode or self.state_store.load().get("mode", "paper"))
         state = self.state_store.load()
@@ -3226,6 +3227,7 @@ class WebShellService:
             live_auth = self.get_account_auth_status()
             overview = self._merge_current_auth_with_snapshot(live_auth, account_payload)
         blockers: list[str] = []
+        current_candidate_snapshot = dict(candidate_snapshot) if isinstance(candidate_snapshot, dict) else None
 
         if str(overview.get("backend") or "") != "real":
             blockers.append("Kiwoom real backend is unavailable in this runtime.")
@@ -3247,8 +3249,9 @@ class WebShellService:
         if mode == "real":
             if _auto_prepare_paused():
                 blockers.append("Real autotrade is paused by tmp/auto_prepare.paused.")
-            candidate_snapshot = state.get("candidate_snapshot") if isinstance(state.get("candidate_snapshot"), dict) else {}
-            scan_fresh, scan_reason, _scan_age = _scan_freshness_reason(candidate_snapshot.get("scanned_at"))
+            if current_candidate_snapshot is None:
+                current_candidate_snapshot = self._load_candidate_snapshot(limit=100, force=False)
+            scan_fresh, scan_reason, _scan_age = _scan_freshness_reason((current_candidate_snapshot or {}).get("scanned_at"))
             if not scan_fresh and scan_reason:
                 blockers.append(scan_reason)
             sync_context = _normalized_live_sync_context(state)
@@ -3484,8 +3487,17 @@ class WebShellService:
         positions = self.position_service.list_positions()
         mode = self._normalize_autotrade_mode(state.get("mode", "paper"))
         overview = self.get_account_auth_status()
-        readiness = self._build_autotrade_readiness(target_mode=mode, account_payload=overview)
-        real_readiness = self._build_autotrade_readiness(target_mode="real", account_payload=overview)
+        candidate_snapshot = self._load_candidate_snapshot(limit=100, force=False)
+        readiness = self._build_autotrade_readiness(
+            target_mode=mode,
+            account_payload=overview,
+            candidate_snapshot=candidate_snapshot,
+        )
+        real_readiness = self._build_autotrade_readiness(
+            target_mode="real",
+            account_payload=overview,
+            candidate_snapshot=candidate_snapshot,
+        )
         engine_state = str(state.get("engine_state", "STOPPED")).upper()
         is_active = self._is_engine_active_state(engine_state)
         real_live_ready = bool(real_readiness["live_ready"])
@@ -3494,7 +3506,6 @@ class WebShellService:
         readiness_start_autofixable = mode == "real" and _only_start_autofixable_blockers(list(readiness.get("live_blockers") or []))
         mode_switch_reason = "Stop the autotrade engine before switching mode." if is_active else ""
         last_cycle_summary = state.get("last_cycle_summary") if isinstance(state.get("last_cycle_summary"), dict) else None
-        candidate_snapshot = state.get("candidate_snapshot") if isinstance(state.get("candidate_snapshot"), dict) else {}
         snapshot_built_at = candidate_snapshot.get("built_at")
         snapshot_scanned_at = candidate_snapshot.get("scanned_at")
         snapshot_age_minutes = _age_minutes(snapshot_scanned_at)

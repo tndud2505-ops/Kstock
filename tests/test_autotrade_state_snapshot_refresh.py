@@ -1,0 +1,98 @@
+import sys
+import unittest
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+_WEB_SHELL_SERVICE_PATH = ROOT / "platform" / "api" / "web_shell_service.py"
+_WEB_SHELL_SERVICE_SPEC = spec_from_file_location("kiwom_web_shell_service_snapshot_refresh", _WEB_SHELL_SERVICE_PATH)
+if _WEB_SHELL_SERVICE_SPEC is None or _WEB_SHELL_SERVICE_SPEC.loader is None:
+    raise RuntimeError(f"Unable to load WebShellService from {_WEB_SHELL_SERVICE_PATH}")
+_WEB_SHELL_SERVICE_MODULE = module_from_spec(_WEB_SHELL_SERVICE_SPEC)
+_WEB_SHELL_SERVICE_SPEC.loader.exec_module(_WEB_SHELL_SERVICE_MODULE)
+WebShellService = _WEB_SHELL_SERVICE_MODULE.WebShellService
+
+
+class _MemoryStateStore:
+    def __init__(self, payload: dict):
+        self.payload = dict(payload)
+
+    def load(self) -> dict:
+        return dict(self.payload)
+
+    def save(self, data: dict) -> None:
+        self.payload = dict(data)
+
+
+class _DummyPositionService:
+    def list_positions(self) -> list[dict]:
+        return []
+
+
+class _DummyOrderStore:
+    def list_pending(self, _limit: int) -> list[dict]:
+        return []
+
+    def realized_pnl_today(self) -> float:
+        return 0.0
+
+
+class _DummyExecutionConfig:
+    max_new_buys_per_cycle = 2
+
+
+class _DummyExecutionService:
+    config = _DummyExecutionConfig()
+
+
+class AutoTradeStateSnapshotRefreshTests(unittest.TestCase):
+    def test_get_autotrade_state_uses_refreshed_snapshot_when_state_cache_is_stale(self) -> None:
+        stale_scan = "2026-05-19T09:00:00+09:00"
+        fresh_scan = "2026-05-20T07:53:52+09:00"
+        service = object.__new__(WebShellService)
+        service.state_store = _MemoryStateStore(
+            {
+                "mode": "real",
+                "engine_state": "STOPPED",
+                "candidate_snapshot": {
+                    "built_at": "2026-05-19T09:01:00+09:00",
+                    "scanned_at": stale_scan,
+                    "candidate_count": 1,
+                    "candidates": [{"code": "042700"}],
+                },
+                "last_live_sync_at": _WEB_SHELL_SERVICE_MODULE._now_iso(),
+                "last_live_sync_status": "OK",
+            }
+        )
+        service.position_service = _DummyPositionService()
+        service.order_store = _DummyOrderStore()
+        service.execution_service = _DummyExecutionService()
+        service.get_account_auth_status = lambda: {
+            "backend": "real",
+            "connected": True,
+            "server_mode": "real",
+            "resolved_account_no": "0000000000",
+            "password_configured": True,
+            "auth_status": "ready",
+            "financial_snapshot_ready": True,
+        }
+        service._buy_window_status = lambda: (True, "")
+        service._load_candidate_snapshot = lambda limit=100, force=False: {
+            "built_at": "2026-05-20T07:54:00+09:00",
+            "scanned_at": fresh_scan,
+            "candidate_count": 3,
+            "candidates": [{"code": "037760"}, {"code": "015360"}, {"code": "020000"}],
+        }
+
+        state = WebShellService.get_autotrade_state(service)
+
+        self.assertEqual(state["snapshot_scanned_at"], fresh_scan)
+        self.assertTrue(state["real_scan_fresh"])
+        self.assertEqual(state["candidate_count"], 3)
+        self.assertNotIn("Candidate scan is older than 180 minutes.", state["real_readiness"]["live_blockers"])
+
+
+if __name__ == "__main__":
+    unittest.main()
