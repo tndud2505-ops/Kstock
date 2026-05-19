@@ -1654,6 +1654,10 @@ class WebShellService:
             worker = self._account_refresh_worker
             return worker is not None and worker.is_alive()
 
+    def _primary_live_probe_deferred(self) -> bool:
+        client = getattr(self, "client", None)
+        return client is not None and hasattr(client, "kiwoom") and getattr(client, "kiwoom") is None
+
     def _load_live_account_bundle(
         self,
         *,
@@ -2125,6 +2129,20 @@ class WebShellService:
     ) -> dict[str, Any]:
         account_hint, password, credential_source = self._load_account_credentials()
         if allow_live_probe:
+            if self._primary_live_probe_deferred():
+                try:
+                    payload = self._build_payload_from_bundle(
+                        self._get_account_bundle_status(),
+                        last_error=last_error,
+                    )
+                except Exception as exc:
+                    payload = self._build_account_overview_payload(
+                        last_error=str(exc) or last_error,
+                        allow_live_probe=False,
+                        persist=persist,
+                    )
+                payload["primary_probe_deferred"] = True
+                return payload
             backend = self.client.backend_status() if hasattr(self.client, "backend_status") else {"backend": "unknown", "connected": False}
             connected = bool(backend.get("connected"))
             if not connected:
@@ -2435,9 +2453,25 @@ class WebShellService:
         )
 
     def _ensure_primary_client_login(self, *, timeout_sec: float = 90.0) -> dict[str, Any]:
+        if self._primary_live_probe_deferred():
+            return {
+                "attempted": False,
+                "connected": False,
+                "deferred": True,
+                "error": "Primary Kiwoom session is not initialized yet.",
+            }
         try:
             if self.client.is_connected():
                 return {"attempted": False, "connected": True}
+            with contextlib.suppress(Exception):
+                bundle_status = self._get_account_bundle_status()
+                if not bool(bundle_status.get("connected")):
+                    return {
+                        "attempted": False,
+                        "connected": False,
+                        "deferred": True,
+                        "error": "No connected Kiwoom helper session is available for primary restore yet.",
+                    }
             if hasattr(self.client, "login"):
                 self.client.login(timeout_sec=timeout_sec)
             elif hasattr(self.client, "ensure_login"):
@@ -2579,17 +2613,17 @@ class WebShellService:
                 )
             return payload
         try:
-            login_requested = True
+            login_requested = bool(request_login_if_manual)
             bundle = self._request_account_bundle_action(
-                "connect",
+                "connect" if login_requested else "status",
                 account_hint=account_hint,
                 password=password,
-                timeout_sec=210.0,
+                timeout_sec=210.0 if login_requested else 15.0,
                 include_snapshot=False,
                 include_holdings=False,
                 include_open_orders=False,
                 include_order_history=False,
-                post_login_delay_sec=3.0,
+                post_login_delay_sec=3.0 if login_requested else 0.0,
                 enable_auto=False,
             )
         except Exception as exc:
@@ -2601,6 +2635,13 @@ class WebShellService:
         payload["login_automation_enabled"] = login_automation_enabled
         if login_requested and not payload["login_completed"] and not payload.get("last_error"):
             payload["last_error"] = "Kiwoom login was not completed."
+        if not login_requested and not payload["login_completed"]:
+            payload["account_window_opened"] = False
+            payload["next_step"] = (
+                str(payload.get("next_step") or "").strip()
+                or "Kiwoom login is required before account prepare can continue."
+            )
+            return payload
         if self._is_simulation_account_payload(payload):
             payload["login_completed"] = False
             payload["account_window_opened"] = False

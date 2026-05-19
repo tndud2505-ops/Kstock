@@ -37,6 +37,29 @@ class _ConnectedPrimaryClient:
         return "0"
 
 
+class _UninitializedPrimaryClient:
+    kiwoom = None
+
+    def backend_status(self) -> dict:
+        raise AssertionError("primary backend probe should not run before ActiveX initialization")
+
+    def is_connected(self) -> bool:
+        raise AssertionError("primary connection probe should not run before ActiveX initialization")
+
+    def login(self, timeout_sec: float = 60.0) -> None:
+        raise AssertionError("primary login should stay deferred until a live helper session exists")
+
+
+class _PrimedDisconnectedPrimaryClient:
+    kiwoom = object()
+
+    def is_connected(self) -> bool:
+        return False
+
+    def login(self, timeout_sec: float = 60.0) -> None:
+        raise AssertionError("primary login should stay deferred until a live helper session exists")
+
+
 class _HoldingOnlyAccountService:
     holdings: list[dict] = []
 
@@ -608,6 +631,57 @@ class LiveHoldingsSyncTests(unittest.TestCase):
         self.assertEqual(payload["resolved_account_no"], "0000009999")
         self.assertNotEqual(payload["auth_status"], "disconnected")
 
+    def test_account_overview_uses_helper_status_when_primary_client_is_not_initialized(self) -> None:
+        service = object.__new__(WebShellService)
+
+        service.client = _UninitializedPrimaryClient()
+        service._runtime_credentials_updated_at = None
+        service._last_account_overview = None
+        service._last_account_error = None
+        service._load_account_credentials = lambda: ("9999", "1234", "runtime")
+        service._get_account_bundle_status = lambda: {
+            "backend": "real",
+            "connected": False,
+            "server_mode": "unknown",
+            "accounts": [],
+            "resolved_account_no": None,
+            "password_configured": True,
+        }
+        service._invalidate_account_auth_cache = lambda: None
+        service._save_state_patch = lambda **_kwargs: None
+
+        payload = WebShellService._build_account_overview_payload(
+            service,
+            allow_live_probe=True,
+            persist=False,
+        )
+
+        self.assertFalse(payload["connected"])
+        self.assertEqual(payload["auth_status"], "disconnected")
+        self.assertTrue(payload["primary_probe_deferred"])
+
+    def test_primary_login_defers_when_primary_client_is_not_initialized(self) -> None:
+        service = object.__new__(WebShellService)
+        service.client = _UninitializedPrimaryClient()
+        service._get_account_bundle_status = lambda: {"connected": False}
+
+        payload = WebShellService._ensure_primary_client_login(service)
+
+        self.assertFalse(payload["attempted"])
+        self.assertFalse(payload["connected"])
+        self.assertTrue(payload["deferred"])
+
+    def test_primary_login_defers_when_helper_session_is_not_connected(self) -> None:
+        service = object.__new__(WebShellService)
+        service.client = _PrimedDisconnectedPrimaryClient()
+        service._get_account_bundle_status = lambda: {"connected": False}
+
+        payload = WebShellService._ensure_primary_client_login(service)
+
+        self.assertFalse(payload["attempted"])
+        self.assertFalse(payload["connected"])
+        self.assertTrue(payload["deferred"])
+
     def test_account_connect_logs_primary_client_after_helper_ready(self) -> None:
         service = object.__new__(WebShellService)
         primary_logins: list[bool] = []
@@ -705,6 +779,36 @@ class LiveHoldingsSyncTests(unittest.TestCase):
         self.assertEqual(primary_logins, [90.0])
         self.assertTrue(payload["primary_connected"])
         self.assertTrue(payload["login_completed"])
+
+    def test_account_connect_uses_status_probe_when_blocking_login_is_disabled(self) -> None:
+        service = object.__new__(WebShellService)
+        actions: list[str] = []
+
+        service._load_account_credentials = lambda: ("9999", "1234", "runtime")
+        service._invalidate_account_auth_cache = lambda: None
+        service._openapi_login_automation_enabled = lambda: True
+        service._request_account_bundle_action = lambda action, **kwargs: actions.append(action) or {
+            "backend": "real",
+            "connected": False,
+            "server_mode": "unknown",
+            "accounts": [],
+            "resolved_account_no": None,
+            "password_configured": True,
+        }
+        service._build_payload_from_bundle = lambda bundle, last_error=None: {
+            "connected": False,
+            "server_mode": "unknown",
+            "auth_status": "disconnected",
+            "password_configured": True,
+        }
+        service._stop_account_bundle_service = lambda: None
+
+        payload = WebShellService.connect_account_api(service, request_login_if_manual=False)
+
+        self.assertEqual(actions, ["status"])
+        self.assertFalse(payload["login_requested"])
+        self.assertFalse(payload["login_completed"])
+        self.assertIn("login is required", payload["next_step"].lower())
 
     def test_cached_account_payload_prefers_ready_state_snapshot_over_incomplete_memory(self) -> None:
         service = object.__new__(WebShellService)
