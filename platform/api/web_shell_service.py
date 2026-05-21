@@ -31,6 +31,7 @@ from domains.recommendation.query_service_application import (
     get_top_recommendations,
 )
 from domains.recommendation.recommendation_service_application import RecommendationService
+from domains.recommendation.strategy_runtime_version import next_runtime_generation, runtime_metadata
 from domains.risk.risk_service_application import RiskService
 from domains.rs.rs_service_application import RSService
 from domains.scan.market_data_collector_infra import MarketDataCollector
@@ -3257,6 +3258,11 @@ class WebShellService:
         cached_auth = self._account_auth_cache_payload
         if cached_auth is not None and now_ts < self._account_auth_cache_expires_at:
             return dict(cached_auth)
+        if bool(getattr(getattr(self, "client", None), "external_session_gateway", False)):
+            payload = self._external_gateway_account_auth_payload(refresh=False)
+            self._account_auth_cache_payload = dict(payload)
+            self._account_auth_cache_expires_at = now_ts + _ACCOUNT_AUTH_CACHE_TTL_SEC
+            return payload
         cached_snapshot = self._cached_account_payload()
         cached_runtime_context: dict[str, Any] = {}
         with contextlib.suppress(Exception):
@@ -3298,12 +3304,252 @@ class WebShellService:
         self._account_auth_cache_expires_at = now_ts + _ACCOUNT_AUTH_CACHE_TTL_SEC
         return merged
 
+    def _uses_external_session_gateway(self) -> bool:
+        return bool(getattr(getattr(self, "client", None), "external_session_gateway", False))
+
+    def _external_gateway_snapshot_response(
+        self,
+        *,
+        refresh: bool = False,
+        account_no: str = "",
+        password: str = "",
+        include_order_history: bool = True,
+    ) -> dict[str, Any]:
+        if hasattr(self.client, "get_gateway_account_snapshot"):
+            return dict(
+                self.client.get_gateway_account_snapshot(
+                    account_no=account_no,
+                    password=password,
+                    refresh=refresh,
+                    include_order_history=include_order_history,
+                )
+                or {}
+            )
+        if hasattr(self.client, "request"):
+            action = "account_snapshot_refresh" if refresh else "account_snapshot"
+            return dict(
+                self.client.request(
+                    {
+                        "action": action,
+                        "account_no": account_no,
+                        "password": password,
+                        "include_order_history": include_order_history,
+                    }
+                )
+                or {}
+            )
+        return {"ok": False, "error": "external gateway client cannot return account snapshot"}
+
+    def _external_gateway_account_auth_payload(self, *, refresh: bool = False) -> dict[str, Any]:
+        account_hint = ""
+        password = ""
+        credential_source = "none"
+        with contextlib.suppress(Exception):
+            account_hint, password, credential_source = self._load_account_credentials()
+        backend_status: dict[str, Any] = {}
+        with contextlib.suppress(Exception):
+            backend_status = self.client.backend_status() if hasattr(self.client, "backend_status") else {}
+        raw = self._external_gateway_snapshot_response(
+            refresh=refresh,
+            account_no=account_hint,
+            password=password,
+            include_order_history=refresh,
+        )
+        snapshot = raw.get("snapshot") if isinstance(raw.get("snapshot"), dict) else {}
+        connected = bool(backend_status.get("connected"))
+        server_mode = str(backend_status.get("server_mode") or "").strip() or "unknown"
+        accounts = [str(account).strip() for account in list(backend_status.get("accounts") or []) if str(account).strip()]
+        resolved_account = str(
+            snapshot.get("resolved_account_no")
+            or snapshot.get("account_no")
+            or raw.get("resolved_account_no")
+            or backend_status.get("resolved_account_no")
+            or (accounts[0] if len(accounts) == 1 else "")
+            or ""
+        ).strip()
+        holdings = raw.get("holdings")
+        open_orders = raw.get("open_orders")
+        financial_ready = bool(snapshot.get("financial_snapshot_ready")) or _financial_snapshot_ready(snapshot)
+        password_configured = bool(snapshot.get("password_configured") or raw.get("password_configured") or financial_ready)
+        auth_status = "disconnected"
+        if connected and server_mode == "simulation":
+            auth_status = "simulation"
+        elif connected and financial_ready and resolved_account:
+            auth_status = "ready"
+        elif connected and resolved_account:
+            auth_status = "connected"
+        elif connected:
+            auth_status = "connected"
+        last_error = (
+            str(raw.get("error") or "").strip()
+            or "; ".join(str(value) for value in (raw.get("errors") or {}).values() if value)
+            if isinstance(raw.get("errors"), dict)
+            else str(raw.get("error") or "").strip()
+        )
+        payload = {
+            "generated_at": raw.get("generated_at") or _now_iso(),
+            "auth_status": auth_status,
+            "connected": connected,
+            "primary_connected": connected,
+            "primary_connection_required": not connected,
+            "server_mode": server_mode,
+            "backend": str(backend_status.get("backend") or "external_gateway"),
+            "source": "external_session_gateway",
+            "session_id": backend_status.get("session_id") or raw.get("session_id"),
+            "accounts_total": len(accounts),
+            "accounts": accounts,
+            "resolved_account_no": resolved_account or None,
+            "account_no": resolved_account or None,
+            "password_configured": password_configured,
+            "credential_source": credential_source,
+            "runtime_credentials_active": credential_source == "runtime",
+            "runtime_credentials_updated_at": getattr(self, "_runtime_credentials_updated_at", None),
+            "financial_snapshot_ready": financial_ready,
+            "last_error": last_error or None,
+            "next_step": last_error or None,
+        }
+        payload.update(snapshot)
+        payload["auth_status"] = auth_status
+        payload["connected"] = connected
+        payload["primary_connected"] = connected
+        payload["primary_connection_required"] = not connected
+        payload["source"] = "external_session_gateway"
+        payload["session_id"] = backend_status.get("session_id") or raw.get("session_id")
+        payload["resolved_account_no"] = resolved_account or payload.get("resolved_account_no")
+        payload["password_configured"] = password_configured
+        payload["financial_snapshot_ready"] = financial_ready
+        if isinstance(holdings, list):
+            payload["holdings"] = list(holdings)
+        if isinstance(open_orders, list):
+            payload["open_orders"] = list(open_orders)
+        self._last_account_overview = dict(payload)
+        self._last_account_error = payload.get("last_error")
+        with contextlib.suppress(Exception):
+            self._save_state_patch(
+                account_snapshot=payload,
+                last_account_sync_at=payload.get("generated_at"),
+                last_account_sync_error=payload.get("last_error"),
+            )
+        return payload
+
+    def _connect_external_gateway_account(
+        self,
+        *,
+        request_login_if_manual: bool = True,
+    ) -> dict[str, Any]:
+        self._load_account_credentials()
+        self._invalidate_account_auth_cache()
+        login_requested = bool(request_login_if_manual)
+        login_error: str | None = None
+
+        if login_requested:
+            try:
+                if hasattr(self.client, "login"):
+                    self.client.login(timeout_sec=90.0)
+                elif hasattr(self.client, "request"):
+                    result = dict(
+                        self.client.request(
+                            {
+                                "action": "connect",
+                                "confirm_connect": True,
+                                "timeout_sec": 90.0,
+                            }
+                        )
+                        or {}
+                    )
+                    if not bool(result.get("ok")):
+                        login_error = str(result.get("error") or result.get("reason") or "Gateway connect failed.")
+                else:
+                    login_error = "External Gateway client does not support login."
+            except Exception as exc:
+                login_error = str(exc)
+
+        payload = self._external_gateway_account_auth_payload(refresh=login_requested and not login_error)
+        payload["login_requested"] = login_requested
+        payload["login_completed"] = bool(payload.get("connected"))
+        payload["login_automation_enabled"] = False
+        payload["gateway_login_requested"] = login_requested
+        payload["account_window_opened"] = False
+
+        if login_error:
+            payload["login_completed"] = False
+            payload["last_error"] = login_error
+            payload["next_step"] = login_error
+        elif login_requested and not bool(payload.get("connected")):
+            payload["next_step"] = (
+                str(payload.get("next_step") or "").strip()
+                or "Gateway login was requested. Complete the Kiwoom login window, then refresh account status."
+            )
+        elif bool(payload.get("connected")) and str(payload.get("auth_status") or "") != "ready":
+            payload["next_step"] = (
+                str(payload.get("next_step") or "").strip()
+                or "Gateway is connected. Refresh the account snapshot to complete account readiness."
+            )
+        elif bool(payload.get("connected")):
+            payload["next_step"] = "External Gateway account session is ready."
+
+        self._account_auth_cache_payload = dict(payload)
+        self._account_auth_cache_expires_at = time.monotonic() + _ACCOUNT_AUTH_CACHE_TTL_SEC
+        return payload
+
+    def _prepare_external_gateway_account_session(self) -> dict[str, Any]:
+        self._load_account_credentials()
+        self._invalidate_account_auth_cache()
+        steps: list[str] = []
+        payload = self._external_gateway_account_auth_payload(refresh=False)
+
+        if not bool(payload.get("connected")):
+            steps.append("connect")
+            payload = self._connect_external_gateway_account(request_login_if_manual=True)
+            if payload.get("login_requested"):
+                steps.append("refresh")
+
+        ready = (
+            bool(payload.get("connected"))
+            and str(payload.get("auth_status") or "") == "ready"
+            and bool(payload.get("financial_snapshot_ready"))
+        )
+        if bool(payload.get("connected")) and not ready:
+            if "refresh" not in steps:
+                steps.append("refresh")
+            payload = self._external_gateway_account_auth_payload(refresh=True)
+            ready = (
+                bool(payload.get("connected"))
+                and str(payload.get("auth_status") or "") == "ready"
+                and bool(payload.get("financial_snapshot_ready"))
+            )
+
+        payload = dict(payload)
+        payload["prepare_requested"] = True
+        payload["prepare_steps"] = steps
+        payload["prepare_completed"] = ready
+        payload["account_window_opened"] = False
+        payload["account_window_required"] = False
+        if ready:
+            payload["next_step"] = "External Gateway account session is ready."
+        elif not bool(payload.get("connected")):
+            payload["next_step"] = (
+                str(payload.get("next_step") or "").strip()
+                or "Complete the Kiwoom login window owned by the external Gateway, then run prepare again."
+            )
+        else:
+            payload["next_step"] = (
+                str(payload.get("next_step") or "").strip()
+                or "Gateway is connected, but account snapshot refresh is not ready yet."
+            )
+        return payload
+
     def get_gateway_status(self) -> dict[str, Any]:
         state = self.state_store.load()
         backend_status: dict[str, Any] = {}
         with contextlib.suppress(Exception):
             backend_status = self.client.backend_status() if hasattr(self.client, "backend_status") else {}
+        gateway_capabilities = backend_status.get("capabilities") if isinstance(backend_status.get("capabilities"), dict) else {}
+        source = "external_session_gateway" if bool(getattr(self.client, "external_session_gateway", False)) else "in_process_session_port"
         connected = bool(backend_status.get("connected"))
+        engine_state = str(state.get("engine_state") or "STOPPED").upper()
+        engine_active = engine_state in _ACTIVE_ENGINE_STATES
+        gateway_owner = "external" if source == "external_session_gateway" else "api_process"
         primary_connected = False
         with contextlib.suppress(Exception):
             primary_connected = bool(self.client.is_connected())
@@ -3316,12 +3562,27 @@ class WebShellService:
                 elif server_gubun:
                     server_mode = "real"
         cached_snapshot = self._cached_account_payload() or {}
-        resolved_account = str(
-            cached_snapshot.get("resolved_account_no")
-            or cached_snapshot.get("account_no")
-            or state.get("runtime_account_hint")
-            or ""
-        ).strip()
+        if source == "external_session_gateway":
+            accounts = [str(account).strip() for account in list(backend_status.get("accounts") or []) if str(account).strip()]
+            resolved_account = str(
+                backend_status.get("resolved_account_no")
+                or (accounts[0] if len(accounts) == 1 else "")
+            ).strip()
+            account_resolved = bool(backend_status.get("account_resolved")) or bool(resolved_account)
+            password_configured = bool(backend_status.get("password_configured"))
+            financial_snapshot_ready = bool(backend_status.get("financial_snapshot_ready"))
+            account_snapshot_capability = bool(gateway_capabilities.get("account_snapshot", False))
+        else:
+            resolved_account = str(
+                cached_snapshot.get("resolved_account_no")
+                or cached_snapshot.get("account_no")
+                or state.get("runtime_account_hint")
+                or ""
+            ).strip()
+            account_resolved = bool(resolved_account)
+            password_configured = bool(cached_snapshot.get("password_configured"))
+            financial_snapshot_ready = bool(cached_snapshot.get("financial_snapshot_ready"))
+            account_snapshot_capability = bool(gateway_capabilities.get("account_snapshot", connected or bool(cached_snapshot)))
         last_error = (
             state.get("last_live_sync_error")
             or state.get("last_account_sync_error")
@@ -3330,14 +3591,18 @@ class WebShellService:
         )
         return {
             "generated_at": _now_iso(),
+            "session_id": backend_status.get("session_id"),
             "connected": connected,
             "primary_connected": primary_connected,
+            "gateway_owner": gateway_owner,
+            "api_strategy_restart_safe": bool(gateway_owner == "external" and connected and not engine_active),
+            "gateway_restart_safe": bool(not connected),
             "server_mode": server_mode or None,
             "backend": str(backend_status.get("backend") or "unknown"),
-            "account_resolved": bool(resolved_account),
+            "account_resolved": account_resolved,
             "resolved_account_no": resolved_account or None,
-            "password_configured": bool(cached_snapshot.get("password_configured")),
-            "financial_snapshot_ready": bool(cached_snapshot.get("financial_snapshot_ready")),
+            "password_configured": password_configured,
+            "financial_snapshot_ready": financial_snapshot_ready,
             "last_gateway_error": str(last_error) if last_error else None,
             "last_account_sync_at": state.get("last_account_sync_at") or cached_snapshot.get("generated_at"),
             "last_live_sync_at": state.get("last_live_sync_at"),
@@ -3346,17 +3611,44 @@ class WebShellService:
             "live_open_orders_count": int(state.get("live_open_orders_count", 0) or 0),
             "live_positions_count": int(state.get("live_positions_count", 0) or 0),
             "capabilities": {
-                "quotes": connected,
-                "order_preview": False,
-                "order_preview_basic": True,
-                "order_preview_hard_blockers": False,
-                "order_submit": False,
-                "account_snapshot": connected or bool(cached_snapshot),
+                "quotes": bool(gateway_capabilities.get("quotes", connected)),
+                "order_preview": bool(gateway_capabilities.get("order_preview", False)),
+                "order_preview_basic": bool(gateway_capabilities.get("order_preview_basic", True)),
+                "order_preview_hard_blockers": bool(gateway_capabilities.get("order_preview_hard_blockers", False)),
+                "order_submit": bool(gateway_capabilities.get("order_submit", False)),
+                "account_snapshot": account_snapshot_capability,
             },
-            "source": "in_process_session_port",
+            "source": source,
         }
 
     def get_gateway_account_snapshot(self) -> dict[str, Any]:
+        if bool(getattr(getattr(self, "client", None), "external_session_gateway", False)):
+            raw = self._external_gateway_snapshot_response(refresh=False)
+            snapshot = raw.get("snapshot") if isinstance(raw.get("snapshot"), dict) else {}
+            holdings = raw.get("holdings")
+            if holdings is None and isinstance(snapshot.get("holdings"), list):
+                holdings = snapshot.get("holdings")
+            open_orders = raw.get("open_orders")
+            if open_orders is None and isinstance(snapshot.get("open_orders"), list):
+                open_orders = snapshot.get("open_orders")
+            sync_errors = []
+            if raw.get("error"):
+                sync_errors.append(str(raw.get("error")))
+            if isinstance(raw.get("errors"), dict):
+                sync_errors.extend(str(error) for error in raw["errors"].values() if error)
+            return {
+                "generated_at": raw.get("generated_at") or _now_iso(),
+                "session_id": raw.get("session_id"),
+                "snapshot": snapshot,
+                "snapshot_at": snapshot.get("generated_at") or raw.get("generated_at"),
+                "stale": not bool(snapshot.get("financial_snapshot_ready")) and not _financial_snapshot_ready(snapshot),
+                "sync_errors": sync_errors,
+                "holdings_available": isinstance(holdings, list),
+                "open_orders_available": isinstance(open_orders, list),
+                "holdings": list(holdings or []) if isinstance(holdings, list) else None,
+                "open_orders": list(open_orders or []) if isinstance(open_orders, list) else None,
+                "source": "external_session_gateway",
+            }
         state = self.state_store.load()
         cached = self._cached_account_payload() or {}
         holdings_available = isinstance(cached.get("holdings"), list)
@@ -3382,6 +3674,11 @@ class WebShellService:
         }
 
     def refresh_gateway_account_snapshot(self) -> dict[str, Any]:
+        if bool(getattr(getattr(self, "client", None), "external_session_gateway", False)):
+            auth_payload = self._external_gateway_account_auth_payload(refresh=True)
+            snapshot = self.get_gateway_account_snapshot()
+            snapshot["refresh_result"] = auth_payload
+            return snapshot
         refreshed = self.refresh_account_overview()
         snapshot = self.get_gateway_account_snapshot()
         snapshot["refresh_result"] = refreshed
@@ -3395,6 +3692,23 @@ class WebShellService:
         require_live: bool = False,
     ) -> dict[str, Any]:
         normalized_codes = [str(code or "").strip().upper()[-6:] for code in codes if str(code or "").strip()]
+        if bool(getattr(getattr(self, "client", None), "external_session_gateway", False)) and hasattr(self.client, "request"):
+            payload = dict(
+                self.client.request(
+                    {
+                        "action": "quotes",
+                        "codes": normalized_codes,
+                        "mode": mode,
+                        "require_live": require_live,
+                    }
+                )
+                or {}
+            )
+            payload.setdefault("generated_at", _now_iso())
+            payload.setdefault("quotes", [])
+            payload.setdefault("errors", [])
+            payload.setdefault("source", "external_session_gateway")
+            return payload
         live_requested = str(mode or "cache").strip().lower() == "live" or bool(require_live)
         connected = False
         if live_requested:
@@ -3432,7 +3746,31 @@ class WebShellService:
         limit_price: float | None = None,
         idempotency_key: str = "",
         strategy_ref: str = "",
+        account_no: str = "",
+        gateway_session_id: str = "",
     ) -> dict[str, Any]:
+        if bool(getattr(getattr(self, "client", None), "external_session_gateway", False)) and hasattr(self.client, "request"):
+            payload = dict(
+                self.client.request(
+                    {
+                        "action": "order_preview",
+                        "account_no": account_no,
+                        "gateway_session_id": gateway_session_id,
+                        "side": side,
+                        "code": code,
+                        "qty": qty,
+                        "price_type": price_type,
+                        "limit_price": limit_price,
+                        "idempotency_key": idempotency_key,
+                        "strategy_ref": strategy_ref,
+                    }
+                )
+                or {}
+            )
+            payload.setdefault("generated_at", _now_iso())
+            payload.setdefault("submitted", False)
+            payload.setdefault("source", "external_session_gateway")
+            return payload
         normalized_side = str(side or "").strip().upper()
         normalized_code = str(code or "").strip().upper()
         if normalized_code.startswith("A") and len(normalized_code) >= 7:
@@ -3465,6 +3803,8 @@ class WebShellService:
             "limit_price": limit_price,
             "strategy_ref": strategy_ref,
             "idempotency_key": idempotency_key,
+            "account_no": str(account_no or "").strip(),
+            "gateway_session_id": str(gateway_session_id or "").strip(),
             "blockers": blockers,
             "submitted": False,
         }
@@ -3484,10 +3824,21 @@ class WebShellService:
         mode = self._normalize_autotrade_mode(state.get("mode", "paper"))
         buy_window_open, buy_gate_reason = self._buy_window_status()
         candidate_snapshot = state.get("candidate_snapshot") if isinstance(state.get("candidate_snapshot"), dict) else {}
+        runtime = runtime_metadata(state)
+        reload_blockers = []
+        if mode == "real" and engine_state in _ACTIVE_ENGINE_STATES:
+            reload_blockers.append("real autotrade engine is active")
+        current_live_watch_set = state.get("live_watch_set") if isinstance(state.get("live_watch_set"), dict) else {}
+        legacy_live_watch_set = (
+            state.get("last_live_watch_set") if isinstance(state.get("last_live_watch_set"), dict) else {}
+        )
         return {
             "generated_at": _now_iso(),
             "engine_state": engine_state,
             "mode": mode,
+            **runtime,
+            "reload_allowed": not reload_blockers,
+            "reload_blockers": reload_blockers,
             "is_engine_active": engine_state in _ACTIVE_ENGINE_STATES,
             "last_cycle_status": state.get("last_cycle_status"),
             "last_cycle_error": state.get("last_cycle_error"),
@@ -3496,9 +3847,7 @@ class WebShellService:
             "buy_window_open": buy_window_open,
             "buy_gate_reason": buy_gate_reason,
             "context_brake_enabled": bool(state.get("context_brake_enabled", True)),
-            "context_feed_status": (state.get("last_live_watch_set") or {}).get("feed_status")
-            if isinstance(state.get("last_live_watch_set"), dict)
-            else None,
+            "context_feed_status": current_live_watch_set.get("feed_status") or legacy_live_watch_set.get("feed_status"),
             "readiness": {
                 "source": "strategy_state_only",
                 "live_ready_not_evaluated": True,
@@ -3507,6 +3856,28 @@ class WebShellService:
                 "start": {"requires_autotrade_readiness": True},
                 "stop": {"available": engine_state != "STOPPED"},
             },
+        }
+
+    def reload_strategy_runtime(self, *, confirm_reload: bool = False, source: str = "operator") -> dict[str, Any]:
+        state = self.state_store.load()
+        engine_state = str(state.get("engine_state") or "STOPPED").upper()
+        mode = self._normalize_autotrade_mode(state.get("mode", "paper"))
+        if mode == "real" and engine_state in _ACTIVE_ENGINE_STATES:
+            raise RuntimeError("Strategy runtime reload is blocked while the real autotrade engine is active.")
+        if not bool(confirm_reload):
+            raise PermissionError("confirm_reload=true is required to reload strategy runtime metadata.")
+        generation = next_runtime_generation(int(state.get("runtime_generation") or 1))
+        updated = self._save_state_patch(
+            runtime_generation=generation,
+            last_strategy_reload_at=_now_iso(),
+            last_strategy_reload_source=str(source or "operator"),
+        )
+        payload = runtime_metadata(updated)
+        return {
+            "generated_at": _now_iso(),
+            "reloaded": True,
+            "source": str(source or "operator"),
+            **payload,
         }
 
     def get_strategy_config(self) -> dict[str, Any]:
@@ -3539,6 +3910,11 @@ class WebShellService:
     def refresh_account_overview(self) -> dict[str, Any]:
         self._load_account_credentials()
         self._invalidate_account_auth_cache()
+        if self._uses_external_session_gateway():
+            payload = self._external_gateway_account_auth_payload(refresh=True)
+            payload["refresh_requested"] = True
+            payload["refresh_in_progress"] = False
+            return payload
         completed_payload = self._consume_account_refresh_result()
         if completed_payload is not None:
             return completed_payload
@@ -3792,6 +4168,15 @@ class WebShellService:
         account_hint, password, _credential_source = self._load_account_credentials()
         self._invalidate_account_auth_cache()
         current_payload = self.get_account_auth_status()
+        if self._uses_external_session_gateway():
+            payload = dict(current_payload)
+            payload["account_window_opened"] = False
+            payload["account_window_required"] = False
+            payload["next_step"] = (
+                "External Gateway owns the Kiwoom session. Use Gateway login and account refresh; "
+                "do not open a legacy helper account window from the API process."
+            )
+            return payload
         if self._is_simulation_account_payload(current_payload):
             payload = dict(current_payload)
             payload["account_window_opened"] = False
@@ -3842,6 +4227,10 @@ class WebShellService:
     ) -> dict[str, Any]:
         account_hint, password, _credential_source = self._load_account_credentials()
         self._invalidate_account_auth_cache()
+        if self._uses_external_session_gateway():
+            return self._connect_external_gateway_account(
+                request_login_if_manual=request_login_if_manual,
+            )
         login_requested = False
         automation_payload: dict[str, Any] | None = None
         login_automation_enabled = self._openapi_login_automation_enabled()
@@ -4028,6 +4417,8 @@ class WebShellService:
     def prepare_account_session(self) -> dict[str, Any]:
         self._load_account_credentials()
         self._invalidate_account_auth_cache()
+        if self._uses_external_session_gateway():
+            return self._prepare_external_gateway_account_session()
 
         payload = self.get_account_auth_status()
         steps: list[str] = []
@@ -4669,6 +5060,13 @@ class WebShellService:
         if not bool(overview.get("financial_snapshot_ready")):
             blockers.append("Account financial snapshot is incomplete.")
         if mode == "real":
+            if bool(getattr(getattr(self, "client", None), "external_session_gateway", False)):
+                gateway_status = self.get_gateway_status()
+                gateway_capabilities = gateway_status.get("capabilities") if isinstance(gateway_status.get("capabilities"), dict) else {}
+                if not bool(gateway_status.get("connected")):
+                    blockers.append("External Kiwoom Gateway is not connected.")
+                if not bool(gateway_capabilities.get("order_submit")):
+                    blockers.append("External Kiwoom Gateway live order submission is not enabled.")
             if _auto_prepare_paused():
                 blockers.append("Real autotrade is paused by tmp/auto_prepare.paused.")
             if side == "buy":
@@ -4768,6 +5166,13 @@ class WebShellService:
             raise PermissionError("Real autotrade start requires confirm_live=true.")
         if requested_mode == "real" and _auto_prepare_paused():
             raise RuntimeError("Real autotrade start is paused by tmp/auto_prepare.paused.")
+        if requested_mode == "real" and bool(getattr(getattr(self, "client", None), "external_session_gateway", False)):
+            gateway_status = self.get_gateway_status()
+            gateway_capabilities = gateway_status.get("capabilities") if isinstance(gateway_status.get("capabilities"), dict) else {}
+            if not bool(gateway_status.get("connected")):
+                raise RuntimeError("External Kiwoom Gateway is not connected. Run explicit Gateway connect before real autotrade start.")
+            if not bool(gateway_capabilities.get("order_submit")):
+                raise RuntimeError("External Kiwoom Gateway live order submission is not enabled.")
 
         account_payload = (
             self.prepare_account_session()
@@ -4875,6 +5280,10 @@ class WebShellService:
         mode = self._normalize_autotrade_mode(state.get("mode", "paper"))
         if mode != "real":
             raise RuntimeError("Live working order cancellation requires autotrade mode=real.")
+        if bool(getattr(getattr(self, "client", None), "external_session_gateway", False)):
+            raise RuntimeError(
+                "External Gateway live cancel is not implemented. Cancel or verify working orders in Kiwoom manually."
+            )
         actions = self.execution_service.cancel_working_live_orders(reason=reason, code=code, side=side)
         pending_orders = self.order_store.list_pending(200)
         live_pending_orders = [
@@ -5073,6 +5482,18 @@ class WebShellService:
         start_readiness_ok = mode == "paper" or readiness_live_ready or readiness_start_autofixable
         start_available = (not is_active) and start_readiness_ok and (buy_window_open or has_active_work)
         stop_available = is_active
+        external_gateway_mode = bool(getattr(getattr(self, "client", None), "external_session_gateway", False))
+        cancel_live_orders_available = mode == "real" and bool(live_pending_orders) and not external_gateway_mode
+        if mode != "real":
+            cancel_live_orders_reason = "Switch to real mode before cancelling live working orders."
+        elif external_gateway_mode and live_pending_orders:
+            cancel_live_orders_reason = (
+                "Gateway live cancel is not implemented. Cancel or verify working orders in Kiwoom manually."
+            )
+        elif live_pending_orders:
+            cancel_live_orders_reason = None
+        else:
+            cancel_live_orders_reason = "No live working orders to cancel."
         last_scan_refresh_attempt_at = state.get("last_start_scan_refresh_attempt_at")
         last_scan_refresh_status = str(state.get("last_start_scan_refresh_status") or "").lower() or None
         scan_refresh_in_progress = last_scan_refresh_status == "running" and self._start_scan_refresh_lock.locked()
@@ -5140,10 +5561,8 @@ class WebShellService:
             "stop_requested_at": state.get("stop_requested_at"),
             "stop_requested_source": state.get("stop_requested_source"),
             "stop_requested_reason": state.get("stop_requested_reason"),
-            "cancel_live_orders_available": mode == "real" and bool(live_pending_orders),
-            "cancel_live_orders_reason": None if mode == "real" and live_pending_orders else (
-                "No live working orders to cancel." if mode == "real" else "Switch to real mode before cancelling live working orders."
-            ),
+            "cancel_live_orders_available": cancel_live_orders_available,
+            "cancel_live_orders_reason": cancel_live_orders_reason,
             "protective_order_status": {
                 "broker_native_stop_target_supported": False,
                 "management": "loop_managed",
@@ -5230,11 +5649,9 @@ class WebShellService:
                     "reason": "" if stop_available else "Engine is already stopped.",
                 },
                 "cancel_live_orders": {
-                    "available": mode == "real" and bool(live_pending_orders),
-                    "enabled": mode == "real" and bool(live_pending_orders),
-                    "reason": None if mode == "real" and live_pending_orders else (
-                        "No live working orders to cancel." if mode == "real" else "Switch to real mode before cancelling live working orders."
-                    ),
+                    "available": cancel_live_orders_available,
+                    "enabled": cancel_live_orders_available,
+                    "reason": cancel_live_orders_reason,
                 },
                 "modes": {
                     "paper": {

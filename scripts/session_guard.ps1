@@ -1,3 +1,9 @@
+param(
+    [string]$Mode = "",
+    [string]$RootUrl = "http://127.0.0.1:8000",
+    [switch]$Force
+)
+
 $script:KiwomSessionGuardProjectRoot = if ($PSScriptRoot) {
     Split-Path -Parent $PSScriptRoot
 } else {
@@ -78,6 +84,7 @@ function Get-KiwomTradingSessionState {
     $health = $null
     $auth = $null
     $autotrade = $null
+    $gateway = $null
 
     try {
         $health = Invoke-RestMethod -UseBasicParsing -Uri "$RootUrl/health" -TimeoutSec $TimeoutSec
@@ -93,6 +100,11 @@ function Get-KiwomTradingSessionState {
         $autotrade = Get-KiwomResponseData (Invoke-RestMethod -UseBasicParsing -Uri "$RootUrl/api/autotrade/state" -TimeoutSec $TimeoutSec)
     } catch {
         $errors += ("autotrade-state: {0}" -f $_.Exception.Message)
+    }
+    try {
+        $gateway = Get-KiwomResponseData (Invoke-RestMethod -UseBasicParsing -Uri "$RootUrl/api/gateway/status" -TimeoutSec $TimeoutSec)
+    } catch {
+        $errors += ("gateway-status: {0}" -f $_.Exception.Message)
     }
 
     $engineState = ([string](Get-KiwomObjectValue $autotrade "engine_state" "STOPPED")).ToUpperInvariant()
@@ -128,6 +140,9 @@ function Get-KiwomTradingSessionState {
     $workingLiveOrdersCount = [int](Get-KiwomObjectValue $autotrade "working_live_orders_count" 0)
     $liveOpenOrdersCount = [int](Get-KiwomObjectValue $autotrade "live_open_orders_count" 0)
     $livePositionsCount = [int](Get-KiwomObjectValue $autotrade "live_positions_count" 0)
+    $gatewaySource = ([string](Get-KiwomObjectValue $gateway "source" "")).ToLowerInvariant()
+    $gatewayConnected = ConvertTo-KiwomBoolean (Get-KiwomObjectValue $gateway "connected" $false)
+    $apiOwnsKiwoomSession = -not ($gatewaySource -eq "external_session_gateway")
 
     $protectReasons = @()
     if ($engineActive) {
@@ -150,10 +165,14 @@ function Get-KiwomTradingSessionState {
         $serverMode -eq "real" -and
         $authStatus -notin @("disconnected", "simulation")
     ) {
-        $protectReasons += "Kiwoom live account session is connected"
+        if ($apiOwnsKiwoomSession) {
+            $protectReasons += "Kiwoom live account session is connected"
+        }
     }
     if ($serverMode -eq "real" -and $primaryConnected) {
-        $protectReasons += "primary Kiwoom order/API session is connected"
+        if ($apiOwnsKiwoomSession) {
+            $protectReasons += "primary Kiwoom order/API session is connected"
+        }
     }
     if ($apiHealthy -and (@($errors | Where-Object { $_ -like "auth-status:*" -or $_ -like "autotrade-state:*" }).Count -gt 0)) {
         $protectReasons += "API is running but live session state could not be verified"
@@ -180,6 +199,10 @@ function Get-KiwomTradingSessionState {
         working_live_orders_count = $workingLiveOrdersCount
         live_open_orders_count = $liveOpenOrdersCount
         live_positions_count = $livePositionsCount
+        gateway_source = $gatewaySource
+        gateway_connected = $gatewayConnected
+        api_owns_kiwoom_session = $apiOwnsKiwoomSession
+        api_strategy_restart_safe = ($gatewaySource -eq "external_session_gateway" -and $gatewayConnected)
         protected = (@($protectReasons).Count -gt 0)
         protect_reasons = $protectReasons
         errors = $errors
@@ -190,16 +213,31 @@ function Test-KiwomSessionRestartAllowed {
     param(
         [string]$RootUrl = "http://127.0.0.1:8000",
         [string]$Reason = "api_restart",
+        [string]$RestartMode = "ApiRestart",
         [switch]$Force
     )
     $state = Get-KiwomTradingSessionState -RootUrl $RootUrl
-    $allowed = [bool]$Force -or (-not [bool]$state.protected)
+    $gatewayRestartProtected = $false
+    if ($RestartMode -eq "GatewayRestart" -and [bool]$state.gateway_connected) {
+        $gatewayRestartProtected = $true
+    }
+    $stateVerified = [bool]$state.ok
+    $allowed = [bool]$Force -or ($stateVerified -and (-not [bool]$state.protected) -and (-not $gatewayRestartProtected))
     $decision = [ordered]@{
         allowed = $allowed
         forced = [bool]$Force
         reason = $Reason
+        restart_mode = $RestartMode
         message = if ($allowed) {
-            "API restart is allowed."
+            if ($RestartMode -eq "GatewayRestart") {
+                "Gateway restart is allowed."
+            } else {
+                "API restart is allowed."
+            }
+        } elseif (-not $stateVerified) {
+            "Restart blocked because live session state could not be verified."
+        } elseif ($gatewayRestartProtected) {
+            "Gateway restart blocked to preserve the external Kiwoom session."
         } else {
             "API restart blocked to preserve the current Kiwoom session."
         }
@@ -213,12 +251,24 @@ function Assert-KiwomSessionRestartAllowed {
     param(
         [string]$RootUrl = "http://127.0.0.1:8000",
         [string]$Reason = "api_restart",
+        [string]$RestartMode = "ApiRestart",
         [switch]$Force
     )
-    $decision = Test-KiwomSessionRestartAllowed -RootUrl $RootUrl -Reason $Reason -Force:$Force
+    $decision = Test-KiwomSessionRestartAllowed -RootUrl $RootUrl -Reason $Reason -RestartMode $RestartMode -Force:$Force
     if (-not [bool]$decision.allowed) {
         $reasons = @($decision.state.protect_reasons) -join "; "
         throw ("API restart blocked to preserve the current Kiwoom session: {0}" -f $reasons)
     }
     return $decision
+}
+
+if ($MyInvocation.InvocationName -ne "." -and -not [string]::IsNullOrWhiteSpace($Mode)) {
+    $normalizedMode = $Mode.Trim()
+    if ($normalizedMode -notin @("ApiRestart", "GatewayRestart")) {
+        Write-Error "Unsupported session guard mode: $Mode"
+        exit 2
+    }
+    $decision = Test-KiwomSessionRestartAllowed -RootUrl $RootUrl -Reason $normalizedMode -RestartMode $normalizedMode -Force:$Force
+    $decision | ConvertTo-Json -Depth 12
+    exit ($(if ([bool]$decision.allowed) { 0 } else { 1 }))
 }

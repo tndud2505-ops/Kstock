@@ -215,6 +215,8 @@ class AccountService:
                     "holdings_attempt_failed",
                     {"account_no": account_no, "password_len": len(candidate_pw), "error": last_error},
                 )
+                if bool(getattr(self.client, "external_session_gateway", False)):
+                    raise
                 continue
 
             append_jsonl_debug(
@@ -241,6 +243,8 @@ class AccountService:
                 rows = []
         except Exception as exc:
             append_jsonl_debug("account_service", "open_orders_failed", {"account_no": account_no, "error": str(exc)})
+            if bool(getattr(self.client, "external_session_gateway", False)):
+                raise
             return []
 
         append_jsonl_debug(
@@ -273,6 +277,8 @@ class AccountService:
                     "recent_order_history_attempt_failed",
                     {"account_no": account_no, "password_len": len(candidate_pw), "error": last_error},
                 )
+                if bool(getattr(self.client, "external_session_gateway", False)):
+                    raise
                 continue
             append_jsonl_debug(
                 "account_service",

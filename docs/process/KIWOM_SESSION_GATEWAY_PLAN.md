@@ -1,15 +1,59 @@
 # Kiwoom Session Gateway Plan
 
-Last updated: 2026-05-21
+Last updated: 2026-05-22
 
 ## Current Status
 
-- Status: not complete.
-- Current phase: Phase 1 in-process port implemented. A partial Phase 2 API
-  contract surface now exists in-process, but the external read-only gateway
-  process is not yet implemented.
-- Do not claim API restart is session-neutral until Phase 3 is implemented and
-  verified.
+- Status: in progress; read-only external gateway code path and hard preview
+  safety scaffolding now exist, but live submit remains disabled.
+- Current phase: Phase 3 code path implemented for external gateway mode. The
+  API can be built with `KIWOM_SESSION_GATEWAY_URL` so it uses
+  `KiwoomGatewayClient` instead of constructing `KiwoomClient()`, and mock
+  restart-proof verification is available via
+  `scripts/verify_gateway_restart_preserves_session.ps1 -MockGateway`.
+- Actual runtime smoke verification on 2026-05-22 KST started the external
+  Gateway and API in external mode, restarted only the API, and confirmed the
+  Gateway process/session id stayed alive. This was a disconnected-Gateway
+  proof only: no `confirm_connect=true` login, account prepare, real scan, live
+  order, or cancel was executed.
+- Gateway `connect/login` now requires an explicit `confirm_connect=true`
+  action before it can call Kiwoom login. A no-confirm runtime request was
+  verified to return `CONNECT_CONFIRMATION_REQUIRED` with
+  `login_requested=false`.
+- Multi-review hardening on 2026-05-22 KST tightened the split contract:
+  account snapshot display reads use the Gateway cache only, explicit
+  `account_snapshot_refresh` performs broker reads, Gateway preview no longer
+  refreshes broker state secretly, real autotrade start in external
+  read-only mode blocks before any legacy account prepare/login fallback, and
+  external live-cancel UI/API paths are disabled until Gateway cancel is
+  implemented.
+- External-mode account operator actions now follow the split boundary:
+  `/api/account/connect`, `/api/account/prepare`, and
+  `/api/account/refresh` use the external Gateway login/snapshot path instead
+  of the legacy account-bundle helper, and the UI disables the legacy account
+  password window button while Gateway owns the Kiwoom session.
+- Operational launch now follows the split boundary by default:
+  `scripts/launch_kiwoom_web_app.ps1` starts/reuses the external Gateway before
+  checking the API, and `scripts/ensure_api_server.ps1` starts/reuses the
+  Gateway then launches API with `KIWOM_SESSION_GATEWAY_URL` inherited by the
+  child process.
+- `session_guard.ps1` now treats cached live positions, working orders,
+  active real engine, and unverifiable state as restart blockers unless an
+  operator explicitly uses the local force path. API-only restarts are allowed
+  only when the external Gateway mode is verified and live exposure/session
+  blockers are absent.
+- Latest safe process verification used separate local ports
+  `127.0.0.1:18766` and `127.0.0.1:8001` with a fake connected Gateway to
+  exercise the actual Gateway/API HTTP processes without Kiwoom login. It
+  verified cache-required preview, max order blockers, API external status,
+  real-start blocking, and live-cancel blocking, then stopped those test
+  processes.
+- Do not claim the current in-process runtime is session-neutral. API restart is
+  session-neutral only when external gateway mode is enabled and the restart
+  proof gate passes for that runtime.
+- Do not claim logged-in session preservation is fully operational until a
+  maintenance-window test logs into the Gateway, confirms `connected=true`, then
+  restarts only the API and verifies the same Gateway session remains connected.
 - Do not move live order routing until Phase 5 idempotency, timeout
   reconciliation, pending exposure, and sellable-quantity tests pass.
 
@@ -33,17 +77,21 @@ The target shape is:
 ## Current Confirmed Coupling
 
 - `platform/api/api_server.py` creates the main-thread Kiwoom proxy/client at
-  API startup. Restarting the API can therefore lose the primary OpenAPI
-  session.
+  API startup when external gateway mode is not enabled. Restarting that
+  in-process mode can therefore lose the primary OpenAPI session.
+- With `KIWOM_SESSION_GATEWAY_URL` set, API startup uses
+  `domains/execution/kiwoom_gateway_client.py` and should not construct
+  `KiwoomClient()`.
 - `platform/api/web_shell_service.py` builds `KiwoomClient`, `AccountService`,
   `BrokerClient`, and `ExecutionService` inside one object graph.
 - `domains/execution/broker_client_infra.py` submits real orders directly
   through `KiwoomClient.submit_stock_order()`.
 - `kiwoom_client.py` is owner-thread/COM-affine and can trigger login from
   data/order methods. That state belongs in one long-lived process.
-- `platform/api/account_bundle_cli.py` is a useful partial precedent: it can run
-  a long-lived loop with a `KiwoomClient`, but it is not yet a full
-  quote/account/order gateway.
+- `platform/api/account_bundle_cli.py` remains a useful partial precedent.
+  `platform/api/kiwoom_session_gateway.py` is now the read-only gateway process
+  scaffold for status, account snapshot, quote, Chejan drain, and blocked order
+  submit contracts.
 
 ## Non-Negotiable Safety Invariants
 
@@ -83,10 +131,14 @@ Keep gateway facts separate from strategy facts.
     symbol, so stale quotes cannot look tradable.
 - `POST /api/gateway/orders/preview`
   - Runs gateway hard blockers without submitting.
-  - Current in-process implementation is only a basic shape/working-order
-    preview; it must not be treated as the Phase 4 hard-blocker preview until
-    the duplicate, pending exposure, sellable quantity, cash reservation, max
-    quantity/value, and stale snapshot tests are implemented.
+  - Uses the latest cached Gateway account snapshot; display/preview reads
+    must not secretly perform broker refresh. Operators or automation must call
+    `POST /api/gateway/account-snapshot/refresh` explicitly before treating
+    preview output as current.
+  - Hard blockers now include duplicate working order, pending exposure above
+    orderable cash, missing/zero cash for buys, sellable quantity for sells,
+    stale/missing snapshot, and max order quantity/value. Live submit is still
+    disabled.
 - `POST /api/gateway/orders`
   - Requires `confirm_live=true`, account, gateway session id, and idempotency
     key. Returns accepted/rejected, request id, broker order number when known,
@@ -131,12 +183,15 @@ Keep gateway facts separate from strategy facts.
 
 ### Phase 2: Read-Only External Gateway
 
-- Partial implementation status: the FastAPI contract surface exists
-  in-process for gateway status, cached account snapshot, explicit account
-  snapshot refresh, quote request, basic order preview, strategy health, and CTX
-  brake config. This does not yet preserve a Kiwoom session across API restart.
+- Implementation status: read-only scaffold implemented on 2026-05-21 via
+  `platform/api/kiwoom_session_gateway.py`,
+  `domains/execution/kiwoom_gateway_client.py`, and gateway start/ensure
+  scripts. It is code/test verified with fake clients and disconnected runtime
+  smoke-tested. Logged-in Gateway verification still requires an
+  operator-approved maintenance window.
 - Promote the useful parts of `account_bundle_cli.py` into a persistent
-  `kiwoom_session_gateway.py` process.
+  `kiwoom_session_gateway.py` process. Initial scaffold is present; future work
+  can harden login/connect/account-window actions.
 - Start with read-only capabilities: status, explicit login/connect,
   account snapshot, holdings, open orders, order history, quote reads, and
   Chejan/event drain.
@@ -148,6 +203,16 @@ Keep gateway facts separate from strategy facts.
 
 ### Phase 3: Move Reads To Gateway
 
+- Implementation status: external-mode read path implemented for API startup,
+  account auth/snapshot, quote request, gateway order preview, and strategy
+  health contracts. Mock API-restart preservation is verified by
+  `scripts/verify_gateway_restart_preserves_session.ps1 -MockGateway`.
+  `KiwoomGatewayClient` refreshes status reads so a disconnected Gateway is not
+  hidden behind stale cached `connected=true`. Disconnected runtime smoke
+  testing confirmed API-only restart preserves the external Gateway process and
+  session id; multi-review hardening blocks external read-only real start
+  before legacy account prepare/login fallback. Logged-in preservation is still
+  a manual maintenance-window gate.
 - Replace direct live account/quote/auth probes in the API runtime with gateway
   calls.
 - API startup must become session-neutral: starting FastAPI must not open login
@@ -156,6 +221,13 @@ Keep gateway facts separate from strategy facts.
 
 ### Phase 4: Gateway Order Preview
 
+- Implementation status: hard preview pure logic exists in
+  `domains/execution/gateway_order_safety.py` and is wired into the external
+  Gateway `order_preview` action. It blocks duplicate working orders, pending
+  buy exposure above orderable cash, missing/zero orderable cash for buys,
+  sells above broker sellable quantity, and stale snapshots. Live submit
+  remains blocked. Preview uses only the cached Gateway snapshot and returns a
+  hard blocker when the cache is missing.
 - Add order preview endpoint with all hard blockers and idempotency validation.
 - Add tests for duplicate order prevention, pending exposure, sellable quantity,
   cash reservation, max order value/quantity, and stale gateway snapshots.
@@ -164,6 +236,10 @@ Keep gateway facts separate from strategy facts.
 
 ### Phase 5: Gateway Live Orders
 
+- Implementation status: idempotency journal exists in
+  `domains/execution/order_intent_journal.py` and fake-submit tests prove same
+  key replay does not call submit twice and timeout-after-submit enters
+  reconciliation-required. Real live order routing remains disabled by default.
 - Move `BrokerClient._submit_real_order()` and cancel flow to gateway submit and
   cancel methods.
 - Persist the order request journal before calling Kiwoom.
@@ -195,13 +271,22 @@ Add missing gateway-specific tests as implementation begins:
 
 - idempotency replay does not call Kiwoom twice
 - crash window after intent journal before submit
-- same-symbol same-side working-order ambiguity
-- pending buy cash and exposure
-- pending sell duplicate block
 - cancel/fill race reconciliation
 - stale local pending cleared only after broker evidence
+
+Recently added and verified:
+
+- same-symbol same-side working-order ambiguity
+- pending buy cash and exposure
 - cached quantity greater than broker sellable quantity
 - hard max order quantity/value on buy and sell
+- cached-vs-refresh account snapshot separation
+- external read-only real start blocks before legacy prepare/login fallback
+- external Gateway live cancel is hidden/blocked until implemented
+- `session_guard.ps1` blocks restarts when live positions exist or state cannot
+  be verified
+- web-app/API ensure scripts start or reuse the external Gateway before API and
+  keep `KIWOM_SESSION_GATEWAY_URL` on the API child process
 
 ## Safe Scheduling
 

@@ -1265,6 +1265,7 @@ export function AutoTradePage() {
   const liveBlockers = currentState.readiness?.live_blockers || [];
   const authInputValid = /^\d{4}$/.test(accountPasswordInput.trim()) && (accountHintInput.trim().length === 0 || accountHintInput.trim().length >= 4);
   const simulationServerConnected = currentAccount.server_mode === "simulation" || currentAccount.auth_status === "simulation";
+  const externalGatewayMode = currentAccount.source === "external_session_gateway" || currentAccount.backend === "external_gateway";
   const connectLocked = currentAccount.connected && !simulationServerConnected;
   const accountPipeline = currentAccount.account_pipeline ?? {};
   const cashQuery = accountPipeline.cash_query;
@@ -1320,6 +1321,7 @@ export function AutoTradePage() {
           ? "키움 API 연결 후 후보 스캔을 갱신할 수 있습니다."
           : "후보 스캔만 다시 실행합니다. 자동매매 엔진은 시작하지 않습니다.";
   const scanRefreshButtonDisabled = scanRefreshInProgress || actionBusy !== null || engineActive || !currentAccount.connected;
+  const accountWindowActionDisabled = actionBusy !== null || externalGatewayMode;
   const contextBrakeSupported = typeof currentState.context_brake_enabled === "boolean";
   const contextBrakeEnabled = currentState.context_brake_enabled !== false;
   const contextBrakeBusy = actionBusy === "ctx";
@@ -1360,7 +1362,9 @@ export function AutoTradePage() {
     actionBusy === "prepare"
       ? "저장된 계좌 정보로 로그인, 계좌 창 오픈, 계좌 새로고침까지 한 번에 준비하는 중입니다."
       : actionBusy === "connect"
-      ? "키움 로그인/API 연결을 요청했습니다. 로그인 창이나 보안 창이 뜰 때까지 잠시 기다려 주세요."
+      ? externalGatewayMode
+        ? "외부 Gateway에 키움 로그인/API 연결을 요청했습니다. 로그인 창이 뜨면 완료한 뒤 계좌 상태 새로고침을 눌러 주세요."
+        : "키움 로그인/API 연결을 요청했습니다. 로그인 창이나 보안 창이 뜰 때까지 잠시 기다려 주세요."
       : actionBusy === "window"
         ? "계좌 인증 창을 여는 중입니다. 창이 바로 안 보이면 작업표시줄이나 팝업 차단 여부를 확인해 주세요."
         : actionBusy === "apply"
@@ -1376,7 +1380,9 @@ export function AutoTradePage() {
               : connectedNeedsAccountWindow
                 ? "로그인은 되었지만 계좌 금액 조회가 아직 비어 있습니다. 계좌 비밀번호 창에서 조회 비밀번호를 등록하고 AUTO를 체크한 뒤 계좌 상태를 새로고침해 주세요."
                 : currentAccount.auth_status === "disconnected"
-                ? "아직 키움 세션이 연결되지 않았습니다. 먼저 '키움 로그인 / API 연결'을 눌러 주세요."
+                ? externalGatewayMode
+                  ? "외부 Gateway가 아직 키움 세션을 잡지 못했습니다. 먼저 'Gateway 로그인 / API 연결'을 눌러 주세요."
+                  : "아직 키움 세션이 연결되지 않았습니다. 먼저 '키움 로그인 / API 연결'을 눌러 주세요."
                 : currentAccount.auth_status === "connected"
                   ? "로그인은 되었지만 계좌 비밀번호 창에서 조회 비밀번호 등록과 AUTO 체크가 아직 끝나지 않았을 수 있습니다."
                   : currentAccount.auth_status === "needs_password"
@@ -1982,9 +1988,9 @@ export function AutoTradePage() {
                     className="primary-button"
                     onClick={() => runAccountAction("prepare")}
                     disabled={actionBusy !== null}
-                    title="키움 API 연결, 계좌 비밀번호 창 확인, 계좌 상태 새로고침을 한 번에 시도합니다."
+                    title={externalGatewayMode ? "외부 Gateway 로그인과 계좌 스냅샷 새로고침을 한 번에 시도합니다." : "키움 API 연결, 계좌 비밀번호 창 확인, 계좌 상태 새로고침을 한 번에 시도합니다."}
                   >
-                    {actionBusy === "prepare" ? "자동 준비 중..." : "자동 로그인 / 계좌 준비"}
+                    {actionBusy === "prepare" ? "자동 준비 중..." : externalGatewayMode ? "Gateway 로그인 / 계좌 준비" : "자동 로그인 / 계좌 준비"}
                   </button>
                   <button
                     type="button"
@@ -1999,7 +2005,7 @@ export function AutoTradePage() {
                 <details className="autotrade-side-login-more">
                   <summary>계좌 변경 / 문제 해결</summary>
                   <div className="autotrade-side-login-help">
-                    <strong>평소 순서: 자동 로그인 / 계좌 준비 → 계좌 상태 새로고침</strong>
+                    <strong>평소 순서: {externalGatewayMode ? "Gateway 로그인 / 계좌 준비" : "자동 로그인 / 계좌 준비"} → 계좌 상태 새로고침</strong>
                     <span>아래 항목은 계좌를 바꾸거나 예수금 조회가 계속 비어 있을 때만 사용합니다.</span>
                   </div>
                   {credentialsLocked ? (
@@ -2063,19 +2069,19 @@ export function AutoTradePage() {
                         className="soft-button"
                         onClick={() => runAccountAction("connect")}
                         disabled={actionBusy !== null}
-                        title="키움 로그인/API 세션 연결만 다시 요청합니다. 평소에는 자동 로그인 / 계좌 준비를 먼저 사용하세요."
+                        title={externalGatewayMode ? "외부 Gateway에 키움 로그인/API 세션 연결만 다시 요청합니다. 평소에는 Gateway 로그인 / 계좌 준비를 먼저 사용하세요." : "키움 로그인/API 세션 연결만 다시 요청합니다. 평소에는 자동 로그인 / 계좌 준비를 먼저 사용하세요."}
                       >
-                        {actionBusy === "connect" ? "연결 중..." : simulationServerConnected ? "실서버 로그인 다시 시도" : "키움 로그인 / API 연결"}
+                        {actionBusy === "connect" ? "연결 중..." : simulationServerConnected ? "실서버 로그인 다시 시도" : externalGatewayMode ? "Gateway 로그인 / API 연결" : "키움 로그인 / API 연결"}
                       </button>
                     ) : null}
                     <button
                       type="button"
                       className="soft-button"
                       onClick={() => runAccountAction("window")}
-                      disabled={actionBusy !== null}
-                      title="키움 계좌 비밀번호/AUTO 등록 창을 엽니다."
+                      disabled={accountWindowActionDisabled}
+                      title={externalGatewayMode ? "외부 Gateway 모드에서는 API 프로세스가 레거시 계좌창을 열지 않습니다. Gateway 로그인과 계좌 상태 새로고침을 사용하세요." : "키움 계좌 비밀번호/AUTO 등록 창을 엽니다."}
                     >
-                      {actionBusy === "window" ? "여는 중..." : "계좌 비밀번호/AUTO 창"}
+                      {actionBusy === "window" ? "여는 중..." : externalGatewayMode ? "Gateway 모드: 계좌창 비활성" : "계좌 비밀번호/AUTO 창"}
                     </button>
                     <button
                       type="button"

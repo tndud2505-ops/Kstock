@@ -16,6 +16,7 @@ export type AccountPipelineStep = {
 export type AccountOverview = {
   generated_at: string;
   backend: string;
+  source?: string;
   connected: boolean;
   server_gubun?: string;
   server_mode: "real" | "simulation" | "unknown";

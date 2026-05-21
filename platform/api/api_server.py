@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import os
 import json
 import math
 import pickle
@@ -74,6 +75,7 @@ from shared.models import ComparisonRule, FilterCriteria, MainRowData
 from storage.snapshot_store import DEFAULT_SNAPSHOT_PATH, load_snapshot_json
 from domains.watchlist.watchlist_store_infra import WatchlistStore
 from domains.execution.kiwoom_session_port import InProcessKiwoomSessionAdapter
+from domains.execution.kiwoom_gateway_client import KiwoomGatewayClient
 from kiwoom_client import KiwoomClient
 
 # ── 상수 ────────────────────────────────────────────────────────────────
@@ -175,6 +177,25 @@ _web_shell_service_error: Exception | None = None
 _main_thread_kiwoom_proxy = None
 
 
+def _external_gateway_url() -> str:
+    return str(os.getenv("KIWOM_SESSION_GATEWAY_URL") or "").strip()
+
+
+def _build_session_client_for_web_shell(loop: asyncio.AbstractEventLoop | None = None) -> Any:
+    gateway_url = _external_gateway_url()
+    if gateway_url:
+        return KiwoomGatewayClient(base_url=gateway_url)
+    session_port = InProcessKiwoomSessionAdapter(KiwoomClient())
+    if loop is None:
+        return session_port
+    return _MainThreadKiwoomProxy(session_port, loop)
+
+
+def build_web_shell_service_for_test(*, client: Any | None = None, watchlist_store: WatchlistStore | None = None) -> Any:
+    service_client = client if client is not None else _build_session_client_for_web_shell(loop=None)
+    return _load_web_shell_service()(watchlist_store=watchlist_store or _watchlist_store, client=service_client)
+
+
 class _MainThreadKiwoomProxy:
     def __init__(self, client: Any, loop: asyncio.AbstractEventLoop, timeout_sec: float = 90.0) -> None:
         self._client = client
@@ -222,6 +243,8 @@ def _get_web_shell_service():
         kwargs: dict[str, Any] = {"watchlist_store": _watchlist_store}
         if _main_thread_kiwoom_proxy is not None:
             kwargs["client"] = _main_thread_kiwoom_proxy
+        elif _external_gateway_url():
+            kwargs["client"] = _build_session_client_for_web_shell(loop=None)
         _web_shell_service = _load_web_shell_service()(**kwargs)
     except Exception as exc:
         _web_shell_service_error = exc
@@ -298,8 +321,7 @@ async def _prime_web_shell_service_on_startup() -> None:
     global _web_shell_service, _web_shell_service_error, _main_thread_kiwoom_proxy
     try:
         loop = asyncio.get_running_loop()
-        session_port = InProcessKiwoomSessionAdapter(KiwoomClient())
-        _main_thread_kiwoom_proxy = _MainThreadKiwoomProxy(session_port, loop)
+        _main_thread_kiwoom_proxy = _build_session_client_for_web_shell(loop=loop)
         _web_shell_service = _load_web_shell_service()(watchlist_store=_watchlist_store, client=_main_thread_kiwoom_proxy)
         _web_shell_service.attach_runtime_loop()
         _web_shell_service_error = None
@@ -1432,6 +1454,8 @@ def gateway_order_preview(body: _GatewayOrderBody):
             limit_price=body.limit_price,
             idempotency_key=body.idempotency_key,
             strategy_ref=body.strategy_ref,
+            account_no=body.account_no or "",
+            gateway_session_id=body.gateway_session_id or "",
         )
     )
 

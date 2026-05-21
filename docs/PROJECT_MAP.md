@@ -1,6 +1,6 @@
 # KIWOM Project Map
 
-Last updated: 2026-05-21
+Last updated: 2026-05-22
 
 Use this map to avoid blind repository-wide exploration. Start with the task
 type, read the listed docs, then inspect only the relevant code paths.
@@ -17,6 +17,13 @@ type, read the listed docs, then inspect only the relevant code paths.
 - `api_server.py`: compatibility entry point for the web API.
 - `app.py`: legacy/local desktop entry point.
 - `kiwoom_client.py`: broker/OpenAPI integration; high risk.
+- `platform/api/kiwoom_session_gateway.py`: external Kiwoom Session Gateway
+  scaffold. Owns the long-lived Kiwoom client in external mode; read/display
+  account snapshots are cached unless explicitly refreshed, hard order preview
+  is available, and live order submit remains gated.
+- `scripts/launch_kiwoom_web_app.ps1` and `scripts/ensure_api_server.ps1`:
+  operational startup path. They start/reuse the external Gateway before API
+  and keep `KIWOM_SESSION_GATEWAY_URL` on the API child process in split mode.
 
 ## Core Folders
 
@@ -86,6 +93,14 @@ Likely code:
 - `domains/execution/`
 - `domains/risk/`
 - `kiwoom_client.py`
+- `platform/api/kiwoom_session_gateway.py`
+- `domains/execution/kiwoom_gateway_client.py`
+- `domains/execution/gateway_order_safety.py`
+- `domains/execution/order_intent_journal.py`
+- `scripts/launch_kiwoom_web_app.ps1`
+- `scripts/ensure_api_server.ps1`
+- `scripts/start_kiwoom_session_gateway.ps1`
+- `scripts/session_guard.ps1`
 - `cache/debug/*.jsonl`
 
 Rules:

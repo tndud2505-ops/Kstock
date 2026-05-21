@@ -1,6 +1,7 @@
 param(
     [string]$ProjectRoot = "",
     [string]$AppUrl = "http://127.0.0.1:8000",
+    [string]$GatewayUrl = $env:KIWOM_SESSION_GATEWAY_URL,
     [switch]$NoBrowser
 )
 
@@ -11,6 +12,16 @@ if (-not $ProjectRoot) {
 } else {
     $ProjectRoot = (Resolve-Path -LiteralPath $ProjectRoot).Path
 }
+if ([string]::IsNullOrWhiteSpace($GatewayUrl)) {
+    $GatewayUrl = "http://127.0.0.1:18765"
+}
+$GatewayUrl = $GatewayUrl.TrimEnd("/")
+
+$startGatewayScript = Join-Path $ProjectRoot "scripts\start_kiwoom_session_gateway.ps1"
+if (-not (Test-Path -LiteralPath $startGatewayScript)) {
+    Write-Error ("start_kiwoom_session_gateway.ps1 was not found: {0}" -f $startGatewayScript)
+    exit 1
+}
 
 $ensureScript = Join-Path $ProjectRoot "scripts\ensure_api_server.ps1"
 if (-not (Test-Path -LiteralPath $ensureScript)) {
@@ -18,14 +29,32 @@ if (-not (Test-Path -LiteralPath $ensureScript)) {
     exit 1
 }
 
-& $ensureScript
+try {
+    $gatewayUri = [Uri]$GatewayUrl
+} catch {
+    Write-Error ("GatewayUrl must be an absolute URL: {0}" -f $GatewayUrl)
+    exit 1
+}
+$gatewayHost = $gatewayUri.Host
+$gatewayPort = $gatewayUri.Port
+if ($gatewayPort -le 0) {
+    $gatewayPort = 18765
+}
+
+& $startGatewayScript -ProjectRoot $ProjectRoot -HostAddress $gatewayHost -Port $gatewayPort
+if ($LASTEXITCODE -ne 0) {
+    Write-Error ("Kiwoom session Gateway is not ready. start_kiwoom_session_gateway.ps1 exit_code={0}" -f $LASTEXITCODE)
+    exit $LASTEXITCODE
+}
+
+& $ensureScript -ProjectRoot $ProjectRoot -GatewayUrl $GatewayUrl -RequireExternalGateway
 if ($LASTEXITCODE -ne 0) {
     Write-Error ("API server is not ready. ensure_api_server.ps1 exit_code={0}" -f $LASTEXITCODE)
     exit $LASTEXITCODE
 }
 
 if ($NoBrowser) {
-    Write-Host "API server is ready; browser launch skipped."
+    Write-Host ("Gateway and API server are ready; browser launch skipped. gateway={0}" -f $GatewayUrl)
     exit 0
 }
 
