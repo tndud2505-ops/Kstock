@@ -2,6 +2,15 @@
 
 Last updated: 2026-05-21
 
+## Current Status
+
+- Status: not complete.
+- Current phase: Phase 0 complete, Phase 1 not yet implemented.
+- Do not claim API restart is session-neutral until Phase 3 is implemented and
+  verified.
+- Do not move live order routing until Phase 5 idempotency, timeout
+  reconciliation, pending exposure, and sellable-quantity tests pass.
+
 ## Goal
 
 Allow strategy/API/frontend code to change and restart without forcing a new
