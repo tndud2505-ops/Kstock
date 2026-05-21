@@ -23,6 +23,7 @@ from domains.execution.order_logic_domain import compute_stop_width_pct
 from domains.execution.autotrade_state_store_infra import AutoTradeStateStore
 from domains.execution.broker_client_infra import BrokerClient
 from domains.execution.execution_service_application import ExecutionService
+from domains.execution.kiwoom_session_port import KiwoomSessionPort, ensure_kiwoom_session_port
 from domains.execution.order_store_infra import OrderStore
 from domains.position.position_service_application import PositionService
 from domains.recommendation.query_service_application import (
@@ -604,7 +605,7 @@ class WebShellService:
         position_service: PositionService | None = None,
         order_store: OrderStore | None = None,
         state_store: AutoTradeStateStore | None = None,
-        client: KiwoomClient | None = None,
+        client: KiwoomSessionPort | KiwoomClient | None = None,
         account_service: AccountService | None = None,
         risk_service: RiskService | None = None,
         broker_client: BrokerClient | None = None,
@@ -614,7 +615,8 @@ class WebShellService:
         self.position_service = position_service or PositionService()
         self.order_store = order_store or OrderStore()
         self.state_store = state_store or AutoTradeStateStore()
-        self.client = client or KiwoomClient()
+        self.client = ensure_kiwoom_session_port(client or KiwoomClient())
+        self.session_port = self.client
         self.account_service = account_service or AccountService(self.client)
         self.risk_service = risk_service or RiskService()
         self.broker_client = broker_client or BrokerClient(
@@ -2914,6 +2916,18 @@ class WebShellService:
             "last_error": effective_error,
             **snapshot_data,
         }
+        holdings_payload = bundle_dict.get("holdings")
+        if isinstance(holdings_payload, list):
+            payload["holdings"] = list(holdings_payload)
+            payload["holdings_count"] = len(holdings_payload)
+        open_orders_payload = bundle_dict.get("open_orders")
+        if isinstance(open_orders_payload, list):
+            payload["open_orders"] = list(open_orders_payload)
+            payload["open_orders_count"] = len(open_orders_payload)
+        order_history_payload = bundle_dict.get("order_history")
+        if isinstance(order_history_payload, list):
+            payload["order_history"] = list(order_history_payload)
+            payload["order_history_count"] = len(order_history_payload)
         account_pipeline = self._build_account_pipeline(payload, bundle_dict, errors_dict)
         payload["account_pipeline"] = account_pipeline
         payload["next_step"] = self._next_step_from_account_pipeline(account_pipeline)
@@ -3283,6 +3297,237 @@ class WebShellService:
         self._account_auth_cache_payload = dict(merged)
         self._account_auth_cache_expires_at = now_ts + _ACCOUNT_AUTH_CACHE_TTL_SEC
         return merged
+
+    def get_gateway_status(self) -> dict[str, Any]:
+        state = self.state_store.load()
+        backend_status: dict[str, Any] = {}
+        with contextlib.suppress(Exception):
+            backend_status = self.client.backend_status() if hasattr(self.client, "backend_status") else {}
+        connected = bool(backend_status.get("connected"))
+        primary_connected = False
+        with contextlib.suppress(Exception):
+            primary_connected = bool(self.client.is_connected())
+        server_mode = str(backend_status.get("server_mode") or "")
+        if not server_mode and connected and hasattr(self.client, "get_server_gubun"):
+            with contextlib.suppress(Exception):
+                server_gubun = str(self.client.get_server_gubun() or "").strip()
+                if server_gubun == "1":
+                    server_mode = "simulation"
+                elif server_gubun:
+                    server_mode = "real"
+        cached_snapshot = self._cached_account_payload() or {}
+        resolved_account = str(
+            cached_snapshot.get("resolved_account_no")
+            or cached_snapshot.get("account_no")
+            or state.get("runtime_account_hint")
+            or ""
+        ).strip()
+        last_error = (
+            state.get("last_live_sync_error")
+            or state.get("last_account_sync_error")
+            or cached_snapshot.get("last_error")
+            or backend_status.get("last_error")
+        )
+        return {
+            "generated_at": _now_iso(),
+            "connected": connected,
+            "primary_connected": primary_connected,
+            "server_mode": server_mode or None,
+            "backend": str(backend_status.get("backend") or "unknown"),
+            "account_resolved": bool(resolved_account),
+            "resolved_account_no": resolved_account or None,
+            "password_configured": bool(cached_snapshot.get("password_configured")),
+            "financial_snapshot_ready": bool(cached_snapshot.get("financial_snapshot_ready")),
+            "last_gateway_error": str(last_error) if last_error else None,
+            "last_account_sync_at": state.get("last_account_sync_at") or cached_snapshot.get("generated_at"),
+            "last_live_sync_at": state.get("last_live_sync_at"),
+            "last_live_orders_sync_at": state.get("last_live_orders_sync_at"),
+            "last_live_order_history_sync_at": state.get("last_live_order_history_sync_at"),
+            "live_open_orders_count": int(state.get("live_open_orders_count", 0) or 0),
+            "live_positions_count": int(state.get("live_positions_count", 0) or 0),
+            "capabilities": {
+                "quotes": connected,
+                "order_preview": False,
+                "order_preview_basic": True,
+                "order_preview_hard_blockers": False,
+                "order_submit": False,
+                "account_snapshot": connected or bool(cached_snapshot),
+            },
+            "source": "in_process_session_port",
+        }
+
+    def get_gateway_account_snapshot(self) -> dict[str, Any]:
+        state = self.state_store.load()
+        cached = self._cached_account_payload() or {}
+        holdings_available = isinstance(cached.get("holdings"), list)
+        open_orders_available = isinstance(cached.get("open_orders"), list)
+        return {
+            "generated_at": _now_iso(),
+            "snapshot": cached,
+            "snapshot_at": cached.get("generated_at") or state.get("last_account_sync_at"),
+            "stale": not bool(cached.get("financial_snapshot_ready")),
+            "sync_errors": [
+                error
+                for error in (
+                    state.get("last_account_sync_error"),
+                    state.get("last_live_sync_error"),
+                    cached.get("last_error"),
+                )
+                if error
+            ],
+            "holdings_available": holdings_available,
+            "open_orders_available": open_orders_available,
+            "holdings": list(cached.get("holdings") or []) if holdings_available else None,
+            "open_orders": list(cached.get("open_orders") or []) if open_orders_available else None,
+        }
+
+    def refresh_gateway_account_snapshot(self) -> dict[str, Any]:
+        refreshed = self.refresh_account_overview()
+        snapshot = self.get_gateway_account_snapshot()
+        snapshot["refresh_result"] = refreshed
+        return snapshot
+
+    def get_gateway_quotes(
+        self,
+        *,
+        codes: list[str],
+        mode: str = "cache",
+        require_live: bool = False,
+    ) -> dict[str, Any]:
+        normalized_codes = [str(code or "").strip().upper()[-6:] for code in codes if str(code or "").strip()]
+        live_requested = str(mode or "cache").strip().lower() == "live" or bool(require_live)
+        connected = False
+        if live_requested:
+            with contextlib.suppress(Exception):
+                connected = bool(self.client.is_connected())
+        quotes: list[dict[str, Any]] = []
+        errors: list[str] = []
+        for code in normalized_codes:
+            if live_requested and connected:
+                try:
+                    price = self.client.get_current_price(code)
+                    quotes.append({"code": code, "price": price, "source": "live", "at": _now_iso(), "error": None})
+                except Exception as exc:
+                    errors.append(f"{code}: {exc}")
+                    quotes.append({"code": code, "price": None, "source": "live_error", "at": _now_iso(), "error": str(exc)})
+                continue
+            reason = "live_quote_required" if live_requested else "cache_quote_unavailable"
+            if live_requested and not connected:
+                errors.append(f"{code}: live quote requested but Kiwoom session is disconnected")
+            quotes.append({"code": code, "price": None, "source": "none", "at": _now_iso(), "error": reason})
+        return {
+            "generated_at": _now_iso(),
+            "quotes": quotes,
+            "feed_status": "LIVE" if live_requested and connected else "DISCONNECTED" if live_requested else "CACHE_UNAVAILABLE",
+            "errors": errors,
+        }
+
+    def preview_gateway_order(
+        self,
+        *,
+        side: str,
+        code: str,
+        qty: int,
+        price_type: str = "limit",
+        limit_price: float | None = None,
+        idempotency_key: str = "",
+        strategy_ref: str = "",
+    ) -> dict[str, Any]:
+        normalized_side = str(side or "").strip().upper()
+        normalized_code = str(code or "").strip().upper()
+        if normalized_code.startswith("A") and len(normalized_code) >= 7:
+            normalized_code = normalized_code[1:]
+        normalized_code = normalized_code[-6:] if len(normalized_code) >= 6 else normalized_code
+        blockers: list[str] = []
+        if normalized_side not in {"BUY", "SELL"}:
+            blockers.append("side must be BUY or SELL")
+        if not normalized_code:
+            blockers.append("code is required")
+        if int(qty or 0) <= 0:
+            blockers.append("qty must be positive")
+        if not str(idempotency_key or "").strip():
+            blockers.append("idempotency_key is required before live gateway submit")
+        if str(price_type or "limit").lower() == "limit" and (limit_price is None or float(limit_price or 0) <= 0):
+            blockers.append("positive limit_price is required for limit preview")
+        if normalized_side in {"BUY", "SELL"} and normalized_code and self.order_store.has_working_order(
+            code=normalized_code,
+            action=normalized_side,
+        ):
+            blockers.append("working order already exists for this symbol and side")
+        return {
+            "generated_at": _now_iso(),
+            "accepted": not blockers,
+            "status": "PREVIEW_OK" if not blockers else "PREVIEW_BLOCKED",
+            "side": normalized_side,
+            "code": normalized_code,
+            "qty": int(qty or 0),
+            "price_type": str(price_type or "limit"),
+            "limit_price": limit_price,
+            "strategy_ref": strategy_ref,
+            "idempotency_key": idempotency_key,
+            "blockers": blockers,
+            "submitted": False,
+        }
+
+    def submit_gateway_order(self, **_: Any) -> dict[str, Any]:
+        return {
+            "generated_at": _now_iso(),
+            "accepted": False,
+            "status": "NOT_IMPLEMENTED",
+            "reason": "Gateway live order submit is blocked until Phase 5 idempotency and reconciliation tests pass.",
+            "submitted": False,
+        }
+
+    def get_strategy_health(self) -> dict[str, Any]:
+        state = self.state_store.load()
+        engine_state = str(state.get("engine_state") or "STOPPED").upper()
+        mode = self._normalize_autotrade_mode(state.get("mode", "paper"))
+        buy_window_open, buy_gate_reason = self._buy_window_status()
+        candidate_snapshot = state.get("candidate_snapshot") if isinstance(state.get("candidate_snapshot"), dict) else {}
+        return {
+            "generated_at": _now_iso(),
+            "engine_state": engine_state,
+            "mode": mode,
+            "is_engine_active": engine_state in _ACTIVE_ENGINE_STATES,
+            "last_cycle_status": state.get("last_cycle_status"),
+            "last_cycle_error": state.get("last_cycle_error"),
+            "last_cycle_at": state.get("last_cycle_at"),
+            "candidate_snapshot": candidate_snapshot,
+            "buy_window_open": buy_window_open,
+            "buy_gate_reason": buy_gate_reason,
+            "context_brake_enabled": bool(state.get("context_brake_enabled", True)),
+            "context_feed_status": (state.get("last_live_watch_set") or {}).get("feed_status")
+            if isinstance(state.get("last_live_watch_set"), dict)
+            else None,
+            "readiness": {
+                "source": "strategy_state_only",
+                "live_ready_not_evaluated": True,
+            },
+            "controls": {
+                "start": {"requires_autotrade_readiness": True},
+                "stop": {"available": engine_state != "STOPPED"},
+            },
+        }
+
+    def get_strategy_config(self) -> dict[str, Any]:
+        state = self.state_store.load()
+        enabled = bool(state.get("context_brake_enabled", True))
+        engine_active = str(state.get("engine_state") or "STOPPED").upper() in _ACTIVE_ENGINE_STATES
+        real_mode = self._normalize_autotrade_mode(state.get("mode", "paper")) == "real"
+        disable_blocked = bool(engine_active and real_mode)
+        return {
+            "generated_at": _now_iso(),
+            "context_brake": {
+                "enabled": enabled,
+                "supported": True,
+                "updated_at": state.get("context_brake_updated_at"),
+                "updated_by": state.get("context_brake_updated_by"),
+                "disable_blocked": disable_blocked,
+                "reason": "CTX brake cannot be disabled while the real autotrade engine is active."
+                if disable_blocked
+                else None,
+            },
+        }
 
     def get_account_overview(self) -> dict[str, Any]:
         self._load_account_credentials()

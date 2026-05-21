@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from common.debug_utils import append_jsonl_debug
+from domains.execution.kiwoom_session_port import KiwoomSessionPort
 
 
 @dataclass
@@ -20,7 +21,7 @@ class AccountSnapshot:
 
 
 class AccountService:
-    def __init__(self, client: Any, account_no: str | None = None, password: str = "") -> None:
+    def __init__(self, client: KiwoomSessionPort | Any, account_no: str | None = None, password: str = "") -> None:
         self.client = client
         self.account_no = account_no
         self.password = password

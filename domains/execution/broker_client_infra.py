@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from domains.execution.kiwoom_session_port import KiwoomSessionPort
+
 
 @dataclass
 class OrderResult:
@@ -23,7 +25,7 @@ class BrokerClient:
         self,
         mode: str = "paper",
         *,
-        client: Any | None = None,
+        client: KiwoomSessionPort | Any | None = None,
         account_context_provider: Callable[..., dict[str, Any] | None] | None = None,
         default_hoga: str = "00",
     ) -> None:

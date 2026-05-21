@@ -5,7 +5,9 @@ Last updated: 2026-05-21
 ## Current Status
 
 - Status: not complete.
-- Current phase: Phase 0 complete, Phase 1 not yet implemented.
+- Current phase: Phase 1 in-process port implemented. A partial Phase 2 API
+  contract surface now exists in-process, but the external read-only gateway
+  process is not yet implemented.
 - Do not claim API restart is session-neutral until Phase 3 is implemented and
   verified.
 - Do not move live order routing until Phase 5 idempotency, timeout
@@ -81,10 +83,16 @@ Keep gateway facts separate from strategy facts.
     symbol, so stale quotes cannot look tradable.
 - `POST /api/gateway/orders/preview`
   - Runs gateway hard blockers without submitting.
+  - Current in-process implementation is only a basic shape/working-order
+    preview; it must not be treated as the Phase 4 hard-blocker preview until
+    the duplicate, pending exposure, sellable quantity, cash reservation, max
+    quantity/value, and stale snapshot tests are implemented.
 - `POST /api/gateway/orders`
   - Requires `confirm_live=true`, account, gateway session id, and idempotency
     key. Returns accepted/rejected, request id, broker order number when known,
     status, blockers, and raw Kiwoom return metadata.
+  - Current in-process implementation intentionally returns
+    `GATEWAY_ORDER_SUBMIT_NOT_IMPLEMENTED` until Phase 5 safety gates pass.
 - `GET /api/strategy/health`
   - Strategy-only facts: engine state, candidate snapshot, buy window, CTX
     brake, context feed, readiness controls.
@@ -107,6 +115,8 @@ Keep gateway facts separate from strategy facts.
 
 ### Phase 1: In-Process Gateway Port
 
+- Implementation status: implemented on 2026-05-21 via
+  `domains/execution/kiwoom_session_port.py`.
 - Define a narrow `KiwoomSessionPort` interface for status, login/connect,
   account snapshot, holdings, open orders, order history, quotes, submit, cancel,
   Chejan drain, and health.
@@ -115,17 +125,26 @@ Keep gateway facts separate from strategy facts.
   port without changing runtime behavior.
 - Preserve existing `/api/account/auth-status`, `/api/autotrade/state`, and
   `/api/autotrade/summary` payloads.
+- Runtime note: this phase does not make API restart session-neutral. The API
+  still creates an in-process `KiwoomClient`; the port only creates the seam
+  needed for Phase 2 and Phase 3.
 
 ### Phase 2: Read-Only External Gateway
 
+- Partial implementation status: the FastAPI contract surface exists
+  in-process for gateway status, cached account snapshot, explicit account
+  snapshot refresh, quote request, basic order preview, strategy health, and CTX
+  brake config. This does not yet preserve a Kiwoom session across API restart.
 - Promote the useful parts of `account_bundle_cli.py` into a persistent
   `kiwoom_session_gateway.py` process.
 - Start with read-only capabilities: status, explicit login/connect,
   account snapshot, holdings, open orders, order history, quote reads, and
   Chejan/event drain.
 - Keep order submission in the current path during this phase.
-- Add gateway status and account snapshot endpoints/UI without changing live
-  order behavior.
+- Keep the in-process gateway status/account snapshot API contracts compatible
+  while replacing their backing reads with the external gateway.
+- Add or extend any missing UI surface for gateway status/snapshots without
+  changing live order behavior.
 
 ### Phase 3: Move Reads To Gateway
 

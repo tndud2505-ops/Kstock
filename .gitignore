@@ -31,6 +31,7 @@ cache/
 tmp/
 output/
 .playwright-cli/
+.codex-screenshots/
 KIWOMWEB/node_modules/
 
 # Sensitive / credentials

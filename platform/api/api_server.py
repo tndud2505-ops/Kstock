@@ -73,6 +73,7 @@ from shared.analysis.price_features import compute_feature_bundle, compute_ma_st
 from shared.models import ComparisonRule, FilterCriteria, MainRowData
 from storage.snapshot_store import DEFAULT_SNAPSHOT_PATH, load_snapshot_json
 from domains.watchlist.watchlist_store_infra import WatchlistStore
+from domains.execution.kiwoom_session_port import InProcessKiwoomSessionAdapter
 from kiwoom_client import KiwoomClient
 
 # ── 상수 ────────────────────────────────────────────────────────────────
@@ -175,7 +176,7 @@ _main_thread_kiwoom_proxy = None
 
 
 class _MainThreadKiwoomProxy:
-    def __init__(self, client: KiwoomClient, loop: asyncio.AbstractEventLoop, timeout_sec: float = 90.0) -> None:
+    def __init__(self, client: Any, loop: asyncio.AbstractEventLoop, timeout_sec: float = 90.0) -> None:
         self._client = client
         self._loop = loop
         self._timeout_sec = timeout_sec
@@ -297,7 +298,8 @@ async def _prime_web_shell_service_on_startup() -> None:
     global _web_shell_service, _web_shell_service_error, _main_thread_kiwoom_proxy
     try:
         loop = asyncio.get_running_loop()
-        _main_thread_kiwoom_proxy = _MainThreadKiwoomProxy(KiwoomClient(), loop)
+        session_port = InProcessKiwoomSessionAdapter(KiwoomClient())
+        _main_thread_kiwoom_proxy = _MainThreadKiwoomProxy(session_port, loop)
         _web_shell_service = _load_web_shell_service()(watchlist_store=_watchlist_store, client=_main_thread_kiwoom_proxy)
         _web_shell_service.attach_runtime_loop()
         _web_shell_service_error = None
@@ -1182,6 +1184,25 @@ class _AutotradeCancelLiveOrdersBody(BaseModel):
     side: str | None = None
 
 
+class _GatewayQuotesBody(BaseModel):
+    codes: list[str]
+    mode: str = "cache"
+    require_live: bool = False
+
+
+class _GatewayOrderBody(BaseModel):
+    side: str
+    code: str
+    qty: int
+    price_type: str = "limit"
+    limit_price: float | None = None
+    strategy_ref: str = ""
+    idempotency_key: str = ""
+    confirm_live: bool = False
+    account_no: str | None = None
+    gateway_session_id: str | None = None
+
+
 @app.get("/api/watchlist/{user_id}", summary="관심종목 목록 조회")
 def get_watchlist(user_id: str):
     items = _watchlist_store.get_watchlist(user_id)
@@ -1374,6 +1395,58 @@ def account_auth_status():
     return _ok(_get_web_shell_service().get_account_auth_status())
 
 
+@app.get("/api/gateway/status", summary="Kiwoom session gateway status")
+def gateway_status():
+    return _ok(_get_web_shell_service().get_gateway_status())
+
+
+@app.get("/api/gateway/account-snapshot", summary="Kiwoom gateway cached account snapshot")
+def gateway_account_snapshot():
+    return _ok(_get_web_shell_service().get_gateway_account_snapshot())
+
+
+@app.post("/api/gateway/account-snapshot/refresh", summary="Refresh Kiwoom gateway account snapshot")
+def gateway_account_snapshot_refresh():
+    return _ok(_get_web_shell_service().refresh_gateway_account_snapshot())
+
+
+@app.post("/api/gateway/quotes", summary="Kiwoom gateway quote request")
+def gateway_quotes(body: _GatewayQuotesBody):
+    return _ok(
+        _get_web_shell_service().get_gateway_quotes(
+            codes=body.codes,
+            mode=body.mode,
+            require_live=body.require_live,
+        )
+    )
+
+
+@app.post("/api/gateway/orders/preview", summary="Kiwoom gateway order preview")
+def gateway_order_preview(body: _GatewayOrderBody):
+    return _ok(
+        _get_web_shell_service().preview_gateway_order(
+            side=body.side,
+            code=body.code,
+            qty=body.qty,
+            price_type=body.price_type,
+            limit_price=body.limit_price,
+            idempotency_key=body.idempotency_key,
+            strategy_ref=body.strategy_ref,
+        )
+    )
+
+
+@app.post("/api/gateway/orders", summary="Kiwoom gateway live order submit")
+def gateway_order_submit(body: _GatewayOrderBody):
+    body_payload = body.model_dump() if hasattr(body, "model_dump") else body.dict()
+    payload = _get_web_shell_service().submit_gateway_order(**body_payload)
+    raise _err(
+        409,
+        "GATEWAY_ORDER_SUBMIT_NOT_IMPLEMENTED",
+        str(payload.get("reason") or "Gateway order submit is not implemented."),
+    )
+
+
 @app.get("/api/account/overview", summary="실계좌 요약")
 def account_overview():
     return _ok(_get_web_shell_service().get_account_overview())
@@ -1408,6 +1481,16 @@ def account_prepare():
 @app.get("/api/autotrade/status", summary="자동매매 상태 요약")
 def autotrade_state():
     return _ok(_get_web_shell_service().get_autotrade_state())
+
+
+@app.get("/api/strategy/health", summary="Strategy engine health")
+def strategy_health():
+    return _ok(_get_web_shell_service().get_strategy_health())
+
+
+@app.get("/api/strategy/config", summary="Strategy runtime config")
+def strategy_config():
+    return _ok(_get_web_shell_service().get_strategy_config())
 
 
 @app.post("/api/autotrade/mode", summary="자동매매 모드 설정")
@@ -1454,6 +1537,21 @@ def autotrade_context_brake(body: _AutotradeContextBrakeBody):
         raise _err(409, "AUTOTRADE_CONTEXT_BRAKE_CONFIRMATION_REQUIRED", str(exc))
     except RuntimeError as exc:
         raise _err(409, "AUTOTRADE_CONTEXT_BRAKE_CHANGE_BLOCKED", str(exc))
+    return _ok(payload)
+
+
+@app.patch("/api/strategy/config/context-brake", summary="Strategy CTX defensive brake toggle")
+def strategy_context_brake(body: _AutotradeContextBrakeBody):
+    try:
+        payload = _get_web_shell_service().set_context_brake_enabled(
+            enabled=body.enabled,
+            confirm_disable=body.confirm_disable,
+            source=body.source,
+        )
+    except PermissionError as exc:
+        raise _err(409, "STRATEGY_CONTEXT_BRAKE_CONFIRMATION_REQUIRED", str(exc))
+    except RuntimeError as exc:
+        raise _err(409, "STRATEGY_CONTEXT_BRAKE_CHANGE_BLOCKED", str(exc))
     return _ok(payload)
 
 

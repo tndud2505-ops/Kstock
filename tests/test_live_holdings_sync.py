@@ -1368,8 +1368,10 @@ class LiveHoldingsSyncTests(unittest.TestCase):
                 "credential_source": "runtime",
                 "include_snapshot": True,
                 "include_holdings": True,
+                "include_open_orders": True,
                 "snapshot": None,
                 "holdings": [{"code": "004150", "qty": 49}],
+                "open_orders": [{"code": "004150", "order_no": "777"}],
                 "errors": {"snapshot": "Account overview returned empty financial fields."},
             },
         )
@@ -1379,8 +1381,14 @@ class LiveHoldingsSyncTests(unittest.TestCase):
         self.assertEqual(payload["account_pipeline"]["cash_query"]["status"], "empty")
         self.assertEqual(payload["account_pipeline"]["holdings_query"]["status"], "ok")
         self.assertEqual(payload["account_pipeline"]["holdings_query"]["count"], 1)
+        self.assertEqual(payload["holdings"][0]["code"], "004150")
+        self.assertEqual(payload["holdings_count"], 1)
+        self.assertEqual(payload["open_orders"][0]["order_no"], "777")
+        self.assertEqual(payload["open_orders_count"], 1)
         self.assertIn("보유종목 조회는 성공", payload["next_step"])
         self.assertEqual(patches[-1]["account_snapshot"]["account_pipeline"]["cash_query"]["status"], "empty")
+        self.assertEqual(patches[-1]["account_snapshot"]["holdings_count"], 1)
+        self.assertEqual(patches[-1]["account_snapshot"]["open_orders_count"], 1)
 
 
 if __name__ == "__main__":

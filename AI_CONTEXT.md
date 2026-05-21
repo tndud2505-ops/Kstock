@@ -29,9 +29,12 @@ breadth are still future work unless code proves otherwise.
 
 The current architecture target is to split the long-lived Kiwoom OpenAPI
 session from restartable strategy/API code. `docs/process/KIWOM_SESSION_GATEWAY_PLAN.md`
-is the durable plan: first add an in-process `KiwoomSessionPort`, then promote a
-read-only external gateway, move reads, add order preview, and only then move
-live orders behind idempotency and reconciliation.
+is the durable plan. Phase 1 added an in-process `KiwoomSessionPort`, and the
+API now has in-process gateway/strategy contract endpoints for status, cached
+snapshot, quote request, and basic order preview. The external long-lived
+gateway is still not implemented; next phases promote that read-only gateway,
+move reads, add durable order-preview blockers, and only then move live orders behind
+idempotency and reconciliation.
 
 ## Current AI Operating Model
 
