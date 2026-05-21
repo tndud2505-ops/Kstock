@@ -40,6 +40,11 @@ export type AutoTradeCycleSummary = {
   snapshot_age_minutes?: number | null;
   snapshot_refresh_due?: boolean;
   tracked_codes?: number;
+  context_feed_status?: "LIVE" | "LIMITED" | "STALE" | "OFF" | string;
+  context_feed_reason?: string | null;
+  context_brake_enabled?: boolean;
+  context_watch_count?: number;
+  context_live_count?: number;
   price_source_counts?: Record<string, number>;
   price_errors?: AutoTradePriceError[];
   buy_actions?: AutoTradeAction[];
@@ -52,12 +57,35 @@ export type AutoTradeCycleSummary = {
   live_sync_error?: string | null;
 };
 
+export type AutoTradeLiveWatchSet = {
+  generated_at?: string | null;
+  codes?: string[];
+  count?: number;
+  limit?: number;
+  mode?: "LIVE" | "LIMITED" | "STALE" | "OFF" | string;
+  feed_status?: "LIVE" | "LIMITED" | "STALE" | "OFF" | string;
+  feed_reason?: string | null;
+  live_count?: number;
+  covered_count?: number;
+  categories?: Record<string, string>;
+  source?: string;
+};
+
 export type AutoTradeReadiness = {
   requested_mode: "paper" | "real";
   live_ready: boolean;
   live_blockers: string[];
   can_start: boolean;
   account?: Record<string, unknown>;
+};
+
+export type AutoTradeScanRefreshProgress = {
+  done?: number | null;
+  total?: number | null;
+  pass?: number | null;
+  cached?: number | null;
+  missing?: number | null;
+  updated_at?: string | null;
 };
 
 export type AutoTradeState = {
@@ -74,6 +102,11 @@ export type AutoTradeState = {
   last_actions?: AutoTradeAction[];
   last_price_sources?: Record<string, number>;
   last_price_errors?: AutoTradePriceError[];
+  live_watch_set?: AutoTradeLiveWatchSet | null;
+  context_feed_status?: "LIVE" | "LIMITED" | "STALE" | "OFF" | string;
+  context_feed_reason?: string | null;
+  context_watch_count?: number;
+  context_live_count?: number;
   pending_orders_count?: number;
   working_live_orders_count?: number;
   stop_warning?: string | null;
@@ -97,6 +130,9 @@ export type AutoTradeState = {
   buy_gate_reason?: string | null;
   market_phase?: string | null;
   pause_reason?: string | null;
+  context_brake_enabled?: boolean;
+  context_brake_updated_at?: string | null;
+  context_brake_updated_by?: string | null;
   snapshot_built_at?: string | null;
   snapshot_scanned_at?: string | null;
   snapshot_age_minutes?: number | null;
@@ -110,6 +146,7 @@ export type AutoTradeState = {
   last_start_scan_refresh_error?: string | null;
   last_start_scan_refresh_command?: string | null;
   last_start_scan_refresh_result?: Record<string, unknown> | null;
+  last_start_scan_refresh_progress?: AutoTradeScanRefreshProgress | null;
   start_scan_refresh_cooldown_until?: string | null;
   candidate_count?: number;
   max_new_buys_per_cycle?: number;
@@ -170,6 +207,14 @@ export type AutoTradeCandidate = {
   box_lower?: number | null;
   pullback20?: number | null;
   rebound20?: number | null;
+  group_leader_weakness_score?: number | null;
+  group_breadth_weakness_score?: number | null;
+  market_risk_off_score?: number | null;
+  context_weakening_score?: number | null;
+  effective_context_weakening_score?: number | null;
+  context_brake_enabled?: boolean;
+  preclose_entry_score?: number | null;
+  preclose_entry_ready?: boolean;
   warning_text?: string;
   block_reason?: string | null;
   snapshot_price?: number | null;
@@ -186,6 +231,9 @@ export type AutoTradeCandidate = {
   preflight_ready?: boolean;
   preflight_blockers?: string[];
   price_source?: string | null;
+  context_watch_category?: string | null;
+  context_feed_status?: "LIVE" | "LIMITED" | "STALE" | "OFF" | string;
+  context_feed_reason?: string | null;
 };
 
 export type PositionRow = {
@@ -246,5 +294,23 @@ export type AutoTradeSummary = {
 export type AutoTradeControlResult = {
   ok?: boolean;
   message?: string;
+  state?: AutoTradeState;
+};
+
+export type AutoTradeScanRefreshResult = {
+  ok?: boolean;
+  message?: string;
+  scan_refresh?: {
+    ok?: boolean;
+    refreshed?: boolean;
+    reason?: string | null;
+    error?: string | null;
+    scan_blocker?: string | null;
+    snapshot_scanned_at?: string | null;
+    snapshot_age_minutes?: number | null;
+    duration_sec?: number | null;
+    last_status?: string | null;
+    last_attempt_age_minutes?: number | null;
+  };
   state?: AutoTradeState;
 };

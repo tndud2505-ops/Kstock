@@ -88,6 +88,12 @@ class AutoTradeCandidateView:
     box_lower: float | None = None
     pullback20: float | None = None
     rebound20: float | None = None
+    group_leader_weakness_score: float | None = None
+    group_breadth_weakness_score: float | None = None
+    market_risk_off_score: float | None = None
+    context_weakening_score: float | None = None
+    preclose_entry_score: float | None = None
+    preclose_entry_ready: bool = False
     block_reason: str | None = None
     snapshot_price: float | None = None
     current_price: float | None = None

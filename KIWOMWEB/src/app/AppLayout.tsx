@@ -1,6 +1,6 @@
 import type { PropsWithChildren } from "react";
 import { useEffect } from "react";
-import { Outlet } from "react-router-dom";
+import { Outlet, useLocation } from "react-router-dom";
 import { SideNav } from "../components/layout/SideNav";
 import { TopStatusBar } from "../components/layout/TopStatusBar";
 import { useAppStatusStore } from "../stores/appStatusStore";
@@ -9,6 +9,8 @@ import { useSelectedStockStore } from "../stores/selectedStockStore";
 export function AppLayout({ children }: PropsWithChildren) {
   const { backendReachable, backendState } = useAppStatusStore();
   const { clearSelectedStock } = useSelectedStockStore();
+  const location = useLocation();
+  const hideTopStatus = location.pathname.startsWith("/autotrade");
 
   useEffect(() => {
     if (backendState === "unreachable") {
@@ -20,7 +22,7 @@ export function AppLayout({ children }: PropsWithChildren) {
     <div className="workbench-shell app-shell-console">
       <SideNav />
       <div className="workspace-shell workspace-shell-console">
-        <div className="top-status-shell">
+        <div className={`top-status-shell${hideTopStatus ? " is-hidden" : ""}`}>
           <TopStatusBar />
         </div>
         <main className="workspace-content workspace-content-console">

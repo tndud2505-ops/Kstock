@@ -3,9 +3,21 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "platform"))
 
 from api import web_shell_service
+
+
+class _MemoryStateStore:
+    def __init__(self, payload: dict) -> None:
+        self.payload = dict(payload)
+
+    def load(self) -> dict:
+        return dict(self.payload)
+
+    def save(self, payload: dict) -> None:
+        self.payload = dict(payload)
 
 
 class AutotradeStartScanRefreshTests(unittest.TestCase):
@@ -42,6 +54,151 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         self.assertIn("--limit", command)
         self.assertIn("10000", command)
         self.assertIn("--publish-partial", command)
+
+    def test_runtime_cycle_refreshes_stale_real_buy_scan_when_window_is_open(self) -> None:
+        service = object.__new__(web_shell_service.WebShellService)
+        service.client = type("Client", (), {"is_connected": lambda self: True})()
+        service.execution_service = type("Execution", (), {"_is_preclose_window": lambda self, now: False})()
+        stale_scan = (web_shell_service._now_kst() - web_shell_service.timedelta(minutes=181)).isoformat(timespec="seconds")
+        calls = []
+
+        def refresh(**kwargs) -> dict:
+            calls.append(kwargs)
+            return {
+                "ok": True,
+                "refreshed": True,
+                "reason": "start_scan_refresh_done",
+                "snapshot_scanned_at": web_shell_service._now_iso(),
+            }
+
+        service._refresh_scan_before_real_start_if_needed = refresh
+
+        result = web_shell_service.WebShellService._refresh_scan_during_real_cycle_if_needed(
+            service,
+            candidate_snapshot={"scanned_at": stale_scan},
+            mode="real",
+            buy_window_open=True,
+        )
+
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["attempted"])
+        self.assertTrue(result["refreshed"])
+        self.assertEqual(result["trigger"], "runtime_buy_scan_stale")
+        self.assertEqual(calls, [{"max_age_minutes": None}])
+
+    def test_runtime_cycle_refreshes_preclose_scan_when_older_than_preclose_limit(self) -> None:
+        service = object.__new__(web_shell_service.WebShellService)
+        service.client = type("Client", (), {"is_connected": lambda self: True})()
+        service.execution_service = type("Execution", (), {"_is_preclose_window": lambda self, now: True})()
+        older_preclose_scan = (web_shell_service._now_kst() - web_shell_service.timedelta(minutes=61)).isoformat(timespec="seconds")
+        calls = []
+
+        def refresh(**kwargs) -> dict:
+            calls.append(kwargs)
+            return {
+                "ok": True,
+                "refreshed": True,
+                "reason": "start_scan_refresh_done",
+                "snapshot_scanned_at": web_shell_service._now_iso(),
+            }
+
+        service._refresh_scan_before_real_start_if_needed = refresh
+
+        result = web_shell_service.WebShellService._refresh_scan_during_real_cycle_if_needed(
+            service,
+            candidate_snapshot={"scanned_at": older_preclose_scan},
+            mode="real",
+            buy_window_open=True,
+        )
+
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["attempted"])
+        self.assertTrue(result["refreshed"])
+        self.assertEqual(result["trigger"], "runtime_preclose_scan_due")
+        self.assertEqual(result["preclose_refresh_max_age_minutes"], 60.0)
+        self.assertEqual(calls, [{"max_age_minutes": 60.0}])
+
+    def test_runtime_cycle_does_not_refresh_stale_scan_when_buy_window_is_closed(self) -> None:
+        service = object.__new__(web_shell_service.WebShellService)
+        service.client = type("Client", (), {"is_connected": lambda self: True})()
+        service.execution_service = type("Execution", (), {"_is_preclose_window": lambda self, now: False})()
+        stale_scan = (web_shell_service._now_kst() - web_shell_service.timedelta(minutes=181)).isoformat(timespec="seconds")
+        service._refresh_scan_before_real_start_if_needed = lambda: self.fail("refresh should not run")
+
+        result = web_shell_service.WebShellService._refresh_scan_during_real_cycle_if_needed(
+            service,
+            candidate_snapshot={"scanned_at": stale_scan},
+            mode="real",
+            buy_window_open=False,
+        )
+
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["attempted"])
+        self.assertEqual(result["reason"], "buy_window_closed")
+
+    def test_stopped_state_without_stop_timestamp_does_not_cancel_active_cycle(self) -> None:
+        service = object.__new__(web_shell_service.WebShellService)
+        service.state_store = _MemoryStateStore(
+            {
+                "engine_state": "STOPPED",
+                "stop_requested_at": None,
+            }
+        )
+        cycle_started_at = web_shell_service._now_iso()
+
+        self.assertFalse(
+            web_shell_service.WebShellService._stop_requested_since(
+                service,
+                cycle_started_at,
+            )
+        )
+
+    def test_stop_timestamp_after_cycle_start_cancels_active_cycle(self) -> None:
+        service = object.__new__(web_shell_service.WebShellService)
+        cycle_started_at = web_shell_service._now_iso()
+        service.state_store = _MemoryStateStore(
+            {
+                "engine_state": "STOPPED",
+                "stop_requested_at": web_shell_service._now_iso(),
+            }
+        )
+
+        self.assertTrue(
+            web_shell_service.WebShellService._stop_requested_since(
+                service,
+                cycle_started_at,
+            )
+        )
+
+    def test_stop_autotrade_records_source_and_reason(self) -> None:
+        class _Execution:
+            def __init__(self) -> None:
+                self.stopped = False
+
+            def stop(self) -> None:
+                self.stopped = True
+
+        class _Orders:
+            def list_pending(self, limit: int) -> list[dict]:
+                return []
+
+        service = object.__new__(web_shell_service.WebShellService)
+        service.state_store = _MemoryStateStore({"engine_state": "RUNNING", "mode": "real"})
+        service.execution_service = _Execution()
+        service.order_store = _Orders()
+        service.get_autotrade_state = lambda: service.state_store.load()
+
+        result = web_shell_service.WebShellService.stop_autotrade(
+            service,
+            source="discord_autotrade_ops",
+            reason="discord_stop_command",
+        )
+
+        self.assertTrue(service.execution_service.stopped)
+        self.assertEqual(result["engine_state"], "STOPPING")
+        self.assertEqual(result["stop_requested_source"], "discord_autotrade_ops")
+        self.assertEqual(result["stop_requested_reason"], "discord_stop_command")
+        self.assertIsNotNone(result["stop_requested_at"])
 
 
 if __name__ == "__main__":

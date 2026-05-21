@@ -13,6 +13,15 @@ def _now_iso() -> str:
     return datetime.now(_KST).isoformat(timespec="seconds")
 
 
+def _to_float(value: Any) -> float | None:
+    if value is None or value == "":
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
 class OrderStore:
     def __init__(self, path: str | Path = "cache/orders.json") -> None:
         self._path = Path(path)
@@ -125,6 +134,37 @@ class OrderStore:
         rows = self.list_recent(limit)
         return [row for row in rows if self._working(row)]
 
+    def mark_cancel_requested(
+        self,
+        *,
+        order_no: str = "",
+        code: str = "",
+        action: str = "",
+        cancel_order_id: str = "",
+        reason: str = "",
+        metadata: dict[str, Any] | None = None,
+    ) -> bool:
+        db = self._load()
+        rows = db.setdefault("orders", [])
+        index = self._find_matching_index(rows, order_no=order_no, code=code, action=action)
+        if index is None:
+            return False
+        row = dict(rows[index])
+        row.update(
+            {
+                "updated_at": _now_iso(),
+                "cancel_requested": True,
+                "cancel_requested_at": _now_iso(),
+                "cancel_order_id": str(cancel_order_id or ""),
+                "cancel_reason": str(reason or ""),
+            }
+        )
+        if metadata is not None:
+            row["cancel_metadata"] = metadata
+        rows[index] = row
+        self._save(db)
+        return True
+
     def has_working_order(self, *, code: str, action: str, limit: int = 1000) -> bool:
         normalized_code = self._normalize_code(code)
         normalized_action = self._normalize_action(action)
@@ -197,6 +237,14 @@ class OrderStore:
             row["sync_metadata"] = payload.get("metadata")
         if row["status"] == "FILLED":
             row["filled_at"] = row.get("filled_at") or _now_iso()
+        if self._normalize_action(row.get("action")) == "SELL":
+            cost_basis = _to_float(row.get("cost_basis_price"))
+            if cost_basis is None:
+                cost_basis = _to_float(row.get("position_avg_price"))
+            fill_price = _to_float(row.get("fill_price"))
+            filled_qty = int(abs(float(row.get("filled_qty") or 0)))
+            if cost_basis is not None and fill_price is not None and filled_qty > 0:
+                row["realized_pnl"] = round((fill_price - cost_basis) * filled_qty, 4)
 
         if index is None:
             rows.append(row)

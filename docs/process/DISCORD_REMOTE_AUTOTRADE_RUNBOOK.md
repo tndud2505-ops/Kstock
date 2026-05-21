@@ -21,7 +21,7 @@ When the Discord user sends ordinary language, map it like this:
 - "safe start", "start autotrade" -> `safe-start`
 - "stop", "stop engine" -> `stop`
 - "audit", "why bought?", "why no trades?", "summarize logs" -> `audit`
-- "restart server", "open server again" -> `restart-server`
+- "restart server", "open server again" -> `restart-server` (blocked by default when a live Kiwoom session, real-mode engine, live orders, or live positions may exist)
 - "doctor", "workstation check" -> `doctor`
 - "remote ready", "discord bridge check" -> `discord_remote_ready_check.ps1`
 - "full remote check" -> `doctor` then `discord_remote_ready_check.ps1`
@@ -41,7 +41,7 @@ Supported commands:
 - `safe-start`: Run `conditional_real_autotrade_start.ps1`; it starts real trading only when readiness and time gates pass.
 - `stop`: Stop the autotrade engine. This does not cancel already submitted live broker orders.
 - `audit`: Summarize order storage and return the key debug log paths used to explain buys, sells, and skipped buys.
-- `restart-server`: Restart the local API server process, then re-check health and readiness. In fallback cases it may invoke the elevated bootstrap, which can also trigger account preparation and the auto-prepare loop.
+- `restart-server`: Restart the local API server process only when the session guard says it is safe. It is blocked by default when a live Kiwoom session, real-mode engine, live orders, live positions, or unverifiable live session state may exist. Forced restarts are workstation-only emergency actions because they can break the one-login-per-day Kiwoom session.
 - `doctor`: Collect server, account, scheduler, automation, and audit state in one command. This is a workstation-side diagnostic and does not validate the Discord bridge itself.
 
 For Discord bridge verification:
@@ -84,12 +84,14 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\discord_autotrad
 - If `financial_snapshot_ready=false`, do not start trading. Run `prepare` or `status` again after the TTL window.
 - `prepare` is not a read-only check. It can clear pause/breaker markers and restart the auto-prepare path, so do not use it casually during an intentional trading pause.
 - If `safe-start` is blocked, do not retry in a tight loop. Report the blocker and wait for the next meaningful market checkpoint.
+- If `restart-server` is blocked by the session guard, do not bypass it from Discord. Use `status`, `doctor`, and `audit`; only a local operator should force a restart after accepting that the Kiwoom session may need a fresh login.
 - If Kiwoom shows over-request warnings, use `stop`, then `audit`, and avoid repeated account/chart refreshes.
 
 ## Audit Locations
 
 - `tmp\discord_autotrade_ops_YYYY-MM-DD.log`: Discord/Codex command execution log.
 - `cache\debug\discord_ops.jsonl`: structured Discord/Codex command events.
+- `cache\debug\session_guard.jsonl`: API restart allow/block decisions used to preserve the logged-in Kiwoom session.
 - `tmp\conditional_real_autotrade_start_YYYY-MM-DD.log`: 09:15 safe-start result.
 - `tmp\pre_market_readiness_YYYY-MM-DD.log`: 08:55 readiness result.
 - `cache\debug\autotrade_loop.jsonl`: engine loop events.

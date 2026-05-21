@@ -104,6 +104,11 @@ class MainRowData:
     days_since_price_cross_below_ma20: int | None = None
     recent_large_drop_pct_20d: float | None = None
     recent_large_drop_pct_60d: float | None = None
+    group_leader_weakness_score: float = 0.0
+    group_breadth_weakness_score: float = 0.0
+    market_risk_off_score: float = 0.0
+    context_weakening_score: float = 0.0
+    group_peer_count: int = 0
 
 
 @dataclass

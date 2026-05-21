@@ -97,6 +97,10 @@ def _execute_request(client: KiwoomClient, request: dict[str, Any]) -> dict[str,
         "account_window_automation": None,
         "account_window_automation_enabled": enable_auto,
         "account_window_automation_requested": enable_auto_requested,
+        "include_snapshot": bool(include_snapshot),
+        "include_holdings": bool(include_holdings),
+        "include_open_orders": bool(include_open_orders),
+        "include_order_history": bool(include_order_history),
     }
 
     try:
@@ -166,6 +170,8 @@ def _execute_request(client: KiwoomClient, request: dict[str, Any]) -> dict[str,
             try:
                 snapshot = account_service.get_snapshot()
                 result["snapshot"] = _snapshot_to_dict(snapshot)
+                if result["snapshot"] is None and getattr(account_service, "last_snapshot_error", None):
+                    result["errors"]["snapshot"] = str(getattr(account_service, "last_snapshot_error"))
             except Exception as exc:
                 result["errors"]["snapshot"] = str(exc)
 

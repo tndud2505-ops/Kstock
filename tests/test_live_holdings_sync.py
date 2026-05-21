@@ -60,6 +60,38 @@ class _PrimedDisconnectedPrimaryClient:
         raise AssertionError("primary login should stay deferred until a live helper session exists")
 
 
+class _OverviewPasswordFallbackClient:
+    def __init__(self) -> None:
+        self.passwords: list[str] = []
+
+    def get_account_numbers(self) -> list[str]:
+        return ["0000009999"]
+
+    def get_account_overview(self, *, account_no: str, password: str = "") -> dict:
+        self.passwords.append(password)
+        if password == "":
+            return {
+                "deposit": 1000.0,
+                "orderable_cash": 900.0,
+                "withdrawable_cash": 800.0,
+                "d2_estimated_cash": 700.0,
+                "total_eval_amount": 300.0,
+                "total_buy_amount": 250.0,
+                "total_pnl_amount": 50.0,
+                "total_return_pct": 20.0,
+            }
+        return {
+            "deposit": None,
+            "orderable_cash": None,
+            "withdrawable_cash": None,
+            "d2_estimated_cash": None,
+            "total_eval_amount": None,
+            "total_buy_amount": None,
+            "total_pnl_amount": None,
+            "total_return_pct": None,
+        }
+
+
 class _HoldingOnlyAccountService:
     holdings: list[dict] = []
 
@@ -77,6 +109,19 @@ class _HoldingOnlyAccountService:
 
 
 class LiveHoldingsSyncTests(unittest.TestCase):
+    def test_account_snapshot_falls_back_to_account_window_auto_password(self) -> None:
+        client = _OverviewPasswordFallbackClient()
+        service = AccountService(client, account_no="9999", password="1234")
+
+        snapshot = service.get_snapshot()
+
+        self.assertIsNotNone(snapshot)
+        assert snapshot is not None
+        self.assertEqual(snapshot.account_no, "0000009999")
+        self.assertEqual(snapshot.orderable_cash, 900.0)
+        self.assertEqual(client.passwords, ["1234", ""])
+        self.assertIsNone(service.last_snapshot_error)
+
     def test_live_holdings_sync_restores_trade_plan_from_candidate_snapshot(self) -> None:
         original_account_service = _WEB_SHELL_SERVICE_MODULE.AccountService
 
@@ -402,6 +447,38 @@ class LiveHoldingsSyncTests(unittest.TestCase):
         self.assertTrue(payload["account_window_auto_open_suppressed"])
         self.assertFalse(payload["prepare_completed"])
 
+    def test_prepare_requests_login_when_disconnected(self) -> None:
+        service = object.__new__(WebShellService)
+        connect_calls: list[tuple[bool, bool]] = []
+
+        service._load_account_credentials = lambda: ("9999", "1234", "runtime")
+        service._invalidate_account_auth_cache = lambda: None
+        service.get_account_auth_status = lambda: {
+            "connected": False,
+            "auth_status": "disconnected",
+            "server_mode": "unknown",
+        }
+        service._cached_runtime_account_context = lambda: {}
+        service._has_live_connected_account_context = lambda payload: False
+        service.connect_account_api = lambda open_account_window=False, request_login_if_manual=True: (
+            connect_calls.append((open_account_window, request_login_if_manual))
+            or {
+                "connected": False,
+                "server_mode": "unknown",
+                "auth_status": "disconnected",
+                "financial_snapshot_ready": False,
+                "next_step": "Complete the Kiwoom login window and run prepare again.",
+            }
+        )
+        service._is_simulation_account_payload = lambda payload: False
+        service._needs_account_window = lambda payload: False
+
+        payload = WebShellService.prepare_account_session(service)
+
+        self.assertEqual(connect_calls, [(False, True)])
+        self.assertEqual(payload["prepare_steps"], ["connect"])
+        self.assertFalse(payload["prepare_completed"])
+
     def test_account_session_reset_stops_helper_and_clears_account_cache(self) -> None:
         service = object.__new__(WebShellService)
         stopped: list[bool] = []
@@ -674,6 +751,7 @@ class LiveHoldingsSyncTests(unittest.TestCase):
     def test_primary_login_defers_when_helper_session_is_not_connected(self) -> None:
         service = object.__new__(WebShellService)
         service.client = _PrimedDisconnectedPrimaryClient()
+        service._openapi_login_automation_enabled = lambda: False
         service._get_account_bundle_status = lambda: {"connected": False}
 
         payload = WebShellService._ensure_primary_client_login(service)
@@ -681,6 +759,369 @@ class LiveHoldingsSyncTests(unittest.TestCase):
         self.assertFalse(payload["attempted"])
         self.assertFalse(payload["connected"])
         self.assertTrue(payload["deferred"])
+
+    def test_account_auth_status_restores_primary_from_cached_ready_context(self) -> None:
+        service = object.__new__(WebShellService)
+
+        service._consume_account_refresh_result = lambda: None
+        service._account_auth_cache_payload = None
+        service._account_auth_cache_expires_at = 0.0
+        service._account_refresh_active = lambda: False
+        service._live_sync_lock = type("LockStub", (), {"locked": lambda _self: False})()
+        service._last_account_error = None
+        service._cached_account_payload = lambda: {
+            "backend": "real",
+            "connected": True,
+            "server_mode": "real",
+            "account_hint": "7602",
+            "resolved_account_no": "0000000000",
+            "password_configured": True,
+            "credential_source": "runtime",
+            "runtime_credentials_active": True,
+            "auth_status": "ready",
+            "financial_snapshot_ready": True,
+            "account_no": "0000000000",
+            "deposit": 3884407.0,
+            "orderable_cash": 3884407.0,
+            "withdrawable_cash": 3884407.0,
+            "d2_estimated_cash": 0.0,
+            "total_eval_amount": 1140465.0,
+            "total_buy_amount": 1116610.0,
+            "total_pnl_amount": 21288.0,
+            "total_return_pct": 191.0,
+        }
+        service._cached_runtime_account_context = lambda: {
+            "connected": True,
+            "server_mode": "real",
+            "auth_status": "ready",
+            "password_configured": True,
+            "resolved_account_no": "0000000000",
+            "financial_snapshot_ready": True,
+        }
+        overview_calls = iter(
+            [
+                {
+                    "backend": "real",
+                    "connected": False,
+                    "server_mode": "unknown",
+                    "account_hint": "7602",
+                    "resolved_account_no": None,
+                    "password_configured": True,
+                    "credential_source": "runtime",
+                    "runtime_credentials_active": True,
+                    "auth_status": "disconnected",
+                    "financial_snapshot_ready": False,
+                },
+                {
+                    "backend": "real",
+                    "connected": True,
+                    "server_mode": "real",
+                    "account_hint": "7602",
+                    "resolved_account_no": "0000000000",
+                    "password_configured": True,
+                    "credential_source": "runtime",
+                    "runtime_credentials_active": True,
+                    "auth_status": "connected",
+                    "financial_snapshot_ready": False,
+                },
+            ]
+        )
+        service._build_account_overview_payload = lambda **kwargs: dict(next(overview_calls))
+        service._has_live_connected_account_context = WebShellService._has_live_connected_account_context.__get__(service, WebShellService)
+        service._ensure_primary_client_login = lambda timeout_sec=90.0: {
+            "attempted": True,
+            "connected": True,
+        }
+        service._merge_current_auth_with_snapshot = WebShellService._merge_current_auth_with_snapshot.__get__(service, WebShellService)
+
+        payload = WebShellService.get_account_auth_status(service)
+
+        self.assertTrue(payload["connected"])
+        self.assertEqual(payload["auth_status"], "ready")
+        self.assertTrue(payload["financial_snapshot_ready"])
+        self.assertTrue(payload["primary_connected"])
+
+    def test_account_auth_status_keeps_ready_snapshot_when_primary_probe_disconnects(self) -> None:
+        service = object.__new__(WebShellService)
+        service._account_snapshot_matches_auth = WebShellService._account_snapshot_matches_auth.__get__(service, WebShellService)
+
+        live_auth = {
+            "backend": "real",
+            "connected": False,
+            "server_mode": "unknown",
+            "account_hint": "7602",
+            "resolved_account_no": None,
+            "password_configured": True,
+            "credential_source": "runtime",
+            "runtime_credentials_active": True,
+            "auth_status": "disconnected",
+            "financial_snapshot_ready": False,
+        }
+        cached_snapshot = {
+            "backend": "real",
+            "connected": True,
+            "server_mode": "real",
+            "account_hint": "7602",
+            "resolved_account_no": "0000000000",
+            "accounts_total": 3,
+            "account_options": [{"value": "0000000000", "selected": True}],
+            "password_configured": True,
+            "credential_source": "runtime",
+            "runtime_credentials_active": True,
+            "auth_status": "ready",
+            "financial_snapshot_ready": True,
+            "account_no": "0000000000",
+            "deposit": 3884407.0,
+            "orderable_cash": 3884407.0,
+            "withdrawable_cash": 3884407.0,
+            "d2_estimated_cash": 0.0,
+            "total_eval_amount": 1140465.0,
+            "total_buy_amount": 1116610.0,
+            "total_pnl_amount": 21288.0,
+            "total_return_pct": 191.0,
+        }
+
+        payload = WebShellService._merge_current_auth_with_snapshot(service, live_auth, cached_snapshot)
+
+        self.assertTrue(payload["connected"])
+        self.assertEqual(payload["server_mode"], "real")
+        self.assertEqual(payload["resolved_account_no"], "0000000000")
+        self.assertEqual(payload["auth_status"], "ready")
+        self.assertTrue(payload["financial_snapshot_ready"])
+        self.assertEqual(payload["deposit"], 3884407.0)
+        self.assertFalse(payload["primary_connected"])
+        self.assertTrue(payload["primary_connection_required"])
+
+    def test_account_auth_status_clears_stale_primary_reconnect_next_step(self) -> None:
+        service = object.__new__(WebShellService)
+        service._account_snapshot_matches_auth = WebShellService._account_snapshot_matches_auth.__get__(service, WebShellService)
+
+        live_auth = {
+            "backend": "real",
+            "connected": True,
+            "server_mode": "real",
+            "account_hint": "7602",
+            "resolved_account_no": "0000000000",
+            "password_configured": True,
+            "credential_source": "runtime",
+            "runtime_credentials_active": True,
+            "auth_status": "ready",
+            "financial_snapshot_ready": True,
+            "primary_connected": True,
+        }
+        cached_snapshot = {
+            **live_auth,
+            "primary_connection_required": True,
+            "account_no": "0000000000",
+            "deposit": 3884407.0,
+            "orderable_cash": 3884407.0,
+            "withdrawable_cash": 3884407.0,
+            "d2_estimated_cash": 0.0,
+            "total_eval_amount": 1140465.0,
+            "total_buy_amount": 1116610.0,
+            "total_pnl_amount": 21288.0,
+            "total_return_pct": 191.0,
+            "next_step": (
+                "Account/deposit inquiry is available from the helper session; "
+                "reconnect the primary Kiwoom session before live autotrade."
+            ),
+        }
+
+        payload = WebShellService._merge_current_auth_with_snapshot(service, live_auth, cached_snapshot)
+
+        self.assertTrue(payload["primary_connected"])
+        self.assertFalse(payload["primary_connection_required"])
+        self.assertEqual(payload["next_step"], "Account session is ready.")
+
+    def test_account_auth_status_does_not_inherit_stale_primary_connected(self) -> None:
+        service = object.__new__(WebShellService)
+        service._account_snapshot_matches_auth = WebShellService._account_snapshot_matches_auth.__get__(service, WebShellService)
+
+        live_auth = {
+            "backend": "real",
+            "connected": True,
+            "server_mode": "real",
+            "account_hint": "7602",
+            "resolved_account_no": "0000000000",
+            "password_configured": True,
+            "credential_source": "runtime",
+            "runtime_credentials_active": True,
+            "auth_status": "ready",
+            "financial_snapshot_ready": False,
+        }
+        cached_snapshot = {
+            **live_auth,
+            "financial_snapshot_ready": True,
+            "primary_connected": True,
+            "primary_connection_required": False,
+            "account_no": "0000000000",
+            "deposit": 3884407.0,
+            "orderable_cash": 3884407.0,
+            "withdrawable_cash": 3884407.0,
+            "d2_estimated_cash": 0.0,
+            "total_eval_amount": 1140465.0,
+            "total_buy_amount": 1116610.0,
+            "total_pnl_amount": 21288.0,
+            "total_return_pct": 191.0,
+        }
+
+        payload = WebShellService._merge_current_auth_with_snapshot(service, live_auth, cached_snapshot)
+
+        self.assertFalse(payload["primary_connected"])
+        self.assertTrue(payload["primary_connection_required"])
+        self.assertIn("primary Kiwoom session", payload["next_step"])
+
+    def test_primary_client_login_trusts_existing_connection_before_deferred_probe(self) -> None:
+        service = object.__new__(WebShellService)
+
+        class ConnectedClient:
+            kiwoom = None
+
+            def is_connected(self) -> bool:
+                return True
+
+        service.client = ConnectedClient()
+
+        payload = WebShellService._ensure_primary_client_login(service)
+
+        self.assertFalse(payload["attempted"])
+        self.assertTrue(payload["connected"])
+
+    def test_primary_client_login_uses_openapi_automation_without_helper_session(self) -> None:
+        service = object.__new__(WebShellService)
+        login_calls: list[float] = []
+
+        class LoginClient:
+            kiwoom = object()
+
+            def __init__(self) -> None:
+                self.connected = False
+
+            def is_connected(self) -> bool:
+                return self.connected
+
+            def login(self, timeout_sec: float = 60.0) -> None:
+                login_calls.append(timeout_sec)
+                self.connected = True
+
+        service.client = LoginClient()
+        service._openapi_login_automation_enabled = lambda: True
+        service._get_account_bundle_status = lambda: {
+            "connected": False,
+        }
+
+        payload = WebShellService._ensure_primary_client_login(service, timeout_sec=12.0)
+
+        self.assertEqual(login_calls, [12.0])
+        self.assertTrue(payload["attempted"])
+        self.assertTrue(payload["connected"])
+
+    def test_primary_ready_payload_keeps_successful_inquiry_when_primary_login_fails(self) -> None:
+        service = object.__new__(WebShellService)
+        service._ensure_primary_client_login = lambda timeout_sec=90.0: {
+            "attempted": True,
+            "connected": False,
+            "error": "No connected Kiwoom helper session is available for primary restore yet.",
+        }
+
+        payload = WebShellService._ensure_primary_ready_payload(
+            service,
+            {
+                "backend": "real",
+                "connected": True,
+                "server_mode": "real",
+                "account_hint": "7602",
+                "resolved_account_no": "0000000000",
+                "password_configured": True,
+                "credential_source": "runtime",
+                "runtime_credentials_active": True,
+                "auth_status": "ready",
+                "financial_snapshot_ready": True,
+                "account_no": "0000000000",
+                "deposit": 3884407.0,
+                "orderable_cash": 3884407.0,
+                "withdrawable_cash": 3884407.0,
+                "d2_estimated_cash": 0.0,
+                "total_eval_amount": 1140465.0,
+                "total_buy_amount": 1116610.0,
+                "total_pnl_amount": 21288.0,
+                "total_return_pct": 191.0,
+            },
+        )
+
+        self.assertTrue(payload["connected"])
+        self.assertEqual(payload["auth_status"], "ready")
+        self.assertTrue(payload["financial_snapshot_ready"])
+        self.assertEqual(payload["orderable_cash"], 3884407.0)
+        self.assertFalse(payload["primary_connected"])
+        self.assertTrue(payload["primary_connection_required"])
+
+    def test_real_readiness_blocks_when_primary_session_is_missing_even_if_account_query_succeeded(self) -> None:
+        service = object.__new__(WebShellService)
+        service.state_store = type(
+            "StateStore",
+            (),
+            {
+                "load": lambda _self: {
+                    "mode": "real",
+                    "last_live_sync_status": "OK",
+                    "last_live_sync_at": _WEB_SHELL_SERVICE_MODULE._now_iso(),
+                }
+            },
+        )()
+
+        readiness = WebShellService._build_autotrade_readiness(
+            service,
+            target_mode="real",
+            order_side="sell",
+            account_payload={
+                "backend": "real",
+                "connected": True,
+                "primary_connected": False,
+                "server_mode": "real",
+                "resolved_account_no": "0000000000",
+                "password_configured": True,
+                "auth_status": "ready",
+                "financial_snapshot_ready": True,
+            },
+        )
+
+        self.assertFalse(readiness["live_ready"])
+        self.assertIn("Kiwoom primary order/API session is not connected.", readiness["live_blockers"])
+
+    def test_real_readiness_allows_connected_primary_even_if_required_flag_was_stale(self) -> None:
+        service = object.__new__(WebShellService)
+        service.state_store = type(
+            "StateStore",
+            (),
+            {
+                "load": lambda _self: {
+                    "mode": "real",
+                    "last_live_sync_status": "OK",
+                    "last_live_sync_at": _WEB_SHELL_SERVICE_MODULE._now_iso(),
+                }
+            },
+        )()
+
+        readiness = WebShellService._build_autotrade_readiness(
+            service,
+            target_mode="real",
+            order_side="sell",
+            account_payload={
+                "backend": "real",
+                "connected": True,
+                "primary_connected": True,
+                "primary_connection_required": True,
+                "server_mode": "real",
+                "resolved_account_no": "0000000000",
+                "password_configured": True,
+                "auth_status": "ready",
+                "financial_snapshot_ready": True,
+            },
+        )
+
+        self.assertTrue(readiness["live_ready"])
+        self.assertNotIn("Kiwoom primary order/API session is not connected.", readiness["live_blockers"])
 
     def test_account_connect_logs_primary_client_after_helper_ready(self) -> None:
         service = object.__new__(WebShellService)
@@ -845,6 +1286,101 @@ class LiveHoldingsSyncTests(unittest.TestCase):
 
         self.assertEqual(payload["auth_status"], "ready")
         self.assertTrue(payload["financial_snapshot_ready"])
+
+    def test_build_payload_from_bundle_preserves_matching_ready_snapshot(self) -> None:
+        service = object.__new__(WebShellService)
+        patches: list[dict[str, object]] = []
+
+        service._runtime_credentials_updated_at = "2026-05-20T21:47:32+09:00"
+        service._last_account_overview = None
+        service._last_account_error = None
+        service._load_account_credentials = lambda: ("7602", "5252", "runtime")
+        service._snapshot_from_bundle = lambda bundle: None
+        service._build_account_options = WebShellService._build_account_options.__get__(service, WebShellService)
+        service._is_simulation_account_payload = lambda payload: False
+        service._merge_current_auth_with_snapshot = WebShellService._merge_current_auth_with_snapshot.__get__(service, WebShellService)
+        service._cached_account_payload = lambda: {
+            "backend": "real",
+            "connected": True,
+            "server_mode": "real",
+            "account_hint": "7602",
+            "resolved_account_no": "0000000000",
+            "password_configured": True,
+            "credential_source": "runtime",
+            "runtime_credentials_active": True,
+            "auth_status": "ready",
+            "financial_snapshot_ready": True,
+            "account_no": "0000000000",
+            "deposit": 3884407.0,
+            "orderable_cash": 3884407.0,
+            "withdrawable_cash": 3884407.0,
+            "d2_estimated_cash": 0.0,
+            "total_eval_amount": 1140465.0,
+            "total_buy_amount": 1116610.0,
+            "total_pnl_amount": 21288.0,
+            "total_return_pct": 191.0,
+        }
+        service._invalidate_account_auth_cache = lambda: None
+        service._save_state_patch = lambda **kwargs: patches.append(kwargs)
+
+        payload = WebShellService._build_payload_from_bundle(
+            service,
+            {
+                "backend": "real",
+                "connected": True,
+                "server_mode": "real",
+                "accounts": ["0000000000", "5364760372"],
+                "resolved_account_no": "0000000000",
+                "password_configured": True,
+            },
+        )
+
+        self.assertEqual(payload["auth_status"], "ready")
+        self.assertTrue(payload["financial_snapshot_ready"])
+        self.assertEqual(payload["deposit"], 3884407.0)
+        self.assertEqual(patches[-1]["account_snapshot"]["auth_status"], "ready")
+
+    def test_build_payload_from_bundle_surfaces_empty_cash_snapshot_with_holdings_loaded(self) -> None:
+        service = object.__new__(WebShellService)
+        patches: list[dict[str, object]] = []
+
+        service._runtime_credentials_updated_at = "2026-05-20T23:48:36+09:00"
+        service._last_account_overview = None
+        service._last_account_error = None
+        service._load_account_credentials = lambda: ("7602", "1234", "runtime")
+        service._build_account_options = WebShellService._build_account_options.__get__(service, WebShellService)
+        service._is_simulation_account_payload = lambda payload: False
+        service._merge_current_auth_with_snapshot = WebShellService._merge_current_auth_with_snapshot.__get__(service, WebShellService)
+        service._cached_account_payload = lambda: None
+        service._invalidate_account_auth_cache = lambda: None
+        service._save_state_patch = lambda **kwargs: patches.append(kwargs)
+
+        payload = WebShellService._build_payload_from_bundle(
+            service,
+            {
+                "backend": "real",
+                "connected": True,
+                "server_mode": "real",
+                "accounts": ["0000000000"],
+                "account_hint": "7602",
+                "resolved_account_no": "0000000000",
+                "password_configured": True,
+                "credential_source": "runtime",
+                "include_snapshot": True,
+                "include_holdings": True,
+                "snapshot": None,
+                "holdings": [{"code": "004150", "qty": 49}],
+                "errors": {"snapshot": "Account overview returned empty financial fields."},
+            },
+        )
+
+        self.assertEqual(payload["auth_status"], "error")
+        self.assertFalse(payload["financial_snapshot_ready"])
+        self.assertEqual(payload["account_pipeline"]["cash_query"]["status"], "empty")
+        self.assertEqual(payload["account_pipeline"]["holdings_query"]["status"], "ok")
+        self.assertEqual(payload["account_pipeline"]["holdings_query"]["count"], 1)
+        self.assertIn("보유종목 조회는 성공", payload["next_step"])
+        self.assertEqual(patches[-1]["account_snapshot"]["account_pipeline"]["cash_query"]["status"], "empty")
 
 
 if __name__ == "__main__":

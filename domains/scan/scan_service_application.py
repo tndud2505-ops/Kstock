@@ -14,6 +14,7 @@ except Exception:
 
 from common.debug_utils import append_jsonl_debug
 from domains.scan.analysis_logic_domain import analyze_collected
+from domains.scan.context_risk_logic_domain import apply_contextual_weakening_scores
 from domains.scan.signal_logic_domain import (
     build_signal_reasons,
     compute_bearish_score,
@@ -249,6 +250,33 @@ class ScanService:
             recent_large_drop_pct_60d=safe_float(feature.get("recent_large_drop_pct_60d")),
         )
 
+    def _apply_contextual_risk_overlay(self, rows: list[MainRowData]) -> None:
+        apply_contextual_weakening_scores(rows)
+        for row in rows:
+            if row.context_weakening_score >= 70.0:
+                row.risk_reasons = _dedupe_limit(
+                    [
+                        "Leader weakness is severe.",
+                        "Group breadth is fading.",
+                        "Avoid chasing and review partial exits.",
+                    ]
+                    + row.risk_reasons,
+                    limit=4,
+                )
+                if row.signal_state == "BULLISH_CANDIDATE":
+                    row.action_hint = "Avoid chasing / review partial exits"
+            elif row.context_weakening_score >= 50.0:
+                row.risk_reasons = _dedupe_limit(
+                    [
+                        "Leader or breadth is weakening.",
+                        "Late-day follow-through risk is elevated.",
+                    ]
+                    + row.risk_reasons,
+                    limit=4,
+                )
+                if row.signal_state == "BULLISH_CANDIDATE":
+                    row.action_hint = "Tighter entry / partial-profit warning"
+
     def build_main_rows(self, scan_items_by_code: dict[str, ScanItemResult], rs_data: RSComputedData | None = None) -> tuple[dict[str, MainRowData], list[MainRowData], list[MainRowData]]:
         scan_results: dict[str, MainRowData] = {}
         bullish_rows: list[MainRowData] = []
@@ -262,6 +290,7 @@ class ScanService:
                 bullish_rows.append(row)
             elif row.signal_state in ("BEARISH_WATCH", "BREAKDOWN"):
                 bearish_rows.append(row)
+        self._apply_contextual_risk_overlay(list(scan_results.values()))
         bullish_rows.sort(key=lambda r: r.bullish_score, reverse=True)
         bearish_rows.sort(key=lambda r: r.bearish_score, reverse=True)
         return scan_results, bullish_rows, bearish_rows
@@ -274,6 +303,7 @@ class ScanService:
             for item in scan_items_by_code.values()
             if getattr(item.collected, "ok", False)
         ]
+        self._apply_contextual_risk_overlay(rows)
         rows.sort(key=lambda r: (r.bullish_score, r.pattern_score), reverse=True)
         return rows
 

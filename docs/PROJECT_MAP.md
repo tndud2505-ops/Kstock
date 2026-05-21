@@ -1,0 +1,144 @@
+# KIWOM Project Map
+
+Last updated: 2026-05-21
+
+Use this map to avoid blind repository-wide exploration. Start with the task
+type, read the listed docs, then inspect only the relevant code paths.
+
+## Root Entry Points
+
+- `AGENTS.md`: required AI operating rules.
+- `AI_CONTEXT.md`: compact current context and risk notes.
+- `docs/process/OPERATING_SYSTEM.md`: review board, document cleanup, memory,
+  critical thinking, and verification structure.
+- `docs/process/KIWOM_SESSION_GATEWAY_PLAN.md`: target architecture and
+  migration gates for separating the long-lived Kiwoom OpenAPI session from the
+  restartable API/strategy runtime.
+- `api_server.py`: compatibility entry point for the web API.
+- `app.py`: legacy/local desktop entry point.
+- `kiwoom_client.py`: broker/OpenAPI integration; high risk.
+
+## Core Folders
+
+- `domains/scan/`: scan results, main rows, pattern/risk/context scoring.
+- `domains/recommendation/`: ranking, trade plan, preclose entry logic.
+- `domains/analysis_gateway/`: autotrade-facing candidate view models.
+- `domains/execution/`: order execution and intraday execution decisions.
+- `domains/risk/`: exposure/risk decisions.
+- `domains/events/`: news/disclosure/event summaries.
+- `domains/rs/`: relative strength and group leader calculations.
+- `shared/models/`: dataclasses shared across domains and API layers.
+- `platform/api/`: FastAPI endpoints and web shell service.
+- `KIWOMWEB/`: React web frontend.
+- `tests/`: unit and strategy regression tests.
+- `scripts/`: operational, readiness, scan, and fixture scripts.
+- `cache/`: generated runtime state and snapshots; not durable docs.
+- `output/`: generated run outputs; not a knowledge base.
+- `docs/`: durable documentation and process memory.
+- `docs/daily_history/`: daily project feature/change history and reasons.
+- `docs/decision_history/`: durable rationale for project-level decisions.
+
+## Task Routing
+
+### Scan / Sector / Context Weakening
+
+Read first:
+
+- `AI_CONTEXT.md`
+- `docs/process/modules/scan-analysis/ROLE.md`
+- `docs/process/modules/scan-analysis/IMPLEMENTATION.md`
+
+Likely code:
+
+- `domains/scan/`
+- `domains/rs/`
+- `shared/models/scan.py`
+- `tests/test_contextual_weakening_filter.py`
+
+### Recommendation / Trade Plan / Preclose Entry
+
+Read first:
+
+- `docs/process/modules/decisioning-trading/ROLE.md`
+- `docs/process/OPERATING_SYSTEM.md`
+
+Likely code:
+
+- `domains/recommendation/`
+- `domains/analysis_gateway/`
+- `shared/models/recommendation.py`
+- `tests/test_trade_plan_logic.py`
+- `tests/test_intraday_execution_strategy.py`
+
+### Autotrade / Execution / Broker / Risk
+
+Read first:
+
+- `docs/process/modules/decisioning-trading/REALITY_CHECK.md`
+- `docs/process/modules/broker-integration/ROLE.md`
+- `docs/process/OPERATING_SYSTEM.md`
+- `docs/process/KIWOM_SESSION_GATEWAY_PLAN.md` when the task involves API
+  restart safety, Kiwoom session ownership, broker/account split, or live order
+  routing.
+
+Likely code:
+
+- `domains/execution/`
+- `domains/risk/`
+- `kiwoom_client.py`
+- `cache/debug/*.jsonl`
+
+Rules:
+
+- Do not change live order behavior without explicit user approval.
+- Prefer tests, dry-run, and block-reason visibility before live changes.
+
+### Web UI
+
+Read first:
+
+- `docs/process/modules/web-frontend/ROLE.md`
+- `docs/process/modules/web-frontend/IMPLEMENTATION.md`
+
+Likely code:
+
+- `KIWOMWEB/src/pages/`
+- `KIWOMWEB/src/types/`
+- `platform/api/`
+
+### Research / News / Disclosures
+
+Read first:
+
+- `docs/research/SOURCE_REGISTRY.md`
+- `docs/process/OPERATING_SYSTEM.md`
+
+Likely code:
+
+- `domains/events/`
+- `docs/strategy_reviews/`
+- `docs/strategy_memory/`
+
+### Documentation / Memory / Cleanup
+
+Read first:
+
+- `docs/process/OPERATING_SYSTEM.md`
+- `docs/strategy_memory/STRATEGY_CATALOG.md`
+- `docs/strategy_memory/agent_state.json`
+
+Likely docs:
+
+- `docs/strategy_memory/`
+- `docs/strategy_reviews/`
+- `docs/daily_history/`
+- `docs/decision_history/`
+- `docs/process/`
+
+## Search Rules
+
+- Prefer `rg --files` and targeted `rg` queries.
+- Do not search `KIWOMWEB/node_modules`, `.venv`, `.git`, `cache`, or `output`
+  unless the task specifically needs generated/runtime state.
+- Treat `cache/latest_scan.json`, debug JSONL, and orders as evidence, not
+  permanent documentation.

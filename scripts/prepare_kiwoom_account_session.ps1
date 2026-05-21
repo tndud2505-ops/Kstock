@@ -9,7 +9,8 @@ param(
     [int]$RetryDelaySec = 15,
     [int]$ApiTimeoutSec = 240,
     [switch]$PersistCredentials,
-    [switch]$RestartServer
+    [switch]$RestartServer,
+    [switch]$ForceSessionRestart
 )
 
 $ErrorActionPreference = "Stop"
@@ -18,6 +19,11 @@ $projectRoot = "C:\DeVelop\KIWOM"
 $logPath = Join-Path $projectRoot ("tmp\prepare_kiwoom_account_session_{0}.log" -f (Get-Date -Format "yyyy-MM-dd"))
 $pausePath = Join-Path $projectRoot "tmp\auto_prepare.paused"
 New-Item -ItemType Directory -Force -Path (Split-Path $logPath) | Out-Null
+
+$sessionGuardScript = Join-Path $projectRoot "scripts\session_guard.ps1"
+if (Test-Path -LiteralPath $sessionGuardScript) {
+    . $sessionGuardScript
+}
 
 function Write-Log($message) {
     $line = "[{0}] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $message
@@ -60,16 +66,40 @@ function Test-LiveReadyPayload($data) {
     if ($null -eq $data) {
         return $false
     }
+    if (-not (Test-PrimaryReadyPayload $data)) {
+        return $false
+    }
     return (
         ([bool]$data.connected) -and
         ([string]$data.server_mode -eq "real") -and
         ([string]$data.auth_status -eq "ready") -and
+        ([bool]$data.financial_snapshot_ready) -and
         (-not [string]::IsNullOrWhiteSpace([string]$data.resolved_account_no))
     )
 }
 
+function Test-PrimaryReadyPayload($data) {
+    if ($null -eq $data) {
+        return $false
+    }
+    if ([string]$data.server_mode -ne "real") {
+        return $true
+    }
+    if ([bool]$data.primary_connection_required) {
+        return $false
+    }
+    $primaryValue = $data.PSObject.Properties["primary_connected"]
+    if ($null -ne $primaryValue) {
+        return [bool]$primaryValue.Value
+    }
+    return $true
+}
+
 function Test-LiveConnectedPayload($data) {
     if ($null -eq $data) {
+        return $false
+    }
+    if (-not (Test-PrimaryReadyPayload $data)) {
         return $false
     }
     $authStatus = [string]$data.auth_status
@@ -141,6 +171,15 @@ function Set-ProcessCredentialEnvs() {
     if (-not [string]::IsNullOrWhiteSpace($Password)) {
         $env:KIWOM_ACCOUNT_PW = $Password
     }
+    if (
+        (-not [string]::IsNullOrWhiteSpace($UserId)) -and
+        (-not [string]::IsNullOrWhiteSpace($UserPassword))
+    ) {
+        $env:KIWOM_ENABLE_OPENAPI_LOGIN_AUTOMATION = "1"
+    }
+    if (-not [string]::IsNullOrWhiteSpace($Password)) {
+        $env:KIWOM_ENABLE_ACCOUNT_WINDOW_AUTOMATION = "1"
+    }
 }
 
 function Save-UserCredentialEnvs() {
@@ -162,11 +201,27 @@ function Save-UserCredentialEnvs() {
     if (-not [string]::IsNullOrWhiteSpace($Password)) {
         [Environment]::SetEnvironmentVariable("KIWOM_ACCOUNT_PW", $Password, "User")
     }
+    if (
+        (-not [string]::IsNullOrWhiteSpace($UserId)) -and
+        (-not [string]::IsNullOrWhiteSpace($UserPassword))
+    ) {
+        [Environment]::SetEnvironmentVariable("KIWOM_ENABLE_OPENAPI_LOGIN_AUTOMATION", "1", "User")
+    }
+    if (-not [string]::IsNullOrWhiteSpace($Password)) {
+        [Environment]::SetEnvironmentVariable("KIWOM_ENABLE_ACCOUNT_WINDOW_AUTOMATION", "1", "User")
+    }
 }
 
 function Stop-ApiServerIfRequested() {
     if (-not $RestartServer) {
         return
+    }
+    if (Get-Command Test-KiwomSessionRestartAllowed -ErrorAction SilentlyContinue) {
+        $restartDecision = Test-KiwomSessionRestartAllowed -RootUrl $RootUrl -Reason "prepare_restart_server" -Force:$ForceSessionRestart
+        if (-not [bool]$restartDecision.allowed) {
+            Write-Log ("api server restart blocked to preserve Kiwoom session reasons={0}" -f (@($restartDecision.state.protect_reasons) -join "; "))
+            return
+        }
     }
     try {
         $connections = Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction Stop
@@ -224,12 +279,14 @@ try {
     Stop-ApiServerIfRequested
 
     Write-Log (
-        "credential availability login_id={0} login_pw={1} cert_pw={2} account_hint={3} account_pw={4}" -f
+        "credential availability login_id={0} login_pw={1} cert_pw={2} account_hint={3} account_pw={4} openapi_auto={5} account_window_auto={6}" -f
         (-not [string]::IsNullOrWhiteSpace($UserId)),
         (-not [string]::IsNullOrWhiteSpace($UserPassword)),
         (-not [string]::IsNullOrWhiteSpace($CertPassword)),
         (-not [string]::IsNullOrWhiteSpace($AccountHint)),
-        (-not [string]::IsNullOrWhiteSpace($Password))
+        (-not [string]::IsNullOrWhiteSpace($Password)),
+        ($env:KIWOM_ENABLE_OPENAPI_LOGIN_AUTOMATION -eq "1"),
+        ($env:KIWOM_ENABLE_ACCOUNT_WINDOW_AUTOMATION -eq "1")
     )
 
     & (Join-Path $projectRoot "scripts\ensure_api_server.ps1")
@@ -265,7 +322,7 @@ try {
             $attempt, $data.connected, $data.server_mode, $data.auth_status, $data.resolved_account_no, $automationSuccess, $data.next_step
         )
 
-        if ($data.auth_status -eq "ready") {
+        if (Test-LiveReadyPayload $data) {
             Write-Log "prepare account session done"
             exit 0
         }

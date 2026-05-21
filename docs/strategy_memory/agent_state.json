@@ -1,0 +1,86 @@
+{
+  "agent_name": "KIWOM Autonomous Strategy Review Agent",
+  "last_completed_review_date": "2026-05-21",
+  "last_run_status": "postmarket_review_completed",
+  "review_run_count": 1,
+  "recent_focus_topics": [
+    "AI context map",
+    "document lifecycle",
+    "critical thinking protocol",
+    "multi-agent orchestration",
+    "global local skill registration",
+    "strategy and agent catalog",
+    "CTX UI and contract hardening",
+    "review board operating system",
+    "2026-05-20 readiness review",
+    "50m seed risk profile gap",
+    "50m risk blocker implementation",
+    "explicit live order cancel workflow",
+    "premarket readiness hard blockers",
+    "2026-05-22 no-manual-login autostart setup",
+    "runtime stale-scan refresh before real buy evaluation",
+    "primary prepare/auth-status consistency",
+    "OpenAPI auto-login flag persistence",
+    "preclose scan freshness hardening",
+    "2026-05-21 postmarket review",
+    "runtime stop-request provenance",
+    "cache evidence contract corruption",
+    "account_bundle_cli timeout loop",
+    "Kiwoom session-preserving API restart guard",
+    "CTX brake runtime toggle",
+    "Kiwoom session gateway split target"
+  ],
+  "active_review_task": "Continue the Kiwoom session gateway split from docs/process/KIWOM_SESSION_GATEWAY_PLAN.md, starting with an in-process KiwoomSessionPort and read-only gateway contracts; do not run restart/login/prepare/safe-start/real scan/live order commands from autonomous work unless the operator explicitly arms that phase.",
+  "completed_review_tasks": [
+    "Reviewed stale scan damage across buys and sells for 2026-05-21; no direct same-day stale-scan blocker was confirmed."
+  ],
+  "failed_review_tasks": [],
+  "open_hypotheses": [
+    "Context weakening should remain defensive until post-market evidence proves execution value.",
+    "Preclose entry dampening needs next-session outcome review before promotion to durable strategy memory.",
+    "Repeated account_bundle_cli timeouts after the 2026-05-21 morning restart window may reflect session handoff or orchestration failure rather than missing credentials."
+  ],
+  "reusable_review_skills_used": [],
+  "qa_cache_topics": [
+    "Use the review board operating system for future UI, strategy, recommendation, execution, contract, research, and docs-memory requests."
+  ],
+  "watch_items_for_next_session": [
+    "Check whether future agents start from AGENTS.md and AI_CONTEXT.md instead of crawling the whole repo.",
+    "Check whether user strategy ideas are challenged with evidence and rollback conditions.",
+    "After the next real start scan, confirm autotrade candidates contain non-null CTX/preclose fields from the refreshed snapshot.",
+    "Verify non-empty autotrade candidate rows show watch reason, raw watch code, CTX components, and preclose score after reload.",
+    "Before 2026-05-22 live trading, require scheduled 09:05 post-open scan freshness and live holdings/open-order sync.",
+    "Review whether the new seed_50m profile is too conservative or too loose after paper/small-live evidence.",
+    "Before 2026-05-22 live trading, cancel or reconcile any remaining live working orders, then wait for live sync confirmation.",
+    "Research broker-native conditional/OCO protection separately; current stop/target safety remains loop-based.",
+    "After 2026-05-22 open, confirm Windows tasks ran at 08:40, 09:05, 09:12, and 09:15 KST.",
+    "Confirm runtime cycle_scan_refresh shows runtime_preclose_scan_due if the preclose window sees a candidate scan older than the preclose freshness limit.",
+    "Confirm the active auto-prepare loop stays on exit_code=0 after PID 10492 or its successor rotates.",
+    "Confirm future stop requests include stop_requested_source and stop_requested_reason before trusting unattended starts.",
+    "Confirm session_guard blocks restart-server while a real Kiwoom session or real autotrade engine is active, and only allows forced restart as a local relogin-risk action.",
+    "After the next safe API restart, verify the CTX brake toggle endpoint is live, the UI enables the toggle, and raw CTX remains visible while effective CTX is ignored for trade decisions when disabled.",
+    "Before moving any SendOrder path to a gateway, add idempotency, pending exposure, sellable quantity, cancel/fill race, and max order value/quantity tests.",
+    "Verify API startup becomes session-neutral before claiming the Kiwoom session gateway split is operational.",
+    "Verify cache evidence files are parse-safe and that synthetic fill history matches live positions before relying on autonomous reviews."
+  ],
+  "pending_cleanup_paths": [],
+  "recent_preset_adjustments": [],
+  "recent_run_ledger": [
+    {
+      "date": "2026-05-21",
+      "summary": "Post-market review found no same-day stale-scan damage, but flagged unexplained stop_requested, repeated prepare timeouts, and malformed cache evidence.",
+      "review_path": "docs/strategy_reviews/2026-05-21-postmarket-review.md"
+    }
+  ],
+  "daily_project_history": {
+    "path": "docs/daily_history/2026-05-21.md",
+    "last_entry": "Documented the Kiwoom session gateway split target so future code/API changes can move toward preserving one manual OpenAPI login while strategy/API processes remain restartable."
+  },
+  "critic_verification": {
+    "last_task_answered": "Review stale scan damage across buys and sells.",
+    "last_critique": "No direct same-day stale-scan damage was confirmed on 2026-05-21; actual blockers were zero actionable candidates, a stop_requested cycle stop, and later prepare-loop timeout/disconnect failures."
+  },
+  "last_review_path": "docs/strategy_reviews/2026-05-21-postmarket-review.md",
+  "last_memory_update_date": "2026-05-21",
+  "notes": "Keep this file compact. Use it to preserve cross-day continuity, not to store raw logs."
+}

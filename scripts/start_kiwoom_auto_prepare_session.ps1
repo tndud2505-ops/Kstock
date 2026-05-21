@@ -4,6 +4,11 @@ $projectRoot = "C:\DeVelop\KIWOM"
 $logPath = Join-Path $projectRoot ("tmp\start_kiwoom_auto_prepare_session_{0}.log" -f (Get-Date -Format "yyyy-MM-dd"))
 New-Item -ItemType Directory -Force -Path (Split-Path $logPath) | Out-Null
 
+$sessionGuardScript = Join-Path $projectRoot "scripts\session_guard.ps1"
+if (Test-Path -LiteralPath $sessionGuardScript) {
+    . $sessionGuardScript
+}
+
 function Write-Log($message) {
     $line = "[{0}] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $message
     Add-Content -LiteralPath $logPath -Value $line
@@ -31,11 +36,43 @@ function Start-AutoPrepareLoop() {
     ) -WindowStyle Hidden | Out-Null
 }
 
+function Test-ForceSessionRestartMarker([string]$MarkerPath) {
+    try {
+        $raw = Get-Content -LiteralPath $MarkerPath -Raw -ErrorAction Stop
+        if ([string]::IsNullOrWhiteSpace($raw)) {
+            return $false
+        }
+        try {
+            $payload = $raw | ConvertFrom-Json
+            if ($payload.force_session_restart -or $payload.force -or $payload.forced) {
+                return $true
+            }
+        } catch {
+        }
+        if ($raw.Trim() -match '^(?i:force|force_session_restart\s*=\s*true|force\s*=\s*true)$') {
+            return $true
+        }
+    } catch {
+    }
+    return $false
+}
+
 function Restart-ApiServerIfRequested() {
     $markerPath = Join-Path $projectRoot "tmp\restart_api_server.request"
     if (-not (Test-Path $markerPath)) {
         return
     }
+
+    $forceSessionRestart = Test-ForceSessionRestartMarker $markerPath
+    if (Get-Command Test-KiwomSessionRestartAllowed -ErrorAction SilentlyContinue) {
+        $restartDecision = Test-KiwomSessionRestartAllowed -Reason "elevated_restart_marker" -Force:$forceSessionRestart
+        if (-not [bool]$restartDecision.allowed) {
+            Remove-Item -LiteralPath $markerPath -Force -ErrorAction SilentlyContinue
+            Write-Log ("restart marker blocked to preserve Kiwoom session reasons={0}" -f (@($restartDecision.state.protect_reasons) -join "; "))
+            return
+        }
+    }
+
     Remove-Item -LiteralPath $markerPath -Force -ErrorAction SilentlyContinue
     $script:ApiRestartedForBootstrap = $true
     Write-Log "restart marker detected; stopping API server before ensure"

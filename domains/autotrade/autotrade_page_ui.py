@@ -1,22 +1,22 @@
 from __future__ import annotations
 
-from typing import Callable, Any
+from typing import Any, Callable
 
 from PyQt5.QtWidgets import (
-    QWidget,
-    QVBoxLayout,
+    QCheckBox,
+    QComboBox,
+    QGroupBox,
+    QHeaderView,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
+    QPlainTextEdit,
     QPushButton,
-    QComboBox,
-    QCheckBox,
     QSpinBox,
     QTableWidget,
     QTableWidgetItem,
-    QHeaderView,
-    QPlainTextEdit,
-    QGroupBox,
-    QLineEdit,
+    QVBoxLayout,
+    QWidget,
 )
 
 
@@ -29,37 +29,36 @@ class AutoTradePage(QWidget):
 
         root = QVBoxLayout(self)
 
-        control = QGroupBox("엔진 제어")
+        control = QGroupBox("Engine Control")
         ctl = QHBoxLayout(control)
         self.mode_combo = QComboBox()
         self.mode_combo.addItems(["paper", "real"])
         self.state_label = QLabel("STOPPED")
-        self.analysis_cycle_label = QLabel("분석 주기: 1800s")
-        self.price_cycle_label = QLabel("가격 감시: 20s")
-        self.event_cycle_label = QLabel("이벤트 감시: 300s")
-        self.account_label = QLabel("계좌: -")
-        self.orderable_cash_label = QLabel("주문가능: -")
-        self.deposit_label = QLabel("예수금: -")
-        self.eval_label = QLabel("평가금액: -")
-        
-        # 비밀번호 입력칸 추가
+        self.analysis_cycle_label = QLabel("Analysis: 1800s")
+        self.price_cycle_label = QLabel("Price: 20s")
+        self.event_cycle_label = QLabel("Events: 300s")
+        self.account_label = QLabel("Account: -")
+        self.orderable_cash_label = QLabel("Orderable: -")
+        self.deposit_label = QLabel("Deposit: -")
+        self.eval_label = QLabel("Eval: -")
+
         self.pw_edit = QLineEdit()
         self.pw_edit.setEchoMode(QLineEdit.Password)
-        self.pw_edit.setPlaceholderText("비밀번호 4자리")
-        self.pw_edit.setFixedWidth(80)
+        self.pw_edit.setPlaceholderText("PW 4 digits")
+        self.pw_edit.setFixedWidth(90)
 
-        btn_start = QPushButton("자동매매 시작")
-        btn_stop = QPushButton("자동매매 중지")
-        btn_refresh = QPushButton("새로고침")
-        
-        ctl.addWidget(QLabel("모드"))
+        btn_start = QPushButton("Start")
+        btn_stop = QPushButton("Stop")
+        btn_refresh = QPushButton("Refresh")
+
+        ctl.addWidget(QLabel("Mode"))
         ctl.addWidget(self.mode_combo)
-        ctl.addWidget(QLabel(" PW"))
+        ctl.addWidget(QLabel("PW"))
         ctl.addWidget(self.pw_edit)
         ctl.addWidget(btn_start)
         ctl.addWidget(btn_stop)
         ctl.addWidget(btn_refresh)
-        ctl.addWidget(QLabel("상태"))
+        ctl.addWidget(QLabel("State"))
         ctl.addWidget(self.state_label)
         ctl.addWidget(self.analysis_cycle_label)
         ctl.addWidget(self.price_cycle_label)
@@ -71,16 +70,16 @@ class AutoTradePage(QWidget):
         ctl.addStretch(1)
         root.addWidget(control)
 
-        uni = QGroupBox("오늘의 유니버스")
-        ul = QHBoxLayout(uni)
-        self.chk_base = QCheckBox("기본 유니버스")
+        universe = QGroupBox("Universe")
+        ul = QHBoxLayout(universe)
+        self.chk_base = QCheckBox("Base")
         self.chk_base.setChecked(True)
-        self.chk_positions = QCheckBox("보유 종목 포함")
+        self.chk_positions = QCheckBox("Include positions")
         self.chk_positions.setChecked(True)
-        self.chk_watch = QCheckBox("watchlist 포함")
+        self.chk_watch = QCheckBox("Include watchlist")
         self.chk_watch.setChecked(True)
-        self.chk_top_value = QCheckBox("거래대금 상위")
-        self.chk_events = QCheckBox("이벤트 종목")
+        self.chk_top_value = QCheckBox("Top turnover")
+        self.chk_events = QCheckBox("Event picks")
         self.max_symbols_spin = QSpinBox()
         self.max_symbols_spin.setRange(10, 2000)
         self.max_symbols_spin.setValue(1200)
@@ -90,30 +89,56 @@ class AutoTradePage(QWidget):
         ul.addWidget(self.chk_watch)
         ul.addWidget(self.chk_top_value)
         ul.addWidget(self.chk_events)
-        ul.addWidget(QLabel("최대 종목 수"))
+        ul.addWidget(QLabel("Max symbols"))
         ul.addWidget(self.max_symbols_spin)
         ul.addWidget(self.uni_stats_label)
         ul.addStretch(1)
-        root.addWidget(uni)
+        root.addWidget(universe)
 
-        self.candidate_table = QTableWidget(0, 11)
-        self.candidate_table.setHorizontalHeaderLabels([
-            "상태", "코드", "종목명", "시그널", "매매 타입", "실행 상태", "현재가", "진입 구간", "주문 가능", "차단 사유", "마지막 검사",
-        ])
+        self.candidate_table = QTableWidget(0, 13)
+        self.candidate_table.setHorizontalHeaderLabels(
+            [
+                "State",
+                "Code",
+                "Name",
+                "Signal",
+                "Setup",
+                "Execution",
+                "Current",
+                "Entry Range",
+                "CTX",
+                "Watch",
+                "Preclose",
+                "Block / Memo",
+                "Checked At",
+            ]
+        )
         self.candidate_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         root.addWidget(self.candidate_table)
 
         self.position_table = QTableWidget(0, 11)
-        self.position_table.setHorizontalHeaderLabels([
-            "코드", "종목명", "수량", "평균단가", "현재가", "손익률", "손절가", "목표가1", "목표가2", "상태", "마지막 액션",
-        ])
+        self.position_table.setHorizontalHeaderLabels(
+            [
+                "Code",
+                "Name",
+                "Qty",
+                "Avg",
+                "Current",
+                "PnL %",
+                "Stop",
+                "Target 1",
+                "Target 2",
+                "Status",
+                "Last Action",
+            ]
+        )
         self.position_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         root.addWidget(self.position_table)
 
         self.result_table = QTableWidget(0, 7)
-        self.result_table.setHorizontalHeaderLabels([
-            "시간", "코드", "액션", "가격", "수량", "사유", "realized PnL",
-        ])
+        self.result_table.setHorizontalHeaderLabels(
+            ["Time", "Code", "Action", "Price", "Qty", "Reason", "Realized PnL"]
+        )
         self.result_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         root.addWidget(self.result_table)
 
@@ -134,10 +159,10 @@ class AutoTradePage(QWidget):
 
     def set_account_snapshot(self, snapshot: dict[str, Any] | None) -> None:
         if not snapshot:
-            self.account_label.setText("계좌: -")
-            self.orderable_cash_label.setText("주문가능: -")
-            self.deposit_label.setText("예수금: -")
-            self.eval_label.setText("평가금액: -")
+            self.account_label.setText("Account: -")
+            self.orderable_cash_label.setText("Orderable: -")
+            self.deposit_label.setText("Deposit: -")
+            self.eval_label.setText("Eval: -")
             return
         account_no = str(snapshot.get("account_no", "-") or "-")
         orderable = snapshot.get("orderable_cash")
@@ -150,10 +175,10 @@ class AutoTradePage(QWidget):
             except Exception:
                 return "-"
 
-        self.account_label.setText(f"계좌: {account_no}")
-        self.orderable_cash_label.setText(f"주문가능: {_fmt(orderable)}")
-        self.deposit_label.setText(f"예수금: {_fmt(deposit)}")
-        self.eval_label.setText(f"평가금액: {_fmt(total_eval)}")
+        self.account_label.setText(f"Account: {account_no}")
+        self.orderable_cash_label.setText(f"Orderable: {_fmt(orderable)}")
+        self.deposit_label.setText(f"Deposit: {_fmt(deposit)}")
+        self.eval_label.setText(f"Eval: {_fmt(total_eval)}")
 
     def mode(self) -> str:
         return self.mode_combo.currentText().strip()
@@ -170,30 +195,50 @@ class AutoTradePage(QWidget):
 
     def set_universe_stats(self, stats: dict[str, Any]) -> None:
         self.uni_stats_label.setText(
-            f"base={stats.get('base', 0)} / positions={stats.get('positions', 0)} / watchlist={stats.get('watchlist', 0)} / top={stats.get('top_value_added', 0)} / events={stats.get('event_added', 0)} / final={stats.get('final', 0)}"
+            f"base={stats.get('base', 0)} / positions={stats.get('positions', 0)} / "
+            f"watchlist={stats.get('watchlist', 0)} / top={stats.get('top_value_added', 0)} / "
+            f"events={stats.get('event_added', 0)} / final={stats.get('final', 0)}"
         )
 
     def set_candidates(self, rows: list[Any]) -> None:
         self.candidate_table.setRowCount(0)
-        for r in rows:
+        for row in rows:
             idx = self.candidate_table.rowCount()
             self.candidate_table.insertRow(idx)
-            order_ok = "N" if r.block_reason else "Y"
+            order_ok = "N" if getattr(row, "block_reason", None) else "Y"
+            ctx_score = "-"
+            if getattr(row, "context_weakening_score", None) is not None:
+                ctx_score = f"{float(getattr(row, 'context_weakening_score')):.0f}"
+            watch_text = str(getattr(row, "watch_level", "") or "")
+            if getattr(row, "watch_reason", None):
+                watch_text = f"{watch_text} / {getattr(row, 'watch_reason')}".strip(" /")
+            preclose_text = "READY" if bool(getattr(row, "preclose_entry_ready", False)) else "OFF"
+            if getattr(row, "preclose_entry_score", None) is not None:
+                preclose_text = f"{preclose_text} ({float(getattr(row, 'preclose_entry_score')):.0f})"
+            block_or_memo = (
+                getattr(row, "block_reason", None)
+                or getattr(row, "warning_text", None)
+                or getattr(row, "watch_reason", None)
+                or ""
+            )
+
             values = [
-                "BLOCK" if r.block_reason else "READY",
-                r.code,
-                r.name,
-                r.signal_state,
-                r.trade_setup,
-                r.execution_status,
-                "-" if r.current_price is None else f"{float(r.current_price):.2f}",
-                f"{r.entry_min}~{r.entry_max}",
-                order_ok,
-                r.block_reason or "",
-                r.last_checked_at or "",
+                "BLOCK" if getattr(row, "block_reason", None) else "READY",
+                getattr(row, "code", ""),
+                getattr(row, "name", ""),
+                getattr(row, "signal_state", ""),
+                getattr(row, "trade_setup", ""),
+                getattr(row, "execution_status", ""),
+                "-" if getattr(row, "current_price", None) is None else f"{float(getattr(row, 'current_price')):.2f}",
+                f"{getattr(row, 'entry_min', None)}~{getattr(row, 'entry_max', None)}",
+                f"{ctx_score} / order {order_ok}",
+                watch_text,
+                preclose_text,
+                block_or_memo,
+                getattr(row, "last_checked_at", "") or "",
             ]
-            for c, v in enumerate(values):
-                self.candidate_table.setItem(idx, c, QTableWidgetItem(str(v)))
+            for col, value in enumerate(values):
+                self.candidate_table.setItem(idx, col, QTableWidgetItem(str(value)))
 
     def set_positions(self, rows: list[dict[str, Any]]) -> None:
         self.position_table.setRowCount(0)
@@ -213,8 +258,8 @@ class AutoTradePage(QWidget):
                 row.get("status", "OPEN"),
                 row.get("last_action", ""),
             ]
-            for c, v in enumerate(values):
-                self.position_table.setItem(idx, c, QTableWidgetItem(str(v)))
+            for col, value in enumerate(values):
+                self.position_table.setItem(idx, col, QTableWidgetItem(str(value)))
 
     def set_results(self, rows: list[dict[str, Any]]) -> None:
         self.result_table.setRowCount(0)
@@ -230,5 +275,5 @@ class AutoTradePage(QWidget):
                 row.get("reason", ""),
                 row.get("realized_pnl", ""),
             ]
-            for c, v in enumerate(values):
-                self.result_table.setItem(idx, c, QTableWidgetItem(str(v)))
+            for col, value in enumerate(values):
+                self.result_table.setItem(idx, col, QTableWidgetItem(str(value)))

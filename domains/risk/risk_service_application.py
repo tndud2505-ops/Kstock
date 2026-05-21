@@ -32,11 +32,12 @@ class RiskConfig:
     per_trade_risk_pct: float = 0.006
     min_stop_width_pct: float = 0.8
     max_stop_width_pct: float = 12.0
+    max_unrealized_drawdown_loss_ratio: float = 0.5
     snapshot_refresh_minutes: int = 180
     buy_start_hour: int = 9
     buy_start_minute: int = 15
     buy_end_hour: int = 15
-    buy_end_minute: int = 0
+    buy_end_minute: int = 20
 
 
 @dataclass(frozen=True)
@@ -92,6 +93,32 @@ class RiskService:
                 position_pct_multiplier=0.95,
                 position_pct_cap=0.10,
             )
+        if capital_base <= 40_000_000:
+            return CapitalProfile(
+                name="seed_30m",
+                capital_base=capital_base,
+                daily_loss_limit=max(float(self.config.daily_loss_limit), capital_base * 0.015),
+                max_group_positions=max(int(self.config.max_group_positions), 3),
+                max_open_positions=max(int(self.config.max_open_positions), 12),
+                max_daily_new_positions=max(int(self.config.max_daily_new_positions), 8),
+                per_trade_risk_pct=min(float(self.config.per_trade_risk_pct), 0.005),
+                cash_reserve_pct=0.04,
+                position_pct_multiplier=1.0,
+                position_pct_cap=0.14,
+            )
+        if capital_base <= 70_000_000:
+            return CapitalProfile(
+                name="seed_50m",
+                capital_base=capital_base,
+                daily_loss_limit=max(float(self.config.daily_loss_limit), capital_base * 0.012),
+                max_group_positions=max(int(self.config.max_group_positions), 3),
+                max_open_positions=max(int(self.config.max_open_positions), 14),
+                max_daily_new_positions=max(int(self.config.max_daily_new_positions), 8),
+                per_trade_risk_pct=min(float(self.config.per_trade_risk_pct), 0.004),
+                cash_reserve_pct=0.04,
+                position_pct_multiplier=0.95,
+                position_pct_cap=0.12,
+            )
         return CapitalProfile(
             name="default",
             capital_base=capital_base,
@@ -112,10 +139,11 @@ class RiskService:
         top_candidate_score: float | None,
         consecutive_stop_losses: int = 0,
         daily_realized_pnl: float = 0.0,
+        daily_loss_limit: float | None = None,
     ) -> MarketRegimeProfile:
         score = float(top_candidate_score or 0.0)
         actionables = max(0, int(actionable_candidates_count or 0))
-        daily_loss_limit = abs(float(self.config.daily_loss_limit))
+        effective_daily_loss_limit = abs(float(daily_loss_limit if daily_loss_limit is not None else self.config.daily_loss_limit))
 
         if consecutive_stop_losses >= 2:
             return MarketRegimeProfile(
@@ -126,7 +154,7 @@ class RiskService:
                 allow_new_buys=False,
                 reason="Consecutive stop-loss limit tightened the engine into risk-off mode.",
             )
-        if daily_realized_pnl <= -(daily_loss_limit * 0.4):
+        if daily_realized_pnl <= -(effective_daily_loss_limit * 0.4):
             return MarketRegimeProfile(
                 name="risk_off",
                 target_investment_ratio=0.0,
@@ -135,7 +163,7 @@ class RiskService:
                 allow_new_buys=False,
                 reason="Daily loss drawdown exceeded the defensive threshold.",
             )
-        if actionables >= 6 and score >= 68.0 and daily_realized_pnl >= -(daily_loss_limit * 0.15):
+        if actionables >= 6 and score >= 68.0 and daily_realized_pnl >= -(effective_daily_loss_limit * 0.15):
             return MarketRegimeProfile(
                 name="good",
                 target_investment_ratio=0.60,
@@ -144,7 +172,7 @@ class RiskService:
                 allow_new_buys=True,
                 reason="Candidate breadth and quality are strong enough to target 50%+ exposure.",
             )
-        if actionables >= 3 and score >= 64.0 and daily_realized_pnl > -(daily_loss_limit * 0.4):
+        if actionables >= 3 and score >= 64.0 and daily_realized_pnl > -(effective_daily_loss_limit * 0.4):
             return MarketRegimeProfile(
                 name="neutral",
                 target_investment_ratio=0.35,
@@ -250,6 +278,7 @@ class RiskService:
         today_symbol_buy_count: int = 0,
         max_buys_per_symbol_per_day: int = 1,
         consecutive_stop_losses: int = 0,
+        daily_unrealized_pnl: float = 0.0,
         actionable_candidates_count: int = 0,
         top_candidate_score: float | None = None,
         current_price: float,
@@ -274,6 +303,7 @@ class RiskService:
             top_candidate_score=top_candidate_score,
             consecutive_stop_losses=consecutive_stop_losses,
             daily_realized_pnl=daily_realized_pnl,
+            daily_loss_limit=profile.daily_loss_limit,
         )
         blockers: list[str] = []
         ok, reason = self.validate_open(
@@ -290,6 +320,11 @@ class RiskService:
         )
         if not ok and reason:
             blockers.append(reason)
+
+        unrealized_drawdown = min(0.0, float(daily_unrealized_pnl or 0.0))
+        unrealized_limit = abs(float(profile.daily_loss_limit)) * float(self.config.max_unrealized_drawdown_loss_ratio)
+        if unrealized_drawdown <= -unrealized_limit:
+            blockers.append("Open-position drawdown is too high for new buys.")
 
         window_open, window_reason = self.buy_window_status(now=now)
         if not window_open and window_reason:
@@ -340,6 +375,8 @@ class RiskService:
             "snapshot_fresh": fresh,
             "snapshot_reason": fresh_reason,
             "stop_width_pct": stop_width_pct,
+            "portfolio_unrealized_pnl": round(float(daily_unrealized_pnl or 0.0), 4),
+            "unrealized_drawdown_limit": round(unrealized_limit, 4),
             "risk_budget": round(
                 self.compute_risk_budget(
                     account_equity=max(

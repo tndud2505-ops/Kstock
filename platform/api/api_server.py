@@ -602,6 +602,11 @@ def _row_to_dict(row) -> dict:
         "bullish_score": _safe(row.bullish_score),
         "bearish_score": _safe(row.bearish_score),
         "breakdown_score": _safe(row.breakdown_score),
+        "group_leader_weakness_score": _safe(getattr(row, "group_leader_weakness_score", None)),
+        "group_breadth_weakness_score": _safe(getattr(row, "group_breadth_weakness_score", None)),
+        "market_risk_off_score": _safe(getattr(row, "market_risk_off_score", None)),
+        "context_weakening_score": _safe(getattr(row, "context_weakening_score", None)),
+        "preclose_entry_score": _safe(getattr(row, "preclose_entry_score", None)),
         "rs_score": _safe(row.rs_score),
         "quality_score": _safe(row.quality_score),
         "total_score": _safe(row.total_score),
@@ -1159,6 +1164,24 @@ class _AutotradeStartBody(BaseModel):
     confirm_live: bool = False
 
 
+class _AutotradeStopBody(BaseModel):
+    source: str = "api"
+    reason: str = "manual_stop"
+
+
+class _AutotradeContextBrakeBody(BaseModel):
+    enabled: bool
+    confirm_disable: bool = False
+    source: str = "api"
+
+
+class _AutotradeCancelLiveOrdersBody(BaseModel):
+    confirm_live: bool = False
+    reason: str = "operator_cancel"
+    code: str | None = None
+    side: str | None = None
+
+
 @app.get("/api/watchlist/{user_id}", summary="관심종목 목록 조회")
 def get_watchlist(user_id: str):
     items = _watchlist_store.get_watchlist(user_id)
@@ -1414,9 +1437,53 @@ def autotrade_start(body: _AutotradeStartBody):
     return _ok(payload)
 
 
+@app.post("/api/autotrade/refresh-scan", summary="자동매매 후보 스캔만 갱신")
+def autotrade_refresh_scan():
+    return _ok(_get_web_shell_service().refresh_candidate_scan())
+
+
+@app.post("/api/autotrade/context-brake", summary="CTX defensive brake toggle")
+def autotrade_context_brake(body: _AutotradeContextBrakeBody):
+    try:
+        payload = _get_web_shell_service().set_context_brake_enabled(
+            enabled=body.enabled,
+            confirm_disable=body.confirm_disable,
+            source=body.source,
+        )
+    except PermissionError as exc:
+        raise _err(409, "AUTOTRADE_CONTEXT_BRAKE_CONFIRMATION_REQUIRED", str(exc))
+    except RuntimeError as exc:
+        raise _err(409, "AUTOTRADE_CONTEXT_BRAKE_CHANGE_BLOCKED", str(exc))
+    return _ok(payload)
+
+
 @app.post("/api/autotrade/stop", summary="자동매매 중지")
-def autotrade_stop():
-    return _ok(_get_web_shell_service().stop_autotrade())
+def autotrade_stop(body: _AutotradeStopBody | None = None):
+    payload = body or _AutotradeStopBody()
+    return _ok(
+        _get_web_shell_service().stop_autotrade(
+            source=payload.source,
+            reason=payload.reason,
+        )
+    )
+
+
+@app.post("/api/autotrade/cancel-live-orders", summary="Cancel submitted live working orders")
+def autotrade_cancel_live_orders(body: _AutotradeCancelLiveOrdersBody):
+    try:
+        payload = _get_web_shell_service().cancel_live_working_orders(
+            confirm_live=body.confirm_live,
+            reason=body.reason,
+            code=body.code,
+            side=body.side,
+        )
+    except PermissionError as exc:
+        raise _err(409, "AUTOTRADE_CANCEL_CONFIRMATION_REQUIRED", str(exc))
+    except RuntimeError as exc:
+        raise _err(409, "AUTOTRADE_CANCEL_NOT_READY", str(exc))
+    except ValueError as exc:
+        raise _err(400, "INVALID_AUTOTRADE_CANCEL", str(exc))
+    return _ok(payload)
 
 
 @app.get("/api/autotrade/candidates", summary="자동매매 후보 목록")

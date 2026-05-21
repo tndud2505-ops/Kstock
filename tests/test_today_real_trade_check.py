@@ -11,6 +11,104 @@ from scripts import today_real_trade_check
 
 
 class TodayRealTradeCheckTests(unittest.TestCase):
+    def test_summarizes_candidate_actionability_without_blocking_readiness(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            cache_dir = Path(temp_dir)
+            (cache_dir / "positions.json").write_text(json.dumps({"positions": []}), encoding="utf-8")
+            (cache_dir / "orders.json").write_text(json.dumps({"orders": []}), encoding="utf-8")
+
+            report = today_real_trade_check.build_report(
+                base_url="http://example.test",
+                cache_dir=cache_dir,
+                http_request=lambda method, path, timeout: {
+                    "/health": {"ok": True},
+                    "/api/account/prepare": {"ok": True},
+                    "/api/account/auth-status": {
+                        "connected": True,
+                        "server_mode": "real",
+                        "auth_status": "ready",
+                        "resolved_account_no": "1234567890",
+                        "password_configured": True,
+                    },
+                    "/api/autotrade/state": {
+                        "mode": "real",
+                        "engine_state": "STOPPED",
+                        "start_available": True,
+                        "live_trading_available": True,
+                        "readiness": {"live_ready": True, "live_blockers": []},
+                    },
+                    "/api/autotrade/candidates?limit=100": {
+                        "ok": True,
+                        "data": [
+                            {
+                                "code": "111111",
+                                "runtime_execution_status": "now",
+                                "preflight_ready": True,
+                                "watch_level": "NONE",
+                                "preflight_blockers": [],
+                            },
+                            {
+                                "code": "222222",
+                                "runtime_execution_status": "wait",
+                                "preflight_ready": False,
+                                "watch_level": "WATCH_EXIT",
+                                "preflight_blockers": ["Live quote is required for real trading."],
+                            },
+                        ],
+                    },
+                }[path],
+            )
+
+        self.assertTrue(report.trade_available)
+        self.assertEqual(report.candidate_summary["total"], 2)
+        self.assertEqual(report.candidate_summary["runtime_now"], 1)
+        self.assertEqual(report.candidate_summary["preflight_ready"], 1)
+        self.assertEqual(report.candidate_summary["actionable"], 1)
+        self.assertEqual(report.candidate_summary["watch_exit"], 1)
+        self.assertEqual(
+            report.candidate_summary["top_preflight_blockers"],
+            {"Live quote is required for real trading.": 1},
+        )
+
+    def test_specific_live_readiness_blocker_is_not_duplicated_by_generic_flag(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            cache_dir = Path(temp_dir)
+            (cache_dir / "positions.json").write_text(json.dumps({"positions": []}), encoding="utf-8")
+            (cache_dir / "orders.json").write_text(json.dumps({"orders": []}), encoding="utf-8")
+
+            report = today_real_trade_check.build_report(
+                base_url="http://example.test",
+                cache_dir=cache_dir,
+                http_request=lambda method, path, timeout: {
+                    "/health": {"ok": True},
+                    "/api/account/prepare": {"ok": True},
+                    "/api/account/auth-status": {
+                        "connected": True,
+                        "server_mode": "real",
+                        "auth_status": "ready",
+                        "resolved_account_no": "1234567890",
+                        "password_configured": True,
+                    },
+                    "/api/autotrade/state": {
+                        "mode": "real",
+                        "engine_state": "STOPPED",
+                        "start_available": False,
+                        "start_reason": "Kiwoom primary order/API session is not connected.",
+                        "live_trading_available": False,
+                        "live_trading_reason": "Kiwoom primary order/API session is not connected.",
+                        "readiness": {
+                            "live_ready": False,
+                            "live_blockers": ["Kiwoom primary order/API session is not connected."],
+                        },
+                    },
+                    "/api/autotrade/candidates?limit=100": {"ok": True, "data": []},
+                }[path],
+            )
+
+        self.assertFalse(report.trade_available)
+        self.assertIn("Kiwoom primary order/API session is not connected.", report.blockers)
+        self.assertNotIn("readiness.live_ready=false", report.blockers)
+
     def test_blocks_when_position_risk_levels_are_missing(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             cache_dir = Path(temp_dir)
@@ -206,6 +304,60 @@ class TodayRealTradeCheckTests(unittest.TestCase):
         self.assertEqual(report.order_summary["real_total"], 1)
         self.assertEqual(report.order_summary["filled"], 1)
         self.assertEqual(report.blockers, [])
+
+    def test_blocks_premarket_when_live_working_orders_remain(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            cache_dir = Path(temp_dir)
+            (cache_dir / "positions.json").write_text(json.dumps({"positions": []}), encoding="utf-8")
+            (cache_dir / "orders.json").write_text(
+                json.dumps(
+                    {
+                        "orders": [
+                            {
+                                "code": "008060",
+                                "action": "BUY",
+                                "status": "SUBMITTED",
+                                "broker_mode": "real",
+                                "fill_pending": True,
+                                "remaining_qty": 3,
+                                "order_no": "100001",
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            report = today_real_trade_check.build_report(
+                base_url="http://example.test",
+                cache_dir=cache_dir,
+                http_request=lambda method, path, timeout: {
+                    "/health": {"ok": True},
+                    "/api/account/prepare": {"ok": True},
+                    "/api/account/auth-status": {
+                        "connected": True,
+                        "server_mode": "real",
+                        "auth_status": "ready",
+                        "resolved_account_no": "1234567890",
+                        "password_configured": True,
+                    },
+                    "/api/autotrade/state": {
+                        "mode": "real",
+                        "engine_state": "STOPPED",
+                        "start_available": True,
+                        "live_trading_available": True,
+                        "working_live_orders_count": 1,
+                        "readiness": {"live_ready": True, "live_blockers": []},
+                    },
+                }[path],
+            )
+
+        self.assertFalse(report.trade_available)
+        self.assertIn("Live working orders remain. Cancel or reconcile them before premarket readiness.", report.blockers)
+        self.assertIn(
+            "REAL working order remains: 008060 BUY order_no=100001 remaining_qty=3. Use explicit live cancel if this order should not stay open.",
+            report.blockers,
+        )
 
     def test_splits_compound_backend_blocker_reasons(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

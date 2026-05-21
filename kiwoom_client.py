@@ -743,6 +743,9 @@ class KiwoomClient:
             return
         with contextlib.suppress(Exception):
             app.processEvents()
+        if _pykiwoom_pythoncom is not None:
+            with contextlib.suppress(Exception):
+                _pykiwoom_pythoncom.PumpWaitingMessages()
 
     def _set_edit_text(self, hwnd: int, value: str) -> None:
         if not _WIN32_GUI_AVAILABLE:
@@ -1275,7 +1278,14 @@ class KiwoomClient:
         order_no: str = "",
     ) -> Dict[str, Any]:
         normalized_side = str(side or "").strip().lower()
-        order_type = {"buy": 1, "sell": 2}.get(normalized_side)
+        order_type = {
+            "buy": 1,
+            "sell": 2,
+            "cancel_buy": 3,
+            "buy_cancel": 3,
+            "cancel_sell": 4,
+            "sell_cancel": 4,
+        }.get(normalized_side)
         if order_type is None:
             raise ValueError(f"Unsupported order side: {side}")
         normalized_account = str(account_no or "").strip()
@@ -1289,8 +1299,11 @@ class KiwoomClient:
             raise ValueError("Order quantity must be positive.")
         normalized_hoga = str(hoga or "00").strip() or "00"
         normalized_price = int(round(float(price or 0)))
-        if normalized_hoga == "03":
+        if normalized_hoga == "03" or order_type in {3, 4}:
             normalized_price = 0
+        normalized_order_no = str(order_no or "").strip()
+        if order_type in {3, 4} and not normalized_order_no:
+            raise ValueError("Original order number is required for cancel orders.")
         if self._backend != "real":
             raise RuntimeError("Kiwoom real trading backend is not available in this runtime.")
 
@@ -1306,7 +1319,7 @@ class KiwoomClient:
                 normalized_qty,
                 normalized_price,
                 normalized_hoga,
-                str(order_no or ""),
+                normalized_order_no,
             )
         )
         accepted = ret_code == 0
@@ -1321,7 +1334,7 @@ class KiwoomClient:
             "qty": normalized_qty,
             "price": normalized_price,
             "hoga": normalized_hoga,
-            "order_no": str(order_no or ""),
+            "order_no": normalized_order_no,
         }
         append_jsonl_debug("kiwoom_client", "submit_stock_order", payload)
         return payload

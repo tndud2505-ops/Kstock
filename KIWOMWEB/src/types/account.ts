@@ -6,6 +6,13 @@ export type AccountAuthStatus =
   | "ready"
   | "error";
 
+export type AccountPipelineStep = {
+  status: "unknown" | "ok" | "blocked" | "required" | "empty" | "partial" | "error" | string;
+  detail?: string | null;
+  missing_fields?: string[];
+  count?: number | null;
+};
+
 export type AccountOverview = {
   generated_at: string;
   backend: string;
@@ -28,6 +35,20 @@ export type AccountOverview = {
   auth_status: AccountAuthStatus;
   financial_snapshot_ready?: boolean;
   last_error?: string | null;
+  next_step?: string | null;
+  refresh_in_progress?: boolean;
+  account_window_required?: boolean;
+  account_window_opened?: boolean;
+  account_window_automation_attempted?: boolean;
+  account_window_automation_success?: boolean;
+  sync_errors?: Record<string, string>;
+  account_pipeline?: {
+    api_connection?: AccountPipelineStep;
+    account_detection?: AccountPipelineStep;
+    password_auto?: AccountPipelineStep;
+    cash_query?: AccountPipelineStep;
+    holdings_query?: AccountPipelineStep;
+  };
   account_no?: string | null;
   deposit?: number | null;
   orderable_cash?: number | null;

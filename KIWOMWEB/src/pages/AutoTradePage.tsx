@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { connectAccountApi, fetchAccountAuthStatus, openAccountWindow, prepareAccountSession, refreshAccountOverview, resetAccountSession, saveAccountConfig } from "../api/accountApi";
-import { fetchAutoTradeSummary, setAutoTradeMode, startAutoTrade, stopAutoTrade } from "../api/autotradeApi";
+import { fetchAutoTradeSummary, refreshAutoTradeScan, setAutoTradeMode, setContextBrakeEnabled, startAutoTrade, stopAutoTrade } from "../api/autotradeApi";
 import { EmptyState } from "../components/common/EmptyState";
 import { Panel } from "../components/common/Panel";
 import { StatusBadge } from "../components/common/StatusBadge";
@@ -12,11 +12,11 @@ import type { AutoTradeCandidate, AutoTradeCycleSummary, AutoTradeMode, AutoTrad
 import { localizeSystemReason } from "../utils/localizeSystemReason";
 
 type AutoTradeTab = "watch" | "recommendations" | "positions" | "orders";
-type BusyAction = "connect" | "prepare" | "window" | "refresh" | "reset" | "apply" | "start" | "stop" | "paper" | "real";
+type BusyAction = "connect" | "prepare" | "window" | "refresh" | "reset" | "apply" | "scan" | "start" | "stop" | "paper" | "real" | "ctx";
 type BadgeTone = "danger" | "warning" | "positive" | "muted" | "info";
 type ControlMode = "paper" | "real";
 type CandidateTier = "ready" | "priority" | "monitor" | "blocked";
-type WatchLevel = "entry-window" | "near-entry" | "active" | "passive" | "blocked";
+type WatchLevel = "entry-window" | "near-entry" | "active" | "tight" | "exit" | "passive" | "blocked";
 const ACTIVE_ENGINE_STATES = new Set(["INIT_DATA_LOADING", "ACCOUNT_SYNCING", "BUILDING_SNAPSHOT", "PRICE_WARMUP", "READY", "RUNNING", "PAUSED"]);
 
 type DerivedCandidate = AutoTradeCandidate & {
@@ -54,6 +54,29 @@ type StageCard = {
   value: string;
   tone: BadgeTone;
   detail: string;
+};
+
+type AccountFlowStage = StageCard & {
+  blocking: boolean;
+};
+
+type ContextRiskSummary = {
+  label: string;
+  tone: BadgeTone;
+  headline: string;
+  maxScore: number | null;
+  averageScore: number | null;
+  tightCount: number;
+  exitCount: number;
+  precloseReadyCount: number;
+  candidateCount: number;
+  scoredCount: number;
+  leaderScore: number | null;
+  breadthScore: number | null;
+  marketScore: number | null;
+  topRiskName: string;
+  stale: boolean;
+  enabled: boolean;
 };
 
 function formatNumber(value?: number | null, digits = 1) {
@@ -186,7 +209,7 @@ function accountSummary(account?: AccountOverview | null) {
     case "needs_password":
       return "4자리 계좌 비밀번호를 저장·적용해야 실거래 준비 단계로 넘어갑니다.";
     case "error":
-      return account?.last_error || "계좌 인증에 실패했습니다.";
+      return localizeReason(account?.last_error) || "계좌 인증 단계에서 오류가 발생했습니다. 계좌 상태를 새로고침한 뒤 다시 확인해 주세요.";
     default:
       return "키움 로그인 또는 계좌 세션이 연결되지 않았습니다.";
   }
@@ -248,6 +271,8 @@ function normalizeWatchLevel(row: AutoTradeCandidate, nearEntryWindow: boolean, 
   if (value === "fast") return "entry-window";
   if (value === "medium") return "active";
   if (value === "slow") return nearEntryWindow ? "near-entry" : "passive";
+  if (value === "watch-tight" || value === "tight") return "tight";
+  if (value === "watch-exit" || value === "exit") return "exit";
   if (value === "none") return tier === "blocked" ? "blocked" : "passive";
   if (value === "entry-window" || value === "near-entry" || value === "active" || value === "passive" || value === "blocked") return value;
   if (tier === "blocked") return "blocked";
@@ -278,6 +303,10 @@ function watchMeta(level: WatchLevel): Pick<DerivedCandidate, "watchLabel" | "wa
       return { watchLabel: "진입 근처", watchTone: "warning" };
     case "active":
       return { watchLabel: "집중 감시", watchTone: "info" };
+    case "tight":
+      return { watchLabel: "추격 주의", watchTone: "warning" };
+    case "exit":
+      return { watchLabel: "익절 점검", watchTone: "danger" };
     case "blocked":
       return { watchLabel: "감시 제외", watchTone: "danger" };
     default:
@@ -326,6 +355,166 @@ function candidateRestriction(row: DerivedCandidate) {
   if (!row.actionable && row.execution_status === "chase_forbidden") return "진입 구간을 넘어 추격매수 금지 상태입니다.";
   if (row.actionable) return "현재 조건상 매수 검토가 가능한 후보입니다.";
   return "현재는 감시 전용 후보입니다.";
+}
+
+function candidatePrecloseLabel(row: DerivedCandidate) {
+  const score = row.preclose_entry_score != null ? ` ${formatNumber(row.preclose_entry_score, 0)}점` : "";
+  if (row.preclose_entry_ready) return `장막판 선매수 가능${score}`;
+  if (row.preclose_entry_score != null) return `장막판 선매수 보류${score}`;
+  return "장막판 판단 없음";
+}
+
+function candidateWatchCode(row: DerivedCandidate) {
+  const raw = row.watch_level || row.candidate_tier || "";
+  return raw ? raw.toString().replace(/_/g, " ") : "WATCH NONE";
+}
+
+function candidateWatchReason(row: DerivedCandidate) {
+  return localizeReason(row.watch_reason) || "감시 사유는 아직 별도로 기록되지 않았습니다.";
+}
+
+function averageMetric(rows: DerivedCandidate[], key: keyof DerivedCandidate) {
+  const values = rows.map((row) => row[key]).filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+  if (!values.length) return null;
+  return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+function summarizeContextRisk(rows: DerivedCandidate[], stale: boolean, enabled: boolean): ContextRiskSummary {
+  const scoredRows = rows.filter((row) => typeof row.context_weakening_score === "number" && Number.isFinite(row.context_weakening_score));
+  const maxRow = scoredRows.reduce<DerivedCandidate | null>((current, row) => {
+    if (!current) return row;
+    return (row.context_weakening_score ?? 0) > (current.context_weakening_score ?? 0) ? row : current;
+  }, null);
+  const maxScore = maxRow?.context_weakening_score ?? null;
+  const averageScore = scoredRows.length ? scoredRows.reduce((sum, row) => sum + (row.context_weakening_score ?? 0), 0) / scoredRows.length : null;
+  const tightCount = rows.filter((row) => row.watchLevel === "tight").length;
+  const exitCount = rows.filter((row) => row.watchLevel === "exit").length;
+  const precloseReadyCount = rows.filter((row) => row.preclose_entry_ready).length;
+
+  if (!enabled) {
+    return {
+      label: "OFF",
+      tone: "muted",
+      headline: "CTX 방어 비활성",
+      maxScore,
+      averageScore,
+      tightCount,
+      exitCount,
+      precloseReadyCount,
+      candidateCount: rows.length,
+      scoredCount: scoredRows.length,
+      leaderScore: averageMetric(scoredRows, "group_leader_weakness_score"),
+      breadthScore: averageMetric(scoredRows, "group_breadth_weakness_score"),
+      marketScore: averageMetric(scoredRows, "market_risk_off_score"),
+      topRiskName: maxRow?.name || maxRow?.code || "--",
+      stale,
+      enabled,
+    };
+  }
+
+  if (stale) {
+    const missingCtx = rows.length > 0 && scoredRows.length === 0;
+    return {
+      label: missingCtx ? "대기" : "보류",
+      tone: "warning",
+      headline: missingCtx ? "점수 대기" : "최신 스캔 후 반영",
+      maxScore,
+      averageScore,
+      tightCount,
+      exitCount,
+      precloseReadyCount,
+      candidateCount: rows.length,
+      scoredCount: scoredRows.length,
+      leaderScore: averageMetric(scoredRows, "group_leader_weakness_score"),
+      breadthScore: averageMetric(scoredRows, "group_breadth_weakness_score"),
+      marketScore: averageMetric(scoredRows, "market_risk_off_score"),
+      topRiskName: maxRow?.name || maxRow?.code || "--",
+      stale,
+      enabled,
+    };
+  }
+
+  if (!rows.length || maxScore === null) {
+    return {
+      label: "데이터 대기",
+      tone: "muted",
+      headline: "평가 후보 대기",
+      maxScore,
+      averageScore,
+      tightCount,
+      exitCount,
+      precloseReadyCount,
+      candidateCount: rows.length,
+      scoredCount: scoredRows.length,
+      leaderScore: null,
+      breadthScore: null,
+      marketScore: null,
+      topRiskName: "--",
+      stale,
+      enabled,
+    };
+  }
+
+  if (maxScore >= 70 || exitCount > 0) {
+    return {
+      label: "익절 점검",
+      tone: "danger",
+      headline: "보유 리스크 우선 점검",
+      maxScore,
+      averageScore,
+      tightCount,
+      exitCount,
+      precloseReadyCount,
+      candidateCount: rows.length,
+      scoredCount: scoredRows.length,
+      leaderScore: averageMetric(scoredRows, "group_leader_weakness_score"),
+      breadthScore: averageMetric(scoredRows, "group_breadth_weakness_score"),
+      marketScore: averageMetric(scoredRows, "market_risk_off_score"),
+      topRiskName: maxRow?.name || maxRow?.code || "--",
+      stale,
+      enabled,
+    };
+  }
+
+  if (maxScore >= 50 || tightCount > 0) {
+    return {
+      label: "추격 주의",
+      tone: "warning",
+      headline: "신규 매수 엄격 모드",
+      maxScore,
+      averageScore,
+      tightCount,
+      exitCount,
+      precloseReadyCount,
+      candidateCount: rows.length,
+      scoredCount: scoredRows.length,
+      leaderScore: averageMetric(scoredRows, "group_leader_weakness_score"),
+      breadthScore: averageMetric(scoredRows, "group_breadth_weakness_score"),
+      marketScore: averageMetric(scoredRows, "market_risk_off_score"),
+      topRiskName: maxRow?.name || maxRow?.code || "--",
+      stale,
+      enabled,
+    };
+  }
+
+  return {
+    label: "정상 감시",
+    tone: "positive",
+    headline: "강한 제동 없음",
+    maxScore,
+    averageScore,
+    tightCount,
+    exitCount,
+    precloseReadyCount,
+    candidateCount: rows.length,
+    scoredCount: scoredRows.length,
+    leaderScore: averageMetric(scoredRows, "group_leader_weakness_score"),
+    breadthScore: averageMetric(scoredRows, "group_breadth_weakness_score"),
+    marketScore: averageMetric(scoredRows, "market_risk_off_score"),
+    topRiskName: maxRow?.name || maxRow?.code || "--",
+    stale,
+    enabled,
+  };
 }
 
 function renderStepList(items: string[], emptyText: string, className = "inline-step-list") {
@@ -430,8 +619,10 @@ function sortWatchCandidates(rows: DerivedCandidate[]) {
     "entry-window": 0,
     "near-entry": 1,
     active: 2,
-    passive: 3,
-    blocked: 4,
+    tight: 3,
+    exit: 4,
+    passive: 5,
+    blocked: 6,
   };
   return [...rows].sort((left, right) => {
     if (order[left.watchLevel] !== order[right.watchLevel]) return order[left.watchLevel] - order[right.watchLevel];
@@ -616,7 +807,7 @@ function buildControlSurface(account: AccountOverview, state: AutoTradeState, li
     return {
       tone: "danger",
       label: "사이클 오류",
-      summary: state.last_cycle_error || "가장 최근 자동매매 사이클이 실패했습니다.",
+      summary: localizeReason(state.last_cycle_error) || "가장 최근 자동매매 사이클이 실패했습니다.",
       start,
       stop,
       paper,
@@ -679,9 +870,13 @@ export function AutoTradePage() {
   const summaryQuery = useQuery({
     queryKey: ["autotrade", "summary", 30],
     queryFn: () => fetchAutoTradeSummary(30),
-    refetchInterval: authFlowPending ? false : 90_000,
+    refetchInterval: (query) => {
+      const state = (query.state.data as { state?: AutoTradeState } | undefined)?.state;
+      if (authFlowPending) return false;
+      return actionBusy === "scan" || (actionBusy === "start" && state?.mode === "real") || state?.scan_refresh_in_progress ? 1_500 : 90_000;
+    },
     refetchOnWindowFocus: false,
-    staleTime: 60_000,
+    staleTime: actionBusy === "start" || actionBusy === "scan" ? 0 : 60_000,
   });
 
   const accountQuery = useQuery({
@@ -872,6 +1067,38 @@ export function AutoTradePage() {
     void summaryQuery.refetch().catch(() => undefined);
   }
 
+  async function runScanRefresh() {
+    try {
+      setActionBusy("scan");
+      setActionMessage("후보 스캔만 갱신하는 중입니다. 자동매매 엔진은 시작하지 않습니다.");
+      const result = await refreshAutoTradeScan();
+      const scanResult = result.scan_refresh;
+      const reason = localizeReason(scanResult?.error || scanResult?.scan_blocker || scanResult?.reason || result.message);
+      if (result.ok) {
+        const alreadyFresh = scanResult?.refreshed === false && scanResult?.reason === "scan_already_fresh";
+        const ageText =
+          typeof scanResult?.snapshot_age_minutes === "number"
+            ? ` · ${formatNumber(scanResult.snapshot_age_minutes, 1)}분 전`
+            : "";
+        setActionMessage(
+          alreadyFresh && scanResult?.snapshot_scanned_at
+            ? `이미 최신 스캔입니다: ${formatDateTime(scanResult.snapshot_scanned_at)} 기준${ageText}. 재스캔은 생략했습니다.`
+            : scanResult?.snapshot_scanned_at
+            ? `후보 스캔 갱신 완료: ${formatDateTime(scanResult.snapshot_scanned_at)} 기준입니다.`
+            : localizeReason(result.message) || "후보 스캔 갱신이 완료되었습니다.",
+        );
+      } else {
+        setActionMessage(`스캔 갱신 확인 필요: ${reason || "키움 API 연결 상태와 스캔 로그를 확인하세요."}`);
+      }
+      await summaryQuery.refetch();
+    } catch (error) {
+      setActionMessage(localizeReason(getErrorMessage(error)));
+    } finally {
+      await summaryQuery.refetch().catch(() => undefined);
+      setActionBusy(null);
+    }
+  }
+
   async function runAccountAction(action: "connect" | "prepare" | "window" | "refresh" | "reset") {
     try {
       setActionBusy(action);
@@ -888,9 +1115,9 @@ export function AutoTradePage() {
           if (prepared) {
             setActionMessage("자동 준비가 완료됐습니다. 실거래 시작 전에 계좌 값이 최신인지 한 번만 확인해 주세요.");
           } else if (nextStep) {
-            setActionMessage(nextStep);
+            setActionMessage(localizeReason(nextStep));
           } else if (result.last_error) {
-            setActionMessage(getErrorMessage(result.last_error));
+            setActionMessage(localizeReason(getErrorMessage(result.last_error)));
           } else {
             setActionMessage("자동 준비를 시도했습니다. 로그인 창이나 계좌 창이 떴는지 확인해 주세요.");
           }
@@ -899,13 +1126,13 @@ export function AutoTradePage() {
           const nextStep = String((result as { next_step?: string }).next_step || "").trim();
           setActionMessage(
             nextStep
-              ? nextStep
+              ? localizeReason(nextStep)
               : accountWindowOpened
               ? "키움 로그인 완료. 이어서 열린 계좌 비밀번호 창에서 조회 비밀번호를 등록하고 AUTO를 체크해 주세요."
               : "키움 로그인 완료. 계좌 비밀번호 창을 열어 조회 비밀번호를 등록하고 AUTO를 체크해 주세요.",
           );
         } else if (result.last_error) {
-          setActionMessage(getErrorMessage(result.last_error));
+          setActionMessage(localizeReason(getErrorMessage(result.last_error)));
         } else {
           setActionMessage("키움 로그인 완료를 확인하지 못했습니다. 로그인 창을 마친 뒤 다시 상태를 확인해 주세요.");
         }
@@ -913,14 +1140,14 @@ export function AutoTradePage() {
         setAuthFlowPending(false);
         const result = await resetAccountSession();
         const nextStep = String((result as { next_step?: string }).next_step || "").trim();
-        setActionMessage(nextStep || "계좌 헬퍼 세션을 초기화했습니다. 로그인/API 연결을 다시 시도해 주세요.");
+        setActionMessage(localizeReason(nextStep) || "계좌 헬퍼 세션을 초기화했습니다. 로그인/API 연결을 다시 시도해 주세요.");
         await accountQuery.refetch();
         refreshSummaryInBackground();
       } else if (action === "window") {
         setAuthFlowPending(true);
         const result = await openAccountWindow();
         const nextStep = String((result as { next_step?: string }).next_step || "").trim();
-        setActionMessage(nextStep || "계좌 인증 창을 열었습니다.");
+        setActionMessage(localizeReason(nextStep) || "계좌 인증 창을 열었습니다.");
       } else {
         setAuthFlowPending(false);
         await refreshAccountOverview();
@@ -929,8 +1156,9 @@ export function AutoTradePage() {
         refreshSummaryInBackground();
       }
     } catch (error) {
-      setActionMessage(getErrorMessage(error));
+      setActionMessage(localizeReason(getErrorMessage(error)));
     } finally {
+      await summaryQuery.refetch().catch(() => undefined);
       setActionBusy(null);
     }
   }
@@ -960,7 +1188,7 @@ export function AutoTradePage() {
           await accountQuery.refetch();
           refreshSummaryInBackground();
         } catch (error) {
-          setActionMessage(getErrorMessage(error));
+          setActionMessage(localizeReason(getErrorMessage(error)));
         }
       })();
       if (refreshedAccount.data) {
@@ -969,8 +1197,9 @@ export function AutoTradePage() {
       }
       setActionMessage(accountQuery.data ? `${accountLabel(accountQuery.data)} 상태로 갱신했습니다.` : "런타임 계좌 인증 정보를 적용했습니다.");
     } catch (error) {
-      setActionMessage(getErrorMessage(error));
+      setActionMessage(localizeReason(getErrorMessage(error)));
     } finally {
+      await summaryQuery.refetch().catch(() => undefined);
       setActionBusy(null);
     }
   }
@@ -981,18 +1210,37 @@ export function AutoTradePage() {
       setActionMessage("");
       if (action === "start") {
         const result = await startAutoTrade(targetMode, { confirmLive: targetMode === "real" ? liveStartConfirmed : false });
-        setActionMessage(result.message || `${modeLabel(targetMode)} 엔진 시작을 요청했습니다.`);
+        setActionMessage(localizeReason(result.message) || `${modeLabel(targetMode)} 엔진 시작을 요청했습니다.`);
       } else if (action === "stop") {
         const result = await stopAutoTrade();
-        setActionMessage(result.message || "엔진 중지를 요청했습니다.");
+        setActionMessage(localizeReason(result.message) || "엔진 중지를 요청했습니다.");
       } else {
         const result = await setAutoTradeMode(targetMode);
-        setActionMessage(result.message || `${modeLabel(targetMode)} 모드로 전환했습니다.`);
+        setActionMessage(localizeReason(result.message) || `${modeLabel(targetMode)} 모드로 전환했습니다.`);
       }
       await refreshConsole();
     } catch (error) {
-      setActionMessage(getErrorMessage(error));
+      setActionMessage(localizeReason(getErrorMessage(error)));
     } finally {
+      await summaryQuery.refetch().catch(() => undefined);
+      setActionBusy(null);
+    }
+  }
+
+  async function toggleContextBrake(nextEnabled: boolean) {
+    if (!nextEnabled && !window.confirm("CTX 방어를 끄면 약한 시장/섹터에서 진입 대기가 줄어듭니다. 계속할까요?")) {
+      return;
+    }
+    try {
+      setActionBusy("ctx");
+      setActionMessage("");
+      const result = await setContextBrakeEnabled(nextEnabled, { confirmDisable: !nextEnabled });
+      setActionMessage(localizeReason(result.message) || (nextEnabled ? "CTX 방어를 켰습니다." : "CTX 방어를 껐습니다."));
+      await summaryQuery.refetch();
+    } catch (error) {
+      setActionMessage(localizeReason(getErrorMessage(error)));
+    } finally {
+      await summaryQuery.refetch().catch(() => undefined);
       setActionBusy(null);
     }
   }
@@ -1000,21 +1248,36 @@ export function AutoTradePage() {
   const currentSummary = summary ?? { state: fallbackState, candidates: [], positions: [], orders: [] };
   const currentAccount = account ?? fallbackAccount;
   const currentState = currentSummary.state;
+  const scanRefreshProgress = currentState.last_start_scan_refresh_progress ?? null;
+  const scanProgressDone = Math.max(0, scanRefreshProgress?.done ?? 0);
+  const scanProgressTotal = scanRefreshProgress?.total && scanRefreshProgress.total > 0 ? scanRefreshProgress.total : null;
+  const scanProgressPass = Math.max(0, scanRefreshProgress?.pass ?? 0);
+  const scanRefreshInProgress = Boolean(currentState.scan_refresh_in_progress || actionBusy === "scan" || (actionBusy === "start" && currentState.mode === "real"));
+  const scanProgressText = scanProgressTotal
+    ? `${formatNumber(scanProgressDone, 0)} / ${formatNumber(scanProgressTotal, 0)}종목 · ${formatNumber(Math.min(100, Math.max(0, (scanProgressDone / scanProgressTotal) * 100)), 0)}%`
+    : "스캔 준비 중";
+  const scanProgressUpdatedText = scanRefreshProgress?.updated_at ? `갱신 ${formatDateTime(scanRefreshProgress.updated_at)}` : "진행 상태 대기";
   const accountOptions = currentAccount.account_options ?? [];
   const mode = normalizeMode(currentState.mode);
+  const engineActive = Boolean(currentState.is_engine_active) || ACTIVE_ENGINE_STATES.has(String(currentState.engine_state || "").toUpperCase());
   const controlSurface = buildControlSurface(currentAccount, currentState, liveStartConfirmed);
   const readinessStages = buildReadinessStages(currentAccount, currentState.readiness, currentState);
   const liveBlockers = currentState.readiness?.live_blockers || [];
   const authInputValid = /^\d{4}$/.test(accountPasswordInput.trim()) && (accountHintInput.trim().length === 0 || accountHintInput.trim().length >= 4);
   const simulationServerConnected = currentAccount.server_mode === "simulation" || currentAccount.auth_status === "simulation";
   const connectLocked = currentAccount.connected && !simulationServerConnected;
-  const accountFinancialReady =
-    !simulationServerConnected &&
-    (currentAccount.financial_snapshot_ready === true ||
-      currentAccount.auth_status === "ready" ||
-      currentAccount.deposit != null ||
-      currentAccount.orderable_cash != null ||
-      currentAccount.total_eval_amount != null);
+  const accountPipeline = currentAccount.account_pipeline ?? {};
+  const cashQuery = accountPipeline.cash_query;
+  const holdingsQuery = accountPipeline.holdings_query;
+  const cashQueryStatus = cashQuery?.status || (currentAccount.financial_snapshot_ready ? "ok" : "unknown");
+  const holdingsQueryStatus = holdingsQuery?.status || "unknown";
+  const holdingsQueryCount = typeof holdingsQuery?.count === "number" ? holdingsQuery.count : null;
+  const cashMissingFields = cashQuery?.missing_fields?.filter(Boolean) ?? [];
+  const cashMissingText = cashMissingFields.length ? `누락 ${cashMissingFields.join(", ")}` : "";
+  const cashQueryDetail = localizeReason(cashQuery?.detail);
+  const holdingsQueryDetail = localizeReason(holdingsQuery?.detail);
+  const accountFinancialReady = !simulationServerConnected && currentAccount.financial_snapshot_ready === true && currentAccount.auth_status === "ready";
+  const holdingsQueryReady = holdingsQueryStatus === "ok" || holdingsQueryStatus === "empty";
   const connectedNeedsAccountWindow =
     !simulationServerConnected &&
     currentAccount.auth_status === "connected" &&
@@ -1035,6 +1298,44 @@ export function AutoTradePage() {
   const hasSelectableAccounts = accountOptions.length > 0 && !accountSelectionLocked;
   const candidateSnapshotStale = Boolean(currentState.snapshot_refresh_due || currentState.real_scan_fresh === false || !currentState.snapshot_scanned_at);
   const candidateStaleReason = localizeReason(currentState.real_scan_reason || "Candidate scan is older than 180 minutes.");
+  const inlineScanState = scanRefreshInProgress ? "스캔 진행 중" : candidateSnapshotStale ? "스캔 갱신 필요" : "스캔 사용 가능";
+  const inlineScanBaseDetail = scanProgressTotal
+    ? `${scanProgressText} · 통과 ${formatNumber(scanProgressPass, 0)}개 · ${scanProgressUpdatedText}`
+    : currentState.snapshot_scanned_at
+      ? `최근 ${formatDateTime(currentState.snapshot_scanned_at)} · 후보 ${formatNumber(currentState.candidate_count, 0)}개`
+      : candidateStaleReason;
+  const inlineScanDetail =
+    engineActive && candidateSnapshotStale && !scanRefreshInProgress
+      ? `${inlineScanBaseDetail} · 엔진 중지 후 갱신 가능`
+      : inlineScanBaseDetail;
+  const scanRefreshError = localizeReason(currentState.last_start_scan_refresh_error);
+  const scanRefreshButtonReason =
+    scanRefreshInProgress
+      ? "후보 스캔 갱신이 진행 중입니다."
+      : actionBusy !== null
+        ? "다른 작업이 진행 중입니다."
+        : engineActive
+          ? "엔진 실행 중에는 후보 스캔을 별도로 갱신하지 않습니다. 엔진 중지 후 실행하세요."
+        : !currentAccount.connected
+          ? "키움 API 연결 후 후보 스캔을 갱신할 수 있습니다."
+          : "후보 스캔만 다시 실행합니다. 자동매매 엔진은 시작하지 않습니다.";
+  const scanRefreshButtonDisabled = scanRefreshInProgress || actionBusy !== null || engineActive || !currentAccount.connected;
+  const contextBrakeSupported = typeof currentState.context_brake_enabled === "boolean";
+  const contextBrakeEnabled = currentState.context_brake_enabled !== false;
+  const contextBrakeBusy = actionBusy === "ctx";
+  const contextBrakeToggleDisabled = !contextBrakeSupported || actionBusy !== null || (engineActive && mode === "real" && contextBrakeEnabled);
+  const contextBrakeToggleTitle =
+    !contextBrakeSupported
+      ? "현재 실행 중인 API에는 CTX 토글 기능이 아직 로드되지 않았습니다. 세션 보호 때문에 지금은 API를 재시작하지 않습니다."
+      : engineActive && mode === "real" && contextBrakeEnabled
+      ? "실매매 엔진 실행 중에는 CTX 방어를 끌 수 없습니다."
+      : contextBrakeEnabled
+        ? "CTX 방어를 비활성화합니다."
+        : "CTX 방어를 다시 활성화합니다.";
+  const contextRiskSummary = useMemo(
+    () => summarizeContextRisk(derivedCandidates, candidateSnapshotStale, contextBrakeEnabled),
+    [candidateSnapshotStale, contextBrakeEnabled, derivedCandidates],
+  );
   const displayDerivedCandidates = candidateSnapshotStale ? [] : derivedCandidates;
   const displayWatchBoard = candidateSnapshotStale ? [] : watchBoard;
   const displayBuyReviewCandidates = candidateSnapshotStale ? [] : buyReviewCandidates;
@@ -1051,9 +1352,10 @@ export function AutoTradePage() {
     (isLoading ? "최신 계좌 상태와 엔진 상태를 불러오는 중입니다." : null) ||
     actionMessage ||
     localizeReason(currentAccount.last_error) ||
+    localizeReason(currentAccount.next_step) ||
     (hasQueryError ? localizeReason(getErrorMessage(summaryQuery.error || accountQuery.error)) : null) ||
     controlSurface.summary;
-  const operatorNoticeClass = simulationServerConnected || currentAccount.last_error || hasQueryError ? "is-danger" : actionMessage ? "is-info" : "";
+  const operatorNoticeClass = simulationServerConnected || currentAccount.last_error || cashQueryStatus === "error" || cashQueryStatus === "empty" || hasQueryError ? "is-danger" : actionMessage ? "is-info" : "";
   const authRailMessage =
     actionBusy === "prepare"
       ? "저장된 계좌 정보로 로그인, 계좌 창 오픈, 계좌 새로고침까지 한 번에 준비하는 중입니다."
@@ -1069,6 +1371,8 @@ export function AutoTradePage() {
               ? "현재 모의 서버로 연결되어 실매매 준비가 차단되었습니다. KHOpenAPI/Kiwoom 창을 종료한 뒤 실서버로 다시 로그인하세요."
             : currentAccount.last_error
               ? localizeReason(currentAccount.last_error)
+              : currentAccount.next_step
+                ? localizeReason(currentAccount.next_step)
               : connectedNeedsAccountWindow
                 ? "로그인은 되었지만 계좌 금액 조회가 아직 비어 있습니다. 계좌 비밀번호 창에서 조회 비밀번호를 등록하고 AUTO를 체크한 뒤 계좌 상태를 새로고침해 주세요."
                 : currentAccount.auth_status === "disconnected"
@@ -1078,7 +1382,118 @@ export function AutoTradePage() {
                   : currentAccount.auth_status === "needs_password"
                     ? "4자리 계좌 비밀번호를 저장 후 적용해야 실거래 준비가 완료됩니다."
                     : "계좌 인증 상태가 준비되었습니다. 필요하면 계좌 상태 새로고침으로 최신 상태를 다시 확인하세요.";
-  const authRailMessageClass = simulationServerConnected || currentAccount.last_error ? "is-danger" : actionBusy ? "is-info" : "";
+  const authRailMessageClass = simulationServerConnected || currentAccount.last_error || cashQueryStatus === "error" || cashQueryStatus === "empty" ? "is-danger" : actionBusy ? "is-info" : "";
+  const applyAccountAuthDisabled = actionBusy !== null || credentialsLocked || !authInputValid;
+  const accountApplyDisabledReason =
+    actionBusy !== null
+      ? "다른 계좌 작업이 진행 중입니다."
+      : credentialsLocked
+        ? "이미 저장된 비밀번호가 적용된 상태라 입력이 잠겨 있습니다. 바꾸려면 '계좌 비밀번호 다시 입력'을 먼저 누르세요."
+        : !authInputValid
+          ? "4자리 계좌 비밀번호를 입력해야 저장 후 적용할 수 있습니다."
+          : "계좌 힌트와 4자리 비밀번호를 런타임에 저장하고 계좌 조회를 다시 시도합니다.";
+  const accountMoneyDetail =
+    currentAccount.deposit != null || currentAccount.orderable_cash != null || currentAccount.total_eval_amount != null
+      ? `예수금 ${formatNumber(currentAccount.deposit, 0)} / 주문가능 ${formatNumber(currentAccount.orderable_cash, 0)} / 평가 ${formatNumber(currentAccount.total_eval_amount, 0)}`
+      : currentState.last_live_positions_sync_at
+        ? `보유 동기화 ${formatDateTime(currentState.last_live_positions_sync_at)}`
+        : "조회 결과가 아직 비어 있습니다.";
+  const accountFlowStages: AccountFlowStage[] = [
+    {
+      label: "API 접속",
+      value: currentAccount.connected ? (simulationServerConnected ? "모의 서버" : currentAccount.server_mode === "real" ? "실서버 연결" : "연결 확인") : "미연결",
+      tone: currentAccount.connected ? (simulationServerConnected ? "danger" : currentAccount.server_mode === "real" ? "positive" : "warning") : "danger",
+      detail: currentAccount.connected
+        ? simulationServerConnected
+          ? "모의 서버 세션이라 실거래 준비는 차단됩니다."
+          : currentAccount.server_mode === "real"
+            ? "키움 API 실서버 세션이 연결되어 있습니다."
+            : "서버 모드를 확인해야 합니다."
+        : "키움 로그인/API 연결이 먼저 필요합니다.",
+      blocking: !currentAccount.connected || simulationServerConnected || currentAccount.server_mode === "unknown",
+    },
+    {
+      label: "계좌 식별",
+      value: currentAccount.resolved_account_no || (currentAccount.account_hint ? `${currentAccount.account_hint} 확인 중` : "미확인"),
+      tone: currentAccount.resolved_account_no ? "positive" : currentAccount.connected ? "warning" : "muted",
+      detail: currentAccount.resolved_account_no
+        ? `사용 계좌가 확인되었습니다. 전체 계좌 ${formatNumber(currentAccount.accounts_total, 0)}개`
+        : currentAccount.account_hint
+          ? "계좌 힌트는 있지만 실제 계좌 번호 확정이 아직 필요합니다."
+          : "계좌 힌트나 사용할 계좌 선택이 필요합니다.",
+      blocking: currentAccount.connected && !currentAccount.resolved_account_no,
+    },
+    {
+      label: "비밀번호/AUTO",
+      value: currentAccount.password_configured && currentAccount.auth_status !== "needs_password" ? "적용됨" : "필요",
+      tone: currentAccount.password_configured && currentAccount.auth_status !== "needs_password" ? "positive" : currentAccount.connected ? "warning" : "muted",
+      detail:
+        currentAccount.password_configured && currentAccount.auth_status !== "needs_password"
+          ? credentialsLocked
+            ? `저장된 비밀번호 사용 중입니다. 출처 ${credentialSourceLabel(currentAccount)}`
+            : `비밀번호 입력을 수정할 수 있습니다. 출처 ${credentialSourceLabel(currentAccount)}`
+          : "4자리 계좌 비밀번호 저장 후, 키움 계좌창의 조회 비밀번호/AUTO도 확인해야 합니다.",
+      blocking: currentAccount.connected && (!currentAccount.password_configured || currentAccount.auth_status === "needs_password"),
+    },
+    {
+      label: "현금/예수금 조회",
+      value: accountFinancialReady
+        ? "조회 완료"
+        : cashQueryStatus === "empty"
+          ? "빈 값"
+          : cashQueryStatus === "partial"
+            ? "일부 누락"
+            : cashQueryStatus === "error"
+              ? "오류"
+              : currentAccount.connected
+                ? "조회 대기"
+                : "대기",
+      tone: accountFinancialReady ? "positive" : connectedNeedsAccountWindow || currentAccount.last_error || cashQueryStatus === "empty" || cashQueryStatus === "error" ? "danger" : currentAccount.connected ? "warning" : "muted",
+      detail: accountFinancialReady
+        ? accountMoneyDetail
+        : cashQueryDetail
+          ? cashMissingText
+            ? `${cashQueryDetail} ${cashMissingText}`
+            : cashQueryDetail
+        : connectedNeedsAccountWindow
+          ? "로그인은 되었지만 금액 조회가 비어 있습니다. 계좌 비밀번호 창에서 조회 비밀번호/AUTO 확인 후 새로고침하세요."
+          : "계좌 상태 새로고침으로 예수금, 주문가능금액, 평가요약을 확인하세요.",
+      blocking: currentAccount.connected && currentAccount.password_configured && !accountFinancialReady,
+    },
+    {
+      label: "보유종목 조회",
+      value: holdingsQueryReady
+        ? holdingsQueryCount !== null
+          ? `${formatNumber(holdingsQueryCount, 0)}건`
+          : "조회 완료"
+        : holdingsQueryStatus === "error"
+          ? "오류"
+          : currentState.last_live_positions_sync_at
+            ? "동기화 기록"
+            : currentAccount.connected
+              ? "조회 대기"
+              : "대기",
+      tone: holdingsQueryReady || currentState.last_live_positions_sync_at ? "positive" : holdingsQueryStatus === "error" ? "danger" : currentAccount.connected ? "warning" : "muted",
+      detail: holdingsQueryDetail || (currentState.last_live_positions_sync_at ? `최근 동기화 ${formatDateTime(currentState.last_live_positions_sync_at)}` : "계좌 상태 새로고침으로 보유종목 조회 성공 여부를 확인하세요."),
+      blocking: holdingsQueryStatus === "error",
+    },
+    {
+      label: "스캔",
+      value: scanRefreshInProgress ? "진행 중" : candidateSnapshotStale ? "갱신 필요" : "사용 가능",
+      tone: scanRefreshInProgress ? "info" : scanRefreshError && candidateSnapshotStale ? "danger" : candidateSnapshotStale ? "warning" : "positive",
+      detail: scanRefreshError && candidateSnapshotStale ? `최근 실패: ${scanRefreshError}` : inlineScanDetail,
+      blocking: scanRefreshInProgress || candidateSnapshotStale,
+    },
+    {
+      label: "자동매매 시작",
+      value: mode === "real" ? (controlSurface.start.enabled ? "시작 가능" : "차단") : "모드 확인",
+      tone: mode === "real" ? (controlSurface.start.enabled ? "positive" : "danger") : "info",
+      detail: mode === "real" ? controlSurface.start.reason || "실거래 엔진 시작 조건이 충족되었습니다." : "실거래 모드 전환 후 최종 시작 조건을 다시 확인합니다.",
+      blocking: mode === "real" && !controlSurface.start.enabled,
+    },
+  ];
+  const accountFlowBlocker = accountFlowStages.find((stage) => stage.blocking);
+  const accountFlowBlockerText = accountFlowBlocker ? `${accountFlowBlocker.label}: ${accountFlowBlocker.value}` : "준비 흐름 통과";
   const modeSummaryLabel = mode === "real" ? "실거래" : mode === "paper" ? "모의" : "조회 전용";
   const modeSummaryDetail =
     mode === "real"
@@ -1086,55 +1501,22 @@ export function AutoTradePage() {
       : mode === "paper"
         ? "현재는 모의 기준으로 동작합니다. 운용 전 실거래 전환 상태를 다시 확인해 주세요."
         : "백엔드 운용 모드가 아직 확정되지 않았습니다.";
-  const engineActive = Boolean(currentState.is_engine_active) || ACTIVE_ENGINE_STATES.has(String(currentState.engine_state || "").toUpperCase());
   const engineStateLabel = engineActive ? "실행 중" : "중지";
   const engineStateDetail = engineActive ? controlSurface.stop.reason : controlSurface.start.reason;
-  const readinessRows = [
-    { label: "연결 계좌", value: currentAccount.resolved_account_no || "--", detail: `${accountLabel(currentAccount)} / ${credentialSourceLabel(currentAccount)}` },
-    { label: "주문 가능 현금", value: formatNumber(currentAccount.orderable_cash, 0), detail: `예수금 ${formatNumber(currentAccount.deposit, 0)} / 출금가능 ${formatNumber(currentAccount.withdrawable_cash, 0)}` },
-    { label: "최근 동기화", value: formatDateTime(currentState.last_account_sync_at), detail: `실계좌 동기화 ${formatDateTime(currentState.last_live_sync_at)}` },
-  ];
-  const topReadinessItems = [
-    {
-      label: "로그인",
-      value: currentAccount.connected ? (currentAccount.server_mode === "real" ? "실서버 연결" : "모의/확인 필요") : "미연결",
-      tone: currentAccount.connected && currentAccount.server_mode === "real" ? "positive" : currentAccount.connected ? "warning" : "danger",
-      detail: currentAccount.server_mode === "real" ? "실서버" : currentAccount.server_mode === "simulation" ? "모의서버" : "서버 확인 필요",
-    },
-    {
-      label: "계좌",
-      value: currentAccount.auth_status === "ready" ? "준비 완료" : "준비 필요",
-      tone: currentAccount.auth_status === "ready" ? "positive" : "warning",
-      detail: currentAccount.resolved_account_no || currentAccount.account_hint || "--",
-    },
-    {
-      label: "현금",
-      value: formatNumber(currentAccount.orderable_cash, 0),
-      tone: accountFinancialReady ? "positive" : "warning",
-      detail: `예수금 ${formatNumber(currentAccount.deposit, 0)}`,
-    },
-    {
-      label: "스캔",
-      value: candidateSnapshotStale ? "갱신 필요" : "사용 가능",
-      tone: candidateSnapshotStale ? "warning" : "positive",
-      detail: candidateSnapshotStale ? candidateStaleReason : `최근 ${formatDateTime(currentState.snapshot_scanned_at)}`,
-    },
-    {
-      label: "엔진",
-      value: engineActive ? engineLabel(currentState) : "중지",
-      tone: engineActive ? "positive" : "muted",
-      detail: currentState.engine_state || "--",
-    },
-    {
-      label: "실거래",
-      value: currentState.start_available ? (mode === "real" && !liveStartConfirmed ? "확인 체크 필요" : "시작 가능") : "차단",
-      tone: currentState.start_available ? (mode === "real" && !liveStartConfirmed ? "warning" : "positive") : "danger",
-      detail:
-        currentState.start_available && mode === "real" && !liveStartConfirmed
-          ? "아래 실거래 시작 확인 체크 후 엔진을 시작할 수 있습니다."
-          : localizeReason(currentState.start_reason || currentState.live_trading_reason) || "조건 확인 완료",
-    },
-  ] as const;
+  const contextCaptionItems = (
+    <>
+      <span className={`autotrade-context-caption-item is-${contextRiskSummary.tone}`}>
+        {contextRiskSummary.enabled ? "방어" : "CTX OFF"} {formatNumber(contextRiskSummary.maxScore, 0)} · {contextRiskSummary.label}
+      </span>
+      <span className="autotrade-context-caption-item">
+        L/B/M {formatNumber(contextRiskSummary.leaderScore, 0)} / {formatNumber(contextRiskSummary.breadthScore, 0)} / {formatNumber(contextRiskSummary.marketScore, 0)}
+      </span>
+      <span className="autotrade-context-caption-item">
+        추격/익절 {formatNumber(contextRiskSummary.tightCount, 0)} / {formatNumber(contextRiskSummary.exitCount, 0)}
+      </span>
+      <span className="autotrade-context-caption-item">선매수 {formatNumber(contextRiskSummary.precloseReadyCount, 0)}</span>
+    </>
+  );
   const renderCandidateTable = (rows: DerivedCandidate[], emptyTitle: string, emptyDescription: string) =>
     rows.length ? (
       <div className="table-shell autotrade-table-shell">
@@ -1163,12 +1545,15 @@ export function AutoTradePage() {
                 <td>
                   <div className="cell-stack">
                     <StatusBadge tone={row.watchTone}>{row.watchLabel}</StatusBadge>
+                    <span className="cell-subtle">감시 코드 {candidateWatchCode(row)}</span>
                     <span className="cell-subtle">{candidateWhy(row)}</span>
+                    <span className="cell-subtle">감시 사유: {candidateWatchReason(row)}</span>
                   </div>
                 </td>
                 <td>
                   <div className="cell-stack">
                     <strong>{formatNumber(row.entry_min, 0)} - {formatNumber(row.entry_max, 0)}</strong>
+                    <span className="cell-subtle">{candidatePrecloseLabel(row)}</span>
                     <span className="cell-subtle">비중 {formatNumber(row.suggested_position_pct, 1)}% / RR {formatNumber(row.risk_reward_1, 2)}</span>
                   </div>
                 </td>
@@ -1203,20 +1588,37 @@ export function AutoTradePage() {
         title="자동매매 운영 화면"
         eyebrow="실계좌 상태, 매수 후보, 보유 종목, 주문 흐름"
         className="page-main page-main-wide autotrade-workspace"
-        actions={
-          <div className="autotrade-badge-row">
-            <StatusBadge tone={accountTone(currentAccount)}>{accountLabel(currentAccount)}</StatusBadge>
-            <StatusBadge tone={engineTone(currentState)}>{engineLabel(currentState)}</StatusBadge>
-            <StatusBadge tone={modeTone(mode)}>{modeLabel(mode)}</StatusBadge>
-          </div>
-        }
       >
         <div className="autotrade-command-bar">
           <div className="autotrade-command-copy">
             <strong>운영 상태 한줄 요약</strong>
             <p className={`autotrade-inline-note ${operatorNoticeClass}`.trim()}>{operatorNotice}</p>
+            <p className="autotrade-inline-scan-note">
+              <strong>{inlineScanState}</strong>
+              <span>{inlineScanDetail}</span>
+            </p>
           </div>
           <div className="autotrade-console-actions">
+            <label className={`autotrade-ctx-toggle ${contextBrakeEnabled ? "is-on" : "is-off"}`} title={contextBrakeToggleTitle}>
+              <input
+                type="checkbox"
+                checked={contextBrakeEnabled}
+                disabled={contextBrakeToggleDisabled || contextBrakeBusy}
+                onChange={(event) => toggleContextBrake(event.target.checked)}
+              />
+              <span aria-hidden="true" />
+              <strong>CTX 방어</strong>
+              <em>{contextBrakeBusy ? "변경 중" : !contextBrakeSupported ? "대기" : contextBrakeEnabled ? "ON" : "OFF"}</em>
+            </label>
+            <button
+              type="button"
+              className="soft-button autotrade-scan-refresh-button"
+              onClick={runScanRefresh}
+              disabled={scanRefreshButtonDisabled}
+              title={scanRefreshButtonReason}
+            >
+              {scanRefreshInProgress ? "스캔 갱신 중..." : "스캔 갱신 시작"}
+            </button>
             <button type="button" className="soft-button" onClick={refreshAccountStatus} disabled={accountQuery.isFetching}>
               계좌 새로고침
             </button>
@@ -1228,128 +1630,6 @@ export function AutoTradePage() {
             </button>
           </div>
         </div>
-
-        <div className="autotrade-readiness-strip" aria-label="실거래 준비 상태">
-          {topReadinessItems.map((item) => (
-            <div key={item.label} className={`autotrade-readiness-pill is-${item.tone}`}>
-              <span>{item.label}</span>
-              <strong>{item.value}</strong>
-              <small>{item.detail}</small>
-            </div>
-          ))}
-        </div>
-
-        <section className="autotrade-top-account-panel" aria-label="계좌 연결과 인증">
-          <div className="autotrade-top-account-summary">
-            <div className="autotrade-stream-head autotrade-top-account-head">
-              <div>
-                <p className="eyebrow">계좌 인증</p>
-                <h3>계좌 연결과 인증</h3>
-              </div>
-              <StatusBadge tone={accountTone(currentAccount)}>{accountLabel(currentAccount)}</StatusBadge>
-            </div>
-
-            <div className="autotrade-summary-grid autotrade-summary-grid-inline">
-              {readinessRows.map((row) => (
-                <div key={row.label} className="autotrade-summary-card">
-                  <span>{row.label}</span>
-                  <strong>{row.value}</strong>
-                  <small>{row.detail}</small>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="autotrade-top-account-form">
-            <div className="autotrade-form-grid">
-              <label>
-                계좌 힌트
-                {hasSelectableAccounts ? (
-                  <select
-                    value={accountHintInput}
-                    onChange={(event) => setAccountHintInput(event.target.value)}
-                    disabled={actionBusy !== null || credentialsLocked}
-                  >
-                    <option value="">사용할 계좌 선택</option>
-                    {accountOptions.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <input
-                    value={accountHintInput}
-                    onChange={(event) => setAccountHintInput(event.target.value.replace(/[^\d]/g, ""))}
-                    placeholder="계좌 앞/뒤 숫자"
-                    inputMode="numeric"
-                    autoComplete="off"
-                    disabled={actionBusy !== null || credentialsLocked}
-                  />
-                )}
-              </label>
-              <label>
-                4자리 비밀번호
-                <input
-                  value={accountPasswordInput}
-                  onChange={(event) => setAccountPasswordInput(event.target.value.replace(/[^\d]/g, "").slice(0, 4))}
-                  placeholder="0000"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  type="password"
-                  disabled={actionBusy !== null || credentialsLocked}
-                />
-              </label>
-            </div>
-            {hasSelectableAccounts ? (
-              <p className="autotrade-control-note autotrade-control-note-compact">실거래 계좌가 여러 개입니다. 사용할 계좌를 먼저 선택하고 필요하면 4자리 비밀번호를 다시 적용해 주세요.</p>
-            ) : null}
-            {simulationServerConnected ? (
-              <p className="autotrade-control-note autotrade-control-note-compact is-danger">
-                모의 서버로 로그인되어 실매매 준비가 막혀 있습니다. KHOpenAPI/Kiwoom 창을 종료하고 실서버로 다시 로그인해야 합니다.
-              </p>
-            ) : null}
-            <p className={`autotrade-control-note autotrade-control-note-compact ${authRailMessageClass}`.trim()}>{authRailMessage}</p>
-          </div>
-
-          <div className="autotrade-top-account-actions">
-            <button type="button" className="primary-button" onClick={() => runAccountAction("prepare")} disabled={actionBusy !== null}>
-              {actionBusy === "prepare" ? "자동 준비 중..." : "자동 로그인 / 계좌 준비"}
-            </button>
-            {!connectLocked ? (
-              <button type="button" className="soft-button" onClick={() => runAccountAction("connect")} disabled={actionBusy !== null}>
-                {actionBusy === "connect" ? "연결 중..." : simulationServerConnected ? "실서버 로그인 다시 시도" : "키움 로그인 / API 연결"}
-              </button>
-            ) : (
-              <div className="autotrade-control-note autotrade-control-note-compact">키움 API는 이미 연결되어 있습니다.</div>
-            )}
-            <div className="autotrade-top-account-actions-grid">
-              <button type="button" className="soft-button" onClick={() => runAccountAction("window")} disabled={actionBusy !== null}>
-                {actionBusy === "window" ? "여는 중..." : "계좌 비밀번호 창 열기"}
-              </button>
-              <button type="button" className="soft-button" onClick={() => runAccountAction("reset")} disabled={actionBusy !== null}>
-                {actionBusy === "reset" ? "초기화 중..." : "계좌 세션 초기화"}
-              </button>
-              <button type="button" className="primary-button" onClick={applyAccountAuth} disabled={actionBusy !== null || credentialsLocked || !authInputValid}>
-                {actionBusy === "apply" ? "적용 중..." : "저장 후 적용"}
-              </button>
-              <button type="button" className="soft-button" onClick={() => runAccountAction("refresh")} disabled={actionBusy !== null}>
-                {actionBusy === "refresh" ? "새로고침 중..." : "계좌 상태 새로고침"}
-              </button>
-            </div>
-            {credentialsLocked ? (
-              <button type="button" className="soft-button" onClick={() => setAllowCredentialEdit(true)} disabled={actionBusy !== null}>
-                계좌 비밀번호 다시 입력
-              </button>
-            ) : null}
-            {!controlSurface.start.enabled ? (
-              <div className="autotrade-start-warning autotrade-start-warning-compact">
-                <span className="autotrade-start-warning-label">왜 지금 시작이 안 되나요?</span>
-                <strong>{controlSurface.start.reason || "시작 가능 조건을 아직 확인하지 못했습니다."}</strong>
-              </div>
-            ) : null}
-          </div>
-        </section>
 
         {hasQueryError || !summary || !account ? (
           <div className="readonly-box">
@@ -1378,22 +1658,25 @@ export function AutoTradePage() {
                 </div>
 
                 <div className="autotrade-pane-body">
-                {candidateSnapshotStale ? (
-                  <div className="autotrade-start-warning autotrade-scan-warning">
-                    <span className="autotrade-start-warning-label">최신 스캔 필요</span>
-                    <strong>{candidateStaleReason}</strong>
-                    <p>엔진 시작 시 최신 스캔을 먼저 실행한 뒤 조건이 맞을 때만 실거래를 시작합니다.</p>
-                  </div>
-                ) : null}
-
+                <div className="autotrade-watch-caption autotrade-watch-caption-spread autotrade-watch-caption-context">
+                  {activeTab === "watch" ? (
+                    <>
+                      <span>감시 후보 {watchBoard.length}</span>
+                      <span>즉시 검토 {buyReviewCandidates.length}</span>
+                      <span>차단 {blockedCandidates.length}</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>전체 추천 {derivedCandidates.length}</span>
+                      <span>즉시 검토 {tierCounts.ready}</span>
+                      <span>차단 {blockedCandidates.length}</span>
+                    </>
+                  )}
+                  {contextCaptionItems}
+                </div>
                 {activeTab === "watch" ? (
                   displayWatchBoard.length ? (
                     <>
-                      <div className="autotrade-watch-caption">
-                        <span>감시 후보 {watchBoard.length}</span>
-                        <span>즉시 검토 {buyReviewCandidates.length}</span>
-                        <span>차단 {blockedCandidates.length}</span>
-                      </div>
                       {renderCandidateTable(
                         displayWatchBoard,
                         "감시 중인 후보가 없습니다.",
@@ -1411,11 +1694,6 @@ export function AutoTradePage() {
                 {activeTab === "recommendations" ? (
                   displayDerivedCandidates.length ? (
                     <>
-                      <div className="autotrade-watch-caption autotrade-watch-caption-spread">
-                        <span>전체 추천 {derivedCandidates.length}</span>
-                        <span>즉시 검토 {tierCounts.ready}</span>
-                        <span>차단 {blockedCandidates.length}</span>
-                      </div>
                       {renderCandidateTable(
                         displayDerivedCandidates,
                         "추천 후보가 없습니다.",
@@ -1430,6 +1708,96 @@ export function AutoTradePage() {
               </section>
 
             </div>
+
+            <section className="autotrade-account-taskline" aria-label="계좌 로그인과 인증 작업">
+              <details className="autotrade-account-drawer">
+                <summary>계좌 로그인 / 인증 작업</summary>
+                <div className="autotrade-account-drawer-body">
+                  <div className="autotrade-account-drawer-status">
+                    <span>계좌 인증</span>
+                    <strong>{accountLabel(currentAccount)}</strong>
+                    <small>{currentAccount.resolved_account_no || currentAccount.account_hint || "계좌 확인 필요"}</small>
+                  </div>
+                  <div className="autotrade-side-account-form">
+                    <label>
+                      계좌 힌트
+                      {hasSelectableAccounts ? (
+                        <select
+                          value={accountHintInput}
+                          onChange={(event) => setAccountHintInput(event.target.value)}
+                          disabled={actionBusy !== null || credentialsLocked}
+                        >
+                          <option value="">사용할 계좌 선택</option>
+                          {accountOptions.map((option) => (
+                            <option key={option.value} value={option.value}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          value={accountHintInput}
+                          onChange={(event) => setAccountHintInput(event.target.value.replace(/[^\d]/g, ""))}
+                          placeholder="계좌 앞/뒤 숫자"
+                          inputMode="numeric"
+                          autoComplete="off"
+                          disabled={actionBusy !== null || credentialsLocked}
+                        />
+                      )}
+                    </label>
+                    <label>
+                      4자리 비밀번호
+                      <input
+                        value={accountPasswordInput}
+                        onChange={(event) => setAccountPasswordInput(event.target.value.replace(/[^\d]/g, "").slice(0, 4))}
+                        placeholder="0000"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        type="password"
+                        disabled={actionBusy !== null || credentialsLocked}
+                      />
+                    </label>
+                  </div>
+                  <div className="autotrade-account-drawer-actions">
+                    <button type="button" className="primary-button" onClick={() => runAccountAction("prepare")} disabled={actionBusy !== null}>
+                      {actionBusy === "prepare" ? "자동 준비 중..." : "자동 로그인 / 계좌 준비"}
+                    </button>
+                    {!connectLocked ? (
+                      <button type="button" className="soft-button" onClick={() => runAccountAction("connect")} disabled={actionBusy !== null}>
+                        {actionBusy === "connect" ? "연결 중..." : simulationServerConnected ? "실서버 로그인 다시 시도" : "키움 로그인 / API 연결"}
+                      </button>
+                    ) : null}
+                    <button type="button" className="soft-button" onClick={() => runAccountAction("window")} disabled={actionBusy !== null}>
+                      {actionBusy === "window" ? "여는 중..." : "계좌 비밀번호 창 열기"}
+                    </button>
+                    <button type="button" className="soft-button" onClick={() => runAccountAction("reset")} disabled={actionBusy !== null}>
+                      {actionBusy === "reset" ? "초기화 중..." : "계좌 세션 초기화"}
+                    </button>
+                    <button type="button" className="primary-button" onClick={applyAccountAuth} disabled={actionBusy !== null || credentialsLocked || !authInputValid}>
+                      {actionBusy === "apply" ? "적용 중..." : "저장 후 적용"}
+                    </button>
+                    <button type="button" className="soft-button" onClick={() => runAccountAction("refresh")} disabled={actionBusy !== null}>
+                      {actionBusy === "refresh" ? "새로고침 중..." : "계좌 상태 새로고침"}
+                    </button>
+                  </div>
+                  {credentialsLocked ? (
+                    <button type="button" className="soft-button autotrade-account-drawer-full" onClick={() => setAllowCredentialEdit(true)} disabled={actionBusy !== null}>
+                      계좌 비밀번호 다시 입력
+                    </button>
+                  ) : null}
+                  {!connectLocked ? null : <p className="autotrade-control-note autotrade-control-note-compact">키움 API는 이미 연결되어 있습니다.</p>}
+                  {hasSelectableAccounts ? (
+                    <p className="autotrade-control-note autotrade-control-note-compact">실거래 계좌가 여러 개입니다. 사용할 계좌를 먼저 선택해 주세요.</p>
+                  ) : null}
+                  {simulationServerConnected ? (
+                    <p className="autotrade-control-note autotrade-control-note-compact is-danger">
+                      모의 서버 로그인 상태입니다. 실서버로 다시 로그인해야 실매매 준비가 완료됩니다.
+                    </p>
+                  ) : null}
+                  <p className={`autotrade-control-note autotrade-control-note-compact ${authRailMessageClass}`.trim()}>{authRailMessage}</p>
+                </div>
+              </details>
+            </section>
           </section>
 
           <aside className="autotrade-operator-side">
@@ -1587,10 +1955,168 @@ export function AutoTradePage() {
                 <StatusBadge tone={controlSurface.tone}>{controlSurface.label}</StatusBadge>
               </div>
 
-              <label className="autotrade-confirm-box">
-                <input type="checkbox" checked={liveStartConfirmed} onChange={(event) => setLiveStartConfirmed(event.target.checked)} />
-                <span>실거래 엔진 시작 요청임을 확인했습니다.</span>
-              </label>
+              <section className="autotrade-side-login-actions" aria-label="계좌 로그인과 인증 작업">
+                <div className="autotrade-side-login-head">
+                  <span>계좌 로그인</span>
+                  <strong>{accountLabel(currentAccount)}</strong>
+                  <small>{currentAccount.resolved_account_no || currentAccount.account_hint || "계좌 확인 필요"}</small>
+                </div>
+                <div className="autotrade-account-flow" aria-label="계좌 연결 단계">
+                  <div className="autotrade-account-flow-head">
+                    <span>현재 막힌 곳</span>
+                    <strong>{accountFlowBlockerText}</strong>
+                  </div>
+                  <ol>
+                    {accountFlowStages.map((stage) => (
+                      <li key={stage.label} className={`is-${stage.tone}`}>
+                        <span>{stage.label}</span>
+                        <strong>{stage.value}</strong>
+                        <small>{stage.detail}</small>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+                <div className="autotrade-side-login-primary">
+                  <button
+                    type="button"
+                    className="primary-button"
+                    onClick={() => runAccountAction("prepare")}
+                    disabled={actionBusy !== null}
+                    title="키움 API 연결, 계좌 비밀번호 창 확인, 계좌 상태 새로고침을 한 번에 시도합니다."
+                  >
+                    {actionBusy === "prepare" ? "자동 준비 중..." : "자동 로그인 / 계좌 준비"}
+                  </button>
+                  <button
+                    type="button"
+                    className="soft-button"
+                    onClick={() => runAccountAction("refresh")}
+                    disabled={actionBusy !== null}
+                    title="예수금, 주문가능금액, 보유종목, 계좌 인증 상태를 다시 조회합니다."
+                  >
+                    {actionBusy === "refresh" ? "새로고침 중..." : "계좌 상태 새로고침"}
+                  </button>
+                </div>
+                <details className="autotrade-side-login-more">
+                  <summary>계좌 변경 / 문제 해결</summary>
+                  <div className="autotrade-side-login-help">
+                    <strong>평소 순서: 자동 로그인 / 계좌 준비 → 계좌 상태 새로고침</strong>
+                    <span>아래 항목은 계좌를 바꾸거나 예수금 조회가 계속 비어 있을 때만 사용합니다.</span>
+                  </div>
+                  {credentialsLocked ? (
+                    <div className="autotrade-side-login-saved">
+                      <span>저장된 계좌 사용 중</span>
+                      <strong>{currentAccount.resolved_account_no || currentAccount.account_hint || "계좌 확인 필요"}</strong>
+                      <small>계좌를 바꾸거나 4자리 비밀번호가 틀렸을 때만 계좌 정보 변경을 누르세요.</small>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="autotrade-side-account-form">
+                        <label>
+                          사용할 계좌
+                          {hasSelectableAccounts ? (
+                            <select
+                              value={accountHintInput}
+                              onChange={(event) => setAccountHintInput(event.target.value)}
+                              disabled={actionBusy !== null}
+                            >
+                              <option value="">사용할 계좌 선택</option>
+                              {accountOptions.map((option) => (
+                                <option key={option.value} value={option.value}>
+                                  {option.label}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <input
+                              value={accountHintInput}
+                              onChange={(event) => setAccountHintInput(event.target.value.replace(/[^\d]/g, ""))}
+                              placeholder="계좌 뒤 4자리"
+                              inputMode="numeric"
+                              autoComplete="off"
+                              disabled={actionBusy !== null}
+                            />
+                          )}
+                        </label>
+                        <label>
+                          4자리 비밀번호
+                          <input
+                            value={accountPasswordInput}
+                            onChange={(event) => setAccountPasswordInput(event.target.value.replace(/[^\d]/g, "").slice(0, 4))}
+                            placeholder="0000"
+                            inputMode="numeric"
+                            autoComplete="off"
+                            type="password"
+                            disabled={actionBusy !== null}
+                          />
+                        </label>
+                      </div>
+                      <button type="button" className="primary-button autotrade-account-drawer-full" onClick={applyAccountAuth} disabled={applyAccountAuthDisabled} title={accountApplyDisabledReason}>
+                        {actionBusy === "apply" ? "저장 중..." : "저장 후 다시 조회"}
+                      </button>
+                      {applyAccountAuthDisabled ? <p className="autotrade-button-reason">{accountApplyDisabledReason}</p> : null}
+                    </>
+                  )}
+                  <div className="autotrade-side-login-secondary">
+                    {!connectLocked ? (
+                      <button
+                        type="button"
+                        className="soft-button"
+                        onClick={() => runAccountAction("connect")}
+                        disabled={actionBusy !== null}
+                        title="키움 로그인/API 세션 연결만 다시 요청합니다. 평소에는 자동 로그인 / 계좌 준비를 먼저 사용하세요."
+                      >
+                        {actionBusy === "connect" ? "연결 중..." : simulationServerConnected ? "실서버 로그인 다시 시도" : "키움 로그인 / API 연결"}
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="soft-button"
+                      onClick={() => runAccountAction("window")}
+                      disabled={actionBusy !== null}
+                      title="키움 계좌 비밀번호/AUTO 등록 창을 엽니다."
+                    >
+                      {actionBusy === "window" ? "여는 중..." : "계좌 비밀번호/AUTO 창"}
+                    </button>
+                    <button
+                      type="button"
+                      className="soft-button"
+                      onClick={() => runAccountAction("reset")}
+                      disabled={actionBusy !== null}
+                      title="계좌 조회 보조 세션과 캐시를 지웁니다. 누른 뒤 로그인/API 연결을 하지 않으면 실거래는 차단 상태로 남습니다."
+                    >
+                      {actionBusy === "reset" ? "초기화 중..." : "계좌 조회 세션 초기화"}
+                    </button>
+                  </div>
+                  {credentialsLocked ? (
+                    <button
+                      type="button"
+                      className="soft-button autotrade-account-drawer-full"
+                      onClick={() => setAllowCredentialEdit(true)}
+                      disabled={actionBusy !== null}
+                      title="저장된 비밀번호 잠금을 풀고 새 4자리 비밀번호를 입력합니다."
+                    >
+                      계좌 정보 변경
+                    </button>
+                  ) : null}
+                  {!connectLocked ? null : <p className="autotrade-control-note autotrade-control-note-compact">키움 API는 이미 연결되어 있습니다.</p>}
+                  {hasSelectableAccounts ? (
+                    <p className="autotrade-control-note autotrade-control-note-compact">실거래 계좌가 여러 개입니다. 사용할 계좌를 먼저 선택해 주세요.</p>
+                  ) : null}
+                  {simulationServerConnected ? (
+                    <p className="autotrade-control-note autotrade-control-note-compact is-danger">
+                      모의 서버 로그인 상태입니다. 실서버로 다시 로그인해야 실매매 준비가 완료됩니다.
+                    </p>
+                  ) : null}
+                  <p className={`autotrade-control-note autotrade-control-note-compact ${authRailMessageClass}`.trim()}>{authRailMessage}</p>
+                </details>
+              </section>
+
+              {mode === "real" ? (
+                <label className="autotrade-confirm-box">
+                  <input type="checkbox" checked={liveStartConfirmed} onChange={(event) => setLiveStartConfirmed(event.target.checked)} />
+                  <span>실거래 엔진 시작 요청임을 확인했습니다.</span>
+                </label>
+              ) : null}
 
               <div className="autotrade-engine-actions">
                 <button
@@ -1600,7 +2126,7 @@ export function AutoTradePage() {
                   disabled={actionBusy !== null || !controlSurface.start.enabled}
                   title={controlSurface.start.reason}
                 >
-                  {actionBusy === "start" ? "시작 중..." : mode === "real" ? "실거래 엔진 시작" : "엔진 시작"}
+                  {actionBusy === "start" ? "시작 중..." : mode === "real" ? "실거래 엔진 시작" : "모의 엔진 시작"}
                 </button>
                 <button
                   type="button"
@@ -1609,12 +2135,12 @@ export function AutoTradePage() {
                   disabled={actionBusy !== null || !controlSurface.stop.enabled}
                   title={controlSurface.stop.reason}
                 >
-                  {actionBusy === "stop" ? "중지 중..." : "엔진 중지"}
+                  {actionBusy === "stop" ? "중지 중..." : mode === "real" ? "실거래 엔진 중지" : "엔진 중지"}
                 </button>
               </div>
 
               <div className="autotrade-control-summary-inline">
-                <strong>{controlSurface.start.enabled ? "실거래 시작 가능" : "실거래 시작 차단"}</strong>
+                <strong>{controlSurface.start.enabled ? (mode === "real" ? "실거래 시작 가능" : "엔진 시작 가능") : mode === "real" ? "실거래 시작 차단" : "엔진 시작 차단"}</strong>
                 <p>{controlSurface.start.reason || modeSummaryDetail}</p>
               </div>
 

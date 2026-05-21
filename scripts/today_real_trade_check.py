@@ -6,6 +6,7 @@ import os
 import sys
 import urllib.error
 import urllib.request
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -34,6 +35,7 @@ class TradeReadinessReport:
     warnings: list[str]
     position_summary: dict[str, int]
     order_summary: dict[str, int]
+    candidate_summary: dict[str, Any]
 
 
 def request_json(method: str, path: str, timeout: float) -> dict[str, Any]:
@@ -145,7 +147,7 @@ def _is_real_order(row: dict[str, Any]) -> bool:
     return isinstance(metadata, dict) and bool(metadata.get("account_no"))
 
 
-def inspect_orders(rows: list[dict[str, Any]]) -> tuple[dict[str, int], list[str]]:
+def inspect_orders(rows: list[dict[str, Any]]) -> tuple[dict[str, int], list[str], list[str]]:
     real_orders = [row for row in rows if _is_real_order(row)]
     summary = {
         "total": len(rows),
@@ -154,6 +156,7 @@ def inspect_orders(rows: list[dict[str, Any]]) -> tuple[dict[str, int], list[str
         "pending": 0,
         "rejected_or_failed": 0,
     }
+    blockers: list[str] = []
     warnings: list[str] = []
     for row in real_orders:
         status = str(row.get("status") or row.get("order_status_text") or "").lower()
@@ -161,13 +164,91 @@ def inspect_orders(rows: list[dict[str, Any]]) -> tuple[dict[str, int], list[str
         fill_pending = bool(row.get("fill_pending")) or remaining_qty > 0
         if fill_pending or any(token in status for token in ("pending", "submitted", "accepted", "working", "접수", "확인")):
             summary["pending"] += 1
-            warnings.append(f"실주문 {row.get('code') or 'UNKNOWN'} {row.get('action') or ''} 미체결/진행 상태입니다.")
+            blockers.append("Live working orders remain. Cancel or reconcile them before premarket readiness.")
+            remaining_text = int(remaining_qty) if remaining_qty.is_integer() else remaining_qty
+            blockers.append(
+                "REAL working order remains: "
+                f"{row.get('code') or 'UNKNOWN'} {row.get('action') or ''} "
+                f"order_no={row.get('order_no') or '--'} remaining_qty={remaining_text}. "
+                "Use explicit live cancel if this order should not stay open."
+            )
+            if bool(row.get("cancel_requested")):
+                warnings.append(
+                    f"Cancel was requested but not confirmed yet: {row.get('code') or 'UNKNOWN'} order_no={row.get('order_no') or '--'}"
+                )
         elif any(token in status for token in ("reject", "rejected", "fail", "failed", "error", "cancel", "거부", "취소")):
             summary["rejected_or_failed"] += 1
             warnings.append(f"실주문 {row.get('code') or 'UNKNOWN'} {row.get('action') or ''} 상태 확인 필요: {row.get('status') or row.get('order_status_text')}")
         else:
             summary["filled"] += 1
-    return summary, warnings
+    return summary, blockers, warnings
+
+
+def _candidate_rows_from_payload(payload: Any) -> list[dict[str, Any]]:
+    if isinstance(payload, dict) and "data" in payload:
+        payload = payload.get("data")
+    if isinstance(payload, dict) and "candidates" in payload:
+        payload = payload.get("candidates")
+    if isinstance(payload, dict):
+        rows = list(payload.values())
+    elif isinstance(payload, list):
+        rows = payload
+    else:
+        rows = []
+    return [row for row in rows if isinstance(row, dict)]
+
+
+def summarize_candidates(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    preflight_blockers: Counter[str] = Counter()
+    status_counts: Counter[str] = Counter()
+    setup_counts: Counter[str] = Counter()
+    total = len(rows)
+    runtime_now = 0
+    preflight_ready = 0
+    actionable = 0
+    watch_exit = 0
+    watch_tight = 0
+    slow = 0
+
+    for row in rows:
+        runtime_status = str(row.get("runtime_execution_status") or row.get("execution_status") or "").lower()
+        trade_plan = row.get("trade_plan") if isinstance(row.get("trade_plan"), dict) else {}
+        trade_setup = str(row.get("trade_setup") or trade_plan.get("trade_setup") or "none")
+        watch_level = str(row.get("watch_level") or "").upper()
+        ready = bool(row.get("preflight_ready"))
+
+        status_counts[runtime_status or "unknown"] += 1
+        setup_counts[trade_setup or "none"] += 1
+        if runtime_status == "now":
+            runtime_now += 1
+        if ready:
+            preflight_ready += 1
+        if ready and runtime_status == "now":
+            actionable += 1
+        if watch_level == "WATCH_EXIT":
+            watch_exit += 1
+        elif watch_level == "WATCH_TIGHT":
+            watch_tight += 1
+        elif watch_level == "SLOW":
+            slow += 1
+
+        raw_blockers = row.get("preflight_blockers")
+        if isinstance(raw_blockers, list):
+            for blocker in _normalize_reasons([str(item) for item in raw_blockers]):
+                preflight_blockers[blocker] += 1
+
+    return {
+        "total": total,
+        "runtime_now": runtime_now,
+        "preflight_ready": preflight_ready,
+        "actionable": actionable,
+        "watch_exit": watch_exit,
+        "watch_tight": watch_tight,
+        "slow": slow,
+        "status_counts": dict(status_counts),
+        "setup_counts": dict(setup_counts),
+        "top_preflight_blockers": dict(preflight_blockers.most_common(8)),
+    }
 
 
 def _endpoint(method: str, path: str, label: str, http_request: HttpRequest, timeout: float) -> EndpointCheck:
@@ -285,8 +366,10 @@ def build_report(
             warnings.append("후보 캐시는 운영상 재구성 대상이지만, 실거래 freshness 기준은 통과했습니다.")
         if state.get("live_trading_available") is False:
             blockers.append(state.get("live_trading_reason") or "live_trading_available=false")
-        if readiness and readiness.get("live_ready") is False:
+        if readiness and readiness.get("live_ready") is False and not live_blockers:
             blockers.append("readiness.live_ready=false")
+        if int(state.get("working_live_orders_count") or state.get("live_open_orders_count") or 0) > 0:
+            blockers.append("Live working orders remain. Cancel or reconcile them before premarket readiness.")
         engine_active = bool(state.get("is_engine_active")) or str(state.get("engine_state") or "").upper() == "RUNNING"
         if not engine_active and state.get("start_available") is False:
             blockers.append(state.get("start_reason") or "start_available=false")
@@ -301,8 +384,28 @@ def build_report(
     orders, order_error = _read_cache_rows(cache_path, "orders.json", "orders")
     if order_error:
         warnings.append(order_error)
-    order_summary, order_warnings = inspect_orders(orders)
+    order_summary, order_blockers, order_warnings = inspect_orders(orders)
+    blockers.extend(order_blockers)
     warnings.extend(order_warnings)
+
+    candidate_summary = summarize_candidates([])
+    try:
+        candidate_payload = fetch("GET", "/api/autotrade/candidates?limit=100", timeout)
+        candidate_rows = _candidate_rows_from_payload(candidate_payload)
+        candidate_summary = summarize_candidates(candidate_rows)
+        if candidate_summary["total"] <= 0:
+            warnings.append("No autotrade candidates were returned.")
+        elif candidate_summary["runtime_now"] <= 0:
+            warnings.append("No runtime-now autotrade candidates were returned.")
+        elif candidate_summary["actionable"] <= 0:
+            top_blockers = candidate_summary.get("top_preflight_blockers") or {}
+            if top_blockers:
+                top_text = ", ".join(f"{key}={value}" for key, value in list(top_blockers.items())[:3])
+            else:
+                top_text = "none"
+            warnings.append(f"No actionable autotrade candidates right now. Top preflight blockers: {top_text}")
+    except Exception as error:  # noqa: BLE001 - readiness scripts should report all endpoint failures.
+        warnings.append(f"autotrade_candidates check failed: {error}")
 
     unique_blockers = _normalize_reasons(blockers)
     unique_warnings = _normalize_reasons(warnings)
@@ -313,6 +416,7 @@ def build_report(
         warnings=unique_warnings,
         position_summary=position_summary,
         order_summary=order_summary,
+        candidate_summary=candidate_summary,
     )
 
 
@@ -331,6 +435,16 @@ def render_report(report: TradeReadinessReport) -> str:
             "Cache checks:",
             f"- positions: total={report.position_summary['total']} open={report.position_summary['open']} missing_risk={report.position_summary['missing_risk']}",
             f"- real orders: total={report.order_summary['real_total']} filled={report.order_summary['filled']} pending={report.order_summary['pending']} rejected_or_failed={report.order_summary['rejected_or_failed']}",
+            "",
+            "Candidate checks:",
+            (
+                f"- candidates: total={report.candidate_summary.get('total', 0)} "
+                f"runtime_now={report.candidate_summary.get('runtime_now', 0)} "
+                f"preflight_ready={report.candidate_summary.get('preflight_ready', 0)} "
+                f"actionable={report.candidate_summary.get('actionable', 0)} "
+                f"watch_exit={report.candidate_summary.get('watch_exit', 0)} "
+                f"watch_tight={report.candidate_summary.get('watch_tight', 0)}"
+            ),
             "",
             "불가 이유:" if report.blockers else "불가 이유: 없음",
         ]
@@ -361,6 +475,7 @@ def main(argv: list[str] | None = None) -> int:
                     "warnings": report.warnings,
                     "position_summary": report.position_summary,
                     "order_summary": report.order_summary,
+                    "candidate_summary": report.candidate_summary,
                 },
                 ensure_ascii=False,
                 indent=2,

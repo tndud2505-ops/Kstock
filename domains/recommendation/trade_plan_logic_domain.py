@@ -69,6 +69,8 @@ def build_trade_plan(row: MainRowData) -> TradePlan:
     pullback20 = _safe(row.pullback20)
     rebound20 = _safe(row.rebound20)
     vol = _safe(row.vol_ratio)
+    context_weakening = _safe(getattr(row, "context_weakening_score", None)) or 0.0
+    market_risk_off = _safe(getattr(row, "market_risk_off_score", None)) or 0.0
 
     plan = TradePlan(
         trade_side="avoid",
@@ -154,6 +156,13 @@ def build_trade_plan(row: MainRowData) -> TradePlan:
             plan.execution_reason = "Early rebound setups need confirmation before sizing up."
             plan.warning_text = "Rebound setups fail quickly when momentum fades."
 
+        if plan.trade_setup == "none":
+            plan.trade_side = "avoid"
+            plan.execution_status = "wait"
+            plan.execution_reason = "No supported pullback, breakout, or rebound setup is ready."
+            plan.warning_text = "Watch only until a complete entry, stop, and target plan forms."
+            return plan
+
         entry_ref = plan.entry_max or plan.entry_min
         if close is not None and entry_ref is not None and close > entry_ref * 1.01:
             plan.execution_status = "chase_forbidden"
@@ -185,6 +194,27 @@ def build_trade_plan(row: MainRowData) -> TradePlan:
             plan.execution_status = "chase_forbidden"
             plan.execution_reason = "Gap versus MA20 is too extended for a disciplined entry."
             plan.warning_text = "Overheated names stay watch-only until they reset."
+        if plan.trade_setup == "rebound" and (
+            (atr is not None and atr >= 4.0) or (gap20 is not None and gap20 >= 7.0)
+        ):
+            plan.execution_status = "chase_forbidden"
+            plan.execution_reason = "Rebound setup is too volatile or extended for a fresh entry."
+            plan.warning_text = "Treat this as rebound watch-only until volatility cools or price resets."
+            plan.suggested_position_pct = min(plan.suggested_position_pct, 6.0)
+        if context_weakening >= 70.0:
+            plan.execution_status = "wait"
+            plan.execution_reason = "Leader and breadth weakness are raising follow-through risk."
+            plan.warning_text = "Avoid chasing while the group leader and breadth are fading."
+            plan.suggested_position_pct = min(plan.suggested_position_pct, 6.0)
+        elif context_weakening >= 50.0:
+            if plan.trade_setup in {"breakout", "rebound"}:
+                plan.execution_status = "wait"
+                plan.execution_reason = "Context risk is elevated, so wait for a cleaner reset."
+            plan.warning_text = "Group momentum is fading. Favor smaller size and review partial profits."
+            plan.suggested_position_pct = min(plan.suggested_position_pct, 8.0)
+        elif market_risk_off >= 70.0:
+            plan.warning_text = "Broad market risk-off conditions reduce late follow-through."
+            plan.suggested_position_pct = min(plan.suggested_position_pct, 8.0)
 
     elif row.signal_state in {"BEARISH_WATCH", "BREAKDOWN"}:
         plan.trade_side = "short_like"

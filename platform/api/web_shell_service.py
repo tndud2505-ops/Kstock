@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import json
 import os
+from collections import deque
 from pathlib import Path
 import queue
 import subprocess
@@ -49,8 +50,18 @@ _PAUSED_ENGINE_LOOP_INTERVAL_WITH_EXPOSURE_SEC = 60.0
 _ACCOUNT_REFRESH_WAIT_TIMEOUT_SEC = 6.0
 _ACCOUNT_BUNDLE_TIMEOUT_SEC = 70.0
 _ACCOUNT_AUTH_CACHE_TTL_SEC = 15.0
-_LIVE_WATCH_SET_LIMIT = 15
+_LIVE_WATCH_SET_LIMIT = 80
+_CONTEXT_WATCH_SET_LIMIT = _LIVE_WATCH_SET_LIMIT
+_CONTEXT_WATCH_GROUP_SAMPLE = 2
+_CONTEXT_MARKET_PROXY_CODES = ("069500", "229200")
+_CONTEXT_LIVE_HISTORY_WINDOW_SEC = 900
+_CONTEXT_LIVE_SIGNAL_WINDOW_SEC = 180
+_CONTEXT_LIVE_MIN_BASELINE_SEC = 60
+_CONTEXT_LIVE_MIN_GROUP_LIVE_COUNT = 2
+_GROUP_SURGE_SCORE_THRESHOLD = 65.0
+_GROUP_BREAKDOWN_SCORE_THRESHOLD = 65.0
 _REAL_SCAN_MAX_AGE_MINUTES = 180.0
+_PRECLOSE_SCAN_REFRESH_MAX_AGE_MINUTES = 60.0
 _START_SCAN_REFRESH_COOLDOWN_SEC = 600.0
 _START_SCAN_REFRESH_TIMEOUT_SEC = 900.0
 _SIMULATION_SERVER_MESSAGE = (
@@ -69,7 +80,7 @@ _ACTIVE_ENGINE_STATES = {
     "RUNNING",
     "PAUSED",
 }
-_WATCH_LEVEL_RANK = {"FAST": 0, "MEDIUM": 1, "SLOW": 2, "NONE": 3}
+_WATCH_LEVEL_RANK = {"FAST": 0, "MEDIUM": 1, "WATCH_EXIT": 2, "WATCH_TIGHT": 3, "SLOW": 4, "NONE": 5}
 _ACCOUNT_FINANCIAL_KEYS = (
     "account_no",
     "deposit",
@@ -142,6 +153,12 @@ def _financial_snapshot_ready(payload: dict[str, Any] | None) -> bool:
     return all(payload.get(key) is not None for key in _ACCOUNT_FINANCIAL_REQUIRED_KEYS)
 
 
+def _missing_financial_fields(payload: dict[str, Any] | None) -> list[str]:
+    if not isinstance(payload, dict):
+        return list(_ACCOUNT_FINANCIAL_REQUIRED_KEYS)
+    return [key for key in _ACCOUNT_FINANCIAL_REQUIRED_KEYS if payload.get(key) is None]
+
+
 def _safe_number(value: Any, digits: int = 4) -> float | None:
     if value is None:
         return None
@@ -172,6 +189,27 @@ def _age_minutes(value: Any, *, now: datetime | None = None) -> float | None:
     current = now or _now_kst()
     delta = current - parsed
     return max(0.0, delta.total_seconds() / 60.0)
+
+
+def _count_fresh_daily_cache_codes(client: Any, codes: list[str]) -> int:
+    cache_dir = getattr(client, "_daily_cache_dir", _WORKSPACE_ROOT / "cache" / "daily")
+    is_cache_fresh = getattr(client, "_is_cache_fresh", None)
+    count = 0
+    for code in codes:
+        cache_path = Path(cache_dir) / f"{code}.pkl"
+        if not cache_path.is_file():
+            continue
+        try:
+            if callable(is_cache_fresh):
+                fresh = bool(is_cache_fresh(cache_path))
+            else:
+                cached_date = datetime.fromtimestamp(cache_path.stat().st_mtime, tz=_KST).date()
+                fresh = cached_date >= _now_kst().date()
+        except Exception:
+            fresh = False
+        if fresh:
+            count += 1
+    return count
 
 
 def _scan_freshness_reason(scanned_at: Any, *, max_age_minutes: float = _REAL_SCAN_MAX_AGE_MINUTES) -> tuple[bool, str | None, float | None]:
@@ -457,6 +495,12 @@ def _autotrade_candidate_to_dict(
         box_lower=_safe_number(getattr(row, "box_lower", None), 2),
         pullback20=_safe_number(getattr(row, "pullback20", None), 2),
         rebound20=_safe_number(getattr(row, "rebound20", None), 2),
+        group_leader_weakness_score=_safe_number(getattr(row, "group_leader_weakness_score", None), 2),
+        group_breadth_weakness_score=_safe_number(getattr(row, "group_breadth_weakness_score", None), 2),
+        market_risk_off_score=_safe_number(getattr(row, "market_risk_off_score", None), 2),
+        context_weakening_score=_safe_number(getattr(row, "context_weakening_score", None), 2),
+        preclose_entry_score=_safe_number(getattr(row, "preclose_entry_score", None), 2),
+        preclose_entry_ready=False,
         warning_text=str(getattr(trade_plan, "warning_text", "") or ""),
         block_reason=_candidate_block_reason(row),
         snapshot_price=current_price,
@@ -499,6 +543,8 @@ def _watch_interval_for_level(level: str) -> int | None:
     return {
         "FAST": 3,
         "MEDIUM": 10,
+        "WATCH_EXIT": 10,
+        "WATCH_TIGHT": 20,
         "SLOW": 30,
     }.get(level)
 
@@ -603,9 +649,15 @@ class WebShellService:
         self._account_auth_cache_payload: dict[str, Any] | None = None
         self._account_auth_cache_expires_at: float = 0.0
         self._start_scan_refresh_lock = threading.Lock()
+        self._context_live_price_history: dict[str, deque[dict[str, Any]]] = {}
 
     def _is_engine_active_state(self, state: str | None) -> bool:
         return str(state or "").upper() in _ACTIVE_ENGINE_STATES
+
+    def _context_brake_enabled_from_state(self, state: dict[str, Any] | None) -> bool:
+        if not isinstance(state, dict):
+            return True
+        return state.get("context_brake_enabled") is not False
 
     def _set_engine_state(self, state: str, **updates: Any) -> None:
         if hasattr(self.execution_service, "set_engine_state"):
@@ -619,14 +671,28 @@ class WebShellService:
         if not cycle_started_at:
             return False
         state = self.state_store.load()
-        current_engine_state = str(state.get("engine_state") or "").upper()
-        if current_engine_state in {"STOPPING", "STOPPED"}:
-            return True
         stop_requested_at = _parse_iso_datetime(state.get("stop_requested_at"))
         cycle_started_dt = _parse_iso_datetime(cycle_started_at)
-        return bool(stop_requested_at and cycle_started_dt and stop_requested_at >= cycle_started_dt)
+        if stop_requested_at and cycle_started_dt and stop_requested_at >= cycle_started_dt:
+            return True
+        current_engine_state = str(state.get("engine_state") or "").upper()
+        if current_engine_state in {"STOPPING", "STOPPED"}:
+            append_jsonl_debug(
+                "autotrade_loop",
+                "ignored_stop_state_without_current_request",
+                {
+                    "engine_state": current_engine_state,
+                    "cycle_started_at": cycle_started_at,
+                    "stop_requested_at": state.get("stop_requested_at"),
+                },
+            )
+        return False
 
     def _finish_stopped_cycle(self, *, cycle_started_at: str, mode: str, reason: str = "stop_requested") -> dict[str, Any]:
+        state = self.state_store.load()
+        stop_requested_at = state.get("stop_requested_at")
+        stop_requested_source = state.get("stop_requested_source")
+        stop_requested_reason = state.get("stop_requested_reason")
         self.execution_service.stop()
         summary = {
             "ran": True,
@@ -635,6 +701,9 @@ class WebShellService:
             "engine_state": "STOPPED",
             "reason": reason,
             "stop_requested_during_cycle": True,
+            "stop_requested_at": stop_requested_at,
+            "stop_requested_source": stop_requested_source,
+            "stop_requested_reason": stop_requested_reason,
         }
         self._set_engine_state("STOPPED")
         self._save_state_patch(
@@ -647,7 +716,14 @@ class WebShellService:
         append_jsonl_debug(
             "autotrade_loop",
             "cycle_stopped",
-            {"mode": mode, "cycle_started_at": cycle_started_at, "reason": reason},
+            {
+                "mode": mode,
+                "cycle_started_at": cycle_started_at,
+                "reason": reason,
+                "stop_requested_at": stop_requested_at,
+                "stop_requested_source": stop_requested_source,
+                "stop_requested_reason": stop_requested_reason,
+            },
         )
         return summary
 
@@ -762,6 +838,25 @@ class WebShellService:
     ) -> bool:
         if not isinstance(auth_payload, dict) or not isinstance(snapshot_payload, dict):
             return False
+        snapshot_ready = _financial_snapshot_ready(snapshot_payload)
+        auth_status = str(auth_payload.get("auth_status") or "")
+        if snapshot_ready and auth_status == "disconnected":
+            resolved_account_no = str(
+                snapshot_payload.get("resolved_account_no")
+                or snapshot_payload.get("account_no")
+                or ""
+            ).strip()
+            if not resolved_account_no:
+                return False
+            auth_hint = str(auth_payload.get("account_hint") or "").strip()
+            snapshot_hint = str(snapshot_payload.get("account_hint") or "").strip()
+            if auth_hint and snapshot_hint and auth_hint != snapshot_hint and auth_hint not in resolved_account_no:
+                return False
+            auth_credential = str(auth_payload.get("credential_source") or "").strip()
+            snapshot_credential = str(snapshot_payload.get("credential_source") or "").strip()
+            if auth_credential and snapshot_credential and auth_credential != snapshot_credential:
+                return False
+            return True
         checks = (
             "backend",
             "connected",
@@ -782,6 +877,26 @@ class WebShellService:
             return False
         return True
 
+    @staticmethod
+    def _ready_account_payload(payload: dict[str, Any]) -> bool:
+        if not bool(payload.get("connected")):
+            return False
+        if str(payload.get("auth_status") or "") != "ready":
+            return False
+        if not bool(payload.get("financial_snapshot_ready")):
+            return False
+        if str(payload.get("server_mode") or "") == "real" and not bool(payload.get("primary_connected")):
+            return False
+        return True
+
+    @staticmethod
+    def _normalize_ready_account_next_step(payload: dict[str, Any]) -> None:
+        if not bool(payload.get("primary_connected")):
+            return
+        payload["primary_connection_required"] = False
+        if WebShellService._ready_account_payload(payload) and not str(payload.get("last_error") or "").strip():
+            payload["next_step"] = "Account session is ready."
+
     def _merge_current_auth_with_snapshot(
         self,
         auth_payload: dict[str, Any],
@@ -791,12 +906,63 @@ class WebShellService:
             return dict(auth_payload)
         merged = dict(auth_payload)
         assert isinstance(snapshot_payload, dict)
+        snapshot_ready = _financial_snapshot_ready(snapshot_payload)
+        auth_disconnected = str(auth_payload.get("auth_status") or "") == "disconnected"
+        if auth_disconnected and snapshot_ready:
+            for key in (
+                "backend",
+                "connected",
+                "server_gubun",
+                "server_mode",
+                "account_hint",
+                "resolved_account_no",
+                "accounts_total",
+                "account_options",
+                "password_configured",
+                "credential_source",
+                "runtime_credentials_active",
+                "runtime_credentials_updated_at",
+            ):
+                value = snapshot_payload.get(key)
+                if value is not None and value != "" and value != []:
+                    merged[key] = value
+            merged["primary_connected"] = bool(
+                auth_payload.get("primary_connected")
+                if auth_payload.get("primary_connected") is not None
+                else snapshot_payload.get("primary_connected", False)
+            )
+            if not bool(merged.get("primary_connected")):
+                merged["primary_connection_required"] = True
         for key in _ACCOUNT_FINANCIAL_KEYS:
             if snapshot_payload.get(key) is not None:
                 merged[key] = snapshot_payload.get(key)
+        for key in ("primary_connected", "primary_connection_required"):
+            if key in snapshot_payload and key not in merged:
+                merged[key] = snapshot_payload.get(key)
+        if bool(merged.get("primary_connected")):
+            merged["primary_connection_required"] = False
+        if snapshot_ready and snapshot_payload.get("account_pipeline"):
+            merged["account_pipeline"] = snapshot_payload.get("account_pipeline")
+        if str(merged.get("server_mode") or "") == "real" and "primary_connected" not in auth_payload:
+            merged["primary_connected"] = False
+        for key in ("sync_errors", "account_pipeline", "next_step"):
+            if not merged.get(key) and snapshot_payload.get(key):
+                merged[key] = snapshot_payload.get(key)
+        if not merged.get("last_error") and snapshot_payload.get("last_error"):
+            merged["last_error"] = snapshot_payload.get("last_error")
         merged["financial_snapshot_ready"] = _financial_snapshot_ready(merged)
         if str(snapshot_payload.get("auth_status") or "") == "ready" or bool(merged["financial_snapshot_ready"]):
             merged["auth_status"] = "ready"
+        elif str(snapshot_payload.get("auth_status") or "") == "error" and merged.get("last_error"):
+            merged["auth_status"] = "error"
+        if snapshot_ready and not bool(merged.get("primary_connected")):
+            merged["primary_connection_required"] = True
+            merged["next_step"] = (
+                "Account/deposit inquiry is available from the helper session; "
+                "reconnect the primary Kiwoom session before live autotrade."
+            )
+        else:
+            self._normalize_ready_account_next_step(merged)
         return merged
 
     def _paper_cash_balance(self) -> float:
@@ -833,6 +999,77 @@ class WebShellService:
                     break
         return seeds
 
+    def _build_context_live_watch_set(
+        self,
+        *,
+        candidates: list[dict[str, Any]] | None = None,
+        positions: list[dict[str, Any]] | None = None,
+        pending_orders: list[dict[str, Any]] | None = None,
+        market_proxy_codes: list[str] | tuple[str, ...] | None = None,
+        limit: int = _CONTEXT_WATCH_SET_LIMIT,
+        per_group_sample: int = _CONTEXT_WATCH_GROUP_SAMPLE,
+    ) -> dict[str, Any]:
+        cap = max(1, int(limit or _CONTEXT_WATCH_SET_LIMIT))
+        per_group = max(1, int(per_group_sample or _CONTEXT_WATCH_GROUP_SAMPLE))
+        codes: list[str] = []
+        categories: dict[str, str] = {}
+
+        def add(code_value: Any, category: str) -> None:
+            code = _normalize_symbol_code(code_value)
+            if not code or code in categories or len(codes) >= cap:
+                return
+            codes.append(code)
+            categories[code] = category
+
+        for row in positions or []:
+            add(row.get("code"), "position")
+        for row in pending_orders or []:
+            add(row.get("code"), "pending_order")
+
+        for code in market_proxy_codes or _CONTEXT_MARKET_PROXY_CODES:
+            add(code, "market_proxy")
+
+        sorted_candidates = sorted(
+            [item for item in candidates or [] if isinstance(item, dict)],
+            key=lambda item: (
+                -float(_safe_number(item.get("total_score"), 4) or 0.0),
+                -float(_safe_number(item.get("rs_score"), 4) or 0.0),
+                -float(_safe_number(item.get("quality_score"), 4) or 0.0),
+                str(item.get("code") or ""),
+            ),
+        )
+        for item in sorted_candidates:
+            add(item.get("code"), "candidate")
+
+        grouped: dict[str, list[dict[str, Any]]] = {}
+        for item in sorted_candidates:
+            group = str(item.get("group_key") or "UNSET").strip() or "UNSET"
+            grouped.setdefault(group, []).append(item)
+        for group_rows in grouped.values():
+            leaders = sorted(
+                group_rows,
+                key=lambda item: (
+                    -float(_safe_number(item.get("rs_score"), 4) or 0.0),
+                    -float(_safe_number(item.get("total_score"), 4) or 0.0),
+                    str(item.get("code") or ""),
+                ),
+            )
+            for item in leaders[:per_group]:
+                add(item.get("code"), "group_sample")
+
+        mode = "LIMITED" if codes else "OFF"
+        return {
+            "generated_at": _now_iso(),
+            "codes": codes,
+            "count": len(codes),
+            "limit": cap,
+            "mode": mode,
+            "categories": categories,
+            "source": "positions_pending_candidates_group_samples_market",
+            "group_sample_size": per_group,
+            "market_proxy_codes": list(market_proxy_codes or _CONTEXT_MARKET_PROXY_CODES),
+        }
+
     def _live_price_watch_codes(
         self,
         *,
@@ -841,25 +1078,443 @@ class WebShellService:
         pending_orders: list[dict[str, Any]] | None = None,
         limit: int = _LIVE_WATCH_SET_LIMIT,
     ) -> list[str]:
-        tracked_codes: list[str] = []
-        for row in positions or []:
-            code = str(row.get("code") or "").upper().strip()
-            if code:
-                tracked_codes.append(code)
-        for row in pending_orders or []:
-            code = str(row.get("code") or "").upper().strip()
-            if code:
-                tracked_codes.append(code)
-        deduped = list(dict.fromkeys(tracked_codes))
-        if len(deduped) < int(limit):
-            for item in candidates or []:
-                code = str(item.get("code") or "").upper().strip()
-                if not code or code in deduped:
-                    continue
-                deduped.append(code)
-                if len(deduped) >= int(limit):
+        return list(
+            self._build_context_live_watch_set(
+                candidates=candidates,
+                positions=positions,
+                pending_orders=pending_orders,
+                limit=limit,
+            ).get("codes")
+            or []
+        )
+
+    def _context_feed_status(
+        self,
+        *,
+        watch_set: dict[str, Any] | None,
+        price_sources: dict[str, str] | None,
+        snapshot_age_minutes: float | None,
+        allow_live_prices: bool,
+    ) -> dict[str, Any]:
+        codes = [
+            _normalize_symbol_code(code)
+            for code in list((watch_set or {}).get("codes") or [])
+            if _normalize_symbol_code(code)
+        ]
+        sources = price_sources or {}
+        live_count = sum(1 for code in codes if str(sources.get(code) or "").lower() == "live")
+        covered_count = sum(1 for code in codes if code in sources)
+        if not codes:
+            status = "OFF"
+            reason = "No context watch symbols are registered."
+        elif allow_live_prices and live_count == len(codes):
+            status = "LIVE"
+            reason = "All context watch symbols are using live quotes."
+        elif allow_live_prices and live_count > 0:
+            status = "LIMITED"
+            reason = "Only part of the context watch universe has live quotes."
+        elif snapshot_age_minutes is not None and snapshot_age_minutes >= float(_SNAPSHOT_REFRESH_MINUTES):
+            status = "STALE"
+            reason = "Context watch symbols are falling back to stale snapshot prices."
+        else:
+            status = "OFF"
+            reason = "Live context quotes are not enabled."
+        return {
+            "status": status,
+            "reason": reason,
+            "code_count": len(codes),
+            "live_count": live_count,
+            "covered_count": covered_count,
+            "snapshot_age_minutes": _safe_number(snapshot_age_minutes, 3),
+        }
+
+    def _record_context_live_prices(
+        self,
+        *,
+        price_map: dict[str, float] | None,
+        price_sources: dict[str, str] | None,
+        recorded_at: datetime | None = None,
+    ) -> dict[str, Any]:
+        current = recorded_at or _now_kst()
+        cutoff = current - timedelta(seconds=float(_CONTEXT_LIVE_HISTORY_WINDOW_SEC))
+        updated = 0
+
+        for raw_code, raw_price in (price_map or {}).items():
+            code = _normalize_symbol_code(raw_code)
+            if not code:
+                continue
+            if str((price_sources or {}).get(code) or "").lower() != "live":
+                continue
+            price = _safe_number(raw_price, 6)
+            if price is None or price <= 0:
+                continue
+
+            history = self._context_live_price_history.setdefault(code, deque())
+            if history and history[-1]["at"] == current:
+                history[-1]["price"] = float(price)
+            else:
+                history.append({"at": current, "price": float(price)})
+            while history and history[0]["at"] < cutoff:
+                history.popleft()
+            updated += 1
+
+        stale_codes = [
+            code
+            for code, history in list(self._context_live_price_history.items())
+            if not history or history[-1]["at"] < cutoff
+        ]
+        for code in stale_codes:
+            self._context_live_price_history.pop(code, None)
+
+        return {
+            "updated_count": updated,
+            "tracked_codes": len(self._context_live_price_history),
+            "recorded_at": current.isoformat(timespec="seconds"),
+        }
+
+    def _recent_live_return_pct(
+        self,
+        code: Any,
+        *,
+        recorded_at: datetime | None = None,
+        horizon_sec: int = _CONTEXT_LIVE_SIGNAL_WINDOW_SEC,
+        min_baseline_sec: int = _CONTEXT_LIVE_MIN_BASELINE_SEC,
+    ) -> float | None:
+        normalized = _normalize_symbol_code(code)
+        if not normalized:
+            return None
+        history = self._context_live_price_history.get(normalized)
+        if not history or len(history) < 2:
+            return None
+
+        current = recorded_at or _now_kst()
+        latest = history[-1]
+        latest_at = latest.get("at")
+        latest_price = _safe_number(latest.get("price"), 6)
+        if not isinstance(latest_at, datetime) or latest_price is None or latest_price <= 0:
+            return None
+        if latest_at > current + timedelta(seconds=1):
+            return None
+
+        horizon_cutoff = current - timedelta(seconds=int(horizon_sec))
+        baseline_cutoff = current - timedelta(seconds=int(min_baseline_sec))
+        baseline: dict[str, Any] | None = None
+        for entry in reversed(history):
+            entry_at = entry.get("at")
+            if not isinstance(entry_at, datetime):
+                continue
+            if entry_at <= baseline_cutoff:
+                baseline = entry
+                if entry_at <= horizon_cutoff:
                     break
-        return deduped[: int(limit)]
+        if baseline is None:
+            oldest = history[0]
+            oldest_at = oldest.get("at")
+            if isinstance(oldest_at, datetime) and oldest_at <= baseline_cutoff:
+                baseline = oldest
+        if baseline is None:
+            return None
+
+        baseline_price = _safe_number(baseline.get("price"), 6)
+        if baseline_price is None or baseline_price <= 0:
+            return None
+        return _safe_number(((float(latest_price) - float(baseline_price)) / float(baseline_price)) * 100.0, 4)
+
+    def _build_context_symbol_meta(
+        self,
+        *,
+        candidates: list[dict[str, Any]] | None = None,
+        positions: list[dict[str, Any]] | None = None,
+        pending_orders: list[dict[str, Any]] | None = None,
+        market_proxy_codes: list[str] | tuple[str, ...] | None = None,
+    ) -> dict[str, dict[str, Any]]:
+        meta: dict[str, dict[str, Any]] = {}
+
+        def ensure(code_value: Any) -> dict[str, Any] | None:
+            code = _normalize_symbol_code(code_value)
+            if not code:
+                return None
+            payload = meta.setdefault(
+                code,
+                {
+                    "code": code,
+                    "group_key": "",
+                    "name": code,
+                    "rs_score": 0.0,
+                    "total_score": 0.0,
+                    "categories": set(),
+                },
+            )
+            return payload
+
+        for row in candidates or []:
+            payload = ensure(row.get("code"))
+            if payload is None:
+                continue
+            payload["name"] = str(row.get("name") or payload["name"] or payload["code"])
+            group_key = str(row.get("group_key") or "").strip()
+            if group_key:
+                payload["group_key"] = group_key
+            payload["rs_score"] = float(_safe_number(row.get("rs_score"), 4) or payload["rs_score"] or 0.0)
+            payload["total_score"] = float(_safe_number(row.get("total_score"), 4) or payload["total_score"] or 0.0)
+            payload["categories"].add("candidate")
+
+        for row in positions or []:
+            payload = ensure(row.get("code"))
+            if payload is None:
+                continue
+            group_key = str(row.get("group_key") or "").strip()
+            if group_key and not payload.get("group_key"):
+                payload["group_key"] = group_key
+            payload["categories"].add("position")
+
+        for row in pending_orders or []:
+            payload = ensure(row.get("code"))
+            if payload is None:
+                continue
+            group_key = str(row.get("group_key") or "").strip()
+            if group_key and not payload.get("group_key"):
+                payload["group_key"] = group_key
+            payload["categories"].add("pending_order")
+
+        for raw_code in market_proxy_codes or _CONTEXT_MARKET_PROXY_CODES:
+            payload = ensure(raw_code)
+            if payload is None:
+                continue
+            payload["group_key"] = "MARKET_PROXY"
+            payload["categories"].add("market_proxy")
+
+        return meta
+
+    def _build_live_group_context(
+        self,
+        *,
+        candidates: list[dict[str, Any]] | None = None,
+        positions: list[dict[str, Any]] | None = None,
+        pending_orders: list[dict[str, Any]] | None = None,
+        watch_set: dict[str, Any] | None = None,
+        price_sources: dict[str, str] | None = None,
+        recorded_at: datetime | None = None,
+    ) -> dict[str, Any]:
+        current = recorded_at or _now_kst()
+        watch_codes = [
+            _normalize_symbol_code(code)
+            for code in list((watch_set or {}).get("codes") or [])
+            if _normalize_symbol_code(code)
+        ]
+        meta = self._build_context_symbol_meta(
+            candidates=candidates,
+            positions=positions,
+            pending_orders=pending_orders,
+            market_proxy_codes=(watch_set or {}).get("market_proxy_codes") or _CONTEXT_MARKET_PROXY_CODES,
+        )
+        returns_by_code: dict[str, float] = {}
+        for code in watch_codes:
+            if str((price_sources or {}).get(code) or "").lower() != "live":
+                continue
+            recent_return = self._recent_live_return_pct(code, recorded_at=current)
+            if recent_return is None:
+                continue
+            returns_by_code[code] = float(recent_return)
+
+        market_proxy_codes = [
+            _normalize_symbol_code(code)
+            for code in list((watch_set or {}).get("market_proxy_codes") or _CONTEXT_MARKET_PROXY_CODES)
+            if _normalize_symbol_code(code)
+        ]
+        market_returns = [returns_by_code[code] for code in market_proxy_codes if code in returns_by_code]
+        market_return_pct = _safe_number(sum(market_returns) / len(market_returns), 4) if market_returns else 0.0
+
+        grouped_codes: dict[str, list[str]] = {}
+        for code in watch_codes:
+            group_key = str((meta.get(code) or {}).get("group_key") or "").strip()
+            if not group_key or group_key == "MARKET_PROXY":
+                continue
+            grouped_codes.setdefault(group_key, []).append(code)
+
+        groups: dict[str, dict[str, Any]] = {}
+        for group_key, codes in grouped_codes.items():
+            live_codes = [code for code in codes if code in returns_by_code]
+            if len(live_codes) < int(_CONTEXT_LIVE_MIN_GROUP_LIVE_COUNT):
+                groups[group_key] = {
+                    "signal": "NONE",
+                    "reason": "Not enough live symbols are available for the group.",
+                    "leader_code": None,
+                    "leader_return_pct": None,
+                    "market_return_pct": market_return_pct,
+                    "leader_relative_pct": None,
+                    "average_return_pct": None,
+                    "average_relative_pct": None,
+                    "live_count": len(live_codes),
+                    "up_ratio": 0.0,
+                    "down_ratio": 0.0,
+                    "alignment_ratio": 0.0,
+                    "surge_score": 0.0,
+                    "breakdown_score": 0.0,
+                    "codes": live_codes,
+                }
+                continue
+
+            leader_code = max(
+                live_codes,
+                key=lambda code: (
+                    float(_safe_number((meta.get(code) or {}).get("rs_score"), 4) or 0.0),
+                    float(_safe_number((meta.get(code) or {}).get("total_score"), 4) or 0.0),
+                    code,
+                ),
+            )
+            leader_return_pct = float(returns_by_code.get(leader_code) or 0.0)
+            average_return_pct = float(sum(returns_by_code[code] for code in live_codes) / len(live_codes))
+            leader_relative_pct = float(leader_return_pct - float(market_return_pct or 0.0))
+            average_relative_pct = float(average_return_pct - float(market_return_pct or 0.0))
+            up_ratio = float(sum(1 for code in live_codes if returns_by_code[code] >= 0.25) / len(live_codes))
+            down_ratio = float(sum(1 for code in live_codes if returns_by_code[code] <= -0.25) / len(live_codes))
+            if leader_return_pct >= 0.0:
+                aligned = sum(1 for code in live_codes if returns_by_code[code] >= 0.1)
+            else:
+                aligned = sum(1 for code in live_codes if returns_by_code[code] <= -0.1)
+            alignment_ratio = float(aligned / len(live_codes))
+
+            surge_score = max(
+                0.0,
+                min(
+                    100.0,
+                    (max(0.0, leader_relative_pct) * 18.0)
+                    + (max(0.0, average_relative_pct) * 18.0)
+                    + (up_ratio * 30.0)
+                    + (alignment_ratio * 20.0),
+                ),
+            )
+            breakdown_score = max(
+                0.0,
+                min(
+                    100.0,
+                    (abs(min(0.0, leader_relative_pct)) * 18.0)
+                    + (abs(min(0.0, average_relative_pct)) * 18.0)
+                    + (down_ratio * 30.0)
+                    + (alignment_ratio * 20.0),
+                ),
+            )
+
+            if breakdown_score >= float(_GROUP_BREAKDOWN_SCORE_THRESHOLD) and breakdown_score >= surge_score + 5.0:
+                signal = "GROUP_BREAKDOWN"
+                reason = "Leader and follower names are weakening together in live trade."
+            elif surge_score >= float(_GROUP_SURGE_SCORE_THRESHOLD) and surge_score >= breakdown_score + 5.0:
+                signal = "GROUP_SURGE"
+                reason = "Leader and follower names are strengthening together in live trade."
+            elif breakdown_score >= 45.0 and breakdown_score > surge_score:
+                signal = "GROUP_WEAKENING"
+                reason = "The group is softening, but not yet at breakdown severity."
+            elif surge_score >= 45.0 and surge_score > breakdown_score:
+                signal = "GROUP_BUILDING"
+                reason = "The group is improving, but the live surge is not yet decisive."
+            else:
+                signal = "NONE"
+                reason = "No decisive live group signal."
+
+            groups[group_key] = {
+                "signal": signal,
+                "reason": reason,
+                "leader_code": leader_code,
+                "leader_return_pct": _safe_number(leader_return_pct, 4),
+                "market_return_pct": _safe_number(market_return_pct, 4),
+                "leader_relative_pct": _safe_number(leader_relative_pct, 4),
+                "average_return_pct": _safe_number(average_return_pct, 4),
+                "average_relative_pct": _safe_number(average_relative_pct, 4),
+                "live_count": len(live_codes),
+                "up_ratio": _safe_number(up_ratio, 4),
+                "down_ratio": _safe_number(down_ratio, 4),
+                "alignment_ratio": _safe_number(alignment_ratio, 4),
+                "surge_score": _safe_number(surge_score, 2),
+                "breakdown_score": _safe_number(breakdown_score, 2),
+                "codes": live_codes,
+            }
+
+        return {
+            "generated_at": current.isoformat(timespec="seconds"),
+            "market_return_pct": _safe_number(market_return_pct, 4),
+            "returns_by_code": returns_by_code,
+            "groups": groups,
+        }
+
+    def _apply_live_group_overlay(
+        self,
+        payload: dict[str, Any],
+        *,
+        live_group_context: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        item = dict(payload)
+        code = _normalize_symbol_code(item.get("code"))
+        group_key = str(item.get("group_key") or "").strip()
+        base_total_score = float(_safe_number(item.get("runtime_total_score"), 4) or _safe_number(item.get("total_score"), 4) or 0.0)
+        base_position_pct = _safe_number(item.get("suggested_position_pct"), 2)
+        group_context = ((live_group_context or {}).get("groups") or {}).get(group_key) or {}
+        candidate_return_pct = _safe_number(((live_group_context or {}).get("returns_by_code") or {}).get(code), 4)
+        signal = str(group_context.get("signal") or "NONE").strip().upper() or "NONE"
+        leader_return_pct = _safe_number(group_context.get("leader_return_pct"), 4)
+        market_return_pct = _safe_number(group_context.get("market_return_pct"), 4)
+        trade_setup = str(item.get("trade_setup") or ((item.get("trade_plan") or {}).get("trade_setup") if isinstance(item.get("trade_plan"), dict) else "") or "").lower()
+
+        item["runtime_total_score"] = _safe_number(base_total_score, 4)
+        item["group_live_signal"] = signal
+        item["group_live_reason"] = str(group_context.get("reason") or "")
+        item["group_live_adjustment"] = 0.0
+        item["group_live_block"] = False
+        item["group_live_block_reason"] = ""
+        item["group_live_candidate_return_pct"] = candidate_return_pct
+        item["group_live_leader_return_pct"] = leader_return_pct
+        item["group_live_market_return_pct"] = market_return_pct
+        item["group_live_alignment_ratio"] = _safe_number(group_context.get("alignment_ratio"), 4)
+        item["group_live_strength_score"] = _safe_number(
+            group_context.get("breakdown_score") if signal in {"GROUP_BREAKDOWN", "GROUP_WEAKENING"} else group_context.get("surge_score"),
+            2,
+        )
+
+        positive_alignment = (
+            signal in {"GROUP_SURGE", "GROUP_BUILDING"}
+            and candidate_return_pct is not None
+            and candidate_return_pct >= 0.15
+            and (leader_return_pct or 0.0) >= 0.15
+        )
+        negative_alignment = (
+            signal in {"GROUP_BREAKDOWN", "GROUP_WEAKENING"}
+            and candidate_return_pct is not None
+            and candidate_return_pct <= -0.15
+            and (leader_return_pct or 0.0) <= -0.15
+        )
+
+        if positive_alignment:
+            surge_score = float(_safe_number(group_context.get("surge_score"), 2) or 0.0)
+            adjustment = min(4.0, max(2.0, surge_score / 25.0))
+            item["group_live_adjustment"] = _safe_number(adjustment, 2)
+            item["runtime_total_score"] = _safe_number(base_total_score + adjustment, 4)
+        elif negative_alignment:
+            breakdown_score = float(_safe_number(group_context.get("breakdown_score"), 2) or 0.0)
+            adjustment = -min(12.0, max(8.0, breakdown_score / 8.0))
+            item["group_live_adjustment"] = _safe_number(adjustment, 2)
+            item["runtime_total_score"] = _safe_number(base_total_score + adjustment, 4)
+            if base_position_pct is not None:
+                item["suggested_position_pct"] = min(float(base_position_pct), 4.0)
+            if trade_setup in {"breakout", "rebound"}:
+                item["group_live_block"] = True
+                item["group_live_block_reason"] = "Live group breakdown is active. Delay new breakout or rebound entries."
+            elif breakdown_score >= 85.0 and (candidate_return_pct or 0.0) <= -1.0:
+                item["group_live_block"] = True
+                item["group_live_block_reason"] = "Live group breakdown is severe enough to pause the pullback entry."
+
+        return item
+
+    def _pending_buy_group_count(self, *, group_key: str) -> int:
+        group = str(group_key or "").strip()
+        if not group:
+            return 0
+        count = 0
+        for row in self.order_store.list_pending(500):
+            if str(row.get("action") or "").upper() != "BUY":
+                continue
+            if str(row.get("group_key") or "").strip() == group:
+                count += 1
+        return count
 
     def _collect_current_prices(
         self,
@@ -940,6 +1595,15 @@ class WebShellService:
             for item in cached_candidates
             if isinstance(item, dict)
         )
+        missing_context_contract_cache = any(
+            (
+                "context_weakening_score" not in item
+                or "preclose_entry_score" not in item
+                or "market_risk_off_score" not in item
+            )
+            for item in cached_candidates
+            if isinstance(item, dict)
+        )
         refresh_due = (
             force
             or not isinstance(cached, dict)
@@ -947,6 +1611,7 @@ class WebShellService:
             or cached_age >= float(_SNAPSHOT_REFRESH_MINUTES)
             or cached.get("scanned_at") != scanned_at
             or legacy_warning_block_cache
+            or missing_context_contract_cache
         )
         if not refresh_due and isinstance(cached, dict):
             return cached
@@ -997,6 +1662,19 @@ class WebShellService:
         if not universe:
             raise RuntimeError("No symbols resolved for start-time scan.")
 
+        universe_codes = [str(meta.code) for meta in universe]
+        cached_count = _count_fresh_daily_cache_codes(self.client, universe_codes)
+        missing_count = max(0, len(universe_codes) - cached_count)
+        self._save_state_patch(
+            last_start_scan_refresh_progress={
+                "done": 0,
+                "total": len(universe),
+                "pass": 0,
+                "cached": cached_count,
+                "missing": missing_count,
+                "updated_at": _now_iso(),
+            }
+        )
         scan_items_by_code: dict[str, Any] = {}
 
         def on_item_done(item: Any) -> None:
@@ -1008,6 +1686,8 @@ class WebShellService:
                         "done": done,
                         "total": len(universe),
                         "pass": len(scan_service.collected_cache_pass),
+                        "cached": cached_count,
+                        "missing": missing_count,
                         "updated_at": _now_iso(),
                     }
                 )
@@ -1034,9 +1714,17 @@ class WebShellService:
             "pass": len(scan_service.collected_cache_pass),
         }
 
-    def _refresh_scan_before_real_start_if_needed(self) -> dict[str, Any]:
+    def _refresh_scan_before_real_start_if_needed(
+        self,
+        *,
+        max_age_minutes: float | None = None,
+    ) -> dict[str, Any]:
         candidate_snapshot = self._load_candidate_snapshot(limit=100, force=False)
-        scan_fresh, scan_reason, scan_age = _scan_freshness_reason(candidate_snapshot.get("scanned_at"))
+        freshness_minutes = float(max_age_minutes) if max_age_minutes is not None else float(_REAL_SCAN_MAX_AGE_MINUTES)
+        scan_fresh, scan_reason, scan_age = _scan_freshness_reason(
+            candidate_snapshot.get("scanned_at"),
+            max_age_minutes=freshness_minutes,
+        )
         if scan_fresh:
             return {
                 "ok": True,
@@ -1160,19 +1848,129 @@ class WebShellService:
         finally:
             self._start_scan_refresh_lock.release()
 
+    def _refresh_scan_during_real_cycle_if_needed(
+        self,
+        *,
+        candidate_snapshot: dict[str, Any] | None,
+        mode: str,
+        buy_window_open: bool,
+    ) -> dict[str, Any]:
+        if self._normalize_autotrade_mode(mode) != "real":
+            return {"ok": True, "attempted": False, "reason": "not_real_mode"}
+        scan_fresh, scan_reason, scan_age = _scan_freshness_reason((candidate_snapshot or {}).get("scanned_at"))
+        preclose_refresh_minutes = _env_float(
+            "KIWOM_PRECLOSE_SCAN_REFRESH_MAX_AGE_MINUTES",
+            _PRECLOSE_SCAN_REFRESH_MAX_AGE_MINUTES,
+        )
+        try:
+            preclose_window = bool(self.execution_service._is_preclose_window(_now_kst()))
+        except Exception:
+            preclose_window = False
+        preclose_refresh_due = bool(
+            preclose_window
+            and scan_age is not None
+            and scan_age > float(preclose_refresh_minutes)
+        )
+        if scan_fresh and not preclose_refresh_due:
+            return {
+                "ok": True,
+                "attempted": False,
+                "reason": "scan_already_fresh",
+                "snapshot_scanned_at": (candidate_snapshot or {}).get("scanned_at"),
+                "snapshot_age_minutes": _safe_number(scan_age, 3),
+            }
+        if preclose_refresh_due:
+            scan_reason = f"Preclose candidate scan is older than {int(preclose_refresh_minutes)} minutes."
+        if not buy_window_open:
+            return {
+                "ok": False,
+                "attempted": False,
+                "reason": "buy_window_closed",
+                "scan_blocker": scan_reason,
+                "snapshot_age_minutes": _safe_number(scan_age, 3),
+            }
+        if not bool(self.client.is_connected()):
+            return {
+                "ok": False,
+                "attempted": False,
+                "reason": "primary_session_disconnected",
+                "scan_blocker": scan_reason,
+                "snapshot_age_minutes": _safe_number(scan_age, 3),
+            }
+
+        result = dict(
+            self._refresh_scan_before_real_start_if_needed(
+                max_age_minutes=preclose_refresh_minutes if preclose_refresh_due else None,
+            )
+        )
+        result["attempted"] = True
+        result["trigger"] = "runtime_preclose_scan_due" if preclose_refresh_due else "runtime_buy_scan_stale"
+        result["previous_scan_blocker"] = scan_reason
+        result["previous_snapshot_age_minutes"] = _safe_number(scan_age, 3)
+        if preclose_refresh_due:
+            result["preclose_refresh_max_age_minutes"] = _safe_number(preclose_refresh_minutes, 3)
+        return result
+
+    def refresh_candidate_scan(self) -> dict[str, Any]:
+        current_state = self.state_store.load()
+        engine_state = str(current_state.get("engine_state", "STOPPED")).upper()
+        if self._is_engine_active_state(engine_state):
+            result = {
+                "ok": False,
+                "refreshed": False,
+                "reason": "scan_refresh_blocked_engine_active",
+                "error": "Stop the autotrade engine before refreshing the candidate scan.",
+            }
+            self._save_state_patch(last_start_scan_refresh_result=result)
+            state = self.get_autotrade_state()
+            return {
+                "ok": False,
+                "message": result["error"],
+                "scan_refresh": result,
+                "state": state,
+            }
+
+        scan_result = self._refresh_scan_before_real_start_if_needed()
+        state = self.get_autotrade_state()
+        reason = str(scan_result.get("error") or scan_result.get("scan_blocker") or scan_result.get("reason") or "").strip()
+        return {
+            "ok": bool(scan_result.get("ok")),
+            "message": (
+                "최신 후보 스캔 갱신이 완료되었습니다."
+                if scan_result.get("ok")
+                else reason or "후보 스캔 갱신을 완료하지 못했습니다."
+            ),
+            "scan_refresh": scan_result,
+            "state": state,
+        }
+
     def _buy_window_status(self) -> tuple[bool, str | None]:
         return self.risk_service.buy_window_status(now=_now_kst())
 
     def _runtime_execution_status(self, payload: dict[str, Any]) -> str:
+        base_status = str(payload.get("execution_status") or "wait")
         current_price = _safe_number(payload.get("effective_current_price"), 2)
         entry_min = _safe_number(payload.get("entry_min"), 2)
         entry_max = _safe_number(payload.get("entry_max"), 2)
+        context_brake_enabled = payload.get("context_brake_enabled") is not False
+        context_weakening = _safe_number(payload.get("context_weakening_score"), 2) or 0.0
+        effective_context_weakening = context_weakening if context_brake_enabled else 0.0
+        trade_plan = payload.get("trade_plan") if isinstance(payload.get("trade_plan"), dict) else {}
+        trade_setup = str(payload.get("trade_setup") or trade_plan.get("trade_setup") or "").lower()
+        if base_status == "chase_forbidden":
+            return "chase_forbidden"
+        if payload.get("group_live_block"):
+            return "wait"
         if current_price is None or entry_min is None or entry_max is None:
-            return str(payload.get("execution_status") or "wait")
+            return base_status
         if current_price < entry_min:
             return "wait"
         if current_price > (entry_max * 1.01):
             return "chase_forbidden"
+        if effective_context_weakening >= 70.0:
+            return "wait"
+        if effective_context_weakening >= 50.0 and trade_setup in {"breakout", "rebound"}:
+            return "wait"
         if entry_min <= current_price <= entry_max:
             return "now"
         return "wait"
@@ -1190,6 +1988,17 @@ class WebShellService:
         if payload.get("block_reason"):
             return "NONE", str(payload.get("block_reason"))
         blockers = list(payload.get("preflight_blockers") or [])
+        if payload.get("group_live_block"):
+            return "WATCH_EXIT", str(payload.get("group_live_block_reason") or payload.get("group_live_reason") or "Live group breakdown is active.")
+        group_live_signal = str(payload.get("group_live_signal") or "").upper()
+        if group_live_signal == "GROUP_BREAKDOWN":
+            return "WATCH_TIGHT", str(payload.get("group_live_reason") or "Live group breakdown is active.")
+        context_brake_enabled = payload.get("context_brake_enabled") is not False
+        context_weakening = (_safe_number(payload.get("context_weakening_score"), 2) or 0.0) if context_brake_enabled else 0.0
+        if context_weakening >= 70.0:
+            return "WATCH_EXIT", "Leader and breadth weakness are severe."
+        if context_weakening >= 50.0:
+            return "WATCH_TIGHT", "Late follow-through risk is elevated."
         current_price = _safe_number(payload.get("effective_current_price"), 2)
         runtime_execution_status = str(payload.get("runtime_execution_status") or payload.get("execution_status") or "wait")
         if runtime_execution_status == "chase_forbidden":
@@ -1215,9 +2024,16 @@ class WebShellService:
         buy_gate_reason: str | None,
         snapshot_built_at: str | None,
         snapshot_scanned_at: str | None,
+        context_watch_set: dict[str, Any] | None = None,
+        context_feed: dict[str, Any] | None = None,
+        live_group_context: dict[str, Any] | None = None,
+        context_brake_enabled: bool = True,
     ) -> dict[str, Any]:
         item = dict(payload)
         code = str(item.get("code") or "").upper()
+        item["context_brake_enabled"] = bool(context_brake_enabled)
+        raw_context_weakening = _safe_number(item.get("context_weakening_score"), 2) or 0.0
+        item["effective_context_weakening_score"] = raw_context_weakening if context_brake_enabled else 0.0
         effective_price = None
         if price_map is not None:
             effective_price = _safe_number(price_map.get(code), 2)
@@ -1227,6 +2043,9 @@ class WebShellService:
         item["latest_price"] = effective_price
         item["latest_price_time"] = _now_iso() if effective_price is not None else item.get("latest_price_time")
         item["price_source"] = (source_by_code or {}).get(code, "snapshot")
+        item["context_watch_category"] = ((context_watch_set or {}).get("categories") or {}).get(code)
+        item["context_feed_status"] = (context_feed or {}).get("status", "OFF")
+        item["context_feed_reason"] = (context_feed or {}).get("reason", "")
         snapshot_age_minutes = _age_minutes(snapshot_scanned_at or item.get("snapshot_scanned_at"))
         built_age_minutes = _age_minutes(snapshot_built_at or item.get("snapshot_built_at"))
         item["snapshot_age_minutes"] = _safe_number(snapshot_age_minutes, 3)
@@ -1239,6 +2058,7 @@ class WebShellService:
             entry_min=_safe_number(item.get("entry_min"), 2),
             entry_max=_safe_number(item.get("entry_max"), 2),
         )
+        item = self._apply_live_group_overlay(item, live_group_context=live_group_context)
 
         preflight = self.risk_service.build_buy_preflight(
             daily_realized_pnl=self.order_store.realized_pnl_today(),
@@ -1277,6 +2097,11 @@ class WebShellService:
         item["preclose_entry_ready"] = bool(
             item["preflight_ready"]
             and str(item.get("trade_setup") or "").lower() == "pullback"
+            and not item.get("group_live_block")
+            and _safe_number(item.get("preclose_entry_score"), 2) is not None
+            and float(_safe_number(item.get("preclose_entry_score"), 2) or 0.0) >= 60.0
+            and (not context_brake_enabled or float(_safe_number(item.get("context_weakening_score"), 2) or 0.0) < 50.0)
+            and float(_safe_number(item.get("market_risk_off_score"), 2) or 0.0) < 65.0
             and effective_price is not None
             and self.execution_service._is_preclose_window(_now_kst())
             and item.get("entry_min") is not None
@@ -1712,6 +2537,12 @@ class WebShellService:
         bundle["errors"] = errors
         bundle["account_hint"] = str(bundle.get("account_hint") or account_hint)
         bundle["credential_source"] = str(bundle.get("credential_source") or credential_source)
+        bundle["include_snapshot"] = bool(include_snapshot)
+        bundle["include_holdings"] = bool(include_holdings)
+        bundle["include_open_orders"] = bool(include_open_orders)
+        bundle["include_order_history"] = bool(include_order_history)
+        bundle["source"] = str(bundle.get("source") or "helper_service")
+        bundle["primary_connected"] = False
 
         snapshot = bundle.get("snapshot")
         snapshot_present = isinstance(snapshot, dict) and bool(snapshot.get("account_no"))
@@ -1749,6 +2580,8 @@ class WebShellService:
             try:
                 snapshot = account_service.get_snapshot()
                 snapshot_dict = self._snapshot_to_dict(snapshot) if snapshot is not None else None
+                if snapshot_dict is None and getattr(account_service, "last_snapshot_error", None):
+                    errors["snapshot"] = str(getattr(account_service, "last_snapshot_error"))
             except Exception as exc:
                 errors["snapshot"] = str(exc)
         if include_holdings:
@@ -1788,6 +2621,11 @@ class WebShellService:
             "error": None,
             "credential_source": credential_source,
             "password_configured": password_present or snapshot_present,
+            "include_snapshot": bool(include_snapshot),
+            "include_holdings": bool(include_holdings),
+            "include_open_orders": bool(include_open_orders),
+            "include_order_history": bool(include_order_history),
+            "primary_connected": True,
         }
 
     def _warm_account_bundle_service_session(self) -> dict[str, Any]:
@@ -1835,6 +2673,121 @@ class WebShellService:
             },
             timeout_sec=timeout_sec,
         )
+
+    def _build_account_pipeline(
+        self,
+        payload: dict[str, Any],
+        bundle: dict[str, Any] | None = None,
+        errors: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        bundle_dict = bundle if isinstance(bundle, dict) else {}
+        errors_dict = errors if isinstance(errors, dict) else {}
+        connected = bool(payload.get("connected"))
+        resolved_account_no = str(payload.get("resolved_account_no") or "").strip()
+        password_configured = bool(payload.get("password_configured"))
+        snapshot_requested = bool(bundle_dict.get("include_snapshot"))
+        holdings_requested = bool(bundle_dict.get("include_holdings"))
+        snapshot_error = str(errors_dict.get("snapshot") or "").strip()
+        holdings_error = str(errors_dict.get("holdings") or "").strip()
+        missing_fields = _missing_financial_fields(payload)
+        known_values = [
+            payload.get("deposit"),
+            payload.get("orderable_cash"),
+            payload.get("withdrawable_cash"),
+            payload.get("d2_estimated_cash"),
+            payload.get("total_eval_amount"),
+            payload.get("total_buy_amount"),
+            payload.get("total_pnl_amount"),
+        ]
+        any_financial_value = any(value is not None for value in known_values)
+
+        holdings_raw = bundle_dict.get("holdings")
+        holdings_count = len(holdings_raw) if isinstance(holdings_raw, list) else None
+
+        api_status = "ok" if connected else "blocked"
+        account_status = "ok" if resolved_account_no else ("blocked" if connected else "unknown")
+        password_status = "ok" if password_configured else ("required" if connected else "unknown")
+
+        if payload.get("financial_snapshot_ready"):
+            cash_status = "ok"
+            cash_detail = "예수금, 주문가능금액, 평가요약이 모두 조회되었습니다."
+        elif snapshot_error:
+            cash_status = "empty" if "empty financial fields" in snapshot_error.lower() else "error"
+            cash_detail = (
+                "현금/평가 요약 TR은 완료됐지만 값이 비어 있습니다. 계좌 비밀번호 창의 조회 비밀번호와 AUTO 체크를 확인하세요."
+                if cash_status == "empty"
+                else snapshot_error
+            )
+        elif any_financial_value:
+            cash_status = "partial"
+            cash_detail = "계좌 요약 일부만 들어왔습니다. 누락 필드를 확인하세요."
+        elif snapshot_requested and connected and password_configured and resolved_account_no:
+            cash_status = "empty"
+            cash_detail = "현금/평가 요약 조회 결과가 비어 있습니다."
+        else:
+            cash_status = "unknown"
+            cash_detail = "계좌 새로고침을 실행하면 예수금과 평가요약을 확인합니다."
+
+        if holdings_error:
+            holdings_status = "error"
+            holdings_detail = holdings_error
+        elif holdings_count is not None:
+            holdings_status = "ok" if holdings_count > 0 else "empty"
+            holdings_detail = f"보유종목 {holdings_count}건을 조회했습니다." if holdings_count > 0 else "보유종목 조회는 완료됐고 현재 보유가 없습니다."
+        elif holdings_requested:
+            holdings_status = "unknown"
+            holdings_detail = "보유종목 조회 결과를 아직 확인하지 못했습니다."
+        else:
+            holdings_status = "unknown"
+            holdings_detail = "계좌 새로고침을 실행하면 보유종목을 함께 확인합니다."
+
+        pipeline: dict[str, Any] = {
+            "api_connection": {
+                "status": api_status,
+                "detail": "키움 API 세션이 연결되어 있습니다." if connected else "키움 로그인/API 연결이 필요합니다.",
+            },
+            "account_detection": {
+                "status": account_status,
+                "detail": f"사용 계좌 {resolved_account_no} 확인됨" if resolved_account_no else "사용할 계좌 번호를 아직 확정하지 못했습니다.",
+            },
+            "password_auto": {
+                "status": password_status,
+                "detail": "런타임 비밀번호 또는 키움 계좌창 AUTO가 적용되어 있습니다." if password_configured else "4자리 계좌 비밀번호 저장과 키움 계좌창 AUTO 확인이 필요합니다.",
+            },
+            "cash_query": {
+                "status": cash_status,
+                "detail": cash_detail,
+                "missing_fields": missing_fields,
+            },
+            "holdings_query": {
+                "status": holdings_status,
+                "detail": holdings_detail,
+                "count": holdings_count,
+            },
+        }
+        return pipeline
+
+    def _next_step_from_account_pipeline(self, pipeline: dict[str, Any]) -> str | None:
+        api_status = str((pipeline.get("api_connection") or {}).get("status") or "")
+        account_status = str((pipeline.get("account_detection") or {}).get("status") or "")
+        password_status = str((pipeline.get("password_auto") or {}).get("status") or "")
+        cash = pipeline.get("cash_query") if isinstance(pipeline.get("cash_query"), dict) else {}
+        holdings = pipeline.get("holdings_query") if isinstance(pipeline.get("holdings_query"), dict) else {}
+        cash_status = str(cash.get("status") or "")
+        holdings_status = str(holdings.get("status") or "")
+
+        if api_status != "ok":
+            return "키움 로그인 / API 연결을 먼저 완료하세요."
+        if account_status != "ok":
+            return "사용할 계좌를 선택하거나 계좌 힌트를 확인하세요."
+        if password_status != "ok":
+            return "4자리 계좌 비밀번호를 저장하고 키움 계좌 비밀번호 창에서 조회 비밀번호/AUTO를 확인하세요."
+        if cash_status in {"empty", "partial", "error"}:
+            suffix = " 보유종목 조회는 성공했지만 주문가능금액은 아직 확인되지 않았습니다." if holdings_status in {"ok", "empty"} else ""
+            return f"{cash.get('detail') or '현금/평가 요약 조회가 완료되지 않았습니다.'}{suffix}"
+        if holdings_status == "error":
+            return str(holdings.get("detail") or "보유종목 조회가 실패했습니다.")
+        return None
 
     def _get_account_bundle_status(self) -> dict[str, Any]:
         account_hint, password, _ = self._load_account_credentials()
@@ -1896,14 +2849,28 @@ class WebShellService:
         *,
         last_error: str | None = None,
     ) -> dict[str, Any]:
+        previous_snapshot = None
+        with contextlib.suppress(Exception):
+            previous_snapshot = self._cached_account_payload()
         snapshot = self._snapshot_from_bundle(bundle)
         bundle_dict = bundle if isinstance(bundle, dict) else {}
         account_hint, password, credential_source = self._load_account_credentials()
         effective_error = last_error or str(bundle_dict.get("error") or "").strip() or None
         errors = bundle_dict.get("errors")
         errors_dict = dict(errors) if isinstance(errors, dict) else {}
+        if effective_error is None and snapshot is None and errors_dict.get("snapshot"):
+            effective_error = str(errors_dict.get("snapshot") or "").strip() or None
 
         connected = bool(bundle_dict.get("connected"))
+        if "primary_connected" in bundle_dict:
+            primary_connected = bool(bundle_dict.get("primary_connected"))
+        elif str(bundle_dict.get("source") or "") == "primary_session":
+            primary_connected = connected
+        else:
+            try:
+                primary_connected = bool(self.client.is_connected())
+            except Exception:
+                primary_connected = False
         accounts = list(bundle_dict.get("accounts") or [])
         server_gubun = str(bundle_dict.get("server_gubun") or "")
         server_mode = str(bundle_dict.get("server_mode") or ("real" if connected else "unknown"))
@@ -1931,6 +2898,7 @@ class WebShellService:
             "generated_at": _now_iso(),
             "backend": str(bundle_dict.get("backend") or "unknown"),
             "connected": connected,
+            "primary_connected": primary_connected,
             "server_gubun": server_gubun,
             "server_mode": server_mode,
             "account_hint": str(bundle_dict.get("account_hint") or account_hint),
@@ -1946,8 +2914,13 @@ class WebShellService:
             "last_error": effective_error,
             **snapshot_data,
         }
+        account_pipeline = self._build_account_pipeline(payload, bundle_dict, errors_dict)
+        payload["account_pipeline"] = account_pipeline
+        payload["next_step"] = self._next_step_from_account_pipeline(account_pipeline)
         if self._is_simulation_account_payload(payload):
             payload = self._apply_simulation_account_blocker(payload)
+        elif isinstance(previous_snapshot, dict):
+            payload = self._merge_current_auth_with_snapshot(payload, previous_snapshot)
         if errors_dict:
             payload["sync_errors"] = errors_dict
 
@@ -2092,6 +3065,9 @@ class WebShellService:
             "total_buy_amount": None if simulation_context else cached.get("total_buy_amount"),
             "total_pnl_amount": None if simulation_context else cached.get("total_pnl_amount"),
             "total_return_pct": None if simulation_context else cached.get("total_return_pct"),
+            "account_pipeline": None if simulation_context else cached.get("account_pipeline"),
+            "next_step": _SIMULATION_SERVER_MESSAGE if simulation_context else cached.get("next_step"),
+            "sync_errors": None if simulation_context else cached.get("sync_errors"),
         }
 
     def _snapshot_to_dict(self, snapshot: AccountSnapshot | None) -> dict[str, Any]:
@@ -2128,6 +3104,7 @@ class WebShellService:
         persist: bool = True,
     ) -> dict[str, Any]:
         account_hint, password, credential_source = self._load_account_credentials()
+        primary_connected = False
         if allow_live_probe:
             if self._primary_live_probe_deferred():
                 try:
@@ -2145,6 +3122,7 @@ class WebShellService:
                 return payload
             backend = self.client.backend_status() if hasattr(self.client, "backend_status") else {"backend": "unknown", "connected": False}
             connected = bool(backend.get("connected"))
+            primary_connected = connected
             if not connected:
                 with contextlib.suppress(Exception):
                     bundle_status = self._get_account_bundle_status()
@@ -2166,6 +3144,7 @@ class WebShellService:
             account_options = list(cached_context.get("account_options") or [])
             server_gubun = str(cached_context.get("server_gubun") or "")
             server_mode = str(cached_context.get("server_mode") or ("real" if connected else "unknown"))
+            primary_connected = bool(cached_context.get("primary_connected", connected))
         password_configured = len(password) == 4 and password.isdigit()
         effective_password_configured = password_configured or snapshot is not None
         snapshot_data = self._snapshot_to_dict(snapshot)
@@ -2187,6 +3166,7 @@ class WebShellService:
             "connected": connected,
             "server_gubun": server_gubun,
             "server_mode": server_mode,
+            "primary_connected": primary_connected,
             "account_hint": account_hint,
             "resolved_account_no": resolved_account_no,
             "accounts_total": len(accounts),
@@ -2200,6 +3180,15 @@ class WebShellService:
             "last_error": last_error,
             **snapshot_data,
         }
+        if str(payload.get("server_mode") or "") == "real" and not bool(payload.get("primary_connected")):
+            payload["primary_connection_required"] = True
+        account_pipeline = self._build_account_pipeline(
+            payload,
+            {"include_snapshot": snapshot is not None, "include_holdings": False},
+            {"snapshot": last_error} if last_error else {},
+        )
+        payload["account_pipeline"] = account_pipeline
+        payload["next_step"] = last_error or self._next_step_from_account_pipeline(account_pipeline)
         if self._is_simulation_account_payload(payload):
             payload = self._apply_simulation_account_blocker(payload)
         self._last_account_overview = payload
@@ -2228,6 +3217,13 @@ class WebShellService:
                 payload["auth_status"] = "needs_password"
         else:
             payload["auth_status"] = "disconnected"
+        account_pipeline = self._build_account_pipeline(
+            payload,
+            {"include_snapshot": True, "include_holdings": True},
+            {"snapshot": last_error} if last_error else {},
+        )
+        payload["account_pipeline"] = account_pipeline
+        payload["next_step"] = last_error or self._next_step_from_account_pipeline(account_pipeline)
         if self._is_simulation_account_payload(payload):
             payload = self._apply_simulation_account_blocker(payload)
 
@@ -2248,6 +3244,9 @@ class WebShellService:
         if cached_auth is not None and now_ts < self._account_auth_cache_expires_at:
             return dict(cached_auth)
         cached_snapshot = self._cached_account_payload()
+        cached_runtime_context: dict[str, Any] = {}
+        with contextlib.suppress(Exception):
+            cached_runtime_context = self._cached_runtime_account_context()
         allow_live_probe = (not self._account_refresh_active()) and (not self._live_sync_lock.locked())
         current_error = None if _is_auto_prepare_pause_error(self._last_account_error) else self._last_account_error
         if allow_live_probe:
@@ -2262,6 +3261,20 @@ class WebShellService:
                 allow_live_probe=False,
                 persist=False,
             )
+        if (
+            str(live_auth.get("auth_status") or "") == "disconnected"
+            and self._has_live_connected_account_context(cached_runtime_context)
+        ):
+            primary_login = self._ensure_primary_client_login(timeout_sec=90.0)
+            if bool(primary_login.get("connected")):
+                restored_auth = self._build_account_overview_payload(
+                    last_error=current_error,
+                    allow_live_probe=True,
+                    persist=False,
+                )
+                live_auth = self._merge_current_auth_with_snapshot(restored_auth, cached_snapshot)
+                live_auth["primary_login"] = primary_login
+                live_auth["primary_connected"] = True
         merged = self._merge_current_auth_with_snapshot(live_auth, cached_snapshot)
         if merged != live_auth:
             merged["generated_at"] = _now_iso()
@@ -2453,6 +3466,11 @@ class WebShellService:
         )
 
     def _ensure_primary_client_login(self, *, timeout_sec: float = 90.0) -> dict[str, Any]:
+        try:
+            if self.client.is_connected():
+                return {"attempted": False, "connected": True}
+        except Exception:
+            pass
         if self._primary_live_probe_deferred():
             return {
                 "attempted": False,
@@ -2461,17 +3479,16 @@ class WebShellService:
                 "error": "Primary Kiwoom session is not initialized yet.",
             }
         try:
-            if self.client.is_connected():
-                return {"attempted": False, "connected": True}
-            with contextlib.suppress(Exception):
-                bundle_status = self._get_account_bundle_status()
-                if not bool(bundle_status.get("connected")):
-                    return {
-                        "attempted": False,
-                        "connected": False,
-                        "deferred": True,
-                        "error": "No connected Kiwoom helper session is available for primary restore yet.",
-                    }
+            if not self._openapi_login_automation_enabled():
+                with contextlib.suppress(Exception):
+                    bundle_status = self._get_account_bundle_status()
+                    if not bool(bundle_status.get("connected")):
+                        return {
+                            "attempted": False,
+                            "connected": False,
+                            "deferred": True,
+                            "error": "No connected Kiwoom helper session is available for primary restore yet.",
+                        }
             if hasattr(self.client, "login"):
                 self.client.login(timeout_sec=timeout_sec)
             elif hasattr(self.client, "ensure_login"):
@@ -2490,15 +3507,24 @@ class WebShellService:
         if not bool(primary_login.get("connected")):
             blocked = dict(payload)
             blocked["generated_at"] = _now_iso()
-            blocked["connected"] = False
-            blocked["auth_status"] = "disconnected"
-            blocked["financial_snapshot_ready"] = False
             blocked["primary_login"] = primary_login
             blocked["primary_connected"] = False
+            blocked["primary_connection_required"] = True
             blocked["last_error"] = (
                 str(primary_login.get("error") or "").strip()
                 or "Primary Kiwoom session is not connected."
             )
+            if _financial_snapshot_ready(blocked):
+                blocked["financial_snapshot_ready"] = True
+                blocked["auth_status"] = "ready"
+                blocked["next_step"] = (
+                    "Account/deposit inquiry is ready, but the primary Kiwoom "
+                    "session must reconnect before live autotrade."
+                )
+            else:
+                blocked["connected"] = False
+                blocked["auth_status"] = "disconnected"
+                blocked["financial_snapshot_ready"] = False
             return blocked
 
         primary_payload = self._build_account_overview_payload(
@@ -2513,6 +3539,8 @@ class WebShellService:
         merged = self._merge_current_auth_with_snapshot(primary_payload, snapshot_payload)
         merged["primary_login"] = primary_login
         merged["primary_connected"] = True
+        merged["primary_connection_required"] = False
+        self._normalize_ready_account_next_step(merged)
         return merged
 
     def show_account_window(self) -> dict[str, Any]:
@@ -2793,7 +3821,7 @@ class WebShellService:
                 else:
                     steps.append("primary_reconnect_failed")
             steps.append("connect")
-            payload = self.connect_account_api(open_account_window=False, request_login_if_manual=False)
+            payload = self.connect_account_api(open_account_window=False, request_login_if_manual=True)
 
         if self._is_simulation_account_payload(payload):
             payload = dict(payload)
@@ -2915,6 +3943,7 @@ class WebShellService:
             return summary
 
         mode = self._normalize_autotrade_mode(state.get("mode", "paper"))
+        context_brake_enabled = self._context_brake_enabled_from_state(state)
         cycle_started_at = _now_iso()
         self._set_engine_state("INIT_DATA_LOADING", cycle_started_at=cycle_started_at)
         buy_window_open, buy_gate_reason = self._buy_window_status()
@@ -2953,11 +3982,12 @@ class WebShellService:
         strategy_restore = self._restore_cached_position_strategy_context(candidate_snapshot)
         if strategy_restore.get("updated"):
             positions_before_cycle = self.position_service.list_positions()
-        live_price_codes = self._live_price_watch_codes(
+        context_watch_set = self._build_context_live_watch_set(
             candidates=raw_candidates,
             positions=positions_before_cycle,
             pending_orders=pending_orders_for_cycle,
-            )
+        )
+        live_price_codes = list(context_watch_set.get("codes") or [])
 
         if self._stop_requested_since(cycle_started_at):
             return self._finish_stopped_cycle(cycle_started_at=cycle_started_at, mode=mode)
@@ -2968,6 +3998,23 @@ class WebShellService:
             candidates=raw_candidates,
             allow_live_prices=bool(live_price_codes),
             live_price_codes=live_price_codes,
+        )
+        live_price_history = self._record_context_live_prices(
+            price_map=price_map,
+            price_sources=price_sources,
+        )
+        context_feed = self._context_feed_status(
+            watch_set=context_watch_set,
+            price_sources=price_sources,
+            snapshot_age_minutes=snapshot_age_minutes,
+            allow_live_prices=bool(live_price_codes) and mode == "real" and self.client.is_connected(),
+        )
+        live_group_context = self._build_live_group_context(
+            candidates=raw_candidates,
+            positions=positions_before_cycle,
+            pending_orders=pending_orders_for_cycle,
+            watch_set=context_watch_set,
+            price_sources=price_sources,
         )
         stop_requested_before_orders = self._stop_requested_since(cycle_started_at)
         if stop_requested_before_orders:
@@ -2981,6 +4028,12 @@ class WebShellService:
                 require_live_prices=mode == "real",
             )
 
+        cycle_scan_refresh = {
+            "ok": True,
+            "attempted": False,
+            "reason": "not_needed",
+            "snapshot_age_minutes": _safe_number(snapshot_age_minutes, 3),
+        }
         paper_cash = self._paper_cash_balance()
         cash_balance = paper_cash + sum(float(item.get("cash_delta") or 0.0) for item in sell_actions)
 
@@ -3001,6 +4054,59 @@ class WebShellService:
                         sync_error = str(holdings_sync.get("error") or sync_error or "Holdings sync failed.")
                         live_sync_ok_for_trading = False
 
+        if mode == "real" and buy_window_open and live_sync_ok_for_trading and not stop_requested_before_orders:
+            cycle_scan_refresh = self._refresh_scan_during_real_cycle_if_needed(
+                candidate_snapshot=candidate_snapshot,
+                mode=mode,
+                buy_window_open=buy_window_open,
+            )
+            if cycle_scan_refresh.get("ok") and cycle_scan_refresh.get("refreshed"):
+                self._set_engine_state("BUILDING_SNAPSHOT")
+                candidate_snapshot = self._load_candidate_snapshot(limit=100, force=True)
+                raw_candidates = list(candidate_snapshot.get("candidates") or [])
+                snapshot_built_at = candidate_snapshot.get("built_at")
+                snapshot_scanned_at = candidate_snapshot.get("scanned_at")
+                snapshot_age_minutes = _age_minutes(snapshot_scanned_at)
+                positions_before_cycle = self.position_service.list_positions()
+                pending_orders_for_cycle = self.order_store.list_pending(100)
+                strategy_restore = self._restore_cached_position_strategy_context(candidate_snapshot)
+                if strategy_restore.get("updated"):
+                    positions_before_cycle = self.position_service.list_positions()
+                context_watch_set = self._build_context_live_watch_set(
+                    candidates=raw_candidates,
+                    positions=positions_before_cycle,
+                    pending_orders=pending_orders_for_cycle,
+                )
+                live_price_codes = list(context_watch_set.get("codes") or [])
+
+                if self._stop_requested_since(cycle_started_at):
+                    return self._finish_stopped_cycle(cycle_started_at=cycle_started_at, mode=mode)
+
+                self._set_engine_state("PRICE_WARMUP")
+                price_map, price_sources, price_errors = self._collect_current_prices(
+                    mode=mode,
+                    candidates=raw_candidates,
+                    allow_live_prices=bool(live_price_codes),
+                    live_price_codes=live_price_codes,
+                )
+                live_price_history = self._record_context_live_prices(
+                    price_map=price_map,
+                    price_sources=price_sources,
+                )
+                context_feed = self._context_feed_status(
+                    watch_set=context_watch_set,
+                    price_sources=price_sources,
+                    snapshot_age_minutes=snapshot_age_minutes,
+                    allow_live_prices=bool(live_price_codes) and mode == "real" and self.client.is_connected(),
+                )
+                live_group_context = self._build_live_group_context(
+                    candidates=raw_candidates,
+                    positions=positions_before_cycle,
+                    pending_orders=pending_orders_for_cycle,
+                    watch_set=context_watch_set,
+                    price_sources=price_sources,
+                )
+
         account_equity = self._account_equity(account_snapshot, cash_balance=float(cash_balance))
         if self._stop_requested_since(cycle_started_at):
             return self._finish_stopped_cycle(cycle_started_at=cycle_started_at, mode=mode)
@@ -3017,6 +4123,10 @@ class WebShellService:
                 buy_gate_reason=buy_gate_reason,
                 snapshot_built_at=snapshot_built_at,
                 snapshot_scanned_at=snapshot_scanned_at,
+                context_watch_set=context_watch_set,
+                context_feed=context_feed,
+                live_group_context=live_group_context,
+                context_brake_enabled=context_brake_enabled,
             )
             for item in raw_candidates
         ]
@@ -3025,7 +4135,7 @@ class WebShellService:
                 item.get("watch_rank", _WATCH_LEVEL_RANK["NONE"]),
                 -(1.0 if item.get("runtime_execution_status") == "now" else 0.0),
                 _trade_setup_priority((item.get("trade_plan") or {}).get("trade_setup")),
-                -(item.get("total_score") or 0.0),
+                -(item.get("runtime_total_score") or item.get("total_score") or 0.0),
                 -(item.get("rs_score") or 0.0),
                 -(item.get("quality_score") or 0.0),
             )
@@ -3051,12 +4161,17 @@ class WebShellService:
 
         buy_actions: list[dict[str, Any]] = []
         skipped_buys: list[dict[str, Any]] = []
-        actionable_top_score = max((float(item.get("total_score") or 0.0) for item in actionable), default=0.0)
+        actionable_top_score = max((float(item.get("runtime_total_score") or item.get("total_score") or 0.0) for item in actionable), default=0.0)
+        capital_profile = self.risk_service.build_capital_profile(
+            account_equity=float(account_equity),
+            available_cash=float(cash_balance),
+        )
         market_regime = self.risk_service.assess_market_regime(
             actionable_candidates_count=len(actionable),
             top_candidate_score=actionable_top_score,
             consecutive_stop_losses=self.execution_service._consecutive_stop_loss_count(),
             daily_realized_pnl=self.order_store.realized_pnl_today(),
+            daily_loss_limit=capital_profile.daily_loss_limit,
         )
         cycle_buy_cap = min(
             int(self.execution_service.config.max_new_buys_per_cycle),
@@ -3078,7 +4193,9 @@ class WebShellService:
                 skipped_buys.append({"code": code, "reason": "Current price is unavailable."})
                 continue
             positions = self.position_service.list_positions()
-            current_group_count = sum(1 for pos in positions if str(pos.get("group_key") or "") == str(item.get("group_key") or ""))
+            item_group = str(item.get("group_key") or "")
+            current_group_count = sum(1 for pos in positions if str(pos.get("group_key") or "") == item_group)
+            current_group_count += self._pending_buy_group_count(group_key=item_group)
             result = self.execution_service.evaluate_and_buy(
                 candidate=self._candidate_namespace(item),
                 available_cash=float(cash_balance),
@@ -3149,6 +4266,17 @@ class WebShellService:
             "tracked_codes": len(price_map),
             "live_watch_codes": live_price_codes,
             "live_watch_count": len(live_price_codes),
+            "context_feed_status": context_feed["status"],
+            "context_feed_reason": context_feed["reason"],
+            "context_brake_enabled": context_brake_enabled,
+            "context_watch_count": context_feed["code_count"],
+            "context_live_count": context_feed["live_count"],
+            "live_group_signal_counts": _count_by_key(
+                [{"group_live_signal": item.get("group_live_signal") or "NONE"} for item in candidates],
+                "group_live_signal",
+                default="NONE",
+            ),
+            "live_group_history_codes": live_price_history["tracked_codes"],
             "price_source_counts": price_source_counts,
             "price_errors": price_errors[:10],
             "buy_actions": buy_actions,
@@ -3164,6 +4292,8 @@ class WebShellService:
             "snapshot_built_at": snapshot_built_at,
             "snapshot_age_minutes": _safe_number(snapshot_age_minutes, 3),
             "snapshot_refresh_due": bool(snapshot_age_minutes is not None and snapshot_age_minutes >= float(_SNAPSHOT_REFRESH_MINUTES)),
+            "cycle_scan_refresh": cycle_scan_refresh,
+            "cycle_scan_refresh_attempted": bool(cycle_scan_refresh.get("attempted")),
             "buy_window_open": buy_window_open,
             "buy_gate_reason": buy_gate_reason,
             "pause_reason": pause_reason,
@@ -3200,11 +4330,12 @@ class WebShellService:
             pause_reason=pause_reason,
             candidate_snapshot=candidate_snapshot,
             live_watch_set={
+                **context_watch_set,
                 "generated_at": summary["cycle_at"],
-                "codes": live_price_codes,
-                "count": len(live_price_codes),
-                "limit": int(_LIVE_WATCH_SET_LIMIT),
-                "source": "positions_pending_top_candidates",
+                "feed_status": context_feed["status"],
+                "feed_reason": context_feed["reason"],
+                "live_count": context_feed["live_count"],
+                "covered_count": context_feed["covered_count"],
             },
         )
         append_jsonl_debug(
@@ -3218,6 +4349,7 @@ class WebShellService:
                 "sell_actions": len(sell_actions),
                 "pending_orders": len(pending_orders),
                 "engine_state": final_state,
+                "context_brake_enabled": context_brake_enabled,
                 "top_patterns": dict(list(pattern_distribution.items())[:5]),
                 "top_trade_setups": dict(list(trade_setup_distribution.items())[:5]),
             },
@@ -3258,9 +4390,11 @@ class WebShellService:
         *,
         target_mode: str | None = None,
         account_payload: dict[str, Any] | None = None,
+        order_side: str = "buy",
         candidate_snapshot: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         mode = self._normalize_autotrade_mode(target_mode or self.state_store.load().get("mode", "paper"))
+        side = str(order_side or "buy").strip().lower()
         state = self.state_store.load()
         if isinstance(account_payload, dict):
             overview = dict(account_payload)
@@ -3274,6 +4408,8 @@ class WebShellService:
             blockers.append("Kiwoom real backend is unavailable in this runtime.")
         if not bool(overview.get("connected")):
             blockers.append("Kiwoom login is required.")
+        if mode == "real" and not bool(overview.get("primary_connected", overview.get("connected"))):
+            blockers.append("Kiwoom primary order/API session is not connected.")
         server_mode = str(overview.get("server_mode") or "")
         if server_mode == "simulation":
             blockers.append(_SIMULATION_SERVER_MESSAGE)
@@ -3290,11 +4426,12 @@ class WebShellService:
         if mode == "real":
             if _auto_prepare_paused():
                 blockers.append("Real autotrade is paused by tmp/auto_prepare.paused.")
-            if current_candidate_snapshot is None:
-                current_candidate_snapshot = self._load_candidate_snapshot(limit=100, force=False)
-            scan_fresh, scan_reason, _scan_age = _scan_freshness_reason((current_candidate_snapshot or {}).get("scanned_at"))
-            if not scan_fresh and scan_reason:
-                blockers.append(scan_reason)
+            if side == "buy":
+                if current_candidate_snapshot is None:
+                    current_candidate_snapshot = self._load_candidate_snapshot(limit=100, force=False)
+                scan_fresh, scan_reason, _scan_age = _scan_freshness_reason((current_candidate_snapshot or {}).get("scanned_at"))
+                if not scan_fresh and scan_reason:
+                    blockers.append(scan_reason)
             sync_context = _normalized_live_sync_context(state)
             last_live_sync_status = str(sync_context.get("status") or "").upper()
             last_live_sync_at = str(sync_context.get("at") or "").strip()
@@ -3321,12 +4458,12 @@ class WebShellService:
             "account": overview,
         }
 
-    def _get_broker_account_context(self) -> dict[str, Any]:
+    def _get_broker_account_context(self, *, side: str = "buy") -> dict[str, Any]:
         overview = self._ensure_primary_ready_payload(
             self.get_account_auth_status(),
             timeout_sec=20.0,
         )
-        readiness = self._build_autotrade_readiness(target_mode="real", account_payload=overview)
+        readiness = self._build_autotrade_readiness(target_mode="real", account_payload=overview, order_side=side)
         return {
             "account_no": str(overview.get("resolved_account_no") or "").strip(),
             "live_ready": readiness["live_ready"],
@@ -3342,6 +4479,37 @@ class WebShellService:
         self.execution_service.set_mode(normalized_mode)
         if normalized_mode == "paper":
             self._save_state_patch(paper_cash_balance=current_state.get("paper_cash_balance", _DEFAULT_PAPER_CASH))
+        return self.get_autotrade_state()
+
+    def set_context_brake_enabled(
+        self,
+        *,
+        enabled: bool,
+        confirm_disable: bool = False,
+        source: str = "api",
+    ) -> dict[str, Any]:
+        current_state = self.state_store.load()
+        current_engine_state = str(current_state.get("engine_state", "STOPPED")).upper()
+        mode = self._normalize_autotrade_mode(current_state.get("mode", "paper"))
+        if not enabled and not confirm_disable:
+            raise PermissionError("Disabling CTX brake requires confirm_disable=true.")
+        if not enabled and mode == "real" and self._is_engine_active_state(current_engine_state):
+            raise RuntimeError("Stop the real autotrade engine before disabling the CTX brake.")
+        self._save_state_patch(
+            context_brake_enabled=bool(enabled),
+            context_brake_updated_at=_now_iso(),
+            context_brake_updated_by=str(source or "api").strip()[:80] or "api",
+        )
+        append_jsonl_debug(
+            "autotrade_loop",
+            "context_brake_toggled",
+            {
+                "enabled": bool(enabled),
+                "source": str(source or "api")[:80],
+                "engine_state": current_engine_state,
+                "mode": mode,
+            },
+        )
         return self.get_autotrade_state()
 
     def start_autotrade(self, *, mode: str | None = None, confirm_live: bool = False) -> dict[str, Any]:
@@ -3393,10 +4561,21 @@ class WebShellService:
         )
         return self.get_autotrade_state()
 
-    def stop_autotrade(self) -> dict[str, Any]:
+    def stop_autotrade(self, *, source: str = "api", reason: str = "manual_stop") -> dict[str, Any]:
+        source = str(source or "api").strip()[:80] or "api"
+        reason = str(reason or "manual_stop").strip()[:160] or "manual_stop"
         state = self.state_store.load()
         current_engine_state = str(state.get("engine_state", "STOPPED")).upper()
         if not self._is_engine_active_state(current_engine_state):
+            append_jsonl_debug(
+                "autotrade_loop",
+                "stop_request_ignored",
+                {
+                    "source": source,
+                    "reason": reason,
+                    "engine_state": current_engine_state,
+                },
+            )
             return self.get_autotrade_state()
 
         pending_orders = self.order_store.list_pending(200)
@@ -3406,16 +4585,74 @@ class WebShellService:
         stop_warning = None
         if live_pending_orders:
             stop_warning = "Engine stop does not cancel submitted live orders. Check working orders before leaving the console."
-        self._set_engine_state("STOPPING", stop_requested_at=_now_iso())
+        stop_requested_at = _now_iso()
+        self._set_engine_state(
+            "STOPPING",
+            stop_requested_at=stop_requested_at,
+            stop_requested_source=source,
+            stop_requested_reason=reason,
+        )
         self.execution_service.stop()
         self._save_state_patch(
-            stop_requested_at=_now_iso(),
+            stop_requested_at=stop_requested_at,
+            stop_requested_source=source,
+            stop_requested_reason=reason,
             last_cycle_status="STOPPED",
             pause_reason=None,
             stop_warning=stop_warning,
             pending_orders_count=len(pending_orders),
         )
+        append_jsonl_debug(
+            "autotrade_loop",
+            "stop_requested",
+            {
+                "source": source,
+                "reason": reason,
+                "engine_state": current_engine_state,
+                "stop_requested_at": stop_requested_at,
+                "pending_orders_count": len(pending_orders),
+                "live_pending_orders_count": len(live_pending_orders),
+            },
+        )
         return self.get_autotrade_state()
+
+    def cancel_live_working_orders(
+        self,
+        *,
+        confirm_live: bool = False,
+        reason: str = "operator_cancel",
+        code: str | None = None,
+        side: str | None = None,
+    ) -> dict[str, Any]:
+        if not confirm_live:
+            raise PermissionError("Live working order cancellation requires confirm_live=true.")
+        state = self.state_store.load()
+        mode = self._normalize_autotrade_mode(state.get("mode", "paper"))
+        if mode != "real":
+            raise RuntimeError("Live working order cancellation requires autotrade mode=real.")
+        actions = self.execution_service.cancel_working_live_orders(reason=reason, code=code, side=side)
+        pending_orders = self.order_store.list_pending(200)
+        live_pending_orders = [
+            row for row in pending_orders if str(row.get("broker_mode") or mode or "").lower() == "real"
+        ]
+        payload = {
+            "ok": True,
+            "requested_at": _now_iso(),
+            "reason": reason,
+            "actions": actions,
+            "cancel_submitted_count": sum(1 for item in actions if str(item.get("action") or "") == "CANCEL_SUBMITTED"),
+            "cancel_skipped_count": sum(1 for item in actions if "SKIPPED" in str(item.get("action") or "")),
+            "cancel_rejected_count": sum(1 for item in actions if str(item.get("action") or "") == "CANCEL_REJECTED"),
+            "working_live_orders_count": len(live_pending_orders),
+        }
+        self._save_state_patch(
+            last_cancel_workflow_at=payload["requested_at"],
+            last_cancel_workflow_reason=reason,
+            last_cancel_workflow_actions=actions,
+            pending_orders_count=len(pending_orders),
+            working_live_orders_count=len(live_pending_orders),
+        )
+        return payload
 
     def get_dashboard(self, *, user_id: str = "default", preview: int = 5) -> dict[str, Any]:
         snapshot_meta = get_snapshot_meta()
@@ -3463,6 +4700,7 @@ class WebShellService:
     def list_autotrade_candidates(self, *, limit: int = 20, allow_live_prices: bool = False) -> list[dict[str, Any]]:
         state = self.state_store.load()
         mode = self._normalize_autotrade_mode(state.get("mode", "paper"))
+        context_brake_enabled = self._context_brake_enabled_from_state(state)
         candidate_snapshot = self._load_candidate_snapshot(limit=max(limit, 100), force=False)
         raw_candidates = list(candidate_snapshot.get("candidates") or [])
         snapshot_built_at = candidate_snapshot.get("built_at")
@@ -3485,16 +4723,34 @@ class WebShellService:
             if str(code or "").strip()
         ]
         if not live_price_codes:
-            live_price_codes = self._live_price_watch_codes(
+            state_watch_set = self._build_context_live_watch_set(
                 candidates=raw_candidates,
                 positions=positions,
                 pending_orders=pending_orders,
             )
+            live_price_codes = list(state_watch_set.get("codes") or [])
         price_map, price_sources, _ = self._collect_current_prices(
             mode=mode,
             candidates=raw_candidates,
             allow_live_prices=allow_live_prices and bool(live_price_codes),
             live_price_codes=live_price_codes,
+        )
+        self._record_context_live_prices(
+            price_map=price_map,
+            price_sources=price_sources,
+        )
+        context_feed = self._context_feed_status(
+            watch_set=state_watch_set,
+            price_sources=price_sources,
+            snapshot_age_minutes=_age_minutes(snapshot_scanned_at),
+            allow_live_prices=allow_live_prices and bool(live_price_codes) and mode == "real" and self.client.is_connected(),
+        )
+        live_group_context = self._build_live_group_context(
+            candidates=raw_candidates,
+            positions=positions,
+            pending_orders=pending_orders,
+            watch_set=state_watch_set,
+            price_sources=price_sources,
         )
         candidates = [
             self._decorate_candidate_for_runtime(
@@ -3508,6 +4764,10 @@ class WebShellService:
                 buy_gate_reason=buy_gate_reason,
                 snapshot_built_at=snapshot_built_at,
                 snapshot_scanned_at=snapshot_scanned_at,
+                context_watch_set=state_watch_set,
+                context_feed=context_feed,
+                live_group_context=live_group_context,
+                context_brake_enabled=context_brake_enabled,
             )
             for item in raw_candidates
         ]
@@ -3516,7 +4776,7 @@ class WebShellService:
                 item.get("watch_rank", _WATCH_LEVEL_RANK["NONE"]),
                 -(1.0 if item.get("runtime_execution_status") == "now" else 0.0),
                 _trade_setup_priority((item.get("trade_plan") or {}).get("trade_setup")),
-                -(item.get("total_score") or 0.0),
+                -(item.get("runtime_total_score") or item.get("total_score") or 0.0),
                 -(item.get("rs_score") or 0.0),
                 -(item.get("quality_score") or 0.0),
             )
@@ -3527,6 +4787,7 @@ class WebShellService:
         state = self.state_store.load()
         positions = self.position_service.list_positions()
         mode = self._normalize_autotrade_mode(state.get("mode", "paper"))
+        context_brake_enabled = self._context_brake_enabled_from_state(state)
         overview = self.get_account_auth_status()
         candidate_snapshot = self._load_candidate_snapshot(limit=100, force=False)
         readiness = self._build_autotrade_readiness(
@@ -3547,6 +4808,7 @@ class WebShellService:
         readiness_start_autofixable = mode == "real" and _only_start_autofixable_blockers(list(readiness.get("live_blockers") or []))
         mode_switch_reason = "Stop the autotrade engine before switching mode." if is_active else ""
         last_cycle_summary = state.get("last_cycle_summary") if isinstance(state.get("last_cycle_summary"), dict) else None
+        live_watch_set = state.get("live_watch_set") if isinstance(state.get("live_watch_set"), dict) else {}
         snapshot_built_at = candidate_snapshot.get("built_at")
         snapshot_scanned_at = candidate_snapshot.get("scanned_at")
         snapshot_age_minutes = _age_minutes(snapshot_scanned_at)
@@ -3554,6 +4816,12 @@ class WebShellService:
         pending_orders = self.order_store.list_pending(200)
         live_pending_orders = [
             row for row in pending_orders if str(row.get("broker_mode") or mode or "").lower() == "real"
+        ]
+        open_positions_missing_risk = [
+            row
+            for row in positions
+            if int(float(row.get("qty") or 0)) > 0
+            and any(row.get(field) in (None, "") for field in ("stop_loss", "target_1", "target_2"))
         ]
         sync_context = _normalized_live_sync_context(state)
         has_active_work = bool(positions or pending_orders)
@@ -3616,9 +4884,30 @@ class WebShellService:
             "last_actions": state.get("last_actions", []),
             "last_price_sources": state.get("last_price_sources", {}),
             "last_price_errors": state.get("last_price_errors", []),
+            "live_watch_set": live_watch_set,
+            "context_feed_status": live_watch_set.get("feed_status") or (last_cycle_summary or {}).get("context_feed_status") or "OFF",
+            "context_feed_reason": live_watch_set.get("feed_reason") or (last_cycle_summary or {}).get("context_feed_reason"),
+            "context_watch_count": int(live_watch_set.get("count", 0) or (last_cycle_summary or {}).get("context_watch_count", 0) or 0),
+            "context_live_count": int(live_watch_set.get("live_count", 0) or (last_cycle_summary or {}).get("context_live_count", 0) or 0),
             "pending_orders_count": int(state.get("pending_orders_count", 0) or 0),
             "working_live_orders_count": len(live_pending_orders),
             "stop_warning": state.get("stop_warning"),
+            "stop_requested_at": state.get("stop_requested_at"),
+            "stop_requested_source": state.get("stop_requested_source"),
+            "stop_requested_reason": state.get("stop_requested_reason"),
+            "cancel_live_orders_available": mode == "real" and bool(live_pending_orders),
+            "cancel_live_orders_reason": None if mode == "real" and live_pending_orders else (
+                "No live working orders to cancel." if mode == "real" else "Switch to real mode before cancelling live working orders."
+            ),
+            "protective_order_status": {
+                "broker_native_stop_target_supported": False,
+                "management": "loop_managed",
+                "reason": "Kiwoom SendOrder path supports live order submit/cancel here, but broker-native stop/target bracket orders are not verified.",
+                "open_positions": len(positions),
+                "positions_missing_risk_levels": len(open_positions_missing_risk),
+                "working_live_orders_count": len(live_pending_orders),
+                "cancel_required_before_shutdown": bool(live_pending_orders),
+            },
             "paper_cash_balance": _safe_number(state.get("paper_cash_balance"), 2) if mode == "paper" else None,
             "last_account_sync_at": state.get("last_account_sync_at"),
             "last_account_sync_error": state.get("last_account_sync_error"),
@@ -3639,6 +4928,9 @@ class WebShellService:
             "buy_gate_reason": buy_gate_reason,
             "market_phase": "buy_window" if buy_window_open else "restricted",
             "pause_reason": state.get("pause_reason"),
+            "context_brake_enabled": context_brake_enabled,
+            "context_brake_updated_at": state.get("context_brake_updated_at"),
+            "context_brake_updated_by": state.get("context_brake_updated_by"),
             "snapshot_built_at": snapshot_built_at,
             "snapshot_scanned_at": snapshot_scanned_at,
             "snapshot_age_minutes": _safe_number(snapshot_age_minutes, 3),
@@ -3646,6 +4938,9 @@ class WebShellService:
             "real_scan_fresh": real_scan_fresh,
             "real_scan_reason": real_scan_reason,
             "real_scan_max_age_minutes": float(_REAL_SCAN_MAX_AGE_MINUTES),
+            "preclose_scan_refresh_max_age_minutes": float(
+                _env_float("KIWOM_PRECLOSE_SCAN_REFRESH_MAX_AGE_MINUTES", _PRECLOSE_SCAN_REFRESH_MAX_AGE_MINUTES)
+            ),
             "scan_refresh_in_progress": scan_refresh_in_progress,
             "last_start_scan_refresh_attempt_at": last_scan_refresh_attempt_at,
             "last_start_scan_refresh_status": last_scan_refresh_status,
@@ -3689,6 +4984,13 @@ class WebShellService:
                     "enabled": stop_available,
                     "reason": "" if stop_available else "Engine is already stopped.",
                 },
+                "cancel_live_orders": {
+                    "available": mode == "real" and bool(live_pending_orders),
+                    "enabled": mode == "real" and bool(live_pending_orders),
+                    "reason": None if mode == "real" and live_pending_orders else (
+                        "No live working orders to cancel." if mode == "real" else "Switch to real mode before cancelling live working orders."
+                    ),
+                },
                 "modes": {
                     "paper": {
                         "available": not is_active and mode != "paper",
@@ -3729,22 +5031,37 @@ class WebShellService:
         positions = self.list_positions(refresh_live=mode == "real")
         if mode == "real":
             state = self.get_autotrade_state()
+        orders = self.list_orders(limit=limit)
+        recent_orders = self.list_orders(limit=200)
+        live_pending_orders = [
+            row
+            for row in recent_orders
+            if str(row.get("status") or "").upper() in {"SUBMITTED", "PARTIAL", "ACCEPTED"}
+        ]
+        actionable_count = sum(
+            1
+            for item in candidates
+            if bool(item.get("preflight_ready"))
+            and str(item.get("runtime_execution_status") or item.get("execution_status") or "") == "now"
+        )
         return {
             "state": state,
+            "total_candidates": int(state.get("candidate_count") or len(candidates)),
+            "actionable_count": actionable_count,
+            "position_count": len(positions),
+            "pending_orders_count": int(state.get("pending_orders_count") or len(live_pending_orders)),
             "candidates": candidates[:limit],
             "candidate_pool": candidates,
             "watch_targets": watch_targets[:30],
             "watch_counts": {
                 "FAST": sum(1 for item in candidates if str(item.get("watch_level") or "") == "FAST"),
                 "MEDIUM": sum(1 for item in candidates if str(item.get("watch_level") or "") == "MEDIUM"),
+                "WATCH_EXIT": sum(1 for item in candidates if str(item.get("watch_level") or "") == "WATCH_EXIT"),
+                "WATCH_TIGHT": sum(1 for item in candidates if str(item.get("watch_level") or "") == "WATCH_TIGHT"),
                 "SLOW": sum(1 for item in candidates if str(item.get("watch_level") or "") == "SLOW"),
                 "NONE": sum(1 for item in candidates if str(item.get("watch_level") or "") == "NONE"),
             },
             "positions": positions,
-            "orders": self.list_orders(limit=limit),
-            "live_pending_orders": [
-                row
-                for row in self.list_orders(limit=200)
-                if str(row.get("status") or "").upper() in {"SUBMITTED", "PARTIAL", "ACCEPTED"}
-            ],
+            "orders": orders,
+            "live_pending_orders": live_pending_orders,
         }

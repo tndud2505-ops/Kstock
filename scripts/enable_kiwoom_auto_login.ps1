@@ -1,6 +1,7 @@
 param(
     [switch]$StartNow,
-    [switch]$RestartServer
+    [switch]$RestartServer,
+    [switch]$ForceSessionRestart
 )
 
 $ErrorActionPreference = "Stop"
@@ -14,6 +15,11 @@ $logPath = Join-Path $tmpDir ("enable_kiwoom_auto_login_{0}.log" -f (Get-Date -F
 $taskName = "KIWOM Auto Prepare Elevated"
 
 New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
+
+$sessionGuardScript = Join-Path $projectRoot "scripts\session_guard.ps1"
+if (Test-Path -LiteralPath $sessionGuardScript) {
+    . $sessionGuardScript
+}
 
 function Write-Log($message) {
     $line = "[{0}] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $message
@@ -36,6 +42,15 @@ $credentialStatus = [ordered]@{
     account_password = Test-EnvPresent "KIWOM_ACCOUNT_PW"
 }
 
+if ($credentialStatus.login_id -and $credentialStatus.login_password) {
+    $env:KIWOM_ENABLE_OPENAPI_LOGIN_AUTOMATION = "1"
+    [Environment]::SetEnvironmentVariable("KIWOM_ENABLE_OPENAPI_LOGIN_AUTOMATION", "1", "User")
+}
+if ($credentialStatus.account_password) {
+    $env:KIWOM_ENABLE_ACCOUNT_WINDOW_AUTOMATION = "1"
+    [Environment]::SetEnvironmentVariable("KIWOM_ENABLE_ACCOUNT_WINDOW_AUTOMATION", "1", "User")
+}
+
 $removed = @()
 foreach ($path in @($pausePath, $breakerPath)) {
     if (Test-Path $path) {
@@ -44,8 +59,28 @@ foreach ($path in @($pausePath, $breakerPath)) {
     }
 }
 
+$restartMarkerWritten = $false
+$restartBlocked = $false
+$restartDecision = $null
 if ($RestartServer) {
-    "restart requested by enable_kiwoom_auto_login.ps1" | Set-Content -LiteralPath $restartMarkerPath -Encoding UTF8
+    if (Get-Command Test-KiwomSessionRestartAllowed -ErrorAction SilentlyContinue) {
+        $restartDecision = Test-KiwomSessionRestartAllowed -Reason "enable_auto_login_restart_server" -Force:$ForceSessionRestart
+    } else {
+        $restartDecision = [ordered]@{ allowed = $true; forced = $false; message = "session guard unavailable"; state = $null }
+    }
+    if (-not [bool]$restartDecision.allowed) {
+        $restartBlocked = $true
+        Write-Log ("restart marker blocked to preserve Kiwoom session reasons={0}" -f (@($restartDecision.state.protect_reasons) -join "; "))
+    } else {
+        $markerPayload = [ordered]@{
+            requested_at = (Get-Date).ToString("o")
+            source = "enable_kiwoom_auto_login.ps1"
+            reason = "enable_auto_login_restart_server"
+            force_session_restart = [bool]$ForceSessionRestart
+        }
+        $markerPayload | ConvertTo-Json -Depth 5 -Compress | Set-Content -LiteralPath $restartMarkerPath -Encoding UTF8
+        $restartMarkerWritten = $true
+    }
 }
 
 $taskExists = $false
@@ -80,18 +115,21 @@ if ($StartNow) {
 }
 
 Write-Log (
-    "enabled auto login removed={0} start_now={1} started={2} method={3} task_exists={4} restart_marker={5} credentials login_id={6} login_pw={7} cert_pw={8} account_hint={9} account_pw={10}" -f
+    "enabled auto login removed={0} start_now={1} started={2} method={3} task_exists={4} restart_marker={5} restart_blocked={6} credentials login_id={7} login_pw={8} cert_pw={9} account_hint={10} account_pw={11} openapi_auto={12} account_window_auto={13}" -f
     (($removed -join ",") -replace "^$", "none"),
     [bool]$StartNow,
     $started,
     $startMethod,
     $taskExists,
-    [bool]$RestartServer,
+    [bool]$restartMarkerWritten,
+    [bool]$restartBlocked,
     $credentialStatus.login_id,
     $credentialStatus.login_password,
     $credentialStatus.cert_password,
     $credentialStatus.account_hint,
-    $credentialStatus.account_password
+    $credentialStatus.account_password,
+    ([Environment]::GetEnvironmentVariable("KIWOM_ENABLE_OPENAPI_LOGIN_AUTOMATION", "Process") -eq "1"),
+    ([Environment]::GetEnvironmentVariable("KIWOM_ENABLE_ACCOUNT_WINDOW_AUTOMATION", "Process") -eq "1")
 )
 
 $result = [ordered]@{
@@ -101,7 +139,14 @@ $result = [ordered]@{
     started = $started
     start_method = $startMethod
     restart_requested = [bool]$RestartServer
+    restart_marker_written = [bool]$restartMarkerWritten
+    restart_blocked = [bool]$restartBlocked
+    restart_decision = $restartDecision
     credentials_present = $credentialStatus
+    automation_flags = [ordered]@{
+        openapi_login = ([Environment]::GetEnvironmentVariable("KIWOM_ENABLE_OPENAPI_LOGIN_AUTOMATION", "Process") -eq "1")
+        account_window = ([Environment]::GetEnvironmentVariable("KIWOM_ENABLE_ACCOUNT_WINDOW_AUTOMATION", "Process") -eq "1")
+    }
     log = $logPath
 }
 

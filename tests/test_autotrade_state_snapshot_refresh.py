@@ -1,5 +1,6 @@
 import sys
 import unittest
+from datetime import timedelta
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
@@ -49,15 +50,16 @@ class _DummyExecutionService:
 
 class AutoTradeStateSnapshotRefreshTests(unittest.TestCase):
     def test_get_autotrade_state_uses_refreshed_snapshot_when_state_cache_is_stale(self) -> None:
-        stale_scan = "2026-05-19T09:00:00+09:00"
-        fresh_scan = "2026-05-20T07:53:52+09:00"
+        now_kst = _WEB_SHELL_SERVICE_MODULE._now_kst()
+        stale_scan = (now_kst - timedelta(days=1)).isoformat(timespec="seconds")
+        fresh_scan = (now_kst - timedelta(minutes=1)).isoformat(timespec="seconds")
         service = object.__new__(WebShellService)
         service.state_store = _MemoryStateStore(
             {
                 "mode": "real",
                 "engine_state": "STOPPED",
                 "candidate_snapshot": {
-                    "built_at": "2026-05-19T09:01:00+09:00",
+                    "built_at": stale_scan,
                     "scanned_at": stale_scan,
                     "candidate_count": 1,
                     "candidates": [{"code": "042700"}],
@@ -80,7 +82,7 @@ class AutoTradeStateSnapshotRefreshTests(unittest.TestCase):
         }
         service._buy_window_status = lambda: (True, "")
         service._load_candidate_snapshot = lambda limit=100, force=False: {
-            "built_at": "2026-05-20T07:54:00+09:00",
+            "built_at": fresh_scan,
             "scanned_at": fresh_scan,
             "candidate_count": 3,
             "candidates": [{"code": "037760"}, {"code": "015360"}, {"code": "020000"}],

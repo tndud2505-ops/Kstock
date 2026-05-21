@@ -124,6 +124,21 @@ class IntradayExecutionStrategyTests(unittest.TestCase):
             self.assertLess(preclose["qty"], regular["qty"])
             self.assertTrue(preclose.get("preclose_entry"))
 
+    def test_buy_window_stays_open_until_closing_auction_buffer(self) -> None:
+        service = RiskService()
+
+        open_at_1510, reason_at_1510 = service.buy_window_status(
+            now=datetime(2026, 5, 15, 15, 10, tzinfo=_KST),
+        )
+        closed_at_1521, reason_at_1521 = service.buy_window_status(
+            now=datetime(2026, 5, 15, 15, 21, tzinfo=_KST),
+        )
+
+        self.assertTrue(open_at_1510)
+        self.assertIsNone(reason_at_1510)
+        self.assertFalse(closed_at_1521)
+        self.assertEqual(reason_at_1521, "New buys stop after 15:20 KST.")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -24,7 +24,7 @@ class BrokerClient:
         mode: str = "paper",
         *,
         client: Any | None = None,
-        account_context_provider: Callable[[], dict[str, Any] | None] | None = None,
+        account_context_provider: Callable[..., dict[str, Any] | None] | None = None,
         default_hoga: str = "00",
     ) -> None:
         self.mode = mode
@@ -41,6 +41,42 @@ class BrokerClient:
     def place_sell(self, *, code: str, qty: int, price: float) -> OrderResult:
         return self._place_order(side="sell", code=code, qty=qty, price=price)
 
+    def cancel_order(self, *, code: str, qty: int, side: str, order_no: str) -> OrderResult:
+        cancel_side = self._normalize_cancel_side(side)
+        if qty <= 0:
+            return OrderResult(ok=False, order_id="", fill_price=0.0, filled_qty=0, reason="Cancel quantity must be positive.")
+        normalized_order_no = str(order_no or "").strip()
+        if not normalized_order_no:
+            return OrderResult(ok=False, order_id="", fill_price=0.0, filled_qty=0, reason="Original order number is required for live cancellation.")
+        if self.mode != "real":
+            return OrderResult(
+                ok=True,
+                order_id=f"PAPER_{cancel_side.upper()}_{code}",
+                fill_price=0.0,
+                filled_qty=0,
+                reason="paper_cancel",
+                status="CANCELLED",
+                metadata={"order_no": normalized_order_no, "side": cancel_side},
+            )
+        return self._submit_real_order(
+            side=cancel_side,
+            code=code,
+            qty=qty,
+            price=0,
+            order_no=normalized_order_no,
+            accepted_reason="real_cancel_submitted",
+            accepted_status="CANCEL_SUBMITTED",
+            fill_pending=False,
+        )
+
+    def _normalize_cancel_side(self, side: str) -> str:
+        normalized = str(side or "").strip().lower()
+        if normalized in {"buy", "cancel_buy", "buy_cancel"}:
+            return "cancel_buy"
+        if normalized in {"sell", "cancel_sell", "sell_cancel"}:
+            return "cancel_sell"
+        raise ValueError(f"Unsupported cancel side: {side}")
+
     def _place_order(self, *, side: str, code: str, qty: int, price: float) -> OrderResult:
         if qty <= 0:
             return OrderResult(ok=False, order_id="", fill_price=price, filled_qty=0, reason="Order quantity must be positive.")
@@ -55,11 +91,37 @@ class BrokerClient:
                 status="FILLED",
                 submitted_price=price,
             )
+        requested_price = int(round(float(price or 0)))
+        return self._submit_real_order(
+            side=side,
+            code=code,
+            qty=qty,
+            price=requested_price,
+            order_no="",
+            accepted_reason="real_order_submitted",
+            accepted_status="SUBMITTED",
+            fill_pending=True,
+        )
 
+    def _submit_real_order(
+        self,
+        *,
+        side: str,
+        code: str,
+        qty: int,
+        price: int,
+        order_no: str,
+        accepted_reason: str,
+        accepted_status: str,
+        fill_pending: bool,
+    ) -> OrderResult:
         if self.client is None or self.account_context_provider is None:
             return OrderResult(ok=False, order_id="", fill_price=0.0, filled_qty=0, reason="Real broker client is not configured.")
 
-        context = self.account_context_provider() or {}
+        try:
+            context = self.account_context_provider(side=side) or {}
+        except TypeError:
+            context = self.account_context_provider() or {}
         account_no = str(context.get("account_no") or "").strip()
         if not account_no:
             return OrderResult(ok=False, order_id="", fill_price=0.0, filled_qty=0, reason="Resolved Kiwoom account number is missing.")
@@ -72,15 +134,15 @@ class BrokerClient:
                 reason=str(context.get("reason") or "Live trading readiness check failed."),
             )
 
-        requested_price = int(round(float(price or 0)))
         try:
             result = self.client.submit_stock_order(
                 account_no=account_no,
                 code=code,
                 side=side,
                 qty=qty,
-                price=requested_price,
+                price=price,
                 hoga=self.default_hoga,
+                order_no=order_no,
             )
         except Exception as exc:
             return OrderResult(ok=False, order_id="", fill_price=0.0, filled_qty=0, reason=str(exc))
@@ -93,7 +155,7 @@ class BrokerClient:
                 filled_qty=0,
                 reason=f"Kiwoom order rejected (ret_code={result.get('ret_code')}).",
                 status="REJECTED",
-                submitted_price=requested_price,
+                submitted_price=price,
                 broker_response_code=int(result.get("ret_code") or 0),
                 metadata=result,
             )
@@ -103,10 +165,10 @@ class BrokerClient:
             order_id=str(result.get("request_name") or ""),
             fill_price=0.0,
             filled_qty=0,
-            reason="real_order_submitted",
-            status="SUBMITTED",
-            submitted_price=requested_price,
-            fill_pending=True,
+            reason=accepted_reason,
+            status=accepted_status,
+            submitted_price=price,
+            fill_pending=fill_pending,
             broker_response_code=int(result.get("ret_code") or 0),
             metadata=result,
         )

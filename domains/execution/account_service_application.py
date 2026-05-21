@@ -24,6 +24,7 @@ class AccountService:
         self.client = client
         self.account_no = account_no
         self.password = password
+        self.last_snapshot_error: str | None = None
 
     def _resolve_account_no(self) -> str | None:
         accounts = self.client.get_account_numbers()
@@ -108,7 +109,11 @@ class AccountService:
     def _candidate_passwords(self) -> list[str]:
         normalized = self._normalized_password()
         if normalized is not None:
-            return [normalized]
+            # Some Kiwoom sessions only return account overview values after
+            # the account password window has registered AUTO. In that mode
+            # the TR may require an empty password even when a runtime password
+            # is stored, so try the explicit password first, then AUTO.
+            return [normalized, ""]
         # Kiwoom can sometimes use the account-window registered password
         # even when the runtime password is empty. We allow a blank fallback
         # probe so auth/overview can recover after a server restart.
@@ -118,6 +123,7 @@ class AccountService:
         account_no = self._resolve_account_no()
         if not account_no:
             append_jsonl_debug("account_service", "snapshot_skipped_no_account")
+            self.last_snapshot_error = "Unable to resolve account number."
             return None
         last_error: str | None = None
         for candidate_pw in self._candidate_passwords():
@@ -146,6 +152,7 @@ class AccountService:
             )
             if all(value is None for value in financial_values):
                 last_error = "Account overview returned empty financial fields."
+                self.last_snapshot_error = last_error
                 append_jsonl_debug(
                     "account_service",
                     "snapshot_attempt_empty",
@@ -167,6 +174,7 @@ class AccountService:
                     "total_eval_amount": info.get("total_eval_amount"),
                 },
             )
+            self.last_snapshot_error = None
             return AccountSnapshot(
                 account_no=account_no,
                 deposit=info.get("deposit"),
@@ -187,6 +195,7 @@ class AccountService:
                 "last_error": last_error,
             },
         )
+        self.last_snapshot_error = last_error
         return None
 
     def get_holdings(self) -> list[dict[str, Any]]:

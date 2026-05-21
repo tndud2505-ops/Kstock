@@ -31,7 +31,7 @@ class EngineConfig:
     preclose_entry_start_hour: int = 14
     preclose_entry_start_minute: int = 40
     preclose_entry_end_hour: int = 15
-    preclose_entry_end_minute: int = 0
+    preclose_entry_end_minute: int = 20
     preclose_entry_position_scale: float = 0.5
     trailing_atr_multiplier: float = 0.8
     trailing_stop_min_pct: float = 1.2
@@ -129,6 +129,19 @@ class ExecutionService:
             break
         return count
 
+    def _portfolio_unrealized_pnl(self, positions: list[dict[str, Any]]) -> float:
+        total = 0.0
+        for pos in positions:
+            if pos.get("unrealized_pnl") not in (None, ""):
+                total += float(pos.get("unrealized_pnl") or 0.0)
+                continue
+            qty = int(pos.get("qty") or 0)
+            avg_price = float(pos.get("avg_price") or 0.0)
+            current_price = pos.get("current_price")
+            if qty > 0 and avg_price > 0 and current_price not in (None, ""):
+                total += (float(current_price) - avg_price) * qty
+        return round(total, 4)
+
     def _strategy_multiplier(self, trade_setup: str) -> float:
         normalized = str(trade_setup or "").lower()
         if normalized == "pullback":
@@ -195,7 +208,19 @@ class ExecutionService:
         if order.metadata is not None:
             payload["metadata"] = order.metadata
         if strategy_context:
-            for key in ("group_key", "stop_loss", "target_1", "target_2", "partial_taken", "atr", "trade_setup", "highest_price", "preclose_entry"):
+            for key in (
+                "group_key",
+                "stop_loss",
+                "target_1",
+                "target_2",
+                "partial_taken",
+                "atr",
+                "trade_setup",
+                "highest_price",
+                "preclose_entry",
+                "position_avg_price",
+                "cost_basis_price",
+            ):
                 if key in strategy_context:
                     payload[key] = strategy_context.get(key)
         self.order_store.add(payload)
@@ -301,6 +326,104 @@ class ExecutionService:
     def is_active(self) -> bool:
         return self._engine_state in _ACTIVE_ENGINE_STATES
 
+    def cancel_working_live_orders(
+        self,
+        *,
+        reason: str = "operator_cancel",
+        code: str | None = None,
+        side: str | None = None,
+    ) -> list[dict[str, Any]]:
+        target_code = str(code or "").strip().upper()
+        target_side = str(side or "").strip().upper()
+        actions: list[dict[str, Any]] = []
+        for row in self.order_store.list_pending(500):
+            broker_mode = str(row.get("broker_mode") or self.broker.mode or "").lower()
+            if broker_mode != "real":
+                continue
+            row_code = str(row.get("code") or "").strip().upper()
+            action = str(row.get("action") or "").strip().upper()
+            if target_code and row_code != target_code:
+                continue
+            if target_side and action != target_side:
+                continue
+            if action not in {"BUY", "SELL"}:
+                actions.append(
+                    {
+                        "code": row_code,
+                        "action": "CANCEL_SKIPPED",
+                        "reason": "unsupported_order_action",
+                        "order_action": action,
+                        "ok": False,
+                    }
+                )
+                continue
+            if bool(row.get("cancel_requested")):
+                actions.append(
+                    {
+                        "code": row_code,
+                        "action": "CANCEL_ALREADY_REQUESTED",
+                        "reason": "cancel_already_requested",
+                        "order_no": row.get("order_no"),
+                        "ok": True,
+                    }
+                )
+                continue
+            order_no = str(row.get("order_no") or "").strip()
+            if not order_no:
+                actions.append(
+                    {
+                        "code": row_code,
+                        "action": "CANCEL_SKIPPED",
+                        "reason": "missing_original_order_no",
+                        "ok": False,
+                    }
+                )
+                continue
+            qty = int(abs(float(row.get("remaining_qty") or row.get("qty") or row.get("order_qty") or 0)))
+            if qty <= 0:
+                actions.append(
+                    {
+                        "code": row_code,
+                        "action": "CANCEL_SKIPPED",
+                        "reason": "remaining_qty_unavailable",
+                        "order_no": order_no,
+                        "ok": False,
+                    }
+                )
+                continue
+            cancel = self.broker.cancel_order(code=row_code, qty=qty, side=action, order_no=order_no)
+            if not cancel.ok:
+                actions.append(
+                    {
+                        "code": row_code,
+                        "action": "CANCEL_REJECTED",
+                        "reason": cancel.reason or "cancel_order_failed",
+                        "order_no": order_no,
+                        "ok": False,
+                    }
+                )
+                continue
+            marked = self.order_store.mark_cancel_requested(
+                order_no=order_no,
+                code=row_code,
+                action=action,
+                cancel_order_id=cancel.order_id,
+                reason=reason,
+                metadata=cancel.metadata,
+            )
+            actions.append(
+                {
+                    "code": row_code,
+                    "action": "CANCEL_SUBMITTED",
+                    "reason": reason,
+                    "order_no": order_no,
+                    "cancel_order_id": cancel.order_id,
+                    "marked": marked,
+                    "ok": True,
+                }
+            )
+        return actions
+
     def evaluate_and_buy(
         self,
         *,
@@ -330,6 +453,7 @@ class ExecutionService:
 
         daily_pnl = self.order_store.realized_pnl_today()
         positions = self.position_service.list_positions()
+        portfolio_unrealized_pnl = self._portfolio_unrealized_pnl(positions)
         current_open_positions = len(positions)
         equity_base = max(float(account_equity or available_cash), float(available_cash), float(current_price))
         current_investment_ratio = 0.0 if equity_base <= 0 else max(
@@ -351,6 +475,7 @@ class ExecutionService:
             today_symbol_buy_count=self._buy_count_today(code=candidate.code),
             max_buys_per_symbol_per_day=int(self.config.max_buys_per_symbol_per_day),
             consecutive_stop_losses=consecutive_stop_losses,
+            daily_unrealized_pnl=portfolio_unrealized_pnl,
             actionable_candidates_count=actionable_candidates_count,
             top_candidate_score=top_candidate_score,
             current_price=float(current_price),
@@ -389,7 +514,7 @@ class ExecutionService:
             min_stop_width_pct=float(self.risk_service.config.min_stop_width_pct),
             strategy_multiplier=self._strategy_multiplier(str(getattr(candidate, "trade_setup", "") or "")),
             volume_heat_penalty=self._volume_heat_penalty(getattr(candidate, "vol_ratio", None)),
-            drawdown_penalty=self._drawdown_penalty(daily_pnl),
+            drawdown_penalty=self._drawdown_penalty(daily_pnl + min(0.0, portfolio_unrealized_pnl)),
             position_pct_multiplier=float(capital_profile.position_pct_multiplier),
             allocation_cap=float(capital_profile.position_pct_cap),
             current_investment_ratio=current_investment_ratio,
@@ -508,6 +633,15 @@ class ExecutionService:
         for pos in positions:
             code = str(pos.get("code", "")).upper()
             if code not in current_price_by_code:
+                actions.append(
+                    {
+                        "code": code,
+                        "action": "SELL_SKIPPED",
+                        "reason": "current_price_unavailable",
+                        "message": "Current price is required before stop/target sell decisions.",
+                        "ok": False,
+                    }
+                )
                 continue
             if require_live_prices and str((price_source_by_code or {}).get(code) or "") != "live":
                 actions.append(
@@ -585,6 +719,11 @@ class ExecutionService:
         reason: str,
         label: str,
     ) -> None:
+        avg_price = float(pos.get("avg_price") or 0.0)
+        sell_context = {
+            "position_avg_price": avg_price,
+            "cost_basis_price": avg_price,
+        }
         order = self.broker.place_sell(code=code, qty=qty, price=current_price)
         if not order.ok:
             actions.append(
@@ -609,6 +748,7 @@ class ExecutionService:
                 reason=reason,
                 realized_pnl=0.0,
                 order=order,
+                strategy_context=sell_context,
             )
             actions.append(
                 {
@@ -637,6 +777,7 @@ class ExecutionService:
             reason=reason,
             realized_pnl=realized,
             order=order,
+            strategy_context=sell_context,
         )
         actions.append(
             {

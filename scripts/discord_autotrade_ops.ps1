@@ -2,6 +2,7 @@ param(
     [ValidateSet("status", "prepare", "safe-start", "stop", "audit", "restart-server", "doctor")]
     [string]$Command = "status",
     [string]$RootUrl = "http://127.0.0.1:8000",
+    [switch]$ForceSessionRestart,
     [switch]$Json
 )
 
@@ -15,6 +16,11 @@ $eventPath = Join-Path $debugDir "discord_ops.jsonl"
 
 New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
 New-Item -ItemType Directory -Force -Path $debugDir | Out-Null
+
+$sessionGuardScript = Join-Path $projectRoot "scripts\session_guard.ps1"
+if (Test-Path -LiteralPath $sessionGuardScript) {
+    . $sessionGuardScript
+}
 
 function ConvertTo-CompactJson($value, [int]$Depth = 10) {
     return ($value | ConvertTo-Json -Depth $Depth -Compress)
@@ -421,7 +427,10 @@ try {
         }
         "stop" {
             $null = Ensure-ApiServer
-            $stop = Get-Data (Invoke-ApiPost "/api/autotrade/stop" @{})
+            $stop = Get-Data (Invoke-ApiPost "/api/autotrade/stop" @{
+                source = "discord_autotrade_ops"
+                reason = "discord_stop_command"
+            })
             $snapshot = Get-SafeStateSnapshot
             $message = "engine stop requested; submitted live orders are not cancelled by this command"
             $details = [ordered]@{ stop = $stop; snapshot = $snapshot }
@@ -433,57 +442,75 @@ try {
             $details = [ordered]@{ snapshot = $snapshot; audit = $audit }
         }
         "restart-server" {
-            $stopped = @()
-            $errors = @()
-            try {
-                $existing = Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object {
-                    $_.Name -like "python*.exe" -and $_.CommandLine -like "*api_server.py*"
-                }
-                foreach ($proc in $existing) {
-                    try {
-                        Stop-Process -Id $proc.ProcessId -Force -ErrorAction Stop
-                        $stopped += $proc.ProcessId
-                    } catch {
-                        $errors += ("stop pid {0}: {1}" -f $proc.ProcessId, $_.Exception.Message)
-                    }
-                }
-            } catch {
-                $errors += ("probe: {0}" -f $_.Exception.Message)
+            $restartDecision = if (Get-Command Test-KiwomSessionRestartAllowed -ErrorAction SilentlyContinue) {
+                Test-KiwomSessionRestartAllowed -RootUrl $RootUrl -Reason "discord_restart_server" -Force:$ForceSessionRestart
+            } else {
+                [ordered]@{ allowed = $true; forced = $false; message = "session guard unavailable"; state = $null }
             }
-            try {
-                $listeners = @(Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction Stop | Select-Object -ExpandProperty OwningProcess -Unique)
-                foreach ($listenerPid in $listeners) {
-                    if ($stopped -contains $listenerPid) {
-                        continue
-                    }
-                    try {
-                        Stop-Process -Id $listenerPid -Force -ErrorAction Stop
-                        $stopped += $listenerPid
-                    } catch {
-                        $errors += ("stop listener pid {0}: {1}" -f $listenerPid, $_.Exception.Message)
-                    }
-                }
-            } catch {
-                $errors += ("port probe: {0}" -f $_.Exception.Message)
-            }
-            if (($stopped.Count -eq 0) -and ((($errors -join "`n") -match "Access is denied"))) {
+            if (-not [bool]$restartDecision.allowed) {
+                $snapshot = Get-SafeStateSnapshot
+                $status = "blocked"
+                $message = "restart-server blocked to preserve the current Kiwoom session"
+                $details = [ordered]@{ restart_decision = $restartDecision; snapshot = $snapshot }
+            } else {
+                $stopped = @()
+                $errors = @()
                 try {
-                    $markerPath = Join-Path $tmpDir "restart_api_server.request"
-                    Set-Content -LiteralPath $markerPath -Value (Get-Date).ToString("o") -Encoding ASCII
-                    $taskOutput = schtasks /Run /TN "KIWOM Auto Prepare Elevated" 2>&1
-                    $errors += ("elevated restart requested: {0}" -f (($taskOutput | Out-String).Trim()))
-                    Start-Sleep -Seconds 8
+                    $existing = Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object {
+                        $_.Name -like "python*.exe" -and $_.CommandLine -like "*api_server.py*"
+                    }
+                    foreach ($proc in $existing) {
+                        try {
+                            Stop-Process -Id $proc.ProcessId -Force -ErrorAction Stop
+                            $stopped += $proc.ProcessId
+                        } catch {
+                            $errors += ("stop pid {0}: {1}" -f $proc.ProcessId, $_.Exception.Message)
+                        }
+                    }
                 } catch {
-                    $errors += ("elevated restart request failed: {0}" -f $_.Exception.Message)
+                    $errors += ("probe: {0}" -f $_.Exception.Message)
                 }
+                try {
+                    $listeners = @(Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction Stop | Select-Object -ExpandProperty OwningProcess -Unique)
+                    foreach ($listenerPid in $listeners) {
+                        if ($stopped -contains $listenerPid) {
+                            continue
+                        }
+                        try {
+                            Stop-Process -Id $listenerPid -Force -ErrorAction Stop
+                            $stopped += $listenerPid
+                        } catch {
+                            $errors += ("stop listener pid {0}: {1}" -f $listenerPid, $_.Exception.Message)
+                        }
+                    }
+                } catch {
+                    $errors += ("port probe: {0}" -f $_.Exception.Message)
+                }
+                if (($stopped.Count -eq 0) -and ((($errors -join "`n") -match "Access is denied"))) {
+                    try {
+                        $markerPath = Join-Path $tmpDir "restart_api_server.request"
+                        $markerPayload = [ordered]@{
+                            requested_at = (Get-Date).ToString("o")
+                            source = "discord_autotrade_ops"
+                            reason = "discord_restart_server"
+                            force_session_restart = [bool]$ForceSessionRestart
+                        }
+                        Set-Content -LiteralPath $markerPath -Value (ConvertTo-CompactJson $markerPayload 6) -Encoding UTF8
+                        $taskOutput = schtasks /Run /TN "KIWOM Auto Prepare Elevated" 2>&1
+                        $errors += ("elevated restart requested: {0}" -f (($taskOutput | Out-String).Trim()))
+                        Start-Sleep -Seconds 8
+                    } catch {
+                        $errors += ("elevated restart request failed: {0}" -f $_.Exception.Message)
+                    }
+                }
+                Start-Sleep -Seconds 2
+                $ensure = Ensure-ApiServer
+                $snapshot = Get-SafeStateSnapshot
+                $status = if (($ensure.exit_code -eq 0) -and $snapshot.health -and $snapshot.health.ok) { "ok" } else { "blocked" }
+                $stoppedText = $stopped -join ","
+                $message = ("restart-server stopped={0} ensure_exit={1}" -f $stoppedText, $ensure.exit_code)
+                $details = [ordered]@{ restart_decision = $restartDecision; stopped = $stopped; errors = $errors; ensure = $ensure; snapshot = $snapshot }
             }
-            Start-Sleep -Seconds 2
-            $ensure = Ensure-ApiServer
-            $snapshot = Get-SafeStateSnapshot
-            $status = if (($ensure.exit_code -eq 0) -and $snapshot.health -and $snapshot.health.ok) { "ok" } else { "blocked" }
-            $stoppedText = $stopped -join ","
-            $message = ("restart-server stopped={0} ensure_exit={1}" -f $stoppedText, $ensure.exit_code)
-            $details = [ordered]@{ stopped = $stopped; errors = $errors; ensure = $ensure; snapshot = $snapshot }
         }
         "doctor" {
             $ensureStep = Invoke-Step "ensure_api_server" { Ensure-ApiServer }

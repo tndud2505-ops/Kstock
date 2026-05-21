@@ -1,5 +1,5 @@
 import { apiRequest } from "./client";
-import type { AutoTradeControlResult, AutoTradeSummary } from "../types/autotrade";
+import type { AutoTradeControlResult, AutoTradeScanRefreshResult, AutoTradeSummary } from "../types/autotrade";
 
 type AutoTradeModePayload = {
   mode: "paper" | "real";
@@ -22,6 +22,23 @@ export function startAutoTrade(mode: "paper" | "real", options?: { confirmLive?:
   return apiRequest<AutoTradeControlResult>("/api/autotrade/start", {
     method: "POST",
     body: JSON.stringify(payload),
+  });
+}
+
+export function refreshAutoTradeScan() {
+  return apiRequest<AutoTradeScanRefreshResult>("/api/autotrade/refresh-scan", {
+    method: "POST",
+  });
+}
+
+export function setContextBrakeEnabled(enabled: boolean, options?: { confirmDisable?: boolean }) {
+  return apiRequest<AutoTradeControlResult>("/api/autotrade/context-brake", {
+    method: "POST",
+    body: JSON.stringify({
+      enabled,
+      confirm_disable: options?.confirmDisable || false,
+      source: "web_autotrade_page",
+    }),
   });
 }
 

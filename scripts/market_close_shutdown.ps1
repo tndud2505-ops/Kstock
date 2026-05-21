@@ -13,7 +13,11 @@ function Write-Log {
 Write-Log "Market-close shutdown task started."
 
 try {
-    Invoke-RestMethod -Uri "http://127.0.0.1:8000/api/autotrade/stop" -Method Post -UseBasicParsing | Out-Null
+    $body = @{
+        source = "market_close_shutdown"
+        reason = "scheduled_market_close_shutdown"
+    } | ConvertTo-Json -Compress
+    Invoke-RestMethod -Uri "http://127.0.0.1:8000/api/autotrade/stop" -Method Post -UseBasicParsing -ContentType "application/json" -Body $body | Out-Null
     Write-Log "Autotrade stop request sent."
 } catch {
     Write-Log "Autotrade stop request failed or server unavailable."

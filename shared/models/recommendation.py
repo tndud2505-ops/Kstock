@@ -58,6 +58,11 @@ class RecommendationRowData:
     pullback20: float | None = None
     rebound20: float | None = None
     vol_ratio: float | None = None
+    group_leader_weakness_score: float = 0.0
+    group_breadth_weakness_score: float = 0.0
+    market_risk_off_score: float = 0.0
+    context_weakening_score: float = 0.0
+    preclose_entry_score: float = 0.0
     trade_plan: TradePlan | None = None
     scanned_at: str | None = None
 

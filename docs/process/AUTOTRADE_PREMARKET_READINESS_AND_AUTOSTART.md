@@ -1,80 +1,129 @@
 # Autotrade Premarket Readiness and Auto-Start
 
-이 문서는 출근 전에 한 번만 확인하면 되는 실매매 준비 절차와, 조건부 자동 시작이 어떤 순서로 동작하는지 고정한다.
+Last updated: 2026-05-19
 
-## 목표
+This is the operator runbook for the next trading day. It is intentionally
+strict: if any blocker remains, do not start real autotrade.
 
-1. 실매매 시작 전에 로그인, 계좌, 비밀번호, 예수금 상태를 먼저 확인한다.
-2. readiness 미충족 상태에서는 실매매 시작을 시도하지 않는다.
-3. 자동 시작은 장중 시작 가능 시간과 readiness를 모두 다시 확인한 뒤에만 실행한다.
-4. 실패 시에는 조용히 넘어가지 않고 로그를 남긴다.
+## Purpose
 
-## 출근 전 체크리스트
+1. Confirm Kiwoom login, account selection, password, and financial snapshot.
+2. Confirm the candidate scan is fresh enough for real buys.
+3. Confirm live holdings, live open orders, and cached order state are
+   reconciled before the engine starts.
+4. Confirm no submitted live working orders are left unattended.
+5. Start real autotrade only through the API gate that rechecks readiness.
 
-1. 키움 로그인
-   - 키움 데스크톱 로그인 완료
-   - 서버 상태에서 `connected=true` 확인
-2. 사용할 계좌 선택
-   - `/autotrade`에서 실매매에 사용할 계좌 확정
-   - `resolved_account_no`가 실제 계좌번호로 잡혔는지 확인
-3. 4자리 비밀번호 적용
-   - 계좌 조회/주문용 4자리 비밀번호 적용
-   - `password_configured=true` 확인
-4. 계좌 상태 새로고침
-   - 예수금, 주문가능금, 출금가능금이 실제 숫자로 표시되는지 확인
-   - `financial_snapshot_ready=true` 확인
-5. 실거래 readiness 확인
-   - `/autotrade`의 시작 상태가 차단이면 이유를 먼저 해소
-   - live blockers가 남아 있으면 실매매 시작 금지
+## Hard Blockers
 
-## 조건부 자동 시작 흐름
+- Kiwoom backend is not `real`.
+- Kiwoom login is disconnected.
+- Server mode is not `real`.
+- Resolved account number is missing or wrong.
+- Account password is not configured.
+- Account auth status is not `ready`.
+- `financial_snapshot_ready=false`.
+- Candidate scan is stale for real buys.
+- Latest live account sync is missing, stale, or failed.
+- Any live working order remains open or has a cancel request that is not yet
+  confirmed by live sync.
+- Buy window is closed and there are no existing positions or pending orders to
+  monitor.
 
-1. 서버 health 확인
-   - `http://127.0.0.1:8000/health`
-2. 계좌 overview 새로고침
-   - `/api/account/refresh`
-   - 실계좌 overview가 ready 상태인지 확인
-3. 자동매매 상태 확인
-   - `/api/autotrade/state`
-   - `real_mode_available=true` 또는 `live_trading_available=true` 인지 확인
-   - `start_available`는 paper 모드에서도 true일 수 있으므로 실거래 readiness 단독 기준으로 쓰지 않는다.
-   - `start_reason`이 비어 있거나 시작 가능 메시지인지 확인한다.
-4. 실거래 모드 전환
-   - 현재 모드가 `paper`면 `real`로 전환
-5. 엔진 시작
-   - 장중 시작 가능 시간(`09:15 KST` 이후)인지 다시 확인
-   - readiness가 통과된 경우에만 start 요청
-6. 실패 시 로그 남기고 중단
-   - 시작 불가면 억지로 재시도하지 않음
-   - 이유를 로그에 남기고 종료
+## Morning Checklist
 
-## 자동 시작 스크립트
+1. Start or confirm the API server.
+2. Run account prepare:
 
-- 스크립트: `C:\DeVelop\KIWOM\scripts\conditional_real_autotrade_start.ps1`
-- 현재 동작:
-  - health 확인
-  - account refresh 시도
-  - overview ready 여부 확인
-  - wrapper 스크립트는 `/api/autotrade/state`의 `start_available`만 빠른 사전 차단 신호로 확인한다
-  - `start_available=false`면 `start_reason`을 로그에 남기고 중단한다
-  - `start_available=true`여도 그것만으로 실거래 readiness가 확정되는 것은 아니다
-  - wrapper 스크립트는 그다음 `real` 전환 후 start 요청만 전달한다
-  - authoritative real-trading gate는 API start 경로이며, 여기서 `real_mode_available`, `live_trading_available`, live blockers를 다시 강하게 검사한다
+```powershell
+.\scripts\prepare_kiwoom_account_session.ps1
+```
 
-## 실패 로그 위치
+3. Run strict readiness:
 
-- 자동 시작 로그
-  - `C:\DeVelop\KIWOM\tmp\conditional_real_autotrade_start_YYYY-MM-DD.log`
-- readiness/사전 점검 로그
-  - `C:\DeVelop\KIWOM\tmp\pre_market_readiness_YYYY-MM-DD.log`
-- 계좌/엔진 디버그 로그
-  - `C:\DeVelop\KIWOM\cache\debug\account_service.jsonl`
-  - `C:\DeVelop\KIWOM\cache\debug\autotrade_loop.jsonl`
-  - `C:\DeVelop\KIWOM\cache\debug\kiwoom_client.jsonl`
+```powershell
+.\.venv\Scripts\python.exe .\scripts\today_real_trade_check.py
+```
 
-## 운영 원칙
+4. If there are live working orders that should not remain open, cancel them
+   explicitly:
 
-1. readiness가 막혀 있으면 실매매 시작을 시도하지 않는다.
-2. 장 시간 밖에서는 보유/미체결이 없는 한 엔진 시작을 차단한다.
-3. 실시간 조회는 watch set에 한정하고, 전체 유니버스를 반복 조회하지 않는다.
-4. 실매매 성공보다 잘못된 주문 방지가 우선이다.
+```powershell
+Invoke-RestMethod -UseBasicParsing `
+  -Method Post `
+  -Uri "http://127.0.0.1:8000/api/autotrade/cancel-live-orders" `
+  -ContentType "application/json" `
+  -Body '{"confirm_live":true,"reason":"premarket_cleanup"}'
+```
+
+5. Re-run strict readiness after cancellation. Do not proceed until live sync
+   confirms the orders are no longer working.
+6. Only then use conditional real start:
+
+```powershell
+.\scripts\conditional_real_autotrade_start.ps1
+```
+
+## Important Safety Boundary
+
+The current system does not have verified broker-native stop/target bracket
+orders. Stop loss, target 1, target 2, break-even, and trailing-stop decisions
+are loop-managed by the Python process and require fresh live/current prices.
+
+What is implemented now:
+
+- Live buy/sell submission through Kiwoom `SendOrder`.
+- Explicit live working-order cancellation through Kiwoom cancel order types.
+- Cancel requests are marked locally as `cancel_requested`.
+- Readiness blocks while working live orders remain.
+- Engine stop warns about submitted live orders, but does not auto-cancel them.
+
+What is not implemented yet:
+
+- Persistent broker-native OCO/bracket stop-target protection.
+- Automatic cancellation on engine stop.
+- Guaranteed sell protection if the Python process, Kiwoom session, or live
+  price feed is down.
+
+## API Readiness Fields To Check
+
+Use:
+
+```text
+GET /api/autotrade/state
+```
+
+Key fields:
+
+- `live_trading_available`
+- `readiness.live_ready`
+- `readiness.live_blockers`
+- `real_readiness.live_ready`
+- `snapshot_scanned_at`
+- `real_scan_fresh`
+- `last_live_sync_at`
+- `last_live_sync_status`
+- `live_open_orders_count`
+- `working_live_orders_count`
+- `cancel_live_orders_available`
+- `protective_order_status`
+
+## Failure Handling
+
+- If readiness fails, fix the blocker and re-run the check.
+- If the scan is stale, let the start workflow refresh it or run a fresh scan.
+- If account readiness fails, run account prepare again and inspect
+  `cache/debug/account_service.jsonl`.
+- If live working orders remain, use explicit cancel only when the operator
+  agrees those orders should not stay open.
+- If a cancel is requested, wait for live sync/open-order refresh to confirm it
+  disappeared or reached a final canceled/filled state.
+
+## Logs
+
+- `tmp/conditional_real_autotrade_start_YYYY-MM-DD.log`
+- `tmp/pre_market_readiness_YYYY-MM-DD.log`
+- `cache/debug/account_service.jsonl`
+- `cache/debug/autotrade_loop.jsonl`
+- `cache/debug/autotrade_decision.jsonl`
+- `cache/debug/kiwoom_client.jsonl`

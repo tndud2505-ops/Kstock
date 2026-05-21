@@ -1,0 +1,3 @@
+display_name: KIWOM Project Operator
+short_description: KIWOM governance and agent workflow
+default_prompt: Use this skill to handle KIWOM feature changes, reviews, trading strategy discussions, project documents, critical thinking, and multi-agent orchestration.

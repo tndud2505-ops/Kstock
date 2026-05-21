@@ -130,11 +130,11 @@ export function StockDetailPage() {
 
     const visibleCount = Math.max(20, Math.min(chartWindow, candles.length));
     const visibleCandles = candles.slice(-visibleCount);
-    const width = 1120;
-    const height = 460;
-    const padding = { top: 18, right: 18, bottom: 36, left: 20 };
-    const volumeHeight = chartToggles.volume ? 86 : 0;
-    const volumeGap = chartToggles.volume ? 14 : 0;
+    const width = 1400;
+    const height = 280;
+    const padding = { top: 16, right: 18, bottom: 28, left: 18 };
+    const volumeHeight = chartToggles.volume ? 44 : 0;
+    const volumeGap = chartToggles.volume ? 8 : 0;
     const priceHeight = height - padding.top - padding.bottom - volumeHeight - volumeGap;
     const plotWidth = width - padding.left - padding.right;
     const candleStep = plotWidth / Math.max(visibleCandles.length, 1);
@@ -485,16 +485,22 @@ export function StockDetailPage() {
               </div>
             </div>
 
-            <div className="chart-inline-meta">
-              <span className="chart-inline-pill">캔들 {chartView.visibleCount}봉</span>
-              {chartToggles.ma20 ? <span className="chart-inline-pill">MA20</span> : null}
-              {chartToggles.ma60 ? <span className="chart-inline-pill">MA60</span> : null}
-              {chartToggles.box ? (
-                <span className="chart-inline-pill">
-                  박스 {formatInteger(chart.box_lower)} ~ {formatInteger(chart.box_upper)}
-                </span>
-              ) : null}
-              {chartToggles.tradePlan ? <span className="chart-inline-pill">플랜선</span> : null}
+            <div className="detail-note detail-chart-stats">
+              <strong>매매 계획</strong>
+              <div className="chart-plan-grid">
+                <div className="chart-plan-row">
+                  <span>진입·손절·목표</span>
+                  <strong>{tradePlanSummary}</strong>
+                </div>
+                <div className="chart-plan-row">
+                  <span>박스·R:R·거래량</span>
+                  <strong>박스 {formatInteger(chart.box_lower)} ~ {formatInteger(chart.box_upper)} / {rewardRiskSummary} / {latestVolumeRatio}</strong>
+                </div>
+                <div className="chart-plan-row">
+                  <span>마지막 봉</span>
+                  <strong>{lastCandle ? `${formatChartDate(lastCandle.date)} / 종가 ${formatInteger(lastCandle.close)} / 거래량 ${formatInteger(lastCandle.volume)}` : "--"}</strong>
+                </div>
+              </div>
             </div>
 
             <div className="chart-stage rich-chart is-price-focused">
@@ -633,24 +639,6 @@ export function StockDetailPage() {
                   </text>
                 ) : null}
               </svg>
-            </div>
-
-            <div className="detail-note detail-chart-stats">
-              <strong>매매 계획</strong>
-              <div className="chart-plan-grid">
-                <div className="chart-plan-row">
-                  <span>진입·손절·목표</span>
-                  <strong>{tradePlanSummary}</strong>
-                </div>
-                <div className="chart-plan-row">
-                  <span>박스·R:R·거래량</span>
-                  <strong>박스 {formatInteger(chart.box_lower)} ~ {formatInteger(chart.box_upper)} / {rewardRiskSummary} / {latestVolumeRatio}</strong>
-                </div>
-                <div className="chart-plan-row">
-                  <span>마지막 봉</span>
-                  <strong>{lastCandle ? `${formatChartDate(lastCandle.date)} / 종가 ${formatInteger(lastCandle.close)} / 거래량 ${formatInteger(lastCandle.volume)}` : "--"}</strong>
-                </div>
-              </div>
             </div>
 
             <details className="detail-disclosure">
