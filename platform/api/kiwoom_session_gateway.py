@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import html
 import json
+import math
+import os
 import queue
 import sys
 import threading
@@ -12,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import urlparse
 
 _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
@@ -21,6 +25,7 @@ from domains.execution.gateway_order_safety import GatewayOrderRequest, preview_
 from domains.execution.order_intent_journal import OrderIntentJournal
 
 _KST = timezone(timedelta(hours=9))
+_LIVE_MUTATING_ACTIONS = {"order_submit", "order_cancel"}
 
 
 def _now_iso() -> str:
@@ -32,6 +37,15 @@ def _normalize_code(code: Any) -> str:
     if text.startswith("A") and len(text) >= 7:
         text = text[1:]
     return text[-6:] if len(text) >= 6 else text
+
+
+def _normalize_order_side(side: Any) -> str:
+    text = str(side or "").strip().upper()
+    if text in {"BUY", "B"}:
+        return "BUY"
+    if text in {"SELL", "S"}:
+        return "SELL"
+    return text
 
 
 def _safe_bool_call(default: bool, func: Callable[[], Any]) -> bool:
@@ -63,6 +77,7 @@ class KiwoomSessionGateway:
         live_orders_enabled: bool = False,
         max_order_qty: int | None = None,
         max_order_value: float | None = None,
+        max_request_queue_size: int = 200,
     ) -> None:
         self.client = client
         self.session_id = session_id or uuid.uuid4().hex
@@ -71,9 +86,15 @@ class KiwoomSessionGateway:
         self.live_orders_enabled = bool(live_orders_enabled)
         self.max_order_qty = max_order_qty
         self.max_order_value = max_order_value
+        self.max_request_queue_size = max(0, int(max_request_queue_size or 0))
         self._last_account_snapshot_payload: dict[str, Any] | None = None
+        self._last_status_payload: dict[str, Any] | None = None
+        self._account_no_hint = ""
+        self._account_password = ""
         self.owner_thread_id = threading.get_ident()
-        self._requests: queue.Queue[tuple[dict[str, Any], queue.Queue[dict[str, Any]]]] = queue.Queue()
+        self._requests: queue.Queue[tuple[dict[str, Any], queue.Queue[dict[str, Any]]]] = queue.Queue(
+            maxsize=self.max_request_queue_size
+        )
 
     def handle_request(self, request: dict[str, Any]) -> dict[str, Any]:
         action = str(request.get("action") or "status").strip().lower()
@@ -81,12 +102,18 @@ class KiwoomSessionGateway:
             return self._status()
         if action in {"connect", "login"}:
             return self._connect(request)
+        if action == "configure_account":
+            return self._configure_account(request)
+        if action == "account_window":
+            return self._account_window()
         if action == "account_snapshot":
             return self._cached_account_snapshot()
         if action == "account_snapshot_refresh":
             return self._account_snapshot(request)
         if action == "quotes":
             return self._quotes(request)
+        if action in {"daily", "daily_bars"}:
+            return self._daily_bars(request)
         if action == "order_preview":
             return self._order_preview_basic(request)
         if action == "order_submit":
@@ -100,11 +127,46 @@ class KiwoomSessionGateway:
     def handle_request_from_worker_thread(self, request: dict[str, Any], *, timeout_sec: float = 30.0) -> dict[str, Any]:
         if threading.get_ident() == self.owner_thread_id:
             return self.handle_request(request)
+        action = str(request.get("action") or "status").strip().lower()
         response_queue: queue.Queue[dict[str, Any]] = queue.Queue(maxsize=1)
-        self._requests.put((dict(request), response_queue))
+        queued_request = dict(request)
+        queued_request["_gateway_started"] = False
+        try:
+            self._requests.put_nowait((queued_request, response_queue))
+        except queue.Full:
+            return self._queue_full_response(action)
         try:
             response = response_queue.get(timeout=timeout_sec)
         except queue.Empty:
+            if action in _LIVE_MUTATING_ACTIONS:
+                idempotency_key = str(request.get("idempotency_key") or "").strip()
+                if bool(queued_request.get("_gateway_started")):
+                    entry = self.intent_journal.get(idempotency_key) if idempotency_key else None
+                    return self._base(
+                        ok=False,
+                        accepted=False,
+                        status="RECONCILIATION_REQUIRED",
+                        request_id=str((entry or {}).get("request_id") or ""),
+                        idempotency_key=idempotency_key,
+                        reason="Gateway owner thread started the live order request but did not return before the HTTP timeout. Reconcile via open orders, order history, or Chejan before retrying.",
+                        submitted=True,
+                    )
+                queued_request["_gateway_cancelled"] = True
+                return self._base(
+                    ok=False,
+                    accepted=False,
+                    status="ORDER_REQUEST_TIMEOUT_NOT_SUBMITTED",
+                    idempotency_key=idempotency_key,
+                    reason="Gateway owner thread did not start this live order request before timeout; the queued request was cancelled before broker submit.",
+                    submitted=False,
+                )
+            if action == "status" and self._last_status_payload:
+                payload = dict(self._last_status_payload)
+                payload["generated_at"] = _now_iso()
+                payload["stale"] = True
+                payload["owner_thread_busy"] = True
+                payload.update(self._request_queue_metrics())
+                return payload
             return self._base(ok=False, error="gateway_owner_thread_timeout")
         return response
 
@@ -124,7 +186,19 @@ class KiwoomSessionGateway:
             except queue.Empty:
                 break
             try:
-                response = self.handle_request(request)
+                action = str(request.get("action") or "status").strip().lower()
+                if action in _LIVE_MUTATING_ACTIONS and bool(request.get("_gateway_cancelled")):
+                    response = self._base(
+                        ok=False,
+                        accepted=False,
+                        status="ORDER_REQUEST_TIMEOUT_NOT_SUBMITTED",
+                        idempotency_key=str(request.get("idempotency_key") or "").strip(),
+                        reason="Timed-out live order request was cancelled before owner-thread execution.",
+                        submitted=False,
+                    )
+                else:
+                    request["_gateway_started"] = True
+                    response = self.handle_request(request)
             except Exception as exc:  # pragma: no cover - defensive boundary
                 response = self._base(ok=False, error=str(exc))
             response_queue.put(response)
@@ -144,6 +218,40 @@ class KiwoomSessionGateway:
         payload.update(extra)
         return payload
 
+    def _request_queue_metrics(self) -> dict[str, int]:
+        return {
+            "request_queue_size": int(self._requests.qsize()),
+            "request_queue_limit": int(self.max_request_queue_size),
+        }
+
+    def _queue_full_response(self, action: str) -> dict[str, Any]:
+        metrics = self._request_queue_metrics()
+        if action == "status" and self._last_status_payload:
+            payload = dict(self._last_status_payload)
+            payload["generated_at"] = _now_iso()
+            payload["stale"] = True
+            payload["owner_thread_busy"] = True
+            payload["queue_full"] = True
+            payload.update(metrics)
+            return payload
+        reason = "Gateway owner request queue is full."
+        if action in _LIVE_MUTATING_ACTIONS:
+            return self._base(
+                ok=False,
+                accepted=False,
+                status="GATEWAY_QUEUE_FULL",
+                reason=reason + " Live order was not queued or submitted.",
+                submitted=False,
+                **metrics,
+            )
+        return self._base(
+            ok=False,
+            status="GATEWAY_QUEUE_FULL",
+            error="gateway_request_queue_full",
+            reason=reason,
+            **metrics,
+        )
+
     def _backend_status(self) -> dict[str, Any]:
         if hasattr(self.client, "backend_status"):
             with contextlib.suppress(Exception):
@@ -158,6 +266,18 @@ class KiwoomSessionGateway:
         if "connected" in backend:
             return bool(backend.get("connected"))
         return _safe_bool_call(False, self.client.is_connected) if hasattr(self.client, "is_connected") else False
+
+    def _live_order_submit_available(self) -> bool:
+        try:
+            max_qty_ok = int(self.max_order_qty) > 0 if self.max_order_qty is not None else False
+            max_value_ok = float(self.max_order_value) > 0 if self.max_order_value is not None else False
+        except (TypeError, ValueError):
+            return False
+        return bool(
+            self.live_orders_enabled
+            and max_qty_ok
+            and max_value_ok
+        )
 
     def _accounts(self, *, connected: bool) -> list[str]:
         if not connected or not hasattr(self.client, "get_account_numbers"):
@@ -177,6 +297,8 @@ class KiwoomSessionGateway:
                     return "simulation"
                 if gubun:
                     return "real"
+        if connected and str(backend_status.get("backend") or "").strip().lower() == "real":
+            return "real"
         return None
 
     def _status(self) -> dict[str, Any]:
@@ -189,10 +311,11 @@ class KiwoomSessionGateway:
             cached_payload.get("resolved_account_no")
             or cached_snapshot.get("resolved_account_no")
             or cached_snapshot.get("account_no")
+            or self._account_no_hint
             or (accounts[0] if len(accounts) == 1 else "")
             or ""
         ).strip()
-        return self._base(
+        payload = self._base(
             connected=connected,
             primary_connected=connected,
             backend=str(backend.get("backend") or "unknown"),
@@ -200,19 +323,23 @@ class KiwoomSessionGateway:
             account_resolved=bool(resolved_account_no or accounts),
             resolved_account_no=resolved_account_no or None,
             financial_snapshot_ready=bool(cached_snapshot.get("financial_snapshot_ready")),
-            password_configured=bool(cached_snapshot.get("password_configured")),
+            password_configured=bool(cached_snapshot.get("password_configured")) or bool(self._account_password),
             last_account_snapshot_at=cached_payload.get("generated_at") or cached_snapshot.get("generated_at"),
             accounts=accounts,
             capabilities={
                 "quotes": connected,
+                "daily_bars": connected and hasattr(self.client, "get_daily"),
                 "account_snapshot": bool(self._last_account_snapshot_payload),
                 "order_preview": True,
                 "order_preview_basic": True,
                 "order_preview_hard_blockers": True,
-                "order_submit": False,
+                "order_submit": self._live_order_submit_available(),
                 "chejan_events": connected and hasattr(self.client, "drain_chejan_events"),
             },
+            **self._request_queue_metrics(),
         )
+        self._last_status_payload = dict(payload)
+        return payload
 
     def _connect(self, request: dict[str, Any]) -> dict[str, Any]:
         if self._connected():
@@ -260,10 +387,49 @@ class KiwoomSessionGateway:
             payload["reason"] = "Kiwoom login request completed but Gateway is still disconnected."
         return payload
 
+    def _configure_account(self, request: dict[str, Any]) -> dict[str, Any]:
+        account_no = str(request.get("account_no") or request.get("account_hint") or "").strip()
+        password = str(request.get("password") or "")
+        if account_no:
+            self._account_no_hint = account_no
+        if password:
+            self._account_password = password
+        return self._base(
+            configured=True,
+            account_no=self._account_no_hint or None,
+            password_configured=bool(self._account_password),
+            storage="process_memory",
+        )
+
+    def _account_window(self) -> dict[str, Any]:
+        if not hasattr(self.client, "show_account_window"):
+            return self._base(
+                ok=False,
+                account_window_opened=False,
+                reason="Gateway client does not support the Kiwoom account password window.",
+            )
+        try:
+            self.client.show_account_window()
+        except Exception as exc:
+            return self._base(ok=False, account_window_opened=False, error=str(exc))
+        return self._base(account_window_opened=True, connected=self._connected())
+
     def _resolve_account_no(self, request: dict[str, Any], *, connected: bool) -> str:
         requested = str(request.get("account_no") or request.get("account_hint") or "").strip()
         if requested:
             return requested
+        if self._account_no_hint:
+            return self._account_no_hint
+        cached_payload = self._last_account_snapshot_payload or {}
+        cached_snapshot = cached_payload.get("snapshot") if isinstance(cached_payload.get("snapshot"), dict) else {}
+        cached = str(
+            cached_payload.get("resolved_account_no")
+            or cached_snapshot.get("resolved_account_no")
+            or cached_snapshot.get("account_no")
+            or ""
+        ).strip()
+        if cached:
+            return cached
         accounts = self._accounts(connected=connected)
         return accounts[0] if len(accounts) == 1 else ""
 
@@ -292,7 +458,23 @@ class KiwoomSessionGateway:
             return self._base(ok=False, connected=False, snapshot=None, holdings=None, open_orders=None, error="gateway_disconnected")
         if not account_no:
             return self._base(ok=False, connected=True, snapshot=None, holdings=None, open_orders=None, error="account_not_resolved")
-        password = str(request.get("password") or "")
+        password = str(request.get("password") or self._account_password or "")
+        if not password:
+            return self._base(
+                ok=False,
+                connected=True,
+                resolved_account_no=account_no,
+                account_no=account_no,
+                password_configured=False,
+                snapshot=None,
+                holdings=None,
+                open_orders=None,
+                error="account_password_required",
+            )
+        if str(request.get("account_no") or request.get("account_hint") or "").strip():
+            self._account_no_hint = account_no
+        if str(request.get("password") or ""):
+            self._account_password = str(request.get("password") or "")
         snapshot: dict[str, Any] = {"account_no": account_no, "financial_snapshot_ready": False}
         holdings: list[dict[str, Any]] | None = None
         open_orders: list[dict[str, Any]] | None = None
@@ -344,6 +526,8 @@ class KiwoomSessionGateway:
                 errors["order_history"] = str(exc)
 
         snapshot.setdefault("generated_at", _now_iso())
+        snapshot.setdefault("resolved_account_no", account_no)
+        snapshot["password_configured"] = bool(password) or bool(snapshot.get("password_configured"))
         if holdings is not None:
             snapshot["holdings"] = holdings
         if open_orders is not None:
@@ -390,6 +574,95 @@ class KiwoomSessionGateway:
             errors=errors,
         )
 
+    def _json_safe_value(self, value: Any) -> Any:
+        if value is None:
+            return None
+        if isinstance(value, bool | int | str):
+            return value
+        if isinstance(value, float):
+            return value if math.isfinite(value) else None
+        if hasattr(value, "item"):
+            with contextlib.suppress(Exception):
+                return self._json_safe_value(value.item())
+        if hasattr(value, "isoformat"):
+            with contextlib.suppress(Exception):
+                return value.isoformat()
+        if isinstance(value, dict):
+            return {str(key): self._json_safe_value(item) for key, item in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [self._json_safe_value(item) for item in value]
+        return str(value)
+
+    def _daily_records(self, raw: Any) -> tuple[list[dict[str, Any]], list[str]]:
+        columns = [str(column) for column in list(getattr(raw, "columns", []) or [])]
+        records: Any
+        if hasattr(raw, "to_dict"):
+            records = raw.to_dict("records")
+        elif isinstance(raw, dict):
+            records = raw.get("daily") or raw.get("records") or []
+            if not columns and isinstance(records, list) and records and isinstance(records[0], dict):
+                columns = [str(column) for column in records[0].keys()]
+        elif isinstance(raw, (list, tuple)):
+            records = list(raw)
+            if not columns and records and isinstance(records[0], dict):
+                columns = [str(column) for column in records[0].keys()]
+        else:
+            records = []
+        safe_records: list[dict[str, Any]] = []
+        for row in list(records or []):
+            if isinstance(row, dict):
+                safe_records.append({str(key): self._json_safe_value(value) for key, value in row.items()})
+        return safe_records, columns
+
+    def _daily_bars(self, request: dict[str, Any]) -> dict[str, Any]:
+        code = _normalize_code(request.get("code"))
+        end_yyyymmdd = str(
+            request.get("end_yyyymmdd")
+            or request.get("end_date")
+            or datetime.now(_KST).strftime("%Y%m%d")
+        ).strip()
+        connected = self._connected()
+        if not connected:
+            return self._base(
+                ok=False,
+                connected=False,
+                code=code or None,
+                end_yyyymmdd=end_yyyymmdd,
+                error="gateway_disconnected",
+            )
+        if not code:
+            return self._base(ok=False, connected=True, error="code_required")
+        if not hasattr(self.client, "get_daily"):
+            return self._base(
+                ok=False,
+                connected=True,
+                code=code,
+                end_yyyymmdd=end_yyyymmdd,
+                error="gateway_daily_bars_unavailable",
+            )
+        try:
+            raw = self.client.get_daily(code, end_yyyymmdd=end_yyyymmdd)
+        except TypeError:
+            raw = self.client.get_daily(code, end_yyyymmdd)
+        except Exception as exc:
+            return self._base(
+                ok=False,
+                connected=True,
+                code=code,
+                end_yyyymmdd=end_yyyymmdd,
+                error=str(exc),
+            )
+        records, columns = self._daily_records(raw)
+        return self._base(
+            connected=True,
+            code=code,
+            end_yyyymmdd=end_yyyymmdd,
+            daily=records,
+            rows=len(records),
+            columns=columns,
+            source="live_daily",
+        )
+
     def _order_preview_basic(self, request: dict[str, Any]) -> dict[str, Any]:
         account_no = str(request.get("account_no") or "").strip()
         snapshot_payload = self._cached_account_snapshot()
@@ -433,12 +706,18 @@ class KiwoomSessionGateway:
             payload["accepted"] = False
             payload["status"] = "PREVIEW_BLOCKED"
             payload["blockers"] = blockers
+        if self.live_orders_enabled and not self._live_order_submit_available():
+            blockers = list(payload.get("blockers") or [])
+            blockers.append("gateway max order quantity/value caps are required before live submit")
+            payload["accepted"] = False
+            payload["status"] = "PREVIEW_BLOCKED"
+            payload["blockers"] = blockers
         return self._base(
             **payload,
             capabilities={
                 "order_preview_basic": True,
                 "order_preview_hard_blockers": True,
-                "order_submit": False,
+                "order_submit": self._live_order_submit_available(),
             },
         )
 
@@ -447,7 +726,7 @@ class KiwoomSessionGateway:
             ok=False,
             accepted=False,
             status="NOT_IMPLEMENTED",
-            reason="Gateway live order submit is blocked until idempotency and reconciliation tests pass.",
+            reason="Gateway live order submit is disabled. Restart the Gateway with --live-orders only when live trading is intentionally armed.",
             submitted=False,
         )
 
@@ -459,13 +738,67 @@ class KiwoomSessionGateway:
             blockers.append("gateway_session_id must match the active Gateway session")
         if not str(request.get("account_no") or "").strip():
             blockers.append("account_no is required before live gateway submit")
+        if not self._live_order_submit_available():
+            blockers.append("gateway max order quantity/value caps are required before live submit")
         return blockers
 
     def retry_allowed(self, idempotency_key: str) -> bool:
         return self.intent_journal.retry_allowed(idempotency_key)
 
+    def _order_request_fingerprint(self, request: dict[str, Any]) -> dict[str, Any]:
+        try:
+            qty = int(request.get("qty") or 0)
+        except (TypeError, ValueError):
+            qty = 0
+        try:
+            limit_price = int(float(request.get("limit_price") or request.get("price") or 0))
+        except (TypeError, ValueError):
+            limit_price = 0
+        return {
+            "account_no": str(request.get("account_no") or "").strip(),
+            "code": _normalize_code(request.get("code")),
+            "side": _normalize_order_side(request.get("side")),
+            "qty": qty,
+            "price_type": str(request.get("price_type") or "limit").strip().lower(),
+            "limit_price": limit_price,
+            "hoga": str(request.get("hoga") or "00").strip() or "00",
+            "order_no": str(request.get("order_no") or "").strip(),
+        }
+
+    def _order_signature(self, request: dict[str, Any]) -> tuple[str, str, str]:
+        account_no = str(request.get("account_no") or "").strip()
+        code = _normalize_code(request.get("code"))
+        side = _normalize_order_side(request.get("side"))
+        return account_no, code, side
+
+    def _active_order_intent_for_request(
+        self,
+        request: dict[str, Any],
+        *,
+        exclude_idempotency_key: str = "",
+    ) -> dict[str, Any] | None:
+        account_no, code, side = self._order_signature(request)
+        if not account_no or not code or side not in {"BUY", "SELL"}:
+            return None
+        excluded = str(exclude_idempotency_key or "").strip()
+        for entry in self.intent_journal.active_entries():
+            if excluded and str(entry.get("idempotency_key") or "").strip() == excluded:
+                continue
+            entry_request = entry.get("request") if isinstance(entry.get("request"), dict) else {}
+            entry_account, entry_code, entry_side = self._order_signature(entry_request)
+            if (entry_account, entry_code, entry_side) == (account_no, code, side):
+                return dict(entry)
+        return None
+
     def _journal_entry_response(self, entry: dict[str, Any], *, submitted: bool = False) -> dict[str, Any]:
         status = str(entry.get("status") or "UNKNOWN").upper()
+        effective_submitted = submitted or status in {
+            "SUBMITTING",
+            "RECONCILIATION_REQUIRED",
+            "ACCEPTED",
+            "PARTIALLY_FILLED",
+            "FILLED",
+        }
         return self._base(
             ok=status in {"ACCEPTED", "PREPARED", "SUBMITTING"},
             accepted=status == "ACCEPTED",
@@ -474,7 +807,7 @@ class KiwoomSessionGateway:
             idempotency_key=str(entry.get("idempotency_key") or ""),
             broker_response=dict(entry.get("broker_response") or {}),
             reason=entry.get("reason"),
-            submitted=submitted,
+            submitted=effective_submitted,
         )
 
     def submit_order(self, request: dict[str, Any]) -> dict[str, Any]:
@@ -501,6 +834,34 @@ class KiwoomSessionGateway:
         existing = self.intent_journal.get(idempotency_key)
         if existing and str(existing.get("status") or "").upper() != "PREPARED":
             return self._journal_entry_response(existing, submitted=False)
+        if existing:
+            existing_request = existing.get("request") if isinstance(existing.get("request"), dict) else {}
+            if self._order_request_fingerprint(existing_request) != self._order_request_fingerprint(request):
+                return self._base(
+                    ok=False,
+                    accepted=False,
+                    status="IDEMPOTENCY_KEY_CONFLICT",
+                    request_id=str(existing.get("request_id") or ""),
+                    idempotency_key=idempotency_key,
+                    reason="idempotency_key was already prepared for a different order request",
+                    submitted=False,
+                )
+        active_duplicate = self._active_order_intent_for_request(
+            request,
+            exclude_idempotency_key=idempotency_key,
+        )
+        if active_duplicate:
+            return self._base(
+                ok=False,
+                accepted=False,
+                status="LIVE_SUBMIT_BLOCKED",
+                request_id=str(active_duplicate.get("request_id") or ""),
+                idempotency_key=idempotency_key,
+                active_idempotency_key=str(active_duplicate.get("idempotency_key") or ""),
+                active_status=str(active_duplicate.get("status") or "").upper(),
+                blockers=["active gateway order intent already exists"],
+                submitted=False,
+            )
 
         preview = self._order_preview_basic(request)
         if not bool(preview.get("accepted")):
@@ -559,7 +920,7 @@ class KiwoomSessionGateway:
             return response
         reason = f"Kiwoom order rejected (ret_code={broker_response.get('ret_code')})."
         updated = self.intent_journal.mark_rejected(idempotency_key, reason=reason, broker_response=broker_response)
-        return self._journal_entry_response(updated, submitted=True)
+        return self._journal_entry_response(updated, submitted=False)
 
     def cancel_order(self, request: dict[str, Any]) -> dict[str, Any]:
         blockers: list[str] = []
@@ -591,10 +952,12 @@ class KiwoomSessionGateway:
 
     def _chejan_events(self, request: dict[str, Any]) -> dict[str, Any]:
         limit = int(request.get("limit") or 200)
-        events: list[dict[str, Any]] = []
-        if hasattr(self.client, "drain_chejan_events"):
-            with contextlib.suppress(Exception):
-                events = list(self.client.drain_chejan_events(limit=limit) or [])
+        if not hasattr(self.client, "drain_chejan_events"):
+            return self._base(ok=False, events=[], error="chejan_events_unavailable")
+        try:
+            events = list(self.client.drain_chejan_events(limit=limit) or [])
+        except Exception as exc:
+            return self._base(ok=False, events=[], error=str(exc))
         return self._base(events=events)
 
 
@@ -607,15 +970,370 @@ def _json_response(handler: BaseHTTPRequestHandler, status: int, payload: dict[s
     handler.wfile.write(body)
 
 
+def _gateway_status_code(action: str, payload: dict[str, Any]) -> int:
+    if action == "account_snapshot":
+        return 200
+    return 200 if payload.get("ok", True) else 409
+
+
+def _html_response(handler: BaseHTTPRequestHandler, status: int, body_text: str) -> None:
+    body = body_text.encode("utf-8")
+    handler.send_response(status)
+    handler.send_header("Content-Type", "text/html; charset=utf-8")
+    handler.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+    handler.send_header("Content-Length", str(len(body)))
+    handler.end_headers()
+    handler.wfile.write(body)
+
+
+def _session_console_html(status: dict[str, Any]) -> str:
+    status_json = json.dumps(status, ensure_ascii=False)
+    session_id = html.escape(str(status.get("session_id") or ""))
+    connected_label = "연결됨" if bool(status.get("connected")) else "로그인 필요"
+    connected_class = " connected" if bool(status.get("connected")) else ""
+    trading_url = "http://127.0.0.1:8000/autotrade"
+    return f"""<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kiwoom Gateway</title>
+  <style>
+    :root {{
+      color-scheme: light;
+      --bg: #f4f7fb;
+      --ink: #142033;
+      --muted: #66758a;
+      --line: #d8e0ea;
+      --accent: #126c68;
+      --danger: #b42318;
+      --warn: #b76505;
+      --ok: #16845f;
+    }}
+    * {{ box-sizing: border-box; }}
+    body {{
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: Segoe UI, Malgun Gothic, Arial, sans-serif;
+      letter-spacing: 0;
+    }}
+    header {{
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 18px;
+      padding: 24px 34px 18px;
+      border-bottom: 1px solid var(--line);
+      background: #fff;
+    }}
+    h1 {{ margin: 0 0 6px; font-size: 24px; font-weight: 760; }}
+    h2 {{ margin: 0 0 12px; font-size: 15px; }}
+    p {{ margin: 0; color: var(--muted); line-height: 1.5; }}
+    main {{
+      display: grid;
+      grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+      gap: 28px;
+      padding: 24px 34px 34px;
+    }}
+    button, a.button {{
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 38px;
+      padding: 0 14px;
+      border: 1px solid var(--accent);
+      border-radius: 6px;
+      background: var(--accent);
+      color: #fff;
+      font: inherit;
+      font-weight: 760;
+      text-decoration: none;
+      cursor: pointer;
+    }}
+    button.secondary, a.secondary {{ background: #fff; color: var(--accent); }}
+    button:disabled {{ opacity: .55; cursor: wait; }}
+    label {{ display: grid; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 760; }}
+    input, select {{
+      width: 100%;
+      height: 40px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 0 10px;
+      background: #fff;
+      color: var(--ink);
+      font: inherit;
+    }}
+    .status-pill {{
+      align-self: start;
+      min-width: 104px;
+      padding: 8px 12px;
+      border-left: 3px solid var(--warn);
+      color: var(--warn);
+      text-align: right;
+      font-weight: 800;
+    }}
+    .status-pill.connected {{ border-left-color: var(--ok); color: var(--ok); }}
+    .session-rail {{ display: grid; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }}
+    .session-row {{
+      display: grid;
+      grid-template-columns: 104px minmax(0, 1fr);
+      gap: 12px;
+      padding: 11px 0 11px 12px;
+      border-left: 2px solid rgba(102, 117, 138, .28);
+      border-bottom: 1px solid rgba(216, 224, 234, .7);
+    }}
+    .session-row:last-child {{ border-bottom: 0; }}
+    .session-row.ready {{ border-left-color: var(--ok); }}
+    .session-row.warn {{ border-left-color: var(--warn); }}
+    .session-row.danger {{ border-left-color: var(--danger); }}
+    .session-row span, .result-line span {{ color: var(--muted); font-size: 12px; font-weight: 800; }}
+    .session-row strong, .result-line strong {{ min-width: 0; font-size: 14px; overflow-wrap: anywhere; }}
+    .workspace {{ display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 360px); gap: 28px; align-items: start; }}
+    .panel {{ padding: 18px 0 0; border-top: 1px solid var(--line); }}
+    .credential-grid {{ display: grid; grid-template-columns: minmax(180px, 1fr) minmax(120px, .55fr); gap: 10px; margin-top: 12px; }}
+    .actions {{ display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }}
+    .message {{ margin-top: 12px; min-height: 22px; color: var(--muted); }}
+    .message.error {{ color: var(--danger); }}
+    .message.ok {{ color: var(--ok); }}
+    .result-list {{ display: grid; gap: 0; margin-top: 10px; border-top: 1px solid var(--line); }}
+    .result-line {{ display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 12px; padding: 10px 0; border-bottom: 1px solid rgba(216, 224, 234, .75); }}
+    .result-empty {{ padding: 12px 0; color: var(--muted); }}
+    .fineprint {{ margin-top: 10px; font-size: 12px; }}
+    @media (max-width: 900px) {{
+      header {{ grid-template-columns: 1fr; padding: 22px; }}
+      main {{ grid-template-columns: 1fr; padding: 18px; }}
+      .workspace, .credential-grid {{ grid-template-columns: 1fr; }}
+    }}
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Kiwoom Gateway</h1>
+      <p>키움 로그인과 계좌 조회 준비를 여기서 끝냅니다. Trading Center는 준비 결과만 받아서 매매와 스캔을 진행합니다.</p>
+    </div>
+    <div id="conn-pill" class="status-pill{connected_class}">{connected_label}</div>
+  </header>
+  <main>
+    <section>
+      <h2>세션 상태</h2>
+      <div id="status-rail" class="session-rail"></div>
+      <div class="actions">
+        <button id="login">키움 로그인</button>
+        <button id="refresh-status" class="secondary">상태 새로고침</button>
+        <a class="button secondary" href="{trading_url}" target="_blank" rel="noreferrer">Trading Center</a>
+      </div>
+      <p id="message" class="message"></p>
+    </section>
+    <section class="workspace">
+      <div class="panel">
+        <h2>계좌 조회 준비</h2>
+        <p>계좌번호와 4자리 조회 비밀번호는 Gateway 메모리에만 적용됩니다. 준비 후 잔고/보유 조회 결과가 Trading Center에 반영됩니다.</p>
+        <div class="credential-grid">
+          <label>
+            사용할 계좌
+            <select id="account-select"></select>
+            <input id="account-input" inputmode="numeric" autocomplete="off" placeholder="계좌번호 또는 뒤 4자리">
+          </label>
+          <label>
+            4자리 비밀번호
+            <input id="password-input" inputmode="numeric" autocomplete="off" type="password" maxlength="4" placeholder="0000">
+          </label>
+        </div>
+        <div class="actions">
+          <button id="save-account">조회 정보 적용</button>
+          <button id="refresh-account" class="secondary">잔고/보유 확인</button>
+        </div>
+        <p class="fineprint">로그인 서버를 재시작하면 이 메모리 값은 사라집니다.</p>
+      </div>
+      <div class="panel">
+        <h2>조회 결과</h2>
+        <div id="result-list" class="result-list"></div>
+      </div>
+    </section>
+  </main>
+  <script>
+    const initialStatus = {status_json};
+    const state = {{ status: initialStatus, snapshot: null }};
+    const $ = (id) => document.getElementById(id);
+    const fmt = (value) => value === null || value === undefined || value === "" ? "-" : String(value);
+    const money = (value) => value === null || value === undefined || value === "" ? "-" : Number(value).toLocaleString("ko-KR");
+    const normalizeDigits = (value, max) => String(value || "").replace(/\\D/g, "").slice(0, max || 32);
+    async function gateway(action, body = {{}}) {{
+      const response = await fetch("/", {{
+        method: "POST",
+        headers: {{ "Content-Type": "application/json" }},
+        body: JSON.stringify({{ action, ...body }}),
+      }});
+      const payload = await response.json();
+      if (!response.ok && !payload.ok) throw payload;
+      return payload;
+    }}
+    function setBusy(busy) {{ document.querySelectorAll("button").forEach((button) => button.disabled = busy); }}
+    function showMessage(text, tone = "") {{
+      $("message").textContent = text || "";
+      $("message").className = tone ? "message " + tone : "message";
+    }}
+    function row(label, value, tone) {{
+      return '<div class="session-row ' + (tone || "") + '"><span>' + label + '</span><strong>' + fmt(value) + '</strong></div>';
+    }}
+    function resultLine(label, value) {{
+      return '<div class="result-line"><span>' + label + '</span><strong>' + fmt(value) + '</strong></div>';
+    }}
+    function selectedAccount() {{
+      return $("account-select").value || $("account-input").value.trim();
+    }}
+    function renderAccounts(accounts, resolved) {{
+      const select = $("account-select");
+      const input = $("account-input");
+      const options = Array.isArray(accounts) ? accounts.filter(Boolean) : [];
+      const previous = select.value || input.value.trim();
+      select.innerHTML = '<option value="">직접 입력</option>' + options.map((account) => '<option value="' + account + '">' + account + '</option>').join("");
+      const target = resolved || previous;
+      if (target && options.includes(target)) {{
+        select.value = target;
+        input.value = "";
+      }} else {{
+        select.value = "";
+        if (target && !input.value) input.value = target;
+      }}
+      select.style.display = options.length ? "block" : "none";
+      input.style.display = options.length && select.value ? "none" : "block";
+    }}
+    function renderResult() {{
+      const payload = state.snapshot || {{}};
+      const snapshot = payload.snapshot || {{}};
+      const errors = payload.errors || {{}};
+      const holdingsCount = Array.isArray(payload.holdings) ? payload.holdings.length : snapshot.holdings_count;
+      const openOrdersCount = Array.isArray(payload.open_orders) ? payload.open_orders.length : snapshot.open_orders_count;
+      if (!payload.snapshot && !payload.error) {{
+        $("result-list").innerHTML = '<div class="result-empty">아직 조회 결과가 없습니다.</div>';
+        return;
+      }}
+      if (payload.error) {{
+        $("result-list").innerHTML = resultLine("상태", payload.error) + resultLine("계좌", payload.resolved_account_no || snapshot.account_no);
+        return;
+      }}
+      $("result-list").innerHTML =
+        resultLine("계좌", payload.resolved_account_no || snapshot.account_no) +
+        resultLine("예수금", money(snapshot.deposit)) +
+        resultLine("주문가능", money(snapshot.orderable_cash)) +
+        resultLine("평가금액", money(snapshot.total_eval_amount)) +
+        resultLine("보유", holdingsCount === undefined ? "-" : holdingsCount + "건") +
+        resultLine("미체결", openOrdersCount === undefined ? "-" : openOrdersCount + "건") +
+        resultLine("오류", Object.values(errors).filter(Boolean).join(" / ") || "-");
+    }}
+    function render() {{
+      const s = state.status || {{}};
+      const connected = Boolean(s.connected);
+      const snapshot = state.snapshot && state.snapshot.snapshot ? state.snapshot.snapshot : {{}};
+      const account = s.resolved_account_no || snapshot.resolved_account_no || snapshot.account_no || "";
+      $("conn-pill").textContent = connected ? "연결됨" : "로그인 필요";
+      $("conn-pill").className = "status-pill" + (connected ? " connected" : "");
+      renderAccounts(s.accounts || [], account);
+      $("status-rail").innerHTML =
+        row("로그인", connected ? "키움 API 연결됨" : "로그인 필요", connected ? "ready" : "danger") +
+        row("계좌", account || ((s.accounts || []).length ? "선택 필요" : "로그인 후 확인"), account ? "ready" : "warn") +
+        row("조회 준비", s.password_configured ? "비밀번호 적용됨" : "비밀번호 필요", s.password_configured ? "ready" : "warn") +
+        row("주문 전송", s.capabilities && s.capabilities.order_submit ? "활성" : "잠금", s.capabilities && s.capabilities.order_submit ? "ready" : "warn") +
+        row("세션", s.session_id || "{session_id}", "");
+      renderResult();
+    }}
+    async function refreshStatus() {{
+      state.status = await gateway("status");
+      render();
+    }}
+    $("login").addEventListener("click", async () => {{
+      setBusy(true);
+      try {{
+        const payload = await gateway("connect", {{ confirm_connect: true, timeout_sec: 90 }});
+        showMessage(payload.connected ? "로그인 연결 확인됨" : "로그인 창을 완료한 뒤 상태를 새로고침하세요", payload.connected ? "ok" : "error");
+      }} catch (error) {{
+        showMessage(error.error || error.reason || "로그인 요청 실패", "error");
+      }} finally {{
+        setBusy(false);
+        await refreshStatus();
+      }}
+    }});
+    $("refresh-status").addEventListener("click", async () => {{
+      setBusy(true);
+      try {{
+        await refreshStatus();
+        showMessage("세션 상태를 새로고침했습니다", "ok");
+      }} catch (error) {{
+        showMessage(error.error || error.reason || "상태 새로고침 실패", "error");
+      }} finally {{
+        setBusy(false);
+      }}
+    }});
+    $("account-select").addEventListener("change", () => {{
+      $("account-input").style.display = $("account-select").value ? "none" : "block";
+    }});
+    $("account-input").addEventListener("input", (event) => {{ event.target.value = normalizeDigits(event.target.value); }});
+    $("password-input").addEventListener("input", (event) => {{ event.target.value = normalizeDigits(event.target.value, 4); }});
+    $("save-account").addEventListener("click", async () => {{
+      const accountNo = selectedAccount();
+      const password = $("password-input").value;
+      if (!accountNo) {{ showMessage("사용할 계좌를 입력하거나 선택하세요", "error"); return; }}
+      if (!/^\\d{{4}}$/.test(password)) {{ showMessage("4자리 비밀번호가 필요합니다", "error"); return; }}
+      setBusy(true);
+      try {{
+        await gateway("configure_account", {{ account_no: accountNo, password }});
+        showMessage("계좌 조회 정보를 Gateway에 적용했습니다", "ok");
+        await refreshStatus();
+      }} catch (error) {{
+        showMessage(error.error || error.reason || "조회 정보 적용 실패", "error");
+      }} finally {{
+        setBusy(false);
+      }}
+    }});
+    $("refresh-account").addEventListener("click", async () => {{
+      const accountNo = selectedAccount();
+      const password = $("password-input").value;
+      if (!accountNo) {{ showMessage("사용할 계좌를 입력하거나 선택하세요", "error"); return; }}
+      if (!/^\\d{{4}}$/.test(password)) {{ showMessage("4자리 비밀번호가 필요합니다", "error"); return; }}
+      setBusy(true);
+      try {{
+        state.snapshot = await gateway("account_snapshot_refresh", {{ account_no: accountNo, password, include_order_history: true }});
+        showMessage(state.snapshot.ok ? "잔고/보유 조회를 완료했습니다" : (state.snapshot.error || "조회 결과를 확인하세요"), state.snapshot.ok ? "ok" : "error");
+        await refreshStatus();
+        renderResult();
+      }} catch (error) {{
+        state.snapshot = error;
+        renderResult();
+        showMessage(error.error || error.reason || "잔고/보유 조회 실패", "error");
+      }} finally {{
+        setBusy(false);
+      }}
+    }});
+    render();
+    if (window.location.protocol === "file:") {{
+      showMessage("Preview mode: 서버 요청 없이 정적 화면만 표시합니다.");
+    }} else {{
+      refreshStatus();
+      setInterval(refreshStatus, 5000);
+    }}
+  </script>
+</body>
+</html>"""
+
+
 def _make_handler(gateway: KiwoomSessionGateway) -> type[BaseHTTPRequestHandler]:
     class GatewayHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             return
 
         def do_GET(self) -> None:  # noqa: N802
-            action = "status" if self.path.rstrip("/") in {"", "/status"} else self.path.strip("/").replace("-", "_")
-            payload = gateway.handle_request_from_worker_thread({"action": action})
-            _json_response(self, 200 if payload.get("ok", True) else 409, payload)
+            parsed = urlparse(self.path)
+            clean_path = parsed.path.rstrip("/") or "/"
+            if clean_path in {"/", "/session"}:
+                status = gateway.handle_request_from_worker_thread({"action": "status"}, timeout_sec=1.0)
+                _html_response(self, 200, _session_console_html(status))
+                return
+            action = "status" if clean_path == "/status" else clean_path.strip("/").replace("-", "_")
+            timeout_sec = 1.0 if action == "status" else 30.0
+            payload = gateway.handle_request_from_worker_thread({"action": action}, timeout_sec=timeout_sec)
+            _json_response(self, _gateway_status_code(action, payload), payload)
 
         def do_POST(self) -> None:  # noqa: N802
             length = int(self.headers.get("Content-Length") or 0)
@@ -629,8 +1347,10 @@ def _make_handler(gateway: KiwoomSessionGateway) -> type[BaseHTTPRequestHandler]
                 return
             if "action" not in payload:
                 payload["action"] = self.path.strip("/").replace("-", "_") or "status"
-            response = gateway.handle_request_from_worker_thread(payload)
-            _json_response(self, 200 if response.get("ok", True) else 409, response)
+            action = str(payload.get("action") or "status").strip().lower()
+            timeout_sec = 1.0 if action == "status" else 30.0
+            response = gateway.handle_request_from_worker_thread(payload, timeout_sec=timeout_sec)
+            _json_response(self, _gateway_status_code(action, response), response)
 
     return GatewayHandler
 
@@ -677,11 +1397,24 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=18765)
     parser.add_argument("--max-order-qty", type=int, default=None)
     parser.add_argument("--max-order-value", type=float, default=None)
+    parser.add_argument("--max-request-queue-size", type=int, default=200)
+    parser.add_argument(
+        "--enable-live-orders",
+        action="store_true",
+        default=_truthy(os.getenv("KIWOM_GATEWAY_ENABLE_LIVE_ORDERS")),
+        help="Enable live order submit after Gateway preview/idempotency checks.",
+    )
     args = parser.parse_args(argv)
+    if args.enable_live_orders and (args.max_order_qty is None or args.max_order_value is None):
+        parser.error("--enable-live-orders requires --max-order-qty and --max-order-value")
+    if args.enable_live_orders and (int(args.max_order_qty) <= 0 or float(args.max_order_value) <= 0):
+        parser.error("--enable-live-orders requires positive --max-order-qty and --max-order-value")
     gateway = KiwoomSessionGateway(
         _build_live_client(),
+        live_orders_enabled=bool(args.enable_live_orders),
         max_order_qty=args.max_order_qty,
         max_order_value=args.max_order_value,
+        max_request_queue_size=args.max_request_queue_size,
     )
     return serve_gateway(gateway, host=args.host, port=args.port)
 

@@ -252,6 +252,7 @@ export type PositionRow = {
   updated_at?: string;
   synced_at?: string;
   current_price?: number | null;
+  // Live snapshots can send hundredths of a percent; normalize before display.
   unrealized_pct?: number | null;
   unrealized_pnl?: number | null;
 };

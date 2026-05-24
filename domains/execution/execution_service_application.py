@@ -545,6 +545,33 @@ class ExecutionService:
             "highest_price": float(current_price),
             "preclose_entry": is_preclose_entry,
         }
+        if not order.ok and order.fill_pending:
+            self._record_order(
+                action="BUY",
+                code=candidate.code,
+                name=candidate.name,
+                qty=qty,
+                price=float(order.submitted_price or current_price),
+                reason="rule_engine_buy",
+                realized_pnl=0.0,
+                order=order,
+                strategy_context=strategy_context,
+            )
+            return {
+                "ok": False,
+                "reason": order.reason or "Buy order requires broker reconciliation.",
+                "code": candidate.code,
+                "name": candidate.name,
+                "group_key": candidate.group_key,
+                "qty": qty,
+                "price": float(order.submitted_price or current_price),
+                "status": order.status,
+                "fill_pending": True,
+                "cash_delta": 0.0,
+                "preclose_entry": is_preclose_entry,
+                "preflight": preflight,
+                "order_plan": order_plan,
+            }
         if not order.ok:
             return {
                 "ok": False,
@@ -725,6 +752,34 @@ class ExecutionService:
             "cost_basis_price": avg_price,
         }
         order = self.broker.place_sell(code=code, qty=qty, price=current_price)
+        if not order.ok and order.fill_pending:
+            self._record_order(
+                action="SELL",
+                code=code,
+                name=str(pos.get("name") or ""),
+                qty=qty,
+                price=float(order.submitted_price or current_price),
+                reason=reason,
+                realized_pnl=0.0,
+                order=order,
+                strategy_context=sell_context,
+            )
+            actions.append(
+                {
+                    "code": code,
+                    "name": str(pos.get("name") or ""),
+                    "action": label,
+                    "reason": reason,
+                    "price": current_price,
+                    "qty": qty,
+                    "status": order.status,
+                    "message": order.reason,
+                    "ok": False,
+                    "fill_pending": True,
+                    "cash_delta": 0.0,
+                }
+            )
+            return
         if not order.ok:
             actions.append(
                 {

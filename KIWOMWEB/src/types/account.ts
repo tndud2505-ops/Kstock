@@ -49,6 +49,7 @@ export type AccountOverview = {
     password_auto?: AccountPipelineStep;
     cash_query?: AccountPipelineStep;
     holdings_query?: AccountPipelineStep;
+    open_orders_query?: AccountPipelineStep;
   };
   account_no?: string | null;
   deposit?: number | null;
@@ -59,6 +60,8 @@ export type AccountOverview = {
   total_buy_amount?: number | null;
   total_pnl_amount?: number | null;
   total_return_pct?: number | null;
+  holdings_count?: number | null;
+  open_orders_count?: number | null;
 };
 
 export type AccountConfigPayload = {

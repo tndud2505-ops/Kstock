@@ -41,6 +41,9 @@ class _FakeKiwoomClient:
     def get_current_price(self, code: str):
         return 71000
 
+    def get_daily(self, code: str, end_yyyymmdd: str | None = None):
+        return [{"date": end_yyyymmdd, "close": 71000, "code": code}]
+
     def drain_chejan_events(self, *, limit: int = 200):
         return [{"event_type": "order", "limit": limit}]
 
@@ -62,6 +65,7 @@ class KiwoomSessionPortTests(unittest.TestCase):
         self.assertEqual(port.get_open_orders(account_no="0000009999")[0]["order_no"], "1")
         self.assertEqual(port.get_recent_order_history(account_no="0000009999", order_date="20260521")[0]["order_date"], "20260521")
         self.assertEqual(port.get_current_price("005930"), 71000)
+        self.assertEqual(port.get_daily("005930", end_yyyymmdd="20260524")[0]["close"], 71000)
         self.assertEqual(port.drain_chejan_events(limit=3)[0]["limit"], 3)
 
         result = port.submit_stock_order(
@@ -74,6 +78,9 @@ class KiwoomSessionPortTests(unittest.TestCase):
 
         self.assertTrue(result["accepted"])
         self.assertEqual(fake.calls[-1]["method"], "submit_stock_order")
+
+    def test_session_port_contract_includes_daily_bars_for_split_scan(self) -> None:
+        self.assertIn("get_daily", InProcessKiwoomSessionAdapter.__dict__)
 
     def test_ensure_session_port_is_idempotent(self) -> None:
         fake = _FakeKiwoomClient()

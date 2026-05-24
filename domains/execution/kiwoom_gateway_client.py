@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import json
+import socket
+import time
 import urllib.error
 import urllib.request
+import uuid
 from typing import Any, Callable
 
 
@@ -29,6 +32,8 @@ class HttpJsonTransport:
                 return parsed if isinstance(parsed, dict) else {"ok": False, "error": raw}
             except Exception:
                 return {"ok": False, "error": raw or str(exc)}
+        except (TimeoutError, socket.timeout) as exc:
+            return {"ok": False, "error": str(exc) or "timed out", "error_type": "timeout"}
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
         try:
@@ -172,8 +177,25 @@ class KiwoomGatewayClient:
             return None
         return float(price)
 
+    def get_daily(self, code: str, end_yyyymmdd: str | None = None) -> list[dict[str, Any]]:
+        payload = self.request(
+            {
+                "action": "daily_bars",
+                "code": code,
+                "end_yyyymmdd": end_yyyymmdd,
+            }
+        )
+        self._require_ok(payload, action="daily_bars")
+        rows = payload.get("daily")
+        if rows is None:
+            rows = payload.get("records")
+        if rows is None:
+            raise RuntimeError("Gateway daily_bars unavailable.")
+        return [dict(row) for row in list(rows or []) if isinstance(row, dict)]
+
     def drain_chejan_events(self, *, limit: int = 200) -> list[dict[str, Any]]:
         payload = self.request({"action": "chejan_events", "limit": limit})
+        self._require_ok(payload, action="chejan_events")
         return list(payload.get("events") or [])
 
     def submit_stock_order(
@@ -189,6 +211,15 @@ class KiwoomGatewayClient:
         rqname: str | None = None,
         order_no: str = "",
     ) -> dict[str, Any]:
+        status = self.gateway_status(refresh=True)
+        gateway_session_id = str(status.get("session_id") or "").strip()
+        idempotency_key = "broker-{session}-{side}-{code}-{ts}-{nonce}".format(
+            session=gateway_session_id or "unknown",
+            side=str(side or "").strip().lower(),
+            code=str(code or "").strip().upper(),
+            ts=int(time.time() * 1000),
+            nonce=uuid.uuid4().hex[:10],
+        )
         payload = self.request(
             {
                 "action": "order_submit",
@@ -197,12 +228,34 @@ class KiwoomGatewayClient:
                 "side": side,
                 "qty": qty,
                 "price": price,
+                "price_type": "limit",
+                "limit_price": price,
                 "hoga": hoga,
                 "screen_no": screen_no,
                 "rqname": rqname,
                 "order_no": order_no,
+                "confirm_live": True,
+                "gateway_session_id": gateway_session_id,
+                "idempotency_key": idempotency_key,
             }
         )
+        timeout_error = str(payload.get("error_type") or "").strip().lower() == "timeout"
+        timeout_text = "timed out" in str(payload.get("error") or "").strip().lower()
+        if (timeout_error or timeout_text) and not str(payload.get("status") or "").strip():
+            payload.setdefault("accepted", False)
+            payload["submitted"] = True
+            payload["status"] = "RECONCILIATION_REQUIRED"
+            payload["reason"] = str(
+                payload.get("reason")
+                or payload.get("error")
+                or "Gateway order submit timed out. Reconcile Gateway journal, open orders, order history, or Chejan before retrying."
+            )
+        broker_response = payload.get("broker_response")
+        if isinstance(broker_response, dict):
+            payload.setdefault("ret_code", broker_response.get("ret_code"))
+            payload.setdefault("request_name", broker_response.get("request_name") or payload.get("request_id"))
+        else:
+            payload.setdefault("request_name", payload.get("request_id") or "")
         payload.setdefault("accepted", False)
         payload.setdefault("submitted", False)
         return payload

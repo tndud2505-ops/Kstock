@@ -28,7 +28,7 @@ export function AppLayout({ children }: PropsWithChildren) {
         <main className="workspace-content workspace-content-console">
           {backendState === "unreachable" ? (
             <div className="engine-gate">
-              <strong>백엔드 연결이 필요합니다.</strong>
+              <strong>서버 연결이 필요합니다.</strong>
               <p>현재 앱이 서버에 연결되지 않아 화면 상태가 정확하지 않을 수 있습니다. 서버 상태를 먼저 확인해 주세요.</p>
             </div>
           ) : backendReachable || backendState === "checking" ? (

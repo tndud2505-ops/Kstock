@@ -1,6 +1,6 @@
 # KIWOM Project Map
 
-Last updated: 2026-05-22
+Last updated: 2026-05-23
 
 Use this map to avoid blind repository-wide exploration. Start with the task
 type, read the listed docs, then inspect only the relevant code paths.
@@ -24,6 +24,14 @@ type, read the listed docs, then inspect only the relevant code paths.
 - `scripts/launch_kiwoom_web_app.ps1` and `scripts/ensure_api_server.ps1`:
   operational startup path. They start/reuse the external Gateway before API
   and keep `KIWOM_SESSION_GATEWAY_URL` on the API child process in split mode.
+- `start_gateway_login_server.bat`: root split-server BAT for the Gateway
+  login/session console.
+- `start_trading_server.bat`: root split-server BAT for the Trading Center/API
+  app, using the external Gateway URL.
+- Desktop operator copies:
+  `C:\Users\local-user\OneDrive\Desktop\DEVELOP\Stock_Trading_Gateway_Login.bat`
+  and
+  `C:\Users\local-user\OneDrive\Desktop\DEVELOP\Stock_Trading_Trading_Server.bat`.
 
 ## Core Folders
 

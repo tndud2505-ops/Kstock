@@ -92,6 +92,21 @@ class _FakeKiwoomClient:
         return "0"
 
 
+def _complete_financial_snapshot(**overrides):
+    payload = {
+        "deposit": 1000,
+        "orderable_cash": 900,
+        "withdrawable_cash": 800,
+        "d2_estimated_cash": 700,
+        "total_eval_amount": 1200,
+        "total_buy_amount": 1000,
+        "total_pnl_amount": 200,
+        "total_return_pct": 20.0,
+    }
+    payload.update(overrides)
+    return payload
+
+
 class _SimulationFallbackKiwoomClient(_FakeKiwoomClient):
     def backend_status(self):
         return {"backend": "real", "connected": True}
@@ -143,8 +158,7 @@ class _ExternalGatewayClient:
             "snapshot": {
                 "account_no": "0000009999",
                 "resolved_account_no": "0000009999",
-                "deposit": 1000,
-                "orderable_cash": 900,
+                **_complete_financial_snapshot(),
                 "financial_snapshot_ready": True,
                 "password_configured": True,
             },
@@ -173,6 +187,29 @@ class _ExternalGatewayClient:
                 "capabilities": {"order_preview_hard_blockers": True, "order_submit": False},
             }
         return {"ok": False, "error": "unexpected action"}
+
+
+class _LiveSubmitExternalGatewayClient(_ExternalGatewayClient):
+    def backend_status(self):
+        payload = super().backend_status()
+        payload["capabilities"] = dict(payload["capabilities"])
+        payload["capabilities"]["order_submit"] = True
+        return payload
+
+    def request(self, payload):
+        if payload["action"] == "order_submit":
+            self.last_request = dict(payload)
+            self.actions.append(payload["action"])
+            return {
+                "ok": True,
+                "accepted": True,
+                "submitted": True,
+                "status": "ACCEPTED",
+                "request_id": "request-1",
+                "idempotency_key": payload["idempotency_key"],
+                "broker_response": {"ret_code": 0, "accepted": True},
+            }
+        return super().request(payload)
 
 
 class _DisconnectedExternalGatewayClient(_ExternalGatewayClient):
@@ -209,6 +246,69 @@ class _ConnectedExternalGatewayNoSnapshotClient(_ExternalGatewayClient):
             "open_orders": None,
             "error": "gateway_snapshot_unavailable",
         }
+
+
+class _PartialFinancialExternalGatewayClient(_ExternalGatewayClient):
+    def get_gateway_account_snapshot(self, **payload):
+        self.actions.append("account_snapshot_refresh" if payload.get("refresh") else "account_snapshot")
+        return {
+            "ok": True,
+            "generated_at": "2026-05-21T09:05:00+09:00",
+            "resolved_account_no": "0000009999",
+            "snapshot": {
+                "account_no": "0000009999",
+                "resolved_account_no": "0000009999",
+                "deposit": 1000,
+                "financial_snapshot_ready": True,
+                "password_configured": True,
+            },
+            "holdings": [{"code": "005930", "qty": 1}],
+            "open_orders": [{"code": "005930", "order_no": "1"}],
+            "errors": {},
+        }
+
+
+class _ConnectedMultiAccountNoSnapshotClient(_ConnectedExternalGatewayNoSnapshotClient):
+    def backend_status(self):
+        self.actions.append("status")
+        return {
+            "ok": True,
+            "session_id": "gateway-session-1",
+            "connected": True,
+            "primary_connected": True,
+            "backend": "external_gateway",
+            "server_mode": "real",
+            "accounts": ["0000001111", "0000002222"],
+            "capabilities": {
+                "quotes": True,
+                "account_snapshot": False,
+                "order_preview_basic": True,
+                "order_preview_hard_blockers": True,
+                "order_submit": False,
+            },
+        }
+
+
+class _ConfigurableExternalGatewayClient(_ConnectedMultiAccountNoSnapshotClient):
+    def __init__(self):
+        super().__init__()
+        self.configured_account_no = ""
+        self.password_configured = False
+
+    def backend_status(self):
+        payload = super().backend_status()
+        payload["resolved_account_no"] = self.configured_account_no or None
+        payload["password_configured"] = self.password_configured
+        return payload
+
+    def request(self, payload):
+        self.last_request = dict(payload)
+        self.actions.append(payload["action"])
+        if payload["action"] == "configure_account":
+            self.configured_account_no = str(payload.get("account_no") or "")
+            self.password_configured = bool(payload.get("password"))
+            return {"ok": True, "configured": True}
+        return super().request(payload)
 
 
 class _LoginCapableExternalGatewayClient(_ExternalGatewayClient):
@@ -261,8 +361,7 @@ class _LoginCapableExternalGatewayClient(_ExternalGatewayClient):
             "snapshot": {
                 "account_no": "0000009999",
                 "resolved_account_no": "0000009999",
-                "deposit": 1000,
-                "orderable_cash": 900,
+                **_complete_financial_snapshot(),
                 "financial_snapshot_ready": True,
                 "password_configured": True,
             },
@@ -270,6 +369,17 @@ class _LoginCapableExternalGatewayClient(_ExternalGatewayClient):
             "open_orders": [],
             "errors": {},
         }
+
+
+class _BackendRealExternalGatewayMissingServerModeClient(_LoginCapableExternalGatewayClient):
+    def backend_status(self):
+        payload = super().backend_status()
+        payload["backend"] = "real"
+        payload["server_mode"] = None
+        return payload
+
+    def get_server_gubun(self):
+        return ""
 
 
 class _FakeService:
@@ -498,6 +608,36 @@ class GatewayStrategyContractTests(unittest.TestCase):
         self.assertTrue(payload["financial_snapshot_ready"])
         self.assertEqual(payload["resolved_account_no"], "0000009999")
         self.assertEqual(client.actions, ["status", "account_snapshot"])
+        self.assertEqual(payload["holdings_count"], 1)
+        self.assertEqual(payload["open_orders_count"], 1)
+        self.assertEqual(payload["account_pipeline"]["holdings_query"]["count"], 1)
+        self.assertEqual(payload["account_pipeline"]["open_orders_query"]["count"], 1)
+
+    def test_external_gateway_partial_financial_snapshot_does_not_mark_ready(self):
+        client = _PartialFinancialExternalGatewayClient()
+        service = object.__new__(WebShellService)
+        service.state_store = _StateStore({})
+        service.client = client
+        service._last_account_overview = None
+        service._last_account_error = None
+        service._account_auth_cache_payload = None
+        service._account_auth_cache_expires_at = 0
+        service._account_refresh_worker = None
+        service._account_refresh_result_payload = None
+        service._account_refresh_started_at = None
+        service._account_refresh_lock = threading.Lock()
+        service._live_sync_lock = threading.Lock()
+
+        payload = WebShellService.get_account_auth_status(service)
+
+        self.assertEqual(payload["source"], "external_session_gateway")
+        self.assertTrue(payload["connected"])
+        self.assertEqual(payload["auth_status"], "connected")
+        self.assertFalse(payload["financial_snapshot_ready"])
+        self.assertIn("orderable_cash", payload["account_pipeline"]["cash_query"]["missing_fields"])
+        self.assertEqual(payload["account_pipeline"]["cash_query"]["status"], "partial")
+        self.assertEqual(payload["holdings_count"], 1)
+        self.assertEqual(payload["open_orders_count"], 1)
 
     def test_external_gateway_account_auth_status_keeps_connected_when_snapshot_cache_missing(self):
         client = _ConnectedExternalGatewayNoSnapshotClient()
@@ -517,10 +657,69 @@ class GatewayStrategyContractTests(unittest.TestCase):
         payload = WebShellService.get_account_auth_status(service)
 
         self.assertTrue(payload["connected"])
-        self.assertEqual(payload["auth_status"], "connected")
+        self.assertEqual(payload["auth_status"], "needs_password")
         self.assertEqual(payload["resolved_account_no"], "0000009999")
         self.assertFalse(payload["financial_snapshot_ready"])
         self.assertEqual(payload["last_error"], "gateway_snapshot_unavailable")
+        self.assertEqual(payload["account_options"][0]["value"], "0000009999")
+
+    def test_external_gateway_refresh_blocks_before_snapshot_when_account_not_selected(self):
+        client = _ConnectedMultiAccountNoSnapshotClient()
+        service = object.__new__(WebShellService)
+        service.state_store = _StateStore({})
+        service.client = client
+        service._last_account_overview = None
+        service._last_account_error = None
+        service._account_auth_cache_payload = None
+        service._account_auth_cache_expires_at = 0
+        service._account_refresh_worker = None
+        service._account_refresh_result_payload = None
+        service._account_refresh_started_at = None
+        service._account_refresh_lock = threading.Lock()
+        service._live_sync_lock = threading.Lock()
+        service._load_account_credentials = lambda: ("", "", "none")
+        service._invalidate_account_auth_cache = lambda: setattr(service, "_account_auth_cache_payload", None)
+
+        payload = WebShellService.refresh_account_overview(service)
+
+        self.assertEqual(payload["source"], "external_session_gateway")
+        self.assertTrue(payload["connected"])
+        self.assertFalse(payload["financial_snapshot_ready"])
+        self.assertIn("Choose the live account", payload["last_error"])
+        self.assertEqual([action for action in client.actions if action == "account_snapshot_refresh"], [])
+        self.assertEqual([option["value"] for option in payload["account_options"]], ["0000001111", "0000002222"])
+
+    def test_external_gateway_runtime_credentials_configure_gateway_memory(self):
+        client = _ConfigurableExternalGatewayClient()
+        service = object.__new__(WebShellService)
+        service.state_store = _StateStore({})
+        service.client = client
+        service.account_service = type("AccountServiceStub", (), {"account_no": "", "password": ""})()
+        service._runtime_account_hint = ""
+        service._runtime_account_password = ""
+        service._runtime_credentials_updated_at = None
+        service._last_account_overview = None
+        service._last_account_error = None
+        service._account_auth_cache_payload = None
+        service._account_auth_cache_expires_at = 0
+        service._account_refresh_worker = None
+        service._account_refresh_result_payload = None
+        service._account_refresh_started_at = None
+        service._account_refresh_lock = threading.Lock()
+        service._live_sync_lock = threading.Lock()
+
+        payload = WebShellService.set_runtime_account_credentials(
+            service,
+            account_hint="2222",
+            password="1234",
+        )
+
+        self.assertTrue(payload["credentials_saved"])
+        self.assertTrue(payload["gateway_credentials_configured"])
+        self.assertEqual(client.last_request["action"], "configure_account")
+        self.assertEqual(client.last_request["account_no"], "0000002222")
+        self.assertEqual(payload["resolved_account_no"], "0000002222")
+        self.assertTrue(payload["password_configured"])
 
     def test_external_gateway_account_connect_uses_gateway_login_and_refresh(self):
         client = _LoginCapableExternalGatewayClient(connected=False)
@@ -570,7 +769,7 @@ class GatewayStrategyContractTests(unittest.TestCase):
         payload = WebShellService.connect_account_api(service, request_login_if_manual=False)
 
         self.assertNotIn("login:90", client.actions)
-        self.assertIn("account_snapshot", client.actions)
+        self.assertNotIn("account_snapshot", client.actions)
         self.assertFalse(payload["login_requested"])
         self.assertFalse(payload["login_completed"])
         self.assertEqual(payload["auth_status"], "disconnected")
@@ -598,6 +797,36 @@ class GatewayStrategyContractTests(unittest.TestCase):
         self.assertEqual(payload["source"], "external_session_gateway")
         self.assertEqual(payload["auth_status"], "ready")
         self.assertTrue(payload["financial_snapshot_ready"])
+
+    def test_external_gateway_real_backend_infers_live_server_when_mode_missing(self):
+        client = _BackendRealExternalGatewayMissingServerModeClient(connected=True)
+        service = object.__new__(WebShellService)
+        service.state_store = _StateStore({"mode": "real"})
+        service.client = client
+        service._last_account_overview = None
+        service._last_account_error = None
+        service._account_auth_cache_payload = None
+        service._account_auth_cache_expires_at = 0
+        service._account_refresh_worker = None
+        service._account_refresh_result_payload = None
+        service._account_refresh_started_at = None
+        service._account_refresh_lock = threading.Lock()
+        service._live_sync_lock = threading.Lock()
+        service._load_account_credentials = lambda: ("0000009999", "1234", "runtime")
+        service._invalidate_account_auth_cache = lambda: setattr(service, "_account_auth_cache_payload", None)
+
+        payload = WebShellService.get_account_auth_status(service)
+        gateway_status = WebShellService.get_gateway_status(service)
+        readiness = WebShellService._build_autotrade_readiness(
+            service,
+            target_mode="real",
+            account_payload=payload,
+            candidate_snapshot={"scanned_at": "2026-05-21T09:05:00+09:00"},
+        )
+
+        self.assertEqual(payload["server_mode"], "real")
+        self.assertEqual(gateway_status["server_mode"], "real")
+        self.assertNotIn("A live server session is required for real trading.", readiness["live_blockers"])
 
     def test_external_gateway_prepare_connects_and_marks_prepare_complete(self):
         client = _LoginCapableExternalGatewayClient(connected=False)
@@ -691,6 +920,121 @@ class GatewayStrategyContractTests(unittest.TestCase):
         self.assertEqual(client.actions, ["order_preview"])
         self.assertEqual(client.last_request["account_no"], "0000009999")
         self.assertEqual(client.last_request["gateway_session_id"], "gateway-session-1")
+
+    def test_external_gateway_live_order_submit_delegates_to_gateway(self):
+        client = _LiveSubmitExternalGatewayClient()
+        service = object.__new__(WebShellService)
+        service.state_store = _StateStore({})
+        service.client = client
+
+        payload = WebShellService.submit_gateway_order(
+            service,
+            side="BUY",
+            code="005930",
+            qty=1,
+            price_type="limit",
+            limit_price=71000,
+            idempotency_key="key-1",
+            account_no="0000009999",
+            gateway_session_id="gateway-session-1",
+            confirm_live=True,
+        )
+
+        self.assertTrue(payload["accepted"])
+        self.assertTrue(payload["submitted"])
+        self.assertEqual(payload["status"], "ACCEPTED")
+        self.assertEqual(client.actions, ["order_submit"])
+        self.assertTrue(client.last_request["confirm_live"])
+        self.assertEqual(client.last_request["gateway_session_id"], "gateway-session-1")
+
+    def test_api_gateway_order_submit_wraps_accepted_gateway_payload(self):
+        original = _API_SERVER_MODULE._get_web_shell_service
+        fake_service = _FakeService()
+        fake_service.submit_gateway_order = lambda **payload: {
+            "accepted": True,
+            "submitted": True,
+            "status": "ACCEPTED",
+            "idempotency_key": payload["idempotency_key"],
+        }
+        _API_SERVER_MODULE._get_web_shell_service = lambda: fake_service
+        try:
+            response = _API_SERVER_MODULE.gateway_order_submit(
+                _API_SERVER_MODULE._GatewayOrderBody(
+                    side="BUY",
+                    code="005930",
+                    qty=1,
+                    limit_price=71000,
+                    idempotency_key="key-1",
+                    account_no="0000009999",
+                    gateway_session_id="gateway-session-1",
+                    confirm_live=True,
+                )
+            )
+        finally:
+            _API_SERVER_MODULE._get_web_shell_service = original
+
+        self.assertTrue(response["ok"])
+        self.assertEqual(response["data"]["status"], "ACCEPTED")
+
+    def test_api_gateway_order_submit_error_preserves_gateway_blockers(self):
+        original = _API_SERVER_MODULE._get_web_shell_service
+        fake_service = _FakeService()
+        fake_service.submit_gateway_order = lambda **payload: {
+            "accepted": False,
+            "submitted": False,
+            "status": "LIVE_SUBMIT_BLOCKED",
+            "blockers": ["active gateway order intent already exists"],
+        }
+        _API_SERVER_MODULE._get_web_shell_service = lambda: fake_service
+        try:
+            with self.assertRaises(_API_SERVER_MODULE.ApiError) as ctx:
+                _API_SERVER_MODULE.gateway_order_submit(
+                    _API_SERVER_MODULE._GatewayOrderBody(
+                        side="BUY",
+                        code="005930",
+                        qty=1,
+                        limit_price=71000,
+                        idempotency_key="key-2",
+                        account_no="0000009999",
+                        gateway_session_id="gateway-session-1",
+                        confirm_live=True,
+                    )
+                )
+        finally:
+            _API_SERVER_MODULE._get_web_shell_service = original
+
+        self.assertEqual(ctx.exception.error, "LIVE_SUBMIT_BLOCKED")
+        self.assertIn("active gateway order intent already exists", ctx.exception.message)
+
+    def test_api_gateway_order_submit_rejects_terminal_rejected_even_if_submitted_flag_is_true(self):
+        original = _API_SERVER_MODULE._get_web_shell_service
+        fake_service = _FakeService()
+        fake_service.submit_gateway_order = lambda **payload: {
+            "accepted": False,
+            "submitted": True,
+            "status": "REJECTED",
+            "reason": "Kiwoom order rejected (ret_code=-308).",
+        }
+        _API_SERVER_MODULE._get_web_shell_service = lambda: fake_service
+        try:
+            with self.assertRaises(_API_SERVER_MODULE.ApiError) as ctx:
+                _API_SERVER_MODULE.gateway_order_submit(
+                    _API_SERVER_MODULE._GatewayOrderBody(
+                        side="BUY",
+                        code="005930",
+                        qty=1,
+                        limit_price=71000,
+                        idempotency_key="key-3",
+                        account_no="0000009999",
+                        gateway_session_id="gateway-session-1",
+                        confirm_live=True,
+                    )
+                )
+        finally:
+            _API_SERVER_MODULE._get_web_shell_service = original
+
+        self.assertEqual(ctx.exception.error, "REJECTED")
+        self.assertIn("ret_code=-308", ctx.exception.message)
 
     def test_external_gateway_status_marks_owner_and_api_restart_safety(self):
         client = _ExternalGatewayClient()

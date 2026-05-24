@@ -59,6 +59,9 @@ class KiwoomSessionPort(Protocol):
     def get_current_price(self, code: str) -> float | None:
         ...
 
+    def get_daily(self, code: str, end_yyyymmdd: str | None = None) -> Any:
+        ...
+
     def drain_chejan_events(self, *, limit: int = 200) -> list[dict[str, Any]]:
         ...
 
@@ -142,6 +145,9 @@ class InProcessKiwoomSessionAdapter:
 
     def get_current_price(self, code: str) -> float | None:
         return self._client.get_current_price(code)
+
+    def get_daily(self, code: str, end_yyyymmdd: str | None = None) -> Any:
+        return self._client.get_daily(code, end_yyyymmdd=end_yyyymmdd)
 
     def drain_chejan_events(self, *, limit: int = 200) -> list[dict[str, Any]]:
         if not hasattr(self._client, "drain_chejan_events"):

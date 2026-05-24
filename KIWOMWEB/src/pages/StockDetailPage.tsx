@@ -39,7 +39,7 @@ const maStateLabel: Record<string, string> = {
 };
 
 const executionLabel: Record<string, string> = {
-  now: "지금 가능",
+  now: "검토 가능",
   wait: "대기",
   chase_forbidden: "추격 금지",
 };
@@ -142,8 +142,20 @@ export function StockDetailPage() {
 
     const highs = visibleCandles.map((item) => item.high);
     const lows = visibleCandles.map((item) => item.low);
-    const maxPrice = Math.max(...highs);
-    const minPrice = Math.min(...lows);
+    const tradePlanLevels = [
+      detail?.trade_plan?.entry_min,
+      detail?.trade_plan?.entry_max,
+      detail?.trade_plan?.stop_loss,
+      detail?.trade_plan?.target_1,
+      detail?.trade_plan?.target_2,
+      chart?.box_upper,
+      chart?.box_lower,
+    ].filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+    const domainMax = Math.max(...highs, ...tradePlanLevels);
+    const domainMin = Math.min(...lows, ...tradePlanLevels);
+    const domainPadding = Math.max(domainMax - domainMin, 1) * 0.04;
+    const maxPrice = domainMax + domainPadding;
+    const minPrice = Math.max(0, domainMin - domainPadding);
     const priceRange = Math.max(maxPrice - minPrice, 1);
     const maxVolume = Math.max(...visibleCandles.map((item) => item.volume || 0), 1);
     const volumeTop = padding.top + priceHeight + volumeGap;
@@ -203,7 +215,16 @@ export function StockDetailPage() {
       visibleCount,
       priceY,
     };
-  }, [chart, chartWindow, chartToggles.volume]);
+  }, [
+    chart,
+    chartWindow,
+    chartToggles.volume,
+    detail?.trade_plan?.entry_min,
+    detail?.trade_plan?.entry_max,
+    detail?.trade_plan?.stop_loss,
+    detail?.trade_plan?.target_1,
+    detail?.trade_plan?.target_2,
+  ]);
 
   useEffect(() => {
     if (detail?.code) {
@@ -243,7 +264,7 @@ export function StockDetailPage() {
     return (
       <EmptyState
         title="종목 상세를 불러오지 못했습니다"
-        description="/api/stocks/{code} 응답이 없어 상세 화면을 표시할 수 없습니다."
+        description="종목 상세 정보를 받지 못했습니다. 서버 상태를 확인하세요."
       />
     );
   }
@@ -252,7 +273,7 @@ export function StockDetailPage() {
     return (
       <EmptyState
         title="종목 상세를 불러오는 중입니다"
-        description="백엔드 응답을 기다리고 있습니다."
+        description="상세 정보를 기다리고 있습니다."
       />
     );
   }
@@ -358,7 +379,7 @@ export function StockDetailPage() {
         {chartQuery.isError ? (
           <EmptyState
             title="차트 데이터를 불러오지 못했습니다"
-            description="/api/stocks/{code}/chart 응답이 없습니다."
+            description="차트 응답을 받지 못했습니다. 서버 상태를 확인하세요."
           />
         ) : chart && chartView ? (
           <div className="stack-list chart-workspace-stack">
@@ -671,12 +692,12 @@ export function StockDetailPage() {
         ) : chart ? (
           <EmptyState
             title="표시할 차트 봉이 없습니다"
-            description="차트 응답은 왔지만 화면에 그릴 캔들 데이터가 비어 있습니다."
+            description="차트 데이터는 받았지만 화면에 표시할 캔들이 비어 있습니다."
           />
         ) : (
           <EmptyState
             title="차트 데이터를 불러오는 중입니다"
-            description="백엔드 차트 응답을 기다리고 있습니다."
+            description="차트 정보를 기다리고 있습니다."
           />
         )}
       </Panel>
@@ -685,7 +706,7 @@ export function StockDetailPage() {
         {eventsQuery.isError ? (
           <EmptyState
             title="이벤트 데이터를 불러오지 못했습니다"
-            description="/api/stocks/{code}/events 응답이 없습니다."
+            description="이벤트 응답을 받지 못했습니다. 서버 상태를 확인하세요."
           />
         ) : events ? (
           <div className="summary-grid">
@@ -701,7 +722,7 @@ export function StockDetailPage() {
         ) : (
           <EmptyState
             title="이벤트 데이터를 불러오는 중입니다"
-            description="백엔드 이벤트 응답을 기다리고 있습니다."
+            description="이벤트 정보를 기다리고 있습니다."
           />
         )}
       </Panel>

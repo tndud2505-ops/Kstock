@@ -1464,10 +1464,35 @@ def gateway_order_preview(body: _GatewayOrderBody):
 def gateway_order_submit(body: _GatewayOrderBody):
     body_payload = body.model_dump() if hasattr(body, "model_dump") else body.dict()
     payload = _get_web_shell_service().submit_gateway_order(**body_payload)
+    status = str(payload.get("status") or "").upper()
+    acknowledged_statuses = {"ACCEPTED", "SUBMITTING", "RECONCILIATION_REQUIRED"}
+    terminal_blocked_statuses = {
+        "CANCEL_BLOCKED",
+        "IDEMPOTENCY_KEY_CONFLICT",
+        "LIVE_SUBMIT_BLOCKED",
+        "NOT_IMPLEMENTED",
+        "ORDER_REQUEST_TIMEOUT_NOT_SUBMITTED",
+        "PREVIEW_BLOCKED",
+        "REJECTED",
+    }
+    if bool(payload.get("accepted")) or status in acknowledged_statuses or (
+        bool(payload.get("submitted")) and status not in terminal_blocked_statuses
+    ):
+        return _ok(payload)
+    blockers = [
+        str(blocker).strip()
+        for blocker in list(payload.get("blockers") or [])
+        if str(blocker).strip()
+    ]
+    message = (
+        str(payload.get("reason") or payload.get("error") or "").strip()
+        or "; ".join(blockers)
+        or "Gateway order submit was blocked."
+    )
     raise _err(
         409,
-        "GATEWAY_ORDER_SUBMIT_NOT_IMPLEMENTED",
-        str(payload.get("reason") or "Gateway order submit is not implemented."),
+        str(payload.get("status") or "GATEWAY_ORDER_SUBMIT_BLOCKED"),
+        message,
     )
 
 

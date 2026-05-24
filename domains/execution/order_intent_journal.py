@@ -9,6 +9,7 @@ from typing import Any
 _KST = timezone(timedelta(hours=9))
 TERMINAL_STATUSES = {"ACCEPTED", "REJECTED", "FILLED", "CANCELLED", "EXPIRED"}
 RETRY_BLOCKED_STATUSES = {"SUBMITTING", "RECONCILIATION_REQUIRED", "ACCEPTED", "PARTIALLY_FILLED", "FILLED"}
+ACTIVE_INTENT_STATUSES = RETRY_BLOCKED_STATUSES | {"PREPARED"}
 
 
 def _now_iso() -> str:
@@ -40,6 +41,14 @@ class OrderIntentJournal:
             return None
         entry = self.load().get(key)
         return dict(entry) if isinstance(entry, dict) else None
+
+    def active_entries(self) -> list[dict[str, Any]]:
+        active: list[dict[str, Any]] = []
+        for entry in self.load().values():
+            status = str(entry.get("status") or "").upper()
+            if status in ACTIVE_INTENT_STATUSES:
+                active.append(dict(entry))
+        return active
 
     def prepare(self, *, idempotency_key: str, request: dict[str, Any]) -> dict[str, Any]:
         key = str(idempotency_key or "").strip()

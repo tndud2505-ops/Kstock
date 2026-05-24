@@ -6,6 +6,15 @@ from typing import Any, Callable
 from domains.execution.kiwoom_session_port import KiwoomSessionPort
 
 
+def _safe_int_or_none(value: Any) -> int | None:
+    try:
+        if value is None or value == "":
+            return None
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
 @dataclass
 class OrderResult:
     ok: bool
@@ -150,15 +159,39 @@ class BrokerClient:
             return OrderResult(ok=False, order_id="", fill_price=0.0, filled_qty=0, reason=str(exc))
 
         if not bool(result.get("accepted")):
+            status = str(result.get("status") or "").strip().upper() or "REJECTED"
+            blockers = [
+                str(blocker).strip()
+                for blocker in list(result.get("blockers") or [])
+                if str(blocker).strip()
+            ]
+            reason = str(result.get("reason") or result.get("error") or "").strip()
+            if not reason and blockers:
+                reason = "; ".join(blockers)
+            if not reason:
+                reason = f"Kiwoom order rejected (ret_code={result.get('ret_code')})."
+            terminal_blocked_statuses = {
+                "CANCEL_BLOCKED",
+                "IDEMPOTENCY_KEY_CONFLICT",
+                "LIVE_SUBMIT_BLOCKED",
+                "NOT_IMPLEMENTED",
+                "ORDER_REQUEST_TIMEOUT_NOT_SUBMITTED",
+                "PREVIEW_BLOCKED",
+                "REJECTED",
+            }
+            submitted = status in {"RECONCILIATION_REQUIRED", "SUBMITTING"} or (
+                bool(result.get("submitted")) and status not in terminal_blocked_statuses
+            )
             return OrderResult(
                 ok=False,
-                order_id=str(result.get("request_name") or ""),
+                order_id=str(result.get("request_name") or result.get("request_id") or ""),
                 fill_price=0.0,
                 filled_qty=0,
-                reason=f"Kiwoom order rejected (ret_code={result.get('ret_code')}).",
-                status="REJECTED",
+                reason=reason,
+                status=status,
                 submitted_price=price,
-                broker_response_code=int(result.get("ret_code") or 0),
+                fill_pending=submitted,
+                broker_response_code=_safe_int_or_none(result.get("ret_code")),
                 metadata=result,
             )
 
@@ -171,6 +204,6 @@ class BrokerClient:
             status=accepted_status,
             submitted_price=price,
             fill_pending=fill_pending,
-            broker_response_code=int(result.get("ret_code") or 0),
+            broker_response_code=_safe_int_or_none(result.get("ret_code")),
             metadata=result,
         )

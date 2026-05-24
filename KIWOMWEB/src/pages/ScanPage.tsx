@@ -54,7 +54,7 @@ const signalTone: Record<string, "positive" | "warning" | "danger" | "muted" | "
 };
 
 const signalLabel: Record<string, string> = {
-  BULLISH_CANDIDATE: "상승 가능성 높음",
+  BULLISH_CANDIDATE: "상승 신호 우세",
   BEARISH_WATCH: "하락 주의",
   BREAKDOWN: "지지 이탈",
   NEUTRAL: "관망",
@@ -86,7 +86,7 @@ const patternLabel: Record<string, string> = {
 };
 
 const executionLabel: Record<string, string> = {
-  now: "지금 가능",
+  now: "검토 가능",
   wait: "대기",
   chase_forbidden: "추격 금지",
 };
@@ -339,7 +339,7 @@ export function ScanPage() {
     if (pattern) chips.push({ key: "pattern", label: `패턴: ${patternDisplayName(pattern)}`, clear: () => setPattern("") });
     if (maState) chips.push({ key: "maState", label: `MA 상태: ${maStateLabel[maState] || maState}`, clear: () => setMaState("") });
     if (tradeSetup) chips.push({ key: "tradeSetup", label: `매매 전략: ${setupLabel[tradeSetup] || tradeSetup}`, clear: () => setTradeSetup("") });
-    if (executionStatus) chips.push({ key: "executionStatus", label: `실행 상태: ${executionLabel[executionStatus] || executionStatus}`, clear: () => setExecutionStatus("") });
+    if (executionStatus) chips.push({ key: "executionStatus", label: `진입 검토: ${executionLabel[executionStatus] || executionStatus}`, clear: () => setExecutionStatus("") });
     if (metricRule) chips.push({ key: "metric", label: metricChipLabel(metricRule), clear: () => setMetricRule(null) });
     if (compareRule) chips.push({ key: "compare", label: compareChipLabel(compareRule), clear: () => setCompareRule(null) });
     return chips;
@@ -381,18 +381,23 @@ export function ScanPage() {
       <Panel title="종목 스캔 · 결과" eyebrow="Signal Workbench" className="page-main page-main-wide scan-workspace">
         {screenLoading ? (
           <div className="scan-loading-workspace" role="status" aria-live="polite">
-            <strong>스캔 데이터와 필터 정보를 불러오는 중입니다.</strong>
-            <p>첫 화면이 오류처럼 보이지 않도록, 현재는 결과와 조건 상태를 먼저 정리하고 있습니다.</p>
+            <strong>스캔 결과를 여는 중입니다.</strong>
+            <p>종목 목록과 필터를 정렬하고 있습니다.</p>
+            <div className="scan-loading-steps" aria-hidden="true">
+              <span>필터</span>
+              <span>스냅샷</span>
+              <span>결과</span>
+            </div>
           </div>
         ) : metaUnavailable ? (
           <EmptyState
             title="필터 메타를 불러오지 못했습니다"
-            description="/api/meta/filters 응답이 없어서 예전 하드코딩 필터 화면을 숨겼습니다. 서버 상태를 먼저 확인하세요."
+            description="필터 정보를 받지 못했습니다. 서버 상태를 확인한 뒤 새로고침하세요."
           />
         ) : snapshotStale ? (
           <EmptyState
             title="스냅샷 재실행이 필요합니다"
-            description="현재 스냅샷이 최신 유니버스보다 오래되어 결과 사용을 막았습니다. 스캔을 다시 실행한 뒤 확인하세요."
+            description="현재 스냅샷이 오래되어 결과 사용을 막았습니다. 스캔을 다시 실행하세요."
           />
         ) : (
           <>
@@ -433,7 +438,7 @@ export function ScanPage() {
                 <div className="toolbar-block-head toolbar-block-head-compact">
                   <div>
                     <span className="toolbar-label">조건 추가</span>
-                    <p className="toolbar-caption">각 조건은 하나씩 선택하고 적용합니다. 적용 후에는 아래 칩만 활성 상태로 남습니다.</p>
+                    <p className="toolbar-caption">필요한 조건만 고른 뒤 적용하세요.</p>
                   </div>
                   <button
                     type="button"
@@ -482,10 +487,10 @@ export function ScanPage() {
                       </select>
                     </label>
                     <label>
-                      실행 상태
+                      진입 검토 상태
                       <select value={executionStatus} onChange={(event) => setExecutionStatus(event.target.value)}>
                         <option value="">전체</option>
-                        <option value="now">지금 가능</option>
+                        <option value="now">검토 가능</option>
                         <option value="wait">대기</option>
                         <option value="chase_forbidden">추격 금지</option>
                       </select>
@@ -558,7 +563,7 @@ export function ScanPage() {
                       </div>
                       {effectiveAddFilterKind === "compare" ? (
                         <div className="empty-chip-hint">
-                          {numericFieldOptions.find((item) => item.value === compareDraft.left)?.label}과 비교 가능한 항목만 오른쪽에 보여줍니다.
+                          비교 가능한 항목만 표시됩니다.
                         </div>
                       ) : null}
                     </div>
@@ -581,11 +586,11 @@ export function ScanPage() {
             </div>
 
             {resultsUnavailable ? (
-              <EmptyState title="스캔 결과를 불러오지 못했습니다" description="/api/scan/results 응답이 없어 결과 표시를 중단했습니다." />
+              <EmptyState title="스캔 결과를 불러오지 못했습니다" description="서버에서 스캔 결과를 받지 못했습니다. 새로고침 후 다시 확인하세요." />
             ) : pagedRows.length ? (
               <>
                 <div className="table-shell result-table-shell">
-                  <table className="insight-table">
+                  <table className="insight-table scan-result-table">
                     <thead>
                       <tr>
                         <th>코드</th>
@@ -600,8 +605,8 @@ export function ScanPage() {
                     <tbody>
                       {pagedRows.map((row) => (
                         <tr key={`${row.code}-${row.scanned_at || "snapshot"}`}>
-                          <td>{row.code}</td>
-                          <td>
+                          <td data-label="코드">{row.code}</td>
+                          <td data-label="종목">
                             <div className="cell-stack">
                               <button type="button" className="link-button" onClick={() => openDetail(row)}>
                                 {row.name || row.code}
@@ -609,30 +614,30 @@ export function ScanPage() {
                               <span className="cell-subtle">{row.group_key || row.group || "--"}</span>
                             </div>
                           </td>
-                          <td>
+                          <td data-label="신호">
                             <div className="cell-stack">
                               <StatusBadge tone={signalTone[row.signal_state] || "muted"}>{signalLabel[row.signal_state] || row.signal_state}</StatusBadge>
                               <span className="cell-subtle">{patternDisplayName(getRowPattern(row))}</span>
                             </div>
                           </td>
-                          <td>
+                          <td data-label="점수">
                             <div className="cell-stack">
                               <strong className="table-emphasis">총점 {formatNumber(row.total_score, 1)}</strong>
                               <span className="cell-subtle">RS {formatNumber(row.rs_score, 1)} / 패턴 {formatNumber(row.pattern_score, 1)}</span>
                             </div>
                           </td>
-                          <td>
+                          <td data-label="전략">
                             <div className="cell-stack">
                               <strong>{setupLabel[row.trade_plan?.trade_setup || "none"] || row.trade_plan?.trade_setup || "--"}</strong>
                               <span className="cell-subtle">{executionLabel[row.trade_plan?.execution_status || "wait"] || row.trade_plan?.execution_status || "--"}</span>
                             </div>
                           </td>
-                          <td style={{ textAlign: "center" }}>
+                          <td data-label="상세" style={{ textAlign: "center" }}>
                             <button type="button" className="soft-button soft-button-inline" onClick={() => openDetail(row)}>
                               상세
                             </button>
                           </td>
-                          <td style={{ textAlign: "center" }}>
+                          <td data-label="관심" style={{ textAlign: "center" }}>
                             <button
                               type="button"
                               className={`star-button${watchlistCodes.has(row.code) ? " is-active" : ""}`}

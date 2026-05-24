@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { connectAccountApi, fetchAccountAuthStatus, openAccountWindow, prepareAccountSession, refreshAccountOverview, resetAccountSession, saveAccountConfig } from "../api/accountApi";
@@ -79,6 +80,33 @@ type ContextRiskSummary = {
   enabled: boolean;
 };
 
+type ResizablePaneKey = "candidate" | "ledger";
+
+const PANE_HEIGHT_STORAGE_KEYS: Record<ResizablePaneKey, string> = {
+  candidate: "kiwoom.autotrade.candidatePaneHeight",
+  ledger: "kiwoom.autotrade.ledgerPaneHeight",
+};
+const PANE_HEIGHT_LIMITS: Record<ResizablePaneKey, { min: number; max: number }> = {
+  candidate: { min: 300, max: 820 },
+  ledger: { min: 300, max: 740 },
+};
+const PANE_HEIGHT_DEFAULTS: Record<ResizablePaneKey, number> = {
+  candidate: 380,
+  ledger: 430,
+};
+
+function clampPaneHeight(key: ResizablePaneKey, value: number) {
+  const limit = PANE_HEIGHT_LIMITS[key];
+  return Math.min(limit.max, Math.max(limit.min, Math.round(value)));
+}
+
+function readStoredPaneHeight(key: ResizablePaneKey) {
+  if (typeof window === "undefined") return PANE_HEIGHT_DEFAULTS[key];
+  const raw = window.localStorage.getItem(PANE_HEIGHT_STORAGE_KEYS[key]);
+  const parsed = raw ? Number.parseInt(raw, 10) : Number.NaN;
+  return Number.isFinite(parsed) ? clampPaneHeight(key, parsed) : PANE_HEIGHT_DEFAULTS[key];
+}
+
 function formatNumber(value?: number | null, digits = 1) {
   if (value === null || value === undefined || Number.isNaN(value)) return "--";
   return new Intl.NumberFormat("ko-KR", { maximumFractionDigits: digits }).format(value);
@@ -88,6 +116,30 @@ function formatSignedNumber(value?: number | null, digits = 0) {
   if (value === null || value === undefined || Number.isNaN(value)) return "--";
   const prefix = value > 0 ? "+" : "";
   return `${prefix}${formatNumber(value, digits)}`;
+}
+
+function normalizedPositionPercent(row: PositionRow) {
+  const raw = row.unrealized_pct;
+  if (raw === null || raw === undefined || Number.isNaN(raw)) return null;
+  const derived =
+    row.current_price !== null && row.current_price !== undefined && row.avg_price > 0
+      ? ((row.current_price - row.avg_price) / row.avg_price) * 100
+      : null;
+  const scaled = raw / 100;
+  if (
+    derived !== null &&
+    Math.abs(raw) > 100 &&
+    Math.abs(scaled - derived) <= Math.max(1.5, Math.abs(derived) * 0.3)
+  ) {
+    return scaled;
+  }
+  if (derived !== null && Math.abs(raw) > 300) return derived;
+  return raw;
+}
+
+function formatPositionPercent(row: PositionRow) {
+  const value = normalizedPositionPercent(row);
+  return value === null ? "--" : `${formatSignedNumber(value, 2)}%`;
 }
 
 function formatDateTime(value?: string | null) {
@@ -159,6 +211,16 @@ function firstText(...values: Array<unknown>): string | undefined {
   return undefined;
 }
 
+function compactReason(value?: string | null, fallback = "조건 확인 중") {
+  const localized = localizeReason(value) || fallback;
+  const primary = localized
+    .split(/\s*\/\s*/)
+    .map((part) => part.trim())
+    .filter(Boolean)[0];
+  const text = primary || fallback;
+  return text.length > 86 ? `${text.slice(0, 83)}...` : text;
+}
+
 function getErrorMessage(error: unknown) {
   if (typeof error === "string" && error.trim()) return error;
   if (error instanceof Error && error.message) return error.message;
@@ -217,7 +279,7 @@ function accountSummary(account?: AccountOverview | null) {
 
 function credentialSourceLabel(account?: AccountOverview | null) {
   if (!account) return "--";
-  if (account.credential_source === "runtime") return "런타임 적용";
+  if (account.credential_source === "runtime") return "임시 적용";
   if (account.credential_source === "env") return "환경 변수";
   return "없음";
 }
@@ -589,8 +651,13 @@ function classifyCandidate(row: AutoTradeCandidate): DerivedCandidate {
     (Math.abs(currentPrice - entryMin) / entryMin <= 0.02 || Math.abs(currentPrice - entryMax) / entryMax <= 0.02);
   const tier = normalizeCandidateTier(row, inEntryWindow);
   const watchLevel = normalizeWatchLevel(row, nearEntryWindow, inEntryWindow, tier);
-  const currentGapPct =
-    currentPrice !== null && entryMin !== null && entryMin > 0 ? ((currentPrice - entryMin) / entryMin) * 100 : null;
+  const currentGapPct = (() => {
+    if (row.distance_to_entry_pct !== null && row.distance_to_entry_pct !== undefined) return row.distance_to_entry_pct;
+    if (currentPrice === null || entryMin === null || entryMax === null) return null;
+    if (inEntryWindow) return 0;
+    const reference = currentPrice < entryMin ? entryMin : entryMax;
+    return reference > 0 ? ((currentPrice - reference) / reference) * 100 : null;
+  })();
 
   return {
     ...row,
@@ -632,8 +699,8 @@ function sortWatchCandidates(rows: DerivedCandidate[]) {
 
 function sortPositions(rows: PositionRow[]) {
   return [...rows].sort((left, right) => {
-    const rightPct = right.unrealized_pct ?? Number.NEGATIVE_INFINITY;
-    const leftPct = left.unrealized_pct ?? Number.NEGATIVE_INFINITY;
+    const rightPct = normalizedPositionPercent(right) ?? Number.NEGATIVE_INFINITY;
+    const leftPct = normalizedPositionPercent(left) ?? Number.NEGATIVE_INFINITY;
     if (rightPct !== leftPct) return rightPct - leftPct;
     return (right.qty ?? 0) - (left.qty ?? 0);
   });
@@ -651,7 +718,7 @@ function buildReadinessStages(account: AccountOverview, readiness: AutoTradeRead
 
   return [
     {
-      label: "백엔드",
+      label: "운용 모드",
       value: account.backend || "미확인",
       tone: account.backend === "real" ? "positive" : "warning",
       detail: account.server_mode === "real" ? "실서버 세션" : account.server_mode === "simulation" ? "모의 서버 세션" : "서버 모드 미확인",
@@ -702,6 +769,8 @@ function buildControlSurface(account: AccountOverview, state: AutoTradeState, li
   const accountReady = account.auth_status === "ready";
   const realServerConnected = account.server_mode === "real";
   const readinessBlockers = readiness?.live_blockers || [];
+  const readinessFirstBlocker = localizeReason(readinessBlockers[0]);
+  const realReadinessReady = readiness?.live_ready === true && readiness?.can_start === true && readinessBlockers.length === 0;
 
   const startExplicit = firstBoolean(state.controls?.start?.enabled, state.controls?.start?.available, state.start_available);
   const stopExplicit = firstBoolean(state.controls?.stop?.enabled, state.controls?.stop?.available, state.stop_available);
@@ -715,19 +784,23 @@ function buildControlSurface(account: AccountOverview, state: AutoTradeState, li
 
   const start: ControlButtonState = { enabled: false, reason: "", active: engineRunning };
   if (mode === "readonly") {
-    start.reason = "백엔드에서 모의 또는 실거래 모드를 정하기 전에는 엔진을 시작할 수 없습니다.";
+    start.reason = "운용 모드가 정해지기 전에는 엔진을 시작할 수 없습니다.";
   } else if (engineRunning) {
     start.reason = "엔진이 이미 실행 중입니다.";
   } else if (globalAvailable === false) {
-    start.reason = globalReason || "백엔드 제어 경로가 현재 응답하지 않습니다.";
+    start.reason = globalReason || "제어 연결이 현재 응답하지 않습니다.";
   } else if (startExplicit === false) {
-    start.reason = startReason || "백엔드 시작 게이트가 아직 막혀 있습니다.";
+    start.reason = startReason || "시작 조건이 아직 막혀 있습니다.";
   } else if (mode === "real" && liveTradingAvailable === false && startExplicit !== true) {
     start.reason = liveTradingReason || "실거래가 아직 불가능합니다.";
   } else if (mode === "real" && !realServerConnected) {
     start.reason = "실서버 세션이 아직 붙지 않았습니다.";
   } else if (mode === "real" && !accountReady) {
     start.reason = accountSummary(account);
+  } else if (mode === "real" && !realReadinessReady) {
+    start.reason = readinessFirstBlocker || liveTradingReason || "실거래 준비 상태가 아직 열리지 않았습니다.";
+  } else if (mode === "real" && liveTradingAvailable !== true) {
+    start.reason = liveTradingReason || "실거래 허용 상태를 확인하지 못했습니다.";
   } else if (mode === "real" && !liveStartConfirmed) {
     start.reason = "실거래 시작은 확인 체크를 해야만 요청할 수 있습니다.";
   } else {
@@ -739,9 +812,9 @@ function buildControlSurface(account: AccountOverview, state: AutoTradeState, li
   if (!engineRunning) {
     stop.reason = "엔진이 이미 중지 상태입니다.";
   } else if (globalAvailable === false) {
-    stop.reason = globalReason || "백엔드 제어 경로가 현재 응답하지 않습니다.";
+    stop.reason = globalReason || "제어 연결이 현재 응답하지 않습니다.";
   } else if (stopExplicit === false) {
-    stop.reason = stopReason || "백엔드 중지 게이트가 막혀 있습니다.";
+    stop.reason = stopReason || "중지 조건이 아직 막혀 있습니다.";
   } else {
     stop.enabled = true;
     stop.reason = "즉시 엔진 중지 요청이 가능합니다.";
@@ -794,7 +867,7 @@ function buildControlSurface(account: AccountOverview, state: AutoTradeState, li
     return {
       tone: "muted",
       label: "제어 경로 미사용",
-      summary: globalReason || "현재 런타임에서는 백엔드 제어 API를 사용할 수 없습니다.",
+      summary: globalReason || "현재 화면에서는 운용 제어를 사용할 수 없습니다.",
       start,
       stop,
       paper,
@@ -866,6 +939,41 @@ export function AutoTradePage() {
   const [liveStartConfirmed, setLiveStartConfirmed] = useState(false);
   const [authFlowPending, setAuthFlowPending] = useState(false);
   const [ledgerTab, setLedgerTab] = useState<"positions" | "orders">("positions");
+  const [candidatePaneHeight, setCandidatePaneHeight] = useState(() => readStoredPaneHeight("candidate"));
+  const [ledgerPaneHeight, setLedgerPaneHeight] = useState(() => readStoredPaneHeight("ledger"));
+
+  useEffect(() => {
+    window.localStorage.setItem(PANE_HEIGHT_STORAGE_KEYS.candidate, String(candidatePaneHeight));
+  }, [candidatePaneHeight]);
+
+  useEffect(() => {
+    window.localStorage.setItem(PANE_HEIGHT_STORAGE_KEYS.ledger, String(ledgerPaneHeight));
+  }, [ledgerPaneHeight]);
+
+  function startPaneResize(key: ResizablePaneKey, event: ReactPointerEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    const handle = event.currentTarget;
+    handle.setPointerCapture?.(event.pointerId);
+    const startY = event.clientY;
+    const startHeight = key === "candidate" ? candidatePaneHeight : ledgerPaneHeight;
+    const setHeight = key === "candidate" ? setCandidatePaneHeight : setLedgerPaneHeight;
+    const previousUserSelect = document.body.style.userSelect;
+    document.body.style.userSelect = "none";
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      moveEvent.preventDefault();
+      setHeight(clampPaneHeight(key, startHeight + moveEvent.clientY - startY));
+    };
+    const onPointerUp = () => {
+      handle.releasePointerCapture?.(event.pointerId);
+      document.body.style.userSelect = previousUserSelect;
+      document.removeEventListener("pointermove", onPointerMove, true);
+      document.removeEventListener("pointerup", onPointerUp, true);
+      document.removeEventListener("pointercancel", onPointerUp, true);
+    };
+    document.addEventListener("pointermove", onPointerMove, true);
+    document.addEventListener("pointerup", onPointerUp, true);
+    document.addEventListener("pointercancel", onPointerUp, true);
+  }
 
   const summaryQuery = useQuery({
     queryKey: ["autotrade", "summary", 30],
@@ -933,7 +1041,7 @@ export function AutoTradePage() {
     candidate_count: 0,
     max_new_buys_per_cycle: 1,
     live_trading_available: false,
-    live_trading_reason: "계좌 상태와 자동매매 런타임을 먼저 복구해야 합니다.",
+    live_trading_reason: "계좌 상태와 자동매매 상태를 먼저 복구해야 합니다.",
     readiness: {
       requested_mode: "paper",
       live_ready: false,
@@ -1150,8 +1258,9 @@ export function AutoTradePage() {
         setActionMessage(localizeReason(nextStep) || "계좌 인증 창을 열었습니다.");
       } else {
         setAuthFlowPending(false);
-        await refreshAccountOverview();
-        setActionMessage("계좌 개요를 새로고침했습니다.");
+        const result = await refreshAccountOverview();
+        const nextStep = String((result as { next_step?: string; last_error?: string }).next_step || (result as { last_error?: string }).last_error || "").trim();
+        setActionMessage(localizeReason(nextStep) || "계좌 개요를 새로고침했습니다.");
         await accountQuery.refetch();
         refreshSummaryInBackground();
       }
@@ -1195,7 +1304,7 @@ export function AutoTradePage() {
         setActionMessage(`${accountLabel(refreshedAccount.data)} 상태로 갱신했습니다.`);
         return;
       }
-      setActionMessage(accountQuery.data ? `${accountLabel(accountQuery.data)} 상태로 갱신했습니다.` : "런타임 계좌 인증 정보를 적용했습니다.");
+      setActionMessage(accountQuery.data ? `${accountLabel(accountQuery.data)} 상태로 갱신했습니다.` : "계좌 인증 정보를 적용했습니다.");
     } catch (error) {
       setActionMessage(localizeReason(getErrorMessage(error)));
     } finally {
@@ -1266,6 +1375,7 @@ export function AutoTradePage() {
   const authInputValid = /^\d{4}$/.test(accountPasswordInput.trim()) && (accountHintInput.trim().length === 0 || accountHintInput.trim().length >= 4);
   const simulationServerConnected = currentAccount.server_mode === "simulation" || currentAccount.auth_status === "simulation";
   const externalGatewayMode = currentAccount.source === "external_session_gateway" || currentAccount.backend === "external_gateway";
+  const gatewaySessionConsoleUrl = "http://127.0.0.1:18765/session";
   const connectLocked = currentAccount.connected && !simulationServerConnected;
   const accountPipeline = currentAccount.account_pipeline ?? {};
   const cashQuery = accountPipeline.cash_query;
@@ -1322,13 +1432,17 @@ export function AutoTradePage() {
           : "후보 스캔만 다시 실행합니다. 자동매매 엔진은 시작하지 않습니다.";
   const scanRefreshButtonDisabled = scanRefreshInProgress || actionBusy !== null || engineActive || !currentAccount.connected;
   const accountWindowActionDisabled = actionBusy !== null || externalGatewayMode;
+  const staleCandidateEmptyTitle = scanRefreshInProgress ? "스캔 갱신 중입니다." : "스캔 갱신이 필요합니다.";
+  const staleCandidateEmptyDescription = scanRefreshError
+    ? `후보가 없다는 뜻이 아닙니다. 최근 스캔 실패: ${scanRefreshError}`
+    : "후보가 없다는 뜻이 아닙니다. 최신 스캔을 실행한 뒤 다시 확인하세요.";
   const contextBrakeSupported = typeof currentState.context_brake_enabled === "boolean";
   const contextBrakeEnabled = currentState.context_brake_enabled !== false;
   const contextBrakeBusy = actionBusy === "ctx";
   const contextBrakeToggleDisabled = !contextBrakeSupported || actionBusy !== null || (engineActive && mode === "real" && contextBrakeEnabled);
   const contextBrakeToggleTitle =
     !contextBrakeSupported
-      ? "현재 실행 중인 API에는 CTX 토글 기능이 아직 로드되지 않았습니다. 세션 보호 때문에 지금은 API를 재시작하지 않습니다."
+      ? "현재 실행 중인 화면에는 CTX 토글 기능이 아직 로드되지 않았습니다. 세션 보호 때문에 지금은 서버를 재시작하지 않습니다."
       : engineActive && mode === "real" && contextBrakeEnabled
       ? "실매매 엔진 실행 중에는 CTX 방어를 끌 수 없습니다."
       : contextBrakeEnabled
@@ -1360,7 +1474,9 @@ export function AutoTradePage() {
   const operatorNoticeClass = simulationServerConnected || currentAccount.last_error || cashQueryStatus === "error" || cashQueryStatus === "empty" || hasQueryError ? "is-danger" : actionMessage ? "is-info" : "";
   const authRailMessage =
     actionBusy === "prepare"
-      ? "저장된 계좌 정보로 로그인, 계좌 창 오픈, 계좌 새로고침까지 한 번에 준비하는 중입니다."
+      ? externalGatewayMode
+        ? "Gateway 세션 상태와 계좌 스냅샷을 확인하는 중입니다. 로그인 창 작업은 Gateway Session Console에서 진행합니다."
+        : "저장된 계좌 정보로 로그인, 계좌 창 오픈, 계좌 새로고침까지 한 번에 준비하는 중입니다."
       : actionBusy === "connect"
       ? externalGatewayMode
         ? "외부 Gateway에 키움 로그인/API 연결을 요청했습니다. 로그인 창이 뜨면 완료한 뒤 계좌 상태 새로고침을 눌러 주세요."
@@ -1378,17 +1494,24 @@ export function AutoTradePage() {
               : currentAccount.next_step
                 ? localizeReason(currentAccount.next_step)
               : connectedNeedsAccountWindow
-                ? "로그인은 되었지만 계좌 금액 조회가 아직 비어 있습니다. 계좌 비밀번호 창에서 조회 비밀번호를 등록하고 AUTO를 체크한 뒤 계좌 상태를 새로고침해 주세요."
+                ? externalGatewayMode
+                  ? "로그인은 되었지만 Gateway 잔고/보유 확인이 아직 끝나지 않았습니다. Gateway 설정에서 계좌와 4자리 비밀번호를 적용해 주세요."
+                  : "로그인은 되었지만 계좌 금액 조회가 아직 비어 있습니다. 계좌 비밀번호 창에서 조회 비밀번호를 등록하고 AUTO를 체크한 뒤 계좌 상태를 새로고침해 주세요."
                 : currentAccount.auth_status === "disconnected"
                 ? externalGatewayMode
-                  ? "외부 Gateway가 아직 키움 세션을 잡지 못했습니다. 먼저 'Gateway 로그인 / API 연결'을 눌러 주세요."
+                  ? "외부 Gateway가 아직 키움 세션을 잡지 못했습니다. Gateway Session Console을 열어 로그인과 계좌 스냅샷을 완료해 주세요."
                   : "아직 키움 세션이 연결되지 않았습니다. 먼저 '키움 로그인 / API 연결'을 눌러 주세요."
                 : currentAccount.auth_status === "connected"
-                  ? "로그인은 되었지만 계좌 비밀번호 창에서 조회 비밀번호 등록과 AUTO 체크가 아직 끝나지 않았을 수 있습니다."
+                  ? externalGatewayMode
+                    ? "로그인은 되었지만 Gateway에서 계좌 조회 준비가 아직 끝나지 않았습니다. Gateway 설정을 열어 계좌/비밀번호를 확인해 주세요."
+                    : "로그인은 되었지만 계좌 비밀번호 창에서 조회 비밀번호 등록과 AUTO 체크가 아직 끝나지 않았을 수 있습니다."
                   : currentAccount.auth_status === "needs_password"
-                    ? "4자리 계좌 비밀번호를 저장 후 적용해야 실거래 준비가 완료됩니다."
+                    ? externalGatewayMode
+                      ? "Gateway 설정에서 계좌와 4자리 조회 비밀번호를 적용해야 실거래 준비가 완료됩니다."
+                      : "4자리 계좌 비밀번호를 저장 후 적용해야 실거래 준비가 완료됩니다."
                     : "계좌 인증 상태가 준비되었습니다. 필요하면 계좌 상태 새로고침으로 최신 상태를 다시 확인하세요.";
   const authRailMessageClass = simulationServerConnected || currentAccount.last_error || cashQueryStatus === "error" || cashQueryStatus === "empty" ? "is-danger" : actionBusy ? "is-info" : "";
+  const showExternalAuthRailMessage = Boolean(actionBusy || actionMessage || currentAccount.last_error || cashQueryStatus === "error" || cashQueryStatus === "empty");
   const applyAccountAuthDisabled = actionBusy !== null || credentialsLocked || !authInputValid;
   const accountApplyDisabledReason =
     actionBusy !== null
@@ -1397,7 +1520,7 @@ export function AutoTradePage() {
         ? "이미 저장된 비밀번호가 적용된 상태라 입력이 잠겨 있습니다. 바꾸려면 '계좌 비밀번호 다시 입력'을 먼저 누르세요."
         : !authInputValid
           ? "4자리 계좌 비밀번호를 입력해야 저장 후 적용할 수 있습니다."
-          : "계좌 힌트와 4자리 비밀번호를 런타임에 저장하고 계좌 조회를 다시 시도합니다.";
+          : "계좌 힌트와 4자리 비밀번호를 현재 세션에 저장하고 계좌 조회를 다시 시도합니다.";
   const accountMoneyDetail =
     currentAccount.deposit != null || currentAccount.orderable_cash != null || currentAccount.total_eval_amount != null
       ? `예수금 ${formatNumber(currentAccount.deposit, 0)} / 주문가능 ${formatNumber(currentAccount.orderable_cash, 0)} / 평가 ${formatNumber(currentAccount.total_eval_amount, 0)}`
@@ -1494,21 +1617,129 @@ export function AutoTradePage() {
       label: "자동매매 시작",
       value: mode === "real" ? (controlSurface.start.enabled ? "시작 가능" : "차단") : "모드 확인",
       tone: mode === "real" ? (controlSurface.start.enabled ? "positive" : "danger") : "info",
-      detail: mode === "real" ? controlSurface.start.reason || "실거래 엔진 시작 조건이 충족되었습니다." : "실거래 모드 전환 후 최종 시작 조건을 다시 확인합니다.",
+      detail: mode === "real" ? compactReason(controlSurface.start.reason, "실거래 엔진 시작 조건을 확인합니다.") : "실거래 모드 전환 후 최종 시작 조건을 다시 확인합니다.",
       blocking: mode === "real" && !controlSurface.start.enabled,
     },
   ];
   const accountFlowBlocker = accountFlowStages.find((stage) => stage.blocking);
   const accountFlowBlockerText = accountFlowBlocker ? `${accountFlowBlocker.label}: ${accountFlowBlocker.value}` : "준비 흐름 통과";
+  const gatewayAccountValue = currentAccount.resolved_account_no || currentAccount.account_hint || (currentAccount.connected ? "Gateway에서 선택" : "로그인 후 확인");
+  const gatewayBalanceValue =
+    accountFinancialReady
+      ? accountMoneyDetail
+      : localizeReason(currentAccount.last_error || currentAccount.next_step) ||
+        (currentAccount.password_configured ? "Gateway 조회 결과 대기" : "Gateway에서 계좌와 4자리 비밀번호 필요");
+  const gatewayHoldingsValue = holdingsQueryReady
+    ? holdingsQueryCount !== null
+      ? `${formatNumber(holdingsQueryCount, 0)}건`
+      : "조회 완료"
+    : currentState.last_live_positions_sync_at
+      ? `동기화 ${formatDateTime(currentState.last_live_positions_sync_at)}`
+      : holdingsQueryStatus === "error"
+        ? "조회 오류"
+        : "결과 대기";
+  const gatewayResultRows: StageCard[] = [
+    {
+      label: "세션",
+      value: currentAccount.connected ? (simulationServerConnected ? "모의 연결" : currentAccount.server_mode === "real" ? "실서버 연결" : "연결됨") : "로그인 필요",
+      tone: currentAccount.connected ? (simulationServerConnected ? "danger" : currentAccount.server_mode === "real" ? "positive" : "warning") : "danger",
+      detail: currentAccount.connected ? (simulationServerConnected ? "실거래 차단" : "Gateway 로그인 세션 확인") : "Gateway 설정에서 로그인",
+    },
+    {
+      label: "계좌",
+      value: gatewayAccountValue,
+      tone: currentAccount.resolved_account_no ? "positive" : currentAccount.connected ? "warning" : "muted",
+      detail: currentAccount.password_configured ? "조회 비밀번호 적용됨" : "Gateway에서 조회 비밀번호 필요",
+    },
+    {
+      label: "잔고",
+      value: gatewayBalanceValue,
+      tone: accountFinancialReady ? "positive" : currentAccount.last_error || cashQueryStatus === "error" || cashQueryStatus === "empty" ? "danger" : currentAccount.connected ? "warning" : "muted",
+      detail: cashQueryDetail || cashMissingText || "Gateway 조회 결과 기준",
+    },
+    {
+      label: "보유/주문",
+      value: `보유 ${formatNumber(positions.length, 0)} / 주문 ${formatNumber(orders.length, 0)}`,
+      tone: holdingsQueryReady || currentState.last_live_positions_sync_at ? "positive" : holdingsQueryStatus === "error" ? "danger" : currentAccount.connected ? "warning" : "muted",
+      detail: holdingsQueryDetail || gatewayHoldingsValue,
+    },
+    {
+      label: "스캔",
+      value: inlineScanState,
+      tone: scanRefreshInProgress ? "info" : scanRefreshError && candidateSnapshotStale ? "danger" : candidateSnapshotStale ? "warning" : "positive",
+      detail: scanRefreshError && candidateSnapshotStale ? scanRefreshError : inlineScanDetail,
+    },
+  ];
+  const engineStateLabel = engineActive ? "실행 중" : "중지";
+  const engineStateDetail = engineActive ? controlSurface.stop.reason : controlSurface.start.reason;
+  const primaryStartReason = compactReason(controlSurface.start.reason || currentState.live_trading_reason, "조건 확인 중");
+  const gatewayOrderDetail = controlSurface.start.enabled
+    ? "확인 체크 후 시작 가능"
+    : !currentAccount.connected
+      ? "Gateway 로그인 후 다시 확인"
+      : candidateSnapshotStale
+        ? "최신 스캔 필요"
+        : primaryStartReason;
+  const gatewayControlRows: StageCard[] = [
+    {
+      label: "Gateway",
+      value: currentAccount.connected ? "세션 유지" : "로그인 필요",
+      tone: currentAccount.connected ? (simulationServerConnected ? "danger" : "positive") : "danger",
+      detail: currentAccount.resolved_account_no ? `계좌 ${currentAccount.resolved_account_no}` : "설정 창에서 로그인",
+    },
+    {
+      label: "주문 전송",
+      value: controlSurface.start.enabled ? "시작 가능" : "잠금",
+      tone: controlSurface.start.enabled ? "positive" : "warning",
+      detail: gatewayOrderDetail,
+    },
+    {
+      label: "스캔/엔진",
+      value: `${inlineScanState} · ${engineStateLabel}`,
+      tone: scanRefreshInProgress ? "info" : candidateSnapshotStale ? "warning" : engineActive ? "positive" : "muted",
+      detail: scanRefreshError && candidateSnapshotStale ? scanRefreshError : inlineScanDetail,
+    },
+  ];
+  const controlMatrixRows: StageCard[] = [
+    {
+      label: externalGatewayMode ? "Gateway" : "키움 세션",
+      value: currentAccount.connected ? (simulationServerConnected ? "모의 연결" : "로그인 확인") : "로그인 필요",
+      tone: currentAccount.connected ? (simulationServerConnected ? "danger" : "positive") : "danger",
+      detail: currentAccount.connected ? (currentAccount.resolved_account_no ? `계좌 ${currentAccount.resolved_account_no}` : "계좌 확인 필요") : "설정 화면에서 로그인",
+    },
+    {
+      label: "계좌",
+      value: currentAccount.auth_status === "ready" ? "확인됨" : currentAccount.connected ? "조회 대기" : "대기",
+      tone: currentAccount.auth_status === "ready" ? "positive" : currentAccount.connected ? "warning" : "muted",
+      detail: currentAccount.resolved_account_no || currentAccount.account_hint ? `계좌 ${currentAccount.resolved_account_no || currentAccount.account_hint}` : "로그인 후 계좌 확인",
+    },
+    {
+      label: "스캔/엔진",
+      value: `${inlineScanState} · ${engineStateLabel}`,
+      tone: scanRefreshInProgress ? "info" : candidateSnapshotStale ? "warning" : engineActive ? "positive" : "muted",
+      detail: scanRefreshError && candidateSnapshotStale ? scanRefreshError : inlineScanDetail,
+    },
+    {
+      label: "주문 전송",
+      value: controlSurface.start.enabled ? "시작 가능" : "잠금",
+      tone: controlSurface.start.enabled ? "positive" : "warning",
+      detail: gatewayOrderDetail,
+    },
+  ];
   const modeSummaryLabel = mode === "real" ? "실거래" : mode === "paper" ? "모의" : "조회 전용";
   const modeSummaryDetail =
     mode === "real"
       ? "실거래 기준으로 엔진 시작과 중지만 노출합니다."
       : mode === "paper"
         ? "현재는 모의 기준으로 동작합니다. 운용 전 실거래 전환 상태를 다시 확인해 주세요."
-        : "백엔드 운용 모드가 아직 확정되지 않았습니다.";
-  const engineStateLabel = engineActive ? "실행 중" : "중지";
-  const engineStateDetail = engineActive ? controlSurface.stop.reason : controlSurface.start.reason;
+        : "운용 모드가 아직 확정되지 않았습니다.";
+  const startConclusionLabel = controlSurface.start.enabled ? (mode === "real" ? "실거래 시작 가능" : "엔진 시작 가능") : mode === "real" ? "실거래 시작 불가" : "엔진 시작 차단";
+  const startConclusionTone = controlSurface.start.enabled ? "positive" : mode === "real" ? "danger" : "warning";
+  const startConclusionReason = controlSurface.start.enabled
+    ? mode === "real"
+      ? "확인 체크 후 시작할 수 있습니다."
+      : "현재 조건에서 엔진 시작 요청이 가능합니다."
+    : primaryStartReason;
   const contextCaptionItems = (
     <>
       <span className={`autotrade-context-caption-item is-${contextRiskSummary.tone}`}>
@@ -1540,7 +1771,7 @@ export function AutoTradePage() {
           <tbody>
             {rows.map((row) => (
               <tr key={row.code}>
-                <td>
+                <td data-label="종목">
                   <div className="cell-stack">
                     <button type="button" className="link-button" onClick={() => openDetail(row.code, row.name)}>
                       {row.name || row.code}
@@ -1548,7 +1779,7 @@ export function AutoTradePage() {
                     <span className="cell-subtle">{row.code} · {tradeSetupLabel(row.trade_setup)}</span>
                   </div>
                 </td>
-                <td>
+                <td data-label="이유">
                   <div className="cell-stack">
                     <StatusBadge tone={row.watchTone}>{row.watchLabel}</StatusBadge>
                     <span className="cell-subtle">감시 코드 {candidateWatchCode(row)}</span>
@@ -1556,14 +1787,14 @@ export function AutoTradePage() {
                     <span className="cell-subtle">감시 사유: {candidateWatchReason(row)}</span>
                   </div>
                 </td>
-                <td>
+                <td data-label="매수">
                   <div className="cell-stack">
                     <strong>{formatNumber(row.entry_min, 0)} - {formatNumber(row.entry_max, 0)}</strong>
                     <span className="cell-subtle">{candidatePrecloseLabel(row)}</span>
                     <span className="cell-subtle">비중 {formatNumber(row.suggested_position_pct, 1)}% / RR {formatNumber(row.risk_reward_1, 2)}</span>
                   </div>
                 </td>
-                <td>
+                <td data-label="상태">
                   <div className="cell-stack">
                     <strong>{executionStateLabel(row.runtime_execution_status || row.execution_status)}</strong>
                     <span className="cell-subtle">
@@ -1572,13 +1803,13 @@ export function AutoTradePage() {
                     </span>
                   </div>
                 </td>
-                <td>
+                <td data-label="손절/익절">
                   <div className="cell-stack">
                     <strong>손절 {formatNumber(row.stop_loss, 0)}</strong>
                     <span className="cell-subtle">1차 {formatNumber(row.target_1, 0)} / 2차 {formatNumber(row.target_2, 0)}</span>
                   </div>
                 </td>
-                <td>{candidateRestriction(row)}</td>
+                <td data-label="제한">{candidateRestriction(row)}</td>
               </tr>
             ))}
           </tbody>
@@ -1639,15 +1870,18 @@ export function AutoTradePage() {
 
         {hasQueryError || !summary || !account ? (
           <div className="readonly-box">
-            <strong>일부 런타임 데이터가 비어 있습니다.</strong>
-            <p>그래도 계좌 복구와 제어 버튼은 숨기지 않습니다. 지금 보이는 값만 기준으로 솔직하게 표시합니다.</p>
+            <strong>일부 상태 정보가 비어 있습니다.</strong>
+            <p>현재 확인된 값만 표시합니다. Gateway 로그인과 계좌 새로고침 후 다시 확인하세요.</p>
           </div>
         ) : null}
 
         <div className="autotrade-operator-shell">
           <section className="autotrade-operator-main">
             <div className="autotrade-data-grid">
-              <section className="autotrade-data-pane autotrade-data-pane-wide autotrade-data-pane-balanced">
+              <section
+                className="autotrade-data-pane autotrade-data-pane-wide autotrade-data-pane-balanced autotrade-resizable-pane autotrade-resizable-pane-candidate"
+                style={{ height: candidatePaneHeight }}
+              >
                 <div className="autotrade-stream-head">
                   <div>
                     <p className="eyebrow">매수 후보 흐름</p>
@@ -1685,14 +1919,14 @@ export function AutoTradePage() {
                     <>
                       {renderCandidateTable(
                         displayWatchBoard,
-                        "감시 중인 후보가 없습니다.",
-                        "현재 감시 등급으로 유지 중인 후보가 없습니다.",
+                        candidateSnapshotStale ? staleCandidateEmptyTitle : "감시 중인 후보가 없습니다.",
+                        candidateSnapshotStale ? staleCandidateEmptyDescription : "현재 감시 등급으로 유지 중인 후보가 없습니다.",
                       )}
                     </>
                   ) : (
                     <EmptyState
-                      title="감시 중인 후보가 없습니다."
-                      description={derivedCandidates.length ? "추천 후보는 있지만 현재 감시 등급으로 올라온 종목이 없습니다." : "추천 데이터 자체가 아직 없어서 감시 대상을 보여드릴 수 없습니다."}
+                      title={candidateSnapshotStale ? staleCandidateEmptyTitle : "감시 중인 후보가 없습니다."}
+                      description={candidateSnapshotStale ? staleCandidateEmptyDescription : derivedCandidates.length ? "추천 후보는 있지만 감시 등급 조건을 통과한 종목이 없습니다." : "추천 데이터가 아직 준비되지 않았습니다."}
                     />
                   )
                 ) : null}
@@ -1702,97 +1936,135 @@ export function AutoTradePage() {
                     <>
                       {renderCandidateTable(
                         displayDerivedCandidates,
-                        "추천 후보가 없습니다.",
-                        "이번 런타임 기준 추천 큐가 비어 있거나 아직 계산되지 않았습니다.",
+                        candidateSnapshotStale ? staleCandidateEmptyTitle : "추천 후보가 없습니다.",
+                        candidateSnapshotStale ? staleCandidateEmptyDescription : "현재 세션 기준으로 매수 후보가 비어 있습니다.",
                       )}
                     </>
                   ) : (
-                    <EmptyState title="추천 후보가 없습니다." description="이번 런타임 기준 추천 큐가 비어 있거나 아직 계산되지 않았습니다." />
+                    <EmptyState
+                      title={candidateSnapshotStale ? staleCandidateEmptyTitle : "추천 후보가 없습니다."}
+                      description={candidateSnapshotStale ? staleCandidateEmptyDescription : "현재 세션 기준으로 매수 후보가 비어 있습니다."}
+                    />
                   )
                 ) : null}
                 </div>
+                <button
+                  type="button"
+                  className="autotrade-pane-resize-handle"
+                  onPointerDown={(event) => startPaneResize("candidate", event)}
+                  aria-label="매수 후보 영역 높이 조절"
+                  title="위아래로 드래그해서 매수 후보 영역 높이 조절"
+                >
+                  <span aria-hidden="true" />
+                </button>
               </section>
 
             </div>
 
+            {!externalGatewayMode ? (
             <section className="autotrade-account-taskline" aria-label="계좌 로그인과 인증 작업">
               <details className="autotrade-account-drawer">
-                <summary>계좌 로그인 / 인증 작업</summary>
+                <summary>{externalGatewayMode ? "Gateway 세션 / 계좌 조회 설정" : "계좌 로그인 / 인증 작업"}</summary>
                 <div className="autotrade-account-drawer-body">
                   <div className="autotrade-account-drawer-status">
-                    <span>계좌 인증</span>
+                    <span>{externalGatewayMode ? "Gateway 로그인 상태" : "계좌 인증"}</span>
                     <strong>{accountLabel(currentAccount)}</strong>
                     <small>{currentAccount.resolved_account_no || currentAccount.account_hint || "계좌 확인 필요"}</small>
                   </div>
-                  <div className="autotrade-side-account-form">
-                    <label>
-                      계좌 힌트
-                      {hasSelectableAccounts ? (
-                        <select
-                          value={accountHintInput}
-                          onChange={(event) => setAccountHintInput(event.target.value)}
-                          disabled={actionBusy !== null || credentialsLocked}
-                        >
-                          <option value="">사용할 계좌 선택</option>
-                          {accountOptions.map((option) => (
-                            <option key={option.value} value={option.value}>
-                              {option.label}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
+                  {externalGatewayMode ? (
+                    <div className="autotrade-gateway-status-list autotrade-gateway-status-list-compact">
+                      {gatewayResultRows.slice(0, 3).map((row) => (
+                        <div key={row.label} className={`autotrade-gateway-status-row is-${row.tone}`}>
+                          <span>{row.label}</span>
+                          <strong>{row.value}</strong>
+                          <small>{row.detail}</small>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="autotrade-side-account-form">
+                      <label>
+                        계좌 힌트
+                        {hasSelectableAccounts ? (
+                          <select
+                            value={accountHintInput}
+                            onChange={(event) => setAccountHintInput(event.target.value)}
+                            disabled={actionBusy !== null || credentialsLocked}
+                          >
+                            <option value="">사용할 계좌 선택</option>
+                            {accountOptions.map((option) => (
+                              <option key={option.value} value={option.value}>
+                                {option.label}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <input
+                            value={accountHintInput}
+                            onChange={(event) => setAccountHintInput(event.target.value.replace(/[^\d]/g, ""))}
+                            placeholder="계좌 앞/뒤 숫자"
+                            inputMode="numeric"
+                            autoComplete="off"
+                            disabled={actionBusy !== null || credentialsLocked}
+                          />
+                        )}
+                      </label>
+                      <label>
+                        4자리 비밀번호
                         <input
-                          value={accountHintInput}
-                          onChange={(event) => setAccountHintInput(event.target.value.replace(/[^\d]/g, ""))}
-                          placeholder="계좌 앞/뒤 숫자"
+                          value={accountPasswordInput}
+                          onChange={(event) => setAccountPasswordInput(event.target.value.replace(/[^\d]/g, "").slice(0, 4))}
+                          placeholder="0000"
                           inputMode="numeric"
                           autoComplete="off"
+                          type="password"
                           disabled={actionBusy !== null || credentialsLocked}
                         />
-                      )}
-                    </label>
-                    <label>
-                      4자리 비밀번호
-                      <input
-                        value={accountPasswordInput}
-                        onChange={(event) => setAccountPasswordInput(event.target.value.replace(/[^\d]/g, "").slice(0, 4))}
-                        placeholder="0000"
-                        inputMode="numeric"
-                        autoComplete="off"
-                        type="password"
-                        disabled={actionBusy !== null || credentialsLocked}
-                      />
-                    </label>
-                  </div>
+                      </label>
+                    </div>
+                  )}
                   <div className="autotrade-account-drawer-actions">
-                    <button type="button" className="primary-button" onClick={() => runAccountAction("prepare")} disabled={actionBusy !== null}>
-                      {actionBusy === "prepare" ? "자동 준비 중..." : "자동 로그인 / 계좌 준비"}
-                    </button>
-                    {!connectLocked ? (
-                      <button type="button" className="soft-button" onClick={() => runAccountAction("connect")} disabled={actionBusy !== null}>
-                        {actionBusy === "connect" ? "연결 중..." : simulationServerConnected ? "실서버 로그인 다시 시도" : "키움 로그인 / API 연결"}
-                      </button>
-                    ) : null}
-                    <button type="button" className="soft-button" onClick={() => runAccountAction("window")} disabled={actionBusy !== null}>
-                      {actionBusy === "window" ? "여는 중..." : "계좌 비밀번호 창 열기"}
-                    </button>
-                    <button type="button" className="soft-button" onClick={() => runAccountAction("reset")} disabled={actionBusy !== null}>
-                      {actionBusy === "reset" ? "초기화 중..." : "계좌 세션 초기화"}
-                    </button>
-                    <button type="button" className="primary-button" onClick={applyAccountAuth} disabled={actionBusy !== null || credentialsLocked || !authInputValid}>
-                      {actionBusy === "apply" ? "적용 중..." : "저장 후 적용"}
-                    </button>
-                    <button type="button" className="soft-button" onClick={() => runAccountAction("refresh")} disabled={actionBusy !== null}>
-                      {actionBusy === "refresh" ? "새로고침 중..." : "계좌 상태 새로고침"}
-                    </button>
+                    {externalGatewayMode ? (
+                      <>
+                        <a className="primary-button" href={gatewaySessionConsoleUrl} target="_blank" rel="noreferrer">
+                          Gateway 설정 열기
+                        </a>
+                        <button type="button" className="soft-button" onClick={() => runAccountAction("refresh")} disabled={actionBusy !== null}>
+                          {actionBusy === "refresh" ? "새로고침 중..." : "결과 새로고침"}
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button type="button" className="primary-button" onClick={() => runAccountAction("prepare")} disabled={actionBusy !== null}>
+                          {actionBusy === "prepare" ? "자동 준비 중..." : "자동 로그인 / 계좌 준비"}
+                        </button>
+                        {!connectLocked ? (
+                          <button type="button" className="soft-button" onClick={() => runAccountAction("connect")} disabled={actionBusy !== null}>
+                            {actionBusy === "connect" ? "연결 중..." : simulationServerConnected ? "실서버 로그인 다시 시도" : "키움 로그인 / API 연결"}
+                          </button>
+                        ) : null}
+                        <button type="button" className="soft-button" onClick={() => runAccountAction("window")} disabled={actionBusy !== null}>
+                          {actionBusy === "window" ? "여는 중..." : "계좌 비밀번호 창 열기"}
+                        </button>
+                        <button type="button" className="soft-button" onClick={() => runAccountAction("reset")} disabled={actionBusy !== null}>
+                          {actionBusy === "reset" ? "초기화 중..." : "계좌 세션 초기화"}
+                        </button>
+                        <button type="button" className="primary-button" onClick={applyAccountAuth} disabled={actionBusy !== null || credentialsLocked || !authInputValid}>
+                          {actionBusy === "apply" ? "적용 중..." : "저장 후 적용"}
+                        </button>
+                        <button type="button" className="soft-button" onClick={() => runAccountAction("refresh")} disabled={actionBusy !== null}>
+                          {actionBusy === "refresh" ? "새로고침 중..." : "계좌 상태 새로고침"}
+                        </button>
+                      </>
+                    )}
                   </div>
-                  {credentialsLocked ? (
+                  {!externalGatewayMode && credentialsLocked ? (
                     <button type="button" className="soft-button autotrade-account-drawer-full" onClick={() => setAllowCredentialEdit(true)} disabled={actionBusy !== null}>
                       계좌 비밀번호 다시 입력
                     </button>
                   ) : null}
-                  {!connectLocked ? null : <p className="autotrade-control-note autotrade-control-note-compact">키움 API는 이미 연결되어 있습니다.</p>}
-                  {hasSelectableAccounts ? (
+                  {!externalGatewayMode && connectLocked ? <p className="autotrade-control-note autotrade-control-note-compact">키움 API는 이미 연결되어 있습니다.</p> : null}
+                  {!externalGatewayMode && hasSelectableAccounts ? (
                     <p className="autotrade-control-note autotrade-control-note-compact">실거래 계좌가 여러 개입니다. 사용할 계좌를 먼저 선택해 주세요.</p>
                   ) : null}
                   {simulationServerConnected ? (
@@ -1804,10 +2076,14 @@ export function AutoTradePage() {
                 </div>
               </details>
             </section>
+            ) : null}
           </section>
 
           <aside className="autotrade-operator-side">
-            <section className="autotrade-side-group autotrade-side-ledger">
+            <section
+              className="autotrade-side-group autotrade-side-ledger autotrade-resizable-pane autotrade-resizable-pane-ledger"
+              style={{ height: ledgerPaneHeight }}
+            >
                 <div className="autotrade-stream-head">
                   <div>
                     <p className="eyebrow">보유·주문 원장</p>
@@ -1824,7 +2100,6 @@ export function AutoTradePage() {
                 </div>
 
                 <div className="autotrade-pane-body autotrade-pane-body-side">
-
                 {ledgerTab === "positions" ? (
                   positions.length ? (
                     <div className="table-shell autotrade-table-shell">
@@ -1842,7 +2117,7 @@ export function AutoTradePage() {
                         <tbody>
                           {positions.map((row) => (
                             <tr key={row.code}>
-                              <td>
+                              <td data-label="종목">
                                 <div className="cell-stack">
                                   <button type="button" className="link-button" onClick={() => openDetail(row.code, row.name)}>
                                     {row.name || row.code}
@@ -1850,33 +2125,33 @@ export function AutoTradePage() {
                                   <span className="cell-subtle">{row.code}</span>
                                 </div>
                               </td>
-                              <td>
+                              <td data-label="보유">
                                 <div className="cell-stack">
                                   <strong>{formatNumber(row.qty, 0)}주</strong>
                                   <span className="cell-subtle">매도가능 {formatNumber(row.sellable_qty ?? row.qty, 0)} / 평균단가 {formatNumber(row.avg_price, 0)}</span>
                                 </div>
                               </td>
-                              <td>
+                              <td data-label="손익">
                                 <div className="cell-stack">
                                   <strong>{formatNumber(row.current_price, 0)}</strong>
                                   <span className="cell-subtle">
-                                    {formatSignedNumber(row.unrealized_pct, 2)}% / {formatSignedNumber(row.unrealized_pnl, 0)}
+                                    {formatPositionPercent(row)} / {formatSignedNumber(row.unrealized_pnl, 0)}
                                   </span>
                                 </div>
                               </td>
-                              <td>
+                              <td data-label="판단">
                                 <div className="cell-stack">
                                   <strong>{positionActionSummary(row)}</strong>
                                   <span className="cell-subtle">{row.status || "--"} / {row.last_action || "--"}</span>
                                 </div>
                               </td>
-                              <td>
+                              <td data-label="계획">
                                 <div className="cell-stack">
                                   <strong>{positionExitPlan(row)}</strong>
                                   <span className="cell-subtle">손절 {formatNumber(row.stop_loss, 0)} / 1차 {formatNumber(row.target_1, 0)} / 2차 {formatNumber(row.target_2, 0)}</span>
                                 </div>
                               </td>
-                              <td>{formatDateTime(row.synced_at || row.updated_at)}</td>
+                              <td data-label="업데이트">{formatDateTime(row.synced_at || row.updated_at)}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -1904,8 +2179,8 @@ export function AutoTradePage() {
                         <tbody>
                           {orders.map((row) => (
                             <tr key={`${row.code}-${row.ts}-${row.action}`}>
-                              <td>{formatDateTime(row.ts)}</td>
-                              <td>
+                              <td data-label="시간">{formatDateTime(row.ts)}</td>
+                              <td data-label="종목">
                                 <div className="cell-stack">
                                   <button type="button" className="link-button" onClick={() => openDetail(row.code, row.name)}>
                                     {row.name || row.code}
@@ -1913,13 +2188,13 @@ export function AutoTradePage() {
                                   <span className="cell-subtle">{row.code}</span>
                                 </div>
                               </td>
-                              <td>
+                              <td data-label="사유">
                                 <div className="cell-stack">
                                   <strong>{localizeReason(row.reason || "--")}</strong>
                                   <span className="cell-subtle">{row.order_id || row.order_no || row.original_order_no || "사유 코드 없음"}</span>
                                 </div>
                               </td>
-                              <td>
+                              <td data-label="상태">
                                 <div className="cell-stack">
                                   <strong>{orderActionLabel(row.action)}</strong>
                                   <span className="cell-subtle">
@@ -1927,7 +2202,7 @@ export function AutoTradePage() {
                                   </span>
                                 </div>
                               </td>
-                              <td>
+                              <td data-label="체결">
                                 <div className="cell-stack">
                                   <strong>{formatNumber(row.fill_price ?? row.submitted_price ?? row.price, 0)}</strong>
                                   <span className="cell-subtle">
@@ -1936,7 +2211,7 @@ export function AutoTradePage() {
                                   </span>
                                 </div>
                               </td>
-                              <td>{formatSignedNumber(row.realized_pnl, 0)}</td>
+                              <td data-label="실현손익">{formatSignedNumber(row.realized_pnl, 0)}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -1945,11 +2220,20 @@ export function AutoTradePage() {
                   ) : (
                     <EmptyState
                       title="주문·체결 이력이 없습니다."
-                      description={seedOrderCount ? `실주문 이력은 아직 없고, 샘플 주문 ${seedOrderCount}건은 화면에서 숨겼습니다.` : "이번 런타임 기준 저장된 주문 이력이 아직 없습니다."}
+                      description={seedOrderCount ? `실주문 이력은 아직 없고, 샘플 주문 ${seedOrderCount}건은 화면에서 숨겼습니다.` : "현재 세션 기준 저장된 주문 이력이 아직 없습니다."}
                     />
                   )
                 ) : null}
                 </div>
+                <button
+                  type="button"
+                  className="autotrade-pane-resize-handle"
+                  onPointerDown={(event) => startPaneResize("ledger", event)}
+                  aria-label="보유 주문 원장 영역 높이 조절"
+                  title="위아래로 드래그해서 보유 주문 원장 높이 조절"
+                >
+                  <span aria-hidden="true" />
+                </button>
               </section>
 
             <section className="autotrade-side-group autotrade-side-engine">
@@ -1961,194 +2245,166 @@ export function AutoTradePage() {
                 <StatusBadge tone={controlSurface.tone}>{controlSurface.label}</StatusBadge>
               </div>
 
-              <section className="autotrade-side-login-actions" aria-label="계좌 로그인과 인증 작업">
-                <div className="autotrade-side-login-head">
-                  <span>계좌 로그인</span>
-                  <strong>{accountLabel(currentAccount)}</strong>
-                  <small>{currentAccount.resolved_account_no || currentAccount.account_hint || "계좌 확인 필요"}</small>
-                </div>
-                <div className="autotrade-account-flow" aria-label="계좌 연결 단계">
-                  <div className="autotrade-account-flow-head">
-                    <span>현재 막힌 곳</span>
-                    <strong>{accountFlowBlockerText}</strong>
+              <section className="autotrade-control-panel" aria-label="Gateway와 실거래 시작 상태">
+                <div className="autotrade-control-matrix" role="table" aria-label="운용 준비 상태">
+                  <div className="autotrade-control-matrix-head" role="row">
+                    <span>구분</span>
+                    <span>상태</span>
+                    <span>확인 내용</span>
+                    <span>작업</span>
                   </div>
-                  <ol>
-                    {accountFlowStages.map((stage) => (
-                      <li key={stage.label} className={`is-${stage.tone}`}>
-                        <span>{stage.label}</span>
-                        <strong>{stage.value}</strong>
-                        <small>{stage.detail}</small>
-                      </li>
-                    ))}
-                  </ol>
+                  {controlMatrixRows.map((row) => (
+                    <div key={row.label} className={`autotrade-control-matrix-row is-${row.tone}`} role="row">
+                      <span className="autotrade-control-matrix-label">{row.label}</span>
+                      <strong>{row.value}</strong>
+                      <small>{row.detail}</small>
+                      <div className="autotrade-control-matrix-action">
+                        {row.label === "Gateway" ? (
+                          <a className="matrix-action-button" href={gatewaySessionConsoleUrl} target="_blank" rel="noreferrer" title="키움 로그인, 계좌 선택, 조회 비밀번호 입력은 Gateway에서 처리합니다.">
+                            설정 열기
+                          </a>
+                        ) : row.label === "키움 세션" ? (
+                          <button type="button" className="matrix-action-button" onClick={() => runAccountAction("prepare")} disabled={actionBusy !== null}>
+                            자동 준비
+                          </button>
+                        ) : row.label === "계좌" ? (
+                          <button type="button" className="matrix-action-button" onClick={() => runAccountAction("refresh")} disabled={actionBusy !== null}>
+                            새로고침
+                          </button>
+                        ) : row.label === "스캔/엔진" ? (
+                          <button type="button" className="matrix-action-button" onClick={runScanRefresh} disabled={scanRefreshButtonDisabled}>
+                            스캔 갱신
+                          </button>
+                        ) : (
+                          <span className="matrix-action-note">{controlSurface.start.enabled ? "대기" : "잠금"}</span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
                 </div>
-                <div className="autotrade-side-login-primary">
+
+                <div className={`autotrade-control-alert is-${startConclusionTone}`}>
+                  <strong>{startConclusionLabel}</strong>
+                  <span>{startConclusionReason}</span>
+                </div>
+
+                {!externalGatewayMode ? (
+                  <details className="autotrade-control-maintenance">
+                    <summary>계좌 변경 / 문제 해결</summary>
+                    <div className="autotrade-side-login-help">
+                      <strong>평소 순서: 자동 로그인 / 계좌 준비 → 계좌 상태 새로고침</strong>
+                      <span>아래 항목은 계좌를 바꾸거나 예수금 조회가 계속 비어 있을 때만 사용합니다.</span>
+                    </div>
+                    {credentialsLocked ? (
+                      <div className="autotrade-side-login-saved">
+                        <span>저장된 계좌 사용 중</span>
+                        <strong>{currentAccount.resolved_account_no || currentAccount.account_hint || "계좌 확인 필요"}</strong>
+                        <small>계좌를 바꾸거나 4자리 비밀번호가 틀렸을 때만 계좌 정보 변경을 누르세요.</small>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="autotrade-side-account-form">
+                          <label>
+                            사용할 계좌
+                            {hasSelectableAccounts ? (
+                              <select value={accountHintInput} onChange={(event) => setAccountHintInput(event.target.value)} disabled={actionBusy !== null}>
+                                <option value="">사용할 계좌 선택</option>
+                                {accountOptions.map((option) => (
+                                  <option key={option.value} value={option.value}>
+                                    {option.label}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <input
+                                value={accountHintInput}
+                                onChange={(event) => setAccountHintInput(event.target.value.replace(/[^\d]/g, ""))}
+                                placeholder="계좌 뒤 4자리"
+                                inputMode="numeric"
+                                autoComplete="off"
+                                disabled={actionBusy !== null}
+                              />
+                            )}
+                          </label>
+                          <label>
+                            4자리 비밀번호
+                            <input
+                              value={accountPasswordInput}
+                              onChange={(event) => setAccountPasswordInput(event.target.value.replace(/[^\d]/g, "").slice(0, 4))}
+                              placeholder="0000"
+                              inputMode="numeric"
+                              autoComplete="off"
+                              type="password"
+                              disabled={actionBusy !== null}
+                            />
+                          </label>
+                        </div>
+                        <button type="button" className="primary-button autotrade-account-drawer-full" onClick={applyAccountAuth} disabled={applyAccountAuthDisabled} title={accountApplyDisabledReason}>
+                          {actionBusy === "apply" ? "저장 중..." : "저장 후 다시 조회"}
+                        </button>
+                        {applyAccountAuthDisabled ? <p className="autotrade-button-reason">{accountApplyDisabledReason}</p> : null}
+                      </>
+                    )}
+                    <div className="autotrade-side-login-secondary">
+                      {!connectLocked ? (
+                        <button type="button" className="soft-button" onClick={() => runAccountAction("connect")} disabled={actionBusy !== null} title="키움 로그인/API 세션 연결만 다시 요청합니다. 평소에는 자동 로그인 / 계좌 준비를 먼저 사용하세요.">
+                          {actionBusy === "connect" ? "연결 중..." : simulationServerConnected ? "실서버 로그인 다시 시도" : "키움 로그인 / API 연결"}
+                        </button>
+                      ) : null}
+                      <button type="button" className="soft-button" onClick={() => runAccountAction("window")} disabled={accountWindowActionDisabled} title="키움 계좌 비밀번호/AUTO 등록 창을 엽니다.">
+                        {actionBusy === "window" ? "여는 중..." : "계좌 비밀번호/AUTO 창"}
+                      </button>
+                      <button type="button" className="soft-button" onClick={() => runAccountAction("reset")} disabled={actionBusy !== null} title="계좌 조회 보조 세션과 캐시를 지웁니다.">
+                        {actionBusy === "reset" ? "초기화 중..." : "계좌 조회 세션 초기화"}
+                      </button>
+                    </div>
+                    {credentialsLocked ? (
+                      <button type="button" className="soft-button autotrade-account-drawer-full" onClick={() => setAllowCredentialEdit(true)} disabled={actionBusy !== null} title="저장된 비밀번호 잠금을 풀고 새 4자리 비밀번호를 입력합니다.">
+                        계좌 정보 변경
+                      </button>
+                    ) : null}
+                    {!connectLocked ? null : <p className="autotrade-control-note autotrade-control-note-compact">키움 API는 이미 연결되어 있습니다.</p>}
+                    {hasSelectableAccounts ? <p className="autotrade-control-note autotrade-control-note-compact">실거래 계좌가 여러 개입니다. 사용할 계좌를 먼저 선택해 주세요.</p> : null}
+                    {simulationServerConnected ? <p className="autotrade-control-note autotrade-control-note-compact is-danger">모의 서버 로그인 상태입니다. 실서버로 다시 로그인해야 실매매 준비가 완료됩니다.</p> : null}
+                    <p className={`autotrade-control-note autotrade-control-note-compact ${authRailMessageClass}`.trim()}>{authRailMessage}</p>
+                  </details>
+                ) : null}
+              </section>
+
+              <section className="autotrade-engine-command-zone" aria-label="실거래 엔진 명령">
+                <div className="autotrade-engine-command-head">
+                  <span>명령</span>
+                  <strong>{mode === "real" ? "실거래 엔진" : "자동매매 엔진"}</strong>
+                </div>
+                {mode === "real" ? (
+                  <label className="autotrade-live-confirm-row">
+                    <input type="checkbox" checked={liveStartConfirmed} onChange={(event) => setLiveStartConfirmed(event.target.checked)} />
+                    <span>실거래 시작 요청을 확인했습니다.</span>
+                  </label>
+                ) : (
+                  <p className="autotrade-command-note">현재 모드 기준으로 엔진 시작 조건을 확인합니다.</p>
+                )}
+                <div className="autotrade-engine-actions autotrade-engine-command-actions">
                   <button
                     type="button"
                     className="primary-button"
-                    onClick={() => runAccountAction("prepare")}
-                    disabled={actionBusy !== null}
-                    title={externalGatewayMode ? "외부 Gateway 로그인과 계좌 스냅샷 새로고침을 한 번에 시도합니다." : "키움 API 연결, 계좌 비밀번호 창 확인, 계좌 상태 새로고침을 한 번에 시도합니다."}
+                    onClick={() => runControlAction("start", mode === "real" ? "real" : "paper")}
+                    disabled={actionBusy !== null || !controlSurface.start.enabled}
+                    title={controlSurface.start.reason}
                   >
-                    {actionBusy === "prepare" ? "자동 준비 중..." : externalGatewayMode ? "Gateway 로그인 / 계좌 준비" : "자동 로그인 / 계좌 준비"}
+                    {actionBusy === "start" ? "시작 중..." : mode === "real" ? "실거래 엔진 시작" : "모의 엔진 시작"}
                   </button>
                   <button
                     type="button"
                     className="soft-button"
-                    onClick={() => runAccountAction("refresh")}
-                    disabled={actionBusy !== null}
-                    title="예수금, 주문가능금액, 보유종목, 계좌 인증 상태를 다시 조회합니다."
+                    onClick={() => runControlAction("stop", mode === "real" ? "real" : "paper")}
+                    disabled={actionBusy !== null || !controlSurface.stop.enabled}
+                    title={controlSurface.stop.reason}
                   >
-                    {actionBusy === "refresh" ? "새로고침 중..." : "계좌 상태 새로고침"}
+                    {actionBusy === "stop" ? "중지 중..." : mode === "real" ? "실거래 엔진 중지" : "엔진 중지"}
                   </button>
                 </div>
-                <details className="autotrade-side-login-more">
-                  <summary>계좌 변경 / 문제 해결</summary>
-                  <div className="autotrade-side-login-help">
-                    <strong>평소 순서: {externalGatewayMode ? "Gateway 로그인 / 계좌 준비" : "자동 로그인 / 계좌 준비"} → 계좌 상태 새로고침</strong>
-                    <span>아래 항목은 계좌를 바꾸거나 예수금 조회가 계속 비어 있을 때만 사용합니다.</span>
-                  </div>
-                  {credentialsLocked ? (
-                    <div className="autotrade-side-login-saved">
-                      <span>저장된 계좌 사용 중</span>
-                      <strong>{currentAccount.resolved_account_no || currentAccount.account_hint || "계좌 확인 필요"}</strong>
-                      <small>계좌를 바꾸거나 4자리 비밀번호가 틀렸을 때만 계좌 정보 변경을 누르세요.</small>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="autotrade-side-account-form">
-                        <label>
-                          사용할 계좌
-                          {hasSelectableAccounts ? (
-                            <select
-                              value={accountHintInput}
-                              onChange={(event) => setAccountHintInput(event.target.value)}
-                              disabled={actionBusy !== null}
-                            >
-                              <option value="">사용할 계좌 선택</option>
-                              {accountOptions.map((option) => (
-                                <option key={option.value} value={option.value}>
-                                  {option.label}
-                                </option>
-                              ))}
-                            </select>
-                          ) : (
-                            <input
-                              value={accountHintInput}
-                              onChange={(event) => setAccountHintInput(event.target.value.replace(/[^\d]/g, ""))}
-                              placeholder="계좌 뒤 4자리"
-                              inputMode="numeric"
-                              autoComplete="off"
-                              disabled={actionBusy !== null}
-                            />
-                          )}
-                        </label>
-                        <label>
-                          4자리 비밀번호
-                          <input
-                            value={accountPasswordInput}
-                            onChange={(event) => setAccountPasswordInput(event.target.value.replace(/[^\d]/g, "").slice(0, 4))}
-                            placeholder="0000"
-                            inputMode="numeric"
-                            autoComplete="off"
-                            type="password"
-                            disabled={actionBusy !== null}
-                          />
-                        </label>
-                      </div>
-                      <button type="button" className="primary-button autotrade-account-drawer-full" onClick={applyAccountAuth} disabled={applyAccountAuthDisabled} title={accountApplyDisabledReason}>
-                        {actionBusy === "apply" ? "저장 중..." : "저장 후 다시 조회"}
-                      </button>
-                      {applyAccountAuthDisabled ? <p className="autotrade-button-reason">{accountApplyDisabledReason}</p> : null}
-                    </>
-                  )}
-                  <div className="autotrade-side-login-secondary">
-                    {!connectLocked ? (
-                      <button
-                        type="button"
-                        className="soft-button"
-                        onClick={() => runAccountAction("connect")}
-                        disabled={actionBusy !== null}
-                        title={externalGatewayMode ? "외부 Gateway에 키움 로그인/API 세션 연결만 다시 요청합니다. 평소에는 Gateway 로그인 / 계좌 준비를 먼저 사용하세요." : "키움 로그인/API 세션 연결만 다시 요청합니다. 평소에는 자동 로그인 / 계좌 준비를 먼저 사용하세요."}
-                      >
-                        {actionBusy === "connect" ? "연결 중..." : simulationServerConnected ? "실서버 로그인 다시 시도" : externalGatewayMode ? "Gateway 로그인 / API 연결" : "키움 로그인 / API 연결"}
-                      </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      className="soft-button"
-                      onClick={() => runAccountAction("window")}
-                      disabled={accountWindowActionDisabled}
-                      title={externalGatewayMode ? "외부 Gateway 모드에서는 API 프로세스가 레거시 계좌창을 열지 않습니다. Gateway 로그인과 계좌 상태 새로고침을 사용하세요." : "키움 계좌 비밀번호/AUTO 등록 창을 엽니다."}
-                    >
-                      {actionBusy === "window" ? "여는 중..." : externalGatewayMode ? "Gateway 모드: 계좌창 비활성" : "계좌 비밀번호/AUTO 창"}
-                    </button>
-                    <button
-                      type="button"
-                      className="soft-button"
-                      onClick={() => runAccountAction("reset")}
-                      disabled={actionBusy !== null}
-                      title="계좌 조회 보조 세션과 캐시를 지웁니다. 누른 뒤 로그인/API 연결을 하지 않으면 실거래는 차단 상태로 남습니다."
-                    >
-                      {actionBusy === "reset" ? "초기화 중..." : "계좌 조회 세션 초기화"}
-                    </button>
-                  </div>
-                  {credentialsLocked ? (
-                    <button
-                      type="button"
-                      className="soft-button autotrade-account-drawer-full"
-                      onClick={() => setAllowCredentialEdit(true)}
-                      disabled={actionBusy !== null}
-                      title="저장된 비밀번호 잠금을 풀고 새 4자리 비밀번호를 입력합니다."
-                    >
-                      계좌 정보 변경
-                    </button>
-                  ) : null}
-                  {!connectLocked ? null : <p className="autotrade-control-note autotrade-control-note-compact">키움 API는 이미 연결되어 있습니다.</p>}
-                  {hasSelectableAccounts ? (
-                    <p className="autotrade-control-note autotrade-control-note-compact">실거래 계좌가 여러 개입니다. 사용할 계좌를 먼저 선택해 주세요.</p>
-                  ) : null}
-                  {simulationServerConnected ? (
-                    <p className="autotrade-control-note autotrade-control-note-compact is-danger">
-                      모의 서버 로그인 상태입니다. 실서버로 다시 로그인해야 실매매 준비가 완료됩니다.
-                    </p>
-                  ) : null}
-                  <p className={`autotrade-control-note autotrade-control-note-compact ${authRailMessageClass}`.trim()}>{authRailMessage}</p>
-                </details>
               </section>
-
-              {mode === "real" ? (
-                <label className="autotrade-confirm-box">
-                  <input type="checkbox" checked={liveStartConfirmed} onChange={(event) => setLiveStartConfirmed(event.target.checked)} />
-                  <span>실거래 엔진 시작 요청임을 확인했습니다.</span>
-                </label>
-              ) : null}
-
-              <div className="autotrade-engine-actions">
-                <button
-                  type="button"
-                  className="primary-button"
-                  onClick={() => runControlAction("start", mode === "real" ? "real" : "paper")}
-                  disabled={actionBusy !== null || !controlSurface.start.enabled}
-                  title={controlSurface.start.reason}
-                >
-                  {actionBusy === "start" ? "시작 중..." : mode === "real" ? "실거래 엔진 시작" : "모의 엔진 시작"}
-                </button>
-                <button
-                  type="button"
-                  className="soft-button"
-                  onClick={() => runControlAction("stop", mode === "real" ? "real" : "paper")}
-                  disabled={actionBusy !== null || !controlSurface.stop.enabled}
-                  title={controlSurface.stop.reason}
-                >
-                  {actionBusy === "stop" ? "중지 중..." : mode === "real" ? "실거래 엔진 중지" : "엔진 중지"}
-                </button>
-              </div>
-
-              <div className="autotrade-control-summary-inline">
-                <strong>{controlSurface.start.enabled ? (mode === "real" ? "실거래 시작 가능" : "엔진 시작 가능") : mode === "real" ? "실거래 시작 차단" : "엔진 시작 차단"}</strong>
-                <p>{controlSurface.start.reason || modeSummaryDetail}</p>
-              </div>
 
               <details className="autotrade-detail-disclosure">
                 <summary>실행 조건 상세 보기</summary>
@@ -2199,7 +2455,7 @@ export function AutoTradePage() {
                       ))}
                     </ul>
                   ) : (
-                    <p className="autotrade-control-note">추가 런타임 경고는 아직 보고되지 않았습니다.</p>
+                    <p className="autotrade-control-note">추가 경고는 아직 보고되지 않았습니다.</p>
                   )}
                 </div>
               </details>

@@ -28,7 +28,7 @@ When the Discord user sends ordinary language, map it like this:
 
 ## Local Safe Commands
 
-Run from `C:\DeVelop\KIWOM`:
+Run from `C:\DeVelop\Stock_Trading`:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\discord_autotrade_ops.ps1 -Command status
@@ -41,8 +41,12 @@ Supported commands:
 - `safe-start`: Run `conditional_real_autotrade_start.ps1`; it starts real trading only when readiness and time gates pass.
 - `stop`: Stop the autotrade engine. This does not cancel already submitted live broker orders.
 - `audit`: Summarize order storage and return the key debug log paths used to explain buys, sells, and skipped buys.
-- `restart-server`: Restart the local API server process only when the session guard says it is safe. It is blocked by default when a live Kiwoom session, real-mode engine, live orders, live positions, or unverifiable live session state may exist. Forced restarts are workstation-only emergency actions because they can break the one-login-per-day Kiwoom session.
+- `restart-server`: Restart the local API server process only when the session guard says it is safe. In external Gateway mode this is API-only and should preserve a healthy Gateway session, but it is still blocked by default when a real-mode engine, live orders, live positions, or unverifiable live session state may exist. Forced restarts are workstation-only emergency actions.
 - `doctor`: Collect server, account, scheduler, automation, and audit state in one command. This is a workstation-side diagnostic and does not validate the Discord bridge itself.
+
+Gateway login/session actions are local workstation actions. Discord commands
+must not restart the Gateway, enter account passwords, or force a Kiwoom login
+window; use the Gateway Session Console on the workstation for those actions.
 
 For Discord bridge verification:
 

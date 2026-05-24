@@ -78,8 +78,8 @@ function buildLatestNotice({
   autotrade?: AutoTradeState | null;
   snapshotAt?: string | null;
 }) {
-  if (backendState === "checking") return "백엔드 상태 확인 중";
-  if (backendState === "unreachable") return "백엔드 연결 없음";
+  if (backendState === "checking") return "서버 상태 확인 중";
+  if (backendState === "unreachable") return "서버 연결 없음";
   if (account?.last_error) return `계좌 ${localizeSystemReason(account.last_error)}`;
   const controlReason = firstText(
     autotrade?.unavailable_reason,
@@ -114,7 +114,7 @@ function buildBadges({
 
   if (backendState === "unreachable") {
     return {
-      backend: <StatusBadge tone="danger">백엔드 오프라인</StatusBadge>,
+      backend: <StatusBadge tone="danger">서버 오프라인</StatusBadge>,
       scan: <StatusBadge tone="muted">스캔 불가</StatusBadge>,
       autotrade: <StatusBadge tone="muted">자동매매 불가</StatusBadge>,
     };
@@ -131,7 +131,7 @@ function buildBadges({
         : "엔진 대기";
 
   return {
-    backend: <StatusBadge tone="positive">백엔드 연결</StatusBadge>,
+    backend: <StatusBadge tone="positive">서버 연결</StatusBadge>,
     scan: (
       <StatusBadge tone={hasSnapshot && (snapshotTotal || 0) > 0 ? "info" : "muted"}>
         {hasSnapshot ? `스캔 ${snapshotTotal || 0}건` : "스캔 없음"}

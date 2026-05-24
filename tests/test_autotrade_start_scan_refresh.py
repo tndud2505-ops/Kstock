@@ -1,5 +1,6 @@
 import sys
 import unittest
+import threading
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,6 +55,23 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         self.assertIn("--limit", command)
         self.assertIn("10000", command)
         self.assertIn("--publish-partial", command)
+
+    def test_existing_session_scan_wrapper_checks_login_once_per_scan(self) -> None:
+        class _Client:
+            def __init__(self) -> None:
+                self.connected_checks = 0
+
+            def is_connected(self) -> bool:
+                self.connected_checks += 1
+                return True
+
+        client = _Client()
+        wrapper = web_shell_service._ExistingSessionOnlyKiwoomClient(client)
+
+        wrapper.ensure_login()
+        wrapper.ensure_login()
+
+        self.assertEqual(client.connected_checks, 1)
 
     def test_runtime_cycle_refreshes_stale_real_buy_scan_when_window_is_open(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)
@@ -199,6 +217,38 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         self.assertEqual(result["stop_requested_source"], "discord_autotrade_ops")
         self.assertEqual(result["stop_requested_reason"], "discord_stop_command")
         self.assertIsNotNone(result["stop_requested_at"])
+
+    def test_start_autotrade_rejects_concurrent_start_request(self) -> None:
+        class _Execution:
+            def start(self, mode: str) -> None:
+                raise AssertionError("concurrent start must be rejected before engine start")
+
+        class _Positions:
+            def list_positions(self) -> list[dict]:
+                return []
+
+        class _Orders:
+            def list_pending(self, limit: int) -> list[dict]:
+                return []
+
+        service = object.__new__(web_shell_service.WebShellService)
+        service.state_store = _MemoryStateStore({"engine_state": "STOPPED", "mode": "paper"})
+        service.execution_service = _Execution()
+        service.position_service = _Positions()
+        service.order_store = _Orders()
+        service._engine_start_lock = threading.Lock()
+        service._engine_start_lock.acquire()
+        service.get_account_auth_status = lambda: {"connected": False}
+        service._build_autotrade_readiness = lambda **kwargs: {"live_ready": False, "live_blockers": [], "can_start": True}
+        service._buy_window_status = lambda: (True, None)
+        service._save_state_patch = lambda **updates: service.state_store.save({**service.state_store.load(), **updates})
+        service.get_autotrade_state = lambda: service.state_store.load()
+
+        try:
+            with self.assertRaisesRegex(RuntimeError, "Autotrade engine start is already in progress"):
+                web_shell_service.WebShellService.start_autotrade(service, mode="paper")
+        finally:
+            service._engine_start_lock.release()
 
 
 if __name__ == "__main__":

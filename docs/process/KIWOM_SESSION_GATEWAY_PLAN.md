@@ -1,11 +1,12 @@
 # Kiwoom Session Gateway Plan
 
-Last updated: 2026-05-22
+Last updated: 2026-05-23
 
 ## Current Status
 
-- Status: in progress; read-only external gateway code path and hard preview
-  safety scaffolding now exist, but live submit remains disabled.
+- Status: in progress; external gateway read paths, preview hard blockers, and
+  a guarded fake-client live-submit path now exist. Live submit remains disabled
+  by default and is not certified against a real logged-in Kiwoom session.
 - Current phase: Phase 3 code path implemented for external gateway mode. The
   API can be built with `KIWOM_SESSION_GATEWAY_URL` so it uses
   `KiwoomGatewayClient` instead of constructing `KiwoomClient()`, and mock
@@ -48,14 +49,75 @@ Last updated: 2026-05-22
   verified cache-required preview, max order blockers, API external status,
   real-start blocking, and live-cancel blocking, then stopped those test
   processes.
+- Split-server order safety hardening now covers additional live-order race
+  windows in tests: queued Gateway live mutating requests that time out before
+  owner-thread execution are cancelled before broker submit, active journal
+  intents block same `account_no + code + side` duplicate submits even when the
+  cached open-order snapshot has not caught up, Gateway/API/BrokerClient
+  preserve blocker and reconciliation-required statuses, and timeout-after-submit
+  buy/sell paths are recorded as pending exposure until broker evidence
+  reconciles them.
+- Live-submit arming now requires positive max quantity/value caps at CLI
+  startup, runtime status, and order preview. Same-key journal replay preserves
+  `submitted=true` only for accepted/submitting/reconciliation states, prepared
+  key reuse with a different order returns `IDEMPOTENCY_KEY_CONFLICT`, and a
+  synchronous Kiwoom `ret_code != 0` rejection remains `submitted=false` and is
+  not treated as pending exposure by API/BrokerClient.
+- Trading Center real/paper engine start is single-flight guarded so repeated
+  start clicks or concurrent API calls cannot run the initial scan/start path
+  twice.
 - Do not claim the current in-process runtime is session-neutral. API restart is
   session-neutral only when external gateway mode is enabled and the restart
   proof gate passes for that runtime.
 - Do not claim logged-in session preservation is fully operational until a
   maintenance-window test logs into the Gateway, confirms `connected=true`, then
   restarts only the API and verifies the same Gateway session remains connected.
-- Do not move live order routing until Phase 5 idempotency, timeout
-  reconciliation, pending exposure, and sellable-quantity tests pass.
+- Do not use Gateway live order routing operationally until Phase 5 idempotency,
+  timeout reconciliation, pending exposure, sellable-quantity, and logged-in
+  real-session verification gates pass with an explicit rollback path.
+
+## Operator Split-Server Quick Runbook
+
+Use the split-server launch path when the goal is to edit or restart Trading
+Center logic without losing a long-lived Kiwoom login session.
+
+- Gateway/login app:
+  `C:\Users\local-user\OneDrive\Desktop\DEVELOP\Stock_Trading_Gateway_Login.bat`
+  opens `http://127.0.0.1:18765/session`.
+- Trading Center app:
+  `C:\Users\local-user\OneDrive\Desktop\DEVELOP\Stock_Trading_Trading_Server.bat`
+  opens `http://127.0.0.1:8000/autotrade` and points the API at
+  `KIWOM_SESSION_GATEWAY_URL=http://127.0.0.1:18765`.
+- Login/connect/account password/account snapshot ownership belongs to the
+  Gateway Session Console. Trading Center reads account, holdings, orders, and
+  status through the Gateway and must show blockers while the Gateway is
+  disconnected.
+- Reopening either BAT should reuse healthy existing processes. Reopening the
+  Trading Center must not force a Kiwoom relogin when the Gateway is already
+  healthy.
+- Before stopping or restarting the API, run
+  `scripts/session_guard.ps1 -Mode ApiRestart`. API restart is allowed only
+  when the guard verifies no real engine, live positions, live working orders,
+  or unverifiable live state blocks the restart.
+- Before touching the Gateway process, run
+  `scripts/session_guard.ps1 -Mode GatewayRestart`. Do not restart the Gateway
+  while logged in or while any real exposure/order/engine risk may exist.
+- Live order submission is disabled by default. Do not start the Gateway with
+  live order submit enabled unless the live-order migration gates, hard caps,
+  idempotency, and reconciliation checks are intentionally armed and verified.
+
+### Maintenance-Mode Checklist
+
+During Kiwoom maintenance, do not run broker-backed prepare, safe-start, real
+scan, live order, live cancel, or forced restart flows. It is still useful to
+verify:
+
+- both BAT files open app windows;
+- Gateway status is reachable but safely disconnected;
+- Trading Center reports `source=external_session_gateway`;
+- Trading Center shows account and engine blockers instead of readiness;
+- reopening the Trading Center BAT reuses the existing Gateway;
+- mock tests, UI rendering, docs, and disconnected-mode contracts pass.
 
 ## Goal
 
@@ -137,14 +199,18 @@ Keep gateway facts separate from strategy facts.
     preview output as current.
   - Hard blockers now include duplicate working order, pending exposure above
     orderable cash, missing/zero cash for buys, sellable quantity for sells,
-    stale/missing snapshot, and max order quantity/value. Live submit is still
-    disabled.
+    stale/missing snapshot, and max order quantity/value. Live submit capability
+    remains false unless the Gateway is explicitly started with live orders and
+    positive hard caps.
 - `POST /api/gateway/orders`
   - Requires `confirm_live=true`, account, gateway session id, and idempotency
     key. Returns accepted/rejected, request id, broker order number when known,
     status, blockers, and raw Kiwoom return metadata.
-  - Current in-process implementation intentionally returns
-    `GATEWAY_ORDER_SUBMIT_NOT_IMPLEMENTED` until Phase 5 safety gates pass.
+  - Default Gateway startup intentionally returns `NOT_IMPLEMENTED`. The armed
+    path requires `--enable-live-orders`, positive hard caps, `confirm_live`,
+    active Gateway session id, cached account preview, and idempotency key. This
+    path is fake-client verified but still requires operator-approved real
+    Kiwoom verification before production use.
 - `GET /api/strategy/health`
   - Strategy-only facts: engine state, candidate snapshot, buy window, CTX
     brake, context feed, readiness controls.
@@ -193,8 +259,8 @@ Keep gateway facts separate from strategy facts.
   `kiwoom_session_gateway.py` process. Initial scaffold is present; future work
   can harden login/connect/account-window actions.
 - Start with read-only capabilities: status, explicit login/connect,
-  account snapshot, holdings, open orders, order history, quote reads, and
-  Chejan/event drain.
+  account snapshot, holdings, open orders, order history, quote reads, daily
+  bar reads for scan/RS refresh, and Chejan/event drain.
 - Keep order submission in the current path during this phase.
 - Keep the in-process gateway status/account snapshot API contracts compatible
   while replacing their backing reads with the external gateway.
@@ -225,9 +291,10 @@ Keep gateway facts separate from strategy facts.
   `domains/execution/gateway_order_safety.py` and is wired into the external
   Gateway `order_preview` action. It blocks duplicate working orders, pending
   buy exposure above orderable cash, missing/zero orderable cash for buys,
-  sells above broker sellable quantity, and stale snapshots. Live submit
-  remains blocked. Preview uses only the cached Gateway snapshot and returns a
-  hard blocker when the cache is missing.
+  sells above broker sellable quantity, and stale snapshots. Preview uses only
+  the cached Gateway snapshot and returns a hard blocker when the cache is
+  missing. Live-submit capability remains false unless the Gateway is
+  intentionally armed with positive hard caps.
 - Add order preview endpoint with all hard blockers and idempotency validation.
 - Add tests for duplicate order prevention, pending exposure, sellable quantity,
   cash reservation, max order value/quantity, and stale gateway snapshots.
@@ -238,8 +305,12 @@ Keep gateway facts separate from strategy facts.
 
 - Implementation status: idempotency journal exists in
   `domains/execution/order_intent_journal.py` and fake-submit tests prove same
-  key replay does not call submit twice and timeout-after-submit enters
-  reconciliation-required. Real live order routing remains disabled by default.
+  key replay does not call submit twice, timeout-after-submit enters
+  reconciliation-required, active duplicate intents are blocked, prepared-key
+  request mismatches are rejected, hard caps are required, and synchronous
+  Kiwoom rejection is not reported as pending exposure. Real live order routing
+  remains disabled by default and unverified against a real logged-in Kiwoom
+  session.
 - Move `BrokerClient._submit_real_order()` and cancel flow to gateway submit and
   cancel methods.
 - Persist the order request journal before calling Kiwoom.
@@ -280,6 +351,19 @@ Recently added and verified:
 - pending buy cash and exposure
 - cached quantity greater than broker sellable quantity
 - hard max order quantity/value on buy and sell
+- positive hard caps required before live-submit capability is advertised or
+  accepted
+- same account/code/side active Gateway intent blocks duplicate live submit
+- same idempotency-key replay keeps submitted evidence for accepted and
+  reconciliation-required entries
+- prepared idempotency-key reuse with a different order is rejected as
+  `IDEMPOTENCY_KEY_CONFLICT`
+- queued mutating Gateway request timeout cancels unstarted broker submit
+- Gateway client order-submit timeout maps to reconciliation-required
+- timeout-after-submit buy/sell results remain pending exposure
+- synchronous Kiwoom `ret_code != 0` rejection remains rejected, not pending
+  exposure
+- concurrent autotrade start calls are rejected before scan/engine start
 - cached-vs-refresh account snapshot separation
 - external read-only real start blocks before legacy prepare/login fallback
 - external Gateway live cancel is hidden/blocked until implemented
@@ -287,6 +371,14 @@ Recently added and verified:
   be verified
 - web-app/API ensure scripts start or reuse the external Gateway before API and
   keep `KIWOM_SESSION_GATEWAY_URL` on the API child process
+- external Gateway exposes `daily_bars`/`get_daily` so split-process start scan
+  refresh can collect RS inputs without creating a second Kiwoom login session
+- Gateway request queue has a bounded limit and rejects queue-full live submit
+  requests before broker submission
+- Chejan/event drain failures surface as sync errors instead of silently
+  returning an empty event list
+- in-process scan wrapper verifies the external session once per scan so first
+  scan does not send one status request per symbol before each daily request
 
 ## Safe Scheduling
 

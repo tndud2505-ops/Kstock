@@ -47,20 +47,12 @@ function buildSidebarOps({
   const scanRefreshing = Boolean(state?.scan_refresh_in_progress);
   const scanStale = Boolean(state?.snapshot_refresh_due || state?.real_scan_fresh === false || !state?.snapshot_scanned_at);
   const startAvailable = state?.start_available === true;
-  const startReason =
-    state?.start_reason ||
-    state?.live_trading_reason ||
-    state?.control_reason ||
-    state?.unavailable_reason ||
-    account?.last_error ||
-    "";
-  const startReasonText = startReason ? localizeSystemReason(startReason) : "조건 확인 대기";
 
   const headline =
     backendState === "checking"
       ? "상태 확인 중"
       : backendState === "unreachable"
-        ? "백엔드 오프라인"
+        ? "서버 오프라인"
         : engineActive
           ? "엔진 실행 중"
           : startAvailable
@@ -98,12 +90,6 @@ function buildSidebarOps({
       detail: state?.pause_reason ? localizeSystemReason(state.pause_reason) : state?.engine_state || "--",
       tone: engineActive ? "positive" : "muted",
     },
-    {
-      label: "실거래",
-      value: startAvailable ? "시작 가능" : "차단",
-      detail: startReasonText,
-      tone: startAvailable ? "positive" : "danger",
-    },
   ];
 
   return { headline, lines };
@@ -138,9 +124,9 @@ export function SideNav() {
   });
 
   const showSelected = backendReachable && Boolean(selectedCode);
-  const selectedHint = backendState === "checking" ? "상태 확인 중" : backendReachable ? "선택 없음" : "백엔드 연결 필요";
+  const selectedHint = backendState === "checking" ? "상태 확인 중" : backendReachable ? "선택 없음" : "서버 연결 필요";
   const modeLabel = mode === "real" ? "실거래" : mode === "paper" ? "모의" : "조회";
-  const backendLabel = backendState === "reachable" ? "API 정상" : backendState === "checking" ? "API 확인 중" : "API 오프라인";
+  const backendLabel = backendState === "reachable" ? "서버 정상" : backendState === "checking" ? "서버 확인 중" : "서버 오프라인";
   const sessionLabel = kiwoomConnected ? "키움 연결됨" : backendReachable ? "로그인 대기" : "세션 대기";
   const sidebarOps = buildSidebarOps({
     account: accountStatus.data,
