@@ -49,6 +49,26 @@ class _ReconcilingBroker:
         )
 
 
+class _RejectedBuyBroker:
+    def __init__(self) -> None:
+        self.mode = "real"
+
+    def set_mode(self, mode: str) -> None:
+        self.mode = mode
+
+    def place_buy(self, *, code: str, qty: int, price: float) -> OrderResult:
+        return OrderResult(
+            ok=False,
+            order_id="reject-buy-1",
+            fill_price=0.0,
+            filled_qty=0,
+            reason="simulated broker rejection",
+            status="REJECTED",
+            submitted_price=price,
+            fill_pending=False,
+        )
+
+
 def _service(root: Path) -> ExecutionService:
     return ExecutionService(
         position_service=PositionService(PositionStore(root / "positions.json")),
@@ -112,6 +132,79 @@ class GatewayExecutionReconciliationTests(unittest.TestCase):
             self.assertEqual(orders[0]["action"], "BUY")
             self.assertTrue(orders[0]["fill_pending"])
             self.assertEqual(orders[0]["status"], "RECONCILIATION_REQUIRED")
+            self.assertIsNone(service.position_service.get_position("005930"))
+
+    def test_existing_position_blocks_overlapping_buy_signal_before_broker_submit(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            service = ExecutionService(
+                position_service=PositionService(PositionStore(root / "positions.json")),
+                risk_service=RiskService(),
+                broker_client=_RejectedBuyBroker(),
+                order_store=OrderStore(root / "orders.json"),
+                state_store=AutoTradeStateStore(root / "autotrade_state.json"),
+            )
+            service.start("real")
+            service.position_service.upsert_buy(
+                code="005930",
+                name="Samsung Electronics",
+                group_key="semiconductor",
+                qty=2,
+                price=71000.0,
+                stop_loss=69000.0,
+                target_1=75000.0,
+                target_2=79000.0,
+            )
+
+            result = service.evaluate_and_buy(
+                candidate=_candidate(),
+                available_cash=2_000_000.0,
+                account_equity=2_000_000.0,
+                current_price=71000.0,
+                current_group_count=0,
+                snapshot_age_minutes=10.0,
+                actionable_candidates_count=5,
+                top_candidate_score=72.0,
+                now=datetime(2026, 5, 18, 10, 0, tzinfo=KST),
+            )
+
+            orders = service.order_store.list_recent(10)
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["reason"], "Position already exists for this symbol.")
+            self.assertEqual(orders, [])
+
+    def test_buy_rejection_is_recorded_without_opening_position(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            service = ExecutionService(
+                position_service=PositionService(PositionStore(root / "positions.json")),
+                risk_service=RiskService(),
+                broker_client=_RejectedBuyBroker(),
+                order_store=OrderStore(root / "orders.json"),
+                state_store=AutoTradeStateStore(root / "autotrade_state.json"),
+            )
+            service.start("real")
+
+            result = service.evaluate_and_buy(
+                candidate=_candidate(),
+                available_cash=2_000_000.0,
+                account_equity=2_000_000.0,
+                current_price=71000.0,
+                current_group_count=0,
+                snapshot_age_minutes=10.0,
+                actionable_candidates_count=5,
+                top_candidate_score=72.0,
+                now=datetime(2026, 5, 18, 10, 0, tzinfo=KST),
+            )
+
+            orders = service.order_store.list_recent(10)
+            self.assertFalse(result["ok"])
+            self.assertFalse(result.get("fill_pending", False))
+            self.assertEqual(result["status"], "REJECTED")
+            self.assertEqual(len(orders), 1)
+            self.assertEqual(orders[0]["action"], "BUY")
+            self.assertEqual(orders[0]["status"], "REJECTED")
+            self.assertFalse(orders[0]["fill_pending"])
             self.assertIsNone(service.position_service.get_position("005930"))
 
     def test_sell_timeout_after_submit_keeps_position_and_records_pending_exposure(self) -> None:

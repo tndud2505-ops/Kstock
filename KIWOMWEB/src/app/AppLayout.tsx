@@ -10,7 +10,7 @@ export function AppLayout({ children }: PropsWithChildren) {
   const { backendReachable, backendState } = useAppStatusStore();
   const { clearSelectedStock } = useSelectedStockStore();
   const location = useLocation();
-  const hideTopStatus = location.pathname.startsWith("/autotrade");
+  const hideTopStatus = location.pathname.startsWith("/autotrade") || location.pathname.startsWith("/longterm");
 
   useEffect(() => {
     if (backendState === "unreachable") {
@@ -22,9 +22,11 @@ export function AppLayout({ children }: PropsWithChildren) {
     <div className="workbench-shell app-shell-console">
       <SideNav />
       <div className="workspace-shell workspace-shell-console">
-        <div className={`top-status-shell${hideTopStatus ? " is-hidden" : ""}`}>
-          <TopStatusBar />
-        </div>
+        {!hideTopStatus ? (
+          <div className="top-status-shell">
+            <TopStatusBar />
+          </div>
+        ) : null}
         <main className="workspace-content workspace-content-console">
           {backendState === "unreachable" ? (
             <div className="engine-gate">

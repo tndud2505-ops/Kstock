@@ -51,6 +51,8 @@ class PositionService:
                     "last_action": "BUY",
                     "updated_at": now,
                     "synced_at": now,
+                    "peak_qty": max(int(prev.get("peak_qty") or prev_qty or 0), new_qty),
+                    "opened_at": str(prev.get("opened_at") or now),
                 }
             )
             if atr is not None:
@@ -76,6 +78,8 @@ class PositionService:
                 "last_action": "BUY",
                 "updated_at": now,
                 "synced_at": now,
+                "opened_at": now,
+                "peak_qty": int(qty),
                 "atr": float(atr) if atr is not None else None,
                 "trade_setup": str(trade_setup or ""),
                 "highest_price": float(price),
@@ -173,6 +177,8 @@ class PositionService:
                 "last_action": str(prev.get("last_action") or "SYNC"),
                 "updated_at": now,
                 "synced_at": now,
+                "opened_at": str(prev.get("opened_at") or now),
+                "peak_qty": int(prev.get("peak_qty") or qty),
                 "current_price": float(current_price) if current_price is not None else prev.get("current_price"),
                 "unrealized_pct": float(unrealized_pct) if unrealized_pct is not None else prev.get("unrealized_pct"),
                 "unrealized_pnl": row.get("unrealized_pnl", prev.get("unrealized_pnl")),

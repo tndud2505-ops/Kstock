@@ -16,7 +16,14 @@ class MarketDataCollector:
     def __init__(self, client: Any):
         self.client = client
 
-    def collect_daily(self, code: str, end_yyyymmdd: str | None = None, *, meta: SymbolMeta | None = None) -> CollectedSymbolData:
+    def collect_daily(
+        self,
+        code: str,
+        end_yyyymmdd: str | None = None,
+        *,
+        meta: SymbolMeta | None = None,
+        force_refresh: bool = False,
+    ) -> CollectedSymbolData:
         end = end_yyyymmdd or datetime.now().strftime("%Y%m%d")
         resolved_meta = meta or self._build_meta(code)
         warnings: list[str] = []
@@ -30,7 +37,10 @@ class MarketDataCollector:
             append_jsonl_debug("collector", "ensure_login_failed", {"code": code, "error": str(exc)})
 
         try:
-            raw = self.client.get_daily(code, end_yyyymmdd=end)
+            try:
+                raw = self.client.get_daily(code, end_yyyymmdd=end, force_refresh=force_refresh)
+            except TypeError:
+                raw = self.client.get_daily(code, end_yyyymmdd=end)
         except Exception as exc:
             error = f"get_daily_failed:{exc}"
             append_jsonl_debug("collector", "get_daily_failed", {"code": code, "name": resolved_meta.name, "error": str(exc)})

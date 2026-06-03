@@ -24,15 +24,52 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         service = RiskService()
 
         regime = service.assess_market_regime(
-            actionable_candidates_count=7,
-            top_candidate_score=69.5,
+            actionable_candidates_count=5,
+            top_candidate_score=67.5,
             consecutive_stop_losses=0,
             daily_realized_pnl=0.0,
         )
 
         self.assertEqual(regime.name, "good")
-        self.assertGreaterEqual(regime.target_investment_ratio, 0.5)
-        self.assertGreaterEqual(regime.max_new_buys_per_cycle, 2)
+        self.assertGreaterEqual(regime.target_investment_ratio, 0.75)
+        self.assertGreaterEqual(regime.target_position_count, 9)
+        self.assertGreaterEqual(regime.max_new_buys_per_cycle, 4)
+
+    def test_defensive_regime_keeps_single_intraday_buy_slot(self) -> None:
+        service = RiskService()
+
+        regime = service.assess_market_regime(
+            actionable_candidates_count=1,
+            top_candidate_score=57.0,
+            consecutive_stop_losses=0,
+            daily_realized_pnl=0.0,
+        )
+
+        self.assertEqual(regime.name, "defensive")
+        self.assertLessEqual(regime.target_investment_ratio, 0.2)
+        self.assertLessEqual(regime.target_position_count, 3)
+        self.assertEqual(regime.max_new_buys_per_cycle, 1)
+
+    def test_neutral_regime_stays_more_conservative_than_good(self) -> None:
+        service = RiskService()
+
+        good = service.assess_market_regime(
+            actionable_candidates_count=6,
+            top_candidate_score=69.0,
+            consecutive_stop_losses=0,
+            daily_realized_pnl=0.0,
+        )
+        neutral = service.assess_market_regime(
+            actionable_candidates_count=3,
+            top_candidate_score=64.0,
+            consecutive_stop_losses=0,
+            daily_realized_pnl=0.0,
+        )
+
+        self.assertEqual(neutral.name, "neutral")
+        self.assertLess(neutral.target_investment_ratio, good.target_investment_ratio)
+        self.assertLess(neutral.target_position_count, good.target_position_count)
+        self.assertLess(neutral.max_new_buys_per_cycle, good.max_new_buys_per_cycle)
 
     def test_market_regime_turns_risk_off_after_stop_loss_streak(self) -> None:
         service = RiskService()
@@ -48,6 +85,93 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         self.assertFalse(regime.allow_new_buys)
         self.assertEqual(regime.max_new_buys_per_cycle, 0)
 
+    def test_duplicate_legacy_stop_loss_sync_counts_as_one_streak_event(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            order_store = OrderStore(root / "orders.json")
+            today = datetime.now(_KST).date().isoformat()
+            order_store.add(
+                {
+                    "action": "SELL",
+                    "code": "010770",
+                    "qty": 14,
+                    "price": 4350.0,
+                    "reason": "target_1",
+                    "status": "FILLED",
+                    "broker_mode": "real",
+                    "order_id": "WEB_SELL_010770",
+                    "ts": f"{today}T10:11:43+09:00",
+                }
+            )
+            for ts in (f"{today}T10:17:23+09:00", f"{today}T10:33:03+09:00"):
+                order_store.add(
+                    {
+                        "action": "SELL",
+                        "code": "015360",
+                        "qty": 9,
+                        "price": 16120.0,
+                        "reason": "stop_loss",
+                        "status": "FILLED",
+                        "broker_mode": "real",
+                        "order_id": "WEB_SELL_015360",
+                        "sync_source": "legacy_mark_filled",
+                        "ts": ts,
+                    }
+                )
+            execution = ExecutionService(
+                position_service=PositionService(PositionStore(root / "positions.json")),
+                risk_service=RiskService(),
+                order_store=order_store,
+                state_store=AutoTradeStateStore(root / "autotrade_state.json"),
+            )
+
+            count = execution._consecutive_stop_loss_count()
+
+        self.assertEqual(count, 1)
+
+    def test_consecutive_stop_loss_streak_ignores_previous_day_sell(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            order_store = OrderStore(root / "orders.json")
+            today = datetime.now(_KST).date()
+            yesterday = today - timedelta(days=1)
+            order_store.add(
+                {
+                    "action": "SELL",
+                    "code": "015360",
+                    "qty": 9,
+                    "price": 15990.0,
+                    "reason": "stop_loss",
+                    "status": "FILLED",
+                    "broker_mode": "real",
+                    "order_id": "WEB_SELL_015360",
+                    "ts": f"{yesterday.isoformat()}T10:15:19+09:00",
+                }
+            )
+            order_store.add(
+                {
+                    "action": "SELL",
+                    "code": "007070",
+                    "qty": 27,
+                    "price": 26350.0,
+                    "reason": "stop_loss",
+                    "status": "FILLED",
+                    "broker_mode": "real",
+                    "order_id": "WEB_SELL_007070",
+                    "ts": f"{today.isoformat()}T13:00:24+09:00",
+                }
+            )
+            execution = ExecutionService(
+                position_service=PositionService(PositionStore(root / "positions.json")),
+                risk_service=RiskService(),
+                order_store=order_store,
+                state_store=AutoTradeStateStore(root / "autotrade_state.json"),
+            )
+
+            count = execution._consecutive_stop_loss_count()
+
+        self.assertEqual(count, 1)
+
     def test_capital_profile_scales_limits_for_30m_seed(self) -> None:
         service = RiskService()
 
@@ -60,8 +184,9 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         self.assertEqual(profile.name, "seed_30m")
         self.assertGreaterEqual(profile.daily_loss_limit, 450_000.0)
         self.assertGreaterEqual(profile.max_group_positions, 3)
-        self.assertGreaterEqual(profile.max_open_positions, 12)
-        self.assertGreaterEqual(profile.max_daily_new_positions, 8)
+        self.assertGreaterEqual(profile.max_open_positions, 14)
+        self.assertGreaterEqual(profile.max_daily_new_positions, 10)
+        self.assertGreaterEqual(profile.position_pct_cap, 0.16)
         self.assertLessEqual(profile.per_trade_risk_pct, 0.005)
 
     def test_capital_profile_scales_limits_for_50m_seed(self) -> None:
@@ -76,9 +201,25 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         self.assertEqual(profile.name, "seed_50m")
         self.assertGreaterEqual(profile.daily_loss_limit, 600_000.0)
         self.assertGreaterEqual(profile.max_group_positions, 3)
-        self.assertGreaterEqual(profile.max_open_positions, 14)
+        self.assertGreaterEqual(profile.max_open_positions, 16)
+        self.assertGreaterEqual(profile.max_daily_new_positions, 10)
+        self.assertGreaterEqual(profile.position_pct_cap, 0.14)
+        self.assertLessEqual(profile.per_trade_risk_pct, 0.0045)
+
+    def test_small_seed_profile_relaxes_for_active_intraday_rotation(self) -> None:
+        service = RiskService()
+
+        profile = service.build_capital_profile(
+            account_equity=8_800_000.0,
+            available_cash=8_200_000.0,
+            current_price=50_000.0,
+        )
+
+        self.assertEqual(profile.name, "small_seed_10m")
+        self.assertGreaterEqual(profile.max_open_positions, 12)
         self.assertGreaterEqual(profile.max_daily_new_positions, 8)
-        self.assertLessEqual(profile.per_trade_risk_pct, 0.004)
+        self.assertGreaterEqual(profile.position_pct_cap, 0.12)
+        self.assertLessEqual(profile.cash_reserve_pct, 0.04)
 
     def test_30m_profile_does_not_risk_off_before_one_normal_stop(self) -> None:
         service = RiskService()
@@ -140,6 +281,34 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         self.assertGreater(plan["allocation_budget"], 180_000.0)
         self.assertEqual(plan["capped_by"], "cash")
 
+    def test_order_plan_target_floor_cannot_exceed_single_position_cap(self) -> None:
+        plan = build_order_plan(
+            available_cash=8_884_407.0,
+            account_equity=8_884_407.0,
+            suggested_position_pct=12.0,
+            current_price=5_000.0,
+            stop_loss=4_960.0,
+            atr_pct=1.5,
+            risk_reward_1=2.0,
+            same_group_penalty=False,
+            max_account_risk_pct=0.004,
+            cash_reserve_pct=0.05,
+            min_stop_width_pct=0.8,
+            strategy_multiplier=1.0,
+            volume_heat_penalty=1.0,
+            drawdown_penalty=1.0,
+            position_pct_multiplier=0.95,
+            allocation_cap=0.10,
+            current_investment_ratio=0.0,
+            target_investment_ratio=0.60,
+            target_position_count=6,
+            current_open_positions=5,
+        )
+
+        spendable_cash = 8_884_407.0 * 0.95
+        self.assertLessEqual(plan["allocation_budget"], spendable_cash * 0.10)
+        self.assertGreater(plan["target_floor_budget"], plan["allocation_budget"])
+
     def test_evaluate_and_buy_blocks_new_entry_after_daily_trade_limit(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -148,7 +317,7 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
             state_store = AutoTradeStateStore(root / "autotrade_state.json")
             risk_service = RiskService()
 
-            for index in range(15):
+            for index in range(20):
                 order_store.add(
                     {
                         "action": "BUY" if index % 2 == 0 else "SELL",

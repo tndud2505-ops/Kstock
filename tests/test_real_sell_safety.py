@@ -66,6 +66,70 @@ class _SubmittedSellBroker:
         )
 
 
+class _FilledSellBroker:
+    mode = "paper"
+
+    def set_mode(self, mode: str) -> None:
+        self.mode = mode
+
+    def place_sell(self, *, code: str, qty: int, price: float) -> OrderResult:
+        return OrderResult(
+            ok=True,
+            order_id=f"SELL-{code}",
+            fill_price=price,
+            filled_qty=qty,
+            reason="paper_fill",
+            status="FILLED",
+            submitted_price=price,
+            fill_pending=False,
+        )
+
+
+class _RejectedSellBroker:
+    mode = "real"
+
+    def set_mode(self, mode: str) -> None:
+        self.mode = mode
+
+    def place_sell(self, *, code: str, qty: int, price: float) -> OrderResult:
+        return OrderResult(
+            ok=False,
+            order_id="reject-sell-1",
+            fill_price=0.0,
+            filled_qty=0,
+            reason="simulated broker rejection",
+            status="REJECTED",
+            submitted_price=price,
+            fill_pending=False,
+        )
+
+
+class _ActiveIntentBlockedSellBroker:
+    mode = "real"
+
+    def set_mode(self, mode: str) -> None:
+        self.mode = mode
+
+    def place_sell(self, *, code: str, qty: int, price: float) -> OrderResult:
+        return OrderResult(
+            ok=False,
+            order_id="blocked-sell-1",
+            fill_price=0.0,
+            filled_qty=0,
+            reason="active gateway order intent already exists",
+            status="LIVE_SUBMIT_BLOCKED",
+            submitted_price=price,
+            fill_pending=False,
+            metadata={
+                "status": "LIVE_SUBMIT_BLOCKED",
+                "blockers": ["active gateway order intent already exists"],
+                "active_idempotency_key": "sell-intent-1",
+                "active_status": "ACCEPTED",
+                "request_id": "request-1",
+            },
+        )
+
+
 class RealSellSafetyTests(unittest.TestCase):
     def test_stale_scan_blocks_real_buys_but_not_real_sells(self) -> None:
         old_scan = (datetime.now(_KST) - timedelta(hours=8)).isoformat(timespec="seconds")
@@ -198,6 +262,171 @@ class RealSellSafetyTests(unittest.TestCase):
 
         self.assertEqual(actions[0]["action"], "SELL_SKIPPED")
         self.assertEqual(actions[0]["reason"], "current_price_unavailable")
+
+    def test_target_two_gap_exit_takes_precedence_over_target_one_partial(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            order_store = OrderStore(root / "orders.json")
+            position_service = PositionService(PositionStore(root / "positions.json"))
+            position_service.upsert_buy(
+                code="008060",
+                name="Daeduck",
+                group_key="semiconductor",
+                qty=39,
+                price=18_550.0,
+                stop_loss=18_238.87,
+                target_1=20_230.69,
+                target_2=21_027.42,
+            )
+            service = ExecutionService(
+                position_service=position_service,
+                risk_service=RiskService(),
+                broker_client=_FilledSellBroker(),
+                order_store=order_store,
+                state_store=AutoTradeStateStore(root / "autotrade_state.json"),
+            )
+            service.start("paper")
+
+            actions = service.monitor_and_sell(
+                current_price_by_code={"008060": 21_500.0},
+                price_source_by_code={"008060": "live"},
+                require_live_prices=False,
+            )
+            rows = order_store.list_recent(10)
+
+        self.assertEqual(actions[0]["action"], "SELL_ALL")
+        self.assertEqual(actions[0]["reason"], "target_2")
+        self.assertEqual(actions[0]["qty"], 39)
+        self.assertIsNone(position_service.get_position("008060"))
+        self.assertEqual(rows[0]["reason"], "target_2")
+
+    def test_rejected_sell_is_recorded_and_position_stays_open(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            order_store = OrderStore(root / "orders.json")
+            position_service = PositionService(PositionStore(root / "positions.json"))
+            position_service.upsert_buy(
+                code="008060",
+                name="Daeduck",
+                group_key="semiconductor",
+                qty=39,
+                price=18_550.0,
+                stop_loss=18_238.87,
+                target_1=20_230.69,
+                target_2=21_027.42,
+            )
+            service = ExecutionService(
+                position_service=position_service,
+                risk_service=RiskService(),
+                broker_client=_RejectedSellBroker(),
+                order_store=order_store,
+                state_store=AutoTradeStateStore(root / "autotrade_state.json"),
+            )
+            service.start("real")
+
+            actions = service.monitor_and_sell(
+                current_price_by_code={"008060": 18_000.0},
+                price_source_by_code={"008060": "live"},
+                require_live_prices=True,
+            )
+            rows = order_store.list_recent(10)
+            remaining_position = position_service.get_position("008060")
+
+        self.assertEqual(actions[0]["action"], "SELL_REJECTED")
+        self.assertEqual(actions[0]["reason"], "stop_loss")
+        self.assertIsNotNone(remaining_position)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["action"], "SELL")
+        self.assertEqual(rows[0]["status"], "REJECTED")
+        self.assertFalse(rows[0]["fill_pending"])
+
+    def test_pending_sell_order_suppresses_duplicate_sell_signal(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            order_store = OrderStore(root / "orders.json")
+            position_service = PositionService(PositionStore(root / "positions.json"))
+            position_service.upsert_buy(
+                code="008060",
+                name="Daeduck",
+                group_key="semiconductor",
+                qty=39,
+                price=18_550.0,
+                stop_loss=18_238.87,
+                target_1=20_230.69,
+                target_2=21_027.42,
+            )
+            order_store.add(
+                {
+                    "action": "SELL",
+                    "code": "008060",
+                    "qty": 39,
+                    "price": 18_000.0,
+                    "status": "SUBMITTED",
+                    "fill_pending": True,
+                    "broker_mode": "real",
+                    "reason": "stop_loss",
+                }
+            )
+            service = ExecutionService(
+                position_service=position_service,
+                risk_service=RiskService(),
+                broker_client=_FilledSellBroker(),
+                order_store=order_store,
+                state_store=AutoTradeStateStore(root / "autotrade_state.json"),
+            )
+            service.start("real")
+
+            actions = service.monitor_and_sell(
+                current_price_by_code={"008060": 18_000.0},
+                price_source_by_code={"008060": "live"},
+                require_live_prices=True,
+            )
+            rows = order_store.list_recent(10)
+
+        self.assertEqual(actions, [])
+        self.assertEqual(len(rows), 1)
+
+    def test_active_gateway_sell_intent_block_is_visible_and_suppresses_immediate_retry(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            order_store = OrderStore(root / "orders.json")
+            position_service = PositionService(PositionStore(root / "positions.json"))
+            position_service.upsert_buy(
+                code="008060",
+                name="Daeduck",
+                group_key="semiconductor",
+                qty=39,
+                price=18_550.0,
+                stop_loss=18_238.87,
+                target_1=20_230.69,
+                target_2=21_027.42,
+            )
+            service = ExecutionService(
+                position_service=position_service,
+                risk_service=RiskService(),
+                broker_client=_ActiveIntentBlockedSellBroker(),
+                order_store=order_store,
+                state_store=AutoTradeStateStore(root / "autotrade_state.json"),
+            )
+            service.start("real")
+
+            first = service.monitor_and_sell(
+                current_price_by_code={"008060": 18_000.0},
+                price_source_by_code={"008060": "live"},
+                require_live_prices=True,
+            )
+            second = service.monitor_and_sell(
+                current_price_by_code={"008060": 17_950.0},
+                price_source_by_code={"008060": "live"},
+                require_live_prices=True,
+            )
+            rows = order_store.list_recent(10)
+
+        self.assertEqual(first[0]["action"], "SELL_BLOCKED_ACTIVE_INTENT")
+        self.assertEqual(first[0]["active_gateway_intent"]["active_status"], "ACCEPTED")
+        self.assertEqual(second[0]["action"], "SELL_SKIPPED")
+        self.assertEqual(second[0]["reason"], "active_gateway_intent_pending")
+        self.assertEqual(len(rows), 1)
     def test_live_sell_fill_reconciles_realized_pnl_from_cost_basis(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

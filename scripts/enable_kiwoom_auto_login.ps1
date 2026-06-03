@@ -6,7 +6,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$projectRoot = "C:\DeVelop\KIWOM"
+$projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
 $tmpDir = Join-Path $projectRoot "tmp"
 $pausePath = Join-Path $tmpDir "auto_prepare.paused"
 $breakerPath = Join-Path $tmpDir "auto_prepare_breaker.json"
@@ -24,6 +24,16 @@ if (Test-Path -LiteralPath $sessionGuardScript) {
 function Write-Log($message) {
     $line = "[{0}] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $message
     Add-Content -LiteralPath $logPath -Value $line
+}
+
+function Try-SetUserEnv([string]$Name, [string]$Value) {
+    try {
+        [Environment]::SetEnvironmentVariable($Name, $Value, "User")
+        return $true
+    } catch {
+        Write-Log ("user env persist skipped name={0} error={1}" -f $Name, $_.Exception.Message)
+        return $false
+    }
 }
 
 function Test-EnvPresent([string]$Name) {
@@ -44,11 +54,11 @@ $credentialStatus = [ordered]@{
 
 if ($credentialStatus.login_id -and $credentialStatus.login_password) {
     $env:KIWOM_ENABLE_OPENAPI_LOGIN_AUTOMATION = "1"
-    [Environment]::SetEnvironmentVariable("KIWOM_ENABLE_OPENAPI_LOGIN_AUTOMATION", "1", "User")
+    Try-SetUserEnv "KIWOM_ENABLE_OPENAPI_LOGIN_AUTOMATION" "1" | Out-Null
 }
 if ($credentialStatus.account_password) {
     $env:KIWOM_ENABLE_ACCOUNT_WINDOW_AUTOMATION = "1"
-    [Environment]::SetEnvironmentVariable("KIWOM_ENABLE_ACCOUNT_WINDOW_AUTOMATION", "1", "User")
+    Try-SetUserEnv "KIWOM_ENABLE_ACCOUNT_WINDOW_AUTOMATION" "1" | Out-Null
 }
 
 $removed = @()

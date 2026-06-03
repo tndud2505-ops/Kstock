@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 
-$projectRoot = "C:\DeVelop\KIWOM"
+$projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
 $logPath = Join-Path $projectRoot ("tmp\start_kiwoom_auto_prepare_session_{0}.log" -f (Get-Date -Format "yyyy-MM-dd"))
 New-Item -ItemType Directory -Force -Path (Split-Path $logPath) | Out-Null
 
@@ -18,8 +18,9 @@ $pausePath = Join-Path $projectRoot "tmp\auto_prepare.paused"
 $script:ApiRestartedForBootstrap = $false
 
 function Get-AutoPrepareLoopProcesses() {
+    $loopScript = Join-Path $projectRoot "scripts\run_kiwoom_auto_prepare_forever.ps1"
     return @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
-        $_.Name -eq "powershell.exe" -and $_.CommandLine -like "*-File*C:\DeVelop\KIWOM\scripts\run_kiwoom_auto_prepare_forever.ps1*"
+        $_.Name -eq "powershell.exe" -and $_.CommandLine -like ("*-File*{0}*" -f $loopScript)
     })
 }
 

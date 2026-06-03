@@ -85,6 +85,52 @@ class GatewayOrderResultMappingTests(unittest.TestCase):
         self.assertEqual(result.status, "REJECTED")
         self.assertEqual(result.order_id, "request-3")
 
+    def test_gateway_terminal_cancel_replay_is_not_fill_pending(self) -> None:
+        broker = BrokerClient(
+            mode="real",
+            client=_GatewayOrderResultClient(
+                {
+                    "accepted": False,
+                    "submitted": False,
+                    "status": "FILLED",
+                    "reason": "original order already filled before cancel completed",
+                    "request_id": "request-4",
+                }
+            ),
+            account_context_provider=_ready_context,
+        )
+
+        result = broker.cancel_order(code="005930", qty=1, side="SELL", order_no="12345")
+
+        self.assertFalse(result.ok)
+        self.assertFalse(result.fill_pending)
+        self.assertEqual(result.status, "FILLED")
+        self.assertEqual(result.order_id, "request-4")
+        self.assertIn("original order already filled", result.reason)
+
+    def test_gateway_canceled_terminal_cancel_replay_ignores_stale_submitted_flag(self) -> None:
+        broker = BrokerClient(
+            mode="real",
+            client=_GatewayOrderResultClient(
+                {
+                    "accepted": False,
+                    "submitted": True,
+                    "status": "CANCELED",
+                    "reason": "original order already cancelled before duplicate cancel completed",
+                    "request_id": "request-5",
+                }
+            ),
+            account_context_provider=_ready_context,
+        )
+
+        result = broker.cancel_order(code="005930", qty=1, side="SELL", order_no="12345")
+
+        self.assertFalse(result.ok)
+        self.assertFalse(result.fill_pending)
+        self.assertEqual(result.status, "CANCELED")
+        self.assertEqual(result.order_id, "request-5")
+        self.assertIn("original order already cancelled", result.reason)
+
 
 if __name__ == "__main__":
     unittest.main()

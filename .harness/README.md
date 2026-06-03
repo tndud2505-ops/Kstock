@@ -1,0 +1,120 @@
+# Thin Improvement Harness
+
+This folder supports development work without becoming a second project
+knowledge system.
+
+## Core Rule
+
+- Source of truth remains code, tests, and the existing project docs.
+- Use `.harness/` for repeatable validation, review notes, and unpromoted
+  workflow or routing candidates.
+- Do not duplicate durable memory, strategy rationale, or decision history
+  here.
+
+## Primary Folders
+
+- `validators/`: repeatable checks and checklists
+- `results/`: saved validation outputs worth keeping
+- `reviews/`: concise review notes for important changes
+- `skill-candidates/`: repeated workflow ideas that may become project skills
+- `routing/routing-candidates/`: repeated routing ideas that may become formal
+  rules later
+
+## Optional Folders
+
+- `events/`: append-only traces for incidents, live-session safety work, or
+  other high-risk tasks that need explicit chronology
+- `memory/`: pointer-only support when the project already has an established
+  memory layout
+
+## Promotion Boundary
+
+Use candidate records to propose promotion into the correct durable layer:
+
+- `.agents/skills/` for project-local repeatable skills
+- global skills when the rule should travel across repositories
+- `AGENTS.md` or operating rules when the rule is project governance
+- strategy memory when the rule is a durable strategy or operator contract
+
+Do not auto-promote directly into any durable layer without explicit approval.
+
+## Operational Commands
+
+- Recommend whether to save a thin-harness artifact:
+  `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\recommend_harness_capture.ps1 -ChangedFiles 3 -Format json`
+- Capture a completed review into harness + memory, and opt into daily history
+  only when the change is durable enough:
+  `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\capture_post_review_artifacts.ps1 -Slug example-review -Title "Example review" -Date 2026-05-28 -ChangedFiles 4 -Validation "build passed||browser console clean" -ChangeSummary "operator copy clarified" -RemainingRisk "fresh-state visual pass still pending" -FollowUp "After the next fresh scan, confirm fresh candidate rows still render cleanly." -SaveReview -SaveResult -UpdateDailyHistory -Format json`
+- Validate the harness:
+  `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\validate_thin_harness.ps1`
+- Create a result draft:
+  `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\new_harness_artifact.ps1 -Kind result -Slug example-task`
+- Create a review draft:
+  `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\new_harness_artifact.ps1 -Kind review -Slug example-task`
+- Create a skill candidate draft:
+  `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\new_harness_artifact.ps1 -Kind skill-candidate -Slug example-candidate`
+- Create a routing candidate draft:
+  `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\new_harness_artifact.ps1 -Kind routing-candidate -Slug example-route`
+
+## Practical Thresholds
+
+### Capture Decision Flow
+
+- `auto_create`: the artifact is clearly worth keeping; create it now
+- `ask_user`: the artifact might help, but ask once before adding paperwork
+- `skip`: do not create a thin-harness artifact for this work
+
+Use `scripts\recommend_harness_capture.ps1` to drive that decision. The
+intended workflow is:
+
+- high-value work creates its own draft
+- medium-value work asks the user briefly
+- low-value work leaves no thin-harness record
+
+When a meaningful review is already complete, use
+`scripts\capture_post_review_artifacts.ps1` to store the review/result only
+when the recommender says `auto_create` or when you pass `-SaveReview` /
+`-SaveResult`. It pushes real follow-up risk into
+`docs\strategy_memory\agent_state.json` when `-FollowUp` is supplied. Pass
+`-UpdateDailyHistory` only for meaningful durable project history.
+
+When the same structural feedback repeats, pass promotion fields to
+`scripts\capture_post_review_artifacts.ps1` so the harness can:
+
+- count repeated occurrences in `.harness\memory\promotion-ledger.json`
+- classify the intended promotion layer
+- auto-create a skill candidate draft once the repetition threshold is met
+- use `2` as the default threshold for `global-skill` and `agents-rule`
+- use `3` as the default threshold for `project-local-skill` and `strategy-memory`
+- allow explicit override with `-PromotionThreshold` when a case truly needs it
+
+### Save A Result When
+
+- the failure reason matters
+- the artifact can help prevent regression
+- the output is useful for later reproduction
+- the output is useful for benchmark or before-after comparison
+
+Do not save every routine success result.
+
+### Promote A Skill Candidate When
+
+- the same problem or workflow repeated enough to clear its target threshold
+- the pattern is general enough to reuse
+- it is not tightly bound to one file, one machine, or one person's situation
+- real validation showed that the workflow helped
+
+When these conditions appear satisfied, automatically propose promotion in the
+current review or final response. Still require explicit approval before
+changing the actual target layer.
+
+### Promote A Routing Candidate When
+
+- the same wording or failure type repeated
+- using a specific skill materially improved resolution
+- the trigger is narrow enough to avoid noisy over-routing
+
+When these conditions appear satisfied, automatically propose promotion in the
+current review or final response. Still require explicit approval before
+turning the candidate into an approved routing rule or always-on project
+behavior.

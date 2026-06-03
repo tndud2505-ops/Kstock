@@ -40,6 +40,9 @@ class _DummyPositionService:
     def list_positions(self) -> list[dict]:
         return []
 
+    def get_position(self, _code: str) -> dict | None:
+        return None
+
 
 class _DummyOrderStore:
     def list_pending(self, _limit: int) -> list[dict]:
@@ -51,10 +54,36 @@ class _DummyOrderStore:
 
 class _DummyExecutionConfig:
     max_new_buys_per_cycle = 2
+    max_buys_per_symbol_per_day = 1
 
 
 class _DummyExecutionService:
     config = _DummyExecutionConfig()
+
+    def _buy_count_today_total(self) -> int:
+        return 0
+
+    def _buy_count_today(self, *, code: str) -> int:
+        return 0
+
+    def _consecutive_stop_loss_count(self) -> int:
+        return 0
+
+    def _has_pending_order(self, *, code: str, action: str) -> bool:
+        return False
+
+    def _is_preclose_window(self, now) -> bool:
+        return False
+
+
+class _ConnectedClient:
+    def is_connected(self) -> bool:
+        return True
+
+
+class _BlockingRiskService:
+    def build_buy_preflight(self, **_kwargs) -> dict:
+        return {"ok": False, "blockers": ["New buys stop after 15:20 KST."]}
 
 
 class AutoTradeContextContractTests(unittest.TestCase):
@@ -123,6 +152,34 @@ class AutoTradeContextContractTests(unittest.TestCase):
         self.assertEqual(watch_level, "WATCH_EXIT")
         self.assertIn("weakness", watch_reason.lower())
 
+    def test_mid_context_weakening_can_promote_runtime_now(self) -> None:
+        service = object.__new__(WebShellService)
+        payload = {
+            "execution_status": "wait",
+            "trade_setup": "breakout",
+            "effective_current_price": 100.0,
+            "entry_min": 99.0,
+            "entry_max": 101.0,
+            "context_weakening_score": 55.0,
+            "market_risk_off_score": 51.0,
+        }
+
+        runtime_status = WebShellService._runtime_execution_status(service, payload)
+        watch_level, watch_reason = WebShellService._watch_level_for_candidate(
+            service,
+            {
+                **payload,
+                "runtime_execution_status": runtime_status,
+                "preflight_ready": True,
+                "block_reason": None,
+                "preflight_blockers": [],
+            },
+        )
+
+        self.assertEqual(runtime_status, "now")
+        self.assertEqual(watch_level, "FAST")
+        self.assertIn("Entry conditions", watch_reason)
+
     def test_disabled_context_brake_does_not_force_runtime_wait(self) -> None:
         service = object.__new__(WebShellService)
         payload = {
@@ -150,6 +207,40 @@ class AutoTradeContextContractTests(unittest.TestCase):
         self.assertEqual(runtime_status, "now")
         self.assertEqual(watch_level, "FAST")
         self.assertIn("Entry conditions", watch_reason)
+
+    def test_watch_reason_does_not_use_preopen_message_during_live_buy_window(self) -> None:
+        service = object.__new__(WebShellService)
+
+        watch_level, watch_reason = WebShellService._watch_level_for_candidate(
+            service,
+            {
+                "runtime_execution_status": "wait",
+                "preflight_ready": True,
+                "buy_window_open": True,
+                "block_reason": None,
+                "preflight_blockers": [],
+            },
+        )
+
+        self.assertEqual(watch_level, "MEDIUM")
+        self.assertNotIn("live entry window yet", watch_reason.lower())
+
+    def test_watch_reason_prioritizes_blockers_over_stale_preflight_ready_flag(self) -> None:
+        service = object.__new__(WebShellService)
+
+        watch_level, watch_reason = WebShellService._watch_level_for_candidate(
+            service,
+            {
+                "runtime_execution_status": "now",
+                "preflight_ready": True,
+                "effective_current_price": 100.0,
+                "block_reason": None,
+                "preflight_blockers": ["Live quote is required for real trading."],
+            },
+        )
+
+        self.assertEqual(watch_level, "SLOW")
+        self.assertEqual(watch_reason, "Live quote is required for real trading.")
 
     def test_context_brake_disable_requires_confirmation_and_stopped_engine(self) -> None:
         service = object.__new__(WebShellService)
@@ -192,8 +283,10 @@ class AutoTradeContextContractTests(unittest.TestCase):
         original_get_snapshot_meta = _WEB_SHELL_SERVICE_MODULE.get_snapshot_meta
         original_get_top_recommendations = _WEB_SHELL_SERVICE_MODULE.get_top_recommendations
         try:
-            _WEB_SHELL_SERVICE_MODULE.get_snapshot_meta = lambda: {"scanned_at": scanned_at}
-            _WEB_SHELL_SERVICE_MODULE.get_top_recommendations = lambda n, signal_filter: []
+            _WEB_SHELL_SERVICE_MODULE.get_snapshot_meta = lambda path=_WEB_SHELL_SERVICE_MODULE.DEFAULT_SNAPSHOT_PATH: {"scanned_at": scanned_at}
+            _WEB_SHELL_SERVICE_MODULE.get_top_recommendations = (
+                lambda n, signal_filter, path=_WEB_SHELL_SERVICE_MODULE.DEFAULT_SNAPSHOT_PATH: []
+            )
 
             rebuilt = WebShellService._load_candidate_snapshot(service, limit=10, force=False)
         finally:
@@ -268,6 +361,166 @@ class AutoTradeContextContractTests(unittest.TestCase):
         self.assertEqual(summary["actionable_count"], 1)
         self.assertEqual(summary["position_count"], 2)
         self.assertEqual(summary["pending_orders_count"], 2)
+
+    def test_autotrade_summary_exposes_preclose_ready_counts(self) -> None:
+        service = object.__new__(WebShellService)
+        service.get_autotrade_state = lambda: {
+            "mode": "real",
+            "candidate_count": 4,
+            "pending_orders_count": 0,
+        }
+        service.list_autotrade_candidates = lambda limit, allow_live_prices: [
+            {
+                "code": "111111",
+                "runtime_execution_status": "now",
+                "preflight_ready": True,
+                "trade_setup": "pullback",
+                "preclose_entry_ready": True,
+            },
+            {
+                "code": "222222",
+                "runtime_execution_status": "wait",
+                "preflight_ready": True,
+                "trade_setup": "pullback",
+                "preclose_entry_ready": True,
+            },
+            {
+                "code": "333333",
+                "runtime_execution_status": "now",
+                "preflight_ready": True,
+                "trade_setup": "breakout",
+                "preclose_entry_ready": False,
+            },
+            {
+                "code": "444444",
+                "runtime_execution_status": "wait",
+                "preflight_ready": False,
+                "trade_setup": "pullback",
+                "preclose_entry_ready": False,
+            },
+        ]
+        service.list_positions = lambda refresh_live=False: []
+        service.list_orders = lambda limit=10: []
+
+        summary = WebShellService.get_autotrade_summary(service, limit=10)
+
+        self.assertEqual(summary["preclose_ready_count"], 2)
+        self.assertEqual(summary["preclose_ready_pullback_count"], 2)
+        self.assertEqual(summary["preclose_ready_actionable_count"], 1)
+
+    def test_runtime_now_candidate_with_preflight_blocker_is_not_marked_actionable(self) -> None:
+        service = object.__new__(WebShellService)
+        service.risk_service = _BlockingRiskService()
+        service.order_store = _DummyOrderStore()
+        service.position_service = _DummyPositionService()
+        service.execution_service = _DummyExecutionService()
+
+        decorated = WebShellService._decorate_candidate_for_runtime(
+            service,
+            {
+                "code": "111111",
+                "name": "Priority Watch",
+                "group_key": "semiconductor",
+                "trade_setup": "pullback",
+                "execution_status": "wait",
+                "entry_min": 99.0,
+                "entry_max": 101.0,
+                "stop_loss": 95.0,
+                "target_1": 110.0,
+                "target_2": 116.0,
+                "risk_reward_1": 1.8,
+                "suggested_position_pct": 10.0,
+            },
+            mode="paper",
+            available_cash=2_000_000.0,
+            account_equity=2_000_000.0,
+            price_map={"111111": 100.0},
+            source_by_code={"111111": "snapshot"},
+            buy_window_open=True,
+            buy_gate_reason=None,
+            snapshot_built_at=_WEB_SHELL_SERVICE_MODULE._now_iso(),
+            snapshot_scanned_at=_WEB_SHELL_SERVICE_MODULE._now_iso(),
+            context_watch_set={"categories": {}},
+            context_feed={"status": "OFF", "reason": ""},
+            live_group_context={},
+            context_brake_enabled=True,
+        )
+
+        self.assertEqual(decorated["runtime_execution_status"], "now")
+        self.assertFalse(decorated["preflight_ready"])
+        self.assertFalse(decorated.get("actionable", True))
+        self.assertEqual(decorated["candidate_tier"], "priority")
+
+    def test_list_candidates_rebuilds_live_watch_set_from_current_snapshot(self) -> None:
+        service = object.__new__(WebShellService)
+        service.state_store = _MemoryStateStore(
+            {
+                "mode": "real",
+                "live_watch_set": {
+                    "codes": ["111111"],
+                    "count": 1,
+                    "categories": {"111111": "candidate"},
+                },
+            }
+        )
+        service.client = _ConnectedClient()
+        service.position_service = _DummyPositionService()
+        service.order_store = _DummyOrderStore()
+        service.execution_service = _DummyExecutionService()
+        service.risk_service = RiskService()
+        service._context_live_price_history = {}
+        service._last_account_overview = None
+        service._load_candidate_snapshot = lambda **kwargs: {
+            "built_at": "2026-05-28T09:20:00+09:00",
+            "scanned_at": "2026-05-28T09:19:30+09:00",
+            "candidates": [
+                {
+                    "code": "222222",
+                    "name": "Fresh Leader",
+                    "group_key": "semiconductor",
+                    "total_score": 91.0,
+                    "rs_score": 89.0,
+                    "quality_score": 84.0,
+                    "trade_setup": "pullback",
+                    "execution_status": "wait",
+                    "entry_min": 99.0,
+                    "entry_max": 101.0,
+                    "current_price": 100.0,
+                    "trade_plan": {
+                        "trade_setup": "pullback",
+                        "execution_status": "wait",
+                        "entry_min": 99.0,
+                        "entry_max": 101.0,
+                    },
+                }
+            ],
+        }
+        service.get_account_auth_status = lambda: {"auth_status": "ready"}
+        service._available_cash_from_account = lambda _payload: 1_000_000.0
+        service._buy_window_status = lambda: (True, None)
+        service._context_brake_enabled_from_state = lambda state: True
+
+        captured: dict[str, list[str]] = {}
+
+        def _collect_current_prices(*, mode, candidates, allow_live_prices=True, live_price_codes=None):
+            captured["codes"] = list(live_price_codes or [])
+            price_map: dict[str, float] = {}
+            price_sources: dict[str, str] = {}
+            tracked = set(live_price_codes or [])
+            for item in candidates:
+                code = str(item.get("code") or "").upper()
+                price_map[code] = 100.0
+                price_sources[code] = "live" if code in tracked else "snapshot"
+            return price_map, price_sources, []
+
+        service._collect_current_prices = _collect_current_prices
+
+        rows = WebShellService.list_autotrade_candidates(service, limit=1, allow_live_prices=True)
+
+        self.assertIn("222222", captured["codes"])
+        self.assertNotIn("111111", captured["codes"])
+        self.assertEqual(rows[0]["code"], "222222")
+        self.assertEqual(rows[0]["price_source"], "live")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,710 @@
+{
+  "schema_version": 2,
+  "purpose": "Research-only industry taxonomy for the long-term board. Manual mappings improve review quality but never enable orders.",
+  "industries": [
+    {
+      "industry_key": "ai_infra",
+      "industry": "AI 인프라",
+      "aliases": ["ai infrastructure", "data center infra"],
+      "sub_industries": [
+        {
+          "sub_industry_key": "power_infra",
+          "sub_industry": "전력 인프라",
+          "sector_keys": ["power_grid", "energy"],
+          "value_chains": [
+            {
+              "value_chain_key": "transformer",
+              "value_chain": "변압기",
+              "sector_keys": ["power_grid"],
+              "theme_ids": ["ai_power_grid"]
+            },
+            {
+              "value_chain_key": "wire_cable",
+              "value_chain": "전선/케이블",
+              "sector_keys": ["power_grid"],
+              "theme_ids": ["ai_power_grid"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "industry_key": "space_aerospace",
+      "industry": "우주항공",
+      "aliases": ["space", "aerospace"],
+      "sub_industries": [
+        {
+          "sub_industry_key": "rocket_launch",
+          "sub_industry": "발사체/로켓",
+          "sector_keys": ["space_rocket"],
+          "value_chains": [
+            {
+              "value_chain_key": "rocket_engine",
+              "value_chain": "로켓 엔진",
+              "sector_keys": ["space_rocket"],
+              "theme_ids": ["space_rocket"]
+            },
+            {
+              "value_chain_key": "launch_service",
+              "value_chain": "위성 발사 서비스",
+              "sector_keys": ["space_rocket"],
+              "theme_ids": ["space_rocket"]
+            }
+          ]
+        },
+        {
+          "sub_industry_key": "satellite",
+          "sub_industry": "위성",
+          "sector_keys": ["satellite"],
+          "value_chains": [
+            {
+              "value_chain_key": "satcom",
+              "value_chain": "위성통신",
+              "sector_keys": ["satellite"],
+              "theme_ids": ["satellite_network"]
+            },
+            {
+              "value_chain_key": "ground_station",
+              "value_chain": "지상국",
+              "sector_keys": ["satellite"],
+              "theme_ids": ["satellite_network"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "industry_key": "defense",
+      "industry": "방산",
+      "sub_industries": [
+        {
+          "sub_industry_key": "precision_system",
+          "sub_industry": "정밀체계",
+          "sector_keys": ["defense"],
+          "value_chains": [
+            {
+              "value_chain_key": "munition",
+              "value_chain": "유도무기",
+              "sector_keys": ["defense"],
+              "theme_ids": ["defense_export"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "industry_key": "official_bridge_context",
+      "industry": "Official bridge context",
+      "aliases": ["exchange disclosure", "official disclosure", "market structure"],
+      "sub_industries": [
+        {
+          "sub_industry_key": "market_breadth",
+          "sub_industry": "Market breadth",
+          "sector_keys": ["exchange"],
+          "value_chains": [
+            {
+              "value_chain_key": "trading_value",
+              "value_chain": "Trading value",
+              "sector_keys": ["exchange"],
+              "theme_ids": []
+            }
+          ]
+        },
+        {
+          "sub_industry_key": "issuer_notice",
+          "sub_industry": "Issuer notice",
+          "sector_keys": ["exchange", "disclosure"],
+          "value_chains": [
+            {
+              "value_chain_key": "single_company_exchange_notice",
+              "value_chain": "Single-company exchange notice",
+              "sector_keys": ["exchange", "disclosure"],
+              "theme_ids": []
+            }
+          ]
+        },
+        {
+          "sub_industry_key": "issuer_filing",
+          "sub_industry": "Filing",
+          "sector_keys": ["disclosure"],
+          "value_chains": [
+            {
+              "value_chain_key": "issuer_filing_document",
+              "value_chain": "Issuer filing document",
+              "sector_keys": ["disclosure"],
+              "theme_ids": []
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "code_overrides": {
+    "038290": {
+      "sector": "bio",
+      "source": "manual_code_override",
+      "confidence": 0.93,
+      "reason": "official_industry_is_too_generic_but_the_company_is_operated_as_genomics_bio_research"
+    },
+    "065450": {
+      "sector": "defense",
+      "source": "manual_code_override",
+      "confidence": 0.91,
+      "reason": "official_industry_is_generic_precision_instrument_but_operator_research_tracks_it_as_defense"
+    },
+    "138490": {
+      "sector": "chemical",
+      "source": "manual_code_override",
+      "confidence": 0.91,
+      "reason": "kind_metadata_is_blank_but_operator_research_tracks_engineering_plastics_under_chemical"
+    },
+    "139050": {
+      "sector": "software",
+      "industry": "ITS 통합솔루션 및 시스템유지보수/호스팅·도메인 서비스",
+      "source": "manual_code_override",
+      "source_tier": "official_filing",
+      "source_url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20250407002935",
+      "confidence": 0.84,
+      "review_required": true,
+      "reason": "official_dart_business_describes_its_solution_system_maintenance_and_hosting_domain_services"
+    }
+  },
+  "industry_keyword_overrides": {
+    "자동차": {
+      "sector": "auto",
+      "industry_group": "mobility",
+      "theme_tags": ["vehicle", "parts", "ev"],
+      "source": "industry_keyword",
+      "confidence": 0.9
+    },
+    "보험": {
+      "sector": "insurance",
+      "industry_group": "financials",
+      "theme_tags": ["rate", "capital", "value_up"],
+      "source": "industry_keyword",
+      "confidence": 0.9
+    },
+    "은행": {
+      "sector": "bank",
+      "industry_group": "financials",
+      "theme_tags": ["rate", "dividend", "value_up"],
+      "source": "industry_keyword",
+      "confidence": 0.9
+    },
+    "증권": {
+      "sector": "securities",
+      "industry_group": "financials",
+      "theme_tags": ["brokerage", "market_volume", "rate"],
+      "source": "industry_keyword",
+      "confidence": 0.86
+    },
+    "반도체": {
+      "sector": "semiconductor",
+      "industry_group": "technology_hardware",
+      "theme_tags": ["memory", "ai_compute", "foundry"],
+      "source": "industry_keyword",
+      "confidence": 0.9
+    },
+    "의약품": {
+      "sector": "pharma",
+      "industry_group": "healthcare",
+      "theme_tags": ["drug", "generic", "cdmo"],
+      "source": "industry_keyword",
+      "confidence": 0.88
+    },
+    "소프트웨어": {
+      "sector": "software",
+      "industry_group": "digital_platform",
+      "theme_tags": ["ai", "cloud", "enterprise_software"],
+      "source": "industry_keyword",
+      "confidence": 0.86
+    },
+    "게임": {
+      "sector": "game",
+      "industry_group": "content",
+      "theme_tags": ["new_title", "global_launch", "platform_fee"],
+      "source": "industry_keyword",
+      "confidence": 0.86
+    },
+    "선박": {
+      "sector": "shipbuilding",
+      "industry_group": "industrial_capex",
+      "theme_tags": ["lng", "defense", "orderbook"],
+      "source": "industry_keyword",
+      "confidence": 0.84
+    },
+    "전자부품 제조업": {
+      "sector": "electronic_parts",
+      "industry_group": "technology_hardware",
+      "theme_tags": ["components", "assembly", "device_supply_chain"],
+      "source": "official_industry_keyword",
+      "confidence": 0.78
+    },
+    "통신 및 방송 장비 제조업": {
+      "sector": "broadcast_equipment",
+      "industry_group": "communication_services",
+      "theme_tags": ["network", "broadcast", "5g"],
+      "source": "official_industry_keyword",
+      "confidence": 0.86
+    },
+    "컴퓨터 및 주변장치 제조업": {
+      "sector": "computer_hardware",
+      "industry_group": "technology_hardware",
+      "theme_tags": ["hardware", "peripheral", "device"],
+      "source": "official_industry_keyword",
+      "confidence": 0.8
+    },
+    "측정, 시험, 항해, 제어 및 기타 정밀기기 제조업; 광학기기 제외": {
+      "sector": "precision_instrument",
+      "industry_group": "industrial_capex",
+      "theme_tags": ["sensor", "control", "measurement"],
+      "source": "official_industry_keyword",
+      "confidence": 0.8
+    },
+    "사진장비 및 광학기기 제조업": {
+      "sector": "precision_instrument",
+      "industry_group": "industrial_capex",
+      "theme_tags": ["optics", "sensor", "imaging"],
+      "source": "official_industry_keyword",
+      "confidence": 0.8
+    },
+    "영상 및 음향기기 제조업": {
+      "sector": "media_device",
+      "industry_group": "technology_hardware",
+      "theme_tags": ["display", "device", "consumer_hardware"],
+      "source": "official_industry_keyword",
+      "confidence": 0.8
+    },
+    "영상·오디오물 제공 서비스업": {
+      "sector": "media_content",
+      "industry_group": "content",
+      "theme_tags": ["streaming", "audio", "content_distribution"],
+      "source": "official_industry_keyword",
+      "confidence": 0.86
+    },
+    "실내건축 및 건축마무리 공사업": {
+      "sector": "interior_construction",
+      "industry_group": "infrastructure",
+      "theme_tags": ["interior", "fitout", "construction_finish"],
+      "source": "official_industry_keyword",
+      "confidence": 0.86
+    },
+    "폐기물 처리업": {
+      "sector": "environmental_services",
+      "industry_group": "defensive_infrastructure",
+      "theme_tags": ["waste", "recycling", "environment"],
+      "source": "official_industry_keyword",
+      "confidence": 0.88
+    },
+    "일반 교습 학원": {
+      "sector": "education_services",
+      "industry_group": "digital_platform",
+      "theme_tags": ["education", "curriculum", "consumer_services"],
+      "source": "official_industry_keyword",
+      "confidence": 0.78
+    },
+    "그외 기타 전문, 과학 및 기술 서비스업": {
+      "sector": "professional_services",
+      "industry_group": "knowledge_services",
+      "theme_tags": ["research", "consulting", "technical_services"],
+      "source": "official_industry_keyword",
+      "confidence": 0.76
+    },
+    "기타 과학기술 서비스업": {
+      "sector": "professional_services",
+      "industry_group": "knowledge_services",
+      "theme_tags": ["technical_services", "certification", "testing"],
+      "source": "official_industry_keyword",
+      "confidence": 0.76
+    },
+    "기타 전문 서비스업": {
+      "sector": "professional_services",
+      "industry_group": "knowledge_services",
+      "theme_tags": ["services", "research", "specialty"],
+      "source": "official_industry_keyword",
+      "confidence": 0.74
+    },
+    "기타 사업지원 서비스업": {
+      "sector": "business_services",
+      "industry_group": "knowledge_services",
+      "theme_tags": ["bpo", "support", "outsourcing"],
+      "source": "official_industry_keyword",
+      "confidence": 0.74
+    },
+    "금융 지원 서비스업": {
+      "sector": "business_services",
+      "industry_group": "financials",
+      "theme_tags": ["financial_infra", "support_services", "collection"],
+      "source": "official_industry_keyword",
+      "confidence": 0.74
+    },
+    "시장조사 및 여론조사업": {
+      "sector": "professional_services",
+      "industry_group": "knowledge_services",
+      "theme_tags": ["research", "survey", "insight"],
+      "source": "official_industry_keyword",
+      "confidence": 0.84
+    },
+    "작물 재배업": {
+      "sector": "agriculture",
+      "industry_group": "consumer",
+      "theme_tags": ["crop", "seed", "food_supply"],
+      "source": "official_industry_keyword",
+      "confidence": 0.84
+    },
+    "종자": {
+      "sector": "agriculture",
+      "industry_group": "consumer",
+      "theme_tags": ["seed", "crop", "food_supply"],
+      "source": "official_product_keyword",
+      "confidence": 0.88
+    },
+    "클린룸": {
+      "sector": "semicon_material",
+      "industry_group": "technology_hardware",
+      "theme_tags": ["cleanroom", "materials", "supply_chain"],
+      "source": "official_product_keyword",
+      "confidence": 0.76
+    },
+    "마그네틱 및 광학 매체 제조업": {
+      "sector": "media_device",
+      "industry_group": "technology_hardware",
+      "theme_tags": ["storage_media", "optics", "device"],
+      "source": "official_industry_keyword",
+      "confidence": 0.76
+    }
+  },
+  "sector_aliases": {
+    "power_grid": {
+      "sector": "power_grid",
+      "industry_group": "energy_transition",
+      "industry": "AI 인프라",
+      "sub_industry": "전력 인프라",
+      "value_chain": "변압기",
+      "theme_tags": ["ai_power_grid"],
+      "source": "manual_alias",
+      "confidence": 0.92
+    },
+    "space_rocket": {
+      "sector": "space_rocket",
+      "industry_group": "industrial_capex",
+      "industry": "우주항공",
+      "sub_industry": "발사체/로켓",
+      "value_chain": "로켓 엔진",
+      "theme_tags": ["space_rocket"],
+      "source": "manual_alias",
+      "confidence": 0.9
+    },
+    "satellite": {
+      "sector": "satellite",
+      "industry_group": "industrial_capex",
+      "industry": "우주항공",
+      "sub_industry": "위성",
+      "value_chain": "위성통신",
+      "theme_tags": ["satellite_network"],
+      "source": "manual_alias",
+      "confidence": 0.88
+    },
+    "semiconductor": {
+      "sector": "semiconductor",
+      "industry_group": "technology_hardware",
+      "theme_tags": ["memory", "ai_compute", "foundry"],
+      "source": "manual_alias",
+      "confidence": 0.86
+    },
+    "semicon_material": {
+      "sector": "semiconductor_materials",
+      "industry_group": "technology_hardware",
+      "theme_tags": ["materials", "equipment", "supply_chain"],
+      "source": "manual_alias",
+      "confidence": 0.82
+    },
+    "semicon_equipment": {
+      "sector": "semiconductor_equipment",
+      "industry_group": "technology_hardware",
+      "theme_tags": ["equipment", "capex", "supply_chain"],
+      "source": "manual_alias",
+      "confidence": 0.82
+    },
+    "software": {
+      "sector": "software",
+      "industry_group": "digital_platform",
+      "theme_tags": ["ai", "cloud", "enterprise_software"],
+      "source": "manual_alias",
+      "confidence": 0.82
+    },
+    "platform": {
+      "sector": "platform",
+      "industry_group": "digital_platform",
+      "theme_tags": ["fintech", "commerce", "traffic"],
+      "source": "manual_alias",
+      "confidence": 0.8
+    },
+    "internet": {
+      "sector": "internet",
+      "industry_group": "digital_platform",
+      "theme_tags": ["traffic", "commerce", "advertising"],
+      "source": "manual_alias",
+      "confidence": 0.76
+    },
+    "battery": {
+      "sector": "battery",
+      "industry_group": "energy_transition",
+      "theme_tags": ["ev", "materials", "storage"],
+      "source": "manual_alias",
+      "confidence": 0.84
+    },
+    "auto": {
+      "sector": "auto",
+      "industry_group": "mobility",
+      "theme_tags": ["vehicle", "parts", "ev"],
+      "source": "manual_alias",
+      "confidence": 0.78
+    },
+    "shipbuilding": {
+      "sector": "shipbuilding",
+      "industry_group": "industrial_capex",
+      "theme_tags": ["lng", "defense", "orderbook"],
+      "source": "manual_alias",
+      "confidence": 0.86
+    },
+    "defense": {
+      "sector": "defense",
+      "industry_group": "industrial_capex",
+      "theme_tags": ["exports", "policy", "geopolitics"],
+      "source": "manual_alias",
+      "confidence": 0.84
+    },
+    "machinery": {
+      "sector": "machinery",
+      "industry_group": "industrial_capex",
+      "theme_tags": ["automation", "equipment", "capex"],
+      "source": "manual_alias",
+      "confidence": 0.72
+    },
+    "construction": {
+      "sector": "construction",
+      "industry_group": "infrastructure",
+      "theme_tags": ["housing", "infrastructure", "rate_cycle"],
+      "source": "manual_alias",
+      "confidence": 0.74
+    },
+    "steel": {
+      "sector": "steel",
+      "industry_group": "materials",
+      "theme_tags": ["cycle", "china_demand", "shipbuilding"],
+      "source": "manual_alias",
+      "confidence": 0.76
+    },
+    "chemical": {
+      "sector": "chemical",
+      "industry_group": "materials",
+      "theme_tags": ["spread", "materials", "china_demand"],
+      "source": "manual_alias",
+      "confidence": 0.74
+    },
+    "energy": {
+      "sector": "energy",
+      "industry_group": "energy",
+      "theme_tags": ["oil", "gas", "power_price"],
+      "source": "manual_alias",
+      "confidence": 0.72
+    },
+    "bio": {
+      "sector": "bio",
+      "industry_group": "healthcare",
+      "theme_tags": ["pipeline", "license_out", "clinical"],
+      "source": "manual_alias",
+      "confidence": 0.78
+    },
+    "pharma": {
+      "sector": "pharma",
+      "industry_group": "healthcare",
+      "theme_tags": ["drug", "generic", "cdmo"],
+      "source": "manual_alias",
+      "confidence": 0.78
+    },
+    "medical_device": {
+      "sector": "medical_device",
+      "industry_group": "healthcare",
+      "theme_tags": ["device", "export", "procedure_volume"],
+      "source": "manual_alias",
+      "confidence": 0.8
+    },
+    "bank": {
+      "sector": "bank",
+      "industry_group": "financials",
+      "theme_tags": ["rate", "dividend", "value_up"],
+      "source": "manual_alias",
+      "confidence": 0.82
+    },
+    "securities": {
+      "sector": "securities",
+      "industry_group": "financials",
+      "theme_tags": ["brokerage", "market_volume", "rate"],
+      "source": "manual_alias",
+      "confidence": 0.78
+    },
+    "insurance": {
+      "sector": "insurance",
+      "industry_group": "financials",
+      "theme_tags": ["rate", "capital", "value_up"],
+      "source": "manual_alias",
+      "confidence": 0.78
+    },
+    "retail": {
+      "sector": "retail",
+      "industry_group": "consumer",
+      "theme_tags": ["consumption", "channel", "margin"],
+      "source": "manual_alias",
+      "confidence": 0.7
+    },
+    "consumer": {
+      "sector": "consumer",
+      "industry_group": "consumer",
+      "theme_tags": ["brand", "export", "consumption"],
+      "source": "manual_alias",
+      "confidence": 0.72
+    },
+    "food": {
+      "sector": "food",
+      "industry_group": "consumer",
+      "theme_tags": ["pricing", "export", "input_cost"],
+      "source": "manual_alias",
+      "confidence": 0.74
+    },
+    "logistics": {
+      "sector": "logistics",
+      "industry_group": "transport",
+      "theme_tags": ["freight", "shipping_rate", "commerce"],
+      "source": "manual_alias",
+      "confidence": 0.76
+    },
+    "telecom": {
+      "sector": "telecom",
+      "industry_group": "communication_services",
+      "theme_tags": ["5g", "data_center", "dividend"],
+      "source": "manual_alias",
+      "confidence": 0.76
+    },
+    "utility": {
+      "sector": "utility",
+      "industry_group": "defensive_infrastructure",
+      "theme_tags": ["power", "gas", "tariff"],
+      "source": "manual_alias",
+      "confidence": 0.74
+    },
+    "entertainment": {
+      "sector": "entertainment",
+      "industry_group": "content",
+      "theme_tags": ["ip", "concert", "streaming"],
+      "source": "manual_alias",
+      "confidence": 0.78
+    },
+    "game": {
+      "sector": "game",
+      "industry_group": "content",
+      "theme_tags": ["new_title", "global_launch", "platform_fee"],
+      "source": "manual_alias",
+      "confidence": 0.78
+    },
+    "display": {
+      "sector": "display",
+      "industry_group": "technology_hardware",
+      "theme_tags": ["oled", "panel_cycle", "equipment"],
+      "source": "manual_alias",
+      "confidence": 0.8
+    },
+    "electronic_parts": {
+      "sector": "electronic_parts",
+      "industry_group": "technology_hardware",
+      "theme_tags": ["components", "device_supply_chain", "assembly"],
+      "source": "manual_alias",
+      "confidence": 0.74
+    },
+    "broadcast_equipment": {
+      "sector": "broadcast_equipment",
+      "industry_group": "communication_services",
+      "theme_tags": ["network", "broadcast", "5g"],
+      "source": "manual_alias",
+      "confidence": 0.78
+    },
+    "computer_hardware": {
+      "sector": "computer_hardware",
+      "industry_group": "technology_hardware",
+      "theme_tags": ["hardware", "peripheral", "device"],
+      "source": "manual_alias",
+      "confidence": 0.74
+    },
+    "precision_instrument": {
+      "sector": "precision_instrument",
+      "industry_group": "industrial_capex",
+      "theme_tags": ["sensor", "control", "measurement"],
+      "source": "manual_alias",
+      "confidence": 0.76
+    },
+    "media_device": {
+      "sector": "media_device",
+      "industry_group": "technology_hardware",
+      "theme_tags": ["display", "av", "consumer_hardware"],
+      "source": "manual_alias",
+      "confidence": 0.76
+    },
+    "media_content": {
+      "sector": "media_content",
+      "industry_group": "content",
+      "theme_tags": ["streaming", "audio", "distribution"],
+      "source": "manual_alias",
+      "confidence": 0.8
+    },
+    "interior_construction": {
+      "sector": "interior_construction",
+      "industry_group": "infrastructure",
+      "theme_tags": ["interior", "fitout", "construction_finish"],
+      "source": "manual_alias",
+      "confidence": 0.78
+    },
+    "environmental_services": {
+      "sector": "environmental_services",
+      "industry_group": "defensive_infrastructure",
+      "theme_tags": ["waste", "recycling", "environment"],
+      "source": "manual_alias",
+      "confidence": 0.8
+    },
+    "education_services": {
+      "sector": "education_services",
+      "industry_group": "digital_platform",
+      "theme_tags": ["education", "curriculum", "consumer_services"],
+      "source": "manual_alias",
+      "confidence": 0.72
+    },
+    "professional_services": {
+      "sector": "professional_services",
+      "industry_group": "knowledge_services",
+      "theme_tags": ["research", "technical_services", "specialty"],
+      "source": "manual_alias",
+      "confidence": 0.72
+    },
+    "business_services": {
+      "sector": "business_services",
+      "industry_group": "knowledge_services",
+      "theme_tags": ["bpo", "support", "outsourcing"],
+      "source": "manual_alias",
+      "confidence": 0.72
+    },
+    "agriculture": {
+      "sector": "agriculture",
+      "industry_group": "consumer",
+      "theme_tags": ["crop", "seed", "food_supply"],
+      "source": "manual_alias",
+      "confidence": 0.76
+    },
+    "holding": {
+      "sector": "holding",
+      "industry_group": "holding_company",
+      "theme_tags": ["value_up", "governance", "subsidiary"],
+      "source": "manual_alias",
+      "confidence": 0.58
+    }
+  }
+}

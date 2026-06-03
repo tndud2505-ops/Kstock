@@ -7,7 +7,7 @@ param(
 $script:KiwomSessionGuardProjectRoot = if ($PSScriptRoot) {
     Split-Path -Parent $PSScriptRoot
 } else {
-    "C:\DeVelop\KIWOM"
+    Convert-Path "."
 }
 $script:KiwomSessionGuardDebugDir = Join-Path $script:KiwomSessionGuardProjectRoot "cache\debug"
 $script:KiwomSessionGuardEventPath = Join-Path $script:KiwomSessionGuardDebugDir "session_guard.jsonl"
@@ -138,6 +138,7 @@ function Get-KiwomTradingSessionState {
         $realReady = ConvertTo-KiwomBoolean (Get-KiwomObjectValue $realReadiness "live_ready" $false)
     }
     $workingLiveOrdersCount = [int](Get-KiwomObjectValue $autotrade "working_live_orders_count" 0)
+    $pendingOrdersCount = [int](Get-KiwomObjectValue $autotrade "pending_orders_count" 0)
     $liveOpenOrdersCount = [int](Get-KiwomObjectValue $autotrade "live_open_orders_count" 0)
     $livePositionsCount = [int](Get-KiwomObjectValue $autotrade "live_positions_count" 0)
     $gatewaySource = ([string](Get-KiwomObjectValue $gateway "source" "")).ToLowerInvariant()
@@ -153,6 +154,9 @@ function Get-KiwomTradingSessionState {
     }
     if ($liveTradingAvailable -or $realReady) {
         $protectReasons += "real trading readiness is available"
+    }
+    if ($pendingOrdersCount -gt 0) {
+        $protectReasons += "pending orders exist"
     }
     if ($workingLiveOrdersCount -gt 0 -or $liveOpenOrdersCount -gt 0) {
         $protectReasons += "live working orders exist"
@@ -196,6 +200,7 @@ function Get-KiwomTradingSessionState {
         buy_window_open = $buyWindowOpen
         live_trading_available = $liveTradingAvailable
         real_live_ready = $realReady
+        pending_orders_count = $pendingOrdersCount
         working_live_orders_count = $workingLiveOrdersCount
         live_open_orders_count = $liveOpenOrdersCount
         live_positions_count = $livePositionsCount
@@ -222,12 +227,31 @@ function Test-KiwomSessionRestartAllowed {
         $gatewayRestartProtected = $true
     }
     $stateVerified = [bool]$state.ok
-    $allowed = [bool]$Force -or ($stateVerified -and (-not [bool]$state.protected) -and (-not $gatewayRestartProtected))
+    $apiRestartProtectReasons = @($state.protect_reasons)
+    $apiRestartProtected = [bool]$state.protected
+    if ($RestartMode -eq "ApiRestart" -and [bool]$state.api_strategy_restart_safe) {
+        $apiRestartProtectReasons = @()
+        if ([bool]$state.engine_active) {
+            $apiRestartProtectReasons += ("autotrade engine is {0}" -f $state.engine_state)
+        }
+        if ([int]$state.pending_orders_count -gt 0) {
+            $apiRestartProtectReasons += "pending orders exist"
+        }
+        if ([int]$state.working_live_orders_count -gt 0 -or [int]$state.live_open_orders_count -gt 0) {
+            $apiRestartProtectReasons += "live working orders exist"
+        }
+        $apiRestartProtectReasons = @($apiRestartProtectReasons | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } | Select-Object -Unique)
+        $apiRestartProtected = (@($apiRestartProtectReasons).Count -gt 0)
+    }
+    $restartProtected = if ($RestartMode -eq "ApiRestart") { $apiRestartProtected } else { [bool]$state.protected }
+    $allowed = [bool]$Force -or ($stateVerified -and (-not $restartProtected) -and (-not $gatewayRestartProtected))
     $decision = [ordered]@{
         allowed = $allowed
         forced = [bool]$Force
         reason = $Reason
         restart_mode = $RestartMode
+        api_restart_protected = $apiRestartProtected
+        api_restart_protect_reasons = $apiRestartProtectReasons
         message = if ($allowed) {
             if ($RestartMode -eq "GatewayRestart") {
                 "Gateway restart is allowed."
@@ -238,6 +262,8 @@ function Test-KiwomSessionRestartAllowed {
             "Restart blocked because live session state could not be verified."
         } elseif ($gatewayRestartProtected) {
             "Gateway restart blocked to preserve the external Kiwoom session."
+        } elseif ($RestartMode -eq "ApiRestart" -and [bool]$state.api_strategy_restart_safe) {
+            "API restart blocked because the strategy runtime is active or live orders exist."
         } else {
             "API restart blocked to preserve the current Kiwoom session."
         }
@@ -256,7 +282,11 @@ function Assert-KiwomSessionRestartAllowed {
     )
     $decision = Test-KiwomSessionRestartAllowed -RootUrl $RootUrl -Reason $Reason -RestartMode $RestartMode -Force:$Force
     if (-not [bool]$decision.allowed) {
-        $reasons = @($decision.state.protect_reasons) -join "; "
+        $reasons = if ($RestartMode -eq "ApiRestart") {
+            @($decision.api_restart_protect_reasons) -join "; "
+        } else {
+            @($decision.state.protect_reasons) -join "; "
+        }
         throw ("API restart blocked to preserve the current Kiwoom session: {0}" -f $reasons)
     }
     return $decision

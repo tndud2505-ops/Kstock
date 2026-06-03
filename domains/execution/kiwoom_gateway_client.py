@@ -107,6 +107,8 @@ class KiwoomGatewayClient:
         account_no: str = "",
         password: str = "",
         refresh: bool = False,
+        include_holdings: bool = True,
+        include_open_orders: bool = True,
         include_order_history: bool = True,
         order_date: str | None = None,
     ) -> dict[str, Any]:
@@ -116,6 +118,8 @@ class KiwoomGatewayClient:
                 "action": action,
                 "account_no": account_no,
                 "password": password,
+                "include_holdings": include_holdings,
+                "include_open_orders": include_open_orders,
                 "include_order_history": include_order_history,
                 "order_date": order_date,
             }
@@ -124,7 +128,30 @@ class KiwoomGatewayClient:
     def _require_ok(self, payload: dict[str, Any], *, action: str) -> None:
         if bool(payload.get("ok", True)):
             return
-        raise RuntimeError(str(payload.get("error") or payload.get("reason") or f"Gateway {action} failed."))
+        error = str(payload.get("error") or "").strip()
+        reason = str(payload.get("reason") or "").strip()
+        if error and reason and reason != error:
+            message = f"{error}: {reason}"
+        else:
+            message = error or reason or f"Gateway {action} failed."
+
+        requested_account_no = str(payload.get("requested_account_no") or "").strip()
+        cached_account_no = str(payload.get("cached_account_no") or "").strip()
+        requested_order_date = str(payload.get("requested_order_date") or "").strip()
+        cached_order_history_date = str(payload.get("cached_order_history_date") or "").strip()
+        context_parts: list[str] = []
+        if requested_account_no:
+            context_parts.append(f"requested_account_no={requested_account_no}")
+        if cached_account_no:
+            context_parts.append(f"cached_account_no={cached_account_no}")
+        if requested_order_date:
+            context_parts.append(f"requested_order_date={requested_order_date}")
+        if cached_order_history_date:
+            context_parts.append(f"cached_order_history_date={cached_order_history_date}")
+        if context_parts:
+            message = f"{message} ({', '.join(context_parts)})"
+
+        raise RuntimeError(message)
 
     def _required_list(self, payload: dict[str, Any], *, field: str) -> list[dict[str, Any]]:
         self._require_ok(payload, action="account_snapshot")
@@ -136,17 +163,36 @@ class KiwoomGatewayClient:
         return list(value or [])
 
     def get_account_overview(self, *, account_no: str, password: str = "") -> dict[str, Any]:
-        payload = self.get_gateway_account_snapshot(account_no=account_no, password=password, include_order_history=False)
+        payload = self.get_gateway_account_snapshot(
+            account_no=account_no,
+            password=password,
+            include_holdings=False,
+            include_open_orders=False,
+            include_order_history=False,
+        )
         self._require_ok(payload, action="account_snapshot")
         snapshot = payload.get("snapshot")
-        return dict(snapshot) if isinstance(snapshot, dict) else {}
+        if not isinstance(snapshot, dict):
+            raise RuntimeError("Gateway snapshot unavailable.")
+        return dict(snapshot)
 
     def get_account_holdings(self, *, account_no: str, password: str = "") -> list[dict[str, Any]]:
-        payload = self.get_gateway_account_snapshot(account_no=account_no, password=password, include_order_history=False)
+        payload = self.get_gateway_account_snapshot(
+            account_no=account_no,
+            password=password,
+            include_holdings=True,
+            include_open_orders=False,
+            include_order_history=False,
+        )
         return self._required_list(payload, field="holdings")
 
     def get_open_orders(self, *, account_no: str) -> list[dict[str, Any]]:
-        payload = self.get_gateway_account_snapshot(account_no=account_no, include_order_history=False)
+        payload = self.get_gateway_account_snapshot(
+            account_no=account_no,
+            include_holdings=False,
+            include_open_orders=True,
+            include_order_history=False,
+        )
         return self._required_list(payload, field="open_orders")
 
     def get_account_open_orders(self, *, account_no: str) -> list[dict[str, Any]]:
@@ -162,6 +208,8 @@ class KiwoomGatewayClient:
         payload = self.get_gateway_account_snapshot(
             account_no=account_no,
             password=password,
+            include_holdings=False,
+            include_open_orders=False,
             include_order_history=True,
             order_date=order_date,
         )
@@ -169,6 +217,7 @@ class KiwoomGatewayClient:
 
     def get_current_price(self, code: str) -> float | None:
         payload = self.request({"action": "quotes", "codes": [code], "mode": "live", "require_live": True})
+        self._require_ok(payload, action="quotes")
         quotes = list(payload.get("quotes") or [])
         if not quotes:
             return None
@@ -176,6 +225,25 @@ class KiwoomGatewayClient:
         if price is None:
             return None
         return float(price)
+
+    def get_current_prices(self, codes: list[str]) -> dict[str, float | None]:
+        normalized_codes = [str(code or "").strip().upper()[-6:] for code in codes if str(code or "").strip()]
+        payload = self.request({"action": "quotes", "codes": normalized_codes, "mode": "live", "require_live": True})
+        self._require_ok(payload, action="quotes")
+        quotes = list(payload.get("quotes") or [])
+        price_by_code: dict[str, float | None] = {}
+        for row in quotes:
+            if not isinstance(row, dict):
+                continue
+            code = str(row.get("code") or "").strip().upper()[-6:]
+            if not code:
+                continue
+            price = row.get("price")
+            if price is None:
+                price_by_code[code] = None
+                continue
+            price_by_code[code] = float(price)
+        return price_by_code
 
     def get_daily(self, code: str, end_yyyymmdd: str | None = None) -> list[dict[str, Any]]:
         payload = self.request(
@@ -195,8 +263,7 @@ class KiwoomGatewayClient:
 
     def drain_chejan_events(self, *, limit: int = 200) -> list[dict[str, Any]]:
         payload = self.request({"action": "chejan_events", "limit": limit})
-        self._require_ok(payload, action="chejan_events")
-        return list(payload.get("events") or [])
+        return self._required_list(payload, field="events")
 
     def submit_stock_order(
         self,
@@ -220,13 +287,16 @@ class KiwoomGatewayClient:
             ts=int(time.time() * 1000),
             nonce=uuid.uuid4().hex[:10],
         )
+        normalized_side = str(side or "").strip().lower()
+        cancel_requested = normalized_side in {"cancel_buy", "buy_cancel", "cancel_sell", "sell_cancel"}
         payload = self.request(
             {
-                "action": "order_submit",
+                "action": "order_cancel" if cancel_requested else "order_submit",
                 "account_no": account_no,
                 "code": code,
                 "side": side,
                 "qty": qty,
+                "remaining_qty": qty,
                 "price": price,
                 "price_type": "limit",
                 "limit_price": price,

@@ -1,9 +1,10 @@
 $ErrorActionPreference = "Stop"
 
+$projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
 $root = "http://127.0.0.1:8000"
 $startTimeoutSec = 1200
-$pausePath = "C:\DeVelop\KIWOM\tmp\auto_prepare.paused"
-$logPath = "C:\DeVelop\KIWOM\tmp\conditional_real_autotrade_start_{0}.log" -f (Get-Date -Format "yyyy-MM-dd")
+$pausePath = Join-Path $projectRoot "tmp\auto_prepare.paused"
+$logPath = Join-Path $projectRoot ("tmp\conditional_real_autotrade_start_{0}.log" -f (Get-Date -Format "yyyy-MM-dd"))
 New-Item -ItemType Directory -Force -Path (Split-Path $logPath) | Out-Null
 
 function Write-Log($message) {
@@ -72,6 +73,10 @@ try {
     if (-not $stateBefore.start_available) {
         throw ("Autotrade start is not available: {0}" -f $stateBefore.start_reason)
     }
+    $allowAfterHoursStart = [string]$env:KIWOM_ALLOW_AFTER_HOURS_REAL_START -eq "1"
+    if ((-not $stateBefore.buy_window_open) -and (-not $allowAfterHoursStart)) {
+        throw ("Refusing after-hours real autotrade start: buy_window_open=false reason={0}. Set KIWOM_ALLOW_AFTER_HOURS_REAL_START=1 only for an explicit operator-supervised exception." -f $stateBefore.buy_gate_reason)
+    }
 
     if ($stateBefore.mode -ne "real") {
         $modeResp = Post-Json "$root/api/autotrade/mode" @{ mode = "real" }
@@ -85,5 +90,6 @@ try {
     Write-Log "conditional real start done"
 } catch {
     Write-Log ("conditional real start blocked: {0}" -f $_.Exception.Message)
+    Write-Output ("blocked: {0}" -f $_.Exception.Message)
     exit 1
 }

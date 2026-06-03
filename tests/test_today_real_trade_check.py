@@ -11,6 +11,54 @@ from scripts import today_real_trade_check
 
 
 class TodayRealTradeCheckTests(unittest.TestCase):
+    def test_candidate_summary_prefers_explicit_actionable_field(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            cache_dir = Path(temp_dir)
+            (cache_dir / "positions.json").write_text(json.dumps({"positions": []}), encoding="utf-8")
+            (cache_dir / "orders.json").write_text(json.dumps({"orders": []}), encoding="utf-8")
+
+            report = today_real_trade_check.build_report(
+                base_url="http://example.test",
+                cache_dir=cache_dir,
+                http_request=lambda method, path, timeout: {
+                    "/health": {"ok": True},
+                    "/api/account/prepare": {"ok": True},
+                    "/api/account/auth-status": {
+                        "connected": True,
+                        "server_mode": "real",
+                        "auth_status": "ready",
+                        "resolved_account_no": "1234567890",
+                        "password_configured": True,
+                    },
+                    "/api/autotrade/state": {
+                        "mode": "real",
+                        "engine_state": "STOPPED",
+                        "start_available": True,
+                        "live_trading_available": True,
+                        "readiness": {"live_ready": True, "live_blockers": []},
+                    },
+                    "/api/autotrade/candidates?limit=100": {
+                        "ok": True,
+                        "data": [
+                            {
+                                "code": "111111",
+                                "runtime_execution_status": "now",
+                                "preflight_ready": True,
+                                "actionable": False,
+                                "watch_level": "NONE",
+                                "preflight_blockers": ["Operator preflight override blocked the buy."],
+                            }
+                        ],
+                    },
+                }[path],
+            )
+
+        self.assertTrue(report.trade_available)
+        self.assertEqual(report.candidate_summary["runtime_now"], 1)
+        self.assertEqual(report.candidate_summary["preflight_ready"], 1)
+        self.assertEqual(report.candidate_summary["actionable"], 0)
+        self.assertIn("No actionable autotrade candidates right now.", report.warnings[0])
+
     def test_summarizes_candidate_actionability_without_blocking_readiness(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             cache_dir = Path(temp_dir)

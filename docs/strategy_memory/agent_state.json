@@ -1,8 +1,8 @@
 {
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
-  "last_completed_review_date": "2026-05-21",
+  "last_completed_review_date": "2026-05-28",
   "last_run_status": "postmarket_review_completed",
-  "review_run_count": 1,
+  "review_run_count": 3,
   "recent_focus_topics": [
     "AI context map",
     "document lifecycle",
@@ -32,17 +32,32 @@
     "external Gateway runtime smoke test",
     "multi-review Gateway safety hardening",
     "external Gateway account action split",
-    "Gateway-first launcher and API ensure path"
+    "Gateway-first launcher and API ensure path",
+    "Gateway duplicate cancel intent blocker",
+    "2026-05-27 gateway freshness buy blocks",
+    "discord stop provenance resolved",
+    "position percent contract corruption",
+    "2026-05-28 real trade timeline",
+    "snapshot selection mismatch",
+    "cache parse corruption",
+    "stale external prepare path"
   ],
-  "active_review_task": "Continue the Kiwoom session gateway split from docs/process/KIWOM_SESSION_GATEWAY_PLAN.md. External Gateway/API mode has now passed disconnected runtime smoke testing plus multi-review hardening; account operator actions route through Gateway connect/prepare/refresh instead of the legacy account-bundle helper; and web app/API ensure scripts start or reuse the Gateway before API with KIWOM_SESSION_GATEWAY_URL inherited by the API child process. Cached account snapshots remain separated from explicit refresh, Gateway preview blocks without cache and enforces max order limits, API real-start in external read-only mode blocks before legacy prepare/login fallback, external live cancel is disabled, and session_guard blocks restart-like actions when live positions or unverifiable state are present. Next required operational gate is a maintenance-window logged-in Gateway test: connect Gateway with explicit operator approval, verify connected=true, restart only API, and confirm the same Gateway session remains connected. Do not run real scan, live order, or cancel unless the operator explicitly arms that phase.",
+  "active_review_task": "Trace the 2026-05-28 snapshot-selection mismatch and cache-contract corruption. Today real orders did fill, but `autotrade_state.json` still pointed `candidate_snapshot.source_path` at `cache\\\\latest_scan.json` from 14:39 KST even though `last_start_scan_refresh_result` succeeded on `cache\\\\latest_scan_preclose.json` at 14:49 KST, and the core cache artifacts no longer parse cleanly as JSON. Next required evidence is the specific snapshot-selection owner plus the serializer/escaping and percent-math path behind the corrupted review artifacts. Do not change live execution behavior autonomously.",
   "completed_review_tasks": [
-    "Reviewed stale scan damage across buys and sells for 2026-05-21; no direct same-day stale-scan blocker was confirmed."
+    "Reviewed 2026-05-28 real-trading runtime; confirmed this was not another same-day Gateway preview-block day because morning real buys and later stop-loss sells executed through the external Gateway path.",
+    "Reviewed stale scan damage across buys and sells for 2026-05-21; no direct same-day stale-scan blocker was confirmed.",
+    "Reviewed 2026-05-27 stop-request provenance; the end-of-day stop was a documented Discord stop command rather than an unexplained runtime halt."
   ],
-  "failed_review_tasks": [],
+  "failed_review_tasks": [
+    "Partial: the old cache-corruption review target is still unresolved in current evidence; cache artifacts are now parse-invalid, percent fields still disagree by scale, and the old Gateway freshness question is only partly answered because the broader review-surface contract remains broken."
+  ],
   "open_hypotheses": [
     "Context weakening should remain defensive until post-market evidence proves execution value.",
     "Preclose entry dampening needs next-session outcome review before promotion to durable strategy memory.",
-    "Repeated account_bundle_cli timeouts after the 2026-05-21 morning restart window may reflect session handoff or orchestration failure rather than missing credentials."
+    "Repeated account_bundle_cli timeouts after the 2026-05-21 morning restart window may reflect session handoff or orchestration failure rather than missing credentials.",
+    "The 2026-05-28 stale review surface may now be driven more by snapshot-selection mismatch than by Gateway preview freshness itself.",
+    "The invalid JSON and impossible/scaled `unrealized_pct` values may come from one serializer/escaping contract bug rather than separate broker-data issues.",
+    "The forever-prepare loop that references `C:\\DeVelop\\Stock_Trading` may be running against a stale sibling workspace instead of the active KIWOM repo."
   ],
   "reusable_review_skills_used": [],
   "qa_cache_topics": [
@@ -63,13 +78,18 @@
     "Confirm future stop requests include stop_requested_source and stop_requested_reason before trusting unattended starts.",
     "Confirm session_guard blocks restart-server while a real Kiwoom session or real autotrade engine is active, and only allows forced restart as a local relogin-risk action.",
     "After the next safe API restart, verify the CTX brake toggle endpoint is live, the UI enables the toggle, and raw CTX remains visible while effective CTX is ignored for trade decisions when disabled.",
-    "Before moving any SendOrder path to a gateway, add idempotency, pending exposure, sellable quantity, cancel/fill race, and max order value/quantity tests.",
+    "Before claiming Gateway live order routing is complete, add cancel/fill reconciliation coverage on top of the existing idempotency, pending exposure, sellable quantity, duplicate-intent, and max order value/quantity tests.",
     "Before claiming the Gateway split is fully operational, run a maintenance-window logged-in Gateway preservation test with explicit confirm_connect approval.",
     "Current 127.0.0.1:8000 API restart was intentionally not performed because session_guard reported live_positions_count=5; reconcile/confirm live positions before applying backend code to the running API process.",
     "After the next safe API reload, verify 127.0.0.1:8000 is running the latest external Gateway account connect/prepare/refresh path and no longer uses legacy account-bundle login in external mode.",
     "After the next safe API/Gateway reload, verify the operator UI/runtime on 127.0.0.1:8000 reflects the latest external live-cancel and real-start blockers.",
     "Verify API startup stays session-neutral in external Gateway mode before moving any more broker reads or order paths.",
-    "Verify cache evidence files are parse-safe and that synthetic fill history matches live positions before relying on autonomous reviews."
+    "Verify cache evidence files are parse-safe and that synthetic fill history matches live positions before relying on autonomous reviews.",
+    "Before trusting actionable-count dashboards, verify external Gateway snapshot freshness is surfaced and aligned with broker preview eligibility.",
+    "Audit why `positions.json` can emit impossible `unrealized_pct` values and treat that field as untrusted until fixed.",
+    "After the next safe Gateway/API recovery, verify the 15:27-style Gateway connection-refused prepare failure does not recur.",
+    "Verify the next post-market candidate snapshot uses the latest successful preclose refresh result instead of falling back to an older default scan file.",
+    "Verify cache review artifacts remain valid JSON after the next real-trading session before trusting autonomous summaries."
   ],
   "pending_cleanup_paths": [],
   "recent_preset_adjustments": [],
@@ -78,17 +98,27 @@
       "date": "2026-05-21",
       "summary": "Post-market review found no same-day stale-scan damage, but flagged unexplained stop_requested, repeated prepare timeouts, and malformed cache evidence.",
       "review_path": "docs/strategy_reviews/2026-05-21-postmarket-review.md"
+    },
+    {
+      "date": "2026-05-27",
+      "summary": "Post-market review found eight same-minute buy previews blocked by stale Gateway snapshot, one real stop-loss sell, a documented Discord stop, and persistent position-contract corruption.",
+      "review_path": "docs/strategy_reviews/2026-05-27-postmarket-review.md"
+    },
+    {
+      "date": "2026-05-28",
+      "summary": "Post-market review found a real-trading morning with five buys and four sells, late-session risk-off contraction, a preclose snapshot-selection mismatch, and parse-invalid cache evidence.",
+      "review_path": "docs/strategy_reviews/2026-05-28-postmarket-review.md"
     }
   ],
   "daily_project_history": {
-    "path": "docs/daily_history/2026-05-22.md",
-    "last_entry": "Routed external Gateway account connect/prepare/refresh through the Gateway, disabled the legacy account-window UI in Gateway mode, and made launcher/API ensure scripts start or reuse the Gateway before API with KIWOM_SESSION_GATEWAY_URL inherited by the API child process. Verified contracts, frontend build, mock restart preservation, NoBrowser launcher flow, script parsing, and Gateway status without real login or orders."
+    "path": "docs/daily_history/2026-05-25.md",
+    "last_entry": "Blocked duplicate live cancel intents for the same original broker order, moved gateway journal test fixtures to temp directories for stable Windows cleanup, and re-verified gateway process/client contracts."
   },
   "critic_verification": {
     "last_task_answered": "Review stale scan damage across buys and sells.",
     "last_critique": "No direct same-day stale-scan damage was confirmed on 2026-05-21; actual blockers were zero actionable candidates, a stop_requested cycle stop, and later prepare-loop timeout/disconnect failures."
   },
-  "last_review_path": "docs/strategy_reviews/2026-05-21-postmarket-review.md",
-  "last_memory_update_date": "2026-05-22",
+  "last_review_path": "docs/strategy_reviews/2026-05-28-postmarket-review.md",
+  "last_memory_update_date": "2026-05-28",
   "notes": "Keep this file compact. Use it to preserve cross-day continuity, not to store raw logs."
 }

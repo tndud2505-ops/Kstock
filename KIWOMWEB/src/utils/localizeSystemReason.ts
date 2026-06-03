@@ -18,6 +18,7 @@ const EXACT_REASON_MAP: Record<string, string> = {
   "Gateway is connected, but account snapshot refresh is not ready yet.": "외부 Gateway는 연결됐지만 계좌 스냅샷 새로고침이 아직 준비되지 않았습니다.",
   "External Gateway owns the Kiwoom session. Use Gateway login and account refresh; do not open a legacy helper account window from the API process.": "키움 세션은 외부 Gateway가 소유합니다. API 프로세스에서 레거시 계좌창을 열지 말고 Gateway 로그인과 계좌 새로고침을 사용하세요.",
   "Kiwoom helper session was reset. Run Kiwoom login/API connect, then open the account password window only if needed.": "계좌 조회 세션을 초기화했습니다. 로그인/API 연결을 하지 않으면 실거래는 차단 상태로 남습니다.",
+  "Account login state was cleared. Run Kiwoom login/API connect again when needed.": "로그인 상태와 저장된 계좌 정보가 지워졌습니다. 필요할 때 다시 키움 로그인/API 연결부터 진행하세요.",
   "Account password was registered and AUTO was enabled.": "계좌 비밀번호와 AUTO 설정이 적용되었습니다.",
   "Account password was registered and AUTO was enabled. Refresh will continue automatically.": "계좌 비밀번호와 AUTO 설정이 적용되었습니다. 계좌 조회를 자동으로 이어서 확인합니다.",
   "Account window opened, but the automatic password/AUTO setup did not complete.": "계좌 비밀번호 창은 열렸지만 비밀번호/AUTO 자동 설정 완료를 확인하지 못했습니다.",
@@ -31,6 +32,7 @@ const EXACT_REASON_MAP: Record<string, string> = {
   "Refresh the account overview first; open the account password window only after account/deposit refresh fails.": "먼저 계좌 상태를 새로고침하세요. 계좌/예수금 조회가 계속 실패할 때만 계좌 비밀번호 창을 여세요.",
   "Refresh the account overview again after the Kiwoom session finishes warming up.": "키움 세션 준비가 끝난 뒤 계좌 상태를 한 번 더 새로고침하세요.",
   "New buys stop after 15:00 KST.": "15:00 이후에는 신규매수를 중지합니다.",
+  "New buys stop after 15:20 KST.": "15:20 이후에는 신규매수를 중지합니다.",
   "Kiwoom login is required.": "키움 로그인이 필요합니다.",
   "Kiwoom login was not completed.": "키움 로그인 완료를 확인하지 못했습니다.",
   "A live server session is required for real trading.": "실거래를 하려면 실서버 세션이 필요합니다.",
@@ -78,6 +80,14 @@ const EXACT_REASON_MAP: Record<string, string> = {
   "Candidate scan time is unknown.": "스캔 기준 시간이 없어 시작 전에 최신 스캔이 필요합니다.",
   "Candidate snapshot is older than 180 minutes.": "후보 스냅샷이 오래되어 최신 스캔이 필요합니다.",
   "Start will refresh stale scan/live sync before trading.": "시작 전에 최신 스캔과 실계좌 동기화를 먼저 실행합니다.",
+  "Early rebound setups need confirmation before sizing up.": "초기 반등 구간이라 비중을 키우기 전에 추가 확인이 필요합니다.",
+  "Prefer disciplined pullback entries near support.": "지지선 부근에서만 눌림 진입을 보수적으로 확인하세요.",
+  "Still below the preferred entry pocket. Wait for support confirmation.": "선호 진입 구간 아래에 있어 지지 확인 전까지는 대기하는 편이 낫습니다.",
+  "Consecutive stop-loss limit tightened the engine into risk-off mode.": "연속 손절 제한 때문에 엔진이 risk-off 경계 모드로 조여진 상태입니다.",
+  "Leader and breadth weakness are raising follow-through risk.": "리더와 그룹 확산 약화 때문에 후속 상승 실패 위험이 커졌습니다.",
+  "Leader and breadth weakness are severe.": "리더와 그룹 확산 약화가 강하게 나타나고 있습니다.",
+  "Context risk is elevated, so wait for a cleaner reset.": "컨텍스트 위험이 높아 더 깔끔한 재정렬이 나올 때까지 기다리는 편이 낫습니다.",
+  "Late follow-through risk is elevated.": "늦은 추격 뒤 후속 탄력이 약해질 위험이 높습니다.",
 };
 
 function localizeReasonPart(part: string) {
@@ -89,6 +99,9 @@ function localizeReasonPart(part: string) {
   }
   if (trimmed.startsWith("Candidate scan is older than")) {
     return "스캔 결과가 오래되어 시작 전에 최신 스캔을 다시 실행합니다.";
+  }
+  if (trimmed.startsWith("New buys stop after ")) {
+    return trimmed.replace("New buys stop after ", "").replace(" KST.", " 이후에는 신규매수를 중지합니다.");
   }
   if (trimmed.startsWith("Candidate snapshot is older than")) {
     return "후보 스냅샷이 오래되어 최신 스캔이 필요합니다.";

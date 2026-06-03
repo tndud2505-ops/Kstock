@@ -4,7 +4,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$projectRoot = "C:\DeVelop\KIWOM"
+$projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
 $startupCmd = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\KIWOM_Auto_Prepare_Forever.cmd"
 $bootstrapScript = Join-Path $projectRoot "scripts\start_kiwoom_auto_prepare_session.ps1"
 $logPath = Join-Path $projectRoot ("tmp\register_kiwoom_auto_prepare_task_{0}.log" -f (Get-Date -Format "yyyy-MM-dd"))

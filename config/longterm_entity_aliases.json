@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "purpose": "Manual issuer alias bridge for external news/disclosure wording that does not cleanly match the raw listed-company name.",
+  "aliases_by_code": {
+    "015760": ["한국전력", "한전", "KEPCO"],
+    "010120": ["LS ELECTRIC", "LS일렉트릭", "엘에스일렉트릭"],
+    "010620": ["HD현대미포", "현대미포조선"],
+    "034020": ["두산에너빌리티", "두산중공업"],
+    "042660": ["한화오션", "대우조선해양"]
+  }
+}

@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$RootUrl = "http://127.0.0.1:8000",
     [string]$AccountHint = "",
     [string]$Password = "",
@@ -15,7 +15,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$projectRoot = "C:\DeVelop\KIWOM"
+$projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
 $logPath = Join-Path $projectRoot ("tmp\prepare_kiwoom_account_session_{0}.log" -f (Get-Date -Format "yyyy-MM-dd"))
 $pausePath = Join-Path $projectRoot "tmp\auto_prepare.paused"
 New-Item -ItemType Directory -Force -Path (Split-Path $logPath) | Out-Null
@@ -28,6 +28,16 @@ if (Test-Path -LiteralPath $sessionGuardScript) {
 function Write-Log($message) {
     $line = "[{0}] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $message
     Add-Content -LiteralPath $logPath -Value $line
+}
+
+function Try-SetUserEnv([string]$Name, [string]$Value) {
+    try {
+        [Environment]::SetEnvironmentVariable($Name, $Value, "User")
+        return $true
+    } catch {
+        Write-Log ("user env persist skipped name={0} error={1}" -f $Name, $_.Exception.Message)
+        return $false
+    }
 }
 
 if (Test-Path $pausePath) {
@@ -60,6 +70,89 @@ function Get-FirstNonEmpty([string[]]$Values) {
         }
     }
     return ""
+}
+
+function Get-RuntimeStateSnapshot() {
+    $statePath = Join-Path $projectRoot "cache\autotrade_state.json"
+    if (-not (Test-Path -LiteralPath $statePath)) {
+        return $null
+    }
+    try {
+        return (Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json)
+    } catch {
+        Write-Log ("runtime state credential load skipped path={0} error={1}" -f $statePath, $_.Exception.Message)
+        return $null
+    }
+}
+
+function Resolve-PreferredAccountHint([string]$Hint, $State) {
+    $normalized = [string]$Hint
+    if ($null -eq $State) {
+        return $normalized
+    }
+    $resolvedAccount = [string]$State.account_snapshot.resolved_account_no
+    if ([string]::IsNullOrWhiteSpace($resolvedAccount)) {
+        $resolvedAccount = [string]$State.account_snapshot.account_no
+    }
+    if (
+        (-not [string]::IsNullOrWhiteSpace($normalized)) -and
+        (-not [string]::IsNullOrWhiteSpace($resolvedAccount)) -and
+        ($normalized -ne $resolvedAccount) -and
+        ($resolvedAccount.Length -ge 8) -and
+        $resolvedAccount.Contains($normalized)
+    ) {
+        return $resolvedAccount
+    }
+    return $normalized
+}
+
+function Load-RuntimeStateCredentialDefaults() {
+    $state = Get-RuntimeStateSnapshot
+    if ($null -eq $state) {
+        return
+    }
+    if ([string]::IsNullOrWhiteSpace($script:AccountHint)) {
+        $runtimeHint = Resolve-PreferredAccountHint ([string]$state.runtime_account_hint) $state
+        if (-not [string]::IsNullOrWhiteSpace($runtimeHint)) {
+            $script:AccountHint = $runtimeHint
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($script:Password)) {
+        $runtimePassword = [string]$state.runtime_account_password
+        if (-not [string]::IsNullOrWhiteSpace($runtimePassword)) {
+            $script:Password = $runtimePassword
+        }
+    }
+}
+
+function Test-PrepareBackoffText([string]$Text, [string[]]$Candidates) {
+    return Test-ContainsAnyText -Text $Text -Candidates $Candidates
+}
+
+function Get-PrepareBackoffExitCode([string]$Text) {
+    if (Test-PrepareBackoffText -Text $Text -Candidates @(
+        "OP_ERR_SISE_OVERFLOW",
+        "OP_ERR_OVER_MAX_DATA",
+        "OP_ERR_COND_OVERFLOW",
+        "too many requests",
+        "rate limit",
+        "시세조회 과부하",
+        "조회요청 초과",
+        "조회 가능한 종목수 초과",
+        "과도한 조회"
+    )) {
+        return 4
+    }
+    if (Test-PrepareBackoffText -Text $Text -Candidates @(
+        "gateway_disconnected",
+        "WinError 10061",
+        "connection refused",
+        "연결을 거부",
+        "연결할 수 없습니다"
+    )) {
+        return 3
+    }
+    return 0
 }
 
 function Test-LiveReadyPayload($data) {
@@ -121,6 +214,7 @@ function Test-LiveConnectedPayload($data) {
 }
 
 function Load-UserCredentialEnvsIfMissing() {
+    Load-RuntimeStateCredentialDefaults
     if ([string]::IsNullOrWhiteSpace($script:UserId)) {
         $script:UserId = Get-FirstNonEmpty @(
             [Environment]::GetEnvironmentVariable("KIWOM_API_USER_ID", "User"),
@@ -187,28 +281,28 @@ function Save-UserCredentialEnvs() {
         return
     }
     if (-not [string]::IsNullOrWhiteSpace($UserId)) {
-        [Environment]::SetEnvironmentVariable("KIWOM_API_USER_ID", $UserId, "User")
+        Try-SetUserEnv "KIWOM_API_USER_ID" $UserId | Out-Null
     }
     if (-not [string]::IsNullOrWhiteSpace($UserPassword)) {
-        [Environment]::SetEnvironmentVariable("KIWOM_API_USER_PASSWORD", $UserPassword, "User")
+        Try-SetUserEnv "KIWOM_API_USER_PASSWORD" $UserPassword | Out-Null
     }
     if (-not [string]::IsNullOrWhiteSpace($CertPassword)) {
-        [Environment]::SetEnvironmentVariable("KIWOM_API_CERT_PASSWORD", $CertPassword, "User")
+        Try-SetUserEnv "KIWOM_API_CERT_PASSWORD" $CertPassword | Out-Null
     }
     if (-not [string]::IsNullOrWhiteSpace($AccountHint)) {
-        [Environment]::SetEnvironmentVariable("KIWOM_ACCOUNT_HINT", $AccountHint, "User")
+        Try-SetUserEnv "KIWOM_ACCOUNT_HINT" $AccountHint | Out-Null
     }
     if (-not [string]::IsNullOrWhiteSpace($Password)) {
-        [Environment]::SetEnvironmentVariable("KIWOM_ACCOUNT_PW", $Password, "User")
+        Try-SetUserEnv "KIWOM_ACCOUNT_PW" $Password | Out-Null
     }
     if (
         (-not [string]::IsNullOrWhiteSpace($UserId)) -and
         (-not [string]::IsNullOrWhiteSpace($UserPassword))
     ) {
-        [Environment]::SetEnvironmentVariable("KIWOM_ENABLE_OPENAPI_LOGIN_AUTOMATION", "1", "User")
+        Try-SetUserEnv "KIWOM_ENABLE_OPENAPI_LOGIN_AUTOMATION" "1" | Out-Null
     }
     if (-not [string]::IsNullOrWhiteSpace($Password)) {
-        [Environment]::SetEnvironmentVariable("KIWOM_ENABLE_ACCOUNT_WINDOW_AUTOMATION", "1", "User")
+        Try-SetUserEnv "KIWOM_ENABLE_ACCOUNT_WINDOW_AUTOMATION" "1" | Out-Null
     }
 }
 
@@ -292,23 +386,39 @@ try {
     & (Join-Path $projectRoot "scripts\ensure_api_server.ps1")
     Wait-ForApiHealth -rootUrl $RootUrl
 
+    $runtimeState = Get-RuntimeStateSnapshot
+    $AccountHint = Resolve-PreferredAccountHint $AccountHint $runtimeState
     if (-not [string]::IsNullOrWhiteSpace($Password)) {
         if ($Password -notmatch '^\d{4}$') {
             throw "Password must be exactly 4 digits."
         }
-        $credentialPayload = @{
-            account_hint = $AccountHint
-            password = $Password
+        $stateHint = ""
+        $statePassword = ""
+        if ($null -ne $runtimeState) {
+            $stateHint = Resolve-PreferredAccountHint ([string]$runtimeState.runtime_account_hint) $runtimeState
+            $statePassword = [string]$runtimeState.runtime_account_password
         }
-        $credentialResponse = Invoke-JsonPost "$RootUrl/api/account/runtime-credentials" $credentialPayload
-        Write-Log ("runtime credentials saved account_hint={0} auth_status={1}" -f $AccountHint, $credentialResponse.data.auth_status)
-        if (Test-LiveReadyPayload $credentialResponse.data) {
-            Write-Log ("prepare skipped because account is already ready account={0}" -f $credentialResponse.data.resolved_account_no)
-            exit 0
-        }
-        if (Test-LiveConnectedPayload $credentialResponse.data) {
-            Write-Log ("prepare skipped because Kiwoom is already connected; not reopening login/account windows account={0} auth_status={1}" -f $credentialResponse.data.resolved_account_no, $credentialResponse.data.auth_status)
-            exit 0
+        if (
+            (-not [string]::IsNullOrWhiteSpace($stateHint)) -and
+            ($stateHint -eq $AccountHint) -and
+            ($statePassword -eq $Password)
+        ) {
+            Write-Log ("runtime credentials unchanged; skipping runtime-credentials post account_hint={0}" -f $AccountHint)
+        } else {
+            $credentialPayload = @{
+                account_hint = $AccountHint
+                password = $Password
+            }
+            $credentialResponse = Invoke-JsonPost "$RootUrl/api/account/runtime-credentials" $credentialPayload
+            Write-Log ("runtime credentials saved account_hint={0} auth_status={1}" -f $AccountHint, $credentialResponse.data.auth_status)
+            if (Test-LiveReadyPayload $credentialResponse.data) {
+                Write-Log ("prepare skipped because account is already ready account={0}" -f $credentialResponse.data.resolved_account_no)
+                exit 0
+            }
+            if (Test-LiveConnectedPayload $credentialResponse.data) {
+                Write-Log ("prepare skipped because Kiwoom is already connected; not reopening login/account windows account={0} auth_status={1}" -f $credentialResponse.data.resolved_account_no, $credentialResponse.data.auth_status)
+                exit 0
+            }
         }
     }
 
@@ -335,6 +445,15 @@ try {
         $authStatus = [string]$data.auth_status
         $serverMode = [string]$data.server_mode
         $connected = [bool]$data.connected
+        $backoffText = @(
+            [string]$data.last_error,
+            [string]$data.next_step
+        ) -join "`n"
+        $backoffExitCode = Get-PrepareBackoffExitCode $backoffText
+        if ($backoffExitCode -gt 0) {
+            Write-Log ("prepare account session backoff exit={0} reason={1}" -f $backoffExitCode, $backoffText)
+            exit $backoffExitCode
+        }
 
         if (($serverMode -eq "simulation") -or ($authStatus -eq "simulation")) {
             Write-Log "prepare account session blocked: Kiwoom is connected to the simulation server; live-server relogin is required."

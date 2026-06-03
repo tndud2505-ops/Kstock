@@ -202,13 +202,19 @@ class StrategyRuntimeRestartContractTests(unittest.TestCase):
         content = script.read_text(encoding="utf-8")
 
         self.assertIn("KIWOM_SESSION_GATEWAY_URL", content)
+        self.assertIn("KIWOM_RESEARCH_ONLY_API", content)
         self.assertIn("start_kiwoom_session_gateway.ps1", content)
-        self.assertIn("Test-ExternalGatewayBinding", content)
+        self.assertIn("Get-ApiCompatibilityIssue", content)
+        self.assertIn("WEB_SHELL_DISABLED_RESEARCH_ONLY_MODE", content)
+        self.assertIn("Stop-IncompatibleApiRuntime", content)
+        self.assertIn("Try-ReplaceIncompatibleApiRuntime", content)
         self.assertIn("/api/gateway/status", content)
         self.assertIn("[switch]$RequireExternalGateway", content)
         self.assertIn("$previousGatewayUrl = $env:KIWOM_SESSION_GATEWAY_URL", content)
+        self.assertIn("$hadResearchOnlyApi = Test-Path Env:\\KIWOM_RESEARCH_ONLY_API", content)
         self.assertLess(content.index("start_kiwoom_session_gateway.ps1"), content.index("Start-Process"))
         self.assertLess(content.index("$env:KIWOM_SESSION_GATEWAY_URL = $GatewayUrl"), content.index("Start-Process"))
+        self.assertLess(content.index("Remove-Item Env:\\KIWOM_RESEARCH_ONLY_API"), content.index("Start-Process"))
 
     def test_session_guard_allows_api_restart_but_blocks_gateway_restart_with_external_gateway(self) -> None:
         _FakeExternalGatewayApiHandler.live_positions_count = 0
@@ -272,7 +278,7 @@ class StrategyRuntimeRestartContractTests(unittest.TestCase):
         self.assertEqual(gateway_payload["restart_mode"], "GatewayRestart")
         self.assertIn("Gateway restart blocked", gateway_payload["message"])
 
-    def test_session_guard_blocks_api_restart_when_live_positions_exist(self) -> None:
+    def test_session_guard_allows_api_restart_when_external_gateway_has_live_positions_but_engine_is_stopped(self) -> None:
         _FakeExternalGatewayApiHandler.live_positions_count = 5
         server = _start_fake_external_gateway_api()
         root_url = f"http://127.0.0.1:{server.server_address[1]}"
@@ -303,9 +309,11 @@ class StrategyRuntimeRestartContractTests(unittest.TestCase):
             server.server_close()
             _FakeExternalGatewayApiHandler.live_positions_count = 0
 
-        self.assertNotEqual(api_restart.returncode, 0)
+        self.assertEqual(api_restart.returncode, 0, api_restart.stderr)
         payload = json.loads(api_restart.stdout)
-        self.assertFalse(payload["allowed"])
+        self.assertTrue(payload["allowed"])
+        self.assertFalse(payload["api_restart_protected"])
+        self.assertTrue(payload["state"]["api_strategy_restart_safe"])
         self.assertIn("live positions exist", payload["state"]["protect_reasons"])
 
     def test_session_guard_blocks_restart_when_state_cannot_be_verified(self) -> None:

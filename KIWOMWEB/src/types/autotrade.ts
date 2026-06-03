@@ -85,7 +85,47 @@ export type AutoTradeScanRefreshProgress = {
   pass?: number | null;
   cached?: number | null;
   missing?: number | null;
+  coverage_scope?: "skip" | "partial" | "full" | null;
+  coverage_scope_reason?: string | null;
+  target_universe_size?: number | null;
+  full_universe_size?: number | null;
+  fresh_cache_count?: number | null;
+  stale_cache_count_estimate?: number | null;
   updated_at?: string | null;
+};
+
+export type AutoTradeScanRefreshDetail = {
+  ok?: boolean;
+  refreshed?: boolean;
+  reason?: string | null;
+  error?: string | null;
+  scan_blocker?: string | null;
+  snapshot_scanned_at?: string | null;
+  snapshot_age_minutes?: number | null;
+  duration_sec?: number | null;
+  last_status?: string | null;
+  last_attempt_age_minutes?: number | null;
+  coverage_scope?: "skip" | "partial" | "full" | null;
+  coverage_scope_reason?: string | null;
+  target_universe_size?: number | null;
+  full_universe_size?: number | null;
+  fresh_cache_count?: number | null;
+  stale_cache_count_estimate?: number | null;
+  scan_result?: Record<string, unknown> | null;
+};
+
+export type AutoTradeProtectiveOrderStatus = {
+  broker_native_stop_target_supported?: boolean;
+  management?: string | null;
+  reason?: string | null;
+  open_positions?: number;
+  positions_missing_risk_levels?: number;
+  auto_managed_positions_missing_risk_levels?: number;
+  manual_watch_positions_missing_risk_levels?: number;
+  auto_managed_missing_risk_positions?: string[];
+  manual_watch_missing_risk_positions?: string[];
+  working_live_orders_count?: number;
+  cancel_required_before_shutdown?: boolean;
 };
 
 export type AutoTradeState = {
@@ -110,6 +150,7 @@ export type AutoTradeState = {
   pending_orders_count?: number;
   working_live_orders_count?: number;
   stop_warning?: string | null;
+  protective_order_status?: AutoTradeProtectiveOrderStatus | null;
   paper_cash_balance?: number | null;
   last_account_sync_at?: string | null;
   last_account_sync_error?: string | null;
@@ -145,7 +186,7 @@ export type AutoTradeState = {
   last_start_scan_refresh_status?: string | null;
   last_start_scan_refresh_error?: string | null;
   last_start_scan_refresh_command?: string | null;
-  last_start_scan_refresh_result?: Record<string, unknown> | null;
+  last_start_scan_refresh_result?: AutoTradeScanRefreshDetail | null;
   last_start_scan_refresh_progress?: AutoTradeScanRefreshProgress | null;
   start_scan_refresh_cooldown_until?: string | null;
   candidate_count?: number;
@@ -228,6 +269,7 @@ export type AutoTradeCandidate = {
   watch_reason?: string | null;
   watch_interval_sec?: number | null;
   candidate_tier?: string | null;
+  actionable?: boolean;
   preflight_ready?: boolean;
   preflight_blockers?: string[];
   price_source?: string | null;
@@ -301,17 +343,6 @@ export type AutoTradeControlResult = {
 export type AutoTradeScanRefreshResult = {
   ok?: boolean;
   message?: string;
-  scan_refresh?: {
-    ok?: boolean;
-    refreshed?: boolean;
-    reason?: string | null;
-    error?: string | null;
-    scan_blocker?: string | null;
-    snapshot_scanned_at?: string | null;
-    snapshot_age_minutes?: number | null;
-    duration_sec?: number | null;
-    last_status?: string | null;
-    last_attempt_age_minutes?: number | null;
-  };
+  scan_refresh?: AutoTradeScanRefreshDetail;
   state?: AutoTradeState;
 };

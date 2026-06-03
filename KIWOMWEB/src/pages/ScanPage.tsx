@@ -378,7 +378,7 @@ export function ScanPage() {
 
   return (
     <div className="page-grid">
-      <Panel title="종목 스캔 · 결과" eyebrow="Signal Workbench" className="page-main page-main-wide scan-workspace">
+      <Panel title="종목 스캔 · 결과" className="page-main page-main-wide scan-workspace">
         {screenLoading ? (
           <div className="scan-loading-workspace" role="status" aria-live="polite">
             <strong>스캔 결과를 여는 중입니다.</strong>
@@ -402,7 +402,7 @@ export function ScanPage() {
         ) : (
           <>
             <p className="scan-headline-summary">
-              스냅샷 {snapshotMeta?.scanned_at ? new Date(snapshotMeta.scanned_at).toLocaleString("ko-KR") : "없음"} · 표시 {formatInteger(visibleRows.length)} / 기준 {formatInteger(baseRows.length)} · 유니버스 {formatInteger(snapshotMeta?.universe_total ?? allRows.length)} · 관심 {formatInteger(watchlistRows.length)}
+              스냅샷 {snapshotMeta?.scanned_at ? new Date(snapshotMeta.scanned_at).toLocaleString("ko-KR") : "없음"} · {formatInteger(visibleRows.length)}개 표시 · 관심 {formatInteger(watchlistRows.length)}
             </p>
 
             <div className="scan-inline-workbench">
@@ -424,9 +424,7 @@ export function ScanPage() {
                       <span className="filter-count">적용 조건 {activeChips.length}개</span>
                     </div>
                   </div>
-                  <p className="scan-toolbar-caption">
-                    페이지 {safePage}/{totalPages} · {signalMixLabel} · 상승 {formatInteger(bullishCount)} · 관망 {formatInteger(neutralCount)} · 하락 {formatInteger(bearishCount)} · 이탈 {formatInteger(breakdownCount)}
-                  </p>
+                  <p className="scan-toolbar-caption">페이지 {safePage}/{totalPages} · 상승 {formatInteger(bullishCount)} · 관망 {formatInteger(neutralCount)} · 하락 {formatInteger(bearishCount)} · 이탈 {formatInteger(breakdownCount)}</p>
                   <div className="tab-row">
                     {tabs.map((item) => (
                       <button key={item.key} type="button" className={`tab-button${tab === item.key ? " active" : ""}`} onClick={() => setTab(item.key)}>
@@ -437,8 +435,7 @@ export function ScanPage() {
                 </div>
                 <div className="toolbar-block-head toolbar-block-head-compact">
                   <div>
-                    <span className="toolbar-label">조건 추가</span>
-                    <p className="toolbar-caption">필요한 조건만 고른 뒤 적용하세요.</p>
+                    <span className="toolbar-label">상태별 보기</span>
                   </div>
                   <button
                     type="button"
@@ -611,7 +608,6 @@ export function ScanPage() {
                               <button type="button" className="link-button" onClick={() => openDetail(row)}>
                                 {row.name || row.code}
                               </button>
-                              <span className="cell-subtle">{row.group_key || row.group || "--"}</span>
                             </div>
                           </td>
                           <td data-label="신호">

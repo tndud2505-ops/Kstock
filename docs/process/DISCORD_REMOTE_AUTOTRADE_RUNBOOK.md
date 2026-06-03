@@ -19,9 +19,10 @@ When the Discord user sends ordinary language, map it like this:
 - "status", "ready?", "why blocked?" -> `status`
 - "prepare again", "reconnect account", "refresh Kiwoom" -> `prepare`
 - "safe start", "start autotrade" -> `safe-start`
+- "arm live orders", "enable live orders" -> `arm-live-orders`
 - "stop", "stop engine" -> `stop`
 - "audit", "why bought?", "why no trades?", "summarize logs" -> `audit`
-- "restart server", "open server again" -> `restart-server` (blocked by default when a live Kiwoom session, real-mode engine, live orders, or live positions may exist)
+- "restart server", "open server again" -> `restart-server` (API/strategy server only; in external Gateway mode it is allowed when the Gateway owns the Kiwoom session, the real engine is stopped, and no pending or live working orders exist)
 - "doctor", "workstation check" -> `doctor`
 - "remote ready", "discord bridge check" -> `discord_remote_ready_check.ps1`
 - "full remote check" -> `doctor` then `discord_remote_ready_check.ps1`
@@ -39,14 +40,17 @@ Supported commands:
 - `status`: Read-only health, account, readiness, engine, cash, blocker, and log path summary.
 - `prepare`: Ensure API server is alive, re-enable Kiwoom auto-login/auto-prepare if needed, run one account preparation pass, then report readiness.
 - `safe-start`: Run `conditional_real_autotrade_start.ps1`; it starts real trading only when readiness and time gates pass.
+- `arm-live-orders`: Explicitly arm Gateway live order submission through the running API/Gateway runtime without restarting the Gateway or reopening the login session. This command requires a connected real-server Gateway account session, ready account auth/snapshot state, and a stopped autotrade engine. It uses `KIWOM_GATEWAY_MAX_ORDER_QTY` and `KIWOM_GATEWAY_MAX_ORDER_VALUE` when present, otherwise falls back to the current default guardrails (`10000`, `1500000`).
 - `stop`: Stop the autotrade engine. This does not cancel already submitted live broker orders.
 - `audit`: Summarize order storage and return the key debug log paths used to explain buys, sells, and skipped buys.
-- `restart-server`: Restart the local API server process only when the session guard says it is safe. In external Gateway mode this is API-only and should preserve a healthy Gateway session, but it is still blocked by default when a real-mode engine, live orders, live positions, or unverifiable live session state may exist. Forced restarts are workstation-only emergency actions.
+- `restart-server`: Restart the local API server process only when the session guard says it is safe. In external Gateway mode this is API-only and should preserve a healthy Gateway session. It is blocked when the real engine is active, any pending order exists, any live working order exists, Gateway restart would be required, or live session state cannot be verified. Existing live positions alone do not block API-only restart once the Gateway owns the Kiwoom session. Forced restarts are workstation-only emergency actions.
 - `doctor`: Collect server, account, scheduler, automation, and audit state in one command. This is a workstation-side diagnostic and does not validate the Discord bridge itself.
 
 Gateway login/session actions are local workstation actions. Discord commands
 must not restart the Gateway, enter account passwords, or force a Kiwoom login
-window; use the Gateway Session Console on the workstation for those actions.
+window; `arm-live-orders` only arms the already running Gateway process and
+must not restart it; use the Gateway Session Console on the workstation for
+login/session actions.
 
 For Discord bridge verification:
 
@@ -54,7 +58,7 @@ For Discord bridge verification:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\discord_remote_ready_check.ps1 -Json
 ```
 
-- `discord_remote_ready_check.ps1`: Validate Discord bot liveness, Kiwoom channel registration, a non-terminal Codex session record for the channel, ops script availability, strict real-trading readiness, and separate safe-start readiness signals together.
+- `discord_remote_ready_check.ps1`: Validate Discord bot liveness, Kiwoom channel registration, Codex channel usability, ops script availability, strict real-trading readiness, and separate safe-start readiness signals together. The script auto-detects `C:\DeVelop\Discord_Remote_Agent` first, then the older `C:\DeVelop\discord_agent` path.
 
 For machine-readable Discord responses:
 
@@ -110,4 +114,4 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\discord_autotrad
 - `audit` preserves enough evidence to explain bought, sold, skipped, or no-action outcomes.
 - `doctor` shows whether the Windows scheduled task and Codex automations exist.
 - `full remote check` means both workstation-side `doctor` and Discord-side `discord_remote_ready_check.ps1` pass, which implies strict real-trading readiness rather than merely an autofixable safe-start path.
-- `discord_remote_ready_check.ps1` fails when the Discord bot is down or the Kiwoom project is not registered to a Discord channel.
+- `discord_remote_ready_check.ps1` fails when the Discord bot is down, the Kiwoom project is not registered to a Discord channel, the channel cannot start/continue a Codex session, or the KIWOM runtime is not strictly trade-ready.

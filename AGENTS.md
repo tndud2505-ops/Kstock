@@ -26,6 +26,47 @@ useful code and document set.
   user approval and a rollback path.
 - Update durable memory when a conversation or implementation changes project
   direction.
+- When a change materially alters strategy meaning, operator workflow, trust
+  boundaries, recommendation logic, execution gating, Long-Term research
+  semantics, or AI Lab semantics, ask a short follow-up such as:
+  `이번 변경을 HTML 온보딩/deck에도 반영할까요?`
+- Do not ask that for every tiny refactor or threshold tweak. Ask when the
+  change would make an existing operator explanation stale or misleading.
+
+## UI Review Triggering
+
+When the user asks in Korean or English to review the KIWOM UI from the real
+operator point of view, treat that as a forced UI-workflow request, not a
+generic code review.
+
+Common trigger phrases include:
+
+- `ui 보면서`
+- `불편한점`
+- `사용하기 편한지`
+- `버튼이 필요한지`
+- `정보가 너무 떨어져있지 않은지`
+- `볼 필요없는 문구`
+- `각 기능`
+- `시나리오`
+- `에이전트 구성해서 검토`
+- `화면 검토`
+- `사용자 입장에서`
+
+For these requests:
+
+1. Load the project-local `kiwom-project-operator` skill.
+2. Route into `ui-workflow-orchestrator`.
+3. Prefer Browser-based rendered inspection over code reading alone.
+4. If the request asks for multiple scenarios, multiple reviewer roles, or
+   broad UX critique, also load `superpowers-aggressive-operator`.
+5. Review the UI for:
+   - real operator usability
+   - button necessity
+   - information grouping distance
+   - unnecessary helper copy
+   - stale or misleading wording
+   - scenario coverage across recommendation, autotrade, and long-term pages
 
 ## Required Reading By Task
 

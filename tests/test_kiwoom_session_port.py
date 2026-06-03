@@ -41,6 +41,9 @@ class _FakeKiwoomClient:
     def get_current_price(self, code: str):
         return 71000
 
+    def get_current_prices(self, codes):
+        return {str(code or "").strip().upper()[-6:]: 71000 for code in codes if str(code or "").strip()}
+
     def get_daily(self, code: str, end_yyyymmdd: str | None = None):
         return [{"date": end_yyyymmdd, "close": 71000, "code": code}]
 
@@ -65,6 +68,7 @@ class KiwoomSessionPortTests(unittest.TestCase):
         self.assertEqual(port.get_open_orders(account_no="0000009999")[0]["order_no"], "1")
         self.assertEqual(port.get_recent_order_history(account_no="0000009999", order_date="20260521")[0]["order_date"], "20260521")
         self.assertEqual(port.get_current_price("005930"), 71000)
+        self.assertEqual(port.get_current_prices(["A005930", "000660"])["005930"], 71000)
         self.assertEqual(port.get_daily("005930", end_yyyymmdd="20260524")[0]["close"], 71000)
         self.assertEqual(port.drain_chejan_events(limit=3)[0]["limit"], 3)
 

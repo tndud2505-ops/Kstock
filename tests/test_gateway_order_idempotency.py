@@ -5,6 +5,7 @@ from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
 from domains.execution.order_intent_journal import OrderIntentJournal
+from domains.execution.order_store_infra import OrderStore
 
 KST = timezone(timedelta(hours=9))
 
@@ -76,8 +77,28 @@ def order(idempotency_key: str = "key-1", *, session_id: str = "session-1", conf
     }
 
 
+def cancel_order(idempotency_key: str = "cancel-1", *, side: str = "BUY") -> dict:
+    return {
+        "action": "order_cancel",
+        "account_no": "0000009999",
+        "gateway_session_id": "session-1",
+        "confirm_live": True,
+        "code": "005930",
+        "side": side,
+        "remaining_qty": 1,
+        "order_no": "12345",
+        "idempotency_key": idempotency_key,
+    }
+
+
 class GatewayOrderIdempotencyTests(unittest.TestCase):
-    def _gateway(self, client, path: Path | None = None) -> KiwoomSessionGateway:
+    def _gateway(
+        self,
+        client,
+        path: Path | None = None,
+        *,
+        order_store: OrderStore | None = None,
+    ) -> KiwoomSessionGateway:
         kwargs = {
             "client": client,
             "session_id": "session-1",
@@ -87,6 +108,8 @@ class GatewayOrderIdempotencyTests(unittest.TestCase):
         }
         if path is not None:
             kwargs["intent_journal"] = OrderIntentJournal(path)
+        if order_store is not None:
+            kwargs["order_store"] = order_store
         return KiwoomSessionGateway(**kwargs)
 
     def test_live_submit_requires_confirm_live_and_matching_gateway_session(self) -> None:
@@ -117,6 +140,37 @@ class GatewayOrderIdempotencyTests(unittest.TestCase):
         self.assertEqual(second["status"], "ACCEPTED")
         self.assertTrue(second["submitted"])
         self.assertEqual(client.submit_call_count, 1)
+
+    def test_prepared_intent_restarts_and_submits_once_after_crash_window(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            journal_path = Path(tmp) / "journal.json"
+            first_client = SubmittingFakeKiwoomClient()
+            first_gateway = self._gateway(first_client, journal_path)
+            first_gateway.handle_request({"action": "account_snapshot_refresh", "account_no": "0000009999", "password": "4321"})
+            prepared_entry = first_gateway.intent_journal.prepare(
+                idempotency_key="prepared-restart",
+                request=order("prepared-restart"),
+            )
+
+            restarted_client = SubmittingFakeKiwoomClient()
+            restarted_gateway = self._gateway(restarted_client, journal_path)
+            restarted_gateway.handle_request(
+                {"action": "account_snapshot_refresh", "account_no": "0000009999", "password": "4321"}
+            )
+
+            first = restarted_gateway.submit_order(order("prepared-restart"))
+            replay = restarted_gateway.submit_order(order("prepared-restart"))
+
+        self.assertEqual(first["request_id"], prepared_entry["request_id"])
+        self.assertTrue(first["accepted"])
+        self.assertEqual(first["status"], "ACCEPTED")
+        self.assertTrue(first["submitted"])
+        self.assertEqual(replay["request_id"], prepared_entry["request_id"])
+        self.assertTrue(replay["accepted"])
+        self.assertEqual(replay["status"], "ACCEPTED")
+        self.assertTrue(replay["submitted"])
+        self.assertEqual(first_client.submit_call_count, 0)
+        self.assertEqual(restarted_client.submit_call_count, 1)
 
     def test_timeout_after_submit_requires_reconciliation_before_retry(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -185,6 +239,63 @@ class GatewayOrderIdempotencyTests(unittest.TestCase):
         self.assertFalse(replay["submitted"])
         self.assertEqual(client.submit_call_count, 1)
 
+    def test_existing_submit_intent_replays_filled_after_order_store_reconciliation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            client = SubmittingFakeKiwoomClient()
+            journal_path = Path(tmp) / "journal.json"
+            order_store = OrderStore(Path(tmp) / "orders.json")
+            gateway = self._gateway(client, journal_path, order_store=order_store)
+            gateway.handle_request({"action": "account_snapshot_refresh", "account_no": "0000009999", "password": "4321"})
+
+            first = gateway.submit_order(order("filled-replay"))
+            order_store.add(
+                {
+                    "ts": datetime.now(KST).isoformat(timespec="seconds"),
+                    "action": "BUY",
+                    "code": "005930",
+                    "qty": 1,
+                    "status": "FILLED",
+                    "fill_pending": False,
+                    "order_no": "12345",
+                    "metadata": {"idempotency_key": "filled-replay"},
+                }
+            )
+            replay = gateway.submit_order(order("filled-replay"))
+
+        self.assertTrue(first["accepted"])
+        self.assertEqual(replay["status"], "FILLED")
+        self.assertEqual(replay["reconciliation_source"], "order_store")
+        self.assertFalse(replay["submitted"])
+        self.assertEqual(client.submit_call_count, 1)
+
+    def test_terminal_order_store_row_unblocks_new_key_for_same_symbol_side(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            client = SubmittingFakeKiwoomClient()
+            journal_path = Path(tmp) / "journal.json"
+            order_store = OrderStore(Path(tmp) / "orders.json")
+            gateway = self._gateway(client, journal_path, order_store=order_store)
+            gateway.handle_request({"action": "account_snapshot_refresh", "account_no": "0000009999", "password": "4321"})
+
+            first = gateway.submit_order(order("stale-key-1"))
+            order_store.add(
+                {
+                    "ts": datetime.now(KST).isoformat(timespec="seconds"),
+                    "action": "BUY",
+                    "code": "005930",
+                    "qty": 1,
+                    "status": "FILLED",
+                    "fill_pending": False,
+                    "order_no": "12345",
+                    "metadata": {"idempotency_key": "stale-key-1"},
+                }
+            )
+            second = gateway.submit_order(order("stale-key-2"))
+
+        self.assertTrue(first["accepted"])
+        self.assertTrue(second["accepted"])
+        self.assertEqual(second["status"], "ACCEPTED")
+        self.assertEqual(client.submit_call_count, 2)
+
     def test_prepared_idempotency_key_cannot_be_reused_for_different_order(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             client = SubmittingFakeKiwoomClient()
@@ -212,6 +323,83 @@ class GatewayOrderIdempotencyTests(unittest.TestCase):
         self.assertIn("original order number is required", missing_order_no["blockers"])
         self.assertFalse(missing_qty["accepted"])
         self.assertIn("remaining quantity is required", missing_qty["blockers"])
+
+    def test_cancel_intent_stays_active_until_order_history_shows_terminal_fill(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = OrderIntentJournal(Path(tmp) / "journal.json")
+            request = cancel_order("cancel-fill-race")
+            journal.prepare(idempotency_key="cancel-fill-race", request=request)
+            journal.mark_accepted(
+                "cancel-fill-race",
+                broker_response={"accepted": True, "ret_code": 0, "broker_order_no": "12345"},
+            )
+
+            active = journal.reconcile_cancel_intent(
+                "cancel-fill-race",
+                open_orders=[
+                    {
+                        "account_no": "0000009999",
+                        "code": "005930",
+                        "side": "BUY",
+                        "order_no": "12345",
+                        "remaining_qty": 1,
+                    }
+                ],
+                order_history=[],
+                chejan_events=[],
+            )
+            still_blocked = journal.retry_allowed("cancel-fill-race")
+            reconciled = journal.reconcile_cancel_intent(
+                "cancel-fill-race",
+                open_orders=[],
+                order_history=[
+                    {
+                        "account_no": "0000009999",
+                        "code": "005930",
+                        "side": "BUY",
+                        "order_no": "12345",
+                        "status": "FILLED",
+                        "remaining_qty": 0,
+                    }
+                ],
+                chejan_events=[],
+            )
+
+        self.assertEqual(active["status"], "ACCEPTED")
+        self.assertFalse(still_blocked)
+        self.assertEqual(reconciled["status"], "FILLED")
+        self.assertEqual(reconciled["reconciliation_source"], "order_history")
+        self.assertTrue(journal.retry_allowed("cancel-fill-race"))
+
+    def test_cancel_intent_reconciles_when_chejan_confirms_cancellation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = OrderIntentJournal(Path(tmp) / "journal.json")
+            request = cancel_order("cancel-chejan-race", side="SELL")
+            journal.prepare(idempotency_key="cancel-chejan-race", request=request)
+            journal.mark_accepted(
+                "cancel-chejan-race",
+                broker_response={"accepted": True, "ret_code": 0, "broker_order_no": "12345"},
+            )
+
+            reconciled = journal.reconcile_cancel_intent(
+                "cancel-chejan-race",
+                open_orders=[],
+                order_history=[],
+                chejan_events=[
+                    {
+                        "account_no": "0000009999",
+                        "code": "005930",
+                        "side": "SELL",
+                        "order_no": "12345",
+                        "status": "CANCELLED",
+                        "remaining_qty": 0,
+                    }
+                ],
+            )
+
+        self.assertEqual(reconciled["status"], "CANCELLED")
+        self.assertEqual(reconciled["reconciliation_source"], "chejan_events")
+        self.assertTrue(journal.retry_allowed("cancel-chejan-race"))
 
 
 if __name__ == "__main__":

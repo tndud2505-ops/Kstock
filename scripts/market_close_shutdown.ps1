@@ -1,6 +1,11 @@
 $ErrorActionPreference = "SilentlyContinue"
 
-$logDir = "C:\DeVelop\KIWOM\tmp"
+$projectRoot = if ($PSScriptRoot) {
+    Split-Path -Parent $PSScriptRoot
+} else {
+    Convert-Path "."
+}
+$logDir = Join-Path $projectRoot "tmp"
 $logPath = Join-Path $logDir "market_close_shutdown.log"
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 

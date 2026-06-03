@@ -21,6 +21,12 @@ export function resetAccountSession() {
   });
 }
 
+export function logoutAccountSession() {
+  return apiRequest<AccountOverview>("/api/account/logout", {
+    method: "POST",
+  });
+}
+
 export function openAccountWindow() {
   return apiRequest<AccountOverview>("/api/account/show-account-window", {
     method: "POST",

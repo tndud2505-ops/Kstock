@@ -1,6 +1,6 @@
 # KIWOM Project Map
 
-Last updated: 2026-05-23
+Last updated: 2026-06-02
 
 Use this map to avoid blind repository-wide exploration. Start with the task
 type, read the listed docs, then inspect only the relevant code paths.
@@ -50,6 +50,13 @@ type, read the listed docs, then inspect only the relevant code paths.
 - `cache/`: generated runtime state and snapshots; not durable docs.
 - `output/`: generated run outputs; not a knowledge base.
 - `docs/`: durable documentation and process memory.
+- `docs/archive/superpowers/`: archived implementation plans, prompts, and
+  specs from planning workflows. Do not use these as source-of-truth behavior;
+  current lessons must live in core docs.
+- `.harness/`: thin development support for validators, results, reviews, and
+  unpromoted workflow or routing candidates; not durable project memory.
+- `.agents/skills/`: promoted project-local skills for repeated workflows after
+  explicit approval.
 - `docs/daily_history/`: daily project feature/change history and reasons.
 - `docs/decision_history/`: durable rationale for project-level decisions.
 
@@ -74,6 +81,7 @@ Likely code:
 
 Read first:
 
+- `docs/strategy_memory/SHORTTERM_AUTOTRADE_RUNTIME_GUIDE.md`
 - `docs/process/modules/decisioning-trading/ROLE.md`
 - `docs/process/OPERATING_SYSTEM.md`
 
@@ -89,6 +97,7 @@ Likely code:
 
 Read first:
 
+- `docs/strategy_memory/SHORTTERM_AUTOTRADE_RUNTIME_GUIDE.md`
 - `docs/process/modules/decisioning-trading/REALITY_CHECK.md`
 - `docs/process/modules/broker-integration/ROLE.md`
 - `docs/process/OPERATING_SYSTEM.md`
@@ -139,8 +148,23 @@ Read first:
 Likely code:
 
 - `domains/events/`
+- `domains/longterm/` for the research-only long-term industry turnaround
+  board, evidence policy, taxonomy diagnostics, and paper scenario/outcome
+  tracking.
 - `docs/strategy_reviews/`
 - `docs/strategy_memory/`
+
+For long-term industry turnaround UI/API work, inspect:
+
+- `domains/longterm/research_service_application.py`
+- `domains/longterm/taxonomy_audit.py`
+- `config/longterm_industry_taxonomy.json`
+- `config/longterm_research_evidence.json`
+- `scripts/audit_longterm_universe.py`
+- `scripts/export_longterm_daily_backfill_batch.py`
+- `platform/api/api_server.py` `/api/longterm/*`
+- `KIWOMWEB/src/pages/LongTermPage.tsx`
+- `KIWOMWEB/src/types/longterm.ts`
 
 ### Documentation / Memory / Cleanup
 
@@ -157,11 +181,27 @@ Likely docs:
 - `docs/daily_history/`
 - `docs/decision_history/`
 - `docs/process/`
+- `.harness/reviews/`
+- `.harness/results/`
+- `.harness/skill-candidates/`
+
+Rules:
+
+- Before adding a new document, check whether the content belongs in the
+  project map, operating system, strategy catalog, daily history, decision
+  history, or strategy review evidence.
+- Keep completed planning artifacts out of the main reading path. Archived
+  plans/specs live under `docs/archive/superpowers/` and should be opened only
+  when reconstructing why an old implementation plan existed.
+- Keep `docs/daily_history/INDEX.md` updated so daily history remains navigable
+  as the file count grows.
 
 ## Search Rules
 
 - Prefer `rg --files` and targeted `rg` queries.
 - Do not search `KIWOMWEB/node_modules`, `.venv`, `.git`, `cache`, or `output`
   unless the task specifically needs generated/runtime state.
+- Do not search `docs/archive/` unless the task is explicitly about old
+  planning history or archive cleanup.
 - Treat `cache/latest_scan.json`, debug JSONL, and orders as evidence, not
   permanent documentation.

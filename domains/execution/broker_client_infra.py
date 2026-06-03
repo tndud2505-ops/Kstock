@@ -90,7 +90,7 @@ class BrokerClient:
 
     def _place_order(self, *, side: str, code: str, qty: int, price: float) -> OrderResult:
         if qty <= 0:
-            return OrderResult(ok=False, order_id="", fill_price=price, filled_qty=0, reason="Order quantity must be positive.")
+            return OrderResult(ok=False, order_id="", fill_price=price, filled_qty=0, reason="Order quantity must be positive.", status="REJECTED")
         if self.mode != "real":
             action = "BUY" if side == "buy" else "SELL"
             return OrderResult(
@@ -127,7 +127,7 @@ class BrokerClient:
         fill_pending: bool,
     ) -> OrderResult:
         if self.client is None or self.account_context_provider is None:
-            return OrderResult(ok=False, order_id="", fill_price=0.0, filled_qty=0, reason="Real broker client is not configured.")
+            return OrderResult(ok=False, order_id="", fill_price=0.0, filled_qty=0, reason="Real broker client is not configured.", status="REJECTED")
 
         try:
             context = self.account_context_provider(side=side) or {}
@@ -135,7 +135,7 @@ class BrokerClient:
             context = self.account_context_provider() or {}
         account_no = str(context.get("account_no") or "").strip()
         if not account_no:
-            return OrderResult(ok=False, order_id="", fill_price=0.0, filled_qty=0, reason="Resolved Kiwoom account number is missing.")
+            return OrderResult(ok=False, order_id="", fill_price=0.0, filled_qty=0, reason="Resolved Kiwoom account number is missing.", status="REJECTED")
         if not bool(context.get("live_ready")):
             return OrderResult(
                 ok=False,
@@ -143,6 +143,7 @@ class BrokerClient:
                 fill_price=0.0,
                 filled_qty=0,
                 reason=str(context.get("reason") or "Live trading readiness check failed."),
+                status="REJECTED",
             )
 
         try:
@@ -156,7 +157,7 @@ class BrokerClient:
                 order_no=order_no,
             )
         except Exception as exc:
-            return OrderResult(ok=False, order_id="", fill_price=0.0, filled_qty=0, reason=str(exc))
+            return OrderResult(ok=False, order_id="", fill_price=0.0, filled_qty=0, reason=str(exc), status="REJECTED")
 
         if not bool(result.get("accepted")):
             status = str(result.get("status") or "").strip().upper() or "REJECTED"
@@ -171,7 +172,11 @@ class BrokerClient:
             if not reason:
                 reason = f"Kiwoom order rejected (ret_code={result.get('ret_code')})."
             terminal_blocked_statuses = {
+                "CANCELED",
+                "CANCELLED",
                 "CANCEL_BLOCKED",
+                "EXPIRED",
+                "FILLED",
                 "IDEMPOTENCY_KEY_CONFLICT",
                 "LIVE_SUBMIT_BLOCKED",
                 "NOT_IMPLEMENTED",

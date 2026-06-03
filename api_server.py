@@ -19,7 +19,8 @@ _EXPECTED_PYTHON = _PROJECT_ROOT / ".venv" / "Scripts" / "python.exe"
 _PLATFORM_API_ENTRY = _PROJECT_ROOT / "platform" / "api" / "api_server.py"
 _RUNTIME_MARKER = _PROJECT_ROOT / "tmp" / "runtime_api_server.json"
 _SIGNATURE_OWNER = "kiwoom-workspace-api"
-_SIGNATURE_VERSION = "2026-05-05.runtime-v2"
+_SIGNATURE_VERSION = "2026-06-01.runtime-v3"
+_WORKSPACE_SIGNATURE_PAYLOAD: dict[str, object] | None = None
 
 
 def _load_platform_api_module():
@@ -82,6 +83,18 @@ def _build_workspace_signature_payload(*, host: str, port: int, pid: int | None 
     return payload
 
 
+def _set_workspace_signature_payload(*, host: str, port: int, pid: int | None = None) -> dict[str, object]:
+    global _WORKSPACE_SIGNATURE_PAYLOAD
+    _WORKSPACE_SIGNATURE_PAYLOAD = _build_workspace_signature_payload(host=host, port=port, pid=pid)
+    return dict(_WORKSPACE_SIGNATURE_PAYLOAD)
+
+
+def _get_workspace_signature_payload(*, host: str, port: int) -> dict[str, object]:
+    if isinstance(_WORKSPACE_SIGNATURE_PAYLOAD, dict):
+        return dict(_WORKSPACE_SIGNATURE_PAYLOAD)
+    return _set_workspace_signature_payload(host=host, port=port)
+
+
 def _ensure_workspace_runtime() -> None:
     if Path.cwd().resolve() != _PROJECT_ROOT:
         os.chdir(_PROJECT_ROOT)
@@ -108,10 +121,20 @@ def _ensure_workspace_runtime() -> None:
 
 def _write_runtime_marker(host: str, port: int) -> None:
     _RUNTIME_MARKER.parent.mkdir(parents=True, exist_ok=True)
-    payload = _build_workspace_signature_payload(host=host, port=port)
+    payload = _set_workspace_signature_payload(host=host, port=port)
+    payload_text = json.dumps(payload, ensure_ascii=True, indent=2)
     temp_path = _RUNTIME_MARKER.with_suffix(".tmp")
-    temp_path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
-    temp_path.replace(_RUNTIME_MARKER)
+    temp_path.write_text(payload_text, encoding="utf-8")
+    try:
+        temp_path.replace(_RUNTIME_MARKER)
+    except PermissionError:
+        # Some Windows environments keep a stale handle on the destination file
+        # and deny os.replace even though direct overwrite is still allowed.
+        _RUNTIME_MARKER.write_text(payload_text, encoding="utf-8")
+        try:
+            temp_path.unlink(missing_ok=True)
+        except Exception:
+            return
 
 
 def _clear_runtime_marker() -> None:
@@ -134,7 +157,7 @@ app = _module.app
 if not getattr(app.state, "kiwoom_workspace_signature_installed", False):
     @app.middleware("http")
     async def _workspace_signature_middleware(request, call_next):
-        payload = _build_workspace_signature_payload(host=request.url.hostname or "127.0.0.1", port=request.url.port or 8000)
+        payload = _get_workspace_signature_payload(host=request.url.hostname or "127.0.0.1", port=request.url.port or 8000)
         if request.url.path == "/__workspace_signature":
             return JSONResponse(payload)
 

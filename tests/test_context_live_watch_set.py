@@ -29,6 +29,25 @@ def _candidate(code: str, group: str, total: float, rs: float, setup: str = "pul
 
 
 class ContextLiveWatchSetTests(unittest.TestCase):
+    def test_context_live_watch_set_default_cap_stays_small_for_live_polling(self) -> None:
+        service = object.__new__(WebShellService)
+        candidates = [
+            _candidate(f"{100000 + index:06d}", f"group-{index % 12}", 95.0 - index * 0.1, 90.0 - index * 0.1)
+            for index in range(64)
+        ]
+
+        watch_set = WebShellService._build_context_live_watch_set(
+            service,
+            candidates=candidates,
+            positions=[{"code": f"{200000 + index:06d}"} for index in range(8)],
+            pending_orders=[{"code": f"{300000 + index:06d}"} for index in range(4)],
+            market_proxy_codes=["069500", "229200"],
+        )
+
+        self.assertEqual(watch_set["limit"], 32)
+        self.assertEqual(watch_set["count"], 32)
+        self.assertEqual(watch_set["codes"][:4], ["200000", "200001", "200002", "200003"])
+
     def test_context_live_watch_set_uses_bounded_priority_universe(self) -> None:
         service = object.__new__(WebShellService)
         candidates = [

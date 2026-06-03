@@ -563,9 +563,41 @@ class KiwoomClient:
             "trcode": str(trcode or ""),
             "msg": str(msg or ""),
             "ts": datetime.now(timezone(timedelta(hours=9))).isoformat(timespec="seconds"),
+            "monotonic_ts": time.monotonic(),
         }
         self._last_receive_msg = payload
         append_jsonl_debug("kiwoom_client", "receive_msg", payload)
+
+    def _recent_tr_failure_message(self, *, trcode: str, request_started_monotonic: float) -> str | None:
+        payload = self._last_receive_msg if isinstance(self._last_receive_msg, dict) else None
+        if not payload:
+            return None
+        try:
+            msg_monotonic = float(payload.get("monotonic_ts") or 0.0)
+        except (TypeError, ValueError):
+            msg_monotonic = 0.0
+        if msg_monotonic < float(request_started_monotonic or 0.0):
+            return None
+        payload_trcode = str(payload.get("trcode") or payload.get("rqname") or "").strip().lower()
+        normalized_trcode = str(trcode or "").strip().lower()
+        if payload_trcode and normalized_trcode and payload_trcode != normalized_trcode:
+            return None
+        message = str(payload.get("msg") or "").strip()
+        normalized_message = _normalize_window_text(message)
+        if not normalized_message:
+            return None
+        password_error_tokens = (
+            "비밀번호오류",
+            "비밀번호불일치",
+            "계좌비밀번호오류",
+            "계좌비밀번호없음",
+            "계좌비밀번호를입력",
+            "조회비밀번호",
+            "비밀번호확인",
+        )
+        if "-301" in message or any(token in normalized_message for token in password_error_tokens):
+            return "Account password was rejected by Kiwoom. Check the 4-digit inquiry password and the Kiwoom account password window AUTO setting."
+        return None
 
     def _clean_text(self, value: Any) -> str:
         return str(value or "").replace("\x00", "").strip()
@@ -1595,27 +1627,57 @@ class KiwoomClient:
         append_jsonl_debug("kiwoom_client", "daily_cache_cleared", {"deleted": count})
         return count
 
-    def get_daily(self, code: str, end_yyyymmdd: str):
+    def _load_cached_daily_df(self, cache_path: Path, code: str) -> pd.DataFrame | None:
+        try:
+            with cache_path.open("rb") as f:
+                obj = pickle.load(f)
+            if self._validate_daily_df(obj):
+                append_jsonl_debug("kiwoom_client", "daily_cache_hit", {"code": code})
+                return obj
+            cache_path.unlink(missing_ok=True)
+            append_jsonl_debug("kiwoom_client", "daily_cache_invalid", {"code": code, "path": str(cache_path)})
+        except Exception as exc:
+            append_jsonl_debug("kiwoom_client", "daily_cache_read_failed", {"code": code, "error": str(exc)})
+            with contextlib.suppress(Exception):
+                cache_path.unlink(missing_ok=True)
+        return None
+
+    def _merge_daily_cache_frames(self, cached_df: Any, fresh_df: Any) -> pd.DataFrame | None:
+        frames: list[pd.DataFrame] = []
+        for candidate in (cached_df, fresh_df):
+            if not isinstance(candidate, pd.DataFrame) or len(candidate) == 0:
+                continue
+            frame = candidate.copy()
+            if "date" not in frame.columns:
+                continue
+            frame["date"] = frame["date"].astype(str).str.strip()
+            frames.append(frame)
+        if not frames:
+            return fresh_df if isinstance(fresh_df, pd.DataFrame) else None
+        merged = pd.concat(frames, ignore_index=True)
+        merged = merged.dropna(subset=["date"]).drop_duplicates(subset=["date"], keep="last").sort_values("date").reset_index(drop=True)
+        return merged
+
+    def _write_daily_cache_df(self, cache_path: Path, code: str, df: Any) -> None:
+        if not self._validate_daily_df(df):
+            return
+        try:
+            with cache_path.open("wb") as f:
+                pickle.dump(df, f, protocol=pickle.HIGHEST_PROTOCOL)
+        except Exception as exc:
+            append_jsonl_debug("kiwoom_client", "daily_cache_write_failed", {"code": code, "error": str(exc)})
+
+    def get_daily(self, code: str, end_yyyymmdd: str, *, force_refresh: bool = False):
         cache_path = self._daily_cache_dir / f"{code}.pkl"
+        cached_df = None
         if cache_path.exists():
             if not self._is_cache_fresh(cache_path):
                 cache_path.unlink(missing_ok=True)
                 append_jsonl_debug("kiwoom_client", "daily_cache_expired", {"code": code})
             else:
-                try:
-                    with cache_path.open("rb") as f:
-                        obj = pickle.load(f)
-                    if self._validate_daily_df(obj):
-                        append_jsonl_debug("kiwoom_client", "daily_cache_hit", {"code": code})
-                        return obj
-                    cache_path.unlink(missing_ok=True)
-                    append_jsonl_debug("kiwoom_client", "daily_cache_invalid", {"code": code, "path": str(cache_path)})
-                except Exception as exc:
-                    append_jsonl_debug("kiwoom_client", "daily_cache_read_failed", {"code": code, "error": str(exc)})
-                    try:
-                        cache_path.unlink(missing_ok=True)
-                    except Exception:
-                        pass
+                cached_df = self._load_cached_daily_df(cache_path, code)
+                if cached_df is not None and not force_refresh:
+                    return cached_df
         self.ensure_login()
         self._throttle()
         df = self._api().block_request(
@@ -1627,14 +1689,22 @@ class KiwoomClient:
             next=0,
         )
         if self._validate_daily_df(df):
-            try:
-                with cache_path.open("wb") as f:
-                    pickle.dump(df, f, protocol=pickle.HIGHEST_PROTOCOL)
-            except Exception as exc:
-                append_jsonl_debug("kiwoom_client", "daily_cache_write_failed", {"code": code, "error": str(exc)})
-        else:
-            append_jsonl_debug("kiwoom_client", "daily_tr_invalid", {"code": code, "len": int(len(df)) if hasattr(df, "__len__") else None, "cols": list(getattr(df, "columns", []))[:20]})
-        return df
+            merged_df = self._merge_daily_cache_frames(cached_df, df) if force_refresh and cached_df is not None else df
+            if force_refresh and cached_df is not None and self._validate_daily_df(merged_df):
+                append_jsonl_debug(
+                    "kiwoom_client",
+                    "daily_cache_refreshed_incremental",
+                    {
+                        "code": code,
+                        "cached_rows": int(len(cached_df)),
+                        "fresh_rows": int(len(df)),
+                        "merged_rows": int(len(merged_df)),
+                    },
+                )
+            self._write_daily_cache_df(cache_path, code, merged_df)
+            return merged_df
+        append_jsonl_debug("kiwoom_client", "daily_tr_invalid", {"code": code, "len": int(len(df)) if hasattr(df, "__len__") else None, "cols": list(getattr(df, "columns", []))[:20]})
+        return cached_df if cached_df is not None else df
 
     def get_current_price(self, code: str) -> Optional[int]:
         try:
@@ -1648,6 +1718,131 @@ class KiwoomClient:
         except Exception as exc:
             append_jsonl_debug("kiwoom_client", "current_price_failed", {"code": code, "error": str(exc)})
         return None
+
+    def _request_multi_code_df(
+        self,
+        codes: Sequence[str],
+        *,
+        timeout_sec: float = 15.0,
+    ) -> pd.DataFrame:
+        normalized_codes = [self._normalize_code(code) for code in codes if self._normalize_code(code)]
+        if not normalized_codes:
+            return pd.DataFrame()
+
+        self.ensure_login()
+        self._throttle()
+        api = self._api()
+        started_at = time.time()
+
+        if (
+            _pykiwoom_parser is None
+            or _pykiwoom_pythoncom is None
+            or not hasattr(api, "CommKwRqData")
+        ):
+            raise RuntimeError("CommKwRqData unavailable")
+
+        try:
+            lines = _pykiwoom_parser.read_enc("optkwfid")
+            api.tr_items = _pykiwoom_parser.parse_dat("optkwfid", lines)
+            outputs = list(api.tr_items.get("output") or [])
+            if not outputs:
+                raise RuntimeError("optkwfid output metadata unavailable")
+            api.tr_record = str(list(outputs[0].keys())[0])
+            api.received = False
+            api.tr_remained = False
+            api.tr_data = None
+
+            code_list = ";".join(normalized_codes)
+            ret = api.CommKwRqData(code_list, False, len(normalized_codes), 0, "OPTKWFID", "0101")
+            append_jsonl_debug(
+                "kiwoom_client",
+                "kw_tr_request_start",
+                {
+                    "trcode": "optkwfid",
+                    "code_count": len(normalized_codes),
+                    "codes": normalized_codes,
+                    "timeout_sec": timeout_sec,
+                    "ret": ret,
+                },
+            )
+            if int(ret or 0) != 0:
+                raise RuntimeError(f"CommKwRqData failed: ret={ret}")
+
+            deadline = time.monotonic() + timeout_sec
+            while not bool(getattr(api, "received", False)):
+                _pykiwoom_pythoncom.PumpWaitingMessages()
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(f"TR timeout for optkwfid after {timeout_sec:.1f} seconds")
+                time.sleep(0.01)
+
+            df = api.tr_data if isinstance(api.tr_data, pd.DataFrame) else pd.DataFrame()
+            append_jsonl_debug(
+                "kiwoom_client",
+                "kw_tr_request_done",
+                {
+                    "trcode": "optkwfid",
+                    "code_count": len(normalized_codes),
+                    "rows": int(len(df)),
+                    "elapsed_sec": round(time.time() - started_at, 3),
+                },
+            )
+            return df
+        except Exception as exc:
+            append_jsonl_debug(
+                "kiwoom_client",
+                "kw_tr_request_failed",
+                {
+                    "trcode": "optkwfid",
+                    "code_count": len(normalized_codes),
+                    "codes": normalized_codes,
+                    "error": str(exc),
+                },
+            )
+            raise
+
+    def get_current_prices(self, codes: Sequence[str]) -> Dict[str, Optional[int]]:
+        normalized_codes: list[str] = []
+        seen: set[str] = set()
+        for value in codes:
+            code = self._normalize_code(value)
+            if not code or code in seen:
+                continue
+            seen.add(code)
+            normalized_codes.append(code)
+        if not normalized_codes:
+            return {}
+
+        price_by_code: Dict[str, Optional[int]] = {code: None for code in normalized_codes}
+        batch_size = 100
+        for start in range(0, len(normalized_codes), batch_size):
+            batch = normalized_codes[start : start + batch_size]
+            try:
+                df = self._request_multi_code_df(batch)
+                if df.empty:
+                    continue
+                code_col = self._find_column(df, ["종목코드", "code"]) or self._find_column_contains(df, ["종목코드"])
+                price_col = (
+                    self._find_column(df, ["현재가", "종가", "close"])
+                    or self._find_column_contains(df, ["현재가"])
+                    or self._find_column_contains(df, ["종가"])
+                )
+                if code_col is None or price_col is None:
+                    raise RuntimeError("optkwfid required columns unavailable")
+                for _, row in df.iterrows():
+                    code = self._normalize_code(row.get(code_col))
+                    if not code or code not in price_by_code:
+                        continue
+                    numeric = self._coerce_numeric(row.get(price_col))
+                    price_by_code[code] = int(abs(numeric)) if numeric is not None else None
+            except Exception as exc:
+                append_jsonl_debug(
+                    "kiwoom_client",
+                    "current_prices_batch_fallback",
+                    {"codes": batch, "error": str(exc)},
+                )
+                for code in batch:
+                    price_by_code[code] = self.get_current_price(code)
+        return price_by_code
 
     def _coerce_numeric(self, value: Any) -> Optional[float]:
         try:
@@ -1741,6 +1936,8 @@ class KiwoomClient:
         normalized_trcode = str(trcode or "").strip().lower()
         timeout_sec = float(kwargs.pop("_timeout_sec", 15.0) or 15.0)
         started_at = time.time()
+        request_started_monotonic = time.monotonic()
+        self._last_receive_msg = None
 
         if _pykiwoom_parser is None or _pykiwoom_pythoncom is None:
             df = api.block_request(normalized_trcode, output=output, next=0, **kwargs)
@@ -1782,6 +1979,12 @@ class KiwoomClient:
             deadline = time.monotonic() + timeout_sec
             while not bool(getattr(api, "received", False)):
                 _pykiwoom_pythoncom.PumpWaitingMessages()
+                failure_message = self._recent_tr_failure_message(
+                    trcode=normalized_trcode,
+                    request_started_monotonic=request_started_monotonic,
+                )
+                if failure_message:
+                    raise RuntimeError(failure_message)
                 if time.monotonic() >= deadline:
                     raise TimeoutError(f"TR timeout for {normalized_trcode} after {timeout_sec:.1f} seconds")
                 time.sleep(0.01)

@@ -100,6 +100,8 @@ export function SideNav() {
   const { selectedCode, selectedName } = useSelectedStockStore();
   const location = useLocation();
   const isAutotradeRoute = location.pathname.startsWith("/autotrade");
+  const isLongtermRoute = location.pathname.startsWith("/longterm");
+  const isResearchLabRoute = location.pathname.startsWith("/research-lab");
   const queriesEnabled = isAutotradeRoute && backendState !== "unreachable";
 
   const [autotradeSummary, accountStatus] = useQueries({
@@ -108,30 +110,44 @@ export function SideNav() {
         queryKey: ["autotrade", "summary", 30],
         queryFn: () => fetchAutoTradeSummary(30),
         enabled: queriesEnabled,
-        refetchInterval: isAutotradeRoute ? 90_000 : false,
+        refetchInterval: false,
         refetchOnWindowFocus: false,
+        refetchOnMount: false,
         staleTime: 60_000,
       },
       {
         queryKey: ["account", "auth-status"],
         queryFn: fetchAccountAuthStatus,
         enabled: queriesEnabled,
-        refetchInterval: isAutotradeRoute ? 90_000 : false,
+        refetchInterval: false,
         refetchOnWindowFocus: false,
+        refetchOnMount: false,
         staleTime: 60_000,
       },
     ],
   });
 
-  const showSelected = backendReachable && Boolean(selectedCode);
-  const selectedHint = backendState === "checking" ? "상태 확인 중" : backendReachable ? "선택 없음" : "서버 연결 필요";
-  const modeLabel = mode === "real" ? "실거래" : mode === "paper" ? "모의" : "조회";
-  const backendLabel = backendState === "reachable" ? "서버 정상" : backendState === "checking" ? "서버 확인 중" : "서버 오프라인";
-  const sessionLabel = kiwoomConnected ? "키움 연결됨" : backendReachable ? "로그인 대기" : "세션 대기";
+  const sidebarAccount = accountStatus.data ?? null;
+  const sidebarState = autotradeSummary.data?.state ?? null;
+  const effectiveBackendState =
+    isAutotradeRoute && (sidebarAccount?.connected || sidebarState)
+      ? "reachable"
+      : isAutotradeRoute && autotradeSummary.isError && accountStatus.isError
+        ? "unreachable"
+        : backendState;
+  const effectiveBackendReachable = effectiveBackendState === "reachable";
+  const effectiveKiwoomConnected = sidebarAccount?.connected ?? kiwoomConnected;
+  const effectiveMode = sidebarState?.mode === "real" || sidebarState?.mode === "paper" ? sidebarState.mode : mode;
+
+  const showSelected = effectiveBackendReachable && Boolean(selectedCode);
+  const selectedHint = effectiveBackendState === "checking" ? "상태 확인 중" : effectiveBackendReachable ? "선택 없음" : "서버 연결 필요";
+  const modeLabel = effectiveMode === "real" ? "실거래" : effectiveMode === "paper" ? "모의" : "조회";
+  const backendLabel = effectiveBackendState === "reachable" ? "서버 정상" : effectiveBackendState === "checking" ? "서버 확인 중" : "서버 오프라인";
+  const sessionLabel = effectiveKiwoomConnected ? "키움 연결됨" : effectiveBackendReachable ? "로그인 대기" : "세션 대기";
   const sidebarOps = buildSidebarOps({
-    account: accountStatus.data,
-    state: autotradeSummary.data?.state,
-    backendState,
+    account: sidebarAccount,
+    state: sidebarState,
+    backendState: effectiveBackendState,
   });
 
   return (
@@ -160,6 +176,16 @@ export function SideNav() {
           </div>
         )}
 
+        <NavLink to="/longterm" className={({ isActive }) => `side-nav-link${isActive ? " active" : ""}`}>
+          <strong>장기 리서치</strong>
+          <span>산업·정책 검토</span>
+        </NavLink>
+
+        <NavLink to="/research-lab" className={({ isActive }) => `side-nav-link${isActive ? " active" : ""}`}>
+          <strong>AI Research Lab</strong>
+          <span>paper-only 실험</span>
+        </NavLink>
+
         <NavLink to="/autotrade" className={({ isActive }) => `side-nav-link${isActive ? " active" : ""}`}>
           <strong>자동매매</strong>
           <span>계좌와 주문</span>
@@ -186,12 +212,24 @@ export function SideNav() {
             </dl>
           </section>
         ) : null}
-        <div className="sidebar-mini-note sidebar-mini-note-console">
+        {isLongtermRoute ? (
+          <div className="sidebar-mini-note sidebar-mini-note-console">
+            <strong>리서치 모드</strong>
+            <span>주문 미연결 · 공식 근거 우선</span>
+          </div>
+        ) : isResearchLabRoute ? (
+          <div className="sidebar-mini-note sidebar-mini-note-console">
+            <strong>AI Research Lab</strong>
+            <span>FinRL 포함 전부 paper-only 분리</span>
+          </div>
+        ) : (
+          <div className="sidebar-mini-note sidebar-mini-note-console">
           <strong>{backendLabel}</strong>
           <span>
             {modeLabel} 모드 · {sessionLabel}
           </span>
-        </div>
+          </div>
+        )}
       </div>
     </aside>
   );

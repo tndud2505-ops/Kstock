@@ -1,11 +1,17 @@
 from __future__ import annotations
 
+import json
+import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from datetime import timedelta
+from html import unescape
 from typing import Any, Callable, Iterable, Protocol
 from urllib.parse import quote_plus
+from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
+import re
 
 from domains.events.event_summary_domain import (
     attach_event_summary_to_watchlist_entry,
@@ -80,6 +86,148 @@ class GoogleNewsRssProvider:
         self.max_items_per_query = max(1, int(max_items_per_query))
         self.timeout_sec = max(1, int(timeout_sec))
         self.max_queries_per_symbol = max(1, int(max_queries_per_symbol))
+        self.now_provider = lambda: datetime.now(timezone.utc)
+        self.opendart_api_key = str(os.getenv("OPENDART_API_KEY") or "").strip()
+        self.disclosure_days_back = 14
+        self.disclosure_page_count = 100
+        self.disclosure_fetcher: Callable[..., list[dict[str, Any]]] | None = None
+        self.kind_lookup_fetcher: Callable[..., list[dict[str, Any]]] | None = None
+        self.kind_disclosure_fetcher: Callable[..., str] | None = None
+        self.kind_disclosure_page_size = 20
+
+    @staticmethod
+    def _default_kind_lookup_fetcher(*, code: str, timeout_sec: int) -> list[dict[str, Any]]:
+        query = urlencode({"method": "searchCorpNameJson", "searchCorpName": code, "searchCodeType": "number"})
+        req = Request(
+            "https://kind.krx.co.kr/common/searchcorpname.do",
+            data=query.encode("ascii"),
+            headers={
+                "User-Agent": "Mozilla/5.0",
+                "Content-Type": "application/x-www-form-urlencoded; charset=EUC-KR",
+            },
+        )
+        try:
+            with urlopen(req, timeout=timeout_sec) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+        except Exception:
+            return []
+        return [item for item in payload if isinstance(item, dict)] if isinstance(payload, list) else []
+
+    @staticmethod
+    def _default_kind_disclosure_fetcher(
+        *,
+        rep_issu_srt_cd: str,
+        corp_name: str,
+        from_date: str,
+        to_date: str,
+        page_size: int,
+        timeout_sec: int,
+    ) -> str:
+        query = urlencode(
+            {
+                "method": "searchDisclosureByCorpSub",
+                "forward": "searchdisclosurebycorp_sub",
+                "currentPageSize": max(1, int(page_size)),
+                "pageIndex": 1,
+                "orderIndex": 1,
+                "orderMode": 1,
+                "orderStat": "D",
+                "repIsuSrtCd": rep_issu_srt_cd,
+                "allRepIsuSrtCd": "",
+                "searchCorpName": corp_name,
+                "searchMode": "",
+                "searchCodeType": "number",
+                "reportNm": "",
+                "reportCd": "",
+                "fromDate": from_date,
+                "toDate": to_date,
+                "reportNmTemp": "",
+                "lastReport": "",
+            },
+            encoding="euc-kr",
+            errors="ignore",
+        )
+        req = Request(
+            "https://kind.krx.co.kr/disclosure/searchdisclosurebycorp.do",
+            data=query.encode("ascii"),
+            headers={
+                "User-Agent": "Mozilla/5.0",
+                "Content-Type": "application/x-www-form-urlencoded; charset=EUC-KR",
+            },
+        )
+        with urlopen(req, timeout=timeout_sec) as resp:
+            return resp.read().decode("utf-8", "ignore")
+
+    @staticmethod
+    def _normalize_kind_datetime(value: str) -> str | None:
+        text = (value or "").strip()
+        if not text:
+            return None
+        try:
+            dt = datetime.strptime(text, "%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            try:
+                dt = datetime.strptime(text, "%Y-%m-%d %H:%M")
+            except ValueError:
+                return None
+        return dt.replace(tzinfo=timezone(timedelta(hours=9))).isoformat(timespec="seconds")
+
+    @classmethod
+    def _parse_kind_disclosure_html(cls, html: str) -> list[dict[str, Any]]:
+        pattern = re.compile(
+            r"<td class=\"txc\">(?P<published_at>[^<]+)</td>\s*"
+            r"<td>.*?title='(?P<corp_name>[^']+)'>.*?</a>.*?</td>\s*"
+            r"<td><a href=\"#viewer\" onclick=\"openDisclsViewer\('(?P<acptno>\d+)',''\)\" title='(?P<title>[^']+)'>",
+            re.DOTALL,
+        )
+        out: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for match in pattern.finditer(html or ""):
+            acptno = str(match.group("acptno") or "").strip()
+            title = unescape(str(match.group("title") or "").strip())
+            corp_name = unescape(str(match.group("corp_name") or "").strip())
+            published_at = cls._normalize_kind_datetime(str(match.group("published_at") or ""))
+            if not acptno or not title:
+                continue
+            key = f"{acptno}:{title}"
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(
+                {
+                    "report_nm": title,
+                    "summary": title,
+                    "published_at": published_at,
+                    "corp_name": corp_name,
+                    "link": f"https://kind.krx.co.kr/common/disclsviewer.do?method=search&acptno={acptno}",
+                    "source": "KIND",
+                    "source_name": "KIND",
+                    "source_url": f"https://kind.krx.co.kr/common/disclsviewer.do?method=search&acptno={acptno}",
+                    "acptno": acptno,
+                }
+            )
+        return out
+
+    @staticmethod
+    def _default_open_dart_fetcher(*, api_key: str, bgn_de: str, end_de: str, page_count: int, timeout_sec: int) -> list[dict[str, Any]]:
+        query = quote_plus("")
+        url = (
+            "https://opendart.fss.or.kr/api/list.json"
+            f"?crtfc_key={api_key}&bgn_de={bgn_de}&end_de={end_de}&corp_cls=Y&page_count={page_count}"
+        )
+        req = Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        try:
+            with urlopen(req, timeout=timeout_sec) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+        except Exception:
+            return []
+        if not isinstance(payload, dict):
+            return []
+        status = str(payload.get("status") or "").strip()
+        if status not in {"000", "013"}:
+            return []
+        rows = payload.get("list")
+        return [item for item in rows if isinstance(item, dict)] if isinstance(rows, list) else []
 
     @staticmethod
     def _normalize_pubdate(value: str) -> str | None:
@@ -140,7 +288,82 @@ class GoogleNewsRssProvider:
         return out
 
     def search_disclosures(self, *, code: str, name: str, group_key: str | None) -> list[dict[str, Any]]:
-        return []
+        normalized_code = str(code or "").strip().upper().removeprefix("A")
+        if not normalized_code:
+            return []
+        out: list[dict[str, Any]] = []
+        seen: set[str] = set()
+
+        def _push(row: dict[str, Any]) -> None:
+            key = "||".join(
+                [
+                    str(row.get("source_name") or row.get("source") or "").strip(),
+                    str(row.get("source_url") or row.get("link") or "").strip(),
+                    str(row.get("report_nm") or row.get("title") or "").strip(),
+                ]
+            )
+            if not key or key in seen:
+                return
+            seen.add(key)
+            out.append(row)
+
+        api_key = str(self.opendart_api_key or "").strip()
+        now = self.now_provider()
+        if now.tzinfo is None:
+            now = now.replace(tzinfo=timezone.utc)
+        end = now.astimezone(timezone.utc)
+        start = end - timedelta(days=max(1, int(self.disclosure_days_back)))
+        if api_key:
+            fetch = self.disclosure_fetcher or self._default_open_dart_fetcher
+            rows = fetch(
+                api_key=api_key,
+                bgn_de=start.strftime("%Y%m%d"),
+                end_de=end.strftime("%Y%m%d"),
+                page_count=max(1, int(self.disclosure_page_count)),
+                timeout_sec=self.timeout_sec,
+            )
+            for raw in rows:
+                stock_code = str(raw.get("stock_code") or "").strip().upper().removeprefix("A")
+                receipt_no = str(raw.get("rcept_no") or "").strip()
+                report_name = str(raw.get("report_nm") or "").strip()
+                if stock_code != normalized_code or not receipt_no or not report_name:
+                    continue
+                _push(
+                    {
+                        "report_nm": report_name,
+                        "summary": report_name,
+                        "corp_name": str(raw.get("corp_name") or "").strip(),
+                        "rcept_dt": str(raw.get("rcept_dt") or "").strip(),
+                        "link": f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={receipt_no}",
+                        "source": "OpenDART",
+                        "source_name": "OpenDART",
+                        "source_url": f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={receipt_no}",
+                    }
+                )
+        kind_lookup = self.kind_lookup_fetcher or self._default_kind_lookup_fetcher
+        kind_rows = kind_lookup(code=normalized_code, timeout_sec=self.timeout_sec)
+        rep_issu_srt_cd = ""
+        corp_name = str(name or "").strip()
+        if kind_rows:
+            first = kind_rows[0]
+            rep_issu_srt_cd = str(first.get("repisusrtcd") or first.get("repIsuSrtCd") or "").strip()
+            corp_name = str(first.get("comabbrv") or first.get("repisusrtkornm") or corp_name).strip() or corp_name
+        if rep_issu_srt_cd:
+            kind_fetch = self.kind_disclosure_fetcher or self._default_kind_disclosure_fetcher
+            try:
+                html = kind_fetch(
+                    rep_issu_srt_cd=rep_issu_srt_cd,
+                    corp_name=corp_name,
+                    from_date=start.astimezone(timezone(timedelta(hours=9))).strftime("%Y%m%d"),
+                    to_date=end.astimezone(timezone(timedelta(hours=9))).strftime("%Y%m%d"),
+                    page_size=max(1, int(self.kind_disclosure_page_size)),
+                    timeout_sec=self.timeout_sec,
+                )
+            except Exception:
+                html = ""
+            for row in self._parse_kind_disclosure_html(html):
+                _push(row)
+        return out
 
 
 def build_news_queries(*, code: str, name: str, group_key: str | None, aliases: Iterable[str] | None = None) -> list[str]:

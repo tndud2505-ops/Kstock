@@ -1,7 +1,8 @@
 $ErrorActionPreference = "Stop"
 
 $root = "http://127.0.0.1:8000"
-$logPath = "C:\DeVelop\KIWOM\tmp\pre_market_readiness_{0}.log" -f (Get-Date -Format "yyyy-MM-dd")
+$projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
+$logPath = Join-Path $projectRoot ("tmp\pre_market_readiness_{0}.log" -f (Get-Date -Format "yyyy-MM-dd"))
 New-Item -ItemType Directory -Force -Path (Split-Path $logPath) | Out-Null
 $script:failures = @()
 

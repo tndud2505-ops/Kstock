@@ -59,6 +59,9 @@ class KiwoomSessionPort(Protocol):
     def get_current_price(self, code: str) -> float | None:
         ...
 
+    def get_current_prices(self, codes: list[str]) -> dict[str, float | None]:
+        ...
+
     def get_daily(self, code: str, end_yyyymmdd: str | None = None) -> Any:
         ...
 
@@ -145,6 +148,15 @@ class InProcessKiwoomSessionAdapter:
 
     def get_current_price(self, code: str) -> float | None:
         return self._client.get_current_price(code)
+
+    def get_current_prices(self, codes: list[str]) -> dict[str, float | None]:
+        if hasattr(self._client, "get_current_prices"):
+            return dict(self._client.get_current_prices(codes) or {})
+        return {
+            str(code or "").strip().upper()[-6:]: self._client.get_current_price(code)
+            for code in codes
+            if str(code or "").strip()
+        }
 
     def get_daily(self, code: str, end_yyyymmdd: str | None = None) -> Any:
         return self._client.get_daily(code, end_yyyymmdd=end_yyyymmdd)

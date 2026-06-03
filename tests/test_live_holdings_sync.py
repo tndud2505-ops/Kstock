@@ -94,12 +94,13 @@ class _OverviewPasswordFallbackClient:
 
 class _HoldingOnlyAccountService:
     holdings: list[dict] = []
+    open_orders: list[dict] = []
 
     def __init__(self, *_args, **_kwargs) -> None:
         pass
 
     def get_open_orders(self) -> list[dict]:
-        return []
+        return list(self.open_orders)
 
     def get_recent_order_history(self, order_date=None) -> list[dict]:
         return []
@@ -257,6 +258,133 @@ class LiveHoldingsSyncTests(unittest.TestCase):
         self.assertEqual(synced["target_1"], 70555.11)
         self.assertEqual(synced["target_2"], 73586.2)
 
+    def test_live_holdings_sync_counts_only_working_open_orders_in_state(self) -> None:
+        original_account_service = _WEB_SHELL_SERVICE_MODULE.AccountService
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            positions_path = Path(temp_dir) / "positions.json"
+            orders_path = Path(temp_dir) / "orders.json"
+            position_service = PositionService(PositionStore(positions_path))
+            order_store = OrderStore(orders_path)
+            state_updates: list[dict] = []
+
+            service = object.__new__(WebShellService)
+            service.client = object()
+            service.position_service = position_service
+            service.order_store = order_store
+            service._load_account_credentials = lambda: ("9999", "1234", "runtime")
+            service._cached_account_payload = lambda: {"resolved_account_no": "0000009999"}
+            service._save_state_patch = lambda **kwargs: state_updates.append(dict(kwargs))
+            service.state_store = type(
+                "StateStore",
+                (),
+                {
+                    "load": lambda _self: {
+                        "candidate_snapshot": {
+                            "candidates": []
+                        }
+                    }
+                },
+            )()
+
+            _HoldingOnlyAccountService.holdings = [
+                {
+                    "code": "005930",
+                    "name": "삼성전자",
+                    "qty": 1,
+                    "sellable_qty": 1,
+                    "avg_price": 70000.0,
+                    "current_price": 70100.0,
+                }
+            ]
+            _HoldingOnlyAccountService.open_orders = [
+                {
+                    "code": "005930",
+                    "order_no": "100001",
+                    "order_status": "체결",
+                    "remaining_qty": 0,
+                },
+                {
+                    "code": "000660",
+                    "order_no": "100002",
+                    "order_status": "접수",
+                    "remaining_qty": 2,
+                },
+            ]
+            _WEB_SHELL_SERVICE_MODULE.AccountService = _HoldingOnlyAccountService
+            try:
+                result = WebShellService._sync_positions_from_live_account(service)
+            finally:
+                _WEB_SHELL_SERVICE_MODULE.AccountService = original_account_service
+                _HoldingOnlyAccountService.open_orders = []
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["open_orders"], 1)
+        self.assertTrue(state_updates)
+        self.assertEqual(state_updates[-1]["live_open_orders_count"], 1)
+
+
+    def test_live_holdings_sync_tolerates_order_history_cache_date_mismatch(self) -> None:
+        original_account_service = _WEB_SHELL_SERVICE_MODULE.AccountService
+
+        class _MismatchedOrderHistoryAccountService(_HoldingOnlyAccountService):
+            def get_recent_order_history(self, order_date=None) -> list[dict]:
+                raise RuntimeError(
+                    "gateway_snapshot_unavailable: Cached gateway snapshot order history belongs to a different order_date; refresh the requested order date first. (requested_order_date=20260529)"
+                )
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            positions_path = Path(temp_dir) / "positions.json"
+            orders_path = Path(temp_dir) / "orders.json"
+            position_service = PositionService(PositionStore(positions_path))
+            order_store = OrderStore(orders_path)
+            state_updates: list[dict] = []
+
+            service = object.__new__(WebShellService)
+            service.client = object()
+            service.position_service = position_service
+            service.order_store = order_store
+            service._load_account_credentials = lambda: ("9999", "1234", "runtime")
+            service._cached_account_payload = lambda: {"resolved_account_no": "0000009999"}
+            service._save_state_patch = lambda **kwargs: state_updates.append(dict(kwargs))
+            service.state_store = type(
+                "StateStore",
+                (),
+                {
+                    "load": lambda _self: {
+                        "candidate_snapshot": {"candidates": []},
+                        "last_live_order_history_sync_at": "2026-05-28T22:56:54+09:00",
+                        "live_order_history_count": 9,
+                    }
+                },
+            )()
+
+            _MismatchedOrderHistoryAccountService.holdings = [
+                {
+                    "code": "005930",
+                    "name": "????",
+                    "qty": 1,
+                    "sellable_qty": 1,
+                    "avg_price": 70000.0,
+                    "current_price": 70100.0,
+                }
+            ]
+            _WEB_SHELL_SERVICE_MODULE.AccountService = _MismatchedOrderHistoryAccountService
+            try:
+                result = WebShellService._sync_positions_from_live_account(service)
+                synced = position_service.get_position("005930")
+            finally:
+                _WEB_SHELL_SERVICE_MODULE.AccountService = original_account_service
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["order_history"], 0)
+        self.assertIsNotNone(synced)
+        self.assertEqual(synced["code"], "005930")
+        self.assertTrue(state_updates)
+        self.assertIsNone(state_updates[-1]["last_holdings_sync_error"])
+        self.assertNotIn("last_live_order_history_sync_at", state_updates[-1])
+        self.assertNotIn("live_order_history_count", state_updates[-1])
+
     def test_account_service_uses_explicit_full_account_when_account_list_is_temporarily_empty(self) -> None:
         service = AccountService(_NoAccountsClient(), account_no="0000009999", password="1234")
 
@@ -271,7 +399,7 @@ class LiveHoldingsSyncTests(unittest.TestCase):
 
         self.assertIsNone(resolved)
 
-    def test_autotrade_summary_refreshes_live_positions_in_real_mode(self) -> None:
+    def test_autotrade_summary_keeps_cached_positions_in_real_mode(self) -> None:
         service = object.__new__(WebShellService)
         refresh_flags: list[bool] = []
 
@@ -287,7 +415,7 @@ class LiveHoldingsSyncTests(unittest.TestCase):
 
         summary = WebShellService.get_autotrade_summary(service, limit=5)
 
-        self.assertEqual(refresh_flags, [True])
+        self.assertEqual(refresh_flags, [False])
         self.assertEqual(summary["positions"], [{"code": "217270", "qty": 1}])
 
     def test_autotrade_summary_keeps_cached_positions_in_paper_mode(self) -> None:
@@ -308,6 +436,61 @@ class LiveHoldingsSyncTests(unittest.TestCase):
 
         self.assertEqual(refresh_flags, [False])
         self.assertEqual(summary["positions"], [{"code": "005930", "qty": 2}])
+
+    def test_autotrade_summary_reuses_cached_payload_within_ttl(self) -> None:
+        service = object.__new__(WebShellService)
+        counts = {"state": 0, "candidates": 0, "positions": 0, "orders": 0}
+
+        def _state():
+            counts["state"] += 1
+            return {"mode": "real", "is_engine_active": False, "pending_orders_count": 0}
+
+        def _candidates(limit, allow_live_prices):
+            counts["candidates"] += 1
+            return [{"code": "005930", "watch_level": "FAST", "preflight_ready": True, "execution_status": "now"}]
+
+        def _positions(*, refresh_live: bool = False):
+            counts["positions"] += 1
+            return [{"code": "005930", "qty": 1}]
+
+        def _orders(limit):
+            counts["orders"] += 1
+            return []
+
+        service.get_autotrade_state = _state
+        service.list_autotrade_candidates = _candidates
+        service.list_positions = _positions
+        service.list_orders = _orders
+        service._autotrade_summary_cache_payload = None
+        service._autotrade_summary_cache_limit = None
+        service._autotrade_summary_cache_expires_at = 0.0
+
+        first = WebShellService.get_autotrade_summary(service, limit=5)
+        second = WebShellService.get_autotrade_summary(service, limit=5)
+
+        self.assertEqual(first["positions"], second["positions"])
+        self.assertEqual(counts, {"state": 1, "candidates": 1, "positions": 1, "orders": 2})
+
+    def test_save_state_patch_invalidates_autotrade_summary_cache(self) -> None:
+        service = object.__new__(WebShellService)
+        service.state_store = type(
+            "StateStore",
+            (),
+            {
+                "__init__": lambda self: setattr(self, "payload", {"engine_state": "STOPPED"}),
+                "load": lambda self: dict(self.payload),
+                "save": lambda self, payload: setattr(self, "payload", dict(payload)),
+            },
+        )()
+        service._autotrade_summary_cache_payload = {"state": {"mode": "real"}}
+        service._autotrade_summary_cache_limit = 30
+        service._autotrade_summary_cache_expires_at = 999999.0
+
+        WebShellService._save_state_patch(service, engine_state="RUNNING")
+
+        self.assertIsNone(service._autotrade_summary_cache_payload)
+        self.assertIsNone(service._autotrade_summary_cache_limit)
+        self.assertEqual(service._autotrade_summary_cache_expires_at, 0.0)
 
     def test_account_connect_does_not_open_account_window_automatically(self) -> None:
         service = object.__new__(WebShellService)
@@ -502,6 +685,43 @@ class LiveHoldingsSyncTests(unittest.TestCase):
         self.assertIsNone(service._last_account_error)
         self.assertTrue(payload["session_reset"])
         self.assertEqual(patches[-1]["last_live_sync_status"], "RESET")
+
+    def test_account_logout_clears_runtime_credentials_and_cached_state(self) -> None:
+        service = object.__new__(WebShellService)
+        stopped: list[bool] = []
+        patches: list[dict] = []
+
+        service._account_refresh_lock = threading.Lock()
+        service._account_refresh_worker = object()
+        service._account_refresh_started_at = "started"
+        service._account_refresh_result_payload = {"ok": True}
+        service._last_account_overview = {"connected": True, "resolved_account_no": "0000009999"}
+        service._last_account_error = "old error"
+        service._runtime_account_hint = "9999"
+        service._runtime_account_password = "1234"
+        service._runtime_credentials_updated_at = "2026-05-28T09:00:00+09:00"
+        service.account_service = type("AccountServiceStub", (), {"account_no": "9999", "password": "1234"})()
+        service._stop_account_bundle_service = lambda: stopped.append(True)
+        service._invalidate_account_auth_cache = lambda: setattr(service, "_account_auth_cache_payload", None)
+        service._save_state_patch = lambda **kwargs: patches.append(kwargs)
+        service._uses_external_session_gateway = lambda: False
+
+        payload = WebShellService.logout_account_session(service)
+
+        self.assertEqual(stopped, [True])
+        self.assertEqual(service._runtime_account_hint, "")
+        self.assertEqual(service._runtime_account_password, "")
+        self.assertIsNone(service._runtime_credentials_updated_at)
+        self.assertEqual(service.account_service.account_no, "")
+        self.assertEqual(service.account_service.password, "")
+        self.assertIsNone(service._account_refresh_worker)
+        self.assertIsNone(service._last_account_overview)
+        self.assertIsNone(service._last_account_error)
+        self.assertTrue(payload["credentials_cleared"])
+        self.assertTrue(payload["session_reset"])
+        self.assertIsNone(patches[-1]["runtime_account_hint"])
+        self.assertIsNone(patches[-1]["runtime_account_password"])
+        self.assertIsNone(patches[-1]["account_snapshot"])
 
     def test_live_account_bundle_stops_helper_after_snapshot_request(self) -> None:
         service = object.__new__(WebShellService)

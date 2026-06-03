@@ -59,6 +59,39 @@
 
 ### Repeated Execution Blockers
 
+- Rule or lesson: Autonomous review evidence is not trustworthy unless cache
+  artifacts parse cleanly and account/position percentage fields agree on
+  scale.
+- Evidence: On 2026-05-21 the review already flagged malformed/mojibake cache
+  evidence and contradictory synthetic fills. On 2026-05-27 `positions.json`
+  still emitted impossible `unrealized_pct` values. On 2026-05-28 PowerShell
+  `ConvertFrom-Json` failed on `orders.json`, `positions.json`, and
+  `autotrade_state.json`, while `autotrade_state.account_snapshot.holdings`
+  showed scaled percent values like `486.0` and `483.0` where `positions.json`
+  still showed decimal-like values near `5.08`.
+- Confidence: High for review integrity and contract safety; unrelated to alpha
+  edge.
+- Suggested response: Add parse-safe cache validation and treat malformed cache
+  artifacts or mismatched percent fields as untrusted review evidence until the
+  serializer/contract path is fixed.
+- First seen: 2026-05-21
+- Last confirmed: 2026-05-28
+
+- Rule or lesson: Actionable candidates still are not executable unless the
+  external Gateway snapshot is fresh enough for broker preview.
+- Evidence: On 2026-05-27 at 09:21 KST, `autotrade_decision.jsonl` recorded
+  `actionable_count=9` with several `preflight_ready=true` candidates, but
+  `orders.json` logged eight same-minute `BUY` records as `PREVIEW_BLOCKED`
+  with blocker `gateway snapshot is stale`, and no same-minute buy fills
+  followed.
+- Confidence: High for execution-safety interpretation; unrelated to alpha
+  edge.
+- Suggested response: In UI and post-market review, show Gateway snapshot
+  freshness beside actionable counts and do not treat actionable candidates as
+  executable while the external Gateway freshness gate is stale.
+- First seen: 2026-05-27
+- Last confirmed: 2026-05-27
+
 - Rule or lesson: Raw `execution_status=now` counts are not enough to claim
   real buy opportunity; runtime preflight can still collapse the actionable
   set to zero.

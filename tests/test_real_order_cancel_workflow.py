@@ -10,6 +10,7 @@ sys.path.insert(0, str(ROOT))
 from domains.execution.autotrade_state_store_infra import AutoTradeStateStore
 from domains.execution.broker_client_infra import BrokerClient, OrderResult
 from domains.execution.execution_service_application import ExecutionService
+from domains.execution.kiwoom_gateway_client import KiwoomGatewayClient
 from domains.execution.order_store_infra import OrderStore
 from domains.position.position_service_application import PositionService
 from domains.position.position_store_infra import PositionStore
@@ -72,6 +73,60 @@ class _CancelBroker:
         )
 
 
+class _TerminalReplayCancelBroker:
+    mode = "real"
+
+    def __init__(self) -> None:
+        self.calls = []
+
+    def set_mode(self, mode: str) -> None:
+        self.mode = mode
+
+    def cancel_order(self, *, code: str, qty: int, side: str, order_no: str) -> OrderResult:
+        self.calls.append({"code": code, "qty": qty, "side": side, "order_no": order_no})
+        return OrderResult(
+            ok=False,
+            order_id=f"WEB_CANCEL_{side.upper()}_{code}",
+            fill_price=0.0,
+            filled_qty=0,
+            reason="original order already filled before cancel completed",
+            status="FILLED",
+            broker_response_code=0,
+            metadata={
+                "order_no": order_no,
+                "source": "gateway_reconciliation",
+                "reconciliation_source": "chejan_events",
+            },
+        )
+
+
+class _CancelledTerminalReplayCancelBroker:
+    mode = "real"
+
+    def __init__(self) -> None:
+        self.calls = []
+
+    def set_mode(self, mode: str) -> None:
+        self.mode = mode
+
+    def cancel_order(self, *, code: str, qty: int, side: str, order_no: str) -> OrderResult:
+        self.calls.append({"code": code, "qty": qty, "side": side, "order_no": order_no})
+        return OrderResult(
+            ok=False,
+            order_id=f"WEB_CANCEL_{side.upper()}_{code}",
+            fill_price=0.0,
+            filled_qty=0,
+            reason="original order already cancelled before cancel completed",
+            status="CANCELLED",
+            broker_response_code=0,
+            metadata={
+                "order_no": order_no,
+                "source": "gateway_reconciliation",
+                "reconciliation_source": "chejan_events",
+            },
+        )
+
+
 class _CancelExecutionService:
     def __init__(self) -> None:
         self.calls = []
@@ -87,6 +142,18 @@ class _CancelExecutionService:
                 "ok": True,
             }
         ]
+
+
+class _GatewayTransport:
+    def __init__(self, responses):
+        self.responses = list(responses if isinstance(responses, list) else [responses])
+        self.requests: list[dict] = []
+
+    def __call__(self, payload: dict) -> dict:
+        self.requests.append(dict(payload))
+        if not self.responses:
+            return {"ok": True}
+        return dict(self.responses.pop(0))
 
 
 class RealOrderCancelWorkflowTests(unittest.TestCase):
@@ -208,6 +275,142 @@ class RealOrderCancelWorkflowTests(unittest.TestCase):
         self.assertNotIn("cancel_requested", rows[1])
         self.assertNotIn("cancel_requested", rows[2])
 
+    def test_execution_service_cancel_uses_external_gateway_order_cancel_contract(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            order_store = OrderStore(root / "orders.json")
+            order_store.add(
+                {
+                    "action": "BUY",
+                    "code": "008060",
+                    "qty": 5,
+                    "remaining_qty": 5,
+                    "status": "SUBMITTED",
+                    "fill_pending": True,
+                    "broker_mode": "real",
+                    "order_no": "100001",
+                }
+            )
+            transport = _GatewayTransport(
+                [
+                    {
+                        "ok": True,
+                        "session_id": "gateway-session-1",
+                        "connected": True,
+                        "backend": "external_gateway",
+                    },
+                    {
+                        "ok": True,
+                        "accepted": True,
+                        "submitted": True,
+                        "status": "ACCEPTED",
+                        "request_id": "cancel-request-1",
+                        "broker_response": {"ret_code": 0, "request_name": "cancel_buy-008060"},
+                    },
+                ]
+            )
+            broker = BrokerClient(
+                mode="real",
+                client=KiwoomGatewayClient(base_url="http://127.0.0.1:9999", transport=transport),
+                account_context_provider=lambda **_: {
+                    "account_no": "0000009999",
+                    "live_ready": True,
+                    "reason": "",
+                },
+            )
+            service = ExecutionService(
+                position_service=PositionService(PositionStore(root / "positions.json")),
+                risk_service=RiskService(),
+                broker_client=broker,
+                order_store=order_store,
+                state_store=AutoTradeStateStore(root / "autotrade_state.json"),
+            )
+            service.start("real")
+
+            actions = service.cancel_working_live_orders(reason="operator_cancel")
+            rows = order_store.list_recent(10)
+
+        self.assertEqual([request["action"] for request in transport.requests], ["status", "order_cancel"])
+        self.assertEqual(transport.requests[1]["side"], "cancel_buy")
+        self.assertEqual(transport.requests[1]["order_no"], "100001")
+        self.assertEqual(transport.requests[1]["gateway_session_id"], "gateway-session-1")
+        self.assertTrue(transport.requests[1]["confirm_live"])
+        self.assertTrue(transport.requests[1]["idempotency_key"])
+        self.assertEqual(actions[0]["action"], "CANCEL_SUBMITTED")
+        self.assertEqual(rows[0]["cancel_requested"], True)
+
+    def test_execution_service_surfaces_terminal_cancel_replay_without_marking_cancel_requested(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            order_store = OrderStore(root / "orders.json")
+            order_store.add(
+                {
+                    "action": "BUY",
+                    "code": "008060",
+                    "qty": 5,
+                    "remaining_qty": 5,
+                    "status": "SUBMITTED",
+                    "fill_pending": True,
+                    "broker_mode": "real",
+                    "order_no": "100001",
+                }
+            )
+            broker = _TerminalReplayCancelBroker()
+            service = ExecutionService(
+                position_service=PositionService(PositionStore(root / "positions.json")),
+                risk_service=RiskService(),
+                broker_client=broker,
+                order_store=order_store,
+                state_store=AutoTradeStateStore(root / "autotrade_state.json"),
+            )
+            service.start("real")
+
+            actions = service.cancel_working_live_orders(reason="operator_cancel")
+            rows = order_store.list_recent(10)
+
+        self.assertEqual(len(broker.calls), 1)
+        self.assertEqual(actions[0]["action"], "CANCEL_TERMINAL")
+        self.assertEqual(actions[0]["status"], "FILLED")
+        self.assertEqual(actions[0]["reconciliation_source"], "chejan_events")
+        self.assertTrue(actions[0]["ok"])
+        self.assertNotIn("cancel_requested", rows[0])
+
+    def test_execution_service_surfaces_terminal_cancelled_replay_without_marking_cancel_requested(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            order_store = OrderStore(root / "orders.json")
+            order_store.add(
+                {
+                    "action": "BUY",
+                    "code": "008060",
+                    "qty": 5,
+                    "remaining_qty": 5,
+                    "status": "SUBMITTED",
+                    "fill_pending": True,
+                    "broker_mode": "real",
+                    "order_no": "100001",
+                }
+            )
+            broker = _CancelledTerminalReplayCancelBroker()
+            service = ExecutionService(
+                position_service=PositionService(PositionStore(root / "positions.json")),
+                risk_service=RiskService(),
+                broker_client=broker,
+                order_store=order_store,
+                state_store=AutoTradeStateStore(root / "autotrade_state.json"),
+            )
+            service.start("real")
+
+            actions = service.cancel_working_live_orders(reason="operator_cancel")
+            rows = order_store.list_recent(10)
+
+        self.assertEqual(len(broker.calls), 1)
+        self.assertEqual(actions[0]["action"], "CANCEL_TERMINAL")
+        self.assertEqual(actions[0]["status"], "CANCELLED")
+        self.assertEqual(actions[0]["reconciliation_source"], "chejan_events")
+        self.assertTrue(actions[0]["ok"])
+        self.assertNotIn("cancel_requested", rows[0])
+
     def test_web_shell_cancel_requires_confirmation_and_records_workflow(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -242,6 +445,93 @@ class RealOrderCancelWorkflowTests(unittest.TestCase):
         self.assertEqual(payload["cancel_submitted_count"], 1)
         self.assertEqual(payload["actions"][0]["action"], "CANCEL_SUBMITTED")
         self.assertEqual(saved["last_cancel_workflow_actions"][0]["action"], "CANCEL_SUBMITTED")
+
+    def test_web_shell_cancel_payload_counts_terminal_reconciliation_separately(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            order_store = OrderStore(root / "orders.json")
+            order_store.add(
+                {
+                    "action": "BUY",
+                    "code": "008060",
+                    "qty": 3,
+                    "remaining_qty": 3,
+                    "status": "SUBMITTED",
+                    "fill_pending": True,
+                    "broker_mode": "real",
+                    "order_no": "100001",
+                }
+            )
+            service = object.__new__(WebShellService)
+            service.state_store = _MutableStateStore({"mode": "real"})
+            service.order_store = order_store
+            service.execution_service = _CancelExecutionService()
+            service.execution_service.cancel_working_live_orders = lambda **_: [
+                {
+                    "code": "008060",
+                    "action": "CANCEL_TERMINAL",
+                    "reason": "original order already filled before cancel completed",
+                    "status": "FILLED",
+                    "order_no": "100001",
+                    "ok": True,
+                }
+            ]
+
+            payload = WebShellService.cancel_live_working_orders(
+                service,
+                confirm_live=True,
+                reason="operator_cancel",
+            )
+
+        self.assertEqual(payload["cancel_submitted_count"], 0)
+        self.assertEqual(payload["cancel_rejected_count"], 0)
+        self.assertEqual(payload["cancel_terminal_count"], 1)
+        self.assertEqual(payload["actions"][0]["action"], "CANCEL_TERMINAL")
+
+    def test_web_shell_cancel_payload_preserves_terminal_cancelled_reconciliation(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            order_store = OrderStore(root / "orders.json")
+            order_store.add(
+                {
+                    "action": "BUY",
+                    "code": "008060",
+                    "qty": 3,
+                    "remaining_qty": 3,
+                    "status": "SUBMITTED",
+                    "fill_pending": True,
+                    "broker_mode": "real",
+                    "order_no": "100001",
+                }
+            )
+            service = object.__new__(WebShellService)
+            service.state_store = _MutableStateStore({"mode": "real"})
+            service.order_store = order_store
+            service.execution_service = _CancelExecutionService()
+            service.execution_service.cancel_working_live_orders = lambda **_: [
+                {
+                    "code": "008060",
+                    "action": "CANCEL_TERMINAL",
+                    "reason": "original order already cancelled before cancel completed",
+                    "status": "CANCELLED",
+                    "reconciliation_source": "chejan_events",
+                    "order_no": "100001",
+                    "ok": True,
+                }
+            ]
+
+            payload = WebShellService.cancel_live_working_orders(
+                service,
+                confirm_live=True,
+                reason="operator_cancel",
+            )
+
+        self.assertEqual(payload["cancel_submitted_count"], 0)
+        self.assertEqual(payload["cancel_rejected_count"], 0)
+        self.assertEqual(payload["cancel_terminal_count"], 1)
+        self.assertEqual(payload["actions"][0]["action"], "CANCEL_TERMINAL")
+        self.assertEqual(payload["actions"][0]["status"], "CANCELLED")
+        self.assertEqual(payload["actions"][0]["reconciliation_source"], "chejan_events")
 
 
 if __name__ == "__main__":

@@ -1,11 +1,14 @@
 # KIWOM Strategy Catalog
 
-Last updated: 2026-05-21
+Last updated: 2026-05-27
 
 This catalog is the first place a conversation agent should read when the user
 asks, "What strategies exist?" or mentions a trading feature from memory.
 
 Every strategy entry must separate confirmed code facts from hypotheses.
+
+Detailed short-term runtime and execution flow lives in
+`docs/strategy_memory/SHORTTERM_AUTOTRADE_RUNTIME_GUIDE.md`.
 
 ## Status Legend
 
@@ -28,6 +31,444 @@ handling, and price/risk-based sizing. CTX and the live-group overlay are not
 stand-alone alpha predictors; they are defensive execution controls that still
 need post-market review evidence.
 ```
+
+## Strategy: Long-Term Industry Cycle Turnaround / AI Research Board
+
+- Status: `watch_only`
+- Purpose: Help long-term review by separating early industry-cycle
+  turnaround, stock recovery quality, liquidity/risk, official research
+  evidence, and classification quality from the short-term scan/autotrade
+  lane. This is intentionally not a "buy the already strongest chart" list.
+- Confirmed from code:
+  - Implemented as a separate `domains/longterm` research-only domain.
+  - API surface keeps `/api/longterm/summary` and `/api/longterm/refresh`,
+    and now also exposes `/api/longterm/taxonomy`, `/api/longterm/themes`,
+    `/api/longterm/theme-map`, `/api/longterm/evidence`, and
+    `/api/longterm/refresh-themes`.
+    `refresh-themes` now follows the same evidence fallback order as refresh:
+    request payload, then `config/longterm_research_evidence.json`, then
+    cached board evidence, then defaults.
+  - The API reads the latest scan snapshot but does not call `WebShellService`,
+    Kiwoom Gateway, broker preview, live order, or autotrade candidate APIs.
+    When the API is launched with `KIWOM_RESEARCH_ONLY_API=1`, startup also
+    skips `WebShellService`/Kiwoom warmup entirely and blocks web-shell,
+    gateway, account, and autotrade endpoints so a research-only deployment can
+    serve `/api/longterm/*` without broker-session initialization.
+  - Cache path is separate: `cache/longterm_research.json`.
+    Theme-map cache/output are also separate: `cache/longterm_theme_map.json`
+    and `output/longterm_theme_audit.json`.
+    Cached boards now rebuild derived `theme_map` and `evidence_board` from
+    normalized evidence/theme rows before serving so stale derived contracts do
+    not drift from the canonical board payload.
+  - Phase-1 official evidence collection now has a separate read-only script:
+    `scripts/collect_longterm_official_evidence.py`. It derives current
+    candidate context from the cached board, collects optional OpenDART
+    disclosure candidates, normalizes them into the same evidence schema, and
+    writes review candidates to
+    `output/longterm_official_evidence_candidates.json`.
+    This script does not overwrite
+    `config/longterm_research_evidence.json`, does not touch Gateway/broker/
+    orders/autotrade paths, and keeps the manual evidence config as the
+    canonical score-input source until a human review explicitly promotes items.
+  - Every candidate carries `strategy_scope=longterm_research_only`,
+    `research_only=true`, `paper_only=true`, `order_enabled=false`,
+    `autotrade_eligible=false`, and `live_trading_approved=false`; no
+    `trade_plan` is emitted.
+  - Score policy is industry turnaround 40%, stock recovery 25%,
+    liquidity/risk 15%, official event 10%, and classification quality 10%.
+    Existing 12-month extended momentum is treated as chase-risk context, not
+    the primary alpha target.
+  - Candidate and sector rows expose `cycle_phase` values such as
+    `early_turn`, `confirmed_recovery`, `extended_momentum`, `rollover`,
+    `laggard`, and `data_insufficient`.
+  - `config/longterm_industry_taxonomy.json` now uses schema-version 2 and
+    supports `industry -> sub_industry -> value_chain -> theme` structure.
+    `config/longterm_theme_taxonomy.json` adds manual-first structured theme
+    definitions for issue-driven research.
+  - `config/longterm_industry_taxonomy.json` provides a research-only manual
+    taxonomy layer because the current Kiwoom universe has `sub_industry=null`
+    for all 1,142 current items. Missing or untrusted classification pushes
+    candidates toward `data_check` instead of boosting scores.
+    The taxonomy also includes guarded Korean industry-keyword corrections so
+    obvious coarse-group conflicts, such as auto makers appearing under
+    shipbuilding or insurers appearing under auto, can be corrected before
+    sector scoring.
+  - `scripts/audit_longterm_universe.py` audits the current universe and the
+    broader `cache/all_stocks.json` list before expansion. The latest audit
+    found 4,243 raw listings, but after excluding exchange-traded products,
+    preferred stocks, SPACs, and REITs the common-equity-like pool is about
+    2,535 names, so the project should not blindly expand to 3,000 rows.
+    The same audit now checks 12-month daily-cache readiness: the current
+    1,142-name universe has 1,135 names ready and 7 unready, while the 1,395
+    additional common-equity candidates have no 12-month daily cache yet. Those
+    expansion names must remain out of long-term scoring until cache and
+    taxonomy preparation are complete. The audit also emits a read-only
+    `daily_cache_backfill_plan` that leaves all 1,395 expansion names in a
+    score-blocked preparation queue, currently split into seven 200-name
+    batches. `scripts/export_longterm_daily_backfill_batch.py` exports a
+    selected 200-name JSON/CSV batch for data preparation without touching
+    broker, Gateway, order, account, risk, or autotrade behavior; operators can
+    keep moving through batch 1, 2, 3... with `--batch-number`. With
+    `--include-kind`, the export enriches the batch from the public KIND
+    listed-company table. The current first 200-name batch has 180 names whose
+    KIND/manual industry maps to a known taxonomy key and 20 names still blocked
+    for taxonomy review, all still blocked by missing 12-month daily cache.
+    The export also reports `blocker_counts`, `readiness_status_counts`, and
+    `next_action_counts`, so operators can separate the 180 rows that only need
+    daily-cache preparation from the 20 rows that need taxonomy review first.
+    The export/audit contract is schema-versioned and the export refuses to
+    write outside `output/` unless an explicit override flag is supplied.
+    Data-check rows are hard-capped below investable display thresholds
+    (`score_blocked=true`, `rank_eligible=false`) so daily-cache or taxonomy
+    gaps cannot float to the top of the long-term board.
+  - Weekly theme/issue discovery for growth toward the filtered 2,535-name
+    ceiling is now explicitly separated from the 200-name batch conveyor. The
+    operator policy lives in
+    `docs/strategy_reviews/2026-05-28_longterm_2500_expansion_operating_plan.md`
+    , `docs/strategy_reviews/2026-05-28_longterm_ai_issue_queue_plan.md`, and
+    `config/longterm_issue_classification_policy.json`. The rule is:
+    classify incoming evidence as `official_policy`, `official_contract`,
+    `issuer_event`, `sector_news`, or `rumor_watch`; map stocks as
+    `direct_beneficiary`, `value_chain_beneficiary`, or `reference_only`; and
+    only let `direct_beneficiary` names approach score-input review after both
+    taxonomy and 12-month daily-cache readiness are true.
+  - `/api/longterm/universe-audit` exposes the same read-only audit to the UI
+    without touching `WebShellService`, Gateway, account, order, risk, or
+    autotrade state.
+  - Daily-cache metrics add 60-day volatility, 6-month max drawdown, trend
+    consistency, and review buckets (`core_review`, `watch_review`,
+    `risk_review`, `data_check`, `low_priority`). These are review labels, not
+    buy/sell actions.
+  - Candidate display/rank order now prioritizes review-bucket safety before
+    raw long-term score: `core_review`, then `watch_review`, then
+    `risk_review`, then `low_priority`, with `data_check` rows kept blocked at
+    the bottom. Within the same review bucket, the board now prefers
+    `score_input_ready` over `official_but_not_ready`, then `watch_only`,
+    before raw `longterm_score`, so official-evidence-ready names do not stay
+    purely informational. Cached boards are normalized to the same ordering
+    policy.
+  - A 12-month uptrend with a recent 3-month rollover is flagged as
+    `trend_rollover_3m` and pushed to `risk_review`.
+  - Research freshness and scan snapshot freshness are separate fields:
+    `research_stale`, `research_age_days`, `snapshot_stale`,
+    `snapshot_age_minutes`, and `snapshot_age_days`. The board and the derived
+    `/api/longterm/taxonomy`, `/api/longterm/themes`,
+    `/api/longterm/theme-map`, and `/api/longterm/evidence` payloads now also
+    expose `freshness_status` plus
+    `requires_refresh_before_interpretation`.
+  - `portfolio_review` summarizes monthly manual-review quality: top-sector
+    concentration, review bucket counts, risk flag counts, data quality counts,
+    source quality, warnings, and next action items. It is also
+    `order_enabled=false` and `autotrade_eligible=false`.
+    It now also surfaces `top_theme`, `top_value_chain`,
+    `theme_concentration_warning`, and `value_chain_concentration_warning` so
+    same-theme or same-value-chain crowding cannot hide behind sector-only
+    diversification.
+  - Monthly review snapshots can be captured to
+    `cache/longterm_review_log.json`; each entry remains research-only and can
+    later be evaluated for separate 1/3/6 month follow-up returns from daily
+    cache horizon prices, not only the latest current price. Capture now keeps
+    outcome baselines limited to `outcome_ready_candidates_only`; data-check,
+    score-blocked, or rank-ineligible rows are counted as excluded and do not
+    enter forward paper outcome samples.
+    Each saved entry also preserves the benchmark readiness snapshot from the
+    capture time, so later outcome review can distinguish current benchmark
+    cache availability from what was ready when the candidate set was saved.
+    Saved entries now also preserve the board `capture_readiness` snapshot,
+    including the operator-facing verdict label/tone, so later audit can tell
+    whether a baseline was captured as ready, refresh-first, caution-only, or
+    hold-off at the time of storage.
+    Outcome summaries include average return, hit rate, winner/loser counts,
+    best/worst return, KOSPI-cache benchmark excess return when available,
+    1/3/6 month excess-return hurdles, small-sample warnings, and a paper
+    verdict so the user can see whether saved review candidates actually
+    helped after time passed.
+    If a candidate's industry benchmark cache is available, outcomes compare
+    against that industry benchmark first and fall back to KOSPI only when the
+    industry cache is missing.
+  - `/api/longterm/reviews` now also returns a paper-only
+    `validation_gate`. The gate requires at least 3 monthly baselines, at
+    least 3 outcome-ready baselines with 5+ eligible candidates, and at least
+    3 available 3-month outcomes. It can reach `paper_review_candidate`, but
+    still keeps `paper_only=true`, `order_enabled=false`,
+    `autotrade_eligible=false`, and `live_trading_approved=false`; this is a
+    human review checkpoint, not a live-trading approval. The gate also
+    exposes a maturity stage: 3-month success is only a
+    `three_month_checkpoint`, while 6-month outcomes are required before the
+    strategy can be discussed as a full long-term live-review candidate.
+    The gate now deduplicates repeated captures inside the same
+    `review_month`, warns `duplicate_review_month_entries` when repeated saves
+    would otherwise inflate maturity, and requires the
+    `score_input_ready` slice itself to show 3-month benchmark-positive edge
+    before promotion can move past `needs_more_paper_edge`.
+    Monthly validation cohorts now also include `by_evidence_tier`
+    (`code`, `sub_industry`, `theme`, `industry`, `sector`, `none`) so
+    reviewers can separate issuer-linked evidence from broader theme-only
+    context. If score-input-ready names exist but none have issuer-tier
+    (`code`/`sub_industry`) evidence, the gate stays paper-only and emits the
+    warning `no_issuer_tier_evidence`.
+  - The board now includes `benchmark_readiness`, a paper-only readiness
+    summary that lists default KOSPI cache availability and configured KRX
+    industry benchmark cache availability before the user interprets monthly
+    outcome comparisons.
+  - The board `capture_readiness` contract now includes display-ready
+    `label`/`tone` fields in addition to `status`, `recommended_action`, and
+    supporting counts/warnings, so the UI can show one operator verdict first
+    and still keep the detailed warning chips visible.
+  - `scripts/review_longterm_strategy_status.py` provides a read-only
+    operator/AI audit path over the saved board cache, review log, evidence
+    config, and paper validation gate so the current long-term bottlenecks can
+    be checked without touching Gateway, broker, orders, or autotrade state.
+  Missing default or industry benchmark caches are also surfaced through
+  monthly verification warnings/action items so the operator sees them before
+  reading paper outcome performance.
+    Sector warning counts are scoped to industries currently present on the
+    board; irrelevant configured benchmark gaps remain visible in readiness
+    metadata but do not create monthly action noise.
+  - The latest board is compared with the latest monthly review snapshot for
+    new/removed candidates, score changes, rank changes, bucket deterioration,
+    and candidate turnover. High turnover is a review warning, not an action.
+  - `scenario_review` builds three paper-only long-term model scenarios:
+    quality core monthly, defensive core quarterly, and broad rotation watch.
+    They filter out candidates without daily cache data, candidates with risk
+    flags, low-score candidates, and disallowed review buckets before applying
+    per-sector and per-stock caps.
+  - Scenario rows estimate turnover cost drag from the latest monthly review
+    delta and explicit round-trip basis-point assumptions. They are
+    `paper_only=true`, `order_enabled=false`, and `autotrade_eligible=false`.
+    The cost model labels its turnover basis as candidate membership delta and
+    explicitly excludes tax, slippage, spread, rank/weight drift, and
+    name-specific liquidity costs.
+  - Scenario rows include `recent_diagnostic`: 3/6/12 month average returns,
+    3/6/12 month returns after the scenario cost assumption, 3-month win rate,
+    average 6-month max drawdown, 60-day volatility, data coverage, and a
+    paper-only status (`positive_watch`, `weak_watch`, `risk_review`,
+    `needs_data`, or `no_candidates`).
+    Diagnostics also include 3x cost-stress results across 3/6/12 month
+    horizons and a conservative paper-review quality score so fragile
+    low-margin setups are downgraded before the operator sees the allocation
+    table.
+  - Scenario rows also include `operator_action`, a paper-only user decision
+    label (`paper_watch`, `save_review_baseline`, `collect_data`,
+    `refresh_first`, or `hold_off`) so the UI can tell the operator whether to
+    observe, save a monthly baseline, gather data, refresh inputs, or stand
+    aside.
+  - Official event score impact now requires official allowlisted evidence to
+    have publication time and an affected sector or issuer/code mapping.
+    Manual AI/Codex research evidence can be placed in
+    `config/longterm_research_evidence.json`; refresh reads that file before
+    cached/default evidence, but the same source-domain/date/affected-mapping
+    gates still decide whether an item reaches the 10% official-event bucket.
+    The board separates `score_eligible` source eligibility from
+    `score_input_ready`; official source-directory rows can be visible as
+    eligible sources while still blocked from score input until date and
+    affected-sector/code mapping are present. Blocked official evidence is
+    surfaced in candidate watch reasons and monthly verification warnings
+    instead of silently disappearing from the score. Monthly verification also
+    shows block-reason counts, such as missing publication time or missing
+    affected-sector/code mapping.
+    When score-input-ready official evidence is zero, monthly verification now
+    warns explicitly that the official-event bucket is inactive instead of
+    letting the board look silently complete.
+    Official events older than 180 days remain visible as watch context but are
+    blocked from the official-event score bucket as `official_event_stale`.
+  - Cached legacy boards are normalized so missing review/risk fields default
+    safely and `trade_plan` is removed if present. Legacy review logs are also
+    normalized before API response so old `order_enabled` flags cannot leak into
+    the UI contract.
+  - Score eligibility derives from an official URL allowlist, not from a user
+    supplied `source_tier` string alone. Explicit `score_eligible=false` stays
+    false even if represented as a legacy string.
+  - News, political-watch, and rumor themes are display/watch context only and
+    cannot become `score_input_ready`. `rumor_theme` remains
+    order-disconnected.
+  - The React UI lives at `/longterm` with primary tabs for industry cycle map,
+    sub-industry/value chain, recent issue/theme, theme-industry-stock network,
+    official evidence board, candidate board, and monthly validation.
+    The page now actively consumes the dedicated V2 endpoints
+    `/api/longterm/taxonomy`, `/api/longterm/themes`,
+    `/api/longterm/theme-map`, and `/api/longterm/evidence`, and exposes a
+    research-only `테마 구조 갱신` action backed by
+    `/api/longterm/refresh-themes`.
+    `scenario_review` and `universe_audit` remain supporting diagnostics rather
+    than first-line decision tabs.
+    Candidate rows include search/filter controls, data-quality status, risk
+    metrics, review-score wording, and the order/autotrade disconnected state.
+    They now also expose a unified `score_state` axis
+    (`score_input_ready`, `official_but_not_ready`, `watch_only`,
+    `data_check`) so evidence readiness is explained separately from the
+    review bucket. The taxonomy/theme/evidence surfaces now show tab-local
+    freshness hints, and the issue/theme surfaces show `last_updated_at` so
+    stale theme-to-industry links are visible without reading only the global
+    header. Candidate rows now also receive readable theme labels from the
+    theme payload in the industry/context block so reviewers can see theme
+    names without relying only on raw theme ids embedded in evidence copy.
+    The scenario tab shows selected paper allocations, sector weights, cash
+    weight, cost drag, recent diagnostic metrics, excluded-count reasons, and
+    warnings. It now shows the user-facing scenario verdict before the
+    allocation table.
+    The monthly verification tab shows sector concentration, risk distribution,
+    data-quality distribution, evidence-quality distribution, score-block
+    reasons, benchmark-cache readiness, warnings, and manual next checks.
+    The outcome tracking tab stores monthly review snapshots and shows
+    Legacy cached verified-policy rows are normalized back into the structured
+    `value_up_policy` taxonomy lane so old sentence-shaped theme names do not
+    leak into the operator UI.
+    pending/available 1/3/6 month average return, hit rate, best/worst return,
+    benchmark excess return, hurdle-adjusted excess return, and sample-size
+    verdicts. It marks whether the benchmark comparison used industry caches or
+    default KOSPI. Before saving a new review snapshot, it also surfaces stale
+    scan/research and benchmark-readiness warnings beside the save action.
+    Candidate rows now surface explicit `score_entry_blockers`, and the monthly
+    validation surface now shows capture `recommended_action` plus horizon
+    sample-size warnings instead of leaving those backend guidance fields
+    hidden.
+    Candidate evidence rows now prefer readable theme names over raw theme ids,
+    and the paper validation header now shows raw review count versus unique
+    review-month count when duplicate-month capture inflation would otherwise
+    be easy to miss.
+    The same tab now shows the paper validation gate so the operator can see
+    whether the strategy is still collecting baselines, waiting for 3-month
+    outcomes, failing benchmark-edge checks, or only eligible for a separate
+    paper-review discussion.
+    The AI/news evidence tab now shows separate counts for actual score-input
+    evidence, official-but-not-ready evidence, and watch-only evidence.
+    Supporting diagnostics are now collapsed behind an explicit toggle so the
+    first-line V2 tabs stay focused on cycle/taxonomy/theme/evidence/candidate
+    review instead of rendering scenario/audit blocks all the time.
+    The industry/candidate UI now labels early-turn versus already-strong
+    phases and shows classification coverage/quality so the operator can see
+    when a candidate is data work rather than an investment idea.
+    `/api/longterm/taxonomy` now overlays live candidate metrics onto the
+    manual taxonomy tree, including candidate counts, average scores,
+    official/watch evidence counts, score-state counts, sample codes, and
+    linked theme ids for each `industry -> sub_industry -> value_chain` node.
+    The taxonomy tab now also includes an industry-first bridge table with
+    representative themes and representative stock labels so a reviewer can
+    move from `industry -> sub_industry -> value_chain` directly into
+    theme-stock context without mentally joining the network tab first.
+    `/api/longterm/theme-map` now distinguishes `candidate_codes` from
+    `reference_codes` and exposes evidence counts, blocked-reason counts,
+    `reason`, and `last_updated_at` so the network tab can explain why a theme
+    is still watch-only.
+    Candidate evidence readiness now uses the same candidate-to-evidence scope
+    rules as `official_event_score`, so issuer-mapped official evidence no
+    longer marks unrelated same-theme candidates as score-input-ready.
+    A separate classification/universe tab shows raw listings, filtered
+    common-equity-like candidates, excluded product types, taxonomy coverage,
+    missing group keys, and expansion prerequisites before the operator tries
+    to enlarge the long-term universe.
+- Not confirmed:
+  - A live AI search connector that automatically pulls weekly evidence.
+  - Net long-term alpha after taxes, slippage, rebalancing delays, and regime
+    changes.
+  - Portfolio sizing or monthly rebalance execution.
+- Failure modes to watch:
+  - Official evidence mapped too broadly and leaking score to unrelated codes.
+  - Repeated manual captures from the same `review_month` inflating paper
+    validation maturity.
+  - Letting a watch-only cohort carry paper validation while the
+    `score_input_ready` slice remains unproven.
+  - V2 taxonomy requirements accidentally downgrading legacy candidates into
+    `data_check` without a real data-quality reason.
+  - UI claiming theme/evidence readiness that the backend gate did not
+    actually approve.
+- Evidence level: code + contract tests + literature/source review. Research
+  board only; no execution evidence yet.
+- Related tests:
+  - `tests/test_longterm_research_strategy.py`
+  - `tests/test_longterm_api_contract.py`
+- Main code paths:
+  - `domains/longterm/research_service_application.py`
+  - `domains/longterm/research_policy_domain.py`
+  - `domains/longterm/research_store_infra.py`
+  - `platform/api/api_server.py`
+  - `KIWOMWEB/src/pages/LongTermPage.tsx`
+- UI surface:
+  - `/longterm`
+- External evidence notes:
+  - Moskowitz and Grinblatt (1999) support industry momentum as a meaningful
+    component of stock momentum, but this project uses it as methodology
+    context rather than direct buy authorization.
+  - Jegadeesh and Titman (1993) support 3- to 12-month trend windows as a
+    review horizon, but this is methodology support only.
+  - Daniel and Moskowitz's momentum-crash evidence supports treating high
+    volatility, large drawdown, and overheated returns as `risk_review`
+    conditions.
+  - Sector rotation literature supports regime/sector review, but also implies
+    timing risk, macro nowcasting uncertainty, and drawdown-control use cases.
+  - Recent Korean-market research found that Korean industry momentum can be
+    weaker or regime-dependent, so the board must prove itself through local
+    forward paper outcomes before any live allocation discussion.
+  - KRX/KIND/OpenDART/FSC are the official evidence lane for score eligibility.
+- Failure modes:
+  - Treating news headlines or political rumors as score inputs.
+  - Misreading scan snapshot proxies as true 3/6/12 month returns when daily
+    cache is missing.
+  - Treating a fresh AI/research cache as fresh market data when the scan
+    snapshot is stale.
+  - Treating high score as a buy instruction instead of a monthly manual review
+    priority.
+  - Letting user-supplied `official` source tiers or legacy string booleans
+    contaminate official event scores.
+  - Letting old official policy or disclosure events keep adding score long
+    after the event should have become background context.
+  - Ignoring portfolio-level concentration when many high-ranked candidates are
+    from one industry.
+  - Ignoring high monthly candidate turnover, which can turn a long-term review
+    board into an over-trading watchlist.
+  - Treating the scenario allocation table as a real allocation instruction
+    before paper outcomes, tax/slippage assumptions, and manual review rules are
+    validated.
+  - Underestimating realized turnover because the v1 cost model sees candidate
+    additions/removals, not partial weight changes inside an existing paper
+    portfolio.
+  - Treating trailing recent diagnostics as a forward return forecast. They are
+    sanity checks against obvious weak/volatile setups, not proof of future
+    profit.
+  - Treating positive absolute returns as strategy validation when the KOSPI or
+    relevant sector benchmark did better over the same horizon.
+  - Comparing an industry-turnaround candidate only with broad KOSPI when an
+    industry benchmark is available; sector-relative underperformance can hide
+    inside broad-market outperformance.
+  - Treating tiny benchmark outperformance as useful when it does not clear a
+    minimum excess-return hurdle for review noise, taxes, slippage, and timing
+    error.
+  - Passing the base cost check while failing any 3/6/12 month stress-cost
+    check. Such scenarios should stay paper-only and can be marked `hold_off`.
+  - Using too many narrow industry or political themes, which can make sector
+    caps look diversified while the true risk factor is still concentrated.
+  - Ignoring a recent 3-month rollover because the 12-month number still looks
+    strong.
+  - Blindly expanding from the current 1,142-name universe to 3,000 raw symbols
+    and contaminating sector analysis with ETFs, ETNs, leveraged/inverse
+    products, SPACs, preferred shares, or REITs.
+  - Treating a coarse or wrong `group_key` as a reliable sub-industry label
+    when the Kiwoom metadata has `sub_industry=null`.
+  - Letting long-term candidates leak into autotrade candidates or order
+    preview.
+- Safe next action:
+  - Keep as research-only.
+  - Use `scripts/audit_longterm_universe.py` before universe expansion and add
+    `code_overrides` for obvious misclassifications before increasing
+    candidate count.
+  - Add a weekly evidence ingestion job only after official-source parsing,
+    receipt/date mapping, and stale-cache tests are in place.
+  - Add a monthly paper-review log that tracks candidate rank changes,
+    forward 1/3/6 month outcomes, turnover, and cost assumptions before any
+    sizing or rebalance automation is discussed.
+  - Use the scenario tab to compare paper portfolios under turnover/cost and
+    sector-cap constraints for several monthly review cycles before changing
+    any live portfolio behavior.
+  - Review monthly candidate changes manually before any sizing or rebalance
+    automation is discussed.
+  - Use `by_score_state` and `by_evidence_tier` monthly cohorts together when
+    reviewing whether official evidence is actually leading useful paper
+    outcomes or only describing broad theme momentum after the fact.
+- Escalation boundary:
+  - Do not connect this strategy to order, broker, autotrade, or portfolio
+    rebalance execution without explicit user approval, rollback notes, and
+    new tests proving isolation and risk controls.
 
 ## Strategy: Context Weakening / Sector Weakness Brake
 
@@ -142,6 +583,8 @@ need post-market review evidence.
     stay watch-only instead of being labeled executable.
   - Rebound setups with high ATR or excessive MA20 extension are forced to
     chase-forbidden/watch-only.
+  - Runtime sorting now prefers `pullback`, then `breakout`, then `rebound`,
+    and rebound setup sizing is capped earlier when context weakens.
 - Not confirmed:
   - Separate nominal price-tier strategies such as low-price vs high-price
     stock playbooks.
@@ -160,6 +603,8 @@ need post-market review evidence.
   - Strategy changes can affect autotrade candidate count sharply.
   - Rebound setups are the weakest live candidate for next-session use until
     more outcome evidence is collected.
+  - Market-regime aggression now expands mostly in `good`; weaker breadth falls
+    back to smaller deployed capital and fewer new buys.
 - Safe next action:
   - Review outcomes separately for pullback, breakout, rebound, and breakdown.
 

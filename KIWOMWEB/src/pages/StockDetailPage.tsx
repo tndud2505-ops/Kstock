@@ -1,7 +1,7 @@
 ﻿import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
-import { fetchStockChart, fetchStockDetail, fetchStockEvents } from "../api/stockApi";
+import { fetchStockAiIntel, fetchStockChart, fetchStockDetail, fetchStockEvents } from "../api/stockApi";
 import { addWatchlistItem, fetchWatchlist, removeWatchlistItem } from "../api/scanApi";
 import { EmptyState } from "../components/common/EmptyState";
 import { MetricCard } from "../components/common/MetricCard";
@@ -75,6 +75,125 @@ function formatCompactVolume(value: number | null | undefined) {
   return new Intl.NumberFormat("ko-KR", { notation: "compact", maximumFractionDigits: 1 }).format(value);
 }
 
+function aiIntelRegimeTone(value?: string | null): "positive" | "warning" | "danger" | "muted" | "info" {
+  switch (value) {
+    case "supportive":
+      return "positive";
+    case "caution":
+      return "danger";
+    case "mixed":
+      return "warning";
+    default:
+      return "muted";
+  }
+}
+
+function aiIntelFreshnessTone(value?: string | null): "positive" | "warning" | "danger" | "muted" | "info" {
+  switch (value) {
+    case "fresh":
+      return "positive";
+    case "aging":
+      return "warning";
+    case "stale":
+      return "danger";
+    case "undated":
+    case "no_event_data":
+      return "muted";
+    default:
+      return "info";
+  }
+}
+
+function aiIntelRegimeLabel(value?: string | null) {
+  switch (value) {
+    case "supportive":
+      return "호재 우세";
+    case "caution":
+      return "리스크 우세";
+    case "mixed":
+      return "혼합";
+    case "quiet":
+      return "이벤트 적음";
+    default:
+      return value || "--";
+  }
+}
+
+function aiIntelFreshnessLabel(value?: string | null) {
+  switch (value) {
+    case "fresh":
+      return "최신";
+    case "aging":
+      return "조금 오래됨";
+    case "stale":
+      return "오래됨";
+    case "undated":
+      return "시각 없음";
+    case "no_event_data":
+      return "이벤트 없음";
+    default:
+      return value || "--";
+  }
+}
+
+function aiIntelStanceLabel(value?: string | null) {
+  switch (value) {
+    case "watch_supportive":
+      return "호재 감시";
+    case "watch_risk_first":
+      return "리스크 우선";
+    case "watch_mixed":
+      return "혼합 관찰";
+    case "watch_quiet":
+      return "근거 부족";
+    default:
+      return value || "--";
+  }
+}
+
+function aiSourceLabel(value?: string | null) {
+  switch (value) {
+    case "news":
+      return "뉴스";
+    case "exchange":
+      return "거래소";
+    case "disclosure":
+      return "공시";
+    case "government":
+      return "정부";
+    case "unknown":
+      return "미확인";
+    default:
+      return value || "--";
+  }
+}
+
+function eventDirectionTone(value?: string | null): "positive" | "warning" | "danger" | "muted" | "info" {
+  switch (value) {
+    case "positive":
+      return "positive";
+    case "negative":
+      return "danger";
+    case "neutral":
+      return "muted";
+    default:
+      return "info";
+  }
+}
+
+function eventDirectionLabel(value?: string | null) {
+  switch (value) {
+    case "positive":
+      return "긍정";
+    case "negative":
+      return "부정";
+    case "neutral":
+      return "중립";
+    default:
+      return value || "기타";
+  }
+}
+
 const defaultChartToggles = {
   volume: true,
   ma5: false,
@@ -110,6 +229,11 @@ export function StockDetailPage() {
     queryFn: () => fetchStockEvents(code),
     enabled: Boolean(code),
   });
+  const aiIntelQuery = useQuery({
+    queryKey: ["stock", "intel", code],
+    queryFn: () => fetchStockAiIntel(code),
+    enabled: Boolean(code),
+  });
   const watchlistQuery = useQuery({
     queryKey: ["scan", "watchlist", userId],
     queryFn: () => fetchWatchlist(userId),
@@ -118,6 +242,7 @@ export function StockDetailPage() {
   const detail = detailQuery.data;
   const chart = chartQuery.data;
   const events = eventsQuery.data;
+  const aiIntel = aiIntelQuery.data;
   const watchlistCodes = useMemo(
     () => new Set((watchlistQuery.data?.items ?? []).map((item) => item.code)),
     [watchlistQuery.data],
@@ -286,6 +411,26 @@ export function StockDetailPage() {
   const wholeWindowSelected = chartWindow >= maxChartWindow;
   const extraIndicatorsEnabled = Number(chartToggles.ma5) + Number(chartToggles.ma120);
   const currentPriceY = chartView && lastCandle ? chartView.priceY(lastCandle.close) : null;
+  const aiNlp = aiIntel?.nlp;
+  const aiGpt = aiIntel?.gpt;
+  const aiIntelBullets = aiGpt?.bullets ?? [];
+  const aiIntelUpdatedAt = aiIntel?.gpt?.updated_at || aiIntel?.generated_at || null;
+  const aiUpstreamFinNlp = aiIntel?.upstream?.finnlp;
+  const aiUpstreamFinGpt = aiIntel?.upstream?.fingpt;
+  const aiSourceMix = (aiNlp?.source_mix ?? []).map((source) => aiSourceLabel(source));
+  const topRisks = events?.top_risks ?? [];
+  const topCatalysts = events?.top_catalysts ?? [];
+  const allEventEntries = [...(events?.direct_events ?? []), ...(events?.sector_events ?? []), ...(events?.macro_events ?? [])];
+  const recentEventSamples = [...allEventEntries]
+    .sort((left, right) => String(right.published_at || "").localeCompare(String(left.published_at || "")))
+    .slice(0, 3);
+  const aiThreeLineSummary = [aiGpt?.summary || "", ...aiIntelBullets].filter(Boolean).slice(0, 3);
+  const aiWhyImportantSummary =
+    aiGpt?.operator_note ||
+    (topCatalysts.length ? `구조화 이벤트 기준 촉매 ${topCatalysts.slice(0, 2).join(", ")}` : "") ||
+    (topRisks.length ? `구조화 이벤트 기준 리스크 ${topRisks.slice(0, 2).join(", ")}` : "") ||
+    "AI 설명 메모가 아직 없습니다.";
+  const aiWhyImportantSource = aiGpt?.operator_note ? "AI operator note" : "규칙 기반 이벤트 집계";
   const tradePlanLines = chartView
     ? {
         entryMinY: detail.trade_plan?.entry_min != null ? chartView.priceY(detail.trade_plan.entry_min) : null,
@@ -313,6 +458,73 @@ export function StockDetailPage() {
 
   const latestVolumeRatio =
     detail.vol_ratio != null ? `${formatNumber(detail.vol_ratio, 2)}배` : "--";
+
+  const activeIndicatorCount = Object.values(chartToggles).filter(Boolean).length;
+  const chartLegendItems = [
+    {
+      key: "candles",
+      show: true,
+      swatchClassName: "legend-swatch is-candle",
+      title: "캔들",
+      description: "상승봉과 하락봉",
+    },
+    {
+      key: "current",
+      show: currentPriceY != null,
+      swatchClassName: "legend-swatch is-current",
+      title: "현재가",
+      description: "마지막 종가 기준선",
+    },
+    {
+      key: "volume",
+      show: chartToggles.volume,
+      swatchClassName: "legend-swatch is-volume",
+      title: "거래량",
+      description: "아래 구간 봉 거래량",
+    },
+    {
+      key: "ma20",
+      show: chartToggles.ma20,
+      swatchClassName: "legend-swatch ma20",
+      title: "20일선",
+      description: "중심 추세 확인",
+    },
+    {
+      key: "ma60",
+      show: chartToggles.ma60,
+      swatchClassName: "legend-swatch ma60",
+      title: "60일선",
+      description: "중기 흐름 확인",
+    },
+    {
+      key: "ma5",
+      show: chartToggles.ma5,
+      swatchClassName: "legend-swatch ma5",
+      title: "5일선",
+      description: "단기 반응 확인",
+    },
+    {
+      key: "ma120",
+      show: chartToggles.ma120,
+      swatchClassName: "legend-swatch ma120",
+      title: "120일선",
+      description: "장기 추세 확인",
+    },
+    {
+      key: "box",
+      show: chartToggles.box,
+      swatchClassName: "legend-swatch is-box-upper",
+      title: "박스 구간",
+      description: `${formatInteger(chart?.box_lower)} ~ ${formatInteger(chart?.box_upper)}`,
+    },
+    {
+      key: "tradePlan",
+      show: chartToggles.tradePlan && Boolean(detail.trade_plan),
+      swatchClassName: "legend-swatch is-plan-entry",
+      title: "매매 계획선",
+      description: "진입·손절·목표선",
+    },
+  ].filter((item) => item.show);
 
   const toggleIndicator = (key: keyof typeof chartToggles) => {
     setChartToggles((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -504,6 +716,25 @@ export function StockDetailPage() {
                   </div>
                 </div>
               </div>
+            </div>
+
+            <div className="chart-inline-meta" aria-label="차트 빠른 요약">
+              <span className="chart-inline-pill">현재가 {formatInteger(lastCandle?.close)}</span>
+              <span className="chart-inline-pill">가시 범위 {chartView.visibleCount}봉</span>
+              <span className="chart-inline-pill">활성 지표 {activeIndicatorCount}개</span>
+              <span className="chart-inline-pill">R:R {rewardRiskSummary}</span>
+            </div>
+
+            <div className="chart-legend" aria-label="차트 범례">
+              {chartLegendItems.map((item) => (
+                <div key={item.key} className="legend-chip">
+                  <span className={item.swatchClassName} aria-hidden="true" />
+                  <div>
+                    <strong>{item.title}</strong>
+                    <p>{item.description}</p>
+                  </div>
+                </div>
+              ))}
             </div>
 
             <div className="detail-note detail-chart-stats">
@@ -715,14 +946,135 @@ export function StockDetailPage() {
               value={events.total_events}
               hint={`업데이트 ${formatDateTime(events.last_updated_at)}`}
             />
-            <MetricCard label="상위 리스크" value={events.top_risks[0] || "없음"} />
-            <MetricCard label="상위 촉매" value={events.top_catalysts[0] || "없음"} />
+            <MetricCard label="상위 리스크" value={topRisks[0] || "없음"} />
+            <MetricCard label="상위 촉매" value={topCatalysts[0] || "없음"} />
             <MetricCard label="최근 요약" value={events.last_event_summary || "없음"} />
           </div>
         ) : (
           <EmptyState
             title="이벤트 데이터를 불러오는 중입니다"
             description="이벤트 정보를 기다리고 있습니다."
+          />
+        )}
+      </Panel>
+
+      <Panel title="AI 인텔" eyebrow="FinNLP · FinGPT watch-only 보조 정보" className="page-main page-main-wide detail-events-panel">
+        {aiIntelQuery.isError ? (
+          <EmptyState
+            title="AI 인텔을 불러오지 못했습니다"
+            description="이벤트 구조화 또는 요약 응답을 받지 못했습니다."
+          />
+        ) : aiIntel ? (
+          <div className="detail-ai-grid">
+            <div className="summary-grid">
+              <MetricCard label="이벤트 레짐" value={aiIntelRegimeLabel(aiNlp?.event_regime)} hint={aiIntelFreshnessLabel(aiNlp?.freshness_status)} />
+              <MetricCard label="직접 이벤트" value={aiNlp?.direct_count ?? 0} />
+              <MetricCard label="긍정/부정" value={`${aiNlp?.positive_count ?? 0}/${aiNlp?.negative_count ?? 0}`} />
+              <MetricCard label="주요 태그" value={aiNlp?.key_tags?.[0] || "없음"} />
+            </div>
+
+            <div className="detail-note detail-ai-note">
+              <div className="detail-ai-head">
+                <strong>{aiGpt?.headline || "AI headline 없음"}</strong>
+                <div className="detail-chip-stack">
+                  <StatusBadge tone={aiIntelRegimeTone(aiNlp?.event_regime)}>{aiIntelRegimeLabel(aiNlp?.event_regime)}</StatusBadge>
+                  <StatusBadge tone={aiIntelFreshnessTone(aiNlp?.freshness_status)}>{aiIntelFreshnessLabel(aiNlp?.freshness_status)}</StatusBadge>
+                  <StatusBadge tone="warning">{aiIntelStanceLabel(aiGpt?.stance)}</StatusBadge>
+                  <StatusBadge tone={aiIntel?.watch_only ? "warning" : "positive"}>{aiIntel?.watch_only ? "watch-only" : "주문 경계 확인 필요"}</StatusBadge>
+                  <StatusBadge tone={aiIntel?.order_link_allowed ? "danger" : "positive"}>
+                    {aiIntel?.order_link_allowed ? "주문 연결 허용" : "주문 연결 금지"}
+                  </StatusBadge>
+                </div>
+              </div>
+              <p className="detail-ai-meta">기준 시각 {formatDateTime(aiIntelUpdatedAt)}</p>
+              <p className="detail-ai-meta">
+                Upstream vendored: FinNLP {aiUpstreamFinNlp?.commit_short || "--"} / FinGPT{" "}
+                {aiUpstreamFinGpt?.commit_short || "--"}
+              </p>
+              <p>{aiGpt?.summary || "AI summary 없음"}</p>
+              <p>watch-only 보조 정보: {aiGpt?.operator_note || "AI operator note 없음"}</p>
+              <div className="detail-data-grid detail-ai-upstream-grid">
+                <div className="detail-data-card">
+                  <span>출처</span>
+                  <strong>{aiSourceMix.length ? aiSourceMix.join(", ") : "없음"}</strong>
+                  <small>provider {events?.provider_mode || "unknown"} / 총 {aiNlp?.total_events ?? 0}건</small>
+                </div>
+                <div className="detail-data-card">
+                  <span>분류</span>
+                  <strong>{aiIntelStanceLabel(aiGpt?.stance)}</strong>
+                  <small>
+                    직접 {aiNlp?.direct_count ?? 0} / 섹터 {aiNlp?.sector_count ?? 0} / 매크로 {aiNlp?.macro_count ?? 0}
+                  </small>
+                </div>
+                <div className="detail-data-card">
+                  <span>왜 중요한가</span>
+                  <strong>{aiWhyImportantSummary}</strong>
+                  <small>{aiWhyImportantSource}</small>
+                </div>
+                <div className="detail-data-card">
+                  <span>FinNLP collectors</span>
+                  <strong>
+                    {formatInteger(aiUpstreamFinNlp?.news_collector_count ?? 0)} news /{" "}
+                    {formatInteger(aiUpstreamFinNlp?.announcement_collector_count ?? 0)} filing
+                  </strong>
+                </div>
+                <div className="detail-data-card">
+                  <span>FinGPT tasks</span>
+                  <strong>{formatInteger(aiUpstreamFinGpt?.benchmark_task_count ?? 0)} benchmark tasks</strong>
+                </div>
+              </div>
+              <div className="detail-note detail-note-compact">
+                <strong>3줄 요약</strong>
+                {aiThreeLineSummary.length ? (
+                  <ul className="detail-rationale-list">
+                    {aiThreeLineSummary.map((line, index) => (
+                      <li key={`${index}-${line}`}>{line}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="detail-ai-meta">AI summary / bullets가 아직 없습니다.</p>
+                )}
+              </div>
+              {aiIntelBullets.length ? (
+                <ul className="detail-rationale-list">
+                  {aiIntelBullets.map((bullet) => (
+                    <li key={bullet}>{bullet}</li>
+                  ))}
+                </ul>
+              ) : null}
+              <div className="detail-note detail-note-compact">
+                <strong>최근 이벤트 샘플</strong>
+                {recentEventSamples.length ? (
+                  <ul className="detail-rationale-list">
+                    {recentEventSamples.map((event) => (
+                      <li key={`${event.source}-${event.title}-${event.published_at}`}>
+                        <StatusBadge tone={eventDirectionTone(event.direction)}>{eventDirectionLabel(event.direction)}</StatusBadge>{" "}
+                        {aiSourceLabel(event.source)} / {event.tag || "일반"} / {event.title}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="detail-ai-meta">이벤트 provider 샘플이 아직 없습니다.</p>
+                )}
+              </div>
+              <div className="detail-note detail-note-compact">
+                <strong>watch-only 경계</strong>
+                <p className="detail-ai-meta">
+                  이 패널은 정보 구조화와 설명 전용입니다. {String(aiIntel.watch_only)} / order_link_allowed=
+                  {String(aiIntel.order_link_allowed)}
+                </p>
+              </div>
+              <ul className="detail-rationale-list">
+                {(aiUpstreamFinGpt?.prompt_templates ?? []).map((template) => (
+                  <li key={template}>{template}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        ) : (
+          <EmptyState
+            title="AI 인텔을 불러오는 중입니다"
+            description="구조화 이벤트와 요약 레이어를 준비하고 있습니다."
           />
         )}
       </Panel>

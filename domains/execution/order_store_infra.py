@@ -130,6 +130,18 @@ class OrderStore:
         rows = self._load().get("orders", [])
         return list(rows[-max(1, int(limit)):])
 
+    def find_by_intent_idempotency_key(self, idempotency_key: str) -> dict[str, Any] | None:
+        target = str(idempotency_key or "").strip()
+        if not target:
+            return None
+        rows = self._load().get("orders", [])
+        for row in reversed(rows):
+            for metadata_key in ("metadata", "sync_metadata", "cancel_metadata"):
+                metadata = row.get(metadata_key) if isinstance(row.get(metadata_key), dict) else {}
+                if str(metadata.get("idempotency_key") or "").strip() == target:
+                    return dict(row)
+        return None
+
     def list_pending(self, limit: int = 200) -> list[dict[str, Any]]:
         rows = self.list_recent(limit)
         return [row for row in rows if self._working(row)]

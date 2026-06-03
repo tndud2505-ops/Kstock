@@ -216,6 +216,8 @@ def summarize_candidates(rows: list[dict[str, Any]]) -> dict[str, Any]:
         trade_setup = str(row.get("trade_setup") or trade_plan.get("trade_setup") or "none")
         watch_level = str(row.get("watch_level") or "").upper()
         ready = bool(row.get("preflight_ready"))
+        explicit_actionable = row.get("actionable")
+        actionable_now = bool(explicit_actionable) if isinstance(explicit_actionable, bool) else bool(ready and runtime_status == "now")
 
         status_counts[runtime_status or "unknown"] += 1
         setup_counts[trade_setup or "none"] += 1
@@ -223,7 +225,7 @@ def summarize_candidates(rows: list[dict[str, Any]]) -> dict[str, Any]:
             runtime_now += 1
         if ready:
             preflight_ready += 1
-        if ready and runtime_status == "now":
+        if actionable_now:
             actionable += 1
         if watch_level == "WATCH_EXIT":
             watch_exit += 1

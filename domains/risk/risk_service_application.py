@@ -24,10 +24,10 @@ _KST = timezone(timedelta(hours=9))
 @dataclass
 class RiskConfig:
     daily_loss_limit: float = 300000.0
-    max_daily_trade_actions: int = 15
+    max_daily_trade_actions: int = 20
     max_group_positions: int = 2
-    max_open_positions: int = 10
-    max_daily_new_positions: int = 6
+    max_open_positions: int = 12
+    max_daily_new_positions: int = 8
     max_consecutive_stop_losses: int = 3
     per_trade_risk_pct: float = 0.006
     min_stop_width_pct: float = 0.8
@@ -86,12 +86,12 @@ class RiskService:
                 capital_base=capital_base,
                 daily_loss_limit=min(float(self.config.daily_loss_limit), max(80_000.0, capital_base * 0.012)),
                 max_group_positions=min(int(self.config.max_group_positions), 2),
-                max_open_positions=min(int(self.config.max_open_positions), 10),
-                max_daily_new_positions=min(int(self.config.max_daily_new_positions), 6),
+                max_open_positions=min(int(self.config.max_open_positions), 12),
+                max_daily_new_positions=min(int(self.config.max_daily_new_positions), 8),
                 per_trade_risk_pct=min(float(self.config.per_trade_risk_pct), 0.004),
-                cash_reserve_pct=0.05,
-                position_pct_multiplier=0.95,
-                position_pct_cap=0.10,
+                cash_reserve_pct=0.04,
+                position_pct_multiplier=1.0,
+                position_pct_cap=0.12,
             )
         if capital_base <= 40_000_000:
             return CapitalProfile(
@@ -99,12 +99,12 @@ class RiskService:
                 capital_base=capital_base,
                 daily_loss_limit=max(float(self.config.daily_loss_limit), capital_base * 0.015),
                 max_group_positions=max(int(self.config.max_group_positions), 3),
-                max_open_positions=max(int(self.config.max_open_positions), 12),
-                max_daily_new_positions=max(int(self.config.max_daily_new_positions), 8),
+                max_open_positions=max(int(self.config.max_open_positions), 14),
+                max_daily_new_positions=max(int(self.config.max_daily_new_positions), 10),
                 per_trade_risk_pct=min(float(self.config.per_trade_risk_pct), 0.005),
-                cash_reserve_pct=0.04,
-                position_pct_multiplier=1.0,
-                position_pct_cap=0.14,
+                cash_reserve_pct=0.03,
+                position_pct_multiplier=1.05,
+                position_pct_cap=0.16,
             )
         if capital_base <= 70_000_000:
             return CapitalProfile(
@@ -112,12 +112,12 @@ class RiskService:
                 capital_base=capital_base,
                 daily_loss_limit=max(float(self.config.daily_loss_limit), capital_base * 0.012),
                 max_group_positions=max(int(self.config.max_group_positions), 3),
-                max_open_positions=max(int(self.config.max_open_positions), 14),
-                max_daily_new_positions=max(int(self.config.max_daily_new_positions), 8),
-                per_trade_risk_pct=min(float(self.config.per_trade_risk_pct), 0.004),
-                cash_reserve_pct=0.04,
-                position_pct_multiplier=0.95,
-                position_pct_cap=0.12,
+                max_open_positions=max(int(self.config.max_open_positions), 16),
+                max_daily_new_positions=max(int(self.config.max_daily_new_positions), 10),
+                per_trade_risk_pct=min(float(self.config.per_trade_risk_pct), 0.0045),
+                cash_reserve_pct=0.03,
+                position_pct_multiplier=1.0,
+                position_pct_cap=0.14,
             )
         return CapitalProfile(
             name="default",
@@ -163,31 +163,31 @@ class RiskService:
                 allow_new_buys=False,
                 reason="Daily loss drawdown exceeded the defensive threshold.",
             )
-        if actionables >= 6 and score >= 68.0 and daily_realized_pnl >= -(effective_daily_loss_limit * 0.15):
+        if actionables >= 5 and score >= 67.0 and daily_realized_pnl >= -(effective_daily_loss_limit * 0.2):
             return MarketRegimeProfile(
                 name="good",
-                target_investment_ratio=0.60,
-                target_position_count=6,
-                max_new_buys_per_cycle=2,
+                target_investment_ratio=0.78,
+                target_position_count=9,
+                max_new_buys_per_cycle=4,
                 allow_new_buys=True,
-                reason="Candidate breadth and quality are strong enough to target 50%+ exposure.",
+                reason="Candidate breadth and quality are strong enough to expand deployed capital and press the best intraday setups.",
             )
-        if actionables >= 3 and score >= 64.0 and daily_realized_pnl > -(effective_daily_loss_limit * 0.4):
+        if actionables >= 2 and score >= 63.0 and daily_realized_pnl > -(effective_daily_loss_limit * 0.45):
             return MarketRegimeProfile(
                 name="neutral",
-                target_investment_ratio=0.35,
-                target_position_count=4,
+                target_investment_ratio=0.36,
+                target_position_count=5,
                 max_new_buys_per_cycle=1,
                 allow_new_buys=True,
-                reason="Candidate breadth is acceptable, but exposure should stay moderate.",
+                reason="Candidate breadth is acceptable, but deployed capital stays moderate until the session proves stronger.",
             )
         return MarketRegimeProfile(
             name="defensive",
-            target_investment_ratio=0.20,
+            target_investment_ratio=0.18,
             target_position_count=3,
             max_new_buys_per_cycle=1,
             allow_new_buys=True,
-            reason="Candidate breadth or score quality is weak, so exposure stays defensive.",
+            reason="Candidate breadth or score quality is weaker, so only a small controlled rotation should stay active.",
         )
 
     def buy_window_status(self, *, now: datetime | None = None) -> tuple[bool, str | None]:

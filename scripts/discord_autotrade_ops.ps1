@@ -1,14 +1,16 @@
 param(
-    [ValidateSet("status", "prepare", "safe-start", "stop", "audit", "restart-server", "doctor")]
+    [ValidateSet("status", "prepare", "safe-start", "stop", "audit", "restart-server", "doctor", "arm-live-orders")]
     [string]$Command = "status",
     [string]$RootUrl = "http://127.0.0.1:8000",
     [switch]$ForceSessionRestart,
+    [int]$MaxOrderQty = 0,
+    [double]$MaxOrderValue = 0,
     [switch]$Json
 )
 
 $ErrorActionPreference = "Stop"
 
-$projectRoot = "C:\DeVelop\KIWOM"
+$projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
 $tmpDir = Join-Path $projectRoot "tmp"
 $debugDir = Join-Path $projectRoot "cache\debug"
 $logPath = Join-Path $tmpDir ("discord_autotrade_ops_{0}.log" -f (Get-Date -Format "yyyy-MM-dd"))
@@ -86,6 +88,17 @@ function Invoke-ApiPost($path, $body = @{}, [int]$TimeoutSec = 30) {
     return Invoke-RestMethod -UseBasicParsing -Method Post -Uri "$RootUrl$path" -ContentType "application/json" -Body $jsonBody -TimeoutSec $TimeoutSec
 }
 
+function Read-ChildRedirect([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) {
+        return ""
+    }
+    $raw = Get-Content -LiteralPath $Path -Raw -Encoding UTF8
+    if ($null -eq $raw) {
+        return ""
+    }
+    return ([string]$raw).Trim()
+}
+
 function Invoke-ChildScript($scriptPath, [string[]]$Arguments = @(), [int]$TimeoutSec = 300) {
     function Quote-Arg([string]$value) {
         if ($null -eq $value) {
@@ -93,9 +106,13 @@ function Invoke-ChildScript($scriptPath, [string[]]$Arguments = @(), [int]$Timeo
         }
         return '"' + ($value -replace '"', '\"') + '"'
     }
+    function Quote-CmdArg([string]$value) {
+        if ($null -eq $value) {
+            return '""'
+        }
+        return '"' + ($value -replace '"', '\"') + '"'
+    }
 
-    $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = "powershell.exe"
     $argList = @(
         "-NoProfile",
         "-ExecutionPolicy",
@@ -103,22 +120,46 @@ function Invoke-ChildScript($scriptPath, [string[]]$Arguments = @(), [int]$Timeo
         "-File",
         $scriptPath
     ) + $Arguments
-    $psi.Arguments = (($argList | ForEach-Object { Quote-Arg ([string]$_) }) -join " ")
+    $argString = (($argList | ForEach-Object { Quote-CmdArg ([string]$_) }) -join " ")
+    $runId = [guid]::NewGuid().ToString("N")
+    $cmdPath = Join-Path $tmpDir ("discord_child_{0}.cmd" -f $runId)
+    $stdoutPath = Join-Path $tmpDir ("discord_child_stdout_{0}.log" -f $runId)
+    $stderrPath = Join-Path $tmpDir ("discord_child_stderr_{0}.log" -f $runId)
+    $cmdLines = @(
+        "@echo off",
+        ("powershell.exe {0} 1> {1} 2> {2}" -f $argString, (Quote-CmdArg $stdoutPath), (Quote-CmdArg $stderrPath)),
+        "exit /b %ERRORLEVEL%"
+    )
+    Set-Content -LiteralPath $cmdPath -Value $cmdLines -Encoding ASCII
+
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $cmdPath
+    $psi.Arguments = ""
     $psi.WorkingDirectory = $projectRoot
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
-    $psi.RedirectStandardOutput = $true
-    $psi.RedirectStandardError = $true
+    $psi.RedirectStandardOutput = $false
+    $psi.RedirectStandardError = $false
 
-    $proc = [System.Diagnostics.Process]::Start($psi)
-    if (-not $proc.WaitForExit($TimeoutSec * 1000)) {
-        try { $proc.Kill() } catch {}
-        throw ("script timed out: {0}" -f $scriptPath)
-    }
-    return [ordered]@{
-        exit_code = $proc.ExitCode
-        stdout = $proc.StandardOutput.ReadToEnd().Trim()
-        stderr = $proc.StandardError.ReadToEnd().Trim()
+    $proc = New-Object System.Diagnostics.Process
+    $proc.StartInfo = $psi
+    try {
+        [void]$proc.Start()
+        if (-not $proc.WaitForExit($TimeoutSec * 1000)) {
+            try { $proc.Kill() } catch {}
+            throw ("script timed out: {0}" -f $scriptPath)
+        }
+        $proc.WaitForExit()
+        $proc.Refresh()
+        $exitCode = [int]$proc.ExitCode
+        return [ordered]@{
+            exit_code = $exitCode
+            stdout = Read-ChildRedirect $stdoutPath
+            stderr = Read-ChildRedirect $stderrPath
+        }
+    } finally {
+        try { $proc.Dispose() } catch {}
+        Remove-Item -LiteralPath $cmdPath, $stdoutPath, $stderrPath -Force -ErrorAction SilentlyContinue
     }
 }
 
@@ -141,19 +182,31 @@ function Get-SafeStateSnapshot() {
     $auth = $null
     $state = $null
     $summary = $null
+    $gateway = $null
     $errors = @()
 
     try { $health = Invoke-ApiGet "/health" } catch { $errors += ("health: {0}" -f $_.Exception.Message) }
     try { $auth = Get-Data (Invoke-ApiGet "/api/account/auth-status") } catch { $errors += ("auth-status: {0}" -f $_.Exception.Message) }
     try { $state = Get-Data (Invoke-ApiGet "/api/autotrade/state") } catch { $errors += ("autotrade-state: {0}" -f $_.Exception.Message) }
     try { $summary = Get-Data (Invoke-ApiGet "/api/autotrade/summary?limit=10") } catch { $errors += ("autotrade-summary: {0}" -f $_.Exception.Message) }
+    try { $gateway = Get-Data (Invoke-ApiGet "/api/gateway/status") } catch { $errors += ("gateway-status: {0}" -f $_.Exception.Message) }
 
     $liveBlockers = @()
-    if ($state -and $state.readiness -and $state.readiness.live_blockers) {
+    if ($state -and $state.real_readiness -and $state.real_readiness.live_blockers) {
+        $liveBlockers = @($state.real_readiness.live_blockers)
+    } elseif ($state -and $state.readiness -and $state.readiness.live_blockers) {
         $liveBlockers = @($state.readiness.live_blockers)
     }
     if ($state -and (-not $state.start_available) -and $state.start_reason) {
-        $liveBlockers += ("start blocked: {0}" -f $state.start_reason)
+        $startReason = [string]$state.start_reason
+        $buyWindowClosedOnly = (
+            (-not [bool]$state.buy_window_open) -and
+            [bool]$state.live_trading_available -and
+            ($startReason -match "buy window|outside the buy window")
+        )
+        if (-not $buyWindowClosedOnly) {
+            $liveBlockers += ("start blocked: {0}" -f $startReason)
+        }
     }
     if ($auth -and (-not $auth.connected)) {
         $liveBlockers += "account disconnected"
@@ -169,6 +222,29 @@ function Get-SafeStateSnapshot() {
     }
     if ($health -and $health.snapshot_is_stale) {
         $liveBlockers += ("scan snapshot stale: {0} minutes old" -f $health.snapshot_age_minutes)
+    }
+    if ($state -and (-not [bool]$state.live_trading_available) -and $state.live_trading_reason) {
+        $liveBlockers += [string]$state.live_trading_reason
+    }
+    $workingLiveOrdersCount = 0
+    if ($state) {
+        if ($null -ne $state.working_live_orders_count) {
+            $workingLiveOrdersCount = [int]$state.working_live_orders_count
+        } elseif ($null -ne $state.live_open_orders_count) {
+            $workingLiveOrdersCount = [int]$state.live_open_orders_count
+        }
+    }
+    if ($state -and ($workingLiveOrdersCount -gt 0)) {
+        $liveBlockers += "live working orders remain"
+    }
+    if ($gateway -and ([string]$gateway.source -eq "external_session_gateway")) {
+        if (-not [bool]$gateway.connected) {
+            $liveBlockers += "external gateway disconnected"
+        }
+        $gatewayCapabilities = if ($gateway.capabilities) { $gateway.capabilities } else { $null }
+        if ($gatewayCapabilities -and (-not [bool]$gatewayCapabilities.order_submit)) {
+            $liveBlockers += "external gateway live order submission is not enabled"
+        }
     }
     $pauseMarker = Join-Path $tmpDir "auto_prepare.paused"
     if (Test-Path -LiteralPath $pauseMarker) {
@@ -207,17 +283,29 @@ function Get-SafeStateSnapshot() {
                 live_ready = if ($state.readiness) { [bool]$state.readiness.live_ready } else { $false }
                 real_live_ready = if ($state.real_readiness) { [bool]$state.real_readiness.live_ready } else { $false }
                 live_trading_available = [bool]$state.live_trading_available
+                live_trading_reason = $state.live_trading_reason
                 start_available = [bool]$state.start_available
                 start_reason = $state.start_reason
                 buy_window_open = [bool]$state.buy_window_open
                 buy_gate_reason = $state.buy_gate_reason
                 candidate_count = $state.candidate_count
                 pending_orders_count = $state.pending_orders_count
+                working_live_orders_count = $state.working_live_orders_count
                 live_positions_count = $state.live_positions_count
                 live_open_orders_count = $state.live_open_orders_count
+                real_live_blockers = if ($state.real_readiness -and $state.real_readiness.live_blockers) { @($state.real_readiness.live_blockers) } else { @() }
                 last_cycle_at = $state.last_cycle_at
                 last_cycle_status = $state.last_cycle_status
                 last_cycle_error = $state.last_cycle_error
+            }
+        } else { $null }
+        gateway = if ($gateway) {
+            $gatewayCapabilities = if ($gateway.capabilities) { $gateway.capabilities } else { $null }
+            [ordered]@{
+                source = $gateway.source
+                connected = [bool]$gateway.connected
+                session_id = $gateway.session_id
+                order_submit = if ($gatewayCapabilities) { [bool]$gatewayCapabilities.order_submit } else { $false }
             }
         } else { $null }
         summary = if ($summary) {
@@ -336,7 +424,7 @@ function Get-LightAuditSnapshot() {
 function Get-SchedulerSnapshot() {
     $taskText = ""
     try {
-        $taskText = (schtasks /Query /TN "KIWOM Auto Prepare Elevated" /V /FO LIST) -join "`n"
+        $taskText = (schtasks /Query /TN "KIWOM Auto Prepare Elevated" /V /FO LIST 2>&1) -join "`n"
     } catch {
         $taskText = ("task query failed: {0}" -f $_.Exception.Message)
     }
@@ -353,6 +441,80 @@ function Get-SchedulerSnapshot() {
     return [ordered]@{
         auto_prepare_task = $taskText
         automations = $automationFiles
+    }
+}
+
+function Get-ConfiguredLiveOrderCaps() {
+    $qtySource = "default"
+    $valueSource = "default"
+
+    if ($MaxOrderQty -gt 0) {
+        $resolvedQty = [int]$MaxOrderQty
+        $qtySource = "argument"
+    } elseif (-not [string]::IsNullOrWhiteSpace([string]$env:KIWOM_GATEWAY_MAX_ORDER_QTY)) {
+        try {
+            $resolvedQty = [int][string]$env:KIWOM_GATEWAY_MAX_ORDER_QTY
+            $qtySource = "env"
+        } catch {
+            throw "KIWOM_GATEWAY_MAX_ORDER_QTY must be a positive integer."
+        }
+    } else {
+        $resolvedQty = 10000
+    }
+
+    if ($MaxOrderValue -gt 0) {
+        $resolvedValue = [double]$MaxOrderValue
+        $valueSource = "argument"
+    } elseif (-not [string]::IsNullOrWhiteSpace([string]$env:KIWOM_GATEWAY_MAX_ORDER_VALUE)) {
+        try {
+            $resolvedValue = [double][string]$env:KIWOM_GATEWAY_MAX_ORDER_VALUE
+            $valueSource = "env"
+        } catch {
+            throw "KIWOM_GATEWAY_MAX_ORDER_VALUE must be a positive number."
+        }
+    } else {
+        $resolvedValue = 1500000.0
+    }
+
+    if ($resolvedQty -le 0) {
+        throw "positive max_order_qty is required before live order arm."
+    }
+    if ($resolvedValue -le 0) {
+        throw "positive max_order_value is required before live order arm."
+    }
+
+    return [ordered]@{
+        max_order_qty = $resolvedQty
+        max_order_value = $resolvedValue
+        max_order_qty_source = $qtySource
+        max_order_value_source = $valueSource
+    }
+}
+
+function Get-ArmLiveOrderEnsureAssessment($ensure, $snapshot, $gatewayStatus) {
+    $runtimeApiHealthy = (
+        $snapshot -and
+        $snapshot.health -and
+        [bool]$snapshot.health.ok -and
+        $snapshot.account -and
+        [bool]$snapshot.account.connected -and
+        $gatewayStatus -and
+        [bool]$gatewayStatus.connected -and
+        ([string]$gatewayStatus.source -eq "external_session_gateway")
+    )
+
+    $softFailure = (($ensure.exit_code -ne 0) -and $runtimeApiHealthy)
+    $ready = (($ensure.exit_code -eq 0) -or $softFailure)
+    $reason = ""
+    if ($softFailure) {
+        $reason = "ensure_api_server nonzero was ignored because runtime API/gateway probes were already healthy"
+    }
+
+    return [ordered]@{
+        ready = [bool]$ready
+        soft_failed = [bool]$softFailure
+        runtime_api_healthy = [bool]$runtimeApiHealthy
+        reason = $reason
     }
 }
 
@@ -441,7 +603,83 @@ try {
             $message = "audit collected"
             $details = [ordered]@{ snapshot = $snapshot; audit = $audit }
         }
+        "arm-live-orders" {
+            $ensure = Ensure-ApiServer
+            $snapshotBefore = Get-SafeStateSnapshot
+            $gatewayStatus = $null
+            $gatewayStatusError = $null
+            try {
+                $gatewayStatus = Get-Data (Invoke-ApiGet "/api/gateway/status")
+            } catch {
+                $gatewayStatusError = $_.Exception.Message
+            }
+            $caps = $null
+            $arm = $null
+            $ensureAssessment = Get-ArmLiveOrderEnsureAssessment -ensure $ensure -snapshot $snapshotBefore -gatewayStatus $gatewayStatus
+
+            if (-not $ensureAssessment.ready) {
+                $status = "blocked"
+                $message = ("arm-live-orders blocked because API server ensure failed. exit_code={0}" -f $ensure.exit_code)
+            } elseif ($gatewayStatusError) {
+                $status = "blocked"
+                $message = ("arm-live-orders blocked because gateway status probe failed. {0}" -f $gatewayStatusError)
+            } elseif (-not $gatewayStatus -or -not [bool]$gatewayStatus.connected) {
+                $status = "blocked"
+                $message = "External Kiwoom Gateway is not connected."
+            } elseif (-not $snapshotBefore.account -or -not [bool]$snapshotBefore.account.connected) {
+                $status = "blocked"
+                $message = "External Gateway account session is not connected."
+            } elseif ($snapshotBefore.account.server_mode -ne "real") {
+                $status = "blocked"
+                $message = ("External Gateway is not on the real server. server_mode={0}" -f $snapshotBefore.account.server_mode)
+            } elseif (($snapshotBefore.account.auth_status -ne "ready") -or (-not [bool]$snapshotBefore.account.financial_snapshot_ready)) {
+                $status = "blocked"
+                $message = "External Gateway account/authentication is not ready."
+            } elseif ($snapshotBefore.autotrade -and ([string]$snapshotBefore.autotrade.engine_state -ne "STOPPED")) {
+                $status = "blocked"
+                $message = ("Stop the autotrade engine before arming live orders. engine_state={0}" -f $snapshotBefore.autotrade.engine_state)
+            } else {
+                $caps = Get-ConfiguredLiveOrderCaps
+                $arm = Get-Data (Invoke-ApiPost "/api/gateway/live-orders/configure" @{
+                    enable_live_orders = $true
+                    max_order_qty = $caps.max_order_qty
+                    max_order_value = $caps.max_order_value
+                    confirm_live_orders = $true
+                })
+                $snapshotAfter = Get-SafeStateSnapshot
+                $remainingReason = ""
+                if ($snapshotAfter.autotrade -and $snapshotAfter.autotrade.live_trading_reason) {
+                    $remainingReason = [string]$snapshotAfter.autotrade.live_trading_reason
+                }
+                $status = if ($arm -and ([string]$arm.status -eq "LIVE_ORDERS_ENABLED")) { "ok" } else { "blocked" }
+                $message = "explicit live order arm requested; login server/session was not restarted"
+                if ($ensureAssessment.soft_failed) {
+                    $message = ("{0}; {1}" -f $message, $ensureAssessment.reason)
+                }
+                if ($remainingReason) {
+                    $message = ("{0}; remaining real blockers: {1}" -f $message, $remainingReason)
+                }
+                $details = [ordered]@{
+                    ensure = $ensure
+                    ensure_assessment = $ensureAssessment
+                    gateway_status = $gatewayStatus
+                    caps = $caps
+                    configure = $arm
+                    snapshot = $snapshotAfter
+                    snapshot_before = $snapshotBefore
+                }
+            }
+            if (-not $details.Count) {
+                $details = [ordered]@{
+                    ensure = $ensure
+                    ensure_assessment = $ensureAssessment
+                    gateway_status = $gatewayStatus
+                    snapshot = $snapshotBefore
+                }
+            }
+        }
         "restart-server" {
+            Write-Log "restart-server phase guard"
             $restartDecision = if (Get-Command Test-KiwomSessionRestartAllowed -ErrorAction SilentlyContinue) {
                 Test-KiwomSessionRestartAllowed -RootUrl $RootUrl -Reason "discord_restart_server" -Force:$ForceSessionRestart
             } else {
@@ -455,6 +693,7 @@ try {
             } else {
                 $stopped = @()
                 $errors = @()
+                Write-Log "restart-server phase stop_api_processes"
                 try {
                     $existing = Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object {
                         $_.Name -like "python*.exe" -and $_.CommandLine -like "*api_server.py*"
@@ -470,6 +709,8 @@ try {
                 } catch {
                     $errors += ("probe: {0}" -f $_.Exception.Message)
                 }
+                Write-Log ("restart-server phase stop_api_processes done stopped={0}" -f ($stopped -join ","))
+                Write-Log "restart-server phase stop_api_listener"
                 try {
                     $listeners = @(Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction Stop | Select-Object -ExpandProperty OwningProcess -Unique)
                     foreach ($listenerPid in $listeners) {
@@ -486,6 +727,7 @@ try {
                 } catch {
                     $errors += ("port probe: {0}" -f $_.Exception.Message)
                 }
+                Write-Log ("restart-server phase stop_api_listener done stopped={0}" -f ($stopped -join ","))
                 if (($stopped.Count -eq 0) -and ((($errors -join "`n") -match "Access is denied"))) {
                     try {
                         $markerPath = Join-Path $tmpDir "restart_api_server.request"
@@ -504,8 +746,12 @@ try {
                     }
                 }
                 Start-Sleep -Seconds 2
+                Write-Log "restart-server phase ensure_api_server"
                 $ensure = Ensure-ApiServer
+                Write-Log ("restart-server phase ensure_api_server done exit={0}" -f $ensure.exit_code)
+                Write-Log "restart-server phase snapshot_after_restart"
                 $snapshot = Get-SafeStateSnapshot
+                Write-Log "restart-server phase snapshot_after_restart done"
                 $status = if (($ensure.exit_code -eq 0) -and $snapshot.health -and $snapshot.health.ok) { "ok" } else { "blocked" }
                 $stoppedText = $stopped -join ","
                 $message = ("restart-server stopped={0} ensure_exit={1}" -f $stoppedText, $ensure.exit_code)

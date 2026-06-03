@@ -72,6 +72,40 @@ class TradePlanLogicTests(unittest.TestCase):
         self.assertLessEqual(plan.suggested_position_pct, 6.0)
         self.assertIn("leader", plan.execution_reason.lower())
 
+    def test_mid_context_weakening_no_longer_blocks_breakout_entry(self) -> None:
+        row = MainRowData(
+            code="042700",
+            name="Hanmi Semiconductor",
+            group_key="semiconductor",
+            signal_state="BULLISH_CANDIDATE",
+            ma_status="BULLISH",
+            pattern_name="BREAKOUT_READY",
+            pattern_score=64.0,
+            bullish_score=68.0,
+            bearish_score=29.0,
+            breakdown_score=9.0,
+            rs_score=71.0,
+            ma20=100.0,
+            gap20=2.1,
+            atr=2.3,
+            pullback20=4.5,
+            rebound20=6.0,
+            vol_ratio=1.2,
+            box_upper=101.5,
+            box_lower=96.0,
+            breakout_proximity_pct=1.0,
+            context_weakening_score=55.0,
+            group_leader_weakness_score=66.0,
+            group_breadth_weakness_score=52.0,
+            market_risk_off_score=54.0,
+        )
+
+        plan = build_trade_plan(row)
+
+        self.assertEqual(plan.trade_setup, "breakout")
+        self.assertEqual(plan.execution_status, "now")
+        self.assertGreater(plan.suggested_position_pct, 8.0)
+
     def test_bullish_candidate_without_supported_setup_stays_watch_only(self) -> None:
         row = MainRowData(
             code="010780",
@@ -134,6 +168,36 @@ class TradePlanLogicTests(unittest.TestCase):
         self.assertEqual(plan.execution_status, "chase_forbidden")
         self.assertLessEqual(plan.suggested_position_pct, 6.0)
         self.assertIn("rebound", plan.execution_reason.lower())
+
+    def test_low_quality_rebound_without_early_turn_stays_watch_only(self) -> None:
+        row = MainRowData(
+            code="003550",
+            name="LG",
+            group_key="holding",
+            signal_state="BULLISH_CANDIDATE",
+            ma_status="BULLISH",
+            pattern_name="WEAK_MIXED",
+            pattern_score=47.0,
+            bullish_score=58.0,
+            bearish_score=16.0,
+            breakdown_score=4.0,
+            rs_score=61.0,
+            ma20=100.0,
+            gap20=2.8,
+            atr=2.3,
+            pullback20=1.6,
+            rebound20=5.8,
+            vol_ratio=0.95,
+            box_upper=109.0,
+            box_lower=97.0,
+            breakout_proximity_pct=5.0,
+        )
+
+        plan = build_trade_plan(row)
+
+        self.assertEqual(plan.trade_side, "avoid")
+        self.assertEqual(plan.trade_setup, "none")
+        self.assertEqual(plan.execution_status, "wait")
 
 
 if __name__ == "__main__":

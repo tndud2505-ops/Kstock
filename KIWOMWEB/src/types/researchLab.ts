@@ -1,0 +1,262 @@
+import type { LongTermEvidenceBoard, LongTermIssueQueue, OfficialSourceReadiness } from "./longterm";
+
+export type ResearchLabModuleStatus = {
+  id: string;
+  name: string;
+  status: "ready" | "defer" | "blocked" | string;
+  recommended_role: string;
+  summary: string;
+  principle?: string;
+  reads?: string[];
+  produces?: string[];
+  paper_only?: boolean;
+  ui_target: string;
+  order_link_allowed: boolean;
+  upstream_repo?: string;
+  upstream_commit?: string | null;
+  upstream_asset_count?: number;
+};
+
+export type ResearchLabStatusItem = {
+  code: string;
+  title: string;
+  detail: string;
+  current_state?: string;
+};
+
+export type ResearchLabUpstreamRepo = {
+  repo: string;
+  available: boolean;
+  path: string;
+  commit?: string | null;
+  commit_short?: string | null;
+  news_collector_count?: number;
+  announcement_collector_count?: number;
+  news_collectors?: string[];
+  announcement_collectors?: string[];
+  benchmark_task_count?: number;
+  benchmark_tasks?: string[];
+  sentiment_templates?: string[];
+  strategy_file_count?: number;
+  strategy_modules?: string[];
+  adaptive_rotation_modules?: string[];
+};
+
+export type ResearchLabRecentItem = {
+  item_id: string;
+  item_kind: string;
+  title: string;
+  claim?: string | null;
+  code?: string | null;
+  corp_name?: string | null;
+  source_name?: string | null;
+  source_url?: string | null;
+  source_tier: string;
+  collector_mode?: string | null;
+  collected_at?: string | null;
+  published_at?: string | null;
+  theme_id?: string | null;
+  theme_name?: string | null;
+  news_topic_id?: string | null;
+  news_topic_name?: string | null;
+  entity_match_method?: string | null;
+  classifier_mode?: string | null;
+  classification_rationale?: string | null;
+  classification: string;
+  watch_only: boolean;
+  review_status?: string | null;
+  mapping_method?: string | null;
+  mapping_confidence?: number | null;
+  review_required?: boolean;
+  classified_at?: string | null;
+  mapping_audit_status?: string | null;
+  mapping_audited_at?: string | null;
+  promoted_at?: string | null;
+  seen?: boolean;
+  hidden?: boolean;
+  matched_aliases?: string[];
+  bridge_path?: string[];
+  matched_company_aliases?: string[];
+  bridge_upgrade_template?: string | null;
+  bridge_upgrade_next_action?: string | null;
+  bridge_seed_target?: string | null;
+  bridge_seed_followup?: string | null;
+  bridge_audit_scope?: string | null;
+  bridge_scope_priority?: string | null;
+  bridge_taxonomy_target?: string | null;
+  bridge_code_rule?: string | null;
+  affected_sector?: string | null;
+  affected_industries?: string[];
+  affected_sub_industries?: string[];
+  affected_codes?: string[];
+};
+
+export type ResearchLabFreshnessContract = {
+  summary_refetch_seconds: number;
+  stock_event_cache_max_age_minutes: number;
+  stock_event_recent_count_window_minutes?: number;
+  stock_event_route_max_age_minutes_cap?: number;
+  summary_generated_field: string;
+  snapshot_updated_field: string;
+  item_published_field: string;
+};
+
+export type ResearchLabOperatorView = {
+  id: string;
+  title: string;
+  target_scope: string;
+  api_path: string;
+  shared_loader: string;
+  builder: string;
+  refresh_interval_seconds?: number | null;
+  cache_window_minutes?: number | null;
+  key_fields: string[];
+};
+
+type IssuerClearTopicBreakdown = Record<string, {
+  visible: number;
+  exact_code: number;
+  alias_match: number;
+  still_review: number;
+}>;
+
+type IssuerClearFastPathPendingTopicBreakdown = Record<string, {
+  exact_code: number;
+  alias_match: number;
+  total: number;
+}>;
+
+export type ResearchLabSummary = {
+  title: string;
+  generated_at: string;
+  scope: "paper_only" | string;
+  paper_only: boolean;
+  live_ordering_enabled: boolean;
+  snapshot_updated_at?: string | null;
+  event_cache_count: number;
+  event_cache_total_count?: number;
+  candidate_count: number;
+  scan_universe_count?: number;
+  normalized_item_count?: number;
+  issue_queue_count?: number;
+  evidence_item_count?: number;
+  watch_only_item_count?: number;
+  code_linked_item_count?: number;
+  official_item_count?: number;
+  pending_review_count?: number;
+  promoted_item_count?: number;
+  hidden_item_count?: number;
+  seen_item_count?: number;
+  mapping_review_required_count?: number;
+  mapping_reviewed_count?: number;
+  mapping_confirmed_count?: number;
+  mapping_rejected_count?: number;
+  mapping_taxonomy_update_count?: number;
+  mapping_audited_match_rate?: number | null;
+  issuer_clear_visible_count?: number;
+  issuer_clear_exact_code_count?: number;
+  issuer_clear_alias_match_count?: number;
+  issuer_clear_fast_path_pending_count?: number;
+  issuer_clear_fast_path_pending_exact_count?: number;
+  issuer_clear_fast_path_pending_alias_count?: number;
+  issuer_clear_fast_path_pending_topic_breakdown?: IssuerClearFastPathPendingTopicBreakdown;
+  issuer_clear_fast_path_confirmed_count?: number;
+  issuer_clear_fast_path_confirmed_exact_count?: number;
+  issuer_clear_fast_path_confirmed_alias_count?: number;
+  issuer_clear_fast_path_confirmed_topic_breakdown?: IssuerClearFastPathPendingTopicBreakdown;
+  issuer_clear_still_review_count?: number;
+  issuer_clear_bridge_rate?: number | null;
+  generic_official_directory_count?: number;
+  issuer_clear_topic_breakdown?: Record<string, {
+    visible: number;
+    exact_code: number;
+    alias_match: number;
+    still_review: number;
+  }>;
+  issuer_clear_last_collect_summary?: {
+    captured_at?: string | null;
+    collector_mode: string;
+    collected_count: number;
+    classified_count: number;
+    issuer_clear_visible_count: number;
+    issuer_clear_exact_code_count: number;
+    issuer_clear_alias_match_count: number;
+    issuer_clear_fast_path_pending_count?: number;
+    issuer_clear_fast_path_pending_exact_count?: number;
+    issuer_clear_fast_path_pending_alias_count?: number;
+    issuer_clear_fast_path_pending_topic_breakdown?: IssuerClearFastPathPendingTopicBreakdown;
+    issuer_clear_fast_path_confirmed_count?: number;
+    issuer_clear_fast_path_confirmed_exact_count?: number;
+    issuer_clear_fast_path_confirmed_alias_count?: number;
+    issuer_clear_fast_path_confirmed_topic_breakdown?: IssuerClearFastPathPendingTopicBreakdown;
+    issuer_clear_still_review_count: number;
+    generic_official_count: number;
+    issuer_clear_bridge_rate?: number | null;
+    mapping_method_counts?: Record<string, number>;
+    source_counts?: Record<string, number>;
+    issuer_clear_topic_breakdown?: Record<string, {
+      visible: number;
+      exact_code: number;
+      alias_match: number;
+      still_review: number;
+    }>;
+    source_readiness?: OfficialSourceReadiness;
+  };
+  issuer_clear_trend_summary?: {
+    checkpoint_count: number;
+    first_snapshot_at?: string | null;
+    latest_snapshot_at?: string | null;
+    first: {
+      issuer_clear_visible_count: number;
+      issuer_clear_exact_code_count: number;
+      issuer_clear_alias_match_count: number;
+      issuer_clear_fast_path_confirmed_count?: number;
+      issuer_clear_fast_path_confirmed_exact_count?: number;
+      issuer_clear_fast_path_confirmed_alias_count?: number;
+      issuer_clear_fast_path_confirmed_topic_breakdown?: IssuerClearFastPathPendingTopicBreakdown;
+      issuer_clear_still_review_count: number;
+      generic_official_count: number;
+      issuer_clear_bridge_rate?: number | null;
+      issuer_clear_topic_breakdown?: IssuerClearTopicBreakdown;
+    };
+    latest: {
+      issuer_clear_visible_count: number;
+      issuer_clear_exact_code_count: number;
+      issuer_clear_alias_match_count: number;
+      issuer_clear_fast_path_confirmed_count?: number;
+      issuer_clear_fast_path_confirmed_exact_count?: number;
+      issuer_clear_fast_path_confirmed_alias_count?: number;
+      issuer_clear_fast_path_confirmed_topic_breakdown?: IssuerClearFastPathPendingTopicBreakdown;
+      issuer_clear_still_review_count: number;
+      generic_official_count: number;
+      issuer_clear_bridge_rate?: number | null;
+      issuer_clear_topic_breakdown?: IssuerClearTopicBreakdown;
+    };
+    delta: {
+      issuer_clear_visible_count: number;
+      issuer_clear_exact_code_count: number;
+      issuer_clear_alias_match_count: number;
+      issuer_clear_fast_path_confirmed_count?: number;
+      issuer_clear_fast_path_confirmed_exact_count?: number;
+      issuer_clear_fast_path_confirmed_alias_count?: number;
+      issuer_clear_fast_path_confirmed_topic_breakdown?: IssuerClearFastPathPendingTopicBreakdown;
+      issuer_clear_still_review_count: number;
+      generic_official_count: number;
+      issuer_clear_bridge_rate?: number | null;
+      issuer_clear_topic_breakdown?: IssuerClearTopicBreakdown;
+    };
+  };
+  mapping_audit_action_summary?: LongTermIssueQueue["mapping_audit_action_summary"];
+  saved_raw_queue_repair_status?: LongTermIssueQueue["saved_raw_queue_repair_status"];
+  saved_evidence_repair_status?: LongTermEvidenceBoard["saved_evidence_repair_status"];
+  vendor_root?: string;
+  recent_research_items?: ResearchLabRecentItem[];
+  freshness_contract?: ResearchLabFreshnessContract;
+  operator_views?: ResearchLabOperatorView[];
+  upstream_repos?: ResearchLabUpstreamRepo[];
+  guardrails: string[];
+  blockers: string[];
+  guardrail_items?: ResearchLabStatusItem[];
+  blocker_items?: ResearchLabStatusItem[];
+  modules: ResearchLabModuleStatus[];
+};

@@ -89,7 +89,12 @@ def build_order_plan(
         remaining_target_value = max(0.0, desired_total_investment - current_invested_value)
         remaining_slots = max(1, int(target_position_count) - max(0, int(current_open_positions)))
         target_floor_budget = min(spendable_cash, remaining_target_value / float(remaining_slots))
-        allocation_budget = min(spendable_cash, max(allocation_budget, target_floor_budget))
+        max_single_position_budget = spendable_cash * max(0.01, float(allocation_cap or 0.30))
+        allocation_budget = min(
+            spendable_cash,
+            max_single_position_budget,
+            max(allocation_budget, target_floor_budget),
+        )
     budget_qty = int(allocation_budget // float(current_price))
 
     stop_width_pct = compute_stop_width_pct(current_price=float(current_price), stop_loss=stop_loss)

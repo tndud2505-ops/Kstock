@@ -4,7 +4,7 @@ param(
     [int]$LoopDelaySec = 60
 )
 
-$projectRoot = "C:\DeVelop\KIWOM"
+$projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
 $logPath = Join-Path $projectRoot ("tmp\run_real_autotrade_watchdog_{0}.log" -f (Get-Date -Format "yyyy-MM-dd"))
 $pausePath = Join-Path $projectRoot "tmp\auto_prepare.paused"
 $enableScript = Join-Path $projectRoot "scripts\enable_kiwoom_auto_login.ps1"

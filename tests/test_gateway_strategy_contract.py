@@ -81,6 +81,87 @@ class _FailingCancelExecutionService(_ExecutionService):
         raise AssertionError("external Gateway cancel must not fall back to legacy execution service")
 
 
+class _RecordingCancelExecutionService(_ExecutionService):
+    def __init__(self):
+        self.calls = []
+
+    def cancel_working_live_orders(self, **payload):
+        self.calls.append(dict(payload))
+        return [{"action": "CANCEL_SUBMITTED", "code": "005930", "order_no": "1", "ok": True}]
+
+
+class _TerminalReplayCancelExecutionService(_ExecutionService):
+    def __init__(self):
+        self.calls = []
+
+    def cancel_working_live_orders(self, **payload):
+        self.calls.append(dict(payload))
+        return [
+            {
+                "action": "CANCEL_TERMINAL",
+                "code": "005930",
+                "order_no": "1",
+                "status": "FILLED",
+                "reconciliation_source": "chejan_events",
+                "reason": "original order already filled before cancel completed",
+                "ok": True,
+            }
+        ]
+
+
+class _CancelledTerminalReplayCancelExecutionService(_ExecutionService):
+    def __init__(self):
+        self.calls = []
+
+    def cancel_working_live_orders(self, **payload):
+        self.calls.append(dict(payload))
+        return [
+            {
+                "action": "CANCEL_TERMINAL",
+                "code": "005930",
+                "order_no": "1",
+                "status": "CANCELLED",
+                "reconciliation_source": "chejan_events",
+                "reason": "original order already cancelled before cancel completed",
+                "ok": True,
+            }
+        ]
+
+
+class _AlreadyRequestedCancelExecutionService(_ExecutionService):
+    def __init__(self):
+        self.calls = []
+
+    def cancel_working_live_orders(self, **payload):
+        self.calls.append(dict(payload))
+        return [
+            {
+                "action": "CANCEL_ALREADY_REQUESTED",
+                "code": "005930",
+                "order_no": "1",
+                "reason": "cancel_already_requested",
+                "ok": True,
+            },
+        ]
+
+
+class _RejectedCancelExecutionService(_ExecutionService):
+    def __init__(self):
+        self.calls = []
+
+    def cancel_working_live_orders(self, **payload):
+        self.calls.append(dict(payload))
+        return [
+            {
+                "action": "CANCEL_REJECTED",
+                "code": "005930",
+                "order_no": "1",
+                "reason": "broker_cancel_rejected",
+                "ok": False,
+            },
+        ]
+
+
 class _FakeKiwoomClient:
     def is_connected(self):
         return True
@@ -212,6 +293,53 @@ class _LiveSubmitExternalGatewayClient(_ExternalGatewayClient):
         return super().request(payload)
 
 
+class _BatchQuoteExternalGatewayClient(_ExternalGatewayClient):
+    def request(self, payload):
+        self.last_request = dict(payload)
+        self.actions.append(payload["action"])
+        if payload["action"] == "quotes":
+            return {
+                "ok": True,
+                "quotes": [
+                    {"code": str(code).strip().upper()[-6:], "price": 70000 + index, "source": "live", "at": "2026-05-21T09:05:00+09:00"}
+                    for index, code in enumerate(list(payload.get("codes") or []), start=1)
+                ],
+                "feed_status": "LIVE",
+                "errors": [],
+            }
+        return super().request(payload)
+
+
+class _PartialBatchQuoteExternalGatewayClient(_ExternalGatewayClient):
+    def request(self, payload):
+        self.last_request = dict(payload)
+        self.actions.append(payload["action"])
+        if payload["action"] == "quotes":
+            return {
+                "ok": True,
+                "quotes": [{"code": "005930", "price": 70001, "source": "live"}],
+                "feed_status": "LIVE",
+                "errors": [],
+            }
+        return super().request(payload)
+
+
+class _SellableQuantityBlockedExternalGatewayClient(_ExternalGatewayClient):
+    def request(self, payload):
+        if payload["action"] == "order_preview":
+            self.last_request = dict(payload)
+            self.actions.append(payload["action"])
+            return {
+                "ok": True,
+                "accepted": False,
+                "submitted": False,
+                "status": "PREVIEW_BLOCKED",
+                "blockers": ["sell quantity exceeds broker sellable quantity"],
+                "capabilities": {"order_preview_hard_blockers": True, "order_submit": False},
+            }
+        return super().request(payload)
+
+
 class _DisconnectedExternalGatewayClient(_ExternalGatewayClient):
     def backend_status(self):
         self.actions.append("status")
@@ -232,6 +360,50 @@ class _DisconnectedExternalGatewayClient(_ExternalGatewayClient):
                 "order_preview_hard_blockers": True,
                 "order_submit": False,
             },
+        }
+
+    def request(self, payload):
+        self.last_request = dict(payload)
+        self.actions.append(payload["action"])
+        if payload["action"] == "quotes":
+            return {
+                "ok": True,
+                "quotes": [
+                    {
+                        "code": "005930",
+                        "price": None,
+                        "source": "none",
+                        "at": "2026-05-26T13:40:00+09:00",
+                        "error": "live_quote_required",
+                    }
+                ],
+                "feed_status": "DISCONNECTED",
+                "errors": [],
+                "source": "external_session_gateway",
+            }
+        return {"ok": False, "error": "unexpected action"}
+
+
+class _DisconnectedCachedSnapshotExternalGatewayClient(_DisconnectedExternalGatewayClient):
+    def get_gateway_account_snapshot(self, **payload):
+        self.actions.append("account_snapshot_refresh" if payload.get("refresh") else "account_snapshot")
+        return {
+            "ok": False,
+            "connected": False,
+            "stale": True,
+            "generated_at": "2026-05-27T09:05:00+09:00",
+            "snapshot": {
+                "account_no": "0000009999",
+                "resolved_account_no": "0000009999",
+                **_complete_financial_snapshot(),
+                "financial_snapshot_ready": True,
+                "password_configured": True,
+                "generated_at": "2026-05-27T09:04:30+09:00",
+            },
+            "holdings": [{"code": "005930", "qty": 1}],
+            "open_orders": [{"code": "005930", "order_no": "1"}],
+            "error": "gateway_disconnected",
+            "errors": {},
         }
 
 
@@ -268,25 +440,124 @@ class _PartialFinancialExternalGatewayClient(_ExternalGatewayClient):
         }
 
 
+class _PassiveSnapshotRecordingExternalGatewayClient(_ExternalGatewayClient):
+    def __init__(self):
+        super().__init__()
+        self.snapshot_requests: list[dict] = []
+
+    def get_gateway_account_snapshot(self, **payload):
+        self.snapshot_requests.append(dict(payload))
+        snapshot = super().get_gateway_account_snapshot(**payload)
+        if payload.get("include_order_history", True):
+            snapshot["errors"] = {"order_history": "stale order history should stay hidden"}
+            snapshot["order_history"] = [{"order_no": "stale-order-1"}]
+        return snapshot
+
+
+class _OrderHistoryRecordingExternalGatewayClient(_ExternalGatewayClient):
+    def __init__(self):
+        super().__init__()
+        self.snapshot_requests: list[dict] = []
+
+    def get_gateway_account_snapshot(self, **payload):
+        self.snapshot_requests.append(dict(payload))
+        snapshot = super().get_gateway_account_snapshot(**payload)
+        snapshot["order_history"] = [
+            {
+                "order_no": "history-1",
+                "code": "005930",
+                "order_date": payload.get("order_date") or "20260527",
+            }
+        ]
+        snapshot["errors"] = {}
+        return snapshot
+
+
+class _DisconnectedOrderHistoryExternalGatewayClient(_DisconnectedExternalGatewayClient):
+    def __init__(self):
+        super().__init__()
+        self.snapshot_requests: list[dict] = []
+
+    def get_gateway_account_snapshot(self, **payload):
+        self.snapshot_requests.append(dict(payload))
+        return {
+            "ok": False,
+            "connected": False,
+            "stale": True,
+            "generated_at": "2026-05-27T09:05:00+09:00",
+            "resolved_account_no": "0000009999",
+            "order_history": [
+                {
+                    "order_no": "history-1",
+                    "code": "005930",
+                    "order_date": payload.get("order_date") or "20260527",
+                }
+            ],
+            "error": "gateway_disconnected",
+            "errors": {},
+        }
+
+
+class _DisconnectedOrderHistoryUnavailableExternalGatewayClient(_DisconnectedExternalGatewayClient):
+    def __init__(self):
+        super().__init__()
+        self.snapshot_requests: list[dict] = []
+
+    def get_gateway_account_snapshot(self, **payload):
+        self.snapshot_requests.append(dict(payload))
+        return {
+            "ok": False,
+            "connected": False,
+            "generated_at": "2026-05-27T09:05:00+09:00",
+            "resolved_account_no": "0000009999",
+            "order_history": None,
+            "error": "gateway_snapshot_unavailable",
+            "errors": {},
+        }
+
+
+class _ChejanEventsRecordingExternalGatewayClient(_ExternalGatewayClient):
+    def __init__(self):
+        super().__init__()
+        self.chejan_limits: list[int] = []
+
+    def drain_chejan_events(self, *, limit: int = 200):
+        self.chejan_limits.append(int(limit))
+        return [{"event_type": "order", "order_no": "chejan-1", "limit": int(limit)}]
+
+
+class _ChejanEventsFailureExternalGatewayClient(_ExternalGatewayClient):
+    def drain_chejan_events(self, *, limit: int = 200):
+        raise RuntimeError("gateway_disconnected")
+
+
 class _ConnectedMultiAccountNoSnapshotClient(_ConnectedExternalGatewayNoSnapshotClient):
+    def __init__(self):
+        super().__init__()
+        self.connected = True
+        self.soft_disconnect_active = False
+
     def backend_status(self):
         self.actions.append("status")
-        return {
+        payload = {
             "ok": True,
             "session_id": "gateway-session-1",
-            "connected": True,
-            "primary_connected": True,
+            "connected": self.connected,
+            "primary_connected": self.connected,
             "backend": "external_gateway",
-            "server_mode": "real",
-            "accounts": ["0000001111", "0000002222"],
+            "server_mode": "real" if self.connected else None,
+            "accounts": ["0000001111", "0000002222"] if self.connected else [],
             "capabilities": {
-                "quotes": True,
+                "quotes": self.connected,
                 "account_snapshot": False,
                 "order_preview_basic": True,
                 "order_preview_hard_blockers": True,
                 "order_submit": False,
             },
         }
+        if self.soft_disconnect_active:
+            payload["soft_disconnect_active"] = True
+        return payload
 
 
 class _ConfigurableExternalGatewayClient(_ConnectedMultiAccountNoSnapshotClient):
@@ -300,6 +571,41 @@ class _ConfigurableExternalGatewayClient(_ConnectedMultiAccountNoSnapshotClient)
         payload["resolved_account_no"] = self.configured_account_no or None
         payload["password_configured"] = self.password_configured
         return payload
+
+    def request(self, payload):
+        self.last_request = dict(payload)
+        self.actions.append(payload["action"])
+        if payload["action"] == "configure_account":
+            self.configured_account_no = str(payload.get("account_no") or "")
+            self.password_configured = bool(payload.get("password"))
+            return {"ok": True, "configured": True}
+        if payload["action"] == "disconnect":
+            self.connected = False
+            self.soft_disconnect_active = True
+            self.configured_account_no = ""
+            self.password_configured = False
+            return {"ok": True, "disconnected": True, "memory_cleared": True}
+        return super().request(payload)
+
+
+class _MixedOrderStatusExternalGatewayClient(_ExternalGatewayClient):
+    def get_gateway_account_snapshot(self, **payload):
+        snapshot = super().get_gateway_account_snapshot(**payload)
+        snapshot["open_orders"] = [
+            {
+                "code": "005930",
+                "order_no": "1",
+                "order_status": "체결",
+                "remaining_qty": 0,
+            },
+            {
+                "code": "000660",
+                "order_no": "2",
+                "order_status": "접수",
+                "remaining_qty": 3,
+            },
+        ]
+        return snapshot
 
     def request(self, payload):
         self.last_request = dict(payload)
@@ -385,34 +691,89 @@ class _BackendRealExternalGatewayMissingServerModeClient(_LoginCapableExternalGa
 class _FakeService:
     def __init__(self):
         self.last_preview_payload = None
+        self.api_calls: list[str] = []
 
     def get_gateway_status(self):
+        self.api_calls.append("get_gateway_status")
         return {"connected": True}
 
     def get_strategy_health(self):
+        self.api_calls.append("get_strategy_health")
         return {"engine_state": "STOPPED"}
 
     def get_strategy_config(self):
+        self.api_calls.append("get_strategy_config")
         return {"context_brake": {"enabled": True}}
 
     def set_context_brake_enabled(self, **payload):
+        self.api_calls.append("set_context_brake_enabled")
         return {"context_brake_enabled": payload["enabled"]}
 
     def get_gateway_account_snapshot(self):
+        self.api_calls.append("get_gateway_account_snapshot")
         return {"snapshot": {"financial_snapshot_ready": True}}
 
+    def get_gateway_order_history(self, **payload):
+        self.api_calls.append("get_gateway_order_history")
+        return {
+            "order_history": [{"order_no": "history-1", "order_date": payload.get("order_date") or "20260527"}],
+            "order_history_count": 1,
+        }
+
+    def get_gateway_chejan_events(self, **payload):
+        self.api_calls.append("get_gateway_chejan_events")
+        return {
+            "events": [{"event_type": "order", "order_no": "chejan-1", "limit": payload.get("limit") or 200}],
+            "events_count": 1,
+        }
+
     def refresh_gateway_account_snapshot(self):
+        self.api_calls.append("refresh_gateway_account_snapshot")
         return {"refresh_result": {"auth_status": "ready"}}
 
     def get_gateway_quotes(self, **payload):
+        self.api_calls.append("get_gateway_quotes")
         return {"quotes": [{"code": payload["codes"][0], "source": payload["mode"]}]}
 
     def preview_gateway_order(self, **payload):
+        self.api_calls.append("preview_gateway_order")
         self.last_preview_payload = dict(payload)
         return {"accepted": True, "submitted": False, "code": payload["code"]}
 
     def submit_gateway_order(self, **payload):
+        self.api_calls.append("submit_gateway_order")
         return {"accepted": False, "submitted": False, "reason": "blocked"}
+
+    def connect_account_api(self):
+        self.api_calls.append("connect_account_api")
+        return {
+            "source": "external_session_gateway",
+            "login_requested": True,
+            "login_completed": False,
+            "next_step": "Gateway login was requested. Complete the Kiwoom login window, then refresh account status.",
+        }
+
+    def prepare_account_session(self):
+        self.api_calls.append("prepare_account_session")
+        return {
+            "source": "external_session_gateway",
+            "prepare_requested": True,
+            "prepare_completed": False,
+            "prepare_steps": ["connect", "refresh"],
+            "next_step": "Gateway login was requested. Complete the Kiwoom login window, then refresh account status.",
+        }
+
+    def show_account_window(self):
+        self.api_calls.append("show_account_window")
+        return {
+            "source": "external_session_gateway",
+            "account_window_opened": False,
+            "account_window_required": False,
+            "next_step": (
+                "External Gateway owns the Kiwoom session. Use Gateway login and account refresh; "
+                "do not open a legacy helper account window from the API process."
+            ),
+        }
 
 
 class GatewayStrategyContractTests(unittest.TestCase):
@@ -467,6 +828,126 @@ class GatewayStrategyContractTests(unittest.TestCase):
         self.assertFalse(payload["account_resolved"])
         self.assertFalse(payload["password_configured"])
         self.assertFalse(payload["financial_snapshot_ready"])
+
+    def test_external_gateway_prepare_syncs_live_positions_when_account_ready(self):
+        service = object.__new__(WebShellService)
+        sync_calls: list[dict] = []
+        service._load_account_credentials = lambda: ("7602", "1234", "runtime")
+        service._invalidate_account_auth_cache = lambda: None
+        service._external_gateway_account_auth_payload = lambda refresh=False: {
+            "connected": True,
+            "auth_status": "ready",
+            "financial_snapshot_ready": True,
+            "server_mode": "real",
+        }
+        service._maybe_sync_positions_from_live_account = lambda force=False: sync_calls.append({"force": force}) or {
+            "ok": True,
+            "count": 5,
+            "open_orders": 0,
+        }
+
+        payload = WebShellService._prepare_external_gateway_account_session(service)
+
+        self.assertTrue(payload["prepare_completed"])
+        self.assertEqual(sync_calls, [{"force": True}])
+        self.assertEqual(payload["live_sync_result"]["count"], 5)
+
+    def test_external_gateway_snapshot_refresh_syncs_trading_center_live_state(self):
+        service = object.__new__(WebShellService)
+        sync_calls: list[dict] = []
+        service.client = type("ExternalClient", (), {"external_session_gateway": True})()
+        service._external_gateway_account_auth_payload = lambda refresh=False: {
+            "auth_status": "ready",
+            "financial_snapshot_ready": True,
+        }
+        service.get_gateway_account_snapshot = lambda: {"snapshot": {"financial_snapshot_ready": True}}
+        service._maybe_sync_positions_from_live_account = lambda force=False: sync_calls.append({"force": force}) or {
+            "ok": True,
+            "count": 5,
+            "open_orders": 0,
+        }
+
+        payload = WebShellService.refresh_gateway_account_snapshot(service)
+
+        self.assertEqual(sync_calls, [{"force": True}])
+        self.assertEqual(payload["live_sync_result"]["open_orders"], 0)
+        self.assertEqual(payload["refresh_result"]["auth_status"], "ready")
+
+    def test_external_gateway_snapshot_refresh_preserves_failed_refresh_without_passive_snapshot_fallback(self):
+        service = object.__new__(WebShellService)
+        service.client = type("ExternalClient", (), {"external_session_gateway": True})()
+        service._external_gateway_account_auth_payload = lambda refresh=False: {
+            "generated_at": "2026-05-27T09:10:00+09:00",
+            "session_id": "gateway-session-1",
+            "auth_status": "connected",
+            "financial_snapshot_ready": False,
+            "last_error": "gateway_snapshot_unavailable",
+            "resolved_account_no": "0000009999",
+            "holdings": None,
+            "open_orders": None,
+        }
+        service.get_gateway_account_snapshot = (
+            lambda: (_ for _ in ()).throw(
+                AssertionError("explicit refresh must not fall back to passive snapshot read")
+            )
+        )
+
+        payload = WebShellService.refresh_gateway_account_snapshot(service)
+
+        self.assertTrue(payload["stale"])
+        self.assertEqual(payload["sync_errors"], ["gateway_snapshot_unavailable"])
+        self.assertFalse(payload["holdings_available"])
+        self.assertFalse(payload["open_orders_available"])
+        self.assertEqual(payload["refresh_result"]["last_error"], "gateway_snapshot_unavailable")
+
+    def test_external_gateway_snapshot_refresh_blocks_before_gateway_io_when_account_not_selected(self):
+        client = _ConnectedMultiAccountNoSnapshotClient()
+        service = object.__new__(WebShellService)
+        service.state_store = _StateStore({})
+        service.client = client
+        service._last_account_overview = None
+        service._last_account_error = None
+        service._load_account_credentials = lambda: ("", "", "none")
+        service._maybe_sync_positions_from_live_account = (
+            lambda force=False: (_ for _ in ()).throw(
+                AssertionError("blocked external refresh must not trigger live sync")
+            )
+        )
+
+        payload = WebShellService.refresh_gateway_account_snapshot(service)
+
+        self.assertTrue(payload["stale"])
+        self.assertEqual([action for action in client.actions if action == "account_snapshot_refresh"], [])
+        self.assertIn("Choose the live account", payload["refresh_result"]["last_error"])
+        self.assertEqual(payload["sync_errors"], [payload["refresh_result"]["last_error"]])
+        self.assertFalse(payload["holdings_available"])
+        self.assertFalse(payload["open_orders_available"])
+
+    def test_external_gateway_snapshot_refresh_blocks_before_gateway_io_when_password_missing(self):
+        client = _LoginCapableExternalGatewayClient(connected=True)
+        service = object.__new__(WebShellService)
+        service.state_store = _StateStore({})
+        service.client = client
+        service._last_account_overview = None
+        service._last_account_error = None
+        service._load_account_credentials = lambda: ("0000009999", "", "runtime")
+        service._maybe_sync_positions_from_live_account = (
+            lambda force=False: (_ for _ in ()).throw(
+                AssertionError("blocked external refresh must not trigger live sync")
+            )
+        )
+
+        payload = WebShellService.refresh_gateway_account_snapshot(service)
+
+        self.assertTrue(payload["stale"])
+        self.assertEqual([action for action in client.actions if action == "account_snapshot_refresh"], [])
+        self.assertEqual(
+            payload["refresh_result"]["last_error"],
+            "Account password must be exactly 4 digits before refreshing account balances.",
+        )
+        self.assertEqual(payload["sync_errors"], [payload["refresh_result"]["last_error"]])
+        self.assertFalse(payload["holdings_available"])
+        self.assertFalse(payload["open_orders_available"])
 
     def test_gateway_status_maps_kiwoom_simulation_gubun_correctly(self):
         service = self._service()
@@ -530,6 +1011,125 @@ class GatewayStrategyContractTests(unittest.TestCase):
         self.assertFalse(preview["submitted"])
         self.assertEqual(submit["status"], "NOT_IMPLEMENTED")
 
+    def test_external_gateway_order_history_uses_explicit_history_only_snapshot_flags(self):
+        client = _OrderHistoryRecordingExternalGatewayClient()
+        service = object.__new__(WebShellService)
+        service.client = client
+
+        payload = WebShellService.get_gateway_order_history(service, order_date="20260527")
+
+        self.assertEqual(len(client.snapshot_requests), 1)
+        self.assertFalse(client.snapshot_requests[0]["refresh"])
+        self.assertFalse(client.snapshot_requests[0]["include_holdings"])
+        self.assertFalse(client.snapshot_requests[0]["include_open_orders"])
+        self.assertTrue(client.snapshot_requests[0]["include_order_history"])
+        self.assertEqual(client.snapshot_requests[0]["order_date"], "20260527")
+        self.assertTrue(payload["order_history_available"])
+        self.assertEqual(payload["order_history_count"], 1)
+        self.assertEqual(payload["order_history"][0]["order_no"], "history-1")
+        self.assertEqual(payload["order_date"], "20260527")
+        self.assertEqual(payload["sync_errors"], [])
+
+    def test_external_gateway_order_history_preserves_disconnected_stale_payload(self):
+        client = _DisconnectedOrderHistoryExternalGatewayClient()
+        service = object.__new__(WebShellService)
+        service.client = client
+
+        payload = WebShellService.get_gateway_order_history(service, order_date="20260527")
+
+        self.assertEqual(len(client.snapshot_requests), 1)
+        self.assertFalse(client.snapshot_requests[0]["refresh"])
+        self.assertFalse(client.snapshot_requests[0]["include_holdings"])
+        self.assertFalse(client.snapshot_requests[0]["include_open_orders"])
+        self.assertTrue(client.snapshot_requests[0]["include_order_history"])
+        self.assertTrue(payload["stale"])
+        self.assertEqual(payload["sync_errors"], ["gateway_disconnected"])
+        self.assertTrue(payload["order_history_available"])
+        self.assertEqual(payload["order_history_count"], 1)
+        self.assertEqual(payload["order_history"][0]["order_no"], "history-1")
+        self.assertEqual(payload["source"], "external_session_gateway")
+
+    def test_external_gateway_order_history_surfaces_snapshot_unavailable_when_disconnected_without_cache(self):
+        client = _DisconnectedOrderHistoryUnavailableExternalGatewayClient()
+        service = object.__new__(WebShellService)
+        service.client = client
+
+        payload = WebShellService.get_gateway_order_history(service, order_date="20260527")
+
+        self.assertEqual(len(client.snapshot_requests), 1)
+        self.assertFalse(client.snapshot_requests[0]["refresh"])
+        self.assertFalse(client.snapshot_requests[0]["include_holdings"])
+        self.assertFalse(client.snapshot_requests[0]["include_open_orders"])
+        self.assertTrue(client.snapshot_requests[0]["include_order_history"])
+        self.assertTrue(payload["stale"])
+        self.assertEqual(payload["sync_errors"], ["gateway_snapshot_unavailable"])
+        self.assertFalse(payload["order_history_available"])
+        self.assertEqual(payload["order_history_count"], 0)
+        self.assertIsNone(payload["order_history"])
+        self.assertEqual(payload["source"], "external_session_gateway")
+
+    def test_external_gateway_order_history_preserves_mismatched_order_date_context(self):
+        service = object.__new__(WebShellService)
+        service.client = type("ExternalClient", (), {"external_session_gateway": True})()
+        service._external_gateway_snapshot_response = lambda **_: {
+            "ok": False,
+            "generated_at": "2026-05-28T18:40:00+09:00",
+            "connected": True,
+            "error": "gateway_snapshot_unavailable",
+            "reason": "Cached gateway snapshot order history belongs to a different order_date; refresh the requested order date first.",
+            "requested_order_date": "20260528",
+            "cached_order_history_date": "20260527",
+            "order_history": None,
+            "snapshot": None,
+            "holdings": None,
+            "open_orders": None,
+        }
+
+        payload = WebShellService.get_gateway_order_history(service, order_date="20260528")
+
+        self.assertTrue(payload["stale"])
+        self.assertEqual(payload["sync_errors"], ["gateway_snapshot_unavailable"])
+        self.assertEqual(
+            payload["reason"],
+            "Cached gateway snapshot order history belongs to a different order_date; refresh the requested order date first.",
+        )
+        self.assertEqual(payload["requested_order_date"], "20260528")
+        self.assertEqual(payload["cached_order_history_date"], "20260527")
+        self.assertFalse(payload["order_history_available"])
+        self.assertEqual(payload["order_history_count"], 0)
+        self.assertIsNone(payload["order_history"])
+        self.assertEqual(payload["source"], "external_session_gateway")
+
+    def test_external_gateway_chejan_events_forwards_limit_and_returns_events(self):
+        client = _ChejanEventsRecordingExternalGatewayClient()
+        service = object.__new__(WebShellService)
+        service.client = client
+
+        payload = WebShellService.get_gateway_chejan_events(service, limit=37)
+
+        self.assertEqual(client.chejan_limits, [37])
+        self.assertFalse(payload["stale"])
+        self.assertTrue(payload["events_available"])
+        self.assertEqual(payload["events_count"], 1)
+        self.assertEqual(payload["events"][0]["order_no"], "chejan-1")
+        self.assertEqual(payload["events"][0]["limit"], 37)
+        self.assertEqual(payload["sync_errors"], [])
+        self.assertEqual(payload["source"], "external_session_gateway")
+
+    def test_external_gateway_chejan_events_surfaces_sync_errors_without_throwing(self):
+        client = _ChejanEventsFailureExternalGatewayClient()
+        service = object.__new__(WebShellService)
+        service.client = client
+
+        payload = WebShellService.get_gateway_chejan_events(service, limit=37)
+
+        self.assertTrue(payload["stale"])
+        self.assertFalse(payload["events_available"])
+        self.assertEqual(payload["events_count"], 0)
+        self.assertIsNone(payload["events"])
+        self.assertEqual(payload["sync_errors"], ["gateway_disconnected"])
+        self.assertEqual(payload["source"], "external_session_gateway")
+
     def test_api_gateway_and_strategy_functions_wrap_service_payloads(self):
         original = _API_SERVER_MODULE._get_web_shell_service
         fake_service = _FakeService()
@@ -537,6 +1137,16 @@ class GatewayStrategyContractTests(unittest.TestCase):
         try:
             self.assertTrue(_API_SERVER_MODULE.gateway_status()["data"]["connected"])
             self.assertTrue(_API_SERVER_MODULE.gateway_account_snapshot()["data"]["snapshot"]["financial_snapshot_ready"])
+            self.assertEqual(
+                _API_SERVER_MODULE.gateway_order_history(order_date="20260527")["data"]["order_history"][0]["order_no"],
+                "history-1",
+            )
+            self.assertEqual(
+                _API_SERVER_MODULE.gateway_chejan_events(
+                    _API_SERVER_MODULE._GatewayChejanEventsBody(limit=37)
+                )["data"]["events"][0]["order_no"],
+                "chejan-1",
+            )
             self.assertEqual(
                 _API_SERVER_MODULE.gateway_quotes(_API_SERVER_MODULE._GatewayQuotesBody(codes=["005930"]))["data"]["quotes"][0]["code"],
                 "005930",
@@ -573,6 +1183,146 @@ class GatewayStrategyContractTests(unittest.TestCase):
         finally:
             _API_SERVER_MODULE._get_web_shell_service = original
 
+    def test_api_gateway_order_history_preserves_snapshot_unavailable_disconnect_payload(self):
+        class _DisconnectedOrderHistoryApiService(_FakeService):
+            def get_gateway_order_history(self, **payload):
+                self.api_calls.append("get_gateway_order_history")
+                return {
+                    "generated_at": "2026-05-28T15:49:00+09:00",
+                    "order_date": payload.get("order_date") or "20260527",
+                    "stale": True,
+                    "sync_errors": ["gateway_snapshot_unavailable"],
+                    "order_history_available": False,
+                    "order_history_count": 0,
+                    "order_history": None,
+                    "source": "external_session_gateway",
+                }
+
+        original = _API_SERVER_MODULE._get_web_shell_service
+        fake_service = _DisconnectedOrderHistoryApiService()
+        _API_SERVER_MODULE._get_web_shell_service = lambda: fake_service
+        try:
+            payload = _API_SERVER_MODULE.gateway_order_history(order_date="20260527")["data"]
+        finally:
+            _API_SERVER_MODULE._get_web_shell_service = original
+
+        self.assertEqual(fake_service.api_calls, ["get_gateway_order_history"])
+        self.assertEqual(payload["order_date"], "20260527")
+        self.assertTrue(payload["stale"])
+        self.assertEqual(payload["sync_errors"], ["gateway_snapshot_unavailable"])
+        self.assertFalse(payload["order_history_available"])
+        self.assertEqual(payload["order_history_count"], 0)
+        self.assertIsNone(payload["order_history"])
+        self.assertEqual(payload["source"], "external_session_gateway")
+
+    def test_api_gateway_order_history_preserves_cached_disconnect_payload(self):
+        class _DisconnectedCachedOrderHistoryApiService(_FakeService):
+            def get_gateway_order_history(self, **payload):
+                self.api_calls.append("get_gateway_order_history")
+                return {
+                    "generated_at": "2026-05-28T17:05:00+09:00",
+                    "order_date": payload.get("order_date") or "20260527",
+                    "stale": True,
+                    "sync_errors": ["gateway_disconnected"],
+                    "order_history_available": True,
+                    "order_history_count": 1,
+                    "order_history": [
+                        {
+                            "order_no": "history-1",
+                            "code": "005930",
+                            "order_date": payload.get("order_date") or "20260527",
+                        }
+                    ],
+                    "source": "external_session_gateway",
+                }
+
+        original = _API_SERVER_MODULE._get_web_shell_service
+        fake_service = _DisconnectedCachedOrderHistoryApiService()
+        _API_SERVER_MODULE._get_web_shell_service = lambda: fake_service
+        try:
+            payload = _API_SERVER_MODULE.gateway_order_history(order_date="20260527")["data"]
+        finally:
+            _API_SERVER_MODULE._get_web_shell_service = original
+
+        self.assertEqual(fake_service.api_calls, ["get_gateway_order_history"])
+        self.assertEqual(payload["order_date"], "20260527")
+        self.assertTrue(payload["stale"])
+        self.assertEqual(payload["sync_errors"], ["gateway_disconnected"])
+        self.assertTrue(payload["order_history_available"])
+        self.assertEqual(payload["order_history_count"], 1)
+        self.assertEqual(payload["order_history"][0]["order_no"], "history-1")
+        self.assertEqual(payload["source"], "external_session_gateway")
+
+    def test_api_gateway_order_history_preserves_mismatched_order_date_context(self):
+        class _MismatchedOrderHistoryApiService(_FakeService):
+            def get_gateway_order_history(self, **payload):
+                self.api_calls.append("get_gateway_order_history")
+                return {
+                    "generated_at": "2026-05-28T18:42:00+09:00",
+                    "order_date": payload.get("order_date") or "20260528",
+                    "stale": True,
+                    "sync_errors": ["gateway_snapshot_unavailable"],
+                    "reason": "Cached gateway snapshot order history belongs to a different order_date; refresh the requested order date first.",
+                    "requested_order_date": payload.get("order_date") or "20260528",
+                    "cached_order_history_date": "20260527",
+                    "order_history_available": False,
+                    "order_history_count": 0,
+                    "order_history": None,
+                    "source": "external_session_gateway",
+                }
+
+        original = _API_SERVER_MODULE._get_web_shell_service
+        fake_service = _MismatchedOrderHistoryApiService()
+        _API_SERVER_MODULE._get_web_shell_service = lambda: fake_service
+        try:
+            payload = _API_SERVER_MODULE.gateway_order_history(order_date="20260528")["data"]
+        finally:
+            _API_SERVER_MODULE._get_web_shell_service = original
+
+        self.assertEqual(fake_service.api_calls, ["get_gateway_order_history"])
+        self.assertEqual(payload["order_date"], "20260528")
+        self.assertTrue(payload["stale"])
+        self.assertEqual(payload["sync_errors"], ["gateway_snapshot_unavailable"])
+        self.assertEqual(
+            payload["reason"],
+            "Cached gateway snapshot order history belongs to a different order_date; refresh the requested order date first.",
+        )
+        self.assertEqual(payload["requested_order_date"], "20260528")
+        self.assertEqual(payload["cached_order_history_date"], "20260527")
+        self.assertFalse(payload["order_history_available"])
+        self.assertEqual(payload["order_history_count"], 0)
+        self.assertIsNone(payload["order_history"])
+        self.assertEqual(payload["source"], "external_session_gateway")
+
+    def test_api_external_gateway_account_control_functions_wrap_service_payloads(self):
+        original = _API_SERVER_MODULE._get_web_shell_service
+        fake_service = _FakeService()
+        _API_SERVER_MODULE._get_web_shell_service = lambda: fake_service
+        try:
+            refresh = _API_SERVER_MODULE.gateway_account_snapshot_refresh()
+            connect = _API_SERVER_MODULE.account_connect()
+            prepare = _API_SERVER_MODULE.account_prepare()
+            window = _API_SERVER_MODULE.account_show_account_window()
+        finally:
+            _API_SERVER_MODULE._get_web_shell_service = original
+
+        self.assertEqual(refresh["data"]["refresh_result"]["auth_status"], "ready")
+        self.assertTrue(connect["data"]["login_requested"])
+        self.assertTrue(prepare["data"]["prepare_requested"])
+        self.assertEqual(prepare["data"]["prepare_steps"], ["connect", "refresh"])
+        self.assertFalse(window["data"]["account_window_opened"])
+        self.assertFalse(window["data"]["account_window_required"])
+        self.assertIn("External Gateway owns the Kiwoom session", window["data"]["next_step"])
+        self.assertEqual(
+            fake_service.api_calls,
+            [
+                "refresh_gateway_account_snapshot",
+                "connect_account_api",
+                "prepare_account_session",
+                "show_account_window",
+            ],
+        )
+
     def test_gateway_account_snapshot_does_not_invent_empty_holdings_when_unavailable(self):
         service = self._service()
         state = service.state_store.load()
@@ -586,6 +1336,97 @@ class GatewayStrategyContractTests(unittest.TestCase):
         self.assertFalse(snapshot["open_orders_available"])
         self.assertIsNone(snapshot["holdings"])
         self.assertIsNone(snapshot["open_orders"])
+
+    def test_external_gateway_passive_snapshot_hides_order_history_contract(self):
+        client = _PassiveSnapshotRecordingExternalGatewayClient()
+        service = object.__new__(WebShellService)
+        service.client = client
+
+        snapshot = WebShellService.get_gateway_account_snapshot(service)
+
+        self.assertEqual(len(client.snapshot_requests), 1)
+        self.assertFalse(client.snapshot_requests[0]["refresh"])
+        self.assertFalse(client.snapshot_requests[0]["include_order_history"])
+        self.assertEqual(snapshot["holdings"][0]["code"], "005930")
+        self.assertEqual(snapshot["open_orders"][0]["order_no"], "1")
+        self.assertEqual(snapshot["sync_errors"], [])
+
+    def test_external_gateway_passive_snapshot_stays_stale_when_gateway_disconnects_after_cache(self):
+        client = _DisconnectedCachedSnapshotExternalGatewayClient()
+        service = object.__new__(WebShellService)
+        service.client = client
+
+        snapshot = WebShellService.get_gateway_account_snapshot(service)
+
+        self.assertTrue(snapshot["stale"])
+        self.assertEqual(snapshot["sync_errors"], ["gateway_disconnected"])
+        self.assertTrue(snapshot["holdings_available"])
+        self.assertTrue(snapshot["open_orders_available"])
+        self.assertEqual(snapshot["holdings"][0]["code"], "005930")
+        self.assertEqual(snapshot["open_orders"][0]["order_no"], "1")
+
+    def test_external_gateway_passive_snapshot_preserves_account_mismatch_context(self):
+        service = object.__new__(WebShellService)
+        service.client = type("ExternalClient", (), {"external_session_gateway": True})()
+        service._external_gateway_snapshot_response = lambda **_: {
+            "ok": False,
+            "generated_at": "2026-05-28T10:00:00+09:00",
+            "connected": True,
+            "error": "gateway_snapshot_unavailable",
+            "reason": "Cached gateway snapshot belongs to a different account; refresh the requested account first.",
+            "requested_account_no": "0000002222",
+            "cached_account_no": "0000001111",
+            "snapshot": None,
+            "holdings": None,
+            "open_orders": None,
+        }
+
+        snapshot = WebShellService.get_gateway_account_snapshot(service)
+
+        self.assertTrue(snapshot["stale"])
+        self.assertEqual(snapshot["sync_errors"], ["gateway_snapshot_unavailable"])
+        self.assertEqual(snapshot["reason"], "Cached gateway snapshot belongs to a different account; refresh the requested account first.")
+        self.assertEqual(snapshot["requested_account_no"], "0000002222")
+        self.assertEqual(snapshot["cached_account_no"], "0000001111")
+        self.assertFalse(snapshot["holdings_available"])
+        self.assertFalse(snapshot["open_orders_available"])
+
+    def test_external_gateway_account_auth_status_preserves_account_mismatch_context(self):
+        client = _LoginCapableExternalGatewayClient(connected=True)
+        service = object.__new__(WebShellService)
+        service.state_store = _StateStore({})
+        service.client = client
+        service._last_account_overview = None
+        service._last_account_error = None
+        service._account_auth_cache_payload = None
+        service._account_auth_cache_expires_at = 0
+        service._account_refresh_worker = None
+        service._account_refresh_result_payload = None
+        service._account_refresh_started_at = None
+        service._account_refresh_lock = threading.Lock()
+        service._live_sync_lock = threading.Lock()
+        service._load_account_credentials = lambda: ("0000002222", "1234", "runtime")
+        service._external_gateway_snapshot_response = lambda **_: {
+            "ok": False,
+            "generated_at": "2026-05-28T10:00:00+09:00",
+            "connected": True,
+            "error": "gateway_snapshot_unavailable",
+            "reason": "Cached gateway snapshot belongs to a different account; refresh the requested account first.",
+            "requested_account_no": "0000002222",
+            "cached_account_no": "0000001111",
+            "snapshot": None,
+            "holdings": None,
+            "open_orders": None,
+        }
+
+        payload = WebShellService.get_account_auth_status(service)
+
+        self.assertEqual(payload["last_error"], "gateway_snapshot_unavailable")
+        self.assertEqual(payload["next_step"], "gateway_snapshot_unavailable")
+        self.assertEqual(payload["reason"], "Cached gateway snapshot belongs to a different account; refresh the requested account first.")
+        self.assertEqual(payload["requested_account_no"], "0000002222")
+        self.assertEqual(payload["cached_account_no"], "0000001111")
+        self.assertEqual(payload["source"], "external_session_gateway")
 
     def test_external_gateway_account_auth_status_uses_gateway_snapshot_without_login_side_effect(self):
         client = _ExternalGatewayClient()
@@ -608,6 +1449,69 @@ class GatewayStrategyContractTests(unittest.TestCase):
         self.assertTrue(payload["financial_snapshot_ready"])
         self.assertEqual(payload["resolved_account_no"], "0000009999")
         self.assertEqual(client.actions, ["status", "account_snapshot"])
+        self.assertEqual(payload["holdings_count"], 1)
+        self.assertEqual(payload["open_orders_count"], 1)
+        self.assertEqual(payload["account_pipeline"]["holdings_query"]["count"], 1)
+        self.assertEqual(payload["account_pipeline"]["open_orders_query"]["count"], 1)
+
+    def test_external_gateway_account_auth_status_sends_explicit_passive_snapshot_include_flags(self):
+        client = _PassiveSnapshotRecordingExternalGatewayClient()
+        service = object.__new__(WebShellService)
+        service.state_store = _StateStore({})
+        service.client = client
+        service._last_account_overview = None
+        service._last_account_error = None
+        service._account_auth_cache_payload = None
+        service._account_auth_cache_expires_at = 0
+        service._account_refresh_worker = None
+        service._account_refresh_result_payload = None
+        service._account_refresh_started_at = None
+        service._account_refresh_lock = threading.Lock()
+        service._live_sync_lock = threading.Lock()
+
+        payload = WebShellService.get_account_auth_status(service)
+
+        self.assertEqual(payload["auth_status"], "ready")
+        self.assertEqual(len(client.snapshot_requests), 1)
+        self.assertFalse(client.snapshot_requests[0]["refresh"])
+        self.assertTrue(client.snapshot_requests[0]["include_holdings"])
+        self.assertTrue(client.snapshot_requests[0]["include_open_orders"])
+        self.assertFalse(client.snapshot_requests[0]["include_order_history"])
+
+    def test_external_gateway_account_auth_status_uses_cached_snapshot_for_passive_probe(self):
+        client = _ExternalGatewayClient()
+        service = object.__new__(WebShellService)
+        service.state_store = _StateStore(
+            {
+                "account_snapshot": {
+                    "generated_at": "2026-05-21T09:05:00+09:00",
+                    "account_no": "0000009999",
+                    "resolved_account_no": "0000009999",
+                    **_complete_financial_snapshot(),
+                    "financial_snapshot_ready": True,
+                    "password_configured": True,
+                    "holdings": [{"code": "005930", "qty": 1}],
+                    "open_orders": [{"code": "005930", "order_no": "1"}],
+                }
+            }
+        )
+        service.client = client
+        service._last_account_overview = None
+        service._last_account_error = None
+        service._account_auth_cache_payload = None
+        service._account_auth_cache_expires_at = 0
+        service._account_refresh_worker = None
+        service._account_refresh_result_payload = None
+        service._account_refresh_started_at = None
+        service._account_refresh_lock = threading.Lock()
+        service._live_sync_lock = threading.Lock()
+
+        payload = WebShellService.get_account_auth_status(service)
+
+        self.assertEqual(payload["auth_status"], "ready")
+        self.assertTrue(payload["financial_snapshot_ready"])
+        self.assertEqual(payload["resolved_account_no"], "0000009999")
+        self.assertEqual(client.actions, ["status"])
         self.assertEqual(payload["holdings_count"], 1)
         self.assertEqual(payload["open_orders_count"], 1)
         self.assertEqual(payload["account_pipeline"]["holdings_query"]["count"], 1)
@@ -638,6 +1542,26 @@ class GatewayStrategyContractTests(unittest.TestCase):
         self.assertEqual(payload["account_pipeline"]["cash_query"]["status"], "partial")
         self.assertEqual(payload["holdings_count"], 1)
         self.assertEqual(payload["open_orders_count"], 1)
+
+    def test_external_gateway_account_auth_status_counts_only_working_open_orders(self):
+        client = _MixedOrderStatusExternalGatewayClient()
+        service = object.__new__(WebShellService)
+        service.state_store = _StateStore({})
+        service.client = client
+        service._last_account_overview = None
+        service._last_account_error = None
+        service._account_auth_cache_payload = None
+        service._account_auth_cache_expires_at = 0
+        service._account_refresh_worker = None
+        service._account_refresh_result_payload = None
+        service._account_refresh_started_at = None
+        service._account_refresh_lock = threading.Lock()
+        service._live_sync_lock = threading.Lock()
+
+        payload = WebShellService.get_account_auth_status(service)
+
+        self.assertEqual(payload["open_orders_count"], 1)
+        self.assertEqual(payload["account_pipeline"]["open_orders_query"]["count"], 1)
 
     def test_external_gateway_account_auth_status_keeps_connected_when_snapshot_cache_missing(self):
         client = _ConnectedExternalGatewayNoSnapshotClient()
@@ -720,6 +1644,137 @@ class GatewayStrategyContractTests(unittest.TestCase):
         self.assertEqual(client.last_request["account_no"], "0000002222")
         self.assertEqual(payload["resolved_account_no"], "0000002222")
         self.assertTrue(payload["password_configured"])
+
+    def test_external_gateway_runtime_credentials_skip_reconfigure_when_unchanged(self):
+        client = _ConfigurableExternalGatewayClient()
+        state = {
+            "runtime_account_hint": "0000002222",
+            "runtime_account_password": "1234",
+            "account_snapshot": {
+                "resolved_account_no": "0000002222",
+                "account_no": "0000002222",
+                "connected": False,
+                "server_mode": "unknown",
+                "auth_status": "disconnected",
+                "password_configured": True,
+            },
+        }
+        service = object.__new__(WebShellService)
+        service.state_store = _StateStore(state)
+        service.client = client
+        service.account_service = type("AccountServiceStub", (), {"account_no": "", "password": ""})()
+        service._runtime_account_hint = "0000002222"
+        service._runtime_account_password = "1234"
+        service._runtime_credentials_updated_at = "2026-05-27T15:27:15+09:00"
+        service._last_account_overview = None
+        service._last_account_error = "gateway_disconnected"
+        service._account_auth_cache_payload = None
+        service._account_auth_cache_expires_at = 0
+        service._account_refresh_worker = None
+        service._account_refresh_result_payload = None
+        service._account_refresh_started_at = None
+        service._account_refresh_lock = threading.Lock()
+        service._live_sync_lock = threading.Lock()
+
+        payload = WebShellService.set_runtime_account_credentials(
+            service,
+            account_hint="2222",
+            password="1234",
+        )
+
+        self.assertTrue(payload["credentials_saved"])
+        self.assertTrue(payload["credentials_unchanged"])
+        self.assertFalse(payload["gateway_credentials_configured"])
+        self.assertEqual([action for action in client.actions if action == "configure_account"], [])
+
+    def test_external_gateway_logout_clears_runtime_credentials_and_gateway_memory(self):
+        client = _ConfigurableExternalGatewayClient()
+        state = {
+            "runtime_account_hint": "0000002222",
+            "runtime_account_password": "1234",
+            "runtime_credentials_updated_at": "2026-05-27T15:27:15+09:00",
+            "account_snapshot": {
+                "resolved_account_no": "0000002222",
+                "account_no": "0000002222",
+                "connected": True,
+                "server_mode": "real",
+                "auth_status": "ready",
+                "password_configured": True,
+                "financial_snapshot_ready": True,
+            },
+        }
+        service = object.__new__(WebShellService)
+        service.state_store = _StateStore(state)
+        service.client = client
+        service.account_service = type("AccountServiceStub", (), {"account_no": "0000002222", "password": "1234"})()
+        service._runtime_account_hint = "0000002222"
+        service._runtime_account_password = "1234"
+        service._runtime_credentials_updated_at = "2026-05-27T15:27:15+09:00"
+        service._last_account_overview = {"connected": True, "resolved_account_no": "0000002222"}
+        service._last_account_error = None
+        service._account_auth_cache_payload = None
+        service._account_auth_cache_expires_at = 0
+        service._account_refresh_worker = None
+        service._account_refresh_result_payload = None
+        service._account_refresh_started_at = None
+        service._account_refresh_lock = threading.Lock()
+        service._live_sync_lock = threading.Lock()
+        service._stop_account_bundle_service = lambda: None
+
+        payload = WebShellService.logout_account_session(service)
+
+        self.assertTrue(payload["credentials_cleared"])
+        self.assertEqual(client.last_request["action"], "disconnect")
+        self.assertEqual(client.configured_account_no, "")
+        self.assertFalse(client.password_configured)
+        self.assertEqual(service._runtime_account_hint, "")
+        self.assertEqual(service._runtime_account_password, "")
+        self.assertIsNone(service.state_store.load()["runtime_account_hint"])
+        self.assertIsNone(service.state_store.load()["runtime_account_password"])
+
+    def test_external_gateway_account_auth_status_becomes_disconnected_after_logout(self):
+        client = _ConfigurableExternalGatewayClient()
+        state = {
+            "runtime_account_hint": "0000002222",
+            "runtime_account_password": "1234",
+            "runtime_credentials_updated_at": "2026-05-27T15:27:15+09:00",
+            "account_snapshot": {
+                "resolved_account_no": "0000002222",
+                "account_no": "0000002222",
+                "connected": True,
+                "server_mode": "real",
+                "auth_status": "ready",
+                "password_configured": True,
+                "financial_snapshot_ready": True,
+            },
+        }
+        service = object.__new__(WebShellService)
+        service.state_store = _StateStore(state)
+        service.client = client
+        service.account_service = type("AccountServiceStub", (), {"account_no": "0000002222", "password": "1234"})()
+        service._runtime_account_hint = "0000002222"
+        service._runtime_account_password = "1234"
+        service._runtime_credentials_updated_at = "2026-05-27T15:27:15+09:00"
+        service._last_account_overview = {"connected": True, "resolved_account_no": "0000002222"}
+        service._last_account_error = None
+        service._account_auth_cache_payload = None
+        service._account_auth_cache_expires_at = 0
+        service._account_refresh_worker = None
+        service._account_refresh_result_payload = None
+        service._account_refresh_started_at = None
+        service._account_refresh_lock = threading.Lock()
+        service._live_sync_lock = threading.Lock()
+        service._stop_account_bundle_service = lambda: None
+
+        WebShellService.logout_account_session(service)
+        payload = WebShellService.get_account_auth_status(service)
+
+        self.assertEqual(payload["source"], "external_session_gateway")
+        self.assertFalse(payload["connected"])
+        self.assertEqual(payload["auth_status"], "disconnected")
+        self.assertIsNone(payload["resolved_account_no"])
+        self.assertFalse(payload["password_configured"])
+        self.assertFalse(payload["financial_snapshot_ready"])
 
     def test_external_gateway_account_connect_uses_gateway_login_and_refresh(self):
         client = _LoginCapableExternalGatewayClient(connected=False)
@@ -844,6 +1899,11 @@ class GatewayStrategyContractTests(unittest.TestCase):
         service._live_sync_lock = threading.Lock()
         service._load_account_credentials = lambda: ("0000009999", "1234", "runtime")
         service._invalidate_account_auth_cache = lambda: setattr(service, "_account_auth_cache_payload", None)
+        service._maybe_sync_positions_from_live_account = lambda force=False: {
+            "ok": True,
+            "count": 1,
+            "open_orders": 0,
+        }
 
         payload = WebShellService.prepare_account_session(service)
 
@@ -895,6 +1955,51 @@ class GatewayStrategyContractTests(unittest.TestCase):
         self.assertEqual(payload["quotes"][0]["price"], 71000)
         self.assertEqual(client.actions, ["quotes"])
 
+    def test_external_gateway_disconnected_live_quote_request_preserves_non_live_payload(self):
+        client = _DisconnectedExternalGatewayClient()
+        service = object.__new__(WebShellService)
+        service.state_store = _StateStore({})
+        service.client = client
+        service._last_account_overview = None
+
+        payload = WebShellService.get_gateway_quotes(service, codes=["A005930"], mode="live", require_live=True)
+
+        self.assertEqual(payload["quotes"][0]["code"], "005930")
+        self.assertEqual(payload["quotes"][0]["source"], "none")
+        self.assertIsNone(payload["quotes"][0]["price"])
+        self.assertEqual(payload["quotes"][0]["error"], "live_quote_required")
+        self.assertEqual(payload["feed_status"], "DISCONNECTED")
+        self.assertEqual(payload["source"], "external_session_gateway")
+        self.assertEqual(client.actions, ["quotes"])
+
+    def test_external_gateway_live_price_map_batches_codes_into_single_gateway_request(self):
+        client = _BatchQuoteExternalGatewayClient()
+        service = object.__new__(WebShellService)
+        service.state_store = _StateStore({})
+        service.client = client
+        service._last_account_overview = None
+
+        payload, errors = WebShellService._get_live_price_map(service, ["A005930", "000660", "005930"])
+
+        self.assertEqual(errors, [])
+        self.assertEqual(payload["005930"], 70001.0)
+        self.assertEqual(payload["000660"], 70002.0)
+        self.assertEqual(client.actions, ["quotes"])
+        self.assertEqual(client.last_request["codes"], ["005930", "000660"])
+
+    def test_external_gateway_live_price_map_marks_missing_codes_from_batch_response(self):
+        client = _PartialBatchQuoteExternalGatewayClient()
+        service = object.__new__(WebShellService)
+        service.state_store = _StateStore({})
+        service.client = client
+        service._last_account_overview = None
+
+        payload, errors = WebShellService._get_live_price_map(service, ["005930", "000660"])
+
+        self.assertEqual(payload["005930"], 70001.0)
+        self.assertNotIn("000660", payload)
+        self.assertIn({"code": "000660", "error": "missing_live_quote"}, errors)
+
     def test_external_gateway_order_preview_uses_gateway_hard_blocker_response(self):
         client = _ExternalGatewayClient()
         service = object.__new__(WebShellService)
@@ -920,6 +2025,34 @@ class GatewayStrategyContractTests(unittest.TestCase):
         self.assertEqual(client.actions, ["order_preview"])
         self.assertEqual(client.last_request["account_no"], "0000009999")
         self.assertEqual(client.last_request["gateway_session_id"], "gateway-session-1")
+
+    def test_external_gateway_order_preview_preserves_sellable_quantity_blocker(self):
+        client = _SellableQuantityBlockedExternalGatewayClient()
+        service = object.__new__(WebShellService)
+        service.state_store = _StateStore({})
+        service.client = client
+        service.order_store = _OrderStore()
+
+        payload = WebShellService.preview_gateway_order(
+            service,
+            side="SELL",
+            code="005930",
+            qty=2,
+            price_type="limit",
+            limit_price=71000,
+            idempotency_key="key-sellable",
+            account_no="0000009999",
+            gateway_session_id="gateway-session-1",
+        )
+
+        self.assertFalse(payload["accepted"])
+        self.assertFalse(payload["submitted"])
+        self.assertEqual(payload["status"], "PREVIEW_BLOCKED")
+        self.assertIn("sell quantity exceeds broker sellable quantity", payload["blockers"])
+        self.assertEqual(payload["source"], "external_session_gateway")
+        self.assertEqual(client.actions, ["order_preview"])
+        self.assertEqual(client.last_request["side"], "SELL")
+        self.assertEqual(client.last_request["qty"], 2)
 
     def test_external_gateway_live_order_submit_delegates_to_gateway(self):
         client = _LiveSubmitExternalGatewayClient()
@@ -1036,6 +2169,279 @@ class GatewayStrategyContractTests(unittest.TestCase):
         self.assertEqual(ctx.exception.error, "REJECTED")
         self.assertIn("ret_code=-308", ctx.exception.message)
 
+    def test_api_gateway_order_submit_accepts_reconciliation_required_payload(self):
+        original = _API_SERVER_MODULE._get_web_shell_service
+        fake_service = _FakeService()
+        fake_service.submit_gateway_order = lambda **payload: {
+            "accepted": False,
+            "submitted": True,
+            "status": "RECONCILIATION_REQUIRED",
+            "reason": "broker response timed out after submit",
+            "idempotency_key": payload["idempotency_key"],
+            "request_id": "request-timeout-1",
+        }
+        _API_SERVER_MODULE._get_web_shell_service = lambda: fake_service
+        try:
+            response = _API_SERVER_MODULE.gateway_order_submit(
+                _API_SERVER_MODULE._GatewayOrderBody(
+                    side="BUY",
+                    code="005930",
+                    qty=1,
+                    limit_price=71000,
+                    idempotency_key="key-timeout-1",
+                    account_no="0000009999",
+                    gateway_session_id="gateway-session-1",
+                    confirm_live=True,
+                )
+            )
+        finally:
+            _API_SERVER_MODULE._get_web_shell_service = original
+
+        self.assertTrue(response["ok"])
+        self.assertEqual(response["data"]["status"], "RECONCILIATION_REQUIRED")
+        self.assertTrue(response["data"]["submitted"])
+        self.assertEqual(response["data"]["reason"], "broker response timed out after submit")
+        self.assertEqual(response["data"]["idempotency_key"], "key-timeout-1")
+
+    def test_api_gateway_order_preview_preserves_sellable_quantity_blocker_payload(self):
+        original = _API_SERVER_MODULE._get_web_shell_service
+        fake_service = _FakeService()
+        fake_service.preview_gateway_order = lambda **payload: {
+            "accepted": False,
+            "submitted": False,
+            "status": "PREVIEW_BLOCKED",
+            "blockers": ["sell quantity exceeds broker sellable quantity"],
+            "code": payload["code"],
+            "account_no": payload["account_no"],
+            "gateway_session_id": payload["gateway_session_id"],
+        }
+        _API_SERVER_MODULE._get_web_shell_service = lambda: fake_service
+        try:
+            response = _API_SERVER_MODULE.gateway_order_preview(
+                _API_SERVER_MODULE._GatewayOrderBody(
+                    side="SELL",
+                    code="005930",
+                    qty=2,
+                    limit_price=71000,
+                    idempotency_key="key-sellable-api",
+                    account_no="0000009999",
+                    gateway_session_id="gateway-session-1",
+                )
+            )
+        finally:
+            _API_SERVER_MODULE._get_web_shell_service = original
+
+        self.assertTrue(response["ok"])
+        self.assertFalse(response["data"]["accepted"])
+        self.assertEqual(response["data"]["status"], "PREVIEW_BLOCKED")
+        self.assertIn("sell quantity exceeds broker sellable quantity", response["data"]["blockers"])
+        self.assertEqual(response["data"]["account_no"], "0000009999")
+        self.assertEqual(response["data"]["gateway_session_id"], "gateway-session-1")
+
+    def test_api_gateway_order_submit_accepts_terminal_cancel_reconciliation_payload(self):
+        original = _API_SERVER_MODULE._get_web_shell_service
+        fake_service = _FakeService()
+        fake_service.submit_gateway_order = lambda **payload: {
+            "accepted": False,
+            "submitted": False,
+            "status": "FILLED",
+            "reason": "original order already filled before cancel completed",
+            "request_id": "cancel-request-4",
+        }
+        _API_SERVER_MODULE._get_web_shell_service = lambda: fake_service
+        try:
+            response = _API_SERVER_MODULE.gateway_order_submit(
+                _API_SERVER_MODULE._GatewayOrderBody(
+                    side="SELL",
+                    code="005930",
+                    qty=1,
+                    limit_price=71000,
+                    idempotency_key="key-4",
+                    account_no="0000009999",
+                    gateway_session_id="gateway-session-1",
+                    confirm_live=True,
+                )
+            )
+        finally:
+            _API_SERVER_MODULE._get_web_shell_service = original
+
+        self.assertTrue(response["ok"])
+        self.assertEqual(response["data"]["status"], "FILLED")
+        self.assertFalse(response["data"]["submitted"])
+
+    def test_api_gateway_order_submit_accepts_canceled_terminal_cancel_reconciliation_payload(self):
+        original = _API_SERVER_MODULE._get_web_shell_service
+        fake_service = _FakeService()
+        fake_service.submit_gateway_order = lambda **payload: {
+            "accepted": False,
+            "submitted": False,
+            "status": "CANCELED",
+            "reason": "original order already cancelled before duplicate cancel completed",
+            "request_id": "cancel-request-5",
+        }
+        _API_SERVER_MODULE._get_web_shell_service = lambda: fake_service
+        try:
+            response = _API_SERVER_MODULE.gateway_order_submit(
+                _API_SERVER_MODULE._GatewayOrderBody(
+                    side="SELL",
+                    code="005930",
+                    qty=1,
+                    limit_price=71000,
+                    idempotency_key="key-5",
+                    account_no="0000009999",
+                    gateway_session_id="gateway-session-1",
+                    confirm_live=True,
+                )
+            )
+        finally:
+            _API_SERVER_MODULE._get_web_shell_service = original
+
+        self.assertTrue(response["ok"])
+        self.assertEqual(response["data"]["status"], "CANCELED")
+        self.assertFalse(response["data"]["submitted"])
+
+    def test_api_autotrade_cancel_live_orders_preserves_terminal_reconciliation_payload(self):
+        original = _API_SERVER_MODULE._get_web_shell_service
+        fake_service = _FakeService()
+        fake_service.cancel_live_working_orders = lambda **payload: {
+            "ok": True,
+            "requested_at": "2026-05-27T00:10:00+09:00",
+            "reason": payload["reason"],
+            "actions": [
+                {
+                    "action": "CANCEL_TERMINAL",
+                    "code": "005930",
+                    "order_no": "1",
+                    "status": "FILLED",
+                    "reconciliation_source": "chejan_events",
+                    "reason": "original order already filled before cancel completed",
+                    "ok": True,
+                }
+            ],
+            "cancel_submitted_count": 0,
+            "cancel_skipped_count": 0,
+            "cancel_terminal_count": 1,
+            "cancel_rejected_count": 0,
+            "working_live_orders_count": 0,
+        }
+        _API_SERVER_MODULE._get_web_shell_service = lambda: fake_service
+        try:
+            response = _API_SERVER_MODULE.autotrade_cancel_live_orders(
+                _API_SERVER_MODULE._AutotradeCancelLiveOrdersBody(
+                    confirm_live=True,
+                    reason="operator_cancel",
+                )
+            )
+        finally:
+            _API_SERVER_MODULE._get_web_shell_service = original
+
+        self.assertTrue(response["ok"])
+        self.assertEqual(response["data"]["cancel_terminal_count"], 1)
+        self.assertEqual(response["data"]["cancel_submitted_count"], 0)
+        self.assertEqual(response["data"]["actions"][0]["action"], "CANCEL_TERMINAL")
+        self.assertEqual(response["data"]["actions"][0]["status"], "FILLED")
+        self.assertEqual(response["data"]["actions"][0]["reconciliation_source"], "chejan_events")
+
+    def test_api_autotrade_cancel_live_orders_preserves_terminal_cancelled_reconciliation_payload(self):
+        original = _API_SERVER_MODULE._get_web_shell_service
+        fake_service = _FakeService()
+        fake_service.cancel_live_working_orders = lambda **payload: {
+            "ok": True,
+            "requested_at": "2026-05-28T10:40:00+09:00",
+            "reason": payload["reason"],
+            "actions": [
+                {
+                    "action": "CANCEL_TERMINAL",
+                    "code": "005930",
+                    "order_no": "1",
+                    "status": "CANCELLED",
+                    "reconciliation_source": "chejan_events",
+                    "reason": "original order already cancelled before cancel completed",
+                    "ok": True,
+                }
+            ],
+            "cancel_submitted_count": 0,
+            "cancel_skipped_count": 0,
+            "cancel_terminal_count": 1,
+            "cancel_rejected_count": 0,
+            "working_live_orders_count": 0,
+        }
+        _API_SERVER_MODULE._get_web_shell_service = lambda: fake_service
+        try:
+            response = _API_SERVER_MODULE.autotrade_cancel_live_orders(
+                _API_SERVER_MODULE._AutotradeCancelLiveOrdersBody(
+                    confirm_live=True,
+                    reason="operator_cancel",
+                )
+            )
+        finally:
+            _API_SERVER_MODULE._get_web_shell_service = original
+
+        self.assertTrue(response["ok"])
+        self.assertEqual(response["data"]["cancel_terminal_count"], 1)
+        self.assertEqual(response["data"]["cancel_submitted_count"], 0)
+        self.assertEqual(response["data"]["actions"][0]["action"], "CANCEL_TERMINAL")
+        self.assertEqual(response["data"]["actions"][0]["status"], "CANCELLED")
+        self.assertEqual(response["data"]["actions"][0]["reconciliation_source"], "chejan_events")
+
+    def test_api_autotrade_cancel_live_orders_preserves_duplicate_cancel_blocking_counts(self):
+        original = _API_SERVER_MODULE._get_web_shell_service
+        client = _ExternalGatewayClient()
+        execution_service = _AlreadyRequestedCancelExecutionService()
+        service = object.__new__(WebShellService)
+        service.state_store = _StateStore({"mode": "real"})
+        service.client = client
+        service.order_store = _PendingOrderStore()
+        service.execution_service = execution_service
+        service._save_state_patch = lambda **_: None
+        _API_SERVER_MODULE._get_web_shell_service = lambda: service
+        try:
+            response = _API_SERVER_MODULE.autotrade_cancel_live_orders(
+                _API_SERVER_MODULE._AutotradeCancelLiveOrdersBody(
+                    confirm_live=True,
+                    reason="operator_cancel",
+                )
+            )
+        finally:
+            _API_SERVER_MODULE._get_web_shell_service = original
+
+        self.assertTrue(response["ok"])
+        self.assertEqual(response["data"]["cancel_submitted_count"], 0)
+        self.assertEqual(response["data"]["cancel_terminal_count"], 0)
+        self.assertEqual(response["data"]["cancel_rejected_count"], 0)
+        self.assertEqual(response["data"]["cancel_already_requested_count"], 1)
+        self.assertEqual(response["data"]["actions"][0]["action"], "CANCEL_ALREADY_REQUESTED")
+        self.assertEqual(execution_service.calls, [{"reason": "operator_cancel", "code": None, "side": None}])
+
+    def test_api_autotrade_cancel_live_orders_preserves_rejected_cancel_counts(self):
+        original = _API_SERVER_MODULE._get_web_shell_service
+        client = _ExternalGatewayClient()
+        execution_service = _RejectedCancelExecutionService()
+        service = object.__new__(WebShellService)
+        service.state_store = _StateStore({"mode": "real"})
+        service.client = client
+        service.order_store = _PendingOrderStore()
+        service.execution_service = execution_service
+        service._save_state_patch = lambda **_: None
+        _API_SERVER_MODULE._get_web_shell_service = lambda: service
+        try:
+            response = _API_SERVER_MODULE.autotrade_cancel_live_orders(
+                _API_SERVER_MODULE._AutotradeCancelLiveOrdersBody(
+                    confirm_live=True,
+                    reason="operator_cancel",
+                )
+            )
+        finally:
+            _API_SERVER_MODULE._get_web_shell_service = original
+
+        self.assertTrue(response["ok"])
+        self.assertEqual(response["data"]["cancel_submitted_count"], 0)
+        self.assertEqual(response["data"]["cancel_terminal_count"], 0)
+        self.assertEqual(response["data"]["cancel_already_requested_count"], 0)
+        self.assertEqual(response["data"]["cancel_rejected_count"], 1)
+        self.assertEqual(response["data"]["actions"][0]["action"], "CANCEL_REJECTED")
+        self.assertEqual(execution_service.calls, [{"reason": "operator_cancel", "code": None, "side": None}])
+
     def test_external_gateway_status_marks_owner_and_api_restart_safety(self):
         client = _ExternalGatewayClient()
         service = object.__new__(WebShellService)
@@ -1048,6 +2454,45 @@ class GatewayStrategyContractTests(unittest.TestCase):
         self.assertEqual(payload["gateway_owner"], "external")
         self.assertTrue(payload["api_strategy_restart_safe"])
         self.assertFalse(payload["gateway_restart_safe"])
+
+    def test_external_gateway_status_preserves_gateway_snapshot_timestamp(self):
+        client = _ExternalGatewayClient()
+
+        def backend_status_with_snapshot_time():
+            payload = client.__class__.backend_status(client)
+            payload["last_account_snapshot_at"] = "2026-05-21T09:05:00+09:00"
+            return payload
+
+        client.backend_status = backend_status_with_snapshot_time
+        service = object.__new__(WebShellService)
+        service.state_store = _StateStore({"engine_state": "STOPPED", "mode": "paper"})
+        service.client = client
+        service._last_account_overview = None
+
+        payload = WebShellService.get_gateway_status(service)
+
+        self.assertEqual(payload["last_account_sync_at"], "2026-05-21T09:05:00+09:00")
+
+    def test_external_gateway_status_preserves_read_only_gateway_capabilities(self):
+        client = _ExternalGatewayClient()
+
+        def backend_status_with_read_capabilities():
+            payload = client.__class__.backend_status(client)
+            payload["capabilities"] = dict(payload.get("capabilities") or {})
+            payload["capabilities"]["daily_bars"] = True
+            payload["capabilities"]["chejan_events"] = True
+            return payload
+
+        client.backend_status = backend_status_with_read_capabilities
+        service = object.__new__(WebShellService)
+        service.state_store = _StateStore({"engine_state": "STOPPED", "mode": "paper"})
+        service.client = client
+        service._last_account_overview = None
+
+        payload = WebShellService.get_gateway_status(service)
+
+        self.assertTrue(payload["capabilities"]["daily_bars"])
+        self.assertTrue(payload["capabilities"]["chejan_events"])
 
     def test_real_readiness_blocks_external_gateway_without_live_order_submit(self):
         client = _ExternalGatewayClient()
@@ -1087,12 +2532,15 @@ class GatewayStrategyContractTests(unittest.TestCase):
         service = object.__new__(WebShellService)
         service.state_store = _StateStore({"engine_state": "STOPPED", "mode": "real"})
         service.client = client
+        service.position_service = _EmptyPositionService()
+        service.order_store = _PendingOrderStore()
         service._last_account_overview = None
+        service._buy_window_status = lambda: (True, "")
 
         with self.assertRaisesRegex(RuntimeError, "External Kiwoom Gateway live order submission is not enabled"):
             WebShellService.start_autotrade(service, mode="real", confirm_live=True)
 
-    def test_external_gateway_real_state_disables_live_cancel_visibility(self):
+    def test_external_gateway_real_state_enables_live_cancel_visibility(self):
         now = _WEB_SHELL_SERVICE_MODULE._now_iso()
         client = _ExternalGatewayClient()
         service = object.__new__(WebShellService)
@@ -1131,20 +2579,158 @@ class GatewayStrategyContractTests(unittest.TestCase):
         payload = WebShellService.get_autotrade_state(service)
 
         self.assertEqual(payload["working_live_orders_count"], 1)
-        self.assertFalse(payload["cancel_live_orders_available"])
-        self.assertFalse(payload["controls"]["cancel_live_orders"]["enabled"])
-        self.assertIn("Gateway live cancel is not implemented", payload["cancel_live_orders_reason"])
+        self.assertTrue(payload["cancel_live_orders_available"])
+        self.assertTrue(payload["controls"]["cancel_live_orders"]["enabled"])
+        self.assertIsNone(payload["cancel_live_orders_reason"])
 
-    def test_external_gateway_cancel_api_does_not_use_legacy_execution_service(self):
+    def test_real_state_splits_manual_watch_positions_from_auto_managed_missing_risk(self):
+        now = _WEB_SHELL_SERVICE_MODULE._now_iso()
         client = _ExternalGatewayClient()
+        service = object.__new__(WebShellService)
+        service.state_store = _StateStore(
+            {
+                "engine_state": "STOPPED",
+                "mode": "real",
+                "last_live_sync_status": "OK",
+                "last_live_sync_at": now,
+            }
+        )
+        service.client = client
+        service.position_service = type(
+            "PositionServiceStub",
+            (),
+            {
+                "list_positions": lambda _self: [
+                    {
+                        "code": "108320",
+                        "name": "LX세미콘",
+                        "qty": 1,
+                        "status": "OPEN",
+                        "group_key": "semiconductor",
+                        "stop_loss": None,
+                        "target_1": None,
+                        "target_2": None,
+                    },
+                    {
+                        "code": "217270",
+                        "name": "넵튠",
+                        "qty": 1,
+                        "status": "OPEN",
+                        "group_key": "",
+                        "stop_loss": None,
+                        "target_1": None,
+                        "target_2": None,
+                    },
+                ]
+            },
+        )()
+        service.order_store = type(
+            "OrderStoreStub",
+            (),
+            {
+                "list_pending": lambda _self, limit=200: [],
+                "realized_pnl_today": lambda _self: 0.0,
+            },
+        )()
+        service.execution_service = _ExecutionService()
+        service._last_account_overview = None
+        service._start_scan_refresh_lock = threading.Lock()
+        service._buy_window_status = lambda: (True, "")
+        service._load_candidate_snapshot = lambda limit=100, force=False: {
+            "built_at": now,
+            "scanned_at": now,
+            "candidate_count": 0,
+            "candidates": [],
+        }
+        service.get_account_auth_status = lambda: {
+            "backend": "real",
+            "connected": True,
+            "primary_connected": True,
+            "server_mode": "real",
+            "resolved_account_no": "0000009999",
+            "password_configured": True,
+            "auth_status": "ready",
+            "financial_snapshot_ready": True,
+        }
+
+        payload = WebShellService.get_autotrade_state(service)
+
+        protective = payload["protective_order_status"]
+        self.assertEqual(protective["positions_missing_risk_levels"], 2)
+        self.assertEqual(protective["auto_managed_positions_missing_risk_levels"], 1)
+        self.assertEqual(protective["manual_watch_positions_missing_risk_levels"], 1)
+        self.assertEqual(protective["auto_managed_missing_risk_positions"], ["108320(LX세미콘)"])
+        self.assertEqual(protective["manual_watch_missing_risk_positions"], ["217270(넵튠)"])
+
+    def test_external_gateway_cancel_api_delegates_to_execution_service_gateway_client_path(self):
+        client = _ExternalGatewayClient()
+        execution_service = _RecordingCancelExecutionService()
         service = object.__new__(WebShellService)
         service.state_store = _StateStore({"mode": "real"})
         service.client = client
         service.order_store = _PendingOrderStore()
-        service.execution_service = _FailingCancelExecutionService()
+        service.execution_service = execution_service
 
-        with self.assertRaisesRegex(RuntimeError, "External Gateway live cancel is not implemented"):
-            WebShellService.cancel_live_working_orders(service, confirm_live=True)
+        payload = WebShellService.cancel_live_working_orders(service, confirm_live=True, reason="operator_cancel")
+
+        self.assertEqual(payload["cancel_submitted_count"], 1)
+        self.assertEqual(execution_service.calls, [{"reason": "operator_cancel", "code": None, "side": None}])
+
+    def test_external_gateway_cancel_api_preserves_terminal_reconciliation_counts(self):
+        client = _ExternalGatewayClient()
+        execution_service = _TerminalReplayCancelExecutionService()
+        service = object.__new__(WebShellService)
+        service.state_store = _StateStore({"mode": "real"})
+        service.client = client
+        service.order_store = _PendingOrderStore()
+        service.execution_service = execution_service
+
+        payload = WebShellService.cancel_live_working_orders(service, confirm_live=True, reason="operator_cancel")
+
+        self.assertEqual(payload["cancel_submitted_count"], 0)
+        self.assertEqual(payload["cancel_terminal_count"], 1)
+        self.assertEqual(payload["cancel_rejected_count"], 0)
+        self.assertEqual(payload["actions"][0]["action"], "CANCEL_TERMINAL")
+        self.assertEqual(payload["actions"][0]["status"], "FILLED")
+        self.assertEqual(payload["actions"][0]["reconciliation_source"], "chejan_events")
+        self.assertEqual(execution_service.calls, [{"reason": "operator_cancel", "code": None, "side": None}])
+
+    def test_external_gateway_cancel_api_preserves_terminal_cancelled_reconciliation_counts(self):
+        client = _ExternalGatewayClient()
+        execution_service = _CancelledTerminalReplayCancelExecutionService()
+        service = object.__new__(WebShellService)
+        service.state_store = _StateStore({"mode": "real"})
+        service.client = client
+        service.order_store = _PendingOrderStore()
+        service.execution_service = execution_service
+
+        payload = WebShellService.cancel_live_working_orders(service, confirm_live=True, reason="operator_cancel")
+
+        self.assertEqual(payload["cancel_submitted_count"], 0)
+        self.assertEqual(payload["cancel_terminal_count"], 1)
+        self.assertEqual(payload["cancel_rejected_count"], 0)
+        self.assertEqual(payload["actions"][0]["action"], "CANCEL_TERMINAL")
+        self.assertEqual(payload["actions"][0]["status"], "CANCELLED")
+        self.assertEqual(payload["actions"][0]["reconciliation_source"], "chejan_events")
+        self.assertEqual(execution_service.calls, [{"reason": "operator_cancel", "code": None, "side": None}])
+
+    def test_external_gateway_cancel_api_preserves_duplicate_cancel_blocking_counts(self):
+        client = _ExternalGatewayClient()
+        execution_service = _AlreadyRequestedCancelExecutionService()
+        service = object.__new__(WebShellService)
+        service.state_store = _StateStore({"mode": "real"})
+        service.client = client
+        service.order_store = _PendingOrderStore()
+        service.execution_service = execution_service
+
+        payload = WebShellService.cancel_live_working_orders(service, confirm_live=True, reason="operator_cancel")
+
+        self.assertEqual(payload["cancel_submitted_count"], 0)
+        self.assertEqual(payload["cancel_terminal_count"], 0)
+        self.assertEqual(payload["cancel_rejected_count"], 0)
+        self.assertEqual(payload["cancel_already_requested_count"], 1)
+        self.assertEqual(payload["actions"][0]["action"], "CANCEL_ALREADY_REQUESTED")
+        self.assertEqual(execution_service.calls, [{"reason": "operator_cancel", "code": None, "side": None}])
 
     def test_external_gateway_disconnected_status_does_not_borrow_cached_account_readiness(self):
         client = _DisconnectedExternalGatewayClient()

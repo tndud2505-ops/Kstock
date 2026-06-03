@@ -26,26 +26,38 @@ if ($liveOrdersRequested -and ([string]::IsNullOrWhiteSpace($maxOrderQtyText) -o
 New-Item -ItemType Directory -Force -Path (Join-Path $ProjectRoot "tmp") | Out-Null
 $lockName = "kiwoom_session_gateway_{0}_{1}.lock" -f (($HostAddress -replace "[^A-Za-z0-9_.-]", "_")), $Port
 $lockPath = Join-Path $ProjectRoot ("tmp\{0}" -f $lockName)
-$gatewayStartLock = $null
-$lockDeadline = (Get-Date).AddSeconds(20)
-while ($null -eq $gatewayStartLock -and (Get-Date) -lt $lockDeadline) {
-    try {
-        $gatewayStartLock = [System.IO.File]::Open($lockPath, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
-    } catch {
-        Start-Sleep -Milliseconds 250
+$script:gatewayStartLock = $null
+
+function Close-GatewayStartLock {
+    if ($null -ne $script:gatewayStartLock) {
+        try { $script:gatewayStartLock.Close() } catch {}
+        try { $script:gatewayStartLock.Dispose() } catch {}
+        $script:gatewayStartLock = $null
     }
 }
-if ($null -eq $gatewayStartLock) {
-    Write-Error ("kiwoom_session_gateway start is already in progress. url={0}" -f $gatewayUrl)
-    exit 6
+
+function Acquire-GatewayStartLock {
+    $lockDeadline = (Get-Date).AddSeconds(20)
+    while ($null -eq $script:gatewayStartLock -and (Get-Date) -lt $lockDeadline) {
+        try {
+            $script:gatewayStartLock = [System.IO.File]::Open($lockPath, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+        } catch {
+            Start-Sleep -Milliseconds 250
+        }
+    }
+    if ($null -eq $script:gatewayStartLock) {
+        Write-Error ("kiwoom_session_gateway start is already in progress. url={0}" -f $gatewayUrl)
+        exit 6
+    }
 }
 
-$statusJson = & $ensureScript -GatewayUrl $gatewayUrl -TimeoutSec 1 -Json 2>$null
-$statusCode = $LASTEXITCODE
-if ($statusCode -eq 0) {
+function Use-ExistingGatewayIfReady {
+    param(
+        [string]$StatusJson
+    )
     if ($liveOrdersRequested) {
         try {
-            $statusPayload = $statusJson | ConvertFrom-Json
+            $statusPayload = $StatusJson | ConvertFrom-Json
             $orderSubmitEnabled = [bool]$statusPayload.capabilities.order_submit
         } catch {
             $orderSubmitEnabled = $false
@@ -59,13 +71,44 @@ if ($statusCode -eq 0) {
     exit 0
 }
 
+function Test-GatewayHealth {
+    param(
+        [int]$TimeoutSec = 2
+    )
+    $script:LastGatewayStatusJson = & $ensureScript -GatewayUrl $gatewayUrl -TimeoutSec $TimeoutSec -Json 2>$null
+    $script:LastGatewayStatusCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+    return ($script:LastGatewayStatusCode -eq 0)
+}
+
+function Retry-GatewayHealthCheck {
+    param(
+        [int]$Attempts = 4,
+        [int]$TimeoutSec = 3
+    )
+    for ($attempt = 1; $attempt -le $Attempts; $attempt++) {
+        Start-Sleep -Seconds 1
+        if (Test-GatewayHealth -TimeoutSec $TimeoutSec) {
+            Write-Host ("gateway listener recovered before duplicate refusal. attempt={0} url={1}" -f $attempt, $gatewayUrl)
+            Use-ExistingGatewayIfReady -StatusJson $script:LastGatewayStatusJson
+        }
+    }
+    return $false
+}
+
+if (Test-GatewayHealth -TimeoutSec 2) {
+    Use-ExistingGatewayIfReady -StatusJson $script:LastGatewayStatusJson
+}
+
+Acquire-GatewayStartLock
+
 $existingListeners = @(
     Get-NetTCPConnection -LocalAddress $HostAddress -LocalPort $Port -State Listen -ErrorAction SilentlyContinue |
         Where-Object { $_.OwningProcess -gt 0 }
 )
 if ($existingListeners.Count -gt 0) {
     $listenerPids = ($existingListeners | Select-Object -ExpandProperty OwningProcess -Unique) -join ","
-    Write-Error ("kiwoom_session_gateway port is occupied but health check failed. Refusing to start a duplicate Gateway. listener_pids={0} url={1}" -f $listenerPids, $gatewayUrl)
+    Retry-GatewayHealthCheck | Out-Null
+    Write-Error ("kiwoom_session_gateway port is occupied but health check failed after retries. Refusing to start a duplicate Gateway. listener_pids={0} url={1}" -f $listenerPids, $gatewayUrl)
     exit 5
 }
 
@@ -93,6 +136,7 @@ if ($liveOrdersRequested) {
     $arguments += @("--max-order-value", $maxOrderValueText)
 }
 
+Close-GatewayStartLock
 $process = Start-Process -FilePath $python -ArgumentList $arguments -WorkingDirectory $ProjectRoot -WindowStyle Hidden -PassThru
 Start-Sleep -Seconds $StartupWaitSec
 

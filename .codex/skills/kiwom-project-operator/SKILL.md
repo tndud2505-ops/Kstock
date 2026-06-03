@@ -1,6 +1,6 @@
 ---
 name: kiwom-project-operator
-description: Use for the KIWOM trading project when handling feature changes, code reviews, strategy changes, trading-risk discussions, documentation governance, project onboarding, AI memory, critical thinking, research-source selection, or multi-agent orchestration. Trigger when the workspace is C:\DeVelop\KIWOM or the user mentions KIWOM, Kiwoom, autotrade, scan/recommendation strategy, post-market review agents, project maps, document cleanup, or local/global Codex skills for this project.
+description: Use for the KIWOM trading project when handling feature changes, code reviews, strategy changes, trading-risk discussions, UI review, operator usability review, documentation governance, project onboarding, AI memory, critical thinking, research-source selection, or multi-agent orchestration. Trigger when the workspace is C:\DeVelop\Stock_Trading or the user mentions KIWOM, Kiwoom, autotrade, scan/recommendation strategy, UI, screen, dashboard, page, button, copy, scenario review, long-term page, recommendation page, 화면, 버튼, 문구, 불편한점, 사용하기편한지, 정보가 떨어져, 볼 필요없는 문구, 에이전트 구성해서 검토, or local/global Codex skills for this project.
 ---
 
 # KIWOM Project Operator
@@ -37,6 +37,48 @@ read:
 
 - `docs/strategy_memory/STRATEGY_CATALOG.md`
 - `docs/process/OPERATING_SYSTEM.md`
+
+## UI Review Routing
+
+When the user asks for screen review, operator usability review, scenario-based
+UI inspection, or typo-heavy Korean requests such as:
+
+- `ui 보면서`
+- `불편한점`
+- `사용자가 사용하기 편한지`
+- `이 버튼이 필요한지`
+- `정보가 너무 떨어져있지 않은지`
+- `볼 필요없는 문구`
+- `각 기능 시나리오`
+- `에이전트 구성해서 검토`
+
+treat the request as `ui` first, then load the supporting UI workflow instead
+of handling it as a generic code review.
+
+Default routing for these requests:
+
+1. Load `ui-workflow-orchestrator`.
+2. Use rendered-page inspection with Browser or an equivalent real browser
+   path, not code reading alone.
+3. Add `superpowers-aggressive-operator` when the user asks for multiple
+   agents, multiple scenarios, or broad review coverage.
+4. Review with at least:
+   - `ui-operator-reviewer`
+   - `contract-data-reviewer`
+5. Also add:
+   - `recommendation-quality-reviewer` for scan/recommendation/autotrade pages
+   - `strategy-edge-critic` when wording may overstate trading meaning
+   - `docs-memory-curator` when operator copy, onboarding, or deck language may
+     become stale
+
+UI review output should explicitly check:
+
+- whether a real operator can tell what to do next
+- whether stale/fresh state is obvious
+- whether buttons are necessary or redundant
+- whether related information is too far apart
+- whether helper copy is unnecessary, internal, or noisy
+- whether the same screen still works across the main user scenarios
 
 ## Critical Thinking
 

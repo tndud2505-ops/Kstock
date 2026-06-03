@@ -1,6 +1,6 @@
 # Kiwoom Session Gateway Plan
 
-Last updated: 2026-05-23
+Last updated: 2026-05-27
 
 ## Current Status
 
@@ -21,6 +21,41 @@ Last updated: 2026-05-23
   action before it can call Kiwoom login. A no-confirm runtime request was
   verified to return `CONNECT_CONFIRMATION_REQUIRED` with
   `login_requested=false`.
+- Gateway `account_window` now requires an explicit
+  `confirm_account_window=true` action before it can open the Kiwoom account
+  password window, so direct Gateway HTTP calls cannot pop the broker-side UI
+  accidentally.
+- Gateway `chejan_events` now respects the same disconnected read-only
+  boundary as other Phase 2 reads: when the session is disconnected it returns
+  `gateway_disconnected` without touching the client-side drain call, so a
+  stale/disconnected Gateway status cannot accidentally poke the broker event
+  path.
+- Gateway cached `account_snapshot` reads now respect that same disconnected
+  read-only boundary: after a snapshot has been cached, a later disconnect
+  returns the last snapshot with `connected=false`,
+  `error="gateway_disconnected"`, and no new broker read, so Trading Center
+  blockers are not hidden behind stale cached readiness.
+- External Gateway disconnected live quotes are now pinned at the higher
+  WebShell/API contract boundary too: when the external session is down, the
+  passthrough quote payload remains non-live (`feed_status="DISCONNECTED"`,
+  per-symbol `source="none"`, `price=null`,
+  `error="live_quote_required"`) instead of looking tradable after service
+  rebuilds.
+- External Gateway order-history reads are now exposed at a dedicated
+  read-only higher-layer boundary too: `WebShellService.get_gateway_order_history()`
+  and `GET /api/gateway/order-history` request only
+  `include_order_history=true` while keeping holdings/open-orders excluded, so
+  passive account snapshot polling still hides optional order-history payloads.
+- Public Gateway Chejan/event drain is now exposed at the higher-layer
+  boundary too: `WebShellService.get_gateway_chejan_events()` and
+  `POST /api/gateway/chejan-events` forward only `limit` and preserve
+  `stale + sync_errors` wrapper semantics. The route stays `POST` because the
+  drain is consumptive and should not look cache-safe or idempotent.
+- Public `refresh_candidate_scan()` failure-state coverage now pins the same
+  split-session read boundary above the scan executor: when external
+  `daily_bars` failures leave no valid daily dataset, the wrapper/state
+  contract stays `last_start_scan_refresh_status="failed"` with the surfaced
+  error instead of looking fresh or healthy at the API/UI layer.
 - Multi-review hardening on 2026-05-22 KST tightened the split contract:
   account snapshot display reads use the Gateway cache only, explicit
   `account_snapshot_refresh` performs broker reads, Gateway preview no longer
@@ -38,6 +73,10 @@ Last updated: 2026-05-23
   checking the API, and `scripts/ensure_api_server.ps1` starts/reuses the
   Gateway then launches API with `KIWOM_SESSION_GATEWAY_URL` inherited by the
   child process.
+- WebShell/API service rebuild now also prefers the explicit
+  `KIWOM_SESSION_GATEWAY_URL` over any stale cached in-process proxy, so a
+  rebuilt Trading Center service cannot silently reclaim Kiwoom session
+  ownership inside the API process when external Gateway mode is intended.
 - `session_guard.ps1` now treats cached live positions, working orders,
   active real engine, and unverifiable state as restart blockers unless an
   operator explicitly uses the local force path. API-only restarts are allowed
@@ -63,6 +102,37 @@ Last updated: 2026-05-23
   key reuse with a different order returns `IDEMPOTENCY_KEY_CONFLICT`, and a
   synchronous Kiwoom `ret_code != 0` rejection remains `submitted=false` and is
   not treated as pending exposure by API/BrokerClient.
+- Cancel reconciliation now has a journal-level boundary:
+  `OrderIntentJournal.reconcile_cancel_intent()` keeps an accepted cancel
+  intent active while broker open-order evidence still shows the original order
+  working, and only clears it after matching order-history or Chejan terminal
+  evidence such as `FILLED` or `CANCELLED`.
+- Gateway cancel-path duplicate checks now consume cached
+  `account_snapshot_refresh` open-order and order-history evidence before
+  blocking a second cancel request. If that cached broker-backed evidence
+  proves the original order is already terminal, the Gateway replays the
+  reconciled terminal status instead of submitting a second broker cancel.
+- Operator cancel workflow now preserves that broker-backed terminal replay
+  boundary end-to-end: `ExecutionService.cancel_working_live_orders()` returns
+  `CANCEL_TERMINAL` with the reconciled terminal status, and
+  `/api/autotrade/cancel-live-orders` reports those outcomes separately from
+  fresh cancel submits or hard rejects.
+- High-layer reconciliation contracts now pin those live-order race outcomes at
+  the public API boundary too: `/api/gateway/orders` preserves
+  `RECONCILIATION_REQUIRED` timeout-after-submit payloads, and the external
+  `/api/autotrade/cancel-live-orders` path preserves `CANCEL_TERMINAL` counts
+  and payload fields instead of collapsing them into a generic duplicate-cancel
+  failure.
+- The external cancel summary now also preserves duplicate-cancel blocking:
+  `CANCEL_ALREADY_REQUESTED` increments
+  `cancel_already_requested_count` at `/api/autotrade/cancel-live-orders`, and
+  the direct `WebShellService.cancel_live_working_orders()` sibling contract is
+  pinned too, so the high-layer payload no longer reports a duplicate-cancel
+  block as an empty success with zero meaningful counts.
+- The same public external cancel contract is now pinned for hard broker
+  cancel rejection too: a pure `CANCEL_REJECTED` batch preserves
+  `cancel_rejected_count` and its action payload instead of collapsing into the
+  duplicate-cancel or terminal-replay buckets.
 - Trading Center real/paper engine start is single-flight guarded so repeated
   start clicks or concurrent API calls cannot run the initial scan/start path
   twice.
@@ -185,6 +255,14 @@ Keep gateway facts separate from strategy facts.
   - Cached cash, orderable cash, holdings, open orders, snapshot time, stale
     flag, and sync errors. Display reads should not secretly trigger broker
     refresh.
+- `GET /api/gateway/order-history`
+  - Read-only order-history view for one `order_date` using the same external
+    Gateway snapshot boundary, but requesting only order-history payloads so
+    passive status/account polling does not widen into heavier optional reads.
+- `POST /api/gateway/chejan-events`
+  - Read-only Gateway event-drain view for one consumptive `limit` request.
+    Response preserves `events`, `events_count`, `stale`, and `sync_errors`
+    without silently treating disconnected or error states as an empty success.
 - `POST /api/gateway/account-snapshot/refresh`
   - Explicit broker refresh, returning the same snapshot shape plus refresh
     result.
@@ -354,8 +432,24 @@ Recently added and verified:
 - positive hard caps required before live-submit capability is advertised or
   accepted
 - same account/code/side active Gateway intent blocks duplicate live submit
+- same account/code/original-order active Gateway cancel intent blocks
+  duplicate live cancel
+- accepted cancel intents stay active until broker open-order evidence clears
+  and matching order-history/Chejan terminal evidence reconciles them
+- cached Gateway cancel duplicate checks replay terminal `FILLED`/`CANCELLED`
+  reconciliation instead of submitting a second broker cancel
+- cached Gateway cancel duplicate checks now prefer matching terminal Chejan
+  evidence over stale cached open-order rows, so a drain-confirmed fill/cancel
+  can replay the terminal result without a second broker cancel even before the
+  next account-snapshot refresh catches up
+- WebShell/API order-preview contracts preserve broker-synced sellable-quantity
+  blockers from the external Gateway, so split-process preview does not hide a
+  sell rejection above the pure Gateway/process test layer
 - same idempotency-key replay keeps submitted evidence for accepted and
   reconciliation-required entries
+- persisted `PREPARED` journal intents survive a Gateway restart and submit
+  exactly once when the same idempotency key is replayed after the pre-submit
+  crash window
 - prepared idempotency-key reuse with a different order is rejected as
   `IDEMPOTENCY_KEY_CONFLICT`
 - queued mutating Gateway request timeout cancels unstarted broker submit
@@ -377,8 +471,48 @@ Recently added and verified:
   requests before broker submission
 - Chejan/event drain failures surface as sync errors instead of silently
   returning an empty event list
+- cached `account_snapshot` reads flip to disconnected/stale without new
+  broker reads after a Gateway session drop
+- disconnected live-quote requests stay non-live, report
+  `feed_status="DISCONNECTED"`, and avoid client price reads when the Gateway
+  session is down
+- disconnected `daily_bars` requests fail with `gateway_disconnected` and
+  avoid `get_daily()` reads when the Gateway session is down
 - in-process scan wrapper verifies the external session once per scan so first
   scan does not send one status request per symbol before each daily request
+- split-process scan refresh now aborts before RS/recommendation work when
+  external `daily_bars` collection yields zero symbols with valid daily data,
+  so disconnected Gateway read failures cannot produce an empty-but-fresh
+  candidate snapshot
+- `refresh_candidate_scan()` preserves that failed scan-refresh contract in its
+  public wrapper/state payload when the existing-session scan raises during an
+  external `daily_bars` failure window
+- `/api/gateway/orders` preserves external Gateway
+  `RECONCILIATION_REQUIRED` timeout-after-submit payloads at the public API
+  boundary so pending exposure cannot look like a hard failure
+- external `/api/autotrade/cancel-live-orders` preserves
+  `CANCEL_TERMINAL` replay counts and action/status payloads instead of
+  flattening reconciled terminal outcomes into a generic cancel failure
+- terminal `CANCEL_TERMINAL` replay now also preserves
+  `reconciliation_source` such as `chejan_events` from the Gateway journal
+  through the execution/public cancel workflow, so operator-facing payloads can
+  distinguish drain-confirmed terminal replay from other reconciliation paths
+- the same Chejan-sourced terminal replay path is now pinned symmetrically for
+  terminal cancel outcomes too, including `CANCELED` -> `CANCELLED`
+  normalization at the Gateway process boundary plus execution/public cancel
+  workflow preservation of `status="CANCELLED"` and
+  `reconciliation_source="chejan_events"`
+- external `/api/autotrade/cancel-live-orders` preserves
+  `CANCEL_ALREADY_REQUESTED` duplicate-cancel blocking via
+  `cancel_already_requested_count`, so the public payload cannot collapse that
+  outcome into the same state as terminal replay or an empty-success summary
+- direct `WebShellService.cancel_live_working_orders()` preserves the same
+  duplicate-cancel-only `cancel_already_requested_count` contract above the
+  execution-service boundary
+- external `/api/autotrade/cancel-live-orders` also preserves pure
+  `CANCEL_REJECTED` hard reject counts and action payloads, so operator-facing
+  state keeps hard cancel failure distinct from duplicate-cancel replay and
+  terminal reconciliation
 
 ## Safe Scheduling
 

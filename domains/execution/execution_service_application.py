@@ -21,12 +21,15 @@ _ACTIVE_ENGINE_STATES = {
     "RUNNING",
     "PAUSED",
 }
+_TERMINAL_CANCEL_STATUSES = {"FILLED", "CANCELLED", "CANCELED", "EXPIRED"}
+_ACTIVE_GATEWAY_INTENT_BLOCK_TEXT = "active gateway order intent already exists"
+_SELL_INTENT_RETRY_SUPPRESSION_SEC = 120.0
 
 
 @dataclass
 class EngineConfig:
     max_buys_per_symbol_per_day: int = 1
-    max_new_buys_per_cycle: int = 2
+    max_new_buys_per_cycle: int = 4
     monitor_interval_sec: int = 20
     preclose_entry_start_hour: int = 14
     preclose_entry_start_minute: int = 40
@@ -119,15 +122,39 @@ class ExecutionService:
         return count
 
     def _consecutive_stop_loss_count(self) -> int:
+        today = datetime.now(_KST).date().isoformat()
         count = 0
+        seen_stop_events: set[str] = set()
         for row in reversed(self.order_store.list_recent(1000)):
+            if not str(row.get("ts", "")).startswith(today):
+                continue
             if str(row.get("action", "")).upper() != "SELL":
                 continue
             if str(row.get("reason", "")).lower() == "stop_loss":
+                event_key = self._sell_event_key(row)
+                if event_key in seen_stop_events:
+                    continue
+                seen_stop_events.add(event_key)
                 count += 1
                 continue
             break
         return count
+
+    def _sell_event_key(self, row: dict[str, Any]) -> str:
+        order_no = str(row.get("order_no") or "").strip()
+        if order_no:
+            return f"order_no:{order_no}"
+        order_id = str(row.get("order_id") or "").strip()
+        if order_id:
+            return f"order_id:{order_id}"
+        return "|".join(
+            [
+                str(row.get("code") or "").strip().upper(),
+                str(row.get("qty") or row.get("order_qty") or "").strip(),
+                str(row.get("price") or row.get("fill_price") or row.get("submitted_price") or "").strip(),
+                str(row.get("reason") or "").strip().lower(),
+            ]
+        )
 
     def _portfolio_unrealized_pnl(self, positions: list[dict[str, Any]]) -> float:
         total = 0.0
@@ -147,9 +174,9 @@ class ExecutionService:
         if normalized == "pullback":
             return 1.0
         if normalized == "breakout":
-            return 0.85
+            return 0.9
         if normalized == "rebound":
-            return 0.6
+            return 0.45
         return 0.0
 
     def _volume_heat_penalty(self, vol_ratio: float | None) -> float:
@@ -173,6 +200,68 @@ class ExecutionService:
 
     def _has_pending_order(self, *, code: str, action: str) -> bool:
         return self.order_store.has_working_order(code=code, action=action)
+
+    def _parse_order_timestamp(self, value: Any) -> datetime | None:
+        text = str(value or "").strip()
+        if not text:
+            return None
+        try:
+            parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=_KST)
+        return parsed.astimezone(_KST)
+
+    def _active_gateway_intent_block(self, order: OrderResult) -> dict[str, Any] | None:
+        if str(order.status or "").upper() != "LIVE_SUBMIT_BLOCKED":
+            return None
+        metadata = order.metadata if isinstance(order.metadata, dict) else {}
+        blockers = [
+            str(blocker).strip()
+            for blocker in list(metadata.get("blockers") or [])
+            if str(blocker).strip()
+        ]
+        joined = " ".join([str(order.reason or "").strip(), *blockers]).lower()
+        if _ACTIVE_GATEWAY_INTENT_BLOCK_TEXT not in joined:
+            return None
+        return {
+            "active_idempotency_key": str(metadata.get("active_idempotency_key") or "").strip() or None,
+            "active_status": str(metadata.get("active_status") or "").strip().upper() or None,
+            "request_id": str(metadata.get("request_id") or metadata.get("request_name") or "").strip() or None,
+            "retry_after_sec": int(_SELL_INTENT_RETRY_SUPPRESSION_SEC),
+        }
+
+    def _recent_sell_intent_block(self, *, code: str) -> dict[str, Any] | None:
+        cutoff = datetime.now(_KST) - timedelta(seconds=_SELL_INTENT_RETRY_SUPPRESSION_SEC)
+        target_code = str(code or "").upper()
+        for row in reversed(self.order_store.list_recent(400)):
+            if str(row.get("code") or "").upper() != target_code:
+                continue
+            if str(row.get("action") or "").upper() != "SELL":
+                continue
+            if str(row.get("status") or "").upper() != "LIVE_SUBMIT_BLOCKED":
+                continue
+            metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+            blockers = [
+                str(blocker).strip().lower()
+                for blocker in list(metadata.get("blockers") or [])
+                if str(blocker).strip()
+            ]
+            if not any(_ACTIVE_GATEWAY_INTENT_BLOCK_TEXT in blocker for blocker in blockers):
+                continue
+            blocked_at = self._parse_order_timestamp(row.get("ts"))
+            if blocked_at is None or blocked_at < cutoff:
+                return None
+            return {
+                "blocked_at": blocked_at.isoformat(timespec="seconds"),
+                "exit_reason": str(row.get("reason") or "").strip() or None,
+                "active_idempotency_key": str(metadata.get("active_idempotency_key") or "").strip() or None,
+                "active_status": str(metadata.get("active_status") or "").strip().upper() or None,
+                "request_id": str(metadata.get("request_id") or metadata.get("request_name") or "").strip() or None,
+                "retry_after_sec": int(_SELL_INTENT_RETRY_SUPPRESSION_SEC),
+            }
+        return None
 
     def _record_order(
         self,
@@ -393,6 +482,24 @@ class ExecutionService:
                 continue
             cancel = self.broker.cancel_order(code=row_code, qty=qty, side=action, order_no=order_no)
             if not cancel.ok:
+                cancel_status = str(cancel.status or "").strip().upper()
+                if cancel_status in _TERMINAL_CANCEL_STATUSES:
+                    reconciliation_source = None
+                    if isinstance(cancel.metadata, dict):
+                        reconciliation_source = cancel.metadata.get("reconciliation_source")
+                    actions.append(
+                        {
+                            "code": row_code,
+                            "action": "CANCEL_TERMINAL",
+                            "reason": cancel.reason or "cancel_terminal_reconciled",
+                            "status": cancel_status,
+                            "order_no": order_no,
+                            "cancel_order_id": cancel.order_id,
+                            "reconciliation_source": reconciliation_source,
+                            "ok": True,
+                        }
+                    )
+                    continue
                 actions.append(
                     {
                         "code": row_code,
@@ -573,9 +680,29 @@ class ExecutionService:
                 "order_plan": order_plan,
             }
         if not order.ok:
+            self._record_order(
+                action="BUY",
+                code=candidate.code,
+                name=candidate.name,
+                qty=qty,
+                price=float(order.submitted_price or current_price),
+                reason="rule_engine_buy",
+                realized_pnl=0.0,
+                order=order,
+                strategy_context=strategy_context,
+            )
             return {
                 "ok": False,
                 "reason": order.reason or "Buy order failed.",
+                "code": candidate.code,
+                "name": candidate.name,
+                "group_key": candidate.group_key,
+                "qty": qty,
+                "price": float(order.submitted_price or current_price),
+                "status": order.status,
+                "fill_pending": False,
+                "cash_delta": 0.0,
+                "preclose_entry": is_preclose_entry,
                 "preflight": preflight,
                 "order_plan": order_plan,
             }
@@ -709,6 +836,18 @@ class ExecutionService:
                 )
                 continue
 
+            if target_2 is not None and cur >= float(target_2):
+                self._handle_sell_action(
+                    actions=actions,
+                    pos=updated_pos,
+                    code=code,
+                    qty=qty,
+                    current_price=cur,
+                    reason="target_2",
+                    label="SELL_ALL",
+                )
+                continue
+
             if (not partial_taken) and target_1 is not None and cur >= float(target_1):
                 qty_part = max(1, qty // 2)
                 self._handle_sell_action(
@@ -719,18 +858,6 @@ class ExecutionService:
                     current_price=cur,
                     reason="target_1",
                     label="SELL_PART",
-                )
-                continue
-
-            if target_2 is not None and cur >= float(target_2):
-                self._handle_sell_action(
-                    actions=actions,
-                    pos=updated_pos,
-                    code=code,
-                    qty=qty,
-                    current_price=cur,
-                    reason="target_2",
-                    label="SELL_ALL",
                 )
 
         return actions
@@ -747,6 +874,29 @@ class ExecutionService:
         label: str,
     ) -> None:
         avg_price = float(pos.get("avg_price") or 0.0)
+        recent_intent_block = self._recent_sell_intent_block(code=code)
+        if recent_intent_block is not None:
+            actions.append(
+                {
+                    "code": code,
+                    "name": str(pos.get("name") or ""),
+                    "action": "SELL_SKIPPED",
+                    "reason": "active_gateway_intent_pending",
+                    "trigger_reason": reason,
+                    "price": current_price,
+                    "message": "Recent sell attempt is still blocked by an active gateway order intent. Reconcile or wait before retrying.",
+                    "ok": False,
+                    "retry_suppressed": True,
+                    "retry_after_sec": int(recent_intent_block.get("retry_after_sec") or 0),
+                    "blocked_at": recent_intent_block.get("blocked_at"),
+                    "active_gateway_intent": {
+                        "active_idempotency_key": recent_intent_block.get("active_idempotency_key"),
+                        "active_status": recent_intent_block.get("active_status"),
+                        "request_id": recent_intent_block.get("request_id"),
+                    },
+                }
+            )
+            return
         sell_context = {
             "position_avg_price": avg_price,
             "cost_basis_price": avg_price,
@@ -781,6 +931,39 @@ class ExecutionService:
             )
             return
         if not order.ok:
+            intent_block = self._active_gateway_intent_block(order)
+            self._record_order(
+                action="SELL",
+                code=code,
+                name=str(pos.get("name") or ""),
+                qty=qty,
+                price=float(order.submitted_price or current_price),
+                reason=reason,
+                realized_pnl=0.0,
+                order=order,
+                strategy_context=sell_context,
+            )
+            if intent_block is not None:
+                actions.append(
+                    {
+                        "code": code,
+                        "name": str(pos.get("name") or ""),
+                        "action": "SELL_BLOCKED_ACTIVE_INTENT",
+                        "reason": reason,
+                        "price": current_price,
+                        "message": "Gateway still has an active order intent for this symbol and side. Reconcile it before sending another sell.",
+                        "status": order.status,
+                        "ok": False,
+                        "fill_pending": False,
+                        "retry_after_sec": int(intent_block.get("retry_after_sec") or 0),
+                        "active_gateway_intent": {
+                            "active_idempotency_key": intent_block.get("active_idempotency_key"),
+                            "active_status": intent_block.get("active_status"),
+                            "request_id": intent_block.get("request_id"),
+                        },
+                    }
+                )
+                return
             actions.append(
                 {
                     "code": code,

@@ -1,6 +1,6 @@
 # KIWOM Operating System
 
-Last updated: 2026-05-19
+Last updated: 2026-06-02
 
 This is the main operating structure for KIWOM agents. Its purpose is to make
 future work faster, more critical, and less dependent on the user remembering
@@ -211,6 +211,65 @@ Use memory files with different purposes:
 Do not put raw logs into durable memory. Summarize evidence, decision, risk, and
 next check.
 
+Before creating a new durable document, first ask whether the information can
+fit into an existing core destination:
+
+- `docs/PROJECT_MAP.md` for navigation and ownership.
+- `docs/process/OPERATING_SYSTEM.md` for operating rules.
+- `docs/strategy_memory/STRATEGY_CATALOG.md` for current strategy behavior.
+- `docs/daily_history/YYYY-MM-DD.md` for daily change rationale.
+- `docs/decision_history/YYYY-MM.md` for durable project decisions.
+- `docs/strategy_reviews/` for market or trading evidence.
+
+Create a separate document only when the content would make a core file harder
+to use or when it is a bounded artifact that needs its own review trail.
+
+Keep `docs/daily_history/INDEX.md` current. It should summarize recent weeks,
+link all active daily files, and prevent agents from opening every daily note
+just to understand the current state.
+
+## Thin Harness Rule
+
+Use `.harness/` as a lightweight development support layer, not as a second
+project knowledge base.
+
+- Keep durable memory in `docs/daily_history/`, `docs/decision_history/`,
+  `docs/strategy_memory/`, and `docs/strategy_reviews/`.
+- Use `.harness/validators/`, `.harness/results/`, and `.harness/reviews/`
+  for repeatable checks and concise validation or review artifacts.
+- Use `.harness/skill-candidates/` and
+  `.harness/routing/routing-candidates/` for unpromoted workflow ideas.
+- Keep `.harness/events/` optional; use it only for incidents or other
+  high-risk work that benefits from append-only chronology.
+- Do not save a thin-harness artifact after every task. First classify the
+  work as `auto_create`, `ask_user`, or `skip`. Use
+  `scripts\recommend_harness_capture.ps1` to make that recommendation from
+  change size, risk, rollback sensitivity, verification value, and repeated
+  pattern signals.
+- Default to `skip` for routine docs-only edits, small UI wording changes,
+  ordinary passing test runs, and one-off implementation notes. Save harness
+  artifacts mainly for broad changes, high-risk trading/session work, rollback
+  sensitive changes, repeatable verification evidence, or repeated workflow
+  patterns.
+- When a meaningful review is already complete and the evidence should become
+  reusable project memory, use
+  `scripts\capture_post_review_artifacts.ps1` to save the thin-harness review,
+  save the validation result when useful, and push any real next-session risk
+  into `docs\strategy_memory\agent_state.json`.
+- `scripts\capture_post_review_artifacts.ps1` must not be treated as a
+  write-everything button. Use `-SaveReview`, `-SaveResult`, and
+  `-UpdateDailyHistory` only when that layer is actually warranted.
+- When the same structural feedback repeats, the harness should not stop at
+  review storage. Record a promotion key and target layer so repeated evidence
+  can accumulate in `.harness\memory\promotion-ledger.json` and auto-create a
+  candidate draft once the repetition threshold is met. Use `2` by default for
+  `global-skill` or `agents-rule` targets, and `3` by default for
+  `project-local-skill` or `strategy-memory` targets unless the case needs an
+  explicit override.
+- If a skill or routing candidate clearly meets its promotion threshold,
+  automatically raise a promotion suggestion in the current review or final
+  response, but still require explicit approval before promotion.
+
 ## Document Cleanup Rule
 
 The project preference is to keep structure sharp, not to preserve every doc.
@@ -233,6 +292,12 @@ Do not casually delete:
 
 When deleting a referenced doc, update references in entry docs, automations,
 and the global local skill.
+
+Treat Superpowers plans/specs as implementation planning history, not as a
+growing source of truth. After a plan or spec is completed, absorb any durable
+lessons into the core docs above. If the plan is no longer needed for active
+execution, move it under `docs/archive/superpowers/` or delete it after useful
+content is preserved.
 
 ## Verification Rule
 

@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from "react";
 import { useQueries } from "@tanstack/react-query";
+import { useLocation } from "react-router-dom";
 import { fetchAccountAuthStatus } from "../../api/accountApi";
 import { fetchAutoTradeSummary } from "../../api/autotradeApi";
 import { fetchDashboard, fetchHealth } from "../../api/kiwoomApi";
@@ -143,6 +144,8 @@ function buildBadges({
 
 export function TopStatusBar() {
   const { lastSyncAt, mode, latestNotice, setShellStatus, setLatestNotice } = useAppStatusStore();
+  const location = useLocation();
+  const isAutotradeRoute = location.pathname.startsWith("/autotrade");
 
   const [health, dashboard, autotrade, account] = useQueries({
     queries: [
@@ -163,15 +166,17 @@ export function TopStatusBar() {
       {
         queryKey: ["autotrade", "summary", 30],
         queryFn: () => fetchAutoTradeSummary(30),
-        refetchInterval: 90_000,
+        refetchInterval: isAutotradeRoute ? false : 90_000,
         refetchOnWindowFocus: false,
+        refetchOnMount: !isAutotradeRoute,
         staleTime: 60_000,
       },
       {
         queryKey: ["account", "auth-status"],
         queryFn: fetchAccountAuthStatus,
-        refetchInterval: 90_000,
+        refetchInterval: isAutotradeRoute ? false : 90_000,
         refetchOnWindowFocus: false,
+        refetchOnMount: !isAutotradeRoute,
         staleTime: 60_000,
       },
     ],

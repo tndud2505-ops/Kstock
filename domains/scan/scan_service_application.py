@@ -166,18 +166,35 @@ class ScanService:
     def _warnings_text(self, warnings: list[str]) -> str:
         return ", ".join(warnings[:3]) if warnings else ""
 
-    def _build_row(self, item: ScanItemResult, rs_data: RSComputedData | None) -> MainRowData:
+    def _build_row(
+        self,
+        item: ScanItemResult,
+        rs_data: RSComputedData | None,
+        *,
+        current_price: float | None = None,
+    ) -> MainRowData:
         rs_item = ((rs_data.by_code if rs_data is not None else {}) or {}).get(item.code)
-        feature = dict(item.feature_dict or {})
         daily_df = getattr(item.collected, "daily_df", None) if hasattr(item, "collected") else None
+        ma_status = item.ma_status
+        pattern_name = item.pattern_name
+        pattern_score = item.pattern_score
+        warnings_text = item.warnings_text
+        feature = dict(item.feature_dict or {})
+        if current_price is not None and hasattr(item, "collected"):
+            intraday_analysis = analyze_collected(item.collected, current_price=current_price)
+            feature = dict(intraday_analysis.feature_dict or {})
+            ma_status = intraday_analysis.ma_status
+            pattern_name = intraday_analysis.pattern_name
+            pattern_score = intraday_analysis.pattern_score
+            warnings_text = self._warnings_text(intraday_analysis.warnings)
 
-        bull = compute_bullish_score(feature, item.ma_status, item.pattern_score)
-        bear = compute_bearish_score(feature, item.ma_status)
+        bull = compute_bullish_score(feature, ma_status, pattern_score)
+        bear = compute_bearish_score(feature, ma_status)
         bd = compute_breakdown_score(feature, daily_df)
         state = decide_signal_state(bull, bear, bd)
         reasons = build_signal_reasons(
             signal_state=state,
-            pattern_name=item.pattern_name,
+            pattern_name=pattern_name,
             bullish_score=bull,
             bearish_score=bear,
             breakdown_score=bd,
@@ -205,16 +222,16 @@ class ScanService:
             name=item.name,
             group_key=item.display_group,
             signal_state=state,
-            ma_status=item.ma_status,
-            pattern_name=item.pattern_name,
-            pattern_score=item.pattern_score,
+            ma_status=ma_status,
+            pattern_name=pattern_name,
+            pattern_score=pattern_score,
             bullish_score=bull,
             bearish_score=bear,
             breakdown_score=bd,
             signal_reasons=reasons,
             risk_reasons=risk_reasons,
             action_hint=action_hint,
-            warnings=item.warnings_text,
+            warnings=warnings_text,
             rs_score=rs_score,
             similarity=safe_float(getattr(rs_item, "similarity", None)),
             rs_gap=safe_float(getattr(rs_item, "rs_gap", None)),
@@ -277,14 +294,20 @@ class ScanService:
                 if row.signal_state == "BULLISH_CANDIDATE":
                     row.action_hint = "Tighter entry / partial-profit warning"
 
-    def build_main_rows(self, scan_items_by_code: dict[str, ScanItemResult], rs_data: RSComputedData | None = None) -> tuple[dict[str, MainRowData], list[MainRowData], list[MainRowData]]:
+    def build_main_rows(
+        self,
+        scan_items_by_code: dict[str, ScanItemResult],
+        rs_data: RSComputedData | None = None,
+        *,
+        current_price_by_code: dict[str, float] | None = None,
+    ) -> tuple[dict[str, MainRowData], list[MainRowData], list[MainRowData]]:
         scan_results: dict[str, MainRowData] = {}
         bullish_rows: list[MainRowData] = []
         bearish_rows: list[MainRowData] = []
         for code, item in scan_items_by_code.items():
             if not item.ok:
                 continue
-            row = self._build_row(item, rs_data)
+            row = self._build_row(item, rs_data, current_price=(current_price_by_code or {}).get(code))
             scan_results[code] = row
             if row.signal_state == "BULLISH_CANDIDATE":
                 bullish_rows.append(row)
@@ -295,11 +318,17 @@ class ScanService:
         bearish_rows.sort(key=lambda r: r.bearish_score, reverse=True)
         return scan_results, bullish_rows, bearish_rows
 
-    def build_all_main_rows(self, scan_items_by_code: dict[str, ScanItemResult], rs_data: RSComputedData | None = None) -> list[MainRowData]:
+    def build_all_main_rows(
+        self,
+        scan_items_by_code: dict[str, ScanItemResult],
+        rs_data: RSComputedData | None = None,
+        *,
+        current_price_by_code: dict[str, float] | None = None,
+    ) -> list[MainRowData]:
         # The "all rows" view should cover the full scanned universe that produced
         # usable market data, not only the subset that passed the scan filter.
         rows = [
-            self._build_row(item, rs_data)
+            self._build_row(item, rs_data, current_price=(current_price_by_code or {}).get(item.code))
             for item in scan_items_by_code.values()
             if getattr(item.collected, "ok", False)
         ]
@@ -307,23 +336,10 @@ class ScanService:
         rows.sort(key=lambda r: (r.bullish_score, r.pattern_score), reverse=True)
         return rows
 
-    def _step(self) -> None:
-        if not self._running:
-            return
-        if self._idx >= len(self._metas):
-            self._finish()
-            return
-
-        meta = self._metas[self._idx]
-        self._idx += 1
-        collected = self.collector.collect_daily(meta.code, end_yyyymmdd=datetime.now().strftime("%Y%m%d"), meta=meta)
-        self.collected_cache_all[collected.code] = collected
-        if collected.ok:
-            self.daily_cache_all[collected.code] = collected.daily_df
-
+    def build_scan_item_result(self, collected: Any) -> ScanItemResult:
         analysis = analyze_collected(collected)
         decision = decide_scan_pass(analysis)
-        result = ScanItemResult(
+        return ScanItemResult(
             code=analysis.code,
             name=analysis.name,
             meta=analysis.meta,
@@ -339,6 +355,22 @@ class ScanService:
             feature_dict=dict(analysis.feature_dict),
             pattern_score=analysis.pattern_score,
         )
+
+    def _step(self) -> None:
+        if not self._running:
+            return
+        if self._idx >= len(self._metas):
+            self._finish()
+            return
+
+        meta = self._metas[self._idx]
+        self._idx += 1
+        collected = self.collector.collect_daily(meta.code, end_yyyymmdd=datetime.now().strftime("%Y%m%d"), meta=meta)
+        self.collected_cache_all[collected.code] = collected
+        if collected.ok:
+            self.daily_cache_all[collected.code] = collected.daily_df
+
+        result = self.build_scan_item_result(collected)
 
         if result.ok:
             self._pass_count += 1

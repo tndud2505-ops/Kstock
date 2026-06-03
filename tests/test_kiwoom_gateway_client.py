@@ -107,6 +107,89 @@ class KiwoomGatewayClientTests(unittest.TestCase):
 
         self.assertEqual(transport.requests[1]["action"], "account_snapshot")
 
+    def test_gateway_client_account_snapshot_helpers_send_explicit_include_flags(self) -> None:
+        transport = FakeTransport(
+            [
+                {"ok": True, "snapshot": {"account_no": "0000009999", "deposit": 1000}},
+                {"ok": True, "holdings": [{"code": "005930", "qty": 1}]},
+                {"ok": True, "open_orders": [{"code": "005930", "order_no": "1"}]},
+                {"ok": True, "order_history": [{"code": "005930", "order_no": "1"}]},
+            ]
+        )
+        client = KiwoomGatewayClient(base_url="http://127.0.0.1:9999", transport=transport)
+
+        client.get_account_overview(account_no="0000009999")
+        client.get_account_holdings(account_no="0000009999")
+        client.get_open_orders(account_no="0000009999")
+        client.get_recent_order_history(account_no="0000009999")
+
+        overview_request, holdings_request, open_orders_request, history_request = transport.requests
+        self.assertFalse(overview_request["include_holdings"])
+        self.assertFalse(overview_request["include_open_orders"])
+        self.assertFalse(overview_request["include_order_history"])
+        self.assertTrue(holdings_request["include_holdings"])
+        self.assertFalse(holdings_request["include_open_orders"])
+        self.assertFalse(holdings_request["include_order_history"])
+        self.assertFalse(open_orders_request["include_holdings"])
+        self.assertTrue(open_orders_request["include_open_orders"])
+        self.assertFalse(open_orders_request["include_order_history"])
+        self.assertFalse(history_request["include_holdings"])
+        self.assertFalse(history_request["include_open_orders"])
+        self.assertTrue(history_request["include_order_history"])
+
+    def test_gateway_client_recent_order_history_preserves_mismatched_cached_order_date_context(self) -> None:
+        transport = FakeTransport(
+            {
+                "ok": False,
+                "error": "gateway_snapshot_unavailable",
+                "reason": "Cached gateway snapshot order history belongs to a different order_date; refresh the requested order date first.",
+                "requested_order_date": "20260528",
+                "cached_order_history_date": "20260527",
+            }
+        )
+        client = KiwoomGatewayClient(base_url="http://127.0.0.1:9999", transport=transport)
+
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "20260528.*20260527|20260527.*20260528",
+        ):
+            client.get_recent_order_history(account_no="0000009999", order_date="20260528")
+
+        self.assertEqual(transport.requests[0]["action"], "account_snapshot")
+        self.assertEqual(transport.requests[0]["order_date"], "20260528")
+        self.assertTrue(transport.requests[0]["include_order_history"])
+
+    def test_gateway_client_account_snapshot_preserves_mismatched_account_context(self) -> None:
+        transport = FakeTransport(
+            {
+                "ok": False,
+                "error": "gateway_snapshot_unavailable",
+                "reason": "Cached gateway snapshot belongs to a different account; refresh the requested account first.",
+                "requested_account_no": "0000002222",
+                "cached_account_no": "0000001111",
+            }
+        )
+        client = KiwoomGatewayClient(base_url="http://127.0.0.1:9999", transport=transport)
+
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "0000002222.*0000001111|0000001111.*0000002222",
+        ):
+            client.get_account_overview(account_no="0000002222")
+
+        self.assertEqual(transport.requests[0]["action"], "account_snapshot")
+        self.assertEqual(transport.requests[0]["account_no"], "0000002222")
+        self.assertFalse(transport.requests[0]["include_holdings"])
+        self.assertFalse(transport.requests[0]["include_open_orders"])
+        self.assertFalse(transport.requests[0]["include_order_history"])
+
+    def test_gateway_client_requires_snapshot_field_before_returning_empty_overview(self) -> None:
+        transport = FakeTransport({"ok": True, "resolved_account_no": "0000009999"})
+        client = KiwoomGatewayClient(base_url="http://127.0.0.1:9999", transport=transport)
+
+        with self.assertRaisesRegex(RuntimeError, "snapshot unavailable"):
+            client.get_account_overview(account_no="0000009999")
+
     def test_gateway_client_does_not_collapse_unavailable_holdings_to_empty_list(self) -> None:
         transport = FakeTransport({"ok": False, "error": "gateway_disconnected"})
         client = KiwoomGatewayClient(base_url="http://127.0.0.1:9999", transport=transport)
@@ -154,6 +237,36 @@ class KiwoomGatewayClientTests(unittest.TestCase):
         self.assertEqual(transport.requests[-1]["gateway_session_id"], "gateway-session-1")
         self.assertTrue(transport.requests[-1]["idempotency_key"])
 
+    def test_gateway_client_get_current_price_surfaces_gateway_request_errors(self) -> None:
+        transport = FakeTransport({"ok": False, "error": "gateway_request_queue_full"})
+        client = KiwoomGatewayClient(base_url="http://127.0.0.1:9999", transport=transport)
+
+        with self.assertRaisesRegex(RuntimeError, "gateway_request_queue_full"):
+            client.get_current_price("005930")
+
+        self.assertEqual(transport.requests[0]["action"], "quotes")
+        self.assertEqual(transport.requests[0]["codes"], ["005930"])
+
+    def test_gateway_client_get_current_prices_uses_single_batch_quote_request(self) -> None:
+        transport = FakeTransport(
+            {
+                "ok": True,
+                "quotes": [
+                    {"code": "005930", "price": 71000, "source": "live"},
+                    {"code": "000660", "price": 121000, "source": "live"},
+                ],
+            }
+        )
+        client = KiwoomGatewayClient(base_url="http://127.0.0.1:9999", transport=transport)
+
+        payload = client.get_current_prices(["A005930", "000660"])
+
+        self.assertEqual(payload["005930"], 71000.0)
+        self.assertEqual(payload["000660"], 121000.0)
+        self.assertEqual(len(transport.requests), 1)
+        self.assertEqual(transport.requests[0]["action"], "quotes")
+        self.assertEqual(transport.requests[0]["codes"], ["005930", "000660"])
+
     def test_gateway_client_get_daily_delegates_to_gateway_daily_bars(self) -> None:
         transport = FakeTransport(
             {
@@ -179,6 +292,22 @@ class KiwoomGatewayClientTests(unittest.TestCase):
         client = KiwoomGatewayClient(base_url="http://127.0.0.1:9999", transport=transport)
 
         with self.assertRaisesRegex(RuntimeError, "gateway_request_queue_full"):
+            client.drain_chejan_events(limit=200)
+
+    def test_gateway_client_drain_chejan_events_returns_events_and_forwards_limit(self) -> None:
+        transport = FakeTransport({"ok": True, "events": [{"event_type": "order", "order_no": "12345"}]})
+        client = KiwoomGatewayClient(base_url="http://127.0.0.1:9999", transport=transport)
+
+        events = client.drain_chejan_events(limit=37)
+
+        self.assertEqual(events, [{"event_type": "order", "order_no": "12345"}])
+        self.assertEqual(transport.requests[0], {"action": "chejan_events", "limit": 37})
+
+    def test_gateway_client_requires_events_field_before_returning_empty_chejan_list(self) -> None:
+        transport = FakeTransport({"ok": True})
+        client = KiwoomGatewayClient(base_url="http://127.0.0.1:9999", transport=transport)
+
+        with self.assertRaisesRegex(RuntimeError, "events unavailable"):
             client.drain_chejan_events(limit=200)
 
     def test_gateway_client_live_submit_maps_gateway_acceptance(self) -> None:
@@ -222,6 +351,70 @@ class KiwoomGatewayClientTests(unittest.TestCase):
         self.assertEqual(result["status"], "RECONCILIATION_REQUIRED")
         self.assertIn("timed out", result["reason"])
         self.assertEqual(transport.requests[-1]["action"], "order_submit")
+
+    def test_gateway_client_live_cancel_uses_cancel_action_and_session_guard(self) -> None:
+        transport = FakeTransport(
+            [
+                {"ok": True, "connected": True, "session_id": "gateway-session-1"},
+                {
+                    "ok": True,
+                    "accepted": True,
+                    "submitted": True,
+                    "status": "ACCEPTED",
+                    "request_id": "cancel-request-1",
+                    "broker_response": {"ret_code": 0, "request_name": "cancel_buy-005930"},
+                },
+            ]
+        )
+        client = KiwoomGatewayClient(base_url="http://127.0.0.1:9999", transport=transport)
+
+        result = client.submit_stock_order(
+            account_no="1",
+            code="005930",
+            side="cancel_buy",
+            qty=3,
+            order_no="12345",
+        )
+
+        self.assertTrue(result["accepted"])
+        self.assertTrue(result["submitted"])
+        self.assertEqual(result["ret_code"], 0)
+        self.assertEqual(transport.requests[-1]["action"], "order_cancel")
+        self.assertEqual(transport.requests[-1]["remaining_qty"], 3)
+        self.assertEqual(transport.requests[-1]["order_no"], "12345")
+        self.assertTrue(transport.requests[-1]["confirm_live"])
+        self.assertEqual(transport.requests[-1]["gateway_session_id"], "gateway-session-1")
+        self.assertTrue(transport.requests[-1]["idempotency_key"])
+
+    def test_gateway_client_preserves_terminal_cancel_replay_without_marking_submitted(self) -> None:
+        transport = FakeTransport(
+            [
+                {"ok": True, "connected": True, "session_id": "gateway-session-1"},
+                {
+                    "ok": False,
+                    "accepted": False,
+                    "submitted": False,
+                    "status": "FILLED",
+                    "request_id": "cancel-request-2",
+                    "reason": "original order already filled before cancel completed",
+                },
+            ]
+        )
+        client = KiwoomGatewayClient(base_url="http://127.0.0.1:9999", transport=transport)
+
+        result = client.submit_stock_order(
+            account_no="1",
+            code="005930",
+            side="cancel_sell",
+            qty=3,
+            order_no="12345",
+        )
+
+        self.assertFalse(result["accepted"])
+        self.assertFalse(result["submitted"])
+        self.assertEqual(result["status"], "FILLED")
+        self.assertEqual(result["request_name"], "cancel-request-2")
+        self.assertEqual(transport.requests[-1]["action"], "order_cancel")
 
 
 if __name__ == "__main__":

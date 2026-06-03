@@ -125,13 +125,13 @@ def analyze_collected(
     feature_dict: dict[str, object] = {}
     pattern_score = 0.0
     warnings = list(collected.warnings)
-    ma_status = compute_ma_status(df)
+    ma_status = compute_ma_status(df, current_price=current_price)
     ok = bool(collected.ok)
     error = collected.error
 
     if ok and df is not None and len(df) >= 20 and "close" in df.columns:
         try:
-            bundle = compute_feature_bundle(df)
+            bundle = compute_feature_bundle(df, current_price=current_price)
             feature_dict.update(bundle)
             feature_dict["ma_status"] = ma_status
 

@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "strategy_scope": "longterm_research_only",
+  "paper_only": true,
+  "order_enabled": false,
+  "autotrade_eligible": false,
+  "universe_limits": {
+    "active_universe_count": 1142,
+    "realistic_ceiling_count": 2535,
+    "pending_expansion_count": 1395,
+    "batch_size": 200
+  },
+  "weekly_cadence": {
+    "monday": "export_next_batch_and_freeze_scope",
+    "tuesday": "prepare_daily_cache_for_taxonomy_ready_rows",
+    "wednesday": "search_weekly_issue_and_theme_evidence",
+    "thursday": "map_theme_to_industry_value_chain_and_codes",
+    "friday": "promote_only_ready_rows_and_publish_summary"
+  },
+  "source_classes": [
+    {
+      "source_class": "official_policy",
+      "priority": 1,
+      "default_action": "watch_only_until_mapping_ready",
+      "score_candidate_eligible": true
+    },
+    {
+      "source_class": "official_contract",
+      "priority": 1,
+      "default_action": "review_for_direct_beneficiary_mapping",
+      "score_candidate_eligible": true
+    },
+    {
+      "source_class": "issuer_event",
+      "priority": 2,
+      "default_action": "review_for_issuer_linkage",
+      "score_candidate_eligible": true
+    },
+    {
+      "source_class": "sector_news",
+      "priority": 3,
+      "default_action": "watch_only",
+      "score_candidate_eligible": false
+    },
+    {
+      "source_class": "rumor_watch",
+      "priority": 4,
+      "default_action": "watch_only",
+      "score_candidate_eligible": false
+    }
+  ],
+  "theme_classes": [
+    {
+      "theme_class": "structural_theme",
+      "examples": ["ai_power_grid", "space_rocket", "satellite_network"],
+      "default_visibility": "watch_only"
+    },
+    {
+      "theme_class": "official_policy_theme",
+      "examples": ["value_up_policy"],
+      "default_visibility": "watch_only"
+    },
+    {
+      "theme_class": "contract_order_theme",
+      "examples": ["defense_export"],
+      "default_visibility": "score_candidate_if_direct_mapping_ready"
+    },
+    {
+      "theme_class": "supply_chain_theme",
+      "examples": ["satellite_network"],
+      "default_visibility": "watch_only_until_repeat_evidence"
+    },
+    {
+      "theme_class": "cycle_turn_theme",
+      "examples": ["industry_recovery", "margin_normalization"],
+      "default_visibility": "industry_first_review"
+    },
+    {
+      "theme_class": "rumor_theme",
+      "examples": ["headline_only_theme"],
+      "default_visibility": "watch_only"
+    }
+  ],
+  "mapping_tiers": [
+    {
+      "mapping_tier": "direct_beneficiary",
+      "score_input_review_eligible": true
+    },
+    {
+      "mapping_tier": "value_chain_beneficiary",
+      "score_input_review_eligible": false
+    },
+    {
+      "mapping_tier": "reference_only",
+      "score_input_review_eligible": false
+    }
+  ],
+  "promotion_gate": {
+    "requires_common_equity_like": true,
+    "requires_taxonomy_ready": true,
+    "requires_12m_daily_cache_ready": true,
+    "requires_score_blocked_false": true,
+    "requires_theme_mapping_if_theme_linked": true
+  },
+  "queue_buckets": [
+    "ready_for_daily_cache",
+    "ready_for_score_input_review",
+    "theme_watch_only",
+    "taxonomy_review_required",
+    "data_cache_blocked",
+    "excluded_from_expansion"
+  ],
+  "keyword_families": {
+    "defense_export": ["방산", "수출", "수주", "탄약", "유도무기", "체계"],
+    "space_rocket": ["로켓", "발사체", "우주항공", "위성", "지상국"],
+    "ai_power_grid": ["AI 전력", "변압기", "전선", "냉각", "데이터센터 전력"],
+    "value_up_policy": ["밸류업", "자사주", "배당", "지배구조", "주주환원"],
+    "capex_expansion": ["증설", "CAPEX", "신공장", "라인 증설", "양산"],
+    "cycle_turn": ["회복", "스프레드", "가동률", "업황", "재고 정상화"]
+  }
+}

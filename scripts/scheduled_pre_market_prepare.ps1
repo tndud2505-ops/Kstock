@@ -4,7 +4,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$projectRoot = "C:\DeVelop\KIWOM"
+$projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
 $rootUrl = "http://127.0.0.1:8000"
 $logPath = Join-Path $projectRoot ("tmp\scheduled_pre_market_prepare_{0}.log" -f (Get-Date -Format "yyyy-MM-dd"))
 New-Item -ItemType Directory -Force -Path (Split-Path $logPath) | Out-Null

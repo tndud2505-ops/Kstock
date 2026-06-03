@@ -1,6 +1,6 @@
 # KIWOM AI Context
 
-Last updated: 2026-05-22
+Last updated: 2026-06-02
 
 ## What This Project Is
 
@@ -61,6 +61,20 @@ Use the global local skill `kiwom-project-operator` when available.
 Use `docs/process/OPERATING_SYSTEM.md` as the main structure for review board
 roles, memory rules, document cleanup, critical thinking, and verification
 boundaries.
+
+Thin harness support now lives under `.harness/` for validators, saved
+validation results, concise reviews, and unpromoted skill or routing
+candidates. It is a development support layer, not the durable knowledge source.
+Routine post-review capture is intentionally conservative: `scripts/capture_post_review_artifacts.ps1`
+does not write daily history unless `-UpdateDailyHistory` is supplied, and
+review/result artifacts are reserved for auto-create recommendations or
+explicit `-SaveReview` / `-SaveResult` use.
+
+Completed Superpowers planning artifacts have been moved out of the main docs
+path to `docs/archive/superpowers/`. Do not treat archived plans/specs as
+current system behavior; their durable lessons should be in `docs/PROJECT_MAP.md`,
+`docs/process/OPERATING_SYSTEM.md`, `docs/strategy_memory/STRATEGY_CATALOG.md`,
+daily history, decision history, or strategy review evidence.
 
 ## Where Memory Lives
 
