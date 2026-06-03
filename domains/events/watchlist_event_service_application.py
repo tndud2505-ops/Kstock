@@ -210,7 +210,6 @@ class GoogleNewsRssProvider:
 
     @staticmethod
     def _default_open_dart_fetcher(*, api_key: str, bgn_de: str, end_de: str, page_count: int, timeout_sec: int) -> list[dict[str, Any]]:
-        query = quote_plus("")
         url = (
             "https://opendart.fss.or.kr/api/list.json"
             f"?crtfc_key={api_key}&bgn_de={bgn_de}&end_de={end_de}&corp_cls=Y&page_count={page_count}"

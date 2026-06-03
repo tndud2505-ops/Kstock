@@ -568,138 +568,151 @@ class LongTermApiContractTest(unittest.TestCase):
         store.save.assert_called_once()
 
     def test_issue_queue_response_exposes_mapping_audit_scoreboard(self) -> None:
-        payload = api_server._longterm_issue_queue_response(
-            {
-                "schema_version": 1,
-                "mapping_apply_impact_history": [
-                    {
-                        "suggestion_type": "industry_override_update",
-                        "target_key": "power",
-                        "applied_at": "2026-05-30T09:30:00+09:00",
-                        "impact_label": "taxonomy_block_reduced",
-                        "before": {
-                            "ready_now_count": 0,
-                            "blocked_taxonomy_count": 2,
-                            "blocked_daily_cache_count": 0,
-                            "blocked_code_overlap_count": 0,
-                            "blocked_codes_without_queue_coverage": 2,
-                            "queue_items_touching_blocked_codes": 0,
+        with mock.patch.object(
+            api_server,
+            "_phase1500_progress_snapshot",
+            return_value={
+                "ready_now_count": 0,
+                "blocked_taxonomy_count": 0,
+                "blocked_daily_cache_count": 30,
+                "remaining_gap_after_ready_now": 500,
+                "recommended_batch_key": "daily_cache_prep",
+                "recommended_batch_count": 0,
+                "recommended_batch_reason": "stabilize the contract fixture baseline before expansion",
+            },
+        ):
+            payload = api_server._longterm_issue_queue_response(
+                {
+                    "schema_version": 1,
+                    "mapping_apply_impact_history": [
+                        {
+                            "suggestion_type": "industry_override_update",
+                            "target_key": "power",
+                            "applied_at": "2026-05-30T09:30:00+09:00",
+                            "impact_label": "taxonomy_block_reduced",
+                            "before": {
+                                "ready_now_count": 0,
+                                "blocked_taxonomy_count": 2,
+                                "blocked_daily_cache_count": 0,
+                                "blocked_code_overlap_count": 0,
+                                "blocked_codes_without_queue_coverage": 2,
+                                "queue_items_touching_blocked_codes": 0,
+                                "audited_match_rate": 0.5,
+                                "reviewed_coverage_rate": 0.667,
+                            },
+                            "after": {
+                                "ready_now_count": 1,
+                                "blocked_taxonomy_count": 1,
+                                "blocked_daily_cache_count": 0,
+                                "blocked_code_overlap_count": 1,
+                                "blocked_codes_without_queue_coverage": 1,
+                                "queue_items_touching_blocked_codes": 1,
+                                "audited_match_rate": 0.55,
+                                "reviewed_coverage_rate": 0.667,
+                            },
+                            "delta": {
+                                "ready_now_count": 1,
+                                "blocked_taxonomy_count": -1,
+                                "blocked_daily_cache_count": 0,
+                                "blocked_code_overlap_count": 1,
+                                "blocked_codes_without_queue_coverage": -1,
+                                "queue_items_touching_blocked_codes": 1,
+                                "audited_match_rate": 0.05,
+                                "reviewed_coverage_rate": 0.0,
+                            },
+                        }
+                    ],
+                    "mapping_audit_history": [
+                        {
+                            "captured_at": "2026-05-27T09:00:00+09:00",
+                            "trigger": "operator_state",
+                            "total_count": 3,
+                            "reviewed_count": 2,
+                            "unreviewed_count": 1,
+                            "confirmed_count": 1,
+                            "rejected_count": 1,
+                            "needs_taxonomy_update_count": 0,
                             "audited_match_rate": 0.5,
                             "reviewed_coverage_rate": 0.667,
+                            "issuer_clear_visible_count": 2,
+                            "issuer_clear_exact_code_count": 0,
+                            "issuer_clear_alias_match_count": 1,
+                            "issuer_clear_still_review_count": 1,
+                            "generic_official_count": 0,
+                            "issuer_clear_bridge_rate": 0.5,
+                            "target_met": False,
+                            "phase1500_ready_now_count": 10,
+                            "phase1500_blocked_taxonomy_count": 20,
+                            "phase1500_blocked_daily_cache_count": 30,
+                            "phase1500_remaining_gap_after_ready_now": 490,
+                            "playbook_combo_key": "industry_override_update::no_batch",
+                            "playbook_status": "suggestion_first",
+                            "playbook_expected_ready_now_delta_per_week": 1.0,
+                            "playbook_expected_blocked_taxonomy_delta_per_week": -1.0,
+                            "playbook_expected_audited_match_rate_delta_avg": 0.05,
+                            "playbook_combo_pipeline_key": "industry_override_update::no_batch -> rule_based::heuristic",
+                            "playbook_pipeline_key": "rule_based::heuristic",
+                            "playbook_expected_pipeline_audited_match_rate": 0.45,
+                            "playbook_expected_pipeline_reviewed_coverage_rate": 1.0,
+                            "playbook_expected_pipeline_rejection_rate": 0.0,
+                            "playbook_expected_pipeline_taxonomy_update_rate": 0.6,
+                        }
+                    ],
+                    "items": [
+                        {
+                            "issue_id": "issue-1",
+                            "title": "Alias matched item",
+                            "source_name": "KIND",
+                            "source_url": "https://kind.krx.co.kr/common/disclsviewer.do?acptno=1",
+                            "collector_mode": "rule_based",
+                            "review_status": "operator_review",
+                            "mapping_audit_status": "confirmed_match",
+                            "classification": {
+                                "classifier_mode": "heuristic",
+                                "affected_codes": ["015760"],
+                                "entity_match_method": "name_alias",
+                                "matched_company_aliases": ["한전"],
+                                "confidence": 0.83,
+                            },
                         },
-                        "after": {
-                            "ready_now_count": 1,
-                            "blocked_taxonomy_count": 1,
-                            "blocked_daily_cache_count": 0,
-                            "blocked_code_overlap_count": 1,
-                            "blocked_codes_without_queue_coverage": 1,
-                            "queue_items_touching_blocked_codes": 1,
-                            "audited_match_rate": 0.55,
-                            "reviewed_coverage_rate": 0.667,
+                        {
+                            "issue_id": "issue-2",
+                            "title": "Weak bridge item",
+                            "source_name": "OpenDART",
+                            "source_url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=2",
+                            "collector_mode": "rule_based",
+                            "review_status": "operator_review",
+                            "mapping_audit_status": "rejected_match",
+                            "review_required": True,
+                            "classification": {
+                                "classifier_mode": "openai_compatible",
+                                "news_topic_id": "power_grid_expansion",
+                                "news_topic_name": "Power Grid Expansion",
+                                "matched_aliases": ["전력망"],
+                                "bridge_path": ["topic:power_grid_expansion", "industry:Power"],
+                                "affected_industries": ["Power"],
+                                "confidence": 0.58,
+                            },
                         },
-                        "delta": {
-                            "ready_now_count": 1,
-                            "blocked_taxonomy_count": -1,
-                            "blocked_daily_cache_count": 0,
-                            "blocked_code_overlap_count": 1,
-                            "blocked_codes_without_queue_coverage": -1,
-                            "queue_items_touching_blocked_codes": 1,
-                            "audited_match_rate": 0.05,
-                            "reviewed_coverage_rate": 0.0,
+                        {
+                            "issue_id": "issue-3",
+                            "title": "Taxonomy update item",
+                            "source_name": "OpenDART",
+                            "source_url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=3",
+                            "collector_mode": "rule_based",
+                            "review_status": "operator_review",
+                            "mapping_audit_status": "needs_taxonomy_update",
+                            "review_required": True,
+                            "classification": {
+                                "classifier_mode": "heuristic",
+                                "affected_sub_industries": ["변압기"],
+                                "confidence": 0.72,
+                            },
                         },
-                    }
-                ],
-                "mapping_audit_history": [
-                    {
-                        "captured_at": "2026-05-27T09:00:00+09:00",
-                        "trigger": "operator_state",
-                        "total_count": 3,
-                        "reviewed_count": 2,
-                        "unreviewed_count": 1,
-                        "confirmed_count": 1,
-                        "rejected_count": 1,
-                        "needs_taxonomy_update_count": 0,
-                        "audited_match_rate": 0.5,
-                        "reviewed_coverage_rate": 0.667,
-                        "issuer_clear_visible_count": 2,
-                        "issuer_clear_exact_code_count": 0,
-                        "issuer_clear_alias_match_count": 1,
-                        "issuer_clear_still_review_count": 1,
-                        "generic_official_count": 0,
-                        "issuer_clear_bridge_rate": 0.5,
-                        "target_met": False,
-                        "phase1500_ready_now_count": 10,
-                        "phase1500_blocked_taxonomy_count": 20,
-                        "phase1500_blocked_daily_cache_count": 30,
-                        "phase1500_remaining_gap_after_ready_now": 490,
-                        "playbook_combo_key": "industry_override_update::no_batch",
-                        "playbook_status": "suggestion_first",
-                        "playbook_expected_ready_now_delta_per_week": 1.0,
-                        "playbook_expected_blocked_taxonomy_delta_per_week": -1.0,
-                        "playbook_expected_audited_match_rate_delta_avg": 0.05,
-                        "playbook_combo_pipeline_key": "industry_override_update::no_batch -> rule_based::heuristic",
-                        "playbook_pipeline_key": "rule_based::heuristic",
-                        "playbook_expected_pipeline_audited_match_rate": 0.45,
-                        "playbook_expected_pipeline_reviewed_coverage_rate": 1.0,
-                        "playbook_expected_pipeline_rejection_rate": 0.0,
-                        "playbook_expected_pipeline_taxonomy_update_rate": 0.6,
-                    }
-                ],
-                "items": [
-                    {
-                        "issue_id": "issue-1",
-                        "title": "Alias matched item",
-                        "source_name": "KIND",
-                        "source_url": "https://kind.krx.co.kr/common/disclsviewer.do?acptno=1",
-                        "collector_mode": "rule_based",
-                        "review_status": "operator_review",
-                        "mapping_audit_status": "confirmed_match",
-                        "classification": {
-                            "classifier_mode": "heuristic",
-                            "affected_codes": ["015760"],
-                            "entity_match_method": "name_alias",
-                            "matched_company_aliases": ["한전"],
-                            "confidence": 0.83,
-                        },
-                    },
-                    {
-                        "issue_id": "issue-2",
-                        "title": "Weak bridge item",
-                        "source_name": "OpenDART",
-                        "source_url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=2",
-                        "collector_mode": "rule_based",
-                        "review_status": "operator_review",
-                        "mapping_audit_status": "rejected_match",
-                        "review_required": True,
-                        "classification": {
-                            "classifier_mode": "openai_compatible",
-                            "news_topic_id": "power_grid_expansion",
-                            "news_topic_name": "Power Grid Expansion",
-                            "matched_aliases": ["전력망"],
-                            "bridge_path": ["topic:power_grid_expansion", "industry:Power"],
-                            "affected_industries": ["Power"],
-                            "confidence": 0.58,
-                        },
-                    },
-                    {
-                        "issue_id": "issue-3",
-                        "title": "Taxonomy update item",
-                        "source_name": "OpenDART",
-                        "source_url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=3",
-                        "collector_mode": "rule_based",
-                        "review_status": "operator_review",
-                        "mapping_audit_status": "needs_taxonomy_update",
-                        "review_required": True,
-                        "classification": {
-                            "classifier_mode": "heuristic",
-                            "affected_sub_industries": ["변압기"],
-                            "confidence": 0.72,
-                        },
-                    },
-                ],
-            },
-            api_server.LongTermIssueClassifier(),
-        )
+                    ],
+                },
+                api_server.LongTermIssueClassifier(),
+            )
 
         audit = payload["mapping_audit"]
         self.assertEqual(audit["reviewed_count"], 3)
@@ -1071,165 +1084,6 @@ class LongTermApiContractTest(unittest.TestCase):
         self.assertEqual(lane_statuses["issuer_filing_official"]["status"], "source_blocked")
         self.assertEqual(lane_statuses["issuer_filing_official"]["source_status"], "missing_api_key")
         return
-        self.assertEqual(pipeline_leaderboard["current_focus"], "raise_match_rate")
-        self.assertEqual(pipeline_leaderboard["tracked_week_count"], 1)
-        self.assertEqual(pipeline_leaderboard["pipeline_count"], 2)
-        self.assertEqual(pipeline_leaderboard["recommended_pipeline_key"], "rule_based::heuristic")
-        self.assertEqual(pipeline_leaderboard["recommended_pipeline_status"], "taxonomy_heavy")
-        self.assertEqual(pipeline_leaderboard["best_match_pipeline_key"], "rule_based::heuristic")
-        self.assertEqual(pipeline_leaderboard["highest_coverage_pipeline_key"], "rule_based::heuristic")
-        self.assertIsNone(pipeline_leaderboard["highest_review_debt_pipeline_key"])
-        self.assertEqual(pipeline_leaderboard["highest_taxonomy_pressure_pipeline_key"], "rule_based::heuristic")
-        pipeline_leaderboard_rows = {row["pipeline_key"]: row for row in pipeline_leaderboard["pipelines"]}
-        self.assertEqual(pipeline_leaderboard_rows["rule_based::heuristic"]["week_count"], 1)
-        self.assertAlmostEqual(pipeline_leaderboard_rows["rule_based::heuristic"]["avg_audited_match_rate"], 0.5, places=3)
-        self.assertAlmostEqual(pipeline_leaderboard_rows["rule_based::heuristic"]["reviewed_coverage_rate"], 1.0, places=3)
-        self.assertAlmostEqual(pipeline_leaderboard_rows["rule_based::heuristic"]["taxonomy_update_rate"], 0.5, places=3)
-        self.assertEqual(pipeline_leaderboard_rows["rule_based::openai_compatible"]["fit_status"], "needs_review")
-        pipeline_combo_leaderboard = payload["operator_weekly_pipeline_combo_leaderboard"]
-        self.assertEqual(pipeline_combo_leaderboard["current_focus"], "raise_match_rate")
-        self.assertEqual(pipeline_combo_leaderboard["tracked_week_count"], 1)
-        self.assertEqual(pipeline_combo_leaderboard["pair_count"], 2)
-        self.assertEqual(
-            pipeline_combo_leaderboard["recommended_combo_pipeline_key"],
-            "industry_override_update::no_batch -> rule_based::heuristic",
-        )
-        self.assertEqual(
-            pipeline_combo_leaderboard["best_match_combo_pipeline_key"],
-            "industry_override_update::no_batch -> rule_based::heuristic",
-        )
-        self.assertEqual(
-            pipeline_combo_leaderboard["highest_taxonomy_pressure_combo_pipeline_key"],
-            "industry_override_update::no_batch -> rule_based::heuristic",
-        )
-        self.assertIsNone(pipeline_combo_leaderboard["highest_review_debt_combo_pipeline_key"])
-        self.assertEqual(
-            pipeline_combo_leaderboard["best_calibrated_combo_pipeline_key"],
-            "industry_override_update::no_batch -> rule_based::heuristic",
-        )
-        self.assertEqual(pipeline_combo_leaderboard["selection_mode"], "focus_priority")
-        self.assertFalse(pipeline_combo_leaderboard["calibration_override_applied"])
-        self.assertEqual(
-            pipeline_combo_leaderboard["focus_candidate_combo_pipeline_key"],
-            "industry_override_update::no_batch -> rule_based::heuristic",
-        )
-        self.assertEqual(
-            pipeline_combo_leaderboard["calibration_candidate_combo_pipeline_key"],
-            "industry_override_update::no_batch -> rule_based::heuristic",
-        )
-        pipeline_combo_rows = {row["combo_pipeline_key"]: row for row in pipeline_combo_leaderboard["pairs"]}
-        self.assertEqual(
-            pipeline_combo_rows["industry_override_update::no_batch -> rule_based::heuristic"]["combo_calibration_status"],
-            "missed",
-        )
-        self.assertEqual(
-            pipeline_combo_rows["industry_override_update::no_batch -> rule_based::heuristic"]["combo_calibration_score"],
-            -2,
-        )
-        self.assertEqual(
-            pipeline_combo_rows["industry_override_update::no_batch -> rule_based::heuristic"]["pair_calibration_status"],
-            "missed",
-        )
-        self.assertEqual(
-            pipeline_combo_rows["industry_override_update::no_batch -> rule_based::heuristic"]["pair_calibration_score"],
-            -2,
-        )
-        self.assertEqual(
-            pipeline_combo_rows["industry_override_update::no_batch -> rule_based::heuristic"]["effective_calibration_status"],
-            "missed",
-        )
-        self.assertEqual(
-            pipeline_combo_rows["industry_override_update::no_batch -> rule_based::heuristic"]["effective_calibration_score"],
-            -2,
-        )
-        self.assertEqual(
-            pipeline_combo_rows["industry_override_update::no_batch -> rule_based::heuristic"]["effective_calibration_source"],
-            "pair",
-        )
-        self.assertAlmostEqual(
-            pipeline_combo_rows["industry_override_update::no_batch -> rule_based::heuristic"]["avg_audited_match_rate"],
-            0.5,
-            places=3,
-        )
-        pipeline_combo_playbook = payload["operator_weekly_pipeline_combo_playbook_summary"]
-        self.assertEqual(pipeline_combo_playbook["current_focus"], "raise_match_rate")
-        self.assertEqual(pipeline_combo_playbook["playbook_status"], "suggestion_first")
-        self.assertEqual(
-            pipeline_combo_playbook["recommended_combo_pipeline_key"],
-            "industry_override_update::no_batch -> rule_based::heuristic",
-        )
-        self.assertEqual(pipeline_combo_playbook["target_combo_key"], "industry_override_update::no_batch")
-        self.assertEqual(pipeline_combo_playbook["target_suggestion_type"], "industry_override_update")
-        self.assertIsNone(pipeline_combo_playbook["target_batch_key"])
-        self.assertEqual(pipeline_combo_playbook["target_pipeline_key"], "rule_based::heuristic")
-        self.assertEqual(pipeline_combo_playbook["target_collector_mode"], "rule_based")
-        self.assertEqual(pipeline_combo_playbook["target_classifier_mode"], "heuristic")
-        self.assertEqual(pipeline_combo_playbook["expected_ready_now_delta_per_week"], 1)
-        self.assertEqual(pipeline_combo_playbook["expected_blocked_taxonomy_delta_per_week"], -1)
-        self.assertAlmostEqual(pipeline_combo_playbook["expected_audited_match_rate_delta_avg"], 0.05, places=3)
-        self.assertAlmostEqual(pipeline_combo_playbook["expected_pipeline_audited_match_rate"], 0.5, places=3)
-        self.assertAlmostEqual(pipeline_combo_playbook["expected_pipeline_reviewed_coverage_rate"], 1.0, places=3)
-        self.assertAlmostEqual(pipeline_combo_playbook["expected_pipeline_rejection_rate"], 0.0, places=3)
-        self.assertAlmostEqual(pipeline_combo_playbook["expected_pipeline_taxonomy_update_rate"], 0.5, places=3)
-        self.assertAlmostEqual(pipeline_combo_playbook["expected_pipeline_unreviewed_load"], 0.0, places=3)
-        self.assertEqual(pipeline_combo_playbook["selection_mode"], "focus_priority")
-        self.assertFalse(pipeline_combo_playbook["calibration_override_applied"])
-        self.assertEqual(
-            pipeline_combo_playbook["focus_candidate_combo_pipeline_key"],
-            "industry_override_update::no_batch -> rule_based::heuristic",
-        )
-        self.assertEqual(
-            pipeline_combo_playbook["calibration_candidate_combo_pipeline_key"],
-            "industry_override_update::no_batch -> rule_based::heuristic",
-        )
-        self.assertEqual(pipeline_combo_playbook["calibration_status"], "missed")
-        self.assertEqual(pipeline_combo_playbook["calibration_score"], -2)
-        self.assertIn("missed", pipeline_combo_playbook["calibration_note"])
-        self.assertEqual(len(pipeline_combo_playbook["playbook_steps"]), 3)
-        pipeline_combo_playbook_calibration = payload["operator_weekly_pipeline_combo_playbook_calibration_summary"]
-        self.assertEqual(pipeline_combo_playbook_calibration["status"], "missed")
-        self.assertEqual(
-            pipeline_combo_playbook_calibration["baseline_combo_pipeline_key"],
-            "industry_override_update::no_batch -> rule_based::heuristic",
-        )
-        self.assertEqual(pipeline_combo_playbook_calibration["baseline_pipeline_key"], "rule_based::heuristic")
-        self.assertTrue(pipeline_combo_playbook_calibration["pair_present_in_comparison"])
-        self.assertAlmostEqual(pipeline_combo_playbook_calibration["expected_pipeline_audited_match_rate"], 0.45, places=3)
-        self.assertAlmostEqual(pipeline_combo_playbook_calibration["actual_pipeline_audited_match_rate"], 0.5, places=3)
-        self.assertAlmostEqual(pipeline_combo_playbook_calibration["expected_pipeline_reviewed_coverage_rate"], 1.0, places=3)
-        self.assertAlmostEqual(pipeline_combo_playbook_calibration["actual_pipeline_reviewed_coverage_rate"], 1.0, places=3)
-        self.assertAlmostEqual(pipeline_combo_playbook_calibration["expected_pipeline_rejection_rate"], 0.0, places=3)
-        self.assertAlmostEqual(pipeline_combo_playbook_calibration["actual_pipeline_rejection_rate"], 0.0, places=3)
-        self.assertAlmostEqual(pipeline_combo_playbook_calibration["expected_pipeline_taxonomy_update_rate"], 0.6, places=3)
-        self.assertAlmostEqual(pipeline_combo_playbook_calibration["actual_pipeline_taxonomy_update_rate"], 0.5, places=3)
-        pipeline_combo_calibration = payload["operator_weekly_pipeline_combo_calibration_rollup"]
-        self.assertEqual(pipeline_combo_calibration["pair_count"], 1)
-        self.assertEqual(
-            pipeline_combo_calibration["best_calibrated_combo_pipeline_key"],
-            "industry_override_update::no_batch -> rule_based::heuristic",
-        )
-        self.assertEqual(
-            pipeline_combo_calibration["worst_calibrated_combo_pipeline_key"],
-            "industry_override_update::no_batch -> rule_based::heuristic",
-        )
-        self.assertEqual(
-            pipeline_combo_calibration["pairs"][0]["combo_pipeline_key"],
-            "industry_override_update::no_batch -> rule_based::heuristic",
-        )
-        self.assertEqual(pipeline_combo_calibration["pairs"][0]["calibration_run_count"], 1)
-        self.assertEqual(pipeline_combo_calibration["pairs"][0]["latest_calibration_status"], "missed")
-        self.assertEqual(pipeline_combo_calibration["pairs"][0]["missed_count"], 1)
-        self.assertEqual(pipeline_combo_calibration["pairs"][0]["pair_missing_count"], 0)
-        suggestions = {row["suggestion_type"]: row for row in payload["mapping_improvement_suggestions"]}
-        self.assertIn("news_topic_alias_update", suggestions)
-        self.assertIn("industry_override_update", suggestions)
-        self.assertEqual(suggestions["news_topic_alias_update"]["affected_issue_count"], 1)
-        self.assertIn("전력망", suggestions["news_topic_alias_update"]["aliases"])
-        self.assertEqual(suggestions["industry_override_update"]["label"], "변압기")
-        self.assertEqual(suggestions["news_topic_alias_update"]["proposal_target_file"], "config/longterm_news_topic_taxonomy.json")
-        self.assertEqual(suggestions["industry_override_update"]["proposal_target_file"], "config/longterm_industry_taxonomy.json")
-        self.assertIn("aliases_ko", suggestions["news_topic_alias_update"]["proposal_payload"])
-        self.assertEqual(suggestions["industry_override_update"]["proposal_payload"]["keyword"], "변압기")
 
     def test_issue_queue_response_exposes_issuer_clear_scoped_counts(self) -> None:
         payload = api_server._longterm_issue_queue_response(

@@ -7103,7 +7103,6 @@ class WebShellService:
             return dict(cached_payload)
 
         state = self.get_autotrade_state()
-        mode = self._normalize_autotrade_mode(state.get("mode", "paper"))
         candidates = self.list_autotrade_candidates(
             limit=max(safe_limit, 30),
             allow_live_prices=False,

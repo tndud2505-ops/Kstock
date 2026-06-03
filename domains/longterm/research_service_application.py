@@ -3660,7 +3660,6 @@ class LongTermResearchService:
         if return_3m is None or return_6m is None or return_12m is None:
             return "data_insufficient"
         monthly_3m = return_3m / 3.0
-        monthly_6m = return_6m / 6.0
         monthly_12m = return_12m / 12.0
         if return_12m >= 70.0 and return_3m >= 10.0:
             return "extended_momentum"
@@ -3989,32 +3988,6 @@ class LongTermResearchService:
             "watch_reason": " / ".join(reasons[:3]),
             "research_note": " / ".join(notes[:3]),
         }
-        code = _normalize_code(row.code)
-        sector = str(sector if sector is not None else row.group_key or "")
-        notes: list[str] = []
-        reasons: list[str] = []
-        for item in evidence:
-            affected_codes = {_normalize_code(value) for value in item.get("affected_codes") or []}
-            affected_sector = str(item.get("affected_sector") or "")
-            code_match = code in affected_codes if affected_codes else False
-            sector_match = affected_sector == sector if affected_sector else False
-            if not code_match and not sector_match:
-                continue
-            claim = str(item.get("claim") or "").strip()
-            if claim:
-                notes.append(claim)
-            if not item["score_eligible"]:
-                reason = str(item.get("watch_reason") or claim or "watch-only evidence").strip()
-                if reason:
-                    reasons.append(reason)
-            elif not item.get("score_input_ready"):
-                block_reason = str(item.get("score_block_reason") or "score_input_not_ready").strip()
-                reasons.append(f"공식 근거 조건 미충족: {block_reason}")
-        return {
-            "watch_reason": " / ".join(reasons[:3]),
-            "research_note": " / ".join(notes[:3]),
-        }
-
     @staticmethod
     def _risk_flags(row: RecommendationRowData, metrics: dict[str, Any], *, classification: dict[str, Any] | None = None) -> list[str]:
         flags: list[str] = []
@@ -4089,27 +4062,6 @@ class LongTermResearchService:
         if longterm_score >= 58.0:
             return "watch_review", "setup is usable but still needs more official evidence or follow-up review."
         return "low_priority", "long-term review priority is currently low."
-        if flag_set & {"daily_cache_missing", "industry_classification_missing", "insufficient_12m_history"}:
-            return "data_check", "일봉 12개월 데이터와 산업 분류를 확인하기 전까지 장기 점수 해석을 보류합니다."
-        risk_review_flags = {
-            "high_atr",
-            "thin_volume",
-            "weak_12m_trend",
-            "high_drawdown_6m",
-            "trend_rollover_3m",
-            "overheated_3m",
-            "overheated_12m",
-            "extended_momentum_chase_risk",
-            "high_volatility_60d",
-        }
-        if flag_set & risk_review_flags:
-            return "risk_review", "낙폭, 과열, 변동성, 유동성 중 하나 이상을 먼저 점검해야 합니다."
-        if longterm_score >= 72.0:
-            return "core_review", "산업·추세·유동성 점수가 좋아 월간 검토 우선순위입니다."
-        if longterm_score >= 58.0:
-            return "watch_review", "조건은 중립 이상이나 추가 근거 확인이 필요합니다."
-        return "low_priority", "장기 검토 우선순위가 낮습니다."
-
     def _serialize_evidence(self, item: ResearchEvidence) -> dict[str, Any]:
         tier = normalize_source_tier(item.source_tier, item.source_url)
         eligible = is_score_eligible(item)

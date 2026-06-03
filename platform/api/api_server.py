@@ -61,7 +61,6 @@ from domains.recommendation.query_service_application import (
     search_recommendations,
 )
 from domains.events.watchlist_event_service_application import (
-    CallableSearchProvider,
     GoogleNewsRssProvider,
     SampleSamsungProvider,
     StockEventRequest,
@@ -84,7 +83,7 @@ from domains.scan.filter_logic_domain import apply_main_filter
 from domains.scan.analysis_logic_domain import classify_pattern, score_pattern
 from shared.config.presets import FILTER_PRESETS, WEIGHT_PRESETS
 from shared.analysis.price_features import compute_feature_bundle, compute_ma_status
-from shared.models import ComparisonRule, FilterCriteria, MainRowData
+from shared.models import FilterCriteria, MainRowData
 from storage.snapshot_store import DEFAULT_SNAPSHOT_PATH, load_snapshot_json
 from domains.watchlist.watchlist_store_infra import WatchlistStore
 from domains.execution.kiwoom_session_port import InProcessKiwoomSessionAdapter
@@ -3579,6 +3578,7 @@ def _issue_review_required(raw: dict[str, Any], mapping_method: str, mapping_con
 def _issue_response_item(raw: dict[str, Any]) -> dict[str, Any]:
     classification = raw.get("classification") if isinstance(raw.get("classification"), dict) else {}
     official_seed = _issue_official_bridge_seed_contract(raw)
+    official_scope_contract = _issue_official_scope_contract(raw)
     affected_codes = _coerce_issue_string_list(classification.get("affected_codes") or raw.get("affected_codes"))
     affected_industries = _coerce_issue_string_list(
         classification.get("affected_industries") or raw.get("affected_industries") or official_seed.get("affected_industries")
@@ -3598,11 +3598,21 @@ def _issue_response_item(raw: dict[str, Any]) -> dict[str, Any]:
     news_topic_name = str(
         classification.get("news_topic_name") or raw.get("news_topic_name") or official_seed.get("news_topic_name") or ""
     ).strip() or None
-    entity_match_method = str(classification.get("entity_match_method") or raw.get("entity_match_method") or "").strip() or None
+    entity_match_method = str(classification.get("entity_match_method") or raw.get("entity_match_method") or "").strip()
+    if not entity_match_method:
+        matched_company_aliases = _coerce_issue_string_list(
+            classification.get("matched_company_aliases") or raw.get("matched_company_aliases")
+        )
+        if mapping_method == "exact_code" and affected_codes:
+            entity_match_method = "explicit_code"
+        elif mapping_method == "alias_match" and matched_company_aliases:
+            entity_match_method = "name_alias"
+        elif str(official_scope_contract.get("bridge_audit_scope") or "").strip() == "generic official directory context":
+            entity_match_method = "source_directory"
+    entity_match_method = entity_match_method or None
     classifier_mode = str(classification.get("classifier_mode") or raw.get("classifier_mode") or "").strip() or None
     classification_rationale = str(classification.get("rationale") or raw.get("classification_rationale") or "").strip() or None
     affected_sector = str(classification.get("affected_sector") or raw.get("affected_sector") or official_seed.get("affected_sector") or "").strip() or None
-    official_scope_contract = _issue_official_scope_contract(raw)
     return {
         **raw,
         "item_id": str(raw.get("issue_id") or "").strip(),
@@ -3748,7 +3758,10 @@ def _issue_official_scope_contract(raw: dict[str, Any]) -> dict[str, str | None]
     is_kind = _is_kind_source(source_name=source_name, source_url=source_url)
     is_dart = _is_opendart_source(source_name=source_name, source_url=source_url)
     is_krx_market = _is_krx_market_source(source_name=source_name, source_url=source_url)
-    is_generic_directory = (is_kind or is_dart) and any(hint in title for hint in _GENERIC_OFFICIAL_DIRECTORY_HINTS)
+    is_generic_directory = (is_kind or is_dart) and (
+        source_url.rstrip("/") in {"https://kind.krx.co.kr", "https://opendart.fss.or.kr/intro/main.do"}
+        or any(hint in title for hint in _GENERIC_OFFICIAL_DIRECTORY_HINTS)
+    )
 
     if is_generic_directory:
         return {
@@ -7168,7 +7181,7 @@ def get_stock(code: str):
         raise _err(404, "NOT_FOUND", "종목을 찾을 수 없습니다.")
     payload = _row_to_dict(row)
     if not payload.get("scanned_at"):
-        meta = load_snapshot_meta()
+        meta = get_snapshot_meta()
         if isinstance(meta, dict):
             payload["scanned_at"] = meta.get("scanned_at")
     return _ok(payload)

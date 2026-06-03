@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Callable, List, Any
+from typing import Callable, Any
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (

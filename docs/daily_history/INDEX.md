@@ -1,6 +1,6 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-06-02
+Last updated: 2026-06-03
 
 Use this index before reading individual daily files.
 
@@ -25,6 +25,10 @@ Use this index before reading individual daily files.
   thin harness as a support layer rather than a second knowledge base, and
   recovered the Trading Center API before re-arming capped live orders and
   re-entering real autotrade.
+- 2026-06-03: Added root quality-gate tool config and dependency metadata,
+  excluded third-party/runtime noise from project-owned audits, and cleaned up
+  the remaining workspace lint/dead-code/dependency findings surfaced by the
+  raw report.
 
 ## Recent Strategy / Policy Changes
 
@@ -72,3 +76,4 @@ Use this index before reading individual daily files.
 - `docs/daily_history/2026-05-31.md`
 - `docs/daily_history/2026-06-01.md`
 - `docs/daily_history/2026-06-02.md`
+- `docs/daily_history/2026-06-03.md`

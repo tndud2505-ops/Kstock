@@ -268,7 +268,7 @@ class TableParser(HTMLParser):
         self._current_row: list[str] = []
         self.rows: list[list[str]] = []
 
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+    def handle_starttag(self, tag: str, _attrs: list[tuple[str, str | None]]) -> None:
         if tag == "tr":
             self._current_row = []
         elif tag == "td":

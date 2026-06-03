@@ -3,8 +3,6 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Callable
 
-import pandas as pd
-
 try:
     from PyQt5.QtCore import QTimer
 

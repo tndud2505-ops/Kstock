@@ -15,7 +15,6 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
-from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 import pandas as pd
@@ -937,8 +936,8 @@ def _write_standard_run_files(run_dir: Path, report: dict[str, Any]) -> None:
 
     report_md = "\n".join(
         [
-            f"task_id: stub-validation",
-            f"module: cross-module",
+            "task_id: stub-validation",
+            "module: cross-module",
             f"status: {'success' if report.get('overall_passed') else 'failed'}",
             "changed_contracts: []",
             "open_questions: []",

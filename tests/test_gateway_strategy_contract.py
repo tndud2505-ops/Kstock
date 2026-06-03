@@ -7,7 +7,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from domains.execution.autotrade_state_store_infra import AutoTradeStateStore
 from domains.execution.kiwoom_session_port import InProcessKiwoomSessionAdapter
 
 _WEB_SHELL_SERVICE_PATH = ROOT / "platform" / "api" / "web_shell_service.py"

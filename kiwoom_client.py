@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import os
 import pickle
 import queue
@@ -10,7 +9,6 @@ import sys
 import shutil
 import threading
 import contextlib
-from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional, Sequence
@@ -118,7 +116,7 @@ except Exception as e:
     class Kiwoom:  # type: ignore[override]
         def __init__(self, *args, **kwargs):
             self._connected = 0
-        def CommConnect(self, block=True):
+        def CommConnect(self, _block=True):
             self._connected = 1
             return 0
         def GetConnectState(self):
