@@ -52,6 +52,7 @@ The repo now includes:
 - `public_api.env.example`
 - `scripts/run_public_api_server.ps1`
 - `scripts/test_public_api_cors.ps1`
+- `scripts/preview_public_pages_bundle.ps1`
 
 Example foreground run on the backend machine:
 
@@ -77,7 +78,9 @@ powershell -ExecutionPolicy Bypass -File scripts/verify_public_stack_deploy_path
 ```
 
 That spins up a temporary public API on an alternate port, checks CORS and
-core public endpoints, then builds the Pages bundle against that API base.
+core public endpoints, builds the Pages bundle against that API base, then
+previews the built bundle and verifies the SPA routes respond from the built
+static server.
 If `8111` is already occupied, the script automatically walks upward to the
 next free local port.
 

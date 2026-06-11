@@ -148,7 +148,8 @@ The public web runtime now also has a clearer delivery path:
   `scripts/test_public_api_cors.ps1` now define the backend-machine handoff for
   running and validating the self-hosted public API
 - `scripts/verify_public_stack_deploy_path.ps1` now acts as a local end-to-end
-  rehearsal for `public_api.py` plus the Pages static bundle build
+  rehearsal for `public_api.py`, the Pages static bundle build, and built SPA
+  route serving from the preview server
 - stock detail now includes a public-safe chart range surface, and long-term
   public UI stays explicitly research-only / execution-disconnected
 

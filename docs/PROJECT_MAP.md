@@ -164,7 +164,7 @@ Likely code:
   `scripts/test_public_api_cors.ps1` for the backend-machine public API
   runtime/CORS handoff
 - `scripts/verify_public_stack_deploy_path.ps1` for a local end-to-end
-  rehearsal of the public API plus Pages bundle path
+  rehearsal of the public API, Pages bundle path, and built SPA route serving
 
 ### Research / News / Disclosures
 

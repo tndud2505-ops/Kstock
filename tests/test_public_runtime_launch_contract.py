@@ -32,6 +32,7 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
         env_example = self._read(ROOT / "public_api.env.example")
         runner = self._read(ROOT / "scripts" / "run_public_api_server.ps1")
         cors_check = self._read(ROOT / "scripts" / "test_public_api_cors.ps1")
+        preview_script = self._read(ROOT / "scripts" / "preview_public_pages_bundle.ps1")
         stack_verify = self._read(ROOT / "scripts" / "verify_public_stack_deploy_path.ps1")
 
         self.assertIn("KIWOM_PUBLIC_API_HOST=0.0.0.0", env_example)
@@ -57,8 +58,19 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
             self.assertIn(token, cors_check)
 
         for token in (
+            'npm run preview -- --host $HostAddress --port $Port',
+            'public-web dist was not found:',
+            'PreviewUrl',
+            'ProcessId',
+        ):
+            self.assertIn(token, preview_script)
+
+        for token in (
             'Resolve-FreePort',
             'No free port was found starting from $PreferredPort.',
+            'npm run preview -- --host 127.0.0.1 --port $previewPort',
+            'preview_root_ready',
+            'preview_longterm_served',
             '/__workspace_signature',
             '/api/scan/snapshot',
             '/api/longterm/summary',
