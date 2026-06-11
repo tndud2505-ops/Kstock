@@ -2,6 +2,7 @@ param(
     [string]$ProjectRoot = "",
     [string]$PublicApiBase = "",
     [string]$ProjectName = "kiwom-public-web",
+    [string]$PagesOrigin = "",
     [string]$Branch = "",
     [string]$ProductionBranch = "main",
     [string]$CompatibilityDate = "",
@@ -9,6 +10,7 @@ param(
     [string]$CommitMessage = "",
     [string]$CloudflareApiToken = "",
     [switch]$CreateProjectIfMissing,
+    [switch]$SkipApiChecks,
     [switch]$CommitDirty,
     [switch]$SkipCaching,
     [switch]$UploadSourceMaps,
@@ -31,6 +33,7 @@ $publicWebRoot = Join-Path $ProjectRoot "public-web"
 $buildScript = Join-Path $ProjectRoot "scripts\build_public_pages_bundle.ps1"
 $preflightScript = Join-Path $ProjectRoot "scripts\check_public_pages_preflight.ps1"
 $ensureProjectScript = Join-Path $ProjectRoot "scripts\ensure_public_pages_project.ps1"
+$corsCheckScript = Join-Path $ProjectRoot "scripts\test_public_api_cors.ps1"
 $distPath = Join-Path $publicWebRoot "dist"
 
 if (-not (Test-Path -LiteralPath $buildScript)) {
@@ -41,6 +44,37 @@ if (-not (Test-Path -LiteralPath $preflightScript)) {
 }
 if (-not (Test-Path -LiteralPath $ensureProjectScript)) {
     throw "ensure_public_pages_project.ps1 was not found: $ensureProjectScript"
+}
+if (-not (Test-Path -LiteralPath $corsCheckScript)) {
+    throw "test_public_api_cors.ps1 was not found: $corsCheckScript"
+}
+
+function Get-GitText([string[]]$Arguments) {
+    $adminRoot = Join-Path $ProjectRoot ".git\worktrees"
+    if (Test-Path -LiteralPath $adminRoot) {
+        foreach ($candidate in (Get-ChildItem -LiteralPath $adminRoot -Directory -ErrorAction SilentlyContinue)) {
+            $output = & git "--git-dir=$($candidate.FullName)" "--work-tree=$ProjectRoot" @Arguments 2>$null
+            $candidateExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+            if ($candidateExitCode -eq 0) {
+                return [string](($output | Out-String).Trim())
+            }
+        }
+    }
+
+    return ""
+}
+
+if (-not $Branch) {
+    $Branch = Get-GitText @("rev-parse", "--abbrev-ref", "HEAD")
+}
+if (-not $CommitHash) {
+    $CommitHash = Get-GitText @("rev-parse", "HEAD")
+}
+if (-not $CommitMessage) {
+    $CommitMessage = Get-GitText @("log", "-1", "--pretty=%s")
+}
+if (-not $PagesOrigin) {
+    $PagesOrigin = "https://{0}.pages.dev" -f $ProjectName
 }
 
 & $buildScript -ProjectRoot $ProjectRoot -PublicApiBase $PublicApiBase
@@ -90,10 +124,32 @@ if ($CloudflareApiToken) {
 }
 
 try {
+    if (-not $SkipApiChecks.IsPresent) {
+        $healthUrl = "{0}/health" -f $PublicApiBase.TrimEnd("/")
+        try {
+            $healthResponse = Invoke-WebRequest -Uri $healthUrl -UseBasicParsing -TimeoutSec 15
+        } catch {
+            throw "Public API health check failed: $healthUrl"
+        }
+        if ([int]$healthResponse.StatusCode -lt 200 -or [int]$healthResponse.StatusCode -ge 300) {
+            throw "Public API health check returned non-success status: $healthUrl status=$($healthResponse.StatusCode)"
+        }
+
+        & $corsCheckScript -ApiBase $PublicApiBase -Origin $PagesOrigin
+        $corsExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+        if ($corsExitCode -ne 0) {
+            throw "Public API CORS check failed. exit_code=$corsExitCode"
+        }
+    }
+
     $commandPreview = "npx " + ($deployArgs -join " ")
     if ($DryRun.IsPresent) {
         Write-Host ("Dry run deploy command: {0}" -f $commandPreview)
         Write-Host ("Pages bundle path: {0}" -f $distPath)
+        Write-Host ("Derived branch: {0}" -f $Branch)
+        Write-Host ("Derived commit hash: {0}" -f $CommitHash)
+        Write-Host ("Derived commit message: {0}" -f $CommitMessage)
+        Write-Host ("Pages origin for CORS check: {0}" -f $PagesOrigin)
         return
     }
 

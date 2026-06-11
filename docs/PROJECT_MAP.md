@@ -166,6 +166,8 @@ Likely code:
   visibility checks before a real deploy
 - `scripts/ensure_public_pages_project.ps1` for Pages-project ensure/create
   flow after Wrangler auth is ready
+- `scripts/deploy_public_pages_bundle.ps1` also derives current git metadata
+  and can precheck public API health/CORS before `wrangler pages deploy`
 - `public_api.env.example`, `scripts/run_public_api_server.ps1`, and
   `scripts/test_public_api_cors.ps1` for the backend-machine public API
   runtime/CORS handoff

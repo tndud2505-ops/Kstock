@@ -157,6 +157,9 @@ The public web runtime now also has a clearer delivery path:
   Pages-project visibility before a real deploy is attempted
 - `scripts/ensure_public_pages_project.ps1` can create the Pages project after
   auth is ready, and the deploy wrapper can call that path automatically
+- `scripts/deploy_public_pages_bundle.ps1` now also derives current git
+  branch/commit metadata and can precheck public API health/CORS against the
+  target Pages origin before a real deploy
 - stock detail now includes a public-safe chart range surface, and long-term
   public UI stays explicitly research-only / execution-disconnected
   with the public board now widened to candidate preview, industry taxonomy,

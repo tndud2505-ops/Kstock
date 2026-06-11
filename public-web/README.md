@@ -109,11 +109,14 @@ From the repository root:
 powershell -ExecutionPolicy Bypass -File scripts/deploy_public_pages_bundle.ps1 `
   -PublicApiBase https://your-public-api.example.com `
   -ProjectName kiwom-public-web `
+  -PagesOrigin https://kiwom-public-web.pages.dev `
   -DryRun
 ```
 
 That first rebuilds `public-web/dist/`, then prints the exact Wrangler deploy
-command. Remove `-DryRun` when Wrangler auth is already configured locally or
+command. It also derives the current git branch/commit metadata and runs
+public API health plus CORS checks unless `-SkipApiChecks` is used. Remove
+`-DryRun` when Wrangler auth is already configured locally or
 `CLOUDFLARE_API_TOKEN` is supplied through `-CloudflareApiToken`.
 
 Optional Cloudflare preflight on its own:
@@ -143,6 +146,7 @@ powershell -ExecutionPolicy Bypass -File scripts/deploy_public_pages_bundle.ps1 
   -PublicApiBase https://your-public-api.example.com `
   -ProjectName kiwom-public-web `
   -ProductionBranch main `
+  -PagesOrigin https://kiwom-public-web.pages.dev `
   -CreateProjectIfMissing
 ```
 
