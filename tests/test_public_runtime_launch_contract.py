@@ -21,6 +21,13 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
         self.assertIn('os.environ.get("KIWOM_PUBLIC_API_PORT", "8100")', content)
         self.assertIn('Use start_public_api_server.bat or run `.venv\\\\Scripts\\\\python.exe public_api.py`.', content)
 
+    def test_public_api_platform_entry_supports_configurable_cors_origins(self) -> None:
+        content = self._read(ROOT / "platform" / "api" / "public_api.py")
+
+        self.assertIn('os.environ.get("KIWOM_PUBLIC_API_ALLOWED_ORIGINS", "*")', content)
+        self.assertIn("def _cors_origins_from_env()", content)
+        self.assertIn("allow_origins=_cors_origins_from_env()", content)
+
     def test_public_api_ensure_and_launch_scripts_point_to_public_runtime(self) -> None:
         ensure_content = self._read(ROOT / "scripts" / "ensure_public_api_server.ps1")
         launch_content = self._read(ROOT / "scripts" / "launch_public_api_app.ps1")
@@ -68,6 +75,17 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
             "New-Item -ItemType Junction",
             "Public web dependencies linked to operator install",
             "Run `cd KIWOMWEB && npm install` or `cd public-web && npm install` first.",
+        ):
+            self.assertIn(token, content)
+
+    def test_public_pages_build_script_exists(self) -> None:
+        content = self._read(ROOT / "scripts" / "build_public_pages_bundle.ps1")
+
+        for token in (
+            "PublicApiBase is required.",
+            "VITE_API_BASE",
+            "npm run build",
+            "Public Pages bundle ready:",
         ):
             self.assertIn(token, content)
 

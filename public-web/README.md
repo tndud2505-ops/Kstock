@@ -29,6 +29,7 @@ Recommended settings:
 - Framework preset: `Vite`
 - Build command: `npm run build`
 - Build output directory: `dist`
+- `wrangler.toml` is already included for the static Pages output directory
 
 Required environment variable:
 
@@ -41,6 +42,23 @@ Notes:
 - SPA fallback is already included through `public/_redirects`
 - cache headers are included through `public/_headers`
 - the public API must stay read-only and separate from operator endpoints
+- on the backend machine, set `KIWOM_PUBLIC_API_ALLOWED_ORIGINS` to your
+  Pages domain such as `https://kiwom-public-web.pages.dev`
+
+## One-command production build
+
+From the repository root:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/build_public_pages_bundle.ps1 `
+  -PublicApiBase https://your-public-api.example.com
+```
+
+That writes the Pages-ready static output to:
+
+```text
+public-web/dist/
+```
 
 ## Example deploy command
 
@@ -49,4 +67,5 @@ npx wrangler pages deploy dist --project-name kiwom-public-web
 ```
 
 Use that only after the Cloudflare Pages project already exists and
-`VITE_API_BASE` points at the hosted public API.
+`VITE_API_BASE` points at the hosted public API. The backend machine should
+allow the Pages domain through `KIWOM_PUBLIC_API_ALLOWED_ORIGINS`.

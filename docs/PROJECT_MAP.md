@@ -156,7 +156,10 @@ Likely code:
 - `KIWOMWEB/src/types/`
 - `platform/api/`
 - `platform/api/public_api.py` `/api/scan/snapshot` for the snapshot-first
-  public scanner path and the public-safe long-term projection routes
+  public scanner path, the public-safe long-term projection routes, and the
+  `KIWOM_PUBLIC_API_ALLOWED_ORIGINS` CORS allowlist path
+- `public-web/wrangler.toml` and `scripts/build_public_pages_bundle.ps1` for
+  the Cloudflare Pages static deployment handoff
 
 ### Research / News / Disclosures
 

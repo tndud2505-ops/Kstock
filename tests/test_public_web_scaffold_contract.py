@@ -16,6 +16,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             PUBLIC_WEB / "README.md",
             PUBLIC_WEB / "tsconfig.json",
             PUBLIC_WEB / "vite.config.ts",
+            PUBLIC_WEB / "wrangler.toml",
             PUBLIC_WEB / "index.html",
             PUBLIC_WEB / ".env.example",
             PUBLIC_WEB / "public" / "_redirects",
@@ -54,6 +55,10 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         readme = (PUBLIC_WEB / "README.md").read_text(encoding="utf-8")
         self.assertIn("Cloudflare Pages", readme)
         self.assertIn("Build output directory: `dist`", readme)
+        self.assertIn("KIWOM_PUBLIC_API_ALLOWED_ORIGINS", readme)
+
+        wrangler = (PUBLIC_WEB / "wrangler.toml").read_text(encoding="utf-8")
+        self.assertIn('pages_build_output_dir = "./dist"', wrangler)
 
     def test_public_web_api_layer_does_not_depend_on_internal_control_clients(self) -> None:
         expected_files = [

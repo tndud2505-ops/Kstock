@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 from pathlib import Path
 from typing import Any, Optional
 
@@ -257,6 +258,14 @@ def _public_longterm_evidence_payload(board: dict[str, Any] | None) -> dict[str,
     return payload
 
 
+def _cors_origins_from_env() -> list[str]:
+    raw = str(os.environ.get("KIWOM_PUBLIC_API_ALLOWED_ORIGINS", "*") or "*").strip()
+    if not raw or raw == "*":
+        return ["*"]
+    origins = [item.strip() for item in raw.split(",") if item.strip()]
+    return origins or ["*"]
+
+
 app = FastAPI(
     title="Kiwoom Public API",
     description="Read-only public API for scanner, scores, stock detail, and long-term research views.",
@@ -265,7 +274,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_cors_origins_from_env(),
     allow_methods=["*"],
     allow_headers=["*"],
 )

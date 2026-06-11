@@ -133,6 +133,8 @@ The public web runtime now also has a clearer delivery path:
 
 - `public-web` is Pages-ready as a static SPA with `public/_redirects`
 - `public-web/.env.example` documents `VITE_API_BASE` for hosted public API wiring
+- `public-web/wrangler.toml` now pins the Pages static output directory for
+  direct `wrangler pages deploy` usage
 - the public scanner now prefers `/api/scan/snapshot`
 - `/api/scan/snapshot` is public-service optimized to serialize the cached
   recommendation snapshot directly instead of rebuilding the heavier
@@ -140,6 +142,8 @@ The public web runtime now also has a clearer delivery path:
 - the public long-term routes now project a reduced research-only payload from
   the operator long-term board instead of exposing the full operator-facing
   long-term structure
+- the public API CORS allowlist can now be narrowed with
+  `KIWOM_PUBLIC_API_ALLOWED_ORIGINS` for the Cloudflare Pages domain
 - stock detail now includes a public-safe chart range surface, and long-term
   public UI stays explicitly research-only / execution-disconnected
 
