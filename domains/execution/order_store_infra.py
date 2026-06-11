@@ -256,3 +256,46 @@ class OrderStore:
             }
         )
         return True
+    def expire_missing_live_open_orders(
+        self,
+        *,
+        live_order_nos: set[str] | list[str] | tuple[str, ...],
+        as_of: str | None = None,
+    ) -> list[dict[str, Any]]:
+        active_order_nos = {str(value or "").strip() for value in live_order_nos if str(value or "").strip()}
+        today_prefix = str(as_of or _now_iso())[:10]
+        db = self._load()
+        rows = db.setdefault("orders", [])
+        updated: list[dict[str, Any]] = []
+        updated_at = _now_iso()
+
+        for index, raw in enumerate(rows):
+            row = dict(raw)
+            if str(row.get("broker_mode") or "").lower() != "real":
+                continue
+            if not self._working(row):
+                continue
+            ts = str(row.get("ts") or "")
+            if not ts or ts[:10] >= today_prefix:
+                continue
+            order_no = str(row.get("order_no") or "").strip()
+            if order_no and order_no in active_order_nos:
+                continue
+
+            row.update(
+                {
+                    "status": "EXPIRED",
+                    "normalized_status": "EXPIRED",
+                    "fill_pending": False,
+                    "updated_at": updated_at,
+                    "terminal_reconciled_at": updated_at,
+                    "terminal_reconciled_reason": "missing_from_live_open_orders",
+                }
+            )
+            rows[index] = row
+            updated.append(dict(row))
+
+        if updated:
+            self._save(db)
+        return updated
+

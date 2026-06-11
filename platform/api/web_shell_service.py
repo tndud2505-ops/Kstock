@@ -754,6 +754,14 @@ class WebShellService:
             order_history = list(bundle.get("order_history") or [])
             if order_history:
                 self.order_store.apply_order_history(order_history)
+            self.order_store.expire_missing_live_open_orders(
+                live_order_nos=[
+                    str(row.get("order_no") or "").strip()
+                    for row in open_orders
+                    if isinstance(row, dict)
+                ],
+                as_of=sync_at,
+            )
 
             holdings = list(bundle.get("holdings") or [])
         except Exception as exc:
@@ -2070,6 +2078,7 @@ class WebShellService:
         buy_window_open, buy_gate_reason = self._buy_window_status()
         start_available = (not is_active) and (mode == "paper" or readiness["live_ready"])
         pending_orders = self.order_store.list_pending(200)
+        pending_orders_count = len(pending_orders)
         live_pending_orders = [
             row for row in pending_orders if str(row.get("broker_mode") or mode or "").lower() == "real"
         ]
@@ -2087,7 +2096,7 @@ class WebShellService:
             "last_actions": state.get("last_actions", []),
             "last_price_sources": state.get("last_price_sources", {}),
             "last_price_errors": state.get("last_price_errors", []),
-            "pending_orders_count": int(state.get("pending_orders_count", 0) or 0),
+            "pending_orders_count": pending_orders_count,
             "working_live_orders_count": len(live_pending_orders),
             "stop_warning": state.get("stop_warning"),
             "paper_cash_balance": _safe_number(state.get("paper_cash_balance"), 2) if mode == "paper" else None,
@@ -2208,3 +2217,4 @@ class WebShellService:
                 if str(row.get("status") or "").upper() in {"SUBMITTED", "PARTIAL", "ACCEPTED"}
             ],
         }
+
