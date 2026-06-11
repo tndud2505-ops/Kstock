@@ -164,6 +164,10 @@ The public web runtime now also has a clearer delivery path:
   `scripts/deploy_public_pages_from_env.ps1`, and
   `scripts/start_public_pages_login.ps1` now reduce the last manual steps for
   Cloudflare login and env-driven public deploys
+- `start_public_pages_login.bat`, `start_public_pages_deploy.bat`,
+  `scripts/launch_public_pages_login_app.ps1`, and
+  `scripts/launch_public_pages_deploy_app.ps1` now provide clickable Windows
+  entrypoints for that final login/deploy handoff
 - stock detail now includes a public-safe chart range surface, and long-term
   public UI stays explicitly research-only / execution-disconnected
   with the public board now widened to candidate preview, industry taxonomy,

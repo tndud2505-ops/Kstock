@@ -138,6 +138,12 @@ If Wrangler login is not ready yet, open the interactive login flow through:
 powershell -ExecutionPolicy Bypass -File scripts/start_public_pages_login.ps1
 ```
 
+Root BAT launcher:
+
+```text
+start_public_pages_login.bat
+```
+
 If the Pages project does not exist yet, create or confirm it through:
 
 ```powershell
@@ -171,6 +177,12 @@ powershell -ExecutionPolicy Bypass -File scripts/deploy_public_pages_from_env.ps
 
 That lets the final deploy path live in a single env file instead of repeating
 the same project/API/origin values on every command.
+
+Root BAT launcher:
+
+```text
+start_public_pages_deploy.bat
+```
 
 ## Example deploy command
 

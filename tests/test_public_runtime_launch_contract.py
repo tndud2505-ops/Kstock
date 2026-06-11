@@ -162,6 +162,8 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
     def test_public_api_ensure_and_launch_scripts_point_to_public_runtime(self) -> None:
         ensure_content = self._read(ROOT / "scripts" / "ensure_public_api_server.ps1")
         launch_content = self._read(ROOT / "scripts" / "launch_public_api_app.ps1")
+        pages_login_launch = self._read(ROOT / "scripts" / "launch_public_pages_login_app.ps1")
+        pages_deploy_launch = self._read(ROOT / "scripts" / "launch_public_pages_deploy_app.ps1")
 
         for token in (
             'public_api.py',
@@ -182,6 +184,22 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
             'KiwoomPublicApi',
         ):
             self.assertIn(token, launch_content)
+
+        for token in (
+            'start_public_pages_login.ps1',
+            'Kiwoom Public Pages Login',
+            'ShowErrorDialog',
+            'public_pages_login_launcher.log',
+        ):
+            self.assertIn(token, pages_login_launch)
+
+        for token in (
+            'deploy_public_pages_from_env.ps1',
+            'public_pages.deploy.env was not found.',
+            'Kiwoom Public Pages Deploy',
+            'public_pages_deploy_launcher.log',
+        ):
+            self.assertIn(token, pages_deploy_launch)
 
     def test_public_web_launcher_targets_public_api_and_scanner_route(self) -> None:
         content = self._read(ROOT / "scripts" / "launch_public_web_app.ps1")
@@ -302,12 +320,19 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
     def test_public_bat_entrypoints_use_public_launch_wrappers(self) -> None:
         public_api_bat = self._read(ROOT / "start_public_api_server.bat")
         public_web_bat = self._read(ROOT / "start_public_web_app.bat")
+        public_pages_login_bat = self._read(ROOT / "start_public_pages_login.bat")
+        public_pages_deploy_bat = self._read(ROOT / "start_public_pages_deploy.bat")
 
         self.assertIn("launch_public_api_app.ps1", public_api_bat)
         self.assertIn("-ShowErrorDialog", public_api_bat)
         self.assertIn("launch_public_web_app.ps1", public_web_bat)
         self.assertIn("KIWOM_PUBLIC_API_URL=http://127.0.0.1:8100", public_web_bat)
         self.assertIn("-ShowErrorDialog", public_web_bat)
+        self.assertIn("launch_public_pages_login_app.ps1", public_pages_login_bat)
+        self.assertIn("-ShowErrorDialog", public_pages_login_bat)
+        self.assertIn("launch_public_pages_deploy_app.ps1", public_pages_deploy_bat)
+        self.assertIn("PUBLIC_PAGES_ENV_FILE", public_pages_deploy_bat)
+        self.assertIn("-ShowErrorDialog", public_pages_deploy_bat)
 
 
 if __name__ == "__main__":

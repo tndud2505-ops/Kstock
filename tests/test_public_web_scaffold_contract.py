@@ -18,6 +18,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             PUBLIC_WEB / "vite.config.ts",
             PUBLIC_WEB / "wrangler.toml",
             ROOT / "public_pages.deploy.env.example",
+            ROOT / "start_public_pages_login.bat",
+            ROOT / "start_public_pages_deploy.bat",
             PUBLIC_WEB / "index.html",
             PUBLIC_WEB / ".env.example",
             PUBLIC_WEB / "public" / "_redirects",
@@ -66,6 +68,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn("scripts/check_public_pages_preflight.ps1", readme)
         self.assertIn("scripts/ensure_public_pages_project.ps1", readme)
         self.assertIn("scripts/start_public_pages_login.ps1", readme)
+        self.assertIn("start_public_pages_login.bat", readme)
+        self.assertIn("start_public_pages_deploy.bat", readme)
         self.assertIn("-DryRun", readme)
         self.assertIn("PagesOrigin", readme)
         self.assertIn("SkipApiChecks", readme)

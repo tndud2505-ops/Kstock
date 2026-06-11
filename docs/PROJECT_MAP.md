@@ -37,6 +37,10 @@ type, read the listed docs, then inspect only the relevant code paths.
   app, using the external Gateway URL.
 - `start_public_api_server.bat`: root BAT for the public read-only API app.
 - `start_public_web_app.bat`: root BAT for the public read-only web app.
+- `start_public_pages_login.bat`: root BAT for the Cloudflare Wrangler login
+  flow used by the public Pages deploy path.
+- `start_public_pages_deploy.bat`: root BAT for the env-driven public Pages
+  deploy path.
 - Desktop operator copies:
   `C:\Users\local-user\OneDrive\Desktop\DEVELOP\Stock_Trading_Gateway_Login.bat`
   and
@@ -172,6 +176,9 @@ Likely code:
   `scripts/deploy_public_pages_from_env.ps1`, and
   `scripts/start_public_pages_login.ps1` for the final login + env-driven Pages
   deploy handoff
+- `scripts/launch_public_pages_login_app.ps1` and
+  `scripts/launch_public_pages_deploy_app.ps1` for Windows-friendly dialog/BAT
+  wrappers around the final Pages login/deploy steps
 - `public_api.env.example`, `scripts/run_public_api_server.ps1`, and
   `scripts/test_public_api_cors.ps1` for the backend-machine public API
   runtime/CORS handoff
