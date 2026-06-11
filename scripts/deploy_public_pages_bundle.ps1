@@ -26,10 +26,14 @@ if (-not $PublicApiBase) {
 
 $publicWebRoot = Join-Path $ProjectRoot "public-web"
 $buildScript = Join-Path $ProjectRoot "scripts\build_public_pages_bundle.ps1"
+$preflightScript = Join-Path $ProjectRoot "scripts\check_public_pages_preflight.ps1"
 $distPath = Join-Path $publicWebRoot "dist"
 
 if (-not (Test-Path -LiteralPath $buildScript)) {
     throw "build_public_pages_bundle.ps1 was not found: $buildScript"
+}
+if (-not (Test-Path -LiteralPath $preflightScript)) {
+    throw "check_public_pages_preflight.ps1 was not found: $preflightScript"
 }
 
 & $buildScript -ProjectRoot $ProjectRoot -PublicApiBase $PublicApiBase
@@ -84,6 +88,12 @@ try {
         Write-Host ("Dry run deploy command: {0}" -f $commandPreview)
         Write-Host ("Pages bundle path: {0}" -f $distPath)
         return
+    }
+
+    & $preflightScript -ProjectRoot $ProjectRoot -ProjectName $ProjectName -CloudflareApiToken $CloudflareApiToken
+    $preflightExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+    if ($preflightExitCode -ne 0) {
+        throw "Cloudflare preflight failed. exit_code=$preflightExitCode"
     }
 
     Push-Location $publicWebRoot

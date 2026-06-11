@@ -53,6 +53,7 @@ The repo now includes:
 - `scripts/run_public_api_server.ps1`
 - `scripts/test_public_api_cors.ps1`
 - `scripts/preview_public_pages_bundle.ps1`
+- `scripts/check_public_pages_preflight.ps1`
 
 Example foreground run on the backend machine:
 
@@ -113,6 +114,16 @@ powershell -ExecutionPolicy Bypass -File scripts/deploy_public_pages_bundle.ps1 
 That first rebuilds `public-web/dist/`, then prints the exact Wrangler deploy
 command. Remove `-DryRun` when Wrangler auth is already configured locally or
 `CLOUDFLARE_API_TOKEN` is supplied through `-CloudflareApiToken`.
+
+Optional Cloudflare preflight on its own:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/check_public_pages_preflight.ps1 `
+  -ProjectName kiwom-public-web
+```
+
+That verifies Wrangler authentication and confirms the named Pages project is
+visible before a real deploy is attempted.
 
 ## Example deploy command
 

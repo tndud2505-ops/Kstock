@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+from contextlib import asynccontextmanager
 import os
 from pathlib import Path
 from typing import Any, Optional
@@ -266,10 +267,17 @@ def _cors_origins_from_env() -> list[str]:
     return origins or ["*"]
 
 
+@asynccontextmanager
+async def _public_api_lifespan(_: FastAPI):
+    _load_operator_api()
+    yield
+
+
 app = FastAPI(
     title="Kiwoom Public API",
     description="Read-only public API for scanner, scores, stock detail, and long-term research views.",
     version="1.0.0",
+    lifespan=_public_api_lifespan,
 )
 
 app.add_middleware(
@@ -278,11 +286,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-
-@app.on_event("startup")
-async def warm_operator_module() -> None:
-    _load_operator_api()
 
 
 @app.exception_handler(ApiError)

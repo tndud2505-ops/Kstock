@@ -153,6 +153,8 @@ The public web runtime now also has a clearer delivery path:
 - `scripts/deploy_public_pages_bundle.ps1` now wraps the Pages-ready build and
   the `wrangler pages deploy` command, with a `-DryRun` path for deploy-command
   verification before real Cloudflare auth is used
+- `scripts/check_public_pages_preflight.ps1` can now verify Wrangler auth and
+  Pages-project visibility before a real deploy is attempted
 - stock detail now includes a public-safe chart range surface, and long-term
   public UI stays explicitly research-only / execution-disconnected
   with the public board now widened to candidate preview, industry taxonomy,
