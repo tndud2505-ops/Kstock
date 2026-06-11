@@ -51,12 +51,15 @@ The repo now includes:
 
 - `public_api.env.example`
 - `public_pages.deploy.env.example`
+- `scripts/ensure_cloudflared.ps1`
 - `scripts/run_public_api_server.ps1`
 - `scripts/test_public_api_cors.ps1`
 - `scripts/preview_public_pages_bundle.ps1`
 - `scripts/check_public_pages_preflight.ps1`
 - `scripts/ensure_public_pages_project.ps1`
 - `scripts/deploy_public_pages_from_env.ps1`
+- `scripts/start_public_api_quick_tunnel.ps1`
+- `scripts/deploy_public_pages_quick_tunnel.ps1`
 - `scripts/start_public_pages_login.ps1`
 
 Example foreground run on the backend machine:
@@ -183,6 +186,49 @@ Root BAT launcher:
 ```text
 start_public_pages_deploy.bat
 ```
+
+## Quick tunnel review path
+
+If you do not have a stable hosted public API yet and just need an external
+review URL from this PC, you can use a Cloudflare Quick Tunnel.
+
+Important limitation:
+
+- this is for testing and review, not stable production hosting
+- the tunnel URL changes when the tunnel process restarts
+- the PC and the local public API process must stay on
+
+Cloudflare documents Quick Tunnels as a testing/development feature and
+recommends a named tunnel for production use.
+
+Start or reuse the local public API plus a Quick Tunnel:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/start_public_api_quick_tunnel.ps1 `
+  -InstallCloudflared
+```
+
+That writes tunnel state to:
+
+```text
+tmp/public_api_quick_tunnel.json
+```
+
+Then redeploy the Pages site against the current tunnel URL:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/deploy_public_pages_quick_tunnel.ps1 `
+  -InstallCloudflared
+```
+
+The quick-tunnel deploy wrapper currently targets the branch alias origin:
+
+```text
+https://web-service.kiwom-public-web.pages.dev
+```
+
+Switch that to the production Pages origin after moving the branch to `main` or
+after replacing the Quick Tunnel with a stable hosted public API.
 
 ## Example deploy command
 

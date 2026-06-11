@@ -42,6 +42,9 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
         ensure_project_script = self._read(ROOT / "scripts" / "ensure_public_pages_project.ps1")
         deploy_from_env_script = self._read(ROOT / "scripts" / "deploy_public_pages_from_env.ps1")
         login_script = self._read(ROOT / "scripts" / "start_public_pages_login.ps1")
+        ensure_cloudflared = self._read(ROOT / "scripts" / "ensure_cloudflared.ps1")
+        quick_tunnel_script = self._read(ROOT / "scripts" / "start_public_api_quick_tunnel.ps1")
+        quick_tunnel_deploy = self._read(ROOT / "scripts" / "deploy_public_pages_quick_tunnel.ps1")
 
         self.assertIn("KIWOM_PUBLIC_API_HOST=0.0.0.0", env_example)
         self.assertIn("KIWOM_PUBLIC_API_PORT=8100", env_example)
@@ -158,6 +161,33 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
             "public-web package.json was not found:",
         ):
             self.assertIn(token, login_script)
+
+        for token in (
+            "winget install --id Cloudflare.cloudflared",
+            "cloudflared was not found.",
+            "Cloudflare.cloudflared_Microsoft.Winget.Source_8wekyb3d8bbwe",
+        ):
+            self.assertIn(token, ensure_cloudflared)
+
+        for token in (
+            "ensure_cloudflared.ps1",
+            "ensure_public_api_server.ps1",
+            "trycloudflare.com",
+            "public_api_quick_tunnel.json",
+            "Quick tunnel URL was not discovered from cloudflared logs.",
+            "Quick tunnel health check failed:",
+            "allowed_origins",
+        ):
+            self.assertIn(token, quick_tunnel_script)
+
+        for token in (
+            "start_public_api_quick_tunnel.ps1",
+            "deploy_public_pages_bundle.ps1",
+            "Quick tunnel did not return a public API URL.",
+            "web-service.kiwom-public-web.pages.dev",
+            "quick_tunnel_health",
+        ):
+            self.assertIn(token, quick_tunnel_deploy)
 
     def test_public_api_ensure_and_launch_scripts_point_to_public_runtime(self) -> None:
         ensure_content = self._read(ROOT / "scripts" / "ensure_public_api_server.ps1")

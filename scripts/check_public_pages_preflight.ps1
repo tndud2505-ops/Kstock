@@ -17,6 +17,44 @@ if (-not (Test-Path -LiteralPath (Join-Path $publicWebRoot "package.json"))) {
     throw "public-web package.json was not found: $publicWebRoot"
 }
 
+function Convert-WranglerProjectList {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$RawOutput
+    )
+
+    $text = (($RawOutput | Out-String).Trim())
+    if (-not $text) {
+        return @()
+    }
+
+    try {
+        $jsonParsed = $text | ConvertFrom-Json -ErrorAction Stop
+        return @($jsonParsed)
+    } catch {
+        $projects = @()
+        $boxSeparator = [string][char]0x2502
+        foreach ($line in ($text -split "`r?`n")) {
+            $normalizedLine = $line.Replace($boxSeparator, "|")
+            if ($normalizedLine -notlike "*|*") {
+                continue
+            }
+
+            $parts = @($normalizedLine.Split("|") | ForEach-Object { $_.Trim() })
+            if ($parts.Count -lt 3) {
+                continue
+            }
+
+            $name = $parts[1]
+            if ($name -and $name -ne "Project Name" -and $name -notmatch "^[\-]+$") {
+                $projects += [pscustomobject]@{ name = $name }
+            }
+        }
+
+        return @($projects)
+    }
+}
+
 $tokenWasSet = $false
 $previousToken = $null
 if ($CloudflareApiToken) {
@@ -46,8 +84,18 @@ try {
     }
 
     $whoami = $whoamiJson | ConvertFrom-Json
-    $projects = $projectsJson | ConvertFrom-Json
-    $projectNames = @($projects | ForEach-Object { [string]$_.name })
+    $projects = Convert-WranglerProjectList -RawOutput $projectsJson
+    $projectNames = @(
+        $projects | ForEach-Object {
+            if ($null -ne $_.name) {
+                return [string]$_.name
+            }
+            if ($null -ne $_.'Project Name') {
+                return [string]$_.'Project Name'
+            }
+            return ""
+        }
+    )
     $projectExists = $projectNames -contains $ProjectName
     if (-not $projectExists) {
         throw ("Cloudflare Pages project was not found: {0}" -f $ProjectName)

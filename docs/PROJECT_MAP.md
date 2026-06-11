@@ -176,6 +176,11 @@ Likely code:
   `scripts/deploy_public_pages_from_env.ps1`, and
   `scripts/start_public_pages_login.ps1` for the final login + env-driven Pages
   deploy handoff
+- `scripts/ensure_cloudflared.ps1`,
+  `scripts/start_public_api_quick_tunnel.ps1`, and
+  `scripts/deploy_public_pages_quick_tunnel.ps1` for a review-only external
+  public API handoff through Cloudflare Quick Tunnel when the backend is still
+  running on this PC
 - `scripts/launch_public_pages_login_app.ps1` and
   `scripts/launch_public_pages_deploy_app.ps1` for Windows-friendly dialog/BAT
   wrappers around the final Pages login/deploy steps

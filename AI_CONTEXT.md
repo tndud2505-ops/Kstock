@@ -168,6 +168,11 @@ The public web runtime now also has a clearer delivery path:
   `scripts/launch_public_pages_login_app.ps1`, and
   `scripts/launch_public_pages_deploy_app.ps1` now provide clickable Windows
   entrypoints for that final login/deploy handoff
+- `scripts/ensure_cloudflared.ps1`,
+  `scripts/start_public_api_quick_tunnel.ps1`, and
+  `scripts/deploy_public_pages_quick_tunnel.ps1` now provide a review-only
+  Cloudflare Quick Tunnel path so the public Pages branch can temporarily point
+  at this PC's read-only public API without a separate hosted API first
 - stock detail now includes a public-safe chart range surface, and long-term
   public UI stays explicitly research-only / execution-disconnected
   with the public board now widened to candidate preview, industry taxonomy,
