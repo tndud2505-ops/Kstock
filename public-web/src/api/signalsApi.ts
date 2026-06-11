@@ -1,0 +1,8 @@
+import { createPublicSignalsApi } from "@shared/api/publicSignalsApi";
+import { apiRequest } from "./client";
+
+const publicSignalsApi = createPublicSignalsApi(apiRequest);
+
+export const fetchScannerSnapshot = publicSignalsApi.fetchScannerSnapshot;
+export const fetchFilterMeta = publicSignalsApi.fetchFilterMeta;
+export const fetchSignals = publicSignalsApi.fetchScanResults;

@@ -1,0 +1,118 @@
+import type { CSSProperties, ReactNode } from "react";
+import { normalizePublicSignalRows } from "../adapters/publicReadModels";
+import type { PublicSignalRow } from "../types/publicSignals";
+import { formatNumber } from "../utils/formatters";
+import { ScoreBar } from "./ScoreBar";
+import { StatusBadge } from "./StatusBadge";
+
+type SignalRowLike = Partial<PublicSignalRow> & Pick<PublicSignalRow, "code" | "name" | "signal_state">;
+
+type ScannerTableLabels = {
+  code: string;
+  name: string;
+  state: string;
+  total: string;
+  pattern: string;
+};
+
+type TrailingColumn<T extends SignalRowLike> = {
+  header: ReactNode;
+  dataLabel: string;
+  renderCell: (row: T, normalized: PublicSignalRow) => ReactNode;
+  headerStyle?: CSSProperties;
+  cellStyle?: CSSProperties;
+};
+
+const DEFAULT_LABELS: ScannerTableLabels = {
+  code: "Code",
+  name: "Name",
+  state: "State",
+  total: "Total",
+  pattern: "Pattern",
+};
+
+function toneForSignalState(state: string): "positive" | "warning" | "danger" | "muted" | "info" {
+  if (state === "BULLISH_CANDIDATE") return "positive";
+  if (state === "BREAKDOWN") return "danger";
+  if (state === "BEARISH_WATCH") return "warning";
+  return "muted";
+}
+
+export function ScannerResultsTable<T extends SignalRowLike>({
+  rows,
+  labels = DEFAULT_LABELS,
+  tableClassName = "data-table",
+  renderCodeCell,
+  renderNameCell,
+  renderStateCell,
+  renderTotalCell,
+  renderPatternCell,
+  trailingColumns = [],
+}: {
+  rows: T[];
+  labels?: ScannerTableLabels;
+  tableClassName?: string;
+  renderCodeCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
+  renderNameCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
+  renderStateCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
+  renderTotalCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
+  renderPatternCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
+  trailingColumns?: Array<TrailingColumn<T>>;
+}) {
+  const normalizedRows = normalizePublicSignalRows(rows);
+
+  return (
+    <div className="table-shell">
+      <table className={tableClassName}>
+        <thead>
+          <tr>
+            <th>{labels.code}</th>
+            <th>{labels.name}</th>
+            <th>{labels.state}</th>
+            <th>{labels.total}</th>
+            <th>{labels.pattern}</th>
+            {trailingColumns.map((column) => (
+              <th key={column.dataLabel} style={column.headerStyle}>
+                {column.header}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, index) => {
+            const normalized = normalizedRows[index];
+            return (
+              <tr key={`${normalized.code}-${normalized.scanned_at || index}`}>
+                <td data-label={labels.code}>{renderCodeCell ? renderCodeCell(row, normalized) : normalized.code}</td>
+                <td data-label={labels.name}>{renderNameCell ? renderNameCell(row, normalized) : normalized.name}</td>
+                <td data-label={labels.state}>
+                  {renderStateCell ? (
+                    renderStateCell(row, normalized)
+                  ) : (
+                    <StatusBadge tone={toneForSignalState(normalized.signal_state)}>{normalized.signal_state}</StatusBadge>
+                  )}
+                </td>
+                <td data-label={labels.total}>
+                  {renderTotalCell ? (
+                    renderTotalCell(row, normalized)
+                  ) : (
+                    <div className="cell-stack">
+                      <ScoreBar value={normalized.total_score} />
+                      <span className="metric-inline">{formatNumber(normalized.total_score, 1)}</span>
+                    </div>
+                  )}
+                </td>
+                <td data-label={labels.pattern}>{renderPatternCell ? renderPatternCell(row, normalized) : normalized.pattern_name}</td>
+                {trailingColumns.map((column) => (
+                  <td key={column.dataLabel} data-label={column.dataLabel} style={column.cellStyle}>
+                    {column.renderCell(row, normalized)}
+                  </td>
+                ))}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}

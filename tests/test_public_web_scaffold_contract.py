@@ -1,0 +1,107 @@
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+PUBLIC_WEB = ROOT / "public-web"
+UI_SHARED = ROOT / "ui-shared"
+
+
+class PublicWebScaffoldContractTest(unittest.TestCase):
+    def test_public_web_scaffold_exists_with_public_routes_only(self) -> None:
+        expected_files = [
+            PUBLIC_WEB / "package.json",
+            PUBLIC_WEB / "README.md",
+            PUBLIC_WEB / "tsconfig.json",
+            PUBLIC_WEB / "vite.config.ts",
+            PUBLIC_WEB / "index.html",
+            PUBLIC_WEB / ".env.example",
+            PUBLIC_WEB / "public" / "_redirects",
+            PUBLIC_WEB / "public" / "_headers",
+            PUBLIC_WEB / "src" / "main.tsx",
+            PUBLIC_WEB / "src" / "app" / "App.tsx",
+            PUBLIC_WEB / "src" / "app" / "AppLayout.tsx",
+            PUBLIC_WEB / "src" / "api" / "client.ts",
+            PUBLIC_WEB / "src" / "api" / "signalsApi.ts",
+            PUBLIC_WEB / "src" / "api" / "longtermApi.ts",
+            PUBLIC_WEB / "src" / "api" / "stocksApi.ts",
+            PUBLIC_WEB / "src" / "pages" / "ScannerPage.tsx",
+            PUBLIC_WEB / "src" / "pages" / "LongTermPage.tsx",
+            PUBLIC_WEB / "src" / "pages" / "StockDetailPage.tsx",
+        ]
+
+        for path in expected_files:
+            self.assertTrue(path.is_file(), f"missing expected public-web scaffold file: {path}")
+
+        app_content = (PUBLIC_WEB / "src" / "app" / "App.tsx").read_text(encoding="utf-8")
+        for route in ('"/scanner"', '"/longterm"', '"/stocks/:code"'):
+            self.assertIn(route, app_content)
+        for forbidden_route in ('"/autotrade"', '"/research-lab"'):
+            self.assertNotIn(forbidden_route, app_content)
+
+        redirects = (PUBLIC_WEB / "public" / "_redirects").read_text(encoding="utf-8")
+        self.assertIn("/* /index.html 200", redirects)
+
+        headers = (PUBLIC_WEB / "public" / "_headers").read_text(encoding="utf-8")
+        self.assertIn("/assets/*", headers)
+        self.assertIn("Cache-Control:", headers)
+
+        env_example = (PUBLIC_WEB / ".env.example").read_text(encoding="utf-8")
+        self.assertIn("VITE_API_BASE=", env_example)
+
+        readme = (PUBLIC_WEB / "README.md").read_text(encoding="utf-8")
+        self.assertIn("Cloudflare Pages", readme)
+        self.assertIn("Build output directory: `dist`", readme)
+
+    def test_public_web_api_layer_does_not_depend_on_internal_control_clients(self) -> None:
+        expected_files = [
+            PUBLIC_WEB / "src" / "api" / "client.ts",
+            PUBLIC_WEB / "src" / "api" / "signalsApi.ts",
+            PUBLIC_WEB / "src" / "api" / "longtermApi.ts",
+            PUBLIC_WEB / "src" / "api" / "stocksApi.ts",
+        ]
+        forbidden_tokens = (
+            "accountApi",
+            "autotradeApi",
+            "researchLabApi",
+            "/api/account/",
+            "/api/autotrade/",
+            "/api/gateway/",
+            "/api/research-lab/",
+        )
+
+        for path in expected_files:
+            content = path.read_text(encoding="utf-8")
+            for token in forbidden_tokens:
+                self.assertNotIn(token, content, f"{path} must not depend on internal token {token}")
+
+        signals_api = (PUBLIC_WEB / "src" / "api" / "signalsApi.ts").read_text(encoding="utf-8")
+        self.assertIn("fetchScannerSnapshot", signals_api)
+
+        scanner_page = (PUBLIC_WEB / "src" / "pages" / "ScannerPage.tsx").read_text(encoding="utf-8")
+        self.assertIn("fetchScannerSnapshot", scanner_page)
+        self.assertNotIn("searchSignals(", scanner_page)
+
+    def test_ui_shared_read_only_contract_files_exist(self) -> None:
+        expected_files = [
+            UI_SHARED / "components" / "StatusBadge.tsx",
+            UI_SHARED / "components" / "Panel.tsx",
+            UI_SHARED / "components" / "EmptyState.tsx",
+            UI_SHARED / "components" / "MetricCard.tsx",
+            UI_SHARED / "components" / "ScoreBar.tsx",
+            UI_SHARED / "components" / "FreshnessHint.tsx",
+            UI_SHARED / "types" / "apiEnvelope.ts",
+            UI_SHARED / "types" / "publicSignals.ts",
+            UI_SHARED / "types" / "publicLongterm.ts",
+            UI_SHARED / "types" / "publicStocks.ts",
+            UI_SHARED / "utils" / "formatters.ts",
+        ]
+
+        for path in expected_files:
+            self.assertTrue(path.is_file(), f"missing expected ui-shared contract file: {path}")
+
+
+if __name__ == "__main__":
+    unittest.main()

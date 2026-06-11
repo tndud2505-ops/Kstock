@@ -1,0 +1,86 @@
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class PublicRuntimeLaunchContractTest(unittest.TestCase):
+    def _read(self, path: Path) -> str:
+        self.assertTrue(path.exists(), f"missing file: {path}")
+        return path.read_text(encoding="utf-8")
+
+    def test_public_api_wrapper_uses_workspace_runtime_signature_and_port_8100(self) -> None:
+        content = self._read(ROOT / "public_api.py")
+
+        self.assertIn('_SIGNATURE_OWNER = "kiwoom-workspace-public-api"', content)
+        self.assertIn('_RUNTIME_MARKER = _PROJECT_ROOT / "tmp" / "runtime_public_api_server.json"', content)
+        self.assertIn('if request.url.path == "/__workspace_signature":', content)
+        self.assertIn('os.environ.get("KIWOM_PUBLIC_API_PORT", "8100")', content)
+        self.assertIn('Use start_public_api_server.bat or run `.venv\\\\Scripts\\\\python.exe public_api.py`.', content)
+
+    def test_public_api_ensure_and_launch_scripts_point_to_public_runtime(self) -> None:
+        ensure_content = self._read(ROOT / "scripts" / "ensure_public_api_server.ps1")
+        launch_content = self._read(ROOT / "scripts" / "launch_public_api_app.ps1")
+
+        for token in (
+            'public_api.py',
+            '/__workspace_signature',
+            '/health',
+            'Public API ready on http://{0}:{1}',
+            'kiwoom-workspace-public-api',
+            '8100',
+        ):
+            self.assertIn(token, ensure_content)
+
+        for token in (
+            'ensure_public_api_server.ps1',
+            'http://127.0.0.1:8100/docs',
+            'Kiwoom Public API',
+            'KiwoomPublicApi',
+        ):
+            self.assertIn(token, launch_content)
+
+    def test_public_web_launcher_targets_public_api_and_scanner_route(self) -> None:
+        content = self._read(ROOT / "scripts" / "launch_public_web_app.ps1")
+
+        for token in (
+            'ensure_public_api_server.ps1',
+            'ensure_public_web_dependencies.ps1',
+            'http://127.0.0.1:8100',
+            'http://127.0.0.1:5174/scanner',
+            "VITE_API_BASE",
+            "npm run dev -- --host 127.0.0.1 --port 5174",
+            "Public web dependencies are not ready. exit_code=",
+            "Kiwoom Public Web",
+            "KiwoomPublicWeb",
+        ):
+            self.assertIn(token, content)
+
+    def test_public_web_dependency_ensure_script_can_reuse_operator_install(self) -> None:
+        content = self._read(ROOT / "scripts" / "ensure_public_web_dependencies.ps1")
+
+        for token in (
+            'public-web',
+            'KIWOMWEB\\node_modules',
+            "New-Item -ItemType Junction",
+            "Public web dependencies linked to operator install",
+            "Run `cd KIWOMWEB && npm install` or `cd public-web && npm install` first.",
+        ):
+            self.assertIn(token, content)
+
+    def test_public_bat_entrypoints_use_public_launch_wrappers(self) -> None:
+        public_api_bat = self._read(ROOT / "start_public_api_server.bat")
+        public_web_bat = self._read(ROOT / "start_public_web_app.bat")
+
+        self.assertIn("launch_public_api_app.ps1", public_api_bat)
+        self.assertIn("-ShowErrorDialog", public_api_bat)
+        self.assertIn("launch_public_web_app.ps1", public_web_bat)
+        self.assertIn("KIWOM_PUBLIC_API_URL=http://127.0.0.1:8100", public_web_bat)
+        self.assertIn("-ShowErrorDialog", public_web_bat)
+
+
+if __name__ == "__main__":
+    unittest.main()
