@@ -58,6 +58,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn("KIWOM_PUBLIC_API_ALLOWED_ORIGINS", readme)
         self.assertIn("scripts/run_public_api_server.ps1", readme)
         self.assertIn("scripts/test_public_api_cors.ps1", readme)
+        self.assertIn("scripts/verify_public_stack_deploy_path.ps1", readme)
 
         wrangler = (PUBLIC_WEB / "wrangler.toml").read_text(encoding="utf-8")
         self.assertIn('pages_build_output_dir = "./dist"', wrangler)

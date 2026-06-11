@@ -32,6 +32,7 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
         env_example = self._read(ROOT / "public_api.env.example")
         runner = self._read(ROOT / "scripts" / "run_public_api_server.ps1")
         cors_check = self._read(ROOT / "scripts" / "test_public_api_cors.ps1")
+        stack_verify = self._read(ROOT / "scripts" / "verify_public_stack_deploy_path.ps1")
 
         self.assertIn("KIWOM_PUBLIC_API_HOST=0.0.0.0", env_example)
         self.assertIn("KIWOM_PUBLIC_API_PORT=8100", env_example)
@@ -54,6 +55,18 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
             'Origin is required.',
         ):
             self.assertIn(token, cors_check)
+
+        for token in (
+            'Resolve-FreePort',
+            'No free port was found starting from $PreferredPort.',
+            '/__workspace_signature',
+            '/api/scan/snapshot',
+            '/api/longterm/summary',
+            'resolved_port',
+            'dist_api_base_embedded',
+            'public API did not become healthy on $apiBase',
+        ):
+            self.assertIn(token, stack_verify)
 
     def test_public_api_ensure_and_launch_scripts_point_to_public_runtime(self) -> None:
         ensure_content = self._read(ROOT / "scripts" / "ensure_public_api_server.ps1")

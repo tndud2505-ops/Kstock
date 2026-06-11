@@ -69,6 +69,18 @@ powershell -ExecutionPolicy Bypass -File scripts/test_public_api_cors.ps1 `
   -Origin https://kiwom-public-web.pages.dev
 ```
 
+End-to-end local rehearsal:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/verify_public_stack_deploy_path.ps1 `
+  -PagesOrigin https://kiwom-public-web.pages.dev
+```
+
+That spins up a temporary public API on an alternate port, checks CORS and
+core public endpoints, then builds the Pages bundle against that API base.
+If `8111` is already occupied, the script automatically walks upward to the
+next free local port.
+
 ## One-command production build
 
 From the repository root:
