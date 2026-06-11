@@ -17,6 +17,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             PUBLIC_WEB / "tsconfig.json",
             PUBLIC_WEB / "vite.config.ts",
             PUBLIC_WEB / "wrangler.toml",
+            ROOT / "public_pages.deploy.env.example",
             PUBLIC_WEB / "index.html",
             PUBLIC_WEB / ".env.example",
             PUBLIC_WEB / "public" / "_redirects",
@@ -61,8 +62,10 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn("scripts/preview_public_pages_bundle.ps1", readme)
         self.assertIn("scripts/verify_public_stack_deploy_path.ps1", readme)
         self.assertIn("scripts/deploy_public_pages_bundle.ps1", readme)
+        self.assertIn("scripts/deploy_public_pages_from_env.ps1", readme)
         self.assertIn("scripts/check_public_pages_preflight.ps1", readme)
         self.assertIn("scripts/ensure_public_pages_project.ps1", readme)
+        self.assertIn("scripts/start_public_pages_login.ps1", readme)
         self.assertIn("-DryRun", readme)
         self.assertIn("PagesOrigin", readme)
         self.assertIn("SkipApiChecks", readme)

@@ -168,6 +168,10 @@ Likely code:
   flow after Wrangler auth is ready
 - `scripts/deploy_public_pages_bundle.ps1` also derives current git metadata
   and can precheck public API health/CORS before `wrangler pages deploy`
+- `public_pages.deploy.env.example`,
+  `scripts/deploy_public_pages_from_env.ps1`, and
+  `scripts/start_public_pages_login.ps1` for the final login + env-driven Pages
+  deploy handoff
 - `public_api.env.example`, `scripts/run_public_api_server.ps1`, and
   `scripts/test_public_api_cors.ps1` for the backend-machine public API
   runtime/CORS handoff

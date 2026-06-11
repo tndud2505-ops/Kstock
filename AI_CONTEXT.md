@@ -160,6 +160,10 @@ The public web runtime now also has a clearer delivery path:
 - `scripts/deploy_public_pages_bundle.ps1` now also derives current git
   branch/commit metadata and can precheck public API health/CORS against the
   target Pages origin before a real deploy
+- `public_pages.deploy.env.example`,
+  `scripts/deploy_public_pages_from_env.ps1`, and
+  `scripts/start_public_pages_login.ps1` now reduce the last manual steps for
+  Cloudflare login and env-driven public deploys
 - stock detail now includes a public-safe chart range surface, and long-term
   public UI stays explicitly research-only / execution-disconnected
   with the public board now widened to candidate preview, industry taxonomy,

@@ -50,11 +50,14 @@ Notes:
 The repo now includes:
 
 - `public_api.env.example`
+- `public_pages.deploy.env.example`
 - `scripts/run_public_api_server.ps1`
 - `scripts/test_public_api_cors.ps1`
 - `scripts/preview_public_pages_bundle.ps1`
 - `scripts/check_public_pages_preflight.ps1`
 - `scripts/ensure_public_pages_project.ps1`
+- `scripts/deploy_public_pages_from_env.ps1`
+- `scripts/start_public_pages_login.ps1`
 
 Example foreground run on the backend machine:
 
@@ -129,6 +132,12 @@ powershell -ExecutionPolicy Bypass -File scripts/check_public_pages_preflight.ps
 That verifies Wrangler authentication and confirms the named Pages project is
 visible before a real deploy is attempted.
 
+If Wrangler login is not ready yet, open the interactive login flow through:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/start_public_pages_login.ps1
+```
+
 If the Pages project does not exist yet, create or confirm it through:
 
 ```powershell
@@ -149,6 +158,19 @@ powershell -ExecutionPolicy Bypass -File scripts/deploy_public_pages_bundle.ps1 
   -PagesOrigin https://kiwom-public-web.pages.dev `
   -CreateProjectIfMissing
 ```
+
+## Env-driven deploy
+
+From the repository root:
+
+```powershell
+Copy-Item public_pages.deploy.env.example public_pages.deploy.env
+powershell -ExecutionPolicy Bypass -File scripts/deploy_public_pages_from_env.ps1 `
+  -EnvFile public_pages.deploy.env
+```
+
+That lets the final deploy path live in a single env file instead of repeating
+the same project/API/origin values on every command.
 
 ## Example deploy command
 

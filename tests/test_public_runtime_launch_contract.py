@@ -32,6 +32,7 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
 
     def test_public_api_env_and_foreground_runner_exist(self) -> None:
         env_example = self._read(ROOT / "public_api.env.example")
+        deploy_env_example = self._read(ROOT / "public_pages.deploy.env.example")
         runner = self._read(ROOT / "scripts" / "run_public_api_server.ps1")
         cors_check = self._read(ROOT / "scripts" / "test_public_api_cors.ps1")
         preview_script = self._read(ROOT / "scripts" / "preview_public_pages_bundle.ps1")
@@ -39,10 +40,21 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
         deploy_script = self._read(ROOT / "scripts" / "deploy_public_pages_bundle.ps1")
         preflight_script = self._read(ROOT / "scripts" / "check_public_pages_preflight.ps1")
         ensure_project_script = self._read(ROOT / "scripts" / "ensure_public_pages_project.ps1")
+        deploy_from_env_script = self._read(ROOT / "scripts" / "deploy_public_pages_from_env.ps1")
+        login_script = self._read(ROOT / "scripts" / "start_public_pages_login.ps1")
 
         self.assertIn("KIWOM_PUBLIC_API_HOST=0.0.0.0", env_example)
         self.assertIn("KIWOM_PUBLIC_API_PORT=8100", env_example)
         self.assertIn("KIWOM_PUBLIC_API_ALLOWED_ORIGINS=", env_example)
+
+        for token in (
+            "KIWOM_PUBLIC_API_BASE=",
+            "KIWOM_PUBLIC_PAGES_PROJECT_NAME=kiwom-public-web",
+            "KIWOM_PUBLIC_PAGES_ORIGIN=",
+            "KIWOM_PUBLIC_PAGES_CREATE_IF_MISSING=0",
+            "CLOUDFLARE_API_TOKEN=",
+        ):
+            self.assertIn(token, deploy_env_example)
 
         for token in (
             'public_api.env',
@@ -127,6 +139,25 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
             "cmd.exe /d /c",
         ):
             self.assertIn(token, ensure_project_script)
+
+        for token in (
+            "public_pages.deploy.env",
+            "EnvFile is required.",
+            "KIWOM_PUBLIC_API_BASE is required in the deploy env file.",
+            "KIWOM_PUBLIC_PAGES_CREATE_IF_MISSING",
+            "KIWOM_PUBLIC_PAGES_SKIP_API_CHECKS",
+            "deploy_public_pages_bundle.ps1",
+        ):
+            self.assertIn(token, deploy_from_env_script)
+
+        for token in (
+            "npx wrangler login",
+            "Cloudflare Wrangler login window opened.",
+            "cmd.exe",
+            "/k",
+            "public-web package.json was not found:",
+        ):
+            self.assertIn(token, login_script)
 
     def test_public_api_ensure_and_launch_scripts_point_to_public_runtime(self) -> None:
         ensure_content = self._read(ROOT / "scripts" / "ensure_public_api_server.ps1")
@@ -240,6 +271,33 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
             "Cloudflare Pages project was not found:",
         ):
             self.assertIn(token, content)
+
+    def test_public_pages_deploy_env_and_login_helpers_exist(self) -> None:
+        deploy_env = self._read(ROOT / "public_pages.deploy.env.example")
+        deploy_from_env = self._read(ROOT / "scripts" / "deploy_public_pages_from_env.ps1")
+        login_script = self._read(ROOT / "scripts" / "start_public_pages_login.ps1")
+
+        for token in (
+            "KIWOM_PUBLIC_API_BASE=",
+            "KIWOM_PUBLIC_PAGES_PROJECT_NAME=kiwom-public-web",
+            "KIWOM_PUBLIC_PAGES_PRODUCTION_BRANCH=main",
+        ):
+            self.assertIn(token, deploy_env)
+
+        for token in (
+            "public_pages.deploy.env",
+            "KIWOM_PUBLIC_API_BASE is required in the deploy env file.",
+            "CreateProjectIfMissing",
+            "SkipApiChecks",
+        ):
+            self.assertIn(token, deploy_from_env)
+
+        for token in (
+            "npx wrangler login",
+            "Cloudflare Wrangler login window opened.",
+            "cmd.exe",
+        ):
+            self.assertIn(token, login_script)
 
     def test_public_bat_entrypoints_use_public_launch_wrappers(self) -> None:
         public_api_bat = self._read(ROOT / "start_public_api_server.bat")
