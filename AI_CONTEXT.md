@@ -150,8 +150,13 @@ The public web runtime now also has a clearer delivery path:
 - `scripts/verify_public_stack_deploy_path.ps1` now acts as a local end-to-end
   rehearsal for `public_api.py`, the Pages static bundle build, and built SPA
   route serving from the preview server
+- `scripts/deploy_public_pages_bundle.ps1` now wraps the Pages-ready build and
+  the `wrangler pages deploy` command, with a `-DryRun` path for deploy-command
+  verification before real Cloudflare auth is used
 - stock detail now includes a public-safe chart range surface, and long-term
   public UI stays explicitly research-only / execution-disconnected
+  with the public board now widened to candidate preview, industry taxonomy,
+  review-evidence counts, and theme-map sampling
 
 Use critical review and explicit verification before editing these areas.
 

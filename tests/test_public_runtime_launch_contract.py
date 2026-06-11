@@ -34,6 +34,7 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
         cors_check = self._read(ROOT / "scripts" / "test_public_api_cors.ps1")
         preview_script = self._read(ROOT / "scripts" / "preview_public_pages_bundle.ps1")
         stack_verify = self._read(ROOT / "scripts" / "verify_public_stack_deploy_path.ps1")
+        deploy_script = self._read(ROOT / "scripts" / "deploy_public_pages_bundle.ps1")
 
         self.assertIn("KIWOM_PUBLIC_API_HOST=0.0.0.0", env_example)
         self.assertIn("KIWOM_PUBLIC_API_PORT=8100", env_example)
@@ -79,6 +80,19 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
             'public API did not become healthy on $apiBase',
         ):
             self.assertIn(token, stack_verify)
+
+        for token in (
+            "build_public_pages_bundle.ps1",
+            "PublicApiBase is required.",
+            "wrangler",
+            "pages",
+            "deploy",
+            "--project-name",
+            "CLOUDFLARE_API_TOKEN",
+            "Dry run deploy command:",
+            "Cloudflare Pages deploy submitted for project:",
+        ):
+            self.assertIn(token, deploy_script)
 
     def test_public_api_ensure_and_launch_scripts_point_to_public_runtime(self) -> None:
         ensure_content = self._read(ROOT / "scripts" / "ensure_public_api_server.ps1")
@@ -140,6 +154,23 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
             "VITE_API_BASE",
             "npm run build",
             "Public Pages bundle ready:",
+        ):
+            self.assertIn(token, content)
+
+    def test_public_pages_deploy_script_exists(self) -> None:
+        content = self._read(ROOT / "scripts" / "deploy_public_pages_bundle.ps1")
+
+        for token in (
+            "ProjectName = \"kiwom-public-web\"",
+            "CloudflareApiToken",
+            "DryRun",
+            "build_public_pages_bundle.ps1",
+            "npx",
+            "wrangler",
+            "pages",
+            "deploy",
+            "dist",
+            "--project-name",
         ):
             self.assertIn(token, content)
 

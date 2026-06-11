@@ -99,6 +99,21 @@ That writes the Pages-ready static output to:
 public-web/dist/
 ```
 
+## One-command deploy wrapper
+
+From the repository root:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/deploy_public_pages_bundle.ps1 `
+  -PublicApiBase https://your-public-api.example.com `
+  -ProjectName kiwom-public-web `
+  -DryRun
+```
+
+That first rebuilds `public-web/dist/`, then prints the exact Wrangler deploy
+command. Remove `-DryRun` when Wrangler auth is already configured locally or
+`CLOUDFLARE_API_TOKEN` is supplied through `-CloudflareApiToken`.
+
 ## Example deploy command
 
 ```bash

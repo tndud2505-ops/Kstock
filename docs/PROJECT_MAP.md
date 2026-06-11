@@ -160,11 +160,20 @@ Likely code:
   `KIWOM_PUBLIC_API_ALLOWED_ORIGINS` CORS allowlist path
 - `public-web/wrangler.toml` and `scripts/build_public_pages_bundle.ps1` for
   the Cloudflare Pages static deployment handoff
+- `scripts/deploy_public_pages_bundle.ps1` for the build-plus-deploy wrapper
+  around `wrangler pages deploy`, including a `-DryRun` verification path
 - `public_api.env.example`, `scripts/run_public_api_server.ps1`, and
   `scripts/test_public_api_cors.ps1` for the backend-machine public API
   runtime/CORS handoff
 - `scripts/verify_public_stack_deploy_path.ps1` for a local end-to-end
   rehearsal of the public API, Pages bundle path, and built SPA route serving
+
+The public long-term page now spans:
+
+- candidate preview
+- industry taxonomy
+- review-evidence counts
+- theme-map sampling
 
 ### Research / News / Disclosures
 
