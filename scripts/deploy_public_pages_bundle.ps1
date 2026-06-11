@@ -3,9 +3,12 @@ param(
     [string]$PublicApiBase = "",
     [string]$ProjectName = "kiwom-public-web",
     [string]$Branch = "",
+    [string]$ProductionBranch = "main",
+    [string]$CompatibilityDate = "",
     [string]$CommitHash = "",
     [string]$CommitMessage = "",
     [string]$CloudflareApiToken = "",
+    [switch]$CreateProjectIfMissing,
     [switch]$CommitDirty,
     [switch]$SkipCaching,
     [switch]$UploadSourceMaps,
@@ -27,6 +30,7 @@ if (-not $PublicApiBase) {
 $publicWebRoot = Join-Path $ProjectRoot "public-web"
 $buildScript = Join-Path $ProjectRoot "scripts\build_public_pages_bundle.ps1"
 $preflightScript = Join-Path $ProjectRoot "scripts\check_public_pages_preflight.ps1"
+$ensureProjectScript = Join-Path $ProjectRoot "scripts\ensure_public_pages_project.ps1"
 $distPath = Join-Path $publicWebRoot "dist"
 
 if (-not (Test-Path -LiteralPath $buildScript)) {
@@ -34,6 +38,9 @@ if (-not (Test-Path -LiteralPath $buildScript)) {
 }
 if (-not (Test-Path -LiteralPath $preflightScript)) {
     throw "check_public_pages_preflight.ps1 was not found: $preflightScript"
+}
+if (-not (Test-Path -LiteralPath $ensureProjectScript)) {
+    throw "ensure_public_pages_project.ps1 was not found: $ensureProjectScript"
 }
 
 & $buildScript -ProjectRoot $ProjectRoot -PublicApiBase $PublicApiBase
@@ -90,10 +97,24 @@ try {
         return
     }
 
-    & $preflightScript -ProjectRoot $ProjectRoot -ProjectName $ProjectName -CloudflareApiToken $CloudflareApiToken
-    $preflightExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
-    if ($preflightExitCode -ne 0) {
-        throw "Cloudflare preflight failed. exit_code=$preflightExitCode"
+    if ($CreateProjectIfMissing.IsPresent) {
+        & $ensureProjectScript `
+            -ProjectRoot $ProjectRoot `
+            -ProjectName $ProjectName `
+            -ProductionBranch $ProductionBranch `
+            -CompatibilityDate $CompatibilityDate `
+            -CloudflareApiToken $CloudflareApiToken `
+            -CreateIfMissing
+        $ensureExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+        if ($ensureExitCode -ne 0) {
+            throw "Cloudflare project ensure failed. exit_code=$ensureExitCode"
+        }
+    } else {
+        & $preflightScript -ProjectRoot $ProjectRoot -ProjectName $ProjectName -CloudflareApiToken $CloudflareApiToken
+        $preflightExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+        if ($preflightExitCode -ne 0) {
+            throw "Cloudflare preflight failed. exit_code=$preflightExitCode"
+        }
     }
 
     Push-Location $publicWebRoot

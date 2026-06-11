@@ -54,6 +54,7 @@ The repo now includes:
 - `scripts/test_public_api_cors.ps1`
 - `scripts/preview_public_pages_bundle.ps1`
 - `scripts/check_public_pages_preflight.ps1`
+- `scripts/ensure_public_pages_project.ps1`
 
 Example foreground run on the backend machine:
 
@@ -124,6 +125,26 @@ powershell -ExecutionPolicy Bypass -File scripts/check_public_pages_preflight.ps
 
 That verifies Wrangler authentication and confirms the named Pages project is
 visible before a real deploy is attempted.
+
+If the Pages project does not exist yet, create or confirm it through:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/ensure_public_pages_project.ps1 `
+  -ProjectName kiwom-public-web `
+  -ProductionBranch main `
+  -CreateIfMissing
+```
+
+The deploy wrapper can also do that automatically when real Wrangler auth is
+already available:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/deploy_public_pages_bundle.ps1 `
+  -PublicApiBase https://your-public-api.example.com `
+  -ProjectName kiwom-public-web `
+  -ProductionBranch main `
+  -CreateProjectIfMissing
+```
 
 ## Example deploy command
 

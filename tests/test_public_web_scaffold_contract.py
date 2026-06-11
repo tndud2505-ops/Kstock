@@ -62,6 +62,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn("scripts/verify_public_stack_deploy_path.ps1", readme)
         self.assertIn("scripts/deploy_public_pages_bundle.ps1", readme)
         self.assertIn("scripts/check_public_pages_preflight.ps1", readme)
+        self.assertIn("scripts/ensure_public_pages_project.ps1", readme)
         self.assertIn("-DryRun", readme)
 
         wrangler = (PUBLIC_WEB / "wrangler.toml").read_text(encoding="utf-8")

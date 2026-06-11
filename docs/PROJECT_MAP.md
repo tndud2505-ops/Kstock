@@ -164,6 +164,8 @@ Likely code:
   around `wrangler pages deploy`, including a `-DryRun` verification path
 - `scripts/check_public_pages_preflight.ps1` for Wrangler-auth and Pages-project
   visibility checks before a real deploy
+- `scripts/ensure_public_pages_project.ps1` for Pages-project ensure/create
+  flow after Wrangler auth is ready
 - `public_api.env.example`, `scripts/run_public_api_server.ps1`, and
   `scripts/test_public_api_cors.ps1` for the backend-machine public API
   runtime/CORS handoff

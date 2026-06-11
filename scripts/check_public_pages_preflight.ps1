@@ -28,16 +28,18 @@ if ($CloudflareApiToken) {
 try {
     Push-Location $publicWebRoot
     try {
-        $whoamiJson = & npx wrangler whoami --json
+        $whoamiJson = & cmd.exe /d /c "npx wrangler whoami --json 2>&1"
         $whoamiExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
         if ($whoamiExitCode -ne 0) {
-            throw "Wrangler authentication check failed. exit_code=$whoamiExitCode"
+            $detail = (($whoamiJson | Out-String).Trim())
+            throw ("Wrangler authentication check failed. Run npx wrangler login or pass -CloudflareApiToken. exit_code={0}. {1}" -f $whoamiExitCode, $detail)
         }
 
-        $projectsJson = & npx wrangler pages project list --json
+        $projectsJson = & cmd.exe /d /c "npx wrangler pages project list --json 2>&1"
         $projectsExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
         if ($projectsExitCode -ne 0) {
-            throw "Wrangler Pages project list failed. exit_code=$projectsExitCode"
+            $detail = (($projectsJson | Out-String).Trim())
+            throw ("Wrangler Pages project list failed. exit_code={0}. {1}" -f $projectsExitCode, $detail)
         }
     } finally {
         Pop-Location

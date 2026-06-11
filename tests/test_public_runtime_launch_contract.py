@@ -38,6 +38,7 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
         stack_verify = self._read(ROOT / "scripts" / "verify_public_stack_deploy_path.ps1")
         deploy_script = self._read(ROOT / "scripts" / "deploy_public_pages_bundle.ps1")
         preflight_script = self._read(ROOT / "scripts" / "check_public_pages_preflight.ps1")
+        ensure_project_script = self._read(ROOT / "scripts" / "ensure_public_pages_project.ps1")
 
         self.assertIn("KIWOM_PUBLIC_API_HOST=0.0.0.0", env_example)
         self.assertIn("KIWOM_PUBLIC_API_PORT=8100", env_example)
@@ -87,6 +88,7 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
         for token in (
             "build_public_pages_bundle.ps1",
             "check_public_pages_preflight.ps1",
+            "ensure_public_pages_project.ps1",
             "PublicApiBase is required.",
             "wrangler",
             "pages",
@@ -104,8 +106,21 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
             "Cloudflare Pages project was not found:",
             "authenticated",
             "project_exists",
+            "cmd.exe /d /c",
         ):
             self.assertIn(token, preflight_script)
+
+        for token in (
+            "CreateIfMissing",
+            "wrangler whoami --json",
+            "wrangler pages project list --json",
+            "wrangler pages project create",
+            "Run npx wrangler login or pass -CloudflareApiToken.",
+            "created",
+            "production_branch",
+            "cmd.exe /d /c",
+        ):
+            self.assertIn(token, ensure_project_script)
 
     def test_public_api_ensure_and_launch_scripts_point_to_public_runtime(self) -> None:
         ensure_content = self._read(ROOT / "scripts" / "ensure_public_api_server.ps1")
@@ -179,6 +194,9 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
             "DryRun",
             "build_public_pages_bundle.ps1",
             "check_public_pages_preflight.ps1",
+            "ensure_public_pages_project.ps1",
+            "CreateProjectIfMissing",
+            "ProductionBranch = \"main\"",
             "npx",
             "wrangler",
             "pages",
@@ -198,6 +216,19 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
             "wrangler pages project list --json",
             "ConvertFrom-Json",
             "project_exists",
+        ):
+            self.assertIn(token, content)
+
+    def test_public_pages_project_ensure_script_exists(self) -> None:
+        content = self._read(ROOT / "scripts" / "ensure_public_pages_project.ps1")
+
+        for token in (
+            "ProjectName = \"kiwom-public-web\"",
+            "ProductionBranch = \"main\"",
+            "CompatibilityDate",
+            "CreateIfMissing",
+            "wrangler pages project create",
+            "Cloudflare Pages project was not found:",
         ):
             self.assertIn(token, content)
 
