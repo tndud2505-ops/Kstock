@@ -56,6 +56,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn("Cloudflare Pages", readme)
         self.assertIn("Build output directory: `dist`", readme)
         self.assertIn("KIWOM_PUBLIC_API_ALLOWED_ORIGINS", readme)
+        self.assertIn("scripts/run_public_api_server.ps1", readme)
+        self.assertIn("scripts/test_public_api_cors.ps1", readme)
 
         wrangler = (PUBLIC_WEB / "wrangler.toml").read_text(encoding="utf-8")
         self.assertIn('pages_build_output_dir = "./dist"', wrangler)

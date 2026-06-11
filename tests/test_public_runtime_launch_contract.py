@@ -28,6 +28,33 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
         self.assertIn("def _cors_origins_from_env()", content)
         self.assertIn("allow_origins=_cors_origins_from_env()", content)
 
+    def test_public_api_env_and_foreground_runner_exist(self) -> None:
+        env_example = self._read(ROOT / "public_api.env.example")
+        runner = self._read(ROOT / "scripts" / "run_public_api_server.ps1")
+        cors_check = self._read(ROOT / "scripts" / "test_public_api_cors.ps1")
+
+        self.assertIn("KIWOM_PUBLIC_API_HOST=0.0.0.0", env_example)
+        self.assertIn("KIWOM_PUBLIC_API_PORT=8100", env_example)
+        self.assertIn("KIWOM_PUBLIC_API_ALLOWED_ORIGINS=", env_example)
+
+        for token in (
+            'public_api.env',
+            'KIWOM_PUBLIC_API_HOST',
+            'KIWOM_PUBLIC_API_PORT',
+            'KIWOM_PUBLIC_API_ALLOWED_ORIGINS',
+            '.venv\\Scripts\\python.exe',
+            'public_api.py',
+        ):
+            self.assertIn(token, runner)
+
+        for token in (
+            'Access-Control-Allow-Origin',
+            'Access-Control-Allow-Methods',
+            'Invoke-WebRequest',
+            'Origin is required.',
+        ):
+            self.assertIn(token, cors_check)
+
     def test_public_api_ensure_and_launch_scripts_point_to_public_runtime(self) -> None:
         ensure_content = self._read(ROOT / "scripts" / "ensure_public_api_server.ps1")
         launch_content = self._read(ROOT / "scripts" / "launch_public_api_app.ps1")
@@ -36,6 +63,8 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
             'public_api.py',
             '/__workspace_signature',
             '/health',
+            'KIWOM_PUBLIC_API_HOST',
+            'KIWOM_PUBLIC_API_PORT',
             'Public API ready on http://{0}:{1}',
             'kiwoom-workspace-public-api',
             '8100',

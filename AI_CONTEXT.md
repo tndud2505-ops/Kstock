@@ -144,6 +144,9 @@ The public web runtime now also has a clearer delivery path:
   long-term structure
 - the public API CORS allowlist can now be narrowed with
   `KIWOM_PUBLIC_API_ALLOWED_ORIGINS` for the Cloudflare Pages domain
+- `public_api.env.example`, `scripts/run_public_api_server.ps1`, and
+  `scripts/test_public_api_cors.ps1` now define the backend-machine handoff for
+  running and validating the self-hosted public API
 - stock detail now includes a public-safe chart range surface, and long-term
   public UI stays explicitly research-only / execution-disconnected
 

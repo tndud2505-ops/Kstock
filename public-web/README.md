@@ -45,6 +45,30 @@ Notes:
 - on the backend machine, set `KIWOM_PUBLIC_API_ALLOWED_ORIGINS` to your
   Pages domain such as `https://kiwom-public-web.pages.dev`
 
+## Backend machine
+
+The repo now includes:
+
+- `public_api.env.example`
+- `scripts/run_public_api_server.ps1`
+- `scripts/test_public_api_cors.ps1`
+
+Example foreground run on the backend machine:
+
+```powershell
+Copy-Item public_api.env.example public_api.env
+powershell -ExecutionPolicy Bypass -File scripts/run_public_api_server.ps1 `
+  -EnvFile public_api.env
+```
+
+Example CORS verification after startup:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/test_public_api_cors.ps1 `
+  -ApiBase http://127.0.0.1:8100 `
+  -Origin https://kiwom-public-web.pages.dev
+```
+
 ## One-command production build
 
 From the repository root:

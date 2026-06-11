@@ -1,7 +1,8 @@
 param(
     [string]$ProjectRoot = "",
     [string]$HostAddress = "127.0.0.1",
-    [int]$Port = 8100
+    [int]$Port = 8100,
+    [string]$AllowedOrigins = ""
 )
 
 $ErrorActionPreference = "SilentlyContinue"
@@ -39,9 +40,14 @@ function Start-PublicApiProcess() {
         "@echo off",
         "setlocal",
         ("cd /d {0}" -f (Quote-CmdArg $projectRoot)),
-        ("start """" /b {0} public_api.py 1>> {1} 2>> {2}" -f (Quote-CmdArg $pythonPath), (Quote-CmdArg $stdoutLog), (Quote-CmdArg $stderrLog)),
-        "exit /b %ERRORLEVEL%"
+        ("set KIWOM_PUBLIC_API_HOST={0}" -f $HostAddress),
+        ("set KIWOM_PUBLIC_API_PORT={0}" -f $Port)
     )
+    if (-not [string]::IsNullOrWhiteSpace($AllowedOrigins)) {
+        $cmdLines += ("set KIWOM_PUBLIC_API_ALLOWED_ORIGINS={0}" -f $AllowedOrigins)
+    }
+    $cmdLines += ("start """" /b {0} public_api.py 1>> {1} 2>> {2}" -f (Quote-CmdArg $pythonPath), (Quote-CmdArg $stdoutLog), (Quote-CmdArg $stderrLog))
+    $cmdLines += "exit /b %ERRORLEVEL%"
     Set-Content -LiteralPath $cmdPath -Value $cmdLines -Encoding ASCII
 
     $psi = New-Object System.Diagnostics.ProcessStartInfo
