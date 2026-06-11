@@ -89,9 +89,17 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         signals_api = (PUBLIC_WEB / "src" / "api" / "signalsApi.ts").read_text(encoding="utf-8")
         self.assertIn("fetchScannerSnapshot", signals_api)
 
+        longterm_api = (PUBLIC_WEB / "src" / "api" / "longtermApi.ts").read_text(encoding="utf-8")
+        for token in ("fetchLongTermBoard", "fetchLongTermTaxonomy", "fetchLongTermThemeMap", "fetchLongTermEvidence"):
+            self.assertIn(token, longterm_api)
+
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "ScannerPage.tsx").read_text(encoding="utf-8")
         self.assertIn("fetchScannerSnapshot", scanner_page)
         self.assertNotIn("searchSignals(", scanner_page)
+
+        longterm_page = (PUBLIC_WEB / "src" / "pages" / "LongTermPage.tsx").read_text(encoding="utf-8")
+        for token in ("Industry taxonomy", "Research evidence", "Theme map", "fetchLongTermTaxonomy", "fetchLongTermThemeMap", "fetchLongTermEvidence"):
+            self.assertIn(token, longterm_page)
 
     def test_ui_shared_read_only_contract_files_exist(self) -> None:
         expected_files = [

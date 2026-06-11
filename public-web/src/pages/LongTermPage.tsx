@@ -1,10 +1,16 @@
 import { useDeferredValue, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { fetchLongTermBoard } from "../api/longtermApi";
+import { Link } from "react-router-dom";
+import { fetchLongTermBoard, fetchLongTermEvidence, fetchLongTermTaxonomy, fetchLongTermThemeMap } from "../api/longtermApi";
 import { LongTermPublicOverview } from "@shared/components/LongTermPublicOverview";
 import { Panel } from "@shared/components/Panel";
 import { StatusBadge } from "@shared/components/StatusBadge";
-import { normalizePublicLongTermBoard } from "@shared/adapters/publicReadModels";
+import {
+  normalizePublicLongTermBoard,
+  normalizePublicLongTermEvidence,
+  normalizePublicLongTermTaxonomy,
+  normalizePublicLongTermThemeMap,
+} from "@shared/adapters/publicReadModels";
 import { formatDateTime, formatInteger } from "@shared/utils/formatters";
 
 function countByBucket(bucket: string, buckets: Array<string | null | undefined>) {
@@ -15,7 +21,13 @@ export function LongTermPage() {
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query.trim().toLowerCase());
   const boardQuery = useQuery({ queryKey: ["public", "longterm", "summary"], queryFn: fetchLongTermBoard });
+  const taxonomyQuery = useQuery({ queryKey: ["public", "longterm", "taxonomy"], queryFn: fetchLongTermTaxonomy });
+  const themeMapQuery = useQuery({ queryKey: ["public", "longterm", "theme-map"], queryFn: fetchLongTermThemeMap });
+  const evidenceQuery = useQuery({ queryKey: ["public", "longterm", "evidence"], queryFn: fetchLongTermEvidence });
   const normalizedBoard = normalizePublicLongTermBoard(boardQuery.data);
+  const normalizedTaxonomy = normalizePublicLongTermTaxonomy(taxonomyQuery.data);
+  const normalizedThemeMap = normalizePublicLongTermThemeMap(themeMapQuery.data);
+  const normalizedEvidence = normalizePublicLongTermEvidence(evidenceQuery.data);
 
   const filteredBoard = useMemo(() => {
     if (!deferredQuery) return normalizedBoard;
@@ -40,6 +52,32 @@ export function LongTermPage() {
       }),
     };
   }, [deferredQuery, normalizedBoard]);
+
+  const filteredIndustries = useMemo(() => {
+    const industries = normalizedTaxonomy.industries || [];
+    if (!deferredQuery) return industries;
+    return industries.filter((industry) => {
+      const haystack = [industry.industry, ...(industry.sub_industries || [])].join(" ").toLowerCase();
+      return haystack.includes(deferredQuery);
+    });
+  }, [deferredQuery, normalizedTaxonomy.industries]);
+
+  const filteredThemes = useMemo(() => {
+    const themes = normalizedThemeMap.themes || [];
+    if (!deferredQuery) return themes;
+    return themes.filter((theme) => {
+      const haystack = [
+        theme.theme_id,
+        theme.theme_name || "",
+        theme.status || "",
+        theme.reason || "",
+        ...(theme.sample_candidates || []).flatMap((candidate) => [candidate.code, candidate.name]),
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(deferredQuery);
+    });
+  }, [deferredQuery, normalizedThemeMap.themes]);
 
   const buckets = (normalizedBoard.candidates || []).map((candidate) => candidate.review_bucket);
 
@@ -104,6 +142,126 @@ export function LongTermPage() {
           emptyTitle="No long-term public snapshot yet"
           emptyDescription="This public page only exposes the read-only long-term subset."
         />
+      </Panel>
+
+      <div className="page-split-grid">
+        <Panel
+          title="Industry taxonomy"
+          subtitle={normalizedTaxonomy.updated_at ? `Updated ${formatDateTime(normalizedTaxonomy.updated_at)}` : "Industry clustering from the public long-term board"}
+          actions={<StatusBadge tone="info">{`${formatInteger(filteredIndustries.length)} industries`}</StatusBadge>}
+        >
+          <div className="subrail">
+            <span>{`Visible ${formatInteger(filteredIndustries.length)}`}</span>
+            <span>{`Snapshot ${formatDateTime(normalizedTaxonomy.snapshot_scanned_at)}`}</span>
+          </div>
+          <div className="table-shell">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Industry</th>
+                  <th>Candidates</th>
+                  <th>Sub industries</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredIndustries.length ? (
+                  filteredIndustries.slice(0, 16).map((industry) => (
+                    <tr key={industry.industry}>
+                      <td>{industry.industry}</td>
+                      <td>{formatInteger(industry.candidate_count)}</td>
+                      <td>{industry.sub_industries.length ? industry.sub_industries.join(", ") : "Unclassified"}</td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td colSpan={3} className="table-empty-cell">
+                      No industry rows in the current public snapshot.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
+
+        <Panel
+          title="Research evidence"
+          subtitle={normalizedEvidence.updated_at ? `Updated ${formatDateTime(normalizedEvidence.updated_at)}` : "Review bucket counts and scoring readiness"}
+          actions={<StatusBadge tone="info">{`${formatInteger(normalizedEvidence.counts?.candidates ?? 0)} tracked`}</StatusBadge>}
+        >
+          <div className="metrics-grid">
+            {(normalizedEvidence.groups || []).map((group) => (
+                <div className="shared-preview-card" key={group.key}>
+                  <div>
+                  <strong>{group.label}</strong>
+                  <p>{group.key.split("_").join(" ")}</p>
+                  </div>
+                <div className="shared-preview-score">
+                  <strong>{formatInteger(group.count)}</strong>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Panel>
+      </div>
+
+      <Panel
+        title="Theme map"
+        subtitle={normalizedThemeMap.updated_at ? `Updated ${formatDateTime(normalizedThemeMap.updated_at)}` : "Themes linked to candidate samples"}
+        actions={<StatusBadge tone="info">{`${formatInteger(filteredThemes.length)} themes`}</StatusBadge>}
+      >
+        <div className="subrail">
+          <span>{`Visible ${formatInteger(filteredThemes.length)}`}</span>
+          <span>{`Search ${deferredQuery ? "filtered" : "all themes"}`}</span>
+          <span>{`Snapshot ${formatDateTime(normalizedThemeMap.snapshot_scanned_at)}`}</span>
+        </div>
+        <div className="table-shell">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Theme</th>
+                <th>Status</th>
+                <th>Linked</th>
+                <th>Sample candidates</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredThemes.length ? (
+                filteredThemes.slice(0, 18).map((theme) => (
+                  <tr key={theme.theme_id}>
+                    <td>
+                      <div className="table-primary-cell">
+                        <strong>{theme.theme_name || theme.theme_id}</strong>
+                        <span>{theme.theme_id}</span>
+                      </div>
+                    </td>
+                    <td>{theme.status || "pending"}</td>
+                    <td>{formatInteger(theme.linked_candidate_count ?? theme.candidate_count ?? 0)}</td>
+                    <td>
+                      <div className="inline-link-list">
+                        {(theme.sample_candidates || []).length ? (
+                          theme.sample_candidates?.slice(0, 4).map((candidate) => (
+                            <Link key={`${theme.theme_id}-${candidate.code}`} to={`/stocks/${candidate.code}`}>
+                              {candidate.name || candidate.code}
+                            </Link>
+                          ))
+                        ) : (
+                          <span>No linked public sample</span>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={4} className="table-empty-cell">
+                    No theme rows in the current public snapshot.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
       </Panel>
     </div>
   );

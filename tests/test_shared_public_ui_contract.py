@@ -57,6 +57,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn("@shared/components/ScannerPublicOverview", public_table_page)
         public_longterm_page = (PUBLIC_WEB / "src" / "pages" / "LongTermPage.tsx").read_text(encoding="utf-8")
         self.assertIn("@shared/components/LongTermPublicOverview", public_longterm_page)
+        self.assertIn("@shared/adapters/publicReadModels", public_longterm_page)
         public_stock_page = (PUBLIC_WEB / "src" / "pages" / "StockDetailPage.tsx").read_text(encoding="utf-8")
         self.assertIn("@shared/components/StockDetailMetricsGrid", public_stock_page)
         self.assertIn("@shared/components/StockDetailReasonList", public_stock_page)

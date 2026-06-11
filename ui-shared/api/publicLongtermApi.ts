@@ -1,4 +1,9 @@
-import type { PublicLongTermBoard } from "../types/publicLongterm";
+import type {
+  PublicLongTermBoard,
+  PublicLongTermEvidence,
+  PublicLongTermTaxonomy,
+  PublicLongTermThemeMap,
+} from "../types/publicLongterm";
 import type { ApiRequestFn } from "./request";
 
 export function createPublicLongTermApi(apiRequest: ApiRequestFn) {
@@ -7,16 +12,16 @@ export function createPublicLongTermApi(apiRequest: ApiRequestFn) {
       return apiRequest<PublicLongTermBoard>("/api/longterm/summary");
     },
     fetchLongTermTaxonomy() {
-      return apiRequest("/api/longterm/taxonomy");
+      return apiRequest<PublicLongTermTaxonomy>("/api/longterm/taxonomy");
     },
     fetchLongTermThemes() {
       return apiRequest("/api/longterm/themes");
     },
     fetchLongTermThemeMap() {
-      return apiRequest("/api/longterm/theme-map");
+      return apiRequest<PublicLongTermThemeMap>("/api/longterm/theme-map");
     },
     fetchLongTermEvidence() {
-      return apiRequest("/api/longterm/evidence");
+      return apiRequest<PublicLongTermEvidence>("/api/longterm/evidence");
     },
   };
 }

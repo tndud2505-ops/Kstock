@@ -32,3 +32,53 @@ export type PublicLongTermBoard = {
   freshness_status?: string | null;
   strategy_scope?: string | null;
 };
+
+export type PublicLongTermIndustry = {
+  industry: string;
+  candidate_count: number;
+  sub_industries: string[];
+};
+
+export type PublicLongTermTaxonomy = PublicLongTermBoard & {
+  industries?: PublicLongTermIndustry[];
+  news_topics?: string[];
+  sector_aliases?: string[];
+  industry_keyword_overrides?: string[];
+  code_overrides?: string[];
+};
+
+export type PublicLongTermThemeSample = {
+  code: string;
+  name: string;
+};
+
+export type PublicLongTermMappedTheme = PublicLongTermTheme & {
+  sample_candidates?: PublicLongTermThemeSample[];
+  linked_candidate_count?: number | null;
+};
+
+export type PublicLongTermThemeMap = Omit<PublicLongTermBoard, "themes"> & {
+  themes?: PublicLongTermMappedTheme[];
+};
+
+export type PublicLongTermEvidenceCounts = {
+  candidates?: number;
+  core_review?: number;
+  watch_review?: number;
+  risk_review?: number;
+  data_check?: number;
+  score_input_ready?: number;
+  official_but_not_ready?: number;
+  watch_only?: number;
+};
+
+export type PublicLongTermEvidenceGroup = {
+  key: string;
+  label: string;
+  count: number;
+};
+
+export type PublicLongTermEvidence = Omit<PublicLongTermBoard, "candidates" | "themes"> & {
+  counts?: PublicLongTermEvidenceCounts;
+  groups?: PublicLongTermEvidenceGroup[];
+};
