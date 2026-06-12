@@ -2186,16 +2186,34 @@ input:disabled {
   }
 
   .public-nav {
-    width: 100%;
-    flex-wrap: wrap;
+    flex: 1 1 auto;
+    width: auto;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 0.2rem;
+    scrollbar-width: thin;
+  }
+
+  .header-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    justify-content: space-between;
   }
 
   .public-nav a {
-    flex: 1 1 calc(33.333% - 0.4rem);
-    min-width: 0;
+    flex: 0 0 auto;
+    min-width: 5rem;
+    padding: 0.6rem 0.55rem;
   }
 
-  .nav-cta,
+  .nav-cta {
+    flex: 0 0 auto;
+    width: auto;
+    min-height: 2.5rem;
+    padding: 0.6rem 0.95rem;
+  }
+
   .primary-link-button,
   .secondary-link-button {
     width: 100%;

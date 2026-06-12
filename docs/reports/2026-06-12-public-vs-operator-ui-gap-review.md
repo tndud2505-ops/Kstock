@@ -59,6 +59,9 @@ Branch: `web-service`
   - added `Public pulse`, a scanner-snapshot powered stock strip that adapts
     RabbitStock's popular/community stock flow to real public score leaders
     without adding user posting or private account features
+  - compacted the mobile header after live screenshot review: primary nav is
+    now a single horizontal scroll row and the `Upgrade` CTA is no longer a
+    full-width block on mobile
   - added `Recommendation scanner`, `Long-term analyzer`, `Stock detail
     review`, insights, methodology, Pro depth, and API freshness entry points
   - added a login-free preview panel and a read-only boundary strip so the
@@ -183,6 +186,10 @@ Branch: `web-service`
     and no overflow; Playwright desktop/mobile screenshots verified the pulse
     appears inside the first viewport and remains horizontally scrollable on
     mobile
+  - `/` compact-mobile-header pass: Playwright mobile screenshot verified the
+    nav and `Upgrade` button share one row with `Long-term` readable; Browser
+    mobile render verified nowrap nav, horizontal nav scrolling, flex
+    header-actions, no console errors, and no overflow
   - `/scanner`: review queue and quick score filters visible, score-filter
     interaction creates active chips, group pulse click creates a group chip,
     setup pulse click creates a pattern chip and narrows the result set,

@@ -240,6 +240,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             "home-pulse-item",
         ):
             self.assertIn(token, home_page + global_css)
+        for token in ("flex-wrap: nowrap", "overflow-x: auto", "scrollbar-width: thin", "min-height: 2.5rem"):
+            self.assertIn(token, global_css)
         for forbidden_token in ("order button", "autotrade/start", "accountApi"):
             self.assertNotIn(forbidden_token, home_page)
 
