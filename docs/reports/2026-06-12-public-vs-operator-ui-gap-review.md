@@ -50,6 +50,9 @@ Branch: `web-service`
   - replaced the `/` scanner redirect with a Cloudflare Pages first screen
     modeled on the observed RabbitStock pattern of visible feature tools,
     `Top 3` entry points, and an all-tools section
+  - replaced the first-pass right-side free-preview card with a
+    RabbitStock-style `Stock discovery tools` launcher containing compact
+    tool icons, `Most used Top3`, and `All tools`
   - added `Recommendation scanner`, `Long-term analyzer`, `Stock detail
     review`, insights, methodology, Pro depth, and API freshness entry points
   - added a login-free preview panel and a read-only boundary strip so the
@@ -159,6 +162,12 @@ Branch: `web-service`
     compact header/navigation tuning, no console errors, and no body-level
     horizontal overflow; direct `/scanner` destination render verified the
     primary scanner path after Browser click CDP timeout on the card
+  - `/` RabbitStock launcher pass: live RabbitStock desktop/mobile and live
+    KIWOM desktop/mobile screenshots were compared before edits; local Browser
+    render verified the new `Stock discovery tools` launcher with `Most used
+    Top3`, `All tools`, 11 launcher links, `align-items: start`, no console
+    errors, and no overflow; Playwright screenshots verified desktop and
+    mobile first viewports
   - `/scanner`: review queue and quick score filters visible, score-filter
     interaction creates active chips, group pulse click creates a group chip,
     setup pulse click creates a pattern chip and narrows the result set,

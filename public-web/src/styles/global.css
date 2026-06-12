@@ -133,7 +133,7 @@ select {
 
 .public-nav {
   display: flex;
-  align-items: center;
+  align-items: start;
   gap: 0.4rem;
 }
 
@@ -225,7 +225,7 @@ select {
   display: grid;
   grid-template-columns: minmax(0, 1.6fr) minmax(18rem, 0.8fr);
   gap: 1rem;
-  align-items: center;
+  align-items: start;
   min-width: 0;
   padding-bottom: 1rem;
   border-bottom: 1px solid var(--line);
@@ -253,10 +253,10 @@ select {
   margin-top: 1rem;
 }
 
-.home-login-panel {
+.home-tool-launcher {
   display: grid;
   align-content: start;
-  gap: 1rem;
+  gap: 1.1rem;
   padding: 1rem;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -264,25 +264,90 @@ select {
   box-shadow: var(--shadow);
 }
 
-.home-login-panel span,
-.home-login-panel p,
+.tool-launcher-header,
+.tool-launcher-block,
+.tool-launcher-item {
+  min-width: 0;
+}
+
+.tool-launcher-header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.tool-launcher-header strong {
+  display: block;
+  font-size: 1.15rem;
+  line-height: 1.25;
+}
+
+.tool-launcher-header a,
+.tool-launcher-block > span {
+  color: var(--muted);
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.tool-launcher-block {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.tool-launcher-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.85rem 0.7rem;
+}
+
+.tool-launcher-item {
+  display: grid;
+  justify-items: center;
+  gap: 0.45rem;
+  color: var(--text);
+  text-align: center;
+}
+
+.tool-launcher-item strong {
+  font-size: 0.86rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.tool-launcher-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 3rem;
+  aspect-ratio: 1;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-soft);
+  color: var(--accent);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.tool-launcher-item:hover .tool-launcher-icon {
+  border-color: var(--line-strong);
+  background: var(--surface-tint);
+}
+
+.tool-launcher-item.is-muted {
+  color: var(--muted);
+}
+
+.tool-launcher-item.is-muted .tool-launcher-icon {
+  color: var(--muted);
+}
+
 .tool-card p,
 .tool-card-status,
 .home-boundary-strip p {
   color: var(--muted);
 }
 
-.home-login-panel strong {
-  font-size: 1.3rem;
-  line-height: 1.2;
-}
-
-.home-login-panel p {
-  margin: 0;
-  line-height: 1.5;
-}
-
-.home-login-panel a,
 .section-heading-row a,
 .home-boundary-strip a {
   font-weight: 700;
@@ -1937,8 +2002,17 @@ input:disabled {
     max-width: none;
   }
 
-  .home-login-panel {
-    display: none;
+  .tool-launcher-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.7rem 0.45rem;
+  }
+
+  .tool-launcher-icon {
+    width: 2.65rem;
+  }
+
+  .tool-launcher-item strong {
+    font-size: 0.78rem;
   }
 
   .section-heading-row,

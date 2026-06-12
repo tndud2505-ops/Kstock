@@ -5,6 +5,7 @@ type ToolItem = {
   subtitle: string;
   route: string;
   tag: string;
+  icon: string;
   status?: "ready" | "preview" | "soon";
 };
 
@@ -14,6 +15,7 @@ const TOP_TOOLS: ToolItem[] = [
     subtitle: "Ranked symbols, quick filters, group pulse, and setup pulse.",
     route: "/scanner",
     tag: "Top tool",
+    icon: "RS",
     status: "ready",
   },
   {
@@ -21,6 +23,7 @@ const TOP_TOOLS: ToolItem[] = [
     subtitle: "Research queue, theme map, industry focus, and evidence review.",
     route: "/longterm",
     tag: "Research",
+    icon: "LT",
     status: "ready",
   },
   {
@@ -28,6 +31,7 @@ const TOP_TOOLS: ToolItem[] = [
     subtitle: "Chart zoom, peer context, public reasons, and long-term links.",
     route: "/stocks/073110",
     tag: "Symbol",
+    icon: "SD",
     status: "preview",
   },
 ];
@@ -39,6 +43,7 @@ const ALL_TOOLS: ToolItem[] = [
     subtitle: "Public articles explaining scores, long-term review, and boundaries.",
     route: "/insights",
     tag: "Reading",
+    icon: "IN",
     status: "ready",
   },
   {
@@ -46,6 +51,7 @@ const ALL_TOOLS: ToolItem[] = [
     subtitle: "How the public score and review workflow are framed.",
     route: "/methodology",
     tag: "Trust",
+    icon: "MT",
     status: "ready",
   },
   {
@@ -53,6 +59,7 @@ const ALL_TOOLS: ToolItem[] = [
     subtitle: "Free preview now, deeper board depth when the workflow fits.",
     route: "/pricing",
     tag: "Upgrade",
+    icon: "PR",
     status: "preview",
   },
   {
@@ -60,6 +67,7 @@ const ALL_TOOLS: ToolItem[] = [
     subtitle: "Saved public views and login-based preferences are planned later.",
     route: "/pricing",
     tag: "Planned",
+    icon: "AC",
     status: "soon",
   },
   {
@@ -67,6 +75,7 @@ const ALL_TOOLS: ToolItem[] = [
     subtitle: "Cloudflare Pages reads cached public data or the read-only API.",
     route: "/about",
     tag: "Status",
+    icon: "API",
     status: "ready",
   },
 ];
@@ -84,6 +93,17 @@ function ToolCard({ tool, compact = false }: { tool: ToolItem; compact?: boolean
       <strong>{tool.title}</strong>
       <p>{tool.subtitle}</p>
       <span className="tool-card-status">{statusLabel(tool.status)}</span>
+    </Link>
+  );
+}
+
+function ToolLauncherItem({ tool }: { tool: ToolItem }) {
+  return (
+    <Link className={`tool-launcher-item${tool.status === "soon" ? " is-muted" : ""}`} to={tool.route}>
+      <span className="tool-launcher-icon" aria-hidden="true">
+        {tool.icon}
+      </span>
+      <strong>{tool.title}</strong>
     </Link>
   );
 }
@@ -108,12 +128,31 @@ export function HomePage() {
             </Link>
           </div>
         </div>
-        <div className="home-login-panel" aria-label="Preview access">
-          <span>Free preview</span>
-          <strong>No login needed to inspect tools</strong>
-          <p>Upgrade later for deeper coverage, longer lists, and richer research context.</p>
-          <Link to="/pricing">View plans</Link>
-        </div>
+        <aside className="home-tool-launcher" aria-label="Stock discovery tools">
+          <div className="tool-launcher-header">
+            <div>
+              <p className="eyebrow">Stock discovery tools</p>
+              <strong>Choose a public tool</strong>
+            </div>
+            <Link to="/pricing">Login later</Link>
+          </div>
+          <div className="tool-launcher-block">
+            <span>Most used Top3</span>
+            <div className="tool-launcher-grid is-top">
+              {TOP_TOOLS.map((tool) => (
+                <ToolLauncherItem key={`top-${tool.title}`} tool={tool} />
+              ))}
+            </div>
+          </div>
+          <div className="tool-launcher-block">
+            <span>All tools</span>
+            <div className="tool-launcher-grid">
+              {ALL_TOOLS.map((tool) => (
+                <ToolLauncherItem key={`all-${tool.title}-${tool.tag}`} tool={tool} />
+              ))}
+            </div>
+          </div>
+        </aside>
       </section>
 
       <section className="home-tool-section" aria-label="Most used tools">

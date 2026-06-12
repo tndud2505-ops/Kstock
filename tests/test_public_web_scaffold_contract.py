@@ -208,11 +208,14 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             "Long-term analyzer",
             "Stock detail review",
             "Free preview",
-            "No login needed to inspect tools",
+            "Stock discovery tools",
+            "Choose a public tool",
+            "Most used Top3",
+            "Login later",
             "Research and scoring only",
         ):
             self.assertIn(token, home_page)
-        for token in ("home-hero", "top-tool-grid", "all-tool-grid", "tool-card", "home-boundary-strip"):
+        for token in ("home-hero", "top-tool-grid", "all-tool-grid", "tool-card", "home-boundary-strip", "home-tool-launcher", "tool-launcher-grid", "tool-launcher-icon"):
             self.assertIn(token, home_page + global_css)
         for forbidden_token in ("order button", "autotrade/start", "accountApi"):
             self.assertNotIn(forbidden_token, home_page)
