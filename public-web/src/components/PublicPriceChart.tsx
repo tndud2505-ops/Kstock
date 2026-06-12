@@ -32,6 +32,13 @@ function visibleCandles(candles: PublicStockCandle[], zoomWindow: ZoomWindow) {
   return zoomWindow === "all" ? completeCandles : completeCandles.slice(-zoomWindow);
 }
 
+function closeMovePct(candle: PublicStockCandle) {
+  const open = numberOrNull(candle.open);
+  const close = numberOrNull(candle.close);
+  if (open === null || close === null || open === 0) return null;
+  return ((close - open) / open) * 100;
+}
+
 function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | null | undefined, zoomWindow: ZoomWindow) {
   const shownCandles = visibleCandles(candles, zoomWindow);
   if (!shownCandles.length) return null;
@@ -140,6 +147,7 @@ export function PublicPriceChart({
   const maxClose = chartView?.maxPrice ?? (closes.length ? Math.max(...closes) : null);
   const shownCount = chartView?.plotted.length ?? 0;
   const hasStructure = Boolean(chartView?.plotted.length);
+  const recentBars = useMemo(() => visibleCandles(candles, "all").slice(-5).reverse(), [candles]);
 
   return (
     <section className="chart-shell">
@@ -264,6 +272,38 @@ export function PublicPriceChart({
           <span>Box lower</span>
           <strong>{formatNumber(chart?.box_lower ?? null, 0)}</strong>
         </div>
+      </div>
+      <div className="recent-bars" aria-label="Recent bars">
+        <div className="recent-bars-header">
+          <strong>Recent bars</strong>
+          <span>{recentBars.length ? `${recentBars.length} latest sessions` : "No candle rows"}</span>
+        </div>
+        {recentBars.length ? (
+          <div className="table-shell recent-bars-table">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Close</th>
+                  <th>Move</th>
+                  <th>Volume</th>
+                </tr>
+              </thead>
+              <tbody>
+                {recentBars.map((candle) => (
+                  <tr key={candle.date}>
+                    <td>{candle.date}</td>
+                    <td>{formatNumber(candle.close, 0)}</td>
+                    <td>{formatNumber(closeMovePct(candle), 2)}%</td>
+                    <td>{formatNumber(candle.volume, 0)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="chart-empty chart-empty-compact">No recent bars in the public chart cache.</div>
+        )}
       </div>
     </section>
   );

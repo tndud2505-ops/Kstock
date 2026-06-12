@@ -876,6 +876,35 @@ input:disabled {
   overflow: hidden;
 }
 
+.recent-bars {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.recent-bars-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.recent-bars-header strong {
+  color: var(--text);
+}
+
+.recent-bars-header span {
+  color: var(--muted);
+}
+
+.recent-bars-table .data-table th,
+.recent-bars-table .data-table td {
+  padding: 0.65rem 0.75rem;
+}
+
+.chart-empty-compact {
+  min-height: 5rem;
+}
+
 .preview-limit-banner,
 .locked-feature-panel,
 .upgrade-prompt,

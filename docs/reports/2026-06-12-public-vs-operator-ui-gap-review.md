@@ -36,6 +36,7 @@ Branch: `web-service`
   - read-only boundary was present in copy but not visible in the working area
   - public chart was close-line only, while the operator chart included
     candles, volume, MA lines, and box boundaries
+  - public chart did not show the operator-style recent candle tape
 
 ## Implemented This Pass
 
@@ -60,6 +61,8 @@ Branch: `web-service`
   - upgraded the chart from close-only line to a public-safe structure chart
     with candles, volume bars, MA5/MA20/MA60, box upper/lower, `Structure` /
     `Close` view controls, and `40 bars` / `80 bars` / `All` zoom controls
+  - added a `Recent bars` table with latest date, close, intraday move, and
+    volume using the already-loaded public chart data
 - Public long-term analyzer:
   - added review-bucket tabs with counts
   - added theme focus tabs so users can drill into a public-safe theme without
@@ -96,5 +99,5 @@ Branch: `web-service`
     no body-level horizontal overflow on desktop or mobile
   - `/stocks/073110`: symbol review, signal brief, price anatomy, and structure
     checks visible after data load; structure chart renders candles, volume,
-    MA lines, box boundaries, and close/zoom controls; no console errors; no
-    body-level horizontal overflow on desktop or mobile
+    MA lines, box boundaries, close/zoom controls, and recent bars table; no
+    console errors; no body-level horizontal overflow on desktop or mobile
