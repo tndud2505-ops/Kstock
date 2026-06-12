@@ -209,9 +209,9 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             "Stock detail review",
             "Free preview",
             "Stock discovery tools",
-            "Choose a public tool",
+            "Public discovery tools",
             "Most used Top3",
-            "Login later",
+            "Open public scanner search",
             "Research and scoring only",
         ):
             self.assertIn(token, home_page)
@@ -244,6 +244,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             "home-tool-launcher",
             "tool-launcher-grid",
             "tool-launcher-icon",
+            "tool-launcher-section-label",
+            "tool-launcher-search",
             "home-hero-pulse",
             "home-hero-pulse-header",
             "home-pulse-track",

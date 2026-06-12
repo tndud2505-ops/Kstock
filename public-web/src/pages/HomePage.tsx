@@ -104,11 +104,17 @@ function ToolCard({ tool, compact = false }: { tool: ToolItem; compact?: boolean
 
 function ToolLauncherItem({ tool }: { tool: ToolItem }) {
   return (
-    <Link className={`tool-launcher-item${tool.status === "soon" ? " is-muted" : ""}`} to={tool.route}>
+    <Link
+      aria-label={`${tool.title} - ${statusLabel(tool.status)}`}
+      className={`tool-launcher-item is-${tool.status ?? "ready"}`}
+      title={tool.subtitle}
+      to={tool.route}
+    >
       <span className="tool-launcher-icon" aria-hidden="true">
         {tool.icon}
       </span>
       <strong>{tool.title}</strong>
+      <small>{statusLabel(tool.status)}</small>
     </Link>
   );
 }
@@ -244,14 +250,19 @@ export function HomePage() {
         </div>
         <aside className="home-tool-launcher" aria-label="Stock discovery tools">
           <div className="tool-launcher-header">
+            <span className="tool-launcher-mark" aria-hidden="true">
+              RS
+            </span>
             <div>
               <p className="eyebrow">Stock discovery tools</p>
-              <strong>Choose a public tool</strong>
+              <strong>Public discovery tools</strong>
             </div>
-            <Link to="/pricing">Login later</Link>
+            <Link aria-label="Open public scanner search" className="tool-launcher-search" to="/scanner">
+              Search
+            </Link>
           </div>
           <div className="tool-launcher-block">
-            <span>Most used Top3</span>
+            <span className="tool-launcher-section-label">Most used Top3</span>
             <div className="tool-launcher-grid is-top">
               {TOP_TOOLS.map((tool) => (
                 <ToolLauncherItem key={`top-${tool.title}`} tool={tool} />
@@ -259,7 +270,7 @@ export function HomePage() {
             </div>
           </div>
           <div className="tool-launcher-block">
-            <span>All tools</span>
+            <span className="tool-launcher-section-label">All tools</span>
             <div className="tool-launcher-grid">
               {ALL_TOOLS.map((tool) => (
                 <ToolLauncherItem key={`all-${tool.title}-${tool.tag}`} tool={tool} />

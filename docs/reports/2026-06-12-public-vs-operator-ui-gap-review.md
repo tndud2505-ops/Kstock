@@ -222,6 +222,13 @@ Branch: `web-service`
     score/RS pairs, and score meters; local mobile verification showed
     `bodyOverflow=false`, `pulseTop=531`, first card height `178`, and first
     movement text `Gap20 +4.4%`
+  - `/` reference-style launcher pass: fresh RabbitStock desktop render was
+    compared against the local KIWOM home before edits; local Playwright
+    desktop screenshot verified the updated launcher has a compact mark,
+    scanner search button, grey `Most used Top3` and `All tools` section
+    bars, per-tool status labels, and no body-level horizontal overflow;
+    mobile screenshot verified the launcher still starts after the pulse row
+    without horizontal overflow
   - `/scanner`: review queue and quick score filters visible, score-filter
     interaction creates active chips, group pulse click creates a group chip,
     setup pulse click creates a pattern chip and narrows the result set,
