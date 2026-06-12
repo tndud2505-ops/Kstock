@@ -81,6 +81,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         layout_content = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
         for token in ("Home", "Scanner", "Long-term", "Insights", "Methodology", "Pricing", "Upgrade", "Privacy", "Terms", "Disclaimer", "Contact"):
             self.assertIn(token, layout_content)
+        for token in ("QUICK_RAIL_LINKS", "Public quick navigation", "HM", "SC", "LT", "IN", "MT", "PR"):
+            self.assertIn(token, layout_content)
 
         redirects = (PUBLIC_WEB / "public" / "_redirects").read_text(encoding="utf-8")
         self.assertIn("/* /index.html 200", redirects)
@@ -198,6 +200,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
 
         global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
         home_page = (PUBLIC_WEB / "src" / "pages" / "HomePage.tsx").read_text(encoding="utf-8")
+        layout_content = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
         for token in (
             "TOP_TOOLS",
             "ALL_TOOLS",
@@ -254,8 +257,9 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             "home-pulse-track",
             "home-pulse-item",
             "home-score-sparkline",
+            "public-quick-rail",
         ):
-            self.assertIn(token, home_page + global_css)
+            self.assertIn(token, home_page + global_css + layout_content)
         for token in ("flex-wrap: nowrap", "overflow-x: auto", "scrollbar-width: thin", "min-height: 2.5rem"):
             self.assertIn(token, global_css)
         for forbidden_token in ("order button", "autotrade/start", "accountApi"):

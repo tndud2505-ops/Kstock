@@ -90,7 +90,51 @@ select {
   min-height: 100vh;
   max-width: 1400px;
   margin: 0 auto;
-  padding: 1.5rem 1.25rem 2rem;
+  padding: 1.5rem 1.25rem 2rem 5.6rem;
+}
+
+.public-quick-rail {
+  position: fixed;
+  inset: 4.4rem auto 0 0;
+  z-index: 20;
+  display: grid;
+  align-content: start;
+  gap: 0.72rem;
+  width: 4.1rem;
+  padding: 0.9rem 0.5rem;
+  border-right: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(14px);
+}
+
+.public-quick-rail a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 3rem;
+  aspect-ratio: 1;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 900;
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease,
+    transform 180ms ease;
+}
+
+.public-quick-rail a:hover,
+.public-quick-rail a[aria-current="page"] {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.public-quick-rail span {
+  pointer-events: none;
 }
 
 .public-header {
@@ -2178,6 +2222,10 @@ input:disabled {
 }
 
 @media (max-width: 980px) {
+  .public-quick-rail {
+    display: none;
+  }
+
   .public-shell {
     padding: 1rem 0.9rem 1.5rem;
   }

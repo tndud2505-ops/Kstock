@@ -234,6 +234,14 @@ Branch: `web-service`
     scores, is labeled `Score-only scanner shape`, keeps body-level horizontal
     overflow false, and still leaves the public pulse visible inside the
     mobile first viewport
+  - `/` desktop quick-rail pass: fresh RabbitStock render confirmed the
+    reference uses a fixed left-side tool rail; local Playwright desktop
+    screenshot verified KIWOM now renders a six-link public quick rail with
+    active Home state, shifted content clear of the rail, and no body-level
+    horizontal overflow; mobile screenshot verified the rail is hidden under
+    the 980px breakpoint; quick-rail Scanner and Long-term click flows
+    navigate to `/scanner` and `/longterm` with the correct active rail item
+    after SPA render
   - `/scanner`: review queue and quick score filters visible, score-filter
     interaction creates active chips, group pulse click creates a group chip,
     setup pulse click creates a pattern chip and narrows the result set,
