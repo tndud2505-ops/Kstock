@@ -81,6 +81,8 @@ Branch: `web-service`
     quality, gap20, and pattern
   - added `Open group scanner` from peer context so stock detail can jump into
     the same public group review queue
+  - added `Open similar setup` from peer context so stock detail can jump into
+    a public scanner view filtered by group, pattern, and signal state
   - added `Long-term research` context from the public long-term summary:
     review bucket, board rank, long-term score, industry, public theme tags,
     and a filtered link to `/longterm?symbol={code}`
@@ -138,6 +140,9 @@ Branch: `web-service`
     MA lines, box boundaries, close/zoom controls, recent bars table, and peer
     context; peer comparison renders current-row highlighting, six stock links,
     and same-group comparison columns; `Open group scanner` links to
-    `/scanner?group=other`; long-term research context links to
+    `/scanner?group=other`; `Open similar setup` links to
+    `/scanner?group=other&pattern=BREAKOUT_READY&signal=BULLISH_CANDIDATE`
+    with three active filters and a 3 / 3 preview queue; long-term research
+    context links to
     `/longterm?symbol=073110`; first peer link navigates to `/stocks/134060`;
     no console errors; no body-level horizontal overflow on desktop or mobile

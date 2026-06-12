@@ -239,6 +239,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, stock_detail_page)
         for token in ("Open group scanner", "/scanner?group=", "encodeURIComponent(peerContext.groupKey)"):
             self.assertIn(token, stock_detail_page)
+        for token in ("Open similar setup", "scannerSetupHref", "URLSearchParams", 'params.set("pattern"', 'params.set("signal"'):
+            self.assertIn(token, stock_detail_page)
         self.assertIn("detail-peer-table", global_css)
         for token in ("fetchLongTermBoard", "Long-term research", "longTermCandidate", "Research-only, not an execution signal", "detail-longterm-context"):
             self.assertIn(token, stock_detail_page)

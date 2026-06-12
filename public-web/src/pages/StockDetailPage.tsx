@@ -86,6 +86,15 @@ function formatThemeList(candidate: PublicLongTermCandidate) {
   return themes.join(" / ");
 }
 
+function scannerSetupHref(row: PublicSignalRow) {
+  const params = new URLSearchParams();
+  if (row.group_key) params.set("group", row.group_key);
+  if (row.pattern_name) params.set("pattern", row.pattern_name);
+  if (row.signal_state) params.set("signal", row.signal_state);
+  const query = params.toString();
+  return query ? `/scanner?${query}` : "/scanner";
+}
+
 export function StockDetailPage() {
   const { code = "" } = useParams();
   const [period, setPeriod] = useState(120);
@@ -216,6 +225,7 @@ export function StockDetailPage() {
                   <div className="detail-peer-header-actions">
                     <span>{`Rank ${formatInteger(peerContext.groupRank)} of ${formatInteger(peerContext.groupSize)} in public group`}</span>
                     <Link to={`/scanner?group=${encodeURIComponent(peerContext.groupKey)}`}>Open group scanner</Link>
+                    <Link to={scannerSetupHref(peerContext.currentRow)}>Open similar setup</Link>
                   </div>
                 </div>
                 <div className="detail-peer-summary">

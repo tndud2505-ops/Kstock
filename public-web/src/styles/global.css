@@ -401,6 +401,9 @@ select {
 }
 
 .detail-peer-header-actions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
   font-weight: 700;
 }
 
