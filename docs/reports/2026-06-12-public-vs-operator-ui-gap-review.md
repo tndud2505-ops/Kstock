@@ -54,7 +54,12 @@ Branch: `web-service`
     blocks derived from existing score, trend, chart, and reason fields
 - Public long-term analyzer:
   - added review-bucket tabs with counts
+  - added theme focus tabs so users can drill into a public-safe theme without
+    recomputing backend results
+  - biased the first theme focus controls toward themes with matching public
+    candidates instead of crowding the row with zero-count disclosure themes
   - added active filter chips and `Clear all`
+  - added `Focus theme` actions to the theme map table
   - added a `Research queue` strip showing current leader, preview depth, and
     research-only boundary
   - hardened panel/badge wrapping so public pages do not create body-level
@@ -66,7 +71,7 @@ Branch: `web-service`
 - Add richer static stock-detail fallback if production needs detail pages to
   render without live API.
 - Add deeper theme-status tabs only if the public theme map grows beyond the
-  current preview size.
+  current focus-tab preview size.
 
 ## Verification
 
@@ -76,9 +81,9 @@ Branch: `web-service`
   - `/scanner`: review queue and quick score filters visible, score-filter
     interaction creates active chips, row comparison text visible, no console
     errors, no horizontal overflow
-  - `/longterm`: research queue visible, bucket tabs visible, active filter
-    chips work after bucket selection, no console errors, no body-level
-    horizontal overflow on desktop or mobile
+  - `/longterm`: research queue visible, bucket tabs and theme focus visible,
+    active filter chips work after bucket/theme selection, no console errors,
+    no body-level horizontal overflow on desktop or mobile
   - `/stocks/073110`: symbol review, signal brief, price anatomy, and structure
     checks visible after data load; no console errors; no body-level horizontal
     overflow on desktop or mobile

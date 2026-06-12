@@ -24,6 +24,10 @@ const BUCKET_LABELS: Record<string, string> = {
   data_check: "Data check",
 };
 
+function normalizeThemeKey(value: string | null | undefined) {
+  return (value || "").trim().toLowerCase();
+}
+
 function countByBucket(bucket: string, buckets: Array<string | null | undefined>) {
   return buckets.filter((item) => item === bucket).length;
 }
@@ -31,6 +35,7 @@ function countByBucket(bucket: string, buckets: Array<string | null | undefined>
 export function LongTermPage() {
   const [query, setQuery] = useState("");
   const [reviewBucket, setReviewBucket] = useState("all");
+  const [selectedTheme, setSelectedTheme] = useState("all");
   const deferredQuery = useDeferredValue(query.trim().toLowerCase());
   const boardQuery = useQuery({ queryKey: ["public", "longterm", "summary"], queryFn: fetchLongTermBoard });
   const taxonomyQuery = useQuery({ queryKey: ["public", "longterm", "taxonomy"], queryFn: fetchLongTermTaxonomy });
@@ -40,11 +45,40 @@ export function LongTermPage() {
   const normalizedTaxonomy = normalizePublicLongTermTaxonomy(taxonomyQuery.data);
   const normalizedThemeMap = normalizePublicLongTermThemeMap(themeMapQuery.data);
   const normalizedEvidence = normalizePublicLongTermEvidence(evidenceQuery.data);
+  const selectedThemeKey = normalizeThemeKey(selectedTheme);
+
+  const themeCandidateCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    (normalizedBoard.candidates || []).forEach((candidate) => {
+      const linkedThemes = new Set((candidate.linked_themes || []).map(normalizeThemeKey).filter(Boolean));
+      linkedThemes.forEach((themeKey) => counts.set(themeKey, (counts.get(themeKey) || 0) + 1));
+    });
+    return counts;
+  }, [normalizedBoard.candidates]);
+
+  const themeLabelById = useMemo(() => {
+    const labels = new Map<string, string>();
+    [...(normalizedBoard.themes || []), ...(normalizedThemeMap.themes || [])].forEach((theme) => {
+      const key = normalizeThemeKey(theme.theme_id);
+      if (key) labels.set(key, theme.theme_name || theme.theme_id);
+    });
+    return labels;
+  }, [normalizedBoard.themes, normalizedThemeMap.themes]);
+
+  const selectedThemeLabel = selectedTheme === "all" ? "All themes" : themeLabelById.get(selectedThemeKey) || selectedTheme;
+  const selectedThemeLabelKey = normalizeThemeKey(selectedThemeLabel);
 
   const filteredBoard = useMemo(() => {
     const candidates = (normalizedBoard.candidates || []).filter((candidate) => {
       const matchesBucket = reviewBucket === "all" || candidate.review_bucket === reviewBucket;
       if (!matchesBucket) return false;
+      const matchesTheme =
+        selectedTheme === "all" ||
+        (candidate.linked_themes || []).some((theme) => {
+          const themeKey = normalizeThemeKey(theme);
+          return themeKey === selectedThemeKey || themeKey === selectedThemeLabelKey;
+        });
+      if (!matchesTheme) return false;
       if (!deferredQuery) return true;
       const haystack = [
         candidate.code,
@@ -59,21 +93,21 @@ export function LongTermPage() {
       return haystack.includes(deferredQuery);
     });
 
-    if (!deferredQuery) {
-      return {
-        ...normalizedBoard,
-        candidates,
-      };
-    }
     return {
       ...normalizedBoard,
       candidates,
       themes: (normalizedBoard.themes || []).filter((theme) => {
+        const matchesTheme =
+          selectedTheme === "all" ||
+          normalizeThemeKey(theme.theme_id) === selectedThemeKey ||
+          normalizeThemeKey(theme.theme_name) === selectedThemeKey;
+        if (!matchesTheme) return false;
+        if (!deferredQuery) return true;
         const haystack = [theme.theme_id, theme.theme_name || "", theme.status || ""].join(" ").toLowerCase();
         return haystack.includes(deferredQuery);
       }),
     };
-  }, [deferredQuery, normalizedBoard, reviewBucket]);
+  }, [deferredQuery, normalizedBoard, reviewBucket, selectedTheme, selectedThemeKey, selectedThemeLabelKey]);
 
   const filteredIndustries = useMemo(() => {
     const industries = normalizedTaxonomy.industries || [];
@@ -86,8 +120,13 @@ export function LongTermPage() {
 
   const filteredThemes = useMemo(() => {
     const themes = normalizedThemeMap.themes || [];
-    if (!deferredQuery) return themes;
     return themes.filter((theme) => {
+      const matchesTheme =
+        selectedTheme === "all" ||
+        normalizeThemeKey(theme.theme_id) === selectedThemeKey ||
+        normalizeThemeKey(theme.theme_name) === selectedThemeKey;
+      if (!matchesTheme) return false;
+      if (!deferredQuery) return true;
       const haystack = [
         theme.theme_id,
         theme.theme_name || "",
@@ -99,7 +138,7 @@ export function LongTermPage() {
         .toLowerCase();
       return haystack.includes(deferredQuery);
     });
-  }, [deferredQuery, normalizedThemeMap.themes]);
+  }, [deferredQuery, normalizedThemeMap.themes, selectedTheme, selectedThemeKey]);
 
   const buckets = (normalizedBoard.candidates || []).map((candidate) => candidate.review_bucket);
   const bucketTabs = [
@@ -110,15 +149,30 @@ export function LongTermPage() {
       count: countByBucket(bucket, buckets),
     })),
   ];
+  const mappedThemeFocusTabs = (normalizedThemeMap.themes || []).map((theme) => {
+    const key = normalizeThemeKey(theme.theme_id);
+    return {
+      value: theme.theme_id,
+      label: theme.theme_name || theme.theme_id,
+      count: themeCandidateCounts.get(key) ?? theme.linked_candidate_count ?? theme.candidate_count ?? 0,
+    };
+  });
+  const nonEmptyThemeFocusTabs = mappedThemeFocusTabs.filter((tab) => tab.count > 0);
+  const themeFocusTabs = [
+    { value: "all", label: "All themes", count: normalizedBoard.candidates?.length ?? 0 },
+    ...(nonEmptyThemeFocusTabs.length ? nonEmptyThemeFocusTabs : mappedThemeFocusTabs).slice(0, FREE_PREVIEW_LIMITS.longTermThemes),
+  ];
   const leadingCandidate = filteredBoard.candidates?.[0] ?? normalizedBoard.candidates?.[0] ?? null;
   const visibleCandidateCount = Math.min(filteredBoard.candidates?.length ?? 0, FREE_PREVIEW_LIMITS.longTermCandidates);
   const hiddenCandidateCount = Math.max((filteredBoard.candidates?.length ?? 0) - visibleCandidateCount, 0);
   const activeFilterChips = [
     reviewBucket !== "all" ? { key: "bucket", label: `Bucket: ${BUCKET_LABELS[reviewBucket] || reviewBucket}`, clear: () => setReviewBucket("all") } : null,
+    selectedTheme !== "all" ? { key: "theme", label: `Theme: ${selectedThemeLabel}`, clear: () => setSelectedTheme("all") } : null,
     deferredQuery ? { key: "query", label: `Search: ${query.trim()}`, clear: () => setQuery("") } : null,
   ].filter(Boolean) as Array<{ key: string; label: string; clear: () => void }>;
   const clearAllFilters = () => {
     setReviewBucket("all");
+    setSelectedTheme("all");
     setQuery("");
   };
   const visibleIndustries = filteredIndustries.slice(0, FREE_PREVIEW_LIMITS.industryRows);
@@ -161,7 +215,7 @@ export function LongTermPage() {
           <div>
             <p className="eyebrow">Research queue</p>
             <strong>{leadingCandidate ? `${leadingCandidate.name || leadingCandidate.code} leads the current view` : "No active candidate"}</strong>
-            <span>{leadingCandidate ? `${leadingCandidate.code} · score ${formatNumber(leadingCandidate.longterm_score, 1)}` : "Change filters to build a research queue."}</span>
+            <span>{leadingCandidate ? `${leadingCandidate.code} - score ${formatNumber(leadingCandidate.longterm_score, 1)}` : "Change filters to build a research queue."}</span>
           </div>
           <div>
             <p className="eyebrow">Preview depth</p>
@@ -182,6 +236,20 @@ export function LongTermPage() {
               type="button"
               className={reviewBucket === tab.value ? "is-active" : ""}
               onClick={() => setReviewBucket(tab.value)}
+            >
+              <span>{tab.label}</span>
+              <strong>{formatInteger(tab.count)}</strong>
+            </button>
+          ))}
+        </div>
+
+        <div className="segmented-row segmented-row-secondary" aria-label="Theme focus">
+          {themeFocusTabs.map((tab) => (
+            <button
+              key={tab.value}
+              type="button"
+              className={selectedTheme === tab.value ? "is-active" : ""}
+              onClick={() => setSelectedTheme(tab.value)}
             >
               <span>{tab.label}</span>
               <strong>{formatInteger(tab.count)}</strong>
@@ -216,6 +284,7 @@ export function LongTermPage() {
 
         <div className="subrail">
           <span>{`Strategy ${normalizedBoard.strategy_scope || "longterm_research_only"}`}</span>
+          <span>{`Theme ${selectedThemeLabel}`}</span>
           <span>{`Freshness ${normalizedBoard.freshness_status || "snapshot_only"}`}</span>
           <span>{`Updated ${formatDateTime(normalizedBoard.updated_at)}`}</span>
           <span>{normalizedBoard.autotrade_eligible ? "Operator-linked only" : "Execution disconnected"}</span>
@@ -335,6 +404,9 @@ export function LongTermPage() {
                       <div className="table-primary-cell">
                         <strong>{theme.theme_name || theme.theme_id}</strong>
                         <span>{theme.theme_id}</span>
+                        <button type="button" className="inline-text-button" onClick={() => setSelectedTheme(theme.theme_id)}>
+                          {selectedTheme === theme.theme_id ? "Focused" : "Focus theme"}
+                        </button>
                       </div>
                     </td>
                     <td>{theme.status || "pending"}</td>
