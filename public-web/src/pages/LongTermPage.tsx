@@ -2,6 +2,10 @@ import { useDeferredValue, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { fetchLongTermBoard, fetchLongTermEvidence, fetchLongTermTaxonomy, fetchLongTermThemeMap } from "../api/longtermApi";
+import { LockedFeaturePanel } from "../components/LockedFeaturePanel";
+import { PreviewLimitBanner } from "../components/PreviewLimitBanner";
+import { UpgradePrompt } from "../components/UpgradePrompt";
+import { FREE_PREVIEW_LIMITS } from "../config/monetization";
 import { LongTermPublicOverview } from "@shared/components/LongTermPublicOverview";
 import { Panel } from "@shared/components/Panel";
 import { StatusBadge } from "@shared/components/StatusBadge";
@@ -80,14 +84,16 @@ export function LongTermPage() {
   }, [deferredQuery, normalizedThemeMap.themes]);
 
   const buckets = (normalizedBoard.candidates || []).map((candidate) => candidate.review_bucket);
+  const visibleIndustries = filteredIndustries.slice(0, FREE_PREVIEW_LIMITS.industryRows);
+  const visibleThemes = filteredThemes.slice(0, FREE_PREVIEW_LIMITS.themeRows);
 
   return (
     <div className="page-grid">
       <section className="page-intro">
         <div>
-          <p className="eyebrow">Long-term research</p>
-          <h2>Review-first industry board</h2>
-          <p className="page-copy">Research-only candidates, theme clusters, and freshness signals separated from execution.</p>
+          <p className="eyebrow">Long-term Analyzer</p>
+          <h2>Research-first board for slower conviction work</h2>
+          <p className="page-copy">Use the free preview to inspect candidate buckets, industries, and themes. Pro is where the broader taxonomy and deeper review context open up.</p>
         </div>
         <div className="hero-stats" aria-label="Long-term summary">
           <div>
@@ -137,10 +143,19 @@ export function LongTermPage() {
           board={filteredBoard}
           contextLabel="Public research snapshot"
           candidateHrefBuilder={(candidate) => `/stocks/${candidate.code}`}
-          candidateLimit={12}
-          themeLimit={10}
+          candidateLimit={FREE_PREVIEW_LIMITS.longTermCandidates}
+          themeLimit={FREE_PREVIEW_LIMITS.longTermThemes}
           emptyTitle="No long-term public snapshot yet"
           emptyDescription="This public page only exposes the read-only long-term subset."
+        />
+        <LockedFeaturePanel
+          title="Pro opens the deeper research stack"
+          description="The free layer shows enough to review direction. Pro is for longer sessions and wider board coverage."
+          features={[
+            "More candidate rows per review bucket",
+            "Broader taxonomy and theme cross-links",
+            "Deeper research evidence context",
+          ]}
         />
       </Panel>
 
@@ -151,7 +166,7 @@ export function LongTermPage() {
           actions={<StatusBadge tone="info">{`${formatInteger(filteredIndustries.length)} industries`}</StatusBadge>}
         >
           <div className="subrail">
-            <span>{`Visible ${formatInteger(filteredIndustries.length)}`}</span>
+            <span>{`Visible ${formatInteger(visibleIndustries.length)} of ${formatInteger(filteredIndustries.length)}`}</span>
             <span>{`Snapshot ${formatDateTime(normalizedTaxonomy.snapshot_scanned_at)}`}</span>
           </div>
           <div className="table-shell">
@@ -164,8 +179,8 @@ export function LongTermPage() {
                 </tr>
               </thead>
               <tbody>
-                {filteredIndustries.length ? (
-                  filteredIndustries.slice(0, 16).map((industry) => (
+                {visibleIndustries.length ? (
+                  visibleIndustries.map((industry) => (
                     <tr key={industry.industry}>
                       <td>{industry.industry}</td>
                       <td>{formatInteger(industry.candidate_count)}</td>
@@ -182,6 +197,11 @@ export function LongTermPage() {
               </tbody>
             </table>
           </div>
+          <PreviewLimitBanner
+            visibleCount={visibleIndustries.length}
+            totalCount={filteredIndustries.length}
+            label="Industry preview limit"
+          />
         </Panel>
 
         <Panel
@@ -211,7 +231,7 @@ export function LongTermPage() {
         actions={<StatusBadge tone="info">{`${formatInteger(filteredThemes.length)} themes`}</StatusBadge>}
       >
         <div className="subrail">
-          <span>{`Visible ${formatInteger(filteredThemes.length)}`}</span>
+          <span>{`Visible ${formatInteger(visibleThemes.length)} of ${formatInteger(filteredThemes.length)}`}</span>
           <span>{`Search ${deferredQuery ? "filtered" : "all themes"}`}</span>
           <span>{`Snapshot ${formatDateTime(normalizedThemeMap.snapshot_scanned_at)}`}</span>
         </div>
@@ -226,8 +246,8 @@ export function LongTermPage() {
               </tr>
             </thead>
             <tbody>
-              {filteredThemes.length ? (
-                filteredThemes.slice(0, 18).map((theme) => (
+              {visibleThemes.length ? (
+                visibleThemes.map((theme) => (
                   <tr key={theme.theme_id}>
                     <td>
                       <div className="table-primary-cell">
@@ -262,7 +282,14 @@ export function LongTermPage() {
             </tbody>
           </table>
         </div>
+        <PreviewLimitBanner visibleCount={visibleThemes.length} totalCount={filteredThemes.length} label="Theme preview limit" />
       </Panel>
+
+      <UpgradePrompt
+        title="Unlock the full long-term analyzer"
+        description="Use Pro when the preview stops being enough and you want broader theme coverage, richer taxonomy, and longer review sessions."
+        bullets={["Full candidate depth", "Expanded industry/theme coverage", "Deeper evidence review"]}
+      />
     </div>
   );
 }

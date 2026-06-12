@@ -2,6 +2,10 @@ import { useDeferredValue, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { fetchScannerSnapshot } from "../api/signalsApi";
+import { UpgradePrompt } from "../components/UpgradePrompt";
+import { LockedFeaturePanel } from "../components/LockedFeaturePanel";
+import { PreviewLimitBanner } from "../components/PreviewLimitBanner";
+import { FREE_PREVIEW_LIMITS } from "../config/monetization";
 import { Panel } from "@shared/components/Panel";
 import { ScannerPublicOverview } from "@shared/components/ScannerPublicOverview";
 import { StatusBadge } from "@shared/components/StatusBadge";
@@ -62,14 +66,16 @@ export function ScannerPage() {
   const sortOptions = filters?.sort_options ?? [{ value: "total_score", label: "Total score" }];
   const activeFilterCount = [signalState !== "all", Boolean(groupKey), Boolean(patternName), Boolean(deferredQuery)].filter(Boolean).length;
   const staleLabel = snapshotMeta?.snapshot_is_stale ? "Stale snapshot" : "Snapshot ready";
+  const visibleRows = filteredRows.slice(0, FREE_PREVIEW_LIMITS.scannerRows);
+  const hiddenRowCount = Math.max(filteredRows.length - visibleRows.length, 0);
 
   return (
     <div className="page-grid">
       <section className="page-intro">
         <div>
-          <p className="eyebrow">Public scanner</p>
-          <h2>Ranked snapshot explorer</h2>
-          <p className="page-copy">Precomputed read-only rows. Search, filter, and sort stay in the browser.</p>
+          <p className="eyebrow">Recommendation Search</p>
+          <h2>Scan the market, keep the browser fast, and pay only for deeper depth</h2>
+          <p className="page-copy">The public preview keeps search and signal-state review open. Pro unlocks more rows, deeper filters, and fuller board inspection.</p>
         </div>
         <div className="hero-stats" aria-label="Scanner summary">
           <div>
@@ -119,7 +125,7 @@ export function ScannerPage() {
           </label>
           <label className="field-block">
             <span>Group</span>
-            <select value={groupKey} onChange={(event) => setGroupKey(event.target.value)}>
+            <select value={groupKey} onChange={(event) => setGroupKey(event.target.value)} disabled>
               <option value="">All groups</option>
               {(filters?.group_keys ?? []).map((group) => (
                 <option key={group} value={group}>
@@ -130,7 +136,7 @@ export function ScannerPage() {
           </label>
           <label className="field-block">
             <span>Pattern</span>
-            <select value={patternName} onChange={(event) => setPatternName(event.target.value)}>
+            <select value={patternName} onChange={(event) => setPatternName(event.target.value)} disabled>
               <option value="">All patterns</option>
               {(filters?.pattern_names ?? []).map((pattern) => (
                 <option key={pattern} value={pattern}>
@@ -152,8 +158,9 @@ export function ScannerPage() {
         </div>
 
         <div className="subrail">
-          <span>{`Visible ${formatInteger(filteredRows.length)}`}</span>
+          <span>{`Visible ${formatInteger(visibleRows.length)} of ${formatInteger(filteredRows.length)}`}</span>
           <span>{`Active filters ${formatInteger(activeFilterCount)}`}</span>
+          <span>{`Free preview ${formatInteger(FREE_PREVIEW_LIMITS.scannerRows)} rows`}</span>
           <span>{`Updated ${formatDateTime(snapshotMeta?.snapshot_updated_at ?? scannedAt)}`}</span>
           {snapshotMeta?.snapshot_stale_delta_minutes ? (
             <span>{`Stale ${formatInteger(snapshotMeta.snapshot_stale_delta_minutes)}m`}</span>
@@ -161,12 +168,28 @@ export function ScannerPage() {
         </div>
 
         <ScannerPublicOverview
-          rows={filteredRows}
+          rows={visibleRows}
           contextLabel={snapshotQuery.isLoading ? "Loading public snapshot" : "Public read-only snapshot"}
           topHrefBuilder={(row) => `/stocks/${row.code}`}
           renderCodeCell={(row) => <Link to={`/stocks/${row.code}`}>{row.code}</Link>}
           emptyTitle={snapshotQuery.isLoading ? "Loading public signal rows" : "No public signals found"}
           emptyDescription="This public screen exposes ranked read-only rows only."
+        />
+        <PreviewLimitBanner visibleCount={visibleRows.length} totalCount={filteredRows.length} label="Scanner preview limit" />
+        <LockedFeaturePanel
+          title="More board control opens with Pro"
+          description="The public preview is meant for quick inspection. Pro is where the deeper review workflow lives."
+          features={[
+            "Group and pattern filters",
+            "Full ranked board beyond the preview cap",
+            "Deeper sort-and-review workflow",
+          ]}
+        />
+        <UpgradePrompt
+          compact={hiddenRowCount <= 0}
+          title="Unlock the full scanner board"
+          description="Keep the preview for fast browsing, then move to Pro when you want broader row access and more filtering control."
+          bullets={["Full board visibility", "Advanced filters", "Saved review flow"]}
         />
       </Panel>
     </div>

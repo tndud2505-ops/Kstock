@@ -76,9 +76,24 @@ def _public_scan_rows_from_snapshot() -> list[dict[str, Any]]:
     return rows
 
 
+def _empty_longterm_board() -> dict[str, Any]:
+    return {
+        "strategy_scope": "longterm_research_only",
+        "freshness_status": "unavailable",
+        "snapshot_scanned_at": None,
+        "updated_at": None,
+        "research_updated_at": None,
+        "candidates": [],
+        "themes": [],
+    }
+
+
 def _operator_longterm_board() -> dict[str, Any]:
-    payload = _unwrap_ok(_delegate("longterm_summary"))
-    return payload if isinstance(payload, dict) else {}
+    try:
+        payload = _unwrap_ok(_delegate("longterm_summary"))
+    except AttributeError:
+        return _empty_longterm_board()
+    return payload if isinstance(payload, dict) else _empty_longterm_board()
 
 
 def _public_longterm_meta(payload: dict[str, Any] | None) -> dict[str, Any]:

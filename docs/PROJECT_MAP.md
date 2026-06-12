@@ -65,7 +65,9 @@ type, read the listed docs, then inspect only the relevant code paths.
   `public/_redirects`, and hosted environments should wire the API through
   `public-web/.env.example` / `VITE_API_BASE`. Long-term public routes should
   consume only the reduced research-only projection exposed by
-  `platform/api/public_api.py`.
+  `platform/api/public_api.py`. When a Codex worktree does not carry its own
+  `.venv`, `scripts/resolve_workspace_python.ps1` can link the local worktree
+  to a shared repo `.venv` so public API launch and verification still work.
 - `ui-shared/`: shared read-only UI components, formatters, and public data
   contracts used by `public-web` and future public-safe operator views.
 - `tests/`: unit and strategy regression tests.

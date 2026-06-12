@@ -147,6 +147,9 @@ The public web runtime now also has a clearer delivery path:
 - `public_api.env.example`, `scripts/run_public_api_server.ps1`, and
   `scripts/test_public_api_cors.ps1` now define the backend-machine handoff for
   running and validating the self-hosted public API
+- `scripts/resolve_workspace_python.ps1` now lets a Codex worktree reuse the
+  main repo's `.venv` for public API launch/verification when the worktree
+  itself does not carry a Python runtime copy
 - `scripts/verify_public_stack_deploy_path.ps1` now acts as a local end-to-end
   rehearsal for `public_api.py`, the Pages static bundle build, and built SPA
   route serving from the preview server

@@ -8,21 +8,27 @@ export function AppLayout() {
       </a>
       <header className="public-header">
         <div className="brand-block">
-          <p className="eyebrow">KIWOM Public</p>
-          <h1>Read-only market research</h1>
-          <p className="header-copy">Public scanner, long-term review board, and chart snapshots without account or execution controls.</p>
+          <p className="eyebrow">KIWOM Signals</p>
+          <h1>Recommendation Search and Long-term Analyzer</h1>
+          <p className="header-copy">Use the free public preview to inspect ranked symbols, then unlock deeper board depth, filters, and research context with Pro.</p>
         </div>
-        <nav className="public-nav" aria-label="Primary">
-          <NavLink to="/scanner">Scanner</NavLink>
-          <NavLink to="/longterm">Long-term</NavLink>
-        </nav>
+        <div className="header-actions">
+          <nav className="public-nav" aria-label="Primary">
+            <NavLink to="/scanner">Scanner</NavLink>
+            <NavLink to="/longterm">Long-term</NavLink>
+            <NavLink to="/pricing">Pricing</NavLink>
+          </nav>
+          <NavLink className="nav-cta" to="/pricing">
+            Upgrade
+          </NavLink>
+        </div>
       </header>
       <main id="main-content" className="public-content">
         <Outlet />
       </main>
       <footer className="public-footer">
-        <span>Read-only public boundary</span>
-        <span>No account, order, or autotrade controls</span>
+        <span>Free preview on the public web. Pro unlocks deeper scanner and long-term coverage.</span>
+        <span>Read-only boundary only. No account, order, or autotrade controls.</span>
       </footer>
     </div>
   );

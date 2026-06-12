@@ -93,10 +93,10 @@ select {
 
 .public-header {
   display: grid;
-  grid-template-columns: minmax(0, 1.8fr) auto;
+  grid-template-columns: minmax(0, 1.7fr) auto;
   gap: 1.5rem;
-  align-items: end;
-  padding-bottom: 1rem;
+  align-items: start;
+  padding-bottom: 1.25rem;
   border-bottom: 1px solid var(--line);
 }
 
@@ -121,6 +121,12 @@ select {
   gap: 0.4rem;
 }
 
+.header-actions {
+  display: grid;
+  justify-items: end;
+  gap: 0.8rem;
+}
+
 .public-nav a {
   min-width: 6rem;
   padding: 0.7rem 0.9rem;
@@ -135,6 +141,30 @@ select {
   background: var(--surface);
   color: var(--text);
   box-shadow: var(--shadow);
+}
+
+.nav-cta,
+.primary-link-button,
+.secondary-link-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.85rem;
+  padding: 0.7rem 1rem;
+  border-radius: 8px;
+  transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease, transform 180ms ease;
+}
+
+.nav-cta,
+.primary-link-button {
+  background: var(--text);
+  color: #fff;
+}
+
+.secondary-link-button {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
 }
 
 .public-nav a:active,
@@ -244,6 +274,13 @@ select {
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
   color: var(--muted);
+}
+
+select:disabled,
+input:disabled {
+  background: var(--surface-soft);
+  color: var(--muted);
+  cursor: not-allowed;
 }
 
 .table-shell {
@@ -430,6 +467,148 @@ select {
   overflow: hidden;
 }
 
+.preview-limit-banner,
+.locked-feature-panel,
+.upgrade-prompt,
+.info-band {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.preview-limit-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 1rem;
+  padding: 0.95rem 1rem;
+}
+
+.preview-limit-banner p,
+.locked-feature-panel p,
+.upgrade-prompt p,
+.pricing-card p,
+.info-band p {
+  margin: 0.35rem 0 0;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.preview-limit-pill {
+  flex: 0 0 auto;
+  padding: 0.45rem 0.7rem;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.locked-feature-panel,
+.upgrade-prompt {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1rem;
+  padding: 1rem;
+}
+
+.upgrade-prompt {
+  grid-template-columns: minmax(0, 1.2fr) minmax(18rem, 1fr);
+  background: linear-gradient(180deg, #ffffff 0%, #f7f9fc 100%);
+}
+
+.upgrade-prompt.is-compact {
+  grid-template-columns: 1fr;
+}
+
+.upgrade-copy h3,
+.locked-feature-copy h3,
+.pricing-card h3,
+.info-band h3 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.upgrade-actions {
+  display: grid;
+  gap: 1rem;
+}
+
+.upgrade-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.feature-checklist,
+.muted-list {
+  display: grid;
+  gap: 0.65rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.feature-checklist li,
+.muted-list li {
+  display: flex;
+  gap: 0.65rem;
+  color: var(--text);
+}
+
+.feature-checklist li::before,
+.muted-list li::before {
+  content: "";
+  width: 0.45rem;
+  height: 0.45rem;
+  margin-top: 0.45rem;
+  border-radius: 999px;
+  background: var(--accent);
+  flex: 0 0 auto;
+}
+
+.muted-list li {
+  color: var(--muted);
+}
+
+.pricing-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.pricing-card {
+  display: grid;
+  gap: 1rem;
+  padding: 1.15rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.pricing-card.is-featured {
+  border-color: rgba(24, 87, 199, 0.24);
+  box-shadow: var(--shadow);
+}
+
+.price-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem 0.75rem;
+  margin-top: 0.4rem;
+}
+
+.price-line strong {
+  font-size: 1.9rem;
+  line-height: 1;
+}
+
+.info-band {
+  padding: 1rem;
+}
+
 .segmented-control {
   display: inline-flex;
   gap: 0.35rem;
@@ -473,7 +652,9 @@ select {
   .public-header,
   .page-intro,
   .page-split-grid,
-  .toolbar-grid {
+  .toolbar-grid,
+  .pricing-grid,
+  .upgrade-prompt {
     grid-template-columns: 1fr;
   }
 
@@ -488,9 +669,14 @@ select {
   .shared-summary-line,
   .shared-preview-header,
   .shared-preview-card,
-  .row-card {
+  .row-card,
+  .preview-limit-banner {
     flex-direction: column;
     align-items: flex-start;
+  }
+
+  .header-actions {
+    justify-items: stretch;
   }
 }
 
@@ -503,9 +689,16 @@ select {
 
   .public-nav {
     width: 100%;
+    flex-wrap: wrap;
   }
 
   .public-nav a {
     flex: 1 1 0;
+  }
+
+  .nav-cta,
+  .primary-link-button,
+  .secondary-link-button {
+    width: 100%;
   }
 }

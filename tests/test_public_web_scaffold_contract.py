@@ -34,16 +34,25 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             PUBLIC_WEB / "src" / "pages" / "ScannerPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "LongTermPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "StockDetailPage.tsx",
+            PUBLIC_WEB / "src" / "pages" / "PricingPage.tsx",
+            PUBLIC_WEB / "src" / "config" / "monetization.ts",
+            PUBLIC_WEB / "src" / "components" / "UpgradePrompt.tsx",
+            PUBLIC_WEB / "src" / "components" / "LockedFeaturePanel.tsx",
+            PUBLIC_WEB / "src" / "components" / "PreviewLimitBanner.tsx",
         ]
 
         for path in expected_files:
             self.assertTrue(path.is_file(), f"missing expected public-web scaffold file: {path}")
 
         app_content = (PUBLIC_WEB / "src" / "app" / "App.tsx").read_text(encoding="utf-8")
-        for route in ('"/scanner"', '"/longterm"', '"/stocks/:code"'):
+        for route in ('"/scanner"', '"/longterm"', '"/stocks/:code"', '"/pricing"'):
             self.assertIn(route, app_content)
         for forbidden_route in ('"/autotrade"', '"/research-lab"'):
             self.assertNotIn(forbidden_route, app_content)
+
+        layout_content = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
+        for token in ("Scanner", "Long-term", "Pricing", "Upgrade"):
+            self.assertIn(token, layout_content)
 
         redirects = (PUBLIC_WEB / "public" / "_redirects").read_text(encoding="utf-8")
         self.assertIn("/* /index.html 200", redirects)
@@ -109,10 +118,18 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "ScannerPage.tsx").read_text(encoding="utf-8")
         self.assertIn("fetchScannerSnapshot", scanner_page)
         self.assertNotIn("searchSignals(", scanner_page)
+        for token in ("FREE_PREVIEW_LIMITS", "UpgradePrompt", "PreviewLimitBanner"):
+            self.assertIn(token, scanner_page)
 
         longterm_page = (PUBLIC_WEB / "src" / "pages" / "LongTermPage.tsx").read_text(encoding="utf-8")
         for token in ("Industry taxonomy", "Research evidence", "Theme map", "fetchLongTermTaxonomy", "fetchLongTermThemeMap", "fetchLongTermEvidence"):
             self.assertIn(token, longterm_page)
+        for token in ("FREE_PREVIEW_LIMITS", "UpgradePrompt", "LockedFeaturePanel"):
+            self.assertIn(token, longterm_page)
+
+        stock_detail_page = (PUBLIC_WEB / "src" / "pages" / "StockDetailPage.tsx").read_text(encoding="utf-8")
+        for token in ("FREE_PREVIEW_LIMITS", "UpgradePrompt"):
+            self.assertIn(token, stock_detail_page)
 
     def test_ui_shared_read_only_contract_files_exist(self) -> None:
         expected_files = [

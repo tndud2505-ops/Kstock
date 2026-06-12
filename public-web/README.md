@@ -70,6 +70,11 @@ powershell -ExecutionPolicy Bypass -File scripts/run_public_api_server.ps1 `
   -EnvFile public_api.env
 ```
 
+If the current worktree does not have its own `.venv`, the public API launch
+path can now reuse a shared worktree install automatically through
+`scripts/resolve_workspace_python.ps1`. If auto-discovery is not enough, set
+`KIWOM_SHARED_VENV_ROOT` to another repo copy's `.venv` path before launching.
+
 Example CORS verification after startup:
 
 ```powershell

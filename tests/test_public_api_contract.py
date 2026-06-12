@@ -174,6 +174,29 @@ class PublicApiContractTest(unittest.TestCase):
         self.assertEqual(len(memory_theme["sample_candidates"]), 2)
         self.assertEqual(memory_theme["sample_candidates"][0]["code"], "005930")
 
+    def test_public_longterm_summary_falls_back_to_empty_board_when_operator_handler_is_missing(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_longterm_fallback", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        def _missing_handler(*_args, **_kwargs):
+            raise AttributeError("longterm_summary")
+
+        module._delegate = _missing_handler
+        response = module.longterm_summary()
+
+        self.assertTrue(response["ok"])
+        data = response["data"]
+        self.assertEqual(data["strategy_scope"], "longterm_research_only")
+        self.assertTrue(data["research_only"])
+        self.assertFalse(data["autotrade_eligible"])
+        self.assertEqual(data["candidates"], [])
+        self.assertEqual(data["themes"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

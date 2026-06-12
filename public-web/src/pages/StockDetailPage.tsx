@@ -3,6 +3,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { fetchStockChart, fetchStockDetail } from "../api/stocksApi";
 import { PublicPriceChart } from "../components/PublicPriceChart";
+import { PreviewLimitBanner } from "../components/PreviewLimitBanner";
+import { UpgradePrompt } from "../components/UpgradePrompt";
+import { FREE_PREVIEW_LIMITS } from "../config/monetization";
 import { EmptyState } from "@shared/components/EmptyState";
 import { Panel } from "@shared/components/Panel";
 import { StockDetailMetricsGrid } from "@shared/components/StockDetailMetricsGrid";
@@ -26,6 +29,7 @@ export function StockDetailPage() {
   });
   const detail = normalizePublicStockDetail(detailQuery.data);
   const latestClose = chartQuery.data?.candles?.length ? chartQuery.data.candles[chartQuery.data.candles.length - 1]?.close ?? null : null;
+  const reasonCount = detail?.signal_reasons?.filter(Boolean).length ?? 0;
 
   if (!code) {
     return <EmptyState title="No stock selected" description="Choose a stock from the public scanner first." />;
@@ -61,9 +65,20 @@ export function StockDetailPage() {
             <StockDetailReasonList
               title="Signal reasons"
               reasons={detail.signal_reasons}
-              limit={5}
+              limit={FREE_PREVIEW_LIMITS.stockReasons}
               emptyTitle="No public signal reasons yet"
               emptyDescription="This public page only keeps the read-only stock summary."
+            />
+            <PreviewLimitBanner
+              visibleCount={Math.min(reasonCount, FREE_PREVIEW_LIMITS.stockReasons)}
+              totalCount={reasonCount}
+              label="Reason preview limit"
+            />
+            <UpgradePrompt
+              compact={reasonCount <= FREE_PREVIEW_LIMITS.stockReasons}
+              title="Go deeper on this symbol"
+              description="The free page shows the quick read. Pro is for fuller reason stacks and broader review context around each symbol."
+              bullets={["More signal reasons", "Richer review context", "Deeper symbol inspection flow"]}
             />
           </>
         )}

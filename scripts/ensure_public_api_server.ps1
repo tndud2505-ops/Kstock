@@ -13,7 +13,8 @@ if (-not $ProjectRoot) {
     $projectRoot = (Resolve-Path -LiteralPath $ProjectRoot).Path
 }
 
-$pythonPath = Join-Path $projectRoot ".venv\Scripts\python.exe"
+$resolvePythonScript = Join-Path $projectRoot "scripts\resolve_workspace_python.ps1"
+$pythonPath = ""
 $publicApiEntry = Join-Path $projectRoot "public_api.py"
 $platformPublicApiEntry = Join-Path $projectRoot "platform\api\public_api.py"
 $stdoutLog = Join-Path $projectRoot "tmp\public_api_stdout.log"
@@ -21,6 +22,18 @@ $stderrLog = Join-Path $projectRoot "tmp\public_api_stderr.log"
 $launchLog = Join-Path $projectRoot "tmp\ensure_public_api_server_launch.log"
 
 New-Item -ItemType Directory -Force -Path (Join-Path $projectRoot "tmp") | Out-Null
+
+if (-not (Test-Path -LiteralPath $resolvePythonScript)) {
+    Write-Error ("resolve_workspace_python.ps1 was not found: {0}" -f $resolvePythonScript)
+    exit 1
+}
+
+try {
+    $pythonPath = [string](& $resolvePythonScript -ProjectRoot $projectRoot | Select-Object -Last 1)
+} catch {
+    Write-Error $_.Exception.Message
+    exit 1
+}
 
 function Write-LaunchLog($message) {
     $line = "[{0}] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $message

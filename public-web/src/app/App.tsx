@@ -3,6 +3,7 @@ import { AppLayout } from "./AppLayout";
 import { ScannerPage } from "../pages/ScannerPage";
 import { LongTermPage } from "../pages/LongTermPage";
 import { StockDetailPage } from "../pages/StockDetailPage";
+import { PricingPage } from "../pages/PricingPage";
 
 export default function App() {
   return (
@@ -13,6 +14,7 @@ export default function App() {
           <Route path="/scanner" element={<ScannerPage />} />
           <Route path="/longterm" element={<LongTermPage />} />
           <Route path="/stocks/:code" element={<StockDetailPage />} />
+          <Route path="/pricing" element={<PricingPage />} />
           <Route path="*" element={<Navigate to="/scanner" replace />} />
         </Route>
       </Routes>
