@@ -280,6 +280,11 @@ export function LongTermPage() {
     setIndustryFocus("all");
     setQuery("");
   };
+  const focusTheme = (themeId: string) => {
+    setSelectedTheme(themeId);
+    setIndustryFocus("all");
+    setQuery("");
+  };
   const visibleIndustries = filteredIndustries.slice(0, FREE_PREVIEW_LIMITS.industryRows);
   const visibleThemes = filteredThemes.slice(0, FREE_PREVIEW_LIMITS.themeRows);
 
@@ -470,11 +475,7 @@ export function LongTermPage() {
                   <button
                     key={`${leadingCandidate.code}-${theme}`}
                     type="button"
-                    onClick={() => {
-                      setSelectedTheme(theme);
-                      setIndustryFocus("all");
-                      setQuery("");
-                    }}
+                    onClick={() => focusTheme(theme)}
                   >
                     {themeLabelById.get(normalizeThemeKey(theme)) || theme}
                   </button>
@@ -613,7 +614,7 @@ export function LongTermPage() {
                       <div className="table-primary-cell">
                         <strong>{theme.theme_name || theme.theme_id}</strong>
                         <span>{theme.theme_id}</span>
-                        <button type="button" className="inline-text-button" onClick={() => setSelectedTheme(theme.theme_id)}>
+                        <button type="button" className="inline-text-button" onClick={() => focusTheme(theme.theme_id)}>
                           {selectedTheme === theme.theme_id ? "Focused" : "Focus theme"}
                         </button>
                       </div>

@@ -223,6 +223,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, longterm_page)
         for token in ("bucketTabs", "reviewBucket", "themeFocusTabs", "selectedTheme", "Theme focus", "Focus theme", "Research queue", "Active long-term filters", "Clear all"):
             self.assertIn(token, longterm_page)
+        for token in ("focusTheme", "focusTheme(theme.theme_id)", "focusTheme(theme)", 'setIndustryFocus("all")', 'setQuery("")'):
+            self.assertIn(token, longterm_page)
         for token in ("useSearchParams", 'searchParams.get("symbol")', 'searchParams.get("q")', 'searchParams.get("bucket")', 'searchParams.get("theme")', 'searchParams.get("industry")'):
             self.assertIn(token, longterm_page)
         for token in ("buildLongTermViewHref", "currentLongTermViewHref", "Share research view", "Current long-term view link", "Share long-term view", "share-view-strip"):

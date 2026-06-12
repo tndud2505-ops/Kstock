@@ -107,6 +107,8 @@ Branch: `web-service`
     review can jump directly into an industry-filtered candidate queue
   - tightened the split-panel research evidence card layout so review bucket
     labels stay readable beside the taxonomy table
+  - unified theme focus actions so related-theme and theme-map clicks clear
+    stale search/industry filters before showing the selected theme queue
   - biased the first theme focus controls toward themes with matching public
     candidates instead of crowding the row with zero-count disclosure themes
   - added active filter chips and `Clear all`
@@ -150,7 +152,8 @@ Branch: `web-service`
   - `/longterm`: research queue visible, bucket tabs and theme focus visible,
     candidate focus visible after symbol search, stock-detail link works,
     scanner match link opens `/scanner?q=073110` with `Search: 073110`,
-    related theme buttons clear symbol search into a theme chip, active filter
+    related theme buttons and theme-map focus both clear stale search/industry
+    filters into a theme chip, active filter
     chips work after bucket/theme selection, industry pulse click creates an
     industry chip and focuses candidates, taxonomy `Focus industry` also
     creates an industry chip and share link, `/longterm?bucket=risk_review&industry=Unclassified`
