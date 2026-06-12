@@ -201,6 +201,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, scanner_page)
         for token in ("QUICK_FILTERS", "quickFilterTabs", "Quick score filters", "High score", "Strong RS", "Near 20D", "setQuickFilter"):
             self.assertIn(token, scanner_page)
+        for token in ("renderNameCell", "renderTotalCell", "renderPatternCell", "cell-subtle", "table-emphasis"):
+            self.assertIn(token, scanner_page)
         self.assertNotIn("disabled>", scanner_page)
 
         longterm_page = (PUBLIC_WEB / "src" / "pages" / "LongTermPage.tsx").read_text(encoding="utf-8")
@@ -218,6 +220,10 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, stock_detail_page)
         for token in ("Signal brief", "Price anatomy", "Structure checks", "detail-insight-grid", "describeGap", "describeVolume"):
             self.assertIn(token, stock_detail_page)
+
+        scanner_overview = (UI_SHARED / "components" / "ScannerPublicOverview.tsx").read_text(encoding="utf-8")
+        for token in ("renderNameCell", "renderTotalCell", "renderPatternCell"):
+            self.assertIn(token, scanner_overview)
 
     def test_ui_shared_read_only_contract_files_exist(self) -> None:
         expected_files = [

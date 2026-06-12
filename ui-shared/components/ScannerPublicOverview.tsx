@@ -11,6 +11,9 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
   contextLabel,
   topHrefBuilder,
   renderCodeCell,
+  renderNameCell,
+  renderTotalCell,
+  renderPatternCell,
   limit,
   emptyTitle = "No public scanner snapshot yet",
   emptyDescription = "This shared section only shows the read-only public-safe subset.",
@@ -19,6 +22,9 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
   contextLabel: string;
   topHrefBuilder?: (row: PublicSignalRow) => string;
   renderCodeCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
+  renderNameCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
+  renderTotalCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
+  renderPatternCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
   limit?: number;
   emptyTitle?: string;
   emptyDescription?: string;
@@ -31,7 +37,13 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
       {!visibleRows.length ? (
         <EmptyState title={emptyTitle} description={emptyDescription} />
       ) : (
-        <ScannerResultsTable rows={visibleRows} renderCodeCell={renderCodeCell} />
+        <ScannerResultsTable
+          rows={visibleRows}
+          renderCodeCell={renderCodeCell}
+          renderNameCell={renderNameCell}
+          renderTotalCell={renderTotalCell}
+          renderPatternCell={renderPatternCell}
+        />
       )}
     </section>
   );

@@ -40,6 +40,8 @@ Branch: `web-service`
   - added signal-state tabs with counts
   - added quick score filters for high score, strong RS, quality, and near-20D
     rows
+  - added operator-style row comparison text: group under name, RS/quality under
+    total score, and pattern score/gap20 under pattern
   - enabled group and pattern filters within the free preview cap
   - added removable active filter chips and `Clear all`
   - added a `Review queue` strip showing current leader, preview depth, and
@@ -72,7 +74,8 @@ Branch: `web-service`
 - `npm run build`
 - Browser local render:
   - `/scanner`: review queue and quick score filters visible, score-filter
-    interaction creates active chips, no console errors, no horizontal overflow
+    interaction creates active chips, row comparison text visible, no console
+    errors, no horizontal overflow
   - `/longterm`: research queue visible, bucket tabs visible, active filter
     chips work after bucket selection, no console errors, no body-level
     horizontal overflow on desktop or mobile

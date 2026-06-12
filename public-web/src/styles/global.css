@@ -468,6 +468,25 @@ input:disabled {
   font-size: 0.84rem;
 }
 
+.cell-stack {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.cell-subtle {
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.table-emphasis {
+  color: var(--text);
+  font-size: 0.98rem;
+  font-weight: 700;
+}
+
 .inline-link-list {
   display: flex;
   flex-wrap: wrap;

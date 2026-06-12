@@ -275,6 +275,24 @@ export function ScannerPage() {
           contextLabel={snapshotQuery.isLoading ? "Loading public snapshot" : "Public read-only snapshot"}
           topHrefBuilder={(row) => `/stocks/${row.code}`}
           renderCodeCell={(row) => <Link to={`/stocks/${row.code}`}>{row.code}</Link>}
+          renderNameCell={(row) => (
+            <div className="cell-stack">
+              <Link to={`/stocks/${row.code}`}>{row.name || row.code}</Link>
+              <span className="cell-subtle">{row.group_key || "Ungrouped"}</span>
+            </div>
+          )}
+          renderTotalCell={(row) => (
+            <div className="cell-stack">
+              <strong className="table-emphasis">{formatNumber(row.total_score, 1)}</strong>
+              <span className="cell-subtle">{`RS ${formatNumber(row.rs_score, 1)} / Quality ${formatNumber(row.quality_score, 1)}`}</span>
+            </div>
+          )}
+          renderPatternCell={(row) => (
+            <div className="cell-stack">
+              <strong>{row.pattern_name || "NONE"}</strong>
+              <span className="cell-subtle">{`Pattern ${formatNumber(row.pattern_score, 1)} / Gap20 ${formatNumber(row.gap20, 2)}`}</span>
+            </div>
+          )}
           emptyTitle={snapshotQuery.isLoading ? "Loading public signal rows" : "No public signals found"}
           emptyDescription="This public screen exposes ranked read-only rows only."
         />
