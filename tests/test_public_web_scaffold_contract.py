@@ -218,6 +218,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, longterm_page)
         for token in ("useSearchParams", 'searchParams.get("symbol")'):
             self.assertIn(token, longterm_page)
+        for token in ("Candidate focus", "longterm-candidate-focus", "Open stock detail", "Explore related themes", "leadingCandidateThemes"):
+            self.assertIn(token, longterm_page)
 
         stock_detail_page = (PUBLIC_WEB / "src" / "pages" / "StockDetailPage.tsx").read_text(encoding="utf-8")
         for token in ("FREE_PREVIEW_LIMITS", "UpgradePrompt"):

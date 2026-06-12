@@ -80,6 +80,8 @@ Branch: `web-service`
   - added review-bucket tabs with counts
   - added theme focus tabs so users can drill into a public-safe theme without
     recomputing backend results
+  - added `Candidate focus` so symbol-filtered research shows the current
+    anchor, stock-detail link, and related theme expansion actions
   - biased the first theme focus controls toward themes with matching public
     candidates instead of crowding the row with zero-count disclosure themes
   - added active filter chips and `Clear all`
@@ -113,8 +115,10 @@ Branch: `web-service`
     review-lens click creates a lens chip and narrows the result set, row
     comparison text visible, no console errors, no horizontal overflow
   - `/longterm`: research queue visible, bucket tabs and theme focus visible,
-    active filter chips work after bucket/theme selection, no console errors,
-    no body-level horizontal overflow on desktop or mobile
+    candidate focus visible after symbol search, stock-detail link works,
+    related theme buttons clear symbol search into a theme chip, active filter
+    chips work after bucket/theme selection, no console errors, no body-level
+    horizontal overflow on desktop or mobile
   - `/stocks/073110`: symbol review, signal brief, price anatomy, and structure
     checks visible after data load; structure chart renders candles, volume,
     MA lines, box boundaries, close/zoom controls, recent bars table, and peer

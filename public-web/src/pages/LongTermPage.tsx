@@ -24,6 +24,11 @@ const BUCKET_LABELS: Record<string, string> = {
   data_check: "Data check",
 };
 
+function formatBucketLabel(value: string | null | undefined) {
+  if (!value) return "Research queue";
+  return BUCKET_LABELS[value] || value;
+}
+
 function normalizeThemeKey(value: string | null | undefined) {
   return (value || "").trim().toLowerCase();
 }
@@ -37,7 +42,8 @@ export function LongTermPage() {
   const [query, setQuery] = useState(() => searchParams.get("symbol") || "");
   const [reviewBucket, setReviewBucket] = useState("all");
   const [selectedTheme, setSelectedTheme] = useState("all");
-  const deferredQuery = useDeferredValue(query.trim().toLowerCase());
+  const trimmedQuery = query.trim();
+  const deferredQuery = useDeferredValue(trimmedQuery.toLowerCase());
   const boardQuery = useQuery({ queryKey: ["public", "longterm", "summary"], queryFn: fetchLongTermBoard });
   const taxonomyQuery = useQuery({ queryKey: ["public", "longterm", "taxonomy"], queryFn: fetchLongTermTaxonomy });
   const themeMapQuery = useQuery({ queryKey: ["public", "longterm", "theme-map"], queryFn: fetchLongTermThemeMap });
@@ -164,12 +170,13 @@ export function LongTermPage() {
     ...(nonEmptyThemeFocusTabs.length ? nonEmptyThemeFocusTabs : mappedThemeFocusTabs).slice(0, FREE_PREVIEW_LIMITS.longTermThemes),
   ];
   const leadingCandidate = filteredBoard.candidates?.[0] ?? normalizedBoard.candidates?.[0] ?? null;
+  const leadingCandidateThemes = (leadingCandidate?.linked_themes || []).filter(Boolean).slice(0, 4);
   const visibleCandidateCount = Math.min(filteredBoard.candidates?.length ?? 0, FREE_PREVIEW_LIMITS.longTermCandidates);
   const hiddenCandidateCount = Math.max((filteredBoard.candidates?.length ?? 0) - visibleCandidateCount, 0);
   const activeFilterChips = [
     reviewBucket !== "all" ? { key: "bucket", label: `Bucket: ${BUCKET_LABELS[reviewBucket] || reviewBucket}`, clear: () => setReviewBucket("all") } : null,
     selectedTheme !== "all" ? { key: "theme", label: `Theme: ${selectedThemeLabel}`, clear: () => setSelectedTheme("all") } : null,
-    deferredQuery ? { key: "query", label: `Search: ${query.trim()}`, clear: () => setQuery("") } : null,
+    trimmedQuery ? { key: "query", label: `Search: ${trimmedQuery}`, clear: () => setQuery("") } : null,
   ].filter(Boolean) as Array<{ key: string; label: string; clear: () => void }>;
   const clearAllFilters = () => {
     setReviewBucket("all");
@@ -290,6 +297,53 @@ export function LongTermPage() {
           <span>{`Updated ${formatDateTime(normalizedBoard.updated_at)}`}</span>
           <span>{normalizedBoard.autotrade_eligible ? "Operator-linked only" : "Execution disconnected"}</span>
         </div>
+
+        {leadingCandidate ? (
+          <section className="longterm-candidate-focus" aria-label="Candidate focus">
+            <div className="longterm-candidate-header">
+              <div>
+                <p className="eyebrow">Candidate focus</p>
+                <strong>{`${leadingCandidate.name || leadingCandidate.code} is the current research anchor`}</strong>
+              </div>
+              <Link to={`/stocks/${leadingCandidate.code}`}>Open stock detail</Link>
+            </div>
+            <div className="longterm-candidate-summary">
+              <div>
+                <span>Board rank</span>
+                <strong>{formatInteger(leadingCandidate.rank)}</strong>
+              </div>
+              <div>
+                <span>Review bucket</span>
+                <strong>{formatBucketLabel(leadingCandidate.review_bucket)}</strong>
+              </div>
+              <div>
+                <span>Long-term score</span>
+                <strong>{formatNumber(leadingCandidate.longterm_score, 1)}</strong>
+              </div>
+              <div>
+                <span>Industry</span>
+                <strong>{leadingCandidate.industry || "--"}</strong>
+              </div>
+            </div>
+            <div className="longterm-theme-actions">
+              <span>{leadingCandidateThemes.length ? "Explore related themes" : "No public theme tags for this candidate"}</span>
+              <div>
+                {leadingCandidateThemes.map((theme) => (
+                  <button
+                    key={`${leadingCandidate.code}-${theme}`}
+                    type="button"
+                    onClick={() => {
+                      setSelectedTheme(theme);
+                      setQuery("");
+                    }}
+                  >
+                    {themeLabelById.get(normalizeThemeKey(theme)) || theme}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </section>
+        ) : null}
 
         <LongTermPublicOverview
           board={filteredBoard}
