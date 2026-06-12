@@ -1,4 +1,4 @@
-import { useMemo, type CSSProperties } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { fetchScannerSnapshot } from "../api/signalsApi";
@@ -14,6 +14,7 @@ type ToolItem = {
   icon: string;
   status?: "ready" | "preview" | "soon";
 };
+type PulseMode = "score" | "gap";
 
 const TOP_TOOLS: ToolItem[] = [
   {
@@ -121,8 +122,12 @@ function ToolLauncherItem({ tool }: { tool: ToolItem }) {
   );
 }
 
-function sortPulseRows(rows: PublicSignalRow[]) {
+function sortPulseRows(rows: PublicSignalRow[], mode: PulseMode = "score") {
   return [...rows].sort((left, right) => {
+    if (mode === "gap") {
+      const gapDelta = (right.gap20 ?? Number.NEGATIVE_INFINITY) - (left.gap20 ?? Number.NEGATIVE_INFINITY);
+      if (gapDelta !== 0) return gapDelta;
+    }
     const scoreDelta = (right.total_score ?? Number.NEGATIVE_INFINITY) - (left.total_score ?? Number.NEGATIVE_INFINITY);
     if (scoreDelta !== 0) return scoreDelta;
     const rsDelta = (right.rs_score ?? Number.NEGATIVE_INFINITY) - (left.rs_score ?? Number.NEGATIVE_INFINITY);
@@ -183,11 +188,12 @@ function scoreSparklinePoints(rows: PublicSignalRow[]) {
 }
 
 export function HomePage() {
+  const [pulseMode, setPulseMode] = useState<PulseMode>("score");
   const scannerQuery = useQuery({
     queryKey: ["public", "home", "scanner-pulse"],
     queryFn: fetchScannerSnapshot,
   });
-  const pulseRows = useMemo(() => sortPulseRows(scannerQuery.data?.rows ?? []).slice(0, 8), [scannerQuery.data?.rows]);
+  const pulseRows = useMemo(() => sortPulseRows(scannerQuery.data?.rows ?? [], pulseMode).slice(0, 8), [pulseMode, scannerQuery.data?.rows]);
   const snapshot = scannerQuery.data?.snapshot ?? null;
   const bullishCount = snapshot?.signal_counts?.BULLISH_CANDIDATE ?? null;
   const bearishCount = snapshot?.signal_counts?.BEARISH_WATCH ?? null;
@@ -247,7 +253,17 @@ export function HomePage() {
           </div>
           <div className="home-hero-pulse" aria-label="Public scanner pulse">
             <div className="home-hero-pulse-header">
-              <span>Public pulse</span>
+              <div>
+                <span>Public pulse</span>
+                <div className="home-pulse-tabs" aria-label="Public pulse sort">
+                  <button className={pulseMode === "score" ? "is-active" : ""} onClick={() => setPulseMode("score")} type="button">
+                    Score rank
+                  </button>
+                  <button className={pulseMode === "gap" ? "is-active" : ""} onClick={() => setPulseMode("gap")} type="button">
+                    Gap20
+                  </button>
+                </div>
+              </div>
               <Link to="/scanner">Full scanner</Link>
             </div>
             <div className="home-pulse-track">

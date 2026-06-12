@@ -712,7 +712,7 @@ select {
 
 .home-hero-pulse-header {
   display: flex;
-  align-items: center;
+  align-items: end;
   justify-content: space-between;
   gap: 1rem;
   color: var(--muted);
@@ -720,8 +720,49 @@ select {
   font-weight: 700;
 }
 
+.home-hero-pulse-header > div {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
 .home-hero-pulse-header a {
   font-weight: 700;
+}
+
+.home-pulse-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.2rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-soft);
+}
+
+.home-pulse-tabs button {
+  min-height: 1.9rem;
+  padding: 0.35rem 0.55rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 800;
+  transition:
+    background-color 180ms ease,
+    color 180ms ease,
+    transform 180ms ease;
+}
+
+.home-pulse-tabs button.is-active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 0 rgba(24, 33, 43, 0.06);
+}
+
+.home-pulse-tabs button:active {
+  transform: translateY(1px);
 }
 
 .home-pulse-track {

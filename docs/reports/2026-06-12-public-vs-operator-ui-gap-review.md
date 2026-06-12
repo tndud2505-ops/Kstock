@@ -257,6 +257,11 @@ Branch: `web-service`
     launcher now uses `Saved views` instead of account-like wording, shows one
     `Coming soon` flag and three `Preview` flags, and keeps body-level
     horizontal overflow false
+  - `/` pulse-tabs pass: fresh RabbitStock render was used as the compact tab
+    reference; local Playwright verified the home `Public pulse` now has
+    `Score rank` and `Gap20` tabs, defaults to score order, switches to gap
+    order on click with the first row changing from `073110` to `126640`, and
+    keeps body-level horizontal overflow false on desktop and mobile
   - `/scanner`: review queue and quick score filters visible, score-filter
     interaction creates active chips, group pulse click creates a group chip,
     setup pulse click creates a pattern chip and narrows the result set,
