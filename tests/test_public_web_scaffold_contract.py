@@ -214,6 +214,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, stock_detail_page)
         for token in ("Symbol review", "Reason depth", "Read-only", "operator-compare-strip"):
             self.assertIn(token, stock_detail_page)
+        for token in ("Signal brief", "Price anatomy", "Structure checks", "detail-insight-grid", "describeGap", "describeVolume"):
+            self.assertIn(token, stock_detail_page)
 
     def test_ui_shared_read_only_contract_files_exist(self) -> None:
         expected_files = [

@@ -46,6 +46,8 @@ Branch: `web-service`
   - added `Symbol review` strip
   - added `Reason depth` count
   - added read-only boundary inside the working area
+  - added public-safe `Signal brief`, `Price anatomy`, and `Structure checks`
+    blocks derived from existing score, trend, chart, and reason fields
 - Public long-term analyzer:
   - added review-bucket tabs with counts
   - added active filter chips and `Clear all`
@@ -71,5 +73,6 @@ Branch: `web-service`
   - `/longterm`: research queue visible, bucket tabs visible, active filter
     chips work after bucket selection, no console errors, no body-level
     horizontal overflow on desktop or mobile
-  - `/stocks/073110`: symbol review visible after data load, no console errors,
-    no horizontal overflow
+  - `/stocks/073110`: symbol review, signal brief, price anatomy, and structure
+    checks visible after data load; no console errors; no body-level horizontal
+    overflow on desktop or mobile

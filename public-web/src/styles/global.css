@@ -329,6 +329,38 @@ select {
   line-height: 1.5;
 }
 
+.detail-insight-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+  margin-bottom: 1rem;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.detail-insight-block {
+  display: grid;
+  align-content: start;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0.95rem 1rem;
+  border-left: 1px solid var(--line);
+}
+
+.detail-insight-block:first-child {
+  border-left: 0;
+}
+
+.detail-insight-block strong {
+  color: var(--text);
+}
+
+.detail-insight-block span {
+  color: var(--muted);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
 .segmented-row,
 .filter-chip-row {
   display: flex;
@@ -923,6 +955,7 @@ input:disabled {
   .page-intro,
   .page-split-grid,
   .operator-compare-strip,
+  .detail-insight-grid,
   .toolbar-grid,
   .pricing-grid,
   .upgrade-prompt,
@@ -962,6 +995,15 @@ input:disabled {
   }
 
   .operator-compare-strip > div:first-child {
+    border-top: 0;
+  }
+
+  .detail-insight-block {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .detail-insight-block:first-child {
     border-top: 0;
   }
 

@@ -130,7 +130,7 @@ export function ScannerPage() {
           <div>
             <p className="eyebrow">Review queue</p>
             <strong>{strongestRow ? `${strongestRow.name || strongestRow.code} leads the current view` : "No active leader"}</strong>
-            <span>{strongestRow ? `${strongestRow.code} · score ${formatNumber(strongestRow.total_score, 1)}` : "Change filters to build a public review queue."}</span>
+            <span>{strongestRow ? `${strongestRow.code} - score ${formatNumber(strongestRow.total_score, 1)}` : "Change filters to build a public review queue."}</span>
           </div>
           <div>
             <p className="eyebrow">Preview depth</p>
