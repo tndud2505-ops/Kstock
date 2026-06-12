@@ -228,9 +228,12 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             "formatSignedPercent",
             "signalStateLabel",
             "pulseToneClass",
+            "scoreSparklinePoints",
             "home-pulse-rank",
             "home-pulse-meter",
             "Gap20",
+            "Top score curve",
+            "Score-only scanner shape",
             "/stocks/${row.code}",
             "formatNumber(row.total_score",
         ):
@@ -250,6 +253,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             "home-hero-pulse-header",
             "home-pulse-track",
             "home-pulse-item",
+            "home-score-sparkline",
         ):
             self.assertIn(token, home_page + global_css)
         for token in ("flex-wrap: nowrap", "overflow-x: auto", "scrollbar-width: thin", "min-height: 2.5rem"):

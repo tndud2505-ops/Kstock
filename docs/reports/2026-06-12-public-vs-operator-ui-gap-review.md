@@ -229,6 +229,11 @@ Branch: `web-service`
     bars, per-tool status labels, and no body-level horizontal overflow;
     mobile screenshot verified the launcher still starts after the pulse row
     without horizontal overflow
+  - `/` score-sparkline pass: local Playwright desktop/mobile screenshots
+    verified the `Top score curve` mini chart renders from public scanner
+    scores, is labeled `Score-only scanner shape`, keeps body-level horizontal
+    overflow false, and still leaves the public pulse visible inside the
+    mobile first viewport
   - `/scanner`: review queue and quick score filters visible, score-filter
     interaction creates active chips, group pulse click creates a group chip,
     setup pulse click creates a pattern chip and narrows the result set,

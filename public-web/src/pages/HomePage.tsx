@@ -162,6 +162,24 @@ function pulseMeterStyle(row: PublicSignalRow): CSSProperties {
   return { "--score-width": `${scoreWidth}%` } as CSSProperties;
 }
 
+function scoreSparklinePoints(rows: PublicSignalRow[]) {
+  const scores = rows
+    .slice(0, 7)
+    .map((row) => row.total_score)
+    .filter((value): value is number => value !== null && value !== undefined && !Number.isNaN(value));
+  if (scores.length < 2) return "";
+  const min = Math.min(...scores);
+  const max = Math.max(...scores);
+  const range = max - min || 1;
+  return scores
+    .map((score, index) => {
+      const x = (index / Math.max(1, scores.length - 1)) * 100;
+      const y = 34 - ((score - min) / range) * 28;
+      return `${formatNumber(x, 1)},${formatNumber(y, 1)}`;
+    })
+    .join(" ");
+}
+
 export function HomePage() {
   const scannerQuery = useQuery({
     queryKey: ["public", "home", "scanner-pulse"],
@@ -172,6 +190,7 @@ export function HomePage() {
   const bullishCount = snapshot?.signal_counts?.BULLISH_CANDIDATE ?? null;
   const bearishCount = snapshot?.signal_counts?.BEARISH_WATCH ?? null;
   const topAverageScore = useMemo(() => averageScore(pulseRows.slice(0, 5)), [pulseRows]);
+  const sparklinePoints = useMemo(() => scoreSparklinePoints(pulseRows), [pulseRows]);
   const updatedAt = snapshot?.snapshot_updated_at ?? snapshot?.scanned_at ?? null;
 
   return (
@@ -205,6 +224,17 @@ export function HomePage() {
               <strong>{formatDateTime(updatedAt)}</strong>
             </div>
           </div>
+          {sparklinePoints ? (
+            <div className="home-score-sparkline" aria-label="Top public score curve">
+              <div>
+                <span>Top score curve</span>
+                <strong>Score-only scanner shape</strong>
+              </div>
+              <svg viewBox="0 0 100 40" role="img" aria-label="Top scanner scores by rank">
+                <polyline points={sparklinePoints} />
+              </svg>
+            </div>
+          ) : null}
           <div className="home-hero-actions">
             <Link className="primary-link-button" to="/scanner">
               Open scanner
