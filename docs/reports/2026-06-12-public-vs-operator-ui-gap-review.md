@@ -56,6 +56,9 @@ Branch: `web-service`
   - after checking the deployed Pages screenshots, shortened the hero headline
     and public copy and reduced header/launcher spacing so the first viewport
     behaves more like a compact stock-tool directory
+  - added `Public pulse`, a scanner-snapshot powered stock strip that adapts
+    RabbitStock's popular/community stock flow to real public score leaders
+    without adding user posting or private account features
   - added `Recommendation scanner`, `Long-term analyzer`, `Stock detail
     review`, insights, methodology, Pro depth, and API freshness entry points
   - added a login-free preview panel and a read-only boundary strip so the
@@ -175,6 +178,11 @@ Branch: `web-service`
     inspected after the launcher deploy, then local screenshots verified the
     shortened hero copy and tighter launcher spacing; mobile 390px shows the
     launcher beginning inside the first viewport with no horizontal overflow
+  - `/` scanner-pulse pass: Browser local render verified 5 public scanner
+    pulse items, first link `/stocks/073110`, score text, no console errors,
+    and no overflow; Playwright desktop/mobile screenshots verified the pulse
+    appears inside the first viewport and remains horizontally scrollable on
+    mobile
   - `/scanner`: review queue and quick score filters visible, score-filter
     interaction creates active chips, group pulse click creates a group chip,
     setup pulse click creates a pattern chip and narrows the result set,

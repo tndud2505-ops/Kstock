@@ -1,4 +1,9 @@
+import { useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
+import { fetchScannerSnapshot } from "../api/signalsApi";
+import type { PublicSignalRow } from "@shared/types/publicSignals";
+import { formatNumber } from "@shared/utils/formatters";
 
 type ToolItem = {
   title: string;
@@ -108,7 +113,23 @@ function ToolLauncherItem({ tool }: { tool: ToolItem }) {
   );
 }
 
+function sortPulseRows(rows: PublicSignalRow[]) {
+  return [...rows].sort((left, right) => {
+    const scoreDelta = (right.total_score ?? Number.NEGATIVE_INFINITY) - (left.total_score ?? Number.NEGATIVE_INFINITY);
+    if (scoreDelta !== 0) return scoreDelta;
+    const rsDelta = (right.rs_score ?? Number.NEGATIVE_INFINITY) - (left.rs_score ?? Number.NEGATIVE_INFINITY);
+    if (rsDelta !== 0) return rsDelta;
+    return left.code.localeCompare(right.code);
+  });
+}
+
 export function HomePage() {
+  const scannerQuery = useQuery({
+    queryKey: ["public", "home", "scanner-pulse"],
+    queryFn: fetchScannerSnapshot,
+  });
+  const pulseRows = useMemo(() => sortPulseRows(scannerQuery.data?.rows ?? []).slice(0, 8), [scannerQuery.data?.rows]);
+
   return (
     <div className="home-page">
       <section className="home-hero" aria-label="Public product overview">
@@ -126,6 +147,31 @@ export function HomePage() {
             <Link className="secondary-link-button" to="/longterm">
               Long-term board
             </Link>
+          </div>
+          <div className="home-hero-pulse" aria-label="Public scanner pulse">
+            <div className="home-hero-pulse-header">
+              <span>Public pulse</span>
+              <Link to="/scanner">Full scanner</Link>
+            </div>
+            <div className="home-pulse-track">
+              {pulseRows.length ? (
+                pulseRows.slice(0, 5).map((row) => (
+                  <Link className="home-pulse-item" key={row.code} to={`/stocks/${row.code}`}>
+                    <span className="home-pulse-avatar" aria-hidden="true">
+                      {(row.name || row.code).slice(0, 2)}
+                    </span>
+                    <strong>{row.name || row.code}</strong>
+                    <span>{row.code}</span>
+                    <small>{`Score ${formatNumber(row.total_score, 1)} / RS ${formatNumber(row.rs_score, 1)}`}</small>
+                  </Link>
+                ))
+              ) : (
+                <div className="home-pulse-empty">
+                  <strong>Scanner pulse loading</strong>
+                  <span>Open the scanner for the latest public preview.</span>
+                </div>
+              )}
+            </div>
           </div>
         </div>
         <aside className="home-tool-launcher" aria-label="Stock discovery tools">

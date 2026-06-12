@@ -215,7 +215,30 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             "Research and scoring only",
         ):
             self.assertIn(token, home_page)
-        for token in ("home-hero", "top-tool-grid", "all-tool-grid", "tool-card", "home-boundary-strip", "home-tool-launcher", "tool-launcher-grid", "tool-launcher-icon"):
+        for token in (
+            "fetchScannerSnapshot",
+            "Public pulse",
+            "Full scanner",
+            "sortPulseRows",
+            "pulseRows",
+            "/stocks/${row.code}",
+            "formatNumber(row.total_score",
+        ):
+            self.assertIn(token, home_page)
+        for token in (
+            "home-hero",
+            "top-tool-grid",
+            "all-tool-grid",
+            "tool-card",
+            "home-boundary-strip",
+            "home-tool-launcher",
+            "tool-launcher-grid",
+            "tool-launcher-icon",
+            "home-hero-pulse",
+            "home-hero-pulse-header",
+            "home-pulse-track",
+            "home-pulse-item",
+        ):
             self.assertIn(token, home_page + global_css)
         for forbidden_token in ("order button", "autotrade/start", "accountApi"):
             self.assertNotIn(forbidden_token, home_page)
