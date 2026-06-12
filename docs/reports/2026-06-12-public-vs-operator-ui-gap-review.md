@@ -38,6 +38,8 @@ Branch: `web-service`
 
 - Public scanner:
   - added signal-state tabs with counts
+  - added quick score filters for high score, strong RS, quality, and near-20D
+    rows
   - enabled group and pattern filters within the free preview cap
   - added removable active filter chips and `Clear all`
   - added a `Review queue` strip showing current leader, preview depth, and
@@ -69,7 +71,8 @@ Branch: `web-service`
 - `python -m pytest tests/test_public_api_contract.py tests/test_public_runtime_launch_contract.py tests/test_public_web_scaffold_contract.py -q`
 - `npm run build`
 - Browser local render:
-  - `/scanner`: review queue visible, no console errors, no horizontal overflow
+  - `/scanner`: review queue and quick score filters visible, score-filter
+    interaction creates active chips, no console errors, no horizontal overflow
   - `/longterm`: research queue visible, bucket tabs visible, active filter
     chips work after bucket selection, no console errors, no body-level
     horizontal overflow on desktop or mobile

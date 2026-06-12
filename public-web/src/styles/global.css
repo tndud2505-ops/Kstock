@@ -388,6 +388,19 @@ select {
   border-color: var(--text);
 }
 
+.segmented-row-secondary {
+  margin-top: -0.5rem;
+}
+
+.segmented-row-secondary button {
+  background: var(--surface-soft);
+}
+
+.segmented-row-secondary button.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
 .segmented-row strong {
   font-variant-numeric: tabular-nums;
 }

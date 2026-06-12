@@ -199,6 +199,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, scanner_page)
         for token in ("signalTabs", "activeFilterChips", "Review queue", "Clear all", "setGroupKey", "setPatternName"):
             self.assertIn(token, scanner_page)
+        for token in ("QUICK_FILTERS", "quickFilterTabs", "Quick score filters", "High score", "Strong RS", "Near 20D", "setQuickFilter"):
+            self.assertIn(token, scanner_page)
         self.assertNotIn("disabled>", scanner_page)
 
         longterm_page = (PUBLIC_WEB / "src" / "pages" / "LongTermPage.tsx").read_text(encoding="utf-8")
