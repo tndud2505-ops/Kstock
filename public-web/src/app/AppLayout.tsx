@@ -16,6 +16,8 @@ export function AppLayout() {
           <nav className="public-nav" aria-label="Primary">
             <NavLink to="/scanner">Scanner</NavLink>
             <NavLink to="/longterm">Long-term</NavLink>
+            <NavLink to="/insights">Insights</NavLink>
+            <NavLink to="/methodology">Methodology</NavLink>
             <NavLink to="/pricing">Pricing</NavLink>
           </nav>
           <NavLink className="nav-cta" to="/pricing">
@@ -27,8 +29,17 @@ export function AppLayout() {
         <Outlet />
       </main>
       <footer className="public-footer">
-        <span>Free preview on the public web. Pro unlocks deeper scanner and long-term coverage.</span>
-        <span>Read-only boundary only. No account, order, or autotrade controls.</span>
+        <div>
+          <span>Free preview on the public web. Pro unlocks deeper scanner and long-term coverage.</span>
+          <span>Read-only boundary only. No account, order, or autotrade controls.</span>
+        </div>
+        <nav className="footer-links" aria-label="Footer">
+          <NavLink to="/about">About</NavLink>
+          <NavLink to="/contact">Contact</NavLink>
+          <NavLink to="/privacy">Privacy</NavLink>
+          <NavLink to="/terms">Terms</NavLink>
+          <NavLink to="/disclaimer">Disclaimer</NavLink>
+        </nav>
       </footer>
     </div>
   );

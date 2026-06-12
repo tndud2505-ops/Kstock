@@ -183,6 +183,10 @@ The public web runtime now also has a clearer delivery path:
   public UI stays explicitly research-only / execution-disconnected
   with the public board now widened to candidate preview, industry taxonomy,
   review-evidence counts, and theme-map sampling
+- public-web now includes monetization-review support pages and content routes:
+  `/insights`, `/methodology`, `/about`, `/contact`, `/privacy`, `/terms`, and
+  `/disclaimer`. These routes are static/read-only public trust and editorial
+  surfaces and must not grow account, order, gateway, or autotrade controls.
 
 Use critical review and explicit verification before editing these areas.
 

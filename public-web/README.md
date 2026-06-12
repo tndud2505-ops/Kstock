@@ -10,6 +10,23 @@ research surface.
 - no account, order, gateway, or autotrade controls
 - expects a separate hosted public API
 
+## Monetization review readiness
+
+The public site includes non-trading content and trust pages so it can be
+reviewed as a real public research product instead of a thin app shell:
+
+- `/scanner`: free preview of recommendation-search rows
+- `/longterm`: long-term analyzer preview
+- `/stocks/:code`: stock detail and public chart surface
+- `/insights`: operator-published research board
+- `/methodology`: score and data-boundary explanation
+- `/pricing`: free preview and Pro access positioning
+- `/about`, `/contact`, `/privacy`, `/terms`, `/disclaimer`: public trust and
+  policy pages
+
+Do not add account login, order buttons, gateway controls, or autotrade actions
+to these public routes.
+
 ## Local build
 
 ```bash

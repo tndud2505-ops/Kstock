@@ -4,6 +4,13 @@ import { ScannerPage } from "../pages/ScannerPage";
 import { LongTermPage } from "../pages/LongTermPage";
 import { StockDetailPage } from "../pages/StockDetailPage";
 import { PricingPage } from "../pages/PricingPage";
+import { InsightsPage } from "../pages/InsightsPage";
+import { MethodologyPage } from "../pages/MethodologyPage";
+import { AboutPage } from "../pages/AboutPage";
+import { ContactPage } from "../pages/ContactPage";
+import { PrivacyPage } from "../pages/PrivacyPage";
+import { TermsPage } from "../pages/TermsPage";
+import { DisclaimerPage } from "../pages/DisclaimerPage";
 
 export default function App() {
   return (
@@ -15,6 +22,13 @@ export default function App() {
           <Route path="/longterm" element={<LongTermPage />} />
           <Route path="/stocks/:code" element={<StockDetailPage />} />
           <Route path="/pricing" element={<PricingPage />} />
+          <Route path="/insights" element={<InsightsPage />} />
+          <Route path="/methodology" element={<MethodologyPage />} />
+          <Route path="/about" element={<AboutPage />} />
+          <Route path="/contact" element={<ContactPage />} />
+          <Route path="/privacy" element={<PrivacyPage />} />
+          <Route path="/terms" element={<TermsPage />} />
+          <Route path="/disclaimer" element={<DisclaimerPage />} />
           <Route path="*" element={<Navigate to="/scanner" replace />} />
         </Route>
       </Routes>

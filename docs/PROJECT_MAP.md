@@ -70,6 +70,10 @@ type, read the listed docs, then inspect only the relevant code paths.
   to a shared repo `.venv` so public API launch and verification still work.
   Likewise `scripts/resolve_workspace_cache.ps1` can link the local worktree
   to a shared repo `cache/` so ignored public snapshot data stays available.
+  Monetization-review support pages now live under `public-web/src/pages/` for
+  insights, methodology, about, contact, privacy, terms, and disclaimer. Treat
+  those as public trust/editorial pages only; do not add account, order,
+  gateway, or autotrade controls.
 - `ui-shared/`: shared read-only UI components, formatters, and public data
   contracts used by `public-web` and future public-safe operator views.
 - `tests/`: unit and strategy regression tests.

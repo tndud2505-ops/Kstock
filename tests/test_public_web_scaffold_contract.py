@@ -35,6 +35,14 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             PUBLIC_WEB / "src" / "pages" / "LongTermPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "StockDetailPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "PricingPage.tsx",
+            PUBLIC_WEB / "src" / "pages" / "InsightsPage.tsx",
+            PUBLIC_WEB / "src" / "pages" / "MethodologyPage.tsx",
+            PUBLIC_WEB / "src" / "pages" / "AboutPage.tsx",
+            PUBLIC_WEB / "src" / "pages" / "ContactPage.tsx",
+            PUBLIC_WEB / "src" / "pages" / "PrivacyPage.tsx",
+            PUBLIC_WEB / "src" / "pages" / "TermsPage.tsx",
+            PUBLIC_WEB / "src" / "pages" / "DisclaimerPage.tsx",
+            PUBLIC_WEB / "src" / "content" / "researchPosts.ts",
             PUBLIC_WEB / "src" / "config" / "monetization.ts",
             PUBLIC_WEB / "src" / "components" / "UpgradePrompt.tsx",
             PUBLIC_WEB / "src" / "components" / "LockedFeaturePanel.tsx",
@@ -45,13 +53,25 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertTrue(path.is_file(), f"missing expected public-web scaffold file: {path}")
 
         app_content = (PUBLIC_WEB / "src" / "app" / "App.tsx").read_text(encoding="utf-8")
-        for route in ('"/scanner"', '"/longterm"', '"/stocks/:code"', '"/pricing"'):
+        for route in (
+            '"/scanner"',
+            '"/longterm"',
+            '"/stocks/:code"',
+            '"/pricing"',
+            '"/insights"',
+            '"/methodology"',
+            '"/about"',
+            '"/contact"',
+            '"/privacy"',
+            '"/terms"',
+            '"/disclaimer"',
+        ):
             self.assertIn(route, app_content)
         for forbidden_route in ('"/autotrade"', '"/research-lab"'):
             self.assertNotIn(forbidden_route, app_content)
 
         layout_content = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
-        for token in ("Scanner", "Long-term", "Pricing", "Upgrade"):
+        for token in ("Scanner", "Long-term", "Insights", "Methodology", "Pricing", "Upgrade", "Privacy", "Terms", "Disclaimer", "Contact"):
             self.assertIn(token, layout_content)
 
         redirects = (PUBLIC_WEB / "public" / "_redirects").read_text(encoding="utf-8")
