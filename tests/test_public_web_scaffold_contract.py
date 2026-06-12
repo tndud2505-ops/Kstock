@@ -222,6 +222,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, stock_detail_page)
         for token in ("Signal brief", "Price anatomy", "Structure checks", "detail-insight-grid", "describeGap", "describeVolume"):
             self.assertIn(token, stock_detail_page)
+        for token in ("fetchScannerSnapshot", "Peer context", "peerContext", "Group average", "Group leader", "detail-peer-context"):
+            self.assertIn(token, stock_detail_page)
 
         public_price_chart = (PUBLIC_WEB / "src" / "components" / "PublicPriceChart.tsx").read_text(encoding="utf-8")
         for token in ("Chart view", "Chart zoom", "Structure", "Close", "40 bars", "candle-body", "volume-bar", "ma-line", "chart-box-upper", "Recent bars", "closeMovePct"):

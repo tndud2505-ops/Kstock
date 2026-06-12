@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
+import { fetchScannerSnapshot } from "../api/signalsApi";
 import { fetchStockChart, fetchStockDetail } from "../api/stocksApi";
 import { PublicPriceChart } from "../components/PublicPriceChart";
 import { PreviewLimitBanner } from "../components/PreviewLimitBanner";
@@ -12,6 +13,7 @@ import { StockDetailMetricsGrid } from "@shared/components/StockDetailMetricsGri
 import { StockDetailReasonList } from "@shared/components/StockDetailReasonList";
 import { StatusBadge } from "@shared/components/StatusBadge";
 import { normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
+import type { PublicSignalRow } from "@shared/types/publicSignals";
 import { formatInteger, formatNumber } from "@shared/utils/formatters";
 
 const SIGNAL_LABELS: Record<string, string> = {
@@ -44,6 +46,20 @@ function describeVolume(value: number | null | undefined) {
   return "Normal volume";
 }
 
+function average(values: Array<number | null | undefined>) {
+  const numbers = values.filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+  if (!numbers.length) return null;
+  return numbers.reduce((sum, value) => sum + value, 0) / numbers.length;
+}
+
+function sortByTotalScore(rows: PublicSignalRow[]) {
+  return [...rows].sort((left, right) => {
+    const scoreDelta = (right.total_score ?? Number.NEGATIVE_INFINITY) - (left.total_score ?? Number.NEGATIVE_INFINITY);
+    if (scoreDelta !== 0) return scoreDelta;
+    return left.code.localeCompare(right.code);
+  });
+}
+
 export function StockDetailPage() {
   const { code = "" } = useParams();
   const [period, setPeriod] = useState(120);
@@ -57,7 +73,12 @@ export function StockDetailPage() {
     queryFn: () => fetchStockChart(code, period),
     enabled: Boolean(code),
   });
+  const scannerQuery = useQuery({
+    queryKey: ["public", "scanner", "snapshot", "peer-context"],
+    queryFn: fetchScannerSnapshot,
+  });
   const detail = normalizePublicStockDetail(detailQuery.data);
+  const scannerRows = scannerQuery.data?.rows ?? [];
   const latestClose = chartQuery.data?.candles?.length ? chartQuery.data.candles[chartQuery.data.candles.length - 1]?.close ?? null : null;
   const reasonCount = detail?.signal_reasons?.filter(Boolean).length ?? 0;
   const candles = chartQuery.data?.candles ?? [];
@@ -66,6 +87,24 @@ export function StockDetailPage() {
   const primaryReason = detail?.action_hint || detail?.reason || detail?.signal_reasons?.find(Boolean) || "No public reason text yet.";
   const signalLabel = SIGNAL_LABELS[detail?.signal_state || ""] || detail?.signal_state || "Read-only";
   const maStatusLabel = MA_STATUS_LABELS[detail?.ma_status || ""] || detail?.ma_status || "--";
+  const peerContext = useMemo(() => {
+    const currentRow = scannerRows.find((row) => row.code === code);
+    if (!currentRow) return null;
+    const groupKey = currentRow.group_key || "Ungrouped";
+    const groupRows = scannerRows.filter((row) => (row.group_key || "Ungrouped") === groupKey);
+    const rankedGroupRows = sortByTotalScore(groupRows);
+    const groupRank = rankedGroupRows.findIndex((row) => row.code === currentRow.code) + 1;
+    return {
+      currentRow,
+      groupKey,
+      groupRank,
+      groupSize: groupRows.length,
+      avgScore: average(groupRows.map((row) => row.total_score)),
+      avgRs: average(groupRows.map((row) => row.rs_score)),
+      leader: rankedGroupRows[0] ?? null,
+      peers: rankedGroupRows.filter((row) => row.code !== currentRow.code).slice(0, 5),
+    };
+  }, [code, scannerRows]);
 
   if (!code) {
     return <EmptyState title="No stock selected" description="Choose a stock from the public scanner first." />;
@@ -124,6 +163,43 @@ export function StockDetailPage() {
                 { key: "close", label: "Last close", value: formatNumber(latestClose, 0) },
               ]}
             />
+            {peerContext ? (
+              <section className="detail-peer-context" aria-label="Peer context">
+                <div className="detail-peer-header">
+                  <div>
+                    <p className="eyebrow">Peer context</p>
+                    <strong>{peerContext.groupKey}</strong>
+                  </div>
+                  <span>{`Rank ${formatInteger(peerContext.groupRank)} of ${formatInteger(peerContext.groupSize)} in public group`}</span>
+                </div>
+                <div className="detail-peer-summary">
+                  <div>
+                    <span>Group average</span>
+                    <strong>{`${formatNumber(peerContext.avgScore, 1)} / RS ${formatNumber(peerContext.avgRs, 1)}`}</strong>
+                  </div>
+                  <div>
+                    <span>Current score</span>
+                    <strong>{`${formatNumber(peerContext.currentRow.total_score, 1)} / RS ${formatNumber(peerContext.currentRow.rs_score, 1)}`}</strong>
+                  </div>
+                  <div>
+                    <span>Group leader</span>
+                    <strong>{peerContext.leader ? `${peerContext.leader.name || peerContext.leader.code} ${formatNumber(peerContext.leader.total_score, 1)}` : "--"}</strong>
+                  </div>
+                </div>
+                {peerContext.peers.length ? (
+                  <div className="detail-peer-list">
+                    {peerContext.peers.map((peer) => (
+                      <Link key={peer.code} to={`/stocks/${peer.code}`}>
+                        <strong>{peer.name || peer.code}</strong>
+                        <span>{`${peer.code} - score ${formatNumber(peer.total_score, 1)} - RS ${formatNumber(peer.rs_score, 1)}`}</span>
+                      </Link>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="detail-peer-empty">No public peer rows in this group.</div>
+                )}
+              </section>
+            ) : null}
             <PublicPriceChart chart={chartQuery.data} activePeriod={period} onPeriodChange={setPeriod} />
             <div className="subrail">
               <span>{`MA status ${detail.ma_status || "--"}`}</span>

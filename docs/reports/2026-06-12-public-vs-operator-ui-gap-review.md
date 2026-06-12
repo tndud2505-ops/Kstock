@@ -37,6 +37,8 @@ Branch: `web-service`
   - public chart was close-line only, while the operator chart included
     candles, volume, MA lines, and box boundaries
   - public chart did not show the operator-style recent candle tape
+  - public detail did not show same-group peer rank, group average, or peer
+    alternatives from the scanner snapshot
 
 ## Implemented This Pass
 
@@ -63,6 +65,8 @@ Branch: `web-service`
     `Close` view controls, and `40 bars` / `80 bars` / `All` zoom controls
   - added a `Recent bars` table with latest date, close, intraday move, and
     volume using the already-loaded public chart data
+  - added `Peer context` from the public scanner snapshot: same-group rank,
+    group average score, current score, group leader, and top peer links
 - Public long-term analyzer:
   - added review-bucket tabs with counts
   - added theme focus tabs so users can drill into a public-safe theme without
@@ -83,6 +87,8 @@ Branch: `web-service`
   to render without live API.
 - Add public-safe group drilldown pages only if group-level content grows beyond
   the scanner pulse.
+- Add richer peer comparison columns only if the stock-detail peer context grows
+  beyond the current compact summary.
 - Add deeper theme-status tabs only if the public theme map grows beyond the
   current focus-tab preview size.
 
@@ -99,5 +105,6 @@ Branch: `web-service`
     no body-level horizontal overflow on desktop or mobile
   - `/stocks/073110`: symbol review, signal brief, price anatomy, and structure
     checks visible after data load; structure chart renders candles, volume,
-    MA lines, box boundaries, close/zoom controls, and recent bars table; no
-    console errors; no body-level horizontal overflow on desktop or mobile
+    MA lines, box boundaries, close/zoom controls, recent bars table, and peer
+    context; first peer link navigates to `/stocks/134060`; no console errors;
+    no body-level horizontal overflow on desktop or mobile
