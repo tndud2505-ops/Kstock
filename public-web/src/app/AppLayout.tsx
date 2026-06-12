@@ -14,6 +14,9 @@ export function AppLayout() {
         </div>
         <div className="header-actions">
           <nav className="public-nav" aria-label="Primary">
+            <NavLink to="/" end>
+              Home
+            </NavLink>
             <NavLink to="/scanner">Scanner</NavLink>
             <NavLink to="/longterm">Long-term</NavLink>
             <NavLink to="/insights">Insights</NavLink>

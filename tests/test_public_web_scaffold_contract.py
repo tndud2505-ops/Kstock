@@ -34,6 +34,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             PUBLIC_WEB / "src" / "api" / "signalsApi.ts",
             PUBLIC_WEB / "src" / "api" / "longtermApi.ts",
             PUBLIC_WEB / "src" / "api" / "stocksApi.ts",
+            PUBLIC_WEB / "src" / "pages" / "HomePage.tsx",
             PUBLIC_WEB / "src" / "pages" / "ScannerPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "LongTermPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "StockDetailPage.tsx",
@@ -57,6 +58,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertTrue(path.is_file(), f"missing expected public-web scaffold file: {path}")
 
         app_content = (PUBLIC_WEB / "src" / "app" / "App.tsx").read_text(encoding="utf-8")
+        self.assertIn("<HomePage />", app_content)
+        self.assertNotIn('<Route index element={<Navigate to="/scanner" replace />} />', app_content)
         for route in (
             '"/scanner"',
             '"/longterm"',
@@ -76,7 +79,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertNotIn(forbidden_route, app_content)
 
         layout_content = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
-        for token in ("Scanner", "Long-term", "Insights", "Methodology", "Pricing", "Upgrade", "Privacy", "Terms", "Disclaimer", "Contact"):
+        for token in ("Home", "Scanner", "Long-term", "Insights", "Methodology", "Pricing", "Upgrade", "Privacy", "Terms", "Disclaimer", "Contact"):
             self.assertIn(token, layout_content)
 
         redirects = (PUBLIC_WEB / "public" / "_redirects").read_text(encoding="utf-8")
@@ -89,6 +92,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         sitemap = (PUBLIC_WEB / "public" / "sitemap.xml").read_text(encoding="utf-8")
         for token in (
             "<urlset",
+            "https://web-service.kiwom-public-web.pages.dev/",
             "https://web-service.kiwom-public-web.pages.dev/scanner",
             "https://web-service.kiwom-public-web.pages.dev/insights/scanner-score-quality",
             "https://web-service.kiwom-public-web.pages.dev/privacy",
@@ -193,6 +197,26 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, longterm_api)
 
         global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
+        home_page = (PUBLIC_WEB / "src" / "pages" / "HomePage.tsx").read_text(encoding="utf-8")
+        for token in (
+            "TOP_TOOLS",
+            "ALL_TOOLS",
+            "Most used tools",
+            "Top 3 public workflows",
+            "All tools",
+            "Recommendation scanner",
+            "Long-term analyzer",
+            "Stock detail review",
+            "Free preview",
+            "No login needed to inspect tools",
+            "Research and scoring only",
+        ):
+            self.assertIn(token, home_page)
+        for token in ("home-hero", "top-tool-grid", "all-tool-grid", "tool-card", "home-boundary-strip"):
+            self.assertIn(token, home_page + global_css)
+        for forbidden_token in ("order button", "autotrade/start", "accountApi"):
+            self.assertNotIn(forbidden_token, home_page)
+
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "ScannerPage.tsx").read_text(encoding="utf-8")
         self.assertIn("fetchScannerSnapshot", scanner_page)
         self.assertNotIn("searchSignals(", scanner_page)

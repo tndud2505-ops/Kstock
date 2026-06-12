@@ -46,6 +46,16 @@ Branch: `web-service`
 
 ## Implemented This Pass
 
+- Public home / tool hub:
+  - replaced the `/` scanner redirect with a Cloudflare Pages first screen
+    modeled on the observed RabbitStock pattern of visible feature tools,
+    `Top 3` entry points, and an all-tools section
+  - added `Recommendation scanner`, `Long-term analyzer`, `Stock detail
+    review`, insights, methodology, Pro depth, and API freshness entry points
+  - added a login-free preview panel and a read-only boundary strip so the
+    public site can sell depth without implying account, broker, order, or
+    autotrade access
+  - added Home to the primary nav and included the root URL in the sitemap
 - Public scanner:
   - added signal-state tabs with counts
   - added quick score filters for high score, strong RS, quality, and near-20D
@@ -124,6 +134,8 @@ Branch: `web-service`
 
 ## Remaining Safe Improvements
 
+- Continue comparing the public home against RabbitStock's tool hub pattern and
+  tighten the first viewport after live Pages screenshots.
 - Add saved views only after account/login design is explicit.
 - Add richer static stock-detail fallback if production needs every detail page
   to render without live API.
@@ -141,6 +153,12 @@ Branch: `web-service`
 - `python -m pytest tests/test_public_api_contract.py tests/test_public_runtime_launch_contract.py tests/test_public_web_scaffold_contract.py -q`
 - `npm run build`
 - Browser local render:
+  - `/`: public home tool hub renders Top3 public workflows, all-tools grid,
+    login-free preview panel, and read-only boundary; desktop first viewport
+    shows the Top3 section, mobile 390px viewport shows the Top3 heading after
+    compact header/navigation tuning, no console errors, and no body-level
+    horizontal overflow; direct `/scanner` destination render verified the
+    primary scanner path after Browser click CDP timeout on the card
   - `/scanner`: review queue and quick score filters visible, score-filter
     interaction creates active chips, group pulse click creates a group chip,
     setup pulse click creates a pattern chip and narrows the result set,
