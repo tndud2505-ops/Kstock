@@ -73,6 +73,9 @@ Branch: `web-service`
     volume using the already-loaded public chart data
   - added `Peer context` from the public scanner snapshot: same-group rank,
     group average score, current score, group leader, and top peer links
+  - added `Peer comparison` so stock detail can compare the current symbol
+    against same-group public rows by rank, total score, group delta, RS,
+    quality, gap20, and pattern
   - added `Long-term research` context from the public long-term summary:
     review bucket, board rank, long-term score, industry, public theme tags,
     and a filtered link to `/longterm?symbol={code}`
@@ -102,7 +105,7 @@ Branch: `web-service`
 - Add public-safe group drilldown pages only if group-level content grows beyond
   the scanner pulse.
 - Add richer peer comparison columns only if the stock-detail peer context grows
-  beyond the current compact summary.
+  beyond the current rank/score/RS/quality/gap20/pattern table.
 - Add deeper stock-to-longterm drilldown only after the public long-term board
   has enough symbol-level evidence fields to justify a dedicated page.
 - Add deeper theme-status tabs only if the public theme map grows beyond the
@@ -126,6 +129,7 @@ Branch: `web-service`
   - `/stocks/073110`: symbol review, signal brief, price anatomy, and structure
     checks visible after data load; structure chart renders candles, volume,
     MA lines, box boundaries, close/zoom controls, recent bars table, and peer
-    context; long-term research context links to `/longterm?symbol=073110`;
-    first peer link navigates to `/stocks/134060`; no console errors; no
-    body-level horizontal overflow on desktop or mobile
+    context; peer comparison renders current-row highlighting, six stock links,
+    and same-group comparison columns; long-term research context links to
+    `/longterm?symbol=073110`; first peer link navigates to `/stocks/134060`;
+    no console errors; no body-level horizontal overflow on desktop or mobile

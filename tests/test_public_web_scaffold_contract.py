@@ -232,6 +232,10 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, stock_detail_page)
         for token in ("fetchScannerSnapshot", "Peer context", "peerContext", "Group average", "Group leader", "detail-peer-context"):
             self.assertIn(token, stock_detail_page)
+        global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
+        for token in ("Peer comparison", "comparisonRows", "rankByCode", "vs group", "is-current"):
+            self.assertIn(token, stock_detail_page)
+        self.assertIn("detail-peer-table", global_css)
         for token in ("fetchLongTermBoard", "Long-term research", "longTermCandidate", "Research-only, not an execution signal", "detail-longterm-context"):
             self.assertIn(token, stock_detail_page)
 

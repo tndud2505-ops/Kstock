@@ -69,6 +69,12 @@ function sortByTotalScore(rows: PublicSignalRow[]) {
   });
 }
 
+function formatScoreDelta(value: number | null | undefined) {
+  if (value === null || value === undefined || Number.isNaN(value)) return "--";
+  const prefix = value > 0 ? "+" : "";
+  return `${prefix}${formatNumber(value, 1)}`;
+}
+
 function formatLongTermBucket(value: string | null | undefined) {
   if (!value) return "Research queue";
   return LONGTERM_BUCKET_LABELS[value] || value;
@@ -120,6 +126,12 @@ export function StockDetailPage() {
     const groupRows = scannerRows.filter((row) => (row.group_key || "Ungrouped") === groupKey);
     const rankedGroupRows = sortByTotalScore(groupRows);
     const groupRank = rankedGroupRows.findIndex((row) => row.code === currentRow.code) + 1;
+    const rankByCode = new Map(rankedGroupRows.map((row, index) => [row.code, index + 1]));
+    const comparisonRows = rankedGroupRows
+      .slice(0, 6)
+      .some((row) => row.code === currentRow.code)
+      ? rankedGroupRows.slice(0, 6)
+      : [currentRow, ...rankedGroupRows.filter((row) => row.code !== currentRow.code).slice(0, 5)];
     return {
       currentRow,
       groupKey,
@@ -128,6 +140,8 @@ export function StockDetailPage() {
       avgScore: average(groupRows.map((row) => row.total_score)),
       avgRs: average(groupRows.map((row) => row.rs_score)),
       leader: rankedGroupRows[0] ?? null,
+      rankByCode,
+      comparisonRows,
       peers: rankedGroupRows.filter((row) => row.code !== currentRow.code).slice(0, 5),
     };
   }, [code, scannerRows]);
@@ -227,6 +241,51 @@ export function StockDetailPage() {
                 ) : (
                   <div className="detail-peer-empty">No public peer rows in this group.</div>
                 )}
+                <div className="detail-peer-table-wrap">
+                  <div className="detail-peer-table-header">
+                    <strong>Peer comparison</strong>
+                    <span>Public snapshot ranking only</span>
+                  </div>
+                  <div className="table-shell detail-peer-table">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Symbol</th>
+                          <th>Rank</th>
+                          <th>Total</th>
+                          <th>vs group</th>
+                          <th>RS</th>
+                          <th>Quality</th>
+                          <th>Gap20</th>
+                          <th>Pattern</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {peerContext.comparisonRows.map((peer) => {
+                          const scoreDelta =
+                            peer.total_score != null && peerContext.avgScore != null ? peer.total_score - peerContext.avgScore : null;
+                          return (
+                            <tr key={`peer-compare-${peer.code}`} className={peer.code === code ? "is-current" : undefined}>
+                              <td>
+                                <Link to={`/stocks/${peer.code}`}>
+                                  <strong>{peer.name || peer.code}</strong>
+                                  <span>{peer.code}</span>
+                                </Link>
+                              </td>
+                              <td>{formatInteger(peerContext.rankByCode.get(peer.code))}</td>
+                              <td>{formatNumber(peer.total_score, 1)}</td>
+                              <td>{formatScoreDelta(scoreDelta)}</td>
+                              <td>{formatNumber(peer.rs_score, 1)}</td>
+                              <td>{formatNumber(peer.quality_score, 1)}</td>
+                              <td>{formatNumber(peer.gap20, 2)}</td>
+                              <td>{peer.pattern_name || "--"}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
               </section>
             ) : null}
             {longTermCandidate ? (
