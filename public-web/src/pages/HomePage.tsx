@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { fetchScannerSnapshot } from "../api/signalsApi";
 import type { PublicSignalRow } from "@shared/types/publicSignals";
-import { formatNumber } from "@shared/utils/formatters";
+import { formatDateTime, formatInteger, formatNumber } from "@shared/utils/formatters";
 
 type ToolItem = {
   title: string;
@@ -123,12 +123,24 @@ function sortPulseRows(rows: PublicSignalRow[]) {
   });
 }
 
+function averageScore(rows: PublicSignalRow[]) {
+  const validScores = rows.map((row) => row.total_score).filter((value): value is number => value !== null && value !== undefined);
+  if (!validScores.length) return null;
+  const total = validScores.reduce((sum, value) => sum + value, 0);
+  return total / validScores.length;
+}
+
 export function HomePage() {
   const scannerQuery = useQuery({
     queryKey: ["public", "home", "scanner-pulse"],
     queryFn: fetchScannerSnapshot,
   });
   const pulseRows = useMemo(() => sortPulseRows(scannerQuery.data?.rows ?? []).slice(0, 8), [scannerQuery.data?.rows]);
+  const snapshot = scannerQuery.data?.snapshot ?? null;
+  const bullishCount = snapshot?.signal_counts?.BULLISH_CANDIDATE ?? null;
+  const bearishCount = snapshot?.signal_counts?.BEARISH_WATCH ?? null;
+  const topAverageScore = useMemo(() => averageScore(pulseRows.slice(0, 5)), [pulseRows]);
+  const updatedAt = snapshot?.snapshot_updated_at ?? snapshot?.scanned_at ?? null;
 
   return (
     <div className="home-page">
@@ -140,6 +152,28 @@ export function HomePage() {
             Review scanner scores, long-term queues, and symbol charts. The public site stays read-only with no account,
             order, or autotrade controls.
           </p>
+          <div className="home-live-strip" aria-label="Live scanner overview">
+            <div>
+              <span>Scanned</span>
+              <strong>{formatInteger(snapshot?.total_scanned ?? scannerQuery.data?.rows?.length ?? null)}</strong>
+            </div>
+            <div>
+              <span>Bullish</span>
+              <strong>{formatInteger(bullishCount)}</strong>
+            </div>
+            <div>
+              <span>Bearish watch</span>
+              <strong>{formatInteger(bearishCount)}</strong>
+            </div>
+            <div>
+              <span>Top avg score</span>
+              <strong>{formatNumber(topAverageScore, 1)}</strong>
+            </div>
+            <div>
+              <span>Updated</span>
+              <strong>{formatDateTime(updatedAt)}</strong>
+            </div>
+          </div>
           <div className="home-hero-actions">
             <Link className="primary-link-button" to="/scanner">
               Open scanner
@@ -168,7 +202,7 @@ export function HomePage() {
               ) : (
                 <div className="home-pulse-empty">
                   <strong>Scanner pulse loading</strong>
-                  <span>Open the scanner for the latest public preview.</span>
+                  <span>{scannerQuery.isError ? "Public preview is retrying." : "Open the scanner for the latest public preview."}</span>
                 </div>
               )}
             </div>

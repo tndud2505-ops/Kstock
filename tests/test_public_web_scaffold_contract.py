@@ -221,6 +221,10 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             "Full scanner",
             "sortPulseRows",
             "pulseRows",
+            "home-live-strip",
+            "Live scanner overview",
+            "Scanned",
+            "Top avg score",
             "/stocks/${row.code}",
             "formatNumber(row.total_score",
         ):

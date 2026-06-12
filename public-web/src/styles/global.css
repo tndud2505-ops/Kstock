@@ -97,8 +97,8 @@ select {
   display: grid;
   grid-template-columns: minmax(0, 1.7fr) auto;
   gap: 1.5rem;
-  align-items: start;
-  padding-bottom: 1.25rem;
+  align-items: end;
+  padding-bottom: 0.95rem;
   border-bottom: 1px solid var(--line);
   min-width: 0;
 }
@@ -111,8 +111,8 @@ select {
 
 .brand-block h1 {
   margin: 0;
-  font-size: clamp(1.55rem, 2.8vw, 2.35rem);
-  line-height: 1.05;
+  font-size: clamp(1.3rem, 2vw, 1.8rem);
+  line-height: 1.08;
   overflow-wrap: anywhere;
 }
 
@@ -129,6 +129,11 @@ select {
   margin: 0.45rem 0 0;
   color: var(--muted);
   line-height: 1.5;
+}
+
+.header-copy {
+  max-width: 44ch;
+  font-size: 0.95rem;
 }
 
 .public-nav {
@@ -251,6 +256,38 @@ select {
   flex-wrap: wrap;
   gap: 0.7rem;
   margin-top: 0.85rem;
+}
+
+.home-live-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0;
+  margin-top: 1rem;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.home-live-strip > div {
+  display: grid;
+  gap: 0.22rem;
+  padding: 0.75rem 0.8rem 0.75rem 0;
+  border-left: 1px solid var(--line);
+}
+
+.home-live-strip > div:first-child {
+  border-left: 0;
+}
+
+.home-live-strip span {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.home-live-strip strong {
+  color: var(--text);
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .home-tool-launcher {
@@ -531,6 +568,10 @@ select {
   font-size: 0.86rem;
   line-height: 1.25;
   overflow-wrap: anywhere;
+}
+
+.home-pulse-empty {
+  min-height: 4.75rem;
 }
 
 .home-pulse-item span,
@@ -1983,6 +2024,7 @@ input:disabled {
   }
 
   .hero-stats,
+  .home-live-strip,
   .metrics-grid,
   .detail-peer-summary,
   .detail-longterm-summary,
@@ -2114,6 +2156,24 @@ input:disabled {
     grid-auto-columns: minmax(8.4rem, 46vw);
   }
 
+  .home-live-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .home-live-strip > div,
+  .home-live-strip > div:first-child {
+    border-left: 0;
+  }
+
+  .home-live-strip > div {
+    padding-right: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .home-live-strip > div:first-child {
+    border-top: 0;
+  }
+
   .share-view-strip {
     grid-template-columns: 1fr;
   }
@@ -2217,6 +2277,10 @@ input:disabled {
   .primary-link-button,
   .secondary-link-button {
     width: 100%;
+  }
+
+  .header-copy {
+    display: none;
   }
 
   .process-step {

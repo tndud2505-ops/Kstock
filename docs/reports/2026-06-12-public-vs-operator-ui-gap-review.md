@@ -62,6 +62,11 @@ Branch: `web-service`
   - compacted the mobile header after live screenshot review: primary nav is
     now a single horizontal scroll row and the `Upgrade` CTA is no longer a
     full-width block on mobile
+  - added a live snapshot summary strip to the hero using public scanner
+    counts and freshness data so the first viewport feels active even before
+    the user enters the full scanner
+  - reduced the shared Pages shell header into a lighter product bar so the
+    home hero and launcher start higher on the page
   - added `Recommendation scanner`, `Long-term analyzer`, `Stock detail
     review`, insights, methodology, Pro depth, and API freshness entry points
   - added a login-free preview panel and a read-only boundary strip so the
@@ -148,6 +153,9 @@ Branch: `web-service`
 
 - Continue comparing the public home against RabbitStock's tool hub pattern and
   tighten the first viewport after live Pages screenshots.
+- If conversion still feels weak after the lighter shell header, test whether
+  the home hero copy can be shortened one more step or moved partly into the
+  launcher column without making the public boundary unclear.
 - Add saved views only after account/login design is explicit.
 - Add richer static stock-detail fallback if production needs every detail page
   to render without live API.
@@ -190,6 +198,13 @@ Branch: `web-service`
     nav and `Upgrade` button share one row with `Long-term` readable; Browser
     mobile render verified nowrap nav, horizontal nav scrolling, flex
     header-actions, no console errors, and no overflow
+  - `/` live-overview pass: local Playwright desktop screenshot verified the
+    hero now includes real snapshot metrics (`Scanned`, `Bullish`,
+    `Bearish watch`, `Top avg score`, `Updated`) above the CTA row, populated
+    public pulse items remain visible, and the lighter shell header starts the
+    actual home product sooner; local Playwright mobile screenshot verified
+    the lighter shell header plus two-column summary strip without body-level
+    horizontal overflow
   - `/scanner`: review queue and quick score filters visible, score-filter
     interaction creates active chips, group pulse click creates a group chip,
     setup pulse click creates a pattern chip and narrows the result set,

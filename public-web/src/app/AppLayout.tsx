@@ -8,9 +8,9 @@ export function AppLayout() {
       </a>
       <header className="public-header">
         <div className="brand-block">
-          <p className="eyebrow">KIWOM Signals</p>
-          <h1>Recommendation Search and Long-term Analyzer</h1>
-          <p className="header-copy">Use the free public preview to inspect ranked symbols, then unlock deeper board depth, filters, and research context with Pro.</p>
+          <p className="eyebrow">Read-only public preview</p>
+          <h1>KIWOM Signals</h1>
+          <p className="header-copy">Scanner, long-term research, and stock detail in one public review workspace.</p>
         </div>
         <div className="header-actions">
           <nav className="public-nav" aria-label="Primary">
