@@ -43,6 +43,12 @@ function countByState(rows: PublicSignalRow[], state: string) {
   return rows.filter((row) => row.signal_state === state).length;
 }
 
+function average(values: Array<number | null | undefined>) {
+  const numbers = values.filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+  if (!numbers.length) return null;
+  return numbers.reduce((sum, value) => sum + value, 0) / numbers.length;
+}
+
 export function ScannerPage() {
   const [query, setQuery] = useState("");
   const [signalState, setSignalState] = useState("all");
@@ -61,10 +67,10 @@ export function ScannerPage() {
   const snapshotMeta = snapshotQuery.data?.snapshot;
   const filters = snapshotQuery.data?.filters;
   const scannedAt = snapshotMeta?.scanned_at ?? rows.find((row) => row.scanned_at)?.scanned_at ?? null;
+  const quickFilterMatcher = QUICK_FILTERS.find((item) => item.value === quickFilter)?.matches ?? QUICK_FILTERS[0].matches;
 
   const filteredRows = useMemo(() => {
     const sortAccessor = SORT_ACCESSORS[sortBy] ?? SORT_ACCESSORS.total_score;
-    const quickFilterMatcher = QUICK_FILTERS.find((item) => item.value === quickFilter)?.matches ?? QUICK_FILTERS[0].matches;
     return [...rows]
       .filter((row) => {
         if (signalState !== "all" && row.signal_state !== signalState) return false;
@@ -80,7 +86,48 @@ export function ScannerPage() {
         if (Number.isFinite(delta) && delta !== 0) return delta;
         return left.code.localeCompare(right.code);
       });
-  }, [deferredQuery, groupKey, patternName, quickFilter, rows, signalState, sortBy]);
+  }, [deferredQuery, groupKey, patternName, quickFilterMatcher, rows, signalState, sortBy]);
+
+  const groupPulseRows = useMemo(
+    () =>
+      rows.filter((row) => {
+        if (signalState !== "all" && row.signal_state !== signalState) return false;
+        if (!quickFilterMatcher(row)) return false;
+        if (patternName && (row.pattern_name || "") !== patternName) return false;
+        if (!deferredQuery) return true;
+        const haystack = `${row.code} ${row.name} ${row.group_key || ""} ${row.pattern_name || ""}`.toLowerCase();
+        return haystack.includes(deferredQuery);
+      }),
+    [deferredQuery, patternName, quickFilterMatcher, rows, signalState],
+  );
+
+  const groupPulses = useMemo(() => {
+    const groups = new Map<string, PublicSignalRow[]>();
+    groupPulseRows.forEach((row) => {
+      const key = row.group_key || "Ungrouped";
+      const groupRows = groups.get(key) || [];
+      groupRows.push(row);
+      groups.set(key, groupRows);
+    });
+    return Array.from(groups.entries())
+      .map(([key, groupRows]) => {
+        const sorted = [...groupRows].sort((left, right) => (right.total_score ?? -Infinity) - (left.total_score ?? -Infinity));
+        return {
+          groupKey: key,
+          count: groupRows.length,
+          bullishCount: countByState(groupRows, "BULLISH_CANDIDATE"),
+          avgScore: average(groupRows.map((row) => row.total_score)),
+          avgRs: average(groupRows.map((row) => row.rs_score)),
+          leader: sorted[0] ?? null,
+        };
+      })
+      .sort((left, right) => {
+        const scoreDelta = (right.avgScore ?? -Infinity) - (left.avgScore ?? -Infinity);
+        if (scoreDelta !== 0) return scoreDelta;
+        return right.count - left.count;
+      })
+      .slice(0, 6);
+  }, [groupPulseRows]);
 
   const signalStates = filters?.signal_states ?? ["BULLISH_CANDIDATE", "BEARISH_WATCH", "BREAKDOWN", "NEUTRAL"];
   const sortOptions = filters?.sort_options ?? [{ value: "total_score", label: "Total score" }];
@@ -191,6 +238,35 @@ export function ScannerPage() {
             </button>
           ))}
         </div>
+
+        <section className="group-pulse" aria-label="Group pulse">
+          <div className="group-pulse-header">
+            <div>
+              <p className="eyebrow">Group pulse</p>
+              <strong>{groupPulses.length ? "Current-view group leaders" : "No group pulse in this view"}</strong>
+            </div>
+            <span>{groupKey ? `Focused ${groupKey}` : "Click a group to filter the board"}</span>
+          </div>
+          {groupPulses.length ? (
+            <div className="group-pulse-list">
+              {groupPulses.map((pulse) => (
+                <button
+                  key={pulse.groupKey}
+                  type="button"
+                  className={groupKey === pulse.groupKey ? "is-active" : ""}
+                  onClick={() => setGroupKey(pulse.groupKey === "Ungrouped" ? "" : pulse.groupKey)}
+                >
+                  <strong>{pulse.groupKey}</strong>
+                  <span>{`${formatInteger(pulse.count)} rows - bullish ${formatInteger(pulse.bullishCount)}`}</span>
+                  <span>{`Avg ${formatNumber(pulse.avgScore, 1)} / RS ${formatNumber(pulse.avgRs, 1)}`}</span>
+                  <span>{pulse.leader ? `Leader ${pulse.leader.name || pulse.leader.code}` : "No leader"}</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="group-pulse-empty">No grouped rows match the current public filters.</div>
+          )}
+        </section>
 
         <div className="toolbar-grid">
           <label className="field-block">

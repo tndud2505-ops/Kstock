@@ -361,6 +361,79 @@ select {
   overflow-wrap: anywhere;
 }
 
+.group-pulse {
+  display: grid;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+  padding: 0.85rem 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.group-pulse-header {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.group-pulse-header strong {
+  color: var(--text);
+}
+
+.group-pulse-header > span,
+.group-pulse-empty {
+  color: var(--muted);
+}
+
+.group-pulse-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.group-pulse-list button {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  padding: 0.8rem 0.85rem;
+  border: 0;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  text-align: left;
+}
+
+.group-pulse-list button:nth-child(3n) {
+  border-right: 0;
+}
+
+.group-pulse-list button:nth-last-child(-n + 3) {
+  border-bottom: 0;
+}
+
+.group-pulse-list button:hover,
+.group-pulse-list button.is-active {
+  background: var(--surface-soft);
+}
+
+.group-pulse-list button.is-active {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.group-pulse-list strong {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.group-pulse-list span {
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
 .segmented-row,
 .filter-chip-row {
   display: flex;
@@ -1167,8 +1240,25 @@ input:disabled {
 
   .hero-stats,
   .metrics-grid,
+  .group-pulse-list,
   .chart-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .group-pulse-list button:nth-child(3n) {
+    border-right: 1px solid var(--line);
+  }
+
+  .group-pulse-list button:nth-child(2n) {
+    border-right: 0;
+  }
+
+  .group-pulse-list button:nth-last-child(-n + 3) {
+    border-bottom: 1px solid var(--line);
+  }
+
+  .group-pulse-list button:nth-last-child(-n + 2) {
+    border-bottom: 0;
   }
 
   .chart-toolbar,
@@ -1212,9 +1302,28 @@ input:disabled {
 @media (max-width: 640px) {
   .hero-stats,
   .metrics-grid,
+  .group-pulse-list,
   .chart-stats,
   .process-strip {
     grid-template-columns: 1fr;
+  }
+
+  .group-pulse-header {
+    display: grid;
+  }
+
+  .group-pulse-list button,
+  .group-pulse-list button:nth-child(2n),
+  .group-pulse-list button:nth-child(3n) {
+    border-right: 0;
+  }
+
+  .group-pulse-list button:nth-last-child(-n + 2) {
+    border-bottom: 1px solid var(--line);
+  }
+
+  .group-pulse-list button:last-child {
+    border-bottom: 0;
   }
 
   .public-nav {

@@ -203,6 +203,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, scanner_page)
         for token in ("renderNameCell", "renderTotalCell", "renderPatternCell", "cell-subtle", "table-emphasis"):
             self.assertIn(token, scanner_page)
+        for token in ("groupPulses", "Group pulse", "Current-view group leaders", "Leader", "avgScore", "avgRs"):
+            self.assertIn(token, scanner_page)
         self.assertNotIn("disabled>", scanner_page)
 
         longterm_page = (PUBLIC_WEB / "src" / "pages" / "LongTermPage.tsx").read_text(encoding="utf-8")

@@ -29,6 +29,7 @@ Branch: `web-service`
   - no active filter chips
   - group and pattern filters were visible but disabled
   - no compact current-view leader/review queue summary
+  - no group-strength pulse to move from a flat table into sector/group review
 - Stock detail had weaker operator-style quick read:
   - no top symbol brief before metrics/chart
   - no immediate reason-depth preview count
@@ -45,6 +46,8 @@ Branch: `web-service`
   - added operator-style row comparison text: group under name, RS/quality under
     total score, and pattern score/gap20 under pattern
   - enabled group and pattern filters within the free preview cap
+  - added a `Group pulse` section showing current-view group leaders, average
+    score, average RS, bullish count, and leader symbol
   - added removable active filter chips and `Clear all`
   - added a `Review queue` strip showing current leader, preview depth, and
     read-only boundary
@@ -75,6 +78,8 @@ Branch: `web-service`
 - Add saved views only after account/login design is explicit.
 - Add richer static stock-detail fallback if production needs every detail page
   to render without live API.
+- Add public-safe group drilldown pages only if group-level content grows beyond
+  the scanner pulse.
 - Add deeper theme-status tabs only if the public theme map grows beyond the
   current focus-tab preview size.
 
@@ -84,8 +89,8 @@ Branch: `web-service`
 - `npm run build`
 - Browser local render:
   - `/scanner`: review queue and quick score filters visible, score-filter
-    interaction creates active chips, row comparison text visible, no console
-    errors, no horizontal overflow
+    interaction creates active chips, group pulse click creates a group chip,
+    row comparison text visible, no console errors, no horizontal overflow
   - `/longterm`: research queue visible, bucket tabs and theme focus visible,
     active filter chips work after bucket/theme selection, no console errors,
     no body-level horizontal overflow on desktop or mobile
