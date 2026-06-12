@@ -312,21 +312,6 @@ export function HomePage() {
         </aside>
       </section>
 
-      <section className="home-tool-section" aria-label="Most used tools">
-        <div className="section-heading-row">
-          <div>
-            <p className="eyebrow">Most used tools</p>
-            <h3>Top 3 public workflows</h3>
-          </div>
-          <Link to="/pricing">Unlock deeper views</Link>
-        </div>
-        <div className="top-tool-grid">
-          {TOP_TOOLS.map((tool) => (
-            <ToolCard key={tool.title} tool={tool} />
-          ))}
-        </div>
-      </section>
-
       <section className="home-research-notes" aria-label="Research notes">
         <div className="section-heading-row">
           <div>
@@ -342,6 +327,21 @@ export function HomePage() {
               <strong>{post.title}</strong>
               <small>{`${post.updatedAt} | ${post.readTime}`}</small>
             </Link>
+          ))}
+        </div>
+      </section>
+
+      <section className="home-tool-section" aria-label="Most used tools">
+        <div className="section-heading-row">
+          <div>
+            <p className="eyebrow">Most used tools</p>
+            <h3>Top 3 public workflows</h3>
+          </div>
+          <Link to="/pricing">Unlock deeper views</Link>
+        </div>
+        <div className="top-tool-grid">
+          {TOP_TOOLS.map((tool) => (
+            <ToolCard key={tool.title} tool={tool} />
           ))}
         </div>
       </section>

@@ -247,6 +247,12 @@ Branch: `web-service`
     mobile checks verified the links render without body-level horizontal
     overflow and the metadata uses ASCII separators so visible text does not
     corrupt on Windows rendering paths
+  - `/` research-notes-order pass: fresh RabbitStock render confirmed its
+    information cards appear directly after the market/community overview;
+    local Playwright verified KIWOM now places `Research notes` before
+    `Most used tools`, moves the notes top from about `1123px` to `848px` on
+    desktop and from about `2123px` to `1447px` on mobile, and keeps
+    body-level horizontal overflow false
   - `/scanner`: review queue and quick score filters visible, score-filter
     interaction creates active chips, group pulse click creates a group chip,
     setup pulse click creates a pattern chip and narrows the result set,

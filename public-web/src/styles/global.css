@@ -564,8 +564,8 @@ select {
 
 .home-research-notes {
   display: grid;
-  gap: 0.9rem;
-  padding-top: 1.1rem;
+  gap: 0.75rem;
+  padding-top: 1rem;
   border-top: 1px solid var(--line);
 }
 
@@ -578,9 +578,9 @@ select {
 .home-note-row {
   display: grid;
   align-content: start;
-  gap: 0.4rem;
-  min-height: 9.5rem;
-  padding: 1rem;
+  gap: 0.32rem;
+  min-height: 7.6rem;
+  padding: 0.85rem;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
@@ -595,8 +595,8 @@ select {
 }
 
 .home-note-row strong {
-  font-size: 1rem;
-  line-height: 1.35;
+  font-size: 0.94rem;
+  line-height: 1.32;
   text-wrap: pretty;
 }
 
