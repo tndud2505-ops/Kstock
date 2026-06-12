@@ -617,6 +617,28 @@ select {
   border-color: var(--accent);
 }
 
+.segmented-row-tertiary {
+  margin-top: -0.5rem;
+}
+
+.segmented-row-tertiary button {
+  align-items: start;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.15rem 0.55rem;
+  min-width: 8.5rem;
+  text-align: left;
+}
+
+.segmented-row-tertiary button em {
+  grid-column: 1 / -1;
+  color: inherit;
+  font-size: 0.78rem;
+  font-style: normal;
+  opacity: 0.72;
+  overflow-wrap: anywhere;
+}
+
 .segmented-row strong {
   font-variant-numeric: tabular-nums;
 }

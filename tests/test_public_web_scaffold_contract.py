@@ -201,6 +201,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, scanner_page)
         for token in ("QUICK_FILTERS", "quickFilterTabs", "Quick score filters", "High score", "Strong RS", "Near 20D", "setQuickFilter"):
             self.assertIn(token, scanner_page)
+        for token in ("REVIEW_LENSES", "reviewLensTabs", "Review lens", "Momentum", "Quality setup", "Risk pressure", "setReviewLens"):
+            self.assertIn(token, scanner_page)
         for token in ("renderNameCell", "renderTotalCell", "renderPatternCell", "cell-subtle", "table-emphasis"):
             self.assertIn(token, scanner_page)
         for token in ("groupPulses", "Group pulse", "Current-view group leaders", "Leader", "avgScore", "avgRs"):

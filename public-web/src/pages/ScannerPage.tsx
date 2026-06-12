@@ -30,6 +30,7 @@ const SIGNAL_LABELS: Record<string, string> = {
 };
 
 type QuickFilterKey = "all" | "high_score" | "strong_rs" | "quality" | "near_20d";
+type ReviewLensKey = "all" | "momentum" | "quality_setup" | "near_trend" | "risk_pressure";
 
 const QUICK_FILTERS: Array<{ value: QuickFilterKey; label: string; matches: (row: PublicSignalRow) => boolean }> = [
   { value: "all", label: "All scores", matches: () => true },
@@ -37,6 +38,34 @@ const QUICK_FILTERS: Array<{ value: QuickFilterKey; label: string; matches: (row
   { value: "strong_rs", label: "Strong RS", matches: (row) => (row.rs_score ?? Number.NEGATIVE_INFINITY) >= 60 },
   { value: "quality", label: "Quality", matches: (row) => (row.quality_score ?? Number.NEGATIVE_INFINITY) >= 50 },
   { value: "near_20d", label: "Near 20D", matches: (row) => Math.abs(row.gap20 ?? Number.POSITIVE_INFINITY) <= 5 },
+];
+
+const REVIEW_LENSES: Array<{ value: ReviewLensKey; label: string; hint: string; matches: (row: PublicSignalRow) => boolean }> = [
+  { value: "all", label: "All lenses", hint: "Full preview", matches: () => true },
+  {
+    value: "momentum",
+    label: "Momentum",
+    hint: "Score + RS",
+    matches: (row) => (row.total_score ?? Number.NEGATIVE_INFINITY) >= 55 && (row.rs_score ?? Number.NEGATIVE_INFINITY) >= 55,
+  },
+  {
+    value: "quality_setup",
+    label: "Quality setup",
+    hint: "Quality + pattern",
+    matches: (row) => (row.quality_score ?? Number.NEGATIVE_INFINITY) >= 50 && (row.pattern_score ?? Number.NEGATIVE_INFINITY) >= 40,
+  },
+  {
+    value: "near_trend",
+    label: "Near trend",
+    hint: "Not extended",
+    matches: (row) => Math.abs(row.gap20 ?? Number.POSITIVE_INFINITY) <= 5 && (row.total_score ?? Number.NEGATIVE_INFINITY) >= 40,
+  },
+  {
+    value: "risk_pressure",
+    label: "Risk pressure",
+    hint: "Bearish/breakdown",
+    matches: (row) => row.signal_state === "BEARISH_WATCH" || row.signal_state === "BREAKDOWN",
+  },
 ];
 
 function countByState(rows: PublicSignalRow[], state: string) {
@@ -53,6 +82,7 @@ export function ScannerPage() {
   const [query, setQuery] = useState("");
   const [signalState, setSignalState] = useState("all");
   const [quickFilter, setQuickFilter] = useState<QuickFilterKey>("all");
+  const [reviewLens, setReviewLens] = useState<ReviewLensKey>("all");
   const [groupKey, setGroupKey] = useState("");
   const [patternName, setPatternName] = useState("");
   const [sortBy, setSortBy] = useState("total_score");
@@ -68,6 +98,7 @@ export function ScannerPage() {
   const filters = snapshotQuery.data?.filters;
   const scannedAt = snapshotMeta?.scanned_at ?? rows.find((row) => row.scanned_at)?.scanned_at ?? null;
   const quickFilterMatcher = QUICK_FILTERS.find((item) => item.value === quickFilter)?.matches ?? QUICK_FILTERS[0].matches;
+  const reviewLensConfig = REVIEW_LENSES.find((item) => item.value === reviewLens) ?? REVIEW_LENSES[0];
 
   const filteredRows = useMemo(() => {
     const sortAccessor = SORT_ACCESSORS[sortBy] ?? SORT_ACCESSORS.total_score;
@@ -75,6 +106,7 @@ export function ScannerPage() {
       .filter((row) => {
         if (signalState !== "all" && row.signal_state !== signalState) return false;
         if (!quickFilterMatcher(row)) return false;
+        if (!reviewLensConfig.matches(row)) return false;
         if (groupKey && (row.group_key || "") !== groupKey) return false;
         if (patternName && (row.pattern_name || "") !== patternName) return false;
         if (!deferredQuery) return true;
@@ -86,19 +118,20 @@ export function ScannerPage() {
         if (Number.isFinite(delta) && delta !== 0) return delta;
         return left.code.localeCompare(right.code);
       });
-  }, [deferredQuery, groupKey, patternName, quickFilterMatcher, rows, signalState, sortBy]);
+  }, [deferredQuery, groupKey, patternName, quickFilterMatcher, reviewLensConfig, rows, signalState, sortBy]);
 
   const groupPulseRows = useMemo(
     () =>
       rows.filter((row) => {
         if (signalState !== "all" && row.signal_state !== signalState) return false;
         if (!quickFilterMatcher(row)) return false;
+        if (!reviewLensConfig.matches(row)) return false;
         if (patternName && (row.pattern_name || "") !== patternName) return false;
         if (!deferredQuery) return true;
         const haystack = `${row.code} ${row.name} ${row.group_key || ""} ${row.pattern_name || ""}`.toLowerCase();
         return haystack.includes(deferredQuery);
       }),
-    [deferredQuery, patternName, quickFilterMatcher, rows, signalState],
+    [deferredQuery, patternName, quickFilterMatcher, reviewLensConfig, rows, signalState],
   );
 
   const groupPulses = useMemo(() => {
@@ -131,7 +164,7 @@ export function ScannerPage() {
 
   const signalStates = filters?.signal_states ?? ["BULLISH_CANDIDATE", "BEARISH_WATCH", "BREAKDOWN", "NEUTRAL"];
   const sortOptions = filters?.sort_options ?? [{ value: "total_score", label: "Total score" }];
-  const activeFilterCount = [signalState !== "all", quickFilter !== "all", Boolean(groupKey), Boolean(patternName), Boolean(deferredQuery)].filter(Boolean).length;
+  const activeFilterCount = [signalState !== "all", quickFilter !== "all", reviewLens !== "all", Boolean(groupKey), Boolean(patternName), Boolean(deferredQuery)].filter(Boolean).length;
   const staleLabel = snapshotMeta?.snapshot_is_stale ? "Stale snapshot" : "Snapshot ready";
   const visibleRows = filteredRows.slice(0, FREE_PREVIEW_LIMITS.scannerRows);
   const hiddenRowCount = Math.max(filteredRows.length - visibleRows.length, 0);
@@ -145,9 +178,16 @@ export function ScannerPage() {
     label: item.label,
     count: rows.filter(item.matches).length,
   }));
+  const reviewLensTabs = REVIEW_LENSES.map((item) => ({
+    value: item.value,
+    label: item.label,
+    hint: item.hint,
+    count: rows.filter(item.matches).length,
+  }));
   const activeFilterChips = [
     signalState !== "all" ? { key: "signal", label: `Signal: ${SIGNAL_LABELS[signalState] || signalState}`, clear: () => setSignalState("all") } : null,
     quickFilter !== "all" ? { key: "quick", label: `Score: ${QUICK_FILTERS.find((item) => item.value === quickFilter)?.label || quickFilter}`, clear: () => setQuickFilter("all") } : null,
+    reviewLens !== "all" ? { key: "lens", label: `Lens: ${reviewLensConfig.label}`, clear: () => setReviewLens("all") } : null,
     groupKey ? { key: "group", label: `Group: ${groupKey}`, clear: () => setGroupKey("") } : null,
     patternName ? { key: "pattern", label: `Pattern: ${patternName}`, clear: () => setPatternName("") } : null,
     deferredQuery ? { key: "query", label: `Search: ${query.trim()}`, clear: () => setQuery("") } : null,
@@ -155,6 +195,7 @@ export function ScannerPage() {
   const clearAllFilters = () => {
     setSignalState("all");
     setQuickFilter("all");
+    setReviewLens("all");
     setGroupKey("");
     setPatternName("");
     setQuery("");
@@ -235,6 +276,21 @@ export function ScannerPage() {
             >
               <span>{tab.label}</span>
               <strong>{formatInteger(tab.count)}</strong>
+            </button>
+          ))}
+        </div>
+
+        <div className="segmented-row segmented-row-tertiary" aria-label="Review lens">
+          {reviewLensTabs.map((tab) => (
+            <button
+              key={tab.value}
+              type="button"
+              className={reviewLens === tab.value ? "is-active" : ""}
+              onClick={() => setReviewLens(tab.value)}
+            >
+              <span>{tab.label}</span>
+              <strong>{formatInteger(tab.count)}</strong>
+              <em>{tab.hint}</em>
             </button>
           ))}
         </div>
