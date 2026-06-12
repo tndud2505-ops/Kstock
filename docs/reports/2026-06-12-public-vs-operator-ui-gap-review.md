@@ -87,7 +87,8 @@ Branch: `web-service`
     a public scanner view filtered by group, pattern, and signal state
   - added `Long-term research` context from the public long-term summary:
     review bucket, board rank, long-term score, industry, public theme tags,
-    and a filtered link to `/longterm?symbol={code}`
+    and a focused link to `/longterm` carrying the symbol, review bucket,
+    industry, and first public theme tag
 - Public long-term analyzer:
   - added review-bucket tabs with counts
   - added theme focus tabs so users can drill into a public-safe theme without
@@ -152,6 +153,6 @@ Branch: `web-service`
     `/scanner?group=other`; `Open similar setup` links to
     `/scanner?group=other&pattern=BREAKOUT_READY&signal=BULLISH_CANDIDATE`
     with three active filters and a 3 / 3 preview queue; long-term research
-    context links to
-    `/longterm?symbol=073110`; first peer link navigates to `/stocks/134060`;
+    context links to a focused `/longterm` URL with symbol, bucket, industry,
+    and theme filters; first peer link navigates to `/stocks/134060`;
     no console errors; no body-level horizontal overflow on desktop or mobile

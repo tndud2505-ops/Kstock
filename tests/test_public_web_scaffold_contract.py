@@ -248,6 +248,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn("detail-peer-table", global_css)
         for token in ("fetchLongTermBoard", "Long-term research", "longTermCandidate", "Research-only, not an execution signal", "detail-longterm-context"):
             self.assertIn(token, stock_detail_page)
+        for token in ("longTermResearchHref", 'params.set("symbol"', 'params.set("bucket"', 'params.set("industry"', 'params.set("theme"', "Open focused board"):
+            self.assertIn(token, stock_detail_page)
 
         public_price_chart = (PUBLIC_WEB / "src" / "components" / "PublicPriceChart.tsx").read_text(encoding="utf-8")
         for token in ("Chart view", "Chart zoom", "Structure", "Close", "40 bars", "candle-body", "volume-bar", "ma-line", "chart-box-upper", "Recent bars", "closeMovePct"):

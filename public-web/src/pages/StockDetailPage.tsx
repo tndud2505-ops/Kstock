@@ -86,6 +86,16 @@ function formatThemeList(candidate: PublicLongTermCandidate) {
   return themes.join(" / ");
 }
 
+function longTermResearchHref(candidate: PublicLongTermCandidate) {
+  const params = new URLSearchParams();
+  params.set("symbol", candidate.code);
+  if (candidate.review_bucket) params.set("bucket", candidate.review_bucket);
+  if (candidate.industry) params.set("industry", candidate.industry);
+  const firstTheme = (candidate.linked_themes || []).find(Boolean);
+  if (firstTheme) params.set("theme", firstTheme);
+  return `/longterm?${params.toString()}`;
+}
+
 function scannerSetupHref(row: PublicSignalRow) {
   const params = new URLSearchParams();
   if (row.group_key) params.set("group", row.group_key);
@@ -308,7 +318,7 @@ export function StockDetailPage() {
                     <p className="eyebrow">Long-term research</p>
                     <strong>{formatLongTermBucket(longTermCandidate.review_bucket)}</strong>
                   </div>
-                  <Link to={`/longterm?symbol=${longTermCandidate.code}`}>Open long-term board</Link>
+                  <Link to={longTermResearchHref(longTermCandidate)}>Open focused board</Link>
                 </div>
                 <div className="detail-longterm-summary">
                   <div>
