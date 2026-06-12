@@ -88,6 +88,28 @@ function readGroupKey(value: string | null) {
   return value && value !== "Ungrouped" ? value : "";
 }
 
+function buildScannerViewHref(values: {
+  query: string;
+  signalState: string;
+  quickFilter: QuickFilterKey;
+  reviewLens: ReviewLensKey;
+  groupKey: string;
+  patternName: string;
+  sortBy: string;
+}) {
+  const params = new URLSearchParams();
+  const trimmedQuery = values.query.trim();
+  if (trimmedQuery) params.set("q", trimmedQuery);
+  if (values.signalState !== "all") params.set("signal", values.signalState);
+  if (values.quickFilter !== "all") params.set("score", values.quickFilter);
+  if (values.reviewLens !== "all") params.set("lens", values.reviewLens);
+  if (values.groupKey) params.set("group", values.groupKey);
+  if (values.patternName) params.set("pattern", values.patternName);
+  if (values.sortBy !== "total_score") params.set("sort", values.sortBy);
+  const queryString = params.toString();
+  return queryString ? `/scanner?${queryString}` : "/scanner";
+}
+
 function countByState(rows: PublicSignalRow[], state: string) {
   return rows.filter((row) => row.signal_state === state).length;
 }
@@ -186,6 +208,7 @@ export function ScannerPage() {
   const signalStates = filters?.signal_states ?? ["BULLISH_CANDIDATE", "BEARISH_WATCH", "BREAKDOWN", "NEUTRAL"];
   const sortOptions = filters?.sort_options ?? [{ value: "total_score", label: "Total score" }];
   const activeFilterCount = [signalState !== "all", quickFilter !== "all", reviewLens !== "all", Boolean(groupKey), Boolean(patternName), Boolean(deferredQuery)].filter(Boolean).length;
+  const currentViewHref = buildScannerViewHref({ query, signalState, quickFilter, reviewLens, groupKey, patternName, sortBy });
   const staleLabel = snapshotMeta?.snapshot_is_stale ? "Stale snapshot" : "Snapshot ready";
   const visibleRows = filteredRows.slice(0, FREE_PREVIEW_LIMITS.scannerRows);
   const hiddenRowCount = Math.max(filteredRows.length - visibleRows.length, 0);
@@ -412,6 +435,15 @@ export function ScannerPage() {
             </button>
           </div>
         ) : null}
+
+        <div className="share-view-strip" aria-label="Share scanner view">
+          <div>
+            <span>Share view</span>
+            <strong>{activeFilterCount ? `${formatInteger(activeFilterCount)} active filters` : "Base scanner"}</strong>
+          </div>
+          <input readOnly value={currentViewHref} aria-label="Current scanner view link" />
+          <Link to={currentViewHref}>Open link</Link>
+        </div>
 
         <div className="subrail">
           <span>{`Visible ${formatInteger(visibleRows.length)} of ${formatInteger(filteredRows.length)}`}</span>

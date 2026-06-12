@@ -61,6 +61,8 @@ Branch: `web-service`
   - added URL query initialization for public filters so a shared scanner link
     can open directly into a group, pattern, signal, score, lens, sort, or
     search state
+  - added `Share view` so the current public scanner filters produce a
+    reusable read-only link and `Open link` reopens that state
   - added a `Review queue` strip showing current leader, preview depth, and
     read-only boundary
 - Public stock detail:
@@ -127,8 +129,9 @@ Branch: `web-service`
     interaction creates active chips, group pulse click creates a group chip,
     review-lens click creates a lens chip and narrows the result set, row
     comparison text visible, `/scanner?group=other` opens with `Group: other`
-    and a focused 12 / 983 preview queue, no console errors, no horizontal
-    overflow
+    and a focused 12 / 983 preview queue, `Share view` produces
+    `/scanner?signal=BULLISH_CANDIDATE&group=other&pattern=BREAKOUT_READY`
+    for the similar setup view, no console errors, no horizontal overflow
   - `/longterm`: research queue visible, bucket tabs and theme focus visible,
     candidate focus visible after symbol search, stock-detail link works,
     related theme buttons clear symbol search into a theme chip, active filter

@@ -192,6 +192,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         for token in ("fetchLongTermBoard", "fetchLongTermTaxonomy", "fetchLongTermThemeMap", "fetchLongTermEvidence"):
             self.assertIn(token, longterm_api)
 
+        global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "ScannerPage.tsx").read_text(encoding="utf-8")
         self.assertIn("fetchScannerSnapshot", scanner_page)
         self.assertNotIn("searchSignals(", scanner_page)
@@ -209,6 +210,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, scanner_page)
         for token in ("useSearchParams", 'searchParams.get("group")', "readGroupKey", "readSignalState", 'searchParams.get("lens")', 'searchParams.get("score")'):
             self.assertIn(token, scanner_page)
+        for token in ("buildScannerViewHref", "currentViewHref", "Share view", "Current scanner view link", "Open link", "share-view-strip"):
+            self.assertIn(token, scanner_page + global_css)
         self.assertNotIn("disabled>", scanner_page)
 
         longterm_page = (PUBLIC_WEB / "src" / "pages" / "LongTermPage.tsx").read_text(encoding="utf-8")
@@ -234,7 +237,6 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, stock_detail_page)
         for token in ("fetchScannerSnapshot", "Peer context", "peerContext", "Group average", "Group leader", "detail-peer-context"):
             self.assertIn(token, stock_detail_page)
-        global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
         for token in ("Peer comparison", "comparisonRows", "rankByCode", "vs group", "is-current"):
             self.assertIn(token, stock_detail_page)
         for token in ("Open group scanner", "/scanner?group=", "encodeURIComponent(peerContext.groupKey)"):
