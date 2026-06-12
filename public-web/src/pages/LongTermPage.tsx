@@ -15,6 +15,7 @@ import {
   normalizePublicLongTermTaxonomy,
   normalizePublicLongTermThemeMap,
 } from "@shared/adapters/publicReadModels";
+import type { PublicLongTermCandidate } from "@shared/types/publicLongterm";
 import { formatDateTime, formatInteger, formatNumber } from "@shared/utils/formatters";
 
 const BUCKET_LABELS: Record<string, string> = {
@@ -37,11 +38,26 @@ function countByBucket(bucket: string, buckets: Array<string | null | undefined>
   return buckets.filter((item) => item === bucket).length;
 }
 
+function average(values: Array<number | null | undefined>) {
+  const numbers = values.filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+  if (!numbers.length) return null;
+  return numbers.reduce((sum, value) => sum + value, 0) / numbers.length;
+}
+
+function sortLongTermCandidates(candidates: PublicLongTermCandidate[]) {
+  return [...candidates].sort((left, right) => {
+    const scoreDelta = (right.longterm_score ?? Number.NEGATIVE_INFINITY) - (left.longterm_score ?? Number.NEGATIVE_INFINITY);
+    if (scoreDelta !== 0) return scoreDelta;
+    return left.code.localeCompare(right.code);
+  });
+}
+
 export function LongTermPage() {
   const [searchParams] = useSearchParams();
   const [query, setQuery] = useState(() => searchParams.get("symbol") || "");
   const [reviewBucket, setReviewBucket] = useState("all");
   const [selectedTheme, setSelectedTheme] = useState("all");
+  const [industryFocus, setIndustryFocus] = useState("all");
   const trimmedQuery = query.trim();
   const deferredQuery = useDeferredValue(trimmedQuery.toLowerCase());
   const boardQuery = useQuery({ queryKey: ["public", "longterm", "summary"], queryFn: fetchLongTermBoard });
@@ -79,6 +95,8 @@ export function LongTermPage() {
     const candidates = (normalizedBoard.candidates || []).filter((candidate) => {
       const matchesBucket = reviewBucket === "all" || candidate.review_bucket === reviewBucket;
       if (!matchesBucket) return false;
+      const matchesIndustry = industryFocus === "all" || (candidate.industry || "Unclassified") === industryFocus;
+      if (!matchesIndustry) return false;
       const matchesTheme =
         selectedTheme === "all" ||
         (candidate.linked_themes || []).some((theme) => {
@@ -114,7 +132,63 @@ export function LongTermPage() {
         return haystack.includes(deferredQuery);
       }),
     };
-  }, [deferredQuery, normalizedBoard, reviewBucket, selectedTheme, selectedThemeKey, selectedThemeLabelKey]);
+  }, [deferredQuery, industryFocus, normalizedBoard, reviewBucket, selectedTheme, selectedThemeKey, selectedThemeLabelKey]);
+
+  const industryPulseRows = useMemo(
+    () =>
+      (normalizedBoard.candidates || []).filter((candidate) => {
+        const matchesBucket = reviewBucket === "all" || candidate.review_bucket === reviewBucket;
+        if (!matchesBucket) return false;
+        const matchesTheme =
+          selectedTheme === "all" ||
+          (candidate.linked_themes || []).some((theme) => {
+            const themeKey = normalizeThemeKey(theme);
+            return themeKey === selectedThemeKey || themeKey === selectedThemeLabelKey;
+          });
+        if (!matchesTheme) return false;
+        if (!deferredQuery) return true;
+        const haystack = [
+          candidate.code,
+          candidate.name,
+          candidate.industry || "",
+          candidate.sub_industry || "",
+          ...(candidate.linked_themes || []),
+          candidate.review_bucket || "",
+        ]
+          .join(" ")
+          .toLowerCase();
+        return haystack.includes(deferredQuery);
+      }),
+    [deferredQuery, normalizedBoard.candidates, reviewBucket, selectedTheme, selectedThemeKey, selectedThemeLabelKey],
+  );
+
+  const industryPulses = useMemo(() => {
+    const groups = new Map<string, PublicLongTermCandidate[]>();
+    industryPulseRows.forEach((candidate) => {
+      const key = candidate.industry || "Unclassified";
+      const groupRows = groups.get(key) || [];
+      groupRows.push(candidate);
+      groups.set(key, groupRows);
+    });
+    return Array.from(groups.entries())
+      .map(([industry, candidates]) => {
+        const sorted = sortLongTermCandidates(candidates);
+        return {
+          industry,
+          count: candidates.length,
+          coreCount: countByBucket("core_review", candidates.map((candidate) => candidate.review_bucket)),
+          riskCount: countByBucket("risk_review", candidates.map((candidate) => candidate.review_bucket)),
+          avgScore: average(candidates.map((candidate) => candidate.longterm_score)),
+          leader: sorted[0] ?? null,
+        };
+      })
+      .sort((left, right) => {
+        const scoreDelta = (right.avgScore ?? Number.NEGATIVE_INFINITY) - (left.avgScore ?? Number.NEGATIVE_INFINITY);
+        if (scoreDelta !== 0) return scoreDelta;
+        return right.count - left.count;
+      })
+      .slice(0, 6);
+  }, [industryPulseRows]);
 
   const filteredIndustries = useMemo(() => {
     const industries = normalizedTaxonomy.industries || [];
@@ -176,11 +250,13 @@ export function LongTermPage() {
   const activeFilterChips = [
     reviewBucket !== "all" ? { key: "bucket", label: `Bucket: ${BUCKET_LABELS[reviewBucket] || reviewBucket}`, clear: () => setReviewBucket("all") } : null,
     selectedTheme !== "all" ? { key: "theme", label: `Theme: ${selectedThemeLabel}`, clear: () => setSelectedTheme("all") } : null,
+    industryFocus !== "all" ? { key: "industry", label: `Industry: ${industryFocus}`, clear: () => setIndustryFocus("all") } : null,
     trimmedQuery ? { key: "query", label: `Search: ${trimmedQuery}`, clear: () => setQuery("") } : null,
   ].filter(Boolean) as Array<{ key: string; label: string; clear: () => void }>;
   const clearAllFilters = () => {
     setReviewBucket("all");
     setSelectedTheme("all");
+    setIndustryFocus("all");
     setQuery("");
   };
   const visibleIndustries = filteredIndustries.slice(0, FREE_PREVIEW_LIMITS.industryRows);
@@ -265,6 +341,35 @@ export function LongTermPage() {
           ))}
         </div>
 
+        <section className="group-pulse" aria-label="Industry pulse">
+          <div className="group-pulse-header">
+            <div>
+              <p className="eyebrow">Industry pulse</p>
+              <strong>{industryPulses.length ? "Current-view industry leaders" : "No industry pulse in this view"}</strong>
+            </div>
+            <span>{industryFocus === "all" ? "Click an industry to focus candidates" : `Focused ${industryFocus}`}</span>
+          </div>
+          {industryPulses.length ? (
+            <div className="group-pulse-list">
+              {industryPulses.map((pulse) => (
+                <button
+                  key={pulse.industry}
+                  type="button"
+                  className={industryFocus === pulse.industry ? "is-active" : ""}
+                  onClick={() => setIndustryFocus(industryFocus === pulse.industry ? "all" : pulse.industry)}
+                >
+                  <strong>{pulse.industry}</strong>
+                  <span>{`${formatInteger(pulse.count)} candidates - core ${formatInteger(pulse.coreCount)} - risk ${formatInteger(pulse.riskCount)}`}</span>
+                  <span>{`Avg score ${formatNumber(pulse.avgScore, 1)}`}</span>
+                  <span>{pulse.leader ? `Leader ${pulse.leader.name || pulse.leader.code}` : "No leader"}</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="group-pulse-empty">No industry rows match the current public filters.</div>
+          )}
+        </section>
+
         <div className="toolbar-grid toolbar-grid-compact">
           <label className="field-block field-block-wide">
             <span>Search</span>
@@ -334,6 +439,7 @@ export function LongTermPage() {
                     type="button"
                     onClick={() => {
                       setSelectedTheme(theme);
+                      setIndustryFocus("all");
                       setQuery("");
                     }}
                   >
