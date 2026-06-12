@@ -95,6 +95,8 @@ Branch: `web-service`
     recomputing backend results
   - added `Candidate focus` so symbol-filtered research shows the current
     anchor, stock-detail link, and related theme expansion actions
+  - added `Open scanner match` from candidate focus so long-term research can
+    jump back into `/scanner?q={code}` for the same public symbol
   - added `Industry pulse` so the current long-term candidate view can be
     focused by public industry leaders, core/risk counts, average long-term
     score, and leading candidate
@@ -139,6 +141,7 @@ Branch: `web-service`
     for the similar setup view, no console errors, no horizontal overflow
   - `/longterm`: research queue visible, bucket tabs and theme focus visible,
     candidate focus visible after symbol search, stock-detail link works,
+    scanner match link opens `/scanner?q=073110` with `Search: 073110`,
     related theme buttons clear symbol search into a theme chip, active filter
     chips work after bucket/theme selection, industry pulse click creates an
     industry chip and focuses candidates, `/longterm?bucket=risk_review&industry=Unclassified`

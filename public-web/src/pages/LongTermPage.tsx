@@ -440,7 +440,10 @@ export function LongTermPage() {
                 <p className="eyebrow">Candidate focus</p>
                 <strong>{`${leadingCandidate.name || leadingCandidate.code} is the current research anchor`}</strong>
               </div>
-              <Link to={`/stocks/${leadingCandidate.code}`}>Open stock detail</Link>
+              <div className="longterm-candidate-actions">
+                <Link to={`/stocks/${leadingCandidate.code}`}>Open stock detail</Link>
+                <Link to={`/scanner?q=${encodeURIComponent(leadingCandidate.code)}`}>Open scanner match</Link>
+              </div>
             </div>
             <div className="longterm-candidate-summary">
               <div>

@@ -225,8 +225,9 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, longterm_page)
         for token in ("buildLongTermViewHref", "currentLongTermViewHref", "Share research view", "Current long-term view link", "Share long-term view", "share-view-strip"):
             self.assertIn(token, longterm_page + global_css)
-        for token in ("Candidate focus", "longterm-candidate-focus", "Open stock detail", "Explore related themes", "leadingCandidateThemes"):
+        for token in ("Candidate focus", "longterm-candidate-focus", "Open stock detail", "Open scanner match", "/scanner?q=", "encodeURIComponent(leadingCandidate.code)", "Explore related themes", "leadingCandidateThemes"):
             self.assertIn(token, longterm_page)
+        self.assertIn("longterm-candidate-actions", longterm_page + global_css)
         for token in ("Industry pulse", "industryPulses", "industryFocus", "setIndustryFocus", "Current-view industry leaders"):
             self.assertIn(token, longterm_page)
 
