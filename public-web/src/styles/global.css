@@ -377,6 +377,16 @@ select {
   gap: 1rem;
 }
 
+.detail-peer-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.45rem 0.75rem;
+  min-width: 0;
+  text-align: right;
+}
+
 .detail-peer-header strong,
 .detail-peer-summary strong,
 .detail-peer-list strong {
@@ -388,6 +398,10 @@ select {
 .detail-peer-list span,
 .detail-peer-empty {
   color: var(--muted);
+}
+
+.detail-peer-header-actions a {
+  font-weight: 700;
 }
 
 .detail-peer-summary {
@@ -1660,6 +1674,11 @@ input:disabled {
 
   .detail-peer-header {
     display: grid;
+  }
+
+  .detail-peer-header-actions {
+    justify-content: flex-start;
+    text-align: left;
   }
 
   .detail-longterm-header,

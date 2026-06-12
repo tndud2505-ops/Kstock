@@ -58,6 +58,9 @@ Branch: `web-service`
   - added `Review lens` composite filters for public-safe slices: momentum,
     quality setup, near trend, and risk pressure
   - added removable active filter chips and `Clear all`
+  - added URL query initialization for public filters so a shared scanner link
+    can open directly into a group, pattern, signal, score, lens, sort, or
+    search state
   - added a `Review queue` strip showing current leader, preview depth, and
     read-only boundary
 - Public stock detail:
@@ -76,6 +79,8 @@ Branch: `web-service`
   - added `Peer comparison` so stock detail can compare the current symbol
     against same-group public rows by rank, total score, group delta, RS,
     quality, gap20, and pattern
+  - added `Open group scanner` from peer context so stock detail can jump into
+    the same public group review queue
   - added `Long-term research` context from the public long-term summary:
     review bucket, board rank, long-term score, industry, public theme tags,
     and a filtered link to `/longterm?symbol={code}`
@@ -119,7 +124,9 @@ Branch: `web-service`
   - `/scanner`: review queue and quick score filters visible, score-filter
     interaction creates active chips, group pulse click creates a group chip,
     review-lens click creates a lens chip and narrows the result set, row
-    comparison text visible, no console errors, no horizontal overflow
+    comparison text visible, `/scanner?group=other` opens with `Group: other`
+    and a focused 12 / 983 preview queue, no console errors, no horizontal
+    overflow
   - `/longterm`: research queue visible, bucket tabs and theme focus visible,
     candidate focus visible after symbol search, stock-detail link works,
     related theme buttons clear symbol search into a theme chip, active filter
@@ -130,6 +137,7 @@ Branch: `web-service`
     checks visible after data load; structure chart renders candles, volume,
     MA lines, box boundaries, close/zoom controls, recent bars table, and peer
     context; peer comparison renders current-row highlighting, six stock links,
-    and same-group comparison columns; long-term research context links to
+    and same-group comparison columns; `Open group scanner` links to
+    `/scanner?group=other`; long-term research context links to
     `/longterm?symbol=073110`; first peer link navigates to `/stocks/134060`;
     no console errors; no body-level horizontal overflow on desktop or mobile

@@ -1,6 +1,6 @@
 import { useDeferredValue, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { fetchScannerSnapshot } from "../api/signalsApi";
 import { UpgradePrompt } from "../components/UpgradePrompt";
 import { LockedFeaturePanel } from "../components/LockedFeaturePanel";
@@ -68,6 +68,26 @@ const REVIEW_LENSES: Array<{ value: ReviewLensKey; label: string; hint: string; 
   },
 ];
 
+function readQuickFilter(value: string | null): QuickFilterKey {
+  return QUICK_FILTERS.some((item) => item.value === value) ? (value as QuickFilterKey) : "all";
+}
+
+function readReviewLens(value: string | null): ReviewLensKey {
+  return REVIEW_LENSES.some((item) => item.value === value) ? (value as ReviewLensKey) : "all";
+}
+
+function readSignalState(value: string | null) {
+  return value && SIGNAL_LABELS[value] ? value : "all";
+}
+
+function readSortBy(value: string | null) {
+  return value && SORT_ACCESSORS[value] ? value : "total_score";
+}
+
+function readGroupKey(value: string | null) {
+  return value && value !== "Ungrouped" ? value : "";
+}
+
 function countByState(rows: PublicSignalRow[], state: string) {
   return rows.filter((row) => row.signal_state === state).length;
 }
@@ -79,13 +99,14 @@ function average(values: Array<number | null | undefined>) {
 }
 
 export function ScannerPage() {
-  const [query, setQuery] = useState("");
-  const [signalState, setSignalState] = useState("all");
-  const [quickFilter, setQuickFilter] = useState<QuickFilterKey>("all");
-  const [reviewLens, setReviewLens] = useState<ReviewLensKey>("all");
-  const [groupKey, setGroupKey] = useState("");
-  const [patternName, setPatternName] = useState("");
-  const [sortBy, setSortBy] = useState("total_score");
+  const [searchParams] = useSearchParams();
+  const [query, setQuery] = useState(() => searchParams.get("q") || "");
+  const [signalState, setSignalState] = useState(() => readSignalState(searchParams.get("signal")));
+  const [quickFilter, setQuickFilter] = useState<QuickFilterKey>(() => readQuickFilter(searchParams.get("score")));
+  const [reviewLens, setReviewLens] = useState<ReviewLensKey>(() => readReviewLens(searchParams.get("lens")));
+  const [groupKey, setGroupKey] = useState(() => readGroupKey(searchParams.get("group")));
+  const [patternName, setPatternName] = useState(() => searchParams.get("pattern") || "");
+  const [sortBy, setSortBy] = useState(() => readSortBy(searchParams.get("sort")));
   const deferredQuery = useDeferredValue(query.trim().toLowerCase());
 
   const snapshotQuery = useQuery({

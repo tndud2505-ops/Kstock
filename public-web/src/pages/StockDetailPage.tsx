@@ -213,7 +213,10 @@ export function StockDetailPage() {
                     <p className="eyebrow">Peer context</p>
                     <strong>{peerContext.groupKey}</strong>
                   </div>
-                  <span>{`Rank ${formatInteger(peerContext.groupRank)} of ${formatInteger(peerContext.groupSize)} in public group`}</span>
+                  <div className="detail-peer-header-actions">
+                    <span>{`Rank ${formatInteger(peerContext.groupRank)} of ${formatInteger(peerContext.groupSize)} in public group`}</span>
+                    <Link to={`/scanner?group=${encodeURIComponent(peerContext.groupKey)}`}>Open group scanner</Link>
+                  </div>
                 </div>
                 <div className="detail-peer-summary">
                   <div>
