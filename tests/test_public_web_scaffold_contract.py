@@ -208,6 +208,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, scanner_page)
         for token in ("groupPulses", "Group pulse", "Current-view group leaders", "Leader", "avgScore", "avgRs"):
             self.assertIn(token, scanner_page)
+        for token in ("setupPulseRows", "setupPulses", "Setup pulse", "Current-view setup leaders", "avgQuality", "setPatternName(patternName === pulse.patternName"):
+            self.assertIn(token, scanner_page)
         for token in ("useSearchParams", 'searchParams.get("group")', "readGroupKey", "readSignalState", 'searchParams.get("lens")', 'searchParams.get("score")'):
             self.assertIn(token, scanner_page)
         for token in ("buildScannerViewHref", "currentViewHref", "Share view", "Current scanner view link", "Open link", "share-view-strip"):

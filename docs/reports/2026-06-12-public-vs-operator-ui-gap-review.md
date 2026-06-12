@@ -55,6 +55,9 @@ Branch: `web-service`
   - enabled group and pattern filters within the free preview cap
   - added a `Group pulse` section showing current-view group leaders, average
     score, average RS, bullish count, and leader symbol
+  - added a `Setup pulse` section showing current-view pattern leaders,
+    bullish count, average total score, average quality score, and leader
+    symbol, with one-click pattern filtering
   - added `Review lens` composite filters for public-safe slices: momentum,
     quality setup, near trend, and risk pressure
   - added removable active filter chips and `Clear all`
@@ -134,6 +137,7 @@ Branch: `web-service`
 - Browser local render:
   - `/scanner`: review queue and quick score filters visible, score-filter
     interaction creates active chips, group pulse click creates a group chip,
+    setup pulse click creates a pattern chip and narrows the result set,
     review-lens click creates a lens chip and narrows the result set, row
     comparison text visible, `/scanner?group=other` opens with `Group: other`
     and a focused 12 / 983 preview queue, `Share view` produces

@@ -205,6 +205,49 @@ export function ScannerPage() {
       .slice(0, 6);
   }, [groupPulseRows]);
 
+  const setupPulseRows = useMemo(
+    () =>
+      rows.filter((row) => {
+        if (signalState !== "all" && row.signal_state !== signalState) return false;
+        if (!quickFilterMatcher(row)) return false;
+        if (!reviewLensConfig.matches(row)) return false;
+        if (groupKey && (row.group_key || "") !== groupKey) return false;
+        if (!deferredQuery) return true;
+        const haystack = `${row.code} ${row.name} ${row.group_key || ""} ${row.pattern_name || ""}`.toLowerCase();
+        return haystack.includes(deferredQuery);
+      }),
+    [deferredQuery, groupKey, quickFilterMatcher, reviewLensConfig, rows, signalState],
+  );
+
+  const setupPulses = useMemo(() => {
+    const patterns = new Map<string, PublicSignalRow[]>();
+    setupPulseRows.forEach((row) => {
+      const key = row.pattern_name;
+      if (!key) return;
+      const patternRows = patterns.get(key) || [];
+      patternRows.push(row);
+      patterns.set(key, patternRows);
+    });
+    return Array.from(patterns.entries())
+      .map(([key, patternRows]) => {
+        const sorted = [...patternRows].sort((left, right) => (right.pattern_score ?? -Infinity) - (left.pattern_score ?? -Infinity));
+        return {
+          patternName: key,
+          count: patternRows.length,
+          bullishCount: countByState(patternRows, "BULLISH_CANDIDATE"),
+          avgScore: average(patternRows.map((row) => row.total_score)),
+          avgQuality: average(patternRows.map((row) => row.quality_score)),
+          leader: sorted[0] ?? null,
+        };
+      })
+      .sort((left, right) => {
+        const scoreDelta = (right.avgScore ?? -Infinity) - (left.avgScore ?? -Infinity);
+        if (scoreDelta !== 0) return scoreDelta;
+        return right.count - left.count;
+      })
+      .slice(0, 6);
+  }, [setupPulseRows]);
+
   const signalStates = filters?.signal_states ?? ["BULLISH_CANDIDATE", "BEARISH_WATCH", "BREAKDOWN", "NEUTRAL"];
   const sortOptions = filters?.sort_options ?? [{ value: "total_score", label: "Total score" }];
   const activeFilterCount = [signalState !== "all", quickFilter !== "all", reviewLens !== "all", Boolean(groupKey), Boolean(patternName), Boolean(deferredQuery)].filter(Boolean).length;
@@ -365,6 +408,35 @@ export function ScannerPage() {
             </div>
           ) : (
             <div className="group-pulse-empty">No grouped rows match the current public filters.</div>
+          )}
+        </section>
+
+        <section className="group-pulse" aria-label="Setup pulse">
+          <div className="group-pulse-header">
+            <div>
+              <p className="eyebrow">Setup pulse</p>
+              <strong>{setupPulses.length ? "Current-view setup leaders" : "No setup pulse in this view"}</strong>
+            </div>
+            <span>{patternName ? `Focused ${patternName}` : "Click a setup to filter the board"}</span>
+          </div>
+          {setupPulses.length ? (
+            <div className="group-pulse-list">
+              {setupPulses.map((pulse) => (
+                <button
+                  key={pulse.patternName}
+                  type="button"
+                  className={patternName === pulse.patternName ? "is-active" : ""}
+                  onClick={() => setPatternName(patternName === pulse.patternName ? "" : pulse.patternName)}
+                >
+                  <strong>{pulse.patternName}</strong>
+                  <span>{`${formatInteger(pulse.count)} rows - bullish ${formatInteger(pulse.bullishCount)}`}</span>
+                  <span>{`Avg ${formatNumber(pulse.avgScore, 1)} / Quality ${formatNumber(pulse.avgQuality, 1)}`}</span>
+                  <span>{pulse.leader ? `Leader ${pulse.leader.name || pulse.leader.code}` : "No leader"}</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="group-pulse-empty">No setup rows match the current public filters.</div>
           )}
         </section>
 
