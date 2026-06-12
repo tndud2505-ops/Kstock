@@ -74,6 +74,10 @@ If the current worktree does not have its own `.venv`, the public API launch
 path can now reuse a shared worktree install automatically through
 `scripts/resolve_workspace_python.ps1`. If auto-discovery is not enough, set
 `KIWOM_SHARED_VENV_ROOT` to another repo copy's `.venv` path before launching.
+The same applies to read-only public data: `scripts/resolve_workspace_cache.ps1`
+can link this worktree to a shared repo `cache/` when the worktree itself does
+not carry `latest_scan.json` or long-term cache files. You can override that
+path with `KIWOM_SHARED_CACHE_ROOT`.
 
 Example CORS verification after startup:
 

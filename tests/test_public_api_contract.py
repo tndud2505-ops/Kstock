@@ -187,6 +187,7 @@ class PublicApiContractTest(unittest.TestCase):
             raise AttributeError("longterm_summary")
 
         module._delegate = _missing_handler
+        module._cached_longterm_board = lambda: None
         response = module.longterm_summary()
 
         self.assertTrue(response["ok"])
@@ -196,6 +197,61 @@ class PublicApiContractTest(unittest.TestCase):
         self.assertFalse(data["autotrade_eligible"])
         self.assertEqual(data["candidates"], [])
         self.assertEqual(data["themes"], [])
+
+    def test_public_longterm_summary_uses_cached_research_board_when_operator_handler_is_missing(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_longterm_cached_fallback", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        fake_board = {
+            "strategy_scope": "longterm_research_only",
+            "snapshot_scanned_at": "2026-06-12T00:00:00+09:00",
+            "research_updated_at": "2026-06-12T00:01:00+09:00",
+            "freshness_status": "cached_snapshot",
+            "candidates": [
+                {
+                    "code": "039010",
+                    "name": "Sample Telecom",
+                    "rank": 1,
+                    "longterm_score": 75.08,
+                    "review_bucket": "core_review",
+                    "score_state": "watch_only",
+                    "industry": "communication_services",
+                    "sub_industry": "",
+                    "linked_themes": ["5g"],
+                }
+            ],
+            "themes": [
+                {
+                    "theme_id": "5g",
+                    "theme_name": "5G",
+                    "candidate_count": 1,
+                    "status": "watch_only",
+                    "reason": "cached theme",
+                    "watch_only": True,
+                    "last_updated_at": "2026-06-12T00:01:00+09:00",
+                }
+            ],
+        }
+
+        def _missing_handler(*_args, **_kwargs):
+            raise AttributeError("longterm_summary")
+
+        module._delegate = _missing_handler
+        module._cached_longterm_board = lambda: fake_board
+        response = module.longterm_summary()
+
+        self.assertTrue(response["ok"])
+        data = response["data"]
+        self.assertEqual(data["freshness_status"], "cached_snapshot")
+        self.assertEqual(len(data["candidates"]), 1)
+        self.assertEqual(data["candidates"][0]["code"], "039010")
+        self.assertEqual(len(data["themes"]), 1)
+        self.assertEqual(data["themes"][0]["theme_id"], "5g")
 
 
 if __name__ == "__main__":

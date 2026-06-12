@@ -35,6 +35,7 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
         deploy_env_example = self._read(ROOT / "public_pages.deploy.env.example")
         runner = self._read(ROOT / "scripts" / "run_public_api_server.ps1")
         resolve_python = self._read(ROOT / "scripts" / "resolve_workspace_python.ps1")
+        resolve_cache = self._read(ROOT / "scripts" / "resolve_workspace_cache.ps1")
         cors_check = self._read(ROOT / "scripts" / "test_public_api_cors.ps1")
         preview_script = self._read(ROOT / "scripts" / "preview_public_pages_bundle.ps1")
         stack_verify = self._read(ROOT / "scripts" / "verify_public_stack_deploy_path.ps1")
@@ -70,8 +71,18 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
             self.assertIn(token, resolve_python)
 
         for token in (
+            "git worktree list --porcelain",
+            "cache",
+            "New-Item -ItemType Junction",
+            "Workspace cache linked to shared install",
+            "KIWOM_SHARED_CACHE_ROOT",
+        ):
+            self.assertIn(token, resolve_cache)
+
+        for token in (
             'public_api.env',
             'resolve_workspace_python.ps1',
+            'resolve_workspace_cache.ps1',
             'KIWOM_PUBLIC_API_HOST',
             'KIWOM_PUBLIC_API_PORT',
             'KIWOM_PUBLIC_API_ALLOWED_ORIGINS',
@@ -209,6 +220,7 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
         for token in (
             'public_api.py',
             'resolve_workspace_python.ps1',
+            'resolve_workspace_cache.ps1',
             '/__workspace_signature',
             '/health',
             'KIWOM_PUBLIC_API_HOST',

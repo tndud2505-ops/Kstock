@@ -17,17 +17,22 @@ if (-not $ProjectRoot) {
 # Default workspace runtime lives at `.venv\Scripts\python.exe`; the resolver
 # can link a shared worktree install when this worktree does not have one yet.
 $resolvePythonScript = Join-Path $ProjectRoot "scripts\resolve_workspace_python.ps1"
+$resolveCacheScript = Join-Path $ProjectRoot "scripts\resolve_workspace_cache.ps1"
 $pythonPath = ""
 $publicApiEntry = Join-Path $ProjectRoot "public_api.py"
 
 if (-not (Test-Path -LiteralPath $resolvePythonScript)) {
     throw "resolve_workspace_python.ps1 was not found: $resolvePythonScript"
 }
+if (-not (Test-Path -LiteralPath $resolveCacheScript)) {
+    throw "resolve_workspace_cache.ps1 was not found: $resolveCacheScript"
+}
 if (-not (Test-Path -LiteralPath $publicApiEntry)) {
     throw "public_api.py was not found: $publicApiEntry"
 }
 
 $pythonPath = [string](& $resolvePythonScript -ProjectRoot $ProjectRoot | Select-Object -Last 1)
+[void](& $resolveCacheScript -ProjectRoot $ProjectRoot | Select-Object -Last 1)
 if (-not (Test-Path -LiteralPath $pythonPath)) {
     throw "Workspace python was not found: $pythonPath"
 }

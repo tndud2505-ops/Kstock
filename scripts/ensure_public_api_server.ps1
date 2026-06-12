@@ -14,6 +14,7 @@ if (-not $ProjectRoot) {
 }
 
 $resolvePythonScript = Join-Path $projectRoot "scripts\resolve_workspace_python.ps1"
+$resolveCacheScript = Join-Path $projectRoot "scripts\resolve_workspace_cache.ps1"
 $pythonPath = ""
 $publicApiEntry = Join-Path $projectRoot "public_api.py"
 $platformPublicApiEntry = Join-Path $projectRoot "platform\api\public_api.py"
@@ -27,9 +28,19 @@ if (-not (Test-Path -LiteralPath $resolvePythonScript)) {
     Write-Error ("resolve_workspace_python.ps1 was not found: {0}" -f $resolvePythonScript)
     exit 1
 }
+if (-not (Test-Path -LiteralPath $resolveCacheScript)) {
+    Write-Error ("resolve_workspace_cache.ps1 was not found: {0}" -f $resolveCacheScript)
+    exit 1
+}
 
 try {
     $pythonPath = [string](& $resolvePythonScript -ProjectRoot $projectRoot | Select-Object -Last 1)
+} catch {
+    Write-Error $_.Exception.Message
+    exit 1
+}
+try {
+    [void](& $resolveCacheScript -ProjectRoot $projectRoot | Select-Object -Last 1)
 } catch {
     Write-Error $_.Exception.Message
     exit 1

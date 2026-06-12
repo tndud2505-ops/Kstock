@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 from contextlib import asynccontextmanager
+import json
 import os
 from pathlib import Path
 from typing import Any, Optional
@@ -12,6 +13,8 @@ from fastapi.responses import JSONResponse
 
 
 _API_SERVER_PATH = Path(__file__).with_name("api_server.py")
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+_CACHE_ROOT = _PROJECT_ROOT / "cache"
 _API_SERVER_MODULE: Any | None = None
 
 
@@ -76,6 +79,21 @@ def _public_scan_rows_from_snapshot() -> list[dict[str, Any]]:
     return rows
 
 
+def _load_cache_json(name: str) -> dict[str, Any] | None:
+    path = _CACHE_ROOT / name
+    if not path.exists():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def _cached_longterm_board() -> dict[str, Any] | None:
+    payload = _load_cache_json("longterm_research.json")
+    return payload if isinstance(payload, dict) else None
+
+
 def _empty_longterm_board() -> dict[str, Any]:
     return {
         "strategy_scope": "longterm_research_only",
@@ -92,8 +110,9 @@ def _operator_longterm_board() -> dict[str, Any]:
     try:
         payload = _unwrap_ok(_delegate("longterm_summary"))
     except AttributeError:
-        return _empty_longterm_board()
-    return payload if isinstance(payload, dict) else _empty_longterm_board()
+        payload = _cached_longterm_board()
+        return payload if isinstance(payload, dict) else _empty_longterm_board()
+    return payload if isinstance(payload, dict) else (_cached_longterm_board() or _empty_longterm_board())
 
 
 def _public_longterm_meta(payload: dict[str, Any] | None) -> dict[str, Any]:

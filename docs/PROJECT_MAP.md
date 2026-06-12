@@ -68,6 +68,8 @@ type, read the listed docs, then inspect only the relevant code paths.
   `platform/api/public_api.py`. When a Codex worktree does not carry its own
   `.venv`, `scripts/resolve_workspace_python.ps1` can link the local worktree
   to a shared repo `.venv` so public API launch and verification still work.
+  Likewise `scripts/resolve_workspace_cache.ps1` can link the local worktree
+  to a shared repo `cache/` so ignored public snapshot data stays available.
 - `ui-shared/`: shared read-only UI components, formatters, and public data
   contracts used by `public-web` and future public-safe operator views.
 - `tests/`: unit and strategy regression tests.
