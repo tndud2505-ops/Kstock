@@ -33,6 +33,8 @@ Branch: `web-service`
   - no top symbol brief before metrics/chart
   - no immediate reason-depth preview count
   - read-only boundary was present in copy but not visible in the working area
+  - public chart was close-line only, while the operator chart included
+    candles, volume, MA lines, and box boundaries
 
 ## Implemented This Pass
 
@@ -52,6 +54,9 @@ Branch: `web-service`
   - added read-only boundary inside the working area
   - added public-safe `Signal brief`, `Price anatomy`, and `Structure checks`
     blocks derived from existing score, trend, chart, and reason fields
+  - upgraded the chart from close-only line to a public-safe structure chart
+    with candles, volume bars, MA5/MA20/MA60, box upper/lower, `Structure` /
+    `Close` view controls, and `40 bars` / `80 bars` / `All` zoom controls
 - Public long-term analyzer:
   - added review-bucket tabs with counts
   - added theme focus tabs so users can drill into a public-safe theme without
@@ -68,8 +73,8 @@ Branch: `web-service`
 ## Remaining Safe Improvements
 
 - Add saved views only after account/login design is explicit.
-- Add richer static stock-detail fallback if production needs detail pages to
-  render without live API.
+- Add richer static stock-detail fallback if production needs every detail page
+  to render without live API.
 - Add deeper theme-status tabs only if the public theme map grows beyond the
   current focus-tab preview size.
 
@@ -85,5 +90,6 @@ Branch: `web-service`
     active filter chips work after bucket/theme selection, no console errors,
     no body-level horizontal overflow on desktop or mobile
   - `/stocks/073110`: symbol review, signal brief, price anatomy, and structure
-    checks visible after data load; no console errors; no body-level horizontal
-    overflow on desktop or mobile
+    checks visible after data load; structure chart renders candles, volume,
+    MA lines, box boundaries, and close/zoom controls; no console errors; no
+    body-level horizontal overflow on desktop or mobile

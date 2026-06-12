@@ -604,6 +604,13 @@ input:disabled {
   gap: 1rem;
 }
 
+.chart-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
 .chart-summary {
   display: flex;
   flex-wrap: wrap;
@@ -617,6 +624,21 @@ input:disabled {
 
 .chart-stage {
   padding: 0.35rem 0;
+}
+
+.rich-chart {
+  padding: 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.chart-stage.is-price-focused {
+  background:
+    linear-gradient(180deg, rgba(24, 87, 199, 0.08), transparent 44%),
+    linear-gradient(90deg, rgba(24, 87, 199, 0.045) 1px, transparent 1px),
+    linear-gradient(180deg, rgba(24, 87, 199, 0.045) 1px, transparent 1px),
+    #fcfdff;
+  background-size: auto, 44px 44px, 44px 44px, auto;
 }
 
 .chart-svg {
@@ -637,6 +659,131 @@ input:disabled {
   stroke-width: 3;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem 0.9rem;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+.chart-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.legend-swatch {
+  flex: 0 0 1.45rem;
+  width: 1.45rem;
+  height: 0;
+  border-top: 3px solid currentColor;
+  border-radius: 999px;
+  color: var(--accent);
+}
+
+.legend-swatch.is-candle {
+  height: 0.58rem;
+  border-top: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #16825f 0 50%, #b94f55 50% 100%);
+}
+
+.legend-swatch.ma5 {
+  color: #286fd9;
+}
+
+.legend-swatch.ma20 {
+  color: #16825f;
+}
+
+.legend-swatch.ma60 {
+  color: #c07716;
+}
+
+.legend-swatch.ma120 {
+  color: #7c4bd1;
+}
+
+.legend-swatch.is-box-upper,
+.legend-swatch.is-box-lower {
+  border-top-style: dashed;
+}
+
+.legend-swatch.is-box-upper {
+  color: rgba(24, 87, 199, 0.92);
+}
+
+.legend-swatch.is-box-lower {
+  color: rgba(185, 79, 85, 0.92);
+}
+
+.volume-separator,
+.chart-guide {
+  stroke: rgba(41, 67, 108, 0.14);
+  stroke-width: 1;
+}
+
+.chart-axis-label {
+  fill: var(--muted);
+  font-size: 11px;
+}
+
+.chart-box-upper,
+.chart-box-lower {
+  stroke-width: 1.6;
+  stroke-dasharray: 6 6;
+}
+
+.chart-box-upper {
+  stroke: rgba(24, 87, 199, 0.92);
+}
+
+.chart-box-lower {
+  stroke: rgba(185, 79, 85, 0.92);
+}
+
+.ma-line {
+  fill: none;
+  stroke-width: 2;
+  opacity: 0.92;
+}
+
+.ma5 {
+  stroke: #286fd9;
+}
+
+.ma20 {
+  stroke: #16825f;
+}
+
+.ma60 {
+  stroke: #c07716;
+}
+
+.ma120 {
+  stroke: #7c4bd1;
+}
+
+.candle-wick {
+  stroke-width: 1.5;
+}
+
+.candle-body,
+.volume-bar {
+  opacity: 0.92;
+}
+
+.candle-up {
+  fill: #16825f;
+  stroke: #16825f;
+}
+
+.candle-down {
+  fill: #b94f55;
+  stroke: #b94f55;
 }
 
 .chart-empty {
@@ -968,6 +1115,10 @@ input:disabled {
   background: var(--surface);
   color: var(--text);
   box-shadow: 0 1px 0 rgba(24, 33, 43, 0.06);
+}
+
+.segmented-control-tight button {
+  min-width: 3.2rem;
 }
 
 .public-footer {

@@ -5,6 +5,10 @@ export type PublicStockCandle = {
   low?: number | null;
   close?: number | null;
   volume?: number | null;
+  ma5?: number | null;
+  ma20?: number | null;
+  ma60?: number | null;
+  ma120?: number | null;
 };
 
 export type PublicStockChart = {
