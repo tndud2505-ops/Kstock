@@ -46,6 +46,23 @@ export function StockDetailPage() {
           <EmptyState title="Loading stock detail" description="This public page does not include watchlist or trading actions." />
         ) : (
           <>
+            <section className="operator-compare-strip" aria-label="Symbol review">
+              <div>
+                <p className="eyebrow">Symbol review</p>
+                <strong>{detail.name || detail.code}</strong>
+                <span>{`${detail.code} · ${detail.signal_state || "READ_ONLY"}`}</span>
+              </div>
+              <div>
+                <p className="eyebrow">Reason depth</p>
+                <strong>{`${Math.min(reasonCount, FREE_PREVIEW_LIMITS.stockReasons)} / ${reasonCount}`}</strong>
+                <span>{reasonCount > FREE_PREVIEW_LIMITS.stockReasons ? "More reasons are reserved for deeper review." : "All public reasons are visible."}</span>
+              </div>
+              <div>
+                <p className="eyebrow">Boundary</p>
+                <strong>Read-only</strong>
+                <span>No account, watchlist, or broker-session actions.</span>
+              </div>
+            </section>
             <StockDetailMetricsGrid
               items={[
                 { key: "total-score", label: "Total score", value: formatNumber(detail.total_score, 1), accent: true },

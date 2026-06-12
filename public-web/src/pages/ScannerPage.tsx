@@ -10,7 +10,7 @@ import { Panel } from "@shared/components/Panel";
 import { ScannerPublicOverview } from "@shared/components/ScannerPublicOverview";
 import { StatusBadge } from "@shared/components/StatusBadge";
 import type { PublicSignalRow } from "@shared/types/publicSignals";
-import { formatDateTime, formatInteger } from "@shared/utils/formatters";
+import { formatDateTime, formatInteger, formatNumber } from "@shared/utils/formatters";
 
 const SORT_ACCESSORS: Record<string, (row: PublicSignalRow) => number> = {
   total_score: (row) => row.total_score ?? Number.NEGATIVE_INFINITY,
@@ -20,6 +20,13 @@ const SORT_ACCESSORS: Record<string, (row: PublicSignalRow) => number> = {
   rs_score: (row) => row.rs_score ?? Number.NEGATIVE_INFINITY,
   pattern_score: (row) => row.pattern_score ?? Number.NEGATIVE_INFINITY,
   gap20: (row) => row.gap20 ?? Number.NEGATIVE_INFINITY,
+};
+
+const SIGNAL_LABELS: Record<string, string> = {
+  BULLISH_CANDIDATE: "Bullish",
+  BEARISH_WATCH: "Bearish watch",
+  BREAKDOWN: "Breakdown",
+  NEUTRAL: "Neutral",
 };
 
 function countByState(rows: PublicSignalRow[], state: string) {
@@ -68,6 +75,23 @@ export function ScannerPage() {
   const staleLabel = snapshotMeta?.snapshot_is_stale ? "Stale snapshot" : "Snapshot ready";
   const visibleRows = filteredRows.slice(0, FREE_PREVIEW_LIMITS.scannerRows);
   const hiddenRowCount = Math.max(filteredRows.length - visibleRows.length, 0);
+  const strongestRow = filteredRows[0] ?? rows[0] ?? null;
+  const signalTabs = [
+    { value: "all", label: "All", count: rows.length },
+    ...signalStates.map((state) => ({ value: state, label: SIGNAL_LABELS[state] || state, count: countByState(rows, state) })),
+  ];
+  const activeFilterChips = [
+    signalState !== "all" ? { key: "signal", label: `Signal: ${SIGNAL_LABELS[signalState] || signalState}`, clear: () => setSignalState("all") } : null,
+    groupKey ? { key: "group", label: `Group: ${groupKey}`, clear: () => setGroupKey("") } : null,
+    patternName ? { key: "pattern", label: `Pattern: ${patternName}`, clear: () => setPatternName("") } : null,
+    deferredQuery ? { key: "query", label: `Search: ${query.trim()}`, clear: () => setQuery("") } : null,
+  ].filter(Boolean) as Array<{ key: string; label: string; clear: () => void }>;
+  const clearAllFilters = () => {
+    setSignalState("all");
+    setGroupKey("");
+    setPatternName("");
+    setQuery("");
+  };
 
   return (
     <div className="page-grid">
@@ -102,6 +126,38 @@ export function ScannerPage() {
         subtitle={scannedAt ? `Snapshot ${formatDateTime(scannedAt)}` : "Waiting for public snapshot"}
         actions={<StatusBadge tone={snapshotMeta?.snapshot_is_stale ? "warning" : "info"}>{staleLabel}</StatusBadge>}
       >
+        <section className="operator-compare-strip" aria-label="Review queue">
+          <div>
+            <p className="eyebrow">Review queue</p>
+            <strong>{strongestRow ? `${strongestRow.name || strongestRow.code} leads the current view` : "No active leader"}</strong>
+            <span>{strongestRow ? `${strongestRow.code} · score ${formatNumber(strongestRow.total_score, 1)}` : "Change filters to build a public review queue."}</span>
+          </div>
+          <div>
+            <p className="eyebrow">Preview depth</p>
+            <strong>{`${formatInteger(visibleRows.length)} / ${formatInteger(filteredRows.length)}`}</strong>
+            <span>{hiddenRowCount ? `${formatInteger(hiddenRowCount)} rows remain behind preview depth` : "All matching preview rows are visible."}</span>
+          </div>
+          <div>
+            <p className="eyebrow">Boundary</p>
+            <strong>Read-only</strong>
+            <span>No account, order, or broker-session controls.</span>
+          </div>
+        </section>
+
+        <div className="segmented-row" aria-label="Signal state tabs">
+          {signalTabs.map((tab) => (
+            <button
+              key={tab.value}
+              type="button"
+              className={signalState === tab.value ? "is-active" : ""}
+              onClick={() => setSignalState(tab.value)}
+            >
+              <span>{tab.label}</span>
+              <strong>{formatInteger(tab.count)}</strong>
+            </button>
+          ))}
+        </div>
+
         <div className="toolbar-grid">
           <label className="field-block">
             <span>Search</span>
@@ -125,7 +181,7 @@ export function ScannerPage() {
           </label>
           <label className="field-block">
             <span>Group</span>
-            <select value={groupKey} onChange={(event) => setGroupKey(event.target.value)} disabled>
+            <select value={groupKey} onChange={(event) => setGroupKey(event.target.value)}>
               <option value="">All groups</option>
               {(filters?.group_keys ?? []).map((group) => (
                 <option key={group} value={group}>
@@ -136,7 +192,7 @@ export function ScannerPage() {
           </label>
           <label className="field-block">
             <span>Pattern</span>
-            <select value={patternName} onChange={(event) => setPatternName(event.target.value)} disabled>
+            <select value={patternName} onChange={(event) => setPatternName(event.target.value)}>
               <option value="">All patterns</option>
               {(filters?.pattern_names ?? []).map((pattern) => (
                 <option key={pattern} value={pattern}>
@@ -156,6 +212,19 @@ export function ScannerPage() {
             </select>
           </label>
         </div>
+
+        {activeFilterChips.length ? (
+          <div className="filter-chip-row" aria-label="Active filters">
+            {activeFilterChips.map((chip) => (
+              <button key={chip.key} type="button" onClick={chip.clear}>
+                {chip.label}
+              </button>
+            ))}
+            <button type="button" className="clear-chip" onClick={clearAllFilters}>
+              Clear all
+            </button>
+          </div>
+        ) : null}
 
         <div className="subrail">
           <span>{`Visible ${formatInteger(visibleRows.length)} of ${formatInteger(filteredRows.length)}`}</span>
@@ -180,7 +249,7 @@ export function ScannerPage() {
           title="More board control opens with Pro"
           description="The public preview is meant for quick inspection. Pro is where the deeper review workflow lives."
           features={[
-            "Group and pattern filters",
+            "Numeric and comparison filters",
             "Full ranked board beyond the preview cap",
             "Deeper sort-and-review workflow",
           ]}

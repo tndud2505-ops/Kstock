@@ -197,6 +197,9 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertNotIn("searchSignals(", scanner_page)
         for token in ("FREE_PREVIEW_LIMITS", "UpgradePrompt", "PreviewLimitBanner"):
             self.assertIn(token, scanner_page)
+        for token in ("signalTabs", "activeFilterChips", "Review queue", "Clear all", "setGroupKey", "setPatternName"):
+            self.assertIn(token, scanner_page)
+        self.assertNotIn("disabled>", scanner_page)
 
         longterm_page = (PUBLIC_WEB / "src" / "pages" / "LongTermPage.tsx").read_text(encoding="utf-8")
         for token in ("Industry taxonomy", "Research evidence", "Theme map", "fetchLongTermTaxonomy", "fetchLongTermThemeMap", "fetchLongTermEvidence"):
@@ -206,6 +209,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
 
         stock_detail_page = (PUBLIC_WEB / "src" / "pages" / "StockDetailPage.tsx").read_text(encoding="utf-8")
         for token in ("FREE_PREVIEW_LIMITS", "UpgradePrompt"):
+            self.assertIn(token, stock_detail_page)
+        for token in ("Symbol review", "Reason depth", "Read-only", "operator-compare-strip"):
             self.assertIn(token, stock_detail_page)
 
     def test_ui_shared_read_only_contract_files_exist(self) -> None:
