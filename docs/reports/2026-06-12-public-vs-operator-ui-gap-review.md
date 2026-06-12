@@ -103,6 +103,10 @@ Branch: `web-service`
   - added `Industry pulse` so the current long-term candidate view can be
     focused by public industry leaders, core/risk counts, average long-term
     score, and leading candidate
+  - added `Focus industry` actions in the industry taxonomy table so taxonomy
+    review can jump directly into an industry-filtered candidate queue
+  - tightened the split-panel research evidence card layout so review bucket
+    labels stay readable beside the taxonomy table
   - biased the first theme focus controls toward themes with matching public
     candidates instead of crowding the row with zero-count disclosure themes
   - added active filter chips and `Clear all`
@@ -148,7 +152,8 @@ Branch: `web-service`
     scanner match link opens `/scanner?q=073110` with `Search: 073110`,
     related theme buttons clear symbol search into a theme chip, active filter
     chips work after bucket/theme selection, industry pulse click creates an
-    industry chip and focuses candidates, `/longterm?bucket=risk_review&industry=Unclassified`
+    industry chip and focuses candidates, taxonomy `Focus industry` also
+    creates an industry chip and share link, `/longterm?bucket=risk_review&industry=Unclassified`
     opens with those filters active, `Share research view` shows the same
     reusable read-only path, `Open link` reopens that state, no console errors,
     no body-level horizontal overflow on desktop or mobile

@@ -527,7 +527,22 @@ export function LongTermPage() {
                 {visibleIndustries.length ? (
                   visibleIndustries.map((industry) => (
                     <tr key={industry.industry}>
-                      <td>{industry.industry}</td>
+                      <td>
+                        <div className="table-primary-cell">
+                          <strong>{industry.industry}</strong>
+                          <button
+                            type="button"
+                            className="inline-text-button"
+                            onClick={() => {
+                              setIndustryFocus(industry.industry);
+                              setSelectedTheme("all");
+                              setQuery("");
+                            }}
+                          >
+                            Focus industry
+                          </button>
+                        </div>
+                      </td>
                       <td>{formatInteger(industry.candidate_count)}</td>
                       <td>{industry.sub_industries.length ? industry.sub_industries.join(", ") : "Unclassified"}</td>
                     </tr>

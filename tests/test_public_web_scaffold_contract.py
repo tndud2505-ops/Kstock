@@ -232,6 +232,10 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn("longterm-candidate-actions", longterm_page + global_css)
         for token in ("Industry pulse", "industryPulses", "industryFocus", "setIndustryFocus", "Current-view industry leaders"):
             self.assertIn(token, longterm_page)
+        for token in ("Focus industry", "setIndustryFocus(industry.industry)", 'setSelectedTheme("all")', 'setQuery("")'):
+            self.assertIn(token, longterm_page)
+        for token in (".page-split-grid .metrics-grid", ".page-split-grid .shared-preview-score", ".page-split-grid .shared-preview-card strong"):
+            self.assertIn(token, global_css)
 
         stock_detail_page = (PUBLIC_WEB / "src" / "pages" / "StockDetailPage.tsx").read_text(encoding="utf-8")
         for token in ("FREE_PREVIEW_LIMITS", "UpgradePrompt"):
