@@ -100,6 +100,10 @@ Branch: `web-service`
   - biased the first theme focus controls toward themes with matching public
     candidates instead of crowding the row with zero-count disclosure themes
   - added active filter chips and `Clear all`
+  - added URL query initialization for long-term search, review bucket, theme,
+    and industry focus so shared research links can reopen the same public view
+  - added `Share research view` so the current public long-term filters produce
+    a reusable read-only link and `Open link` reopens that state
   - added `Focus theme` actions to the theme map table
   - added a `Research queue` strip showing current leader, preview depth, and
     research-only boundary
@@ -136,8 +140,10 @@ Branch: `web-service`
     candidate focus visible after symbol search, stock-detail link works,
     related theme buttons clear symbol search into a theme chip, active filter
     chips work after bucket/theme selection, industry pulse click creates an
-    industry chip and focuses candidates, no console errors, no body-level
-    horizontal overflow on desktop or mobile
+    industry chip and focuses candidates, `/longterm?bucket=risk_review&industry=Unclassified`
+    opens with those filters active, `Share research view` shows the same
+    reusable read-only path, `Open link` reopens that state, no console errors,
+    no body-level horizontal overflow on desktop or mobile
   - `/stocks/073110`: symbol review, signal brief, price anatomy, and structure
     checks visible after data load; structure chart renders candles, volume,
     MA lines, box boundaries, close/zoom controls, recent bars table, and peer

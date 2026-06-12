@@ -34,6 +34,26 @@ function normalizeThemeKey(value: string | null | undefined) {
   return (value || "").trim().toLowerCase();
 }
 
+function readLongTermParam(value: string | null) {
+  return value?.trim() || "all";
+}
+
+function buildLongTermViewHref(values: {
+  query: string;
+  reviewBucket: string;
+  selectedTheme: string;
+  industryFocus: string;
+}) {
+  const params = new URLSearchParams();
+  const trimmedQuery = values.query.trim();
+  if (trimmedQuery) params.set("q", trimmedQuery);
+  if (values.reviewBucket !== "all") params.set("bucket", values.reviewBucket);
+  if (values.selectedTheme !== "all") params.set("theme", values.selectedTheme);
+  if (values.industryFocus !== "all") params.set("industry", values.industryFocus);
+  const queryString = params.toString();
+  return queryString ? `/longterm?${queryString}` : "/longterm";
+}
+
 function countByBucket(bucket: string, buckets: Array<string | null | undefined>) {
   return buckets.filter((item) => item === bucket).length;
 }
@@ -54,10 +74,10 @@ function sortLongTermCandidates(candidates: PublicLongTermCandidate[]) {
 
 export function LongTermPage() {
   const [searchParams] = useSearchParams();
-  const [query, setQuery] = useState(() => searchParams.get("symbol") || "");
-  const [reviewBucket, setReviewBucket] = useState("all");
-  const [selectedTheme, setSelectedTheme] = useState("all");
-  const [industryFocus, setIndustryFocus] = useState("all");
+  const [query, setQuery] = useState(() => searchParams.get("q") || searchParams.get("symbol") || "");
+  const [reviewBucket, setReviewBucket] = useState(() => readLongTermParam(searchParams.get("bucket")));
+  const [selectedTheme, setSelectedTheme] = useState(() => readLongTermParam(searchParams.get("theme")));
+  const [industryFocus, setIndustryFocus] = useState(() => readLongTermParam(searchParams.get("industry")));
   const trimmedQuery = query.trim();
   const deferredQuery = useDeferredValue(trimmedQuery.toLowerCase());
   const boardQuery = useQuery({ queryKey: ["public", "longterm", "summary"], queryFn: fetchLongTermBoard });
@@ -253,6 +273,7 @@ export function LongTermPage() {
     industryFocus !== "all" ? { key: "industry", label: `Industry: ${industryFocus}`, clear: () => setIndustryFocus("all") } : null,
     trimmedQuery ? { key: "query", label: `Search: ${trimmedQuery}`, clear: () => setQuery("") } : null,
   ].filter(Boolean) as Array<{ key: string; label: string; clear: () => void }>;
+  const currentLongTermViewHref = buildLongTermViewHref({ query, reviewBucket, selectedTheme, industryFocus });
   const clearAllFilters = () => {
     setReviewBucket("all");
     setSelectedTheme("all");
@@ -394,6 +415,15 @@ export function LongTermPage() {
             </button>
           </div>
         ) : null}
+
+        <div className="share-view-strip" aria-label="Share long-term view">
+          <div>
+            <span>Share research view</span>
+            <strong>{activeFilterChips.length ? `${formatInteger(activeFilterChips.length)} active filters` : "Base long-term board"}</strong>
+          </div>
+          <input readOnly value={currentLongTermViewHref} aria-label="Current long-term view link" />
+          <Link to={currentLongTermViewHref}>Open link</Link>
+        </div>
 
         <div className="subrail">
           <span>{`Strategy ${normalizedBoard.strategy_scope || "longterm_research_only"}`}</span>
