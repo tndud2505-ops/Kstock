@@ -204,8 +204,12 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         for token in (
             "TOP_TOOLS",
             "ALL_TOOLS",
+            "HOME_RESEARCH_POSTS",
             "Most used tools",
             "Top 3 public workflows",
+            "Research notes",
+            "What to read before using the score",
+            "All insights",
             "All tools",
             "Recommendation scanner",
             "Long-term analyzer",
@@ -257,6 +261,9 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             "home-pulse-track",
             "home-pulse-item",
             "home-score-sparkline",
+            "home-research-notes",
+            "home-note-list",
+            "home-note-row",
             "public-quick-rail",
         ):
             self.assertIn(token, home_page + global_css + layout_content)

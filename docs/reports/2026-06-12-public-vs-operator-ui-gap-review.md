@@ -242,6 +242,11 @@ Branch: `web-service`
     the 980px breakpoint; quick-rail Scanner and Long-term click flows
     navigate to `/scanner` and `/longterm` with the correct active rail item
     after SPA render
+  - `/` research-notes pass: home now renders three existing operator-published
+    public insight links under `Research notes`; local Playwright desktop and
+    mobile checks verified the links render without body-level horizontal
+    overflow and the metadata uses ASCII separators so visible text does not
+    corrupt on Windows rendering paths
   - `/scanner`: review queue and quick score filters visible, score-filter
     interaction creates active chips, group pulse click creates a group chip,
     setup pulse click creates a pattern chip and narrows the result set,

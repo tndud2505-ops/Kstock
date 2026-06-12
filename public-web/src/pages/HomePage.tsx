@@ -2,6 +2,7 @@ import { useMemo, type CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { fetchScannerSnapshot } from "../api/signalsApi";
+import { RESEARCH_POSTS } from "../content/researchPosts";
 import type { PublicSignalRow } from "@shared/types/publicSignals";
 import { formatDateTime, formatInteger, formatNumber } from "@shared/utils/formatters";
 
@@ -84,6 +85,7 @@ const ALL_TOOLS: ToolItem[] = [
     status: "ready",
   },
 ];
+const HOME_RESEARCH_POSTS = RESEARCH_POSTS.slice(0, 3);
 
 function statusLabel(status: ToolItem["status"]) {
   if (status === "soon") return "Coming soon";
@@ -321,6 +323,25 @@ export function HomePage() {
         <div className="top-tool-grid">
           {TOP_TOOLS.map((tool) => (
             <ToolCard key={tool.title} tool={tool} />
+          ))}
+        </div>
+      </section>
+
+      <section className="home-research-notes" aria-label="Research notes">
+        <div className="section-heading-row">
+          <div>
+            <p className="eyebrow">Research notes</p>
+            <h3>What to read before using the score</h3>
+          </div>
+          <Link to="/insights">All insights</Link>
+        </div>
+        <div className="home-note-list">
+          {HOME_RESEARCH_POSTS.map((post) => (
+            <Link className="home-note-row" key={post.slug} to={`/insights/${post.slug}`}>
+              <span>{post.label}</span>
+              <strong>{post.title}</strong>
+              <small>{`${post.updatedAt} | ${post.readTime}`}</small>
+            </Link>
           ))}
         </div>
       </section>

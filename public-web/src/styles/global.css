@@ -562,6 +562,49 @@ select {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+.home-research-notes {
+  display: grid;
+  gap: 0.9rem;
+  padding-top: 1.1rem;
+  border-top: 1px solid var(--line);
+}
+
+.home-note-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.8rem;
+}
+
+.home-note-row {
+  display: grid;
+  align-content: start;
+  gap: 0.4rem;
+  min-height: 9.5rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.home-note-row span,
+.home-note-row small {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.home-note-row strong {
+  font-size: 1rem;
+  line-height: 1.35;
+  text-wrap: pretty;
+}
+
+.home-note-row:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-soft);
+}
+
 .tool-card {
   position: relative;
   display: grid;
@@ -2250,7 +2293,8 @@ input:disabled {
   }
 
   .top-tool-grid,
-  .all-tool-grid {
+  .all-tool-grid,
+  .home-note-list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -2348,6 +2392,7 @@ input:disabled {
 
   .top-tool-grid,
   .all-tool-grid,
+  .home-note-list,
   .hero-stats,
   .metrics-grid,
   .detail-peer-summary,
