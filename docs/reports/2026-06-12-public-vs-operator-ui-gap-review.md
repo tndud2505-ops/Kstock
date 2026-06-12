@@ -69,6 +69,9 @@ Branch: `web-service`
     home hero and launcher start higher on the page
   - shortened the home hero copy and changed the mobile CTA row to two columns
     so the `Public pulse` section begins inside the first mobile viewport
+  - upgraded `Public pulse` cards with rank, public signal label, `Gap20`,
+    score/RS, and a score meter so the stock strip reads closer to
+    RabbitStock's popular-symbol row without showing fake live returns
   - added `Recommendation scanner`, `Long-term analyzer`, `Stock detail
     review`, insights, methodology, Pro depth, and API freshness entry points
   - added a login-free preview panel and a read-only boundary strip so the
@@ -156,8 +159,9 @@ Branch: `web-service`
 - Continue comparing the public home against RabbitStock's tool hub pattern and
   tighten the first viewport after live Pages screenshots.
 - If conversion still feels weak after the mobile-density pass, test whether
-  the first public pulse can carry a smaller sparkline/score delta treatment
-  without pretending to be live trading data.
+  the first public pulse can carry an even smaller score-trend visual using
+  only existing scanner/chart evidence and without pretending to be live
+  trading data.
 - Add saved views only after account/login design is explicit.
 - Add richer static stock-detail fallback if production needs every detail page
   to render without live API.
@@ -213,6 +217,11 @@ Branch: `web-service`
     launcher and pulse visible, and local Playwright mobile verification
     showed `Public pulse` starting at `531px` in a `664px` viewport with no
     body-level horizontal overflow
+  - `/` pulse-card pass: local Playwright desktop screenshot verified the
+    public pulse cards now show ranks, public signal labels, `Gap20`,
+    score/RS pairs, and score meters; local mobile verification showed
+    `bodyOverflow=false`, `pulseTop=531`, first card height `178`, and first
+    movement text `Gap20 +4.4%`
   - `/scanner`: review queue and quick score filters visible, score-filter
     interaction creates active chips, group pulse click creates a group chip,
     setup pulse click creates a pattern chip and narrows the result set,

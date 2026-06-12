@@ -225,6 +225,12 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             "Live scanner overview",
             "Scanned",
             "Top avg score",
+            "formatSignedPercent",
+            "signalStateLabel",
+            "pulseToneClass",
+            "home-pulse-rank",
+            "home-pulse-meter",
+            "Gap20",
             "/stocks/${row.code}",
             "formatNumber(row.total_score",
         ):

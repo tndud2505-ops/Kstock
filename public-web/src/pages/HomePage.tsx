@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, type CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { fetchScannerSnapshot } from "../api/signalsApi";
@@ -130,6 +130,32 @@ function averageScore(rows: PublicSignalRow[]) {
   return total / validScores.length;
 }
 
+function formatSignedPercent(value?: number | null) {
+  if (value === null || value === undefined || Number.isNaN(value)) return "--";
+  const prefix = value > 0 ? "+" : "";
+  return `${prefix}${formatNumber(value, 1)}%`;
+}
+
+function signalStateLabel(value?: string | null) {
+  if (value === "BULLISH_CANDIDATE") return "Bullish";
+  if (value === "BEARISH_WATCH") return "Watch";
+  if (value === "BREAKDOWN") return "Breakdown";
+  if (value === "NEUTRAL") return "Neutral";
+  return value || "Signal";
+}
+
+function pulseToneClass(row: PublicSignalRow) {
+  if ((row.gap20 ?? 0) > 0) return " is-positive";
+  if ((row.gap20 ?? 0) < 0) return " is-negative";
+  return "";
+}
+
+function pulseMeterStyle(row: PublicSignalRow): CSSProperties {
+  const score = row.total_score ?? 0;
+  const scoreWidth = Math.max(0, Math.min(100, score));
+  return { "--score-width": `${scoreWidth}%` } as CSSProperties;
+}
+
 export function HomePage() {
   const scannerQuery = useQuery({
     queryKey: ["public", "home", "scanner-pulse"],
@@ -188,14 +214,23 @@ export function HomePage() {
             </div>
             <div className="home-pulse-track">
               {pulseRows.length ? (
-                pulseRows.slice(0, 5).map((row) => (
-                  <Link className="home-pulse-item" key={row.code} to={`/stocks/${row.code}`}>
+                pulseRows.slice(0, 5).map((row, index) => (
+                  <Link className={`home-pulse-item${pulseToneClass(row)}`} key={row.code} to={`/stocks/${row.code}`}>
+                    <span className="home-pulse-rank">{`#${index + 1}`}</span>
                     <span className="home-pulse-avatar" aria-hidden="true">
                       {(row.name || row.code).slice(0, 2)}
                     </span>
                     <strong>{row.name || row.code}</strong>
-                    <span>{row.code}</span>
-                    <small>{`Score ${formatNumber(row.total_score, 1)} / RS ${formatNumber(row.rs_score, 1)}`}</small>
+                    <span className="home-pulse-code">{row.code}</span>
+                    <span className="home-pulse-move">{`Gap20 ${formatSignedPercent(row.gap20)}`}</span>
+                    <span className="home-pulse-scores">
+                      <span>{`Score ${formatNumber(row.total_score, 1)}`}</span>
+                      <span>{`RS ${formatNumber(row.rs_score, 1)}`}</span>
+                    </span>
+                    <span className="home-pulse-meter" style={pulseMeterStyle(row)} aria-hidden="true">
+                      <span />
+                    </span>
+                    <small>{signalStateLabel(row.signal_state)}</small>
                   </Link>
                 ))
               ) : (

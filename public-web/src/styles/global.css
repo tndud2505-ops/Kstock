@@ -522,7 +522,7 @@ select {
 .home-pulse-track {
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(7.4rem, 1fr);
+  grid-auto-columns: minmax(8.6rem, 1fr);
   gap: 0.55rem;
   min-width: 0;
   overflow-x: auto;
@@ -534,8 +534,8 @@ select {
 .home-pulse-empty {
   display: grid;
   justify-items: start;
-  gap: 0.22rem;
-  min-height: 6.4rem;
+  gap: 0.26rem;
+  min-height: 7.3rem;
   padding: 0.7rem;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -543,9 +543,25 @@ select {
   color: var(--text);
 }
 
+.home-pulse-item {
+  position: relative;
+  align-content: start;
+  overflow: hidden;
+}
+
 .home-pulse-item:hover {
   border-color: var(--line-strong);
   box-shadow: var(--shadow);
+}
+
+.home-pulse-rank {
+  position: absolute;
+  top: 0.55rem;
+  right: 0.6rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
 }
 
 .home-pulse-avatar {
@@ -563,6 +579,18 @@ select {
   overflow: hidden;
 }
 
+.home-pulse-item.is-positive .home-pulse-avatar {
+  border-color: rgba(29, 122, 85, 0.34);
+  background: color-mix(in srgb, var(--positive) 9%, var(--surface));
+  color: var(--positive);
+}
+
+.home-pulse-item.is-negative .home-pulse-avatar {
+  border-color: rgba(185, 71, 71, 0.32);
+  background: color-mix(in srgb, var(--danger) 8%, var(--surface));
+  color: var(--danger);
+}
+
 .home-pulse-item strong,
 .home-pulse-empty strong {
   font-size: 0.86rem;
@@ -578,6 +606,61 @@ select {
 .home-pulse-item small,
 .home-pulse-empty span {
   color: var(--muted);
+}
+
+.home-pulse-code {
+  font-variant-numeric: tabular-nums;
+}
+
+.home-pulse-move {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.home-pulse-item.is-positive .home-pulse-move {
+  color: var(--positive);
+}
+
+.home-pulse-item.is-negative .home-pulse-move {
+  color: var(--danger);
+}
+
+.home-pulse-scores {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.45rem;
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.home-pulse-meter {
+  display: block;
+  width: 100%;
+  height: 0.3rem;
+  margin-top: 0.12rem;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  overflow: hidden;
+}
+
+.home-pulse-meter span {
+  display: block;
+  width: var(--score-width, 0%);
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+
+.home-pulse-item.is-positive .home-pulse-meter span {
+  background: var(--positive);
+}
+
+.home-pulse-item.is-negative .home-pulse-meter span {
+  background: var(--danger);
 }
 
 .home-pulse-item small {
@@ -2179,7 +2262,7 @@ input:disabled {
   }
 
   .home-pulse-track {
-    grid-auto-columns: minmax(8.4rem, 46vw);
+    grid-auto-columns: minmax(9.5rem, 48vw);
   }
 
   .home-live-strip {
