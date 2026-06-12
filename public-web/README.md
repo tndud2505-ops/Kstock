@@ -63,6 +63,8 @@ Required environment variable:
 
 ```text
 VITE_API_BASE=https://your-public-api.example.com
+VITE_STATIC_FALLBACK_ENABLED=1
+VITE_API_TIMEOUT_MS=4500
 ```
 
 Notes:
@@ -72,6 +74,8 @@ Notes:
 - the public API must stay read-only and separate from operator endpoints
 - on the backend machine, set `KIWOM_PUBLIC_API_ALLOWED_ORIGINS` to your
   Pages domain such as `https://kiwom-public-web.pages.dev`
+- the Pages bundle can include static scanner and long-term JSON snapshots in
+  `public/data/` so the public site still renders when the live API is down
 
 ## Backend machine
 
@@ -79,6 +83,7 @@ The repo now includes:
 
 - `public_api.env.example`
 - `public_pages.deploy.env.example`
+- `scripts/export_public_pages_static_snapshots.ps1`
 - `scripts/ensure_cloudflared.ps1`
 - `scripts/run_public_api_server.ps1`
 - `scripts/test_public_api_cors.ps1`
@@ -276,3 +281,27 @@ npx wrangler pages deploy dist --project-name kiwom-public-web
 Use that only after the Cloudflare Pages project already exists and
 `VITE_API_BASE` points at the hosted public API. The backend machine should
 allow the Pages domain through `KIWOM_PUBLIC_API_ALLOWED_ORIGINS`.
+
+## Static fallback snapshots
+
+For a deployable public site, do not rely only on a live backend. Export static
+read-only snapshots before building:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/export_public_pages_static_snapshots.ps1 `
+  -ApiBase http://127.0.0.1:8100
+```
+
+That writes:
+
+```text
+public-web/public/data/scan-snapshot.json
+public-web/public/data/longterm-summary.json
+public-web/public/data/longterm-taxonomy.json
+public-web/public/data/longterm-theme-map.json
+public-web/public/data/longterm-evidence.json
+```
+
+`scripts/build_public_pages_bundle.ps1` runs this export automatically unless
+`-SkipStaticSnapshots` is passed. The frontend first tries `VITE_API_BASE`, then
+falls back to these static files for scanner and long-term views.

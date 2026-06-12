@@ -47,6 +47,7 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
         ensure_cloudflared = self._read(ROOT / "scripts" / "ensure_cloudflared.ps1")
         quick_tunnel_script = self._read(ROOT / "scripts" / "start_public_api_quick_tunnel.ps1")
         quick_tunnel_deploy = self._read(ROOT / "scripts" / "deploy_public_pages_quick_tunnel.ps1")
+        static_snapshot_script = self._read(ROOT / "scripts" / "export_public_pages_static_snapshots.ps1")
 
         self.assertIn("KIWOM_PUBLIC_API_HOST=0.0.0.0", env_example)
         self.assertIn("KIWOM_PUBLIC_API_PORT=8100", env_example)
@@ -211,6 +212,18 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
         ):
             self.assertIn(token, quick_tunnel_deploy)
 
+        for token in (
+            "public-web\\public\\data",
+            "scan-snapshot.json",
+            "longterm-summary.json",
+            "longterm-taxonomy.json",
+            "longterm-theme-map.json",
+            "longterm-evidence.json",
+            "ensure_public_api_server.ps1",
+            "Invoke-WebRequest",
+        ):
+            self.assertIn(token, static_snapshot_script)
+
     def test_public_api_ensure_and_launch_scripts_point_to_public_runtime(self) -> None:
         ensure_content = self._read(ROOT / "scripts" / "ensure_public_api_server.ps1")
         launch_content = self._read(ROOT / "scripts" / "launch_public_api_app.ps1")
@@ -288,6 +301,8 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
 
         for token in (
             "PublicApiBase is required.",
+            "export_public_pages_static_snapshots.ps1",
+            "SkipStaticSnapshots",
             "VITE_API_BASE",
             "npm run build",
             "Public Pages bundle ready:",

@@ -191,6 +191,11 @@ The public web runtime now also has a clearer delivery path:
   `/insights/:slug`, plus static `robots.txt` and `sitemap.xml` for public
   review/crawling. Do not add placeholder `ads.txt`; only add it when a real
   publisher account provides an authorized seller line.
+- production Pages builds now export static read-only scanner and long-term
+  snapshots into `public-web/public/data/` before building, and the public API
+  client falls back to those files when `VITE_API_BASE` is unavailable. This
+  keeps the public Pages site usable for review even if the backend PC or
+  tunnel is temporarily offline.
 
 Use critical review and explicit verification before editing these areas.
 

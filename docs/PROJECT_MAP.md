@@ -76,6 +76,10 @@ type, read the listed docs, then inspect only the relevant code paths.
   gateway, or autotrade controls. Individual insight articles are routed under
   `/insights/:slug`, and static crawl assets live at
   `public-web/public/robots.txt` and `public-web/public/sitemap.xml`.
+  Production deploys should run
+  `scripts/export_public_pages_static_snapshots.ps1` so
+  `public-web/public/data/` contains scanner and long-term fallback JSON before
+  the Pages bundle is built.
 - `ui-shared/`: shared read-only UI components, formatters, and public data
   contracts used by `public-web` and future public-safe operator views.
 - `tests/`: unit and strategy regression tests.

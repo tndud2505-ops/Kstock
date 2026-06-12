@@ -1,0 +1,31 @@
+﻿{
+    "generated_at":  "2026-06-12T11:26:56.1559637+09:00",
+    "api_base":  "https://reasons-announce-true-upload.trycloudflare.com",
+    "exports":  [
+                    {
+                        "path":  "/api/scan/snapshot",
+                        "output":  "C:\\Users\\local-user\\.codex\\worktrees\\9d9b\\KIWOM\\public-web\\public\\data\\scan-snapshot.json",
+                        "bytes":  3124216
+                    },
+                    {
+                        "path":  "/api/longterm/summary",
+                        "output":  "C:\\Users\\local-user\\.codex\\worktrees\\9d9b\\KIWOM\\public-web\\public\\data\\longterm-summary.json",
+                        "bytes":  705897
+                    },
+                    {
+                        "path":  "/api/longterm/taxonomy",
+                        "output":  "C:\\Users\\local-user\\.codex\\worktrees\\9d9b\\KIWOM\\public-web\\public\\data\\longterm-taxonomy.json",
+                        "bytes":  2000
+                    },
+                    {
+                        "path":  "/api/longterm/theme-map",
+                        "output":  "C:\\Users\\local-user\\.codex\\worktrees\\9d9b\\KIWOM\\public-web\\public\\data\\longterm-theme-map.json",
+                        "bytes":  4292
+                    },
+                    {
+                        "path":  "/api/longterm/evidence",
+                        "output":  "C:\\Users\\local-user\\.codex\\worktrees\\9d9b\\KIWOM\\public-web\\public\\data\\longterm-evidence.json",
+                        "bytes":  810
+                    }
+                ]
+}

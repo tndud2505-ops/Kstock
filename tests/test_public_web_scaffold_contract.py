@@ -30,6 +30,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             PUBLIC_WEB / "src" / "app" / "App.tsx",
             PUBLIC_WEB / "src" / "app" / "AppLayout.tsx",
             PUBLIC_WEB / "src" / "api" / "client.ts",
+            PUBLIC_WEB / "src" / "api" / "staticFallback.ts",
             PUBLIC_WEB / "src" / "api" / "signalsApi.ts",
             PUBLIC_WEB / "src" / "api" / "longtermApi.ts",
             PUBLIC_WEB / "src" / "api" / "stocksApi.ts",
@@ -100,6 +101,26 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
 
         env_example = (PUBLIC_WEB / ".env.example").read_text(encoding="utf-8")
         self.assertIn("VITE_API_BASE=", env_example)
+        self.assertIn("VITE_STATIC_FALLBACK_ENABLED=1", env_example)
+        self.assertIn("VITE_API_TIMEOUT_MS=", env_example)
+
+        client_content = (PUBLIC_WEB / "src" / "api" / "client.ts").read_text(encoding="utf-8")
+        static_fallback = (PUBLIC_WEB / "src" / "api" / "staticFallback.ts").read_text(encoding="utf-8")
+        for token in ("fetchStaticFallback", "fallback", "VITE_STATIC_FALLBACK_ENABLED", "VITE_API_TIMEOUT_MS"):
+            self.assertIn(token, client_content + static_fallback)
+        for token in (
+            '"/api/scan/snapshot"',
+            '"/data/scan-snapshot.json"',
+            '"/api/longterm/summary"',
+            '"/data/longterm-summary.json"',
+            '"/api/longterm/taxonomy"',
+            '"/data/longterm-taxonomy.json"',
+            '"/api/longterm/theme-map"',
+            '"/data/longterm-theme-map.json"',
+            '"/api/longterm/evidence"',
+            '"/data/longterm-evidence.json"',
+        ):
+            self.assertIn(token, static_fallback)
 
         readme = (PUBLIC_WEB / "README.md").read_text(encoding="utf-8")
         self.assertIn("Cloudflare Pages", readme)
