@@ -20,6 +20,10 @@ export function StatusBadge({ children, tone = "muted" }: { children: ReactNode;
         borderRadius: "999px",
         fontSize: "0.8rem",
         fontWeight: 700,
+        lineHeight: 1.35,
+        maxWidth: "100%",
+        overflowWrap: "anywhere",
+        textAlign: "center",
         ...toneStyle[tone],
       }}
     >

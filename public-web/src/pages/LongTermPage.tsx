@@ -15,7 +15,14 @@ import {
   normalizePublicLongTermTaxonomy,
   normalizePublicLongTermThemeMap,
 } from "@shared/adapters/publicReadModels";
-import { formatDateTime, formatInteger } from "@shared/utils/formatters";
+import { formatDateTime, formatInteger, formatNumber } from "@shared/utils/formatters";
+
+const BUCKET_LABELS: Record<string, string> = {
+  core_review: "Core",
+  watch_review: "Watch",
+  risk_review: "Risk",
+  data_check: "Data check",
+};
 
 function countByBucket(bucket: string, buckets: Array<string | null | undefined>) {
   return buckets.filter((item) => item === bucket).length;
@@ -23,6 +30,7 @@ function countByBucket(bucket: string, buckets: Array<string | null | undefined>
 
 export function LongTermPage() {
   const [query, setQuery] = useState("");
+  const [reviewBucket, setReviewBucket] = useState("all");
   const deferredQuery = useDeferredValue(query.trim().toLowerCase());
   const boardQuery = useQuery({ queryKey: ["public", "longterm", "summary"], queryFn: fetchLongTermBoard });
   const taxonomyQuery = useQuery({ queryKey: ["public", "longterm", "taxonomy"], queryFn: fetchLongTermTaxonomy });
@@ -34,28 +42,38 @@ export function LongTermPage() {
   const normalizedEvidence = normalizePublicLongTermEvidence(evidenceQuery.data);
 
   const filteredBoard = useMemo(() => {
-    if (!deferredQuery) return normalizedBoard;
+    const candidates = (normalizedBoard.candidates || []).filter((candidate) => {
+      const matchesBucket = reviewBucket === "all" || candidate.review_bucket === reviewBucket;
+      if (!matchesBucket) return false;
+      if (!deferredQuery) return true;
+      const haystack = [
+        candidate.code,
+        candidate.name,
+        candidate.industry || "",
+        candidate.sub_industry || "",
+        ...(candidate.linked_themes || []),
+        candidate.review_bucket || "",
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(deferredQuery);
+    });
+
+    if (!deferredQuery) {
+      return {
+        ...normalizedBoard,
+        candidates,
+      };
+    }
     return {
       ...normalizedBoard,
-      candidates: (normalizedBoard.candidates || []).filter((candidate) => {
-        const haystack = [
-          candidate.code,
-          candidate.name,
-          candidate.industry || "",
-          candidate.sub_industry || "",
-          ...(candidate.linked_themes || []),
-          candidate.review_bucket || "",
-        ]
-          .join(" ")
-          .toLowerCase();
-        return haystack.includes(deferredQuery);
-      }),
+      candidates,
       themes: (normalizedBoard.themes || []).filter((theme) => {
         const haystack = [theme.theme_id, theme.theme_name || "", theme.status || ""].join(" ").toLowerCase();
         return haystack.includes(deferredQuery);
       }),
     };
-  }, [deferredQuery, normalizedBoard]);
+  }, [deferredQuery, normalizedBoard, reviewBucket]);
 
   const filteredIndustries = useMemo(() => {
     const industries = normalizedTaxonomy.industries || [];
@@ -84,6 +102,25 @@ export function LongTermPage() {
   }, [deferredQuery, normalizedThemeMap.themes]);
 
   const buckets = (normalizedBoard.candidates || []).map((candidate) => candidate.review_bucket);
+  const bucketTabs = [
+    { value: "all", label: "All", count: normalizedBoard.candidates?.length ?? 0 },
+    ...Array.from(new Set(buckets.filter(Boolean) as string[])).map((bucket) => ({
+      value: bucket,
+      label: BUCKET_LABELS[bucket] || bucket,
+      count: countByBucket(bucket, buckets),
+    })),
+  ];
+  const leadingCandidate = filteredBoard.candidates?.[0] ?? normalizedBoard.candidates?.[0] ?? null;
+  const visibleCandidateCount = Math.min(filteredBoard.candidates?.length ?? 0, FREE_PREVIEW_LIMITS.longTermCandidates);
+  const hiddenCandidateCount = Math.max((filteredBoard.candidates?.length ?? 0) - visibleCandidateCount, 0);
+  const activeFilterChips = [
+    reviewBucket !== "all" ? { key: "bucket", label: `Bucket: ${BUCKET_LABELS[reviewBucket] || reviewBucket}`, clear: () => setReviewBucket("all") } : null,
+    deferredQuery ? { key: "query", label: `Search: ${query.trim()}`, clear: () => setQuery("") } : null,
+  ].filter(Boolean) as Array<{ key: string; label: string; clear: () => void }>;
+  const clearAllFilters = () => {
+    setReviewBucket("all");
+    setQuery("");
+  };
   const visibleIndustries = filteredIndustries.slice(0, FREE_PREVIEW_LIMITS.industryRows);
   const visibleThemes = filteredThemes.slice(0, FREE_PREVIEW_LIMITS.themeRows);
 
@@ -120,6 +157,38 @@ export function LongTermPage() {
         subtitle={normalizedBoard.snapshot_scanned_at ? `Snapshot ${formatDateTime(normalizedBoard.snapshot_scanned_at)}` : "Waiting for long-term snapshot"}
         actions={<StatusBadge tone={normalizedBoard.research_only ? "info" : "warning"}>{normalizedBoard.research_only ? "Research-only boundary" : "Review boundary"}</StatusBadge>}
       >
+        <section className="operator-compare-strip" aria-label="Research queue">
+          <div>
+            <p className="eyebrow">Research queue</p>
+            <strong>{leadingCandidate ? `${leadingCandidate.name || leadingCandidate.code} leads the current view` : "No active candidate"}</strong>
+            <span>{leadingCandidate ? `${leadingCandidate.code} · score ${formatNumber(leadingCandidate.longterm_score, 1)}` : "Change filters to build a research queue."}</span>
+          </div>
+          <div>
+            <p className="eyebrow">Preview depth</p>
+            <strong>{`${formatInteger(visibleCandidateCount)} / ${formatInteger(filteredBoard.candidates?.length ?? 0)}`}</strong>
+            <span>{hiddenCandidateCount ? `${formatInteger(hiddenCandidateCount)} candidates remain behind preview depth` : "All matching preview candidates are visible."}</span>
+          </div>
+          <div>
+            <p className="eyebrow">Boundary</p>
+            <strong>Research-only</strong>
+            <span>No account, order, or automation controls.</span>
+          </div>
+        </section>
+
+        <div className="segmented-row" aria-label="Review bucket tabs">
+          {bucketTabs.map((tab) => (
+            <button
+              key={tab.value}
+              type="button"
+              className={reviewBucket === tab.value ? "is-active" : ""}
+              onClick={() => setReviewBucket(tab.value)}
+            >
+              <span>{tab.label}</span>
+              <strong>{formatInteger(tab.count)}</strong>
+            </button>
+          ))}
+        </div>
+
         <div className="toolbar-grid toolbar-grid-compact">
           <label className="field-block field-block-wide">
             <span>Search</span>
@@ -131,6 +200,19 @@ export function LongTermPage() {
             />
           </label>
         </div>
+
+        {activeFilterChips.length ? (
+          <div className="filter-chip-row" aria-label="Active long-term filters">
+            {activeFilterChips.map((chip) => (
+              <button key={chip.key} type="button" onClick={chip.clear}>
+                {chip.label}
+              </button>
+            ))}
+            <button type="button" className="clear-chip" onClick={clearAllFilters}>
+              Clear all
+            </button>
+          </div>
+        ) : null}
 
         <div className="subrail">
           <span>{`Strategy ${normalizedBoard.strategy_scope || "longterm_research_only"}`}</span>

@@ -46,13 +46,21 @@ Branch: `web-service`
   - added `Symbol review` strip
   - added `Reason depth` count
   - added read-only boundary inside the working area
+- Public long-term analyzer:
+  - added review-bucket tabs with counts
+  - added active filter chips and `Clear all`
+  - added a `Research queue` strip showing current leader, preview depth, and
+    research-only boundary
+  - hardened panel/badge wrapping so public pages do not create body-level
+    horizontal scroll on mobile
 
 ## Remaining Safe Improvements
 
 - Add saved views only after account/login design is explicit.
 - Add richer static stock-detail fallback if production needs detail pages to
   render without live API.
-- Improve long-term page with bucket tabs and active chips, similar to scanner.
+- Add deeper theme-status tabs only if the public theme map grows beyond the
+  current preview size.
 
 ## Verification
 
@@ -60,5 +68,8 @@ Branch: `web-service`
 - `npm run build`
 - Browser local render:
   - `/scanner`: review queue visible, no console errors, no horizontal overflow
+  - `/longterm`: research queue visible, bucket tabs visible, active filter
+    chips work after bucket selection, no console errors, no body-level
+    horizontal overflow on desktop or mobile
   - `/stocks/073110`: symbol review visible after data load, no console errors,
     no horizontal overflow

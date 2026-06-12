@@ -206,6 +206,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, longterm_page)
         for token in ("FREE_PREVIEW_LIMITS", "UpgradePrompt", "LockedFeaturePanel"):
             self.assertIn(token, longterm_page)
+        for token in ("bucketTabs", "reviewBucket", "Research queue", "Active long-term filters", "Clear all"):
+            self.assertIn(token, longterm_page)
 
         stock_detail_page = (PUBLIC_WEB / "src" / "pages" / "StockDetailPage.tsx").read_text(encoding="utf-8")
         for token in ("FREE_PREVIEW_LIMITS", "UpgradePrompt"):
