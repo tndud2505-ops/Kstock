@@ -39,6 +39,8 @@ Branch: `web-service`
   - public chart did not show the operator-style recent candle tape
   - public detail did not show same-group peer rank, group average, or peer
     alternatives from the scanner snapshot
+  - public detail did not connect the current symbol to its long-term research
+    candidate context
 
 ## Implemented This Pass
 
@@ -67,6 +69,9 @@ Branch: `web-service`
     volume using the already-loaded public chart data
   - added `Peer context` from the public scanner snapshot: same-group rank,
     group average score, current score, group leader, and top peer links
+  - added `Long-term research` context from the public long-term summary:
+    review bucket, board rank, long-term score, industry, public theme tags,
+    and a filtered link to `/longterm?symbol={code}`
 - Public long-term analyzer:
   - added review-bucket tabs with counts
   - added theme focus tabs so users can drill into a public-safe theme without
@@ -89,6 +94,8 @@ Branch: `web-service`
   the scanner pulse.
 - Add richer peer comparison columns only if the stock-detail peer context grows
   beyond the current compact summary.
+- Add deeper stock-to-longterm drilldown only after the public long-term board
+  has enough symbol-level evidence fields to justify a dedicated page.
 - Add deeper theme-status tabs only if the public theme map grows beyond the
   current focus-tab preview size.
 
@@ -106,5 +113,6 @@ Branch: `web-service`
   - `/stocks/073110`: symbol review, signal brief, price anatomy, and structure
     checks visible after data load; structure chart renders candles, volume,
     MA lines, box boundaries, close/zoom controls, recent bars table, and peer
-    context; first peer link navigates to `/stocks/134060`; no console errors;
-    no body-level horizontal overflow on desktop or mobile
+    context; long-term research context links to `/longterm?symbol=073110`;
+    first peer link navigates to `/stocks/134060`; no console errors; no
+    body-level horizontal overflow on desktop or mobile

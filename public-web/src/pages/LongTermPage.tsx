@@ -1,6 +1,6 @@
 import { useDeferredValue, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { fetchLongTermBoard, fetchLongTermEvidence, fetchLongTermTaxonomy, fetchLongTermThemeMap } from "../api/longtermApi";
 import { LockedFeaturePanel } from "../components/LockedFeaturePanel";
 import { PreviewLimitBanner } from "../components/PreviewLimitBanner";
@@ -33,7 +33,8 @@ function countByBucket(bucket: string, buckets: Array<string | null | undefined>
 }
 
 export function LongTermPage() {
-  const [query, setQuery] = useState("");
+  const [searchParams] = useSearchParams();
+  const [query, setQuery] = useState(() => searchParams.get("symbol") || "");
   const [reviewBucket, setReviewBucket] = useState("all");
   const [selectedTheme, setSelectedTheme] = useState("all");
   const deferredQuery = useDeferredValue(query.trim().toLowerCase());

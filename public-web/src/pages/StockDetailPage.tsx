@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
+import { fetchLongTermBoard } from "../api/longtermApi";
 import { fetchScannerSnapshot } from "../api/signalsApi";
 import { fetchStockChart, fetchStockDetail } from "../api/stocksApi";
 import { PublicPriceChart } from "../components/PublicPriceChart";
@@ -12,7 +13,8 @@ import { Panel } from "@shared/components/Panel";
 import { StockDetailMetricsGrid } from "@shared/components/StockDetailMetricsGrid";
 import { StockDetailReasonList } from "@shared/components/StockDetailReasonList";
 import { StatusBadge } from "@shared/components/StatusBadge";
-import { normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
+import { normalizePublicLongTermBoard, normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
+import type { PublicLongTermCandidate } from "@shared/types/publicLongterm";
 import type { PublicSignalRow } from "@shared/types/publicSignals";
 import { formatInteger, formatNumber } from "@shared/utils/formatters";
 
@@ -28,6 +30,13 @@ const MA_STATUS_LABELS: Record<string, string> = {
   MIXED: "Mixed trend",
   INSUFFICIENT: "Insufficient data",
   ERROR: "Calculation issue",
+};
+
+const LONGTERM_BUCKET_LABELS: Record<string, string> = {
+  core_review: "Core review",
+  watch_review: "Watch review",
+  risk_review: "Risk review",
+  data_check: "Data check",
 };
 
 function describeGap(value: number | null | undefined) {
@@ -60,6 +69,17 @@ function sortByTotalScore(rows: PublicSignalRow[]) {
   });
 }
 
+function formatLongTermBucket(value: string | null | undefined) {
+  if (!value) return "Research queue";
+  return LONGTERM_BUCKET_LABELS[value] || value;
+}
+
+function formatThemeList(candidate: PublicLongTermCandidate) {
+  const themes = (candidate.linked_themes || []).filter(Boolean).slice(0, 3);
+  if (!themes.length) return "No public theme tags";
+  return themes.join(" / ");
+}
+
 export function StockDetailPage() {
   const { code = "" } = useParams();
   const [period, setPeriod] = useState(120);
@@ -77,7 +97,13 @@ export function StockDetailPage() {
     queryKey: ["public", "scanner", "snapshot", "peer-context"],
     queryFn: fetchScannerSnapshot,
   });
+  const longTermQuery = useQuery({
+    queryKey: ["public", "longterm", "summary", "stock-detail-context"],
+    queryFn: fetchLongTermBoard,
+    enabled: Boolean(code),
+  });
   const detail = normalizePublicStockDetail(detailQuery.data);
+  const longTermBoard = normalizePublicLongTermBoard(longTermQuery.data);
   const scannerRows = scannerQuery.data?.rows ?? [];
   const latestClose = chartQuery.data?.candles?.length ? chartQuery.data.candles[chartQuery.data.candles.length - 1]?.close ?? null : null;
   const reasonCount = detail?.signal_reasons?.filter(Boolean).length ?? 0;
@@ -105,6 +131,9 @@ export function StockDetailPage() {
       peers: rankedGroupRows.filter((row) => row.code !== currentRow.code).slice(0, 5),
     };
   }, [code, scannerRows]);
+  const longTermCandidate = useMemo(() => {
+    return longTermBoard.candidates?.find((candidate) => candidate.code === code) ?? null;
+  }, [code, longTermBoard.candidates]);
 
   if (!code) {
     return <EmptyState title="No stock selected" description="Choose a stock from the public scanner first." />;
@@ -198,6 +227,35 @@ export function StockDetailPage() {
                 ) : (
                   <div className="detail-peer-empty">No public peer rows in this group.</div>
                 )}
+              </section>
+            ) : null}
+            {longTermCandidate ? (
+              <section className="detail-longterm-context" aria-label="Long-term research context">
+                <div className="detail-longterm-header">
+                  <div>
+                    <p className="eyebrow">Long-term research</p>
+                    <strong>{formatLongTermBucket(longTermCandidate.review_bucket)}</strong>
+                  </div>
+                  <Link to={`/longterm?symbol=${longTermCandidate.code}`}>Open long-term board</Link>
+                </div>
+                <div className="detail-longterm-summary">
+                  <div>
+                    <span>Board rank</span>
+                    <strong>{formatInteger(longTermCandidate.rank)}</strong>
+                  </div>
+                  <div>
+                    <span>Long-term score</span>
+                    <strong>{formatNumber(longTermCandidate.longterm_score, 1)}</strong>
+                  </div>
+                  <div>
+                    <span>Industry</span>
+                    <strong>{longTermCandidate.industry || "--"}</strong>
+                  </div>
+                </div>
+                <div className="detail-longterm-note">
+                  <span>{formatThemeList(longTermCandidate)}</span>
+                  <strong>Research-only, not an execution signal</strong>
+                </div>
               </section>
             ) : null}
             <PublicPriceChart chart={chartQuery.data} activePeriod={period} onPeriodChange={setPeriod} />

@@ -440,6 +440,70 @@ select {
   overflow-wrap: anywhere;
 }
 
+.detail-longterm-context {
+  display: grid;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+  padding: 0.9rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.detail-longterm-header {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.detail-longterm-header strong,
+.detail-longterm-summary strong,
+.detail-longterm-note strong {
+  color: var(--text);
+}
+
+.detail-longterm-header a,
+.detail-longterm-summary span,
+.detail-longterm-note span {
+  color: var(--muted);
+}
+
+.detail-longterm-header a {
+  font-weight: 700;
+}
+
+.detail-longterm-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.detail-longterm-summary > div {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  padding: 0.85rem 0.9rem;
+  border-left: 1px solid var(--line);
+}
+
+.detail-longterm-summary > div:first-child {
+  border-left: 0;
+}
+
+.detail-longterm-note {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.detail-longterm-summary strong,
+.detail-longterm-note span,
+.detail-longterm-note strong {
+  overflow-wrap: anywhere;
+}
+
 .group-pulse {
   display: grid;
   gap: 0.75rem;
@@ -1349,6 +1413,7 @@ input:disabled {
   .hero-stats,
   .metrics-grid,
   .detail-peer-summary,
+  .detail-longterm-summary,
   .group-pulse-list,
   .chart-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1359,11 +1424,13 @@ input:disabled {
   }
 
   .detail-peer-summary > div:nth-child(odd),
+  .detail-longterm-summary > div:nth-child(odd),
   .detail-peer-list a:nth-child(odd) {
     border-left: 0;
   }
 
   .detail-peer-summary > div:first-child,
+  .detail-longterm-summary > div:first-child,
   .detail-peer-list a:first-child {
     border-left: 0;
   }
@@ -1426,6 +1493,7 @@ input:disabled {
   .hero-stats,
   .metrics-grid,
   .detail-peer-summary,
+  .detail-longterm-summary,
   .detail-peer-list,
   .group-pulse-list,
   .chart-stats,
@@ -1437,19 +1505,28 @@ input:disabled {
     display: grid;
   }
 
+  .detail-longterm-header,
+  .detail-longterm-note {
+    display: grid;
+  }
+
   .detail-peer-summary > div,
   .detail-peer-summary > div:nth-child(odd),
+  .detail-longterm-summary > div,
+  .detail-longterm-summary > div:nth-child(odd),
   .detail-peer-list a,
   .detail-peer-list a:nth-child(odd) {
     border-left: 0;
   }
 
   .detail-peer-summary > div,
+  .detail-longterm-summary > div,
   .detail-peer-list a {
     border-top: 1px solid var(--line);
   }
 
   .detail-peer-summary > div:first-child,
+  .detail-longterm-summary > div:first-child,
   .detail-peer-list a:first-child {
     border-top: 0;
   }

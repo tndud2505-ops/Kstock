@@ -214,6 +214,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, longterm_page)
         for token in ("bucketTabs", "reviewBucket", "themeFocusTabs", "selectedTheme", "Theme focus", "Focus theme", "Research queue", "Active long-term filters", "Clear all"):
             self.assertIn(token, longterm_page)
+        for token in ("useSearchParams", 'searchParams.get("symbol")'):
+            self.assertIn(token, longterm_page)
 
         stock_detail_page = (PUBLIC_WEB / "src" / "pages" / "StockDetailPage.tsx").read_text(encoding="utf-8")
         for token in ("FREE_PREVIEW_LIMITS", "UpgradePrompt"):
@@ -223,6 +225,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         for token in ("Signal brief", "Price anatomy", "Structure checks", "detail-insight-grid", "describeGap", "describeVolume"):
             self.assertIn(token, stock_detail_page)
         for token in ("fetchScannerSnapshot", "Peer context", "peerContext", "Group average", "Group leader", "detail-peer-context"):
+            self.assertIn(token, stock_detail_page)
+        for token in ("fetchLongTermBoard", "Long-term research", "longTermCandidate", "Research-only, not an execution signal", "detail-longterm-context"):
             self.assertIn(token, stock_detail_page)
 
         public_price_chart = (PUBLIC_WEB / "src" / "components" / "PublicPriceChart.tsx").read_text(encoding="utf-8")
