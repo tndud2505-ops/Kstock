@@ -2107,6 +2107,14 @@ input:disabled {
 }
 
 @media (max-width: 640px) {
+  .public-shell {
+    padding: 0.8rem 0.75rem 1.25rem;
+  }
+
+  .public-content {
+    padding-top: 0.9rem;
+  }
+
   .top-tool-grid,
   .all-tool-grid,
   .hero-stats,
@@ -2125,8 +2133,26 @@ input:disabled {
     display: grid;
   }
 
+  .brand-block h1 {
+    font-size: 1.45rem;
+  }
+
+  .home-hero {
+    gap: 0.8rem;
+    padding-bottom: 0.8rem;
+  }
+
   .home-hero h2 {
     max-width: none;
+    font-size: 1.55rem;
+    line-height: 1.08;
+  }
+
+  .home-hero .page-copy {
+    max-width: 34rem;
+    margin-top: 0.35rem;
+    font-size: 0.92rem;
+    line-height: 1.38;
   }
 
   .tool-launcher-grid {
@@ -2158,6 +2184,7 @@ input:disabled {
 
   .home-live-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-top: 0.75rem;
   }
 
   .home-live-strip > div,
@@ -2166,12 +2193,21 @@ input:disabled {
   }
 
   .home-live-strip > div {
-    padding-right: 0;
+    gap: 0.12rem;
+    padding: 0.55rem 0.35rem 0.55rem 0;
     border-top: 1px solid var(--line);
   }
 
   .home-live-strip > div:first-child {
     border-top: 0;
+  }
+
+  .home-live-strip span {
+    font-size: 0.74rem;
+  }
+
+  .home-live-strip strong {
+    font-size: 0.95rem;
   }
 
   .share-view-strip {
@@ -2277,6 +2313,20 @@ input:disabled {
   .primary-link-button,
   .secondary-link-button {
     width: 100%;
+  }
+
+  .home-hero-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.55rem;
+    margin-top: 0.65rem;
+  }
+
+  .home-hero .primary-link-button,
+  .home-hero .secondary-link-button {
+    width: auto;
+    min-height: 2.55rem;
+    padding: 0.55rem 0.5rem;
   }
 
   .header-copy {

@@ -147,10 +147,9 @@ export function HomePage() {
       <section className="home-hero" aria-label="Public product overview">
         <div>
           <p className="eyebrow">Public stock research tools</p>
-          <h2>Find candidates before paying for depth.</h2>
+          <h2>Scan stocks before paying for depth.</h2>
           <p className="page-copy">
-            Review scanner scores, long-term queues, and symbol charts. The public site stays read-only with no account,
-            order, or autotrade controls.
+            Compare public scores, long-term queues, and charts. Research only: no account, order, or autotrade controls.
           </p>
           <div className="home-live-strip" aria-label="Live scanner overview">
             <div>

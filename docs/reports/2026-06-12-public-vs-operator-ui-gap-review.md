@@ -67,6 +67,8 @@ Branch: `web-service`
     the user enters the full scanner
   - reduced the shared Pages shell header into a lighter product bar so the
     home hero and launcher start higher on the page
+  - shortened the home hero copy and changed the mobile CTA row to two columns
+    so the `Public pulse` section begins inside the first mobile viewport
   - added `Recommendation scanner`, `Long-term analyzer`, `Stock detail
     review`, insights, methodology, Pro depth, and API freshness entry points
   - added a login-free preview panel and a read-only boundary strip so the
@@ -153,9 +155,9 @@ Branch: `web-service`
 
 - Continue comparing the public home against RabbitStock's tool hub pattern and
   tighten the first viewport after live Pages screenshots.
-- If conversion still feels weak after the lighter shell header, test whether
-  the home hero copy can be shortened one more step or moved partly into the
-  launcher column without making the public boundary unclear.
+- If conversion still feels weak after the mobile-density pass, test whether
+  the first public pulse can carry a smaller sparkline/score delta treatment
+  without pretending to be live trading data.
 - Add saved views only after account/login design is explicit.
 - Add richer static stock-detail fallback if production needs every detail page
   to render without live API.
@@ -205,6 +207,12 @@ Branch: `web-service`
     actual home product sooner; local Playwright mobile screenshot verified
     the lighter shell header plus two-column summary strip without body-level
     horizontal overflow
+  - `/` mobile-density pass: fresh RabbitStock desktop/mobile screenshots were
+    compared against deployed KIWOM Pages screenshots; local Playwright
+    desktop screenshot verified the shorter scanner-first hero copy keeps the
+    launcher and pulse visible, and local Playwright mobile verification
+    showed `Public pulse` starting at `531px` in a `664px` viewport with no
+    body-level horizontal overflow
   - `/scanner`: review queue and quick score filters visible, score-filter
     interaction creates active chips, group pulse click creates a group chip,
     setup pulse click creates a pattern chip and narrows the result set,
