@@ -53,6 +53,9 @@ Branch: `web-service`
   - replaced the first-pass right-side free-preview card with a
     RabbitStock-style `Stock discovery tools` launcher containing compact
     tool icons, `Most used Top3`, and `All tools`
+  - after checking the deployed Pages screenshots, shortened the hero headline
+    and public copy and reduced header/launcher spacing so the first viewport
+    behaves more like a compact stock-tool directory
   - added `Recommendation scanner`, `Long-term analyzer`, `Stock detail
     review`, insights, methodology, Pro depth, and API freshness entry points
   - added a login-free preview panel and a read-only boundary strip so the
@@ -168,6 +171,10 @@ Branch: `web-service`
     Top3`, `All tools`, 11 launcher links, `align-items: start`, no console
     errors, and no overflow; Playwright screenshots verified desktop and
     mobile first viewports
+  - `/` live-density pass: deployed Pages desktop/mobile screenshots were
+    inspected after the launcher deploy, then local screenshots verified the
+    shortened hero copy and tighter launcher spacing; mobile 390px shows the
+    launcher beginning inside the first viewport with no horizontal overflow
   - `/scanner`: review queue and quick score filters visible, score-filter
     interaction creates active chips, group pulse click creates a group chip,
     setup pulse click creates a pattern chip and narrows the result set,
