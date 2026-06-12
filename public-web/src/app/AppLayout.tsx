@@ -31,7 +31,7 @@ export function AppLayout() {
       <footer className="public-footer">
         <div>
           <span>Free preview on the public web. Pro unlocks deeper scanner and long-term coverage.</span>
-          <span>Read-only boundary only. No account, order, or autotrade controls.</span>
+          <span>Read-only boundary only. No account, order, or broker-session controls.</span>
         </div>
         <nav className="footer-links" aria-label="Footer">
           <NavLink to="/about">About</NavLink>

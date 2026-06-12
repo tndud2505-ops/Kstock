@@ -24,7 +24,7 @@ export function DisclaimerPage() {
 
       <section className="policy-section">
         <h3>Separate private systems</h3>
-        <p>Any private operator or automation tools are separate from this public website. This public service does not place orders, connect accounts, or control broker sessions.</p>
+        <p>Any private operator or automation tools are separate from this public website. This public service does not submit brokerage instructions, connect accounts, or control broker sessions.</p>
       </section>
     </div>
   );

@@ -24,6 +24,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             PUBLIC_WEB / ".env.example",
             PUBLIC_WEB / "public" / "_redirects",
             PUBLIC_WEB / "public" / "_headers",
+            PUBLIC_WEB / "public" / "robots.txt",
+            PUBLIC_WEB / "public" / "sitemap.xml",
             PUBLIC_WEB / "src" / "main.tsx",
             PUBLIC_WEB / "src" / "app" / "App.tsx",
             PUBLIC_WEB / "src" / "app" / "AppLayout.tsx",
@@ -36,6 +38,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             PUBLIC_WEB / "src" / "pages" / "StockDetailPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "PricingPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "InsightsPage.tsx",
+            PUBLIC_WEB / "src" / "pages" / "InsightPostPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "MethodologyPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "AboutPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "ContactPage.tsx",
@@ -59,6 +62,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             '"/stocks/:code"',
             '"/pricing"',
             '"/insights"',
+            '"/insights/:slug"',
             '"/methodology"',
             '"/about"',
             '"/contact"',
@@ -76,6 +80,19 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
 
         redirects = (PUBLIC_WEB / "public" / "_redirects").read_text(encoding="utf-8")
         self.assertIn("/* /index.html 200", redirects)
+
+        robots = (PUBLIC_WEB / "public" / "robots.txt").read_text(encoding="utf-8")
+        self.assertIn("User-agent: *", robots)
+        self.assertIn("Sitemap:", robots)
+
+        sitemap = (PUBLIC_WEB / "public" / "sitemap.xml").read_text(encoding="utf-8")
+        for token in (
+            "<urlset",
+            "https://web-service.kiwom-public-web.pages.dev/scanner",
+            "https://web-service.kiwom-public-web.pages.dev/insights/scanner-score-quality",
+            "https://web-service.kiwom-public-web.pages.dev/privacy",
+        ):
+            self.assertIn(token, sitemap)
 
         headers = (PUBLIC_WEB / "public" / "_headers").read_text(encoding="utf-8")
         self.assertIn("/assets/*", headers)
@@ -105,6 +122,25 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
 
         wrangler = (PUBLIC_WEB / "wrangler.toml").read_text(encoding="utf-8")
         self.assertIn('pages_build_output_dir = "./dist"', wrangler)
+
+    def test_public_insights_have_deep_content_without_user_generated_posting(self) -> None:
+        posts_content = (PUBLIC_WEB / "src" / "content" / "researchPosts.ts").read_text(encoding="utf-8")
+        post_page = (PUBLIC_WEB / "src" / "pages" / "InsightPostPage.tsx").read_text(encoding="utf-8")
+        insights_page = (PUBLIC_WEB / "src" / "pages" / "InsightsPage.tsx").read_text(encoding="utf-8")
+        sitemap = (PUBLIC_WEB / "public" / "sitemap.xml").read_text(encoding="utf-8")
+
+        for token in ("body", "reviewChecklist", "relatedRoutes"):
+            self.assertIn(token, posts_content)
+        for slug in ("scanner-score-quality", "longterm-theme-review", "public-readonly-boundary"):
+            self.assertIn(slug, posts_content)
+            self.assertIn(f"/insights/{slug}", sitemap)
+
+        self.assertIn("/insights/${post.slug}", insights_page)
+        for token in ("useParams", "RESEARCH_POSTS", "Related public routes", "Research only"):
+            self.assertIn(token, post_page)
+        for forbidden_token in ("textarea", "comment form", "user post", "submit post"):
+            self.assertNotIn(forbidden_token, insights_page.lower())
+            self.assertNotIn(forbidden_token, post_page.lower())
 
     def test_public_web_api_layer_does_not_depend_on_internal_control_clients(self) -> None:
         expected_files = [

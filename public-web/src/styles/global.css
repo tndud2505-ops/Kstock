@@ -616,7 +616,10 @@ input:disabled {
 
 .article-list,
 .process-strip,
-.policy-page {
+.policy-page,
+.article-detail,
+.article-body,
+.related-link-stack {
   display: grid;
   gap: 1rem;
 }
@@ -637,6 +640,7 @@ input:disabled {
 .policy-hero h2,
 .policy-section h3,
 .process-step h3,
+.article-detail-header h2,
 .trust-note strong {
   margin: 0;
 }
@@ -653,6 +657,47 @@ input:disabled {
 .inline-action {
   width: fit-content;
   margin-top: 0.9rem;
+}
+
+.breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.7rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.breadcrumb span::before {
+  content: "/";
+  margin-right: 0.7rem;
+  color: var(--line-strong);
+}
+
+.article-detail {
+  max-width: 980px;
+}
+
+.article-detail-header {
+  display: grid;
+  gap: 0.6rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.article-detail-header p,
+.article-body p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.75;
+}
+
+.article-body {
+  max-width: 76ch;
+  padding: 0.5rem 0;
+}
+
+.related-link-stack {
+  align-items: start;
 }
 
 .process-strip {

@@ -15,7 +15,7 @@ const METHOD_STEPS = [
   },
   {
     title: "Separate",
-    copy: "The public product stays disconnected from account, order, gateway, and autotrade functions.",
+    copy: "The public product stays disconnected from account, order, broker-session, and private automation functions.",
   },
 ];
 
@@ -25,7 +25,7 @@ export function MethodologyPage() {
       <section className="page-intro">
         <div>
           <p className="eyebrow">Methodology</p>
-          <h2>How KIWOM Signals presents scores without turning them into orders</h2>
+          <h2>How KIWOM Signals presents scores without turning them into execution instructions</h2>
           <p className="page-copy">
             The public methodology is intentionally conservative: rank the research queue, expose enough context to challenge the score, and keep execution outside the public service.
           </p>
@@ -50,7 +50,7 @@ export function MethodologyPage() {
         <section className="info-band">
           <p className="eyebrow">Scanner</p>
           <h3>Recommendation search is a ranking tool</h3>
-          <p>The scanner makes many symbols easier to review by showing score, state, trend, and reason fields in one place. It does not place trades or promise outcomes.</p>
+          <p>The scanner makes many symbols easier to review by showing score, state, trend, and reason fields in one place. It does not submit brokerage instructions or promise outcomes.</p>
         </section>
         <section className="info-band">
           <p className="eyebrow">Long-term</p>

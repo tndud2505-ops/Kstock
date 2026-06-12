@@ -19,12 +19,12 @@ export function PrivacyPage() {
 
       <section className="policy-section">
         <h3>How information is used</h3>
-        <p>Contact information is used to respond to product questions, access requests, correction requests, and site feedback. It is not used to place trades or connect to brokerage accounts.</p>
+        <p>Contact information is used to respond to product questions, access requests, correction requests, and site feedback. It is not used to submit brokerage instructions or connect to brokerage accounts.</p>
       </section>
 
       <section className="policy-section">
         <h3>Public data boundary</h3>
-        <p>The public website serves scanner, chart, and long-term research snapshots. It does not expose private account balances, positions, orders, gateway sessions, or autotrade controls.</p>
+        <p>The public website serves scanner, chart, and long-term research snapshots. It does not expose private account balances, positions, orders, broker sessions, or automation controls.</p>
       </section>
 
       <section className="policy-section">

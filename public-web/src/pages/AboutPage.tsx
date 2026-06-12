@@ -40,7 +40,7 @@ export function AboutPage() {
         <section className="info-band">
           <p className="eyebrow">What it avoids</p>
           <h3>No operator controls</h3>
-          <p>Private account, order, gateway, and autotrade functions remain outside the public website and are not linked from this product.</p>
+          <p>Private account, order, broker-session, and automation functions remain outside the public website and are not linked from this product.</p>
         </section>
       </section>
 

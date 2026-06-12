@@ -73,7 +73,9 @@ type, read the listed docs, then inspect only the relevant code paths.
   Monetization-review support pages now live under `public-web/src/pages/` for
   insights, methodology, about, contact, privacy, terms, and disclaimer. Treat
   those as public trust/editorial pages only; do not add account, order,
-  gateway, or autotrade controls.
+  gateway, or autotrade controls. Individual insight articles are routed under
+  `/insights/:slug`, and static crawl assets live at
+  `public-web/public/robots.txt` and `public-web/public/sitemap.xml`.
 - `ui-shared/`: shared read-only UI components, formatters, and public data
   contracts used by `public-web` and future public-safe operator views.
 - `tests/`: unit and strategy regression tests.

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://web-service.kiwom-public-web.pages.dev/sitemap.xml

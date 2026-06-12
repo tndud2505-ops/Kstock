@@ -187,6 +187,10 @@ The public web runtime now also has a clearer delivery path:
   `/insights`, `/methodology`, `/about`, `/contact`, `/privacy`, `/terms`, and
   `/disclaimer`. These routes are static/read-only public trust and editorial
   surfaces and must not grow account, order, gateway, or autotrade controls.
+- the insights board now has individual read-only article routes under
+  `/insights/:slug`, plus static `robots.txt` and `sitemap.xml` for public
+  review/crawling. Do not add placeholder `ads.txt`; only add it when a real
+  publisher account provides an authorized seller line.
 
 Use critical review and explicit verification before editing these areas.
 

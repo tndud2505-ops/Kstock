@@ -59,7 +59,7 @@ export function PricingPage() {
         <section className="info-band">
           <p className="eyebrow">What never appears here</p>
           <h3>No trading controls</h3>
-          <p>This site does not expose account data, broker controls, order buttons, or autotrade actions. It stays on the research side of the boundary.</p>
+          <p>This site does not expose account data, broker controls, order buttons, or private automation actions. It stays on the research side of the boundary.</p>
         </section>
       </section>
     </div>

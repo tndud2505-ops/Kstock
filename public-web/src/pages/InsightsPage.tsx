@@ -9,7 +9,7 @@ export function InsightsPage() {
           <p className="eyebrow">Insights board</p>
           <h2>Research notes for the scanner and long-term analyzer</h2>
           <p className="page-copy">
-            A public, read-only board for product notes, score interpretation, and research process updates. It is built as editorial content first, not a trading room or user posting board.
+            A public, read-only board for product notes, score interpretation, and research process updates. It is operator-published editorial content, not a trading room or visitor-submission forum.
           </p>
         </div>
         <div className="hero-stats" aria-label="Insights summary">
@@ -43,6 +43,9 @@ export function InsightsPage() {
                 <span>Updated {post.updatedAt}</span>
                 <span>{post.readTime}</span>
               </div>
+              <Link className="secondary-link-button inline-action" to={`/insights/${post.slug}`}>
+                Read research note
+              </Link>
             </div>
             <ul className="muted-list">
               {post.sections.map((section) => (
@@ -65,7 +68,7 @@ export function InsightsPage() {
         <section className="info-band">
           <p className="eyebrow">Boundary</p>
           <h3>Research only</h3>
-          <p>Public pages show scanner and research information only. They do not expose account data, orders, broker sessions, or autotrade controls.</p>
+          <p>Public pages show scanner and research information only. They do not expose account data, orders, broker sessions, or private automation controls.</p>
           <Link className="secondary-link-button inline-action" to="/disclaimer">
             View disclaimer
           </Link>

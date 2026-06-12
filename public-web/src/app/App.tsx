@@ -5,6 +5,7 @@ import { LongTermPage } from "../pages/LongTermPage";
 import { StockDetailPage } from "../pages/StockDetailPage";
 import { PricingPage } from "../pages/PricingPage";
 import { InsightsPage } from "../pages/InsightsPage";
+import { InsightPostPage } from "../pages/InsightPostPage";
 import { MethodologyPage } from "../pages/MethodologyPage";
 import { AboutPage } from "../pages/AboutPage";
 import { ContactPage } from "../pages/ContactPage";
@@ -23,6 +24,7 @@ export default function App() {
           <Route path="/stocks/:code" element={<StockDetailPage />} />
           <Route path="/pricing" element={<PricingPage />} />
           <Route path="/insights" element={<InsightsPage />} />
+          <Route path="/insights/:slug" element={<InsightPostPage />} />
           <Route path="/methodology" element={<MethodologyPage />} />
           <Route path="/about" element={<AboutPage />} />
           <Route path="/contact" element={<ContactPage />} />

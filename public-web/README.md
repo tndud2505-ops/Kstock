@@ -7,7 +7,7 @@ research surface.
 
 - frontend only
 - safe for public hosting
-- no account, order, gateway, or autotrade controls
+- no account, order, broker-session, or private automation controls
 - expects a separate hosted public API
 
 ## Monetization review readiness
@@ -19,13 +19,24 @@ reviewed as a real public research product instead of a thin app shell:
 - `/longterm`: long-term analyzer preview
 - `/stocks/:code`: stock detail and public chart surface
 - `/insights`: operator-published research board
+- `/insights/:slug`: individual research notes with checklist and related
+  public routes
 - `/methodology`: score and data-boundary explanation
 - `/pricing`: free preview and Pro access positioning
 - `/about`, `/contact`, `/privacy`, `/terms`, `/disclaimer`: public trust and
   policy pages
 
-Do not add account login, order buttons, gateway controls, or autotrade actions
-to these public routes.
+Do not add account login, order buttons, broker-session controls, or private
+automation actions to these public routes.
+
+The static bundle also ships:
+
+- `/robots.txt`
+- `/sitemap.xml`
+
+Do not add an `ads.txt` file until an actual publisher account/seller line is
+available from the monetization provider. A placeholder `ads.txt` can be worse
+than no file because it advertises invalid seller data.
 
 ## Local build
 
