@@ -69,11 +69,11 @@ const ALL_TOOLS: ToolItem[] = [
     status: "preview",
   },
   {
-    title: "Account workspace",
-    subtitle: "Saved public views and login-based preferences are planned later.",
+    title: "Saved views",
+    subtitle: "Public watch views and preference presets are planned later.",
     route: "/pricing",
     tag: "Planned",
-    icon: "AC",
+    icon: "SV",
     status: "soon",
   },
   {

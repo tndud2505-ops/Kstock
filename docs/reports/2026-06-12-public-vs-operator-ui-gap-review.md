@@ -253,6 +253,10 @@ Branch: `web-service`
     `Most used tools`, moves the notes top from about `1123px` to `848px` on
     desktop and from about `2123px` to `1447px` on mobile, and keeps
     body-level horizontal overflow false
+  - `/` launcher-status pass: local Playwright verified the right tool
+    launcher now uses `Saved views` instead of account-like wording, shows one
+    `Coming soon` flag and three `Preview` flags, and keeps body-level
+    horizontal overflow false
   - `/scanner`: review queue and quick score filters visible, score-filter
     interaction creates active chips, group pulse click creates a group chip,
     setup pulse click creates a pattern chip and narrows the result set,

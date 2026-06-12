@@ -485,6 +485,13 @@ select {
 }
 
 .tool-launcher-item small {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 1rem;
+  padding: 0.1rem 0.32rem;
+  border-radius: 999px;
+  background: var(--surface-soft);
   color: var(--muted);
   font-size: 0.68rem;
   font-weight: 800;
@@ -515,11 +522,22 @@ select {
   transform: translateY(-1px);
 }
 
+.tool-launcher-item.is-preview small {
+  background: rgba(164, 111, 21, 0.1);
+  color: var(--warning);
+}
+
 .tool-launcher-item.is-soon {
   color: var(--muted);
 }
 
 .tool-launcher-item.is-soon .tool-launcher-icon {
+  background: #f1f3f6;
+  color: var(--muted);
+}
+
+.tool-launcher-item.is-soon small {
+  background: #edf0f4;
   color: var(--muted);
 }
 
