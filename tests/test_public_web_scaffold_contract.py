@@ -257,6 +257,21 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, scanner_page)
         for token in ("signalTabs", "activeFilterChips", "검색 결과", "모두 지우기", "setGroupKey", "setPatternName"):
             self.assertIn(token, scanner_page)
+        for token in (
+            "scanner-command",
+            "scanner-search-field",
+            "scanner-suggestion-list",
+            "scanner-quick-searches",
+            "SEARCH_SUGGESTION_LIMIT",
+            "normalizeSearchToken",
+            "rowMatchesSearch",
+            "rankSearchMatch",
+            "정확 일치",
+            "상세 열기",
+            "빠른 검색",
+            "검색 결과 없음",
+        ):
+            self.assertIn(token, scanner_page + global_css)
         for token in ("QUICK_FILTERS", "quickFilterTabs", "Quick score filters", "점수 기준", "상대강도", "20일선 근처", "setQuickFilter"):
             self.assertIn(token, scanner_page)
         for token in ("REVIEW_LENSES", "reviewLensTabs", "Review lens", "흐름", "패턴 품질", "약세 신호", "setReviewLens"):
@@ -298,6 +313,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
 
         stock_detail_page = (PUBLIC_WEB / "src" / "pages" / "StockDetailPage.tsx").read_text(encoding="utf-8")
         for token in ("FREE_PREVIEW_LIMITS", "UpgradePrompt"):
+            self.assertIn(token, stock_detail_page)
+        for token in ("normalizePublicSignalRows", "stockDetailFromScannerRow", "scannerFallbackRow", "detailUnavailable", "종목 정보를 찾을 수 없습니다"):
             self.assertIn(token, stock_detail_page)
         for token in ("종목 요약", "요약 근거", "같은 분류 데이터를 확인 중", "operator-compare-strip"):
             self.assertIn(token, stock_detail_page)

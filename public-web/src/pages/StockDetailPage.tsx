@@ -13,9 +13,15 @@ import { Panel } from "@shared/components/Panel";
 import { StockDetailMetricsGrid } from "@shared/components/StockDetailMetricsGrid";
 import { StockDetailReasonList } from "@shared/components/StockDetailReasonList";
 import { StatusBadge } from "@shared/components/StatusBadge";
-import { formatPublicCategoryLabel, normalizePublicLongTermBoard, normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
+import {
+  formatPublicCategoryLabel,
+  normalizePublicLongTermBoard,
+  normalizePublicSignalRows,
+  normalizePublicStockDetail,
+} from "@shared/adapters/publicReadModels";
 import type { PublicLongTermCandidate } from "@shared/types/publicLongterm";
 import type { PublicSignalRow } from "@shared/types/publicSignals";
+import type { PublicStockDetail } from "@shared/types/publicStocks";
 import { formatInteger, formatNumber } from "@shared/utils/formatters";
 
 const SIGNAL_LABELS: Record<string, string> = {
@@ -105,6 +111,35 @@ function scannerSetupHref(row: PublicSignalRow) {
   return query ? `/scanner?${query}` : "/scanner";
 }
 
+function stockDetailFromScannerRow(row: PublicSignalRow | null): PublicStockDetail | null {
+  if (!row) return null;
+  const extendedRow = row as PublicSignalRow & {
+    atr?: number | null;
+    box_width_pct?: number | null;
+    gap60?: number | null;
+    ma_status?: string | null;
+    vol_ratio?: number | null;
+  };
+  return {
+    code: row.code,
+    name: row.name || row.code,
+    signal_state: row.signal_state,
+    ma_status: extendedRow.ma_status ?? null,
+    pattern_name: row.pattern_name,
+    total_score: row.total_score,
+    rs_score: row.rs_score,
+    quality_score: row.quality_score,
+    gap20: row.gap20 ?? null,
+    gap60: extendedRow.gap60 ?? null,
+    atr: extendedRow.atr ?? null,
+    box_width_pct: extendedRow.box_width_pct ?? null,
+    vol_ratio: extendedRow.vol_ratio ?? null,
+    action_hint: row.action_hint ?? null,
+    reason: row.reason ?? null,
+    signal_reasons: row.signal_reasons || [],
+  };
+}
+
 export function StockDetailPage() {
   const { code = "" } = useParams();
   const [period, setPeriod] = useState(120);
@@ -127,9 +162,11 @@ export function StockDetailPage() {
     queryFn: fetchLongTermBoard,
     enabled: Boolean(code),
   });
-  const detail = normalizePublicStockDetail(detailQuery.data);
   const longTermBoard = normalizePublicLongTermBoard(longTermQuery.data);
-  const scannerRows = scannerQuery.data?.rows ?? [];
+  const scannerRows = useMemo(() => normalizePublicSignalRows(scannerQuery.data?.rows ?? []), [scannerQuery.data?.rows]);
+  const scannerFallbackRow = useMemo(() => scannerRows.find((row) => row.code === code) ?? null, [code, scannerRows]);
+  const detail = normalizePublicStockDetail(detailQuery.data) ?? stockDetailFromScannerRow(scannerFallbackRow);
+  const detailUnavailable = !detailQuery.isLoading && !scannerQuery.isLoading && !detail;
   const latestClose = chartQuery.data?.candles?.length ? chartQuery.data.candles[chartQuery.data.candles.length - 1]?.close ?? null : null;
   const reasonCount = detail?.signal_reasons?.filter(Boolean).length ?? 0;
   const candles = chartQuery.data?.candles ?? [];
@@ -180,7 +217,10 @@ export function StockDetailPage() {
           <StatusBadge tone="info">{SIGNAL_LABELS[detail?.signal_state || ""] || detail?.signal_state || "상태 없음"}</StatusBadge>
         </div>
         {!detail ? (
-          <EmptyState title="종목 정보를 불러오는 중" description="잠시 후 다시 확인해보세요." />
+          <EmptyState
+            title={detailUnavailable ? "종목 정보를 찾을 수 없습니다" : "종목 정보를 불러오는 중"}
+            description={detailUnavailable ? "종목검색에서 다른 종목을 선택해보세요." : "잠시 후 다시 확인해보세요."}
+          />
         ) : (
           <>
             <section className="operator-compare-strip" aria-label="종목 요약">

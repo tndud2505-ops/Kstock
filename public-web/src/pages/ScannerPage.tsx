@@ -69,6 +69,8 @@ const REVIEW_LENSES: Array<{ value: ReviewLensKey; label: string; hint: string; 
   },
 ];
 
+const SEARCH_SUGGESTION_LIMIT = 6;
+
 function readQuickFilter(value: string | null): QuickFilterKey {
   return QUICK_FILTERS.some((item) => item.value === value) ? (value as QuickFilterKey) : "all";
 }
@@ -134,6 +136,45 @@ function average(values: Array<number | null | undefined>) {
   return numbers.reduce((sum, value) => sum + value, 0) / numbers.length;
 }
 
+function normalizeSearchToken(value: string | null | undefined) {
+  return String(value || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s._-]+/g, "");
+}
+
+function buildRowSearchText(row: PublicSignalRow) {
+  return [
+    row.code,
+    row.name,
+    row.group_key,
+    formatPublicCategoryLabel(row.group_key),
+    row.pattern_name,
+    SIGNAL_LABELS[row.signal_state] || row.signal_state,
+    ...(row.signal_reasons || []),
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+function rowMatchesSearch(row: PublicSignalRow, queryText: string, compactQuery: string) {
+  if (!queryText) return true;
+  const searchText = buildRowSearchText(row).toLowerCase();
+  return searchText.includes(queryText) || normalizeSearchToken(searchText).includes(compactQuery);
+}
+
+function rankSearchMatch(row: PublicSignalRow, queryText: string, compactQuery: string) {
+  const code = normalizeSearchToken(row.code);
+  const name = normalizeSearchToken(row.name);
+  const group = normalizeSearchToken(formatPublicCategoryLabel(row.group_key));
+  const pattern = normalizeSearchToken(row.pattern_name);
+  if (code === compactQuery || name === compactQuery) return 0;
+  if (code.startsWith(compactQuery) || name.startsWith(compactQuery)) return 1;
+  if (group.startsWith(compactQuery) || pattern.startsWith(compactQuery)) return 2;
+  if (buildRowSearchText(row).toLowerCase().includes(queryText)) return 3;
+  return 4;
+}
+
 export function ScannerPage() {
   const [searchParams] = useSearchParams();
   const [query, setQuery] = useState(() => searchParams.get("q") || "");
@@ -144,6 +185,7 @@ export function ScannerPage() {
   const [patternName, setPatternName] = useState(() => searchParams.get("pattern") || "");
   const [sortBy, setSortBy] = useState(() => readSortBy(searchParams.get("sort")));
   const deferredQuery = useDeferredValue(query.trim().toLowerCase());
+  const compactQuery = useMemo(() => normalizeSearchToken(deferredQuery), [deferredQuery]);
 
   const snapshotQuery = useQuery({
     queryKey: ["public", "scanner", "snapshot"],
@@ -167,16 +209,14 @@ export function ScannerPage() {
         if (!reviewLensConfig.matches(row)) return false;
         if (groupKey && (row.group_key || "") !== groupKey) return false;
         if (patternName && (row.pattern_name || "") !== patternName) return false;
-        if (!deferredQuery) return true;
-        const haystack = `${row.code} ${row.name} ${row.group_key || ""} ${row.pattern_name || ""}`.toLowerCase();
-        return haystack.includes(deferredQuery);
+        return rowMatchesSearch(row, deferredQuery, compactQuery);
       })
       .sort((left, right) => {
         const delta = sortAccessor(right) - sortAccessor(left);
         if (Number.isFinite(delta) && delta !== 0) return delta;
         return left.code.localeCompare(right.code);
       });
-  }, [deferredQuery, groupKey, patternName, quickFilterMatcher, reviewLensConfig, rows, signalState, sortBy]);
+  }, [compactQuery, deferredQuery, groupKey, patternName, quickFilterMatcher, reviewLensConfig, rows, signalState, sortBy]);
 
   const groupPulseRows = useMemo(
     () =>
@@ -185,11 +225,9 @@ export function ScannerPage() {
         if (!quickFilterMatcher(row)) return false;
         if (!reviewLensConfig.matches(row)) return false;
         if (patternName && (row.pattern_name || "") !== patternName) return false;
-        if (!deferredQuery) return true;
-        const haystack = `${row.code} ${row.name} ${row.group_key || ""} ${row.pattern_name || ""}`.toLowerCase();
-        return haystack.includes(deferredQuery);
+        return rowMatchesSearch(row, deferredQuery, compactQuery);
       }),
-    [deferredQuery, patternName, quickFilterMatcher, reviewLensConfig, rows, signalState],
+    [compactQuery, deferredQuery, patternName, quickFilterMatcher, reviewLensConfig, rows, signalState],
   );
 
   const groupPulses = useMemo(() => {
@@ -227,11 +265,9 @@ export function ScannerPage() {
         if (!quickFilterMatcher(row)) return false;
         if (!reviewLensConfig.matches(row)) return false;
         if (groupKey && (row.group_key || "") !== groupKey) return false;
-        if (!deferredQuery) return true;
-        const haystack = `${row.code} ${row.name} ${row.group_key || ""} ${row.pattern_name || ""}`.toLowerCase();
-        return haystack.includes(deferredQuery);
+        return rowMatchesSearch(row, deferredQuery, compactQuery);
       }),
-    [deferredQuery, groupKey, quickFilterMatcher, reviewLensConfig, rows, signalState],
+    [compactQuery, deferredQuery, groupKey, quickFilterMatcher, reviewLensConfig, rows, signalState],
   );
 
   const setupPulses = useMemo(() => {
@@ -271,6 +307,27 @@ export function ScannerPage() {
   const visibleRows = filteredRows.slice(0, FREE_PREVIEW_LIMITS.scannerRows);
   const hiddenRowCount = Math.max(filteredRows.length - visibleRows.length, 0);
   const strongestRow = filteredRows[0] ?? rows[0] ?? null;
+  const exactSearchRow = useMemo(() => {
+    if (!compactQuery) return null;
+    return rows.find((row) => normalizeSearchToken(row.code) === compactQuery || normalizeSearchToken(row.name) === compactQuery) ?? null;
+  }, [compactQuery, rows]);
+  const searchSuggestions = useMemo(() => {
+    if (!deferredQuery) return [];
+    return [...filteredRows]
+      .sort((left, right) => {
+        const rankDelta = rankSearchMatch(left, deferredQuery, compactQuery) - rankSearchMatch(right, deferredQuery, compactQuery);
+        if (rankDelta !== 0) return rankDelta;
+        return (right.total_score ?? -Infinity) - (left.total_score ?? -Infinity);
+      })
+      .slice(0, SEARCH_SUGGESTION_LIMIT);
+  }, [compactQuery, deferredQuery, filteredRows]);
+  const quickSearchRows = useMemo(
+    () =>
+      rows
+        .filter((row) => (row.total_score ?? Number.NEGATIVE_INFINITY) >= 55 || (row.rs_score ?? Number.NEGATIVE_INFINITY) >= 60)
+        .slice(0, 4),
+    [rows],
+  );
   const signalTabs = [
     { value: "all", label: "전체", count: rows.length },
     ...signalStates.map((state) => ({ value: state, label: SIGNAL_LABELS[state] || state, count: countByState(rows, state) })),
@@ -352,6 +409,75 @@ export function ScannerPage() {
             <strong>{groupPulses[0] ? formatPublicCategoryLabel(groupPulses[0].groupKey) : "전체 분류"}</strong>
             <span>{groupPulses[0] ? `${formatInteger(groupPulses[0].count)}개 종목` : "분류별 흐름을 함께 봅니다."}</span>
           </div>
+        </section>
+
+        <section className="scanner-command" aria-label="종목 빠른 검색">
+          <div className="scanner-command-main">
+            <label className="field-block scanner-search-field">
+              <span>종목명 또는 코드</span>
+              <div className="scanner-search-input-row">
+                <input
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="예: 073110, 엘엠에스, 반도체 장비"
+                  aria-label="종목명 또는 코드 검색"
+                  autoComplete="off"
+                />
+                {searchSuggestions[0] ? (
+                  <Link to={`/stocks/${(exactSearchRow ?? searchSuggestions[0]).code}`}>상세 열기</Link>
+                ) : (
+                  <button type="button" onClick={clearAllFilters}>
+                    초기화
+                  </button>
+                )}
+              </div>
+            </label>
+            <div className="scanner-command-meta">
+              <span>{deferredQuery ? `${formatInteger(filteredRows.length)}개 결과` : "종목명, 코드, 분류, 패턴을 함께 찾습니다."}</span>
+              <span>{exactSearchRow ? `${exactSearchRow.name || exactSearchRow.code} 정확 일치` : "공백 없이 입력해도 검색됩니다."}</span>
+            </div>
+          </div>
+
+          {deferredQuery ? (
+            <div className="scanner-suggestion-list" aria-label="검색 제안">
+              {searchSuggestions.length ? (
+                searchSuggestions.map((row) => (
+                  <Link key={row.code} to={`/stocks/${row.code}`}>
+                    <strong>{row.name || row.code}</strong>
+                    <span>{row.code}</span>
+                    <span>{formatPublicCategoryLabel(row.group_key)}</span>
+                    <span>{formatNumber(row.total_score, 1)}</span>
+                  </Link>
+                ))
+              ) : (
+                <div className="scanner-search-empty">
+                  <strong>검색 결과 없음</strong>
+                  <span>종목명 일부, 코드, 분류명으로 다시 입력해보세요.</span>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="scanner-quick-searches" aria-label="빠른 검색">
+              <span>빠른 검색</span>
+              {quickSearchRows.map((row) => (
+                <button key={row.code} type="button" onClick={() => setQuery(row.name || row.code)}>
+                  {row.name || row.code}
+                </button>
+              ))}
+              {groupPulses.slice(0, 3).map((pulse) => (
+                <button
+                  key={pulse.groupKey}
+                  type="button"
+                  onClick={() => {
+                    setQuery("");
+                    setGroupKey(pulse.groupKey === "Ungrouped" ? "" : pulse.groupKey);
+                  }}
+                >
+                  {formatPublicCategoryLabel(pulse.groupKey)}
+                </button>
+              ))}
+            </div>
+          )}
         </section>
 
         <div className="segmented-row" aria-label="Signal state tabs">
@@ -455,16 +581,7 @@ export function ScannerPage() {
           )}
         </section>
 
-        <div className="toolbar-grid">
-          <label className="field-block">
-            <span>검색</span>
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="종목명, 코드, 분류, 패턴"
-              aria-label="종목 검색"
-            />
-          </label>
+        <div className="toolbar-grid scanner-filter-grid">
           <label className="field-block">
             <span>상태</span>
             <select value={signalState} onChange={(event) => setSignalState(event.target.value)}>
