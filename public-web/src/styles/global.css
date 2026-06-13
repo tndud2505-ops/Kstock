@@ -2653,6 +2653,52 @@ input:disabled {
   padding: 1rem;
 }
 
+.guide-field-section {
+  display: grid;
+  gap: 1rem;
+}
+
+.guide-field-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+}
+
+.guide-field-item {
+  display: grid;
+  align-content: start;
+  gap: 0.35rem;
+  min-height: 8rem;
+  padding: 0.9rem;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.guide-field-item strong {
+  font-size: 1rem;
+}
+
+.guide-field-item p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.guide-flow-end {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 1rem;
+  align-items: center;
+}
+
+.guide-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  justify-content: flex-end;
+}
+
 .article-list,
 .process-strip,
 .policy-page,
@@ -2870,6 +2916,7 @@ input:disabled {
   .pricing-grid,
   .upgrade-prompt,
   .article-row,
+  .guide-flow-end,
   .public-footer {
     grid-template-columns: 1fr;
   }
@@ -2891,8 +2938,13 @@ input:disabled {
   .detail-longterm-summary,
   .longterm-candidate-summary,
   .group-pulse-list,
+  .guide-field-grid,
   .chart-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .guide-action-row {
+    justify-content: flex-start;
   }
 
   .detail-peer-list {
@@ -3012,6 +3064,7 @@ input:disabled {
   .longterm-candidate-summary,
   .detail-peer-list,
   .group-pulse-list,
+  .guide-field-grid,
   .chart-stats,
   .process-strip {
     grid-template-columns: 1fr;

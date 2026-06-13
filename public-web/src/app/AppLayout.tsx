@@ -33,8 +33,8 @@ export function AppLayout() {
             <NavLink to="/scanner">종목검색</NavLink>
             <NavLink to="/longterm">산업군</NavLink>
           </nav>
-          <NavLink className="nav-cta" to="/disclaimer">
-            안내
+          <NavLink className="nav-cta" to="/methodology">
+            사용법
           </NavLink>
         </div>
       </header>
@@ -48,10 +48,11 @@ export function AppLayout() {
         </div>
         <nav className="footer-links" aria-label="Footer">
           <NavLink to="/about">About</NavLink>
+          <NavLink to="/methodology">사용법</NavLink>
           <NavLink to="/contact">Contact</NavLink>
           <NavLink to="/privacy">Privacy</NavLink>
           <NavLink to="/terms">Terms</NavLink>
-          <NavLink to="/disclaimer">Disclaimer</NavLink>
+          <NavLink to="/disclaimer">유의사항</NavLink>
         </nav>
       </footer>
     </div>

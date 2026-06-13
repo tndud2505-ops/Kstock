@@ -266,7 +266,7 @@ export function HomePage() {
           <strong>뉴스에서 검색으로 이어지는 흐름</strong>
         </div>
         <p>뉴스 피드에서 관심 테마를 확인하고, 종목 검색과 산업군 흐름으로 바로 이어서 살펴보세요.</p>
-        <Link to="/disclaimer">유의사항</Link>
+        <Link to="/methodology">사용법</Link>
       </section>
     </div>
   );

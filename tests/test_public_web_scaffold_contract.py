@@ -79,7 +79,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertNotIn(forbidden_route, app_content)
 
         layout_content = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
-        for token in ("뉴스", "종목검색", "산업군", "안내", "Privacy", "Terms", "Disclaimer", "Contact"):
+        for token in ("뉴스", "종목검색", "산업군", "사용법", "Privacy", "Terms", "유의사항", "Contact"):
             self.assertIn(token, layout_content)
         for token in ("QUICK_RAIL_LINKS", "Public quick navigation", "뉴스피드", "종목검색", "산업군", "N", "S", "I"):
             self.assertIn(token, layout_content)
@@ -214,6 +214,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             "1년 산업군 흐름",
             "탐색 시작",
             "뉴스에서 검색으로 이어지는 흐름",
+            'to="/methodology"',
             "fetchScannerSnapshot",
             "fetchLongTermBoard",
             "buildIndustryPulse",
@@ -249,6 +250,26 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, global_css)
         for forbidden_token in ("order button", "autotrade/start", "accountApi", "Stock discovery tools", "Most used Top3", "TOP_TOOLS"):
             self.assertNotIn(forbidden_token, home_page)
+
+        methodology_page = (PUBLIC_WEB / "src" / "pages" / "MethodologyPage.tsx").read_text(encoding="utf-8")
+        for token in (
+            "사용법",
+            "뉴스에서 종목, 종목에서 산업군",
+            "METHOD_STEPS",
+            "FIELD_GUIDE",
+            "뉴스에서 시작",
+            "종목을 찾기",
+            "상세에서 비교",
+            "산업군으로 확장",
+            "점수",
+            "상대강도",
+            "패턴",
+            "20일선",
+            "검색 시작",
+            "guide-field-grid",
+            "guide-flow-end",
+        ):
+            self.assertIn(token, methodology_page + global_css)
 
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "ScannerPage.tsx").read_text(encoding="utf-8")
         self.assertIn("fetchScannerSnapshot", scanner_page)
