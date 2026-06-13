@@ -24,11 +24,11 @@ type TrailingColumn<T extends SignalRowLike> = {
 };
 
 const DEFAULT_LABELS: ScannerTableLabels = {
-  code: "Code",
-  name: "Name",
-  state: "State",
-  total: "Total",
-  pattern: "Pattern",
+  code: "코드",
+  name: "종목",
+  state: "상태",
+  total: "점수",
+  pattern: "패턴",
 };
 
 function toneForSignalState(state: string): "positive" | "warning" | "danger" | "muted" | "info" {
@@ -36,6 +36,16 @@ function toneForSignalState(state: string): "positive" | "warning" | "danger" | 
   if (state === "BREAKDOWN") return "danger";
   if (state === "BEARISH_WATCH") return "warning";
   return "muted";
+}
+
+function labelForSignalState(state: string) {
+  const labels: Record<string, string> = {
+    BULLISH_CANDIDATE: "상승 흐름",
+    BEARISH_WATCH: "약세 주의",
+    BREAKDOWN: "이탈",
+    NEUTRAL: "중립",
+  };
+  return labels[state] || state;
 }
 
 export function ScannerResultsTable<T extends SignalRowLike>({
@@ -89,7 +99,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
                   {renderStateCell ? (
                     renderStateCell(row, normalized)
                   ) : (
-                    <StatusBadge tone={toneForSignalState(normalized.signal_state)}>{normalized.signal_state}</StatusBadge>
+                    <StatusBadge tone={toneForSignalState(normalized.signal_state)}>{labelForSignalState(normalized.signal_state)}</StatusBadge>
                   )}
                 </td>
                 <td data-label={labels.total}>

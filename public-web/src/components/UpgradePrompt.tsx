@@ -14,7 +14,7 @@ export function UpgradePrompt({
   return (
     <section className={`upgrade-prompt${compact ? " is-compact" : ""}`}>
       <div className="upgrade-copy">
-        <p className="eyebrow">Pro access</p>
+        <p className="eyebrow">Pro</p>
         <h3>{title}</h3>
         <p>{description}</p>
       </div>
@@ -26,10 +26,10 @@ export function UpgradePrompt({
         </ul>
         <div className="upgrade-links">
           <Link className="primary-link-button" to="/pricing">
-            Upgrade
+            Pro 보기
           </Link>
           <Link className="secondary-link-button" to="/pricing">
-            Compare plans
+            요금 비교
           </Link>
         </div>
       </div>

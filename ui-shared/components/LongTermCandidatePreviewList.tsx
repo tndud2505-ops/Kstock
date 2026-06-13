@@ -12,6 +12,25 @@ function toneForBucket(bucket: string | null | undefined): "positive" | "warning
   return "muted";
 }
 
+function labelForBucket(bucket: string | null | undefined) {
+  const labels: Record<string, string> = {
+    core_review: "주요 흐름",
+    watch_review: "관찰",
+    risk_review: "주의",
+    data_check: "데이터 확인",
+  };
+  return labels[bucket || ""] || bucket;
+}
+
+function labelForScoreState(state: string | null | undefined) {
+  const labels: Record<string, string> = {
+    score_input_ready: "점수 반영",
+    official_but_not_ready: "확인 중",
+    watch_only: "관찰",
+  };
+  return labels[state || ""] || state;
+}
+
 export function LongTermCandidatePreviewList({
   board,
   contextLabel,
@@ -36,8 +55,8 @@ export function LongTermCandidatePreviewList({
     <section className="shared-preview-block">
       <div className="shared-preview-header">
         <StatusBadge tone={normalizedBoard.research_only ? "info" : "muted"}>{contextLabel}</StatusBadge>
-        <span>{`Preview ${formatInteger(visibleCandidates.length)}`}</span>
-        <span>{`Total ${formatInteger(normalizedBoard.candidates?.length ?? 0)}`}</span>
+        <span>{`표시 ${formatInteger(visibleCandidates.length)}`}</span>
+        <span>{`전체 ${formatInteger(normalizedBoard.candidates?.length ?? 0)}`}</span>
       </div>
       <div className="stack-list">
         {visibleCandidates.map((candidate) => (
@@ -52,8 +71,8 @@ export function LongTermCandidatePreviewList({
               )}
               <p>{`${candidate.code}${candidate.rank ? ` - #${candidate.rank}` : ""}${candidate.industry ? ` - ${candidate.industry}` : ""}`}</p>
               <div className="shared-inline-meta">
-                {candidate.review_bucket ? <StatusBadge tone={toneForBucket(candidate.review_bucket)}>{candidate.review_bucket}</StatusBadge> : null}
-                {candidate.score_state ? <span>{candidate.score_state}</span> : null}
+                {candidate.review_bucket ? <StatusBadge tone={toneForBucket(candidate.review_bucket)}>{labelForBucket(candidate.review_bucket)}</StatusBadge> : null}
+                {candidate.score_state ? <span>{labelForScoreState(candidate.score_state)}</span> : null}
                 {candidate.linked_themes?.length ? <span>{candidate.linked_themes.slice(0, 2).join(", ")}</span> : null}
               </div>
               {candidate.research_note || candidate.watch_reason ? (

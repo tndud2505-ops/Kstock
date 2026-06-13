@@ -255,43 +255,43 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertNotIn("searchSignals(", scanner_page)
         for token in ("FREE_PREVIEW_LIMITS", "UpgradePrompt", "PreviewLimitBanner"):
             self.assertIn(token, scanner_page)
-        for token in ("signalTabs", "activeFilterChips", "Review queue", "Clear all", "setGroupKey", "setPatternName"):
+        for token in ("signalTabs", "activeFilterChips", "검색 결과", "모두 지우기", "setGroupKey", "setPatternName"):
             self.assertIn(token, scanner_page)
-        for token in ("QUICK_FILTERS", "quickFilterTabs", "Quick score filters", "High score", "Strong RS", "Near 20D", "setQuickFilter"):
+        for token in ("QUICK_FILTERS", "quickFilterTabs", "Quick score filters", "점수 기준", "상대강도", "20일선 근처", "setQuickFilter"):
             self.assertIn(token, scanner_page)
-        for token in ("REVIEW_LENSES", "reviewLensTabs", "Review lens", "Momentum", "Quality setup", "Risk pressure", "setReviewLens"):
+        for token in ("REVIEW_LENSES", "reviewLensTabs", "Review lens", "흐름", "패턴 품질", "약세 신호", "setReviewLens"):
             self.assertIn(token, scanner_page)
         for token in ("renderNameCell", "renderTotalCell", "renderPatternCell", "cell-subtle", "table-emphasis"):
             self.assertIn(token, scanner_page)
-        for token in ("groupPulses", "Group pulse", "Current-view group leaders", "Leader", "avgScore", "avgRs"):
+        for token in ("groupPulses", "분류별 흐름", "현재 조건의 분류", "포함", "avgScore", "avgRs"):
             self.assertIn(token, scanner_page)
-        for token in ("setupPulseRows", "setupPulses", "Setup pulse", "Current-view setup leaders", "avgQuality", "setPatternName(patternName === pulse.patternName"):
+        for token in ("setupPulseRows", "setupPulses", "패턴별 흐름", "현재 조건의 패턴", "avgQuality", "setPatternName(patternName === pulse.patternName"):
             self.assertIn(token, scanner_page)
         for token in ("useSearchParams", 'searchParams.get("group")', "readGroupKey", "readSignalState", 'searchParams.get("lens")', 'searchParams.get("score")'):
             self.assertIn(token, scanner_page)
-        for token in ("buildScannerViewHref", "currentViewHref", "Share view", "Current scanner view link", "Open link", "share-view-strip"):
+        for token in ("buildScannerViewHref", "currentViewHref", "현재 조건", "현재 검색 조건 링크", "열기", "share-view-strip"):
             self.assertIn(token, scanner_page + global_css)
         self.assertNotIn("disabled>", scanner_page)
 
         longterm_page = (PUBLIC_WEB / "src" / "pages" / "LongTermPage.tsx").read_text(encoding="utf-8")
-        for token in ("Industry taxonomy", "Research evidence", "Theme map", "fetchLongTermTaxonomy", "fetchLongTermThemeMap", "fetchLongTermEvidence"):
+        for token in ("산업군 분류", "구간별 요약", "테마 지도", "fetchLongTermTaxonomy", "fetchLongTermThemeMap", "fetchLongTermEvidence"):
             self.assertIn(token, longterm_page)
         for token in ("FREE_PREVIEW_LIMITS", "UpgradePrompt", "LockedFeaturePanel"):
             self.assertIn(token, longterm_page)
-        for token in ("bucketTabs", "reviewBucket", "themeFocusTabs", "selectedTheme", "Theme focus", "Focus theme", "Research queue", "Active long-term filters", "Clear all"):
+        for token in ("bucketTabs", "reviewBucket", "themeFocusTabs", "selectedTheme", "테마 보기", "현재 종목", "Active long-term filters", "모두 지우기"):
             self.assertIn(token, longterm_page)
         for token in ("focusTheme", "focusTheme(theme.theme_id)", "focusTheme(theme)", 'setIndustryFocus("all")', 'setQuery("")'):
             self.assertIn(token, longterm_page)
         for token in ("useSearchParams", 'searchParams.get("symbol")', 'searchParams.get("q")', 'searchParams.get("bucket")', 'searchParams.get("theme")', 'searchParams.get("industry")'):
             self.assertIn(token, longterm_page)
-        for token in ("buildLongTermViewHref", "currentLongTermViewHref", "Share research view", "Current long-term view link", "Share long-term view", "share-view-strip"):
+        for token in ("buildLongTermViewHref", "currentLongTermViewHref", "현재 조건", "현재 산업군 조건 링크", "산업군 조건 링크", "share-view-strip"):
             self.assertIn(token, longterm_page + global_css)
-        for token in ("Candidate focus", "longterm-candidate-focus", "Open stock detail", "Open scanner match", "/scanner?q=", "encodeURIComponent(leadingCandidate.code)", "Explore related themes", "leadingCandidateThemes"):
+        for token in ("종목 요약", "longterm-candidate-focus", "종목 상세", "종목검색에서 보기", "/scanner?q=", "encodeURIComponent(leadingCandidate.code)", "연결된 테마", "leadingCandidateThemes"):
             self.assertIn(token, longterm_page)
         self.assertIn("longterm-candidate-actions", longterm_page + global_css)
-        for token in ("Industry pulse", "industryPulses", "industryFocus", "setIndustryFocus", "Current-view industry leaders"):
+        for token in ("산업군 흐름", "industryPulses", "industryFocus", "setIndustryFocus", "현재 조건의 산업군"):
             self.assertIn(token, longterm_page)
-        for token in ("Focus industry", "setIndustryFocus(industry.industry)", 'setSelectedTheme("all")', 'setQuery("")'):
+        for token in ("산업군 보기", "setIndustryFocus(industry.industry)", 'setSelectedTheme("all")', 'setQuery("")'):
             self.assertIn(token, longterm_page)
         for token in (".page-split-grid .metrics-grid", ".page-split-grid .shared-preview-score", ".page-split-grid .shared-preview-card strong"):
             self.assertIn(token, global_css)
@@ -299,22 +299,22 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         stock_detail_page = (PUBLIC_WEB / "src" / "pages" / "StockDetailPage.tsx").read_text(encoding="utf-8")
         for token in ("FREE_PREVIEW_LIMITS", "UpgradePrompt"):
             self.assertIn(token, stock_detail_page)
-        for token in ("Symbol review", "Reason depth", "Read-only", "operator-compare-strip"):
+        for token in ("종목 요약", "요약 근거", "같은 분류 데이터를 확인 중", "operator-compare-strip"):
             self.assertIn(token, stock_detail_page)
-        for token in ("Signal brief", "Price anatomy", "Structure checks", "detail-insight-grid", "describeGap", "describeVolume"):
+        for token in ("현재 상태", "가격 위치", "거래 구조", "detail-insight-grid", "describeGap", "describeVolume"):
             self.assertIn(token, stock_detail_page)
-        for token in ("fetchScannerSnapshot", "Peer context", "peerContext", "Group average", "Group leader", "detail-peer-context"):
+        for token in ("fetchScannerSnapshot", "같은 분류", "peerContext", "분류 평균", "비교 상단", "detail-peer-context"):
             self.assertIn(token, stock_detail_page)
-        for token in ("Peer comparison", "comparisonRows", "rankByCode", "vs group", "is-current"):
+        for token in ("분류 비교", "comparisonRows", "rankByCode", "평균 차이", "is-current"):
             self.assertIn(token, stock_detail_page)
-        for token in ("Open group scanner", "/scanner?group=", "encodeURIComponent(peerContext.groupKey)"):
+        for token in ("분류 검색", "/scanner?group=", "encodeURIComponent(peerContext.groupKey)"):
             self.assertIn(token, stock_detail_page)
-        for token in ("Open similar setup", "scannerSetupHref", "URLSearchParams", 'params.set("pattern"', 'params.set("signal"'):
+        for token in ("비슷한 패턴", "scannerSetupHref", "URLSearchParams", 'params.set("pattern"', 'params.set("signal"'):
             self.assertIn(token, stock_detail_page)
         self.assertIn("detail-peer-table", global_css)
-        for token in ("fetchLongTermBoard", "Long-term research", "longTermCandidate", "Research-only, not an execution signal", "detail-longterm-context"):
+        for token in ("fetchLongTermBoard", "산업군 흐름", "longTermCandidate", "산업군 흐름 기준", "detail-longterm-context"):
             self.assertIn(token, stock_detail_page)
-        for token in ("longTermResearchHref", 'params.set("symbol"', 'params.set("bucket"', 'params.set("industry"', 'params.set("theme"', "Open focused board"):
+        for token in ("longTermResearchHref", 'params.set("symbol"', 'params.set("bucket"', 'params.set("industry"', 'params.set("theme"', "산업군에서 보기"):
             self.assertIn(token, stock_detail_page)
 
         public_price_chart = (PUBLIC_WEB / "src" / "components" / "PublicPriceChart.tsx").read_text(encoding="utf-8")

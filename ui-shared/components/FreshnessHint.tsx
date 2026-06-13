@@ -9,7 +9,7 @@ export function FreshnessHint({
 }) {
   return (
     <p style={{ margin: "0 0 1rem", color: "#64748b" }}>
-      Snapshot {formatDateTime(scannedAt)} | Updated {formatDateTime(updatedAt)}
+      기준 {formatDateTime(scannedAt)} | 업데이트 {formatDateTime(updatedAt)}
     </p>
   );
 }

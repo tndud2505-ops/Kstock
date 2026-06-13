@@ -14,6 +14,16 @@ function toneForState(state: string): "positive" | "warning" | "danger" | "muted
   return "muted";
 }
 
+function labelForState(state: string) {
+  const labels: Record<string, string> = {
+    BULLISH_CANDIDATE: "상승 흐름",
+    BEARISH_WATCH: "약세 주의",
+    BREAKDOWN: "이탈",
+    NEUTRAL: "중립",
+  };
+  return labels[state] || state;
+}
+
 export function SignalSnapshotStrip({
   rows,
   contextLabel,
@@ -36,29 +46,29 @@ export function SignalSnapshotStrip({
     <section className="shared-summary-strip">
       <div className="shared-summary-line">
         <StatusBadge tone="info">{contextLabel}</StatusBadge>
-        <span>{`Snapshot ${formatDateTime(scannedAt)}`}</span>
-        <span>{`Rows ${formatInteger(normalizedRows.length)}`}</span>
-        <span>{`Bullish ${formatInteger(countByState(normalizedRows, "BULLISH_CANDIDATE"))}`}</span>
-        <span>{`Neutral ${formatInteger(countByState(normalizedRows, "NEUTRAL"))}`}</span>
-        <span>{`Bearish ${formatInteger(countByState(normalizedRows, "BEARISH_WATCH"))}`}</span>
-        <span>{`Breakdown ${formatInteger(countByState(normalizedRows, "BREAKDOWN"))}`}</span>
+        <span>{`업데이트 ${formatDateTime(scannedAt)}`}</span>
+        <span>{`결과 ${formatInteger(normalizedRows.length)}`}</span>
+        <span>{`상승 흐름 ${formatInteger(countByState(normalizedRows, "BULLISH_CANDIDATE"))}`}</span>
+        <span>{`중립 ${formatInteger(countByState(normalizedRows, "NEUTRAL"))}`}</span>
+        <span>{`약세 주의 ${formatInteger(countByState(normalizedRows, "BEARISH_WATCH"))}`}</span>
+        <span>{`이탈 ${formatInteger(countByState(normalizedRows, "BREAKDOWN"))}`}</span>
       </div>
       <div className="shared-summary-line">
         {topRow ? (
           <>
-            <StatusBadge tone={toneForState(topRow.signal_state)}>{topRow.signal_state}</StatusBadge>
+            <StatusBadge tone={toneForState(topRow.signal_state)}>{labelForState(topRow.signal_state)}</StatusBadge>
             {topHrefBuilder ? (
               <a href={topHrefBuilder(topRow)}>{`${topRow.code} ${topRow.name}`}</a>
             ) : (
               <strong>{`${topRow.code} ${topRow.name}`}</strong>
             )}
-            <span>{`Top score ${formatNumber(topRow.total_score, 1)}`}</span>
-            <span>{topRow.pattern_name || "NONE"}</span>
+            <span>{`점수 ${formatNumber(topRow.total_score, 1)}`}</span>
+            <span>{topRow.pattern_name || "없음"}</span>
           </>
         ) : (
           <>
-            <StatusBadge tone="muted">EMPTY</StatusBadge>
-            <span>No read-only rows yet.</span>
+            <StatusBadge tone="muted">없음</StatusBadge>
+            <span>표시할 종목이 없습니다.</span>
           </>
         )}
       </div>

@@ -4,8 +4,8 @@ export function StockDetailReasonList({
   title,
   reasons,
   limit,
-  emptyTitle = "No detail reasons yet",
-  emptyDescription = "This shared block only shows the read-only public-safe reasons.",
+  emptyTitle = "표시할 근거가 없습니다",
+  emptyDescription = "다른 조건으로 다시 확인해보세요.",
 }: {
   title: string;
   reasons?: string[] | null;
@@ -31,7 +31,7 @@ export function StockDetailReasonList({
         }}
       >
         <strong>{title}</strong>
-        <span style={{ color: "rgba(18,32,51,0.58)", fontSize: "0.92rem" }}>{visibleReasons.length} items</span>
+        <span style={{ color: "rgba(18,32,51,0.58)", fontSize: "0.92rem" }}>{visibleReasons.length}개</span>
       </div>
       {!visibleReasons.length ? (
         <EmptyState title={emptyTitle} description={emptyDescription} />

@@ -10,7 +10,7 @@ export function LockedFeaturePanel({
   return (
     <section className="locked-feature-panel">
       <div className="locked-feature-copy">
-        <p className="eyebrow">Locked in preview</p>
+        <p className="eyebrow">Pro에서 열림</p>
         <h3>{title}</h3>
         <p>{description}</p>
       </div>

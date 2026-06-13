@@ -11,8 +11,8 @@ export function LongTermPublicOverview({
   candidateHrefBuilder,
   candidateLimit = 8,
   themeLimit = 8,
-  emptyTitle = "No long-term snapshot yet",
-  emptyDescription = "This shared section only shows the read-only public-safe subset.",
+  emptyTitle = "산업군 흐름 데이터가 없습니다",
+  emptyDescription = "검색어나 필터를 바꿔 다시 확인해보세요.",
 }: {
   board: Partial<PublicLongTermBoard> | null | undefined;
   contextLabel: string;
@@ -36,12 +36,12 @@ export function LongTermPublicOverview({
           {hasCandidates ? (
             <LongTermCandidatePreviewList
               board={board}
-              contextLabel="Candidate preview"
+              contextLabel="종목 미리보기"
               candidateHrefBuilder={candidateHrefBuilder}
               limit={candidateLimit}
             />
           ) : null}
-          {hasThemes ? <LongTermThemeSummaryList board={board} contextLabel="Theme preview" limit={themeLimit} /> : null}
+          {hasThemes ? <LongTermThemeSummaryList board={board} contextLabel="테마 미리보기" limit={themeLimit} /> : null}
         </div>
       )}
     </section>

@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { fetchLongTermBoard } from "../api/longtermApi";
 import { fetchScannerSnapshot } from "../api/signalsApi";
+import { formatPublicCategoryLabel, normalizePublicLongTermBoard, normalizePublicSignalRows } from "@shared/adapters/publicReadModels";
 import type { PublicLongTermCandidate } from "@shared/types/publicLongterm";
 import type { PublicSignalRow } from "@shared/types/publicSignals";
 import { formatDateTime, formatInteger, formatNumber } from "@shared/utils/formatters";
@@ -106,7 +107,7 @@ export function HomePage() {
     queryFn: fetchLongTermBoard,
   });
 
-  const rows = scannerQuery.data?.rows ?? [];
+  const rows = useMemo(() => normalizePublicSignalRows(scannerQuery.data?.rows ?? []), [scannerQuery.data?.rows]);
   const snapshot = scannerQuery.data?.snapshot ?? null;
   const normalizedQuery = query.trim().toLowerCase();
   const searchRows = useMemo(() => {
@@ -114,7 +115,7 @@ export function HomePage() {
     if (!normalizedQuery) return sortedRows.slice(0, 5);
     return sortedRows.filter((row) => searchableText(row).includes(normalizedQuery)).slice(0, 5);
   }, [normalizedQuery, rows]);
-  const industryPulse = useMemo(() => buildIndustryPulse(longTermQuery.data?.candidates ?? []), [longTermQuery.data?.candidates]);
+  const industryPulse = useMemo(() => buildIndustryPulse(normalizePublicLongTermBoard(longTermQuery.data).candidates ?? []), [longTermQuery.data]);
   const updatedAt = snapshot?.snapshot_updated_at ?? snapshot?.scanned_at ?? null;
 
   return (
@@ -242,7 +243,7 @@ export function HomePage() {
                     to={`/longterm?industry=${encodeURIComponent(industry.industry)}`}
                   >
                     <div>
-                      <strong>{industry.industry}</strong>
+                      <strong>{formatPublicCategoryLabel(industry.industry)}</strong>
                       <span>{industry.leader ? `${industry.leader.name} 포함` : "종목 정보 없음"}</span>
                     </div>
                     <div>
@@ -259,7 +260,7 @@ export function HomePage() {
         </div>
       </section>
 
-      <section className="home-boundary-strip" aria-label="Read-only boundary">
+      <section className="home-boundary-strip" aria-label="탐색 흐름">
         <div>
           <span>탐색 흐름</span>
           <strong>뉴스에서 검색으로 이어지는 흐름</strong>

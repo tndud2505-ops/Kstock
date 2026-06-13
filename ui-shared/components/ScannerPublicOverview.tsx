@@ -15,8 +15,8 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
   renderTotalCell,
   renderPatternCell,
   limit,
-  emptyTitle = "No public scanner snapshot yet",
-  emptyDescription = "This shared section only shows the read-only public-safe subset.",
+  emptyTitle = "종목 흐름 데이터가 없습니다",
+  emptyDescription = "검색어나 필터를 바꿔 다시 확인해보세요.",
 }: {
   rows: T[];
   contextLabel: string;

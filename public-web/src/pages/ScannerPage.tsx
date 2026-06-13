@@ -6,6 +6,7 @@ import { UpgradePrompt } from "../components/UpgradePrompt";
 import { LockedFeaturePanel } from "../components/LockedFeaturePanel";
 import { PreviewLimitBanner } from "../components/PreviewLimitBanner";
 import { FREE_PREVIEW_LIMITS } from "../config/monetization";
+import { formatPublicCategoryLabel, normalizePublicSignalRows } from "@shared/adapters/publicReadModels";
 import { Panel } from "@shared/components/Panel";
 import { ScannerPublicOverview } from "@shared/components/ScannerPublicOverview";
 import { StatusBadge } from "@shared/components/StatusBadge";
@@ -23,47 +24,47 @@ const SORT_ACCESSORS: Record<string, (row: PublicSignalRow) => number> = {
 };
 
 const SIGNAL_LABELS: Record<string, string> = {
-  BULLISH_CANDIDATE: "Bullish",
-  BEARISH_WATCH: "Bearish watch",
-  BREAKDOWN: "Breakdown",
-  NEUTRAL: "Neutral",
+  BULLISH_CANDIDATE: "상승 흐름",
+  BEARISH_WATCH: "약세 주의",
+  BREAKDOWN: "이탈",
+  NEUTRAL: "중립",
 };
 
 type QuickFilterKey = "all" | "high_score" | "strong_rs" | "quality" | "near_20d";
 type ReviewLensKey = "all" | "momentum" | "quality_setup" | "near_trend" | "risk_pressure";
 
 const QUICK_FILTERS: Array<{ value: QuickFilterKey; label: string; matches: (row: PublicSignalRow) => boolean }> = [
-  { value: "all", label: "All scores", matches: () => true },
-  { value: "high_score", label: "High score", matches: (row) => (row.total_score ?? Number.NEGATIVE_INFINITY) >= 55 },
-  { value: "strong_rs", label: "Strong RS", matches: (row) => (row.rs_score ?? Number.NEGATIVE_INFINITY) >= 60 },
-  { value: "quality", label: "Quality", matches: (row) => (row.quality_score ?? Number.NEGATIVE_INFINITY) >= 50 },
-  { value: "near_20d", label: "Near 20D", matches: (row) => Math.abs(row.gap20 ?? Number.POSITIVE_INFINITY) <= 5 },
+  { value: "all", label: "전체", matches: () => true },
+  { value: "high_score", label: "점수 기준", matches: (row) => (row.total_score ?? Number.NEGATIVE_INFINITY) >= 55 },
+  { value: "strong_rs", label: "상대강도", matches: (row) => (row.rs_score ?? Number.NEGATIVE_INFINITY) >= 60 },
+  { value: "quality", label: "품질", matches: (row) => (row.quality_score ?? Number.NEGATIVE_INFINITY) >= 50 },
+  { value: "near_20d", label: "20일선 근처", matches: (row) => Math.abs(row.gap20 ?? Number.POSITIVE_INFINITY) <= 5 },
 ];
 
 const REVIEW_LENSES: Array<{ value: ReviewLensKey; label: string; hint: string; matches: (row: PublicSignalRow) => boolean }> = [
-  { value: "all", label: "All lenses", hint: "Full preview", matches: () => true },
+  { value: "all", label: "전체 보기", hint: "기본", matches: () => true },
   {
     value: "momentum",
-    label: "Momentum",
-    hint: "Score + RS",
+    label: "흐름",
+    hint: "점수+강도",
     matches: (row) => (row.total_score ?? Number.NEGATIVE_INFINITY) >= 55 && (row.rs_score ?? Number.NEGATIVE_INFINITY) >= 55,
   },
   {
     value: "quality_setup",
-    label: "Quality setup",
-    hint: "Quality + pattern",
+    label: "패턴 품질",
+    hint: "품질+패턴",
     matches: (row) => (row.quality_score ?? Number.NEGATIVE_INFINITY) >= 50 && (row.pattern_score ?? Number.NEGATIVE_INFINITY) >= 40,
   },
   {
     value: "near_trend",
-    label: "Near trend",
-    hint: "Not extended",
+    label: "추세 근처",
+    hint: "과열 제외",
     matches: (row) => Math.abs(row.gap20 ?? Number.POSITIVE_INFINITY) <= 5 && (row.total_score ?? Number.NEGATIVE_INFINITY) >= 40,
   },
   {
     value: "risk_pressure",
-    label: "Risk pressure",
-    hint: "Bearish/breakdown",
+    label: "약세 신호",
+    hint: "주의 구간",
     matches: (row) => row.signal_state === "BEARISH_WATCH" || row.signal_state === "BREAKDOWN",
   },
 ];
@@ -82,6 +83,19 @@ function readSignalState(value: string | null) {
 
 function readSortBy(value: string | null) {
   return value && SORT_ACCESSORS[value] ? value : "total_score";
+}
+
+function formatSortLabel(value: string) {
+  const labels: Record<string, string> = {
+    total_score: "종합 점수",
+    bullish_score: "상승 흐름",
+    bearish_score: "약세 주의",
+    breakdown_score: "이탈",
+    rs_score: "상대강도",
+    pattern_score: "패턴 점수",
+    gap20: "20일선 거리",
+  };
+  return labels[value] || value;
 }
 
 function readGroupKey(value: string | null) {
@@ -136,7 +150,8 @@ export function ScannerPage() {
     queryFn: fetchScannerSnapshot,
   });
 
-  const rows = snapshotQuery.data?.rows ?? [];
+  const rawRows = snapshotQuery.data?.rows ?? [];
+  const rows = useMemo(() => normalizePublicSignalRows(rawRows), [rawRows]);
   const snapshotMeta = snapshotQuery.data?.snapshot;
   const filters = snapshotQuery.data?.filters;
   const scannedAt = snapshotMeta?.scanned_at ?? rows.find((row) => row.scanned_at)?.scanned_at ?? null;
@@ -249,15 +264,15 @@ export function ScannerPage() {
   }, [setupPulseRows]);
 
   const signalStates = filters?.signal_states ?? ["BULLISH_CANDIDATE", "BEARISH_WATCH", "BREAKDOWN", "NEUTRAL"];
-  const sortOptions = filters?.sort_options ?? [{ value: "total_score", label: "Total score" }];
+  const sortOptions = filters?.sort_options ?? [{ value: "total_score", label: "종합 점수" }];
   const activeFilterCount = [signalState !== "all", quickFilter !== "all", reviewLens !== "all", Boolean(groupKey), Boolean(patternName), Boolean(deferredQuery)].filter(Boolean).length;
   const currentViewHref = buildScannerViewHref({ query, signalState, quickFilter, reviewLens, groupKey, patternName, sortBy });
-  const staleLabel = snapshotMeta?.snapshot_is_stale ? "Stale snapshot" : "Snapshot ready";
+  const staleLabel = snapshotMeta?.snapshot_is_stale ? "업데이트 확인 중" : "데이터 준비됨";
   const visibleRows = filteredRows.slice(0, FREE_PREVIEW_LIMITS.scannerRows);
   const hiddenRowCount = Math.max(filteredRows.length - visibleRows.length, 0);
   const strongestRow = filteredRows[0] ?? rows[0] ?? null;
   const signalTabs = [
-    { value: "all", label: "All", count: rows.length },
+    { value: "all", label: "전체", count: rows.length },
     ...signalStates.map((state) => ({ value: state, label: SIGNAL_LABELS[state] || state, count: countByState(rows, state) })),
   ];
   const quickFilterTabs = QUICK_FILTERS.map((item) => ({
@@ -272,12 +287,12 @@ export function ScannerPage() {
     count: rows.filter(item.matches).length,
   }));
   const activeFilterChips = [
-    signalState !== "all" ? { key: "signal", label: `Signal: ${SIGNAL_LABELS[signalState] || signalState}`, clear: () => setSignalState("all") } : null,
-    quickFilter !== "all" ? { key: "quick", label: `Score: ${QUICK_FILTERS.find((item) => item.value === quickFilter)?.label || quickFilter}`, clear: () => setQuickFilter("all") } : null,
-    reviewLens !== "all" ? { key: "lens", label: `Lens: ${reviewLensConfig.label}`, clear: () => setReviewLens("all") } : null,
-    groupKey ? { key: "group", label: `Group: ${groupKey}`, clear: () => setGroupKey("") } : null,
-    patternName ? { key: "pattern", label: `Pattern: ${patternName}`, clear: () => setPatternName("") } : null,
-    deferredQuery ? { key: "query", label: `Search: ${query.trim()}`, clear: () => setQuery("") } : null,
+    signalState !== "all" ? { key: "signal", label: `상태: ${SIGNAL_LABELS[signalState] || signalState}`, clear: () => setSignalState("all") } : null,
+    quickFilter !== "all" ? { key: "quick", label: `기준: ${QUICK_FILTERS.find((item) => item.value === quickFilter)?.label || quickFilter}`, clear: () => setQuickFilter("all") } : null,
+    reviewLens !== "all" ? { key: "lens", label: `보기: ${reviewLensConfig.label}`, clear: () => setReviewLens("all") } : null,
+    groupKey ? { key: "group", label: `분류: ${formatPublicCategoryLabel(groupKey)}`, clear: () => setGroupKey("") } : null,
+    patternName ? { key: "pattern", label: `패턴: ${patternName}`, clear: () => setPatternName("") } : null,
+    deferredQuery ? { key: "query", label: `검색: ${query.trim()}`, clear: () => setQuery("") } : null,
   ].filter(Boolean) as Array<{ key: string; label: string; clear: () => void }>;
   const clearAllFilters = () => {
     setSignalState("all");
@@ -292,50 +307,50 @@ export function ScannerPage() {
     <div className="page-grid">
       <section className="page-intro">
         <div>
-          <p className="eyebrow">Recommendation Search</p>
-          <h2>Scan the market, keep the browser fast, and pay only for deeper depth</h2>
-          <p className="page-copy">The public preview keeps search and signal-state review open. Pro unlocks more rows, deeper filters, and fuller board inspection.</p>
+          <p className="eyebrow">종목검색</p>
+          <h2>종목명, 코드, 분류로 시장 흐름을 빠르게 찾습니다.</h2>
+          <p className="page-copy">뉴스에서 본 종목을 바로 찾고, 같은 분류의 흐름과 패턴을 함께 확인합니다.</p>
         </div>
         <div className="hero-stats" aria-label="Scanner summary">
           <div>
-            <span>Universe</span>
+            <span>전체</span>
             <strong>{formatInteger(snapshotMeta?.universe_total ?? rows.length)}</strong>
           </div>
           <div>
-            <span>Rows</span>
+            <span>결과</span>
             <strong>{formatInteger(rows.length)}</strong>
           </div>
           <div>
-            <span>Bullish</span>
+            <span>상승 흐름</span>
             <strong>{formatInteger(countByState(rows, "BULLISH_CANDIDATE"))}</strong>
           </div>
           <div>
-            <span>Breakdown</span>
+            <span>이탈</span>
             <strong>{formatInteger(countByState(rows, "BREAKDOWN"))}</strong>
           </div>
         </div>
       </section>
 
       <Panel
-        title="Recommendation screener"
-        subtitle={scannedAt ? `Snapshot ${formatDateTime(scannedAt)}` : "Waiting for public snapshot"}
+        title="종목 검색"
+        subtitle={scannedAt ? `업데이트 ${formatDateTime(scannedAt)}` : "데이터를 불러오는 중"}
         actions={<StatusBadge tone={snapshotMeta?.snapshot_is_stale ? "warning" : "info"}>{staleLabel}</StatusBadge>}
       >
-        <section className="operator-compare-strip" aria-label="Review queue">
+        <section className="operator-compare-strip" aria-label="검색 요약">
           <div>
-            <p className="eyebrow">Review queue</p>
-            <strong>{strongestRow ? `${strongestRow.name || strongestRow.code} leads the current view` : "No active leader"}</strong>
-            <span>{strongestRow ? `${strongestRow.code} - score ${formatNumber(strongestRow.total_score, 1)}` : "Change filters to build a public review queue."}</span>
+            <p className="eyebrow">검색 결과</p>
+            <strong>{strongestRow ? `${strongestRow.name || strongestRow.code}부터 표시` : "표시할 종목 없음"}</strong>
+            <span>{strongestRow ? `${strongestRow.code} · 점수 ${formatNumber(strongestRow.total_score, 1)}` : "검색어나 필터를 바꿔보세요."}</span>
           </div>
           <div>
-            <p className="eyebrow">Preview depth</p>
+            <p className="eyebrow">표시 범위</p>
             <strong>{`${formatInteger(visibleRows.length)} / ${formatInteger(filteredRows.length)}`}</strong>
-            <span>{hiddenRowCount ? `${formatInteger(hiddenRowCount)} rows remain behind preview depth` : "All matching preview rows are visible."}</span>
+            <span>{hiddenRowCount ? `${formatInteger(hiddenRowCount)}개는 더보기에서 확인` : "조건에 맞는 결과가 모두 표시됩니다."}</span>
           </div>
           <div>
-            <p className="eyebrow">Boundary</p>
-            <strong>Read-only</strong>
-            <span>No account, order, or broker-session controls.</span>
+            <p className="eyebrow">분류</p>
+            <strong>{groupPulses[0] ? formatPublicCategoryLabel(groupPulses[0].groupKey) : "전체 분류"}</strong>
+            <span>{groupPulses[0] ? `${formatInteger(groupPulses[0].count)}개 종목` : "분류별 흐름을 함께 봅니다."}</span>
           </div>
         </section>
 
@@ -385,10 +400,10 @@ export function ScannerPage() {
         <section className="group-pulse" aria-label="Group pulse">
           <div className="group-pulse-header">
             <div>
-              <p className="eyebrow">Group pulse</p>
-              <strong>{groupPulses.length ? "Current-view group leaders" : "No group pulse in this view"}</strong>
+              <p className="eyebrow">분류별 흐름</p>
+              <strong>{groupPulses.length ? "현재 조건의 분류" : "분류 결과 없음"}</strong>
             </div>
-            <span>{groupKey ? `Focused ${groupKey}` : "Click a group to filter the board"}</span>
+            <span>{groupKey ? `${formatPublicCategoryLabel(groupKey)} 보기` : "분류를 누르면 결과가 좁혀집니다"}</span>
           </div>
           {groupPulses.length ? (
             <div className="group-pulse-list">
@@ -399,25 +414,25 @@ export function ScannerPage() {
                   className={groupKey === pulse.groupKey ? "is-active" : ""}
                   onClick={() => setGroupKey(pulse.groupKey === "Ungrouped" ? "" : pulse.groupKey)}
                 >
-                  <strong>{pulse.groupKey}</strong>
-                  <span>{`${formatInteger(pulse.count)} rows - bullish ${formatInteger(pulse.bullishCount)}`}</span>
-                  <span>{`Avg ${formatNumber(pulse.avgScore, 1)} / RS ${formatNumber(pulse.avgRs, 1)}`}</span>
-                  <span>{pulse.leader ? `Leader ${pulse.leader.name || pulse.leader.code}` : "No leader"}</span>
+                  <strong>{formatPublicCategoryLabel(pulse.groupKey)}</strong>
+                  <span>{`${formatInteger(pulse.count)}개 · 상승 흐름 ${formatInteger(pulse.bullishCount)}`}</span>
+                  <span>{`평균 ${formatNumber(pulse.avgScore, 1)} · 상대강도 ${formatNumber(pulse.avgRs, 1)}`}</span>
+                  <span>{pulse.leader ? `${pulse.leader.name || pulse.leader.code} 포함` : "대표 종목 없음"}</span>
                 </button>
               ))}
             </div>
           ) : (
-            <div className="group-pulse-empty">No grouped rows match the current public filters.</div>
+            <div className="group-pulse-empty">현재 조건에 맞는 분류가 없습니다.</div>
           )}
         </section>
 
-        <section className="group-pulse" aria-label="Setup pulse">
+        <section className="group-pulse" aria-label="패턴별 흐름">
           <div className="group-pulse-header">
             <div>
-              <p className="eyebrow">Setup pulse</p>
-              <strong>{setupPulses.length ? "Current-view setup leaders" : "No setup pulse in this view"}</strong>
+              <p className="eyebrow">패턴별 흐름</p>
+              <strong>{setupPulses.length ? "현재 조건의 패턴" : "패턴 결과 없음"}</strong>
             </div>
-            <span>{patternName ? `Focused ${patternName}` : "Click a setup to filter the board"}</span>
+            <span>{patternName ? `${patternName} 보기` : "패턴을 누르면 결과가 좁혀집니다"}</span>
           </div>
           {setupPulses.length ? (
             <div className="group-pulse-list">
@@ -429,53 +444,53 @@ export function ScannerPage() {
                   onClick={() => setPatternName(patternName === pulse.patternName ? "" : pulse.patternName)}
                 >
                   <strong>{pulse.patternName}</strong>
-                  <span>{`${formatInteger(pulse.count)} rows - bullish ${formatInteger(pulse.bullishCount)}`}</span>
-                  <span>{`Avg ${formatNumber(pulse.avgScore, 1)} / Quality ${formatNumber(pulse.avgQuality, 1)}`}</span>
-                  <span>{pulse.leader ? `Leader ${pulse.leader.name || pulse.leader.code}` : "No leader"}</span>
+                  <span>{`${formatInteger(pulse.count)}개 · 상승 흐름 ${formatInteger(pulse.bullishCount)}`}</span>
+                  <span>{`평균 ${formatNumber(pulse.avgScore, 1)} · 품질 ${formatNumber(pulse.avgQuality, 1)}`}</span>
+                  <span>{pulse.leader ? `${pulse.leader.name || pulse.leader.code} 포함` : "대표 종목 없음"}</span>
                 </button>
               ))}
             </div>
           ) : (
-            <div className="group-pulse-empty">No setup rows match the current public filters.</div>
+            <div className="group-pulse-empty">현재 조건에 맞는 패턴이 없습니다.</div>
           )}
         </section>
 
         <div className="toolbar-grid">
           <label className="field-block">
-            <span>Search</span>
+            <span>검색</span>
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Code, name, group, pattern"
-              aria-label="Search public signals"
+              placeholder="종목명, 코드, 분류, 패턴"
+              aria-label="종목 검색"
             />
           </label>
           <label className="field-block">
-            <span>Signal</span>
+            <span>상태</span>
             <select value={signalState} onChange={(event) => setSignalState(event.target.value)}>
-              <option value="all">All states</option>
+              <option value="all">전체 상태</option>
               {signalStates.map((state) => (
                 <option key={state} value={state}>
-                  {state}
+                  {SIGNAL_LABELS[state] || state}
                 </option>
               ))}
             </select>
           </label>
           <label className="field-block">
-            <span>Group</span>
+            <span>분류</span>
             <select value={groupKey} onChange={(event) => setGroupKey(event.target.value)}>
-              <option value="">All groups</option>
+              <option value="">전체 분류</option>
               {(filters?.group_keys ?? []).map((group) => (
                 <option key={group} value={group}>
-                  {group}
+                  {formatPublicCategoryLabel(group)}
                 </option>
               ))}
             </select>
           </label>
           <label className="field-block">
-            <span>Pattern</span>
+            <span>패턴</span>
             <select value={patternName} onChange={(event) => setPatternName(event.target.value)}>
-              <option value="">All patterns</option>
+              <option value="">전체 패턴</option>
               {(filters?.pattern_names ?? []).map((pattern) => (
                 <option key={pattern} value={pattern}>
                   {pattern}
@@ -484,11 +499,11 @@ export function ScannerPage() {
             </select>
           </label>
           <label className="field-block">
-            <span>Sort</span>
+            <span>정렬</span>
             <select value={sortBy} onChange={(event) => setSortBy(event.target.value)}>
               {sortOptions.map((option) => (
                 <option key={option.value} value={option.value}>
-                  {option.label}
+                  {formatSortLabel(option.value) || option.label}
                 </option>
               ))}
             </select>
@@ -503,71 +518,71 @@ export function ScannerPage() {
               </button>
             ))}
             <button type="button" className="clear-chip" onClick={clearAllFilters}>
-              Clear all
+              모두 지우기
             </button>
           </div>
         ) : null}
 
-        <div className="share-view-strip" aria-label="Share scanner view">
+        <div className="share-view-strip" aria-label="검색 조건 링크">
           <div>
-            <span>Share view</span>
-            <strong>{activeFilterCount ? `${formatInteger(activeFilterCount)} active filters` : "Base scanner"}</strong>
+            <span>현재 조건</span>
+            <strong>{activeFilterCount ? `${formatInteger(activeFilterCount)}개 필터 적용` : "기본 검색"}</strong>
           </div>
-          <input readOnly value={currentViewHref} aria-label="Current scanner view link" />
-          <Link to={currentViewHref}>Open link</Link>
+          <input readOnly value={currentViewHref} aria-label="현재 검색 조건 링크" />
+          <Link to={currentViewHref}>열기</Link>
         </div>
 
         <div className="subrail">
-          <span>{`Visible ${formatInteger(visibleRows.length)} of ${formatInteger(filteredRows.length)}`}</span>
-          <span>{`Active filters ${formatInteger(activeFilterCount)}`}</span>
-          <span>{`Free preview ${formatInteger(FREE_PREVIEW_LIMITS.scannerRows)} rows`}</span>
-          <span>{`Updated ${formatDateTime(snapshotMeta?.snapshot_updated_at ?? scannedAt)}`}</span>
+          <span>{`표시 ${formatInteger(visibleRows.length)} / ${formatInteger(filteredRows.length)}`}</span>
+          <span>{`필터 ${formatInteger(activeFilterCount)}개`}</span>
+          <span>{`미리보기 ${formatInteger(FREE_PREVIEW_LIMITS.scannerRows)}개`}</span>
+          <span>{`업데이트 ${formatDateTime(snapshotMeta?.snapshot_updated_at ?? scannedAt)}`}</span>
           {snapshotMeta?.snapshot_stale_delta_minutes ? (
-            <span>{`Stale ${formatInteger(snapshotMeta.snapshot_stale_delta_minutes)}m`}</span>
+            <span>{`지연 ${formatInteger(snapshotMeta.snapshot_stale_delta_minutes)}분`}</span>
           ) : null}
         </div>
 
         <ScannerPublicOverview
           rows={visibleRows}
-          contextLabel={snapshotQuery.isLoading ? "Loading public snapshot" : "Public read-only snapshot"}
+          contextLabel={snapshotQuery.isLoading ? "불러오는 중" : "종목 흐름"}
           topHrefBuilder={(row) => `/stocks/${row.code}`}
           renderCodeCell={(row) => <Link to={`/stocks/${row.code}`}>{row.code}</Link>}
           renderNameCell={(row) => (
             <div className="cell-stack">
               <Link to={`/stocks/${row.code}`}>{row.name || row.code}</Link>
-              <span className="cell-subtle">{row.group_key || "Ungrouped"}</span>
+              <span className="cell-subtle">{formatPublicCategoryLabel(row.group_key)}</span>
             </div>
           )}
           renderTotalCell={(row) => (
             <div className="cell-stack">
               <strong className="table-emphasis">{formatNumber(row.total_score, 1)}</strong>
-              <span className="cell-subtle">{`RS ${formatNumber(row.rs_score, 1)} / Quality ${formatNumber(row.quality_score, 1)}`}</span>
+              <span className="cell-subtle">{`상대강도 ${formatNumber(row.rs_score, 1)} · 품질 ${formatNumber(row.quality_score, 1)}`}</span>
             </div>
           )}
           renderPatternCell={(row) => (
             <div className="cell-stack">
-              <strong>{row.pattern_name || "NONE"}</strong>
-              <span className="cell-subtle">{`Pattern ${formatNumber(row.pattern_score, 1)} / Gap20 ${formatNumber(row.gap20, 2)}`}</span>
+              <strong>{row.pattern_name || "없음"}</strong>
+              <span className="cell-subtle">{`패턴 ${formatNumber(row.pattern_score, 1)} · 20일선 ${formatNumber(row.gap20, 2)}`}</span>
             </div>
           )}
-          emptyTitle={snapshotQuery.isLoading ? "Loading public signal rows" : "No public signals found"}
-          emptyDescription="This public screen exposes ranked read-only rows only."
+          emptyTitle={snapshotQuery.isLoading ? "종목 흐름을 불러오는 중" : "조건에 맞는 종목이 없습니다"}
+          emptyDescription="검색어나 필터를 바꿔 다시 확인해보세요."
         />
-        <PreviewLimitBanner visibleCount={visibleRows.length} totalCount={filteredRows.length} label="Scanner preview limit" />
+        <PreviewLimitBanner visibleCount={visibleRows.length} totalCount={filteredRows.length} label="종목검색 미리보기" />
         <LockedFeaturePanel
-          title="More board control opens with Pro"
-          description="The public preview is meant for quick inspection. Pro is where the deeper review workflow lives."
+          title="더 넓은 검색은 Pro에서 열립니다"
+          description="기본 화면은 빠른 확인에 맞추고, 더 많은 행과 세부 필터는 Pro에서 제공합니다."
           features={[
-            "Numeric and comparison filters",
-            "Full ranked board beyond the preview cap",
-            "Deeper sort-and-review workflow",
+            "세부 숫자 필터",
+            "미리보기 이후 전체 결과",
+            "조건 저장과 비교 보기",
           ]}
         />
         <UpgradePrompt
           compact={hiddenRowCount <= 0}
-          title="Unlock the full scanner board"
-          description="Keep the preview for fast browsing, then move to Pro when you want broader row access and more filtering control."
-          bullets={["Full board visibility", "Advanced filters", "Saved review flow"]}
+          title="종목검색 전체 보기"
+          description="더 많은 결과와 세부 필터가 필요할 때 Pro 화면에서 이어서 확인합니다."
+          bullets={["전체 결과 표시", "고급 필터", "검색 조건 저장"]}
         />
       </Panel>
     </div>

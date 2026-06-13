@@ -10,6 +10,15 @@ function toneForThemeStatus(status: string | null | undefined): "positive" | "wa
   return "muted";
 }
 
+function labelForThemeStatus(status: string | null | undefined) {
+  const labels: Record<string, string> = {
+    score_input_ready: "점수 반영",
+    official_but_not_ready: "확인 중",
+    watch_only: "관찰",
+  };
+  return labels[status || ""] || status;
+}
+
 export function LongTermThemeSummaryList({
   board,
   contextLabel,
@@ -34,8 +43,8 @@ export function LongTermThemeSummaryList({
     <section className="shared-preview-block">
       <div className="shared-preview-header">
         <StatusBadge tone="info">{contextLabel}</StatusBadge>
-        <span>{`Preview ${formatInteger(visibleThemes.length)}`}</span>
-        <span>{`Total ${formatInteger(normalizedBoard.themes?.length ?? 0)}`}</span>
+        <span>{`표시 ${formatInteger(visibleThemes.length)}`}</span>
+        <span>{`전체 ${formatInteger(normalizedBoard.themes?.length ?? 0)}`}</span>
       </div>
       <div className="stack-list">
         {visibleThemes.map((theme) => (
@@ -50,14 +59,14 @@ export function LongTermThemeSummaryList({
               )}
               <p>{theme.theme_id}</p>
               <div className="shared-inline-meta">
-                {theme.status ? <StatusBadge tone={toneForThemeStatus(theme.status)}>{theme.status}</StatusBadge> : null}
-                {theme.watch_only ? <span>watch-only</span> : null}
+                {theme.status ? <StatusBadge tone={toneForThemeStatus(theme.status)}>{labelForThemeStatus(theme.status)}</StatusBadge> : null}
+                {theme.watch_only ? <span>관찰</span> : null}
                 {theme.last_updated_at ? <span>{formatDateTime(theme.last_updated_at)}</span> : null}
               </div>
               {theme.reason ? <p>{theme.reason}</p> : null}
             </div>
             <div className="shared-preview-score">
-              <span>{`Candidates ${formatInteger(theme.candidate_count ?? 0)}`}</span>
+              <span>{`종목 ${formatInteger(theme.candidate_count ?? 0)}`}</span>
             </div>
           </div>
         ))}
