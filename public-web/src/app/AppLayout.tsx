@@ -1,12 +1,9 @@
 import { NavLink, Outlet } from "react-router-dom";
 
 const QUICK_RAIL_LINKS = [
-  { to: "/", label: "Home", icon: "HM", end: true },
-  { to: "/scanner", label: "Scanner", icon: "SC" },
-  { to: "/longterm", label: "Long-term", icon: "LT" },
-  { to: "/insights", label: "Insights", icon: "IN" },
-  { to: "/methodology", label: "Methodology", icon: "MT" },
-  { to: "/pricing", label: "Pricing", icon: "PR" },
+  { to: "/", label: "뉴스피드", icon: "N", end: true },
+  { to: "/scanner", label: "종목검색", icon: "S" },
+  { to: "/longterm", label: "산업군", icon: "I" },
 ];
 
 export function AppLayout() {
@@ -24,23 +21,20 @@ export function AppLayout() {
       </aside>
       <header className="public-header">
         <div className="brand-block">
-          <p className="eyebrow">Read-only public preview</p>
-          <h1>KIWOM Signals</h1>
-          <p className="header-copy">Scanner, long-term research, and stock detail in one public review workspace.</p>
+          <p className="eyebrow">KIWOM 시장탐색</p>
+          <h1>시장 뉴스와 종목 탐색</h1>
+          <p className="header-copy">뉴스, 종목 검색, 산업군 흐름을 한 곳에서 빠르게 훑는 시장 탐색 홈입니다.</p>
         </div>
         <div className="header-actions">
           <nav className="public-nav" aria-label="Primary">
             <NavLink to="/" end>
-              Home
+              뉴스
             </NavLink>
-            <NavLink to="/scanner">Scanner</NavLink>
-            <NavLink to="/longterm">Long-term</NavLink>
-            <NavLink to="/insights">Insights</NavLink>
-            <NavLink to="/methodology">Methodology</NavLink>
-            <NavLink to="/pricing">Pricing</NavLink>
+            <NavLink to="/scanner">종목검색</NavLink>
+            <NavLink to="/longterm">산업군</NavLink>
           </nav>
-          <NavLink className="nav-cta" to="/pricing">
-            Upgrade
+          <NavLink className="nav-cta" to="/disclaimer">
+            안내
           </NavLink>
         </div>
       </header>
@@ -49,8 +43,8 @@ export function AppLayout() {
       </main>
       <footer className="public-footer">
         <div>
-          <span>Free preview on the public web. Pro unlocks deeper scanner and long-term coverage.</span>
-          <span>Read-only boundary only. No account, order, or broker-session controls.</span>
+          <span>뉴스에서 관심 테마를 보고 종목과 산업군 흐름으로 이어서 확인하세요.</span>
+          <span>데이터는 지연되거나 갱신 간격이 있을 수 있습니다.</span>
         </div>
         <nav className="footer-links" aria-label="Footer">
           <NavLink to="/about">About</NavLink>

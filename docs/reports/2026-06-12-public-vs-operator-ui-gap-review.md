@@ -262,6 +262,11 @@ Branch: `web-service`
     `Score rank` and `Gap20` tabs, defaults to score order, switches to gap
     order on click with the first row changing from `073110` to `126640`, and
     keeps body-level horizontal overflow false on desktop and mobile
+  - `/` RabbitStock-style main pass: the home page was reduced to a
+    community-ready main surface with three public windows only: news feed,
+    stock search, and industry-flow review; local Browser verification found
+    3 window links, 3 news cards, 5 stock-search rows, 5 industry rows, no
+    stock-discovery-tools block, and no body-level horizontal overflow
   - `/scanner`: review queue and quick score filters visible, score-filter
     interaction creates active chips, group pulse click creates a group chip,
     setup pulse click creates a pattern chip and narrows the result set,

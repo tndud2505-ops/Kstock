@@ -79,9 +79,9 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertNotIn(forbidden_route, app_content)
 
         layout_content = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
-        for token in ("Home", "Scanner", "Long-term", "Insights", "Methodology", "Pricing", "Upgrade", "Privacy", "Terms", "Disclaimer", "Contact"):
+        for token in ("뉴스", "종목검색", "산업군", "안내", "Privacy", "Terms", "Disclaimer", "Contact"):
             self.assertIn(token, layout_content)
-        for token in ("QUICK_RAIL_LINKS", "Public quick navigation", "HM", "SC", "LT", "IN", "MT", "PR"):
+        for token in ("QUICK_RAIL_LINKS", "Public quick navigation", "뉴스피드", "종목검색", "산업군", "N", "S", "I"):
             self.assertIn(token, layout_content)
 
         redirects = (PUBLIC_WEB / "public" / "_redirects").read_text(encoding="utf-8")
@@ -202,84 +202,52 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         home_page = (PUBLIC_WEB / "src" / "pages" / "HomePage.tsx").read_text(encoding="utf-8")
         layout_content = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
         for token in (
-            "TOP_TOOLS",
-            "ALL_TOOLS",
-            "HOME_RESEARCH_POSTS",
-            "Most used tools",
-            "Top 3 public workflows",
-            "Research notes",
-            "What to read before using the score",
-            "All insights",
-            "All tools",
-            "Recommendation scanner",
-            "Long-term analyzer",
-            "Stock detail review",
-            "Saved views",
-            "Public watch views",
-            "Coming soon",
-            "Free preview",
-            "Stock discovery tools",
-            "Public discovery tools",
-            "Most used Top3",
-            "Open public scanner search",
-            "Research and scoring only",
-        ):
-            self.assertIn(token, home_page)
-        for token in (
+            "NEWS_ITEMS",
+            "뉴스피드",
+            "종목검색",
+            "산업군 흐름",
+            "뉴스 모음",
+            "오늘 볼 시장 뉴스",
+            "종목명 또는 코드로 찾기",
+            "코드/종목명 검색",
+            "산업군 1년 흐름",
+            "1년 산업군 흐름",
+            "탐색 시작",
+            "뉴스에서 검색으로 이어지는 흐름",
             "fetchScannerSnapshot",
-            "Public pulse",
-            "Full scanner",
-            "sortPulseRows",
-            "PulseMode",
-            "pulseMode",
-            "setPulseMode",
-            "Score rank",
-            "pulseRows",
-            "home-live-strip",
-            "Live scanner overview",
-            "Scanned",
-            "Top avg score",
-            "formatSignedPercent",
-            "signalStateLabel",
-            "pulseToneClass",
-            "scoreSparklinePoints",
-            "home-pulse-rank",
-            "home-pulse-meter",
-            "Gap20",
-            "Top score curve",
-            "Score-only scanner shape",
+            "fetchLongTermBoard",
+            "buildIndustryPulse",
+            "searchableText",
+            "sortSearchRows",
+            "setQuery",
             "/stocks/${row.code}",
             "formatNumber(row.total_score",
+            "encodeURIComponent(industry.industry)",
         ):
             self.assertIn(token, home_page)
         for token in (
-            "home-hero",
-            "top-tool-grid",
-            "all-tool-grid",
-            "tool-card",
+            "home-main-page",
+            "home-main-hero",
+            "home-main-summary",
+            "home-rabbit-layout",
+            "home-left-windows",
+            "home-window-link",
+            "home-feed-stack",
+            "home-news-feed",
+            "home-news-card",
+            "home-news-avatar",
+            "home-search-panel",
+            "home-search-box",
+            "home-search-row",
+            "home-industry-panel",
+            "home-industry-row",
             "home-boundary-strip",
-            "home-tool-launcher",
-            "tool-launcher-grid",
-            "tool-launcher-icon",
-            "tool-launcher-section-label",
-            "tool-launcher-search",
-            "tool-launcher-item.is-preview",
-            "tool-launcher-item.is-soon small",
-            "home-hero-pulse",
-            "home-hero-pulse-header",
-            "home-pulse-tabs",
-            "home-pulse-track",
-            "home-pulse-item",
-            "home-score-sparkline",
-            "home-research-notes",
-            "home-note-list",
-            "home-note-row",
             "public-quick-rail",
         ):
             self.assertIn(token, home_page + global_css + layout_content)
         for token in ("flex-wrap: nowrap", "overflow-x: auto", "scrollbar-width: thin", "min-height: 2.5rem"):
             self.assertIn(token, global_css)
-        for forbidden_token in ("order button", "autotrade/start", "accountApi"):
+        for forbidden_token in ("order button", "autotrade/start", "accountApi", "Stock discovery tools", "Most used Top3", "TOP_TOOLS"):
             self.assertNotIn(forbidden_token, home_page)
 
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "ScannerPage.tsx").read_text(encoding="utf-8")
