@@ -2,7 +2,7 @@ import { EmptyState } from "./EmptyState";
 import { ScannerResultsTable } from "./ScannerResultsTable";
 import { SignalSnapshotStrip } from "./SignalSnapshotStrip";
 import type { PublicSignalRow } from "../types/publicSignals";
-import type { ReactNode } from "react";
+import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 
 type SignalRowLike = Partial<PublicSignalRow> & Pick<PublicSignalRow, "code" | "name" | "signal_state">;
 
@@ -12,9 +12,15 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
   topHrefBuilder,
   renderCodeCell,
   renderNameCell,
+  renderStateCell,
   renderTotalCell,
   renderPatternCell,
+  trailingColumns,
   limit,
+  showSnapshotStrip = true,
+  tableClassName,
+  tableStyle,
+  onNameColumnResizeStart,
   emptyTitle = "종목 흐름 데이터가 없습니다",
   emptyDescription = "검색어나 필터를 바꿔 다시 확인해보세요.",
 }: {
@@ -23,9 +29,21 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
   topHrefBuilder?: (row: PublicSignalRow) => string;
   renderCodeCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
   renderNameCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
+  renderStateCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
   renderTotalCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
   renderPatternCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
+  trailingColumns?: Array<{
+    header: ReactNode;
+    dataLabel: string;
+    renderCell: (row: T, normalized: PublicSignalRow) => ReactNode;
+    headerStyle?: CSSProperties;
+    cellStyle?: CSSProperties;
+  }>;
   limit?: number;
+  showSnapshotStrip?: boolean;
+  tableClassName?: string;
+  tableStyle?: CSSProperties;
+  onNameColumnResizeStart?: (event: ReactPointerEvent<HTMLButtonElement>) => void;
   emptyTitle?: string;
   emptyDescription?: string;
 }) {
@@ -33,16 +51,21 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
 
   return (
     <section className="shared-overview-block">
-      <SignalSnapshotStrip rows={rows} contextLabel={contextLabel} topHrefBuilder={topHrefBuilder} />
+      {showSnapshotStrip ? <SignalSnapshotStrip rows={rows} contextLabel={contextLabel} topHrefBuilder={topHrefBuilder} /> : null}
       {!visibleRows.length ? (
         <EmptyState title={emptyTitle} description={emptyDescription} />
       ) : (
         <ScannerResultsTable
           rows={visibleRows}
+          tableClassName={tableClassName}
+          tableStyle={tableStyle}
+          onNameColumnResizeStart={onNameColumnResizeStart}
           renderCodeCell={renderCodeCell}
           renderNameCell={renderNameCell}
+          renderStateCell={renderStateCell}
           renderTotalCell={renderTotalCell}
           renderPatternCell={renderPatternCell}
+          trailingColumns={trailingColumns}
         />
       )}
     </section>

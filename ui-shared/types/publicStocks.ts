@@ -25,6 +25,7 @@ export type PublicStockChart = {
 export type PublicStockDetail = {
   code: string;
   name: string;
+  group_key?: string | null;
   signal_state?: string | null;
   ma_status?: string | null;
   pattern_name?: string | null;

@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { normalizePublicSignalRows } from "../adapters/publicReadModels";
 import type { PublicSignalRow } from "../types/publicSignals";
 import { formatNumber } from "../utils/formatters";
@@ -52,6 +52,8 @@ export function ScannerResultsTable<T extends SignalRowLike>({
   rows,
   labels = DEFAULT_LABELS,
   tableClassName = "data-table",
+  tableStyle,
+  onNameColumnResizeStart,
   renderCodeCell,
   renderNameCell,
   renderStateCell,
@@ -62,6 +64,8 @@ export function ScannerResultsTable<T extends SignalRowLike>({
   rows: T[];
   labels?: ScannerTableLabels;
   tableClassName?: string;
+  tableStyle?: CSSProperties;
+  onNameColumnResizeStart?: (event: ReactPointerEvent<HTMLButtonElement>) => void;
   renderCodeCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
   renderNameCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
   renderStateCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
@@ -73,11 +77,16 @@ export function ScannerResultsTable<T extends SignalRowLike>({
 
   return (
     <div className="table-shell">
-      <table className={tableClassName}>
+      <table className={tableClassName} style={tableStyle}>
         <thead>
           <tr>
             <th>{labels.code}</th>
-            <th>{labels.name}</th>
+            <th className={onNameColumnResizeStart ? "is-resizable-column" : undefined}>
+              <span className="table-header-label">{labels.name}</span>
+              {onNameColumnResizeStart ? (
+                <button type="button" className="column-resize-handle" aria-label="종목 컬럼 폭 조절" onPointerDown={onNameColumnResizeStart} />
+              ) : null}
+            </th>
             <th>{labels.state}</th>
             <th>{labels.total}</th>
             <th>{labels.pattern}</th>
