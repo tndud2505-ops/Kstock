@@ -9,7 +9,7 @@ from pathlib import Path
 from apply_replace import apply_results
 from browser_bridge import BrowserBridge, CHATGPT_URL_DEFAULT
 from download_collector import extract_zip_to_temp, latest_zip, stage_direct_results, wait_for_new_zip
-from job_logger import job_id_now, log_state, setup_logger
+from job_logger import log_state, setup_logger
 from prompt_builder import build_prompt
 
 ALLOWED_UPLOAD_EXTS = {".pdf", ".xlsx", ".csv", ".docx", ".txt", ".png", ".jpg", ".jpeg", ".zip", ".c", ".h", ".hpp", ".cpp", ".md", ".json", ".xml", ".yml", ".yaml"}

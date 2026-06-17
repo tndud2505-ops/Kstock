@@ -1,0 +1,18 @@
+{
+  "code": "005930",
+  "name": "삼성전자",
+  "group_key": "반도체",
+  "signal_state": "NEUTRAL",
+  "ma_status": "박스권",
+  "pattern_name": "NONE",
+  "total_score": 71.4,
+  "rs_score": 68.2,
+  "quality_score": 72.5,
+  "gap20": 1.5,
+  "gap60": 4.2,
+  "atr": 2.1,
+  "box_width_pct": 7.5,
+  "vol_ratio": 1.0,
+  "reason": "대형주 기준 점수는 안정적이나 방향성은 중립",
+  "signal_reasons": ["상대강도는 중간권", "박스권 안에서 흐름 확인 필요", "같은 산업군 후보와 비교 필요"]
+}

@@ -6,13 +6,13 @@ export function EmptyState({
   actions,
 }: {
   title: string;
-  description: string;
+  description?: string;
   actions?: ReactNode;
 }) {
   return (
     <div className="empty-state">
       <strong>{title}</strong>
-      <p>{description}</p>
+      {description ? <p>{description}</p> : null}
       {actions ? <div className="empty-state-actions">{actions}</div> : null}
     </div>
   );

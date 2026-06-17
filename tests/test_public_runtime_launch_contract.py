@@ -34,8 +34,6 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
         env_example = self._read(ROOT / "public_api.env.example")
         deploy_env_example = self._read(ROOT / "public_pages.deploy.env.example")
         runner = self._read(ROOT / "scripts" / "run_public_api_server.ps1")
-        resolve_python = self._read(ROOT / "scripts" / "resolve_workspace_python.ps1")
-        resolve_cache = self._read(ROOT / "scripts" / "resolve_workspace_cache.ps1")
         cors_check = self._read(ROOT / "scripts" / "test_public_api_cors.ps1")
         preview_script = self._read(ROOT / "scripts" / "preview_public_pages_bundle.ps1")
         stack_verify = self._read(ROOT / "scripts" / "verify_public_stack_deploy_path.ps1")
@@ -47,7 +45,6 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
         ensure_cloudflared = self._read(ROOT / "scripts" / "ensure_cloudflared.ps1")
         quick_tunnel_script = self._read(ROOT / "scripts" / "start_public_api_quick_tunnel.ps1")
         quick_tunnel_deploy = self._read(ROOT / "scripts" / "deploy_public_pages_quick_tunnel.ps1")
-        static_snapshot_script = self._read(ROOT / "scripts" / "export_public_pages_static_snapshots.ps1")
 
         self.assertIn("KIWOM_PUBLIC_API_HOST=0.0.0.0", env_example)
         self.assertIn("KIWOM_PUBLIC_API_PORT=8100", env_example)
@@ -58,32 +55,14 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
             "KIWOM_PUBLIC_PAGES_PROJECT_NAME=kiwom-public-web",
             "KIWOM_PUBLIC_PAGES_ORIGIN=",
             "KIWOM_PUBLIC_PAGES_CREATE_IF_MISSING=0",
+            "KIWOM_PUBLIC_PAGES_STATIC_ONLY=1",
+            "KIWOM_PUBLIC_PAGES_RUNTIME_API_BASE=",
             "CLOUDFLARE_API_TOKEN=",
         ):
             self.assertIn(token, deploy_env_example)
 
         for token in (
-            "git worktree list --porcelain",
-            '.venv\\Scripts\\python.exe',
-            "New-Item -ItemType Junction",
-            "Workspace Python linked to shared install",
-            "KIWOM_SHARED_VENV_ROOT",
-        ):
-            self.assertIn(token, resolve_python)
-
-        for token in (
-            "git worktree list --porcelain",
-            "cache",
-            "New-Item -ItemType Junction",
-            "Workspace cache linked to shared install",
-            "KIWOM_SHARED_CACHE_ROOT",
-        ):
-            self.assertIn(token, resolve_cache)
-
-        for token in (
             'public_api.env',
-            'resolve_workspace_python.ps1',
-            'resolve_workspace_cache.ps1',
             'KIWOM_PUBLIC_API_HOST',
             'KIWOM_PUBLIC_API_PORT',
             'KIWOM_PUBLIC_API_ALLOWED_ORIGINS',
@@ -129,6 +108,8 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
             "ensure_public_pages_project.ps1",
             "test_public_api_cors.ps1",
             "PublicApiBase is required.",
+            "RuntimeApiBase",
+            "StaticOnly",
             "PagesOrigin = \"\"",
             "SkipApiChecks",
             "Invoke-WebRequest -Uri $healthUrl",
@@ -170,8 +151,10 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
             "public_pages.deploy.env",
             "EnvFile is required.",
             "KIWOM_PUBLIC_API_BASE is required in the deploy env file.",
+            "KIWOM_PUBLIC_PAGES_RUNTIME_API_BASE",
             "KIWOM_PUBLIC_PAGES_CREATE_IF_MISSING",
             "KIWOM_PUBLIC_PAGES_SKIP_API_CHECKS",
+            "KIWOM_PUBLIC_PAGES_STATIC_ONLY",
             "deploy_public_pages_bundle.ps1",
         ):
             self.assertIn(token, deploy_from_env_script)
@@ -212,18 +195,6 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
         ):
             self.assertIn(token, quick_tunnel_deploy)
 
-        for token in (
-            "public-web\\public\\data",
-            "scan-snapshot.json",
-            "longterm-summary.json",
-            "longterm-taxonomy.json",
-            "longterm-theme-map.json",
-            "longterm-evidence.json",
-            "ensure_public_api_server.ps1",
-            "Invoke-WebRequest",
-        ):
-            self.assertIn(token, static_snapshot_script)
-
     def test_public_api_ensure_and_launch_scripts_point_to_public_runtime(self) -> None:
         ensure_content = self._read(ROOT / "scripts" / "ensure_public_api_server.ps1")
         launch_content = self._read(ROOT / "scripts" / "launch_public_api_app.ps1")
@@ -232,8 +203,6 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
 
         for token in (
             'public_api.py',
-            'resolve_workspace_python.ps1',
-            'resolve_workspace_cache.ps1',
             '/__workspace_signature',
             '/health',
             'KIWOM_PUBLIC_API_HOST',
@@ -301,8 +270,8 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
 
         for token in (
             "PublicApiBase is required.",
-            "export_public_pages_static_snapshots.ps1",
-            "SkipStaticSnapshots",
+            "RuntimeApiBase",
+            "StaticOnly",
             "VITE_API_BASE",
             "npm run build",
             "Public Pages bundle ready:",

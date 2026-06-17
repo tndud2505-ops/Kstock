@@ -1,0 +1,18 @@
+{
+  "code": "042700",
+  "name": "한미반도체",
+  "group_key": "반도체 장비",
+  "signal_state": "BULLISH_CANDIDATE",
+  "ma_status": "20일선 위",
+  "pattern_name": "TIGHT_BASE",
+  "total_score": 79.2,
+  "rs_score": 84.2,
+  "quality_score": 76.8,
+  "gap20": 3.9,
+  "gap60": 10.8,
+  "atr": 4.1,
+  "box_width_pct": 8.8,
+  "vol_ratio": 1.4,
+  "reason": "장비 테마 안에서 조정폭이 작고 점수가 유지됨",
+  "signal_reasons": ["반도체 장비군 평균보다 높은 점수", "좁은 박스권 유지", "관련 뉴스 키워드 반복"]
+}

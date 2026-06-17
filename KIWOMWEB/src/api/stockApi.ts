@@ -1,14 +1,8 @@
 import { apiRequest } from "./client";
-import type { StockChartPayload, StockDetail, StockEventsPayload } from "../types/chart";
+import { createPublicStocksApi } from "@shared/api/publicStocksApi";
+import type { StockChartPayload, StockDetail } from "../types/chart";
 
-export function fetchStockDetail(code: string) {
-  return apiRequest<StockDetail>(`/api/stocks/${encodeURIComponent(code)}`);
-}
+const publicStocksApi = createPublicStocksApi(apiRequest);
 
-export function fetchStockChart(code: string, period = 60) {
-  return apiRequest<StockChartPayload>(`/api/stocks/${encodeURIComponent(code)}/chart?period=${period}`);
-}
-
-export function fetchStockEvents(code: string) {
-  return apiRequest<StockEventsPayload>(`/api/stocks/${encodeURIComponent(code)}/events`);
-}
+export const fetchStockDetail = publicStocksApi.fetchStockDetail as (code: string) => Promise<StockDetail>;
+export const fetchStockChart = publicStocksApi.fetchStockChart as (code: string, period?: number) => Promise<StockChartPayload>;

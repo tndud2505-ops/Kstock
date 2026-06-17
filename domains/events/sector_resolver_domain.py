@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Iterable
 
 from .event_rules_domain import DEFAULT_SECTOR_KEYWORDS
 

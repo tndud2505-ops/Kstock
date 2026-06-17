@@ -1,9 +1,27 @@
 import { Link, NavLink, Outlet } from "react-router-dom";
 
 const sideNavItems = [
-  { to: "/news", label: "뉴스", short: "N" },
-  { to: "/scanner", label: "종목검색", short: "S" },
+  { to: "/", label: "종목검색", short: "S" },
   { to: "/longterm", label: "산업군", short: "I" },
+  { to: "/methodology", label: "이용안내", short: "M" },
+  { to: "/news", label: "뉴스", short: "N" },
+];
+
+const footerLinks = [
+  {
+    title: "서비스",
+    items: [
+      { to: "/about", label: "소개" },
+      { to: "/contact", label: "문의" },
+    ],
+  },
+  {
+    title: "정책",
+    items: [
+      { to: "/privacy", label: "개인정보처리방침" },
+      { to: "/terms", label: "이용약관" },
+    ],
+  },
 ];
 
 export function AppLayout() {
@@ -14,21 +32,20 @@ export function AppLayout() {
       </a>
       <header className="public-header">
         <div className="brand-block">
-          <Link className="brand-mark" to="/" aria-label="KIWOM 시장탐색 메인">
+          <Link className="brand-mark" to="/" aria-label="K Stock 종목검색">
             <span className="brand-symbol" aria-hidden="true">
               K
             </span>
-            <span>KIWOM 시장탐색</span>
+            <span>Stock</span>
           </Link>
         </div>
         <nav className="public-nav" aria-label="상단 메뉴">
           <NavLink to="/" end>
-            메인
+            종목검색
           </NavLink>
-          <NavLink to="/news">뉴스</NavLink>
-          <NavLink to="/scanner">종목검색</NavLink>
           <NavLink to="/longterm">산업군</NavLink>
           <NavLink to="/methodology">이용안내</NavLink>
+          <NavLink to="/news">뉴스</NavLink>
         </nav>
       </header>
       <div className="public-body">
@@ -45,8 +62,23 @@ export function AppLayout() {
         </main>
       </div>
       <footer className="public-footer">
-        <span>KIWOM 시장탐색</span>
-        <Link to="/methodology">이용안내</Link>
+        <div className="public-footer-brand">
+          <strong>K Stock</strong>
+        </div>
+        <div className="public-footer-links" aria-label="서비스 링크">
+          {footerLinks.map((group) => (
+            <div key={group.title} className="public-footer-group">
+              <span>{group.title}</span>
+              <div>
+                {group.items.map((item) => (
+                  <Link key={item.to} to={item.to}>
+                    {item.label}
+                  </Link>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
       </footer>
     </div>
   );

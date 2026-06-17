@@ -17,9 +17,10 @@ export function MetricCard({
     <div
       style={{
         padding: "0.9rem 1rem",
-        borderRadius: "16px",
+        borderRadius: "8px",
         border: "1px solid rgba(18,32,51,0.12)",
         background: accent ? "rgba(24,87,199,0.06)" : "#ffffff",
+        minWidth: 0,
       }}
     >
       <div

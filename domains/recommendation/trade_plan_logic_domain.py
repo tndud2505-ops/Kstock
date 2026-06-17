@@ -69,27 +69,21 @@ def build_trade_plan(row: MainRowData) -> TradePlan:
     pullback20 = _safe(row.pullback20)
     rebound20 = _safe(row.rebound20)
     vol = _safe(row.vol_ratio)
+    context_weakening = _safe(getattr(row, "context_weakening_score", None)) or 0.0
+    market_risk_off = _safe(getattr(row, "market_risk_off_score", None)) or 0.0
 
-    # Base neutral plan
     plan = TradePlan(
         trade_side="avoid",
         trade_setup="none",
         execution_status="wait",
-        execution_reason="관망 구간입니다.",
-        warning_text="신호 확정 전 관망",
+        execution_reason="Wait for cleaner conditions.",
+        warning_text="Signal quality is not ready yet.",
         suggested_position_pct=5.0,
     )
 
     if row.signal_state == "BULLISH_CANDIDATE":
         plan.trade_side = "long"
 
-        is_breakout = (
-            box_upper is not None
-            and prox is not None
-            and prox <= 2.8
-            and (vol is None or vol >= 0.8)
-            and row.bullish_score >= 55
-        )
         is_pullback = (
             row.pattern_name in {"TIGHT_BASE", "UP_CHANNEL"}
             and gap20 is not None
@@ -98,28 +92,33 @@ def build_trade_plan(row: MainRowData) -> TradePlan:
             and 2.0 <= pullback20 <= 12.0
             and (atr is None or atr <= 3.0)
         )
+        is_breakout = (
+            box_upper is not None
+            and prox is not None
+            and prox <= 1.4
+            and (vol is None or vol >= 1.05)
+            and row.bullish_score >= 60
+            and (gap20 is None or gap20 <= 6.0)
+            and (atr is None or atr <= 2.8)
+        ) or (
+            row.pattern_name == "BREAKOUT_READY"
+            and row.bullish_score >= 63
+            and (vol is None or vol >= 1.1)
+            and (gap20 is None or gap20 <= 5.5)
+            and (atr is None or atr <= 2.8)
+        )
         is_rebound = (
-            row.pattern_name == "EARLY_TURN"
-            or (rebound20 is not None and rebound20 >= 5.0 and row.pattern_score >= 45)
+            (row.pattern_name == "EARLY_TURN" and row.pattern_score >= 50 and row.bullish_score >= 60)
+            or (
+                rebound20 is not None
+                and rebound20 >= 6.5
+                and row.pattern_score >= 52
+                and row.bullish_score >= 60
+                and (vol is None or vol >= 1.0)
+            )
         )
 
-        if is_breakout:
-            plan.trade_setup = "breakout"
-            if box_upper is not None:
-                plan.entry_min = _round_price(box_upper * 0.997)
-                plan.entry_max = _round_price(box_upper * 1.005)
-            else:
-                plan.entry_min = _round_price(close)
-                plan.entry_max = _round_price(close)
-            stop_anchor = ma20 if ma20 is not None else box_lower
-            stop_atr = (close - _atr_price(close, atr, 1.0)) if close is not None else None
-            if stop_anchor is not None and stop_atr is not None:
-                plan.stop_loss = _round_price(min(stop_anchor, stop_atr))
-            else:
-                plan.stop_loss = _round_price(stop_anchor or stop_atr)
-            plan.execution_reason = "박스 상단 돌파 시나리오입니다. 돌파 확인 후 접근하세요."
-            plan.warning_text = "상단 이탈 후 급등 추격 금지"
-        elif is_pullback:
+        if is_pullback:
             plan.trade_setup = "pullback"
             if ma20 is not None:
                 width = _atr_price(ma20, atr, 0.45) if atr is not None else ma20 * 0.01
@@ -134,8 +133,24 @@ def build_trade_plan(row: MainRowData) -> TradePlan:
                 plan.stop_loss = _round_price(min(stop_base, stop_atr))
             else:
                 plan.stop_loss = _round_price(stop_base or stop_atr)
-            plan.execution_reason = "눌림 구간 재진입 시나리오입니다. 분할 진입이 유리합니다."
-            plan.warning_text = "반등 과열 시 추격 금지"
+            plan.execution_reason = "Prefer disciplined pullback entries near support."
+            plan.warning_text = "Avoid chasing straight-line rebounds."
+        elif is_breakout:
+            plan.trade_setup = "breakout"
+            if box_upper is not None:
+                plan.entry_min = _round_price(box_upper * 0.998)
+                plan.entry_max = _round_price(box_upper * 1.003)
+            else:
+                plan.entry_min = _round_price(close)
+                plan.entry_max = _round_price(close)
+            stop_anchor = ma20 if ma20 is not None else box_lower
+            stop_atr = (close - _atr_price(close, atr, 1.0)) if close is not None else None
+            if stop_anchor is not None and stop_atr is not None:
+                plan.stop_loss = _round_price(min(stop_anchor, stop_atr))
+            else:
+                plan.stop_loss = _round_price(stop_anchor or stop_atr)
+            plan.execution_reason = "Breakout can work, but use a tighter confirmation band."
+            plan.warning_text = "Breakout entries are secondary and should not chase extension."
         elif is_rebound:
             plan.trade_setup = "rebound"
             base = close if close is not None else ma20
@@ -144,17 +159,24 @@ def build_trade_plan(row: MainRowData) -> TradePlan:
                 plan.entry_min = _round_price(base - width)
                 plan.entry_max = _round_price(base + width)
                 plan.stop_loss = _round_price(base - max(width * 1.2, _atr_price(base, atr, 1.0)))
-            plan.execution_reason = "초기 반전 확인형 접근입니다. 신호 재확인 후 진입하세요."
-            plan.warning_text = "반전 실패 가능성 주의"
+            plan.execution_reason = "Early rebound setups need confirmation before sizing up."
+            plan.warning_text = "Rebound setups fail quickly when momentum fades."
+
+        if plan.trade_setup == "none":
+            plan.trade_side = "avoid"
+            plan.execution_status = "wait"
+            plan.execution_reason = "No supported pullback, breakout, or rebound setup is ready."
+            plan.warning_text = "Watch only until a complete entry, stop, and target plan forms."
+            return plan
 
         entry_ref = plan.entry_max or plan.entry_min
         if close is not None and entry_ref is not None and close > entry_ref * 1.01:
             plan.execution_status = "chase_forbidden"
-            plan.execution_reason = "진입 상단을 이미 이탈해 추격 매수 금지 구간입니다."
-            plan.warning_text = "추격 금지"
+            plan.execution_reason = "Price already stretched above the preferred entry zone."
+            plan.warning_text = "Do not chase an overextended move."
         elif plan.entry_min is not None and close is not None and close < plan.entry_min * 0.995:
             plan.execution_status = "wait"
-            plan.execution_reason = "진입 구간 도달 전입니다. 눌림 확인 후 접근하세요."
+            plan.execution_reason = "Still below the preferred entry pocket. Wait for support confirmation."
         else:
             plan.execution_status = "now"
 
@@ -173,11 +195,39 @@ def build_trade_plan(row: MainRowData) -> TradePlan:
             atr=atr,
             rr1=plan.risk_reward_1,
         )
+        if plan.trade_setup == "rebound":
+            plan.suggested_position_pct = min(plan.suggested_position_pct, 8.0)
 
         if gap20 is not None and gap20 >= 9.0:
             plan.execution_status = "chase_forbidden"
-            plan.execution_reason = "20일선 이격이 커 과열 구간입니다."
-            plan.warning_text = "과열 추격 금지"
+            plan.execution_reason = "Gap versus MA20 is too extended for a disciplined entry."
+            plan.warning_text = "Overheated names stay watch-only until they reset."
+        if plan.trade_setup == "rebound" and (
+            (atr is not None and atr >= 4.0) or (gap20 is not None and gap20 >= 7.0)
+        ):
+            plan.execution_status = "chase_forbidden"
+            plan.execution_reason = "Rebound setup is too volatile or extended for a fresh entry."
+            plan.warning_text = "Treat this as rebound watch-only until volatility cools or price resets."
+            plan.suggested_position_pct = min(plan.suggested_position_pct, 6.0)
+        if plan.trade_setup == "rebound" and context_weakening >= 52.0:
+            plan.execution_status = "wait"
+            plan.execution_reason = "Rebound setups need a cleaner reset when group context is already weakening."
+            plan.warning_text = "Keep rebound setups on a short leash until breadth stabilizes."
+            plan.suggested_position_pct = min(plan.suggested_position_pct, 7.0)
+        if context_weakening >= 70.0:
+            plan.execution_status = "wait"
+            plan.execution_reason = "Leader and breadth weakness are raising follow-through risk."
+            plan.warning_text = "Avoid chasing while the group leader and breadth are fading."
+            plan.suggested_position_pct = min(plan.suggested_position_pct, 6.0)
+        elif context_weakening >= 58.0:
+            if plan.trade_setup in {"breakout", "rebound"}:
+                plan.execution_status = "wait"
+                plan.execution_reason = "Context risk is elevated, so wait for a cleaner reset."
+            plan.warning_text = "Group momentum is fading. Favor smaller size and review partial profits."
+            plan.suggested_position_pct = min(plan.suggested_position_pct, 9.0)
+        elif market_risk_off >= 70.0:
+            plan.warning_text = "Broad market risk-off conditions reduce late follow-through."
+            plan.suggested_position_pct = min(plan.suggested_position_pct, 9.0)
 
     elif row.signal_state in {"BEARISH_WATCH", "BREAKDOWN"}:
         plan.trade_side = "short_like"
@@ -212,19 +262,19 @@ def build_trade_plan(row: MainRowData) -> TradePlan:
                 rr1=plan.risk_reward_1,
             )
             plan.execution_status = "wait"
-            plan.execution_reason = "지지 이탈 추세 주의 구간입니다. 신규 매수는 보류하세요."
-            plan.warning_text = "보유자는 반등 시 비중 축소 검토"
+            plan.execution_reason = "Breakdown follow setups stay defensive for long-only execution."
+            plan.warning_text = "Reduce exposure into weak rebounds."
         else:
             plan.trade_side = "avoid"
             plan.trade_setup = "none"
             plan.execution_status = "wait"
-            plan.execution_reason = "하락 주의 구간입니다. 지지 회복 전 신규 접근을 보류하세요."
-            plan.warning_text = "신규 매수 보류 / 지지 회복 전 관망"
+            plan.execution_reason = "Trend damage is still unresolved."
+            plan.warning_text = "Stand aside until support is rebuilt."
             plan.suggested_position_pct = 5.0
 
         if atr is not None and atr >= 4.0:
             plan.execution_status = "chase_forbidden"
-            plan.execution_reason = "변동성이 과도해 추격 대응을 금지합니다."
-            plan.warning_text = "낙폭 과대 구간, 반등 확인 전 관망"
+            plan.execution_reason = "Volatility is too high for disciplined execution."
+            plan.warning_text = "Observe only until volatility contracts."
 
     return plan

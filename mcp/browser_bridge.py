@@ -40,7 +40,7 @@ class BrowserBridge:
         self.page = self._find_or_open_chatgpt_tab()
         return self
 
-    def __exit__(self, exc_type, exc, tb):
+    def __exit__(self, _exc_type, _exc, _tb):
         try:
             if self.browser:
                 self.browser.close()

@@ -17,7 +17,7 @@ class TradePlan:
     risk_reward_2: float | None = None
     suggested_position_pct: float = 5.0
     execution_status: Literal["now", "wait", "chase_forbidden"] = "wait"
-    execution_reason: str = "조건 확인 전 대기"
+    execution_reason: str = "조건 확인 후 대기"
     warning_text: str = "관망"
 
 
@@ -47,6 +47,8 @@ class RecommendationRowData:
     rs_score: float
     quality_score: float
     reason: str
+    primary_chart_state: str = "NONE"
+    chart_conditions: list[str] = field(default_factory=list)
     is_watchlist: bool = False
     bullish_score: float = 0.0
     bearish_score: float = 0.0
@@ -54,11 +56,18 @@ class RecommendationRowData:
     similarity: float | None = None
     gap20: float | None = None
     gap60: float | None = None
+    ma120: float | None = None
     atr: float | None = None
     pullback20: float | None = None
     rebound20: float | None = None
     vol_ratio: float | None = None
+    group_leader_weakness_score: float = 0.0
+    group_breadth_weakness_score: float = 0.0
+    market_risk_off_score: float = 0.0
+    context_weakening_score: float = 0.0
+    preclose_entry_score: float = 0.0
     trade_plan: TradePlan | None = None
+    scanned_at: str | None = None
 
 
 @dataclass

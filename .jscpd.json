@@ -1,0 +1,28 @@
+{
+  "pattern": [
+    "**/*.{py,ps1,ts,tsx,css}"
+  ],
+  "ignore": [
+    "**/.git/**",
+    "**/.venv/**",
+    "**/.venv.old.64bit/**",
+    "**/venv/**",
+    "**/node_modules/**",
+    "**/third_party/**",
+    "**/cache/**",
+    "**/output/**",
+    "**/outputs/**",
+    "**/.playwright-cli/**",
+    "**/tmp/**",
+    "**/tmp_browser_profile/**",
+    "**/.tmp-edge-*/**",
+    "**/tmp_*.html",
+    "**/tmp_*.png",
+    "**/tmp_*.log",
+    "**/docs/official/**"
+  ],
+  "reporters": [
+    "console"
+  ],
+  "exitCode": 0
+}

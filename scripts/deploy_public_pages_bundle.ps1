@@ -9,8 +9,16 @@ param(
     [string]$CommitHash = "",
     [string]$CommitMessage = "",
     [string]$CloudflareApiToken = "",
+    [string]$RuntimeApiBase = "",
     [switch]$CreateProjectIfMissing,
     [switch]$SkipApiChecks,
+    [switch]$StaticOnly,
+    [switch]$RefreshStaticSnapshots,
+    [int]$StockDetailLimit = 24,
+    [int]$ChartPeriod = 120,
+    [int]$MinScanRows = 2000,
+    [switch]$AllowSmallStaticSnapshots,
+    [switch]$AllowPartialStockDetails,
     [switch]$CommitDirty,
     [switch]$SkipCaching,
     [switch]$UploadSourceMaps,
@@ -77,7 +85,26 @@ if (-not $PagesOrigin) {
     $PagesOrigin = "https://{0}.pages.dev" -f $ProjectName
 }
 
-& $buildScript -ProjectRoot $ProjectRoot -PublicApiBase $PublicApiBase
+$buildArgs = @{
+    ProjectRoot = $ProjectRoot
+    PublicApiBase = $PublicApiBase
+}
+if ($RefreshStaticSnapshots.IsPresent) {
+    $buildArgs.RefreshStaticSnapshots = $true
+    $buildArgs.StockDetailLimit = $StockDetailLimit
+    $buildArgs.ChartPeriod = $ChartPeriod
+    $buildArgs.MinScanRows = $MinScanRows
+}
+if ($StaticOnly.IsPresent) {
+    $buildArgs.StaticOnly = $true
+} elseif ($RuntimeApiBase) {
+    $buildArgs.RuntimeApiBase = $RuntimeApiBase
+}
+if ($AllowPartialStockDetails.IsPresent) {
+    $buildArgs.AllowPartialStockDetails = $true
+}
+
+& $buildScript @buildArgs
 $buildExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
 if ($buildExitCode -ne 0) {
     throw "Public Pages bundle build failed. exit_code=$buildExitCode"
@@ -85,6 +112,20 @@ if ($buildExitCode -ne 0) {
 
 if (-not (Test-Path -LiteralPath $distPath)) {
     throw "public-web dist was not found after build: $distPath"
+}
+
+$scanSnapshotPath = Join-Path $publicWebRoot "public\data\scan-snapshot.json"
+if (-not (Test-Path -LiteralPath $scanSnapshotPath -PathType Leaf)) {
+    throw "static scanner snapshot was not found: $scanSnapshotPath"
+}
+try {
+    $scanSnapshot = Get-Content -LiteralPath $scanSnapshotPath -Encoding UTF8 -Raw | ConvertFrom-Json
+    $scanRows = @($scanSnapshot.rows)
+} catch {
+    throw "static scanner snapshot is not valid JSON: $($_.Exception.Message)"
+}
+if (-not $AllowSmallStaticSnapshots.IsPresent -and $MinScanRows -gt 0 -and $scanRows.Count -lt $MinScanRows) {
+    throw ("Static scanner snapshot is too small for deploy. rows={0} min={1}. Use -RefreshStaticSnapshots or explicitly pass -AllowSmallStaticSnapshots for preview-only deploys." -f $scanRows.Count, $MinScanRows)
 }
 
 $deployArgs = @(
@@ -125,20 +166,24 @@ if ($CloudflareApiToken) {
 
 try {
     if (-not $SkipApiChecks.IsPresent) {
-        $healthUrl = "{0}/health" -f $PublicApiBase.TrimEnd("/")
-        try {
-            $healthResponse = Invoke-WebRequest -Uri $healthUrl -UseBasicParsing -TimeoutSec 15
-        } catch {
-            throw "Public API health check failed: $healthUrl"
-        }
-        if ([int]$healthResponse.StatusCode -lt 200 -or [int]$healthResponse.StatusCode -ge 300) {
-            throw "Public API health check returned non-success status: $healthUrl status=$($healthResponse.StatusCode)"
+        if ($RefreshStaticSnapshots.IsPresent -or -not $StaticOnly.IsPresent) {
+            $healthUrl = "{0}/health" -f $PublicApiBase.TrimEnd("/")
+            try {
+                $healthResponse = Invoke-WebRequest -Uri $healthUrl -UseBasicParsing -TimeoutSec 15
+            } catch {
+                throw "Public API health check failed: $healthUrl"
+            }
+            if ([int]$healthResponse.StatusCode -lt 200 -or [int]$healthResponse.StatusCode -ge 300) {
+                throw "Public API health check returned non-success status: $healthUrl status=$($healthResponse.StatusCode)"
+            }
         }
 
-        & $corsCheckScript -ApiBase $PublicApiBase -Origin $PagesOrigin
-        $corsExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
-        if ($corsExitCode -ne 0) {
-            throw "Public API CORS check failed. exit_code=$corsExitCode"
+        if (-not $StaticOnly.IsPresent) {
+            & $corsCheckScript -ApiBase $PublicApiBase -Origin $PagesOrigin
+            $corsExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+            if ($corsExitCode -ne 0) {
+                throw "Public API CORS check failed. exit_code=$corsExitCode"
+            }
         }
     }
 
@@ -150,6 +195,8 @@ try {
         Write-Host ("Derived commit hash: {0}" -f $CommitHash)
         Write-Host ("Derived commit message: {0}" -f $CommitMessage)
         Write-Host ("Pages origin for CORS check: {0}" -f $PagesOrigin)
+        Write-Host ("Refresh static snapshots: {0}" -f [bool]$RefreshStaticSnapshots.IsPresent)
+        Write-Host ("Static-only runtime: {0}" -f [bool]$StaticOnly.IsPresent)
         return
     }
 

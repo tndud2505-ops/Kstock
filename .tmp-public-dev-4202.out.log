@@ -1,0 +1,7 @@
+Forced re-optimization of dependencies
+
+  [32m[1mVITE[22m v5.4.21[39m  [2mready in [0m[1m324[22m[2m[0m ms[22m
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://127.0.0.1:[1m4202[22m/[39m
+[2mPM 11:03:52[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/@fs/C:/DeVelop/Stock_Trading/ui-shared/components/LongTermIndustryExplorer.tsx[22m
+[2mPM 11:04:12[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/styles/global.css[22m

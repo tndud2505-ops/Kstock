@@ -1,0 +1,5 @@
+
+> kiwom-public-web@0.1.0 preview
+> node ./node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 4197
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://127.0.0.1:[1m4197[22m/[39m

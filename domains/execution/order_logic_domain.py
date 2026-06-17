@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from typing import Any
 
 
@@ -35,7 +36,15 @@ def build_order_plan(
     strategy_multiplier: float = 1.0,
     volume_heat_penalty: float = 1.0,
     drawdown_penalty: float = 1.0,
+    position_pct_multiplier: float = 1.0,
+    allocation_cap: float = 0.30,
+    current_investment_ratio: float | None = None,
+    target_investment_ratio: float | None = None,
+    target_position_count: int | None = None,
+    current_open_positions: int = 0,
+    minimum_order_notional: float | None = None,
 ) -> dict[str, Any]:
+    minimum_notional = max(0.0, float(minimum_order_notional or 0.0))
     if current_price <= 0:
         return {
             "qty": 0,
@@ -46,9 +55,19 @@ def build_order_plan(
             "budget_qty": 0,
             "risk_qty": 0,
             "capped_by": "price",
+            "notional": 0.0,
+            "minimum_order_notional": round(minimum_notional, 4),
+            "computed_notional_before_minimum": 0.0,
+            "minimum_notional_qty": 0,
+            "minimum_notional_uplift_qty": 0,
         }
 
-    allocation_ratio = _clamp(float(suggested_position_pct or 0.0) / 100.0, 0.01, 0.30)
+    allocation_ratio = _clamp(
+        float(suggested_position_pct or 0.0) / 100.0,
+        0.01,
+        max(0.01, float(allocation_cap or 0.30)),
+    )
+    allocation_ratio *= _clamp(float(position_pct_multiplier or 1.0), 0.30, 1.20)
     if atr_pct is not None and float(atr_pct) >= 3.0:
         allocation_ratio *= 0.80
     if risk_reward_1 is not None and float(risk_reward_1) < 2.0:
@@ -58,17 +77,40 @@ def build_order_plan(
     allocation_ratio *= _clamp(float(strategy_multiplier or 1.0), 0.2, 1.2)
     allocation_ratio *= _clamp(float(volume_heat_penalty or 1.0), 0.3, 1.0)
     allocation_ratio *= _clamp(float(drawdown_penalty or 1.0), 0.2, 1.0)
+    allocation_ratio = _clamp(allocation_ratio, 0.005, max(0.01, float(allocation_cap or 0.30)))
 
     reserve_cash = max(0.0, float(available_cash) * _clamp(float(cash_reserve_pct), 0.0, 0.25))
     spendable_cash = max(0.0, float(available_cash) - reserve_cash)
     allocation_budget = spendable_cash * allocation_ratio
+    target_floor_budget = 0.0
+
+    equity_base = max(float(account_equity or 0.0), float(available_cash), float(current_price))
+    current_invested_value = max(
+        0.0,
+        min(
+            equity_base,
+            equity_base * _clamp(float(current_investment_ratio or 0.0), 0.0, 1.0),
+        ),
+    )
+    if target_investment_ratio is not None and target_position_count is not None and equity_base > 0:
+        desired_total_investment = equity_base * _clamp(float(target_investment_ratio), 0.0, 0.95)
+        remaining_target_value = max(0.0, desired_total_investment - current_invested_value)
+        remaining_slots = max(1, int(target_position_count) - max(0, int(current_open_positions)))
+        target_floor_budget = min(spendable_cash, remaining_target_value / float(remaining_slots))
+        max_single_position_budget = spendable_cash * max(0.01, float(allocation_cap or 0.30))
+        allocation_budget = min(
+            spendable_cash,
+            max_single_position_budget,
+            max(allocation_budget, target_floor_budget),
+        )
     budget_qty = int(allocation_budget // float(current_price))
+    cash_qty = int(spendable_cash // float(current_price))
+    cap_qty = int((spendable_cash * max(0.01, float(allocation_cap or 0.30))) // float(current_price))
 
     stop_width_pct = compute_stop_width_pct(current_price=float(current_price), stop_loss=stop_loss)
     normalized_stop_width = max(float(min_stop_width_pct), float(stop_width_pct or 0.0)) if stop_width_pct is not None else None
     risk_per_share = None if normalized_stop_width is None else float(current_price) * normalized_stop_width / 100.0
 
-    equity_base = max(float(account_equity or 0.0), float(available_cash), float(current_price))
     risk_budget = equity_base * max(0.001, float(max_account_risk_pct or 0.0))
     if same_group_penalty:
         risk_budget *= 0.80
@@ -84,6 +126,28 @@ def build_order_plan(
         capped_by = "risk"
     elif qty == 0:
         capped_by = "none"
+    computed_notional_before_minimum = float(qty) * float(current_price)
+    notional = computed_notional_before_minimum
+    minimum_notional_qty = int(math.ceil(minimum_notional / float(current_price))) if minimum_notional > 0.0 else 0
+    minimum_notional_uplift_qty = 0
+    if qty > 0 and minimum_notional > 0.0 and computed_notional_before_minimum < minimum_notional:
+        minimum_notional_uplift_qty = minimum_notional_qty
+        if minimum_notional_qty <= 0:
+            qty = 0
+            notional = 0.0
+            capped_by = "minimum_notional"
+        elif cash_qty < minimum_notional_qty:
+            qty = 0
+            notional = 0.0
+            capped_by = "minimum_notional_cash"
+        elif risk_qty < minimum_notional_qty:
+            qty = 0
+            notional = 0.0
+            capped_by = "minimum_notional_risk"
+        else:
+            qty = minimum_notional_qty
+            notional = float(qty) * float(current_price)
+            capped_by = "minimum_notional_uplift"
 
     return {
         "qty": qty,
@@ -94,8 +158,17 @@ def build_order_plan(
         "budget_qty": budget_qty,
         "risk_qty": risk_qty,
         "capped_by": capped_by,
+        "notional": round(notional, 4),
+        "minimum_order_notional": round(minimum_notional, 4),
+        "computed_notional_before_minimum": round(computed_notional_before_minimum, 4),
+        "minimum_notional_qty": minimum_notional_qty,
+        "minimum_notional_uplift_qty": minimum_notional_uplift_qty,
+        "cash_qty": cash_qty,
+        "cap_qty": cap_qty,
         "allocation_ratio": round(allocation_ratio, 6),
         "reserve_cash": round(reserve_cash, 4),
+        "target_floor_budget": round(target_floor_budget, 4),
+        "current_investment_ratio": round(current_invested_value / equity_base, 6) if equity_base > 0 else 0.0,
     }
 
 

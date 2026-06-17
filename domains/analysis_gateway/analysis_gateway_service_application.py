@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import asdict
 from datetime import datetime, timezone, timedelta
 from typing import Any
 
@@ -226,6 +225,11 @@ class AnalysisGatewayService:
             row = getattr(item, "raw", None)
             plan = getattr(row, "trade_plan", None)
             snapshot_price = _derive_snapshot_price(row)
+            context_weakening_score = _safe_float(getattr(row, "context_weakening_score", None))
+            group_leader_weakness_score = _safe_float(getattr(row, "group_leader_weakness_score", None))
+            group_breadth_weakness_score = _safe_float(getattr(row, "group_breadth_weakness_score", None))
+            market_risk_off_score = _safe_float(getattr(row, "market_risk_off_score", None))
+            preclose_entry_score = _safe_float(getattr(row, "preclose_entry_score", None))
             block_reason = None
             if item.signal_state != "BULLISH_CANDIDATE":
                 block_reason = "상승 후보 아님"
@@ -239,8 +243,24 @@ class AnalysisGatewayService:
                 block_reason = "손익비 기준 미달"
             elif item.pattern_name == "EXTENDED":
                 block_reason = "과열 패턴 차단"
-            elif "금지" in item.warning_text:
-                block_reason = "경고 문구 차단"
+
+            preclose_entry_ready = bool(
+                block_reason is None
+                and item.trade_setup == "pullback"
+                and preclose_entry_score is not None
+                and preclose_entry_score >= 60.0
+                and float(context_weakening_score or 0.0) < 50.0
+                and float(market_risk_off_score or 0.0) < 65.0
+            )
+
+            watch_level = "WATCH_NONE"
+            watch_reason = ""
+            if float(context_weakening_score or 0.0) >= 70.0:
+                watch_level = "WATCH_EXIT"
+                watch_reason = "Leader and breadth weakness are severe."
+            elif float(context_weakening_score or 0.0) >= 50.0:
+                watch_level = "WATCH_TIGHT"
+                watch_reason = "Late follow-through risk is elevated."
 
             out.append(
                 AutoTradeCandidateView(
@@ -273,12 +293,20 @@ class AnalysisGatewayService:
                     vol_ratio=_safe_float(getattr(row, "vol_ratio", None)),
                     pullback20=_safe_float(getattr(row, "pullback20", None)),
                     rebound20=_safe_float(getattr(row, "rebound20", None)),
+                    group_leader_weakness_score=group_leader_weakness_score,
+                    group_breadth_weakness_score=group_breadth_weakness_score,
+                    market_risk_off_score=market_risk_off_score,
+                    context_weakening_score=context_weakening_score,
+                    preclose_entry_score=preclose_entry_score,
+                    preclose_entry_ready=preclose_entry_ready,
                     block_reason=block_reason,
                     snapshot_price=snapshot_price,
                     current_price=snapshot_price,
                     latest_price=snapshot_price,
                     latest_price_time=now,
                     distance_to_entry_pct=_distance_to_entry_pct(snapshot_price, item.entry_min, item.entry_max),
+                    watch_level=watch_level,
+                    watch_reason=watch_reason,
                     last_checked_at=now,
                 )
             )

@@ -37,7 +37,6 @@ class OperatorApiBoundaryContractTest(unittest.TestCase):
             "/api/account/auth-status",
             "/api/watchlist/{user_id}",
             "/api/watchlist/{user_id}/signals",
-            "/api/research-lab/summary",
             "/api/longterm/groups",
             "/api/longterm/issues",
             "/api/longterm/reviews",
@@ -49,6 +48,12 @@ class OperatorApiBoundaryContractTest(unittest.TestCase):
         }
         for route in expected_operator_routes:
             self.assertIn(route, routes, f"operator API must retain route {route}")
+
+    def test_operator_api_removes_ai_lab_route(self) -> None:
+        module = _load_module("kiwom_operator_api_contract_no_ai_lab", API_SERVER_PATH)
+        routes = {getattr(route, "path", "") for route in module.app.routes}
+
+        self.assertNotIn("/api/research-lab/summary", routes)
 
     def test_operator_api_still_supersets_public_read_only_routes(self) -> None:
         operator_module = _load_module("kiwom_operator_api_contract_public_subset", API_SERVER_PATH)

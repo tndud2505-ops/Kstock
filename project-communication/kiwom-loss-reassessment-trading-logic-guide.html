@@ -1,0 +1,540 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KIWOM 손실 후 자동 매매 재평가 로직</title>
+    <style>
+      :root {
+        --bg: #f5f7f8;
+        --ink: #17202a;
+        --muted: #64707d;
+        --line: #d8e0e5;
+        --panel: #ffffff;
+        --rail: #1f2933;
+        --green: #1f7a54;
+        --blue: #315f96;
+        --red: #a54842;
+        --amber: #96710f;
+        --railw: 270px;
+      }
+
+      * { box-sizing: border-box; }
+
+      body {
+        margin: 0;
+        overflow: hidden;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: "Segoe UI", "Malgun Gothic", Arial, sans-serif;
+      }
+
+      main {
+        width: calc(100vw - var(--railw));
+        height: 100vh;
+        padding: 34px 42px;
+      }
+
+      nav {
+        position: fixed;
+        inset: 0 0 0 auto;
+        width: var(--railw);
+        padding: 24px 16px;
+        border-left: 1px solid var(--line);
+        background: var(--rail);
+        color: #edf3f5;
+      }
+
+      nav h2 {
+        margin: 0 0 16px;
+        font-size: 18px;
+      }
+
+      .tab {
+        display: block;
+        width: 100%;
+        min-height: 39px;
+        margin: 0 0 7px;
+        padding: 9px 11px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: transparent;
+        color: #dbe5e8;
+        text-align: left;
+        font: inherit;
+        font-size: 13px;
+        cursor: pointer;
+      }
+
+      .tab.active {
+        border-color: #8cd2ad;
+        background: rgba(140, 210, 173, 0.16);
+        color: #fff;
+      }
+
+      .slide {
+        display: none;
+        height: 100%;
+      }
+
+      .slide.active {
+        display: grid;
+        align-content: start;
+        gap: 20px;
+      }
+
+      .eyebrow {
+        color: var(--green);
+        font-size: 13px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      h1, h2, h3 {
+        margin: 0;
+        letter-spacing: 0;
+        word-break: keep-all;
+        overflow-wrap: anywhere;
+      }
+
+      h1 {
+        max-width: 1000px;
+        font-size: 54px;
+        line-height: 1.05;
+      }
+
+      h2 {
+        max-width: 1040px;
+        font-size: 43px;
+        line-height: 1.1;
+      }
+
+      h3 {
+        font-size: 21px;
+      }
+
+      p {
+        margin: 0;
+        max-width: 1000px;
+        color: var(--muted);
+        font-size: 20px;
+        line-height: 1.55;
+        word-break: keep-all;
+      }
+
+      .lede {
+        color: #334150;
+        font-size: 24px;
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+      }
+
+      .grid.three {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+
+      .panel {
+        border: 1px solid var(--line);
+        background: var(--panel);
+        padding: 18px;
+      }
+
+      .panel p,
+      li {
+        font-size: 17px;
+        line-height: 1.45;
+      }
+
+      ul {
+        margin: 0;
+        padding-left: 20px;
+      }
+
+      li + li { margin-top: 8px; }
+
+      .flow {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 10px;
+        align-items: stretch;
+      }
+
+      .step {
+        min-height: 142px;
+        border: 1px solid var(--line);
+        background: #fff;
+        padding: 14px;
+      }
+
+      .step strong {
+        display: block;
+        margin-bottom: 8px;
+        color: var(--blue);
+        font-size: 18px;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        background: #fff;
+        font-size: 15px;
+      }
+
+      th, td {
+        padding: 10px 11px;
+        border: 1px solid var(--line);
+        text-align: left;
+        vertical-align: top;
+      }
+
+      th {
+        background: #eaf0f3;
+        color: #263442;
+      }
+
+      .state {
+        display: inline-block;
+        min-width: 86px;
+        padding: 3px 8px;
+        color: #fff;
+        font-weight: 700;
+        text-align: center;
+      }
+
+      .normal { background: var(--green); }
+      .blocked { background: var(--red); }
+      .watch { background: var(--amber); }
+      .actionable { background: var(--blue); }
+      .cooldown { background: #596672; }
+
+      .callout {
+        border-left: 6px solid var(--green);
+        background: #fff;
+        padding: 16px 18px;
+        color: #2f3b45;
+        font-size: 20px;
+        line-height: 1.45;
+      }
+
+      .warning {
+        border-left-color: var(--red);
+      }
+
+      .mono {
+        font-family: Consolas, "Cascadia Mono", monospace;
+        font-size: 14px;
+      }
+
+      .foot {
+        position: absolute;
+        left: 42px;
+        bottom: 22px;
+        color: #7d8790;
+        font-size: 13px;
+      }
+
+      @media (max-width: 980px) {
+        body { overflow: auto; }
+        main {
+          width: 100%;
+          height: auto;
+          padding: 22px 16px 110px;
+        }
+        nav {
+          inset: auto 0 0 0;
+          width: 100%;
+          height: 92px;
+          overflow-x: auto;
+          overflow-y: hidden;
+          white-space: nowrap;
+          padding: 12px;
+        }
+        nav h2 { display: none; }
+        .tab {
+          display: inline-block;
+          width: auto;
+          margin-right: 6px;
+        }
+        h1 { font-size: 38px; }
+        h2 { font-size: 31px; }
+        .grid, .grid.three, .flow { grid-template-columns: 1fr; }
+        .slide.active { min-height: calc(100vh - 120px); }
+        .foot { position: static; margin-top: 18px; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <section class="slide active">
+        <div class="eyebrow">Trading Logic Deck</div>
+        <h1>손실 후 매매는 수동승인이 아니라 자동 재평가로 간다</h1>
+        <p class="lede">
+          연속 손절이 나왔을 때 무조건 장을 포기하지도, 근거 없이 물타기하지도 않는다. 시스템이 시장 붕괴, 개별 실패, 반등 후보, 불명확 상태를 자동 분류하고 주문 또는 대기를 로그로 남긴다.
+        </p>
+        <div class="callout">
+          운영 원칙: 사용자는 허락 버튼을 누르지 않는다. 엔진이 자동 판단하고, 나중에 <b>loss_reassessment</b>, <b>stop_loss_summary</b>, <b>preflight</b>, <b>order_plan</b> 로그로 검토한다.
+        </div>
+      </section>
+
+      <section class="slide">
+        <div class="eyebrow">Whole Pipeline</div>
+        <h2>현재 매매 흐름 전체</h2>
+        <div class="flow">
+          <div class="step"><strong>1. 스캔</strong><p>후보 종목, 점수, 섹터/시장 컨텍스트, 차트 재료를 만든다.</p></div>
+          <div class="step"><strong>2. 매매계획</strong><p>pullback, breakout, rebound 같은 setup과 entry, stop, target을 계산한다.</p></div>
+          <div class="step"><strong>3. 실시간 보정</strong><p>live price, CTX, live-group overlay, watch level로 지금 살 수 있는지 다시 본다.</p></div>
+          <div class="step"><strong>4. Preflight</strong><p>손절/손익/시장위험/포지션/현금/시간/스냅샷을 통합 차단한다.</p></div>
+          <div class="step"><strong>5. 주문/관리</strong><p>수량 산정 후 매수, 이후 stop, target_1, trailing, break-even 기준으로 매도한다.</p></div>
+        </div>
+        <p>Watch list는 승인 대기실이 아니다. 후보를 계속 감시하고 재분류하기 위한 자동 관찰 대상이다.</p>
+      </section>
+
+      <section class="slide">
+        <div class="eyebrow">Sources</div>
+        <h2>판단에 들어가는 입력</h2>
+        <table>
+          <thead><tr><th>입력</th><th>의미</th><th>주문 영향</th></tr></thead>
+          <tbody>
+            <tr><td>거래 결과</td><td>당일 실현손익, 미실현손익, 손절 횟수, 손절 종목 수, 손절 그룹 수</td><td>손실 압력과 재평가 상태를 만든다.</td></tr>
+            <tr><td>시장/섹터 CTX</td><td>market_risk_off_score, group_breadth_weakness_score, context_weakening_score</td><td>시장 붕괴형인지 개별 실패형인지 구분한다.</td></tr>
+            <tr><td>차트 계획</td><td>trade_setup, entry_min/max, stop_loss, target_1/2, risk_reward_1</td><td>진입 가능성, 손절 폭, 기대수익비를 검증한다.</td></tr>
+            <tr><td>계좌/주문 상태</td><td>현금, 포지션 수, 같은 섹터 보유 수, 당일 매수 횟수, 미체결 주문</td><td>과매매와 중복매수를 막는다.</td></tr>
+            <tr><td>시간/스냅샷</td><td>장중 매수 가능 시간, 스캔 신선도, 실시간 호가 여부</td><td>오래된 후보나 장마감 직전 오류 진입을 막는다.</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="slide">
+        <div class="eyebrow">Loss Reassessment</div>
+        <h2>연속 손절 후 자동 분류 기준</h2>
+        <table>
+          <thead><tr><th>상태</th><th>구분</th><th>자동 행동</th><th>왜 이렇게 하나</th></tr></thead>
+          <tbody>
+            <tr><td><span class="state normal">normal</span></td><td>손실 압력 없음</td><td>기존 preflight 통과 시 정상 매수</td><td>괜히 기회를 줄이지 않는다.</td></tr>
+            <tr><td><span class="state blocked">blocked</span></td><td>시장/섹터 붕괴형<br /><span class="mono">market_or_sector_breakdown</span></td><td>신규매수 차단</td><td>지수, breadth, 보유/후보가 같이 깨지면 다음 매수도 같은 리스크다.</td></tr>
+            <tr><td><span class="state watch">watch</span></td><td>급락 후 반등 후보형<br /><span class="mono">reversal_candidate_needs_confirmation</span></td><td>watch-only, 주문 안 냄</td><td>반등 모양만 보고 사면 하락 추세의 되돌림을 살 위험이 크다.</td></tr>
+            <tr><td><span class="state actionable">actionable</span></td><td>개별 종목 실패형<br /><span class="mono">idiosyncratic_failure_rerank</span></td><td>자동 매수 허용, 수량 50% 감액</td><td>시장과 주도주가 살아 있으면 전체 중단은 과하다.</td></tr>
+            <tr><td><span class="state cooldown">cooldown</span></td><td>불명확<br /><span class="mono">unknown_wait</span></td><td>자동 대기</td><td>분류 근거가 약하면 다음 후보 재랭킹까지 기다린다.</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="slide">
+        <div class="eyebrow">How To Distinguish</div>
+        <h2>시장 붕괴, 개별 실패, 반등 후보를 어떻게 구별하나</h2>
+        <div class="grid three">
+          <div class="panel">
+            <h3>시장/섹터 붕괴형</h3>
+            <ul>
+              <li>손실 압력 발생</li>
+              <li>market risk-off 70 이상</li>
+              <li>group breadth weakness 70 이상</li>
+              <li>또는 2개 이상 그룹에서 손절과 CTX 60 이상</li>
+            </ul>
+          </div>
+          <div class="panel">
+            <h3>개별 종목 실패형</h3>
+            <ul>
+              <li>손절 종목 2개 이하</li>
+              <li>손절 그룹 1개 이하</li>
+              <li>market risk 55 미만, breadth 60 미만</li>
+              <li>pullback/breakout이며 상위 후보 점수 63 이상</li>
+            </ul>
+          </div>
+          <div class="panel">
+            <h3>급락 후 반등 후보형</h3>
+            <ul>
+              <li>손실 압력 이후 trade_setup이 rebound</li>
+              <li>자동 주문은 보류</li>
+              <li>시장/섹터 VWAP 회복, 거래대금, 후보 회복 유지가 다음 해제 조건</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <div class="eyebrow">Watch List</div>
+        <h2>Watch 기준은 “허락 대기”가 아니라 “자동 재평가 후보”</h2>
+        <div class="grid">
+          <div class="panel">
+            <h3>Watch에 남는 이유</h3>
+            <ul>
+              <li>가격이 entry range 밖이다.</li>
+              <li>preflight 또는 CTX가 지금은 약하다.</li>
+              <li>반등 후보라 회복 확인이 더 필요하다.</li>
+              <li>실시간 가격 또는 스냅샷 신선도가 부족하다.</li>
+            </ul>
+          </div>
+          <div class="panel">
+            <h3>Watch에서 자동 해제되는 이유</h3>
+            <ul>
+              <li>새 스캔/실시간 가격으로 runtime status가 now가 된다.</li>
+              <li>loss_reassessment가 actionable로 바뀐다.</li>
+              <li>entry, stop, target, risk/reward, 현금, 포지션 제한을 통과한다.</li>
+              <li>매수 시간과 live quote 조건을 만족한다.</li>
+            </ul>
+          </div>
+        </div>
+        <p>즉, watch는 사용자가 클릭해서 승인하는 단계가 아니라 엔진이 계속 다시 매기는 자동 큐다.</p>
+      </section>
+
+      <section class="slide">
+        <div class="eyebrow">Market Recovery</div>
+        <h2>시장이 떨어진 날에도 하루 종일 금지는 아니다</h2>
+        <div class="callout">
+          시장 붕괴로 분류되면 신규매수는 막히지만, 다음 스캔과 실시간 컨텍스트에서 risk-off와 breadth가 내려오고 후보가 재랭킹되면 자동으로 normal 또는 actionable 경로로 돌아올 수 있다.
+        </div>
+        <table>
+          <thead><tr><th>상황</th><th>자동 처리</th></tr></thead>
+          <tbody>
+            <tr><td>장 초반 동반 급락, 여러 섹터 손절</td><td>blocked: 신규매수 차단, 로그 기록</td></tr>
+            <tr><td>이후 섹터 breadth 개선, 상위 후보 재등장</td><td>cooldown 또는 actionable로 재평가</td></tr>
+            <tr><td>반등 setup만 있고 거래/회복 근거 약함</td><td>watch 유지</td></tr>
+            <tr><td>개별 손절 후 pullback/breakout 상위 후보</td><td>actionable: 50% 감액 자동 주문 가능</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="slide">
+        <div class="eyebrow">Entry And Stops</div>
+        <h2>진입가와 손절가는 이렇게 매긴다</h2>
+        <div class="grid three">
+          <div class="panel">
+            <h3>Pullback</h3>
+            <p>20일선 또는 현재가 주변을 entry 구간으로 잡고, 최근 저점/ATR 기반으로 stop을 둔다. 목표가는 entry 상단 대비 위험폭의 1.5R, 2.5R이다.</p>
+          </div>
+          <div class="panel">
+            <h3>Breakout</h3>
+            <p>박스 상단 돌파 부근을 entry로 보고, 박스/ATR 기준 아래쪽을 stop으로 둔다. CTX가 약하면 wait로 밀린다.</p>
+          </div>
+          <div class="panel">
+            <h3>Rebound</h3>
+            <p>급락 후 회복 후보는 가장 방어적으로 본다. 손실 압력 뒤에는 기본적으로 watch-only이며 회복 증거가 필요하다.</p>
+          </div>
+        </div>
+        <p>Preflight는 stop이 현재가보다 아래인지, stop 폭이 너무 좁거나 넓지 않은지, target_1이 현재가보다 충분히 높은지 다시 검증한다.</p>
+      </section>
+
+      <section class="slide">
+        <div class="eyebrow">Order Sizing</div>
+        <h2>주문 수량은 점수만으로 정하지 않는다</h2>
+        <table>
+          <thead><tr><th>조정 요소</th><th>효과</th></tr></thead>
+          <tbody>
+            <tr><td>기본 suggested_position_pct</td><td>후보가 제안한 기본 비중</td></tr>
+            <tr><td>capital profile</td><td>총자산, 현금, 일손실한도, 최대 포지션 수에 맞게 제한</td></tr>
+            <tr><td>stop 폭과 계좌 위험</td><td>한 번 손절될 때 계좌가 과하게 훼손되지 않도록 risk_qty 계산</td></tr>
+            <tr><td>같은 그룹 보유</td><td>같은 섹터 쏠림이면 수량 축소</td></tr>
+            <tr><td>drawdown penalty</td><td>당일 손실과 미실현 손실이 있으면 수량 축소</td></tr>
+            <tr><td>loss_reassessment actionable</td><td>손실 후 개별 실패형으로 허용되더라도 position_scale 0.5 적용</td></tr>
+          </tbody>
+        </table>
+        <div class="callout warning">최소주문금액 때문에 감액 수량이 다시 커지는 경우는 차단한다. 손실 재평가 중에는 minimum_notional_uplift를 허용하지 않는다.</div>
+      </section>
+
+      <section class="slide">
+        <div class="eyebrow">Execution Without Approval</div>
+        <h2>수동승인 없는 자동 실행 계약</h2>
+        <div class="grid">
+          <div class="panel">
+            <h3>엔진이 자동으로 하는 것</h3>
+            <ul>
+              <li>손절 발생 요약 계산</li>
+              <li>loss_reassessment 상태 산출</li>
+              <li>preflight 차단 또는 통과</li>
+              <li>수량 감액 또는 주문 차단</li>
+              <li>결과와 이유를 로그에 기록</li>
+            </ul>
+          </div>
+          <div class="panel">
+            <h3>사용자가 나중에 보는 것</h3>
+            <ul>
+              <li>왜 막혔는지: blockers, reason</li>
+              <li>무슨 상태였는지: state, classification</li>
+              <li>무슨 증거였는지: reasons</li>
+              <li>수량이 왜 줄었는지: order_plan, capped_by</li>
+              <li>다음 해제 조건: next_unlock_conditions</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <div class="eyebrow">Review Agent</div>
+        <h2>다음에 “거래 리뷰”라고 하면 볼 것</h2>
+        <div class="flow">
+          <div class="step"><strong>손익 확인</strong><p>실현손익과 미실현손익을 분리한다. 체결된 손실과 아직 안 판 평가손실은 따로 본다.</p></div>
+          <div class="step"><strong>시간 확인</strong><p>장 시작, 스캔 생성, 실제 주문, 손절 체결 시간을 맞춘다.</p></div>
+          <div class="step"><strong>상태 확인</strong><p>당시 loss_reassessment와 CTX가 무엇이었는지 본다.</p></div>
+          <div class="step"><strong>대안 확인</strong><p>막았어야 했는지, 감액했어야 했는지, 다음 후보를 샀어야 했는지 비교한다.</p></div>
+          <div class="step"><strong>교훈 저장</strong><p>코드/전략/문서 중 어디를 바꿀지 분리한다.</p></div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <div class="eyebrow">Implementation Map</div>
+        <h2>이번 구조개선이 실제로 들어간 곳</h2>
+        <table>
+          <thead><tr><th>파일</th><th>역할</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">domains/risk/risk_service_application.py</td><td>loss_reassessment 상태 분류, preflight 차단, 로그 payload 생성</td></tr>
+            <tr><td class="mono">domains/execution/execution_service_application.py</td><td>당일 손절 요약, 주문 전 재평가, 감액 수량 적용, 최소주문금액 우회 차단</td></tr>
+            <tr><td class="mono">platform/api/web_shell_service.py</td><td>후보 화면에도 손실 재평가와 손절 요약 노출</td></tr>
+            <tr><td class="mono">tests/test_adaptive_risk_and_execution.py</td><td>시장 붕괴/개별 실패/반등 watch/최소주문금액 차단 회귀 테스트</td></tr>
+          </tbody>
+        </table>
+        <p>주문 실행 자체는 수동 승인으로 바꾸지 않았다. 판단 결과만 구조화해서 나중에 리뷰 가능하게 했다.</p>
+      </section>
+
+      <section class="slide">
+        <div class="eyebrow">Operator Summary</div>
+        <h2>한 줄 운영 해석</h2>
+        <div class="callout">
+          손절이 연속으로 나와도 “무조건 매수 금지”가 아니다. 시장/섹터가 같이 무너지면 자동 차단, 개별 종목 실패면 자동 감액 매수, 반등만 보이면 자동 watch, 애매하면 cooldown이다.
+        </div>
+        <p>다음 리뷰에서는 “왜 33이냐, 왜 10만원 같냐”처럼 실현손익과 평가손익을 먼저 분리하고, 그 시점의 상태값과 실제 주문 시간을 맞춰 원인을 본다.</p>
+      </section>
+
+      <div class="foot">KIWOM trading strategy communication deck · loss reassessment refactor · 2026-06-06</div>
+    </main>
+
+    <nav>
+      <h2>Slides</h2>
+      <button class="tab active">원칙</button>
+      <button class="tab">전체 흐름</button>
+      <button class="tab">입력</button>
+      <button class="tab">손실 재평가</button>
+      <button class="tab">구별법</button>
+      <button class="tab">Watch</button>
+      <button class="tab">재개</button>
+      <button class="tab">진입/손절</button>
+      <button class="tab">수량</button>
+      <button class="tab">무승인 실행</button>
+      <button class="tab">리뷰</button>
+      <button class="tab">구현</button>
+      <button class="tab">요약</button>
+    </nav>
+
+    <script>
+      const slides = Array.from(document.querySelectorAll(".slide"));
+      const tabs = Array.from(document.querySelectorAll(".tab"));
+      let index = 0;
+
+      function show(next) {
+        index = Math.max(0, Math.min(slides.length - 1, next));
+        slides.forEach((slide, i) => slide.classList.toggle("active", i === index));
+        tabs.forEach((tab, i) => tab.classList.toggle("active", i === index));
+      }
+
+      tabs.forEach((tab, i) => tab.addEventListener("click", () => show(i)));
+      window.addEventListener("keydown", (event) => {
+        if (event.key === "ArrowRight" || event.key === "PageDown") show(index + 1);
+        if (event.key === "ArrowLeft" || event.key === "PageUp") show(index - 1);
+      });
+    </script>
+  </body>
+</html>

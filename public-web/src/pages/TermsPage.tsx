@@ -1,36 +1,14 @@
+import { PageMeta } from "../app/PageMeta";
+
 export function TermsPage() {
   return (
-    <div className="policy-page">
-      <section className="policy-hero">
-        <p className="eyebrow">Terms of Use</p>
-        <h2>Terms for using KIWOM Signals</h2>
-        <p>Last updated: 2026-06-12</p>
-      </section>
-
-      <section className="policy-section">
-        <h3>Public research service</h3>
-        <p>KIWOM Signals provides read-only market research tools, scanner previews, stock detail pages, and long-term research summaries for self-directed review.</p>
-      </section>
-
-      <section className="policy-section">
-        <h3>No execution service</h3>
-        <p>The public website does not provide brokerage access, order entry, automatic trading, account management, or personalized portfolio management.</p>
-      </section>
-
-      <section className="policy-section">
-        <h3>Availability and data freshness</h3>
-        <p>Public data may be delayed, cached, incomplete, or temporarily unavailable. Users should verify all information with independent sources before relying on it.</p>
-      </section>
-
-      <section className="policy-section">
-        <h3>Paid access</h3>
-        <p>Paid access, if offered, is for deeper public research visibility and workflow features. It does not create a promise of profit, specific performance, or trading outcome.</p>
-      </section>
-
-      <section className="policy-section">
-        <h3>Contact</h3>
-        <p>Questions about these terms can be sent to user@example.invalid.</p>
-      </section>
-    </div>
+    <article className="document-page">
+      <PageMeta title="이용약관 | K Stock" description="K Stock의 이용 범위와 제한 사항을 안내합니다." />
+      <h1>이용약관</h1>
+      <p>
+        K Stock은 한국 주식 공개 데이터를 검색하고 비교하는 읽기 전용 서비스이며, 제공 정보는 투자 판단을 위한 참고 자료입니다. 서비스
+        내용은 예고 없이 변경될 수 있고 데이터 지연, 누락, 오류가 발생할 수 있으므로 최종 판단과 이용 책임은 사용자에게 있습니다.
+      </p>
+    </article>
   );
 }

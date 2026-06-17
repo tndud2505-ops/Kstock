@@ -29,8 +29,19 @@ Thumbs.db
 cache/
 *.jsonl
 tmp/
+tmp_*.html
+tmp_*.png
+tmp_*.log
+tmp-*.log
+.tmp_*.html
+.tmp_*.png
+.tmp_*.log
+tmp_browser_profile/
+.tmp-edge-*/
+%SystemDrive%/
 output/
 .playwright-cli/
+.codex-screenshots/
 KIWOMWEB/node_modules/
 
 # Sensitive / credentials

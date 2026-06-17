@@ -1,6 +1,6 @@
 # KIWOM AI Context
 
-Last updated: 2026-06-02
+Last updated: 2026-06-16
 
 ## What This Project Is
 
@@ -117,17 +117,30 @@ orders may exist.
 
 The frontend split direction is now also locked:
 
-- `KIWOMWEB` remains the operator console
-- `public-web` is the future public read-only product surface
+- `KIWOMWEB` remains the local operator console
+- `public-web` is the public read-only product surface
 - `ui-shared` holds shared read-only UI primitives and public-facing data
-  contracts
+  contracts for scanner, long-term, and stock detail surfaces
+- local scanner and long-term screens should reuse the public-safe `ui-shared`
+  experience as much as possible
+- search/recommendation tables, long-term industry exploration, and the
+  public-safe stock chart are shared UI cores; app containers decide only route,
+  copy, and data-window policy
+- local stock detail fetches enough chart history for context but displays a
+  120-day operator window, while the public site may expose a 240-day window
+- local autotrade stays in `KIWOMWEB` only under the operator route
+  `/autotrade`
+- legacy desktop screener UI is removed; operator usage should go through the
+  local web UI and the public web UI only
 - runtime entrypoints now follow the same split:
+  - local operator web launcher path -> `scripts/launch_kiwoom_web_app.ps1`, `start_kiwoom_web_app.bat`, `127.0.0.1:8000`
   - operator API/UI launcher path -> `api_server.py`, `scripts/ensure_api_server.ps1`, `start_trading_server.bat`, `127.0.0.1:8000`
   - public API launcher path -> `public_api.py`, `scripts/ensure_public_api_server.ps1`, `start_public_api_server.bat`, `127.0.0.1:8100`
   - public web launcher path -> `scripts/ensure_public_web_dependencies.ps1`, `scripts/launch_public_web_app.ps1`, `start_public_web_app.bat`, `127.0.0.1:5174`
 
 Public UI work must not import or expose autotrade, account, order, gateway,
-or research-lab controls.
+or AI Lab / research-lab controls. AI Lab is no longer an active local UI/API
+surface; former mapping/audit work belongs under Long-Term diagnostics.
 
 The public web runtime now also has a clearer delivery path:
 
@@ -147,12 +160,6 @@ The public web runtime now also has a clearer delivery path:
 - `public_api.env.example`, `scripts/run_public_api_server.ps1`, and
   `scripts/test_public_api_cors.ps1` now define the backend-machine handoff for
   running and validating the self-hosted public API
-- `scripts/resolve_workspace_python.ps1` now lets a Codex worktree reuse the
-  main repo's `.venv` for public API launch/verification when the worktree
-  itself does not carry a Python runtime copy
-- `scripts/resolve_workspace_cache.ps1` now lets a Codex worktree reuse the
-  main repo's `cache/` for public scanner snapshots and long-term research
-  projections when the worktree itself does not carry ignored runtime data
 - `scripts/verify_public_stack_deploy_path.ps1` now acts as a local end-to-end
   rehearsal for `public_api.py`, the Pages static bundle build, and built SPA
   route serving from the preview server
@@ -183,19 +190,6 @@ The public web runtime now also has a clearer delivery path:
   public UI stays explicitly research-only / execution-disconnected
   with the public board now widened to candidate preview, industry taxonomy,
   review-evidence counts, and theme-map sampling
-- public-web now includes monetization-review support pages and content routes:
-  `/insights`, `/methodology`, `/about`, `/contact`, `/privacy`, `/terms`, and
-  `/disclaimer`. These routes are static/read-only public trust and editorial
-  surfaces and must not grow account, order, gateway, or autotrade controls.
-- the insights board now has individual read-only article routes under
-  `/insights/:slug`, plus static `robots.txt` and `sitemap.xml` for public
-  review/crawling. Do not add placeholder `ads.txt`; only add it when a real
-  publisher account provides an authorized seller line.
-- production Pages builds now export static read-only scanner and long-term
-  snapshots into `public-web/public/data/` before building, and the public API
-  client falls back to those files when `VITE_API_BASE` is unavailable. This
-  keeps the public Pages site usable for review even if the backend PC or
-  tunnel is temporarily offline.
 
 Use critical review and explicit verification before editing these areas.
 

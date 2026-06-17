@@ -19,6 +19,21 @@ def _now_iso() -> str:
     return datetime.now(_KST).isoformat(timespec="seconds")
 
 
+def _compute_preclose_entry_score(
+    *,
+    total_score: float,
+    context_weakening_score: float | None,
+    market_risk_off_score: float | None,
+    trade_setup: str,
+) -> float:
+    score = float(total_score)
+    if str(trade_setup or "").lower() != "pullback":
+        score -= 6.0
+    weakening_penalty = max(0.0, float(context_weakening_score or 0.0) - 35.0) * 0.35
+    market_penalty = max(0.0, float(market_risk_off_score or 0.0) - 45.0) * 0.15
+    return round(max(0.0, min(100.0, score - weakening_penalty - market_penalty)), 2)
+
+
 class RecommendationService:
     def __init__(self, watchlist_store: WatchlistStore | None = None, user_id: str = "default") -> None:
         self.watchlist_store = watchlist_store or WatchlistStore()
@@ -75,6 +90,8 @@ class RecommendationService:
                 group_key=r.group_key,
                 pattern_name=r.pattern_name,
                 pattern_score=r.pattern_score,
+                primary_chart_state=getattr(r, "primary_chart_state", None) or r.pattern_name,
+                chart_conditions=list(getattr(r, "chart_conditions", []) or []),
                 rs_score=float(r.rs_score or 0),
                 quality_score=quality,
                 reason="",
@@ -85,11 +102,22 @@ class RecommendationService:
                 similarity=r.similarity,
                 gap20=r.gap20,
                 gap60=r.gap60,
+                ma120=r.ma120,
                 atr=r.atr,
                 pullback20=r.pullback20,
                 rebound20=r.rebound20,
                 vol_ratio=r.vol_ratio,
+                group_leader_weakness_score=float(getattr(r, "group_leader_weakness_score", 0.0) or 0.0),
+                group_breadth_weakness_score=float(getattr(r, "group_breadth_weakness_score", 0.0) or 0.0),
+                market_risk_off_score=float(getattr(r, "market_risk_off_score", 0.0) or 0.0),
+                context_weakening_score=float(getattr(r, "context_weakening_score", 0.0) or 0.0),
                 trade_plan=trade_plan,
+            )
+            row.preclose_entry_score = _compute_preclose_entry_score(
+                total_score=total,
+                context_weakening_score=row.context_weakening_score,
+                market_risk_off_score=row.market_risk_off_score,
+                trade_setup=str(getattr(trade_plan, "trade_setup", "none")),
             )
             row.reason = build_reason(row)
             results.append(row)

@@ -1,0 +1,147 @@
+[2mPM 9:19:46[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /health[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:19:46[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/dashboard?user_id=default&preview=4[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:19:46[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/autotrade/summary?limit=30[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:19:46[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/account/auth-status[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:11[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /health[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:11[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/dashboard?user_id=default&preview=4[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:11[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/autotrade/summary?limit=30[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:11[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/account/auth-status[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:16[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /health[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:16[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/dashboard?user_id=default&preview=4[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:16[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/autotrade/summary?limit=30[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:16[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/account/auth-status[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:16[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/meta/snapshot[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:16[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/meta/filters[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:16[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/scan/results[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:16[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/watchlist/default[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:16[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/watchlist/default/signals[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:17[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/autotrade/status[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:17[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/account/auth-status[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:19[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /health[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:19[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/dashboard?user_id=default&preview=4[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:19[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/autotrade/summary?limit=30[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:19[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/account/auth-status[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:19[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/meta/snapshot[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:19[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/meta/filters[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:19[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/scan/results[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:19[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/watchlist/default[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:19[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/watchlist/default/signals[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:20[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/autotrade/status[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:20[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/account/auth-status[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:23[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/autotrade/status[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:23[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/account/auth-status[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:28[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/autotrade/status[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:28[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/account/auth-status[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:33[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/autotrade/status[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:33[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/account/auth-status[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:38[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/autotrade/status[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:38[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/account/auth-status[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:43[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/autotrade/status[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:43[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/account/auth-status[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:45[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /health[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:45[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/dashboard?user_id=default&preview=4[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:45[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/autotrade/summary?limit=30[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:45[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/account/auth-status[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:45[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/scan/results[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:45[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/watchlist/default[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:45[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/meta/snapshot[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:45[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/meta/filters[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)
+[2mPM 9:20:45[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/watchlist/default/signals[39m
+Error: connect ECONNREFUSED 127.0.0.1:8000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1705:16)

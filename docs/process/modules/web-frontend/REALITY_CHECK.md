@@ -1,19 +1,12 @@
 # web-frontend REALITY CHECK
 
-## 확인해야 할 실제 조건
+## 확인할 사실
 
 1. 서버가 실제로 `KIWOMWEB/dist`를 서빙하는지
 2. `/scan`, `/stocks/:code`, `/autotrade` 라우트가 실제 로드되는지
-3. 상태바가 backend/scan/autotrade 중심 상태를 혼동 없이 보여주는지
-4. 전용 브라우저 smoke가 없더라도 최소 build/typecheck/API 접근 증거가 남는지
+3. 상태바, 주요 테이블, 상세 화면이 최신 API 계약과 맞는지
 
-## 증거 예시
+## 현재 리스크
 
-- 브라우저 스크린샷
-- route smoke 결과
-- API 응답 샘플
-
-## 알려진 리스크
-
-- `frontend/*`가 여전히 완전한 보조 UI처럼 남아 있어 신규 작업자가 운영 경로로 오해할 수 있다.
+- 운영 웹 경로가 `KIWOMWEB/dist` 기준이라는 점이 문서와 검증 기록에 일관되게 반영되어야 한다.
 - 전용 E2E 하네스가 없어 현재는 build/typecheck 및 API 기반 smoke 증거에 의존한다.

@@ -16,6 +16,8 @@ class AnalysisResult:
     ma_status: str
     is_bullish_alignment: bool
     pattern_name: str = "NONE"
+    primary_chart_state: str = "NONE"
+    chart_conditions: list[str] = field(default_factory=list)
     feature_dict: dict[str, Any] = field(default_factory=dict)
     pattern_score: float = 0.0
     current_price: int | None = None
@@ -40,6 +42,8 @@ class ScanItemResult:
     ok: bool
     ma_status: str
     pattern_name: str = "NONE"
+    primary_chart_state: str = "NONE"
+    chart_conditions: list[str] = field(default_factory=list)
     display_group: str = "UNSET"
     warnings_text: str = ""
     error: str | None = None
@@ -64,6 +68,8 @@ class MainRowData:
     ma_status: str
     pattern_name: str
     pattern_score: float
+    primary_chart_state: str = "NONE"
+    chart_conditions: list[str] = field(default_factory=list)
     bullish_score: float = 0.0
     bearish_score: float = 0.0
     breakdown_score: float = 0.0
@@ -104,6 +110,11 @@ class MainRowData:
     days_since_price_cross_below_ma20: int | None = None
     recent_large_drop_pct_20d: float | None = None
     recent_large_drop_pct_60d: float | None = None
+    group_leader_weakness_score: float = 0.0
+    group_breadth_weakness_score: float = 0.0
+    market_risk_off_score: float = 0.0
+    context_weakening_score: float = 0.0
+    group_peer_count: int = 0
 
 
 @dataclass

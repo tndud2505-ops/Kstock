@@ -1,22 +1,17 @@
 import { normalizePublicLongTermBoard } from "../adapters/publicReadModels";
 import type { PublicLongTermBoard, PublicLongTermTheme } from "../types/publicLongterm";
 import { formatDateTime, formatInteger } from "../utils/formatters";
+import { formatPublicStatusLabel, formatPublicThemeLabel, sanitizePublicResearchText } from "../utils/publicLabels";
 import { StatusBadge } from "./StatusBadge";
 
 function toneForThemeStatus(status: string | null | undefined): "positive" | "warning" | "danger" | "muted" | "info" {
-  if (status === "score_input_ready") return "positive";
-  if (status === "official_but_not_ready") return "warning";
+  if (status === "score_input_ready" || status === "official_but_not_ready" || status === "watch_only") return "info";
   if (status === "watch_only") return "info";
   return "muted";
 }
 
 function labelForThemeStatus(status: string | null | undefined) {
-  const labels: Record<string, string> = {
-    score_input_ready: "점수 반영",
-    official_but_not_ready: "확인 중",
-    watch_only: "관찰",
-  };
-  return labels[status || ""] || status;
+  return formatPublicStatusLabel(status || "pending");
 }
 
 export function LongTermThemeSummaryList({
@@ -52,18 +47,18 @@ export function LongTermThemeSummaryList({
             <div>
               {themeHrefBuilder ? (
                 <a href={themeHrefBuilder(theme)}>
-                  <strong>{theme.theme_name || theme.theme_id}</strong>
+                  <strong>{theme.theme_name || formatPublicThemeLabel(theme.theme_id)}</strong>
                 </a>
               ) : (
-                <strong>{theme.theme_name || theme.theme_id}</strong>
+                <strong>{theme.theme_name || formatPublicThemeLabel(theme.theme_id)}</strong>
               )}
-              <p>{theme.theme_id}</p>
+              <p>{formatPublicThemeLabel(theme.theme_id)}</p>
               <div className="shared-inline-meta">
                 {theme.status ? <StatusBadge tone={toneForThemeStatus(theme.status)}>{labelForThemeStatus(theme.status)}</StatusBadge> : null}
-                {theme.watch_only ? <span>관찰</span> : null}
+                {theme.watch_only ? <span>확인 중</span> : null}
                 {theme.last_updated_at ? <span>{formatDateTime(theme.last_updated_at)}</span> : null}
               </div>
-              {theme.reason ? <p>{theme.reason}</p> : null}
+              {theme.reason ? <p>{sanitizePublicResearchText(theme.reason)}</p> : null}
             </div>
             <div className="shared-preview-score">
               <span>{`종목 ${formatInteger(theme.candidate_count ?? 0)}`}</span>

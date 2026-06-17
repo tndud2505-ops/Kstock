@@ -80,6 +80,8 @@ export type SnapshotMeta = {
   universe_updated_at?: string | null;
   snapshot_updated_at?: string | null;
   snapshot_is_stale?: boolean;
+  snapshot_stale_delta_minutes?: number | null;
+  snapshot_stale_guard_active?: boolean;
   weights?: {
     rs: number;
     pattern: number;

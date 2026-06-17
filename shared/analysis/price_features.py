@@ -5,11 +5,34 @@ from typing import Any
 import pandas as pd
 
 
-def compute_ma_status(df: pd.DataFrame) -> str:
+def _close_series_with_intraday_override(
+    df: pd.DataFrame,
+    *,
+    current_price: float | None = None,
+) -> pd.Series | None:
+    if df is None or "close" not in df.columns:
+        return None
+    try:
+        close = pd.to_numeric(df["close"], errors="coerce").ffill().copy()
+        if current_price is not None:
+            try:
+                normalized = float(current_price)
+            except Exception:
+                normalized = None
+            if normalized is not None and normalized > 0 and len(close) > 0:
+                close.iloc[-1] = normalized
+        return close
+    except Exception:
+        return None
+
+
+def compute_ma_status(df: pd.DataFrame, *, current_price: float | None = None) -> str:
     if df is None or len(df) < 120 or "close" not in df.columns:
         return "INSUFFICIENT"
     try:
-        close = pd.to_numeric(df["close"], errors="coerce")
+        close = _close_series_with_intraday_override(df, current_price=current_price)
+        if close is None:
+            return "ERROR"
         ma5 = close.rolling(5).mean().iloc[-1]
         ma20 = close.rolling(20).mean().iloc[-1]
         ma60 = close.rolling(60).mean().iloc[-1]
@@ -164,12 +187,14 @@ def compute_box_levels(df: pd.DataFrame, window: int = 40) -> tuple[float | None
         return None, None
 
 
-def compute_feature_bundle(df: pd.DataFrame) -> dict[str, Any]:
+def compute_feature_bundle(df: pd.DataFrame, *, current_price: float | None = None) -> dict[str, Any]:
     result: dict[str, Any] = {}
     if df is None or len(df) < 20 or "close" not in df.columns:
         return result
 
-    close_ser = pd.to_numeric(df["close"], errors="coerce").ffill()
+    close_ser = _close_series_with_intraday_override(df, current_price=current_price)
+    if close_ser is None:
+        return result
     arr: list[float] = [float(v) for v in close_ser.tolist() if not pd.isna(v)]
     n = len(arr)
     if n < 20:

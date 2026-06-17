@@ -839,8 +839,8 @@ COM 등록 이상이나 저수준 연동 문제를 파고들 때 중요하다.
 - `docs/KIWOOM_OFFICIAL_API_SOURCE_INDEX.md`
   - 공식 원본 파일 위치 인덱스
 
-- `docs/architecture/project_structure_and_dataflow.md`
-  - 이 규칙을 현재 코드 어디에 반영할지 판단하는 구조 문서
+- `docs/PROJECT_MAP.md`
+  - 이 규칙을 현재 코드 어디에 반영할지 판단하는 현재 구조 지도
 
 ---
 

@@ -1,6 +1,6 @@
 # KIWOM Project Map
 
-Last updated: 2026-06-02
+Last updated: 2026-06-16
 
 Use this map to avoid blind repository-wide exploration. Start with the task
 type, read the listed docs, then inspect only the relevant code paths.
@@ -16,7 +16,6 @@ type, read the listed docs, then inspect only the relevant code paths.
   restartable API/strategy runtime.
 - `api_server.py`: compatibility entry point for the web API.
 - `public_api.py`: compatibility entry point for the public read-only API.
-- `app.py`: legacy/local desktop entry point.
 - `kiwoom_client.py`: broker/OpenAPI integration; high risk.
 - `platform/api/kiwoom_session_gateway.py`: external Kiwoom Session Gateway
   scaffold. Owns the long-lived Kiwoom client in external mode; read/display
@@ -33,6 +32,7 @@ type, read the listed docs, then inspect only the relevant code paths.
   `127.0.0.1:5174/scanner`.
 - `start_gateway_login_server.bat`: root split-server BAT for the Gateway
   login/session console.
+- `start_kiwoom_web_app.bat`: root BAT for the local operator web UI.
 - `start_trading_server.bat`: root split-server BAT for the Trading Center/API
   app, using the external Gateway URL.
 - `start_public_api_server.bat`: root BAT for the public read-only API app.
@@ -57,7 +57,9 @@ type, read the listed docs, then inspect only the relevant code paths.
 - `domains/rs/`: relative strength and group leader calculations.
 - `shared/models/`: dataclasses shared across domains and API layers.
 - `platform/api/`: FastAPI endpoints and web shell service.
-- `KIWOMWEB/`: operator React web frontend.
+- `KIWOMWEB/`: local operator React web frontend. It owns local-only
+  autotrade under `/autotrade`, while scanner and long-term should reuse the
+  public-safe `ui-shared` experience.
 - `public-web/`: public read-only React web frontend for scanner, long-term,
   and stock-detail product surfaces. Default dev runtime is
   `127.0.0.1:5174`, and it should talk only to the public API runtime on
@@ -65,23 +67,17 @@ type, read the listed docs, then inspect only the relevant code paths.
   `public/_redirects`, and hosted environments should wire the API through
   `public-web/.env.example` / `VITE_API_BASE`. Long-term public routes should
   consume only the reduced research-only projection exposed by
-  `platform/api/public_api.py`. When a Codex worktree does not carry its own
-  `.venv`, `scripts/resolve_workspace_python.ps1` can link the local worktree
-  to a shared repo `.venv` so public API launch and verification still work.
-  Likewise `scripts/resolve_workspace_cache.ps1` can link the local worktree
-  to a shared repo `cache/` so ignored public snapshot data stays available.
-  Monetization-review support pages now live under `public-web/src/pages/` for
-  insights, methodology, about, contact, privacy, terms, and disclaimer. Treat
-  those as public trust/editorial pages only; do not add account, order,
-  gateway, or autotrade controls. Individual insight articles are routed under
-  `/insights/:slug`, and static crawl assets live at
-  `public-web/public/robots.txt` and `public-web/public/sitemap.xml`.
-  Production deploys should run
-  `scripts/export_public_pages_static_snapshots.ps1` so
-  `public-web/public/data/` contains scanner and long-term fallback JSON before
-  the Pages bundle is built.
+  `platform/api/public_api.py`.
+- `docs/process/modules/public-web-service/`: Cloudflare Pages public-service
+  module docs for product boundary, implementation, reality checks, and tasks.
+- `.harness/sites/kiwom-public-web/`: site-specific validation and review
+  artifacts for the public Pages product.
 - `ui-shared/`: shared read-only UI components, formatters, and public data
-  contracts used by `public-web` and future public-safe operator views.
+  contracts used by `public-web` and the local `KIWOMWEB` scanner/long-term
+  views. It must not import account, order, Gateway, broker, risk, or
+  autotrade modules. The shared UI core owns scanner/recommendation display,
+  long-term industry exploration, and the public-safe stock chart; app
+  containers own route policy and chart-window limits.
 - `tests/`: unit and strategy regression tests.
 - `scripts/`: operational, readiness, scan, and fixture scripts.
 - `cache/`: generated runtime state and snapshots; not durable docs.
@@ -165,10 +161,14 @@ Read first:
 
 - `docs/process/modules/web-frontend/ROLE.md`
 - `docs/process/modules/web-frontend/IMPLEMENTATION.md`
+- For Cloudflare Pages/public-service work, also read
+  `docs/process/modules/public-web-service/ROLE.md` and
+  `docs/process/modules/public-web-service/IMPLEMENTATION.md`.
 
 Likely code:
 
-- `KIWOMWEB/src/pages/`
+- `KIWOMWEB/src/pages/` for local scanner, long-term, stock detail, and
+  autotrade screens
 - `public-web/src/pages/`
 - `ui-shared/`
 - `KIWOMWEB/src/types/`
@@ -210,6 +210,17 @@ The public long-term page now spans:
 - industry taxonomy
 - review-evidence counts
 - theme-map sampling
+
+Current frontend boundary:
+
+- public routes: `/`, `/scanner`, `/longterm`, `/methodology`, `/news`,
+  `/stocks/:code`
+- local routes: `/scanner`, `/longterm`, `/stocks/:code`, `/autotrade`
+- AI Lab / `/research-lab` is removed from active UI/API contracts; former
+  mapping/audit entry points should live inside Long-Term diagnostics such as
+  `/longterm?diag=1&diag_section=universe-audit`
+- live order, broker, Gateway, risk, and autotrade runtime behavior must not
+  be changed during UI boundary refactors
 
 ### Research / News / Disclosures
 

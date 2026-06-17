@@ -13,6 +13,15 @@ def _now_iso() -> str:
     return datetime.now(_KST).isoformat(timespec="seconds")
 
 
+def _to_float(value: Any) -> float | None:
+    if value is None or value == "":
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
 class OrderStore:
     def __init__(self, path: str | Path = "cache/orders.json") -> None:
         self._path = Path(path)
@@ -58,11 +67,15 @@ class OrderStore:
         filled_qty_total: int,
         remaining_qty: int | None,
         status_hint: str | None = None,
+        original_order_no: str | None = None,
         rejected: bool = False,
     ) -> str:
         if rejected:
             return "REJECTED"
         hint = str(status_hint or "").strip().upper()
+        original = str(original_order_no or "").strip()
+        if original and original != "0000000" and hint in {"확인", "CONFIRMED", "CANCEL_CONFIRMED"}:
+            return "CANCELLED"
         if hint in {"REJECTED", "CANCELLED", "CANCELED"}:
             return hint
         if remaining_qty is not None:
@@ -121,9 +134,64 @@ class OrderStore:
         rows = self._load().get("orders", [])
         return list(rows[-max(1, int(limit)):])
 
+    def find_by_intent_idempotency_key(self, idempotency_key: str) -> dict[str, Any] | None:
+        target = str(idempotency_key or "").strip()
+        if not target:
+            return None
+        rows = self._load().get("orders", [])
+        for row in reversed(rows):
+            for metadata_key in ("metadata", "sync_metadata", "cancel_metadata"):
+                metadata = row.get(metadata_key) if isinstance(row.get(metadata_key), dict) else {}
+                if str(metadata.get("idempotency_key") or "").strip() == target:
+                    return dict(row)
+        return None
+
     def list_pending(self, limit: int = 200) -> list[dict[str, Any]]:
         rows = self.list_recent(limit)
         return [row for row in rows if self._working(row)]
+
+    def mark_cancel_requested(
+        self,
+        *,
+        order_no: str = "",
+        code: str = "",
+        action: str = "",
+        cancel_order_id: str = "",
+        reason: str = "",
+        metadata: dict[str, Any] | None = None,
+    ) -> bool:
+        db = self._load()
+        rows = db.setdefault("orders", [])
+        index = self._find_matching_index(rows, order_no=order_no, code=code, action=action)
+        if index is None:
+            return False
+        row = dict(rows[index])
+        row.update(
+            {
+                "updated_at": _now_iso(),
+                "cancel_requested": True,
+                "cancel_requested_at": _now_iso(),
+                "cancel_order_id": str(cancel_order_id or ""),
+                "cancel_reason": str(reason or ""),
+            }
+        )
+        if metadata is not None:
+            row["cancel_metadata"] = metadata
+        rows[index] = row
+        self._save(db)
+        return True
+
+    def has_working_order(self, *, code: str, action: str, limit: int = 1000) -> bool:
+        normalized_code = self._normalize_code(code)
+        normalized_action = self._normalize_action(action)
+        for row in reversed(self.list_recent(limit)):
+            if normalized_code and self._normalize_code(row.get("code")) != normalized_code:
+                continue
+            if normalized_action and self._normalize_action(row.get("action")) != normalized_action:
+                continue
+            if self._working(row):
+                return True
+        return False
 
     def realized_pnl_today(self) -> float:
         today = datetime.now(_KST).date().isoformat()
@@ -152,7 +220,9 @@ class OrderStore:
             filled_qty_total=filled_qty_total,
             remaining_qty=remaining_qty,
             status_hint=str(payload.get("order_status") or row.get("status") or ""),
+            original_order_no=str(payload.get("original_order_no") or row.get("original_order_no") or ""),
         )
+        raw_order_status = payload.get("order_status", row.get("order_status_text"))
 
         row.update(
             {
@@ -174,17 +244,29 @@ class OrderStore:
                 "order_no": order_no or row.get("order_no"),
                 "original_order_no": payload.get("original_order_no", row.get("original_order_no")),
                 "account_no": payload.get("account_no", row.get("account_no")),
-                "order_status_text": payload.get("order_status", row.get("order_status_text")),
+                "order_status_text": raw_order_status,
+                "raw_order_status": raw_order_status,
+                "normalized_status": status,
                 "order_time": payload.get("order_time", row.get("order_time")),
                 "sync_source": payload.get("source", row.get("sync_source")),
                 "last_sync_at": _now_iso(),
             }
         )
+        if status in {"CANCELLED", "CANCELED"} and row.get("original_order_no"):
+            row["cancel_original_order_no"] = row.get("original_order_no")
 
         if payload.get("metadata") is not None:
             row["sync_metadata"] = payload.get("metadata")
         if row["status"] == "FILLED":
             row["filled_at"] = row.get("filled_at") or _now_iso()
+        if self._normalize_action(row.get("action")) == "SELL":
+            cost_basis = _to_float(row.get("cost_basis_price"))
+            if cost_basis is None:
+                cost_basis = _to_float(row.get("position_avg_price"))
+            fill_price = _to_float(row.get("fill_price"))
+            filled_qty = int(abs(float(row.get("filled_qty") or 0)))
+            if cost_basis is not None and fill_price is not None and filled_qty > 0:
+                row["realized_pnl"] = round((fill_price - cost_basis) * filled_qty, 4)
 
         if index is None:
             rows.append(row)
@@ -256,6 +338,7 @@ class OrderStore:
             }
         )
         return True
+
     def expire_missing_live_open_orders(
         self,
         *,
@@ -298,4 +381,3 @@ class OrderStore:
         if updated:
             self._save(db)
         return updated
-

@@ -1,4 +1,18 @@
-const STATIC_FALLBACK_PATHS: Record<string, string> = {
+import type { PublicLongTermBoard, PublicLongTermEvidence, PublicLongTermTaxonomy, PublicLongTermThemeMap } from "@shared/types/publicLongterm";
+import type { PublicScannerSnapshot, PublicSignalRow } from "@shared/types/publicSignals";
+import type { PublicStockChart, PublicStockDetail } from "@shared/types/publicStocks";
+
+type StaticPayload =
+  | PublicScannerSnapshot
+  | PublicSignalRow[]
+  | PublicLongTermBoard
+  | PublicLongTermTaxonomy
+  | PublicLongTermThemeMap
+  | PublicLongTermEvidence
+  | PublicStockDetail
+  | PublicStockChart;
+
+const STATIC_ENDPOINTS: Record<string, string> = {
   "/api/scan/snapshot": "/data/scan-snapshot.json",
   "/api/longterm/summary": "/data/longterm-summary.json",
   "/api/longterm/taxonomy": "/data/longterm-taxonomy.json",
@@ -6,23 +20,181 @@ const STATIC_FALLBACK_PATHS: Record<string, string> = {
   "/api/longterm/evidence": "/data/longterm-evidence.json",
 };
 
-export function staticFallbackPath(path: string) {
-  return STATIC_FALLBACK_PATHS[path] ?? "";
+function normalizePath(path: string) {
+  const rawPath = path.startsWith("http") ? new URL(path).pathname + new URL(path).search : path;
+  const [pathname] = rawPath.split("?");
+  return pathname.replace(/\/+$/, "") || "/";
 }
 
-export async function fetchStaticFallback<T>(path: string): Promise<T | null> {
-  const fallbackPath = staticFallbackPath(path);
-  if (!fallbackPath) {
-    return null;
-  }
+const LONGTERM_GROUP_ALIASES: Record<string, string> = {
+  "ai infrastructure": "ai_infrastructure",
+  "ai 인프라": "ai_infrastructure",
+  ai_infrastructure: "ai_infrastructure",
+  "방산": "defense",
+};
 
-  const response = await fetch(fallbackPath, {
-    headers: {
-      Accept: "application/json",
+function normalizePublicGroupKey(value: string | null | undefined) {
+  const text = String(value || "").trim();
+  if (!text) return "";
+  if (LONGTERM_GROUP_ALIASES[text]) return LONGTERM_GROUP_ALIASES[text];
+  const normalized = text.replace(/[-/]+/g, " ").trim().toLowerCase();
+  if (LONGTERM_GROUP_ALIASES[normalized]) return LONGTERM_GROUP_ALIASES[normalized];
+  return normalized.replace(/\s+/g, "_");
+}
+
+function buildLongtermGroupBridge(board: PublicLongTermBoard | null | undefined) {
+  const bridge = new Map<string, string>();
+  for (const candidate of board?.candidates || []) {
+    const code = String(candidate.code || "").trim();
+    if (!code || bridge.has(code)) continue;
+    const bridgedIndustry = normalizePublicGroupKey(candidate.industry);
+    const bridgedGroup = normalizePublicGroupKey(candidate.recommendation_group);
+    const resolved =
+      (bridgedIndustry && !["other", "ungrouped", "none"].includes(bridgedIndustry) && bridgedIndustry) ||
+      (bridgedGroup && !["other", "ungrouped", "none"].includes(bridgedGroup) && bridgedGroup) ||
+      "";
+    if (resolved) bridge.set(code, resolved);
+  }
+  return bridge;
+}
+
+function bridgeSignalRow(row: PublicSignalRow, bridge: Map<string, string>): PublicSignalRow {
+  const current = normalizePublicGroupKey(row.group_key);
+  if (current && !["other", "ungrouped", "none"].includes(current)) {
+    return current === row.group_key ? row : { ...row, group_key: current };
+  }
+  const bridged = bridge.get(String(row.code || "").trim());
+  if (!bridged) return row;
+  return { ...row, group_key: bridged };
+}
+
+function bridgeScannerSnapshotWithLongtermGroups(snapshot: PublicScannerSnapshot, board: PublicLongTermBoard | null | undefined): PublicScannerSnapshot {
+  const bridge = buildLongtermGroupBridge(board);
+  const rows = (snapshot.rows || []).map((row) => bridgeSignalRow(row, bridge));
+  const groupKeys: string[] = [];
+  for (const row of rows) {
+    const value = String(row.group_key || "").trim();
+    if (value && !groupKeys.includes(value)) groupKeys.push(value);
+  }
+  const existingIndustryOptions = snapshot.filters?.industry_options || [];
+  const industryOptions = [...existingIndustryOptions];
+  for (const groupKey of groupKeys) {
+    if (!industryOptions.includes(groupKey)) industryOptions.push(groupKey);
+  }
+  return {
+    ...snapshot,
+    rows,
+    filters: {
+      ...(snapshot.filters || {}),
+      group_keys: groupKeys,
+      industry_options: industryOptions,
     },
-  });
-  if (!response.ok) {
+  };
+}
+
+async function fetchStaticJson<T>(path: string): Promise<T | null> {
+  try {
+    const response = await fetch(path, { headers: { Accept: "application/json" } });
+    if (!response.ok) return null;
+    return (await response.json()) as T;
+  } catch {
     return null;
   }
-  return (await response.json()) as T;
+}
+
+function filterSignals(path: string, snapshot: PublicScannerSnapshot): PublicSignalRow[] | null {
+  const rows = snapshot.rows || [];
+  if (path === "/api/scan/results") return rows;
+  if (path === "/api/signals/bullish") return rows.filter((row) => row.signal_state === "BULLISH_CANDIDATE");
+  if (path === "/api/signals/bearish") return rows.filter((row) => row.signal_state === "BEARISH_WATCH");
+  if (path === "/api/signals/breakdown") return rows.filter((row) => row.signal_state === "BREAKDOWN");
+  return null;
+}
+
+function searchSignals(originalPath: string, snapshot: PublicScannerSnapshot): PublicSignalRow[] | null {
+  if (!normalizePath(originalPath).startsWith("/api/signals/search")) return null;
+  const params = new URLSearchParams(originalPath.split("?")[1] || "");
+  const keyword = (params.get("keyword") || "").trim().toLowerCase();
+  if (!keyword) return snapshot.rows || [];
+  return (snapshot.rows || []).filter((row) =>
+    [row.code, row.name, row.group_key, row.pattern_name, row.reason, ...(row.signal_reasons || [])]
+      .join(" ")
+      .toLowerCase()
+      .includes(keyword),
+  );
+}
+
+async function loadSignalsDerivedFallback(path: string): Promise<StaticPayload | null> {
+  const normalized = normalizePath(path);
+  if (!normalized.startsWith("/api/signals") && normalized !== "/api/scan/results") return null;
+  const rawSnapshot = await fetchStaticJson<PublicScannerSnapshot>("/data/scan-snapshot.json");
+  const longtermBoard = await fetchStaticJson<PublicLongTermBoard>("/data/longterm-summary.json");
+  const snapshot = rawSnapshot ? bridgeScannerSnapshotWithLongtermGroups(rawSnapshot, longtermBoard) : null;
+  if (!snapshot) return null;
+  return searchSignals(path, snapshot) ?? filterSignals(normalized, snapshot);
+}
+
+async function loadStockFallback(path: string): Promise<StaticPayload | null> {
+  const normalized = normalizePath(path);
+  const chartMatch = normalized.match(/^\/api\/stocks\/([^/]+)\/chart$/);
+  if (chartMatch) {
+    const code = decodeURIComponent(chartMatch[1]);
+    const chart = await fetchStaticJson<PublicStockChart>(`/data/stocks/${code}-chart.json`);
+    if (chart) return chart;
+    const params = new URLSearchParams(path.split("?")[1] || "");
+    return {
+      code,
+      period: Number(params.get("period") || 120),
+      candles: [],
+    };
+  }
+  const detailMatch = normalized.match(/^\/api\/stocks\/([^/]+)$/);
+  if (detailMatch) {
+    const code = decodeURIComponent(detailMatch[1]);
+    const detail = await fetchStaticJson<PublicStockDetail>(`/data/stocks/${code}.json`);
+    if (detail) return detail;
+    const rawSnapshot = await fetchStaticJson<PublicScannerSnapshot>("/data/scan-snapshot.json");
+    const longtermBoard = await fetchStaticJson<PublicLongTermBoard>("/data/longterm-summary.json");
+    const snapshot = rawSnapshot ? bridgeScannerSnapshotWithLongtermGroups(rawSnapshot, longtermBoard) : null;
+    const row = (snapshot?.rows || []).find((item) => item.code === code);
+    if (!row) return null;
+    return {
+      code: row.code,
+      name: row.name,
+      group_key: row.group_key,
+      signal_state: row.signal_state,
+      ma_status: row.ma_status,
+      pattern_name: row.pattern_name,
+      total_score: row.total_score,
+      rs_score: row.rs_score,
+      quality_score: row.quality_score,
+      gap20: row.gap20,
+      gap60: row.gap60,
+      atr: row.atr,
+      vol_ratio: row.vol_ratio,
+      reason: row.reason,
+      signal_reasons: row.signal_reasons || [],
+    };
+  }
+  return null;
+}
+
+export async function loadStaticFallback<T>(path: string): Promise<T | null> {
+  const normalized = normalizePath(path);
+  if (normalized === "/api/scan/snapshot") {
+    const snapshot = await fetchStaticJson<PublicScannerSnapshot>("/data/scan-snapshot.json");
+    const longtermBoard = await fetchStaticJson<PublicLongTermBoard>("/data/longterm-summary.json");
+    return (snapshot ? bridgeScannerSnapshotWithLongtermGroups(snapshot, longtermBoard) : null) as T | null;
+  }
+  const directPath = STATIC_ENDPOINTS[normalized];
+  if (directPath) return fetchStaticJson<T>(directPath);
+  if (normalized === "/api/longterm/themes") {
+    const board = await fetchStaticJson<PublicLongTermBoard>("/data/longterm-summary.json");
+    return ((board?.themes || []) as T) ?? null;
+  }
+  const derivedSignals = await loadSignalsDerivedFallback(path);
+  if (derivedSignals) return derivedSignals as T;
+  const stockPayload = await loadStockFallback(path);
+  if (stockPayload) return stockPayload as T;
+  return null;
 }

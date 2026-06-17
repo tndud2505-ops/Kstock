@@ -3,7 +3,7 @@ export function EmptyState({ title, description }: { title: string; description?
     <div
       style={{
         padding: "1rem",
-        borderRadius: "16px",
+        borderRadius: "8px",
         border: "1px dashed rgba(18,32,51,0.16)",
         background: "rgba(238,243,251,0.6)",
       }}

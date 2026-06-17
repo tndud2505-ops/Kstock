@@ -74,19 +74,6 @@ output/runs/<run_id>/
 }
 ```
 
-### `desktop-report.json`
-
-```json
-{
-  "scan_completed": true,
-  "scan_result_count": 0,
-  "rs_group_count": 0,
-  "chart_payload_valid": true,
-  "autotrade_state": "STOPPED",
-  "warnings": []
-}
-```
-
 ### `artifacts.json`
 
 ```json

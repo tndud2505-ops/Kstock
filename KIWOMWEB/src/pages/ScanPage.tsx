@@ -1,6 +1,9 @@
 ﻿import { useDeferredValue, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
+import type { CSSProperties, MouseEvent as ReactMouseEvent } from "react";
 import { useNavigate } from "react-router-dom";
+import { refreshAutoTradeScan } from "../api/autotradeApi";
 import { fetchSnapshotMeta } from "../api/kiwoomApi";
 import {
   addWatchlistItem,
@@ -13,13 +16,19 @@ import {
 import { EmptyState } from "../components/common/EmptyState";
 import { Panel } from "../components/common/Panel";
 import { StatusBadge } from "../components/common/StatusBadge";
+import { ScannerPublicOverview } from "@shared/components/ScannerPublicOverview";
+import { ScannerResultsTable } from "@shared/components/ScannerResultsTable";
+import {
+  SCANNER_FILTER_HELP_MENU_LABEL,
+  SCANNER_FILTER_HELP_TOPICS,
+  type ScannerFilterHelpTopicId,
+} from "@shared/utils/scannerFilterHelp";
 import { useSelectedStockStore } from "../stores/selectedStockStore";
 import type { FilterMeta, SignalRow, WatchlistSignalItem } from "../types/scan";
 
 const PAGE_SIZE = 20;
 
-type TabKey = "all" | "bullish" | "bearish" | "breakdown" | "watchlist";
-type AddFilterKind = "pattern" | "metric" | "compare";
+type TabKey = "all" | "bullish" | "neutral" | "bearish" | "breakdown" | "watchlist";
 type NumericField =
   | "pattern_score"
   | "rs_score"
@@ -38,12 +47,10 @@ type NumericRule = {
   value: number;
 };
 
-type CompareRule = {
-  left: NumericField;
-  operator: ">=" | ">" | "<=" | "<";
-  rightMode: "field" | "value";
-  right: NumericField;
-  value: number | null;
+type ScannerHelpContextMenuState = {
+  topicId: ScannerFilterHelpTopicId;
+  x: number;
+  y: number;
 };
 
 const signalTone: Record<string, "positive" | "warning" | "danger" | "muted" | "info"> = {
@@ -54,7 +61,7 @@ const signalTone: Record<string, "positive" | "warning" | "danger" | "muted" | "
 };
 
 const signalLabel: Record<string, string> = {
-  BULLISH_CANDIDATE: "상승 가능성 높음",
+  BULLISH_CANDIDATE: "상승 신호 우세",
   BEARISH_WATCH: "하락 주의",
   BREAKDOWN: "지지 이탈",
   NEUTRAL: "관망",
@@ -86,7 +93,7 @@ const patternLabel: Record<string, string> = {
 };
 
 const executionLabel: Record<string, string> = {
-  now: "지금 가능",
+  now: "검토 가능",
   wait: "대기",
   chase_forbidden: "추격 금지",
 };
@@ -104,19 +111,6 @@ const numericFieldOptions: Array<{ value: NumericField; label: string }> = [
   { value: "total_score", label: "종합 점수" },
 ];
 
-const comparableFieldMap: Record<NumericField, NumericField[]> = {
-  pattern_score: ["pattern_score", "rs_score", "similarity", "total_score"],
-  rs_score: ["pattern_score", "rs_score", "similarity", "total_score"],
-  similarity: ["pattern_score", "rs_score", "similarity", "total_score"],
-  total_score: ["pattern_score", "rs_score", "similarity", "total_score"],
-  gap20: ["gap20", "gap60"],
-  gap60: ["gap20", "gap60"],
-  pullback20: ["pullback20", "rebound20"],
-  rebound20: ["pullback20", "rebound20"],
-  vol_ratio: ["vol_ratio", "atr"],
-  atr: ["vol_ratio", "atr"],
-};
-
 const emptyMeta: FilterMeta = {
   group_keys: [],
   pattern_names: [],
@@ -131,12 +125,6 @@ const emptyMeta: FilterMeta = {
   weight_presets: {},
   filter_presets: {},
 };
-
-const addFilterKindOptions: Array<{ value: AddFilterKind; label: string }> = [
-  { value: "pattern", label: "패턴 선택" },
-  { value: "metric", label: "점수/수치 조건" },
-  { value: "compare", label: "비교 필터 추가" },
-];
 
 function formatNumber(value: number | null | undefined, digits = 1) {
   if (value === null || value === undefined || Number.isNaN(value)) return "--";
@@ -174,25 +162,6 @@ function evaluateNumericRule(row: SignalRow | WatchlistSignalItem, rule: Numeric
   }
 }
 
-function evaluateCompareRule(row: SignalRow | WatchlistSignalItem, rule: CompareRule | null) {
-  if (!rule) return true;
-  const left = rowValue(row, rule.left);
-  const right = rule.rightMode === "field" ? rowValue(row, rule.right) : rule.value;
-  if (left === null || right === null) return false;
-  switch (rule.operator) {
-    case ">=":
-      return left >= right;
-    case ">":
-      return left > right;
-    case "<=":
-      return left <= right;
-    case "<":
-      return left < right;
-    default:
-      return true;
-  }
-}
-
 function sortRows(rows: Array<SignalRow | WatchlistSignalItem>, sortBy: string) {
   return [...rows].sort((a, b) => {
     const left = (a as Record<string, unknown>)[sortBy];
@@ -209,18 +178,13 @@ function metricChipLabel(rule: NumericRule) {
   return `${field} ${rule.operator} ${formatNumber(rule.value, 2)}`;
 }
 
-function compareChipLabel(rule: CompareRule) {
-  const left = numericFieldOptions.find((item) => item.value === rule.left)?.label || rule.left;
-  const right =
-    rule.rightMode === "field"
-      ? numericFieldOptions.find((item) => item.value === rule.right)?.label || rule.right
-      : formatNumber(rule.value, 2);
-  return `${left} ${rule.operator} ${right}`;
-}
-
 function patternDisplayName(value?: string | null) {
   if (!value) return "--";
   return patternLabel[value] || value;
+}
+
+function getRowPattern(row: Pick<SignalRow, "pattern" | "pattern_name">) {
+  return row.pattern_name || row.pattern || "NONE";
 }
 
 export function ScanPage() {
@@ -236,18 +200,10 @@ export function ScanPage() {
   const [tradeSetup, setTradeSetup] = useState("");
   const [executionStatus, setExecutionStatus] = useState("");
   const [pattern, setPattern] = useState("");
-  const [addFilterKind, setAddFilterKind] = useState<AddFilterKind>("pattern");
-  const [patternDraft, setPatternDraft] = useState("");
   const [metricDraft, setMetricDraft] = useState<NumericRule>({ field: "pattern_score", operator: ">=", value: 45 });
   const [metricRule, setMetricRule] = useState<NumericRule | null>(null);
-  const [compareDraft, setCompareDraft] = useState<CompareRule>({
-    left: "gap20",
-    operator: ">=",
-    rightMode: "field",
-    right: "gap60",
-    value: null,
-  });
-  const [compareRule, setCompareRule] = useState<CompareRule | null>(null);
+  const [helpMenu, setHelpMenu] = useState<ScannerHelpContextMenuState | null>(null);
+  const [activeHelpTopic, setActiveHelpTopic] = useState<ScannerFilterHelpTopicId | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const userId = "default";
 
@@ -263,7 +219,13 @@ export function ScanPage() {
   const watchlistCodes = useMemo(() => new Set((watchlistQuery.data?.items ?? []).map((item) => item.code)), [watchlistQuery.data]);
   const snapshotMeta = snapshotQuery.data;
   const snapshotStale = Boolean(snapshotMeta?.snapshot_is_stale);
-  const metaUnavailable = filterQuery.isError || !filterQuery.data;
+  const metaLoading = filterQuery.isPending || snapshotQuery.isPending;
+  const resultsLoading = signalsQuery.isPending;
+  const screenLoading = metaLoading || resultsLoading;
+  const metaUnavailable = filterQuery.isError || snapshotQuery.isError;
+  const resultsUnavailable = signalsQuery.isError;
+  const hasSnapshot = Boolean(snapshotMeta?.scanned_at);
+  const [bootstrapScanAttempted, setBootstrapScanAttempted] = useState(false);
 
   const watchlistMutation = useMutation({
     mutationFn: async (row: SignalRow | WatchlistSignalItem) => {
@@ -281,12 +243,47 @@ export function ScanPage() {
     },
   });
 
+  const bootstrapScanMutation = useMutation({
+    mutationFn: refreshAutoTradeScan,
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["scan", "snapshot"] }),
+        queryClient.invalidateQueries({ queryKey: ["scan", "all-signals"] }),
+      ]);
+    },
+  });
+
+  const shouldBootstrapSnapshot =
+    !screenLoading &&
+    !metaUnavailable &&
+    !resultsUnavailable &&
+    !hasSnapshot &&
+    allRows.length === 0;
+
+  useEffect(() => {
+    if (!shouldBootstrapSnapshot || bootstrapScanAttempted || bootstrapScanMutation.isPending) return;
+    setBootstrapScanAttempted(true);
+    bootstrapScanMutation.mutate();
+  }, [bootstrapScanAttempted, bootstrapScanMutation, shouldBootstrapSnapshot]);
+
+  useEffect(() => {
+    if (!helpMenu && !activeHelpTopic) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setHelpMenu(null);
+      setActiveHelpTopic(null);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [activeHelpTopic, helpMenu]);
+
   const tabs = useMemo(
     () => [
       { key: "all" as const, label: "전체 결과", count: allRows.length },
-      { key: "bullish" as const, label: "상승 가능성 높음", count: allRows.filter((row) => row.signal_state === "BULLISH_CANDIDATE").length },
-      { key: "bearish" as const, label: "하락 주의", count: allRows.filter((row) => row.signal_state === "BEARISH_WATCH").length },
-      { key: "breakdown" as const, label: "지지 이탈", count: allRows.filter((row) => row.signal_state === "BREAKDOWN").length },
+      { key: "bullish" as const, label: "상승", count: allRows.filter((row) => row.signal_state === "BULLISH_CANDIDATE").length },
+      { key: "neutral" as const, label: "관망", count: allRows.filter((row) => row.signal_state === "NEUTRAL").length },
+      { key: "bearish" as const, label: "하락", count: allRows.filter((row) => row.signal_state === "BEARISH_WATCH").length },
+      { key: "breakdown" as const, label: "이탈", count: allRows.filter((row) => row.signal_state === "BREAKDOWN").length },
       { key: "watchlist" as const, label: "관심종목", count: watchlistRows.length },
     ],
     [allRows, watchlistRows.length],
@@ -298,60 +295,45 @@ export function ScanPage() {
         ? watchlistRows
         : tab === "bullish"
           ? allRows.filter((row) => row.signal_state === "BULLISH_CANDIDATE")
-          : tab === "bearish"
-            ? allRows.filter((row) => row.signal_state === "BEARISH_WATCH")
-            : tab === "breakdown"
-              ? allRows.filter((row) => row.signal_state === "BREAKDOWN")
-              : allRows;
+          : tab === "neutral"
+            ? allRows.filter((row) => row.signal_state === "NEUTRAL")
+            : tab === "bearish"
+              ? allRows.filter((row) => row.signal_state === "BEARISH_WATCH")
+              : tab === "breakdown"
+                ? allRows.filter((row) => row.signal_state === "BREAKDOWN")
+                : allRows;
 
     const keyword = deferredSearch.trim().toLowerCase();
     return scoped.filter((row) => {
       if (keyword && !`${row.code} ${row.name ?? ""}`.toLowerCase().includes(keyword)) return false;
-      if (pattern && (row.pattern_name || "NONE") !== pattern) return false;
+      if (pattern && getRowPattern(row) !== pattern) return false;
       if (maState && row.ma_status !== maState) return false;
       if (tradeSetup && row.trade_plan?.trade_setup !== tradeSetup) return false;
       if (executionStatus && row.trade_plan?.execution_status !== executionStatus) return false;
       if (!evaluateNumericRule(row, metricRule)) return false;
-      if (!evaluateCompareRule(row, compareRule)) return false;
       return true;
     });
-  }, [allRows, compareRule, deferredSearch, executionStatus, maState, metricRule, pattern, tab, tradeSetup, watchlistRows]);
+  }, [allRows, deferredSearch, executionStatus, maState, metricRule, pattern, tab, tradeSetup, watchlistRows]);
 
-  const visibleRows = useMemo(() => (snapshotStale || metaUnavailable ? [] : sortRows(baseRows, sortBy)), [baseRows, metaUnavailable, snapshotStale, sortBy]);
+  const visibleRows = useMemo(
+    () => (metaUnavailable || screenLoading ? [] : sortRows(baseRows, sortBy)),
+    [baseRows, metaUnavailable, screenLoading, sortBy],
+  );
   const totalPages = Math.max(1, Math.ceil(visibleRows.length / PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
   const pagedRows = visibleRows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const bootstrapScanInProgress = shouldBootstrapSnapshot && bootstrapScanMutation.isPending;
+  const bootstrapScanFailed = shouldBootstrapSnapshot && bootstrapScanAttempted && bootstrapScanMutation.isError;
 
   const activeChips = useMemo(() => {
     const chips: Array<{ key: string; label: string; clear: () => void }> = [];
     if (pattern) chips.push({ key: "pattern", label: `패턴: ${patternDisplayName(pattern)}`, clear: () => setPattern("") });
     if (maState) chips.push({ key: "maState", label: `MA 상태: ${maStateLabel[maState] || maState}`, clear: () => setMaState("") });
     if (tradeSetup) chips.push({ key: "tradeSetup", label: `매매 전략: ${setupLabel[tradeSetup] || tradeSetup}`, clear: () => setTradeSetup("") });
-    if (executionStatus) chips.push({ key: "executionStatus", label: `실행 상태: ${executionLabel[executionStatus] || executionStatus}`, clear: () => setExecutionStatus("") });
+    if (executionStatus) chips.push({ key: "executionStatus", label: `진입 검토: ${executionLabel[executionStatus] || executionStatus}`, clear: () => setExecutionStatus("") });
     if (metricRule) chips.push({ key: "metric", label: metricChipLabel(metricRule), clear: () => setMetricRule(null) });
-    if (compareRule) chips.push({ key: "compare", label: compareChipLabel(compareRule), clear: () => setCompareRule(null) });
     return chips;
-  }, [compareRule, executionStatus, maState, metricRule, pattern, tradeSetup]);
-
-  const availableAddFilterKinds = useMemo(
-    () =>
-      addFilterKindOptions.filter((item) => {
-        if (item.value === "pattern") return !pattern;
-        if (item.value === "metric") return !metricRule;
-        if (item.value === "compare") return !compareRule;
-        return true;
-      }),
-    [compareRule, metricRule, pattern],
-  );
-
-  const effectiveAddFilterKind = availableAddFilterKinds.some((item) => item.value === addFilterKind)
-    ? addFilterKind
-    : (availableAddFilterKinds[0]?.value ?? null);
-
-  const compareRightOptions = useMemo(() => {
-    const allowed = comparableFieldMap[compareDraft.left];
-    return numericFieldOptions.filter((item) => allowed.includes(item.value));
-  }, [compareDraft.left]);
+  }, [executionStatus, maState, metricRule, pattern, tradeSetup]);
 
   const openDetail = (row: SignalRow | WatchlistSignalItem) => {
     setSelectedStock({ code: row.code, name: row.name, source: tab === "watchlist" ? "watchlist" : "scan" });
@@ -359,93 +341,72 @@ export function ScanPage() {
   };
 
   const bullishCount = allRows.filter((row) => row.signal_state === "BULLISH_CANDIDATE").length;
+  const neutralCount = allRows.filter((row) => row.signal_state === "NEUTRAL").length;
   const bearishCount = allRows.filter((row) => row.signal_state === "BEARISH_WATCH").length;
   const breakdownCount = allRows.filter((row) => row.signal_state === "BREAKDOWN").length;
   const signalMixLabel =
     bullishCount >= Math.max(bearishCount, breakdownCount) ? "매수 아이디어 우세" : breakdownCount > bearishCount ? "방어 우선 흐름" : "리스크 점검 우세";
+  const activeHelpEntry = activeHelpTopic ? SCANNER_FILTER_HELP_TOPICS[activeHelpTopic] : null;
+  const helpMenuStyle = helpMenu
+    ? ({
+        left: `${Math.max(12, Math.min(helpMenu.x, (typeof window !== "undefined" ? window.innerWidth : helpMenu.x) - 196))}px`,
+        top: `${Math.max(12, Math.min(helpMenu.y, (typeof window !== "undefined" ? window.innerHeight : helpMenu.y) - 68))}px`,
+      } as CSSProperties)
+    : undefined;
+
+  const openHelpContextMenu = (event: ReactMouseEvent<HTMLElement>, topicId: ScannerFilterHelpTopicId) => {
+    event.preventDefault();
+    setHelpMenu({ topicId, x: event.clientX, y: event.clientY });
+  };
+
+  const openHelpTopic = (topicId: ScannerFilterHelpTopicId) => {
+    setActiveHelpTopic(topicId);
+    setHelpMenu(null);
+  };
 
   return (
     <div className="page-grid">
-      <Panel title="종목 스캔 · 결과" eyebrow="Signal Workbench" className="page-main page-main-wide scan-workspace">
-        {metaUnavailable ? (
+      <Panel title="종목 스캔 · 결과" className="page-main page-main-wide scan-workspace">
+        {screenLoading ? (
+          <div className="scan-loading-workspace" role="status" aria-live="polite">
+            <strong>스캔 결과를 여는 중입니다.</strong>
+            <p>종목 목록과 필터를 정렬하고 있습니다.</p>
+            <div className="scan-loading-steps" aria-hidden="true">
+              <span>필터</span>
+              <span>스냅샷</span>
+              <span>결과</span>
+            </div>
+          </div>
+        ) : metaUnavailable ? (
           <EmptyState
             title="필터 메타를 불러오지 못했습니다"
-            description="/api/meta/filters 응답이 없어서 예전 하드코딩 필터 화면을 숨겼습니다. 서버 상태를 먼저 확인하세요."
+            description="필터 정보를 받지 못했습니다. 서버 상태를 확인한 뒤 새로고침하세요."
           />
-        ) : snapshotStale ? (
+        ) : bootstrapScanInProgress ? (
           <EmptyState
-            title="스냅샷 재실행이 필요합니다"
-            description="현재 스냅샷이 최신 유니버스보다 오래되어 결과 사용을 막았습니다. 스캔을 다시 실행한 뒤 확인하세요."
+            title="첫 스냅샷을 준비하는 중입니다"
+            description="저장된 추천 스냅샷이 없어 1회 자동 스캔을 실행하고 있습니다."
           />
         ) : (
           <>
-            <div className="hero-summary-grid scan-hero-grid">
-              <article className="summary-card summary-card-accent">
-                <span className="summary-card-label">Universe Snapshot</span>
-                <h3>{formatInteger(snapshotMeta?.universe_total ?? allRows.length)} 종목</h3>
-                <div className="summary-facts">
-                  <div>
-                    <span>최신 스냅샷</span>
-                    <strong>{snapshotMeta?.scanned_at ? new Date(snapshotMeta.scanned_at).toLocaleString("ko-KR") : "없음"}</strong>
-                  </div>
-                  <div>
-                    <span>표시 결과</span>
-                    <strong>{formatInteger(visibleRows.length)}</strong>
-                  </div>
-                  <div>
-                    <span>관심종목</span>
-                    <strong>{formatInteger(watchlistRows.length)}</strong>
-                  </div>
-                  <div>
-                    <span>현재 뷰</span>
-                    <strong>{tabs.find((item) => item.key === tab)?.label || "전체 결과"}</strong>
-                  </div>
-                </div>
-                <p className="summary-card-note">필터와 정렬 조건이 바뀌어도 이 스냅샷을 기준으로 현재 시장 지형을 읽습니다.</p>
-              </article>
-
-              <article className="summary-card">
-                <span className="summary-card-label">Signal Balance</span>
-                <h3>{signalMixLabel}</h3>
-                <div className="summary-facts">
-                  <div>
-                    <span>상승 후보</span>
-                    <strong>{formatInteger(bullishCount)}</strong>
-                  </div>
-                  <div>
-                    <span>하락 주의</span>
-                    <strong>{formatInteger(bearishCount)}</strong>
-                  </div>
-                  <div>
-                    <span>지지 이탈</span>
-                    <strong>{formatInteger(breakdownCount)}</strong>
-                  </div>
-                  <div>
-                    <span>적용 조건</span>
-                    <strong>{formatInteger(activeChips.length)}</strong>
-                  </div>
-                </div>
-                <p className="summary-card-note">이번 화면은 과한 카드 나열 대신, 조건 추가와 결과 판독이 한 호흡으로 이어지도록 재배치했습니다.</p>
-              </article>
-            </div>
-
-            <div className="scan-overview-strip">
-              <article className="scan-overview-card scan-overview-card-accent">
-                <span className="scan-overview-label">Bullish Flow</span>
-                <strong>{formatInteger(bullishCount)}개</strong>
-                <p>즉시 검토가 가능한 상승 후보와 추세 진입 기회를 모아봅니다.</p>
-              </article>
-              <article className="scan-overview-card">
-                <span className="scan-overview-label">Risk Pressure</span>
-                <strong>{formatInteger(bearishCount + breakdownCount)}개</strong>
-                <p>하락 주의와 지지 이탈을 합쳐 현재 시장의 압박 구간을 빠르게 읽습니다.</p>
-              </article>
-              <article className="scan-overview-card">
-                <span className="scan-overview-label">Watchlist Memory</span>
-                <strong>{formatInteger(watchlistRows.length)}개</strong>
-                <p>관심종목과 현재 스캔 결과를 겹쳐서 다음 탐색의 우선순위를 정합니다.</p>
-              </article>
-            </div>
+            <p className="scan-headline-summary">
+              스냅샷 {snapshotMeta?.scanned_at ? new Date(snapshotMeta.scanned_at).toLocaleString("ko-KR") : "없음"} · {formatInteger(visibleRows.length)}개 표시 · 관심 {formatInteger(watchlistRows.length)}
+            </p>
+            {snapshotStale ? (
+              <div className="toolbar-meta toolbar-meta-panel scan-toolbar-meta-panel" role="status" aria-live="polite">
+                <StatusBadge tone="warning">오래된 스냅샷</StatusBadge>
+                <span>마지막 저장 결과를 표시 중입니다. 재스캔은 매매창에서 실행하세요.</span>
+              </div>
+            ) : null}
+            <ScannerPublicOverview
+              rows={allRows}
+              contextLabel="Shared read-only public overview"
+              topHrefBuilder={(row) => `/stocks/${row.code}`}
+              renderCodeCell={(row) => row.code}
+              limit={8}
+              emptyTitle="No shared scanner overview yet"
+              emptyDescription="Operator-only filters and watchlist actions stay below; this top section is the public-safe read-only subset."
+            />
 
             <div className="scan-inline-workbench">
               <div className="toolbar-block toolbar-block-strong">
@@ -466,37 +427,28 @@ export function ScanPage() {
                       <span className="filter-count">적용 조건 {activeChips.length}개</span>
                     </div>
                   </div>
-                  <div className="scan-inline-status scan-inline-status-compact">
-                    <span>스냅샷 {snapshotMeta?.scanned_at ? new Date(snapshotMeta.scanned_at).toLocaleString("ko-KR") : "없음"}</span>
-                    <span>표시 {formatInteger(visibleRows.length)} / 기준 {formatInteger(baseRows.length)}</span>
-                    <span>페이지 {safePage} / {totalPages}</span>
-                    <span>관심종목 {formatInteger(watchlistRows.length)}</span>
-                    <span>유니버스 {formatInteger(snapshotMeta?.universe_total ?? allRows.length)}</span>
-                  </div>
+                  <p className="scan-toolbar-caption">페이지 {safePage}/{totalPages} · 상승 {formatInteger(bullishCount)} · 관망 {formatInteger(neutralCount)} · 하락 {formatInteger(bearishCount)} · 이탈 {formatInteger(breakdownCount)}</p>
                   <div className="tab-row">
                     {tabs.map((item) => (
                       <button key={item.key} type="button" className={`tab-button${tab === item.key ? " active" : ""}`} onClick={() => setTab(item.key)}>
-                        {item.label} <span>{item.count}</span>
+                        {item.label} <span className="tab-button-meta">{item.count}</span>
                       </button>
                     ))}
                   </div>
                 </div>
                 <div className="toolbar-block-head toolbar-block-head-compact">
                   <div>
-                    <span className="toolbar-label">조건 추가</span>
-                    <p className="toolbar-caption">각 조건은 하나씩 선택하고 적용합니다. 적용 후에는 아래 칩만 활성 상태로 남습니다.</p>
+                    <span className="toolbar-label">상태별 보기</span>
                   </div>
                   <button
                     type="button"
                     className="soft-button"
                     onClick={() => {
                       setPattern("");
-                      setPatternDraft("");
                       setMaState("");
                       setTradeSetup("");
                       setExecutionStatus("");
                       setMetricRule(null);
-                      setCompareRule(null);
                     }}
                   >
                     조건 초기화
@@ -504,127 +456,78 @@ export function ScanPage() {
                 </div>
 
                 <div className="scan-filter-stack">
-                  <div className="filter-grid scan-filter-grid">
-                    <label>
-                      MA 상태
-                      <select value={maState} onChange={(event) => setMaState(event.target.value)}>
-                        <option value="">전체</option>
-                        {meta.ma_state_options.map((option) => (
-                          <option key={option.value || "all"} value={option.value}>{option.label}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      매매 전략
-                      <select value={tradeSetup} onChange={(event) => setTradeSetup(event.target.value)}>
-                        <option value="">전체</option>
-                        <option value="breakout">돌파</option>
-                        <option value="pullback">눌림</option>
-                        <option value="rebound">초기 반전</option>
-                        <option value="breakdown_follow">이탈 추세</option>
-                      </select>
-                    </label>
-                    <label>
-                      실행 상태
-                      <select value={executionStatus} onChange={(event) => setExecutionStatus(event.target.value)}>
-                        <option value="">전체</option>
-                        <option value="now">지금 가능</option>
-                        <option value="wait">대기</option>
-                        <option value="chase_forbidden">추격 금지</option>
-                      </select>
-                    </label>
-                  </div>
-
-                  <div className="scan-inline-rule-row">
-                    <span className="toolbar-token-label">추가할 필터</span>
-                    <div className="rule-grid metric-rule-grid">
-                      {effectiveAddFilterKind ? (
-                        <>
-                          <select value={effectiveAddFilterKind} onChange={(event) => setAddFilterKind(event.target.value as AddFilterKind)}>
-                            {availableAddFilterKinds.map((item) => (
-                              <option key={item.value} value={item.value}>{item.label}</option>
-                            ))}
-                          </select>
-
-                          {effectiveAddFilterKind === "pattern" ? (
-                            <>
-                              <select value={patternDraft} onChange={(event) => setPatternDraft(event.target.value)}>
-                                <option value="">패턴 선택</option>
-                                {meta.pattern_names.filter((item) => item !== "NONE").map((item) => (
-                                  <option key={item} value={item}>{patternDisplayName(item)}</option>
-                                ))}
-                              </select>
-                              <button
-                                type="button"
-                                className="primary-button"
-                                onClick={() => {
-                                  setPattern(patternDraft);
-                                  setPatternDraft("");
-                                }}
-                                disabled={!patternDraft}
-                              >
-                                적용
-                              </button>
-                            </>
-                          ) : null}
-
-                          {effectiveAddFilterKind === "metric" ? (
-                            <>
-                              <select value={metricDraft.field} onChange={(event) => setMetricDraft((prev) => ({ ...prev, field: event.target.value as NumericField }))}>
-                                {numericFieldOptions.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-                              </select>
-                              <select value={metricDraft.operator} onChange={(event) => setMetricDraft((prev) => ({ ...prev, operator: event.target.value as NumericRule["operator"] }))}>
-                                <option value=">=">이상</option>
-                                <option value=">">초과</option>
-                                <option value="<=">이하</option>
-                                <option value="<">미만</option>
-                              </select>
-                              <input type="number" step="0.1" value={metricDraft.value} onChange={(event) => setMetricDraft((prev) => ({ ...prev, value: Number(event.target.value || 0) }))} />
-                              <button type="button" className="primary-button" onClick={() => setMetricRule(metricDraft)}>적용</button>
-                            </>
-                          ) : null}
-
-                          {effectiveAddFilterKind === "compare" ? (
-                            <>
-                              <select
-                                value={compareDraft.left}
-                                onChange={(event) => {
-                                  const nextLeft = event.target.value as NumericField;
-                                  const nextRight = comparableFieldMap[nextLeft][0];
-                                  setCompareDraft((prev) => ({ ...prev, left: nextLeft, rightMode: "field", right: nextRight, value: null }));
-                                }}
-                              >
-                                {numericFieldOptions.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-                              </select>
-                              <select value={compareDraft.operator} onChange={(event) => setCompareDraft((prev) => ({ ...prev, operator: event.target.value as CompareRule["operator"] }))}>
-                                <option value=">=">이상</option>
-                                <option value=">">초과</option>
-                                <option value="<=">이하</option>
-                                <option value="<">미만</option>
-                              </select>
-                              <select value={compareDraft.right} onChange={(event) => setCompareDraft((prev) => ({ ...prev, rightMode: "field", right: event.target.value as NumericField }))}>
-                                {compareRightOptions.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-                              </select>
-                              <button
-                                type="button"
-                                className="primary-button"
-                                onClick={() => setCompareRule({ ...compareDraft, rightMode: "field", value: null })}
-                              >
-                                적용
-                              </button>
-                            </>
-                          ) : null}
-                        </>
-                      ) : (
-                        <div className="empty-chip-hint">추가형 필터가 모두 적용되었습니다. 변경하려면 아래 칩을 눌러 먼저 해제하세요.</div>
-                      )}
+                  <div className="scan-filter-section scanner-help-target" onContextMenu={(event) => openHelpContextMenu(event, "pattern")}>
+                    <div className="scan-filter-section-head">
+                      <strong>차트 유형</strong>
                     </div>
-                    {effectiveAddFilterKind === "compare" ? (
-                      <div className="empty-chip-hint">
-                        {numericFieldOptions.find((item) => item.value === compareDraft.left)?.label}과 비교 가능한 항목만 오른쪽에 보여줍니다.
-                      </div>
-                    ) : null}
+                    <div className="filter-grid scan-filter-grid scan-filter-grid-single">
+                      <label>
+                        차트 유형
+                        <select value={pattern} onChange={(event) => setPattern(event.target.value)}>
+                          <option value="">전체</option>
+                          {meta.pattern_names.filter((item) => item !== "NONE").map((item) => (
+                            <option key={item} value={item}>{patternDisplayName(item)}</option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
                   </div>
+
+                  <div className="scan-filter-section scanner-help-target" onContextMenu={(event) => openHelpContextMenu(event, "condition")}>
+                    <div className="scan-filter-section-head">
+                      <strong>보조 조건</strong>
+                    </div>
+                    <div className="filter-grid scan-filter-grid">
+                      <label>
+                        MA 상태
+                        <select value={maState} onChange={(event) => setMaState(event.target.value)}>
+                          <option value="">전체</option>
+                          {meta.ma_state_options.map((option) => (
+                            <option key={option.value || "all"} value={option.value}>{option.label}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        매매 전략
+                        <select value={tradeSetup} onChange={(event) => setTradeSetup(event.target.value)}>
+                          <option value="">전체</option>
+                          <option value="breakout">돌파</option>
+                          <option value="pullback">눌림</option>
+                          <option value="rebound">초기 반전</option>
+                          <option value="breakdown_follow">이탈 추세</option>
+                        </select>
+                      </label>
+                      <label>
+                        진입 검토 상태
+                        <select value={executionStatus} onChange={(event) => setExecutionStatus(event.target.value)}>
+                          <option value="">전체</option>
+                          <option value="now">검토 가능</option>
+                          <option value="wait">대기</option>
+                          <option value="chase_forbidden">추격 금지</option>
+                        </select>
+                      </label>
+                    </div>
+                  </div>
+
+                  <details className="scan-advanced-panel scanner-help-target" onContextMenu={(event) => openHelpContextMenu(event, "metric")}>
+                    <summary>수치 조건</summary>
+                    <div className="scan-inline-rule-row">
+                      <span className="toolbar-token-label">수치 조건 추가</span>
+                      <div className="rule-grid metric-rule-grid">
+                        <select value={metricDraft.field} onChange={(event) => setMetricDraft((prev) => ({ ...prev, field: event.target.value as NumericField }))}>
+                          {numericFieldOptions.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                        </select>
+                        <select value={metricDraft.operator} onChange={(event) => setMetricDraft((prev) => ({ ...prev, operator: event.target.value as NumericRule["operator"] }))}>
+                          <option value=">=">이상</option>
+                          <option value=">">초과</option>
+                          <option value="<=">이하</option>
+                          <option value="<">미만</option>
+                        </select>
+                        <input type="number" step="0.1" value={metricDraft.value} onChange={(event) => setMetricDraft((prev) => ({ ...prev, value: Number(event.target.value || 0) }))} />
+                        <button type="button" className="primary-button" onClick={() => setMetricRule(metricDraft)}>적용</button>
+                      </div>
+                    </div>
+                  </details>
 
                   <div className="chip-stack is-inline workbench-chip-stack scan-active-chip-stack">
                     {activeChips.length ? (
@@ -639,70 +542,128 @@ export function ScanPage() {
                     )}
                   </div>
                 </div>
+
+                {helpMenu ? (
+                  <div className="scanner-help-context-shell">
+                    <button type="button" className="scanner-help-context-backdrop" aria-label="도움말 메뉴 닫기" onClick={() => setHelpMenu(null)} />
+                    <div className="scanner-help-context-menu" style={helpMenuStyle}>
+                      <button type="button" title={SCANNER_FILTER_HELP_MENU_LABEL} onClick={() => openHelpTopic(helpMenu.topicId)}>
+                        사용방법 보기
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+
+                {activeHelpEntry ? (
+                  <div className="scanner-help-dialog-shell" role="dialog" aria-modal="true" aria-labelledby="scan-help-dialog-title">
+                    <button type="button" className="scanner-help-dialog-backdrop" aria-label="도움말 닫기" onClick={() => setActiveHelpTopic(null)} />
+                    <div className="scanner-help-dialog">
+                      <div className="scanner-help-dialog-head">
+                        <div>
+                          <span>Scanner 도움말</span>
+                          <h3 id="scan-help-dialog-title">{activeHelpEntry.title}</h3>
+                        </div>
+                        <button type="button" className="soft-button soft-button-inline" onClick={() => setActiveHelpTopic(null)}>
+                          닫기
+                        </button>
+                      </div>
+                      <div className="scanner-help-dialog-body">
+                        <p>{activeHelpEntry.summary}</p>
+                        <div>
+                          <strong>이렇게 쓰면 됩니다</strong>
+                          <ul>
+                            {activeHelpEntry.quickTips.map((tip) => <li key={tip}>{tip}</li>)}
+                          </ul>
+                        </div>
+                        <div>
+                          <strong>같이 확인할 점</strong>
+                          <ul>
+                            {activeHelpEntry.watchouts.map((tip) => <li key={tip}>{tip}</li>)}
+                          </ul>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
               </div>
             </div>
 
-            {signalsQuery.isError ? (
-              <EmptyState title="스캔 결과를 불러오지 못했습니다" description="/api/scan/results 응답이 없어 결과 표시를 중단했습니다." />
+            {resultsUnavailable ? (
+              <EmptyState title="스캔 결과를 불러오지 못했습니다" description="서버에서 스캔 결과를 받지 못했습니다. 새로고침 후 다시 확인하세요." />
+            ) : bootstrapScanFailed ? (
+              <EmptyState
+                title="첫 스냅샷을 만들지 못했습니다"
+                description="초기 1회 자동 스캔이 실패했습니다. 매매창에서 스캔 갱신 후 다시 확인하세요."
+              />
             ) : pagedRows.length ? (
               <>
-                <div className="table-shell result-table-shell">
-                  <table className="insight-table">
-                    <thead>
-                      <tr>
-                        <th>코드</th>
-                        <th>종목명</th>
-                        <th>신호</th>
-                        <th>점수</th>
-                        <th>전략</th>
-                        <th style={{ width: 64, textAlign: "center" }}>관심</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {pagedRows.map((row) => (
-                        <tr key={`${row.code}-${row.scanned_at || "snapshot"}`}>
-                          <td>{row.code}</td>
-                          <td>
-                            <div className="cell-stack">
-                              <button type="button" className="link-button" onClick={() => openDetail(row)}>
-                                {row.name || row.code}
-                              </button>
-                              <span className="cell-subtle">{row.group_key || row.group || "--"}</span>
-                            </div>
-                          </td>
-                          <td>
-                            <div className="cell-stack">
-                              <StatusBadge tone={signalTone[row.signal_state] || "muted"}>{signalLabel[row.signal_state] || row.signal_state}</StatusBadge>
-                              <span className="cell-subtle">{patternDisplayName(row.pattern_name)}</span>
-                            </div>
-                          </td>
-                          <td>
-                            <div className="cell-stack">
-                              <strong className="table-emphasis">총점 {formatNumber(row.total_score, 1)}</strong>
-                              <span className="cell-subtle">RS {formatNumber(row.rs_score, 1)} / 패턴 {formatNumber(row.pattern_score, 1)}</span>
-                            </div>
-                          </td>
-                          <td>
-                            <div className="cell-stack">
-                              <strong>{setupLabel[row.trade_plan?.trade_setup || "none"] || row.trade_plan?.trade_setup || "--"}</strong>
-                              <span className="cell-subtle">{executionLabel[row.trade_plan?.execution_status || "wait"] || row.trade_plan?.execution_status || "--"}</span>
-                            </div>
-                          </td>
-                          <td style={{ textAlign: "center" }}>
-                            <button
-                              type="button"
-                              className={`star-button${watchlistCodes.has(row.code) ? " is-active" : ""}`}
-                              onClick={() => watchlistMutation.mutate(row)}
-                              disabled={watchlistMutation.isPending}
-                            >
-                              ★
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <ScannerResultsTable
+                  rows={pagedRows}
+                  labels={{ code: "코드", name: "종목명", state: "신호", total: "점수", pattern: "패턴" }}
+                  tableClassName="insight-table scan-result-table"
+                  renderNameCell={(row) => (
+                    <div className="cell-stack">
+                      <button type="button" className="link-button" onClick={() => openDetail(row)}>
+                        {row.name || row.code}
+                      </button>
+                    </div>
+                  )}
+                  renderStateCell={(row, normalized) => (
+                    <div className="cell-stack">
+                      <StatusBadge tone={signalTone[normalized.signal_state] || "muted"}>
+                        {signalLabel[normalized.signal_state] || normalized.signal_state}
+                      </StatusBadge>
+                    </div>
+                  )}
+                  renderTotalCell={(row) => (
+                    <div className="cell-stack">
+                      <strong className="table-emphasis">총점 {formatNumber(row.total_score, 1)}</strong>
+                      <span className="cell-subtle">RS {formatNumber(row.rs_score, 1)} / 패턴 {formatNumber(row.pattern_score, 1)}</span>
+                    </div>
+                  )}
+                  renderPatternCell={(row) => patternDisplayName(getRowPattern(row))}
+                  trailingColumns={[
+                    {
+                      header: "전략",
+                      dataLabel: "전략",
+                      renderCell: (row) => (
+                        <div className="cell-stack">
+                          <strong>{setupLabel[row.trade_plan?.trade_setup || "none"] || row.trade_plan?.trade_setup || "--"}</strong>
+                          <span className="cell-subtle">{executionLabel[row.trade_plan?.execution_status || "wait"] || row.trade_plan?.execution_status || "--"}</span>
+                        </div>
+                      ),
+                    },
+                    {
+                      header: "상세",
+                      dataLabel: "상세",
+                      headerStyle: { width: 86, textAlign: "center" },
+                      cellStyle: { textAlign: "center" },
+                      renderCell: (row) => (
+                        <button type="button" className="soft-button soft-button-inline" onClick={() => openDetail(row)}>
+                          상세
+                        </button>
+                      ),
+                    },
+                    {
+                      header: "관심",
+                      dataLabel: "관심",
+                      headerStyle: { width: 64, textAlign: "center" },
+                      cellStyle: { textAlign: "center" },
+                      renderCell: (row) => (
+                        <button
+                          type="button"
+                          className={`star-button${watchlistCodes.has(row.code) ? " is-active" : ""}`}
+                          onClick={() => watchlistMutation.mutate(row)}
+                          disabled={watchlistMutation.isPending}
+                          aria-label={watchlistCodes.has(row.code) ? `${row.name || row.code} 관심종목 해제` : `${row.name || row.code} 관심종목 추가`}
+                          title={watchlistCodes.has(row.code) ? "관심종목 해제" : "관심종목 추가"}
+                        >
+                          ★
+                        </button>
+                      ),
+                    },
+                  ]}
+                />
 
                 <div className="pagination-row">
                   <button type="button" className="soft-button" disabled={safePage <= 1} onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}>이전</button>

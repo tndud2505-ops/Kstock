@@ -17,11 +17,13 @@ $url = "$base$suffix"
 $headers = @{
     Origin = $Origin
     "Access-Control-Request-Method" = "GET"
+    "Access-Control-Request-Headers" = "content-type"
 }
 
 $response = Invoke-WebRequest -Uri $url -Method Options -Headers $headers -UseBasicParsing
 $allowedOrigin = [string]$response.Headers["Access-Control-Allow-Origin"]
 $allowedMethods = [string]$response.Headers["Access-Control-Allow-Methods"]
+$allowedHeaders = [string]$response.Headers["Access-Control-Allow-Headers"]
 
 [pscustomobject]@{
     Url = $url
@@ -29,5 +31,7 @@ $allowedMethods = [string]$response.Headers["Access-Control-Allow-Methods"]
     StatusCode = $response.StatusCode
     AccessControlAllowOrigin = $allowedOrigin
     AccessControlAllowMethods = $allowedMethods
+    AccessControlAllowHeaders = $allowedHeaders
     OriginMatched = ($allowedOrigin -eq "*" -or $allowedOrigin -eq $Origin)
+    ContentTypeHeaderAllowed = ($allowedHeaders -eq "*" -or $allowedHeaders.ToLowerInvariant().Contains("content-type"))
 } | ConvertTo-Json -Depth 4

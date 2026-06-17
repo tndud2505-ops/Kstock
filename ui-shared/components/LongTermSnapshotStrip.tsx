@@ -1,16 +1,11 @@
 import { normalizePublicLongTermBoard } from "../adapters/publicReadModels";
 import type { PublicLongTermBoard, PublicLongTermCandidate } from "../types/publicLongterm";
 import { formatDateTime, formatInteger, formatNumber } from "../utils/formatters";
+import { formatPublicStatusLabel, formatPublicThemeLabel } from "../utils/publicLabels";
 import { StatusBadge } from "./StatusBadge";
 
-function formatFreshnessLabel(value: string | null | undefined) {
-  const labels: Record<string, string> = {
-    fresh: "최신",
-    cached_snapshot: "저장 데이터",
-    snapshot_only: "저장 데이터",
-    stale: "업데이트 확인 중",
-  };
-  return labels[value || ""] || value || "저장 데이터";
+function labelForFreshness(value: string | null | undefined) {
+  return formatPublicStatusLabel(value || "snapshot_only");
 }
 
 export function LongTermSnapshotStrip({
@@ -44,26 +39,27 @@ export function LongTermSnapshotStrip({
         <span>{`업데이트 ${formatDateTime(normalizedBoard.updated_at)}`}</span>
         <span>{`종목 ${formatInteger(normalizedBoard.candidates?.length ?? 0)}`}</span>
         <span>{`테마 ${formatInteger(normalizedBoard.themes?.length ?? 0)}`}</span>
-        {normalizedBoard.freshness_status ? <span>{`상태 ${formatFreshnessLabel(normalizedBoard.freshness_status)}`}</span> : null}
+        {normalizedBoard.freshness_status ? <span>{`자료 기준 ${labelForFreshness(normalizedBoard.freshness_status)}`}</span> : null}
+        <span>{normalizedBoard.research_only ? "공개 리서치" : "요약 자료"}</span>
       </div>
       <div className="shared-summary-line">
         {topCandidate ? (
           <>
-            <StatusBadge tone="positive">주요 종목</StatusBadge>
+            <StatusBadge tone="info">대표 행</StatusBadge>
             {candidateHrefBuilder ? (
               <a href={candidateHrefBuilder(topCandidate)}>{`${topCandidate.code} ${topCandidate.name}`}</a>
             ) : (
               <strong>{`${topCandidate.code} ${topCandidate.name}`}</strong>
             )}
-            <span>{`흐름 점수 ${formatNumber(topCandidate.longterm_score, 1)}`}</span>
+            <span>{`필터값 ${formatNumber(topCandidate.longterm_score, 1)}`}</span>
           </>
         ) : (
           <>
-            <StatusBadge tone="muted">없음</StatusBadge>
-            <span>표시할 종목이 없습니다.</span>
+            <StatusBadge tone="muted">비어 있음</StatusBadge>
+            <span>장기 리서치 종목이 아직 없습니다.</span>
           </>
         )}
-        {topTheme ? <span>{`주요 테마 ${topTheme.theme_name || topTheme.theme_id} (${formatInteger(topTheme.candidate_count ?? 0)})`}</span> : null}
+        {topTheme ? <span>{`주요 테마 ${topTheme.theme_name || formatPublicThemeLabel(topTheme.theme_id)} (${formatInteger(topTheme.candidate_count ?? 0)})`}</span> : null}
       </div>
     </section>
   );

@@ -27,22 +27,20 @@ const DEFAULT_LABELS: ScannerTableLabels = {
   code: "코드",
   name: "종목",
   state: "상태",
-  total: "점수",
-  pattern: "패턴",
+  total: "필터값",
+  pattern: "대표 차트 상태",
 };
 
 function toneForSignalState(state: string): "positive" | "warning" | "danger" | "muted" | "info" {
-  if (state === "BULLISH_CANDIDATE") return "positive";
-  if (state === "BREAKDOWN") return "danger";
-  if (state === "BEARISH_WATCH") return "warning";
+  if (state === "BULLISH_CANDIDATE" || state === "BREAKDOWN" || state === "BEARISH_WATCH") return "info";
   return "muted";
 }
 
 function labelForSignalState(state: string) {
   const labels: Record<string, string> = {
-    BULLISH_CANDIDATE: "상승 흐름",
-    BEARISH_WATCH: "약세 주의",
-    BREAKDOWN: "이탈",
+    BULLISH_CANDIDATE: "비교값 높음",
+    BEARISH_WATCH: "비교값 낮음",
+    BREAKDOWN: "범위 밖",
     NEUTRAL: "중립",
   };
   return labels[state] || state;
@@ -51,6 +49,7 @@ function labelForSignalState(state: string) {
 export function ScannerResultsTable<T extends SignalRowLike>({
   rows,
   labels = DEFAULT_LABELS,
+  showStateColumn = true,
   tableClassName = "data-table",
   tableStyle,
   onNameColumnResizeStart,
@@ -63,6 +62,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
 }: {
   rows: T[];
   labels?: ScannerTableLabels;
+  showStateColumn?: boolean;
   tableClassName?: string;
   tableStyle?: CSSProperties;
   onNameColumnResizeStart?: (event: ReactPointerEvent<HTMLButtonElement>) => void;
@@ -87,7 +87,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
                 <button type="button" className="column-resize-handle" aria-label="종목 컬럼 폭 조절" onPointerDown={onNameColumnResizeStart} />
               ) : null}
             </th>
-            <th>{labels.state}</th>
+            {showStateColumn ? <th>{labels.state}</th> : null}
             <th>{labels.total}</th>
             <th>{labels.pattern}</th>
             {trailingColumns.map((column) => (
@@ -104,13 +104,15 @@ export function ScannerResultsTable<T extends SignalRowLike>({
               <tr key={`${normalized.code}-${normalized.scanned_at || index}`}>
                 <td data-label={labels.code}>{renderCodeCell ? renderCodeCell(row, normalized) : normalized.code}</td>
                 <td data-label={labels.name}>{renderNameCell ? renderNameCell(row, normalized) : normalized.name}</td>
-                <td data-label={labels.state}>
-                  {renderStateCell ? (
-                    renderStateCell(row, normalized)
-                  ) : (
-                    <StatusBadge tone={toneForSignalState(normalized.signal_state)}>{labelForSignalState(normalized.signal_state)}</StatusBadge>
-                  )}
-                </td>
+                {showStateColumn ? (
+                  <td data-label={labels.state}>
+                    {renderStateCell ? (
+                      renderStateCell(row, normalized)
+                    ) : (
+                      <StatusBadge tone={toneForSignalState(normalized.signal_state)}>{labelForSignalState(normalized.signal_state)}</StatusBadge>
+                    )}
+                  </td>
+                ) : null}
                 <td data-label={labels.total}>
                   {renderTotalCell ? (
                     renderTotalCell(row, normalized)

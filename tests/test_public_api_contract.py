@@ -98,9 +98,16 @@ class PublicApiContractTest(unittest.TestCase):
                     "score_state": "score_input_ready",
                     "watch_reason": "watch",
                     "research_note": "note",
+                    "sector": "semiconductor",
                     "industry": "technology_hardware",
                     "sub_industry": "semiconductor",
                     "linked_themes": ["memory", "ai"],
+                    "return_3m_pct": 12.4,
+                    "return_6m_pct": 18.5,
+                    "return_12m_pct": 9.1,
+                    "data_quality": "daily_cache",
+                    "risk_flags": ["high_atr"],
+                    "score_entry_blockers": [],
                     "close": 100000,
                     "classification": {"sector": "semiconductor"},
                 }
@@ -130,8 +137,37 @@ class PublicApiContractTest(unittest.TestCase):
         )
         self.assertEqual(
             set(data["candidates"][0].keys()),
-            {"code", "name", "rank", "longterm_score", "review_bucket", "score_state", "watch_reason", "research_note", "industry", "sub_industry", "linked_themes"},
+            {
+                "code",
+                "name",
+                "rank",
+                "longterm_score",
+                "review_bucket",
+                "score_state",
+                "watch_reason",
+                "research_note",
+                "recommendation_group",
+                "industry",
+                "sub_industry",
+                "linked_themes",
+                "return_3m_pct",
+                "return_6m_pct",
+                "return_12m_pct",
+                "data_quality",
+                "risk_flags",
+                "score_entry_blockers",
+                "industry_excess_return_3m_pct",
+                "industry_excess_return_6m_pct",
+                "industry_excess_return_12m_pct",
+                "industry_relative_rank",
+                "industry_relative_percentile",
+                "industry_persistence_3m_score",
+                "industry_persistence_3m_label",
+            },
         )
+        self.assertEqual(data["candidates"][0]["recommendation_group"], "semiconductor")
+        self.assertEqual(data["candidates"][0]["return_3m_pct"], 12.4)
+        self.assertEqual(data["candidates"][0]["data_quality"], "daily_cache")
         self.assertEqual(
             set(data["themes"][0].keys()),
             {"theme_id", "theme_name", "candidate_count", "status", "reason", "watch_only", "last_updated_at"},
@@ -139,6 +175,107 @@ class PublicApiContractTest(unittest.TestCase):
         self.assertFalse(data["autotrade_eligible"])
         self.assertNotIn("refresh_policy", data)
         self.assertNotIn("score_policy", data)
+
+    def test_public_longterm_projection_derives_industry_relative_metrics(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_longterm_relative_metrics", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        fake_board = {
+            "strategy_scope": "longterm_research_only",
+            "freshness_status": "fresh",
+            "snapshot_scanned_at": "2026-06-11T09:00:00+09:00",
+            "research_updated_at": "2026-06-11T09:05:00+09:00",
+            "candidates": [
+                {
+                    "code": "A001",
+                    "name": "Alpha",
+                    "rank": 1,
+                    "longterm_score": 73.0,
+                    "review_bucket": "core_review",
+                    "score_state": "watch_only",
+                    "sector": "network",
+                    "industry": "communication_services",
+                    "return_3m_pct": 30.0,
+                    "return_6m_pct": 18.0,
+                    "return_12m_pct": 12.0,
+                },
+                {
+                    "code": "A002",
+                    "name": "Beta",
+                    "rank": 2,
+                    "longterm_score": 68.0,
+                    "review_bucket": "watch_review",
+                    "score_state": "watch_only",
+                    "sector": "network",
+                    "industry": "communication_services",
+                    "return_3m_pct": 10.0,
+                    "return_6m_pct": 9.0,
+                    "return_12m_pct": 12.0,
+                },
+                {
+                    "code": "A003",
+                    "name": "Gamma",
+                    "rank": 3,
+                    "longterm_score": 55.0,
+                    "review_bucket": "watch_review",
+                    "score_state": "watch_only",
+                    "sector": "network",
+                    "industry": "communication_services",
+                    "return_3m_pct": -5.0,
+                    "return_6m_pct": -3.0,
+                    "return_12m_pct": 6.0,
+                },
+                {
+                    "code": "B001",
+                    "name": "Delta",
+                    "rank": 4,
+                    "longterm_score": 64.0,
+                    "review_bucket": "watch_review",
+                    "score_state": "watch_only",
+                    "sector": "bank",
+                    "industry": "financials",
+                    "return_3m_pct": 5.0,
+                    "return_6m_pct": 9.0,
+                    "return_12m_pct": 12.0,
+                },
+            ],
+            "themes": [],
+        }
+
+        summary = module._public_longterm_summary_payload(fake_board)
+        taxonomy = module._public_longterm_taxonomy_payload(fake_board)
+
+        alpha = next(item for item in summary["candidates"] if item["code"] == "A001")
+        beta = next(item for item in summary["candidates"] if item["code"] == "A002")
+        gamma = next(item for item in summary["candidates"] if item["code"] == "A003")
+        comms = next(item for item in taxonomy["industries"] if item["industry"] == "communication_services")
+
+        self.assertAlmostEqual(alpha["industry_excess_return_3m_pct"], 18.33, places=2)
+        self.assertAlmostEqual(beta["industry_excess_return_3m_pct"], -1.67, places=2)
+        self.assertAlmostEqual(gamma["industry_excess_return_3m_pct"], -16.67, places=2)
+        self.assertEqual(alpha["industry_relative_rank"], 1)
+        self.assertEqual(beta["industry_relative_rank"], 2)
+        self.assertEqual(gamma["industry_relative_rank"], 3)
+        self.assertAlmostEqual(alpha["industry_relative_percentile"], 33.3, places=1)
+        self.assertEqual(alpha["industry_persistence_3m_score"], 3)
+        self.assertEqual(beta["industry_persistence_3m_score"], 2)
+        self.assertEqual(gamma["industry_persistence_3m_score"], 0)
+        self.assertEqual(alpha["industry_persistence_3m_label"], "3/3 유지")
+        self.assertEqual(beta["industry_persistence_3m_label"], "2/3 유지")
+        self.assertEqual(gamma["industry_persistence_3m_label"], "끊김")
+
+        self.assertAlmostEqual(comms["excess_return_3m_pct"], 1.67, places=2)
+        self.assertAlmostEqual(comms["excess_return_6m_pct"], -0.25, places=2)
+        self.assertAlmostEqual(comms["excess_return_12m_pct"], -0.5, places=2)
+        self.assertEqual(comms["persistence_3m_score"], 3)
+        self.assertEqual(comms["persistence_3m_label"], "3/3 유지")
+        self.assertEqual(comms["leader_count"], 1)
+        self.assertAlmostEqual(comms["leader_ratio"], 33.3, places=1)
 
     def test_public_longterm_theme_map_is_built_from_summary_projection(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_longterm_theme_map", PUBLIC_API_PATH)
@@ -174,8 +311,8 @@ class PublicApiContractTest(unittest.TestCase):
         self.assertEqual(len(memory_theme["sample_candidates"]), 2)
         self.assertEqual(memory_theme["sample_candidates"][0]["code"], "005930")
 
-    def test_public_longterm_summary_falls_back_to_empty_board_when_operator_handler_is_missing(self) -> None:
-        spec = spec_from_file_location("kiwom_public_api_contract_longterm_fallback", PUBLIC_API_PATH)
+    def test_public_scan_projection_repairs_mojibake_text(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_scan_text", PUBLIC_API_PATH)
         self.assertIsNotNone(spec)
         assert spec is not None
         self.assertIsNotNone(spec.loader)
@@ -183,75 +320,212 @@ class PublicApiContractTest(unittest.TestCase):
         module = module_from_spec(spec)
         spec.loader.exec_module(module)
 
-        def _missing_handler(*_args, **_kwargs):
-            raise AttributeError("longterm_summary")
-
-        module._delegate = _missing_handler
-        module._cached_longterm_board = lambda: None
-        response = module.longterm_summary()
-
-        self.assertTrue(response["ok"])
-        data = response["data"]
-        self.assertEqual(data["strategy_scope"], "longterm_research_only")
-        self.assertTrue(data["research_only"])
-        self.assertFalse(data["autotrade_eligible"])
-        self.assertEqual(data["candidates"], [])
-        self.assertEqual(data["themes"], [])
-
-    def test_public_longterm_summary_uses_cached_research_board_when_operator_handler_is_missing(self) -> None:
-        spec = spec_from_file_location("kiwom_public_api_contract_longterm_cached_fallback", PUBLIC_API_PATH)
-        self.assertIsNotNone(spec)
-        assert spec is not None
-        self.assertIsNotNone(spec.loader)
-        assert spec.loader is not None
-        module = module_from_spec(spec)
-        spec.loader.exec_module(module)
-
-        fake_board = {
-            "strategy_scope": "longterm_research_only",
-            "snapshot_scanned_at": "2026-06-12T00:00:00+09:00",
-            "research_updated_at": "2026-06-12T00:01:00+09:00",
-            "freshness_status": "cached_snapshot",
-            "candidates": [
-                {
-                    "code": "039010",
-                    "name": "Sample Telecom",
-                    "rank": 1,
-                    "longterm_score": 75.08,
-                    "review_bucket": "core_review",
-                    "score_state": "watch_only",
-                    "industry": "communication_services",
-                    "sub_industry": "",
-                    "linked_themes": ["5g"],
-                }
-            ],
-            "themes": [
-                {
-                    "theme_id": "5g",
-                    "theme_name": "5G",
-                    "candidate_count": 1,
-                    "status": "watch_only",
-                    "reason": "cached theme",
-                    "watch_only": True,
-                    "last_updated_at": "2026-06-12T00:01:00+09:00",
-                }
-            ],
+        row = {
+            "code": "073110",
+            "name": "ìì ìì¤",
+            "group_key": "other",
+            "reason": "RS ì ì 62",
+            "signal_reasons": ["RS ì ì 62", "BREAKOUT_READY"],
         }
 
-        def _missing_handler(*_args, **_kwargs):
-            raise AttributeError("longterm_summary")
+        repaired = module._repair_public_payload(row)
 
-        module._delegate = _missing_handler
-        module._cached_longterm_board = lambda: fake_board
-        response = module.longterm_summary()
+        self.assertEqual(repaired["name"], "엘엠에스")
+        self.assertEqual(repaired["reason"], "RS 점수 62")
+        self.assertEqual(repaired["signal_reasons"][0], "RS 점수 62")
+        self.assertEqual(repaired["signal_reasons"][1], "BREAKOUT_READY")
 
-        self.assertTrue(response["ok"])
-        data = response["data"]
-        self.assertEqual(data["freshness_status"], "cached_snapshot")
-        self.assertEqual(len(data["candidates"]), 1)
-        self.assertEqual(data["candidates"][0]["code"], "039010")
-        self.assertEqual(len(data["themes"]), 1)
-        self.assertEqual(data["themes"][0]["theme_id"], "5g")
+
+    def test_public_scan_row_projection_excludes_operator_trade_fields(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_scan_safe_fields", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        row = module._public_signal_row(
+            {
+                "code": "005930",
+                "name": "\uc0bc\uc131\uc804\uc790",
+                "signal_state": "BULLISH_CANDIDATE",
+                "pattern_name": "BREAKOUT_READY",
+                "primary_chart_state": "BREAKOUT_READY",
+                "chart_conditions": ["BREAKOUT_READY", "EXTENDED"],
+                "rs_score": 71.5,
+                "total_score": 68.0,
+                "ma120": 120000.0,
+                "trade_plan": {"entry_min": 70000, "stop_loss": 65000},
+                "risk_reasons": ["operator-only"],
+                "preclose_entry_score": 91.0,
+                "context_weakening_score": 20.0,
+                "group": "semiconductor",
+                "pattern": "operator-pattern",
+            }
+        )
+
+        self.assertEqual(row["code"], "005930")
+        self.assertEqual(row["name"], "\uc0bc\uc131\uc804\uc790")
+        self.assertEqual(row["rs_score"], 71.5)
+        self.assertEqual(row["ma120"], 120000.0)
+        self.assertEqual(row["primary_chart_state"], "BREAKOUT_READY")
+        self.assertEqual(row["chart_conditions"], ["EXTENDED"])
+        for forbidden in (
+            "trade_plan",
+            "risk_reasons",
+            "preclose_entry_score",
+            "context_weakening_score",
+            "group",
+            "pattern",
+        ):
+            self.assertNotIn(forbidden, row)
+
+    def test_public_snapshot_projection_keeps_snapshot_ma120_without_daily_backfill(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_snapshot_ma120", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        class FakeItem:
+            code = "005930"
+
+        class FakeSnapshot:
+            items = [FakeItem()]
+
+        class FakeOperatorApi:
+            DEFAULT_SNAPSHOT_PATH = "ignored.json"
+
+            @staticmethod
+            def load_snapshot_json(_path):
+                return FakeSnapshot()
+
+            @staticmethod
+            def _row_to_dict(_item):
+                return {
+                    "code": "005930",
+                    "name": "삼성전자",
+                    "signal_state": "BULLISH_CANDIDATE",
+                    "pattern_name": "BREAKOUT_READY",
+                    "group_key": "semiconductor",
+                    "total_score": 68.0,
+                    "gap20": 2.5,
+                    "ma120": 120000.0,
+                }
+
+            @staticmethod
+            def _snapshot_row_to_main_row(_item, use_daily_cache=False):
+                backfill_calls.append(bool(use_daily_cache))
+                return object()
+
+            @staticmethod
+            def _main_row_to_dict(_main_row, _item):
+                return {
+                    "code": "005930",
+                    "name": "삼성전자",
+                    "signal_state": "BULLISH_CANDIDATE",
+                    "pattern_name": "BREAKOUT_READY",
+                    "group_key": "semiconductor",
+                    "total_score": 68.0,
+                    "gap20": 2.5,
+                    "ma120": 120000.0,
+                }
+
+        module._load_operator_api = lambda: FakeOperatorApi()
+        rows = module._public_scan_rows_from_snapshot()
+
+        self.assertEqual(len(rows), 1)
+        self.assertNotIn("_project_public_snapshot_row", module.__dict__)
+        self.assertEqual(rows[0]["ma120"], 120000.0)
+
+    def test_public_snapshot_projection_uses_public_fallback_snapshot_when_default_lacks_ma120(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_snapshot_fallback", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        class FakeItem:
+            def __init__(self, code: str, ma120):
+                self.code = code
+                self.ma120 = ma120
+
+        class FakeSnapshot:
+            def __init__(self, item):
+                self.items = [item]
+
+        default_snapshot = FakeSnapshot(FakeItem("005930", None))
+        public_snapshot = FakeSnapshot(FakeItem("005930", 120000.0))
+        module._PUBLIC_SCAN_SNAPSHOT_PATH = "public-scan.json"
+
+        class FakeOperatorApi:
+            DEFAULT_SNAPSHOT_PATH = "default-scan.json"
+
+            @staticmethod
+            def load_snapshot_json(path):
+                if str(path) == "public-scan.json":
+                    return public_snapshot
+                return default_snapshot
+
+            @staticmethod
+            def _row_to_dict(item):
+                data = {
+                    "code": "005930",
+                    "name": "?쇱꽦?꾩옄",
+                    "signal_state": "BULLISH_CANDIDATE",
+                    "pattern_name": "BREAKOUT_READY",
+                    "group_key": "semiconductor",
+                    "total_score": 68.0,
+                    "gap20": 2.5,
+                }
+                if item.ma120 is not None:
+                    data["ma120"] = item.ma120
+                return data
+
+        module._load_operator_api = lambda: FakeOperatorApi()
+        rows = module._public_scan_rows_from_snapshot()
+
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["ma120"], 120000.0)
+
+    def test_public_group_bridge_uses_canonical_longterm_industry_for_other_rows(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_group_bridge", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        board = {
+            "candidates": [
+                {"code": "122990", "industry": "technology_hardware", "recommendation_group": "electronic_parts"},
+                {"code": "999999", "industry": "AI 인프라", "recommendation_group": "ai_compute"},
+                {"code": "888888", "industry": "방산", "recommendation_group": "defense"},
+            ]
+        }
+
+        self.assertEqual(
+            module._bridge_public_group_key({"code": "122990", "group_key": "other"}, board),
+            "technology_hardware",
+        )
+        self.assertEqual(
+            module._bridge_public_group_key({"code": "999999", "group_key": "other"}, board),
+            "ai_infrastructure",
+        )
+        self.assertEqual(
+            module._bridge_public_group_key({"code": "888888", "group_key": "other"}, board),
+            "defense",
+        )
+        self.assertEqual(
+            module._bridge_public_group_key({"code": "005930", "group_key": "semiconductor"}, board),
+            "semiconductor",
+        )
 
 
 if __name__ == "__main__":

@@ -51,10 +51,28 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertTrue(path.is_file(), f"missing expected public-web scaffold file: {path}")
 
         app_content = (PUBLIC_WEB / "src" / "app" / "App.tsx").read_text(encoding="utf-8")
+        self.assertNotIn("HomePage", app_content)
+        self.assertIn("<Route index element={<ScannerPage />} />", app_content)
         for route in ('"/news"', '"/scanner"', '"/longterm"', '"/stocks/:code"'):
             self.assertIn(route, app_content)
         for forbidden_route in ('"/autotrade"', '"/research-lab"'):
             self.assertNotIn(forbidden_route, app_content)
+
+        layout_content = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
+        self.assertIn('<NavLink to="/" end>', layout_content)
+        self.assertIn("종목검색", layout_content)
+        self.assertNotIn("메인", layout_content)
+        top_nav = layout_content[layout_content.index('<nav className="public-nav"') : layout_content.index("</nav>")]
+        self.assertLess(top_nav.index("종목검색"), top_nav.index("산업군"))
+        self.assertLess(top_nav.index("이용안내"), top_nav.index("뉴스"))
+        self.assertLess(layout_content.index('short: "S"'), layout_content.index('short: "I"'))
+        self.assertLess(layout_content.index('short: "I"'), layout_content.index('short: "N"'))
+
+        news_page = (PUBLIC_WEB / "src" / "pages" / "NewsPage.tsx").read_text(encoding="utf-8")
+        self.assertIn("시장 뉴스 화면은 준비 중입니다", news_page)
+        self.assertIn('to="/"', news_page)
+        self.assertIn('to="/longterm"', news_page)
+        self.assertNotIn("newsTopics", news_page)
 
         redirects = (PUBLIC_WEB / "public" / "_redirects").read_text(encoding="utf-8")
         self.assertIn("/* /index.html 200", redirects)
@@ -156,7 +174,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn("fetchScannerSnapshot", signals_api)
 
         longterm_api = (PUBLIC_WEB / "src" / "api" / "longtermApi.ts").read_text(encoding="utf-8")
-        for token in ("fetchLongTermBoard", "fetchLongTermTaxonomy", "fetchLongTermThemeMap", "fetchLongTermEvidence"):
+        for token in ("fetchLongTermBoard", "fetchLongTermTaxonomy"):
             self.assertIn(token, longterm_api)
 
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "ScannerPage.tsx").read_text(encoding="utf-8")
@@ -178,8 +196,13 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, scanner_page)
 
         longterm_page = (PUBLIC_WEB / "src" / "pages" / "LongTermPage.tsx").read_text(encoding="utf-8")
-        for token in ("산업군 분류", "근거 상태", "테마 흐름", "fetchLongTermTaxonomy", "fetchLongTermThemeMap", "fetchLongTermEvidence"):
+        shared_industry_component = (UI_SHARED / "components" / "LongTermIndustryExplorer.tsx").read_text(encoding="utf-8")
+        for token in ("LongTermPublicOverview", "showIndustryExplorer", "fetchLongTermTaxonomy"):
             self.assertIn(token, longterm_page)
+        for token in ("3·6·12개월 산업군 추세", "선택 산업군 상대강도 보드"):
+            self.assertIn(token, shared_industry_component)
+        for token in ("산업군 분류", "근거 상태", "테마 흐름", "fetchLongTermThemeMap", "fetchLongTermEvidence"):
+            self.assertNotIn(token, longterm_page)
 
     def test_ui_shared_read_only_contract_files_exist(self) -> None:
         expected_files = [
@@ -189,6 +212,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             UI_SHARED / "components" / "MetricCard.tsx",
             UI_SHARED / "components" / "ScoreBar.tsx",
             UI_SHARED / "components" / "FreshnessHint.tsx",
+            UI_SHARED / "components" / "LongTermIndustryExplorer.tsx",
+            UI_SHARED / "components" / "StockPriceChart.tsx",
             UI_SHARED / "types" / "apiEnvelope.ts",
             UI_SHARED / "types" / "publicSignals.ts",
             UI_SHARED / "types" / "publicLongterm.ts",
@@ -224,6 +249,33 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
                 "market_risk_off_score",
             ):
                 self.assertNotIn(forbidden, row)
+
+    def test_static_longterm_summary_contains_return_metrics(self) -> None:
+        summary_path = PUBLIC_WEB / "public" / "data" / "longterm-summary.json"
+        payload = json.loads(summary_path.read_text(encoding="utf-8-sig"))
+        candidates = payload.get("candidates") or []
+        self.assertGreaterEqual(len(candidates), 2000)
+
+        counts = {"return_3m_pct": 0, "return_6m_pct": 0, "return_12m_pct": 0}
+        for candidate in candidates:
+            for field in counts:
+                if candidate.get(field) is not None:
+                    counts[field] += 1
+
+        self.assertGreaterEqual(counts["return_3m_pct"], 2000)
+        self.assertGreaterEqual(counts["return_6m_pct"], 2000)
+        self.assertGreaterEqual(counts["return_12m_pct"], 2000)
+
+        export_script = (ROOT / "scripts" / "export_public_pages_static_snapshots.ps1").read_text(encoding="utf-8")
+        self.assertIn("Merge-LongTermResearchMetrics", export_script)
+        self.assertIn("cache\\longterm_research.json", export_script)
+
+    def test_public_web_preview_prefers_local_public_api_when_no_runtime_base_is_set(self) -> None:
+        client = (PUBLIC_WEB / "src" / "api" / "client.ts").read_text(encoding="utf-8")
+        self.assertIn("window.location.hostname", client)
+        self.assertIn("127.0.0.1:8100", client)
+        self.assertIn("localhost:8100", client)
+        self.assertIn("SHOULD_USE_STATIC_FIRST", client)
 
 
 if __name__ == "__main__":

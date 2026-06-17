@@ -6,6 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "lint": "npm run lint:ts && npm run lint:css",
+    "lint:css": "stylelint \"src/**/*.css\"",
+    "lint:ts": "eslint src --ext .ts,.tsx",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit"
   },
@@ -17,10 +20,15 @@
     "zustand": "^5.0.3"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.1",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",
+    "eslint": "^9.39.1",
+    "globals": "^16.4.0",
+    "stylelint": "^16.26.0",
     "typescript": "^5.6.3",
+    "typescript-eslint": "^8.46.2",
     "vite": "^5.4.10",
     "vite-plugin-pwa": "^0.20.5"
   }

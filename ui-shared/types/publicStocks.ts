@@ -17,7 +17,7 @@ export type PublicStockChart = {
   period?: number;
   box_upper?: number | null;
   box_lower?: number | null;
-  foreign_avg?: number | null;
+  foreign_avg?: Record<string, number | null> | number | null;
   foreign_avg_source?: string | null;
   candles?: PublicStockCandle[];
 };

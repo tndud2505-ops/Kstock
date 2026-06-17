@@ -4,8 +4,8 @@ export function StockDetailReasonList({
   title,
   reasons,
   limit,
-  emptyTitle = "표시할 근거가 없습니다",
-  emptyDescription = "다른 조건으로 다시 확인해보세요.",
+  emptyTitle = "아직 표시할 근거가 없습니다",
+  emptyDescription = "종목 자료가 쌓이면 필터값에 반영된 근거를 보여줍니다.",
 }: {
   title: string;
   reasons?: string[] | null;
@@ -51,7 +51,7 @@ export function StockDetailReasonList({
                 padding: "0.9rem 1rem",
                 background: "rgba(24,87,199,0.06)",
                 border: "1px solid rgba(18,32,51,0.1)",
-                borderRadius: "14px",
+                borderRadius: "8px",
               }}
             >
               <span>{reason}</span>

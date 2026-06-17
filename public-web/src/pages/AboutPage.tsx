@@ -1,57 +1,17 @@
-import { Link } from "react-router-dom";
+import { PageMeta } from "../app/PageMeta";
 
 export function AboutPage() {
   return (
-    <div className="page-grid">
-      <section className="page-intro">
-        <div>
-          <p className="eyebrow">About</p>
-          <h2>A public research surface for Korean-stock screening</h2>
-          <p className="page-copy">
-            KIWOM Signals is the public, read-only layer of a larger local research project. The public site focuses on scanner scores, long-term research queues, and transparent methodology.
-          </p>
-        </div>
-        <div className="hero-stats" aria-label="About summary">
-          <div>
-            <span>Universe</span>
-            <strong>2,000+</strong>
-          </div>
-          <div>
-            <span>Product</span>
-            <strong>Read-only</strong>
-          </div>
-          <div>
-            <span>Pages</span>
-            <strong>Static</strong>
-          </div>
-          <div>
-            <span>API</span>
-            <strong>Public</strong>
-          </div>
-        </div>
-      </section>
-
-      <section className="page-split-grid">
-        <section className="info-band">
-          <p className="eyebrow">What it does</p>
-          <h3>Ranks research candidates</h3>
-          <p>The site helps visitors inspect ranked symbols, compare long-term themes, and open chart-backed stock detail pages.</p>
-        </section>
-        <section className="info-band">
-          <p className="eyebrow">What it avoids</p>
-          <h3>No operator controls</h3>
-          <p>Private account, order, broker-session, and automation functions remain outside the public website and are not linked from this product.</p>
-        </section>
-      </section>
-
-      <section className="info-band">
-        <p className="eyebrow">Contact</p>
-        <h3>Questions, corrections, and access requests</h3>
-        <p>Use the contact page for product questions, data correction requests, and Pro access discussions.</p>
-        <Link className="secondary-link-button inline-action" to="/contact">
-          Contact KIWOM Signals
-        </Link>
-      </section>
-    </div>
+    <article className="document-page">
+      <PageMeta
+        title="소개 | K Stock"
+        description="K Stock은 한국 주식 공개 데이터를 검색하고 비교하는 읽기 전용 서비스입니다."
+      />
+      <h1>소개</h1>
+      <p>
+        K Stock은 한국 주식 공개 데이터를 읽기 쉽게 정리해 보여주는 서비스입니다. 종목 검색, 차트 스냅샷, 산업군 비교 같은 정보를 제공하며,
+        계좌 연결이나 주문 기능 없이 참고용 정보 열람에 집중합니다.
+      </p>
+    </article>
   );
 }

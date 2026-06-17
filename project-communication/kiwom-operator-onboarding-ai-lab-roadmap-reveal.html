@@ -1,0 +1,1839 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KIWOM Operator Onboarding Deck</title>
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/reveal.js@6.0.1/dist/reveal.css"
+    />
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/reveal.js@6.0.1/dist/theme/white.css"
+      id="theme"
+    />
+    <style>
+      :root {
+        --paper: #f7efe4;
+        --ink: #16212c;
+        --muted: #5d6975;
+        --accent: #b9552b;
+        --accent-soft: rgba(185, 85, 43, 0.12);
+        --line: rgba(22, 33, 44, 0.14);
+        --ok: #2f7a58;
+        --warn: #a46a14;
+        --stop: #943f3e;
+        --info: #245e87;
+        --sidebar: 252px;
+      }
+
+      html,
+      body {
+        background: linear-gradient(160deg, #fcfaf6 0%, var(--paper) 100%);
+      }
+
+      body {
+        overflow: hidden;
+      }
+
+      .reveal {
+        background:
+          radial-gradient(circle at top left, rgba(185, 85, 43, 0.16), transparent 28%),
+          linear-gradient(160deg, #fcfaf6 0%, var(--paper) 100%);
+        color: var(--ink);
+        font-family: "Segoe UI", "Malgun Gothic", sans-serif;
+        font-size: 32px;
+      }
+
+      .reveal .slides {
+        text-align: left;
+        margin-right: var(--sidebar);
+        width: calc(100% - var(--sidebar));
+      }
+
+      .reveal h1,
+      .reveal h2,
+      .reveal h3 {
+        margin: 0 0 0.34em;
+        color: var(--ink);
+        letter-spacing: 0;
+        text-transform: none;
+      }
+
+      .reveal h1 {
+        font-size: 1.9em;
+      }
+
+      .reveal h2 {
+        font-size: 1.26em;
+      }
+
+      .reveal p,
+      .reveal li,
+      .reveal td,
+      .reveal th {
+        color: var(--ink);
+        line-height: 1.42;
+      }
+
+      .reveal ul {
+        display: block;
+        margin: 0.38em 0 0 1em;
+      }
+
+      .eyebrow {
+        display: inline-block;
+        margin-bottom: 0.78rem;
+        padding: 0.3rem 0.72rem;
+        border: 1px solid var(--line);
+        background: rgba(255, 255, 255, 0.68);
+        font-size: 0.42em;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+      }
+
+      .lead {
+        max-width: 890px;
+        font-size: 0.78em;
+        color: var(--muted);
+      }
+
+      .hero-grid,
+      .grid-2,
+      .grid-3,
+      .mini-grid,
+      .compare-grid,
+      .strip-grid {
+        display: grid;
+        gap: 0.62rem;
+      }
+
+      .hero-grid,
+      .grid-2,
+      .compare-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .grid-3,
+      .mini-grid,
+      .strip-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+
+      .hero-grid {
+        align-items: start;
+        margin-top: 0.8rem;
+      }
+
+      .panel,
+      .fact-card,
+      .compare-card,
+      .stage-card,
+      .flow-step,
+      .summary-strip,
+      .trust-card {
+        border: 1px solid var(--line);
+        background: rgba(255, 255, 255, 0.78);
+      }
+
+      .panel,
+      .compare-card,
+      .stage-card,
+      .trust-card {
+        padding: 0.72rem 0.86rem;
+      }
+
+      .fact-card,
+      .summary-strip {
+        padding: 0.58rem 0.7rem;
+      }
+
+      .panel h3,
+      .fact-card h3,
+      .compare-card h3,
+      .stage-card h3,
+      .trust-card h3 {
+        margin-bottom: 0.28rem;
+        font-size: 0.54em;
+      }
+
+      .panel p,
+      .panel li,
+      .fact-card p,
+      .compare-card p,
+      .compare-card li,
+      .stage-card p,
+      .stage-card li,
+      .trust-card p,
+      .trust-card li {
+        font-size: 0.49em;
+      }
+
+      .fact-card span,
+      .summary-strip span {
+        display: block;
+        font-size: 0.37em;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--muted);
+      }
+
+      .fact-card strong,
+      .summary-strip strong {
+        display: block;
+        margin-top: 0.14rem;
+        font-size: 0.72em;
+        color: var(--accent);
+      }
+
+      .summary-strip p {
+        margin: 0.2rem 0 0;
+        font-size: 0.43em;
+      }
+
+      .flow {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.48rem;
+        margin-top: 0.72rem;
+      }
+
+      .flow-step {
+        min-width: 165px;
+        padding: 0.5rem 0.62rem;
+        font-size: 0.43em;
+      }
+
+      .flow-step strong {
+        display: block;
+        margin-bottom: 0.16rem;
+        color: var(--accent);
+      }
+
+      .tag-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.32rem;
+        margin-top: 0.66rem;
+      }
+
+      .tag {
+        padding: 0.16rem 0.42rem;
+        border: 1px solid var(--line);
+        background: var(--accent-soft);
+        font-size: 0.38em;
+      }
+
+      .note,
+      .formula,
+      .small-note {
+        margin-top: 0.5rem;
+        padding: 0.46rem 0.56rem;
+        border: 1px dashed var(--line);
+        background: rgba(255, 255, 255, 0.58);
+      }
+
+      .note,
+      .formula {
+        font-size: 0.41em;
+      }
+
+      .small-note {
+        font-size: 0.39em;
+        color: var(--muted);
+      }
+
+      .drift-section h2,
+      .drift-section .compare-grid,
+      .drift-section .grid-2,
+      .drift-section .strip-grid,
+      .drift-section .flow,
+      .drift-section table,
+      .drift-section .note,
+      .drift-section .small-note {
+        max-width: 820px;
+      }
+
+      .drift-section h2 {
+        font-size: 0.98em;
+      }
+
+      .drift-section .flow-step {
+        min-width: 178px;
+        max-width: 292px;
+      }
+
+      .functional-map h2,
+      .functional-map .grid-3,
+      .functional-map .grid-2 {
+        width: 920px;
+        max-width: 980px;
+      }
+
+      .stage-stack {
+        display: grid;
+        gap: 0.42rem;
+        margin-top: 0.56rem;
+      }
+
+      .stage-card h3 {
+        color: var(--accent);
+      }
+
+      .trust {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0.55rem;
+        margin-top: 0.72rem;
+      }
+
+      .trust-card.ok h3 {
+        color: var(--ok);
+      }
+
+      .trust-card.warn h3 {
+        color: var(--warn);
+      }
+
+      .trust-card.stop h3 {
+        color: var(--stop);
+      }
+
+      .compact-table {
+        width: 100%;
+        margin-top: 0.5rem;
+        border-collapse: collapse;
+        font-size: 0.41em;
+      }
+
+      .compact-table th,
+      .compact-table td {
+        padding: 0.34rem 0.4rem;
+        border: 1px solid var(--line);
+        text-align: left;
+        vertical-align: top;
+      }
+
+      .compact-table th {
+        background: rgba(22, 33, 44, 0.05);
+      }
+
+      .compact-table td strong {
+        display: block;
+        margin-bottom: 0.1rem;
+      }
+
+      .slide-sidebar {
+        position: fixed;
+        top: 0;
+        right: 0;
+        z-index: 40;
+        width: var(--sidebar);
+        height: 100vh;
+        padding: 1rem 0.82rem;
+        border-left: 1px solid var(--line);
+        background:
+          linear-gradient(180deg, rgba(255, 255, 255, 0.9) 0%, rgba(247, 239, 228, 0.96) 100%);
+        overflow-y: auto;
+        box-sizing: border-box;
+      }
+
+      .sidebar-title {
+        margin-bottom: 0.75rem;
+        font-size: 0.86rem;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+
+      .slide-tabs {
+        display: grid;
+        gap: 0.32rem;
+      }
+
+      .tab-group-title {
+        margin: 0.5rem 0 0.12rem;
+        padding: 0.26rem 0.18rem 0.18rem;
+        border-top: 1px solid var(--line);
+        color: var(--accent);
+        font-size: 0.68rem;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      .slide-tab {
+        display: grid;
+        grid-template-columns: 30px 1fr;
+        gap: 0.44rem;
+        width: 100%;
+        padding: 0.48rem 0.54rem;
+        border: 1px solid var(--line);
+        background: rgba(255, 255, 255, 0.72);
+        color: var(--ink);
+        text-align: left;
+        cursor: pointer;
+        transition: all 0.18s ease;
+      }
+
+      .slide-tab:hover {
+        border-color: rgba(185, 85, 43, 0.35);
+        background: rgba(255, 255, 255, 0.88);
+      }
+
+      .slide-tab.active {
+        border-color: rgba(185, 85, 43, 0.35);
+        background: rgba(185, 85, 43, 0.12);
+      }
+
+      .slide-tab .index {
+        font-size: 0.67rem;
+        font-weight: 700;
+        color: var(--accent);
+      }
+
+      .slide-tab .label {
+        font-size: 0.79rem;
+        line-height: 1.28;
+      }
+
+      .reveal .controls {
+        right: calc(var(--sidebar) + 16px) !important;
+      }
+
+      .reveal .progress {
+        width: calc(100% - var(--sidebar) - 18px) !important;
+      }
+
+      @media (max-width: 1120px) {
+        :root {
+          --sidebar: 228px;
+        }
+      }
+
+      @media (max-width: 860px) {
+        .slide-sidebar {
+          display: none;
+        }
+
+        .reveal .slides {
+          margin-right: 0;
+          width: 100%;
+        }
+
+        .reveal .controls {
+          right: 14px !important;
+        }
+
+        .reveal .progress {
+          width: 100% !important;
+        }
+
+        .hero-grid,
+        .grid-2,
+        .grid-3,
+        .mini-grid,
+        .compare-grid,
+        .strip-grid,
+        .trust {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <aside class="slide-sidebar">
+      <div class="sidebar-title">Project Tabs</div>
+      <div id="slide-tabs" class="slide-tabs"></div>
+    </aside>
+
+    <div class="reveal">
+      <div class="slides">
+        <section data-tab="구버전 경고">
+          <div class="eyebrow">Superseded Deck</div>
+          <h1>이 deck은 AI Lab 제거 전 기준의 구버전 자료다</h1>
+          <p class="lead">
+            2026-06-16 기준으로 활성 UI/API 구조는 바뀌었다. 공개 웹과 로컬 앱은
+            따로 관리하고, 검색/롱텀의 읽기 UI만 <code>ui-shared</code>로 공유한다.
+            자동매매는 로컬 <code>/autotrade</code> 전용이며, AI Lab과
+            <code>/research-lab</code>은 활성 화면/계약에서 제거됐다.
+          </p>
+          <div class="trust">
+            <div class="trust-card no">
+              <h3>현재 기준에서 틀릴 수 있는 부분</h3>
+              <p>AI Lab 역할, <code>/api/research-lab/summary</code>, Research Lab 이동 경로.</p>
+            </div>
+            <div class="trust-card yes">
+              <h3>새 기준 자료</h3>
+              <p><code>project-communication/kiwom-public-local-ui-boundary-reveal.html</code></p>
+            </div>
+          </div>
+        </section>
+
+        <section data-tab="전체 개요">
+          <div class="eyebrow">Operator Onboarding</div>
+          <h1>KIWOM 운영 로직과 장기 리서치 / AI Lab의 실제 경계</h1>
+          <p class="lead">
+            이 deck은 "무엇이 실주문으로 이어지고, 무엇이 research-only로 남고,
+            장기 리서치와 AI Lab이 실제로 어떤 정보를 어디서 읽고 어떻게 정리하는지"를
+            운영자 기준으로 설명한다.
+          </p>
+          <div class="hero-grid">
+            <div class="panel">
+              <h3>이 자료가 풀려는 오해</h3>
+              <ul>
+                <li>AI Lab이 바로 외부 LLM을 때려서 주문을 만드는 화면처럼 보이면 안 된다.</li>
+                <li>장기 리서치가 단순 종목 보관함처럼 보이면 안 된다.</li>
+                <li>추천, 실행, 연구, 설명 레이어는 권한이 모두 다르다.</li>
+              </ul>
+            </div>
+            <div class="strip-grid">
+              <div class="fact-card">
+                <span>주문 권한</span>
+                <strong>execution만</strong>
+                <p>recommendation은 후보, execution만 실주문 경로다.</p>
+              </div>
+              <div class="fact-card">
+                <span>장기 유니버스</span>
+                <strong>2,500개</strong>
+                <p>common-equity 기본 운영 묶음이다.</p>
+              </div>
+              <div class="fact-card">
+                <span>AI Lab 성격</span>
+                <strong>watch-only</strong>
+                <p>설명 보조와 research 상태판이다.</p>
+              </div>
+            </div>
+          </div>
+          <div class="tag-row">
+            <span class="tag">recommendation</span>
+            <span class="tag">execution</span>
+            <span class="tag">long-term research</span>
+            <span class="tag">AI explanation layer</span>
+          </div>
+        </section>
+
+        <section class="functional-map" data-group="구조 / 경계" data-tab="기능별 읽는 법">
+          <div class="eyebrow">Functional Map</div>
+          <h2>이 HTML은 사건별 기록이 아니라 기능별 설명서로 읽어야 한다</h2>
+          <div class="grid-3">
+            <div class="fact-card">
+              <span>정보 수집</span>
+              <strong>무엇을 언제 받나</strong>
+              <p>live quote, daily cache, 뉴스/공시, 계좌/주문 sync의 시간축을 본다.</p>
+            </div>
+            <div class="fact-card">
+              <span>계산 / 추천</span>
+              <strong>무엇을 다시 만들나</strong>
+              <p>pattern, ranking, trade plan, preclose score, context 값을 계산한다.</p>
+            </div>
+            <div class="fact-card">
+              <span>매매 / 실행</span>
+              <strong>무엇이 주문을 막나</strong>
+              <p>readiness, buy window, risk preflight, pending, live quote를 확인한다.</p>
+            </div>
+          </div>
+          <div class="grid-2" style="margin-top: 0.7rem;">
+            <div class="panel">
+              <h3>좋은 탭 이름</h3>
+              <ul>
+                <li>정보 수집 시간</li>
+                <li>계산 갱신 원리</li>
+                <li>매매 영향과 한계</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>피해야 하는 탭 이름</h3>
+              <ul>
+                <li>특정 사건명만 남긴 제목</li>
+                <li>오늘 수정한 코드 이름 중심 제목</li>
+                <li>운영자가 다음에도 재사용하기 어려운 제목</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section data-tab="권한 구조">
+          <div class="eyebrow">Operating Map</div>
+          <h2>이 프로젝트는 네 층으로 나눠서 봐야 이해가 맞는다</h2>
+          <div class="compare-grid">
+            <div class="compare-card">
+              <h3>주문에 가까운 층</h3>
+              <ul>
+                <li><strong>recommendation</strong>: 후보와 ranking input을 만든다.</li>
+                <li><strong>execution</strong>: live readiness, risk, pending을 확인한다.</li>
+              </ul>
+            </div>
+            <div class="compare-card">
+              <h3>연구에 가까운 층</h3>
+              <ul>
+                <li><strong>long-term research</strong>: 더 넓고 느린 review board다.</li>
+                <li><strong>AI Lab</strong>: 사건 설명, 분류, watch-only 상태판이다.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="flow">
+            <div class="flow-step"><strong>market data</strong>시세, 거래, 뉴스, 공시</div>
+            <div class="flow-step"><strong>recommendation</strong>점수와 setup</div>
+            <div class="flow-step"><strong>execution</strong>runtime gate, live sync, pending</div>
+            <div class="flow-step"><strong>research</strong>장기 보드, AI Lab, review</div>
+          </div>
+          <div class="note">
+            핵심은 순서보다 권한이다. 추천 결과가 좋아 보여도 execution gate가 닫혀 있으면 주문은 없다.
+          </div>
+        </section>
+
+        <section data-tab="용어 해석">
+          <div class="eyebrow">Glossary</div>
+          <h2>헷갈리는 용어는 이렇게 읽으면 된다</h2>
+          <table class="compact-table">
+            <thead>
+              <tr>
+                <th>표현</th>
+                <th>쉽게 풀면</th>
+                <th>실제로 보는 정보</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>industry turnaround</strong></td>
+                <td>업황이 바닥을 지나 다시 좋아지는지</td>
+                <td>산업 흐름, 실적 회복 조짐, 거래/가격 흐름</td>
+              </tr>
+              <tr>
+                <td><strong>stock recovery</strong></td>
+                <td>그 종목이 실제로 회복 흐름을 타는지</td>
+                <td>추세, 낙폭 회복, 변동성, drawdown</td>
+              </tr>
+              <tr>
+                <td><strong>official event</strong></td>
+                <td>공식 자료로 확인되는 사건</td>
+                <td>공시, 거래소 자료, 정부/정책 자료, 회사 공식 발표</td>
+              </tr>
+              <tr>
+                <td><strong>source tier</strong></td>
+                <td>출처 신뢰도 등급</td>
+                <td>official / disclosure / government / major_news 구분</td>
+              </tr>
+              <tr>
+                <td><strong>theme map</strong></td>
+                <td>테마 연결표</td>
+                <td>어떤 산업, 종목, 하위 업종이 같은 이슈로 묶이는지</td>
+              </tr>
+              <tr>
+                <td><strong>event regime</strong></td>
+                <td>이벤트 분위기 요약</td>
+                <td>호재가 많은지, 악재가 많은지, 섞여 있는지</td>
+              </tr>
+              <tr>
+                <td><strong>관찰 전용 상태</strong></td>
+                <td>관찰 전용</td>
+                <td>설명/추적은 하지만 아직 점수나 주문에는 안 넣는 상태</td>
+              </tr>
+              <tr>
+                <td><strong>점수 반영 준비 완료 상태</strong></td>
+                <td>점수 반영 가능</td>
+                <td>공식 근거, 날짜, 산업/종목 연결이 모두 갖춰진 상태</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section class="drift-section" data-group="정보 / 수집" data-tab="정보 수집 시간">
+          <div class="eyebrow">Information Timing</div>
+          <h2>정보 수집은 live quote와 daily cache를 서로 다른 시간축으로 다룬다</h2>
+          <div class="compare-grid">
+            <div class="compare-card ok">
+              <h3>짧은 시간축</h3>
+              <ul>
+                <li>live quote는 현재가 판단에 쓴다.</li>
+                <li>보유 / pending / 후보 / 그룹 감시 종목을 다시 본다.</li>
+                <li>실거래는 live quote가 아니면 매수를 막는다.</li>
+              </ul>
+            </div>
+            <div class="compare-card warn">
+              <h3>긴 시간축</h3>
+              <ul>
+                <li>daily cache는 일봉 문맥을 만든다.</li>
+                <li>당일 고가 / 저가 / 거래량은 장중에 계속 바뀐다.</li>
+                <li>cache가 최신처럼 보여도 row 내용은 늦을 수 있다.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="note">
+            핵심은 시간 차이다. <strong>현재가 판단은 빠른 정보</strong>이고, <strong>패턴과 랭킹은 일봉 문맥</strong>을 같이 쓴다.
+          </div>
+        </section>
+
+        <section class="drift-section" data-group="추천 / 계산" data-tab="계산 갱신 원리">
+          <div class="eyebrow">Recompute Rule</div>
+          <h2>계산 결과는 정보가 갱신된 뒤 다시 만들어져야 한다</h2>
+          <div class="flow">
+            <div class="flow-step"><strong>1. 수집</strong>daily cache와 live quote를 따로 읽는다.</div>
+            <div class="flow-step"><strong>2. 대상 선정</strong>보유, pending, preclose, 그룹 대표, top bullish 순서로 좁힌다.</div>
+            <div class="flow-step"><strong>3. 일봉 갱신</strong>같은 날짜 row는 최신 row로 교체한다.</div>
+            <div class="flow-step"><strong>4. 재계산</strong>pattern, ranking, trade plan, preclose score를 다시 만든다.</div>
+          </div>
+          <div class="strip-grid">
+            <div class="summary-strip">
+              <span>추천</span>
+              <strong>ranking / setup</strong>
+              <p>일봉 문맥이 바뀌면 후보 순서와 setup도 바뀔 수 있다.</p>
+            </div>
+            <div class="summary-strip">
+              <span>정보</span>
+              <strong>freshness</strong>
+              <p>현재가와 일봉 row가 같은 시간에 갱신된다고 가정하지 않는다.</p>
+            </div>
+            <div class="summary-strip">
+              <span>한계</span>
+              <strong>targeted only</strong>
+              <p>전 종목 갱신이 아니라 주문과 가까운 종목부터 갱신한다.</p>
+            </div>
+          </div>
+        </section>
+
+        <section data-group="추천 / 계산" data-tab="추천과 실행 경계">
+          <div class="eyebrow">Recommendation And Execution</div>
+          <h2>추천 점수와 실거래 준비도는 별개다</h2>
+          <div class="mini-grid">
+            <div class="fact-card">
+              <span>기본 weight</span>
+              <strong>RS 50</strong>
+              <p>주도성과 상대강도 비중</p>
+            </div>
+            <div class="fact-card">
+              <span>패턴 weight</span>
+              <strong>Pattern 35</strong>
+              <p>pullback, breakout, rebound 해석</p>
+            </div>
+            <div class="fact-card">
+              <span>품질 weight</span>
+              <strong>Quality 15</strong>
+              <p>기본 안전장치 성격</p>
+            </div>
+          </div>
+          <div class="grid-2" style="margin-top: 0.7rem;">
+            <div class="panel">
+              <h3>추천 레이어가 말하는 것</h3>
+              <ul>
+                <li>후보 우선순위</li>
+                <li>setup 유형</li>
+                <li>CTX는 알파 확정보다 chase-risk 완화 신호</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>실행 레이어가 다시 묻는 것</h3>
+              <ul>
+                <li>지금 live 주문 가능한가</li>
+                <li>fresh candidate / holdings / open-orders가 맞는가</li>
+                <li>pending 주문 연속성이 풀렸는가</li>
+              </ul>
+            </div>
+          </div>
+          <div class="small-note">
+            `breakdown_follow`는 현재 long-only engine에서 watch-only다. setup이 보인다고 주문 권한이 생기는 것은 아니다.
+          </div>
+        </section>
+
+        <section data-group="매매 / 실행" data-tab="매매 readiness">
+          <div class="eyebrow">Runtime Gate</div>
+          <h2>운영자가 자주 막히는 곳은 추천보다 readiness다</h2>
+          <div class="flow">
+            <div class="flow-step"><strong>1. 세션</strong>Kiwoom 연결, 계좌 인증, Gateway 연결</div>
+            <div class="flow-step"><strong>2. 데이터</strong>fresh candidate scan, holdings sync, open-orders sync</div>
+            <div class="flow-step"><strong>3. gate</strong>buy window, CTX, group, risk preflight</div>
+            <div class="flow-step"><strong>4. state</strong>start_available / live_ready / working_orders 상태</div>
+          </div>
+          <div class="grid-2" style="margin-top: 0.72rem;">
+            <div class="panel">
+              <h3>매도와 sizing</h3>
+              <ul>
+                <li>SELL은 position 기준이다.</li>
+                <li>dynamic stop -> target_2 -> target_1 순서다.</li>
+                <li>cash budget와 risk budget 중 작은 값이 기준이다.</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>working order 주의점</h3>
+              <ul>
+                <li>`fill_pending`과 `filled`는 다르다.</li>
+                <li>엔진을 멈춘다고 pending live order가 자동 취소되지는 않는다.</li>
+                <li>readiness fail은 live-submit 잠금일 수도 있고 working order 잔존일 수도 있다.</li>
+                <li>취소 요청 후 live sync 확인이 필요하다.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="small-note">
+            실운영에서는 `capabilities.order_submit`이 기본 잠금일 수 있다. API 복구, fresh sync, 명시 arming, hard cap 적용, real start를
+            분리해서 봐야 하고, readiness fail도 "잠금"과 "working order 잔존"을 구분해 읽어야 한다.
+          </div>
+        </section>
+
+        <section data-group="매매 / 실행" data-tab="신규매수 안전 브레이크">
+          <div class="eyebrow">No-New-Buy Brake</div>
+          <h2>자동매매는 계속 사고, 위험정리 순간만 신규매수를 막는다</h2>
+          <p class="lead">
+            이 장치는 엔진을 영구 정지하는 규칙이 아니다. 매도·정지·수동 브레이크처럼 새 노출을 늘리면 안 되는 순간에만 신규매수를 막고,
+            다음 정상 사이클에서는 조건이 맞으면 다시 살 수 있게 둔다.
+          </p>
+          <div class="grid-3" style="margin-top: 0.72rem;">
+            <div class="trust-card stop">
+              <h3>정지 요청 직후</h3>
+              <p>buy submit 직전에 stop을 다시 확인한다. stop 요청 뒤에 한 건 더 사는 상황을 막는다.</p>
+            </div>
+            <div class="trust-card warn">
+              <h3>같은 사이클에 실매도 발생</h3>
+              <p>그 사이클의 신규매수만 스킵한다. 위험 줄이는 순간에 새 노출을 동시에 만들지 않는다.</p>
+            </div>
+            <div class="trust-card ok">
+              <h3>수동 sell-only 브레이크</h3>
+              <p>`pause-new-buys`가 켜지면 매도·취소·감시는 유지하고 신규매수만 멈춘다. `resume-new-buys`로 다시 연다.</p>
+            </div>
+          </div>
+          <div class="compare-grid" style="margin-top: 0.72rem;">
+            <div class="compare-card ok">
+              <h3>막지 않는 것</h3>
+              <ul>
+                <li>보유 종목 감시</li>
+                <li>stop/target 기반 매도 판단</li>
+                <li>live account / open-order sync</li>
+                <li>다음 정상 매수 사이클</li>
+              </ul>
+            </div>
+            <div class="compare-card stop">
+              <h3>막는 것</h3>
+              <ul>
+                <li>stop 요청 이후 신규매수</li>
+                <li>실매도와 같은 사이클의 신규매수</li>
+                <li>`new_buys_paused=true` 동안의 신규매수</li>
+                <li>취소 확인 행을 체결로 오판하는 주문 기록</li>
+              </ul>
+            </div>
+          </div>
+          <div class="small-note">
+            오늘 기준 런타임은 `new_buys_paused=false`가 기본이다. 즉 평상시 자동매매를 막지 않고, 필요한 순간에만 no-new-buy guard가 개입한다.
+          </div>
+        </section>
+
+        <section data-group="매매 / 실행" data-tab="자동매매 화면 읽는 법">
+          <div class="eyebrow">Autotrade Reading Map</div>
+          <h2>지금 `/autotrade`는 상단 운용 콘솔부터 읽고, stale과 차단을 섞지 않는다</h2>
+          <div class="grid-2" style="max-width: 760px;">
+            <div class="panel">
+              <h3>상단 운용 콘솔</h3>
+              <ul>
+                <li>CTX, 모드 전환, 엔진 시작/정지, 스캔·계좌 새로고침을 한 곳에서 묶어 본다.</li>
+                <li>실거래 준비, 스캔 freshness, 계좌/예수금, CTX 해석을 한 줄 결론과 함께 먼저 읽는다.</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>매수 후보 판</h3>
+              <ul>
+                <li>순서는 `즉시 검토 -> 차단 이유 -> 감시 후보 -> 전체 추천`으로 읽는다.</li>
+                <li>`차단`은 실제 실행 제한만 집계한다.</li>
+                <li>`stale`은 최신 스캔 전 보류일 뿐, 차단 수로 합산하지 않는다.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="grid-2" style="margin-top: 0.72rem;">
+            <div class="panel">
+              <h3>보유·주문 원장</h3>
+              <ul>
+                <li>무엇을 들고 있고 왜 팔아야 하는지 separate lane으로 본다.</li>
+                <li>추천 후보와 보유/주문 판단을 한 판에서 섞어 읽지 않는다.</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>실행 상세</h3>
+              <ul>
+                <li>왜 시작 가능한지, 무엇이 막고 있는지 상세 차단 사유를 본다.</li>
+                <li>장기리서치 갱신은 여기서 같이 돌리지 않고 Long-Term에서 별도로 관리한다.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="small-note">
+            CTX와 RS는 주문 확정 신호가 아니라 방어 해석 보조다. short-term scan refresh와 long-term research refresh도 같은 "갱신"처럼 보이더라도 실행 경계는 분리해서 읽어야 한다.
+          </div>
+        </section>
+
+        <section data-group="매매 / 실행" data-tab="종목 차트 읽는 법">
+          <div class="eyebrow">Stock Detail Chart</div>
+          <h2>차트는 현재 결정 구간을 먼저 본다</h2>
+          <div class="grid-2">
+            <div class="panel">
+              <h3>먼저 볼 것</h3>
+              <ul>
+                <li>현재가가 진입 구간 위인지, 안쪽인지, 아래인지 먼저 본다.</li>
+                <li>손절선이 현재가와 너무 가깝거나 멀지 않은지 본다.</li>
+                <li>20일선, 60일선, 박스 상단/하단은 보조 맥락으로 읽는다.</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>뒤로 뺀 것</h3>
+              <ul>
+                <li>먼 목표가는 차트를 납작하게 만들 수 있다.</li>
+                <li>목표가와 손익비는 요약 영역에서 확인한다.</li>
+                <li>범례는 짧은 key로만 둔다.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="compare-grid" style="max-width: 760px; margin-top: 0.72rem;">
+            <div class="compare-card ok">
+              <h3>operator meaning</h3>
+              <p>차트는 매수 허가증이 아니라 현재가, 진입, 손절 위치를 빠르게 확인하는 화면이다.</p>
+            </div>
+            <div class="compare-card warn">
+              <h3>what not to infer</h3>
+              <p>목표가가 보여도 즉시 매수 가능은 아니다. 주문 직전 안전문이 다시 막을 수 있다.</p>
+            </div>
+          </div>
+          <div class="small-note" style="max-width: 760px;">
+            이 변경은 표시 우선순위 변경이다. 추천 점수, 주문, broker, risk, execution 로직은 바꾸지 않는다.
+          </div>
+        </section>
+
+        <section class="drift-section" data-group="매매 / 실행" data-tab="매매 영향과 한계">
+          <div class="eyebrow">Trading Impact</div>
+          <h2>매매는 live price로 막고, 추천 품질은 fresh daily로 보정한다</h2>
+          <div class="grid-2">
+            <div class="compare-card warn">
+              <h3>pullback / rebound</h3>
+              <p>당일 고가나 저가가 늦으면 pullback 폭, rebound 폭, entry pocket이 달라질 수 있다.</p>
+            </div>
+            <div class="compare-card warn">
+              <h3>breakout</h3>
+              <p>고가, 박스 상단, 거래량이 늦으면 breakout ready 판정이 과장될 수 있다.</p>
+            </div>
+            <div class="compare-card stop">
+              <h3>preclose</h3>
+              <p>종가 전에는 candle, volume, pullback score가 계속 변하므로 refresh 우선순위를 높인다.</p>
+            </div>
+            <div class="compare-card ok">
+              <h3>주문 직전</h3>
+              <p>실매매는 live quote, entry range, risk preflight, pending 상태를 다시 확인한다.</p>
+            </div>
+          </div>
+          <div class="small-note">
+            이 장치는 전 종목 최신화를 보장하지 않는다. 대신 실매매와 가까운 종목군의 stale drift를 먼저 줄여 TR 부하와 안전성 사이 균형을 잡는다.
+          </div>
+        </section>
+
+        <section data-tab="장기 리서치 역할">
+          <div class="eyebrow">Long-Term Role</div>
+          <h2>장기 리서치는 주문 엔진이 아니라 느린 review board다</h2>
+          <div class="hero-grid">
+            <div class="panel">
+              <h3>무엇을 하는가</h3>
+              <ul>
+                <li>업황이 다시 좋아지는지, 종목 자체가 회복 흐름을 타는지, 공식 자료로 확인된 사건이 있는지를 합쳐서 "지금 더 읽을 가치가 높은 순서"를 만든다.</li>
+                <li>장기 후보를 더 읽을 가치가 있는지 판단한다.</li>
+                <li>short-term `latest_scan`이 아니라 `longterm_universe_snapshot`과 12개월 daily cache를 기준으로 연구 보드를 다시 만든다.</li>
+              </ul>
+            </div>
+            <div class="strip-grid">
+              <div class="fact-card">
+                <span>contract</span>
+                <strong>research_only</strong>
+                <p>실주문과 분리</p>
+              </div>
+              <div class="fact-card">
+                <span>scope</span>
+                <strong>paper_only</strong>
+                <p>점수는 review 우선순위</p>
+              </div>
+              <div class="fact-card">
+                <span>order</span>
+                <strong>disabled</strong>
+                <p>order_enabled=false</p>
+              </div>
+            </div>
+          </div>
+          <div class="formula">
+            장기 점수의 의미는 "지금 사라"가 아니라 <strong>"지금 더 읽을 가치가 있는가"</strong>다.
+          </div>
+        </section>
+
+        <section data-tab="Long-Term 탭 읽는 법">
+          <div class="eyebrow">Long-Term Reading Map</div>
+          <h2>지금 Long-Term은 탭 수를 늘리기보다 "무슨 판을 읽는가"를 분명히 하는 쪽으로 정리돼 있다</h2>
+          <div class="grid-2">
+            <div class="panel">
+              <h3>핵심으로 읽는 판</h3>
+              <ul>
+                <li><strong>RS / CTX</strong>: 그룹 리더, 대분류 리더, 소분류 리더, 종목 흐름을 점수와 함께 보는 연구용 메인 판이다. 여기서는 eligible 후보 수와 freshness를 먼저 같이 본다.</li>
+                <li><strong>Candidate Board</strong>: ready-now / taxonomy blocked / daily-cache blocked를 보는 확장 상태판이다. 이 탭도 freshness를 같이 보여 준다.</li>
+                <li><strong>Industry Taxonomy</strong>: 내부 분류표와 외부 표현 연결 상태를 보는 분류 점검판이다. 다만 broad sector가 가장 믿을 만하고, sub-industry / value-chain은 일부가 비거나 파생값일 수 있다.</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>합쳐서 읽는 판</h3>
+              <ul>
+                <li><strong>Themes &amp; Evidence</strong>는 예전의 `Themes And Issues`, `Theme Network`, `Official Evidence`를 합친 watch board다.</li>
+                <li>여기서는 감시 중인 테마, 그 테마의 연결 관계, 공식 근거를 한 흐름으로 같이 읽는다. 연결표는 현재 후보 수와 참고 코드 수를 나눠 봐야 한다.</li>
+                <li>즉 이 탭은 실거래 신호판이 아니라 "지금 어떤 테마를 왜 계속 보고 있는가"를 읽는 연구용 관찰판이다.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="note">
+            운영자 기준으로는 <strong>RS / CTX는 점수와 흐름</strong>, <strong>Themes &amp; Evidence는 테마와 공식 근거</strong>,
+            <strong>Candidate Board는 확장 준비 상태</strong>로 읽으면 가장 덜 헷갈린다. cached board가 현재 `longterm_universe_snapshot`과 어긋나면 summary는 먼저 다시 만들어진다.
+          </div>
+        </section>
+
+        <section data-tab="장기 정보 출처">
+          <div class="eyebrow">Long-Term Sources</div>
+          <h2>먼저 알아야 할 것은 "어떤 API가 어떤 내용을 보내는가"다</h2>
+          <div class="note">
+            공개 웹의 산업군 탭은 이 운영자 Long-Term 보드 전체를 그대로 노출하지 않는다. 공개 화면은 `summary`와 taxonomy 성격의 자료로
+            최근 3개월 산업군 회복률, 선택 산업군 요약, 산업군별 흐름표만 보여 주고, 뉴스/공시/근거/테마 연결은 별도 뉴스 또는 운영자 연구 화면에서 다룬다.
+          </div>
+          <div class="grid-2">
+            <div class="panel">
+              <h3>Long-Term 화면이 읽는 대표 API</h3>
+              <ul>
+                <li>`/api/longterm/summary`: `longterm_universe_snapshot` 기준 장기 후보 목록, 장기 점수, 준비 상태, 주요 진단 숫자</li>
+                <li>`/api/longterm/themes`: 테마별 근거 개수와 공식 근거 비중</li>
+                <li>`/api/longterm/theme-map`: 어떤 테마가 어떤 업종과 종목에 연결돼 있는지, 그리고 그중 몇 개가 현재 후보인지</li>
+                <li>`/api/longterm/evidence`: 정책, 공시, 뉴스 같은 근거 1건씩의 원장</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>근거 1건에 실제로 들어 있는 정보</h3>
+              <ul>
+                <li>무슨 일인지: 제목, 한 줄 요약, 원문 링크, 게시 시각</li>
+                <li>어디서 나온 말인지: 정부, 거래소, 공시, 기업 발표, 일반 뉴스</li>
+                <li>어디에 영향이 가는지: 관련 업종, 세부업종, 종목 코드</li>
+                <li>얼마나 직접적인지: 직접 수혜, 연관 수혜, 참고용 추적</li>
+              </ul>
+            </div>
+          </div>
+          <table class="compact-table">
+            <thead>
+              <tr>
+                <th>API</th>
+                <th>받아오는 내용</th>
+                <th>운영자가 화면에서 보는 것</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>`/api/longterm/summary`</strong></td>
+                <td>후보 종목 이름, 장기 점수, 업종, 연결된 테마, 준비 상태, 검토 우선순위, freshness</td>
+                <td>메인 장기 보드의 표와 상단 요약 숫자. cached board가 현재 universe와 다르면 먼저 재빌드한다.</td>
+              </tr>
+              <tr>
+                <td><strong>`/api/longterm/evidence`</strong></td>
+                <td>근거 1건의 제목, 출처 종류, 날짜, 관련 업종, 관련 종목, 직접성 판단</td>
+                <td>왜 이 종목이나 테마가 올라왔는지 추적하는 근거표</td>
+              </tr>
+              <tr>
+                <td><strong>`/api/longterm/themes`</strong></td>
+                <td>테마별 공식 근거 수, 관찰용 근거 수, 최근 움직임</td>
+                <td>어떤 테마가 지금 근거를 많이 받고 있는지</td>
+              </tr>
+              <tr>
+                <td><strong>`/api/longterm/theme-map`</strong></td>
+                <td>테마 하나가 어떤 업종, 세부업종, 종목 묶음으로 이어지는지와 현재 후보 수 / 참고 코드 수</td>
+                <td>업종 이야기가 왜 특정 종목까지 연결됐는지 보되, active candidate와 reference-only를 구분해 읽는 연결표</td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="note">
+            예시: 정부의 전력망 투자 발표가 들어오면, 화면은 먼저 "전력기기/전선 업종 관련 근거 1건"으로 잡고,
+            그 다음 어떤 종목이 직접 수혜인지까지 정리된 결과를 읽어 보여준다. 다만 세부업종과 value-chain은 일부가 비거나 파생값일 수 있으므로 broad sector를 먼저 읽는 편이 안전하다.
+          </div>
+        </section>
+
+        <section data-tab="장기 분류와 승격">
+          <div class="eyebrow">Long-Term Classification</div>
+          <h2>업종, 테마, 종목 연결은 "근거 1건"에서 시작해서 순서대로 붙는다</h2>
+          <div class="stage-stack">
+            <div class="stage-card">
+              <h3>1. 먼저 근거의 종류를 가른다</h3>
+              <p>정책인지, 공시인지, 기업 발표인지, 일반 뉴스인지부터 나눈다. 여기서 "공식 근거"인지 "참고용 뉴스"인지가 갈린다.</p>
+            </div>
+            <div class="stage-card">
+              <h3>2. 그 근거를 어느 업종 이야기인지 붙인다</h3>
+              <p>근거 문장과 운영 규칙을 보고 "전력기기", "조선", "반도체 장비"처럼 관련 업종과 세부업종을 먼저 정한다.</p>
+            </div>
+            <div class="stage-card">
+              <h3>3. 업종을 테마 이름으로 묶는다</h3>
+              <p>같은 이야기끼리는 하나의 테마로 모은다. 예를 들면 "전력 인프라 투자 확대" 같은 이름으로 묶고, 그 아래 관련 업종과 종목이 달린다.</p>
+            </div>
+            <div class="stage-card">
+              <h3>4. 마지막에 종목까지 연결한다</h3>
+              <p>근거에 종목 코드가 직접 적혀 있으면 바로 연결하고, 코드가 없으면 관련 업종과 세부업종을 보고 연결한다. 이때 broad sector는 비교적 안정적이지만 세부업종과 value-chain은 review가 더 필요할 수 있다. 직접 수혜가 약하면 참고용으로만 남긴다.</p>
+            </div>
+          </div>
+          <div class="grid-2" style="margin-top: 0.72rem;">
+            <div class="panel">
+              <h3>점수에 바로 쓰는 경우</h3>
+              <ul>
+                <li>공식 출처다</li>
+                <li>최근 시점 근거다</li>
+                <li>어느 업종과 종목에 연결되는지 충분히 설명된다</li>
+                <li>가격 이력과 기본 분류 데이터도 준비돼 있다</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>관찰 전용이나 보강 필요로 남기는 경우</h3>
+              <ul>
+                <li>뉴스는 있는데 공식 근거가 약하다</li>
+                <li>업종까지는 보이지만 어떤 종목이 직접 수혜인지 애매하다</li>
+                <li>근거는 맞지만 가격 이력이나 분류 데이터가 덜 준비됐다</li>
+                <li>정치성, 루머성, 해석 차이가 큰 항목이다</li>
+              </ul>
+            </div>
+          </div>
+          <div class="note">
+            운영자가 화면에서 보는 핵심 값은 결국 세 가지다:
+            "무슨 근거인가", "어느 업종/종목 이야기인가", "지금 점수에 넣는가 아니면 관찰만 하는가".
+          </div>
+        </section>
+
+        <section data-tab="매칭이 틀릴 수 있는 이유">
+          <div class="eyebrow">Matching Risk</div>
+          <h2>맞다. 우리 분류표 기준과 뉴스 원문 표현 기준이 다르면 매칭이 틀리거나 약해질 수 있다</h2>
+          <div class="grid-2">
+            <div class="panel">
+              <h3>왜 틀릴 수 있나</h3>
+              <ul>
+                <li>뉴스는 "전력망", "초고압", "데이터센터 전력", "변압기"처럼 제각각 표현한다</li>
+                <li>하지만 내부 분류표는 "AI 인프라 -> 전력 인프라 -> 변압기 / 전선/케이블"처럼 고정된 이름을 쓴다</li>
+                <li>즉 같은 이야기라도 원문 단어와 내부 이름이 어긋나면 업종 연결이 약해질 수 있다</li>
+                <li>종목 이름이 기사에 직접 없으면 관련 종목 연결도 더 보수적으로 붙는다</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>그래서 누가 보정하나</h3>
+              <ul>
+                <li>기본은 내부 규칙이 키워드와 분류표를 보고 먼저 붙인다</li>
+                <li>그래도 안 맞으면 운영자가 taxonomy alias, keyword override, code override를 보강한다</li>
+                <li>직접 수혜가 불분명하면 점수 반영 대신 관찰 전용으로 남긴다</li>
+                <li>세부업종과 value-chain은 broad sector보다 덜 안정적이므로 review용 힌트로 읽고, 확정 분류처럼 과신하지 않는다</li>
+                <li>즉 애매한 연결을 억지로 확정하지 않고 먼저 보수적으로 막아 둔다</li>
+              </ul>
+            </div>
+          </div>
+          <table class="compact-table">
+            <thead>
+              <tr>
+                <th>뉴스 원문 표현</th>
+                <th>내부에서 기대하는 이름</th>
+                <th>안 맞을 때 생기는 일</th>
+                <th>보정 방법</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>전력망, 송배전, 초고압, 데이터센터 전력</td>
+                <td>AI 인프라 - 전력 인프라 - 변압기 / 전선/케이블</td>
+                <td>전력 테마는 보이지만 어떤 업종으로 묶을지 약해질 수 있다</td>
+                <td>theme keyword와 industry alias 보강</td>
+              </tr>
+              <tr>
+                <td>우주 인터넷, 저궤도 통신망</td>
+                <td>위성 네트워크 - 위성통신 - 지상국</td>
+                <td>우주항공 전체로만 넓게 붙고 종목 연결은 약해질 수 있다</td>
+                <td>sub-industry / value-chain 이름 추가</td>
+              </tr>
+              <tr>
+                <td>방산 수주, 체계 계약, 탄약 패키지</td>
+                <td>방산 수출 - 정밀체계 - 유도무기</td>
+                <td>방산 전체 뉴스로만 남아 직접 수혜 판정이 늦어질 수 있다</td>
+                <td>직접 수주 기업 code와 contract theme 보강</td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="note">
+            그래서 이 시스템은 "뉴스 문장을 완벽히 이해해서 자동으로 수혜주를 뽑는 엔진"이 아니다.
+            현재 구조는 "분류표와 보정표가 잘 준비된 범위에서는 강하고, 어휘가 어긋나는 새 뉴스에서는 watch-only로 남기기 쉬운 구조"다.
+          </div>
+        </section>
+
+        <section data-tab="90% 감사 범위">
+          <div class="eyebrow">Scoped Match Target</div>
+          <h2>`90% 매칭`은 전 기사 전체 목표가 아니라, 먼저 범위를 고정해서 감사하는 목표다</h2>
+          <div class="grid-2">
+            <div class="panel">
+              <h3>먼저 90%를 노리는 기사군</h3>
+              <ul>
+                <li><strong>공시</strong>: 제출 주체와 문서 성격이 명확한 경우</li>
+                <li><strong>반복 issuer 이벤트</strong>: 실적, 설비투자, 자사주, 수주, 정정공시처럼 같은 형태로 반복되는 사건</li>
+                <li><strong>issuer가 명확한 공식 업데이트</strong>: KIND, OpenDART, 거래소 공지처럼 발행 주체가 분명한 경우</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>처음부터 90% 안에 넣지 않는 기사군</h3>
+              <ul>
+                <li><strong>mixed-issuer narrative</strong>: 기사 하나에 회사와 이슈가 뒤섞인 경우</li>
+                <li><strong>methodology reference</strong>: 학술 자료나 방법론 참고 근거</li>
+                <li><strong>weak-signal row</strong>: 공식성은 약하고 해석 차이가 큰 일반 뉴스</li>
+              </ul>
+            </div>
+          </div>
+          <div class="note">
+            그래서 운영자는 "전 기사 90%"를 기대하면 안 된다. 먼저 <strong>공식성 높고 issuer가 분명한 기사군에서 audited 90%</strong>를 만들고,
+            그 다음 alias / news-topic / taxonomy 보강 범위를 넓히는 방식으로 가는 것이 현재 구조와 맞다.
+          </div>
+        </section>
+
+        <section data-tab="실전 시퀀스 1">
+          <div class="eyebrow">Worked Sequence 1</div>
+          <h2>예시 1. 정책 뉴스는 이렇게 들어오고, 왜 바로 점수 반영이 안 될 수 있는지</h2>
+          <div class="stage-stack">
+            <div class="stage-card">
+              <h3>입력 뉴스</h3>
+              <p>"산업부, 2030년 전력망 투자 확대 계획 발표"</p>
+            </div>
+            <div class="stage-card">
+              <h3>1. 근거 1건으로 저장</h3>
+              <p>제목, 링크, 게시 시각, 출처를 저장한다. 출처가 산업부면 우선 "정부 발표" 계열로 본다.</p>
+            </div>
+            <div class="stage-card">
+              <h3>2. 업종과 테마 연결</h3>
+              <p>"전력망", "송배전", "변압기", "전선" 같은 단어를 보고 내부에서는 "AI 인프라 -> 전력 인프라 -> 변압기 / 전선/케이블" 쪽으로 묶으려 한다.</p>
+            </div>
+            <div class="stage-card">
+              <h3>3. 종목 연결 시도</h3>
+              <p>그 업종과 테마에 속한 후보 종목들은 참고 연결이 가능하다. 하지만 기사 안에 특정 회사명이나 계약 주체가 없으면 직접 수혜 종목으로 강하게 못 박기 어렵다.</p>
+            </div>
+            <div class="stage-card">
+              <h3>4. 최종 상태</h3>
+              <p>결론은 "공식 정책 근거는 맞지만 종목 직접 연결이 약함"이다. 그래서 대개 테마 보드에는 공식 근거가 보이지만, 후보 종목 쪽은 watch-only 또는 보강 필요로 남기기 쉽다.</p>
+            </div>
+          </div>
+          <table class="compact-table">
+            <thead>
+              <tr>
+                <th>시점</th>
+                <th>내부에서 붙는 값</th>
+                <th>왜 그렇게 되나</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>뉴스 저장 직후</td>
+                <td>정부 발표, 정책 근거</td>
+                <td>출처가 산업부이기 때문</td>
+              </tr>
+              <tr>
+                <td>업종/테마 연결</td>
+                <td>AI 인프라, 전력 인프라, 변압기, 전선/케이블</td>
+                <td>전력망 관련 키워드가 taxonomy와 맞물리기 때문</td>
+              </tr>
+              <tr>
+                <td>종목 연결</td>
+                <td>직접 종목 없음, 업종 후보군만 참고 연결</td>
+                <td>기사에 특정 수혜 기업명이 직접 없기 때문</td>
+              </tr>
+              <tr>
+                <td>최종 판정</td>
+                <td>watch-only 또는 공식 근거는 있으나 보강 필요</td>
+                <td>정책은 맞지만 direct beneficiary가 부족하기 때문</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section data-tab="실전 시퀀스 2">
+          <div class="eyebrow">Worked Sequence 2</div>
+          <h2>예시 2. 공시나 계약 뉴스는 어떻게 특정 종목까지 강하게 연결되는가</h2>
+          <div class="stage-stack">
+            <div class="stage-card">
+              <h3>입력 뉴스</h3>
+              <p>"A사, 한국전력에 초고압 변압기 공급 계약 공시"</p>
+            </div>
+            <div class="stage-card">
+              <h3>1. 근거 1건으로 저장</h3>
+              <p>제목, 링크, 게시 시각, 공시 출처를 저장한다. 공시나 계약 공지는 정책 뉴스보다 종목 직접 연결 재료가 강하다.</p>
+            </div>
+            <div class="stage-card">
+              <h3>2. 업종과 테마 연결</h3>
+              <p>"초고압 변압기", "전력 설비" 같은 단어를 보고 전력 인프라 테마에 연결한다. 이 단계는 정책 뉴스와 비슷하다.</p>
+            </div>
+            <div class="stage-card">
+              <h3>3. 종목 직접 연결</h3>
+              <p>이번에는 기사와 공시 제목 안에 A사가 직접 나온다. 그래서 A사 코드를 근거 row에 직접 붙일 수 있고, 연결 강도도 direct beneficiary 쪽으로 올라간다.</p>
+            </div>
+            <div class="stage-card">
+              <h3>4. 최종 상태</h3>
+              <p>A사의 가격 이력과 taxonomy가 준비돼 있고, 날짜도 최근이면 A사 후보 행은 공식 근거 수가 올라가고 score-input-ready 쪽으로 갈 수 있다. 준비가 부족하면 공식 근거는 있으나 보강 필요로 남는다.</p>
+            </div>
+          </div>
+          <table class="compact-table">
+            <thead>
+              <tr>
+                <th>시점</th>
+                <th>내부에서 붙는 값</th>
+                <th>왜 그렇게 되나</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>뉴스 저장 직후</td>
+                <td>공시/계약 계열 근거</td>
+                <td>출처와 제목이 계약 또는 공시 성격이기 때문</td>
+              </tr>
+              <tr>
+                <td>업종/테마 연결</td>
+                <td>전력 인프라, 변압기</td>
+                <td>변압기와 전력 설비 키워드가 명확하기 때문</td>
+              </tr>
+              <tr>
+                <td>종목 연결</td>
+                <td>A사 코드 직접 연결</td>
+                <td>기사와 공시에 수혜 기업이 직접 적혀 있기 때문</td>
+              </tr>
+              <tr>
+                <td>최종 판정</td>
+                <td>score-input-ready 가능</td>
+                <td>공식 근거 + 최근성 + direct beneficiary 조건이 더 잘 맞기 때문</td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="note">
+            같은 전력 이야기라도 "정책 발표"는 업종까지만 강하고 종목 연결은 약할 수 있다.
+            반대로 "특정 기업 공급 계약 공시"는 바로 그 종목까지 강하게 연결되기 쉽다.
+          </div>
+        </section>
+
+        <section data-group="운영 / 사례" data-tab="장기 운영 주기">
+          <div class="eyebrow">Long-Term Cadence</div>
+          <h2>장기 운영은 한 번에 늘리는 것이 아니라 주기와 배치로 관리한다</h2>
+          <div class="mini-grid">
+            <div class="fact-card">
+              <span>현재 규모</span>
+              <strong>2,500개</strong>
+              <p>기본 long-term common-equity 운영 묶음</p>
+            </div>
+            <div class="fact-card">
+              <span>보드 기준</span>
+              <strong>snapshot rebuild</strong>
+              <p>현재 universe와 cached board가 다르면 다시 만든다.</p>
+            </div>
+              <div class="fact-card">
+                <span>배치</span>
+                <strong>주간 검토 200개</strong>
+                <p>한 번에 준비하는 작업 묶음</p>
+              </div>
+            </div>
+          <div class="grid-2" style="margin-top: 0.7rem;">
+            <div class="panel">
+              <h3>주간 운영 리듬</h3>
+              <ul>
+                <li>월: 이번 주 검토할 최대 200개 묶음 고정</li>
+                <li>화: 12개월 daily cache 준비</li>
+                <li>수: 이슈와 evidence 수집, 기본 기준 시각 18:10 KST</li>
+                <li>목: 분류 체계와 테마 연결표 보강</li>
+                <li>금: 준비 완료된 종목만 반영, 미완료는 유지 또는 이월</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>화면 갱신 주기</h3>
+              <ul>
+                <li>장기 요약판: 약 2분마다 다시 읽음</li>
+                <li>AI Lab 요약판: 약 2분마다 다시 읽음</li>
+                <li>테마표, 근거표, 연결표, 강제 재계산은 Long-Term 운영 화면에서 따로 갱신한다</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section data-tab="AI Lab 역할">
+          <div class="eyebrow">AI Lab Role</div>
+          <h2>AI Lab은 판정 엔진이 아니라 "읽기 쉽게 풀어주는 화면"이다</h2>
+          <div class="hero-grid">
+            <div class="panel">
+              <h3>운영자에게 보여주는 것</h3>
+              <ul>
+                <li>최근 이벤트가 몇 건 들어왔는지</li>
+                <li>최근 근거가 어떤 출처로 섞였는지</li>
+                <li>읽어야 할 후보가 늘었는지 줄었는지</li>
+                <li>관찰만 해야 하는 항목이 얼마나 섞였는지</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>직접 결정하지 않는 것</h3>
+              <ul>
+                <li>주문 실행 여부</li>
+                <li>이 근거가 장기 점수에 들어갈지의 원판정</li>
+                <li>업종, 테마, 종목 연결의 최초 생성</li>
+                <li>지금 당장 매수/매도하라는 결론</li>
+              </ul>
+            </div>
+          </div>
+          <div class="note">
+            AI Lab이 주로 읽는 대표 API는 `/api/research-lab/summary`다. 여기에는 최근 이벤트 수, 후보 수, 출처 구성, 관찰 전용 경계 같은 요약 정보가 담겨 있다.
+          </div>
+        </section>
+
+        <section data-tab="AI Lab과 장기 분리">
+          <div class="eyebrow">Responsibility Split</div>
+          <h2>누가 분류하고 누가 설명하는지를 분리해서 보면 혼동이 줄어든다</h2>
+          <div class="grid-2">
+            <div class="panel">
+              <h3>장기 리서치가 분류하는 것</h3>
+              <ul>
+                <li>이 근거가 공식 출처인지, 뉴스성인지</li>
+                <li>어느 산업/세부업종/테마/종목에 연결되는지</li>
+                <li>직접 수혜인지, value-chain 수혜인지, 참고용인지</li>
+                <li>점수 반영 가능 / 보강 필요 / 관찰 전용 중 어디인지</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>AI Lab이 설명하는 것</h3>
+              <ul>
+                <li>최근 이벤트가 많아졌는지, 줄었는지</li>
+                <li>출처 구성이 어떤 쪽으로 섞였는지</li>
+                <li>이벤트 분위기가 호재/악재/혼합 중 무엇인지</li>
+                <li>운영자가 빨리 읽을 제목 한 줄, 짧은 요약, 메모</li>
+              </ul>
+            </div>
+          </div>
+          <div class="formula">
+            정리하면 <strong>장기 리서치가 판정</strong>하고, <strong>AI Lab은 그 판정과 최근 이벤트를 읽기 쉽게 번역</strong>한다.
+          </div>
+        </section>
+
+        <section data-tab="AI Lab 정보 원천">
+          <div class="eyebrow">AI Lab Origins</div>
+          <h2>AI Lab은 두 종류의 입력을 본다: 직접 모은 최신 이벤트, 이미 분류된 장기 결과</h2>
+          <div class="grid-2">
+            <div class="panel">
+              <h3>1. 직접 가져오는 최신 이벤트</h3>
+              <ul>
+                <li>`/api/stocks/{code}/events`: 특정 종목에 최근 어떤 뉴스, 공시, 메모가 붙었는지</li>
+                <li>뉴스/공시 수집기: 원문 제목, 링크, 게시 시각, 간단한 분류 재료</li>
+                <li>주로 "방금 무슨 일이 있었는가"를 빠르게 읽는 데 쓴다</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>2. 이미 분류된 장기 결과</h3>
+              <ul>
+                <li>장기 쪽에서 이미 정리한 후보 수, 근거 수, 출처 구성, 준비 상태</li>
+                <li>어떤 항목이 관찰 전용인지, 어떤 항목이 보강 필요인지</li>
+                <li>즉 AI Lab이 새로 판정하는 것이 아니라, 이미 정리된 상태를 읽는다</li>
+              </ul>
+            </div>
+          </div>
+          <div class="grid-2" style="margin-top: 0.68rem;">
+            <div class="panel">
+              <h3>3. 운영 숫자로 보여주는 것</h3>
+              <ul>
+                <li>최근 스캔 시각</li>
+                <li>현재 후보 종목 수</li>
+                <li>최근 이벤트 수</li>
+                <li>이 숫자들은 예측값이 아니라 집계값이다</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>4. 참고용 AI 축</h3>
+              <ul>
+                <li>FinNLP/FinGPT 계열은 주로 설명 문장 톤과 연구 참고축이다</li>
+                <li>실시간 주문으로 바로 넘기는 연결은 아니다</li>
+                <li>운영자는 이 영역을 "설명 보조"로 이해하면 된다</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section data-tab="AI Lab API / heuristic / LLM">
+          <div class="eyebrow">Boundary</div>
+          <h2>운영 핵심은 "확정 정보"와 "설명 문장"을 분리해서 보는 것이다</h2>
+          <table class="compact-table">
+            <thead>
+              <tr>
+                <th>구분</th>
+                <th>어떤 정보인가</th>
+                <th>예시</th>
+                <th>어떻게 읽어야 하나</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>확정 정보</strong></td>
+                <td>뉴스 제목, 공시 링크, 게시 시각, 관련 업종, 관련 종목, 공식 근거 여부</td>
+                <td>"/api/longterm/evidence 에 적힌 근거표"</td>
+                <td>근거 원장으로 본다</td>
+              </tr>
+              <tr>
+                <td><strong>집계 정보</strong></td>
+                <td>후보 수, 최근 이벤트 수, 테마별 근거 수, 점수 반영 가능 여부</td>
+                <td>"/api/longterm/summary 와 /api/research-lab/summary 의 상단 숫자"</td>
+                <td>운영 현황판으로 본다</td>
+              </tr>
+              <tr>
+                <td><strong>설명 문장</strong></td>
+                <td>이벤트 분위기, 한 줄 제목, 짧은 요약, 운영자 메모</td>
+                <td>"최근 3일간 전력 인프라 관련 호재성 이벤트 증가"</td>
+                <td>빠른 이해용 메모로 본다</td>
+              </tr>
+              <tr>
+                <td><strong>AI 보조</strong></td>
+                <td>설명 톤, 요약 방향, 참고 연구 재료</td>
+                <td>FinGPT/FinNLP 계열 참고축</td>
+                <td>읽기 보조로만 본다. 주문 근거로 바로 쓰지 않는다</td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="small-note">
+            한 줄로 정리하면: 숫자와 연결표는 확정 정보에 가깝고, AI 문장은 이해를 돕는 설명이다.
+          </div>
+        </section>
+
+        <section data-tab="AI Lab 분류와 활용">
+          <div class="eyebrow">AI Lab Classification</div>
+          <h2>AI Lab 화면에서 실제로 보는 것은 "최근성, 출처 구성, 설명 요약"이다</h2>
+          <div class="trust">
+            <div class="trust-card ok">
+              <h3>AI Lab이 직접 집계하는 것</h3>
+              <ul>
+                <li>출처 구성이 어떻게 섞였는지</li>
+                <li>이벤트 분위기가 호재/악재/혼합 중 무엇인지</li>
+                <li>데이터가 신선한지</li>
+                <li>관찰 전용 항목 수</li>
+              </ul>
+            </div>
+            <div class="trust-card warn">
+              <h3>AI Lab이 붙이는 설명</h3>
+              <ul>
+                <li>제목 한 줄</li>
+                <li>짧은 요약</li>
+                <li>운영자 메모</li>
+                <li>핵심 포인트 목록</li>
+              </ul>
+            </div>
+            <div class="trust-card stop">
+              <h3>AI Lab이 하지 않는 것</h3>
+              <ul>
+                <li>주문 버튼과 직접 연결되지 않는다</li>
+                <li>실거래 실행 여부를 결정하지 않는다</li>
+                <li>장기 점수 반영 상태의 원판정을 내리지 않는다</li>
+                <li>AI 요약 문장이 바로 매매 실행으로 이어지지 않는다</li>
+              </ul>
+            </div>
+          </div>
+          <div class="grid-2" style="margin-top: 0.72rem;">
+            <div class="panel">
+              <h3>운영자가 여기서 얻는 것</h3>
+              <p>"최근 이벤트가 많아졌는지", "공식 근거 비중이 높은지", "읽어볼 가치가 커졌는지"를 빠르게 훑는 화면이다.</p>
+            </div>
+            <div class="panel">
+              <h3>운영자가 여기서 얻지 못하는 것</h3>
+              <p>"이 종목을 바로 사라" 같은 실행 결론은 여기서 나오지 않는다. AI Lab은 읽기 보조 화면이다.</p>
+            </div>
+          </div>
+        </section>
+
+        <section data-tab="Bridge-upgrade queue">
+          <div class="eyebrow">Mapping Audit Queue</div>
+          <h2>AI Lab `매핑 감사`의 bridge-upgrade queue는 "다음에 무엇을 붙일지"를 보여 주는 작업면이다</h2>
+          <div class="grid-2">
+            <div class="panel">
+              <h3>이 큐가 말해 주는 것</h3>
+              <ul>
+                <li>공식 근거라고 해도 바로 종목 연결이 끝나는 것은 아니다.</li>
+                <li>현재는 거래소형 bridge와 공시형 bridge 후보를 따로 보면서 무엇이 아직 비어 있는지 같이 본다.</li>
+                <li>핵심 gap은 보통 <strong>news-topic → taxonomy → code</strong> 순서로 줄여 나간다.</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>운영자가 여기서 하는 일</h3>
+              <ul>
+                <li>먼저 official candidate가 어떤 사건 타입인지 news-topic seed를 붙인다.</li>
+                <li>그 다음 내부 taxonomy 어디로 보낼지 정한다.</li>
+                <li>마지막으로 실제 issuer code나 직접 수혜 종목 연결을 붙인다.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="note">
+            이 큐의 뜻은 "모든 종목에 수동으로 다 붙인다"가 아니다. <strong>공식성 높은 근거부터 bridge seed를 붙여 자동 매칭률을 끌어올리는 보강 작업면</strong>으로 읽어야 한다.
+          </div>
+        </section>
+
+        <section data-tab="Official bridge taxonomy">
+          <div class="eyebrow">Registered Official Topics</div>
+          <h2>`KRX / KIND / OpenDART` 3건은 이제 설명용 후보가 아니라 등록된 official bridge taxonomy 자산이다</h2>
+          <div class="grid-3">
+            <div class="fact-card">
+              <span>Broader context</span>
+              <strong>market_breadth_official</strong>
+              <p>거래소 전반 흐름, 업종 폭, 시장 컨텍스트를 읽는 공식 topic이다.</p>
+            </div>
+            <div class="fact-card">
+              <span>Initial 90% scope</span>
+              <strong>issuer_notice_official</strong>
+              <p>KIND 같은 거래소 issuer notice를 disclosure bridge로 올리는 topic이다.</p>
+            </div>
+            <div class="fact-card">
+              <span>Initial 90% scope</span>
+              <strong>issuer_filing_official</strong>
+              <p>OpenDART filing을 disclosure bridge로 올리는 topic이다.</p>
+            </div>
+          </div>
+          <div class="grid-2" style="margin-top: 0.72rem;">
+            <div class="panel">
+              <h3>이 슬라이드가 말하는 것</h3>
+              <ul>
+                <li>이제 official 3건은 source-name/url 힌트만 보는 임시 분류가 아니다.</li>
+                <li>내부 topic 이름, bridge path, 다음 작업면이 이미 taxonomy 자산으로 등록되어 있다.</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>운영자가 이렇게 읽으면 된다</h3>
+              <ul>
+                <li>`issuer_notice_official`과 `issuer_filing_official`은 초기 90% 범위 안쪽 후보다.</li>
+                <li>`market_breadth_official`은 점수 직결보다 broader market context로 먼저 읽는다.</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section data-tab="Official topic rollup">
+          <div class="eyebrow">Topic Backlog View</div>
+          <h2>`Official topic rollup`은 official evidence를 한 줄씩이 아니라 topic backlog로 읽게 만든다</h2>
+          <div class="grid-2">
+            <div class="panel">
+              <h3>표에서 바로 보는 것</h3>
+              <ul>
+                <li>topic별 총 row 수</li>
+                <li>`in-scope / total`</li>
+                <li>`fallback-derived` 개수</li>
+                <li>taxonomy target</li>
+                <li>next action</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>왜 이게 중요한가</h3>
+              <ul>
+                <li>`KIND / OpenDART`를 초기 90% bridge 승격 후보로 더 빨리 우선순위화할 수 있다.</li>
+                <li>`KRX`는 broader context 쪽에 남기고, issuer-clear row부터 보강하는 흐름이 분명해진다.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="note">
+            즉 이제 `매핑 감사`는 "official row가 몇 개 있나"를 세는 화면이 아니라, <strong>어떤 official topic이 실제 bridge backlog를 만들고 있는가</strong>를 읽는 화면이다.
+          </div>
+        </section>
+
+        <section data-tab="Issuer 승격 규칙">
+          <div class="eyebrow">Promotion Rule</div>
+          <h2>issuer-clear official row는 제목 정보만으로도 exact-code 또는 alias-match bridge evidence로 승격될 수 있다</h2>
+          <div class="compare-grid">
+            <div class="compare-card ok">
+              <h3>exact-code 승격</h3>
+              <ul>
+                <li>제목에 `005930` 같은 6자리 종목코드가 직접 있으면 바로 code를 붙인다.</li>
+                <li>이 경우는 가장 강한 연결로 읽고 review 부담을 줄인다.</li>
+              </ul>
+            </div>
+            <div class="compare-card warn">
+              <h3>alias-match 승격</h3>
+              <ul>
+                <li>코드는 없더라도 현재 후보 유니버스에서 종목명이 딱 1개만 맞으면 그 code를 붙인다.</li>
+                <li>예: `삼성전자 조회공시 관련 거래소 안내` 같은 제목</li>
+              </ul>
+            </div>
+          </div>
+          <div class="note">
+            이 규칙의 목적은 "모든 종목을 사람 손으로 다 붙인다"가 아니다. <strong>issuer가 분명한 official row부터 exact-code 또는 유일 alias로 bridge coverage를 늘리는 것</strong>이 목적이다.
+          </div>
+        </section>
+
+        <section data-tab="이슈 1건 예시">
+          <div class="eyebrow">Worked Example</div>
+          <h2>예시: 정부가 전력망 투자 확대를 발표하면 화면에서는 이렇게 흘러간다</h2>
+          <div class="stage-stack">
+            <div class="stage-card">
+              <h3>1. 원문 수집</h3>
+              <p>먼저 기사나 발표문 제목, 링크, 게시 시각이 들어온다. 이때는 아직 "어느 종목이 좋은가" 결론이 없다.</p>
+            </div>
+            <div class="stage-card">
+              <h3>2. 업종 연결</h3>
+              <p>이 발표가 전력기기, 전선, 변압기 같은 업종과 연결되는지 본다. 그래서 먼저 업종 묶음이 잡힌다.</p>
+            </div>
+            <div class="stage-card">
+              <h3>3. 종목 연결</h3>
+              <p>업종 안에서 실제로 전력망 투자 수혜 가능성이 큰 종목들을 연결한다. 직접 연결이 약하면 참고용으로만 남긴다.</p>
+            </div>
+            <div class="stage-card">
+              <h3>4. 점수 반영 여부 판단</h3>
+              <p>공식 발표이고, 최근 근거이며, 어떤 종목이 직접 수혜인지 설명이 충분하면 점수 반영 후보가 된다. 아니면 보강 필요 또는 관찰 전용으로 남긴다.</p>
+            </div>
+            <div class="stage-card">
+              <h3>5. AI Lab 설명</h3>
+              <p>AI Lab은 이 결과를 받아 "최근 전력 인프라 관련 호재성 이벤트가 늘었다" 같은 짧은 설명으로 풀어 준다. 설명은 보조일 뿐, 원판정은 아니다.</p>
+            </div>
+          </div>
+          <div class="note">
+            즉 운영자는 이 예시에서
+            "전력망 투자 발표 -> 전력기기 업종 연결 -> 관련 종목 연결 -> 점수 반영 가능 여부 판단 -> AI 요약 문장"
+            순서로 이해하면 된다.
+          </div>
+        </section>
+
+        <section data-tab="공용 research layer">
+          <div class="eyebrow">Shared Layer</div>
+          <h2>장기 리서치와 AI Lab은 같은 research_shared 바닥을 서로 다른 목적에 쓴다</h2>
+          <div class="flow">
+            <div class="flow-step"><strong>입력</strong>최근 이벤트 보관함, 근거 자료, 추가 확인 대기 목록, 후보 종목 묶음, upstream 참고 저장소 상태</div>
+            <div class="flow-step"><strong>정규화</strong>공용 형식 항목, 출처 등급, 종목 연결 여부, 관찰 전용 여부, 분류 상태</div>
+            <div class="flow-step"><strong>장기 활용</strong>점수 계산 진입 전 검토, 테마 연결표, 근거 보드</div>
+            <div class="flow-step"><strong>AI 활용</strong>요약 수치, 최근 항목, 가드레일, AI 인텔 설명</div>
+          </div>
+          <div class="note">
+            같은 데이터를 쓰더라도 장기 리서치는 "점수에 넣어도 되는가"를 보고,
+            AI Lab은 "사람에게 어떻게 설명해야 하는가"를 본다.
+          </div>
+        </section>
+
+        <section data-tab="review / trust matrix">
+          <div class="eyebrow">Trust Boundary</div>
+          <h2>운영자는 무엇을 지금 써도 되고 무엇을 아직 믿으면 안 되는지 구분해야 한다</h2>
+          <div class="trust">
+            <div class="trust-card ok">
+              <h3>지금 operationally 쓰는 것</h3>
+              <ul>
+                <li>trade plan</li>
+                <li>runtime blockers</li>
+                <li>CTX brake</li>
+                <li>live readiness</li>
+                <li>working-order reconciliation</li>
+                <li>capped live-order arming</li>
+              </ul>
+            </div>
+            <div class="trust-card warn">
+              <h3>설명 / 검토용으로 읽는 것</h3>
+              <ul>
+                <li>long-term score</li>
+                <li>AI summary</li>
+                <li>이벤트 분위기 요약</li>
+                <li>테마 연결표</li>
+              </ul>
+            </div>
+            <div class="trust-card stop">
+              <h3>아직 연결하면 안 되는 것</h3>
+              <ul>
+                <li>LLM summary -> live order</li>
+                <li>rumor -> score input</li>
+                <li>FinRL -> live bridge</li>
+                <li>AI Lab -> order submit</li>
+              </ul>
+            </div>
+          </div>
+          <div class="small-note">
+            결론은 단순하다. short-term execution은 보수적으로 운용하되 실주문이 항상 꺼져 있는 것은 아니다. 현재 구현은
+            Gateway live-submit을 명시 arming + hard cap 아래에서만 열고, long-term과 AI Lab은 watch-only / paper-only로 둔다.
+          </div>
+        </section>
+
+        <section data-tab="문서 / 하네스 경계">
+          <div class="eyebrow">Documentation Boundary</div>
+          <h2>문서도 source of truth와 작업 흔적을 분리해서 읽어야 한다</h2>
+          <div class="grid-3">
+            <div class="trust-card ok">
+              <h3>계속 믿는 core docs</h3>
+              <ul>
+                <li>`AI_CONTEXT.md`</li>
+                <li>`docs/PROJECT_MAP.md`</li>
+                <li>`docs/process/OPERATING_SYSTEM.md`</li>
+                <li>`STRATEGY_CATALOG.md`와 daily history index</li>
+              </ul>
+            </div>
+            <div class="trust-card warn">
+              <h3>얇은 작업 보조층</h3>
+              <ul>
+                <li>`.harness/`는 validator, review, result, candidate 보관용이다.</li>
+                <li>모든 작업 뒤에 review/result를 남기는 저장소가 아니다.</li>
+                <li>post-review capture는 명시 opt-in일 때만 daily history를 쓴다.</li>
+              </ul>
+            </div>
+            <div class="trust-card stop">
+              <h3>archive로 내려간 계획 이력</h3>
+              <ul>
+                <li>완료된 계획/스펙은 core docs에 흡수한 뒤 저장소에서 제거한다.</li>
+                <li>현재 동작 설명으로 바로 믿지 않는다.</li>
+                <li>필요한 교훈은 core docs에 흡수된 것만 현재 규칙으로 읽는다.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="note">
+            운영자 관점에서는 이것이 핵심이다. <strong>하네스는 검증을 돕는 작업대</strong>이고,
+            <strong>archive는 과거 설계 흔적</strong>이다. 다음 세션이 먼저 믿어야 할 것은
+            core docs와 최신 daily index다.
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/reveal.js@6.0.1/dist/reveal.js"></script>
+    <script>
+      Reveal.initialize({
+        hash: true,
+        controls: true,
+        progress: true,
+        center: true,
+        transition: "slide",
+        width: 1060,
+        height: 760,
+        maxScale: 1.0,
+        margin: 0.05,
+      }).then(() => {
+        const sections = Array.from(document.querySelectorAll(".slides > section"));
+        const tabsRoot = document.getElementById("slide-tabs");
+
+        const groupFor = (label) => {
+          if (/전체|권한|용어|기능별|trust|review|문서|하네스|archive/.test(label)) return "구조 / 경계";
+          if (/추천|계산|신선도|drift|갱신/.test(label)) return "추천 / 계산";
+          if (/execution|매매|실행|readiness|pending|sizing/.test(label)) return "매매 / 실행";
+          if (/장기|Long-Term|정보 출처|분류|매칭|감사|운영 주기|Official|Issuer|이슈|research layer|Bridge/.test(label)) return "정보 / 리서치";
+          if (/AI Lab|heuristic|LLM/.test(label)) return "AI / 설명";
+          if (/시퀀스/.test(label)) return "운영 / 사례";
+          return "기타";
+        };
+
+        const makeTabs = () => {
+          tabsRoot.innerHTML = "";
+          let lastGroup = "";
+          sections.forEach((section, index) => {
+            const label =
+              section.getAttribute("data-tab") ||
+              section.querySelector("h2, h1")?.textContent?.trim() ||
+              `Slide ${index + 1}`;
+            const group = section.getAttribute("data-group") || groupFor(label);
+            if (group !== lastGroup) {
+              const groupTitle = document.createElement("div");
+              groupTitle.className = "tab-group-title";
+              groupTitle.textContent = group;
+              tabsRoot.appendChild(groupTitle);
+              lastGroup = group;
+            }
+            const button = document.createElement("button");
+            button.className = "slide-tab";
+            button.type = "button";
+            button.innerHTML =
+              `<span class="index">${String(index + 1).padStart(2, "0")}</span>` +
+              `<span class="label">${label}</span>`;
+            button.addEventListener("click", () => Reveal.slide(index));
+            tabsRoot.appendChild(button);
+          });
+        };
+
+        const updateActive = () => {
+          const current = Reveal.getIndices().h || 0;
+          Array.from(tabsRoot.querySelectorAll(".slide-tab")).forEach((button, index) => {
+            button.classList.toggle("active", index === current);
+          });
+        };
+
+        makeTabs();
+        updateActive();
+        Reveal.on("slidechanged", updateActive);
+      });
+    </script>
+  </body>
+</html>

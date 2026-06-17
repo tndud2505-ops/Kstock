@@ -94,6 +94,14 @@ def _get_workspace_signature_payload(*, host: str, port: int) -> dict[str, objec
     return _set_workspace_signature_payload(host=host, port=port)
 
 
+def _workspace_signature_request_allowed(request) -> bool:
+    if os.environ.get("KIWOM_PUBLIC_API_EXPOSE_WORKSPACE_SIGNATURE") == "1":
+        return True
+    host = (request.url.hostname or "").lower()
+    client_host = (getattr(request.client, "host", "") or "").lower()
+    return host in {"127.0.0.1", "localhost", "::1"} or client_host in {"127.0.0.1", "localhost", "::1"}
+
+
 def _ensure_workspace_runtime() -> None:
     if Path.cwd().resolve() != _PROJECT_ROOT:
         os.chdir(_PROJECT_ROOT)
@@ -155,13 +163,14 @@ if not getattr(app.state, "kiwoom_public_workspace_signature_installed", False):
     async def _workspace_signature_middleware(request, call_next):
         payload = _get_workspace_signature_payload(host=request.url.hostname or "127.0.0.1", port=request.url.port or 8100)
         if request.url.path == "/__workspace_signature":
+            if not _workspace_signature_request_allowed(request):
+                return JSONResponse({"detail": "Not found"}, status_code=404)
             return JSONResponse(payload)
 
         response = await call_next(request)
-        response.headers["X-KIWOM-Workspace-Owner"] = str(payload["owner"])
-        response.headers["X-KIWOM-Workspace-Signature"] = str(payload["workspace_signature"])
-        response.headers["X-KIWOM-Workspace-Root"] = str(payload["project_root"])
-        response.headers["X-KIWOM-Workspace-Pid"] = str(payload["pid"])
+        if _workspace_signature_request_allowed(request):
+            response.headers["X-KIWOM-Workspace-Owner"] = str(payload["owner"])
+            response.headers["X-KIWOM-Workspace-Signature"] = str(payload["workspace_signature"])
         return response
 
     app.state.kiwoom_public_workspace_signature_installed = True

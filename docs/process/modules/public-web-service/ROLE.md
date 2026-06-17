@@ -1,0 +1,45 @@
+# public-web-service ROLE
+
+## Purpose
+
+`public-web-service` owns the public, read-only KIWOM web product that can be
+deployed to Cloudflare Pages and reviewed as a standalone service.
+
+This module is separate from the operator console. Its job is to help a public
+user understand market news, stock search results, stock detail snapshots, and
+long-term industry research without exposing account, order, Gateway, risk,
+autotrade, or AI Lab controls.
+
+## Owned Surface
+
+- `public-web/`
+- `ui-shared/` public-safe components and read models used by `public-web` and
+  the local operator scanner/long-term views
+- `platform/api/public_api.py` public read-only API contracts
+- `scripts/*public_pages*`
+- `.harness/sites/kiwom-public-web/`
+
+## Product Scope
+
+- Market/news entry points
+- Stock search and score explorer
+- Stock detail/chart snapshot pages
+- Long-term industry and theme research
+- User-facing explanation pages for how to read the service
+- Cloudflare Pages static bundle and public API handoff
+
+## Explicitly Not Owned
+
+- Kiwoom OpenAPI login/session controls
+- Account, balance, positions, order, buy, sell, cancel APIs
+- Autotrade start/stop or strategy/risk configuration
+- AI Lab or `/research-lab` routes/API clients
+- Operator-only pages in `KIWOMWEB/`
+- Broker or execution behavior
+
+## Trust Boundary
+
+The public site is a search, scoring, and research product. It must not present
+itself as an execution surface. A public user can inspect rows, compare scores,
+open details, and read methodology, but cannot operate the trading system from
+this service.

@@ -10,7 +10,6 @@
 
 - `orders.json`, `positions.json`, `autotrade_state.json`
 - 자동매매 시나리오 테스트 결과
-- `desktop-report.json`
 
 ## 알려진 리스크
 

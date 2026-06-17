@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from common.debug_utils import append_jsonl_debug
+from domains.execution.kiwoom_session_port import KiwoomSessionPort
 
 
 @dataclass
@@ -20,13 +21,15 @@ class AccountSnapshot:
 
 
 class AccountService:
-    def __init__(self, client: Any, account_no: str | None = None, password: str = "") -> None:
+    def __init__(self, client: KiwoomSessionPort | Any, account_no: str | None = None, password: str = "") -> None:
         self.client = client
         self.account_no = account_no
         self.password = password
+        self.last_snapshot_error: str | None = None
 
     def _resolve_account_no(self) -> str | None:
         accounts = self.client.get_account_numbers()
+        hint = str(self.account_no or "").strip()
         append_jsonl_debug(
             "account_service",
             "resolve_start",
@@ -38,10 +41,16 @@ class AccountService:
             },
         )
         if not accounts:
+            if len(hint) >= 8 and hint.isdigit():
+                self.account_no = hint
+                append_jsonl_debug(
+                    "account_service",
+                    "resolve_fallback_explicit_account",
+                    {"resolved": self.account_no},
+                )
+                return self.account_no
             append_jsonl_debug("account_service", "resolve_failed_no_accounts", {"hint": self.account_no})
             return None
-
-        hint = str(self.account_no or "").strip()
 
         if hint:
             if len(hint) >= 10 and hint in accounts:
@@ -59,10 +68,25 @@ class AccountService:
                 )
                 return self.account_no
 
+            contains_matches = [acc for acc in accounts if hint in acc]
+            if len(contains_matches) == 1:
+                self.account_no = contains_matches[0]
+                append_jsonl_debug(
+                    "account_service",
+                    "resolve_contains_match",
+                    {"hint": hint, "resolved": self.account_no},
+                )
+                return self.account_no
+
             append_jsonl_debug(
                 "account_service",
                 "resolve_failed_hint_mismatch",
-                {"hint": hint, "matches": prefix_matches, "accounts": accounts},
+                {
+                    "hint": hint,
+                    "prefix_matches": prefix_matches,
+                    "contains_matches": contains_matches,
+                    "accounts": accounts,
+                },
             )
             return None
 
@@ -86,7 +110,11 @@ class AccountService:
     def _candidate_passwords(self) -> list[str]:
         normalized = self._normalized_password()
         if normalized is not None:
-            return [normalized]
+            # Some Kiwoom sessions only return account overview values after
+            # the account password window has registered AUTO. In that mode
+            # the TR may require an empty password even when a runtime password
+            # is stored, so try the explicit password first, then AUTO.
+            return [normalized, ""]
         # Kiwoom can sometimes use the account-window registered password
         # even when the runtime password is empty. We allow a blank fallback
         # probe so auth/overview can recover after a server restart.
@@ -96,6 +124,7 @@ class AccountService:
         account_no = self._resolve_account_no()
         if not account_no:
             append_jsonl_debug("account_service", "snapshot_skipped_no_account")
+            self.last_snapshot_error = "Unable to resolve account number."
             return None
         last_error: str | None = None
         for candidate_pw in self._candidate_passwords():
@@ -124,6 +153,7 @@ class AccountService:
             )
             if all(value is None for value in financial_values):
                 last_error = "Account overview returned empty financial fields."
+                self.last_snapshot_error = last_error
                 append_jsonl_debug(
                     "account_service",
                     "snapshot_attempt_empty",
@@ -145,6 +175,7 @@ class AccountService:
                     "total_eval_amount": info.get("total_eval_amount"),
                 },
             )
+            self.last_snapshot_error = None
             return AccountSnapshot(
                 account_no=account_no,
                 deposit=info.get("deposit"),
@@ -165,6 +196,7 @@ class AccountService:
                 "last_error": last_error,
             },
         )
+        self.last_snapshot_error = last_error
         return None
 
     def get_holdings(self) -> list[dict[str, Any]]:
@@ -183,6 +215,8 @@ class AccountService:
                     "holdings_attempt_failed",
                     {"account_no": account_no, "password_len": len(candidate_pw), "error": last_error},
                 )
+                if bool(getattr(self.client, "external_session_gateway", False)):
+                    raise
                 continue
 
             append_jsonl_debug(
@@ -209,6 +243,8 @@ class AccountService:
                 rows = []
         except Exception as exc:
             append_jsonl_debug("account_service", "open_orders_failed", {"account_no": account_no, "error": str(exc)})
+            if bool(getattr(self.client, "external_session_gateway", False)):
+                raise
             return []
 
         append_jsonl_debug(
@@ -241,6 +277,8 @@ class AccountService:
                     "recent_order_history_attempt_failed",
                     {"account_no": account_no, "password_len": len(candidate_pw), "error": last_error},
                 )
+                if bool(getattr(self.client, "external_session_gateway", False)):
+                    raise
                 continue
             append_jsonl_debug(
                 "account_service",

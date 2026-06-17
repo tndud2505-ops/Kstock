@@ -1,8 +1,8 @@
 import { apiRequest } from "./client";
-import type { AutoTradeControlResult, AutoTradeSummary } from "../types/autotrade";
+import type { AutoTradeControlResult, AutoTradeScanRefreshResult, AutoTradeState, AutoTradeSummary } from "../types/autotrade";
 
 type AutoTradeModePayload = {
-  mode: "paper" | "real";
+  mode: "real";
 };
 
 type AutoTradeStartPayload = AutoTradeModePayload & {
@@ -14,7 +14,11 @@ export function fetchAutoTradeSummary(limit = 8) {
   return apiRequest<AutoTradeSummary>(`/api/autotrade/summary?limit=${safeLimit}`);
 }
 
-export function startAutoTrade(mode: "paper" | "real", options?: { confirmLive?: boolean }) {
+export function fetchAutoTradeStatus() {
+  return apiRequest<AutoTradeState>("/api/autotrade/status");
+}
+
+export function startAutoTrade(mode: "real", options?: { confirmLive?: boolean }) {
   const payload: AutoTradeStartPayload = {
     mode,
     confirm_live: options?.confirmLive || false,
@@ -25,15 +29,25 @@ export function startAutoTrade(mode: "paper" | "real", options?: { confirmLive?:
   });
 }
 
-export function stopAutoTrade() {
-  return apiRequest<AutoTradeControlResult>("/api/autotrade/stop", {
+export function refreshAutoTradeScan() {
+  return apiRequest<AutoTradeScanRefreshResult>("/api/autotrade/refresh-scan", {
     method: "POST",
   });
 }
 
-export function setAutoTradeMode(mode: "paper" | "real") {
-  return apiRequest<AutoTradeControlResult>("/api/autotrade/mode", {
+export function setContextBrakeEnabled(enabled: boolean, options?: { confirmDisable?: boolean }) {
+  return apiRequest<AutoTradeControlResult>("/api/autotrade/context-brake", {
     method: "POST",
-    body: JSON.stringify({ mode } satisfies AutoTradeModePayload),
+    body: JSON.stringify({
+      enabled,
+      confirm_disable: options?.confirmDisable || false,
+      source: "web_autotrade_page",
+    }),
+  });
+}
+
+export function stopAutoTrade() {
+  return apiRequest<AutoTradeControlResult>("/api/autotrade/stop", {
+    method: "POST",
   });
 }

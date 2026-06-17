@@ -1,0 +1,12 @@
+fastapi
+finance-datareader
+matplotlib
+numpy
+pandas
+playwright
+pydantic
+PyQt5
+pykiwoom
+pykrx
+pywin32
+uvicorn

@@ -1,36 +1,18 @@
+import { PageMeta } from "../app/PageMeta";
+
 export function PrivacyPage() {
   return (
-    <div className="policy-page">
-      <section className="policy-hero">
-        <p className="eyebrow">Privacy Policy</p>
-        <h2>Privacy-first public research access</h2>
-        <p>Last updated: 2026-06-12</p>
-      </section>
-
-      <section className="policy-section">
-        <h3>Information we collect</h3>
-        <p>KIWOM Signals currently provides public pages without requiring account registration. If you email us, we receive the email address and message content you choose to send.</p>
-      </section>
-
-      <section className="policy-section">
-        <h3>Analytics, ads, and cookies</h3>
-        <p>The site may later use privacy-conscious analytics or advertising tools to understand traffic and fund the public service. If those tools are enabled, they may use cookies or similar technologies according to their own policies.</p>
-      </section>
-
-      <section className="policy-section">
-        <h3>How information is used</h3>
-        <p>Contact information is used to respond to product questions, access requests, correction requests, and site feedback. It is not used to submit brokerage instructions or connect to brokerage accounts.</p>
-      </section>
-
-      <section className="policy-section">
-        <h3>Public data boundary</h3>
-        <p>The public website serves scanner, chart, and long-term research snapshots. It does not expose private account balances, positions, orders, broker sessions, or automation controls.</p>
-      </section>
-
-      <section className="policy-section">
-        <h3>Contact</h3>
-        <p>For privacy questions or correction requests, email user@example.invalid.</p>
-      </section>
-    </div>
+    <article className="document-page">
+      <PageMeta
+        title="개인정보처리방침 | K Stock"
+        description="K Stock의 개인정보 처리, 쿠키, 광고 쿠키 기준을 안내합니다."
+      />
+      <h1>개인정보처리방침</h1>
+      <p>
+        K Stock은 서비스 운영에 필요한 접속 기록, 브라우저 정보, 문의 내용 등 최소한의 정보만 처리할 수 있으며, 계좌 정보, 주문 내역,
+        결제 정보, 주민등록번호, 비밀번호와 같은 민감한 금융 정보는 수집하지 않습니다. 쿠키는 보안, 통계, 서비스 운영, 광고 제공을 위해
+        사용될 수 있습니다.
+      </p>
+    </article>
   );
 }

@@ -177,8 +177,8 @@ class ChartRenderer:
 
         width = 0.6
         for i in range(len(close)):
-            o, h, l, c = open_[i], high[i], low[i], close[i]
-            ax.vlines(i, l, h, linewidth=1)
+            o, h, low_price, c = open_[i], high[i], low[i], close[i]
+            ax.vlines(i, low_price, h, linewidth=1)
             y0 = min(o, c)
             hgt = abs(c - o) or 0.1
             rising = c >= o

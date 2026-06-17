@@ -47,7 +47,7 @@ GROUP_KEYS = [
     "other",
 ]
 
-AUTO_UNIVERSE_TARGET = 1200
+AUTO_UNIVERSE_TARGET = 2500
 ALL_STOCKS_PATH = Path(__file__).resolve().parent / "cache" / "all_stocks.json"
 MANUAL_UNIVERSE_PATH = Path(__file__).resolve().parent / "data" / "manual_universe_kr.json"
 
@@ -573,12 +573,10 @@ UNIVERSE_KR = [
 
 def build_default_universe() -> list[SymbolMeta]:
     manual = _load_manual_universe()
-    if manual:
-        return manual
-
+    seed_universe = manual if manual else UNIVERSE_KR
     unique: list[SymbolMeta] = []
     seen_codes: set[str] = set()
-    for meta in UNIVERSE_KR:
+    for meta in seed_universe:
         if meta.code in seen_codes:
             continue
         seen_codes.add(meta.code)

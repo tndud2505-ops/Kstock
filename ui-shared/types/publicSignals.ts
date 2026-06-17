@@ -3,6 +3,8 @@ export type PublicSignalRow = {
   name: string;
   signal_state: string;
   pattern_name: string;
+  primary_chart_state?: string | null;
+  chart_conditions?: string[];
   pattern_score: number | null;
   bullish_score: number | null;
   bearish_score: number | null;
@@ -10,7 +12,15 @@ export type PublicSignalRow = {
   rs_score: number | null;
   quality_score: number | null;
   total_score: number | null;
+  similarity?: number | null;
   gap20?: number | null;
+  gap60?: number | null;
+  ma120?: number | null;
+  atr?: number | null;
+  pullback20?: number | null;
+  rebound20?: number | null;
+  vol_ratio?: number | null;
+  ma_status?: string | null;
   group_key?: string | null;
   reason?: string | null;
   signal_reasons?: string[];
@@ -33,11 +43,19 @@ export type PublicSnapshotMeta = {
   snapshot_is_stale?: boolean | null;
   snapshot_stale_delta_minutes?: number | null;
   snapshot_stale_guard_active?: boolean | null;
+  weights?: {
+    rs: number;
+    pattern: number;
+    quality: number;
+  } | null;
 };
 
 export type PublicFilterMeta = {
   group_keys?: string[];
+  industry_options?: string[];
   pattern_names?: string[];
+  primary_chart_states?: string[];
+  chart_condition_options?: string[];
   signal_states?: string[];
   sort_options?: PublicFilterOption[];
   weight_presets?: Record<string, unknown>;
@@ -48,4 +66,28 @@ export type PublicScannerSnapshot = {
   snapshot?: PublicSnapshotMeta | null;
   filters?: PublicFilterMeta | null;
   rows: PublicSignalRow[];
+};
+
+export type PublicUserScorePreset = "default" | "rs_focus" | "chart_focus" | "stability" | "custom";
+
+export type PublicUserScoreWeights = {
+  rs: number;
+  chart: number;
+  quality: number;
+};
+
+export type PublicQualityDetailWeights = {
+  atr: number;
+  gap20: number;
+  gap60: number;
+  vol_ratio: number;
+};
+
+export type PublicUserScoreState = {
+  preset: PublicUserScorePreset;
+  panelOpen: boolean;
+  qualityDetailOpen: boolean;
+  customActive: boolean;
+  mainWeights: PublicUserScoreWeights;
+  qualityWeights: PublicQualityDetailWeights;
 };

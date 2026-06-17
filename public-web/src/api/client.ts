@@ -1,9 +1,16 @@
 import type { ApiEnvelope } from "@shared/types/apiEnvelope";
-import { fetchStaticFallback } from "./staticFallback";
+import { loadStaticFallback } from "./staticFallback";
 
-const DEFAULT_API_BASE = import.meta.env.VITE_API_BASE?.trim() || "";
-const STATIC_FALLBACK_ENABLED = import.meta.env.VITE_STATIC_FALLBACK_ENABLED !== "0";
-const API_TIMEOUT_MS = Number(import.meta.env.VITE_API_TIMEOUT_MS || 4500);
+function detectLocalPreviewApiBase() {
+  if (typeof window === "undefined") return "";
+  const hostname = window.location.hostname;
+  if (hostname === "127.0.0.1") return "http://127.0.0.1:8100";
+  if (hostname === "localhost") return "http://localhost:8100";
+  return "";
+}
+
+const DEFAULT_API_BASE = import.meta.env.VITE_API_BASE?.trim() || detectLocalPreviewApiBase();
+const SHOULD_USE_STATIC_FIRST = !import.meta.env.DEV && !DEFAULT_API_BASE;
 
 function buildUrl(path: string) {
   if (!DEFAULT_API_BASE) {
@@ -15,22 +22,36 @@ function buildUrl(path: string) {
 }
 
 export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), API_TIMEOUT_MS);
-  try {
-    const response = await fetch(buildUrl(path), {
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
-        ...(init?.headers ?? {}),
-      },
-      ...init,
-      signal: init?.signal ?? controller.signal,
-    });
-    window.clearTimeout(timeoutId);
+  if (SHOULD_USE_STATIC_FIRST && !init?.body) {
+    const fallback = await loadStaticFallback<T>(path);
+    if (fallback !== null) return fallback;
+  }
 
-    const payload = (await response.json()) as ApiEnvelope<T> | T;
+  try {
+    const headers = new Headers(init?.headers);
+    if (!headers.has("Accept")) {
+      headers.set("Accept", "application/json");
+    }
+    if (init?.body && !headers.has("Content-Type")) {
+      headers.set("Content-Type", "application/json");
+    }
+    const response = await fetch(buildUrl(path), {
+      ...init,
+      headers,
+    });
+
+    let payload: ApiEnvelope<T> | T;
+    try {
+      payload = (await response.json()) as ApiEnvelope<T> | T;
+    } catch (error) {
+      const fallback = await loadStaticFallback<T>(path);
+      if (fallback !== null) return fallback;
+      throw error;
+    }
+
     if (!response.ok) {
+      const fallback = await loadStaticFallback<T>(path);
+      if (fallback !== null) return fallback;
       const message =
         typeof payload === "object" && payload !== null && "message" in payload
           ? String((payload as { message?: string }).message || "Request failed")
@@ -43,14 +64,8 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
     }
     return payload as T;
   } catch (error) {
-    window.clearTimeout(timeoutId);
-    if (!STATIC_FALLBACK_ENABLED || init?.method) {
-      throw error;
-    }
-    const fallback = await fetchStaticFallback<T>(path);
-    if (fallback !== null) {
-      return fallback;
-    }
+    const fallback = await loadStaticFallback<T>(path);
+    if (fallback !== null) return fallback;
     throw error;
   }
 }

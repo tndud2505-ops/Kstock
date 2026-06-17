@@ -22,32 +22,6 @@ export type StockChartPayload = {
   box_upper?: number | null;
   box_lower?: number | null;
   candles: Candle[];
-  foreign_avg?: Record<string, number>;
-};
-
-export type EventEntry = {
-  source: string;
-  title: string;
-  summary: string;
-  direction: string;
-  severity: number;
-  published_at: string;
-  tag?: string;
-};
-
-export type StockEventsPayload = {
-  code: string;
-  name: string;
-  last_updated_at?: string | null;
-  last_event_summary?: string;
-  event_direction?: string;
-  event_severity?: number;
-  direct_events: EventEntry[];
-  sector_events: EventEntry[];
-  macro_events: EventEntry[];
-  top_risks: string[];
-  top_catalysts: string[];
-  total_events: number;
-  queries: string[];
-  provider_mode?: string;
+  foreign_avg?: Record<string, number | null>;
+  foreign_avg_source?: "scan_snapshot" | "close_placeholder";
 };

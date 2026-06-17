@@ -475,9 +475,8 @@ collector 시사점:
 그래서 collector 작업은 아래 순서로 읽는 것을 권장한다.
 
 1. 이 문서
-2. `docs/architecture/project_structure_and_dataflow.md`
-3. `docs/product/KIWOM_기능정리.md`
-4. 필요 시 `docs/KIWOMWEB_UI_리뷰_패키지.md`
+2. `docs/PROJECT_MAP.md`
+3. 필요 시 `KIWOMWEB/src/pages/ScanPage.tsx`, `KIWOMWEB/src/pages/StockDetailPage.tsx`, `KIWOMWEB/src/pages/AutoTradePage.tsx`
 
 ---
 

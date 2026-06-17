@@ -1,7 +1,7 @@
 """storage.snapshot_store — Snapshot JSON persistence layer.
 
 Handles atomic save/load of RecommendationSnapshot to/from JSON files.
-Extracted from services.screener_service to separate persistence from orchestration.
+Extracted from the old screener facade into the platform persistence layer.
 """
 
 from __future__ import annotations
@@ -24,8 +24,6 @@ DEFAULT_SNAPSHOT_PATH = Path("cache/latest_scan.json")
 _SCHEMA_VERSION = 3
 
 
-# ── JSON-safe helpers ────────────────────────────────────────
-
 def _safe_float_json(v: Any) -> float | None:
     if v is None:
         return None
@@ -37,8 +35,6 @@ def _safe_float_json(v: Any) -> float | None:
     except (TypeError, ValueError):
         return None
 
-
-# ── Row ↔ dict ───────────────────────────────────────────────
 
 def _row_to_dict(row: RecommendationRowData, scanned_at: str) -> dict[str, Any]:
     plan = getattr(row, "trade_plan", None)
@@ -60,8 +56,13 @@ def _row_to_dict(row: RecommendationRowData, scanned_at: str) -> dict[str, Any]:
             "warning_text": plan.warning_text,
         }
     return {
-        "code": row.code, "name": row.name, "group": row.group_key,
+        "code": row.code,
+        "name": row.name,
+        "group": row.group_key,
         "pattern": row.pattern_name,
+        "pattern_name": row.pattern_name,
+        "primary_chart_state": getattr(row, "primary_chart_state", None) or row.pattern_name,
+        "chart_conditions": list(getattr(row, "chart_conditions", []) or []),
         "pattern_score": _safe_float_json(row.pattern_score),
         "rs_score": _safe_float_json(row.rs_score),
         "quality_score": _safe_float_json(row.quality_score),
@@ -69,6 +70,7 @@ def _row_to_dict(row: RecommendationRowData, scanned_at: str) -> dict[str, Any]:
         "similarity": _safe_float_json(row.similarity),
         "gap20": _safe_float_json(row.gap20),
         "gap60": _safe_float_json(row.gap60),
+        "ma120": _safe_float_json(getattr(row, "ma120", None)),
         "pullback20": _safe_float_json(row.pullback20),
         "rebound20": _safe_float_json(row.rebound20),
         "vol_ratio": _safe_float_json(row.vol_ratio),
@@ -77,9 +79,14 @@ def _row_to_dict(row: RecommendationRowData, scanned_at: str) -> dict[str, Any]:
         "bullish_score": _safe_float_json(row.bullish_score),
         "bearish_score": _safe_float_json(row.bearish_score),
         "breakdown_score": _safe_float_json(row.breakdown_score),
+        "group_leader_weakness_score": _safe_float_json(getattr(row, "group_leader_weakness_score", 0.0)),
+        "group_breadth_weakness_score": _safe_float_json(getattr(row, "group_breadth_weakness_score", 0.0)),
+        "market_risk_off_score": _safe_float_json(getattr(row, "market_risk_off_score", 0.0)),
+        "context_weakening_score": _safe_float_json(getattr(row, "context_weakening_score", 0.0)),
+        "preclose_entry_score": _safe_float_json(getattr(row, "preclose_entry_score", 0.0)),
         "trade_plan": plan_dict,
         "reason": row.reason,
-        "scanned_at": scanned_at,
+        "scanned_at": row.scanned_at or scanned_at,
     }
 
 
@@ -99,37 +106,53 @@ def _dict_to_row(d: dict[str, Any]) -> RecommendationRowData:
             risk_reward_2=_safe_float_json(trade_plan_raw.get("risk_reward_2")),
             suggested_position_pct=float(_safe_float_json(trade_plan_raw.get("suggested_position_pct")) or 5.0),
             execution_status=str(trade_plan_raw.get("execution_status") or "wait"),
-            execution_reason=str(trade_plan_raw.get("execution_reason") or "조건 확인 전 대기"),
+            execution_reason=str(trade_plan_raw.get("execution_reason") or "조건 확인 후 대기"),
             warning_text=str(trade_plan_raw.get("warning_text") or "관망"),
         )
     return RecommendationRowData(
-        rank=0, total_score=d.get("total_score") or 0.0,
+        rank=0,
+        total_score=d.get("total_score") or 0.0,
         signal_state=d.get("signal_state", d.get("grade", "NEUTRAL")),
         code=d.get("code", ""),
-        name=d.get("name", ""), group_key=d.get("group", ""),
-        pattern_name=d.get("pattern", "NONE"),
+        name=d.get("name", ""),
+        group_key=d.get("group", ""),
+        pattern_name=d.get("pattern_name") or d.get("pattern", "NONE"),
         pattern_score=d.get("pattern_score") or 0.0,
+        primary_chart_state=d.get("primary_chart_state") or d.get("pattern_name") or d.get("pattern", "NONE"),
+        chart_conditions=list(d.get("chart_conditions") or []),
         rs_score=d.get("rs_score") or 0.0,
         quality_score=d.get("quality_score") or 0.0,
         reason=d.get("reason", ""),
         bullish_score=d.get("bullish_score") or 0.0,
         bearish_score=d.get("bearish_score") or 0.0,
         breakdown_score=d.get("breakdown_score") or 0.0,
+        group_leader_weakness_score=d.get("group_leader_weakness_score") or 0.0,
+        group_breadth_weakness_score=d.get("group_breadth_weakness_score") or 0.0,
+        market_risk_off_score=d.get("market_risk_off_score") or 0.0,
+        context_weakening_score=d.get("context_weakening_score") or 0.0,
+        preclose_entry_score=d.get("preclose_entry_score") or 0.0,
         trade_plan=trade_plan,
-        similarity=d.get("similarity"), gap20=d.get("gap20"),
-        gap60=d.get("gap60"), atr=d.get("atr"),
-        pullback20=d.get("pullback20"), rebound20=d.get("rebound20"),
-        vol_ratio=d.get("vol_ratio"))
+        similarity=d.get("similarity"),
+        gap20=d.get("gap20"),
+        gap60=d.get("gap60"),
+        ma120=d.get("ma120"),
+        atr=d.get("atr"),
+        pullback20=d.get("pullback20"),
+        rebound20=d.get("rebound20"),
+        vol_ratio=d.get("vol_ratio"),
+        scanned_at=d.get("scanned_at"),
+    )
 
-
-# ── Snapshot ↔ dict ──────────────────────────────────────────
 
 def snapshot_to_dict(snap: RecommendationSnapshot) -> dict[str, Any]:
     return {
         "schema_version": snap.schema_version,
         "scanned_at": snap.scanned_at,
-        "weights": {"rs": snap.weights.rs, "pattern": snap.weights.pattern,
-                     "quality": snap.weights.quality},
+        "weights": {
+            "rs": snap.weights.rs,
+            "pattern": snap.weights.pattern,
+            "quality": snap.weights.quality,
+        },
         "items": [_row_to_dict(r, snap.scanned_at) for r in snap.items],
     }
 
@@ -137,18 +160,21 @@ def snapshot_to_dict(snap: RecommendationSnapshot) -> dict[str, Any]:
 def dict_to_snapshot(data: dict[str, Any]) -> RecommendationSnapshot:
     w = data.get("weights", {})
     weights = RecommendationWeights(
-        rs=w.get("rs", 50.0), pattern=w.get("pattern", 35.0),
-        quality=w.get("quality", 15.0))
+        rs=w.get("rs", 50.0),
+        pattern=w.get("pattern", 35.0),
+        quality=w.get("quality", 15.0),
+    )
     items = [_dict_to_row(d) for d in data.get("items", [])]
     items.sort(key=lambda r: r.total_score, reverse=True)
     for i, r in enumerate(items, 1):
         r.rank = i
     return RecommendationSnapshot(
-        scanned_at=data.get("scanned_at", ""), weights=weights,
-        items=items, schema_version=data.get("schema_version", 1))
+        scanned_at=data.get("scanned_at", ""),
+        weights=weights,
+        items=items,
+        schema_version=data.get("schema_version", _SCHEMA_VERSION),
+    )
 
-
-# ── Atomic save / load ───────────────────────────────────────
 
 def save_snapshot_json(
     snapshot: RecommendationSnapshot,

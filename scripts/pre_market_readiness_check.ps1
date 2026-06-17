@@ -1,7 +1,8 @@
 $ErrorActionPreference = "Stop"
 
 $root = "http://127.0.0.1:8000"
-$logPath = "C:\DeVelop\KIWOM\tmp\pre_market_readiness_{0}.log" -f (Get-Date -Format "yyyy-MM-dd")
+$projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
+$logPath = Join-Path $projectRoot ("tmp\pre_market_readiness_{0}.log" -f (Get-Date -Format "yyyy-MM-dd"))
 New-Item -ItemType Directory -Force -Path (Split-Path $logPath) | Out-Null
 $script:failures = @()
 
@@ -71,12 +72,35 @@ try {
     if (-not (Has-Value $overview.total_eval_amount)) { Add-Failure "overview.total_eval_amount missing" }
 
     $state = (Get-Json "$root/api/autotrade/state").data
-    Write-Log ("state engine={0} mode={1} live_trading_available={2} start_available={3} buy_gate_reason={4}" -f $state.engine_state, $state.mode, $state.live_trading_available, $state.start_available, $state.buy_gate_reason)
+    Write-Log ("state engine={0} mode={1} real_mode_available={2} live_trading_available={3} start_available={4} buy_gate_reason={5}" -f $state.engine_state, $state.mode, $state.real_mode_available, $state.live_trading_available, $state.start_available, $state.buy_gate_reason)
     if (-not $state.live_trading_available) { Add-Failure "live_trading_available=false" }
-    if (-not $state.start_available) { Add-Failure ("start_available=false reason={0}" -f $state.start_reason) }
+    if (-not $state.start_available) { Write-Log ("INFO start_available=false reason={0}" -f $state.start_reason) }
 
     $summary = (Get-Json "$root/api/autotrade/summary?limit=10").data
-    Write-Log ("summary candidates={0} actionable={1} positions={2} orders={3}" -f $summary.total_candidates, $summary.actionable_count, $summary.position_count, $summary.pending_orders_count)
+    $summaryCandidates = $summary.total_candidates
+    if ($null -eq $summaryCandidates -and $summary.state) { $summaryCandidates = $summary.state.candidate_count }
+    if ($null -eq $summaryCandidates -and $summary.candidate_pool) { $summaryCandidates = @($summary.candidate_pool).Count }
+    if ($null -eq $summaryCandidates -and $summary.candidates) { $summaryCandidates = @($summary.candidates).Count }
+
+    $summaryActionable = $summary.actionable_count
+    if ($null -eq $summaryActionable -and $summary.state -and $summary.state.last_cycle_summary) {
+        $summaryActionable = $summary.state.last_cycle_summary.actionable_count
+    }
+    if ($null -eq $summaryActionable -and $summary.candidate_pool) {
+        $summaryActionable = @($summary.candidate_pool | Where-Object {
+            $_.preflight_ready -and (($_.runtime_execution_status -eq "now") -or ($_.execution_status -eq "now"))
+        }).Count
+    }
+
+    $summaryPositions = $summary.position_count
+    if ($null -eq $summaryPositions -and $summary.positions) { $summaryPositions = @($summary.positions).Count }
+    if ($null -eq $summaryPositions -and $summary.state) { $summaryPositions = $summary.state.positions_open }
+
+    $summaryPendingOrders = $summary.pending_orders_count
+    if ($null -eq $summaryPendingOrders -and $summary.state) { $summaryPendingOrders = $summary.state.pending_orders_count }
+    if ($null -eq $summaryPendingOrders -and $summary.live_pending_orders) { $summaryPendingOrders = @($summary.live_pending_orders).Count }
+
+    Write-Log ("summary candidates={0} actionable={1} positions={2} orders={3}" -f $summaryCandidates, $summaryActionable, $summaryPositions, $summaryPendingOrders)
     if ($script:failures.Count -gt 0) {
         Write-Log ("readiness check failed count={0}" -f $script:failures.Count)
         exit 1

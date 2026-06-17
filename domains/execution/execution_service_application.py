@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -21,13 +22,37 @@ _ACTIVE_ENGINE_STATES = {
     "RUNNING",
     "PAUSED",
 }
+_TERMINAL_CANCEL_STATUSES = {"FILLED", "CANCELLED", "CANCELED", "EXPIRED"}
+_ACTIVE_GATEWAY_INTENT_BLOCK_TEXT = "active gateway order intent already exists"
+_SELL_INTENT_RETRY_SUPPRESSION_SEC = 120.0
+_SELL_REPRICE_REASONS = {
+    "stop_loss",
+    "trailing_stop",
+    "break_even_stop",
+    "under_minimum_partial_fill_cleanup",
+}
+_MARKET_SELL_HOGA = "03"
 
 
 @dataclass
 class EngineConfig:
     max_buys_per_symbol_per_day: int = 1
-    max_new_buys_per_cycle: int = 1
+    max_new_buys_per_cycle: int = 4
     monitor_interval_sec: int = 20
+    preclose_entry_start_hour: int = 14
+    preclose_entry_start_minute: int = 40
+    preclose_entry_end_hour: int = 15
+    preclose_entry_end_minute: int = 20
+    preclose_entry_position_scale: float = 0.5
+    trailing_atr_multiplier: float = 0.8
+    trailing_stop_min_pct: float = 1.2
+    trailing_stop_max_pct: float = 2.2
+    opening_trailing_phase_end_hour: int = 10
+    opening_trailing_phase_end_minute: int = 0
+    close_trailing_phase_start_hour: int = 14
+    close_trailing_phase_start_minute: int = 30
+    stale_sell_reprice_after_sec: int = 180
+    stale_sell_reprice_max_attempts: int = 2
 
 
 class ExecutionService:
@@ -92,25 +117,146 @@ class ExecutionService:
             count += 1
         return count
 
-    def _consecutive_stop_loss_count(self) -> int:
+    def _trade_count_today_total(self) -> int:
+        today = datetime.now(_KST).date().isoformat()
         count = 0
+        for row in self.order_store.list_recent(1000):
+            if not str(row.get("ts", "")).startswith(today):
+                continue
+            if str(row.get("status", "")).upper() == "REJECTED":
+                continue
+            action = str(row.get("action", "")).upper()
+            if action not in {"BUY", "SELL"}:
+                continue
+            count += 1
+        return count
+
+    def _consecutive_stop_loss_count(self) -> int:
+        today = datetime.now(_KST).date().isoformat()
+        count = 0
+        seen_stop_events: set[str] = set()
         for row in reversed(self.order_store.list_recent(1000)):
+            if not str(row.get("ts", "")).startswith(today):
+                continue
             if str(row.get("action", "")).upper() != "SELL":
                 continue
             if str(row.get("reason", "")).lower() == "stop_loss":
+                event_key = self._sell_event_key(row)
+                if event_key in seen_stop_events:
+                    continue
+                seen_stop_events.add(event_key)
                 count += 1
                 continue
             break
         return count
+
+    def _stop_loss_summary_today(self, *, now: datetime | None = None, recent_minutes: int = 45) -> dict[str, Any]:
+        current = (now or datetime.now(_KST)).astimezone(_KST)
+        today = current.date().isoformat()
+        recent_cutoff = current - timedelta(minutes=max(1, int(recent_minutes)))
+        seen_stop_events: set[str] = set()
+        symbols: set[str] = set()
+        groups: set[str] = set()
+        count = 0
+        recent_count = 0
+        position_groups = {
+            str(pos.get("code") or "").strip().upper(): str(pos.get("group_key") or "").strip()
+            for pos in self.position_service.list_positions()
+        }
+        for row in self.order_store.list_recent(1000):
+            if str(row.get("action", "")).upper() != "SELL":
+                continue
+            if str(row.get("reason", "")).lower() != "stop_loss":
+                continue
+            row_ts = str(row.get("filled_at") or row.get("ts") or "")
+            if not row_ts.startswith(today):
+                continue
+            event_key = self._sell_event_key(row)
+            if event_key in seen_stop_events:
+                continue
+            seen_stop_events.add(event_key)
+            count += 1
+            code = str(row.get("code") or "").strip().upper()
+            if code:
+                symbols.add(code)
+            group_key = str(row.get("group_key") or row.get("group") or "").strip()
+            if not group_key and code:
+                group_key = position_groups.get(code, "")
+            groups.add(group_key or f"unknown:{code or event_key}")
+            parsed_ts = None
+            for fmt_value in (row.get("filled_at"), row.get("ts")):
+                if not fmt_value:
+                    continue
+                try:
+                    parsed_ts = datetime.fromisoformat(str(fmt_value).replace("Z", "+00:00"))
+                    break
+                except ValueError:
+                    continue
+            if parsed_ts is not None:
+                if parsed_ts.tzinfo is None:
+                    parsed_ts = parsed_ts.replace(tzinfo=_KST)
+                if parsed_ts.astimezone(_KST) >= recent_cutoff:
+                    recent_count += 1
+        return {
+            "daily_stop_loss_count": count,
+            "recent_stop_loss_count": recent_count,
+            "stop_loss_symbol_count": len(symbols),
+            "stop_loss_group_count": len(groups),
+            "recent_minutes": max(1, int(recent_minutes)),
+        }
+
+    def _sell_event_key(self, row: dict[str, Any]) -> str:
+        order_no = str(row.get("order_no") or "").strip()
+        if order_no:
+            return f"order_no:{order_no}"
+        order_id = str(row.get("order_id") or "").strip()
+        if order_id:
+            return f"order_id:{order_id}"
+        return "|".join(
+            [
+                str(row.get("code") or "").strip().upper(),
+                str(row.get("qty") or row.get("order_qty") or "").strip(),
+                str(row.get("price") or row.get("fill_price") or row.get("submitted_price") or "").strip(),
+                str(row.get("reason") or "").strip().lower(),
+            ]
+        )
+
+    def _portfolio_unrealized_pnl(self, positions: list[dict[str, Any]]) -> float:
+        total = 0.0
+        for pos in positions:
+            if pos.get("unrealized_pnl") not in (None, ""):
+                total += float(pos.get("unrealized_pnl") or 0.0)
+                continue
+            qty = int(pos.get("qty") or 0)
+            avg_price = float(pos.get("avg_price") or 0.0)
+            current_price = pos.get("current_price")
+            if qty > 0 and avg_price > 0 and current_price not in (None, ""):
+                total += (float(current_price) - avg_price) * qty
+        return round(total, 4)
+
+    def _portfolio_negative_position_ratio(self, positions: list[dict[str, Any]]) -> float:
+        if not positions:
+            return 0.0
+        negative = 0
+        for pos in positions:
+            pnl = pos.get("unrealized_pnl")
+            if pnl in (None, ""):
+                qty = int(pos.get("qty") or 0)
+                avg_price = float(pos.get("avg_price") or 0.0)
+                current_price = pos.get("current_price")
+                pnl = (float(current_price) - avg_price) * qty if qty > 0 and avg_price > 0 and current_price not in (None, "") else 0.0
+            if float(pnl or 0.0) < 0.0:
+                negative += 1
+        return round(float(negative) / float(len(positions)), 4)
 
     def _strategy_multiplier(self, trade_setup: str) -> float:
         normalized = str(trade_setup or "").lower()
         if normalized == "pullback":
             return 1.0
         if normalized == "breakout":
-            return 0.85
+            return 0.9
         if normalized == "rebound":
-            return 0.6
+            return 0.45
         return 0.0
 
     def _volume_heat_penalty(self, vol_ratio: float | None) -> float:
@@ -133,16 +279,238 @@ class ExecutionService:
         return 0.75
 
     def _has_pending_order(self, *, code: str, action: str) -> bool:
+        return self.order_store.has_working_order(code=code, action=action)
+
+    def _working_order_for_code_action(self, *, code: str, action: str) -> dict[str, Any] | None:
+        target_code = str(code or "").strip().upper()
+        target_action = str(action or "").strip().upper()
+        for row in reversed(self.order_store.list_pending(1000)):
+            row_code = str(row.get("code") or "").strip().upper()
+            if row_code.startswith("A") and len(row_code) >= 7:
+                row_code = row_code[1:]
+            if row_code[-6:] != target_code[-6:]:
+                continue
+            if str(row.get("action") or "").strip().upper() != target_action:
+                continue
+            return dict(row)
+        return None
+
+    def _parse_order_timestamp(self, value: Any) -> datetime | None:
+        text = str(value or "").strip()
+        if not text:
+            return None
+        try:
+            parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=_KST)
+        return parsed.astimezone(_KST)
+
+    def _stale_sell_reprice_attempt_count(self, *, row: dict[str, Any], pos: dict[str, Any]) -> int:
+        for value in (
+            pos.get("exit_reprice_attempt_count"),
+            row.get("stale_sell_reprice_attempts"),
+            row.get("exit_reprice_attempt_count"),
+        ):
+            try:
+                if value not in (None, ""):
+                    return max(0, int(value))
+            except (TypeError, ValueError):
+                continue
+        return 0
+
+    def _stale_sell_reprice_candidate(
+        self,
+        *,
+        row: dict[str, Any],
+        pos: dict[str, Any],
+        current_price: float,
+        now: datetime,
+    ) -> dict[str, Any] | None:
+        reason = str(row.get("reason") or pos.get("exit_reprice_reason") or "").strip().lower()
+        if reason not in _SELL_REPRICE_REASONS:
+            return None
+        if bool(row.get("cancel_requested")):
+            return None
+        order_no = str(row.get("order_no") or "").strip()
+        if not order_no:
+            return None
+        submitted = row.get("submitted_price", row.get("price"))
+        try:
+            submitted_price = float(submitted or 0.0)
+        except (TypeError, ValueError):
+            return None
+        if submitted_price <= 0:
+            return None
+        if float(current_price) >= submitted_price:
+            return None
+        created_at = self._parse_order_timestamp(row.get("ts")) or self._parse_order_timestamp(row.get("updated_at"))
+        if created_at is None:
+            return None
+        age_sec = max(0.0, (now.astimezone(_KST) - created_at).total_seconds())
+        if age_sec < float(self.config.stale_sell_reprice_after_sec):
+            return None
+        attempt_count = self._stale_sell_reprice_attempt_count(row=row, pos=pos)
+        if attempt_count >= int(self.config.stale_sell_reprice_max_attempts):
+            return None
+        qty = int(abs(float(row.get("remaining_qty") or row.get("order_qty") or row.get("qty") or pos.get("sellable_qty") or pos.get("qty") or 0)))
+        sellable_qty = int(pos.get("sellable_qty") or pos.get("qty") or qty)
+        qty = max(0, min(qty, sellable_qty, int(pos.get("qty") or qty)))
+        if qty <= 0:
+            return None
+        return {
+            "reason": reason,
+            "order_no": order_no,
+            "submitted_price": submitted_price,
+            "age_sec": int(age_sec),
+            "attempt_count": attempt_count,
+            "qty": qty,
+        }
+
+    def _request_stale_sell_reprice_cancel(
+        self,
+        *,
+        actions: list[dict[str, Any]],
+        row: dict[str, Any],
+        pos: dict[str, Any],
+        current_price: float,
+        now: datetime,
+    ) -> bool:
+        candidate = self._stale_sell_reprice_candidate(row=row, pos=pos, current_price=current_price, now=now)
+        if candidate is None:
+            return False
+        code = str(pos.get("code") or row.get("code") or "").upper()
+        attempt = int(candidate["attempt_count"]) + 1
+        cancel = self.broker.cancel_order(
+            code=code,
+            qty=int(candidate["qty"]),
+            side="SELL",
+            order_no=str(candidate["order_no"]),
+        )
+        cancel_reason = f"stale_{candidate['reason']}_sell_reprice"
+        if cancel.ok or cancel.fill_pending:
+            self.order_store.mark_cancel_requested(
+                order_no=str(candidate["order_no"]),
+                code=code,
+                action="SELL",
+                cancel_order_id=cancel.order_id,
+                reason=cancel_reason,
+                metadata={
+                    "current_price": float(current_price),
+                    "submitted_price": float(candidate["submitted_price"]),
+                    "age_sec": int(candidate["age_sec"]),
+                    "attempt": attempt,
+                    "cancel_status": cancel.status,
+                    "cancel_metadata": cancel.metadata or {},
+                },
+            )
+            self.position_service.mark_exit_reprice_pending(
+                code=code,
+                reason=str(candidate["reason"]),
+                qty=int(candidate["qty"]),
+                original_order_no=str(candidate["order_no"]),
+                attempt_count=attempt,
+            )
+            if str(candidate["reason"]) != "under_minimum_partial_fill_cleanup":
+                pause_reason = "working_sell_orders_pending_reprice"
+                self._save_state(
+                    new_buys_paused=True,
+                    sell_only=True,
+                    new_buys_paused_reason=pause_reason,
+                    sell_only_reason=pause_reason,
+                    new_buys_paused_updated_at=now.astimezone(_KST).isoformat(timespec="seconds"),
+                    new_buys_paused_updated_by="stale_sell_reprice",
+                )
+            actions.append(
+                {
+                    "code": code,
+                    "name": str(pos.get("name") or row.get("name") or ""),
+                    "action": "SELL_REPRICE_CANCEL_SUBMITTED",
+                    "reason": cancel_reason,
+                    "trigger_reason": str(candidate["reason"]),
+                    "price": float(current_price),
+                    "submitted_price": float(candidate["submitted_price"]),
+                    "qty": int(candidate["qty"]),
+                    "order_no": str(candidate["order_no"]),
+                    "cancel_order_id": cancel.order_id,
+                    "status": cancel.status,
+                    "ok": True,
+                    "fill_pending": bool(cancel.fill_pending),
+                    "reprice_after_cancel": True,
+                    "attempt": attempt,
+                    "age_sec": int(candidate["age_sec"]),
+                }
+            )
+            return True
+        actions.append(
+            {
+                "code": code,
+                "name": str(pos.get("name") or row.get("name") or ""),
+                "action": "SELL_REPRICE_CANCEL_REJECTED",
+                "reason": cancel_reason,
+                "trigger_reason": str(candidate["reason"]),
+                "price": float(current_price),
+                "submitted_price": float(candidate["submitted_price"]),
+                "qty": int(candidate["qty"]),
+                "order_no": str(candidate["order_no"]),
+                "status": cancel.status,
+                "message": cancel.reason,
+                "ok": False,
+                "attempt": attempt,
+            }
+        )
+        return True
+
+    def _active_gateway_intent_block(self, order: OrderResult) -> dict[str, Any] | None:
+        if str(order.status or "").upper() != "LIVE_SUBMIT_BLOCKED":
+            return None
+        metadata = order.metadata if isinstance(order.metadata, dict) else {}
+        blockers = [
+            str(blocker).strip()
+            for blocker in list(metadata.get("blockers") or [])
+            if str(blocker).strip()
+        ]
+        joined = " ".join([str(order.reason or "").strip(), *blockers]).lower()
+        if _ACTIVE_GATEWAY_INTENT_BLOCK_TEXT not in joined:
+            return None
+        return {
+            "active_idempotency_key": str(metadata.get("active_idempotency_key") or "").strip() or None,
+            "active_status": str(metadata.get("active_status") or "").strip().upper() or None,
+            "request_id": str(metadata.get("request_id") or metadata.get("request_name") or "").strip() or None,
+            "retry_after_sec": int(_SELL_INTENT_RETRY_SUPPRESSION_SEC),
+        }
+
+    def _recent_sell_intent_block(self, *, code: str) -> dict[str, Any] | None:
+        cutoff = datetime.now(_KST) - timedelta(seconds=_SELL_INTENT_RETRY_SUPPRESSION_SEC)
         target_code = str(code or "").upper()
-        target_action = str(action or "").upper()
-        for row in reversed(self.order_store.list_recent(200)):
-            if str(row.get("code", "")).upper() != target_code:
+        for row in reversed(self.order_store.list_recent(400)):
+            if str(row.get("code") or "").upper() != target_code:
                 continue
-            if str(row.get("action", "")).upper() != target_action:
+            if str(row.get("action") or "").upper() != "SELL":
                 continue
-            if str(row.get("status", "")).upper() == "SUBMITTED":
-                return True
-        return False
+            if str(row.get("status") or "").upper() != "LIVE_SUBMIT_BLOCKED":
+                continue
+            metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+            blockers = [
+                str(blocker).strip().lower()
+                for blocker in list(metadata.get("blockers") or [])
+                if str(blocker).strip()
+            ]
+            if not any(_ACTIVE_GATEWAY_INTENT_BLOCK_TEXT in blocker for blocker in blockers):
+                continue
+            blocked_at = self._parse_order_timestamp(row.get("ts"))
+            if blocked_at is None or blocked_at < cutoff:
+                return None
+            return {
+                "blocked_at": blocked_at.isoformat(timespec="seconds"),
+                "exit_reason": str(row.get("reason") or "").strip() or None,
+                "active_idempotency_key": str(metadata.get("active_idempotency_key") or "").strip() or None,
+                "active_status": str(metadata.get("active_status") or "").strip().upper() or None,
+                "request_id": str(metadata.get("request_id") or metadata.get("request_name") or "").strip() or None,
+                "retry_after_sec": int(_SELL_INTENT_RETRY_SUPPRESSION_SEC),
+            }
+        return None
 
     def _record_order(
         self,
@@ -155,6 +523,7 @@ class ExecutionService:
         reason: str,
         realized_pnl: float,
         order: OrderResult,
+        strategy_context: dict[str, Any] | None = None,
     ) -> None:
         payload: dict[str, Any] = {
             "action": action,
@@ -176,7 +545,146 @@ class ExecutionService:
             payload["broker_response_code"] = order.broker_response_code
         if order.metadata is not None:
             payload["metadata"] = order.metadata
+        if strategy_context:
+            for key in (
+                "group_key",
+                "stop_loss",
+                "target_1",
+                "target_2",
+                "partial_taken",
+                "atr",
+                "trade_setup",
+                "highest_price",
+                "preclose_entry",
+                "position_avg_price",
+                "cost_basis_price",
+                "existing_position_top_up",
+                "existing_position_notional",
+                "minimum_position_notional",
+                "target_position_notional_after_buy",
+                "exit_reprice_mode",
+                "exit_reprice_hoga",
+                "exit_reprice_original_order_no",
+            ):
+                if key in strategy_context:
+                    payload[key] = strategy_context.get(key)
         self.order_store.add(payload)
+
+    def _is_preclose_window(self, now: datetime | None) -> bool:
+        current = now or datetime.now(_KST)
+        start = current.replace(
+            hour=int(self.config.preclose_entry_start_hour),
+            minute=int(self.config.preclose_entry_start_minute),
+            second=0,
+            microsecond=0,
+        )
+        end = current.replace(
+            hour=int(self.config.preclose_entry_end_hour),
+            minute=int(self.config.preclose_entry_end_minute),
+            second=0,
+            microsecond=0,
+        )
+        return start <= current <= end
+
+    def _is_pullback_preclose_candidate(self, *, candidate: Any, current_price: float, now: datetime | None) -> bool:
+        if not bool(getattr(candidate, "preclose_entry_ready", False)):
+            return False
+        if str(getattr(candidate, "trade_setup", "") or "").lower() != "pullback":
+            return False
+        if not self._is_preclose_window(now):
+            return False
+        entry_min = getattr(candidate, "entry_min", None)
+        stop_loss = getattr(candidate, "stop_loss", None)
+        if entry_min is None or stop_loss is None:
+            return False
+        if float(current_price) > float(entry_min) * 1.01:
+            return False
+        if float(current_price) <= float(stop_loss) * 1.02:
+            return False
+        return True
+
+    def _intraday_trailing_phase(self, now: datetime | None) -> str:
+        current = now or datetime.now(_KST)
+        opening_end = current.replace(
+            hour=int(self.config.opening_trailing_phase_end_hour),
+            minute=int(self.config.opening_trailing_phase_end_minute),
+            second=0,
+            microsecond=0,
+        )
+        close_start = current.replace(
+            hour=int(self.config.close_trailing_phase_start_hour),
+            minute=int(self.config.close_trailing_phase_start_minute),
+            second=0,
+            microsecond=0,
+        )
+        if current < opening_end:
+            return "open"
+        if current >= close_start:
+            return "close"
+        return "regular"
+
+    def _trailing_stop_width_pct(self, *, atr_pct: float | None, now: datetime | None) -> float:
+        atr_base = float(atr_pct or 0.0) * float(self.config.trailing_atr_multiplier)
+        width = max(float(self.config.trailing_stop_min_pct), min(float(self.config.trailing_stop_max_pct), atr_base or 1.8))
+        phase = self._intraday_trailing_phase(now)
+        if phase == "open":
+            return round(width * 1.15, 4)
+        if phase == "close":
+            return round(width * 0.85, 4)
+        return round(width, 4)
+
+    def _dynamic_stop_price(self, *, pos: dict[str, Any], now: datetime | None) -> float | None:
+        stop_candidates: list[float] = []
+        stop_loss = pos.get("stop_loss")
+        avg_price = float(pos.get("avg_price") or 0.0)
+        highest_price = float(pos.get("highest_price") or 0.0)
+        if stop_loss is not None:
+            stop_candidates.append(float(stop_loss))
+        if bool(pos.get("partial_taken")) and avg_price > 0:
+            stop_candidates.append(avg_price)
+            if highest_price > 0:
+                width_pct = self._trailing_stop_width_pct(atr_pct=pos.get("atr"), now=now)
+                trailing_price = highest_price * (1.0 - (width_pct / 100.0))
+                stop_candidates.append(trailing_price)
+        if not stop_candidates:
+            return None
+        return max(stop_candidates)
+
+    def _existing_position_top_up_context(
+        self,
+        *,
+        position: dict[str, Any] | None,
+        current_price: float,
+        minimum_order_notional: float | None,
+    ) -> dict[str, Any]:
+        if not isinstance(position, dict) or not position:
+            return {"has_position": False, "allowed": False}
+        minimum_notional = max(0.0, float(minimum_order_notional or 0.0))
+        qty = int(position.get("qty") or 0)
+        current_notional = max(0.0, float(qty) * float(current_price or 0.0))
+        base = {
+            "has_position": True,
+            "allowed": False,
+            "minimum_position_notional": round(minimum_notional, 4),
+            "existing_position_notional": round(current_notional, 4),
+            "existing_position_qty": qty,
+        }
+        if bool(position.get("partial_fill_cleanup_required")) or bool(position.get("partial_fill_below_minimum_notional")):
+            return {**base, "reason": "Under-minimum partial fill cleanup is required before adding."}
+        if minimum_notional <= 0.0 or qty <= 0 or float(current_price or 0.0) <= 0.0:
+            return {**base, "reason": "Position already exists for this symbol."}
+        if current_notional >= minimum_notional:
+            return {**base, "reason": "Position already exists for this symbol."}
+        needed_qty = int(math.ceil((minimum_notional - current_notional) / float(current_price)))
+        if needed_qty <= 0:
+            return {**base, "reason": "Position already exists for this symbol."}
+        return {
+            **base,
+            "allowed": True,
+            "reason": "minimum_position_notional_top_up",
+            "minimum_position_top_up_qty": needed_qty,
+            "target_position_notional_after_buy": round((float(qty) + float(needed_qty)) * float(current_price), 4),
+        }
 
     def set_mode(self, mode: str) -> None:
         self.broker.set_mode(self._normalize_mode(mode))
@@ -199,6 +707,122 @@ class ExecutionService:
     def is_active(self) -> bool:
         return self._engine_state in _ACTIVE_ENGINE_STATES
 
+    def cancel_working_live_orders(
+        self,
+        *,
+        reason: str = "operator_cancel",
+        code: str | None = None,
+        side: str | None = None,
+    ) -> list[dict[str, Any]]:
+        target_code = str(code or "").strip().upper()
+        target_side = str(side or "").strip().upper()
+        actions: list[dict[str, Any]] = []
+        for row in self.order_store.list_pending(500):
+            broker_mode = str(row.get("broker_mode") or self.broker.mode or "").lower()
+            if broker_mode != "real":
+                continue
+            row_code = str(row.get("code") or "").strip().upper()
+            action = str(row.get("action") or "").strip().upper()
+            if target_code and row_code != target_code:
+                continue
+            if target_side and action != target_side:
+                continue
+            if action not in {"BUY", "SELL"}:
+                actions.append(
+                    {
+                        "code": row_code,
+                        "action": "CANCEL_SKIPPED",
+                        "reason": "unsupported_order_action",
+                        "order_action": action,
+                        "ok": False,
+                    }
+                )
+                continue
+            if bool(row.get("cancel_requested")):
+                actions.append(
+                    {
+                        "code": row_code,
+                        "action": "CANCEL_ALREADY_REQUESTED",
+                        "reason": "cancel_already_requested",
+                        "order_no": row.get("order_no"),
+                        "ok": True,
+                    }
+                )
+                continue
+            order_no = str(row.get("order_no") or "").strip()
+            if not order_no:
+                actions.append(
+                    {
+                        "code": row_code,
+                        "action": "CANCEL_SKIPPED",
+                        "reason": "missing_original_order_no",
+                        "ok": False,
+                    }
+                )
+                continue
+            qty = int(abs(float(row.get("remaining_qty") or row.get("qty") or row.get("order_qty") or 0)))
+            if qty <= 0:
+                actions.append(
+                    {
+                        "code": row_code,
+                        "action": "CANCEL_SKIPPED",
+                        "reason": "remaining_qty_unavailable",
+                        "order_no": order_no,
+                        "ok": False,
+                    }
+                )
+                continue
+            cancel = self.broker.cancel_order(code=row_code, qty=qty, side=action, order_no=order_no)
+            if not cancel.ok:
+                cancel_status = str(cancel.status or "").strip().upper()
+                if cancel_status in _TERMINAL_CANCEL_STATUSES:
+                    reconciliation_source = None
+                    if isinstance(cancel.metadata, dict):
+                        reconciliation_source = cancel.metadata.get("reconciliation_source")
+                    actions.append(
+                        {
+                            "code": row_code,
+                            "action": "CANCEL_TERMINAL",
+                            "reason": cancel.reason or "cancel_terminal_reconciled",
+                            "status": cancel_status,
+                            "order_no": order_no,
+                            "cancel_order_id": cancel.order_id,
+                            "reconciliation_source": reconciliation_source,
+                            "ok": True,
+                        }
+                    )
+                    continue
+                actions.append(
+                    {
+                        "code": row_code,
+                        "action": "CANCEL_REJECTED",
+                        "reason": cancel.reason or "cancel_order_failed",
+                        "order_no": order_no,
+                        "ok": False,
+                    }
+                )
+                continue
+            marked = self.order_store.mark_cancel_requested(
+                order_no=order_no,
+                code=row_code,
+                action=action,
+                cancel_order_id=cancel.order_id,
+                reason=reason,
+                metadata=cancel.metadata,
+            )
+            actions.append(
+                {
+                    "code": row_code,
+                    "action": "CANCEL_SUBMITTED",
+                    "reason": reason,
+                    "order_no": order_no,
+                    "cancel_order_id": cancel.order_id,
+                    "marked": marked,
+                    "ok": True,
+                }
+            )
+        return actions
+
     def evaluate_and_buy(
         self,
         *,
@@ -208,30 +832,68 @@ class ExecutionService:
         current_group_count: int,
         account_equity: float | None = None,
         snapshot_age_minutes: float | None = None,
+        actionable_candidates_count: int = 0,
+        top_candidate_score: float | None = None,
         now: datetime | None = None,
+        capital_deployment_profile: str = "current_safe",
+        minimum_order_notional: float | None = None,
     ) -> dict[str, Any]:
+        is_preclose_entry = self._is_pullback_preclose_candidate(candidate=candidate, current_price=float(current_price), now=now)
         if self._engine_state not in _ACTIVE_ENGINE_STATES:
             return {"ok": False, "reason": "Autotrade engine is not active."}
-        if self.position_service.get_position(candidate.code) is not None:
-            return {"ok": False, "reason": "Position already exists for this symbol."}
+        existing_position = self.position_service.get_position(candidate.code)
+        top_up_context = self._existing_position_top_up_context(
+            position=existing_position,
+            current_price=float(current_price),
+            minimum_order_notional=minimum_order_notional,
+        )
+        existing_top_up_allowed = bool(top_up_context.get("allowed"))
+        if existing_position is not None and not existing_top_up_allowed:
+            return {"ok": False, "reason": str(top_up_context.get("reason") or "Position already exists for this symbol.")}
         if self._has_pending_order(code=candidate.code, action="BUY"):
             return {"ok": False, "reason": "A submitted buy order is already pending for this symbol."}
         if self._buy_count_today(code=candidate.code) >= int(self.config.max_buys_per_symbol_per_day):
             return {"ok": False, "reason": "Daily buy limit already reached for this symbol."}
-        if not in_entry_range(current_price=current_price, entry_min=candidate.entry_min, entry_max=candidate.entry_max):
+        if not in_entry_range(current_price=current_price, entry_min=candidate.entry_min, entry_max=candidate.entry_max) and not is_preclose_entry:
             return {"ok": False, "reason": "Current price is outside the entry range."}
         if candidate.target_1 is not None and current_price >= float(candidate.target_1) * 0.99:
             return {"ok": False, "reason": "Price is too close to the first target."}
 
         daily_pnl = self.order_store.realized_pnl_today()
+        positions = self.position_service.list_positions()
+        portfolio_unrealized_pnl = self._portfolio_unrealized_pnl(positions)
+        negative_position_ratio = self._portfolio_negative_position_ratio(positions)
+        current_open_positions = len(positions)
+        preflight_open_positions = max(0, current_open_positions - 1) if existing_top_up_allowed else current_open_positions
+        preflight_group_count = max(0, int(current_group_count) - 1) if existing_top_up_allowed else int(current_group_count)
+        equity_base = max(float(account_equity or available_cash), float(available_cash), float(current_price))
+        current_investment_ratio = 0.0 if equity_base <= 0 else max(
+            0.0,
+            min(1.0, (equity_base - float(available_cash)) / equity_base),
+        )
+        consecutive_stop_losses = self._consecutive_stop_loss_count()
+        stop_loss_summary = self._stop_loss_summary_today(now=now)
+        capital_profile = self.risk_service.build_capital_profile(
+            account_equity=float(account_equity or available_cash),
+            available_cash=float(available_cash),
+            current_price=float(current_price),
+        )
         preflight = self.risk_service.build_buy_preflight(
             daily_realized_pnl=daily_pnl,
-            current_group_count=current_group_count,
-            current_open_positions=len(self.position_service.list_positions()),
+            current_group_count=preflight_group_count,
+            current_open_positions=preflight_open_positions,
             today_buy_count_total=self._buy_count_today_total(),
+            today_trade_count_total=self._trade_count_today_total(),
             today_symbol_buy_count=self._buy_count_today(code=candidate.code),
             max_buys_per_symbol_per_day=int(self.config.max_buys_per_symbol_per_day),
-            consecutive_stop_losses=self._consecutive_stop_loss_count(),
+            consecutive_stop_losses=consecutive_stop_losses,
+            daily_stop_loss_count=int(stop_loss_summary.get("daily_stop_loss_count") or 0),
+            recent_stop_loss_count=int(stop_loss_summary.get("recent_stop_loss_count") or 0),
+            stop_loss_symbol_count=int(stop_loss_summary.get("stop_loss_symbol_count") or 0),
+            stop_loss_group_count=int(stop_loss_summary.get("stop_loss_group_count") or 0),
+            daily_unrealized_pnl=portfolio_unrealized_pnl,
+            actionable_candidates_count=actionable_candidates_count,
+            top_candidate_score=top_candidate_score,
             current_price=float(current_price),
             available_cash=float(available_cash),
             account_equity=float(account_equity or available_cash),
@@ -242,7 +904,12 @@ class ExecutionService:
             snapshot_age_minutes=snapshot_age_minutes,
             has_position=False,
             has_pending_buy=False,
+            trade_setup=getattr(candidate, "trade_setup", None),
+            market_risk_off_score=getattr(candidate, "market_risk_off_score", None),
+            group_breadth_weakness_score=getattr(candidate, "group_breadth_weakness_score", None),
+            context_weakening_score=getattr(candidate, "context_weakening_score", None),
             now=now,
+            capital_deployment_profile=capital_deployment_profile,
         )
         if not preflight.get("ok"):
             blockers = list(preflight.get("blockers") or [])
@@ -251,7 +918,13 @@ class ExecutionService:
                 "reason": blockers[0] if blockers else "Risk checks blocked a new entry.",
                 "blockers": blockers,
                 "preflight": preflight,
+                "loss_reassessment": preflight.get("loss_reassessment"),
+                "stop_loss_summary": stop_loss_summary,
+                "negative_position_ratio": negative_position_ratio,
             }
+        regime_info = preflight.get("market_regime") if isinstance(preflight.get("market_regime"), dict) else {}
+        loss_reassessment = preflight.get("loss_reassessment") if isinstance(preflight.get("loss_reassessment"), dict) else {}
+        loss_position_scale = float(loss_reassessment.get("position_scale") or 1.0)
 
         order_plan = build_order_plan(
             available_cash=float(available_cash),
@@ -261,29 +934,193 @@ class ExecutionService:
             stop_loss=getattr(candidate, "stop_loss", None),
             atr_pct=getattr(candidate, "atr", None),
             risk_reward_1=getattr(candidate, "risk_reward_1", None),
-            same_group_penalty=(current_group_count > 0),
-            max_account_risk_pct=float(self.risk_service.config.per_trade_risk_pct),
+            same_group_penalty=(preflight_group_count > 0),
+            max_account_risk_pct=float(capital_profile.per_trade_risk_pct),
+            cash_reserve_pct=float(capital_profile.cash_reserve_pct),
             min_stop_width_pct=float(self.risk_service.config.min_stop_width_pct),
             strategy_multiplier=self._strategy_multiplier(str(getattr(candidate, "trade_setup", "") or "")),
             volume_heat_penalty=self._volume_heat_penalty(getattr(candidate, "vol_ratio", None)),
-            drawdown_penalty=self._drawdown_penalty(daily_pnl),
+            drawdown_penalty=self._drawdown_penalty(daily_pnl + min(0.0, portfolio_unrealized_pnl)),
+            position_pct_multiplier=float(capital_profile.position_pct_multiplier) * max(0.0, min(1.0, loss_position_scale)),
+            allocation_cap=float(capital_profile.position_pct_cap),
+            current_investment_ratio=current_investment_ratio,
+            target_investment_ratio=regime_info.get("target_investment_ratio"),
+            target_position_count=regime_info.get("target_position_count"),
+            current_open_positions=preflight_open_positions,
+            minimum_order_notional=None if existing_top_up_allowed else minimum_order_notional,
         )
+        if (
+            str(order_plan.get("capped_by") or "") == "minimum_notional_uplift"
+            and str(loss_reassessment.get("state") or "normal") != "normal"
+        ):
+            order_plan = dict(order_plan)
+            order_plan["qty"] = 0
+            order_plan["notional"] = 0.0
+            order_plan["capped_by"] = "minimum_notional_uplift_loss_reassessment"
         qty = int(order_plan["qty"])
+        if existing_top_up_allowed:
+            order_plan = dict(order_plan)
+            needed_qty = int(top_up_context.get("minimum_position_top_up_qty") or 0)
+            if needed_qty <= 0:
+                qty = 0
+                order_plan["qty"] = 0
+                order_plan["notional"] = 0.0
+                order_plan["capped_by"] = "minimum_position_notional"
+            elif int(order_plan.get("cash_qty") or 0) < needed_qty:
+                qty = 0
+                order_plan["qty"] = 0
+                order_plan["notional"] = 0.0
+                order_plan["capped_by"] = "minimum_position_notional_cash"
+            elif int(order_plan.get("risk_qty") or 0) < needed_qty:
+                qty = 0
+                order_plan["qty"] = 0
+                order_plan["notional"] = 0.0
+                order_plan["capped_by"] = "minimum_position_notional_risk"
+            else:
+                qty = needed_qty
+                order_plan["qty"] = qty
+                order_plan["notional"] = round(float(qty) * float(current_price), 4)
+                order_plan["capped_by"] = "minimum_position_notional_top_up"
+            order_plan.update(
+                {
+                    "existing_position_top_up": True,
+                    "existing_position_qty": int(top_up_context.get("existing_position_qty") or 0),
+                    "existing_position_notional": top_up_context.get("existing_position_notional"),
+                    "minimum_position_notional": top_up_context.get("minimum_position_notional"),
+                    "minimum_position_top_up_qty": needed_qty,
+                    "target_position_notional_after_buy": round(
+                        (float(top_up_context.get("existing_position_qty") or 0) + float(qty)) * float(current_price),
+                        4,
+                    ),
+                }
+            )
+        if is_preclose_entry and qty > 0:
+            original_qty_before_preclose_scale = qty
+            qty = max(1, int(qty * float(self.config.preclose_entry_position_scale)))
+            if minimum_order_notional is not None and float(minimum_order_notional or 0.0) > 0.0:
+                scaled_notional = float(qty) * float(current_price)
+                if scaled_notional < float(minimum_order_notional):
+                    order_plan = dict(order_plan)
+                    minimum_qty = int(order_plan.get("minimum_notional_qty") or 0)
+                    if minimum_qty > 0 and int(order_plan.get("risk_qty") or 0) >= minimum_qty and int(order_plan.get("cash_qty") or 0) >= minimum_qty:
+                        qty = min(original_qty_before_preclose_scale, minimum_qty)
+                        order_plan["qty"] = qty
+                        order_plan["notional"] = round(float(qty) * float(current_price), 4)
+                        order_plan["capped_by"] = "minimum_notional_uplift_after_preclose_scale"
+                    else:
+                        order_plan["qty"] = 0
+                        order_plan["notional"] = 0.0
+                        order_plan["capped_by"] = "minimum_notional_risk" if int(order_plan.get("risk_qty") or 0) < minimum_qty else "minimum_notional_cash"
+                        qty = 0
+                    order_plan["computed_notional_before_minimum"] = round(scaled_notional, 4)
+                    order_plan["preclose_scaled_qty"] = max(1, int(original_qty_before_preclose_scale * float(self.config.preclose_entry_position_scale)))
         if qty <= 0:
+            minimum_block_reasons = {
+                "minimum_notional": "Minimum order notional is below {minimum} KRW.",
+                "minimum_notional_cash": "Minimum order notional requires more spendable cash than available.",
+                "minimum_notional_risk": "Minimum order notional would exceed the per-trade risk budget.",
+                "minimum_position_notional_cash": "Minimum position top-up requires more spendable cash than available.",
+                "minimum_position_notional_risk": "Minimum position top-up would exceed the per-trade risk budget.",
+                "minimum_notional_uplift_loss_reassessment": "Minimum order notional uplift is blocked during loss reassessment.",
+            }
+            capped_by = str(order_plan.get("capped_by") or "")
+            if capped_by in minimum_block_reasons:
+                minimum_text = int(float(minimum_order_notional or 0.0))
+                return {
+                    "ok": False,
+                    "reason": minimum_block_reasons[capped_by].format(minimum=minimum_text),
+                    "preflight": preflight,
+                    "order_plan": order_plan,
+                    "loss_reassessment": loss_reassessment,
+                    "stop_loss_summary": stop_loss_summary,
+                    "negative_position_ratio": negative_position_ratio,
+                }
             return {
                 "ok": False,
                 "reason": "Computed order quantity was zero.",
                 "preflight": preflight,
                 "order_plan": order_plan,
+                "loss_reassessment": loss_reassessment,
+                "stop_loss_summary": stop_loss_summary,
+                "negative_position_ratio": negative_position_ratio,
             }
 
         order = self.broker.place_buy(code=candidate.code, qty=qty, price=current_price)
+        strategy_context = {
+            "group_key": getattr(candidate, "group_key", ""),
+            "stop_loss": getattr(candidate, "stop_loss", None),
+            "target_1": getattr(candidate, "target_1", None),
+            "target_2": getattr(candidate, "target_2", None),
+            "partial_taken": False,
+            "atr": getattr(candidate, "atr", None),
+            "trade_setup": getattr(candidate, "trade_setup", None),
+            "highest_price": float(current_price),
+            "preclose_entry": is_preclose_entry,
+        }
+        if existing_top_up_allowed:
+            strategy_context["existing_position_top_up"] = True
+            strategy_context["existing_position_notional"] = order_plan.get("existing_position_notional")
+            strategy_context["minimum_position_notional"] = order_plan.get("minimum_position_notional")
+            strategy_context["target_position_notional_after_buy"] = order_plan.get("target_position_notional_after_buy")
+        if not order.ok and order.fill_pending:
+            self._record_order(
+                action="BUY",
+                code=candidate.code,
+                name=candidate.name,
+                qty=qty,
+                price=float(order.submitted_price or current_price),
+                reason="rule_engine_buy",
+                realized_pnl=0.0,
+                order=order,
+                strategy_context=strategy_context,
+            )
+            return {
+                "ok": False,
+                "reason": order.reason or "Buy order requires broker reconciliation.",
+                "code": candidate.code,
+                "name": candidate.name,
+                "group_key": candidate.group_key,
+                "qty": qty,
+                "price": float(order.submitted_price or current_price),
+                "status": order.status,
+                "fill_pending": True,
+                "cash_delta": 0.0,
+                "preclose_entry": is_preclose_entry,
+                "preflight": preflight,
+                "order_plan": order_plan,
+                "loss_reassessment": loss_reassessment,
+                "stop_loss_summary": stop_loss_summary,
+                "negative_position_ratio": negative_position_ratio,
+            }
         if not order.ok:
+            self._record_order(
+                action="BUY",
+                code=candidate.code,
+                name=candidate.name,
+                qty=qty,
+                price=float(order.submitted_price or current_price),
+                reason="rule_engine_buy",
+                realized_pnl=0.0,
+                order=order,
+                strategy_context=strategy_context,
+            )
             return {
                 "ok": False,
                 "reason": order.reason or "Buy order failed.",
+                "code": candidate.code,
+                "name": candidate.name,
+                "group_key": candidate.group_key,
+                "qty": qty,
+                "price": float(order.submitted_price or current_price),
+                "status": order.status,
+                "fill_pending": False,
+                "cash_delta": 0.0,
+                "preclose_entry": is_preclose_entry,
                 "preflight": preflight,
                 "order_plan": order_plan,
+                "loss_reassessment": loss_reassessment,
+                "stop_loss_summary": stop_loss_summary,
+                "negative_position_ratio": negative_position_ratio,
             }
         if order.fill_pending:
             self._record_order(
@@ -295,6 +1132,7 @@ class ExecutionService:
                 reason="rule_engine_buy",
                 realized_pnl=0.0,
                 order=order,
+                strategy_context=strategy_context,
             )
             return {
                 "ok": True,
@@ -307,8 +1145,12 @@ class ExecutionService:
                 "status": order.status,
                 "fill_pending": True,
                 "cash_delta": 0.0,
+                "preclose_entry": is_preclose_entry,
                 "preflight": preflight,
                 "order_plan": order_plan,
+                "loss_reassessment": loss_reassessment,
+                "stop_loss_summary": stop_loss_summary,
+                "negative_position_ratio": negative_position_ratio,
             }
 
         self.position_service.upsert_buy(
@@ -320,6 +1162,8 @@ class ExecutionService:
             stop_loss=candidate.stop_loss,
             target_1=candidate.target_1,
             target_2=candidate.target_2,
+            atr=getattr(candidate, "atr", None),
+            trade_setup=getattr(candidate, "trade_setup", None),
         )
         self._record_order(
             action="BUY",
@@ -330,6 +1174,7 @@ class ExecutionService:
             reason="rule_engine_buy",
             realized_pnl=0.0,
             order=order,
+            strategy_context=strategy_context,
         )
         filled_cost = float(order.fill_price) * int(order.filled_qty)
         return {
@@ -343,38 +1188,163 @@ class ExecutionService:
             "status": order.status,
             "fill_pending": False,
             "cash_delta": -filled_cost,
+            "preclose_entry": is_preclose_entry,
             "preflight": preflight,
             "order_plan": order_plan,
+            "loss_reassessment": loss_reassessment,
+            "stop_loss_summary": stop_loss_summary,
+            "negative_position_ratio": negative_position_ratio,
         }
 
-    def monitor_and_sell(self, *, current_price_by_code: dict[str, float]) -> list[dict[str, Any]]:
+    def monitor_and_sell(
+        self,
+        *,
+        current_price_by_code: dict[str, float],
+        price_source_by_code: dict[str, str] | None = None,
+        require_live_prices: bool = False,
+        now: datetime | None = None,
+    ) -> list[dict[str, Any]]:
         actions: list[dict[str, Any]] = []
+        current_time = (now or datetime.now(_KST)).astimezone(_KST)
         positions = self.position_service.list_positions()
         for pos in positions:
             code = str(pos.get("code", "")).upper()
             if code not in current_price_by_code:
+                actions.append(
+                    {
+                        "code": code,
+                        "action": "SELL_SKIPPED",
+                        "reason": "current_price_unavailable",
+                        "message": "Current price is required before stop/target sell decisions.",
+                        "ok": False,
+                    }
+                )
+                continue
+            if require_live_prices and str((price_source_by_code or {}).get(code) or "") != "live":
+                actions.append(
+                    {
+                        "code": code,
+                        "action": "SELL_SKIPPED",
+                        "reason": "live_quote_required",
+                        "message": "Live quote is required before real sell decisions.",
+                        "ok": False,
+                    }
+                )
                 continue
             cur = float(current_price_by_code[code])
-            self.position_service.update_mark_price(code, cur)
-            qty = int(pos.get("qty", 0))
+            updated_pos = self.position_service.update_mark_price(code, cur) or pos
+            qty = int(updated_pos.get("qty", 0))
             if qty <= 0:
                 continue
-            if self._has_pending_order(code=code, action="SELL"):
+            pending_sell = self._working_order_for_code_action(code=code, action="SELL")
+            if pending_sell is not None:
+                self._request_stale_sell_reprice_cancel(
+                    actions=actions,
+                    row=pending_sell,
+                    pos=updated_pos,
+                    current_price=cur,
+                    now=current_time,
+                )
                 continue
-
-            stop_loss = pos.get("stop_loss")
-            target_1 = pos.get("target_1")
-            target_2 = pos.get("target_2")
-            partial_taken = bool(pos.get("partial_taken", False))
-
-            if stop_loss is not None and cur <= float(stop_loss):
+            if bool(updated_pos.get("exit_reprice_pending_after_cancel")):
+                reprice_qty = int(updated_pos.get("exit_reprice_qty") or qty)
+                sellable_qty = int(updated_pos.get("sellable_qty") or qty)
+                reprice_qty = max(0, min(qty, sellable_qty, reprice_qty))
+                if reprice_qty <= 0:
+                    actions.append(
+                        {
+                            "code": code,
+                            "name": str(updated_pos.get("name") or ""),
+                            "action": "SELL_SKIPPED",
+                            "reason": "exit_reprice_not_sellable",
+                            "price": cur,
+                            "qty": qty,
+                            "ok": False,
+                        }
+                    )
+                    continue
                 self._handle_sell_action(
                     actions=actions,
-                    pos=pos,
+                    pos=updated_pos,
+                    code=code,
+                    qty=reprice_qty,
+                    current_price=cur,
+                    reason=str(updated_pos.get("exit_reprice_reason") or "stop_loss"),
+                    label="SELL_ALL",
+                    hoga=_MARKET_SELL_HOGA,
+                    reprice_mode="market_after_cancel",
+                )
+                if actions and actions[-1].get("code") == code and actions[-1].get("action") in {"SELL_ALL", "SELL_PART"} and actions[-1].get("ok"):
+                    self.position_service.clear_exit_reprice_pending(code)
+                continue
+            if bool(updated_pos.get("partial_fill_cleanup_required")):
+                if self._has_pending_order(code=code, action="BUY"):
+                    actions.append(
+                        {
+                            "code": code,
+                            "name": str(updated_pos.get("name") or ""),
+                            "action": "SELL_SKIPPED",
+                            "reason": "under_minimum_partial_fill_buy_still_working",
+                            "price": cur,
+                            "qty": qty,
+                            "ok": False,
+                        }
+                    )
+                    continue
+                sellable_qty = int(updated_pos.get("sellable_qty") or qty)
+                cleanup_qty = max(0, min(qty, sellable_qty))
+                if cleanup_qty <= 0:
+                    actions.append(
+                        {
+                            "code": code,
+                            "name": str(updated_pos.get("name") or ""),
+                            "action": "SELL_SKIPPED",
+                            "reason": "under_minimum_partial_fill_not_sellable",
+                            "price": cur,
+                            "qty": qty,
+                            "ok": False,
+                        }
+                    )
+                    continue
+                self._handle_sell_action(
+                    actions=actions,
+                    pos=updated_pos,
+                    code=code,
+                    qty=cleanup_qty,
+                    current_price=cur,
+                    reason="under_minimum_partial_fill_cleanup",
+                    label="SELL_ALL",
+                )
+                continue
+
+            dynamic_stop = self._dynamic_stop_price(pos=updated_pos, now=now)
+            avg_price = float(updated_pos.get("avg_price") or 0.0)
+            target_1 = updated_pos.get("target_1")
+            target_2 = updated_pos.get("target_2")
+            partial_taken = bool(updated_pos.get("partial_taken", False))
+            if dynamic_stop is not None:
+                self.position_service.promote_stop_loss(code, dynamic_stop)
+            if dynamic_stop is not None and cur <= float(dynamic_stop):
+                exit_reason = "trailing_stop" if partial_taken and float(dynamic_stop) > avg_price else "break_even_stop" if partial_taken else "stop_loss"
+                self._handle_sell_action(
+                    actions=actions,
+                    pos=updated_pos,
                     code=code,
                     qty=qty,
                     current_price=cur,
-                    reason="stop_loss",
+                    reason=exit_reason,
+                    label="SELL_ALL",
+                )
+                continue
+
+            if target_2 is not None and cur >= float(target_2):
+                self._handle_sell_action(
+                    actions=actions,
+                    pos=updated_pos,
+                    code=code,
+                    qty=qty,
+                    current_price=cur,
+                    reason="target_2",
                     label="SELL_ALL",
                 )
                 continue
@@ -383,24 +1353,12 @@ class ExecutionService:
                 qty_part = max(1, qty // 2)
                 self._handle_sell_action(
                     actions=actions,
-                    pos=pos,
+                    pos=updated_pos,
                     code=code,
                     qty=qty_part,
                     current_price=cur,
                     reason="target_1",
                     label="SELL_PART",
-                )
-                continue
-
-            if target_2 is not None and cur >= float(target_2):
-                self._handle_sell_action(
-                    actions=actions,
-                    pos=pos,
-                    code=code,
-                    qty=qty,
-                    current_price=cur,
-                    reason="target_2",
-                    label="SELL_ALL",
                 )
 
         return actions
@@ -415,9 +1373,111 @@ class ExecutionService:
         current_price: float,
         reason: str,
         label: str,
+        hoga: str | None = None,
+        reprice_mode: str | None = None,
     ) -> None:
-        order = self.broker.place_sell(code=code, qty=qty, price=current_price)
+        avg_price = float(pos.get("avg_price") or 0.0)
+        recent_intent_block = self._recent_sell_intent_block(code=code)
+        if recent_intent_block is not None:
+            actions.append(
+                {
+                    "code": code,
+                    "name": str(pos.get("name") or ""),
+                    "action": "SELL_SKIPPED",
+                    "reason": "active_gateway_intent_pending",
+                    "trigger_reason": reason,
+                    "price": current_price,
+                    "message": "Recent sell attempt is still blocked by an active gateway order intent. Reconcile or wait before retrying.",
+                    "ok": False,
+                    "retry_suppressed": True,
+                    "retry_after_sec": int(recent_intent_block.get("retry_after_sec") or 0),
+                    "blocked_at": recent_intent_block.get("blocked_at"),
+                    "active_gateway_intent": {
+                        "active_idempotency_key": recent_intent_block.get("active_idempotency_key"),
+                        "active_status": recent_intent_block.get("active_status"),
+                        "request_id": recent_intent_block.get("request_id"),
+                    },
+                }
+            )
+            return
+        sell_context = {
+            "position_avg_price": avg_price,
+            "cost_basis_price": avg_price,
+        }
+        if reprice_mode:
+            sell_context["exit_reprice_mode"] = reprice_mode
+            sell_context["exit_reprice_hoga"] = hoga
+            sell_context["exit_reprice_original_order_no"] = pos.get("exit_reprice_original_order_no")
+        if hoga is None:
+            order = self.broker.place_sell(code=code, qty=qty, price=current_price)
+        else:
+            order = self.broker.place_sell(code=code, qty=qty, price=current_price, hoga=hoga)
+        if not order.ok and order.fill_pending:
+            self._record_order(
+                action="SELL",
+                code=code,
+                name=str(pos.get("name") or ""),
+                qty=qty,
+                price=float(order.submitted_price or current_price),
+                reason=reason,
+                realized_pnl=0.0,
+                order=order,
+                strategy_context=sell_context,
+            )
+            actions.append(
+                {
+                    "code": code,
+                    "name": str(pos.get("name") or ""),
+                    "action": label,
+                    "reason": reason,
+                    "price": current_price,
+                    "qty": qty,
+                    "status": order.status,
+                    "message": order.reason,
+                    "ok": False,
+                    "fill_pending": True,
+                    "cash_delta": 0.0,
+                }
+            )
+            if reprice_mode:
+                actions[-1]["reprice_mode"] = reprice_mode
+            return
         if not order.ok:
+            intent_block = self._active_gateway_intent_block(order)
+            self._record_order(
+                action="SELL",
+                code=code,
+                name=str(pos.get("name") or ""),
+                qty=qty,
+                price=float(order.submitted_price or current_price),
+                reason=reason,
+                realized_pnl=0.0,
+                order=order,
+                strategy_context=sell_context,
+            )
+            if intent_block is not None:
+                actions.append(
+                    {
+                        "code": code,
+                        "name": str(pos.get("name") or ""),
+                        "action": "SELL_BLOCKED_ACTIVE_INTENT",
+                        "reason": reason,
+                        "price": current_price,
+                        "message": "Gateway still has an active order intent for this symbol and side. Reconcile it before sending another sell.",
+                        "status": order.status,
+                        "ok": False,
+                        "fill_pending": False,
+                        "retry_after_sec": int(intent_block.get("retry_after_sec") or 0),
+                        "active_gateway_intent": {
+                            "active_idempotency_key": intent_block.get("active_idempotency_key"),
+                            "active_status": intent_block.get("active_status"),
+                            "request_id": intent_block.get("request_id"),
+                        },
+                    }
+                )
+                if reprice_mode:
+                    actions[-1]["reprice_mode"] = reprice_mode
+                return
             actions.append(
                 {
                     "code": code,
@@ -428,6 +1488,8 @@ class ExecutionService:
                     "ok": False,
                 }
             )
+            if reprice_mode:
+                actions[-1]["reprice_mode"] = reprice_mode
             return
 
         if order.fill_pending:
@@ -440,6 +1502,7 @@ class ExecutionService:
                 reason=reason,
                 realized_pnl=0.0,
                 order=order,
+                strategy_context=sell_context,
             )
             actions.append(
                 {
@@ -455,6 +1518,8 @@ class ExecutionService:
                     "cash_delta": 0.0,
                 }
             )
+            if reprice_mode:
+                actions[-1]["reprice_mode"] = reprice_mode
             return
 
         sold = self.position_service.reduce_or_close(code=code, qty=qty, price=current_price, reason=reason.upper())
@@ -468,6 +1533,7 @@ class ExecutionService:
             reason=reason,
             realized_pnl=realized,
             order=order,
+            strategy_context=sell_context,
         )
         actions.append(
             {
@@ -484,6 +1550,8 @@ class ExecutionService:
                 "cash_delta": float(current_price) * int(qty),
             }
         )
+        if reprice_mode:
+            actions[-1]["reprice_mode"] = reprice_mode
 
     def last_orders(self, limit: int = 100) -> list[dict[str, Any]]:
         return self.order_store.list_recent(limit)

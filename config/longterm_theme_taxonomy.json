@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "themes": [
+    {
+      "theme_id": "value_up_policy",
+      "theme_name": "기업 밸류업",
+      "theme_type": "official_policy_theme",
+      "linked_industries": ["금융", "지주"],
+      "linked_sub_industries": ["은행", "증권", "보험"],
+      "linked_value_chains": ["배당", "자사주", "지배구조"],
+      "linked_codes": [],
+      "keywords_ko": ["밸류업", "기업 밸류업", "기업가치 제고", "주주환원", "자사주"],
+      "keywords_en": ["value-up", "corporate value-up", "shareholder return", "buyback", "capital market policy"],
+      "score_policy": "watch_until_official_evidence_ready"
+    },
+    {
+      "theme_id": "ai_power_grid",
+      "theme_name": "AI 전력 인프라",
+      "theme_type": "structural_theme",
+      "linked_industries": ["AI 인프라"],
+      "linked_sub_industries": ["전력 인프라"],
+      "linked_value_chains": ["변압기", "전선/케이블"],
+      "linked_codes": [],
+      "keywords_ko": ["AI 전력", "변압기", "전력망", "데이터센터 전력", "냉각"],
+      "keywords_en": ["ai power", "transformer", "power grid", "data center power", "cooling"],
+      "score_policy": "watch_until_official_evidence_ready"
+    },
+    {
+      "theme_id": "space_rocket",
+      "theme_name": "로켓/발사체",
+      "theme_type": "structural_theme",
+      "linked_industries": ["우주항공", "방산"],
+      "linked_sub_industries": ["발사체/로켓"],
+      "linked_value_chains": ["로켓 엔진", "위성 발사 서비스"],
+      "linked_codes": [],
+      "keywords_ko": ["로켓", "발사체", "누리호", "우주항공", "위성 발사"],
+      "keywords_en": ["rocket", "launch vehicle", "space launch", "satellite launch"],
+      "score_policy": "watch_until_official_evidence_ready"
+    },
+    {
+      "theme_id": "satellite_network",
+      "theme_name": "위성 네트워크",
+      "theme_type": "supply_chain_theme",
+      "linked_industries": ["우주항공"],
+      "linked_sub_industries": ["위성"],
+      "linked_value_chains": ["위성통신", "지상국"],
+      "linked_codes": [],
+      "keywords_ko": ["저궤도 위성", "위성통신", "지상국", "RF", "안테나"],
+      "keywords_en": ["leo satellite", "satellite communication", "ground station", "rf", "antenna"],
+      "score_policy": "watch_until_official_evidence_ready"
+    },
+    {
+      "theme_id": "defense_export",
+      "theme_name": "방산 수출",
+      "theme_type": "contract_order_theme",
+      "linked_industries": ["방산"],
+      "linked_sub_industries": ["정밀체계"],
+      "linked_value_chains": ["유도무기"],
+      "linked_codes": [],
+      "keywords_ko": ["방산 수출", "수주", "유도무기", "정밀체계", "국방"],
+      "keywords_en": ["defense export", "order", "munition", "precision system", "defense"],
+      "score_policy": "watch_until_official_evidence_ready"
+    }
+  ]
+}

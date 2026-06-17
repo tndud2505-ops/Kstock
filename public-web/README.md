@@ -7,36 +7,8 @@ research surface.
 
 - frontend only
 - safe for public hosting
-- no account, order, broker-session, or private automation controls
+- no account, order, gateway, or autotrade controls
 - expects a separate hosted public API
-
-## Monetization review readiness
-
-The public site includes non-trading content and trust pages so it can be
-reviewed as a real public research product instead of a thin app shell:
-
-- `/scanner`: free preview of recommendation-search rows
-- `/longterm`: long-term analyzer preview
-- `/stocks/:code`: stock detail and public chart surface
-- `/insights`: operator-published research board
-- `/insights/:slug`: individual research notes with checklist and related
-  public routes
-- `/methodology`: score and data-boundary explanation
-- `/pricing`: free preview and Pro access positioning
-- `/about`, `/contact`, `/privacy`, `/terms`, `/disclaimer`: public trust and
-  policy pages
-
-Do not add account login, order buttons, broker-session controls, or private
-automation actions to these public routes.
-
-The static bundle also ships:
-
-- `/robots.txt`
-- `/sitemap.xml`
-
-Do not add an `ads.txt` file until an actual publisher account/seller line is
-available from the monetization provider. A placeholder `ads.txt` can be worse
-than no file because it advertises invalid seller data.
 
 ## Local build
 
@@ -59,13 +31,16 @@ Recommended settings:
 - Build output directory: `dist`
 - `wrangler.toml` is already included for the static Pages output directory
 
-Required environment variable:
+Environment variable for live API mode:
 
 ```text
 VITE_API_BASE=https://your-public-api.example.com
-VITE_STATIC_FALLBACK_ENABLED=1
-VITE_API_TIMEOUT_MS=4500
 ```
+
+If `VITE_API_BASE` is empty in a production Pages bundle, the app reads the
+static JSON files in `public/data/` first. That mode is only launch-safe after
+`scripts/export_public_pages_static_snapshots.ps1` has written a full scanner
+snapshot.
 
 Notes:
 
@@ -74,8 +49,6 @@ Notes:
 - the public API must stay read-only and separate from operator endpoints
 - on the backend machine, set `KIWOM_PUBLIC_API_ALLOWED_ORIGINS` to your
   Pages domain such as `https://kiwom-public-web.pages.dev`
-- the Pages bundle can include static scanner and long-term JSON snapshots in
-  `public/data/` so the public site still renders when the live API is down
 
 ## Backend machine
 
@@ -103,15 +76,6 @@ powershell -ExecutionPolicy Bypass -File scripts/run_public_api_server.ps1 `
   -EnvFile public_api.env
 ```
 
-If the current worktree does not have its own `.venv`, the public API launch
-path can now reuse a shared worktree install automatically through
-`scripts/resolve_workspace_python.ps1`. If auto-discovery is not enough, set
-`KIWOM_SHARED_VENV_ROOT` to another repo copy's `.venv` path before launching.
-The same applies to read-only public data: `scripts/resolve_workspace_cache.ps1`
-can link this worktree to a shared repo `cache/` when the worktree itself does
-not carry `latest_scan.json` or long-term cache files. You can override that
-path with `KIWOM_SHARED_CACHE_ROOT`.
-
 Example CORS verification after startup:
 
 ```powershell
@@ -119,6 +83,25 @@ powershell -ExecutionPolicy Bypass -File scripts/test_public_api_cors.ps1 `
   -ApiBase http://127.0.0.1:8100 `
   -Origin https://kiwom-public-web.pages.dev
 ```
+
+Static Pages fallback export:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/export_public_pages_static_snapshots.ps1 `
+  -ApiBase http://127.0.0.1:8100 `
+  -StockDetailLimit 24 `
+  -ChartPeriod 120 `
+  -MinScanRows 2000
+```
+
+That writes the read-only scanner, long-term research, and representative stock
+detail/chart JSON files into `public-web/public/data/`. Cloudflare Pages can
+then render useful search and research screens even when the backend machine or
+tunnel is unavailable.
+
+The exporter fails when the scanner snapshot has fewer than `-MinScanRows`
+rows. This keeps a static Pages deploy from accidentally shipping a tiny review
+fixture while the page claims a 2000+ stock universe.
 
 End-to-end local rehearsal:
 
@@ -149,23 +132,47 @@ That writes the Pages-ready static output to:
 public-web/dist/
 ```
 
+To refresh the static fallback data during the same build:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/build_public_pages_bundle.ps1 `
+  -PublicApiBase http://127.0.0.1:8100 `
+  -StaticOnly `
+  -RefreshStaticSnapshots `
+  -StockDetailLimit 24 `
+  -ChartPeriod 120 `
+  -MinScanRows 2000
+```
+
+Use `-StaticOnly` when `-PublicApiBase` points at a local machine or temporary
+tunnel that should not be embedded into the public Pages bundle. In that mode
+`PublicApiBase` is only the snapshot export source; the deployed app reads
+`public/data/*.json` first.
+
 ## One-command deploy wrapper
 
 From the repository root:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/deploy_public_pages_bundle.ps1 `
-  -PublicApiBase https://your-public-api.example.com `
+  -PublicApiBase http://127.0.0.1:8100 `
   -ProjectName kiwom-public-web `
   -PagesOrigin https://kiwom-public-web.pages.dev `
+  -StaticOnly `
+  -RefreshStaticSnapshots `
+  -MinScanRows 2000 `
   -DryRun
 ```
 
 That first rebuilds `public-web/dist/`, then prints the exact Wrangler deploy
-command. It also derives the current git branch/commit metadata and runs
-public API health plus CORS checks unless `-SkipApiChecks` is used. Remove
+command. When `-RefreshStaticSnapshots` is present, it refreshes
+`public-web/public/data/` from the read-only public API before building. It also
+derives the current git branch/commit metadata and runs public API health plus
+CORS checks unless `-SkipApiChecks` is used. Remove
 `-DryRun` when Wrangler auth is already configured locally or
 `CLOUDFLARE_API_TOKEN` is supplied through `-CloudflareApiToken`.
+Deploys refuse static scanner snapshots smaller than `-MinScanRows` unless
+`-AllowSmallStaticSnapshots` is explicitly supplied for preview-only testing.
 
 Optional Cloudflare preflight on its own:
 
@@ -281,27 +288,3 @@ npx wrangler pages deploy dist --project-name kiwom-public-web
 Use that only after the Cloudflare Pages project already exists and
 `VITE_API_BASE` points at the hosted public API. The backend machine should
 allow the Pages domain through `KIWOM_PUBLIC_API_ALLOWED_ORIGINS`.
-
-## Static fallback snapshots
-
-For a deployable public site, do not rely only on a live backend. Export static
-read-only snapshots before building:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/export_public_pages_static_snapshots.ps1 `
-  -ApiBase http://127.0.0.1:8100
-```
-
-That writes:
-
-```text
-public-web/public/data/scan-snapshot.json
-public-web/public/data/longterm-summary.json
-public-web/public/data/longterm-taxonomy.json
-public-web/public/data/longterm-theme-map.json
-public-web/public/data/longterm-evidence.json
-```
-
-`scripts/build_public_pages_bundle.ps1` runs this export automatically unless
-`-SkipStaticSnapshots` is passed. The frontend first tries `VITE_API_BASE`, then
-falls back to these static files for scanner and long-term views.

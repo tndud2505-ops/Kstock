@@ -26,7 +26,7 @@ export const useAppStatusStore = create<AppStatusState>((set) => ({
   scanStatus: "idle",
   autotradeStatus: "stopped",
   lastSyncAt: null,
-  latestNotice: "백엔드 상태 확인 중",
+  latestNotice: "서버 상태 확인 중",
   setShellStatus: (payload) => set(payload),
   setLatestNotice: (latestNotice) => set({ latestNotice }),
 }));
