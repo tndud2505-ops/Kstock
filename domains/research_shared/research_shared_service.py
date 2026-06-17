@@ -6,7 +6,6 @@ from pathlib import Path
 import re
 from typing import Any, Callable
 
-from domains.events.ai4finance_upstream_domain import build_ai4finance_vendor_snapshot
 from domains.events.event_store_infra import EventStore
 from domains.longterm.research_store_infra import LongTermIssueQueueStore, LongTermResearchStore
 
@@ -106,7 +105,6 @@ class ResearchSharedService:
         self._longterm_store = longterm_store
         self._issue_queue_store = issue_queue_store
         self._event_store = event_store
-        self._upstream_snapshot_loader = upstream_snapshot_loader or build_ai4finance_vendor_snapshot
         self._entity_alias_loader = entity_alias_loader or self._load_entity_alias_payload
 
     @staticmethod
@@ -936,7 +934,6 @@ class ResearchSharedService:
         ]
         event_cache_items = (self._event_store._load().get("items") or {}) if hasattr(self._event_store, "_load") else {}
         recent_event_cache_count = self._count_recent_event_cache_items(event_cache_items, DEFAULT_EVENT_CACHE_FRESHNESS_MINUTES)
-        upstream_snapshot = self._upstream_snapshot_loader()
         return {
             "longterm_board": longterm_board,
             "issue_queue": issue_queue,
@@ -951,6 +948,5 @@ class ResearchSharedService:
             "event_cache_count": recent_event_cache_count,
             "event_cache_total_count": len(event_cache_items) if isinstance(event_cache_items, dict) else 0,
             "event_cache_recent_window_minutes": DEFAULT_EVENT_CACHE_FRESHNESS_MINUTES,
-            "upstream_snapshot": upstream_snapshot,
             "saved_evidence_repair_status": saved_evidence_repair_status,
         }

@@ -191,7 +191,6 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             "formatRowCategoryLabel",
             "INDUSTRY_COLLAPSED_LIMIT",
             "전체 ${formatInteger(groupCounts.length)}개 보기",
-            "staleDeltaMinutes > 0",
         ):
             self.assertIn(token, scanner_page)
 
@@ -199,7 +198,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         shared_industry_component = (UI_SHARED / "components" / "LongTermIndustryExplorer.tsx").read_text(encoding="utf-8")
         for token in ("LongTermPublicOverview", "showIndustryExplorer", "fetchLongTermTaxonomy"):
             self.assertIn(token, longterm_page)
-        for token in ("3·6·12개월 산업군 추세", "선택 산업군 상대강도 보드"):
+        for token in ("산업군 추세", "선택 업종", "상대강도 종목"):
             self.assertIn(token, shared_industry_component)
         for token in ("산업군 분류", "근거 상태", "테마 흐름", "fetchLongTermThemeMap", "fetchLongTermEvidence"):
             self.assertNotIn(token, longterm_page)

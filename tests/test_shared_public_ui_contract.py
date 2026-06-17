@@ -71,9 +71,10 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "selectedIndustry",
             "selectedRow.samples",
             "industry-stock-list",
-            "formatPercent(selectedRow.avgReturn3m)",
-            "formatPercent(selectedRow.avgReturn6m)",
-            "formatPercent(selectedRow.avgReturn12m)",
+            "industry-detail-list",
+            "formatSignedPercent(selectedRow.excess_return_3m_pct)",
+            "formatSignedPercent(selectedRow.excess_return_6m_pct)",
+            "formatSignedPercent(selectedRow.excess_return_12m_pct)",
         ):
             self.assertIn(token, shared_industry_component)
 
@@ -97,10 +98,9 @@ class SharedPublicUiContractTest(unittest.TestCase):
 
         for token in (
             "industry-search-inline",
-            "industry-mini-trend",
-            "selectedFocus",
-            "selectedFocus.title",
-            "selectedFocus.body",
+            "industry-flow-grid",
+            "industry-resize-handle",
+            "industry-detail-panel",
             "3M",
             "6M",
             "12M",
@@ -109,9 +109,10 @@ class SharedPublicUiContractTest(unittest.TestCase):
 
         for token in (
             ".industry-search-inline",
-            ".industry-mini-trend",
-            ".industry-focus-panel",
-            ".industry-focus-copy",
+            ".industry-flow-grid",
+            ".industry-resize-handle",
+            ".industry-detail-panel",
+            ".industry-detail-title-copy",
         ):
             self.assertIn(token, global_css)
 
@@ -128,17 +129,17 @@ class SharedPublicUiContractTest(unittest.TestCase):
 
         for token in (
             "industry_excess_return_3m_pct",
-            "industry_persistence_3m_label",
+            "industry_persistence_3m_score",
             "industry_relative_rank",
-            "전체 대비",
-            "지속강도",
+            "업종 대비",
+            "최근",
             "현재 순위",
         ):
             self.assertIn(token, shared_industry_component)
 
         for token in (
             "초과수익",
-            "지속강도",
+            "최근 흐름",
             "상대순위",
         ):
             self.assertIn(token, methodology_page)
@@ -185,10 +186,10 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "IndustryGuideVisual",
             "2. 산업군 안내",
             "산업군 탭 구조",
-            "최근 3개월 산업군 회복률",
-            "어느 산업군이 최근 회복/상승 중인가",
-            "그 산업군 안에서 어떤 종목이 흐름을 끌고 있나",
-            "선택 산업군 대표 종목",
+            "3M·6M·12M 초과수익 비교",
+            "산업군 탭은 초과수익, 최근 흐름, 상대순위만 봅니다.",
+            "업종 대비 초과수익과 현재 순위로 더 볼 종목을 좁힙니다.",
+            "선택 산업군",
             "뉴스/공시/테마 근거판이 아닙니다.",
         ):
             self.assertIn(token, methodology_page)

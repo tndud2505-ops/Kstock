@@ -36,6 +36,9 @@ tmp-*.log
 .tmp_*.html
 .tmp_*.png
 .tmp_*.log
+.tmp-public*.log
+.codex-*.log
+KIWOMWEB/preview*.log
 tmp_browser_profile/
 .tmp-edge-*/
 %SystemDrive%/

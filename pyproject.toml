@@ -59,25 +59,15 @@ exclude = [
 ignore_notebooks = true
 known_first_party = [
   "api",
-  "app",
-  "apply_replace",
-  "bootstrap",
-  "browser_bridge",
   "common",
   "config",
   "domains",
-  "download_collector",
-  "job_logger",
-  "mcp",
   "persistence",
   "platform",
-  "prompt_builder",
   "scripts",
   "services",
   "shared",
-  "similarity_matcher",
   "storage",
-  "ui",
 ]
 
 [tool.deptry.package_module_name_map]

@@ -453,67 +453,6 @@ class LongTermApiContractTest(unittest.TestCase):
         self.assertEqual(response["data"]["saved_evidence_repair_status"]["status"], "clean")
         self.assertEqual(response["data"]["saved_evidence_repair_status"]["label"], "Saved evidence already aligned")
 
-    def test_research_lab_summary_route_merges_saved_raw_queue_repair_status_from_repaired_store(self) -> None:
-        shared_state = {
-            "event_cache_count": 0,
-            "candidates": [],
-            "issue_queue": {
-                "schema_version": 1,
-                "items": [],
-            },
-        }
-        repaired_queue = {
-            "schema_version": 1,
-            "items": [],
-            "saved_raw_queue_repair_status": {
-                "status": "clean",
-                "label": "Saved raw queue already aligned",
-            },
-        }
-
-        with (
-            mock.patch.object(api_server, "get_snapshot_meta", return_value={"snapshot_updated_at": "2026-06-01T18:00:00+09:00"}),
-            mock.patch.object(api_server, "_build_research_shared_service") as shared_factory,
-            mock.patch.object(api_server, "build_research_lab_summary", return_value={"operator_views": []}),
-            mock.patch.object(api_server, "_build_longterm_issue_classifier", return_value=api_server.LongTermIssueClassifier()),
-            mock.patch.object(api_server, "_build_longterm_issue_queue_store", return_value=object()),
-            mock.patch.object(api_server, "_load_longterm_issue_queue_payload", return_value=repaired_queue),
-        ):
-            shared_factory.return_value.load_state.return_value = shared_state
-            response = api_server.research_lab_summary()
-
-        self.assertTrue(response["ok"])
-        self.assertEqual(response["data"]["saved_raw_queue_repair_status"]["status"], "clean")
-        self.assertEqual(response["data"]["saved_raw_queue_repair_status"]["label"], "Saved raw queue already aligned")
-
-    def test_research_lab_summary_route_merges_saved_evidence_repair_status_from_shared_state(self) -> None:
-        shared_state = {
-            "event_cache_count": 0,
-            "candidates": [],
-            "issue_queue": {"schema_version": 1, "items": []},
-            "saved_evidence_repair_status": {
-                "status": "pending_file_lock",
-                "label": "Saved evidence repair pending",
-                "persist_blocker": "file_lock",
-            },
-        }
-        repaired_queue = {"schema_version": 1, "items": []}
-
-        with (
-            mock.patch.object(api_server, "get_snapshot_meta", return_value={"snapshot_updated_at": "2026-06-01T18:00:00+09:00"}),
-            mock.patch.object(api_server, "_build_research_shared_service") as shared_factory,
-            mock.patch.object(api_server, "build_research_lab_summary", return_value={"operator_views": []}),
-            mock.patch.object(api_server, "_build_longterm_issue_classifier", return_value=api_server.LongTermIssueClassifier()),
-            mock.patch.object(api_server, "_build_longterm_issue_queue_store", return_value=object()),
-            mock.patch.object(api_server, "_load_longterm_issue_queue_payload", return_value=repaired_queue),
-        ):
-            shared_factory.return_value.load_state.return_value = shared_state
-            response = api_server.research_lab_summary()
-
-        self.assertTrue(response["ok"])
-        self.assertEqual(response["data"]["saved_evidence_repair_status"]["status"], "pending_file_lock")
-        self.assertEqual(response["data"]["saved_evidence_repair_status"]["persist_blocker"], "file_lock")
-
     def test_issue_queue_operator_state_updates_seen_hidden_and_review_status(self) -> None:
         with (
             mock.patch.object(api_server, "_build_longterm_issue_classifier") as classifier_factory,

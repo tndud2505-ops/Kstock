@@ -11,7 +11,7 @@ from domains.research_shared.research_shared_service import ResearchSharedServic
 
 
 class ResearchSharedContractTest(unittest.TestCase):
-    def test_load_state_builds_normalized_items_and_upstream_snapshot(self) -> None:
+    def test_load_state_builds_normalized_items(self) -> None:
         with TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
             longterm_store = LongTermResearchStore(root / "longterm.json")
@@ -73,7 +73,6 @@ class ResearchSharedContractTest(unittest.TestCase):
                 longterm_store=longterm_store,
                 issue_queue_store=issue_store,
                 event_store=event_store,
-                upstream_snapshot_loader=lambda: {"finnlp": {"repo": "AI4Finance-Foundation/FinNLP"}},
             )
 
             state = service.load_state()
@@ -83,7 +82,6 @@ class ResearchSharedContractTest(unittest.TestCase):
         self.assertEqual(state["issue_queue_count"], 1)
         self.assertEqual(state["evidence_item_count"], 1)
         self.assertEqual(state["normalized_item_count"], 2)
-        self.assertEqual(state["upstream_snapshot"]["finnlp"]["repo"], "AI4Finance-Foundation/FinNLP")
         normalized = {item["item_id"]: item for item in state["normalized_research_items"]}
         self.assertEqual(normalized["ev-1"]["classification"], "score_input_ready")
         self.assertEqual(normalized["ev-1"]["claim"], "Official contract")
