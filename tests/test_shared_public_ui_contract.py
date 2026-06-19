@@ -228,14 +228,28 @@ class SharedPublicUiContractTest(unittest.TestCase):
             self.assertNotIn(removed_token, shared_industry_component)
 
         for token in (
-            "초과수익",
-            "최근 흐름",
-            "상대순위",
+            "초과수익 동행",
+            "3M·6M·12M 동반 강세",
+            "최근 지속성 2/3 이상과 선두 비율 유지",
             "산업 흐름 구간",
             "과열 후 둔화",
-            "단기 급등 뒤 낙폭·변동성 확대 제외",
+            "낙폭·변동성 확대",
+            "IndustryDecisionFlowVisual",
+            "IndustryStockLinkedManualVisual",
+            "산업군과 연결해서 보기",
+            "선택한 산업군 안에서 네 축을 같이 비교합니다",
+            "industry-stock-linked-panel",
+            "industry-stock-link-note",
         ):
             self.assertIn(token, methodology_page)
+        for removed_token in (
+            "industryTrendStateRows",
+            "IndustryTrendStateSummary",
+            "최근 흐름",
+            "상대순위",
+            "단기 급등 뒤 낙폭·변동성 확대 제외",
+        ):
+            self.assertNotIn(removed_token, methodology_page)
         self.assertNotIn("산업군 찾기", methodology_page)
 
     def test_public_industry_labels_match_longterm_top_industries(self) -> None:
@@ -301,7 +315,6 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "기준",
             "확인",
             "제외",
-            "industryTrendStateRows",
             "사용자 점수",
             "종목 회복",
             "산업 전환",
@@ -316,6 +329,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
         for removed_token in (
             "selectedStockManualId",
             "setSelectedStockManualId",
+            "industryTrendStateRows",
+            "IndustryTrendStateSummary",
         ):
             self.assertNotIn(removed_token, methodology_page)
         for removed_token in (
@@ -353,10 +368,17 @@ class SharedPublicUiContractTest(unittest.TestCase):
             ".industry-flow-step",
             ".industry-flow-visual",
             ".industry-flow-usage-grid",
-            ".industry-ux-reading-guide",
-            ".industry-ux-flow-row",
+            ".industry-stock-linked-panel",
+            ".industry-stock-link-note",
         ):
             self.assertIn(token, global_css)
+        for removed_token in (
+            ".industry-ux-reading-guide",
+            ".industry-ux-flow-row",
+            ".industry-flow-timeline",
+            ".industry-flow-dot-row",
+        ):
+            self.assertNotIn(removed_token, global_css)
 
         for token in (
             'const [activeWorkbenchTab, setActiveWorkbenchTab] = useState<"filters" | "score">("filters");',

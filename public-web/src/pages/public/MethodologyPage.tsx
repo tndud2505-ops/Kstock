@@ -78,45 +78,6 @@ type IndustryStockManualTab = {
   }>;
 };
 
-const industryTrendStateRows = [
-  {
-    label: "상승 추세",
-    condition: "3M·6M·12M 동반 강세",
-    focus: "종목 회복 80+ / 유동성·리스크 70+",
-    risk: "변동성·낙폭 과대 제외",
-  },
-  {
-    label: "전환 초입",
-    condition: "3M 선행 회복",
-    focus: "120일선 위 회복 선두",
-    risk: "산업 전환 단독 강세 보류",
-  },
-  {
-    label: "회복 진행",
-    condition: "3M·6M 회복 동행",
-    focus: "사용자 점수 + 종목 회복 동반 강세",
-    risk: "유동성·리스크 약세 제외",
-  },
-  {
-    label: "혼조 구간",
-    condition: "업종 방향 혼재",
-    focus: "종목 회복 상위 + 리스크 안정",
-    risk: "산업 전환 단독 추종 제외",
-  },
-  {
-    label: "과열 후 둔화",
-    condition: "3M 둔화 / 6M·12M 강세",
-    focus: "회복 점수 유지 + 낮은 리스크",
-    risk: "단기 급등 뒤 낙폭·변동성 확대 제외",
-  },
-  {
-    label: "약세 지속",
-    condition: "3M·6M·12M 동반 약세",
-    focus: "예외적 종목 회복 선행",
-    risk: "산업 전환·종목 회복 동반 약세 보류",
-  },
-];
-
 const chartTypeItems: FilterManualItem[] = [
   {
     id: "resistance",
@@ -1066,29 +1027,6 @@ function IndustryStockLinkedManualVisual({ selectedStep }: { selectedStep: Indus
           </div>
         ))}
       </div>
-    </div>
-  );
-}
-
-function IndustryTrendStateSummary() {
-  return (
-    <div className="industry-ux-reading-guide" aria-label="산업 흐름 구간">
-      <section>
-        <div className="industry-ux-reading-head">
-          <strong>산업 흐름 구간</strong>
-          <span>초과수익 · 최근 흐름 · 상대순위</span>
-        </div>
-        <div className="industry-ux-flow-table">
-          {industryTrendStateRows.map((row) => (
-            <div key={row.label} className="industry-ux-flow-row">
-              <strong>{row.label}</strong>
-              <span>{row.condition}</span>
-              <p>{row.focus}</p>
-              <em>{row.risk}</em>
-            </div>
-          ))}
-        </div>
-      </section>
     </div>
   );
 }
