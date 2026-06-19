@@ -332,11 +332,12 @@ export function CandidateTab({
             <tr>
               <th>종목</th>
               <th>산업</th>
-              <th>현재 판단</th>
+              <th>현재 상태</th>
               <th>다음 조치</th>
-              <th>점수</th>
-              <th>최근 흐름</th>
-              <th>리스크</th>
+              <th>사용자 점수</th>
+              <th>종목 회복 / 산업 전환</th>
+              <th>3M / 6M / 12M</th>
+              <th>유동성·리스크</th>
               <th>근거</th>
             </tr>
           </thead>
@@ -405,7 +406,7 @@ export function CandidateTab({
                   <td>
                     <StatusBadge tone={scoreStateTone(candidate.score_state)}>{displayThemeStatusLabel(candidate.score_state)}</StatusBadge>
                     <StatusBadge tone={reviewBucketTone(candidate.review_bucket)}>{labelReasonCode(candidate.review_bucket)}</StatusBadge>
-                    <span>{`사이클 ${cyclePhaseLabel[candidate.cycle_phase || ""] || candidate.cycle_phase || "--"}`}</span>
+                    <span>{`흐름 구간 ${cyclePhaseLabel[candidate.cycle_phase || ""] || candidate.cycle_phase || "--"}`}</span>
                     <span>{`점수 입력 준비 ${formatInteger(candidate.theme_score_context.score_input_ready)} / 매핑 확인 ${formatInteger(candidate.theme_score_context.official_but_not_ready)} / 관찰 ${formatInteger(candidate.theme_score_context.watch_only)}`}</span>
                     {candidate.review_bucket_reason ? <span title={candidate.review_bucket_reason}>판단 메모 있음</span> : null}
                   </td>
@@ -420,15 +421,17 @@ export function CandidateTab({
                   </td>
                   <td>
                     <ScoreStack candidate={candidate} />
-                    <span>{`산업 ${formatNumber(candidate.industry_turnaround_score ?? candidate.sector_rotation_score, 0)} / 종목 ${formatNumber(candidate.stock_recovery_score ?? candidate.stock_trend_score, 0)} / 이벤트 ${formatNumber(candidate.official_event_score, 0)}`}</span>
+                    <span>{`산업 전환 ${formatNumber(candidate.industry_turnaround_score ?? candidate.sector_rotation_score, 0)} / 종목 회복 ${formatNumber(candidate.stock_recovery_score ?? candidate.stock_trend_score, 0)} / 공식 이벤트 ${formatNumber(candidate.official_event_score, 0)}`}</span>
                     <span>{`분류 ${formatNumber(candidate.classification_quality_score, 0)} / 추세 ${formatNumber(candidate.trend_consistency_score, 0)}`}</span>
                   </td>
                   <td>
                     {formatPct(candidate.return_3m_pct)} / {formatPct(candidate.return_6m_pct)} / {formatPct(candidate.return_12m_pct)}
                     {candidate.horizon_availability?.["12m"] === false ? <span>12개월 이력 부족</span> : null}
-                    <span>{`낙폭 ${formatPct(candidate.max_drawdown_6m_pct)} / 변동성 ${formatPct(candidate.volatility_60d_pct)}`}</span>
                   </td>
                   <td>
+                    <strong>{`유동성·리스크 ${formatNumber(candidate.liquidity_risk_score, 0)}`}</strong>
+                    <ScoreBar value={candidate.liquidity_risk_score} tone={candidate.liquidity_risk_score >= 70 ? "good" : candidate.liquidity_risk_score <= 40 ? "risk" : "default"} />
+                    <span>{`낙폭 ${formatPct(candidate.max_drawdown_6m_pct)} / 변동성 ${formatPct(candidate.volatility_60d_pct)}`}</span>
                     <span title={riskTitle}>{riskSummary}</span>
                     <span title={blockerTitle}>{blockerSummary}</span>
                   </td>
@@ -446,7 +449,7 @@ export function CandidateTab({
             })}
             {!visibleCandidates.length ? (
               <tr>
-                <td colSpan={8}>현재 필터에 맞는 후보가 없습니다.</td>
+                <td colSpan={9}>현재 필터에 맞는 후보가 없습니다.</td>
               </tr>
             ) : null}
           </tbody>

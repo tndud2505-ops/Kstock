@@ -48,6 +48,38 @@ class LongTermOperatorLabelGuardTest(unittest.TestCase):
         ):
             self.assertNotIn(token, candidate)
 
+        for token in (
+            "<th>사용자 점수</th>",
+            "<th>종목 회복 / 산업 전환</th>",
+            "<th>3M / 6M / 12M</th>",
+            "<th>유동성·리스크</th>",
+            "흐름 구간",
+            "산업 전환",
+            "종목 회복",
+            "유동성·리스크",
+            "colSpan={9}",
+        ):
+            self.assertIn(token, candidate)
+
+        shared = (ROOT / "KIWOMWEB" / "src" / "pages" / "longterm" / "LongTermSharedUi.tsx").read_text(encoding="utf-8")
+        for token in (
+            "산업 전환",
+            "종목 회복",
+            "공식 이벤트",
+        ):
+            self.assertIn(token, shared)
+        for stale_token in (
+            "Industry ${",
+            "Stock ${",
+            "Event ${",
+            "<th>점수</th>",
+            "<th>최근 흐름</th>",
+            "<th>리스크</th>",
+            "사이클 ${",
+            "colSpan={8}",
+        ):
+            self.assertNotIn(stale_token, candidate + "\n" + shared)
+
 
 if __name__ == "__main__":
     unittest.main()
