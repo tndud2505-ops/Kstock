@@ -195,6 +195,9 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "stateDecision",
             "stateFocus",
             "stateAvoid",
+            "useState<IndustryTrendLabel | null>(null)",
+            "firstPopulatedTrendFilter",
+            "setTrendFilter(label)",
             "excessReturn3m",
             "excessReturn6m",
             "excessReturn12m",
@@ -241,6 +244,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "뒤로 보낼 종목",
             "선두 유지 확인",
             "초과수익, 최근 흐름, 상대순위 흐름",
+            'useState<IndustryTrendLabel>("상승 추세")',
         ):
             self.assertNotIn(removed_token, shared_industry_component)
 

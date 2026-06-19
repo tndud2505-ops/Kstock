@@ -343,7 +343,7 @@ export function LongTermIndustryExplorer({
   selectedIndustry?: string | null;
   onSelectIndustry?: (industry: string | null) => void;
 }) {
-  const [trendFilter, setTrendFilter] = useState<IndustryTrendLabel>("상승 추세");
+  const [trendFilter, setTrendFilter] = useState<IndustryTrendLabel | null>(null);
   const normalizedBoard = normalizePublicLongTermBoard(board);
   const normalizedTaxonomy = normalizePublicLongTermTaxonomy(taxonomy);
   const allRows = buildIndustryRows(normalizedBoard, normalizedTaxonomy);
@@ -353,11 +353,12 @@ export function LongTermIndustryExplorer({
     if (!availableTrendFilters.includes(row.trendLabel as IndustryTrendLabel)) return;
     trendCounts.set(row.trendLabel as IndustryTrendLabel, (trendCounts.get(row.trendLabel as IndustryTrendLabel) || 0) + 1);
   });
-  const requestedTrendFilter = availableTrendFilters.includes(trendFilter) ? trendFilter : "상승 추세";
+  const firstPopulatedTrendFilter = availableTrendFilters.find((label) => (trendCounts.get(label) || 0) > 0) || "상승 추세";
+  const requestedTrendFilter = trendFilter && availableTrendFilters.includes(trendFilter) ? trendFilter : firstPopulatedTrendFilter;
   const activeTrendFilter =
-    (trendCounts.get(requestedTrendFilter) || 0) > 0
+    trendFilter && availableTrendFilters.includes(trendFilter)
       ? requestedTrendFilter
-      : availableTrendFilters.find((label) => (trendCounts.get(label) || 0) > 0) || requestedTrendFilter;
+      : firstPopulatedTrendFilter;
   const rows = allRows.filter((row) => row.trendLabel === activeTrendFilter);
   const activeIndustry = selectedIndustry && rows.some((row) => row.industry === selectedIndustry) ? selectedIndustry : rows[0]?.industry || null;
   const selectedRow = rows.find((row) => row.industry === activeIndustry) || null;
