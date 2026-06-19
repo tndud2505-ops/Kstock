@@ -217,7 +217,9 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         shared_industry_component = (UI_SHARED / "components" / "LongTermIndustryExplorer.tsx").read_text(encoding="utf-8")
         for token in ("LongTermPublicOverview", "showIndustryExplorer", "fetchLongTermTaxonomy"):
             self.assertIn(token, longterm_page)
-        for token in ("산업군 추세", "선택 업종", "5D", "1M", "3M"):
+        for token in ("3M·6M·12M 흐름", "최근 지속성", "산업 전환", "선두 비율", "선두 종목 수"):
+            self.assertIn(token, longterm_page)
+        for token in ("산업군 추세", "선택 업종", "3M", "6M", "12M", "최근 지속성", "산업 전환", "선두 비율", "선두 종목"):
             self.assertIn(token, shared_industry_component)
         for token in ("산업군 분류", "근거 상태", "테마 흐름", "fetchLongTermThemeMap", "fetchLongTermEvidence"):
             self.assertNotIn(token, longterm_page)
@@ -237,6 +239,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             UI_SHARED / "types" / "publicLongterm.ts",
             UI_SHARED / "types" / "publicStocks.ts",
             UI_SHARED / "utils" / "formatters.ts",
+            UI_SHARED / "utils" / "longTermIndustryStates.ts",
         ]
 
         for path in expected_files:
