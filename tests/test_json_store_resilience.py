@@ -1,0 +1,65 @@
+from __future__ import annotations
+
+import math
+import tempfile
+import unittest
+from pathlib import Path
+
+from domains.execution.autotrade_state_store_infra import AutoTradeStateStore
+from domains.execution.order_store_infra import OrderStore
+from domains.position.position_store_infra import PositionStore
+
+
+class JsonStoreResilienceTests(unittest.TestCase):
+    def test_autotrade_state_store_recovers_from_backup_when_primary_is_corrupt(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "autotrade_state.json"
+            store = AutoTradeStateStore(path)
+            store.save({"engine_state": "RUNNING", "mode": "real"})
+
+            path.write_text("{bad json", encoding="utf-8")
+
+            payload = store.load()
+
+            self.assertEqual(payload["engine_state"], "RUNNING")
+            self.assertEqual(payload["mode"], "real")
+            self.assertTrue(list(path.parent.glob("autotrade_state.corrupt.*.json")))
+
+    def test_order_store_recovers_recent_orders_from_backup_when_primary_is_corrupt(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "orders.json"
+            store = OrderStore(path)
+            store.add({"code": "005930", "action": "BUY", "status": "FILLED"})
+
+            path.write_text("{bad json", encoding="utf-8")
+
+            orders = store.list_recent()
+
+            self.assertEqual(len(orders), 1)
+            self.assertEqual(orders[0]["code"], "005930")
+            self.assertTrue(list(path.parent.glob("orders.corrupt.*.json")))
+
+    def test_position_store_sanitizes_non_finite_numbers_before_save(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "positions.json"
+            store = PositionStore(path)
+
+            store.save(
+                {
+                    "positions": {
+                        "005930": {
+                            "code": "005930",
+                            "avg_price": math.nan,
+                        }
+                    }
+                }
+            )
+
+            payload = store.load()
+
+            self.assertIsNone(payload["positions"]["005930"]["avg_price"])
+            self.assertIn('"avg_price": null', path.read_text(encoding="utf-8"))
+
+
+if __name__ == "__main__":
+    unittest.main()

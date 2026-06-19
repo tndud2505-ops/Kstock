@@ -25,6 +25,82 @@ type LongTermMappedThemeLike = Partial<PublicLongTermMappedTheme> & Pick<PublicL
 type LongTermEvidenceGroupLike = Partial<PublicLongTermEvidenceGroup> & Pick<PublicLongTermEvidenceGroup, "key" | "label">;
 type StockDetailLike = Partial<PublicStockDetail> & Pick<PublicStockDetail, "code" | "name">;
 
+function numberValue(value: number | null | undefined) {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function clamp(value: number, min = 0, max = 100) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function average(values: Array<number | null | undefined>) {
+  const numbers = values.map(numberValue).filter((value): value is number => value !== null);
+  if (!numbers.length) return null;
+  return numbers.reduce((sum, value) => sum + value, 0) / numbers.length;
+}
+
+function roundScore(value: number | null | undefined) {
+  const numeric = numberValue(value);
+  if (numeric === null) return null;
+  return Number(clamp(numeric).toFixed(1));
+}
+
+function deriveIndustryTurnaroundScore(candidate: LongTermCandidateLike) {
+  const explicit = numberValue(candidate.industry_turnaround_score);
+  if (explicit !== null) return explicit;
+
+  const horizonScore = average([
+    numberValue(candidate.industry_excess_return_3m_pct) === null ? null : 50 + clamp(numberValue(candidate.industry_excess_return_3m_pct)!, -25, 25) * 1.1,
+    numberValue(candidate.industry_excess_return_6m_pct) === null ? null : 50 + clamp(numberValue(candidate.industry_excess_return_6m_pct)!, -35, 35) * 0.7,
+    numberValue(candidate.industry_excess_return_12m_pct) === null ? null : 50 + clamp(numberValue(candidate.industry_excess_return_12m_pct)!, -45, 45) * 0.45,
+  ]);
+  const persistence = numberValue(candidate.industry_persistence_3m_score);
+  if (horizonScore === null && persistence === null) return null;
+  const persistenceBoost = persistence === null ? 0 : persistence * 8 - 4;
+  return roundScore((horizonScore ?? 50) + persistenceBoost);
+}
+
+function deriveStockRecoveryScore(candidate: LongTermCandidateLike) {
+  const explicit = numberValue(candidate.stock_recovery_score);
+  if (explicit !== null) return explicit;
+
+  const returnScore = average([
+    numberValue(candidate.return_3m_pct) === null ? null : 50 + clamp(numberValue(candidate.return_3m_pct)!, -35, 35) * 1.0,
+    numberValue(candidate.return_6m_pct) === null ? null : 50 + clamp(numberValue(candidate.return_6m_pct)!, -45, 45) * 0.6,
+    numberValue(candidate.return_12m_pct) === null ? null : 50 + clamp(numberValue(candidate.return_12m_pct)!, -60, 60) * 0.35,
+  ]);
+  const percentile = numberValue(candidate.industry_relative_percentile);
+  if (returnScore === null && percentile === null && typeof candidate.above_ma120 !== "boolean") return null;
+
+  let score = returnScore ?? 50;
+  if (candidate.above_ma120 === true) score += 8;
+  if (candidate.above_ma120 === false) score -= 8;
+  if (percentile !== null) score += (50 - percentile) * 0.18;
+  return roundScore(score);
+}
+
+function deriveLiquidityRiskScore(candidate: LongTermCandidateLike) {
+  const explicit = numberValue(candidate.liquidity_risk_score);
+  if (explicit !== null) return explicit;
+
+  const riskFlags = new Set((candidate.risk_flags || []).map((flag) => String(flag || "").trim()).filter(Boolean));
+  const volatilityScore =
+    numberValue(candidate.volatility_60d_pct) === null ? null : 90 - clamp(numberValue(candidate.volatility_60d_pct)!, 0, 90) * 0.55;
+  const drawdownScore =
+    numberValue(candidate.max_drawdown_6m_pct) === null ? null : 88 - clamp(Math.abs(numberValue(candidate.max_drawdown_6m_pct)!), 0, 75) * 0.75;
+  if (volatilityScore === null && drawdownScore === null && !riskFlags.size) return null;
+
+  let score = average([volatilityScore, drawdownScore]) ?? 58;
+  if (riskFlags.has("high_volatility_60d")) score -= 18;
+  if (riskFlags.has("high_drawdown_6m")) score -= 18;
+  if (riskFlags.has("extended_momentum_chase_risk")) score -= 10;
+  if (riskFlags.has("overheated_3m")) score -= 8;
+  if (riskFlags.has("overheated_12m")) score -= 10;
+  if (riskFlags.has("trend_rollover_3m")) score -= 8;
+  if (riskFlags.has("weak_12m_trend")) score -= 8;
+  return roundScore(score);
+}
+
 export function normalizePublicSignalRows(rows: SignalRowLike[] | null | undefined): PublicSignalRow[] {
   return (rows || []).map((row) => ({
     code: row.code,
@@ -72,12 +148,22 @@ export function normalizePublicLongTermBoard(board: LongTermBoardLike | null | u
       industry: candidate.industry ?? null,
       sub_industry: candidate.sub_industry ?? null,
       linked_themes: candidate.linked_themes || [],
+      return_5d_pct: candidate.return_5d_pct ?? null,
+      return_1m_pct: candidate.return_1m_pct ?? null,
       return_3m_pct: candidate.return_3m_pct ?? null,
       return_6m_pct: candidate.return_6m_pct ?? null,
       return_12m_pct: candidate.return_12m_pct ?? null,
+      industry_turnaround_score: deriveIndustryTurnaroundScore(candidate),
+      stock_recovery_score: deriveStockRecoveryScore(candidate),
+      liquidity_risk_score: deriveLiquidityRiskScore(candidate),
+      above_ma120: candidate.above_ma120 ?? null,
+      volatility_60d_pct: candidate.volatility_60d_pct ?? null,
+      max_drawdown_6m_pct: candidate.max_drawdown_6m_pct ?? null,
       data_quality: candidate.data_quality ?? null,
       risk_flags: candidate.risk_flags || [],
       score_entry_blockers: candidate.score_entry_blockers || [],
+      industry_excess_return_5d_pct: candidate.industry_excess_return_5d_pct ?? null,
+      industry_excess_return_1m_pct: candidate.industry_excess_return_1m_pct ?? null,
       industry_excess_return_3m_pct: candidate.industry_excess_return_3m_pct ?? null,
       industry_excess_return_6m_pct: candidate.industry_excess_return_6m_pct ?? null,
       industry_excess_return_12m_pct: candidate.industry_excess_return_12m_pct ?? null,
@@ -112,6 +198,8 @@ export function normalizePublicLongTermTaxonomy(payload: (Partial<PublicLongTerm
       industry: industry.industry,
       candidate_count: Number(industry.candidate_count ?? 0),
       sub_industries: (industry.sub_industries || []).map((item) => String(item)),
+      excess_return_5d_pct: industry.excess_return_5d_pct ?? null,
+      excess_return_1m_pct: industry.excess_return_1m_pct ?? null,
       excess_return_3m_pct: industry.excess_return_3m_pct ?? null,
       excess_return_6m_pct: industry.excess_return_6m_pct ?? null,
       excess_return_12m_pct: industry.excess_return_12m_pct ?? null,

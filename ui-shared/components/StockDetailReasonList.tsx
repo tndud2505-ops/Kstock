@@ -17,6 +17,8 @@ export function StockDetailReasonList({
 
   return (
     <section
+      className="stock-detail-reason-list"
+      data-stock-detail-reason-list="true"
       style={{
         display: "grid",
         gap: "0.75rem",
@@ -37,6 +39,7 @@ export function StockDetailReasonList({
         <EmptyState title={emptyTitle} description={emptyDescription} />
       ) : (
         <div
+          className="stock-detail-reason-grid"
           style={{
             display: "grid",
             gap: "0.75rem",
@@ -45,6 +48,8 @@ export function StockDetailReasonList({
           {visibleReasons.map((reason) => (
             <div
               key={reason}
+              className="stock-detail-reason-row"
+              data-stock-detail-reason="true"
               style={{
                 display: "flex",
                 gap: "0.75rem",

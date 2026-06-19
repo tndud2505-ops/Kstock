@@ -1,6 +1,6 @@
 # KIWOM Project Map
 
-Last updated: 2026-06-16
+Last updated: 2026-06-19
 
 Use this map to avoid blind repository-wide exploration. Start with the task
 type, read the listed docs, then inspect only the relevant code paths.
@@ -9,6 +9,16 @@ type, read the listed docs, then inspect only the relevant code paths.
 
 - `AGENTS.md`: required AI operating rules.
 - `AI_CONTEXT.md`: compact current context and risk notes.
+- `00_Hubs/00_Internal_Vault_Home.md`: Internal Vault entry lane for Obsidian
+  and AI reading.
+- `00_Hubs/10_Request_Routing.md`: default request-to-doc routing rules.
+- `00_Hubs/20_Knowledge_Layers.md`: Internal Vault, physical wiki, harness,
+  Common Vault, and raw-data boundary.
+- `wiki/index.md`: map-only project-understanding wiki entry. Follow only the
+  1-2 leaf pages needed for the task.
+- `docs/process/task-validation-matrix.md`: scenario-to-verification matrix.
+- `.harness/content-map.md`: harness-only routing for validators, review
+  artifacts, result artifacts, site checks, candidates, and promotion counters.
 - `docs/process/OPERATING_SYSTEM.md`: review board, document cleanup, memory,
   critical thinking, and verification structure.
 - `docs/process/KIWOM_SESSION_GATEWAY_PLAN.md`: target architecture and
@@ -58,8 +68,9 @@ type, read the listed docs, then inspect only the relevant code paths.
 - `shared/models/`: dataclasses shared across domains and API layers.
 - `platform/api/`: FastAPI endpoints and web shell service.
 - `KIWOMWEB/`: local operator React web frontend. It owns local-only
-  autotrade under `/autotrade`, while scanner and long-term should reuse the
-  public-safe `ui-shared` experience.
+  autotrade under `/autotrade`, keeps public-safe read screens under
+  `src/pages/public-safe/`, operator-only screens under `src/pages/operator/`,
+  and reuses `ui-shared` for scanner/long-term/stock-detail reading surfaces.
 - `public-web/`: public read-only React web frontend for scanner, long-term,
   and stock-detail product surfaces. Default dev runtime is
   `127.0.0.1:5174`, and it should talk only to the public API runtime on
@@ -83,12 +94,28 @@ type, read the listed docs, then inspect only the relevant code paths.
 - `cache/`: generated runtime state and snapshots; not durable docs.
 - `output/`: generated run outputs; not a knowledge base.
 - `docs/`: durable documentation and process memory.
+- `wiki/`: physical project-understanding wiki. `wiki/index.md` is the map;
+  leaf pages under `modules/`, `flows/`, `concepts/`, and `maps/` explain only
+  the needed structure, flows, terms, and relationships.
+- `00_Hubs/`: Internal Vault navigation and compatibility routing notes layered
+  over the repo without moving existing durable docs.
+- `10_Project_Truth/` through `70_Communication/`: compatibility and vault-entry
+  lanes retained while stable understanding is promoted into `wiki/` over time.
+- `90_Templates/`: frontmatter and note templates for the Internal Vault.
 - `.harness/`: thin development support for validators, results, reviews, and
   unpromoted workflow or routing candidates; not durable project memory.
 - `.agents/skills/`: promoted project-local skills for repeated workflows after
   explicit approval.
 - `docs/daily_history/`: daily project feature/change history and reasons.
 - `docs/decision_history/`: durable rationale for project-level decisions.
+- External sibling knowledge vault:
+  `C:\DeVelop\Common_Knowledge_Vault`
+  for reusable stock-market and UI/UX knowledge that should not become
+  project truth by default.
+- External sibling raw data layer:
+  `C:\DeVelop\KIWOM_Data`
+  for trade logs, screenshots, CSV/JSON, and large review artifacts that
+  should be linked from notes rather than copied into durable docs.
 
 ## Task Routing
 
@@ -167,9 +194,11 @@ Read first:
 
 Likely code:
 
-- `KIWOMWEB/src/pages/` for local scanner, long-term, stock detail, and
-  autotrade screens
-- `public-web/src/pages/`
+- `KIWOMWEB/src/pages/public-safe/` for local scanner, long-term, and stock
+  detail screens
+- `KIWOMWEB/src/pages/operator/` for local-only autotrade
+- `KIWOMWEB/src/pages/longterm/` for long-term supporting tabs and helpers
+- `public-web/src/pages/public/`
 - `ui-shared/`
 - `KIWOMWEB/src/types/`
 - `platform/api/`
@@ -216,6 +245,9 @@ Current frontend boundary:
 - public routes: `/`, `/scanner`, `/longterm`, `/methodology`, `/news`,
   `/stocks/:code`
 - local routes: `/scanner`, `/longterm`, `/stocks/:code`, `/autotrade`
+- local page folders:
+  - `public-safe/*` = shared read-only surface inside the local app
+  - `operator/*` = operator-only execution surface
 - AI Lab / `/research-lab` is removed from active UI/API contracts; former
   mapping/audit entry points should live inside Long-Term diagnostics such as
   `/longterm?diag=1&diag_section=universe-audit`
@@ -248,16 +280,21 @@ For long-term industry turnaround UI/API work, inspect:
 - `scripts/audit_longterm_universe.py`
 - `scripts/export_longterm_daily_backfill_batch.py`
 - `platform/api/api_server.py` `/api/longterm/*`
-- `KIWOMWEB/src/pages/LongTermPage.tsx`
+- `KIWOMWEB/src/pages/public-safe/LongTermPage.tsx`
+- `KIWOMWEB/src/pages/longterm/*`
 - `KIWOMWEB/src/types/longterm.ts`
 
 ### Documentation / Memory / Cleanup
 
 Read first:
 
+- `00_Hubs/00_Internal_Vault_Home.md`
+- `00_Hubs/10_Request_Routing.md`
 - `docs/process/OPERATING_SYSTEM.md`
-- `docs/strategy_memory/STRATEGY_CATALOG.md`
-- `docs/strategy_memory/agent_state.json`
+- `docs/strategy_memory/STRATEGY_CATALOG.md` only when strategy-memory
+  documentation is involved
+- `docs/strategy_memory/agent_state.json` only when strategy-memory,
+  trading-review, or next-session state is involved
 
 Likely docs:
 
@@ -266,15 +303,39 @@ Likely docs:
 - `docs/daily_history/`
 - `docs/decision_history/`
 - `docs/process/`
-- `.harness/reviews/`
-- `.harness/results/`
-- `.harness/skill-candidates/`
+- `wiki/`
+- `00_Hubs/`
+- `10_Project_Truth/`
+- `20_Strategy_Current/`
+- `30_Project_UX/`
+- `40_Trading_Reviews/`
+- `50_Decisions_History/`
+- `60_Operations/`
+- `70_Communication/`
+- `.harness/content-map.md` only when the task is about validators, review
+  artifacts, result artifacts, site checks, candidates, or promotion counters
+- `docs/process/task-validation-matrix.md` when choosing minimum verification
+  for a docs, wiki, harness, or governance change
 
 Rules:
 
 - Before adding a new document, check whether the content belongs in the
   project map, operating system, strategy catalog, daily history, decision
   history, or strategy review evidence.
+- Treat the repo root as the Internal Vault. New routing or hub notes belong in
+  `00_Hubs/` or the relevant `10_*` through `70_*` lane before creating a new
+  durable docs subtree.
+- Treat `wiki/` as the physical project-understanding layer. Its index is a
+  map only; follow only the 1-2 leaf pages needed for the task.
+- Treat `00_Hubs/` and `10_Project_Truth/` through `70_Communication/` as
+  compatibility and vault-entry lanes, not the primary wiki.
+- Treat `.harness/` as validation, review, capture, and promotion support. It
+  is not durable project truth and should be read through `.harness/content-map.md`.
+- Use `C:\DeVelop\Common_Knowledge_Vault` for reusable cross-project stock or
+  UI knowledge. Do not treat it as active KIWOM truth until a project note,
+  review, or decision promotes the lesson internally.
+- Use `C:\DeVelop\KIWOM_Data` for raw evidence. Durable notes should link to
+  it instead of copying raw logs into repo-tracked memory.
 - Keep completed planning artifacts out of the main reading path. Preserve any
   durable lesson in core docs or daily history, then delete the standalone
   plan/spec artifact instead of keeping a second source of truth.

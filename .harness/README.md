@@ -3,6 +3,10 @@
 This folder supports development work without becoming a second project
 knowledge system.
 
+Start with [`content-map.md`](content-map.md) when a task explicitly needs
+harness support. It routes to the smallest validator, review, result, site
+harness, candidate, or promotion file for the current task.
+
 ## Core Rule
 
 - Source of truth remains code, tests, and the existing project docs.
@@ -10,6 +14,10 @@ knowledge system.
   workflow or routing candidates.
 - Do not duplicate durable memory, strategy rationale, or decision history
   here.
+- The wiki/project-understanding layer is `wiki/`; `00_Hubs/` and
+  `10_Project_Truth/` through `70_Communication/` remain compatibility and
+  vault-entry lanes. `.harness/` is only the validation, review, capture, and
+  candidate support layer.
 
 ## Primary Folders
 
@@ -20,7 +28,8 @@ knowledge system.
 - `routing/routing-candidates/`: repeated routing ideas that may become formal
   rules later
 - `sites/`: site-specific validators and review artifacts for public-facing
-  products such as `kiwom-public-web`
+  products such as `kiwom-public-web` and local web surfaces such as
+  `kiwom-local-web`
 
 ## Optional Folders
 
@@ -49,6 +58,12 @@ Do not auto-promote directly into any durable layer without explicit approval.
   `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\capture_post_review_artifacts.ps1 -Slug example-review -Title "Example review" -Date 2026-05-28 -ChangedFiles 4 -Validation "build passed||browser console clean" -ChangeSummary "operator copy clarified" -RemainingRisk "fresh-state visual pass still pending" -FollowUp "After the next fresh scan, confirm fresh candidate rows still render cleanly." -SaveReview -SaveResult -UpdateDailyHistory -Format json`
 - Validate the harness:
   `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\validate_thin_harness.ps1`
+- Validate the local/public web split:
+  `powershell -NoProfile -ExecutionPolicy Bypass -File .harness\validators\validate_web_surface_split.ps1`
+- Validate the local operator site only:
+  `powershell -NoProfile -ExecutionPolicy Bypass -File .harness\sites\kiwom-local-web\validators\validate_local_web_service.ps1`
+- Validate the public read-only site only:
+  `powershell -NoProfile -ExecutionPolicy Bypass -File .harness\sites\kiwom-public-web\validators\validate_public_web_service.ps1`
 - Create a result draft:
   `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\new_harness_artifact.ps1 -Kind result -Slug example-task`
 - Create a review draft:
@@ -72,6 +87,13 @@ intended workflow is:
 - high-value work creates its own draft
 - medium-value work asks the user briefly
 - low-value work leaves no thin-harness record
+
+For the web split, prefer this storage boundary:
+
+- `kiwom-local-web/`: local operator screen reviews and validator evidence
+- `kiwom-public-web/`: public read-only site reviews and validator evidence
+- root `.harness/validators/validate_web_surface_split.ps1`: cross-surface
+  boundary enforcement
 
 When a meaningful review is already complete, use
 `scripts\capture_post_review_artifacts.ps1` to store the review/result only

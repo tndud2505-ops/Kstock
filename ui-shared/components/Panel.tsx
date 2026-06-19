@@ -5,9 +5,11 @@ export function Panel({
   subtitle,
   children,
   actions,
-}: PropsWithChildren<{ title: string; subtitle?: string | null; actions?: ReactNode }>) {
+  className,
+}: PropsWithChildren<{ title: string; subtitle?: string | null; actions?: ReactNode; className?: string }>) {
   return (
     <section
+      className={className}
       style={{
         background: "#ffffff",
         border: "1px solid rgba(18,32,51,0.12)",

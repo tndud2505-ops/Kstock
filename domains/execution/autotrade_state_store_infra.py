@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-import json
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Any
+
+from common.json_store_utils import load_json_dict, save_json_dict
 
 _KST = timezone(timedelta(hours=9))
 
@@ -13,15 +14,13 @@ class AutoTradeStateStore:
         self._path = Path(path)
 
     def load(self) -> dict[str, Any]:
-        if not self._path.exists():
-            return {"engine_state": "STOPPED", "mode": "paper", "last_updated_at": None}
-        try:
-            return json.loads(self._path.read_text(encoding="utf-8"))
-        except Exception:
-            return {"engine_state": "STOPPED", "mode": "paper", "last_updated_at": None}
+        return load_json_dict(
+            self._path,
+            default={"engine_state": "STOPPED", "mode": "paper", "last_updated_at": None},
+            module_name="autotrade_state_store",
+        )
 
     def save(self, data: dict[str, Any]) -> None:
         payload = dict(data)
         payload["last_updated_at"] = datetime.now(_KST).isoformat(timespec="seconds")
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        save_json_dict(self._path, payload, module_name="autotrade_state_store")

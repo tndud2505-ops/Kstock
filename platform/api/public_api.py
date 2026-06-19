@@ -270,6 +270,8 @@ def _public_longterm_candidate(item: Any) -> dict[str, Any] | None:
     name = str(item.get("name") or "").strip()
     if not code or not name:
         return None
+    needs_short_horizon_backfill = item.get("return_5d_pct") is None or item.get("return_1m_pct") is None
+    daily_return_metrics = _public_daily_return_metrics(code) if needs_short_horizon_backfill else {}
     return {
         "code": code,
         "name": name,
@@ -283,9 +285,17 @@ def _public_longterm_candidate(item: Any) -> dict[str, Any] | None:
         "industry": item.get("industry"),
         "sub_industry": item.get("sub_industry"),
         "linked_themes": [str(theme).strip() for theme in (item.get("linked_themes") or []) if str(theme).strip()],
+        "return_5d_pct": item.get("return_5d_pct", daily_return_metrics.get("return_5d_pct")),
+        "return_1m_pct": item.get("return_1m_pct", daily_return_metrics.get("return_1m_pct")),
         "return_3m_pct": item.get("return_3m_pct"),
         "return_6m_pct": item.get("return_6m_pct"),
         "return_12m_pct": item.get("return_12m_pct"),
+        "industry_turnaround_score": item.get("industry_turnaround_score"),
+        "stock_recovery_score": item.get("stock_recovery_score"),
+        "liquidity_risk_score": item.get("liquidity_risk_score"),
+        "above_ma120": item.get("above_ma120"),
+        "volatility_60d_pct": item.get("volatility_60d_pct"),
+        "max_drawdown_6m_pct": item.get("max_drawdown_6m_pct"),
         "data_quality": item.get("data_quality"),
         "risk_flags": [str(flag).strip() for flag in (item.get("risk_flags") or []) if str(flag).strip()],
         "score_entry_blockers": [str(reason).strip() for reason in (item.get("score_entry_blockers") or []) if str(reason).strip()],
@@ -342,6 +352,63 @@ def _longterm_metric_round(value: float | None, digits: int = 2) -> float | None
     return round(value, digits)
 
 
+_PUBLIC_DAILY_RETURN_CACHE: dict[str, tuple[int, dict[str, float | None]]] = {}
+
+
+def _public_daily_return_metrics(code: str) -> dict[str, float | None]:
+    safe_code = str(code or "").strip()
+    if not safe_code:
+        return {}
+
+    try:
+        operator_api = _load_operator_api()
+    except Exception:
+        return {}
+    daily_cache_dir = getattr(operator_api, "_DAILY_CACHE_DIR", None)
+    if daily_cache_dir is None:
+        return {}
+
+    cache_path = Path(daily_cache_dir) / f"{safe_code}.pkl"
+    if not cache_path.is_file():
+        return {}
+
+    try:
+        mtime_ns = cache_path.stat().st_mtime_ns
+    except OSError:
+        return {}
+
+    cached = _PUBLIC_DAILY_RETURN_CACHE.get(safe_code)
+    if cached and cached[0] == mtime_ns:
+        return dict(cached[1])
+
+    df = operator_api._load_daily_cache_df(safe_code)
+    if len(df) == 0 or "close" not in df.columns:
+        _PUBLIC_DAILY_RETURN_CACHE[safe_code] = (mtime_ns, {})
+        return {}
+
+    closes = [value for value in (_longterm_metric_float(item) for item in df["close"].tolist()) if value is not None]
+    if not closes:
+        _PUBLIC_DAILY_RETURN_CACHE[safe_code] = (mtime_ns, {})
+        return {}
+
+    current = closes[-1]
+
+    def pct_change(window: int) -> float | None:
+        if len(closes) <= window:
+            return None
+        base = closes[-window - 1]
+        if base == 0:
+            return None
+        return (current / base - 1.0) * 100.0
+
+    metrics = {
+        "return_5d_pct": _longterm_metric_round(pct_change(5)),
+        "return_1m_pct": _longterm_metric_round(pct_change(21)),
+    }
+    _PUBLIC_DAILY_RETURN_CACHE[safe_code] = (mtime_ns, metrics)
+    return dict(metrics)
+
+
 def _longterm_persistence_profile(return_3m: Any, return_6m: Any, return_12m: Any) -> tuple[int | None, str]:
     r3 = _longterm_metric_float(return_3m)
     r6 = _longterm_metric_float(return_6m)
@@ -368,6 +435,8 @@ def _build_public_longterm_projection(board: dict[str, Any] | None) -> dict[str,
     candidates = _public_longterm_candidates(board)
     grouped: dict[str, dict[str, Any]] = {}
 
+    universe_avg_5d = _longterm_metric_average([candidate.get("return_5d_pct") for candidate in candidates])
+    universe_avg_1m = _longterm_metric_average([candidate.get("return_1m_pct") for candidate in candidates])
     universe_avg_3m = _longterm_metric_average([candidate.get("return_3m_pct") for candidate in candidates])
     universe_avg_6m = _longterm_metric_average([candidate.get("return_6m_pct") for candidate in candidates])
     universe_avg_12m = _longterm_metric_average([candidate.get("return_12m_pct") for candidate in candidates])
@@ -392,6 +461,8 @@ def _build_public_longterm_projection(board: dict[str, Any] | None) -> dict[str,
 
     for industry, entry in grouped.items():
         industry_candidates = list(entry["candidates"])
+        avg_return_5d = _longterm_metric_average([candidate.get("return_5d_pct") for candidate in industry_candidates])
+        avg_return_1m = _longterm_metric_average([candidate.get("return_1m_pct") for candidate in industry_candidates])
         avg_return_3m = _longterm_metric_average([candidate.get("return_3m_pct") for candidate in industry_candidates])
         avg_return_6m = _longterm_metric_average([candidate.get("return_6m_pct") for candidate in industry_candidates])
         avg_return_12m = _longterm_metric_average([candidate.get("return_12m_pct") for candidate in industry_candidates])
@@ -410,6 +481,8 @@ def _build_public_longterm_projection(board: dict[str, Any] | None) -> dict[str,
         total_count = len(ordered_candidates)
 
         for index, candidate in enumerate(ordered_candidates, start=1):
+            candidate_return_5d = _longterm_metric_float(candidate.get("return_5d_pct"))
+            candidate_return_1m = _longterm_metric_float(candidate.get("return_1m_pct"))
             candidate_return_3m = _longterm_metric_float(candidate.get("return_3m_pct"))
             candidate_return_6m = _longterm_metric_float(candidate.get("return_6m_pct"))
             candidate_return_12m = _longterm_metric_float(candidate.get("return_12m_pct"))
@@ -418,6 +491,8 @@ def _build_public_longterm_projection(board: dict[str, Any] | None) -> dict[str,
                 candidate_return_6m,
                 candidate_return_12m,
             )
+            excess_return_5d = None if candidate_return_5d is None or avg_return_5d is None else candidate_return_5d - avg_return_5d
+            excess_return_1m = None if candidate_return_1m is None or avg_return_1m is None else candidate_return_1m - avg_return_1m
             excess_return_3m = None if candidate_return_3m is None or avg_return_3m is None else candidate_return_3m - avg_return_3m
             excess_return_6m = None if candidate_return_6m is None or avg_return_6m is None else candidate_return_6m - avg_return_6m
             excess_return_12m = None if candidate_return_12m is None or avg_return_12m is None else candidate_return_12m - avg_return_12m
@@ -431,6 +506,8 @@ def _build_public_longterm_projection(board: dict[str, Any] | None) -> dict[str,
             annotated_candidates.append(
                 {
                     **candidate,
+                    "industry_excess_return_5d_pct": _longterm_metric_round(excess_return_5d),
+                    "industry_excess_return_1m_pct": _longterm_metric_round(excess_return_1m),
                     "industry_excess_return_3m_pct": _longterm_metric_round(excess_return_3m),
                     "industry_excess_return_6m_pct": _longterm_metric_round(excess_return_6m),
                     "industry_excess_return_12m_pct": _longterm_metric_round(excess_return_12m),
@@ -446,6 +523,8 @@ def _build_public_longterm_projection(board: dict[str, Any] | None) -> dict[str,
                 "industry": industry,
                 "candidate_count": total_count,
                 "sub_industries": sorted(entry["sub_industries"]),
+                "excess_return_5d_pct": _longterm_metric_round(None if avg_return_5d is None or universe_avg_5d is None else avg_return_5d - universe_avg_5d),
+                "excess_return_1m_pct": _longterm_metric_round(None if avg_return_1m is None or universe_avg_1m is None else avg_return_1m - universe_avg_1m),
                 "excess_return_3m_pct": _longterm_metric_round(None if avg_return_3m is None or universe_avg_3m is None else avg_return_3m - universe_avg_3m),
                 "excess_return_6m_pct": _longterm_metric_round(None if avg_return_6m is None or universe_avg_6m is None else avg_return_6m - universe_avg_6m),
                 "excess_return_12m_pct": _longterm_metric_round(None if avg_return_12m is None or universe_avg_12m is None else avg_return_12m - universe_avg_12m),

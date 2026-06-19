@@ -26,6 +26,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             PUBLIC_WEB / ".env.example",
             PUBLIC_WEB / "public" / "_redirects",
             PUBLIC_WEB / "public" / "_headers",
+            PUBLIC_WEB / "public" / "sitemap.xml",
             PUBLIC_WEB / "src" / "main.tsx",
             PUBLIC_WEB / "src" / "app" / "App.tsx",
             PUBLIC_WEB / "src" / "app" / "AppLayout.tsx",
@@ -35,10 +36,11 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             PUBLIC_WEB / "src" / "api" / "longtermApi.ts",
             PUBLIC_WEB / "src" / "api" / "stocksApi.ts",
             PUBLIC_WEB / "src" / "pages" / "HomePage.tsx",
-            PUBLIC_WEB / "src" / "pages" / "NewsPage.tsx",
-            PUBLIC_WEB / "src" / "pages" / "ScannerPage.tsx",
-            PUBLIC_WEB / "src" / "pages" / "LongTermPage.tsx",
-            PUBLIC_WEB / "src" / "pages" / "StockDetailPage.tsx",
+            PUBLIC_WEB / "src" / "pages" / "public" / "NewsPage.tsx",
+            PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx",
+            PUBLIC_WEB / "src" / "pages" / "public" / "LongTermPage.tsx",
+            PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx",
+            PUBLIC_WEB / "src" / "pages" / "public" / "DisclaimerPage.tsx",
             PUBLIC_WEB / "public" / "data" / "scan-snapshot.json",
             PUBLIC_WEB / "public" / "data" / "longterm-summary.json",
             PUBLIC_WEB / "public" / "data" / "longterm-taxonomy.json",
@@ -53,7 +55,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         app_content = (PUBLIC_WEB / "src" / "app" / "App.tsx").read_text(encoding="utf-8")
         self.assertNotIn("HomePage", app_content)
         self.assertIn("<Route index element={<ScannerPage />} />", app_content)
-        for route in ('"/news"', '"/scanner"', '"/longterm"', '"/stocks/:code"'):
+        for route in ('"/news"', '"/scanner"', '"/longterm"', '"/stocks/:code"', '"/disclaimer"'):
             self.assertIn(route, app_content)
         for forbidden_route in ('"/autotrade"', '"/research-lab"'):
             self.assertNotIn(forbidden_route, app_content)
@@ -68,11 +70,24 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertLess(layout_content.index('short: "S"'), layout_content.index('short: "I"'))
         self.assertLess(layout_content.index('short: "I"'), layout_content.index('short: "N"'))
 
-        news_page = (PUBLIC_WEB / "src" / "pages" / "NewsPage.tsx").read_text(encoding="utf-8")
-        self.assertIn("시장 뉴스 화면은 준비 중입니다", news_page)
-        self.assertIn('to="/"', news_page)
-        self.assertIn('to="/longterm"', news_page)
+        news_page = (PUBLIC_WEB / "src" / "pages" / "public" / "NewsPage.tsx").read_text(encoding="utf-8")
+        self.assertIn("시장 메모", news_page)
+        self.assertIn("뉴스성 움직임은 가격 위치, 거래량, 변동성", news_page)
+        self.assertNotIn("준비 중", news_page)
+        self.assertNotIn("EmptyState", news_page)
+        self.assertNotIn('to="/"', news_page)
+        self.assertNotIn('to="/longterm"', news_page)
+        self.assertNotIn("지금 볼 수 있는 자료", news_page)
         self.assertNotIn("newsTopics", news_page)
+
+        disclaimer_page = (PUBLIC_WEB / "src" / "pages" / "public" / "DisclaimerPage.tsx").read_text(encoding="utf-8")
+        for token in ("투자 권유가 아닙니다", "매수·매도·수익을 보장하지 않습니다", "주문 기능을 제공하지 않습니다"):
+            self.assertIn(token, disclaimer_page)
+
+        not_found_page = (PUBLIC_WEB / "src" / "pages" / "public" / "NotFoundPage.tsx").read_text(encoding="utf-8")
+        for token in ("PageMeta", 'className="document-page"', "페이지를 찾을 수 없습니다 | K Stock"):
+            self.assertIn(token, not_found_page)
+        self.assertNotIn("EmptyState", not_found_page)
 
         redirects = (PUBLIC_WEB / "public" / "_redirects").read_text(encoding="utf-8")
         self.assertIn("/* /index.html 200", redirects)
@@ -80,6 +95,10 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         headers = (PUBLIC_WEB / "public" / "_headers").read_text(encoding="utf-8")
         self.assertIn("/assets/*", headers)
         self.assertIn("Cache-Control:", headers)
+
+        sitemap = (PUBLIC_WEB / "public" / "sitemap.xml").read_text(encoding="utf-8")
+        for route in ("/scanner", "/longterm", "/methodology", "/news", "/about", "/contact", "/privacy", "/terms", "/disclaimer"):
+            self.assertIn(f"https://kiwom-public-web-17i.pages.dev{route}", sitemap)
 
         env_example = (PUBLIC_WEB / ".env.example").read_text(encoding="utf-8")
         self.assertIn("VITE_API_BASE=", env_example)
@@ -177,7 +196,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         for token in ("fetchLongTermBoard", "fetchLongTermTaxonomy"):
             self.assertIn(token, longterm_api)
 
-        scanner_page = (PUBLIC_WEB / "src" / "pages" / "ScannerPage.tsx").read_text(encoding="utf-8")
+        scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
         self.assertIn("fetchScannerSnapshot", scanner_page)
         self.assertNotIn("searchSignals(", scanner_page)
         for token in (
@@ -194,11 +213,11 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         ):
             self.assertIn(token, scanner_page)
 
-        longterm_page = (PUBLIC_WEB / "src" / "pages" / "LongTermPage.tsx").read_text(encoding="utf-8")
+        longterm_page = (PUBLIC_WEB / "src" / "pages" / "public" / "LongTermPage.tsx").read_text(encoding="utf-8")
         shared_industry_component = (UI_SHARED / "components" / "LongTermIndustryExplorer.tsx").read_text(encoding="utf-8")
         for token in ("LongTermPublicOverview", "showIndustryExplorer", "fetchLongTermTaxonomy"):
             self.assertIn(token, longterm_page)
-        for token in ("산업군 추세", "선택 업종", "상대강도 종목"):
+        for token in ("산업군 추세", "선택 업종", "5D", "1M", "3M"):
             self.assertIn(token, shared_industry_component)
         for token in ("산업군 분류", "근거 상태", "테마 흐름", "fetchLongTermThemeMap", "fetchLongTermEvidence"):
             self.assertNotIn(token, longterm_page)

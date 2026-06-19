@@ -28,6 +28,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             UI_SHARED / "components" / "LongTermCandidatePreviewList.tsx",
             UI_SHARED / "components" / "LongTermThemeSummaryList.tsx",
             UI_SHARED / "components" / "LongTermIndustryExplorer.tsx",
+            UI_SHARED / "components" / "LongTermStockWorkspace.tsx",
             UI_SHARED / "components" / "LongTermPublicOverview.tsx",
             UI_SHARED / "components" / "StockPriceChart.tsx",
             UI_SHARED / "components" / "StockDetailMetricsGrid.tsx",
@@ -47,79 +48,118 @@ class SharedPublicUiContractTest(unittest.TestCase):
             self.assertIn(token, content, f"{path} must consume shared public api factory {token}")
 
         shared_page_imports = {
-            PUBLIC_WEB / "src" / "pages" / "ScannerPage.tsx": "@shared/components/ScannerPublicOverview",
-            PUBLIC_WEB / "src" / "pages" / "LongTermPage.tsx": "@shared/components/LongTermPublicOverview",
-            PUBLIC_WEB / "src" / "pages" / "StockDetailPage.tsx": "@shared/components/StockDetailMetricsGrid",
+            PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx": "@shared/components/ScannerPublicOverview",
+            PUBLIC_WEB / "src" / "pages" / "public" / "LongTermPage.tsx": "@shared/components/LongTermPublicOverview",
+            PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx": "@shared/components/StockDetailMetricsGrid",
         }
         for path, token in shared_page_imports.items():
             content = path.read_text(encoding="utf-8")
             self.assertIn(token, content, f"{path} must render shared summary component {token}")
 
-        public_longterm_page = (PUBLIC_WEB / "src" / "pages" / "LongTermPage.tsx").read_text(encoding="utf-8")
+        public_longterm_page = (PUBLIC_WEB / "src" / "pages" / "public" / "LongTermPage.tsx").read_text(encoding="utf-8")
         self.assertIn("@shared/adapters/publicReadModels", public_longterm_page)
         self.assertIn("showIndustryExplorer", public_longterm_page)
 
-        public_stock_page = (PUBLIC_WEB / "src" / "pages" / "StockDetailPage.tsx").read_text(encoding="utf-8")
+        public_stock_page = (PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx").read_text(encoding="utf-8")
         self.assertIn("@shared/components/StockDetailReasonList", public_stock_page)
         self.assertIn("@shared/adapters/publicReadModels", public_stock_page)
 
     def test_public_longterm_industry_flow_keeps_summary_and_detail_separate(self) -> None:
-        public_longterm_page = (PUBLIC_WEB / "src" / "pages" / "LongTermPage.tsx").read_text(encoding="utf-8")
+        public_longterm_page = (PUBLIC_WEB / "src" / "pages" / "public" / "LongTermPage.tsx").read_text(encoding="utf-8")
         shared_industry_component = (UI_SHARED / "components" / "LongTermIndustryExplorer.tsx").read_text(encoding="utf-8")
+        shared_workspace_component = (UI_SHARED / "components" / "LongTermStockWorkspace.tsx").read_text(encoding="utf-8")
         for token in (
-            "industry-chart-scroll",
+            "industry-helper-grid",
             "selectedIndustry",
-            "selectedRow.samples",
-            "industry-stock-list",
-            "industry-detail-list",
-            "formatSignedPercent(selectedRow.excess_return_3m_pct)",
-            "formatSignedPercent(selectedRow.excess_return_6m_pct)",
-            "formatSignedPercent(selectedRow.excess_return_12m_pct)",
-        ):
-            self.assertIn(token, shared_industry_component)
-
-        self.assertIn("LongTermPublicOverview", public_longterm_page)
-        self.assertIn("showIndustryExplorer", public_longterm_page)
-
-        for removed_token in (
-            "industry-flow-table",
-            "industry-expanded-row",
-            "is-selected-row",
-            'key={`${row.industry}-expanded`}',
-        ):
-            self.assertNotIn(removed_token, public_longterm_page)
-
-        for forbidden in ("fetchLongTermEvidence", "fetchLongTermThemeMap", "average score"):
-            self.assertNotIn(forbidden, public_longterm_page)
-
-    def test_public_longterm_page_emphasizes_multi_horizon_trend_and_focus_guidance(self) -> None:
-        shared_industry_component = (UI_SHARED / "components" / "LongTermIndustryExplorer.tsx").read_text(encoding="utf-8")
-        global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
-
-        for token in (
-            "industry-search-inline",
-            "industry-flow-grid",
-            "industry-resize-handle",
-            "industry-detail-panel",
+            "industry-helper-row",
+            "industry-turnaround-summary",
+            "industry-mini-horizons",
+            "최근 지속성",
+            "선두 비율",
             "3M",
             "6M",
             "12M",
         ):
             self.assertIn(token, shared_industry_component)
+        for token in (
+            "longterm-stock-workspace",
+            "longterm-main-ranking",
+            "종목 shortlist",
+            "stock_recovery_score",
+            "industry_turnaround_score",
+            "liquidity_risk_score",
+            "SHORTLIST_LIMIT = 6",
+            "분류가 불확실한 후보",
+        ):
+            self.assertIn(token, shared_workspace_component)
+        for removed_token in (
+            "검토 필요",
+            "산업군 찾기",
+        ):
+            self.assertNotIn(removed_token, shared_workspace_component)
+
+        self.assertIn("LongTermPublicOverview", public_longterm_page)
+        self.assertIn("showIndustryExplorer", public_longterm_page)
+
+        for removed_token in (
+            "average score",
+        ):
+            self.assertNotIn(removed_token, public_longterm_page)
+
+        for forbidden in ("fetchLongTermEvidence", "fetchLongTermThemeMap"):
+            self.assertNotIn(forbidden, public_longterm_page)
+
+    def test_public_longterm_page_emphasizes_multi_horizon_trend_and_focus_guidance(self) -> None:
+        shared_industry_component = (UI_SHARED / "components" / "LongTermIndustryExplorer.tsx").read_text(encoding="utf-8")
+        shared_workspace_component = (UI_SHARED / "components" / "LongTermStockWorkspace.tsx").read_text(encoding="utf-8")
+        global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
         for token in (
-            ".industry-search-inline",
-            ".industry-flow-grid",
-            ".industry-resize-handle",
-            ".industry-detail-panel",
-            ".industry-detail-title-copy",
+            "industry-helper-grid",
+            "industry-helper-row",
+            "industry-horizon-strip",
+            "최근 지속성",
+            "선두 비율",
+            "3M",
+            "6M",
+            "12M",
+        ):
+            self.assertIn(token, shared_industry_component)
+        for token in (
+            "longterm-weight-toggle",
+            "longterm-weight-inline",
+            "longterm-main-ranking",
+            "longterm-axis-cell",
+            "longterm-ranking-shell",
+            "longterm-mobile-candidate-list",
+            "longterm-mobile-candidate-row",
+            "longterm-mobile-candidate-action",
+        ):
+            self.assertIn(token, shared_workspace_component)
+        self.assertNotIn("longterm-weight-panel", shared_workspace_component)
+
+        for token in (
+            ".longterm-stock-workspace",
+            ".longterm-ranking-table",
+            ".longterm-ranking-shell",
+            ".longterm-mobile-candidate-list",
+            ".longterm-mobile-candidate-row",
+            ".longterm-mobile-candidate-action",
+            ".longterm-weight-toggle",
+            ".longterm-weight-inline",
+            ".longterm-primary-grid",
+            ".industry-helper-grid",
+            ".industry-helper-row",
+            ".industry-horizon-strip",
         ):
             self.assertIn(token, global_css)
+        self.assertNotIn(".longterm-weight-panel", global_css)
 
     def test_public_longterm_page_prioritizes_145_dashboard_signals(self) -> None:
-        public_longterm_page = (PUBLIC_WEB / "src" / "pages" / "LongTermPage.tsx").read_text(encoding="utf-8")
+        public_longterm_page = (PUBLIC_WEB / "src" / "pages" / "public" / "LongTermPage.tsx").read_text(encoding="utf-8")
         shared_industry_component = (UI_SHARED / "components" / "LongTermIndustryExplorer.tsx").read_text(encoding="utf-8")
-        methodology_page = (PUBLIC_WEB / "src" / "pages" / "MethodologyPage.tsx").read_text(encoding="utf-8")
+        shared_workspace_component = (UI_SHARED / "components" / "LongTermStockWorkspace.tsx").read_text(encoding="utf-8")
+        methodology_page = (PUBLIC_WEB / "src" / "pages" / "public" / "MethodologyPage.tsx").read_text(encoding="utf-8")
 
         for token in (
             "showCandidatePreview={false}",
@@ -128,25 +168,79 @@ class SharedPublicUiContractTest(unittest.TestCase):
             self.assertIn(token, public_longterm_page)
 
         for token in (
-            "industry_excess_return_3m_pct",
-            "industry_persistence_3m_score",
-            "industry_relative_rank",
-            "업종 대비",
-            "최근",
-            "현재 순위",
+            "longterm-mode-rail",
+            "selectedWorkspaceMode",
+            'label: "산업군"',
+            'label: "개별종목"',
+            "industry_turnaround_score",
+            "stock_recovery_score",
+            "liquidity_risk_score",
+            "SHORTLIST_LIMIT = 6",
+            "STOCK_AXIS_GUIDE",
+            "longterm-stock-linkage-guide",
+            'label: "사용자 점수"',
+            'label: "종목 회복"',
+            'label: "산업 전환"',
+            'label: "유동성·리스크"',
+        ):
+            self.assertIn(token, shared_workspace_component)
+        self.assertNotIn("longterm-stock-axis-tabs", shared_workspace_component)
+        for token in (
+            "industry-trend-tabs",
+            "industry-state-visual",
+            "industryStateProfiles",
+            "stateDecision",
+            "stateFocus",
+            "stateAvoid",
+            "excessReturn3m",
+            "excessReturn6m",
+            "excessReturn12m",
+            "is-uptrend",
+            "is-turnaround",
+            "is-recovery",
+            "is-mixed",
+            "is-cooling",
+            "is-weak",
+            "최근 지속성",
+            "선두 비율",
+            "이 산업 보기",
+            "상승 추세",
+            "전환 초입",
+            "회복 진행",
+            "혼조 구간",
+            "과열 후 둔화",
+            "약세 지속",
+            "초과수익, 최근 흐름, 상대순위 흐름",
         ):
             self.assertIn(token, shared_industry_component)
+        for removed_token in (
+            "5D ${formatPercent(row.excessReturn5d)}",
+            "1M ${formatPercent(row.excessReturn1m)}",
+        ):
+            self.assertNotIn(removed_token, shared_industry_component)
+        for removed_token in (
+            "buildStockReviewStrategy",
+            "종목 보는 법",
+            "먼저 볼 종목",
+            "뒤로 보낼 종목",
+            "선두 유지 확인",
+        ):
+            self.assertNotIn(removed_token, shared_industry_component)
 
         for token in (
             "초과수익",
             "최근 흐름",
             "상대순위",
+            "산업 흐름 구간",
+            "과열 후 둔화",
+            "단기 급등 뒤 낙폭·변동성 확대 제외",
         ):
             self.assertIn(token, methodology_page)
+        self.assertNotIn("산업군 찾기", methodology_page)
 
     def test_public_industry_labels_match_longterm_top_industries(self) -> None:
         labels = (UI_SHARED / "utils" / "publicLabels.ts").read_text(encoding="utf-8")
-        scanner_page = (PUBLIC_WEB / "src" / "pages" / "ScannerPage.tsx").read_text(encoding="utf-8")
+        scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
 
         self.assertIn("formatPublicTopIndustryLabel", labels)
         self.assertIn('semiconductor: "technology_hardware"', labels)
@@ -160,8 +254,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
 
     def test_public_methodology_supports_filter_deep_links_and_industry_guide(self) -> None:
         app = (PUBLIC_WEB / "src" / "app" / "App.tsx").read_text(encoding="utf-8")
-        scanner_page = (PUBLIC_WEB / "src" / "pages" / "ScannerPage.tsx").read_text(encoding="utf-8")
-        methodology_page = (PUBLIC_WEB / "src" / "pages" / "MethodologyPage.tsx").read_text(encoding="utf-8")
+        scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
+        methodology_page = (PUBLIC_WEB / "src" / "pages" / "public" / "MethodologyPage.tsx").read_text(encoding="utf-8")
         global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
         shared_help = (UI_SHARED / "utils" / "scannerFilterHelp.ts").read_text(encoding="utf-8")
 
@@ -183,25 +277,84 @@ class SharedPublicUiContractTest(unittest.TestCase):
         for token in (
             "MethodologyTabs",
             "IndustryMethodologyGuide",
-            "IndustryGuideVisual",
-            "2. 산업군 안내",
-            "산업군 탭 구조",
-            "3M·6M·12M 초과수익 비교",
-            "산업군 탭은 초과수익, 최근 흐름, 상대순위만 봅니다.",
-            "업종 대비 초과수익과 현재 순위로 더 볼 종목을 좁힙니다.",
-            "선택 산업군",
-            "뉴스/공시/테마 근거판이 아닙니다.",
+            "industryManualModes",
+            "selectedIndustryManualMode",
+            "industryManualStockTabs",
+            "industryDecisionFlowSteps",
+            "IndustryDecisionFlowVisual",
+            "IndustryStockLinkedManualVisual",
+            "industry-state-visual",
+            "industry-stock-linked-panel",
+            "industry-stock-link-note",
+            "methodology-industry-mode-rail",
+            "산업군 흐름",
+            "개별종목",
+            "3M",
+            "6M",
+            "12M",
+            "상승 추세",
+            "전환 초입",
+            "회복 진행",
+            "혼조 구간",
+            "과열 후 둔화",
+            "약세 지속",
+            "기준",
+            "확인",
+            "제외",
+            "industryTrendStateRows",
+            "사용자 점수",
+            "종목 회복",
+            "산업 전환",
+            "유동성·리스크",
+            "산업군과 연결해서 보기",
+            "선택한 산업군 안에서 네 축을 같이 비교합니다",
+            "종목 회복 80+",
+            "산업 전환 단독 강세 제외",
+            "낙폭·변동성 확대 제외",
         ):
             self.assertIn(token, methodology_page)
+        for removed_token in (
+            "selectedStockManualId",
+            "setSelectedStockManualId",
+        ):
+            self.assertNotIn(removed_token, methodology_page)
+        for removed_token in (
+            "산업군 탭 구조",
+            "산업군 탭은 초과수익, 최근 흐름, 상대순위만 봅니다.",
+            "업종 대비 초과수익과 현재 순위로 더 볼 종목을 좁힙니다.",
+            "IndustryUxReadingGuide",
+            "industryTrendReadingRows",
+            "stockScoreReadingRows",
+            "산업군 판단 흐름",
+            "산업군 판단",
+            "산업군을 먼저 보는 이유",
+            "업종 흐름을 먼저",
+            "1. 산업군에서 먼저 보기",
+            "2. 개별 종목에서 다시 보기",
+            "돈이 들어오는 업종인가",
+            "이제 막 돌아서는 업종인가",
+            "하루 반짝인지 이어지는 흐름인지",
+            "한 종목만 튄 건지 업종 전체가 움직이는지",
+            "이 업종 안에서 어떤 종목을 볼지",
+            "산업군 탭 1/6",
+            "산업군 탭 2/6",
+            "산업군 탭 3/6",
+            "산업군 탭 4/6",
+            "산업군 탭 5/6",
+            "산업군 탭 6/6",
+            "빠른 필터",
+        ):
+            self.assertNotIn(removed_token, methodology_page)
 
         for token in (
             ".methodology-page-tabs",
-            ".industry-guide-visual",
             ".industry-guide-browser",
-            ".industry-guide-bar-row",
-            ".industry-guide-grid",
-            ".industry-guide-steps",
-            ".industry-guide-rules",
+            ".industry-flow-steps",
+            ".industry-flow-step",
+            ".industry-flow-visual",
+            ".industry-flow-usage-grid",
+            ".industry-ux-reading-guide",
+            ".industry-ux-flow-row",
         ):
             self.assertIn(token, global_css)
 
@@ -246,15 +399,15 @@ class SharedPublicUiContractTest(unittest.TestCase):
             OPERATOR_WEB / "src" / "api" / "longtermApi.ts": "@shared/api/publicLongtermApi",
             OPERATOR_WEB / "src" / "api" / "stockApi.ts": "@shared/api/publicStocksApi",
             OPERATOR_WEB / "src" / "api" / "client.ts": "@shared/types/apiEnvelope",
-            OPERATOR_WEB / "src" / "pages" / "ScanPage.tsx": "@shared/components/ScannerPublicOverview",
-            OPERATOR_WEB / "src" / "pages" / "LongTermPage.tsx": "@shared/components/LongTermPublicOverview",
-            OPERATOR_WEB / "src" / "pages" / "StockDetailPage.tsx": "@shared/components/StockDetailMetricsGrid",
+            OPERATOR_WEB / "src" / "pages" / "public-safe" / "ScanPage.tsx": "@shared/components/ScannerPublicOverview",
+            OPERATOR_WEB / "src" / "pages" / "public-safe" / "LongTermPage.tsx": "@shared/components/LongTermPublicOverview",
+            OPERATOR_WEB / "src" / "pages" / "public-safe" / "StockDetailPage.tsx": "@shared/components/StockDetailMetricsGrid",
         }
         for path, token in expected_imports.items():
             content = path.read_text(encoding="utf-8")
             self.assertIn(token, content, f"{path} must reuse shared public-safe contract token {token}")
 
-        operator_stock_page = (OPERATOR_WEB / "src" / "pages" / "StockDetailPage.tsx").read_text(encoding="utf-8")
+        operator_stock_page = (OPERATOR_WEB / "src" / "pages" / "public-safe" / "StockDetailPage.tsx").read_text(encoding="utf-8")
         self.assertIn("@shared/components/StockDetailReasonList", operator_stock_page)
         self.assertIn("@shared/adapters/publicReadModels", operator_stock_page)
 
@@ -263,10 +416,16 @@ class SharedPublicUiContractTest(unittest.TestCase):
             self.assertIn(token, scanner_overview_component, f"ScannerPublicOverview must compose shared token {token}")
 
         overview_component = (UI_SHARED / "components" / "LongTermPublicOverview.tsx").read_text(encoding="utf-8")
-        for token in ("./LongTermSnapshotStrip", "./LongTermCandidatePreviewList", "./LongTermThemeSummaryList", "./LongTermIndustryExplorer"):
+        for token in (
+            "./LongTermSnapshotStrip",
+            "./LongTermCandidatePreviewList",
+            "./LongTermThemeSummaryList",
+            "./LongTermIndustryExplorer",
+            "./LongTermStockWorkspace",
+        ):
             self.assertIn(token, overview_component, f"LongTermPublicOverview must compose shared token {token}")
 
-        operator_longterm_page = (OPERATOR_WEB / "src" / "pages" / "LongTermPage.tsx").read_text(encoding="utf-8")
+        operator_longterm_page = (OPERATOR_WEB / "src" / "pages" / "public-safe" / "LongTermPage.tsx").read_text(encoding="utf-8")
         self.assertIn("showIndustryExplorer", operator_longterm_page)
 
         side_nav = (OPERATOR_LAYOUT / "SideNav.tsx").read_text(encoding="utf-8")
@@ -294,11 +453,11 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertNotIn("research-lab", app_layout)
 
     def test_public_scanner_and_chart_contracts_expose_ma120_and_foreign_avg(self) -> None:
-        scanner_page = (PUBLIC_WEB / "src" / "pages" / "ScannerPage.tsx").read_text(encoding="utf-8")
-        methodology_page = (PUBLIC_WEB / "src" / "pages" / "MethodologyPage.tsx").read_text(encoding="utf-8")
+        scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
+        methodology_page = (PUBLIC_WEB / "src" / "pages" / "public" / "MethodologyPage.tsx").read_text(encoding="utf-8")
         shared_price_chart = (UI_SHARED / "components" / "StockPriceChart.tsx").read_text(encoding="utf-8")
-        public_stock_page = (PUBLIC_WEB / "src" / "pages" / "StockDetailPage.tsx").read_text(encoding="utf-8")
-        operator_stock_page = (OPERATOR_WEB / "src" / "pages" / "StockDetailPage.tsx").read_text(encoding="utf-8")
+        public_stock_page = (PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx").read_text(encoding="utf-8")
+        operator_stock_page = (OPERATOR_WEB / "src" / "pages" / "public-safe" / "StockDetailPage.tsx").read_text(encoding="utf-8")
         public_stock_types = (UI_SHARED / "types" / "publicStocks.ts").read_text(encoding="utf-8")
         static_fallback = (PUBLIC_WEB / "src" / "api" / "staticFallback.ts").read_text(encoding="utf-8")
 
@@ -329,8 +488,66 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn("Record<string, number | null>", public_stock_types)
         self.assertIn("longterm-summary.json", static_fallback)
 
+    def test_public_stock_detail_has_mobile_compact_contract(self) -> None:
+        public_stock_page = (PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx").read_text(encoding="utf-8")
+        public_api_client = (PUBLIC_WEB / "src" / "api" / "client.ts").read_text(encoding="utf-8")
+        metrics_grid = (UI_SHARED / "components" / "StockDetailMetricsGrid.tsx").read_text(encoding="utf-8")
+        metric_card = (UI_SHARED / "components" / "MetricCard.tsx").read_text(encoding="utf-8")
+        reason_list = (UI_SHARED / "components" / "StockDetailReasonList.tsx").read_text(encoding="utf-8")
+        panel = (UI_SHARED / "components" / "Panel.tsx").read_text(encoding="utf-8")
+        global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
+
+        for token in (
+            'className="stock-detail-panel"',
+            "stock-detail-toolbar",
+            "stock-detail-subrail",
+            "@shared/components/StockDetailMetricsGrid",
+            "@shared/components/StockDetailReasonList",
+        ):
+            self.assertIn(token, public_stock_page)
+
+        for token in (
+            "data-stock-detail-metrics-grid",
+            "stock-detail-metrics-grid",
+            "stock-detail-metric-card",
+            "minmax(min(100%, 150px), 1fr)",
+        ):
+            self.assertIn(token, metrics_grid)
+
+        for token in (
+            "data-stock-detail-metric-card",
+            "metric-card-value",
+            "metric-card-head",
+        ):
+            self.assertIn(token, metric_card)
+
+        for token in (
+            "data-stock-detail-reason-list",
+            "stock-detail-reason-list",
+            "stock-detail-reason-row",
+        ):
+            self.assertIn(token, reason_list)
+
+        self.assertIn("className?: string", panel)
+
+        for token in (
+            ".stock-detail-panel",
+            ".stock-detail-toolbar",
+            ".stock-detail-metrics-grid",
+            ".stock-detail-metric-card",
+            ".stock-detail-panel .chart-stats",
+            ".stock-detail-panel .chart-stats > div",
+            ".stock-detail-panel .chart-stats strong",
+            ".stock-detail-subrail span",
+        ):
+            self.assertIn(token, global_css)
+
+        self.assertIn("overflow-wrap: anywhere", global_css)
+        self.assertIn("import.meta.env.DEV ? detectLocalPreviewApiBase() : \"\"", public_api_client)
+        self.assertIn("SHOULD_USE_STATIC_FIRST", public_api_client)
+
     def test_public_scanner_uses_numbered_pagination_for_large_result_sets(self) -> None:
-        scanner_page = (PUBLIC_WEB / "src" / "pages" / "ScannerPage.tsx").read_text(encoding="utf-8")
+        scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
         global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
         for token in (
@@ -355,7 +572,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             self.assertIn(token, global_css)
 
     def test_public_scanner_top_area_stays_copy_light(self) -> None:
-        scanner_page = (PUBLIC_WEB / "src" / "pages" / "ScannerPage.tsx").read_text(encoding="utf-8")
+        scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
         global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
         for token in (
@@ -377,13 +594,13 @@ class SharedPublicUiContractTest(unittest.TestCase):
             self.assertNotIn(token, global_css)
 
     def test_public_scanner_keeps_only_primary_sorting_and_hides_state_ui(self) -> None:
-        scanner_page = (PUBLIC_WEB / "src" / "pages" / "ScannerPage.tsx").read_text(encoding="utf-8")
+        scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
         scanner_overview = (UI_SHARED / "components" / "ScannerPublicOverview.tsx").read_text(encoding="utf-8")
         scanner_table = (UI_SHARED / "components" / "ScannerResultsTable.tsx").read_text(encoding="utf-8")
         global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
         for token in (
-            'const PRIMARY_SORT_KEYS = ["total_score", "scanned_at", "rs_score", "quality_score", "pattern_score"] as const;',
+            'const PRIMARY_SORT_KEYS = ["total_score", "rs_score", "quality_score", "pattern_score"] as const;',
             "showStateColumn={false}",
             'PRIMARY_SORT_KEYS, ...(includeUserScore ? ["user_score"] : [])',
         ):
@@ -401,6 +618,41 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn("showStateColumn?: boolean;", scanner_table)
         self.assertIn("{showStateColumn ? <th>{labels.state}</th> : null}", scanner_table)
         self.assertIn(".scanner-filter-grid", global_css)
+
+    def test_public_scanner_has_mobile_first_result_and_navigation_contract(self) -> None:
+        scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
+        scanner_overview = (UI_SHARED / "components" / "ScannerPublicOverview.tsx").read_text(encoding="utf-8")
+        scanner_table = (UI_SHARED / "components" / "ScannerResultsTable.tsx").read_text(encoding="utf-8")
+        global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
+
+        for token in (
+            "renderMobileSummary",
+            "renderMobilePrimaryMetric",
+            "renderMobileSecondaryMetric",
+            "renderMobileDetailHref",
+            "scannerEmptyDescription",
+            "데이터를 불러오는 중입니다.",
+            'className="mobile-result-list"',
+            'className="mobile-result-row"',
+            'className="mobile-result-action"',
+        ):
+            self.assertIn(token, scanner_table + "\n" + scanner_overview + "\n" + scanner_page)
+
+        for token in (
+            ".mobile-result-list",
+            ".mobile-result-row",
+            ".mobile-result-metrics",
+            ".mobile-result-action",
+            ".scanner-data-table-shell",
+            ".public-body.is-scanner-route .public-side-rail",
+            ".scanner-topic-map:not(.is-expanded)",
+        ):
+            self.assertIn(token, global_css)
+
+        self.assertIn("  .public-shell {\n    width: 100%;", global_css)
+        self.assertIn("  .public-side-rail {\n    display: none;\n  }", global_css)
+        self.assertIn('tableShellClassName="scanner-data-table-shell"', scanner_page)
+        self.assertIn('className={`scanner-topic-map${showAllIndustries ? " is-expanded" : ""}`}', scanner_page)
 
 
 if __name__ == "__main__":

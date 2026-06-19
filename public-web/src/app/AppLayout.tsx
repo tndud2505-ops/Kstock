@@ -1,4 +1,4 @@
-import { Link, NavLink, Outlet } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 
 const sideNavItems = [
   { to: "/", label: "종목검색", short: "S" },
@@ -20,11 +20,15 @@ const footerLinks = [
     items: [
       { to: "/privacy", label: "개인정보처리방침" },
       { to: "/terms", label: "이용약관" },
+      { to: "/disclaimer", label: "투자 유의사항" },
     ],
   },
 ];
 
 export function AppLayout() {
+  const location = useLocation();
+  const isScannerRoute = location.pathname === "/" || location.pathname === "/scanner";
+
   return (
     <div className="public-shell">
       <a className="skip-link" href="#main-content">
@@ -48,7 +52,7 @@ export function AppLayout() {
           <NavLink to="/news">뉴스</NavLink>
         </nav>
       </header>
-      <div className="public-body">
+      <div className={`public-body${isScannerRoute ? " is-scanner-route" : ""}`}>
         <aside className="public-side-rail" aria-label="핵심 도구">
           {sideNavItems.map((item) => (
             <NavLink key={item.to} to={item.to} title={item.label}>

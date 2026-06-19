@@ -8647,3 +8647,208 @@ tbody tr:hover {
   padding: 14px;
   color: var(--muted);
 }
+
+.longterm-workspace-shell,
+.methodology-industry-shell {
+  display: grid;
+  grid-template-columns: minmax(136px, 160px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  min-width: 0;
+}
+
+.longterm-mode-rail,
+.methodology-industry-mode-rail {
+  position: sticky;
+  top: 12px;
+  display: grid;
+  gap: 6px;
+  padding-right: 12px;
+  border-right: 1px solid rgba(104, 124, 148, 0.14);
+}
+
+.longterm-mode-rail button,
+.methodology-industry-mode-rail button {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 9px;
+  border: 0;
+  border-left: 3px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  text-align: left;
+  font-weight: 850;
+}
+
+.longterm-mode-rail button.is-active,
+.methodology-industry-mode-rail button.is-active {
+  border-left-color: var(--accent);
+  background: rgba(255, 244, 246, 0.78);
+  color: var(--text);
+}
+
+.industry-trend-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 14px;
+}
+
+.industry-trend-tabs button {
+  min-height: 32px;
+  padding: 7px 11px;
+  border: 1px solid rgba(104, 124, 148, 0.16);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--text);
+  font-size: 0.82rem;
+  font-weight: 850;
+}
+
+.industry-trend-tabs button.is-active {
+  border-color: rgba(239, 75, 95, 0.35);
+  background: rgba(255, 244, 246, 0.78);
+  color: var(--accent);
+}
+
+.longterm-stock-linkage-guide {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.longterm-stock-linkage-guide div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid rgba(104, 124, 148, 0.14);
+  border-radius: 8px;
+  background: rgba(255, 244, 246, 0.55);
+}
+
+.longterm-stock-linkage-guide strong {
+  color: var(--text);
+  font-size: 0.84rem;
+}
+
+.longterm-stock-linkage-guide span {
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.industry-state-visual {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid rgba(104, 124, 148, 0.14);
+  border-radius: 8px;
+  background: linear-gradient(180deg, #fbfcfe 0%, #fff 100%);
+}
+
+.industry-state-visual svg {
+  display: block;
+  width: 100%;
+  max-height: 192px;
+}
+
+.industry-state-axis,
+.industry-flow-base-line {
+  stroke: rgba(104, 124, 148, 0.42);
+  stroke-width: 2;
+  fill: none;
+}
+
+.industry-state-guide-line {
+  stroke: rgba(104, 124, 148, 0.5);
+  stroke-width: 2;
+  stroke-dasharray: 5 5;
+  fill: none;
+}
+
+.industry-state-main-line,
+.industry-flow-price-line {
+  stroke: var(--accent);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+
+.industry-state-visual rect,
+.industry-state-visual circle {
+  fill: rgba(239, 75, 95, 0.18);
+  stroke: rgba(239, 75, 95, 0.55);
+}
+
+.industry-state-visual text {
+  fill: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 850;
+}
+
+.industry-state-caption {
+  display: grid;
+  gap: 3px;
+}
+
+.industry-state-caption span {
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.industry-state-reading {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.industry-state-reading div {
+  display: grid;
+  gap: 4px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(104, 124, 148, 0.14);
+}
+
+.industry-state-reading b {
+  color: var(--accent);
+  font-size: 0.78rem;
+}
+
+.industry-state-reading p {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+
+@media (max-width: 960px) {
+  .longterm-workspace-shell,
+  .methodology-industry-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .longterm-mode-rail,
+  .methodology-industry-mode-rail {
+    position: static;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-right: 0;
+    padding-bottom: 12px;
+    border-right: 0;
+    border-bottom: 1px solid rgba(104, 124, 148, 0.14);
+  }
+
+  .industry-state-reading {
+    grid-template-columns: 1fr;
+  }
+
+  .longterm-stock-linkage-guide {
+    grid-template-columns: 1fr;
+  }
+}

@@ -316,6 +316,23 @@ class KiwoomSessionGateway:
             return [str(account) for account in list(self.client.get_account_numbers() or [])]
         return []
 
+    def _resolve_account_hint(self, account_hint: str, accounts: list[str]) -> str:
+        hint = str(account_hint or "").strip()
+        if not accounts:
+            return hint if hint.isdigit() and len(hint) == 10 else ""
+        if hint:
+            exact = next((account for account in accounts if account == hint), None)
+            if exact is not None:
+                return exact
+            prefix_matches = [account for account in accounts if account.startswith(hint)]
+            if len(prefix_matches) == 1:
+                return prefix_matches[0]
+            contains_matches = [account for account in accounts if hint in account]
+            if len(contains_matches) == 1:
+                return contains_matches[0]
+            return hint if hint.isdigit() and len(hint) == 10 else ""
+        return accounts[0] if len(accounts) == 1 else ""
+
     def _server_mode(self, backend_status: dict[str, Any], *, connected: bool) -> str | None:
         mode = str(backend_status.get("server_mode") or "").strip()
         if mode:
@@ -341,6 +358,7 @@ class KiwoomSessionGateway:
             cached_payload.get("resolved_account_no")
             or cached_snapshot.get("resolved_account_no")
             or cached_snapshot.get("account_no")
+            or self._resolve_account_hint(self._account_no_hint, accounts)
             or self._account_no_hint
             or (accounts[0] if len(accounts) == 1 else "")
             or ""
@@ -512,8 +530,11 @@ class KiwoomSessionGateway:
 
     def _configure_account(self, request: dict[str, Any]) -> dict[str, Any]:
         clear_requested = _truthy(request.get("clear"))
-        account_no = str(request.get("account_no") or request.get("account_hint") or "").strip()
+        requested_account_no = str(request.get("account_no") or request.get("account_hint") or "").strip()
         password = str(request.get("password") or "")
+        connected = self._connected()
+        accounts = self._accounts(connected=connected)
+        account_no = self._resolve_account_hint(requested_account_no, accounts) or requested_account_no
         if clear_requested:
             self._account_no_hint = ""
             self._account_password = ""
@@ -551,22 +572,23 @@ class KiwoomSessionGateway:
         return self._base(account_window_opened=True, connected=self._connected())
 
     def _resolve_account_no(self, request: dict[str, Any], *, connected: bool) -> str:
+        accounts = self._accounts(connected=connected)
         requested = str(request.get("account_no") or request.get("account_hint") or "").strip()
         if requested:
-            return requested
+            return self._resolve_account_hint(requested, accounts)
         if self._account_no_hint:
-            return self._account_no_hint
+            return self._resolve_account_hint(self._account_no_hint, accounts)
         cached_payload = self._last_account_snapshot_payload or {}
         cached_snapshot = cached_payload.get("snapshot") if isinstance(cached_payload.get("snapshot"), dict) else {}
-        cached = str(
+        cached_hint = str(
             cached_payload.get("resolved_account_no")
             or cached_snapshot.get("resolved_account_no")
             or cached_snapshot.get("account_no")
             or ""
         ).strip()
+        cached = self._resolve_account_hint(cached_hint, accounts)
         if cached:
             return cached
-        accounts = self._accounts(connected=connected)
         return accounts[0] if len(accounts) == 1 else ""
 
     def _cached_account_snapshot(self, request: dict[str, Any] | None = None) -> dict[str, Any]:

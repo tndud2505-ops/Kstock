@@ -1,5 +1,1 @@
-import { ScannerPage } from "./ScannerPage";
-
-export function HomePage() {
-  return <ScannerPage />;
-}
+export { HomePage } from "./public/HomePage";

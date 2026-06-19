@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+
+from common.json_store_utils import load_json_dict, save_json_dict
 
 _KST = timezone(timedelta(hours=9))
 _WORKING_STATUSES = {"SUBMITTED", "PARTIAL", "ACCEPTED"}
@@ -27,16 +28,14 @@ class OrderStore:
         self._path = Path(path)
 
     def _load(self) -> dict[str, Any]:
-        if not self._path.exists():
-            return {"orders": []}
-        try:
-            return json.loads(self._path.read_text(encoding="utf-8"))
-        except Exception:
-            return {"orders": []}
+        return load_json_dict(
+            self._path,
+            default={"orders": []},
+            module_name="order_store",
+        )
 
     def _save(self, data: dict[str, Any]) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        save_json_dict(self._path, data, module_name="order_store")
 
     def _normalize_code(self, value: Any) -> str:
         text = str(value or "").strip().upper()

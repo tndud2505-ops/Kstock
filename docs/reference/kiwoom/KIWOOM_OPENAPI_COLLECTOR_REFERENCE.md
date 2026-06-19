@@ -476,7 +476,9 @@ collector 시사점:
 
 1. 이 문서
 2. `docs/PROJECT_MAP.md`
-3. 필요 시 `KIWOMWEB/src/pages/ScanPage.tsx`, `KIWOMWEB/src/pages/StockDetailPage.tsx`, `KIWOMWEB/src/pages/AutoTradePage.tsx`
+3. 필요 시 `KIWOMWEB/src/pages/public-safe/ScanPage.tsx`,
+   `KIWOMWEB/src/pages/public-safe/StockDetailPage.tsx`,
+   `KIWOMWEB/src/pages/operator/AutoTradePage.tsx`
 
 ---
 

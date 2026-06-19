@@ -28,10 +28,20 @@ useful code and document set.
   direction.
 - When a change materially alters strategy meaning, operator workflow, trust
   boundaries, recommendation logic, execution gating, Long-Term research
-  semantics, or AI Lab semantics, ask a short follow-up such as:
-  `이번 변경을 HTML 온보딩/deck에도 반영할까요?`
-- Do not ask that for every tiny refactor or threshold tweak. Ask when the
-  change would make an existing operator explanation stale or misleading.
+  semantics, AI Lab semantics, or durable knowledge routing, update the
+  relevant internal docs and operator-facing HTML/deck by default.
+- Ask only when there are multiple plausible communication targets or the user
+  explicitly wants to defer the operator-facing explanation work.
+
+## Knowledge Architecture
+
+- `C:\DeVelop\Stock_Trading` is the Internal Vault for project truth.
+- `C:\DeVelop\Common_Knowledge_Vault` is the reusable external knowledge vault.
+- `C:\DeVelop\KIWOM_Data` is the raw data layer for logs, screenshots, CSV,
+  JSON, and other large evidence artifacts.
+- `00_Hubs/` contains the Internal Vault entry lanes and routing notes.
+- `.harness/` remains support-only and is excluded from default reading unless
+  the task explicitly needs validation artifacts or promotion history.
 
 ## UI Review Triggering
 
@@ -41,17 +51,17 @@ generic code review.
 
 Common trigger phrases include:
 
-- `ui 보면서`
-- `불편한점`
-- `사용하기 편한지`
-- `버튼이 필요한지`
-- `정보가 너무 떨어져있지 않은지`
-- `볼 필요없는 문구`
-- `각 기능`
-- `시나리오`
-- `에이전트 구성해서 검토`
-- `화면 검토`
-- `사용자 입장에서`
+- `ui 蹂대㈃??`
+- `遺덊렪?쒖젏`
+- `?ъ슜?섍린 ?명븳吏`
+- `踰꾪듉???꾩슂?쒖?`
+- `?뺣낫媛 ?덈Т ?⑥뼱?몄엳吏 ?딆?吏`
+- `蹂??꾩슂?녿뒗 臾멸뎄`
+- `媛?湲곕뒫`
+- `?쒕굹由ъ삤`
+- `?먯씠?꾪듃 援ъ꽦?댁꽌 寃??`
+- `?붾㈃ 寃??`
+- `?ъ슜???낆옣?먯꽌`
 
 For these requests:
 
@@ -70,9 +80,9 @@ For these requests:
 
 ## Trading Review Triggering
 
-When the user asks for `거래 리뷰`, `전략 리뷰`, `매매 결과`, `손실 검토`,
-`큰손해`, `장기 추천`, `단기 추천`, `추천 전략`, `시뮬레이션`,
-`리플레이`, `postmarket`, or trading result review, treat the request as a
+When the user asks for `嫄곕옒 由щ럭`, `?꾨왂 由щ럭`, `留ㅻℓ 寃곌낵`, `?먯떎 寃??,
+`?곗넀??, `?κ린 異붿쿇`, `?④린 異붿쿇`, `異붿쿇 ?꾨왂`, `?쒕??덉씠??,
+`由ы뵆?덉씠`, `postmarket`, or trading result review, treat the request as a
 forced trading-review workflow.
 
 For these requests:
@@ -100,6 +110,8 @@ For these requests:
 - Review or multi-agent work: `docs/process/OPERATING_SYSTEM.md`.
 - Research/news/disclosure work: `docs/research/SOURCE_REGISTRY.md`.
 - Documentation cleanup: `docs/process/OPERATING_SYSTEM.md`.
+- Obsidian / knowledge routing: `00_Hubs/00_Internal_Vault_Home.md`,
+  `00_Hubs/10_Request_Routing.md`, `docs/process/OPERATING_SYSTEM.md`.
 - AI memory/self-learning: `docs/process/OPERATING_SYSTEM.md`,
   `docs/strategy_memory/agent_state.json`.
 - UI verification: `docs/process/OPERATING_SYSTEM.md`.

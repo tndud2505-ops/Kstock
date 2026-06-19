@@ -1198,7 +1198,7 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         with patch.object(
             web_shell_service,
             "_now_kst",
-            return_value=web_shell_service.datetime(2026, 5, 27, 8, 45, tzinfo=web_shell_service._KST),
+            return_value=web_shell_service.datetime(2026, 5, 27, 8, 51, tzinfo=web_shell_service._KST),
         ):
             result = web_shell_service.WebShellService._refresh_scan_during_real_cycle_if_needed(
                 service,
@@ -1210,6 +1210,14 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertFalse(result["attempted"])
         self.assertEqual(result["reason"], "scan_already_fresh")
+        self.assertTrue(result["real_scan_fresh"])
+        self.assertTrue(result["candidate_snapshot_cache_refresh_due"])
+        self.assertEqual(result["candidate_snapshot_cache_refresh_minutes"], 15.0)
+        self.assertEqual(result["real_scan_max_age_minutes"], 180.0)
+        self.assertEqual(
+            result["freshness_note"],
+            "candidate_snapshot_cache_older_than_refresh_window_but_real_scan_still_trade_fresh",
+        )
 
     def test_real_start_with_open_positions_defers_stale_scan_refresh_until_buy_window(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)

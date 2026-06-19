@@ -304,6 +304,15 @@ def _scan_freshness_reason(scanned_at: Any, *, max_age_minutes: float = _REAL_SC
     return True, None, age
 
 
+def _scan_freshness_note(*, snapshot_age_minutes: float | None, real_scan_fresh: bool) -> str | None:
+    cache_refresh_due = bool(
+        snapshot_age_minutes is not None and snapshot_age_minutes >= float(_SNAPSHOT_REFRESH_MINUTES)
+    )
+    if cache_refresh_due and bool(real_scan_fresh):
+        return "candidate_snapshot_cache_older_than_refresh_window_but_real_scan_still_trade_fresh"
+    return None
+
+
 def _normalize_capital_deployment_profile(value: Any) -> str:
     normalized = str(value or _CAPITAL_DEPLOYMENT_PROFILE_DEFAULT).strip()
     if normalized == "current_safe":
@@ -2854,13 +2863,26 @@ class WebShellService:
             )
         )
         if scan_fresh and not preclose_refresh_due and not preopen_intraday_refresh_due:
-            return {
+            result = {
                 "ok": True,
                 "attempted": False,
                 "reason": "scan_already_fresh",
                 "snapshot_scanned_at": (candidate_snapshot or {}).get("scanned_at"),
                 "snapshot_age_minutes": _safe_number(scan_age, 3),
+                "real_scan_fresh": True,
+                "real_scan_max_age_minutes": float(_REAL_SCAN_MAX_AGE_MINUTES),
+                "candidate_snapshot_cache_refresh_due": bool(
+                    scan_age is not None and scan_age >= float(_SNAPSHOT_REFRESH_MINUTES)
+                ),
+                "candidate_snapshot_cache_refresh_minutes": float(_SNAPSHOT_REFRESH_MINUTES),
             }
+            result["freshness_note"] = _scan_freshness_note(
+                snapshot_age_minutes=scan_age,
+                real_scan_fresh=True,
+            )
+            if result["freshness_note"]:
+                append_jsonl_debug("autotrade_loop", "scan_refresh_dual_threshold_state", dict(result))
+            return result
         if preclose_refresh_due:
             if not using_preclose_snapshot:
                 scan_reason = "Preclose intraday candidate scan is not ready."
@@ -7398,6 +7420,13 @@ class WebShellService:
                 )
             ).isoformat()
         real_scan_fresh, real_scan_reason, _real_scan_age = _scan_freshness_reason(snapshot_scanned_at)
+        candidate_snapshot_cache_refresh_due = bool(
+            snapshot_age_minutes is not None and snapshot_age_minutes >= float(_SNAPSHOT_REFRESH_MINUTES)
+        )
+        scan_freshness_note = _scan_freshness_note(
+            snapshot_age_minutes=snapshot_age_minutes,
+            real_scan_fresh=real_scan_fresh,
+        )
         live_sync_stale = bool(
             mode == "real"
             and any("live account sync" in str(reason or "").lower() for reason in list(real_readiness.get("live_blockers") or []))
@@ -7508,10 +7537,14 @@ class WebShellService:
             "snapshot_source_path": candidate_snapshot.get("source_path"),
             "snapshot_source_kind": candidate_snapshot.get("source_kind") or self._snapshot_source_kind(candidate_snapshot.get("source_path")),
             "snapshot_age_minutes": _safe_number(snapshot_age_minutes, 3),
-            "snapshot_refresh_due": bool(snapshot_age_minutes is not None and snapshot_age_minutes >= float(_SNAPSHOT_REFRESH_MINUTES)),
+            "snapshot_refresh_due": candidate_snapshot_cache_refresh_due,
+            "candidate_snapshot_cache_refresh_due": candidate_snapshot_cache_refresh_due,
+            "candidate_snapshot_cache_refresh_minutes": float(_SNAPSHOT_REFRESH_MINUTES),
             "real_scan_fresh": real_scan_fresh,
             "real_scan_reason": real_scan_reason,
+            "real_scan_age_minutes": _safe_number(_real_scan_age, 3),
             "real_scan_max_age_minutes": float(_REAL_SCAN_MAX_AGE_MINUTES),
+            "scan_freshness_note": scan_freshness_note,
             "preclose_scored_count": preclose_scored_count,
             "preclose_ready_count": preclose_ready_count,
             "preclose_ready_pullback_count": preclose_ready_pullback_count,

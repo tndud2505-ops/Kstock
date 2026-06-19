@@ -101,10 +101,12 @@ class PublicApiContractTest(unittest.TestCase):
                     "sector": "semiconductor",
                     "industry": "technology_hardware",
                     "sub_industry": "semiconductor",
-                    "linked_themes": ["memory", "ai"],
-                    "return_3m_pct": 12.4,
-                    "return_6m_pct": 18.5,
-                    "return_12m_pct": 9.1,
+                "linked_themes": ["memory", "ai"],
+                "return_5d_pct": 3.4,
+                "return_1m_pct": 7.8,
+                "return_3m_pct": 12.4,
+                "return_6m_pct": 18.5,
+                "return_12m_pct": 9.1,
                     "data_quality": "daily_cache",
                     "risk_flags": ["high_atr"],
                     "score_entry_blockers": [],
@@ -150,12 +152,22 @@ class PublicApiContractTest(unittest.TestCase):
                 "industry",
                 "sub_industry",
                 "linked_themes",
+                "return_5d_pct",
+                "return_1m_pct",
                 "return_3m_pct",
                 "return_6m_pct",
                 "return_12m_pct",
+                "industry_turnaround_score",
+                "stock_recovery_score",
+                "liquidity_risk_score",
+                "above_ma120",
+                "volatility_60d_pct",
+                "max_drawdown_6m_pct",
                 "data_quality",
                 "risk_flags",
                 "score_entry_blockers",
+                "industry_excess_return_5d_pct",
+                "industry_excess_return_1m_pct",
                 "industry_excess_return_3m_pct",
                 "industry_excess_return_6m_pct",
                 "industry_excess_return_12m_pct",
@@ -167,6 +179,9 @@ class PublicApiContractTest(unittest.TestCase):
         )
         self.assertEqual(data["candidates"][0]["recommendation_group"], "semiconductor")
         self.assertEqual(data["candidates"][0]["return_3m_pct"], 12.4)
+        self.assertIsNone(data["candidates"][0]["industry_turnaround_score"])
+        self.assertIsNone(data["candidates"][0]["stock_recovery_score"])
+        self.assertIsNone(data["candidates"][0]["liquidity_risk_score"])
         self.assertEqual(data["candidates"][0]["data_quality"], "daily_cache")
         self.assertEqual(
             set(data["themes"][0].keys()),
@@ -200,6 +215,8 @@ class PublicApiContractTest(unittest.TestCase):
                     "score_state": "watch_only",
                     "sector": "network",
                     "industry": "communication_services",
+                    "return_5d_pct": 9.0,
+                    "return_1m_pct": 15.0,
                     "return_3m_pct": 30.0,
                     "return_6m_pct": 18.0,
                     "return_12m_pct": 12.0,
@@ -213,6 +230,8 @@ class PublicApiContractTest(unittest.TestCase):
                     "score_state": "watch_only",
                     "sector": "network",
                     "industry": "communication_services",
+                    "return_5d_pct": 3.0,
+                    "return_1m_pct": 6.0,
                     "return_3m_pct": 10.0,
                     "return_6m_pct": 9.0,
                     "return_12m_pct": 12.0,
@@ -226,6 +245,8 @@ class PublicApiContractTest(unittest.TestCase):
                     "score_state": "watch_only",
                     "sector": "network",
                     "industry": "communication_services",
+                    "return_5d_pct": -3.0,
+                    "return_1m_pct": 0.0,
                     "return_3m_pct": -5.0,
                     "return_6m_pct": -3.0,
                     "return_12m_pct": 6.0,
@@ -239,6 +260,8 @@ class PublicApiContractTest(unittest.TestCase):
                     "score_state": "watch_only",
                     "sector": "bank",
                     "industry": "financials",
+                    "return_5d_pct": 1.0,
+                    "return_1m_pct": 3.0,
                     "return_3m_pct": 5.0,
                     "return_6m_pct": 9.0,
                     "return_12m_pct": 12.0,
@@ -255,6 +278,12 @@ class PublicApiContractTest(unittest.TestCase):
         gamma = next(item for item in summary["candidates"] if item["code"] == "A003")
         comms = next(item for item in taxonomy["industries"] if item["industry"] == "communication_services")
 
+        self.assertAlmostEqual(alpha["industry_excess_return_5d_pct"], 6.0, places=2)
+        self.assertAlmostEqual(beta["industry_excess_return_5d_pct"], 0.0, places=2)
+        self.assertAlmostEqual(gamma["industry_excess_return_5d_pct"], -6.0, places=2)
+        self.assertAlmostEqual(alpha["industry_excess_return_1m_pct"], 8.0, places=2)
+        self.assertAlmostEqual(beta["industry_excess_return_1m_pct"], -1.0, places=2)
+        self.assertAlmostEqual(gamma["industry_excess_return_1m_pct"], -7.0, places=2)
         self.assertAlmostEqual(alpha["industry_excess_return_3m_pct"], 18.33, places=2)
         self.assertAlmostEqual(beta["industry_excess_return_3m_pct"], -1.67, places=2)
         self.assertAlmostEqual(gamma["industry_excess_return_3m_pct"], -16.67, places=2)
@@ -269,6 +298,8 @@ class PublicApiContractTest(unittest.TestCase):
         self.assertEqual(beta["industry_persistence_3m_label"], "2/3 유지")
         self.assertEqual(gamma["industry_persistence_3m_label"], "끊김")
 
+        self.assertAlmostEqual(comms["excess_return_5d_pct"], 0.5, places=2)
+        self.assertAlmostEqual(comms["excess_return_1m_pct"], 1.0, places=2)
         self.assertAlmostEqual(comms["excess_return_3m_pct"], 1.67, places=2)
         self.assertAlmostEqual(comms["excess_return_6m_pct"], -0.25, places=2)
         self.assertAlmostEqual(comms["excess_return_12m_pct"], -0.5, places=2)

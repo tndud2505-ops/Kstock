@@ -1,33 +1,53 @@
 # web-frontend TASKS
 
-### WF-001 기준 경로 고정
+## Current Direction
+
+로컬 운영 앱을 단일 진입점으로 유지하되, 읽기 화면은 `public-web`과 같은
+public-safe 코어를 재사용한다.
+
+1. `KIWOMWEB`는 local operator shell로 유지한다.
+2. `/scanner`, `/longterm`, `/stocks/:code`는 `ui-shared` 중심의
+   public-safe 화면으로 유지한다.
+3. `/autotrade`는 operator 전용 화면으로 유지한다.
+4. 문서, 테스트, 하네스 validator가 같은 split vocabulary를 쓰게 한다.
+
+## Next Useful Tasks
+
+### WF-001 split 경로 고정
 
 목표:
 
-- `KIWOMWEB`를 주 프런트엔드로 명시한다.
+- `KIWOMWEB/src/pages/public-safe/*`와
+  `KIWOMWEB/src/pages/operator/*`를 active page path로 고정한다.
 
 완료 조건:
 
-- 운영, 문서, 테스트 기준이 `KIWOMWEB` 중심으로 정리된다.
+- 앱 라우터가 split 폴더를 직접 import한다.
+- 문서와 validator가 split 폴더를 active path로 적는다.
 
-### WF-002 운영 경로 단일화
+### WF-002 local/public 용어 정리
 
 목표:
 
-- 운영 웹 경로를 `KIWOMWEB` 기준으로 단일화한다.
+- local operator / public read-only / public-safe shared UI 용어를 core doc에
+  같은 의미로 남긴다.
 
 완료 조건:
 
-- 웹 루트 해석과 운영 문서가 혼동되지 않는다.
-- 문서와 검증 기록이 `KIWOMWEB/dist` 기준으로 정리된다.
+- `AI_CONTEXT.md`, `docs/PROJECT_MAP.md`, module docs, harness docs가 같은
+  경계를 설명한다.
+- `AI Lab`과 `desktop-runtime` 같은 옛 활성 용어가 core path에서 빠진다.
 
-### WF-003 최소 검증 루프 유지
+### WF-003 하네스 대칭 유지
 
 목표:
 
-- 프런트 변경 후 최소 검증 루프를 항상 남긴다.
+- local/public site harness를 대칭 구조로 유지한다.
 
 완료 조건:
 
-- 현재 기준 최소 자동화는 `KIWOMWEB` build/typecheck 증거다.
-- 이후 전용 브라우저 smoke를 추가해 `output/runs/<run_id>/api-report.json` 및 `artifacts.json`에 남긴다.
+- `.harness/sites/kiwom-local-web/`와
+  `.harness/sites/kiwom-public-web/`가 review/result/validator 역할을 같은
+  방식으로 설명한다.
+- `.harness/validators/validate_web_surface_split.ps1`가 전체 split을 묶어
+  검증한다.

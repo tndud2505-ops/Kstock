@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
+
+from common.json_store_utils import load_json_dict, save_json_dict
 
 
 class PositionStore:
@@ -10,13 +11,11 @@ class PositionStore:
         self._path = Path(path)
 
     def load(self) -> dict[str, Any]:
-        if not self._path.exists():
-            return {"positions": {}}
-        try:
-            return json.loads(self._path.read_text(encoding="utf-8"))
-        except Exception:
-            return {"positions": {}}
+        return load_json_dict(
+            self._path,
+            default={"positions": {}},
+            module_name="position_store",
+        )
 
     def save(self, data: dict[str, Any]) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        save_json_dict(self._path, data, module_name="position_store")

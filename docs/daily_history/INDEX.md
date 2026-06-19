@@ -1,6 +1,6 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-06-17
+Last updated: 2026-06-20
 
 Use this index before reading individual daily files.
 
@@ -74,8 +74,48 @@ Use this index before reading individual daily files.
 
 - 2026-06-17: Removed the legacy desktop screener runtime and desktop-only
   PyQt UI layer, narrowed durable docs to the two active web UIs
-  (`KIWOMWEB` and `public-web`), and simplified stub validation so it no
-  longer emits desktop runtime reports.
+  (`KIWOMWEB` and `public-web`), simplified stub validation so it no longer
+  emits desktop runtime reports, and added the Obsidian knowledge overlay with
+  repo-root Internal Vault lanes, a sibling Common Vault, and a sibling raw
+  data layer.
+- 2026-06-18: Fixed the Gateway account-hint path so `계좌번호 또는 뒤 4자리`
+  no longer passes an unresolved suffix into Kiwoom account snapshot TR calls,
+  which was triggering the `계좌번호 10자리` KHOpenAPI popup in some operator
+  flows.
+- 2026-06-18: Created and first-deployed the Cloudflare Pages
+  `kiwom-public-web` public static site under the `user@example.invalid`
+  account, using refreshed local read-only snapshots so the hosted site can
+  update by daily redeploy without a live local API dependency.
+- 2026-06-19: Recovered the logged-in morning real-autotrade path by refreshing
+  Gateway/account state, arming capped Gateway live-order submit, waiting for a
+  fresh full scan, and verifying the 09:15 engine start plus a reconciled
+  partial target sell. Windows Scheduled Task registration still needs OS-level
+  follow-up because the repo-local forever-loop fallback, not the scheduled
+  tasks, owned the successful morning chain.
+- 2026-06-19: Completed the public-web AdSense readiness pass by restoring the
+  investment disclaimer route, replacing the news placeholder with market-memo
+  copy, adding sitemap coverage, deploying the Pages production bundle, and
+  verifying the live `/disclaimer`, `/news`, and `/sitemap.xml` routes.
+- 2026-06-19: Consolidated the public `/methodology/industry` guide from
+  repeated tab explanations into a single industry decision flow with distinct
+  visuals for trend, turnaround, persistence, breadth, and stock selection.
+- 2026-06-19: Clarified the KIWOM wiki/harness separation by adding a physical
+  `wiki/` project-understanding root, keeping `00_Hubs/` and
+  `10_Project_Truth/` through `70_Communication/` as compatibility lanes,
+  adding `.harness/content-map.md` for harness routing, and adding
+  `docs/process/task-validation-matrix.md` for scenario-based checks.
+- 2026-06-19: Improved the local `KIWOMWEB` stock-detail chart labels so
+  pullback entry bands read as `눌림 진입대` and rebound entry bands read as
+  `반등 확인대` without changing recommendation or execution behavior.
+- 2026-06-19: Cleaned up public methodology industry wording so it no longer
+  reads like user-directed trading guidance, removed the old stock-review
+  mini-guide labels, and consolidated the page around one `산업 흐름 구간`
+  table including `과열 후 둔화`.
+- 2026-06-20: Restructured the long-term industry workspace and public
+  methodology page around two left modes, `산업군` and `개별종목`; `산업군`
+  now has six fixed flow tabs with `3M/6M/12M` state-flow visuals and
+  per-state 판단/확인/제외 copy, while `개별종목` has four score-axis tabs for
+  selected-industry stock comparison.
 
 ## Recent Strategy / Policy Changes
 
@@ -87,6 +127,11 @@ Use this index before reading individual daily files.
 - Daily history must capture meaningful feature changes and rationale.
 - `.harness/` remains a thin development support layer, not a second memory
   system.
+- The repo root is now the Internal Vault, `wiki/` is the physical
+  project-understanding layer, `00_Hubs/` plus `10_Project_Truth/` through
+  `70_Communication/` are compatibility lanes, `C:\DeVelop\Common_Knowledge_Vault`
+  holds reusable external stock/UI knowledge, and `C:\DeVelop\KIWOM_Data`
+  holds raw evidence outside durable docs.
 - Completed Superpowers plans/specs should be deleted after their durable
   lessons are absorbed into core docs.
 - Before adding a new document, first check whether the content belongs in
@@ -111,6 +156,9 @@ Use this index before reading individual daily files.
   real orders are wanted, refresh candidate scan/live quotes, and rerun
   `scripts\today_real_trade_check.py`; current 2026-06-13 readiness is blocked
   by disabled live-submit and stale scan, not by a live working order.
+- Investigate the 2026-06-19 scheduled-task mismatch: registration logs say the
+  daily tasks were registered, but `Get-ScheduledTask` reports them as
+  `MISSING` after access-denied output.
 - Keep this index current with weekly summaries so agents do not need to read
   every daily file.
 
@@ -142,3 +190,6 @@ Use this index before reading individual daily files.
 - `docs/daily_history/2026-06-14.md`
 - `docs/daily_history/2026-06-15.md`
 - `docs/daily_history/2026-06-17.md`
+- `docs/daily_history/2026-06-18.md`
+- `docs/daily_history/2026-06-19.md`
+- `docs/daily_history/2026-06-20.md`

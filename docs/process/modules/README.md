@@ -11,7 +11,8 @@ operating structure moved to `docs/process/OPERATING_SYSTEM.md`.
 - `public-web-service`: Cloudflare Pages public read-only product boundary,
   public API handoff, and site-specific launch validation.
 - `scan-analysis`: scan rows, pattern scores, RS, sector/group analysis.
-- `web-frontend`: React UI and operator-facing presentation.
+- `web-frontend`: local operator React UI, public-safe shared UI reuse, and
+  local-site validation.
 
 ## How To Use
 

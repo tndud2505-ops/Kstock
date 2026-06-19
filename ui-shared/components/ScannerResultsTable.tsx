@@ -51,32 +51,81 @@ export function ScannerResultsTable<T extends SignalRowLike>({
   labels = DEFAULT_LABELS,
   showStateColumn = true,
   tableClassName = "data-table",
+  tableShellClassName = "",
   tableStyle,
   onNameColumnResizeStart,
+  renderTotalHeader,
+  renderPatternHeader,
   renderCodeCell,
   renderNameCell,
   renderStateCell,
   renderTotalCell,
   renderPatternCell,
+  renderMobileSummary,
+  renderMobilePrimaryMetric,
+  renderMobileSecondaryMetric,
+  renderMobileDetailHref,
   trailingColumns = [],
 }: {
   rows: T[];
   labels?: ScannerTableLabels;
   showStateColumn?: boolean;
   tableClassName?: string;
+  tableShellClassName?: string;
   tableStyle?: CSSProperties;
   onNameColumnResizeStart?: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  renderTotalHeader?: ReactNode;
+  renderPatternHeader?: ReactNode;
   renderCodeCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
   renderNameCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
   renderStateCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
   renderTotalCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
   renderPatternCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
+  renderMobileSummary?: (row: T, normalized: PublicSignalRow) => ReactNode;
+  renderMobilePrimaryMetric?: (row: T, normalized: PublicSignalRow) => ReactNode;
+  renderMobileSecondaryMetric?: (row: T, normalized: PublicSignalRow) => ReactNode;
+  renderMobileDetailHref?: (row: T, normalized: PublicSignalRow) => string;
   trailingColumns?: Array<TrailingColumn<T>>;
 }) {
   const normalizedRows = normalizePublicSignalRows(rows);
+  const shellClassName = ["table-shell", tableShellClassName].filter(Boolean).join(" ");
 
   return (
-    <div className="table-shell">
+    <div className={shellClassName}>
+      <div className="mobile-result-list">
+        {rows.map((row, index) => {
+          const normalized = normalizedRows[index];
+          const detailHref = renderMobileDetailHref ? renderMobileDetailHref(row, normalized) : undefined;
+          return (
+            <article className="mobile-result-row" key={`mobile-${normalized.code}-${normalized.scanned_at || index}`}>
+              <div className="mobile-result-main">
+                <div className="mobile-result-title">
+                  <strong>{normalized.name || normalized.code}</strong>
+                  <span>{normalized.code}</span>
+                </div>
+                {detailHref ? (
+                  <a className="mobile-result-action" href={detailHref}>
+                    상세
+                  </a>
+                ) : null}
+              </div>
+              <div className="mobile-result-summary">
+                {renderMobileSummary ? renderMobileSummary(row, normalized) : renderPatternCell ? renderPatternCell(row, normalized) : normalized.pattern_name}
+              </div>
+              <div className="mobile-result-metrics">
+                <div>
+                  <span>{labels.total}</span>
+                  <strong>{renderMobilePrimaryMetric ? renderMobilePrimaryMetric(row, normalized) : formatNumber(normalized.total_score, 1)}</strong>
+                </div>
+                <div>
+                  <span>RS / 품질</span>
+                  <strong>{renderMobileSecondaryMetric ? renderMobileSecondaryMetric(row, normalized) : `${formatNumber(normalized.rs_score, 1)} / ${formatNumber(normalized.quality_score, 1)}`}</strong>
+                </div>
+              </div>
+            </article>
+          );
+        })}
+      </div>
       <table className={tableClassName} style={tableStyle}>
         <thead>
           <tr>
@@ -88,8 +137,8 @@ export function ScannerResultsTable<T extends SignalRowLike>({
               ) : null}
             </th>
             {showStateColumn ? <th>{labels.state}</th> : null}
-            <th>{labels.total}</th>
-            <th>{labels.pattern}</th>
+            <th>{renderTotalHeader || labels.total}</th>
+            <th>{renderPatternHeader || labels.pattern}</th>
             {trailingColumns.map((column) => (
               <th key={column.dataLabel} style={column.headerStyle}>
                 {column.header}

@@ -1985,6 +1985,8 @@ class LongTermResearchService:
                 "classification_confidence": _round(copied.get("classification_confidence")),
                 "classification_review_reason": str(copied.get("classification_review_reason") or ""),
                 "cycle_phase": str(copied.get("cycle_phase") or "legacy_unknown"),
+                "return_5d_pct": copied.get("return_5d_pct"),
+                "return_1m_pct": copied.get("return_1m_pct"),
                 "return_3m_pct": copied.get("return_3m_pct"),
                 "return_6m_pct": copied.get("return_6m_pct"),
                 "return_12m_pct": copied.get("return_12m_pct"),
@@ -2085,6 +2087,8 @@ class LongTermResearchService:
             "longterm_score": candidate.get("longterm_score"),
             "review_bucket": candidate.get("review_bucket"),
             "risk_flags": list(candidate.get("risk_flags") or []),
+            "return_5d_pct": candidate.get("return_5d_pct"),
+            "return_1m_pct": candidate.get("return_1m_pct"),
             "return_3m_pct": candidate.get("return_3m_pct"),
             "return_6m_pct": candidate.get("return_6m_pct"),
             "return_12m_pct": candidate.get("return_12m_pct"),
@@ -2158,6 +2162,8 @@ class LongTermResearchService:
                 "longterm_score": _round(longterm_score) if longterm_score is not None else copied.get("longterm_score"),
                 "review_bucket": review_bucket,
                 "risk_flags": [str(flag) for flag in copied.get("risk_flags") or []],
+                "return_5d_pct": copied.get("return_5d_pct"),
+                "return_1m_pct": copied.get("return_1m_pct"),
                 "return_3m_pct": copied.get("return_3m_pct"),
                 "return_6m_pct": copied.get("return_6m_pct"),
                 "return_12m_pct": copied.get("return_12m_pct"),
@@ -3168,10 +3174,14 @@ class LongTermResearchService:
             "close": _round(current, 4),
             "history_bar_count": len(closes),
             "horizon_availability": {
+                "5d": len(closes) > 5,
+                "1m": len(closes) > 21,
                 "3m": len(closes) > 63,
                 "6m": len(closes) > 126,
                 "12m": len(closes) > 252,
             },
+            "return_5d_pct": _round(pct_change(5)),
+            "return_1m_pct": _round(pct_change(21)),
             "return_3m_pct": _round(pct_change(63)),
             "return_6m_pct": _round(pct_change(126)),
             "return_12m_pct": _round(pct_change(252)),
@@ -3212,6 +3222,8 @@ class LongTermResearchService:
             row_count = len(sector_rows)
             metrics = [metrics_by_code.get(row.code, {}) for row in sector_rows]
             rs_score = _avg([_safe_float(row.rs_score) for row in sector_rows]) or 0.0
+            return_5d = _avg([_safe_float(item.get("return_5d_pct")) for item in metrics])
+            return_1m = _avg([_safe_float(item.get("return_1m_pct")) for item in metrics])
             return_3m = _avg([_safe_float(item.get("return_3m_pct")) for item in metrics])
             return_6m = _avg([_safe_float(item.get("return_6m_pct")) for item in metrics])
             return_12m = _avg([_safe_float(item.get("return_12m_pct")) for item in metrics])
@@ -3270,6 +3282,8 @@ class LongTermResearchService:
                     "legacy_momentum_score": round(legacy_momentum_score, 2),
                     "cycle_phase": cycle_phase,
                     "rs_score": _round(rs_score),
+                    "return_5d_pct": _round(return_5d),
+                    "return_1m_pct": _round(return_1m),
                     "return_3m_pct": _round(return_3m),
                     "return_6m_pct": _round(return_6m),
                     "return_12m_pct": _round(return_12m),
@@ -3454,6 +3468,8 @@ class LongTermResearchService:
                     "classification_confidence": _round(classification.get("confidence")),
                     "classification_review_reason": str(classification.get("review_reason") or ""),
                     "cycle_phase": cycle_phase,
+                    "return_5d_pct": metrics.get("return_5d_pct"),
+                    "return_1m_pct": metrics.get("return_1m_pct"),
                     "return_3m_pct": metrics.get("return_3m_pct"),
                     "return_6m_pct": metrics.get("return_6m_pct"),
                     "return_12m_pct": metrics.get("return_12m_pct"),

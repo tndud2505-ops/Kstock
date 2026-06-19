@@ -3,6 +3,7 @@ import { FreshnessHint } from "./FreshnessHint";
 import { LongTermCandidatePreviewList } from "./LongTermCandidatePreviewList";
 import { LongTermIndustryExplorer } from "./LongTermIndustryExplorer";
 import { LongTermSnapshotStrip } from "./LongTermSnapshotStrip";
+import { LongTermStockWorkspace } from "./LongTermStockWorkspace";
 import { LongTermThemeSummaryList } from "./LongTermThemeSummaryList";
 import type { PublicLongTermBoard, PublicLongTermCandidate, PublicLongTermTaxonomy } from "../types/publicLongterm";
 import type { PublicSignalRow } from "../types/publicSignals";
@@ -22,6 +23,7 @@ export function LongTermPublicOverview({
   showFreshnessHint = true,
   showCandidatePreview = true,
   showThemePreview = true,
+  isLoading = false,
 }: {
   board: Partial<PublicLongTermBoard> | null | undefined;
   contextLabel: string;
@@ -37,6 +39,7 @@ export function LongTermPublicOverview({
   showFreshnessHint?: boolean;
   showCandidatePreview?: boolean;
   showThemePreview?: boolean;
+  isLoading?: boolean;
 }) {
   const hasCandidates = Boolean(showCandidatePreview && board?.candidates?.length);
   const hasThemes = Boolean(showThemePreview && board?.themes?.length);
@@ -62,12 +65,7 @@ export function LongTermPublicOverview({
         </div>
       )}
       {showIndustryExplorer ? (
-        <LongTermIndustryExplorer
-          board={board}
-          taxonomy={taxonomy}
-          scannerRows={scannerRows}
-          candidateHrefBuilder={candidateHrefBuilder}
-        />
+        <LongTermStockWorkspace board={board} taxonomy={taxonomy} candidateHrefBuilder={candidateHrefBuilder} isLoading={isLoading} />
       ) : null}
     </section>
   );

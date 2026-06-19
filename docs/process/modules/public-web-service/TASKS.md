@@ -10,6 +10,8 @@ Move `public-web` from a technical scaffold into a usable public product:
    strategy state.
 4. Methodology/help page that explains scores and fields in plain Korean.
 5. Cloudflare Pages review path with clear backend/fallback expectations.
+6. Public page files stay under `public-web/src/pages/public/*`, with route
+   imports and validators following that split.
 
 ## Next Useful Tasks
 
@@ -20,4 +22,5 @@ Move `public-web` from a technical scaffold into a usable public product:
   when a meaningful UI pass is complete.
 - Decide whether the public home page should be a community placeholder, a news
   feed, or a search-first service dashboard.
-
+- Keep the public-site validator aligned with split page locations instead of
+  relying only on root-level shim files.

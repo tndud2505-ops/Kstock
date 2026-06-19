@@ -16,14 +16,16 @@ export function StockDetailMetricsGrid({ items }: { items: StockDetailMetricItem
 
   return (
     <div
+      className="stock-detail-metrics-grid"
+      data-stock-detail-metrics-grid="true"
       style={{
         display: "grid",
-        gap: "0.75rem",
-        gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+        gap: "0.65rem",
+        gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 150px), 1fr))",
       }}
     >
       {items.map((item) => (
-        <MetricCard key={item.key} label={item.label} value={item.value} hint={item.hint} accent={item.accent} />
+        <MetricCard key={item.key} className="stock-detail-metric-card" label={item.label} value={item.value} hint={item.hint} accent={item.accent} />
       ))}
     </div>
   );

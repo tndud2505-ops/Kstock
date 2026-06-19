@@ -216,7 +216,6 @@ export function sanitizePublicResearchText(value: string | null | undefined) {
   }
   return text
     .replace(/후보와/g, "비교군과")
-    .replace(/상대강도/g, "상대위치")
     .replace(/후보/g, "비교군")
     .replace(/\bcommunication_services\b/g, "커뮤니케이션")
     .replace(/\bwatch_only\b/g, "확인 중")

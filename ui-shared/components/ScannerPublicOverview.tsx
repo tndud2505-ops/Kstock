@@ -20,8 +20,15 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
   limit,
   showSnapshotStrip = true,
   tableClassName,
+  tableShellClassName,
   tableStyle,
   onNameColumnResizeStart,
+  renderTotalHeader,
+  renderPatternHeader,
+  renderMobileSummary,
+  renderMobilePrimaryMetric,
+  renderMobileSecondaryMetric,
+  renderMobileDetailHref,
   emptyTitle = "종목 흐름 데이터가 없습니다",
   emptyDescription = "검색어나 필터를 바꿔 다시 확인해보세요.",
 }: {
@@ -44,8 +51,15 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
   limit?: number;
   showSnapshotStrip?: boolean;
   tableClassName?: string;
+  tableShellClassName?: string;
   tableStyle?: CSSProperties;
   onNameColumnResizeStart?: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  renderTotalHeader?: ReactNode;
+  renderPatternHeader?: ReactNode;
+  renderMobileSummary?: (row: T, normalized: PublicSignalRow) => ReactNode;
+  renderMobilePrimaryMetric?: (row: T, normalized: PublicSignalRow) => ReactNode;
+  renderMobileSecondaryMetric?: (row: T, normalized: PublicSignalRow) => ReactNode;
+  renderMobileDetailHref?: (row: T, normalized: PublicSignalRow) => string;
   emptyTitle?: string;
   emptyDescription?: string;
 }) {
@@ -61,13 +75,20 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
           rows={visibleRows}
           showStateColumn={showStateColumn}
           tableClassName={tableClassName}
+          tableShellClassName={tableShellClassName}
           tableStyle={tableStyle}
           onNameColumnResizeStart={onNameColumnResizeStart}
+          renderTotalHeader={renderTotalHeader}
+          renderPatternHeader={renderPatternHeader}
           renderCodeCell={renderCodeCell}
           renderNameCell={renderNameCell}
           renderStateCell={renderStateCell}
           renderTotalCell={renderTotalCell}
           renderPatternCell={renderPatternCell}
+          renderMobileSummary={renderMobileSummary}
+          renderMobilePrimaryMetric={renderMobilePrimaryMetric}
+          renderMobileSecondaryMetric={renderMobileSecondaryMetric}
+          renderMobileDetailHref={renderMobileDetailHref}
           trailingColumns={trailingColumns}
         />
       )}

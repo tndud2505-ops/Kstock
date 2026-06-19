@@ -1,592 +1,521 @@
-import { useDeferredValue, useMemo, useRef, useState } from "react";
-import type { CSSProperties } from "react";
+import { useState } from "react";
 import { normalizePublicLongTermBoard, normalizePublicLongTermTaxonomy } from "../adapters/publicReadModels";
 import type { PublicLongTermBoard, PublicLongTermCandidate, PublicLongTermTaxonomy } from "../types/publicLongterm";
 import type { PublicSignalRow } from "../types/publicSignals";
 import { formatInteger, formatNumber } from "../utils/formatters";
-import { formatPublicIndustryLabel, formatPublicStatusLabel, formatPublicThemeLabel } from "../utils/publicLabels";
+import { formatPublicIndustryLabel } from "../utils/publicLabels";
 import { Panel } from "./Panel";
 import { StatusBadge } from "./StatusBadge";
 
-type IndustrySample = {
-  candidate: PublicLongTermCandidate;
-  detailGroup: string;
-  return3m: number | null;
-  industry_excess_return_3m_pct: number | null;
-  industry_excess_return_6m_pct: number | null;
-  industry_excess_return_12m_pct: number | null;
-  industry_persistence_3m_score: number | null;
-  industry_persistence_3m_label: string;
-  industry_relative_rank: number | null;
-  industry_relative_percentile: number | null;
+type IndustryHelperRow = {
+  industry: string;
+  candidateCount: number;
+  industryTurnaroundScore: number | null;
+  excessReturn5d: number | null;
+  excessReturn1m: number | null;
+  excessReturn3m: number | null;
+  excessReturn6m: number | null;
+  excessReturn12m: number | null;
+  persistenceScore: number | null;
+  persistenceLabel: string;
+  leaderRatio: number | null;
+  leaderCount: number | null;
+  trendLabel: string;
+  trendTone: "positive" | "watch" | "mixed" | "weak";
+  samples: PublicLongTermCandidate[];
 };
 
-type IndustryFlowRow = {
-  industry: string;
-  count: number;
-  avgReturn3m: number | null;
-  avgReturn6m: number | null;
-  avgReturn12m: number | null;
-  excess_return_3m_pct: number | null;
-  excess_return_6m_pct: number | null;
-  excess_return_12m_pct: number | null;
-  persistence_3m_score: number | null;
-  persistence_3m_label: string;
-  positive3mPct: number | null;
-  leaderCount: number;
-  leaderRatio: number | null;
-  quality: string;
-  flow: string;
-  detailGroups: string[];
-  samples: IndustrySample[];
-};
+const EMPTY_PERSISTENCE = "데이터 부족";
+const INDUSTRY_TREND_FILTER_ORDER = ["상승 추세", "전환 초입", "회복 진행", "혼조 구간", "과열 후 둔화", "약세 지속"] as const;
+const industryStateProfiles = {
+  "상승 추세": {
+    className: "is-uptrend",
+    title: "상승 추세",
+    summary: "3M·6M·12M 초과수익이 함께 살아 있는 구간",
+    stateDecision: "3M·6M·12M 동반 강세",
+    stateFocus: "최근 지속성 2/3 이상과 선두 비율 유지",
+    stateAvoid: "단기 급등 뒤 변동성 확대",
+    exampleReturns: [8.5, 12.4, 15.8],
+  },
+  "전환 초입": {
+    className: "is-turnaround",
+    title: "전환 초입",
+    summary: "3M이 먼저 올라오고 6M·12M은 아직 확인 중인 구간",
+    stateDecision: "3M 양전환, 6M·12M 미확인",
+    stateFocus: "산업 전환 점수와 선두 종목 수 증가",
+    stateAvoid: "3M 반등만 있는 단독 강세",
+    exampleReturns: [5.2, -1.5, -4.0],
+  },
+  "회복 진행": {
+    className: "is-recovery",
+    title: "회복 진행",
+    summary: "3M·6M 회복이 이어지고 12M 약세가 줄어드는 구간",
+    stateDecision: "3M·6M 회복 동행",
+    stateFocus: "선두 비율과 선두 종목 수 확산",
+    stateAvoid: "유동성·리스크 약한 종목 쏠림",
+    exampleReturns: [6.8, 4.1, -1.2],
+  },
+  "혼조 구간": {
+    className: "is-mixed",
+    title: "혼조 구간",
+    summary: "3M·6M·12M 방향이 엇갈려 산업 판단이 갈리는 구간",
+    stateDecision: "기간별 초과수익 엇갈림",
+    stateFocus: "종목 회복과 리스크 안정성",
+    stateAvoid: "산업 전환 점수 단독 추종",
+    exampleReturns: [2.6, -1.8, 3.1],
+  },
+  "과열 후 둔화": {
+    className: "is-cooling",
+    title: "과열 후 둔화",
+    summary: "6M·12M 강세 뒤 3M 힘이 식는 구간",
+    stateDecision: "3M 둔화, 6M·12M 잔존 강세",
+    stateFocus: "회복 점수 유지와 낮은 변동성",
+    stateAvoid: "낙폭·변동성 확대",
+    exampleReturns: [-0.9, 7.4, 12.6],
+  },
+  "약세 지속": {
+    className: "is-weak",
+    title: "약세 지속",
+    summary: "3M·6M·12M 초과수익이 모두 약한 구간",
+    stateDecision: "3M·6M·12M 동반 약세",
+    stateFocus: "예외적 종목 회복만 분리",
+    stateAvoid: "산업 전환·종목 회복 동반 약세",
+    exampleReturns: [-2.4, -6.2, -9.1],
+  },
+} as const;
+
+type IndustryTrendLabel = keyof typeof industryStateProfiles;
 
 function numberValue(value: number | null | undefined) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-function average(values: Array<number | null | undefined>) {
-  const cleaned = values.map(numberValue).filter((value): value is number => value !== null);
-  if (!cleaned.length) return null;
-  return cleaned.reduce((sum, value) => sum + value, 0) / cleaned.length;
-}
-
-function roundValue(value: number | null | undefined, digits = 2) {
+function roundValue(value: number | null | undefined, digits = 1) {
   const numeric = numberValue(value);
   if (numeric === null) return null;
   return Number(numeric.toFixed(digits));
 }
 
-function formatPercent(value: number | null | undefined) {
-  const numeric = numberValue(value);
-  return numeric === null ? "-" : `${formatNumber(numeric, 1)}%`;
-}
-
-function formatSignedPercent(value: number | null | undefined) {
-  const numeric = numberValue(value);
-  if (numeric === null) return "-";
-  const sign = numeric > 0 ? "+" : "";
-  return `${sign}${formatNumber(numeric, 1)}%`;
-}
-
-function formatPersistenceLabel(score: number | null | undefined) {
-  const numeric = numberValue(score);
-  if (numeric === null) return "-";
-  if (numeric >= 3) return "좋음";
-  if (numeric === 2) return "보통";
-  if (numeric === 1) return "확인";
-  return "약함";
-}
-
-function formatDetailGroup(value: string | null | undefined) {
-  const text = String(value || "").trim();
-  if (!text || text.toLowerCase() === "other") return "세부 분류 확인";
-  return formatPublicThemeLabel(text);
+function average(values: Array<number | null | undefined>) {
+  const numbers = values.map(numberValue).filter((value): value is number => value !== null);
+  if (!numbers.length) return null;
+  return numbers.reduce((sum, value) => sum + value, 0) / numbers.length;
 }
 
 function buildPersistenceProfile(return3m: number | null | undefined, return6m: number | null | undefined, return12m: number | null | undefined) {
   const r3 = numberValue(return3m);
   const r6 = numberValue(return6m);
   const r12 = numberValue(return12m);
-  if (r3 === null && r6 === null && r12 === null) return { score: null, label: "데이터 부족" };
+  if (r3 === null && r6 === null && r12 === null) {
+    return { score: null, label: EMPTY_PERSISTENCE };
+  }
 
   let score = 0;
   if (r3 !== null && r3 > 0) score += 1;
   if (r6 !== null && r6 > 0) score += 1;
   if (r3 !== null && r12 !== null && r3 > r12) score += 1;
 
-  if (score >= 3) return { score: 3, label: "좋음" };
-  if (score === 2) return { score: 2, label: "보통" };
+  if (score >= 3) return { score: 3, label: "강함" };
+  if (score === 2) return { score: 2, label: "유지" };
   if (score === 1) return { score: 1, label: "확인" };
   return { score: 0, label: "약함" };
 }
 
-function qualityLabel(row: { count: number; dailyReadyCount: number; dataCount: number; otherGroupCount: number }) {
-  if (row.count <= 0) return "데이터 부족";
-  const readyRatio = row.dailyReadyCount / row.count;
-  const checkRatio = (row.dataCount + row.otherGroupCount) / row.count;
-  if (checkRatio >= 0.35) return "확인 필요";
-  if (readyRatio >= 0.7) return "양호";
-  if (readyRatio >= 0.4) return "보통";
-  return "낮음";
+function formatPercent(value: number | null | undefined) {
+  const numeric = numberValue(value);
+  return numeric === null ? "--" : `${formatNumber(numeric, 1)}%`;
 }
 
-function buildFlowLabel(row: {
-  excess_return_3m_pct: number | null;
-  excess_return_6m_pct: number | null;
-  excess_return_12m_pct: number | null;
-}) {
-  const e3 = row.excess_return_3m_pct ?? 0;
-  const e6 = row.excess_return_6m_pct ?? 0;
-  const e12 = row.excess_return_12m_pct ?? 0;
-
-  if (e3 > 0 && e6 > 0 && e12 > 0) return "강함";
-  if (e3 > 0 && (e6 <= 0 || e12 <= 0)) return "반등";
-  if (e3 <= 0 && (e6 > 0 || e12 > 0)) return "둔화";
-  return "약함";
-}
-
-function candidateSearchText(candidate: PublicLongTermCandidate, detailGroup?: string | null) {
-  return [
-    candidate.code,
-    candidate.name,
-    formatPublicIndustryLabel(candidate.industry),
-    formatPublicThemeLabel(candidate.sub_industry),
-    formatDetailGroup(detailGroup || candidate.recommendation_group),
-    candidate.review_bucket || "",
-    formatPublicStatusLabel(candidate.review_bucket),
-  ]
-    .join(" ")
-    .toLowerCase();
-}
-
-function rankLabel(rank: number | null | undefined) {
-  const numeric = numberValue(rank);
-  return numeric === null ? "-" : `${formatInteger(numeric)}위`;
-}
-
-function percentileLabel(percentile: number | null | undefined) {
-  const numeric = numberValue(percentile);
-  return numeric === null ? "-" : `상위 ${formatNumber(numeric, 1)}%`;
-}
-
-function compareSamples(left: IndustrySample, right: IndustrySample) {
-  const rankDelta = (left.industry_relative_rank ?? Number.POSITIVE_INFINITY) - (right.industry_relative_rank ?? Number.POSITIVE_INFINITY);
-  if (rankDelta !== 0) return rankDelta;
-  const persistenceDelta = (right.industry_persistence_3m_score ?? Number.NEGATIVE_INFINITY) - (left.industry_persistence_3m_score ?? Number.NEGATIVE_INFINITY);
-  if (persistenceDelta !== 0) return persistenceDelta;
-  return (right.industry_excess_return_3m_pct ?? Number.NEGATIVE_INFINITY) - (left.industry_excess_return_3m_pct ?? Number.NEGATIVE_INFINITY);
-}
-
-function compareRows(left: IndustryFlowRow, right: IndustryFlowRow) {
-  const leftCombined =
-    (left.excess_return_3m_pct ?? Number.NEGATIVE_INFINITY) * 1 +
-    (left.excess_return_6m_pct ?? 0) * 0.7 +
-    (left.excess_return_12m_pct ?? 0) * 0.45;
-  const rightCombined =
-    (right.excess_return_3m_pct ?? Number.NEGATIVE_INFINITY) * 1 +
-    (right.excess_return_6m_pct ?? 0) * 0.7 +
-    (right.excess_return_12m_pct ?? 0) * 0.45;
-  if (rightCombined !== leftCombined) return rightCombined - leftCombined;
-  const persistenceDelta = (right.persistence_3m_score ?? Number.NEGATIVE_INFINITY) - (left.persistence_3m_score ?? Number.NEGATIVE_INFINITY);
+function compareRows(left: IndustryHelperRow, right: IndustryHelperRow) {
+  const turnaroundDelta = (right.industryTurnaroundScore ?? Number.NEGATIVE_INFINITY) - (left.industryTurnaroundScore ?? Number.NEGATIVE_INFINITY);
+  if (turnaroundDelta !== 0) return turnaroundDelta;
+  const persistenceDelta = (right.persistenceScore ?? Number.NEGATIVE_INFINITY) - (left.persistenceScore ?? Number.NEGATIVE_INFINITY);
   if (persistenceDelta !== 0) return persistenceDelta;
   const leaderDelta = (right.leaderRatio ?? Number.NEGATIVE_INFINITY) - (left.leaderRatio ?? Number.NEGATIVE_INFINITY);
   if (leaderDelta !== 0) return leaderDelta;
-  return right.count - left.count;
+  return right.candidateCount - left.candidateCount;
 }
 
-function buildIndustryRows(
-  board: PublicLongTermBoard,
-  taxonomy: PublicLongTermTaxonomy,
-  detailGroupByCode: Map<string, string>,
-  query: string,
-) {
-  const normalizedCandidates = board.candidates || [];
-  const taxonomyByIndustry = new Map(
-    (taxonomy.industries || []).map((industry) => [formatPublicIndustryLabel(industry.industry), industry] as const),
+function buildTrendState({
+  return3m,
+  return6m,
+  return12m,
+  persistenceScore,
+  industryTurnaroundScore,
+  leaderRatio,
+  leaderCount,
+}: {
+  return3m: number | null | undefined;
+  return6m: number | null | undefined;
+  return12m: number | null | undefined;
+  persistenceScore: number | null | undefined;
+  industryTurnaroundScore?: number | null | undefined;
+  leaderRatio?: number | null | undefined;
+  leaderCount?: number | null | undefined;
+}) {
+  const r3 = numberValue(return3m);
+  const r6 = numberValue(return6m);
+  const r12 = numberValue(return12m);
+  const persistence = numberValue(persistenceScore);
+  const turnaround = numberValue(industryTurnaroundScore);
+  const leaders = numberValue(leaderCount);
+  const breadth = numberValue(leaderRatio);
+  const hasLeaderConfirmation = (leaders ?? 0) >= 3 || (breadth ?? 0) >= 20;
+  const hasTurnaroundConfirmation = (turnaround ?? 0) >= 40;
+  const hasRecoveryConfirmation = (persistence ?? 0) >= 1 || hasLeaderConfirmation;
+
+  if (r3 === null && r6 === null && r12 === null) {
+    return { label: "판정 보류", tone: "mixed" as const };
+  }
+  if ((r3 ?? -1) > 0 && (r6 ?? -1) > 0 && (r12 ?? -1) > 0 && (persistence ?? 0) >= 2 && hasLeaderConfirmation) {
+    return { label: "상승 추세", tone: "positive" as const };
+  }
+  if ((r3 ?? -1) > 0 && (((r6 ?? 0) <= 0) || ((r12 ?? 0) <= 0)) && (hasTurnaroundConfirmation || hasLeaderConfirmation)) {
+    return { label: "전환 초입", tone: "watch" as const };
+  }
+  if ((r3 ?? 0) < 0 && (r6 ?? -1) > 0 && (r12 ?? -1) > 0) {
+    return { label: "과열 후 둔화", tone: "mixed" as const };
+  }
+  if ((r3 ?? 1) < 0 && (r6 ?? 1) < 0 && (r12 ?? 1) < 0) {
+    return { label: "약세 지속", tone: "weak" as const };
+  }
+  if ((r3 ?? -1) > 0 && (r6 ?? -1) > 0 && hasRecoveryConfirmation) {
+    return { label: "회복 진행", tone: "positive" as const };
+  }
+  return { label: "혼조 구간", tone: "mixed" as const };
+}
+
+function trendProfile(value: string): (typeof industryStateProfiles)[IndustryTrendLabel] {
+  return industryStateProfiles[value as IndustryTrendLabel] || industryStateProfiles["혼조 구간"];
+}
+
+function IndustryStateVisual({ label, row }: { label: string; row?: IndustryHelperRow | null }) {
+  const profile = trendProfile(label);
+  const horizonValues = [
+    row?.excessReturn3m ?? profile.exampleReturns[0],
+    row?.excessReturn6m ?? profile.exampleReturns[1],
+    row?.excessReturn12m ?? profile.exampleReturns[2],
+  ];
+  const horizonPoints = horizonValues.map((value, index) => ({
+    label: ["3M", "6M", "12M"][index],
+    value,
+    x: 54 + index * 86,
+    y: Math.max(24, Math.min(96, 70 - value * 3)),
+  }));
+  const linePath = horizonPoints.map((point, index) => `${index === 0 ? "M" : "L"}${point.x} ${point.y}`).join(" ");
+
+  return (
+    <div className={`industry-state-visual ${profile.className}`} aria-label={`${profile.title} 흐름 그림`}>
+      <svg viewBox="0 0 280 132" role="img" aria-label={`${profile.title} 3M 6M 12M 흐름 그림`}>
+        <line className="industry-state-axis" x1="28" y1="70" x2="252" y2="70" />
+        <path className="industry-state-guide-line" d="M54 100 L54 24 M140 100 L140 24 M226 100 L226 24" />
+        <path className="industry-state-main-line" d={linePath} />
+        {horizonPoints.map((point) => (
+          <g key={point.label}>
+            <circle cx={point.x} cy={point.y} r="7" />
+            <text x={point.x} y="116" textAnchor="middle">{point.label}</text>
+            <text x={point.x} y={point.y - 12} textAnchor="middle">{formatPercent(point.value)}</text>
+          </g>
+        ))}
+      </svg>
+      <div className="industry-state-caption">
+        <strong>{profile.title}</strong>
+        <span>{profile.summary}</span>
+      </div>
+    </div>
   );
-  const universeAvgReturn3m = average(normalizedCandidates.map((candidate) => candidate.return_3m_pct));
-  const universeAvgReturn6m = average(normalizedCandidates.map((candidate) => candidate.return_6m_pct));
-  const universeAvgReturn12m = average(normalizedCandidates.map((candidate) => candidate.return_12m_pct));
+}
 
-  const industryMap = new Map<
-    string,
-    {
-      industry: string;
-      count: number;
-      returns3m: Array<number | null | undefined>;
-      returns6m: Array<number | null | undefined>;
-      returns12m: Array<number | null | undefined>;
-      positive3mCount: number;
-      return3mCount: number;
-      dataCount: number;
-      dailyReadyCount: number;
-      otherGroupCount: number;
-      detailGroups: string[];
-      samples: IndustrySample[];
-    }
-  >();
+function buildIndustryRows(board: PublicLongTermBoard, taxonomy: PublicLongTermTaxonomy) {
+  const taxonomyByIndustry = new Map(
+    (taxonomy.industries || []).map((item) => [formatPublicIndustryLabel(item.industry), item] as const),
+  );
+  const rowsByIndustry = new Map<string, IndustryHelperRow>();
 
-  normalizedCandidates.forEach((candidate) => {
+  (board.candidates || []).forEach((candidate) => {
     const industry = formatPublicIndustryLabel(candidate.industry);
-    const detailGroup = candidate.recommendation_group || detailGroupByCode.get(candidate.code) || "";
-    const detailGroupLabel = formatDetailGroup(detailGroup);
-    const return3m = numberValue(candidate.return_3m_pct);
-    const return6m = numberValue(candidate.return_6m_pct);
-    const return12m = numberValue(candidate.return_12m_pct);
     const current =
-      industryMap.get(industry) ||
-      {
+      rowsByIndustry.get(industry) || {
         industry,
-        count: 0,
-        returns3m: [],
-        returns6m: [],
-        returns12m: [],
-        positive3mCount: 0,
-        return3mCount: 0,
-        dataCount: 0,
-        dailyReadyCount: 0,
-        otherGroupCount: 0,
-        detailGroups: [],
+        candidateCount: 0,
+        industryTurnaroundScore: null,
+        excessReturn5d: null,
+        excessReturn1m: null,
+        excessReturn3m: null,
+        excessReturn6m: null,
+        excessReturn12m: null,
+        persistenceScore: null,
+        persistenceLabel: EMPTY_PERSISTENCE,
+        leaderRatio: null,
+        leaderCount: null,
+        trendLabel: "데이터 보류",
+        trendTone: "mixed",
         samples: [],
       };
-
-    current.count += 1;
-    current.returns3m.push(return3m);
-    current.returns6m.push(return6m);
-    current.returns12m.push(return12m);
-    if (return3m !== null) {
-      current.return3mCount += 1;
-      if (return3m > 0) current.positive3mCount += 1;
-    }
-    if (candidate.review_bucket === "data_check") current.dataCount += 1;
-    if (candidate.data_quality === "daily_cache") current.dailyReadyCount += 1;
-    if (!detailGroup || detailGroup.toLowerCase() === "other") current.otherGroupCount += 1;
-    if (detailGroupLabel !== "세부 분류 확인" && !current.detailGroups.includes(detailGroupLabel)) current.detailGroups.push(detailGroupLabel);
-    current.samples.push({
-      candidate,
-      detailGroup: detailGroupLabel,
-      return3m,
-      industry_excess_return_3m_pct: numberValue(candidate.industry_excess_return_3m_pct),
-      industry_excess_return_6m_pct: numberValue(candidate.industry_excess_return_6m_pct),
-      industry_excess_return_12m_pct: numberValue(candidate.industry_excess_return_12m_pct),
-      industry_persistence_3m_score: numberValue(candidate.industry_persistence_3m_score),
-      industry_persistence_3m_label: candidate.industry_persistence_3m_label || "데이터 부족",
-      industry_relative_rank: numberValue(candidate.industry_relative_rank),
-      industry_relative_percentile: numberValue(candidate.industry_relative_percentile),
-    });
-    industryMap.set(industry, current);
+    current.candidateCount += 1;
+    current.samples.push(candidate);
+    rowsByIndustry.set(industry, current);
   });
 
-  (taxonomy.industries || []).forEach((industry) => {
-    const publicIndustry = formatPublicIndustryLabel(industry.industry);
-    if (industryMap.has(publicIndustry)) return;
-    industryMap.set(publicIndustry, {
-      industry: publicIndustry,
-      count: industry.candidate_count,
-      returns3m: [],
-      returns6m: [],
-      returns12m: [],
-      positive3mCount: 0,
-      return3mCount: 0,
-      dataCount: 0,
-      dailyReadyCount: 0,
-      otherGroupCount: 0,
-      detailGroups: (industry.sub_industries || []).map(formatPublicThemeLabel),
+  for (const [industry, row] of rowsByIndustry) {
+    const taxonomyRow = taxonomyByIndustry.get(industry);
+    const persistence = buildPersistenceProfile(
+      average(row.samples.map((candidate) => candidate.return_3m_pct)),
+      average(row.samples.map((candidate) => candidate.return_6m_pct)),
+      average(row.samples.map((candidate) => candidate.return_12m_pct)),
+    );
+    const computedLeaderCount = row.samples.filter((candidate) => (candidate.stock_recovery_score ?? 0) >= 60).length;
+    row.industryTurnaroundScore = roundValue(average(row.samples.map((candidate) => candidate.industry_turnaround_score)));
+    row.excessReturn5d = roundValue(numberValue(taxonomyRow?.excess_return_5d_pct) ?? average(row.samples.map((candidate) => candidate.industry_excess_return_5d_pct)));
+    row.excessReturn1m = roundValue(numberValue(taxonomyRow?.excess_return_1m_pct) ?? average(row.samples.map((candidate) => candidate.industry_excess_return_1m_pct)));
+    row.excessReturn3m = roundValue(numberValue(taxonomyRow?.excess_return_3m_pct) ?? average(row.samples.map((candidate) => candidate.industry_excess_return_3m_pct)));
+    row.excessReturn6m = roundValue(numberValue(taxonomyRow?.excess_return_6m_pct) ?? average(row.samples.map((candidate) => candidate.industry_excess_return_6m_pct)));
+    row.excessReturn12m = roundValue(numberValue(taxonomyRow?.excess_return_12m_pct) ?? average(row.samples.map((candidate) => candidate.industry_excess_return_12m_pct)));
+    row.persistenceScore = numberValue(taxonomyRow?.persistence_3m_score) ?? persistence.score;
+    row.persistenceLabel = taxonomyRow?.persistence_3m_label || persistence.label;
+    row.leaderCount = numberValue(taxonomyRow?.leader_count) ?? computedLeaderCount;
+    row.leaderRatio = numberValue(taxonomyRow?.leader_ratio) ?? roundValue(row.candidateCount ? (computedLeaderCount / row.candidateCount) * 100 : null);
+    const trend = buildTrendState({
+      return3m: row.excessReturn3m,
+      return6m: row.excessReturn6m,
+      return12m: row.excessReturn12m,
+      persistenceScore: row.persistenceScore,
+      industryTurnaroundScore: row.industryTurnaroundScore,
+      leaderRatio: row.leaderRatio,
+      leaderCount: row.leaderCount,
+    });
+    row.trendLabel = trend.label;
+    row.trendTone = trend.tone;
+  }
+
+  for (const taxonomyRow of taxonomy.industries || []) {
+    const industry = formatPublicIndustryLabel(taxonomyRow.industry);
+    if (rowsByIndustry.has(industry)) continue;
+    rowsByIndustry.set(industry, {
+      industry,
+      candidateCount: Number(taxonomyRow.candidate_count ?? 0),
+      industryTurnaroundScore: null,
+      excessReturn5d: numberValue(taxonomyRow.excess_return_5d_pct),
+      excessReturn1m: numberValue(taxonomyRow.excess_return_1m_pct),
+      excessReturn3m: numberValue(taxonomyRow.excess_return_3m_pct),
+      excessReturn6m: numberValue(taxonomyRow.excess_return_6m_pct),
+      excessReturn12m: numberValue(taxonomyRow.excess_return_12m_pct),
+      persistenceScore: numberValue(taxonomyRow.persistence_3m_score),
+      persistenceLabel: taxonomyRow.persistence_3m_label || EMPTY_PERSISTENCE,
+      leaderRatio: numberValue(taxonomyRow.leader_ratio),
+      leaderCount: numberValue(taxonomyRow.leader_count),
+      trendLabel: buildTrendState({
+        return3m: taxonomyRow.excess_return_3m_pct,
+        return6m: taxonomyRow.excess_return_6m_pct,
+        return12m: taxonomyRow.excess_return_12m_pct,
+        persistenceScore: taxonomyRow.persistence_3m_score,
+        leaderRatio: taxonomyRow.leader_ratio,
+        leaderCount: taxonomyRow.leader_count,
+      }).label,
+      trendTone: buildTrendState({
+        return3m: taxonomyRow.excess_return_3m_pct,
+        return6m: taxonomyRow.excess_return_6m_pct,
+        return12m: taxonomyRow.excess_return_12m_pct,
+        persistenceScore: taxonomyRow.persistence_3m_score,
+        leaderRatio: taxonomyRow.leader_ratio,
+        leaderCount: taxonomyRow.leader_count,
+      }).tone,
       samples: [],
     });
-  });
+  }
 
-  return Array.from(industryMap.values())
-    .map((row): IndustryFlowRow => {
-      const avgReturn3m = average(row.returns3m);
-      const avgReturn6m = average(row.returns6m);
-      const avgReturn12m = average(row.returns12m);
-      const taxonomyRow = taxonomyByIndustry.get(row.industry);
-      const fallbackPersistence = buildPersistenceProfile(avgReturn3m, avgReturn6m, avgReturn12m);
-      const persistence_3m_score = numberValue(taxonomyRow?.persistence_3m_score) ?? fallbackPersistence.score;
-      const persistence_3m_label = taxonomyRow?.persistence_3m_label || fallbackPersistence.label;
-      const excess_return_3m_pct =
-        numberValue(taxonomyRow?.excess_return_3m_pct) ?? roundValue(avgReturn3m === null || universeAvgReturn3m === null ? null : avgReturn3m - universeAvgReturn3m);
-      const excess_return_6m_pct =
-        numberValue(taxonomyRow?.excess_return_6m_pct) ?? roundValue(avgReturn6m === null || universeAvgReturn6m === null ? null : avgReturn6m - universeAvgReturn6m);
-      const excess_return_12m_pct =
-        numberValue(taxonomyRow?.excess_return_12m_pct) ?? roundValue(avgReturn12m === null || universeAvgReturn12m === null ? null : avgReturn12m - universeAvgReturn12m);
-      const positive3mPct = row.return3mCount ? (row.positive3mCount / row.return3mCount) * 100 : null;
-      const samples = row.samples
-        .map((sample) => {
-          const fallbackExcess3 = roundValue(sample.return3m === null || avgReturn3m === null ? null : sample.return3m - avgReturn3m);
-          const fallbackExcess6 = roundValue(
-            numberValue(sample.candidate.return_6m_pct) === null || avgReturn6m === null ? null : (sample.candidate.return_6m_pct ?? 0) - avgReturn6m,
-          );
-          const fallbackExcess12 = roundValue(
-            numberValue(sample.candidate.return_12m_pct) === null || avgReturn12m === null ? null : (sample.candidate.return_12m_pct ?? 0) - avgReturn12m,
-          );
-          const fallbackPersistenceSample = buildPersistenceProfile(
-            sample.candidate.return_3m_pct,
-            sample.candidate.return_6m_pct,
-            sample.candidate.return_12m_pct,
-          );
-          return {
-            ...sample,
-            industry_excess_return_3m_pct: sample.industry_excess_return_3m_pct ?? fallbackExcess3,
-            industry_excess_return_6m_pct: sample.industry_excess_return_6m_pct ?? fallbackExcess6,
-            industry_excess_return_12m_pct: sample.industry_excess_return_12m_pct ?? fallbackExcess12,
-            industry_persistence_3m_score: sample.industry_persistence_3m_score ?? fallbackPersistenceSample.score,
-            industry_persistence_3m_label: sample.industry_persistence_3m_label || fallbackPersistenceSample.label,
-          };
-        })
-        .sort(compareSamples)
-        .map((sample, index) => ({
-          ...sample,
-          industry_relative_rank: sample.industry_relative_rank ?? index + 1,
-          industry_relative_percentile:
-            sample.industry_relative_percentile ?? roundValue(((index + 1) / Math.max(row.samples.length, 1)) * 100, 1),
-        }))
-        .slice(0, 8);
-
-      const computedLeaderCount = samples.filter(
-        (sample) => (sample.industry_persistence_3m_score ?? 0) >= 2 && (sample.industry_excess_return_3m_pct ?? Number.NEGATIVE_INFINITY) > 0,
-      ).length;
-      const leaderCount = Math.max(
-        numberValue(taxonomyRow?.leader_count) ?? 0,
-        computedLeaderCount,
-      );
-      const leaderRatio =
-        numberValue(taxonomyRow?.leader_ratio) ?? roundValue(row.count ? (leaderCount / row.count) * 100 : null, 1);
-
-      return {
-        industry: row.industry,
-        count: row.count,
-        avgReturn3m,
-        avgReturn6m,
-        avgReturn12m,
-        excess_return_3m_pct,
-        excess_return_6m_pct,
-        excess_return_12m_pct,
-        persistence_3m_score,
-        persistence_3m_label,
-        positive3mPct,
-        leaderCount,
-        leaderRatio,
-        quality: qualityLabel(row),
-        flow: buildFlowLabel({
-          excess_return_3m_pct,
-          excess_return_6m_pct,
-          excess_return_12m_pct,
-        }),
-        detailGroups: Array.from(new Set(row.detailGroups)).slice(0, 5),
-        samples,
-      };
-    })
-    .filter((row) => {
-      if (!query) return true;
-      const haystack = [
-        row.industry,
-        row.flow,
-        row.persistence_3m_label,
-        ...row.detailGroups,
-        ...row.samples.flatMap((sample) => [sample.candidate.code, sample.candidate.name, sample.detailGroup]),
-      ]
-        .join(" ")
-        .toLowerCase();
-      return haystack.includes(query);
-    })
-    .sort(compareRows);
+  return [...rowsByIndustry.values()].sort(compareRows);
 }
 
 export function LongTermIndustryExplorer({
   board,
   taxonomy,
-  scannerRows = [],
-  candidateHrefBuilder,
+  scannerRows: _scannerRows = [],
+  candidateHrefBuilder: _candidateHrefBuilder,
+  selectedIndustry,
+  onSelectIndustry,
 }: {
   board: Partial<PublicLongTermBoard> | null | undefined;
   taxonomy?: Partial<PublicLongTermTaxonomy> | null | undefined;
   scannerRows?: PublicSignalRow[];
   candidateHrefBuilder?: (candidate: PublicLongTermCandidate) => string;
+  selectedIndustry?: string | null;
+  onSelectIndustry?: (industry: string | null) => void;
 }) {
-  const [query, setQuery] = useState("");
-  const [selectedIndustry, setSelectedIndustry] = useState<string | null>(null);
-  const [leftPanelPct, setLeftPanelPct] = useState(64);
-  const [isResizingPanels, setIsResizingPanels] = useState(false);
-  const flowGridRef = useRef<HTMLElement | null>(null);
-  const deferredQuery = useDeferredValue(query.trim().toLowerCase());
+  const [trendFilter, setTrendFilter] = useState<IndustryTrendLabel>("상승 추세");
   const normalizedBoard = normalizePublicLongTermBoard(board);
   const normalizedTaxonomy = normalizePublicLongTermTaxonomy(taxonomy);
-  const detailGroupByCode = useMemo(() => {
-    const groups = new Map<string, string>();
-    scannerRows.forEach((row) => {
-      if (row.code && row.group_key) groups.set(row.code, row.group_key);
-    });
-    return groups;
-  }, [scannerRows]);
-  const rows = useMemo(
-    () => buildIndustryRows(normalizedBoard, normalizedTaxonomy, detailGroupByCode, deferredQuery),
-    [deferredQuery, detailGroupByCode, normalizedBoard, normalizedTaxonomy],
-  );
-  const selectedRow = rows.find((row) => row.industry === selectedIndustry) || rows[0] || null;
-  const resizePanels = (clientX: number) => {
-    const container = flowGridRef.current;
-    if (!container) return;
-    const rect = container.getBoundingClientRect();
-    if (!rect.width) return;
-    const nextPct = ((clientX - rect.left) / rect.width) * 100;
-    setLeftPanelPct(Math.min(76, Math.max(50, nextPct)));
-  };
-  const flowGridStyle = {
-    "--industry-left-pane": `${leftPanelPct}fr`,
-    "--industry-right-pane": `${100 - leftPanelPct}fr`,
-  } as CSSProperties;
+  const allRows = buildIndustryRows(normalizedBoard, normalizedTaxonomy);
+  const availableTrendFilters = INDUSTRY_TREND_FILTER_ORDER;
+  const activeTrendFilter = availableTrendFilters.includes(trendFilter) ? trendFilter : "상승 추세";
+  const rows = allRows.filter((row) => row.trendLabel === activeTrendFilter);
+  const activeIndustry = selectedIndustry && rows.some((row) => row.industry === selectedIndustry) ? selectedIndustry : rows[0]?.industry || null;
+  const selectedRow = rows.find((row) => row.industry === activeIndustry) || null;
+  const activeProfile = trendProfile(activeTrendFilter);
 
   return (
     <section className="shared-industry-explorer">
       <Panel
-        title="산업군"
-        actions={<StatusBadge tone="info">{`자료 기준 ${formatPublicStatusLabel(normalizedBoard.freshness_status || "snapshot_only")}`}</StatusBadge>}
+        title="산업군 추세"
+        subtitle="초과수익, 최근 흐름, 상대순위 흐름"
+        actions={<StatusBadge tone="info">{`${formatInteger(rows.length)}개 산업`}</StatusBadge>}
       >
-        <div className="industry-toolbar">
-          <label className="industry-search-inline">
-            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="산업군 또는 종목 검색" aria-label="산업군 흐름 검색" />
-          </label>
+        <div className="industry-trend-tabs" role="tablist" aria-label="산업군 흐름 필터">
+          {availableTrendFilters.map((label) => (
+            <button
+              key={label}
+              type="button"
+              role="tab"
+              aria-selected={activeTrendFilter === label}
+              className={activeTrendFilter === label ? "is-active" : ""}
+              onClick={() => setTrendFilter(label)}
+            >
+              {label}
+            </button>
+          ))}
         </div>
-      </Panel>
-
-      <section
-        ref={flowGridRef}
-        className={`industry-flow-grid${isResizingPanels ? " is-resizing" : ""}`}
-        style={flowGridStyle}
-      >
-        <Panel
-          title="산업군 추세"
-          actions={<StatusBadge tone="info">{`${formatInteger(rows.length)}개`}</StatusBadge>}
-        >
-            <div className="industry-chart">
-            <div className="industry-chart-scroll">
-              <div className="industry-chart-head">
-                <span>산업군</span>
-                <span>3M</span>
-                <span>6M</span>
-                <span>12M</span>
-                <span>최근</span>
-                <span>선두</span>
-              </div>
-              {rows.length ? (
-                rows.map((row) => {
-                  const active = row.industry === selectedRow?.industry;
-                  return (
-                    <button key={row.industry} type="button" className={`industry-chart-row${active ? " is-active" : ""}`} onClick={() => setSelectedIndustry(row.industry)}>
-                      <span className="industry-chart-name">
+        <div className="industry-helper-grid">
+          <div className="industry-helper-list">
+            {rows.length ? (
+              rows.map((row) => {
+                const isActive = row.industry === activeIndustry;
+                const isSelected = selectedIndustry === row.industry;
+                const rowStateClass = isSelected ? " is-active" : isActive ? " is-preview" : "";
+                return (
+                  <button
+                    key={row.industry}
+                    type="button"
+                    className={`industry-helper-row${rowStateClass}`}
+                    onClick={() => onSelectIndustry?.(isSelected ? null : row.industry)}
+                  >
+                    <span className="industry-helper-row-main">
+                      <span className="industry-helper-copy">
                         <strong>{row.industry}</strong>
+                        <small>{`${formatInteger(row.candidateCount)}개 종목`}</small>
                       </span>
-                      <span className="industry-chart-value">{formatSignedPercent(row.excess_return_3m_pct)}</span>
-                      <span className="industry-chart-value">{formatSignedPercent(row.excess_return_6m_pct)}</span>
-                      <span className="industry-chart-value">{formatSignedPercent(row.excess_return_12m_pct)}</span>
-                      <span className="industry-chart-value">{formatPersistenceLabel(row.persistence_3m_score)}</span>
-                      <span className="industry-chart-value">{formatPercent(row.leaderRatio)}</span>
-                    </button>
-                  );
-                })
-              ) : (
-                <div className="industry-empty">산업군 데이터가 아직 없습니다. 저장본이 연결되면 전체 대비 강도와 상대순위를 바로 비교할 수 있습니다.</div>
-              )}
-            </div>
+                      <span className="industry-turnaround-summary">
+                        <b>{formatNumber(row.industryTurnaroundScore, 1)}</b>
+                        <small>산업 전환</small>
+                      </span>
+                      <span className={`industry-helper-trend is-${row.trendTone}`}>
+                        <strong>{row.trendLabel}</strong>
+                        <small>흐름 구간</small>
+                      </span>
+                    </span>
+                      <span className="industry-helper-row-meta">
+                        <span className="industry-mini-horizons">
+                        <small>{`3M ${formatPercent(row.excessReturn3m)}`}</small>
+                        <small>{`6M ${formatPercent(row.excessReturn6m)}`}</small>
+                        <small>{`12M ${formatPercent(row.excessReturn12m)}`}</small>
+                      </span>
+                      <span className="industry-helper-proof">
+                        <small>{`최근 지속성 ${row.persistenceLabel}`}</small>
+                        <small>{`선두 비율 ${formatPercent(row.leaderRatio)}`}</small>
+                      </span>
+                    </span>
+                    <span className="industry-helper-action">{isSelected ? "선택됨" : "이 산업 보기"}</span>
+                  </button>
+                );
+              })
+            ) : (
+              <div className="industry-empty">{`${activeTrendFilter} 산업 데이터가 아직 없습니다.`}</div>
+            )}
           </div>
-        </Panel>
 
-        <button
-          type="button"
-          className="industry-resize-handle"
-          aria-label="산업군 표와 선택 업종 너비 조절"
-          aria-orientation="vertical"
-          onPointerDown={(event) => {
-            event.currentTarget.setPointerCapture(event.pointerId);
-            setIsResizingPanels(true);
-            resizePanels(event.clientX);
-          }}
-          onPointerMove={(event) => {
-            if (!isResizingPanels) return;
-            resizePanels(event.clientX);
-          }}
-          onPointerUp={(event) => {
-            if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-              event.currentTarget.releasePointerCapture(event.pointerId);
-            }
-            setIsResizingPanels(false);
-          }}
-          onPointerCancel={() => setIsResizingPanels(false)}
-        />
-
-        <Panel title="선택 업종">
-          {selectedRow ? (
-            <div className="industry-detail-panel">
-              <div className="industry-detail-title">
-                  <div className="industry-detail-title-copy">
-                    <strong>{selectedRow.industry}</strong>
-                  </div>
-                  <span>{`${formatInteger(selectedRow.count)}개 종목`}</span>
-                </div>
-              <dl className="industry-detail-list">
-                <div>
-                  <dt>3M</dt>
-                  <dd>{formatSignedPercent(selectedRow.excess_return_3m_pct)}</dd>
-                </div>
-                <div>
-                  <dt>6M</dt>
-                  <dd>{formatSignedPercent(selectedRow.excess_return_6m_pct)}</dd>
-                </div>
-                <div>
-                  <dt>12M</dt>
-                  <dd>{formatSignedPercent(selectedRow.excess_return_12m_pct)}</dd>
-                </div>
-                <div>
-                  <dt>최근</dt>
-                  <dd>{formatPersistenceLabel(selectedRow.persistence_3m_score)}</dd>
-                </div>
-                <div>
-                  <dt>선두</dt>
-                  <dd>{formatPercent(selectedRow.leaderRatio)}</dd>
-                </div>
-              </dl>
-            </div>
-          ) : (
-            <div className="industry-empty">표시할 산업군이 없습니다.</div>
-          )}
-        </Panel>
-      </section>
-
-      <Panel
-        title="상대강도 종목"
-        actions={<StatusBadge tone="info">{selectedRow ? `${formatInteger(selectedRow.samples.length)}개 종목` : "선택 대기"}</StatusBadge>}
-      >
-        <div className="table-shell industry-stock-shell">
-          {selectedRow ? (
-            <div className="industry-stock-list industry-stock-list-detailed">
-              <div className="industry-stock-list-head">
-                <span>종목</span>
-                <span>업종 대비</span>
-                <span>최근</span>
-                <span>현재 순위</span>
+          <div className="industry-helper-detail">
+            <div className="industry-detail-title">
+              <div className="industry-detail-title-copy">
+                <strong>{selectedIndustry ? "선택 업종" : "미리 보는 업종"}</strong>
+                <small>{selectedRow?.industry || activeProfile.summary}</small>
               </div>
-              {selectedRow.samples.length ? (
-                selectedRow.samples.map((sample) => {
-                  const href = candidateHrefBuilder?.(sample.candidate);
-                  const content = (
-                    <>
-                      <span className="industry-stock-primary">
-                        <strong>{sample.candidate.name || sample.candidate.code}</strong>
-                        <small>{`${sample.candidate.code} · ${sample.detailGroup} · ${formatPublicStatusLabel(sample.candidate.review_bucket || "watch_only")}`}</small>
-                      </span>
-                      <span className="industry-stock-excess">
-                        <b>{`3M ${formatSignedPercent(sample.industry_excess_return_3m_pct)}`}</b>
-                        <small>{`6M ${formatSignedPercent(sample.industry_excess_return_6m_pct)} · 12M ${formatSignedPercent(sample.industry_excess_return_12m_pct)}`}</small>
-                      </span>
-                      <span className="industry-stock-persistence">
-                        <strong>{formatPersistenceLabel(sample.industry_persistence_3m_score)}</strong>
-                      </span>
-                      <span className="industry-stock-rank">
-                        <b>{rankLabel(sample.industry_relative_rank)}</b>
-                        <small>{percentileLabel(sample.industry_relative_percentile)}</small>
-                      </span>
-                    </>
-                  );
-                  return href ? (
-                    <a key={`${selectedRow.industry}-${sample.candidate.code}`} href={href}>
-                      {content}
-                    </a>
-                  ) : (
-                    <div key={`${selectedRow.industry}-${sample.candidate.code}`} className="industry-stock-static-row">
-                      {content}
-                    </div>
-                  );
-                })
-              ) : (
-                <div className="industry-stock-list-empty">표시할 종목이 없습니다.</div>
-              )}
+              <div className="industry-detail-actions">
+                {selectedIndustry ? (
+                  <a className="industry-helper-jump" href="#longterm-selected-stocks">
+                    아래 종목 보기
+                  </a>
+                ) : null}
+                {selectedIndustry ? (
+                  <button type="button" className="industry-helper-clear" onClick={() => onSelectIndustry?.(null)}>
+                    전체 보기
+                  </button>
+                ) : null}
+              </div>
             </div>
-          ) : (
-            <div className="industry-empty">선택된 산업군이 없습니다.</div>
-          )}
+            {selectedRow ? (
+              <>
+                <IndustryStateVisual label={activeTrendFilter} row={selectedRow} />
+                <div className={`industry-trend-badge is-${selectedRow.trendTone}`}>{selectedRow.trendLabel}</div>
+                <div className="industry-state-reading">
+                  <div>
+                    <b>판단</b>
+                    <p>{activeProfile.stateDecision}</p>
+                  </div>
+                  <div>
+                    <b>확인</b>
+                    <p>{activeProfile.stateFocus}</p>
+                  </div>
+                  <div>
+                    <b>제외</b>
+                    <p>{activeProfile.stateAvoid}</p>
+                  </div>
+                </div>
+                <dl className="industry-detail-list">
+                  <div>
+                    <dt>산업 전환</dt>
+                    <dd>{formatNumber(selectedRow.industryTurnaroundScore, 1)}</dd>
+                  </div>
+                  <div>
+                    <dt>최근 지속성</dt>
+                    <dd>{selectedRow.persistenceLabel}</dd>
+                  </div>
+                  <div>
+                    <dt>선두 비율</dt>
+                    <dd>{formatPercent(selectedRow.leaderRatio)}</dd>
+                  </div>
+                  <div>
+                    <dt>선두 종목 수</dt>
+                    <dd>{formatInteger(selectedRow.leaderCount)}</dd>
+                  </div>
+                </dl>
+                <div className="industry-horizon-strip">
+                  <div className="industry-horizon-chip">
+                    <span>3M</span>
+                    <strong>{formatPercent(selectedRow.excessReturn3m)}</strong>
+                    <small>최근 초과수익</small>
+                  </div>
+                  <div className="industry-horizon-chip">
+                    <span>6M</span>
+                    <strong>{formatPercent(selectedRow.excessReturn6m)}</strong>
+                    <small>중기 초과수익</small>
+                  </div>
+                  <div className="industry-horizon-chip">
+                    <span>12M</span>
+                    <strong>{formatPercent(selectedRow.excessReturn12m)}</strong>
+                    <small>장기 초과수익</small>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <IndustryStateVisual label={activeTrendFilter} />
+                <div className="industry-state-reading">
+                  <div>
+                    <b>판단</b>
+                    <p>{activeProfile.stateDecision}</p>
+                  </div>
+                  <div>
+                    <b>확인</b>
+                    <p>{activeProfile.stateFocus}</p>
+                  </div>
+                  <div>
+                    <b>제외</b>
+                    <p>{activeProfile.stateAvoid}</p>
+                  </div>
+                </div>
+                <div className="industry-empty">선택 가능한 산업이 없습니다.</div>
+              </>
+            )}
+          </div>
         </div>
       </Panel>
     </section>

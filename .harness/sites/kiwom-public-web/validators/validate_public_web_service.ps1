@@ -32,6 +32,8 @@ $requiredFiles = @(
     "public-web\index.html",
     "public-web\wrangler.toml",
     "public-web\public\_redirects",
+    "public-web\public\sitemap.xml",
+    "public-web\scripts\verify-adsense-readiness.mjs",
     "public-web\src\main.tsx",
     "public-web\src\app\App.tsx",
     "public-web\src\app\AppLayout.tsx",
@@ -39,12 +41,13 @@ $requiredFiles = @(
     "public-web\src\api\signalsApi.ts",
     "public-web\src\api\longtermApi.ts",
     "public-web\src\api\stocksApi.ts",
-    "public-web\src\pages\ScannerPage.tsx",
-    "public-web\src\pages\LongTermPage.tsx",
-    "public-web\src\pages\StockDetailPage.tsx",
-    "public-web\src\pages\NewsPage.tsx",
-    "public-web\src\pages\MethodologyPage.tsx",
-    "public-web\src\pages\NotFoundPage.tsx",
+    "public-web\src\pages\public\ScannerPage.tsx",
+    "public-web\src\pages\public\LongTermPage.tsx",
+    "public-web\src\pages\public\StockDetailPage.tsx",
+    "public-web\src\pages\public\NewsPage.tsx",
+    "public-web\src\pages\public\MethodologyPage.tsx",
+    "public-web\src\pages\public\DisclaimerPage.tsx",
+    "public-web\src\pages\public\NotFoundPage.tsx",
     "ui-shared\components\ScannerPublicOverview.tsx",
     "ui-shared\components\ScannerResultsTable.tsx"
 )
@@ -76,9 +79,14 @@ if (Test-Path -LiteralPath $wranglerPath -PathType Leaf) {
 $appPath = Join-Path $publicWeb "src\app\App.tsx"
 if (Test-Path -LiteralPath $appPath -PathType Leaf) {
     $app = Get-Content -LiteralPath $appPath -Raw -Encoding UTF8
-    foreach ($route in @('"/news"', '"/scanner"', '"/longterm"', '"/methodology"', '"/stocks/:code"')) {
+    foreach ($route in @('"/news"', '"/scanner"', '"/longterm"', '"/methodology"', '"/stocks/:code"', '"/disclaimer"')) {
         if ($app -notlike "*$route*") {
             Add-Failure "public App.tsx is missing route token $route"
+        }
+    }
+    foreach ($token in @("../pages/public/ScannerPage", "../pages/public/LongTermPage", "../pages/public/StockDetailPage", "../pages/public/NewsPage", "../pages/public/MethodologyPage", "../pages/public/DisclaimerPage")) {
+        if ($app -notlike "*$token*") {
+            Add-Failure "public App.tsx must import split route module $token"
         }
     }
     foreach ($forbiddenRoute in @('"/autotrade"', '"/account"', '"/order"', '"/gateway"', '"/research-lab"')) {

@@ -1,0 +1,3018 @@
+import { useEffect, useMemo, useState } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
+import { connectAccountApi, fetchAccountAuthStatus, logoutAccountSession, openAccountWindow, prepareAccountSession, refreshAccountOverview, resetAccountSession, saveAccountConfig } from "../../api/accountApi";
+import { fetchAutoTradeStatus, fetchAutoTradeSummary, refreshAutoTradeScan, setContextBrakeEnabled, startAutoTrade, stopAutoTrade } from "../../api/autotradeApi";
+import { EmptyState } from "../../components/common/EmptyState";
+import { Panel } from "../../components/common/Panel";
+import { StatusBadge } from "../../components/common/StatusBadge";
+import { useSelectedStockStore } from "../../stores/selectedStockStore";
+import type { AccountOverview } from "../../types/account";
+import type {
+  AutoTradeCandidate,
+  AutoTradeCycleSummary,
+  AutoTradeMode,
+  AutoTradeReadiness,
+  AutoTradeScanRefreshDetail,
+  AutoTradeSummary,
+  AutoTradeState,
+  OrderRow,
+  PositionRow,
+} from "../../types/autotrade";
+import { compactAccountRef } from "../../utils/autotradeAccountRef";
+import { getAutoTradeOperatorSummary } from "../../utils/autotradeOperatorSummary";
+import { localizeSystemReason } from "../../utils/localizeSystemReason";
+
+type AutoTradeTab = "watch" | "recommendations" | "buyReview" | "blocked" | "positions" | "orders";
+type BusyAction = "connect" | "prepare" | "window" | "refresh" | "reset" | "logout" | "apply" | "scan" | "start" | "stop";
+type ManualStatusAction = "account" | "status" | "all";
+type BadgeTone = "danger" | "warning" | "positive" | "muted" | "info";
+type ControlMode = "real";
+type CandidateTier = "ready" | "priority" | "monitor" | "blocked";
+type WatchLevel = "entry-window" | "near-entry" | "active" | "tight" | "exit" | "passive" | "blocked";
+const ACTIVE_ENGINE_STATES = new Set(["INIT_DATA_LOADING", "ACCOUNT_SYNCING", "BUILDING_SNAPSHOT", "PRICE_WARMUP", "READY", "RUNNING", "PAUSED"]);
+
+type DerivedCandidate = AutoTradeCandidate & {
+  tier: CandidateTier;
+  tierLabel: string;
+  tierTone: BadgeTone;
+  watchLevel: WatchLevel;
+  watchLabel: string;
+  watchTone: BadgeTone;
+  inEntryWindow: boolean;
+  nearEntryWindow: boolean;
+  actionable: boolean;
+  currentGapPct: number | null;
+};
+
+type ControlButtonState = {
+  enabled: boolean;
+  reason: string;
+  active?: boolean;
+};
+
+type ControlSurfaceState = {
+  tone: BadgeTone;
+  label: string;
+  summary: string;
+  start: ControlButtonState;
+  stop: ControlButtonState;
+  real: ControlButtonState;
+  safetyMessages: string[];
+};
+
+type StageCard = {
+  label: string;
+  value: string;
+  tone: BadgeTone;
+  detail: string;
+};
+
+type AccountFlowStage = StageCard & {
+  blocking: boolean;
+};
+
+type ContextRiskSummary = {
+  label: string;
+  tone: BadgeTone;
+  headline: string;
+  helperText: string;
+  maxScore: number | null;
+  averageScore: number | null;
+  tightCount: number;
+  exitCount: number;
+  precloseReadyCount: number;
+  candidateCount: number;
+  scoredCount: number;
+  leaderScore: number | null;
+  breadthScore: number | null;
+  marketScore: number | null;
+  topRiskName: string;
+  stale: boolean;
+  enabled: boolean;
+};
+
+type ResizablePaneKey = "candidate" | "ledger";
+type ScanRefreshScope = "skip" | "partial" | "full";
+
+const PANE_HEIGHT_STORAGE_KEYS: Record<ResizablePaneKey, string> = {
+  candidate: "kiwoom.autotrade.candidatePaneHeight",
+  ledger: "kiwoom.autotrade.ledgerPaneHeight",
+};
+const PANE_HEIGHT_LIMITS: Record<ResizablePaneKey, { min: number; max: number }> = {
+  candidate: { min: 300, max: 820 },
+  ledger: { min: 300, max: 740 },
+};
+const PANE_HEIGHT_DEFAULTS: Record<ResizablePaneKey, number> = {
+  candidate: 380,
+  ledger: 430,
+};
+
+function clampPaneHeight(key: ResizablePaneKey, value: number) {
+  const limit = PANE_HEIGHT_LIMITS[key];
+  return Math.min(limit.max, Math.max(limit.min, Math.round(value)));
+}
+
+function readStoredPaneHeight(key: ResizablePaneKey) {
+  if (typeof window === "undefined") return PANE_HEIGHT_DEFAULTS[key];
+  const raw = window.localStorage.getItem(PANE_HEIGHT_STORAGE_KEYS[key]);
+  const parsed = raw ? Number.parseInt(raw, 10) : Number.NaN;
+  return Number.isFinite(parsed) ? clampPaneHeight(key, parsed) : PANE_HEIGHT_DEFAULTS[key];
+}
+
+function formatNumber(value?: number | null, digits = 1) {
+  if (value === null || value === undefined || Number.isNaN(value)) return "--";
+  return new Intl.NumberFormat("ko-KR", { maximumFractionDigits: digits }).format(value);
+}
+
+function formatSignedNumber(value?: number | null, digits = 0) {
+  if (value === null || value === undefined || Number.isNaN(value)) return "--";
+  const prefix = value > 0 ? "+" : "";
+  return `${prefix}${formatNumber(value, digits)}`;
+}
+
+function normalizedPositionPercent(row: PositionRow) {
+  const raw = row.unrealized_pct;
+  if (raw === null || raw === undefined || Number.isNaN(raw)) return null;
+  const derived =
+    row.current_price !== null && row.current_price !== undefined && row.avg_price > 0
+      ? ((row.current_price - row.avg_price) / row.avg_price) * 100
+      : null;
+  const scaled = raw / 100;
+  if (
+    derived !== null &&
+    Math.abs(raw) > 100 &&
+    Math.abs(scaled - derived) <= Math.max(1.5, Math.abs(derived) * 0.3)
+  ) {
+    return scaled;
+  }
+  if (derived !== null && Math.abs(raw) > 300) return derived;
+  return raw;
+}
+
+function formatPositionPercent(row: PositionRow) {
+  const value = normalizedPositionPercent(row);
+  return value === null ? "--" : `${formatSignedNumber(value, 2)}%`;
+}
+
+function positionProfitSummary(row: PositionRow) {
+  const percent = formatPositionPercent(row);
+  const profit = formatSignedNumber(row.unrealized_pnl, 0);
+  const parts = [percent, profit].filter((value) => value !== "--");
+  return parts.length ? parts.join(" · ") : "--";
+}
+
+function formatDateTime(value?: string | null) {
+  if (!value) return "--";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat("ko-KR", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(date);
+}
+
+function scanRefreshScopeLabel(scope?: ScanRefreshScope | null) {
+  switch (scope) {
+    case "skip":
+      return null;
+    case "partial":
+      return "부분 스캔";
+    case "full":
+      return "전체 스캔";
+    default:
+      return null;
+  }
+}
+
+function scanRefreshScopeHeadline(scope?: ScanRefreshScope | null, options?: { stale?: boolean }) {
+  if (scope === "skip") {
+    return null;
+  }
+  return scanRefreshScopeLabel(scope);
+}
+
+function scanRefreshReasonLabel(reason?: string | null) {
+  switch (reason) {
+    case "fresh_snapshot":
+      return null;
+    case "target_is_subset_of_full_universe":
+      return "부분 스캔";
+    case "target_matches_full_universe":
+      return "전체 스캔";
+    default:
+      return null;
+  }
+}
+
+function formatScanRefreshTarget(scope?: ScanRefreshScope | null, targetCount?: number | null, fullCount?: number | null) {
+  if (targetCount === null || targetCount === undefined || Number.isNaN(targetCount) || targetCount <= 0) return null;
+  if (
+    scope === "partial" &&
+    fullCount !== null &&
+    fullCount !== undefined &&
+    Number.isFinite(fullCount) &&
+    fullCount > targetCount
+  ) {
+    return `대상 ${formatNumber(targetCount, 0)} / ${formatNumber(fullCount, 0)}종목`;
+  }
+  return `대상 ${formatNumber(targetCount, 0)}종목`;
+}
+
+function formatScanRefreshCounts(cachedCount?: number | null, requeryCount?: number | null) {
+  const parts: string[] = [];
+  if (cachedCount !== null && cachedCount !== undefined && Number.isFinite(cachedCount) && cachedCount > 0) {
+    parts.push(`신선 캐시 ${formatNumber(cachedCount, 0)}종목`);
+  }
+  if (requeryCount !== null && requeryCount !== undefined && Number.isFinite(requeryCount) && requeryCount > 0) {
+    parts.push(`재조회 ${formatNumber(requeryCount, 0)}종목`);
+  }
+  return parts.length ? parts.join(" · ") : null;
+}
+
+function scanRefreshIssueLabel(reason?: string | null) {
+  switch (reason) {
+    case "scan_refresh_blocked_engine_active":
+      return "갱신 차단";
+    case "start_scan_refresh_cooldown":
+      return "갱신 대기";
+    case "start_scan_refresh_in_progress":
+      return "갱신 진행";
+    case "start_scan_refresh_interrupted":
+      return "갱신 중단";
+    case "start_scan_refresh_failed":
+      return "갱신 실패";
+    case "start_scan_refresh_still_stale":
+      return "갱신 확인";
+    default:
+      return null;
+  }
+}
+
+function scanRefreshIssueDetail(result?: AutoTradeScanRefreshDetail | null, fallbackError?: string | null) {
+  const reason = typeof result?.reason === "string" ? result.reason : null;
+  const label = scanRefreshIssueLabel(reason);
+  if (!label) return null;
+  const detailSource =
+    result?.error ||
+    (reason === "start_scan_refresh_still_stale" ? result?.scan_blocker : null) ||
+    fallbackError ||
+    reason;
+  const detail = localizeSystemReason(detailSource);
+  const reasonText = localizeSystemReason(reason);
+  if (detail && detail !== reasonText) return `${label}: ${detail}`;
+  return `${label}: ${reasonText || label}`;
+}
+
+function formatToken(value?: string | null) {
+  if (!value) return "--";
+  const normalized = value.trim().toLowerCase();
+  const localized = {
+    ok: "정상",
+    error: "오류",
+    unavailable: "미수신",
+    restricted: "제한",
+    unknown: "미확인",
+    stopped: "중지됨",
+    running: "실행 중",
+    paused: "일시정지",
+    readonly: "조회 전용",
+    paper: "실거래",
+    real: "실거래",
+  }[normalized];
+  if (localized) return localized;
+  return value
+    .split("_")
+    .map((token) => token.charAt(0).toUpperCase() + token.slice(1).toLowerCase())
+    .join(" ");
+}
+
+function localizeReason(value?: string | null) {
+  value = value ?? "";
+  return localizeSystemReason(value);
+}
+
+function formatPriceSources(sources?: Record<string, number> | null) {
+  if (!sources) return "--";
+  const parts = Object.entries(sources)
+    .filter(([, count]) => count > 0)
+    .map(([source, count]) => `${source} ${count}`);
+  return parts.length ? parts.join(" / ") : "--";
+}
+
+function normalizeMode(mode?: string | null): AutoTradeMode {
+  if (mode === "real") return "real";
+  if (mode === "paper") return "real";
+  return "readonly";
+}
+
+function firstBoolean(...values: Array<unknown>): boolean | undefined {
+  for (const value of values) {
+    if (typeof value === "boolean") return value;
+  }
+  return undefined;
+}
+
+function firstText(...values: Array<unknown>): string | undefined {
+  for (const value of values) {
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return undefined;
+}
+
+function compactReason(value?: string | null, fallback = "조건 확인 중") {
+  const localized = localizeReason(value) || fallback;
+  const primary = localized
+    .split(/\s*\/\s*/)
+    .map((part) => part.trim())
+    .filter(Boolean)[0];
+  const text = primary || fallback;
+  return text.length > 86 ? `${text.slice(0, 83)}...` : text;
+}
+
+function getErrorMessage(error: unknown) {
+  if (typeof error === "string" && error.trim()) return error;
+  if (error instanceof Error && error.message) return error.message;
+  return "요청 처리에 실패했습니다.";
+}
+
+function accountTone(account?: AccountOverview | null): BadgeTone {
+  switch (account?.auth_status) {
+    case "ready":
+      return "positive";
+    case "simulation":
+      return "danger";
+    case "connected":
+    case "needs_password":
+      return "warning";
+    case "error":
+      return "danger";
+    default:
+      return "muted";
+  }
+}
+
+function isExternalGatewayDisconnected(account?: AccountOverview | null) {
+  return account?.source === "external_session_gateway" && account?.auth_status === "disconnected";
+}
+
+function disconnectedAccountLabel(account?: AccountOverview | null) {
+  return isExternalGatewayDisconnected(account) ? "Gateway 연결 끊김" : "로그인 필요";
+}
+
+function disconnectedAccountDetail(account?: AccountOverview | null) {
+  return isExternalGatewayDisconnected(account) ? "Gateway 상태 확인" : "키움 로그인";
+}
+
+function accountLabel(account?: AccountOverview | null) {
+  switch (account?.auth_status) {
+    case "ready":
+      return "준비 완료";
+    case "simulation":
+      return "모의 서버";
+    case "connected":
+      return "연결";
+    case "needs_password":
+      return "비번 입력";
+    case "error":
+      return "인증 오류";
+    default:
+      return disconnectedAccountLabel(account);
+  }
+}
+
+function accountSummary(account?: AccountOverview | null) {
+  switch (account?.auth_status) {
+    case "ready":
+      return "준비 완료";
+    case "simulation":
+      return "모의 차단";
+    case "connected":
+      return "계좌";
+    case "needs_password":
+      return "비번 입력";
+    case "error":
+      return localizeReason(account?.last_error) || "인증 오류";
+    default:
+      return disconnectedAccountLabel(account);
+  }
+}
+
+function credentialSourceLabel(account?: AccountOverview | null) {
+  if (!account) return "--";
+  if (account.credential_source === "runtime") return "임시 적용";
+  if (account.credential_source === "env") return "환경 변수";
+  return "없음";
+}
+
+function modeTone(mode: AutoTradeMode): BadgeTone {
+  if (mode === "real") return "danger";
+  return "muted";
+}
+
+function modeLabel(mode: AutoTradeMode) {
+  if (mode === "real") return "실거래";
+  return "조회 전용";
+}
+
+function engineTone(state: AutoTradeState): BadgeTone {
+  if (state.last_cycle_status === "ERROR") return "danger";
+  if (state.is_engine_active || ACTIVE_ENGINE_STATES.has(String(state.engine_state || "").toUpperCase())) return "positive";
+  if (state.readiness?.can_start) return "warning";
+  return "muted";
+}
+
+function engineLabel(state: AutoTradeState) {
+  if (state.last_cycle_status === "ERROR") return "사이클 오류";
+  const engineState = String(state.engine_state || "").toUpperCase();
+  if (engineState === "PAUSED") return "일시정지";
+  if (engineState === "READY") return "대기";
+  if (engineState === "PRICE_WARMUP") return "가격";
+  if (engineState === "BUILDING_SNAPSHOT") return "스냅샷";
+  if (engineState === "ACCOUNT_SYNCING") return "계좌";
+  if (engineState === "INIT_DATA_LOADING") return "데이터";
+  if (engineState === "RUNNING") return "실행 중";
+  if (state.is_engine_active || ACTIVE_ENGINE_STATES.has(engineState)) return engineState || "실행 중";
+  if (state.engine_state === "STOPPED" && state.readiness?.can_start) return "시작";
+  if (state.engine_state === "STOPPED") return "중지";
+  return state.engine_state || "미확인";
+}
+
+function normalizeCandidateTier(row: AutoTradeCandidate, inEntryWindow: boolean): CandidateTier {
+  const value = row.candidate_tier?.toLowerCase().replace(/_/g, "-");
+  if (value === "ready" || value === "priority" || value === "monitor" || value === "blocked") return value;
+  if (row.block_reason) return "blocked";
+  const runtimeNow = (row.runtime_execution_status || row.execution_status) === "now";
+  const actionable = row.actionable ?? (Boolean(row.preflight_ready) && runtimeNow);
+  if (actionable || (Boolean(row.preflight_ready) && inEntryWindow)) return "ready";
+  if (runtimeNow || inEntryWindow || Boolean(row.preflight_ready) || (row.total_score ?? 0) >= 70 || (row.risk_reward_1 ?? 0) >= 2) {
+    return "priority";
+  }
+  return "monitor";
+}
+
+function normalizeWatchLevel(row: AutoTradeCandidate, nearEntryWindow: boolean, inEntryWindow: boolean, tier: CandidateTier): WatchLevel {
+  const value = row.watch_level?.toLowerCase().replace(/_/g, "-");
+  if (value === "fast") return "entry-window";
+  if (value === "medium") return "active";
+  if (value === "slow") return nearEntryWindow ? "near-entry" : "passive";
+  if (value === "watch-tight" || value === "tight") return "tight";
+  if (value === "watch-exit" || value === "exit") return "exit";
+  if (value === "none") return tier === "blocked" ? "blocked" : "passive";
+  if (value === "entry-window" || value === "near-entry" || value === "active" || value === "passive" || value === "blocked") return value;
+  if (tier === "blocked") return "blocked";
+  if (inEntryWindow) return "entry-window";
+  if (nearEntryWindow) return "near-entry";
+  if (tier === "ready" || tier === "priority") return "active";
+  return "passive";
+}
+
+function tierMeta(tier: CandidateTier): Pick<DerivedCandidate, "tierLabel" | "tierTone"> {
+  switch (tier) {
+    case "ready":
+      return { tierLabel: "검토", tierTone: "positive" };
+    case "priority":
+      return { tierLabel: "상위", tierTone: "info" };
+    case "blocked":
+      return { tierLabel: "차단", tierTone: "danger" };
+    default:
+      return { tierLabel: "감시", tierTone: "muted" };
+  }
+}
+
+function watchMeta(level: WatchLevel): Pick<DerivedCandidate, "watchLabel" | "watchTone"> {
+  switch (level) {
+    case "entry-window":
+      return { watchLabel: "진입", watchTone: "positive" };
+    case "near-entry":
+      return { watchLabel: "근처", watchTone: "warning" };
+    case "active":
+      return { watchLabel: "집중", watchTone: "info" };
+    case "tight":
+      return { watchLabel: "추격", watchTone: "warning" };
+    case "exit":
+      return { watchLabel: "익절", watchTone: "danger" };
+    case "blocked":
+      return { watchLabel: "제외", watchTone: "danger" };
+    default:
+      return { watchLabel: "기본", watchTone: "muted" };
+  }
+}
+
+function tradeSetupLabel(value?: string | null) {
+  switch (value) {
+    case "breakout":
+      return "돌파";
+    case "pullback":
+      return "눌림";
+    case "rebound":
+      return "반등";
+    case "breakdown_follow":
+      return "이탈";
+    default:
+      return value || "";
+  }
+}
+
+function executionStateLabel(value?: string | null) {
+  switch (value) {
+    case "now":
+      return "검토";
+    case "wait":
+      return "대기";
+    case "chase_forbidden":
+      return "추격 금지";
+    default:
+      return value || "--";
+  }
+}
+
+function candidateWhy(row: DerivedCandidate) {
+  const executionReason = (row as DerivedCandidate & { trade_plan?: { execution_reason?: string | null } }).trade_plan?.execution_reason;
+  return compactReason(executionReason || row.watch_reason || row.reason || row.warning_text || row.block_reason, "근거");
+}
+
+function candidateRestriction(row: DerivedCandidate) {
+  if (row.block_reason) return localizeReason(row.block_reason);
+  if (row.preflight_blockers?.length) return localizeReason(row.preflight_blockers[0]);
+  if (row.warning_text) return localizeReason(row.warning_text);
+  if (!row.actionable && row.execution_status === "wait") return "대기";
+  if (!row.actionable && row.execution_status === "chase_forbidden") return "추격 금지";
+  if (row.actionable) return "제한 없음";
+  return "감시";
+}
+
+function candidatePrecloseLabel(row: DerivedCandidate) {
+  const score = row.preclose_entry_score != null ? ` ${formatNumber(row.preclose_entry_score, 0)}점` : "";
+  if (row.preclose_entry_ready) return `막판${score}`;
+  if (row.preclose_entry_score != null) return `막판${score}`;
+  return "";
+}
+
+function candidateEntrySummary(row: DerivedCandidate) {
+  return `비중 ${formatNumber(row.suggested_position_pct, 1)}% · RR ${formatNumber(row.risk_reward_1, 2)}`;
+}
+
+function candidateTargetSummary(row: DerivedCandidate) {
+  const target1 = row.target_1 != null ? formatNumber(row.target_1, 0) : null;
+  const target2 = row.target_2 != null ? formatNumber(row.target_2, 0) : null;
+  if (target1 && target2) return `익절 ${target1}/${target2}`;
+  if (target1) return `익절 ${target1}`;
+  if (target2) return `익절 ${target2}`;
+  return "";
+}
+
+function candidateStatusSummary(row: DerivedCandidate) {
+  const price = row.current_price != null && !Number.isNaN(row.current_price) ? formatNumber(row.current_price, 0) : null;
+  const gap = row.currentGapPct != null && !Number.isNaN(row.currentGapPct)
+    ? `${formatSignedNumber(row.currentGapPct, 2)}%`
+    : null;
+  return [price, gap].filter((value): value is string => Boolean(value) && value !== "--").join(" · ");
+}
+
+function candidateWatchReason(row: DerivedCandidate) {
+  if (!row.watch_reason) return "";
+  const watchReason = compactReason(row.watch_reason, "");
+  if (!watchReason) return "";
+  return watchReason === candidateWhy(row) ? "" : watchReason;
+}
+
+function candidateReasonLine(row: DerivedCandidate) {
+  const why = candidateWhy(row);
+  const watchReason = candidateWatchReason(row);
+  return watchReason ? `${why} · ${watchReason}` : why;
+}
+
+function averageMetric(rows: DerivedCandidate[], key: keyof DerivedCandidate) {
+  const values = rows.map((row) => row[key]).filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+  if (!values.length) return null;
+  return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+function summarizeContextRisk(rows: DerivedCandidate[], stale: boolean, enabled: boolean): ContextRiskSummary {
+  const scoredRows = rows.filter((row) => typeof row.context_weakening_score === "number" && Number.isFinite(row.context_weakening_score));
+  const maxRow = scoredRows.reduce<DerivedCandidate | null>((current, row) => {
+    if (!current) return row;
+    return (row.context_weakening_score ?? 0) > (current.context_weakening_score ?? 0) ? row : current;
+  }, null);
+  const maxScore = maxRow?.context_weakening_score ?? null;
+  const averageScore = scoredRows.length ? scoredRows.reduce((sum, row) => sum + (row.context_weakening_score ?? 0), 0) / scoredRows.length : null;
+  const tightCount = rows.filter((row) => row.watchLevel === "tight").length;
+  const exitCount = rows.filter((row) => row.watchLevel === "exit").length;
+  const precloseReadyCount = rows.filter((row) => row.preclose_entry_ready).length;
+
+  if (!enabled) {
+    return {
+      label: "OFF",
+      tone: "muted",
+      headline: "방어 비활성",
+      helperText: "점수",
+      maxScore,
+      averageScore,
+      tightCount,
+      exitCount,
+      precloseReadyCount,
+      candidateCount: rows.length,
+      scoredCount: scoredRows.length,
+      leaderScore: averageMetric(scoredRows, "group_leader_weakness_score"),
+      breadthScore: averageMetric(scoredRows, "group_breadth_weakness_score"),
+      marketScore: averageMetric(scoredRows, "market_risk_off_score"),
+      topRiskName: maxRow?.name || maxRow?.code || "--",
+      stale,
+      enabled,
+    };
+  }
+
+  if (stale) {
+    const missingCtx = rows.length > 0 && scoredRows.length === 0;
+    return {
+      label: missingCtx ? "대기" : "보류",
+      tone: "warning",
+      headline: missingCtx ? "점수" : "참고",
+      helperText: missingCtx
+        ? "집계"
+        : "참고",
+      maxScore,
+      averageScore,
+      tightCount,
+      exitCount,
+      precloseReadyCount,
+      candidateCount: rows.length,
+      scoredCount: scoredRows.length,
+      leaderScore: averageMetric(scoredRows, "group_leader_weakness_score"),
+      breadthScore: averageMetric(scoredRows, "group_breadth_weakness_score"),
+      marketScore: averageMetric(scoredRows, "market_risk_off_score"),
+      topRiskName: maxRow?.name || maxRow?.code || "--",
+      stale,
+      enabled,
+    };
+  }
+
+  if (!rows.length || maxScore === null) {
+    return {
+      label: "데이터 대기",
+      tone: "muted",
+      headline: "위험 대기",
+      helperText: "집계",
+      maxScore,
+      averageScore,
+      tightCount,
+      exitCount,
+      precloseReadyCount,
+      candidateCount: rows.length,
+      scoredCount: scoredRows.length,
+      leaderScore: null,
+      breadthScore: null,
+      marketScore: null,
+      topRiskName: "--",
+      stale,
+      enabled,
+    };
+  }
+
+  if (maxScore >= 70 || exitCount > 0) {
+    return {
+      label: "익절",
+      tone: "danger",
+      headline: "위험",
+      helperText: "보유",
+      maxScore,
+      averageScore,
+      tightCount,
+      exitCount,
+      precloseReadyCount,
+      candidateCount: rows.length,
+      scoredCount: scoredRows.length,
+      leaderScore: averageMetric(scoredRows, "group_leader_weakness_score"),
+      breadthScore: averageMetric(scoredRows, "group_breadth_weakness_score"),
+      marketScore: averageMetric(scoredRows, "market_risk_off_score"),
+      topRiskName: maxRow?.name || maxRow?.code || "--",
+      stale,
+      enabled,
+    };
+  }
+
+  if (maxScore >= 50 || tightCount > 0) {
+    return {
+      label: "추격",
+      tone: "warning",
+      headline: "신규위험",
+      helperText: "신규",
+      maxScore,
+      averageScore,
+      tightCount,
+      exitCount,
+      precloseReadyCount,
+      candidateCount: rows.length,
+      scoredCount: scoredRows.length,
+      leaderScore: averageMetric(scoredRows, "group_leader_weakness_score"),
+      breadthScore: averageMetric(scoredRows, "group_breadth_weakness_score"),
+      marketScore: averageMetric(scoredRows, "market_risk_off_score"),
+      topRiskName: maxRow?.name || maxRow?.code || "--",
+      stale,
+      enabled,
+    };
+  }
+
+  return {
+    label: "정상",
+    tone: "positive",
+    headline: "안정",
+      helperText: "낮음",
+    maxScore,
+    averageScore,
+    tightCount,
+    exitCount,
+    precloseReadyCount,
+    candidateCount: rows.length,
+    scoredCount: scoredRows.length,
+    leaderScore: averageMetric(scoredRows, "group_leader_weakness_score"),
+    breadthScore: averageMetric(scoredRows, "group_breadth_weakness_score"),
+    marketScore: averageMetric(scoredRows, "market_risk_off_score"),
+    topRiskName: maxRow?.name || maxRow?.code || "--",
+    stale,
+    enabled,
+  };
+}
+
+function renderStepList(items: string[], emptyText: string, className = "inline-step-list") {
+  if (!items.length) {
+    return <span className="cell-subtle">{emptyText}</span>;
+  }
+  return (
+    <ol className={className}>
+      {items.map((item, index) => (
+        <li key={`${index}-${item}`}>{item}</li>
+      ))}
+    </ol>
+  );
+}
+
+function renderIndexedMeta(items: string[], emptyText: string) {
+  return renderStepList(items, emptyText, "inline-step-list inline-step-list-compact");
+}
+
+function positionExitPlan(row: PositionRow) {
+  if (row.current_price != null && row.stop_loss != null && row.current_price <= row.stop_loss) {
+    return "손절";
+  }
+  if (row.current_price != null && row.target_2 != null && row.current_price >= row.target_2) {
+    return "익절2";
+  }
+  if (!row.partial_taken && row.current_price != null && row.target_1 != null && row.current_price >= row.target_1) {
+    return "익절1";
+  }
+  return "보유";
+}
+
+function positionExitPlanDetail(row: PositionRow) {
+  const plan = positionExitPlan(row);
+  const stopLoss = formatNumber(row.stop_loss, 0);
+  const target1 = formatNumber(row.target_1, 0);
+  const target2 = formatNumber(row.target_2, 0);
+
+  if (plan === "손절") {
+    return `익절 ${target1}/${target2}`;
+  }
+
+  if (plan === "익절1") {
+    return `손절 ${stopLoss} · 익절2 ${target2}`;
+  }
+
+  if (plan === "익절2") {
+    return `손절 ${stopLoss}`;
+  }
+
+  return `손절 ${stopLoss} · 익절 ${target1}/${target2}`;
+}
+
+function positionHoldingSummary(row: PositionRow) {
+  const qty = typeof row.qty === "number" && Number.isFinite(row.qty) ? row.qty : null;
+  const sellableQty =
+    typeof row.sellable_qty === "number" && Number.isFinite(row.sellable_qty) ? row.sellable_qty : qty;
+  const avgPrice = formatNumber(row.avg_price, 0);
+
+  if (qty !== null && sellableQty !== null && sellableQty === qty) {
+    return `평단 ${avgPrice}`;
+  }
+
+  return `가능 ${formatNumber(sellableQty, 0)} · 평단 ${avgPrice}`;
+}
+
+function compactOrderRef(value: string | null | undefined) {
+  if (!value) return "";
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  return trimmed.length > 8 ? trimmed.slice(-8) : trimmed;
+}
+
+function orderReferenceLabel(row: OrderRow) {
+  if (row.original_order_no && row.original_order_no !== row.order_no && row.original_order_no !== row.order_id) {
+    return `원주문 ${compactOrderRef(row.original_order_no)}`;
+  }
+  const ref = row.order_id || row.order_no || row.original_order_no || "";
+  return ref ? `주문 ${compactOrderRef(ref)}` : "";
+}
+
+function orderFillSummary(row: OrderRow) {
+  const qty = typeof row.qty === "number" && Number.isFinite(row.qty) ? row.qty : null;
+  const filledQty =
+    typeof row.filled_qty === "number" && Number.isFinite(row.filled_qty)
+      ? row.filled_qty
+      : typeof row.last_fill_qty === "number" && Number.isFinite(row.last_fill_qty)
+        ? row.last_fill_qty
+        : null;
+  const remainingQty =
+    typeof row.remaining_qty === "number" && Number.isFinite(row.remaining_qty) ? row.remaining_qty : null;
+
+  if (qty !== null && filledQty !== null && remainingQty !== null && qty > 0 && filledQty >= qty && remainingQty <= 0) {
+    return `주문 ${formatNumber(qty, 0)} · 체결 완료`;
+  }
+
+  if (remainingQty !== null && remainingQty > 0) {
+    return `주문 ${formatNumber(row.qty, 0)} · 체결 ${formatNumber(row.filled_qty ?? row.last_fill_qty, 0)} · 잔량 ${formatNumber(remainingQty, 0)}`;
+  }
+
+  return `주문 ${formatNumber(row.qty, 0)} · 체결 ${formatNumber(row.filled_qty ?? row.last_fill_qty, 0)}`;
+}
+
+function positionActionSummary(row: PositionRow) {
+  if (row.current_price != null && row.stop_loss != null && row.current_price <= row.stop_loss) {
+    return "손절";
+  }
+  if (row.current_price != null && row.target_2 != null && row.current_price >= row.target_2) {
+    return "익절2";
+  }
+  if (!row.partial_taken && row.current_price != null && row.target_1 != null && row.current_price >= row.target_1) {
+    return "익절1";
+  }
+  if (row.partial_taken) {
+    return "잔량";
+  }
+  return "보유";
+}
+
+function orderActionLabel(action?: string | null) {
+  switch (action) {
+    case "BUY":
+      return "매수";
+    case "SELL":
+      return "매도";
+    default:
+      return action || "--";
+  }
+}
+
+function runtimeTokenLabel(value?: string | null) {
+  switch (String(value || "").toUpperCase()) {
+    case "OPEN":
+      return "보유";
+    case "SYNC":
+      return "동기화";
+    case "FILLED":
+      return "체결";
+    case "PARTIAL":
+      return "부분 체결";
+    case "SUBMITTED":
+      return "접수";
+    case "CANCELED":
+    case "CANCELLED":
+      return "취소됨";
+    case "BLOCKED":
+      return "차단";
+    case "WAIT":
+      return "대기";
+    case "SIMULATION":
+    case "PAPER":
+      return "모의";
+    case "REAL":
+      return "실거래";
+    default:
+      return localizeReason(value) || value || "--";
+  }
+}
+
+function joinDistinctLabels(...values: Array<string | null | undefined>) {
+  return values.filter((value, index, all) => value && all.indexOf(value) === index).join(" · ");
+}
+
+function trimRepeatedLeadLabel(primary: string | null | undefined, ...values: Array<string | null | undefined>) {
+  const joined = joinDistinctLabels(...values);
+  if (!joined) return "";
+  const lead = primary?.trim();
+  if (!lead) return joined;
+  const parts = joined.split(" · ");
+  return parts[0] === lead ? parts.slice(1).join(" · ") : joined;
+}
+
+function classifyCandidate(row: AutoTradeCandidate): DerivedCandidate {
+  const currentPrice = row.current_price ?? null;
+  const entryMin = row.entry_min ?? null;
+  const entryMax = row.entry_max ?? null;
+  const executionStatus = row.runtime_execution_status || row.execution_status;
+  const actionable = row.actionable ?? (!row.block_reason && Boolean(row.preflight_ready) && executionStatus === "now");
+  const inEntryWindow =
+    currentPrice !== null && entryMin !== null && entryMax !== null && currentPrice >= entryMin && currentPrice <= entryMax;
+  const nearEntryWindow =
+    currentPrice !== null &&
+    entryMin !== null &&
+    entryMax !== null &&
+    (Math.abs(currentPrice - entryMin) / entryMin <= 0.02 || Math.abs(currentPrice - entryMax) / entryMax <= 0.02);
+  const tier = normalizeCandidateTier(row, inEntryWindow);
+  const watchLevel = normalizeWatchLevel(row, nearEntryWindow, inEntryWindow, tier);
+  const currentGapPct = (() => {
+    if (row.distance_to_entry_pct !== null && row.distance_to_entry_pct !== undefined) return row.distance_to_entry_pct;
+    if (currentPrice === null || entryMin === null || entryMax === null) return null;
+    if (inEntryWindow) return 0;
+    const reference = currentPrice < entryMin ? entryMin : entryMax;
+    return reference > 0 ? ((currentPrice - reference) / reference) * 100 : null;
+  })();
+
+  return {
+    ...row,
+    ...tierMeta(tier),
+    ...watchMeta(watchLevel),
+    tier,
+    watchLevel,
+    inEntryWindow,
+    nearEntryWindow,
+    actionable,
+    execution_status: executionStatus,
+    currentGapPct,
+  };
+}
+
+function sortDerivedCandidates(rows: DerivedCandidate[]) {
+  const tierOrder: Record<CandidateTier, number> = { ready: 0, priority: 1, monitor: 2, blocked: 3 };
+  return [...rows].sort((left, right) => {
+    if (tierOrder[left.tier] !== tierOrder[right.tier]) return tierOrder[left.tier] - tierOrder[right.tier];
+    return (right.total_score ?? 0) - (left.total_score ?? 0);
+  });
+}
+
+function sortWatchCandidates(rows: DerivedCandidate[]) {
+  const order: Record<WatchLevel, number> = {
+    "entry-window": 0,
+    "near-entry": 1,
+    active: 2,
+    tight: 3,
+    exit: 4,
+    passive: 5,
+    blocked: 6,
+  };
+  return [...rows].sort((left, right) => {
+    if (order[left.watchLevel] !== order[right.watchLevel]) return order[left.watchLevel] - order[right.watchLevel];
+    return (right.total_score ?? 0) - (left.total_score ?? 0);
+  });
+}
+
+function sortPositions(rows: PositionRow[]) {
+  return [...rows].sort((left, right) => {
+    const rightPct = normalizedPositionPercent(right) ?? Number.NEGATIVE_INFINITY;
+    const leftPct = normalizedPositionPercent(left) ?? Number.NEGATIVE_INFINITY;
+    if (rightPct !== leftPct) return rightPct - leftPct;
+    return (right.qty ?? 0) - (left.qty ?? 0);
+  });
+}
+
+function sortOrders(rows: OrderRow[]) {
+  return [...rows].sort((left, right) => `${right.ts}`.localeCompare(`${left.ts}`));
+}
+
+function buildControlSurface(account: AccountOverview, state: AutoTradeState, liveStartConfirmed: boolean): ControlSurfaceState {
+  const mode = normalizeMode(state.mode);
+  const readiness = state.readiness;
+  const engineRunning = Boolean(state.is_engine_active) || ACTIVE_ENGINE_STATES.has(String(state.engine_state || "").toUpperCase());
+  const globalAvailable = firstBoolean(state.control_available);
+  const globalReason = localizeReason(firstText(state.control_reason, state.unavailable_reason));
+  const switchAvailable = firstBoolean(state.mode_switch_available);
+  const switchReason = firstText(state.mode_switch_reason);
+  const liveTradingAvailable = firstBoolean(state.live_trading_available);
+  const liveTradingReason = firstText(state.live_trading_reason);
+  const accountReady = account.auth_status === "ready";
+  const realServerConnected = account.server_mode === "real";
+  const readinessBlockers = readiness?.live_blockers || [];
+  const readinessFirstBlocker = localizeReason(readinessBlockers[0]);
+  const realReadinessReady = readiness?.live_ready === true && readiness?.can_start === true && readinessBlockers.length === 0;
+
+  const startExplicit = firstBoolean(state.controls?.start?.enabled, state.controls?.start?.available, state.start_available);
+  const stopExplicit = firstBoolean(state.controls?.stop?.enabled, state.controls?.stop?.available, state.stop_available);
+  const realExplicit = firstBoolean(state.controls?.modes?.real?.enabled, state.controls?.modes?.real?.available, state.real_mode_available);
+
+  const startReason = localizeReason(firstText(state.controls?.start?.reason, state.start_reason));
+  const stopReason = localizeReason(firstText(state.controls?.stop?.reason, state.stop_reason));
+  const realReason = localizeReason(firstText(state.controls?.modes?.real?.reason, state.real_mode_reason, switchReason, liveTradingReason));
+
+  const start: ControlButtonState = { enabled: false, reason: "", active: engineRunning };
+  if (mode === "readonly") {
+    start.reason = "실거래 전환 필요";
+  } else if (engineRunning) {
+    start.reason = "엔진이 이미 실행 중입니다.";
+  } else if (globalAvailable === false) {
+    start.reason = globalReason || "제어 연결이 현재 응답하지 않습니다.";
+  } else if (startExplicit === false) {
+    start.reason = startReason || "시작 조건 차단";
+  } else if (mode === "real" && liveTradingAvailable === false && startExplicit !== true) {
+    start.reason = liveTradingReason || "실거래 불가";
+  } else if (mode === "real" && !realServerConnected) {
+    start.reason = "실서버 미연결";
+  } else if (mode === "real" && !accountReady) {
+    start.reason = accountSummary(account);
+  } else if (mode === "real" && !realReadinessReady) {
+    start.reason = readinessFirstBlocker || liveTradingReason || "실거래 준비";
+  } else if (mode === "real" && liveTradingAvailable !== true) {
+    start.reason = liveTradingReason || "실거래 허용 확인";
+  } else if (mode === "real" && !liveStartConfirmed) {
+    start.reason = "시작 전 체크";
+  } else {
+    start.enabled = true;
+    start.reason = "시작 가능";
+  }
+
+  const stop: ControlButtonState = { enabled: false, reason: "", active: engineRunning };
+  if (!engineRunning) {
+    stop.reason = "엔진 이미 중지";
+  } else if (globalAvailable === false) {
+    stop.reason = globalReason || "제어 연결이 현재 응답하지 않습니다.";
+  } else if (stopExplicit === false) {
+    stop.reason = stopReason || "중지 조건 차단";
+  } else {
+    stop.enabled = true;
+    stop.reason = "중지 가능";
+  }
+  const real: ControlButtonState = { enabled: false, reason: "", active: mode === "real" };
+  if (mode === "real") {
+    real.reason = "이미 실거래 모드입니다.";
+  } else if (globalAvailable === false) {
+    real.reason = globalReason || "모드 전환 경로가 현재 응답하지 않습니다.";
+  } else if (switchAvailable === false || realExplicit === false) {
+    real.reason = realReason || "모드 전환 불가";
+  } else if (liveTradingAvailable === false) {
+    real.reason = liveTradingReason || "전환 준비";
+  } else if (!realServerConnected) {
+    real.reason = "실서버 미연결";
+  } else if (!accountReady) {
+    real.reason = accountSummary(account);
+  } else {
+    real.enabled = true;
+    real.reason = "모드 전환 가능";
+  }
+
+  const protectiveStatus = state.protective_order_status;
+  const autoManagedMissingCount = protectiveStatus?.auto_managed_positions_missing_risk_levels ?? 0;
+  const manualWatchMissingCount = protectiveStatus?.manual_watch_positions_missing_risk_levels ?? 0;
+  const autoManagedMissingPreview = (protectiveStatus?.auto_managed_missing_risk_positions ?? []).slice(0, 3).join(", ");
+  const manualWatchMissingPreview = (protectiveStatus?.manual_watch_missing_risk_positions ?? []).slice(0, 3).join(", ");
+  const protectiveMessages = [
+    autoManagedMissingCount > 0
+      ? `자동 ${autoManagedMissingCount}건 누락${autoManagedMissingPreview ? ` · ${autoManagedMissingPreview}` : ""}`
+      : "",
+    manualWatchMissingCount > 0
+      ? `보유 ${manualWatchMissingCount}건${manualWatchMissingPreview ? ` · ${manualWatchMissingPreview}` : ""}`
+      : "",
+  ];
+
+  const safetyMessages = [
+    globalReason,
+    ...readinessBlockers,
+    state.stop_warning,
+    state.buy_gate_reason,
+    state.pause_reason,
+    state.last_cycle_error,
+    state.last_account_sync_error,
+    state.last_live_sync_error,
+    ...protectiveMessages,
+    ...(state.last_price_errors || []).map((item) => item.error || item.code || ""),
+  ]
+    .map((value) => localizeReason(value))
+    .filter((value, index, array): value is string => Boolean(value) && array.indexOf(value) === index);
+
+  if (globalAvailable === false) {
+    return {
+      tone: "muted",
+      label: "제어 경로 미사용",
+      summary: globalReason || "이 화면에선 제어 불가",
+      start,
+      stop,
+      real,
+      safetyMessages,
+    };
+  }
+
+  if (state.last_cycle_status === "ERROR") {
+    return {
+      tone: "danger",
+      label: "사이클 오류",
+      summary: localizeReason(state.last_cycle_error) || "최근 사이클 실패",
+      start,
+      stop,
+      real,
+      safetyMessages,
+    };
+  }
+
+  if (engineRunning) {
+    return {
+      tone: "positive",
+      label: "엔진 실행 중",
+      summary: `${modeLabel(mode)} 엔진 실행 중`,
+      start,
+      stop,
+      real,
+      safetyMessages,
+    };
+  }
+
+  if (start.enabled || real.enabled) {
+    return {
+      tone: "info",
+      label: "시작 가능",
+      summary: `${modeLabel(mode)} 시작 가능`,
+      start,
+      stop,
+      real,
+      safetyMessages,
+    };
+  }
+
+  const exactBlockedLabel = start.reason.includes("계좌 재동기화")
+    ? "계좌 재동기화"
+    : start.reason.includes("계좌 동기화")
+      ? "계좌 동기화"
+      : start.reason.includes("스캔")
+        ? "스캔 갱신"
+        : start.reason.includes("체크")
+          ? "시작 확인"
+          : null;
+
+  return {
+    tone: "warning",
+    label: exactBlockedLabel || "실거래 준비",
+    summary: firstText(start.reason, real.reason, state.live_trading_reason) || "차단 사유 확인",
+    start,
+    stop,
+    real,
+    safetyMessages,
+  };
+}
+
+export function AutoTradePage() {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { setSelectedStock } = useSelectedStockStore();
+  const verifyParams = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+  const verifyOpenDetail = verifyParams?.has("open_details") ?? false;
+  const [activeTab, setActiveTab] = useState<AutoTradeTab>("buyReview");
+  const [actionBusy, setActionBusy] = useState<BusyAction | null>(null);
+  const [contextBrakePending, setContextBrakePending] = useState(false);
+  const [pendingContextBrakeEnabled, setPendingContextBrakeEnabled] = useState<boolean | null>(null);
+  const [manualStatusBusy, setManualStatusBusy] = useState<ManualStatusAction | null>(null);
+  const [actionMessage, setActionMessage] = useState("");
+  const [accountHintInput, setAccountHintInput] = useState("");
+  const [accountPasswordInput, setAccountPasswordInput] = useState("");
+  const [allowCredentialEdit, setAllowCredentialEdit] = useState(false);
+  const [liveStartConfirmed, setLiveStartConfirmed] = useState(false);
+  const [authFlowPending, setAuthFlowPending] = useState(false);
+  const [ledgerTab, setLedgerTab] = useState<"positions" | "orders">("positions");
+  const [candidatePaneHeight, setCandidatePaneHeight] = useState(() => readStoredPaneHeight("candidate"));
+  const [ledgerPaneHeight, setLedgerPaneHeight] = useState(() => readStoredPaneHeight("ledger"));
+
+  useEffect(() => {
+    window.localStorage.setItem(PANE_HEIGHT_STORAGE_KEYS.candidate, String(candidatePaneHeight));
+  }, [candidatePaneHeight]);
+
+  useEffect(() => {
+    window.localStorage.setItem(PANE_HEIGHT_STORAGE_KEYS.ledger, String(ledgerPaneHeight));
+  }, [ledgerPaneHeight]);
+
+  function startPaneResize(key: ResizablePaneKey, event: ReactPointerEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    const handle = event.currentTarget;
+    handle.setPointerCapture?.(event.pointerId);
+    const startY = event.clientY;
+    const startHeight = key === "candidate" ? candidatePaneHeight : ledgerPaneHeight;
+    const setHeight = key === "candidate" ? setCandidatePaneHeight : setLedgerPaneHeight;
+    const previousUserSelect = document.body.style.userSelect;
+    document.body.style.userSelect = "none";
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      moveEvent.preventDefault();
+      setHeight(clampPaneHeight(key, startHeight + moveEvent.clientY - startY));
+    };
+    const onPointerUp = () => {
+      handle.releasePointerCapture?.(event.pointerId);
+      document.body.style.userSelect = previousUserSelect;
+      document.removeEventListener("pointermove", onPointerMove, true);
+      document.removeEventListener("pointerup", onPointerUp, true);
+      document.removeEventListener("pointercancel", onPointerUp, true);
+    };
+    document.addEventListener("pointermove", onPointerMove, true);
+    document.addEventListener("pointerup", onPointerUp, true);
+    document.addEventListener("pointercancel", onPointerUp, true);
+  }
+
+  const summaryQuery = useQuery({
+    queryKey: ["autotrade", "summary", 30],
+    queryFn: () => fetchAutoTradeSummary(30),
+    refetchInterval: (query) => {
+      const state = (query.state.data as { state?: AutoTradeState } | undefined)?.state;
+      if (authFlowPending) return false;
+      return actionBusy === "scan" || (actionBusy === "start" && state?.mode === "real") || state?.scan_refresh_in_progress ? 1_500 : 90_000;
+    },
+    refetchOnWindowFocus: false,
+    staleTime: actionBusy === "start" || actionBusy === "scan" ? 0 : 60_000,
+  });
+
+  const statusQuery = useQuery({
+    queryKey: ["autotrade", "status"],
+    queryFn: () => fetchAutoTradeStatus(),
+    refetchInterval: (query) => {
+      const state = query.state.data as AutoTradeState | undefined;
+      if (authFlowPending) return false;
+      return actionBusy === "scan" || (actionBusy === "start" && state?.mode === "real") || state?.scan_refresh_in_progress ? 1_500 : 90_000;
+    },
+    refetchOnWindowFocus: false,
+    staleTime: actionBusy === "start" || actionBusy === "scan" ? 0 : 60_000,
+  });
+
+  const accountQuery = useQuery({
+    queryKey: ["account", "auth-status"],
+    queryFn: () => fetchAccountAuthStatus(),
+    refetchInterval: authFlowPending ? false : 90_000,
+    refetchOnWindowFocus: false,
+    staleTime: 60_000,
+  });
+
+  const summary = summaryQuery.data ?? null;
+  const statusState = statusQuery.data ?? null;
+  const account = accountQuery.data ?? null;
+  const isLoading = (summaryQuery.isPending && statusQuery.isPending) || accountQuery.isPending;
+  const hasQueryError = (summaryQuery.isError && statusQuery.isError) || accountQuery.isError;
+  const queryErrorReason = localizeReason(getErrorMessage(summaryQuery.error || statusQuery.error || accountQuery.error));
+  const fallbackAccount: AccountOverview = {
+    generated_at: new Date().toISOString(),
+    backend: "unknown",
+    connected: false,
+    server_mode: "unknown",
+    credential_source: "none",
+    runtime_credentials_active: false,
+    runtime_credentials_updated_at: null,
+    account_hint: "",
+    resolved_account_no: null,
+    accounts_total: 0,
+    account_options: [],
+    password_configured: false,
+    auth_status: "disconnected",
+    financial_snapshot_ready: false,
+    last_error: accountQuery.isError ? getErrorMessage(accountQuery.error) : null,
+    account_no: null,
+    deposit: null,
+    orderable_cash: null,
+    withdrawable_cash: null,
+    d2_estimated_cash: null,
+    total_eval_amount: null,
+    total_buy_amount: null,
+    total_pnl_amount: null,
+    total_return_pct: null,
+  };
+  const fallbackState: AutoTradeState = {
+    generated_at: new Date().toISOString(),
+    engine_state: "STOPPED",
+    mode: "real",
+    last_cycle_status: summaryQuery.isError ? "ERROR" : "UNAVAILABLE",
+    last_cycle_error: summaryQuery.isError ? getErrorMessage(summaryQuery.error) : "상태 확인",
+    pending_orders_count: 0,
+    working_live_orders_count: 0,
+    buy_window_open: false,
+    buy_gate_reason: "상태 확인",
+    market_phase: "restricted",
+    positions_open: 0,
+    orders_today_realized_pnl: 0,
+    candidate_count: 0,
+    max_new_buys_per_cycle: 1,
+    live_trading_available: false,
+    live_trading_reason: "상태 복구",
+    readiness: {
+      requested_mode: "real",
+      live_ready: false,
+      live_blockers: ["운용 확인"],
+      can_start: false,
+      account: {},
+    },
+    control_available: true,
+    start_available: false,
+    start_reason: "운용 확인",
+    stop_available: false,
+    stop_reason: "엔진 확인",
+    mode_switch_available: false,
+    mode_switch_reason: "운용 확인",
+    paper_mode_available: false,
+    paper_mode_reason: null,
+    real_mode_available: false,
+    real_mode_reason: "상태 복구",
+    controls: {
+      start: { available: false, enabled: false, reason: "운용 확인" },
+      stop: { available: false, enabled: false, reason: "엔진 확인" },
+      modes: {
+        real: { available: false, enabled: false, reason: "상태 복구" },
+      },
+    },
+  };
+
+  useEffect(() => {
+    if (!account?.account_hint) return;
+    setAccountHintInput((current) => (current.trim() ? current : account.account_hint || ""));
+  }, [account?.account_hint]);
+
+  useEffect(() => {
+    if (!account?.connected || !account?.password_configured || account?.auth_status === "needs_password") {
+      setAllowCredentialEdit(false);
+      setAccountPasswordInput("");
+    }
+  }, [account?.auth_status, account?.connected, account?.password_configured]);
+
+  const derivedCandidates = useMemo(() => sortDerivedCandidates((summary?.candidates ?? []).map(classifyCandidate)), [summary?.candidates]);
+  const activeWatch = useMemo(
+    () => sortWatchCandidates(derivedCandidates.filter((item) => item.watchLevel !== "passive" && item.watchLevel !== "blocked")),
+    [derivedCandidates],
+  );
+  const watchBoard = useMemo(
+    () => (activeWatch.length ? activeWatch : sortWatchCandidates(derivedCandidates.filter((item) => item.watchLevel !== "blocked"))),
+    [activeWatch, derivedCandidates],
+  );
+  const buyReviewCandidates = useMemo(
+    () =>
+      sortWatchCandidates(
+        derivedCandidates.filter(
+          (item) => !item.block_reason && item.tier === "ready" && (item.runtime_execution_status || item.execution_status) === "now",
+        ),
+      ),
+    [derivedCandidates],
+  );
+  const blockedCandidates = useMemo(
+    () =>
+      sortDerivedCandidates(
+        derivedCandidates.filter(
+          (item) =>
+            Boolean(item.block_reason) ||
+            (item.runtime_execution_status || item.execution_status) === "chase_forbidden" ||
+            item.tier === "blocked",
+        ),
+      ),
+    [derivedCandidates],
+  );
+  const monitorOnlyCandidates = useMemo(
+    () =>
+      sortWatchCandidates(
+        derivedCandidates.filter((item) => {
+          if (Boolean(item.block_reason) || (item.runtime_execution_status || item.execution_status) === "chase_forbidden" || item.tier === "blocked") {
+            return false;
+          }
+          return !(item.tier === "ready" && (item.runtime_execution_status || item.execution_status) === "now");
+        }),
+      ),
+    [derivedCandidates],
+  );
+  const positions = useMemo(() => sortPositions(summary?.positions ?? []), [summary?.positions]);
+  const seedOrderCount = useMemo(() => (summary?.orders ?? []).filter((row) => row.reason === "stub_seed").length, [summary?.orders]);
+  const orders = useMemo(() => sortOrders((summary?.orders ?? []).filter((row) => row.reason !== "stub_seed")), [summary?.orders]);
+  const totalPositionValue = useMemo(
+    () =>
+      positions.reduce((sum, row) => {
+        if (row.current_price == null) return sum;
+        return sum + row.current_price * row.qty;
+      }, 0),
+    [positions],
+  );
+  const latestOrderAt = orders[0]?.ts ?? null;
+  const tierCounts = useMemo(
+    () =>
+      derivedCandidates.reduce(
+        (acc, candidate) => {
+          acc[candidate.tier] += 1;
+          return acc;
+        },
+        { ready: 0, priority: 0, monitor: 0, blocked: 0 },
+      ),
+    [derivedCandidates],
+  );
+
+  function openDetail(code: string, name?: string | null) {
+    setSelectedStock({ code, name: name || code, source: "autotrade" });
+    navigate(`/stocks/${code}`);
+  }
+
+  async function refreshAccountStatus() {
+    try {
+      setManualStatusBusy("account");
+      setActionMessage("현금 조회 중");
+      await accountQuery.refetch();
+      setActionMessage(`현금 갱신 ${formatDateTime(new Date().toISOString())}`);
+    } finally {
+      setManualStatusBusy(null);
+    }
+  }
+
+  async function refreshAutotradeStatus() {
+    try {
+      setManualStatusBusy("status");
+      setActionMessage("운용 확인 중");
+      await statusQuery.refetch();
+      void summaryQuery.refetch().catch(() => undefined);
+      setActionMessage(`운용 확인 ${formatDateTime(new Date().toISOString())}`);
+    } finally {
+      setManualStatusBusy(null);
+    }
+  }
+
+  async function refreshConsole() {
+    try {
+      setManualStatusBusy("all");
+      setActionMessage("전체 확인 중");
+      await Promise.all([accountQuery.refetch(), statusQuery.refetch()]);
+      void summaryQuery.refetch().catch(() => undefined);
+      setActionMessage(`전체 확인 ${formatDateTime(new Date().toISOString())}`);
+    } finally {
+      setManualStatusBusy(null);
+    }
+  }
+
+  function refreshSummaryInBackground() {
+    void summaryQuery.refetch().catch(() => undefined);
+  }
+
+  async function runScanRefresh() {
+    try {
+      setActionBusy("scan");
+      setActionMessage("");
+      queryClient.setQueryData<AutoTradeSummary>(["autotrade", "summary", 30], (previous) => {
+        if (!previous) return previous;
+        return {
+          ...previous,
+          state: {
+            ...previous.state,
+            scan_refresh_in_progress: true,
+            last_start_scan_refresh_progress: {
+              ...previous.state.last_start_scan_refresh_progress,
+              updated_at: new Date().toISOString(),
+            },
+          },
+        };
+      });
+      const result = await refreshAutoTradeScan();
+      const scanResult = result.scan_refresh;
+      const reason = localizeReason(scanResult?.error || scanResult?.scan_blocker || scanResult?.reason || result.message);
+      if (result.ok) {
+        const alreadyFresh = scanResult?.refreshed === false && scanResult?.reason === "scan_already_fresh";
+        const ageText =
+          typeof scanResult?.snapshot_age_minutes === "number"
+            ? ` · ${formatNumber(scanResult.snapshot_age_minutes, 1)}분 전`
+            : "";
+        setActionMessage(
+          alreadyFresh && scanResult?.snapshot_scanned_at
+            ? `최신 ${formatDateTime(scanResult.snapshot_scanned_at)}${ageText}`
+            : scanResult?.snapshot_scanned_at
+            ? `완료 ${formatDateTime(scanResult.snapshot_scanned_at)}`
+            : localizeReason(result.message) || "스캔 완료",
+        );
+      } else {
+        setActionMessage(`스캔 ${reason || "로그/스캔"}`);
+      }
+      await summaryQuery.refetch();
+    } catch (error) {
+      setActionMessage(localizeReason(getErrorMessage(error)));
+    } finally {
+      await summaryQuery.refetch().catch(() => undefined);
+      setActionBusy(null);
+    }
+  }
+
+  async function runAccountAction(action: "connect" | "prepare" | "window" | "refresh" | "reset" | "logout") {
+    try {
+      setActionBusy(action);
+      setActionMessage("");
+      if (action === "connect" || action === "prepare") {
+        setAuthFlowPending(true);
+        const result = action === "prepare" ? await prepareAccountSession() : await connectAccountApi();
+        setAuthFlowPending(false);
+        await accountQuery.refetch();
+        refreshSummaryInBackground();
+        if (action === "prepare") {
+          const prepared = Boolean((result as { prepare_completed?: boolean }).prepare_completed);
+          const nextStep = String((result as { next_step?: string }).next_step || "").trim();
+          if (prepared) {
+            setActionMessage("자동");
+          } else if (nextStep) {
+            setActionMessage(localizeReason(nextStep));
+          } else if (result.last_error) {
+            setActionMessage(localizeReason(getErrorMessage(result.last_error)));
+          } else {
+            setActionMessage("자동 요청");
+          }
+        } else if (result.connected) {
+          const nextStep = String((result as { next_step?: string }).next_step || "").trim();
+          setActionMessage(nextStep ? localizeReason(nextStep) : "키움 로그인");
+        } else if (result.last_error) {
+          setActionMessage(localizeReason(getErrorMessage(result.last_error)));
+        } else {
+          setActionMessage("로그인 실패");
+        }
+      } else if (action === "reset") {
+        setAuthFlowPending(false);
+        const result = await resetAccountSession();
+        const nextStep = String((result as { next_step?: string }).next_step || "").trim();
+        setActionMessage(localizeReason(nextStep) || "초기화 완료");
+        await accountQuery.refetch();
+        refreshSummaryInBackground();
+      } else if (action === "logout") {
+        setAuthFlowPending(false);
+        setAllowCredentialEdit(true);
+        setAccountHintInput("");
+        setAccountPasswordInput("");
+        const result = await logoutAccountSession();
+        const nextStep = String((result as { next_step?: string }).next_step || "").trim();
+        setActionMessage(localizeReason(nextStep) || "로그아웃");
+        await accountQuery.refetch();
+        refreshSummaryInBackground();
+      } else if (action === "window") {
+        setAuthFlowPending(true);
+        const result = await openAccountWindow();
+        const nextStep = String((result as { next_step?: string }).next_step || "").trim();
+        setActionMessage(localizeReason(nextStep) || "비번 창");
+      } else {
+        setAuthFlowPending(false);
+        const result = await refreshAccountOverview();
+        const nextStep = String((result as { next_step?: string; last_error?: string }).next_step || (result as { last_error?: string }).last_error || "").trim();
+        setActionMessage(localizeReason(nextStep) || "현금 조회");
+        await accountQuery.refetch();
+        refreshSummaryInBackground();
+      }
+    } catch (error) {
+      setActionMessage(localizeReason(getErrorMessage(error)));
+    } finally {
+      await summaryQuery.refetch().catch(() => undefined);
+      setActionBusy(null);
+    }
+  }
+
+  async function applyAccountAuth() {
+    try {
+      setActionBusy("apply");
+      setActionMessage("");
+      const resolvedHint =
+        accountHintInput.trim() ||
+        currentAccount.account_hint?.trim() ||
+        currentAccount.resolved_account_no?.trim() ||
+        "";
+      await saveAccountConfig({
+        account_hint: resolvedHint,
+        password: accountPasswordInput.trim(),
+      });
+      if (resolvedHint) {
+        setAccountHintInput(resolvedHint);
+      }
+      setAuthFlowPending(false);
+      setAccountPasswordInput("");
+      const refreshedAccount = await accountQuery.refetch();
+      void (async () => {
+        try {
+          await refreshAccountOverview();
+          await accountQuery.refetch();
+          refreshSummaryInBackground();
+        } catch (error) {
+          setActionMessage(localizeReason(getErrorMessage(error)));
+        }
+      })();
+      if (refreshedAccount.data) {
+        setActionMessage(`${accountLabel(refreshedAccount.data)} 갱신`);
+        return;
+      }
+      setActionMessage(accountQuery.data ? `${accountLabel(accountQuery.data)} 갱신` : "비번 적용");
+    } catch (error) {
+      setActionMessage(localizeReason(getErrorMessage(error)));
+    } finally {
+      await summaryQuery.refetch().catch(() => undefined);
+      setActionBusy(null);
+    }
+  }
+
+  async function runControlAction(action: "start" | "stop", targetMode: ControlMode) {
+    try {
+      setActionBusy(action);
+      setActionMessage("");
+      if (action === "start") {
+        const result = await startAutoTrade(targetMode, { confirmLive: targetMode === "real" ? liveStartConfirmed : false });
+        setActionMessage(localizeReason(result.message) || `${modeLabel(targetMode)} 시작 요청`);
+      } else if (action === "stop") {
+        const result = await stopAutoTrade();
+        setActionMessage(localizeReason(result.message) || "엔진 중지 요청");
+      }
+      await refreshConsole();
+    } catch (error) {
+      setActionMessage(localizeReason(getErrorMessage(error)));
+    } finally {
+      await summaryQuery.refetch().catch(() => undefined);
+      setActionBusy(null);
+    }
+  }
+
+  async function toggleContextBrake(nextEnabled: boolean) {
+    const stopEngineBeforeDisable = !nextEnabled && mode === "real" && engineActive;
+    const disableConfirmMessage = stopEngineBeforeDisable
+      ? "실거래 엔진을 먼저 중지하고 추격위험 방어를 끕니다. 계속할까요?"
+      : "방어를 끄면 약한 시장/섹터 경고를 무시합니다. 계속할까요?";
+    if (!nextEnabled && !window.confirm(disableConfirmMessage)) {
+      return;
+    }
+    try {
+      setContextBrakePending(true);
+      setPendingContextBrakeEnabled(nextEnabled);
+      setActionMessage("");
+      if (stopEngineBeforeDisable) {
+        setActionBusy("stop");
+        const stopResult = await stopAutoTrade();
+        setActionMessage(localizeReason(stopResult.message) || "엔진 중지 후 방어 OFF");
+        setActionBusy(null);
+      }
+      const result = await setContextBrakeEnabled(nextEnabled, { confirmDisable: !nextEnabled });
+      setActionMessage(localizeReason(result.message) || (stopEngineBeforeDisable ? "엔진 중지 후 방어 OFF" : nextEnabled ? "방어 ON" : "방어 OFF"));
+      await refreshConsole();
+    } catch (error) {
+      setPendingContextBrakeEnabled(null);
+      setActionMessage(localizeReason(getErrorMessage(error)));
+    } finally {
+      setActionBusy(null);
+      await summaryQuery.refetch().catch(() => undefined);
+      setPendingContextBrakeEnabled(null);
+      setContextBrakePending(false);
+    }
+  }
+
+  const currentSummary = summary ?? { state: statusState ?? fallbackState, candidates: [], positions: [], orders: [] };
+  const currentAccount = account ?? fallbackAccount;
+  const currentState = currentSummary.state;
+  const deploymentProfile = currentState.capital_deployment_profile || currentState.capital_deployment?.profile || "seed_15m_fast";
+  const minimumOrderNotional = currentState.minimum_order_notional_krw ?? currentState.capital_deployment?.minimum_order_notional_krw ?? 300_000;
+  const runtimeWarningCodes = currentState.operator_runtime_warning?.codes ?? [];
+  const runtimeWarningMessagesRaw = runtimeWarningCodes.map((code) => {
+    if (code === "engine_stopped") return "엔진 멈춤";
+    if (code === "scan_stale") return "스캔 오래됨";
+    if (code === "live_sync_stale") return "계좌 동기화 필요";
+    return localizeReason(currentState.operator_runtime_warning?.messages_by_code?.[code] || code);
+  });
+  const blockerTopReasons = (currentSummary.candidate_blocker_summary?.top_reasons ?? []).slice(0, 5);
+  const deploymentProfileLabel =
+    deploymentProfile === "seed_15m_fast"
+      ? "빠른 시드"
+      : deploymentProfile === "current_safe"
+        ? "안전 운용"
+        : String(deploymentProfile);
+  const showDeploymentProfileNote =
+    verifyOpenDetail &&
+    (deploymentProfileLabel !== "빠른 시드" || Math.round(minimumOrderNotional) !== 300_000);
+  const lastScanRefreshResult = currentState.last_start_scan_refresh_result ?? null;
+  const scanRefreshProgress = currentState.last_start_scan_refresh_progress ?? null;
+  const scanProgressDone = Math.max(0, scanRefreshProgress?.done ?? 0);
+  const scanProgressTotal = scanRefreshProgress?.total && scanRefreshProgress.total > 0 ? scanRefreshProgress.total : null;
+  const scanProgressPass = Math.max(0, scanRefreshProgress?.pass ?? 0);
+  const scanRefreshInProgress = Boolean(currentState.scan_refresh_in_progress || actionBusy === "scan" || (actionBusy === "start" && currentState.mode === "real"));
+  const scanRefreshScope = (scanRefreshInProgress ? scanRefreshProgress?.coverage_scope : lastScanRefreshResult?.coverage_scope) ?? null;
+  const scanRefreshScopeReason = (scanRefreshInProgress ? scanRefreshProgress?.coverage_scope_reason : lastScanRefreshResult?.coverage_scope_reason) ?? null;
+  const scanRefreshScopeLabelText =
+    scanRefreshScopeHeadline(scanRefreshScope ?? undefined, {
+      stale: !scanRefreshInProgress && Boolean(currentState.snapshot_refresh_due || currentState.real_scan_fresh === false || !currentState.snapshot_scanned_at),
+    }) ||
+    scanRefreshReasonLabel(scanRefreshScopeReason);
+  const scanRefreshTargetCount = scanRefreshInProgress
+    ? scanRefreshProgress?.target_universe_size ?? scanProgressTotal
+    : lastScanRefreshResult?.target_universe_size ?? null;
+  const scanRefreshFullUniverseCount = scanRefreshInProgress
+    ? scanRefreshProgress?.full_universe_size ?? scanProgressTotal
+    : lastScanRefreshResult?.full_universe_size ?? null;
+  const scanRefreshCachedCount = scanRefreshInProgress
+    ? scanRefreshProgress?.fresh_cache_count ?? scanRefreshProgress?.cached ?? null
+    : lastScanRefreshResult?.fresh_cache_count ?? null;
+  const scanRefreshRequeryCount = scanRefreshInProgress
+    ? scanRefreshProgress?.stale_cache_count_estimate ?? scanRefreshProgress?.missing ?? null
+    : lastScanRefreshResult?.stale_cache_count_estimate ?? null;
+  const scanProgressValue = scanProgressTotal
+    ? `${formatNumber(scanProgressDone, 0)}/${formatNumber(scanProgressTotal, 0)}`
+    : null;
+  const scanProgressPassLabel = scanProgressTotal ? `통과 ${formatNumber(scanProgressPass, 0)}개` : null;
+  const scanProgressUpdatedText = scanRefreshProgress?.updated_at ? formatDateTime(scanRefreshProgress.updated_at) : null;
+  const accountOptions = currentAccount.account_options ?? [];
+  const scanRefreshTargetText = formatScanRefreshTarget(scanRefreshScope ?? undefined, scanRefreshTargetCount, scanRefreshFullUniverseCount);
+  const scanRefreshCountText = formatScanRefreshCounts(scanRefreshCachedCount, scanRefreshRequeryCount);
+  const scanRefreshModeSummary = [scanRefreshScopeLabelText, scanRefreshTargetText, scanRefreshCountText].filter(Boolean).join(" · ");
+  const scanRefreshRecentIssue = scanRefreshIssueDetail(lastScanRefreshResult, currentState.last_start_scan_refresh_error);
+  const scanRefreshHasIssue = Boolean(scanRefreshRecentIssue);
+  const mode = normalizeMode(currentState.mode);
+  const engineActive = Boolean(currentState.is_engine_active) || ACTIVE_ENGINE_STATES.has(String(currentState.engine_state || "").toUpperCase());
+  const controlSurface = buildControlSurface(currentAccount, currentState, liveStartConfirmed);
+  const operatorSummary = useMemo(
+    () =>
+      getAutoTradeOperatorSummary(currentState, currentAccount, {
+        hasQueryError,
+        queryErrorReason,
+      }),
+    [currentAccount, currentState, hasQueryError, queryErrorReason],
+  );
+  const liveBlockers = currentState.readiness?.live_blockers || [];
+  const authInputValid = /^\d{4}$/.test(accountPasswordInput.trim()) && (accountHintInput.trim().length === 0 || accountHintInput.trim().length >= 4);
+  const simulationServerConnected = currentAccount.server_mode === "simulation" || currentAccount.auth_status === "simulation";
+  const realServerConnected = currentAccount.server_mode === "real";
+  const serverModeUnknown = currentAccount.server_mode === "unknown";
+  const externalGatewayMode = currentAccount.source === "external_session_gateway" || currentAccount.backend === "external_gateway";
+  const gatewaySessionConsoleUrl = "http://127.0.0.1:18765/session";
+  const openGatewaySessionConsole = () => {
+    if (typeof window !== "undefined") {
+      window.open(gatewaySessionConsoleUrl, "_blank", "noopener,noreferrer");
+    }
+    setActionMessage("로그인 서버 열기");
+  };
+  const disconnectedConnectAction = externalGatewayMode ? openGatewaySessionConsole : () => runAccountAction("connect");
+  const disconnectedPrepareAction = externalGatewayMode ? openGatewaySessionConsole : () => runAccountAction("prepare");
+  const connectLocked = currentAccount.connected && !simulationServerConnected;
+  const accountPipeline = currentAccount.account_pipeline ?? {};
+  const cashQuery = accountPipeline.cash_query;
+  const holdingsQuery = accountPipeline.holdings_query;
+  const cashQueryStatus = cashQuery?.status || (currentAccount.financial_snapshot_ready ? "ok" : "unknown");
+  const holdingsQueryStatus = holdingsQuery?.status || "unknown";
+  const holdingsQueryCount = typeof holdingsQuery?.count === "number" ? holdingsQuery.count : null;
+  const cashMissingFields = cashQuery?.missing_fields?.filter(Boolean) ?? [];
+  const cashMissingText = cashMissingFields.length ? `현금 항목 ${formatNumber(cashMissingFields.length, 0)}개 누락` : "";
+  const cashQueryDetail = localizeReason(cashQuery?.detail);
+  const holdingsQueryDetail = localizeReason(holdingsQuery?.detail);
+  const accountFinancialReady = !simulationServerConnected && currentAccount.financial_snapshot_ready === true && currentAccount.auth_status === "ready";
+  const compactAccount = compactAccountRef(currentAccount.resolved_account_no, currentAccount.account_hint);
+  const holdingsQueryReady = holdingsQueryStatus === "ok" || holdingsQueryStatus === "empty";
+  const connectedNeedsAccountWindow =
+    !simulationServerConnected &&
+    currentAccount.auth_status === "connected" &&
+    currentAccount.password_configured &&
+    !accountFinancialReady;
+  const credentialsLocked =
+    !simulationServerConnected &&
+    currentAccount.connected &&
+    currentAccount.password_configured &&
+    currentAccount.auth_status !== "needs_password" &&
+    !allowCredentialEdit;
+  const accountSelectionLocked = Boolean(
+    currentAccount.account_hint &&
+      currentAccount.password_configured &&
+      currentAccount.runtime_credentials_active &&
+      !allowCredentialEdit,
+  );
+  const hasSelectableAccounts = accountOptions.length > 0 && !accountSelectionLocked;
+  const candidateSnapshotStale = Boolean(currentState.snapshot_refresh_due || currentState.real_scan_fresh === false || !currentState.snapshot_scanned_at);
+  const candidateStaleReason = localizeReason(currentState.real_scan_reason || "Candidate scan is older than 180 minutes.");
+  const scanStatusLabel = scanRefreshInProgress
+    ? scanProgressValue
+      ? `스캔 갱신 ${scanProgressValue}`
+      : "스캔 갱신 중"
+    : candidateSnapshotStale
+      ? "스캔 갱신 필요"
+      : "최신 스캔";
+  const scanProgressDetail = scanProgressTotal
+    ? [scanProgressPassLabel, scanProgressUpdatedText]
+        .filter(Boolean)
+        .join(" · ")
+    : "집계 중";
+  const scanStatusBaseDetail = scanRefreshInProgress
+    ? scanProgressDetail
+    : currentState.snapshot_scanned_at
+      ? candidateSnapshotStale
+        ? `마지막 ${formatDateTime(currentState.snapshot_scanned_at)}`
+        : `최근 ${formatDateTime(currentState.snapshot_scanned_at)}`
+      : candidateStaleReason;
+  const scanStatusDetail = [
+    scanStatusBaseDetail,
+    !scanRefreshInProgress && !candidateSnapshotStale ? scanRefreshRecentIssue : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const scanStatusTone: BadgeTone = scanRefreshInProgress ? "info" : scanRefreshHasIssue ? (candidateSnapshotStale ? "danger" : "warning") : candidateSnapshotStale ? "warning" : "positive";
+  const scanRefreshButtonReason =
+    scanRefreshInProgress
+      ? "스캔 갱신 중"
+      : hasQueryError
+        ? "서버 확인 후 스캔"
+      : actionBusy !== null
+        ? "다른 작업 진행 중"
+        : engineActive
+          ? "엔진 중지 후 스캔"
+        : !currentAccount.connected
+          ? isExternalGatewayDisconnected(currentAccount) ? "Gateway 확인 후 스캔" : "로그인 후 스캔"
+          : undefined;
+  const scanRefreshButtonDisabled = scanRefreshInProgress || actionBusy !== null || engineActive || !currentAccount.connected;
+  const scanRefreshButtonLabel = scanRefreshInProgress ? "스캔 갱신 중..." : scanRefreshButtonDisabled && scanRefreshButtonReason ? scanRefreshButtonReason : "스캔 갱신";
+  const accountWindowActionDisabled = actionBusy !== null || externalGatewayMode;
+  const startReasonSummary = compactReason(controlSurface.start.reason || currentState.live_trading_reason, "조건 확인 중");
+  const contextBrakeSupported = typeof currentState.context_brake_enabled === "boolean";
+  const contextBrakeEnabled = currentState.context_brake_enabled !== false;
+  const contextBrakeBusy = contextBrakePending;
+  const contextBrakeChecked = pendingContextBrakeEnabled ?? contextBrakeEnabled;
+  const contextBrakeVisualOn = contextBrakeSupported && contextBrakeChecked;
+  const contextBrakeAwaitingLogin = contextBrakeSupported && !currentAccount.connected && contextBrakeChecked;
+  const contextBrakeToggleDisabled = !contextBrakeSupported || contextBrakeBusy || actionBusy !== null;
+  const contextBrakeToggleState =
+    contextBrakeBusy
+      ? contextBrakeChecked
+        ? "방어 ON 적용 중"
+        : "방어 OFF 적용 중"
+      : !contextBrakeSupported
+        ? "방어 미지원"
+        : contextBrakeAwaitingLogin
+          ? isExternalGatewayDisconnected(currentAccount) ? "Gateway 확인 후 방어 ON" : "로그인 후 방어 ON"
+          : contextBrakeChecked
+            ? "방어 ON"
+            : "방어 OFF";
+  const contextBrakeToggleTitle =
+    !contextBrakeSupported
+      ? "현재 화면은 방어 미지원"
+      : contextBrakeBusy
+        ? contextBrakeChecked
+          ? "방어 ON 적용 중"
+          : "방어 OFF 적용 중"
+        : actionBusy !== null
+          ? "다른 작업 진행 중"
+          : engineActive && mode === "real" && contextBrakeChecked
+            ? "OFF하면 실거래 엔진을 먼저 중지합니다"
+          : contextBrakeAwaitingLogin
+            ? isExternalGatewayDisconnected(currentAccount) ? "Gateway 확인 후 방어 적용" : "키움 로그인 후 방어 적용"
+          : undefined;
+  const contextBrakeToggleVisibleState =
+    contextBrakeBusy
+      ? contextBrakeChecked
+        ? "ON 적용 중"
+        : "OFF 적용 중"
+      : !contextBrakeSupported
+        ? "미지원"
+        : contextBrakeAwaitingLogin
+          ? isExternalGatewayDisconnected(currentAccount) ? "Gateway 확인 후 ON" : "로그인 후 ON"
+          : contextBrakeChecked
+            ? "ON"
+            : "OFF";
+  const contextRiskSummary = useMemo(
+    () => summarizeContextRisk(derivedCandidates, candidateSnapshotStale, contextBrakeChecked),
+    [candidateSnapshotStale, contextBrakeChecked, derivedCandidates],
+  );
+  const displayDerivedCandidates = candidateSnapshotStale ? [] : derivedCandidates;
+  const displayWatchBoard = candidateSnapshotStale ? [] : watchBoard;
+  const displayBuyReviewCandidates = candidateSnapshotStale ? [] : buyReviewCandidates;
+  const displayBlockedCandidates = candidateSnapshotStale ? [] : blockedCandidates;
+  const displayBlockedCount = candidateSnapshotStale ? 0 : blockedCandidates.length;
+  const primaryTabs: Array<[Extract<AutoTradeTab, "recommendations" | "buyReview" | "blocked" | "watch">, string, string | null]> = [
+    ["buyReview", "주문 가능", candidateSnapshotStale ? null : formatNumber(displayBuyReviewCandidates.length, 0)],
+    ["watch", "재검토", candidateSnapshotStale ? null : formatNumber(displayWatchBoard.length, 0)],
+    ["blocked", "보류 후보", candidateSnapshotStale ? null : formatNumber(displayBlockedCount, 0)],
+    ["recommendations", "전체 후보", candidateSnapshotStale ? null : formatNumber(displayDerivedCandidates.length, 0)],
+  ];
+  const ledgerTabs: Array<[Extract<AutoTradeTab, "positions" | "orders">, string, string]> = [
+    ["positions", "보유 기록", formatNumber(positions.length, 0)],
+    ["orders", "주문 기록", formatNumber(orders.length, 0)],
+  ];
+  const positionsEmptyTitle = "보유 기록 없음";
+  const ordersEmptyTitle = "주문 기록 없음";
+  const suppressScanActionNotice =
+    !scanRefreshInProgress &&
+    candidateSnapshotStale &&
+    typeof actionMessage === "string" &&
+    (actionMessage.startsWith("스캔 ") ||
+      actionMessage === scanRefreshRecentIssue ||
+      actionMessage.includes("장중 재시도") ||
+      actionMessage.includes("장 데이터 닫힘"));
+  const operatorNotice =
+    (scanRefreshInProgress || suppressScanActionNotice ? null : actionMessage) ||
+    (hasQueryError ? queryErrorReason : null);
+  const operatorNoticeSummary = compactReason(operatorNotice || "", "");
+  const operatorNoticeDisplay = hasQueryError
+    ? `서버 확인 · ${queryErrorReason || "API 연결 확인"}`
+    : !currentAccount.connected && operatorNoticeSummary === "키움 로그인"
+      ? disconnectedAccountLabel(currentAccount)
+      : operatorNotice;
+  const operatorNoticeClass = simulationServerConnected || currentAccount.last_error || cashQueryStatus === "error" || cashQueryStatus === "empty" || hasQueryError ? "is-danger" : actionMessage ? "is-info" : "";
+  const keepPrimaryBlockerNotice =
+    candidateSnapshotStale &&
+    !actionMessage &&
+    (startReasonSummary.includes("계좌 동기화") || startReasonSummary.includes("계좌 재동기화"));
+  const keepLoginNotice = !currentAccount.connected && operatorNoticeSummary === "키움 로그인";
+  const showOperatorNotice =
+    Boolean(operatorNotice) &&
+    operatorNotice !== scanStatusLabel &&
+    !(controlSurface.label === "엔진 실행 중" && operatorNotice === controlSurface.summary) &&
+    !(!keepLoginNotice && !keepPrimaryBlockerNotice && operatorNoticeSummary === operatorSummary.issue.value);
+  const readinessBannerTitle = hasQueryError ? "서버 확인" : !account ? "로그인 필요" : !summary ? "운용 확인" : disconnectedAccountLabel(currentAccount);
+  const readinessBannerDetail = hasQueryError ? "API 연결 확인" : !account ? "키움 로그인" : !summary ? "자동매매 상태 확인" : disconnectedAccountDetail(currentAccount);
+  const readinessBannerUsesStatusRefresh = hasQueryError || Boolean(account && !summary);
+  const readinessBannerButtonLabel = readinessBannerUsesStatusRefresh
+    ? manualStatusBusy === "all"
+      ? "확인 중..."
+      : "전체 확인"
+    : actionBusy === "prepare"
+      ? externalGatewayMode
+        ? "Gateway 콘솔 여는 중..."
+        : "키움 로그인..."
+      : externalGatewayMode
+        ? "Gateway 콘솔 열기"
+        : "키움 로그인";
+  const authRailMessage =
+    actionBusy === "prepare"
+      ? "계좌 준비"
+    : actionBusy === "connect"
+        ? externalGatewayMode
+          ? "Gateway 확인"
+          : "키움 로그인"
+        : actionBusy === "window"
+          ? "비번 창"
+          : actionBusy === "apply"
+            ? "비번 적용"
+            : actionBusy === "refresh"
+              ? "현금 조회"
+              : simulationServerConnected
+                ? "실서버"
+                : currentAccount.last_error
+                  ? localizeReason(currentAccount.last_error)
+                  : currentAccount.next_step
+                    ? localizeReason(currentAccount.next_step)
+                    : connectedNeedsAccountWindow
+                      ? "현금 조회"
+                      : currentAccount.auth_status === "disconnected"
+                        ? disconnectedAccountDetail(currentAccount)
+                        : currentAccount.auth_status === "connected"
+                          ? externalGatewayMode
+                            ? "계좌 준비"
+                            : "비번 입력"
+                          : currentAccount.auth_status === "needs_password"
+                            ? externalGatewayMode
+                              ? "계좌 준비"
+                              : "비번 입력"
+                            : "계좌 준비";
+  const authRailMessageClass = simulationServerConnected || currentAccount.last_error || cashQueryStatus === "error" || cashQueryStatus === "empty" ? "is-danger" : actionBusy ? "is-info" : "";
+  const showExternalAuthRailMessage = Boolean(actionBusy || actionMessage || currentAccount.last_error || cashQueryStatus === "error" || cashQueryStatus === "empty");
+  const applyAccountAuthDisabled = actionBusy !== null || credentialsLocked || !authInputValid;
+  const accountApplyDisabledReason =
+    actionBusy !== null
+      ? "다른 계좌 작업 중"
+      : credentialsLocked
+        ? "비번 잠김"
+        : !authInputValid
+          ? "비번 4자리"
+          : "저장";
+  const accountMoneyDetail =
+    currentAccount.deposit != null || currentAccount.orderable_cash != null || currentAccount.total_eval_amount != null
+      ? `현금 ${formatNumber(currentAccount.deposit, 0)} · 주문 ${formatNumber(currentAccount.orderable_cash, 0)} · 평가 ${formatNumber(currentAccount.total_eval_amount, 0)}`
+      : currentState.last_live_positions_sync_at
+        ? `동기화 ${formatDateTime(currentState.last_live_positions_sync_at)}`
+        : "없음";
+  const accountFlowStages: AccountFlowStage[] = [
+    {
+      label: "연결",
+      value: currentAccount.connected ? (simulationServerConnected ? "모의 서버" : realServerConnected ? "실서버" : serverModeUnknown ? "실거래 확인" : "실서버 아님") : disconnectedAccountLabel(currentAccount),
+      tone: currentAccount.connected ? (simulationServerConnected ? "danger" : realServerConnected ? "positive" : "warning") : "danger",
+      detail: currentAccount.connected
+        ? simulationServerConnected
+          ? "모의·차단"
+          : realServerConnected
+            ? "실서버"
+            : "실서버"
+        : disconnectedAccountDetail(currentAccount),
+      blocking: !currentAccount.connected || simulationServerConnected || currentAccount.server_mode === "unknown",
+    },
+    {
+      label: "계좌",
+      value: compactAccount || "미확인",
+      tone: currentAccount.resolved_account_no ? "positive" : currentAccount.connected ? "warning" : "muted",
+      detail: currentAccount.resolved_account_no
+        ? `${formatNumber(currentAccount.accounts_total, 0)}개`
+        : currentAccount.account_hint
+          ? "계좌 번호"
+          : "계좌 선택",
+      blocking: currentAccount.connected && !currentAccount.resolved_account_no,
+    },
+    {
+      label: "비번",
+      value: currentAccount.password_configured && currentAccount.auth_status !== "needs_password" ? "저장" : "입력 필요",
+      tone: currentAccount.password_configured && currentAccount.auth_status !== "needs_password" ? "positive" : currentAccount.connected ? "warning" : "muted",
+      detail:
+        currentAccount.password_configured && currentAccount.auth_status !== "needs_password"
+          ? credentialsLocked
+            ? `저장 ${credentialSourceLabel(currentAccount)}`
+            : `수정 ${credentialSourceLabel(currentAccount)}`
+          : "비번 입력",
+      blocking: currentAccount.connected && (!currentAccount.password_configured || currentAccount.auth_status === "needs_password"),
+    },
+    {
+      label: "현금",
+      value: accountFinancialReady
+        ? "확인"
+        : cashQueryStatus === "empty"
+          ? "없음"
+          : cashQueryStatus === "partial"
+            ? "누락"
+            : cashQueryStatus === "error"
+              ? "오류"
+              : currentAccount.connected
+                ? "대기"
+                : "대기",
+      tone: accountFinancialReady ? "positive" : connectedNeedsAccountWindow || currentAccount.last_error || cashQueryStatus === "empty" || cashQueryStatus === "error" ? "danger" : currentAccount.connected ? "warning" : "muted",
+      detail: accountFinancialReady
+        ? accountMoneyDetail
+        : cashQueryDetail
+          ? cashMissingText
+            ? cashQueryDetail === "현금 없음"
+              ? cashMissingText
+              : `${cashQueryDetail} ${cashMissingText}`
+            : cashQueryDetail
+          : connectedNeedsAccountWindow
+            ? "금액 없음 · 창"
+            : "현금 조회",
+      blocking: currentAccount.connected && currentAccount.password_configured && !accountFinancialReady,
+    },
+    {
+      label: "보유",
+      value: holdingsQueryReady
+        ? holdingsQueryCount !== null
+          ? `${formatNumber(holdingsQueryCount, 0)}건`
+          : "확인"
+        : holdingsQueryStatus === "error"
+          ? "오류"
+          : currentState.last_live_positions_sync_at
+            ? "동기화"
+            : currentAccount.connected
+              ? "대기"
+              : "대기",
+      tone: holdingsQueryReady || currentState.last_live_positions_sync_at ? "positive" : holdingsQueryStatus === "error" ? "danger" : currentAccount.connected ? "warning" : "muted",
+      detail: holdingsQueryDetail || (currentState.last_live_positions_sync_at ? `갱신 ${formatDateTime(currentState.last_live_positions_sync_at)}` : "보유 조회"),
+      blocking: holdingsQueryStatus === "error",
+    },
+    {
+      label: "스캔",
+      value: scanRefreshInProgress ? "갱신 중" : candidateSnapshotStale ? "갱신 필요" : "최신",
+      tone: scanStatusTone,
+      detail: scanStatusDetail,
+      blocking: scanRefreshInProgress || candidateSnapshotStale,
+    },
+    {
+      label: "시작",
+      value: mode === "real" ? (controlSurface.start.enabled ? "시작" : "차단") : "실거래 전환",
+      tone: mode === "real" ? (controlSurface.start.enabled ? "positive" : "danger") : "info",
+      detail: mode === "real" ? compactReason(controlSurface.start.reason, "조건") : "전환 후 시작",
+      blocking: mode === "real" && !controlSurface.start.enabled,
+    },
+  ];
+  const hasStartConfirmBlocker = (text: string) => text.includes("확인 체크");
+  const hasStartResyncBlocker = (text: string) => text.includes("계좌 동기화") || text.includes("계좌 재동기화");
+  const hasStartScanBlocker = (text: string) => text.includes("스캔 갱신") || text.includes("시작 전 스캔") || text.includes("스캔 오래됨");
+  const primaryStartReason = startReasonSummary;
+  const startConfirmationPending =
+    !controlSurface.start.enabled && hasStartConfirmBlocker(primaryStartReason);
+  const startNeedsResync =
+    !controlSurface.start.enabled &&
+    hasStartResyncBlocker(primaryStartReason);
+  const startNeedsScan = !controlSurface.start.enabled && hasStartScanBlocker(primaryStartReason);
+  const startResyncLabel = primaryStartReason.includes("재동기화") ? "계좌 재동기화" : "계좌 동기화";
+  const startResyncAction = `${startResyncLabel} 후`;
+  const detailStages = (() => {
+    const blockingStages = accountFlowStages.filter((stage) => stage.blocking);
+    if (blockingStages.length) {
+      const hasScanBlocker = blockingStages.some((stage) => stage.label === "스캔");
+      return blockingStages
+        .filter(
+          (stage) =>
+            !(
+              hasScanBlocker &&
+              stage.label === "시작" &&
+              candidateSnapshotStale &&
+              !controlSurface.start.enabled &&
+              hasStartScanBlocker(compactReason(stage.detail, ""))
+            ),
+        )
+        .slice(0, 4)
+        .map((stage) => {
+          if (stage.label === "스캔" && scanRefreshInProgress && !scanProgressValue) {
+            return {
+              ...stage,
+              detail: "",
+            };
+          }
+          if (stage.label !== "시작") return stage;
+          const startStageReason = compactReason(stage.detail, "");
+          return {
+            ...stage,
+            label: "시작 차단",
+            value: "잠금",
+            detail: hasStartResyncBlocker(startStageReason)
+              ? startResyncAction
+              : hasStartConfirmBlocker(startStageReason)
+                ? "체크 후 시작"
+                : hasStartScanBlocker(startStageReason)
+                  ? "스캔 갱신 후"
+                  : stage.detail,
+          };
+        });
+    }
+    const fallbackStages = accountFlowStages.filter((stage) => stage.label === "스캔" || stage.label === "시작");
+    return fallbackStages.length ? fallbackStages : accountFlowStages.slice(-2);
+  })();
+  const detailSafetyMessages = controlSurface.safetyMessages.filter((message) => {
+    const coveredByStage = detailStages.some(
+      (stage) =>
+        stage.value === message ||
+        stage.detail === message ||
+        stage.detail.includes(message) ||
+        message.includes(stage.value),
+    );
+    if (coveredByStage) return false;
+    if (message === "인증 미완" && detailStages.some((stage) => stage.label === "로그인" || stage.label === "연결")) return false;
+    if (message === "스냅샷 미완" && detailStages.some((stage) => stage.label === "현금")) return false;
+    if (message === "스캔 갱신" && detailStages.some((stage) => stage.label === "스캔")) return false;
+    if (message === "계좌 동기화 필요" && currentAccount.server_mode !== "real") return false;
+    if (message === "실주문 미개방" && currentAccount.server_mode !== "real") return false;
+    return true;
+  });
+  const engineStateLabel = engineActive ? "실행 중" : "중지";
+  const accountMatrixValue = accountFinancialReady
+    ? "현금"
+    : !currentAccount.connected
+      ? disconnectedAccountLabel(currentAccount)
+    : cashQueryStatus === "error"
+      ? "현금 조회"
+    : cashQueryStatus === "empty"
+      ? "현금 없음"
+        : connectedNeedsAccountWindow || currentAccount.auth_status === "needs_password"
+          ? "비번 입력"
+          : currentAccount.connected
+            ? "현금 조회"
+            : "대기";
+  const accountMatrixTone: BadgeTone = accountFinancialReady
+    ? "positive"
+    : connectedNeedsAccountWindow || currentAccount.last_error || cashQueryStatus === "error" || cashQueryStatus === "empty"
+      ? "danger"
+      : currentAccount.connected
+        ? "warning"
+        : "muted";
+  const accountMatrixDetail =
+    !currentAccount.connected
+      ? disconnectedAccountDetail(currentAccount)
+      : cashQueryStatus === "empty"
+        ? compactAccount ? `계좌 ${compactAccount}` : "현금"
+      : !accountFinancialReady
+        ? compactAccount
+          ? `${compactAccount} · 현금 조회`
+          : "현금 조회"
+        : compactAccount || "현금";
+  const accountStatusButtonLabel = manualStatusBusy === "account" ? (currentAccount.connected ? "현금 조회 중..." : "연결 확인 중...") : currentAccount.connected ? "현금 조회" : "연결 확인";
+  const topAccountActionLabel = hasQueryError
+    ? manualStatusBusy === "all"
+      ? "서버 확인 중..."
+      : "서버 확인"
+    : currentAccount.connected
+      ? accountStatusButtonLabel
+    : actionBusy === "connect"
+      ? externalGatewayMode
+          ? "Gateway 콘솔 여는 중..."
+          : "키움 로그인..."
+        : externalGatewayMode
+          ? "Gateway 콘솔 열기"
+          : simulationServerConnected
+            ? "실서버 전환"
+            : "키움 로그인";
+  const topAccountActionDisabled = currentAccount.connected || hasQueryError ? manualStatusBusy !== null : actionBusy !== null;
+  const accountMatrixActionDisabled = actionBusy !== null || !currentAccount.connected;
+  const accountMatrixActionLabel = !currentAccount.connected ? (isExternalGatewayDisconnected(currentAccount) ? "Gateway 확인 후 현금" : "로그인 후 현금") : actionBusy === "refresh" ? "현금 조회..." : "현금 조회";
+  const gatewayOrderDetail = controlSurface.start.enabled
+    ? "체크"
+    : !currentAccount.connected
+      ? isExternalGatewayDisconnected(currentAccount) ? "Gateway 확인 후" : "로그인 후"
+      : currentAccount.server_mode !== "real"
+        ? simulationServerConnected
+          ? "실서버 전환"
+          : "실서버 필요"
+      : startNeedsResync
+        ? `${startResyncLabel} 필요`
+      : startConfirmationPending
+          ? "체크 후"
+        : startNeedsScan || candidateSnapshotStale
+        ? "스캔 갱신"
+          : connectedNeedsAccountWindow || currentAccount.auth_status === "needs_password"
+            ? "비번 수정"
+            : currentAccount.auth_status !== "ready"
+              ? "인증"
+              : liveBlockers.length > 1
+                ? `차단 ${liveBlockers.length}개`
+                : "사유";
+  const scanEngineMatrixValue = scanRefreshInProgress
+    ? scanProgressValue || "갱신 중"
+    : candidateSnapshotStale
+      ? "갱신 필요"
+      : "최신";
+  const scanEngineMatrixDetail = scanRefreshInProgress
+    ? scanProgressPassLabel
+      ? [scanProgressPassLabel, scanProgressUpdatedText].filter(Boolean).join(" · ")
+      : "집계 중"
+    : candidateSnapshotStale
+      ? engineActive
+        ? "중지 후 갱신"
+        : currentState.snapshot_scanned_at
+          ? `마지막 ${formatDateTime(currentState.snapshot_scanned_at)}`
+          : "갱신 가능"
+      : currentState.snapshot_scanned_at
+        ? `최근 ${formatDateTime(currentState.snapshot_scanned_at)}`
+        : "대기";
+  const controlMatrixRows: StageCard[] = [
+    {
+      label: "연결",
+      value: currentAccount.connected ? (simulationServerConnected ? "모의 서버" : realServerConnected ? "실서버" : serverModeUnknown ? "실거래 확인" : "실서버 아님") : disconnectedAccountLabel(currentAccount),
+      tone: currentAccount.connected ? (simulationServerConnected ? "danger" : "positive") : "danger",
+      detail: currentAccount.connected ? (simulationServerConnected ? "모의 서버" : "실서버") : disconnectedAccountDetail(currentAccount),
+    },
+    {
+      label: "계좌",
+      value: accountMatrixValue,
+      tone: accountMatrixTone,
+      detail: accountMatrixDetail,
+    },
+    {
+      label: "스캔",
+      value: scanEngineMatrixValue,
+      tone: scanRefreshInProgress ? "info" : candidateSnapshotStale ? "warning" : engineActive ? "positive" : "muted",
+      detail: scanEngineMatrixDetail,
+    },
+    {
+      label: "시작",
+      value: controlSurface.start.enabled ? "시작 가능" : "잠금",
+      tone: controlSurface.start.enabled ? "positive" : "warning",
+      detail: gatewayOrderDetail,
+    },
+  ];
+  const engineEyebrowLabel = !currentAccount.connected ? disconnectedAccountLabel(currentAccount) : mode === "real" ? (realServerConnected ? "실거래" : serverModeUnknown ? "실거래 확인" : "실거래 준비") : "실거래";
+  const connectionMatrixActionLabel = simulationServerConnected
+    ? "실서버 전환"
+    : currentAccount.connected && serverModeUnknown
+      ? "열기"
+    : currentAccount.connected && currentAccount.server_mode !== "real"
+      ? "실서버 로그인"
+      : isExternalGatewayDisconnected(currentAccount) ? "Gateway 확인" : "로그인";
+  const startConclusionLabel = controlSurface.start.enabled
+    ? "시작 가능"
+    : startConfirmationPending
+      ? "시작 확인"
+    : startNeedsResync
+        ? primaryStartReason.includes("재동기화")
+          ? "계좌 재동기화"
+          : "계좌 동기화"
+        : startNeedsScan
+          ? "스캔 갱신"
+          : mode === "readonly"
+            ? "시작 차단"
+            : "시작 불가";
+  const startConclusionTone = controlSurface.start.enabled ? "positive" : startConfirmationPending ? "warning" : "danger";
+  const startConclusionReason = controlSurface.start.enabled
+    ? "체크 후 시작"
+    : startConfirmationPending
+      ? "체크 후 시작"
+      : startNeedsResync
+        ? startResyncAction
+        : startNeedsScan
+          ? "스캔 갱신 후"
+      : isExternalGatewayDisconnected(currentAccount) && primaryStartReason.includes("로그인")
+        ? "Gateway 연결 확인"
+        : primaryStartReason;
+  const showLiveStartConfirm = realServerConnected || startConfirmationPending || controlSurface.start.enabled;
+  const accountSyncWarningActive = hasStartResyncBlocker(primaryStartReason);
+  const runtimeWarningMessages = runtimeWarningCodes.flatMap((code, index) => {
+    const message = runtimeWarningMessagesRaw[index];
+    if (!message) return [];
+    if (code === "engine_stopped" && !engineActive) return [];
+    if (code === "scan_stale" && candidateSnapshotStale) return [];
+    if (code === "live_sync_stale" && (accountSyncWarningActive || currentAccount.server_mode !== "real")) return [];
+    return [message];
+  });
+  const runtimeWarningText = Array.from(new Set(runtimeWarningMessages))
+    .filter((message) => !(operatorNotice?.includes(message) || scanStatusDetail.includes(message)))
+    .join(" · ");
+  const showStartConclusionAlert =
+    !controlSurface.start.enabled &&
+    !(startNeedsScan && candidateSnapshotStale && !scanRefreshInProgress) &&
+    !(gatewayOrderDetail === startConclusionReason && !startNeedsResync && !startConfirmationPending);
+  const contextCaptionSummary = !contextRiskSummary.enabled
+    ? "방어 OFF"
+    : contextRiskSummary.maxScore != null
+      ? `방어 ${contextRiskSummary.label} ${formatNumber(contextRiskSummary.maxScore, 0)}`
+      : `방어 ${contextRiskSummary.label}`;
+  const contextCaptionItems = (
+    <>
+      <span className={`autotrade-context-caption-item is-${contextRiskSummary.tone}`}>
+        {contextCaptionSummary}
+      </span>
+      {contextRiskSummary.precloseReadyCount > 0 ? (
+        <span className="autotrade-context-caption-item">막판 {formatNumber(contextRiskSummary.precloseReadyCount, 0)}</span>
+      ) : null}
+    </>
+  );
+  const showCandidateTabSummary = !candidateSnapshotStale;
+  const renderCandidateEmptyState = (title: string) =>
+    candidateSnapshotStale ? null : <EmptyState title={title} />;
+  const renderCandidateTable = (rows: DerivedCandidate[], emptyTitle: string, emptyDescription?: string) =>
+    rows.length ? (
+      <div className="table-shell autotrade-table-shell">
+        <table className="insight-table autotrade-table autotrade-table-dense autotrade-candidate-table">
+          <thead>
+            <tr>
+              <th>종목</th>
+              <th>이유</th>
+              <th>매수</th>
+              <th>상태</th>
+              <th>손익</th>
+              <th>제한</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.code}>
+                <td data-label="종목">
+                  <div className="cell-stack">
+                    <button type="button" className="link-button" onClick={() => openDetail(row.code, row.name)}>
+                      {row.name || row.code}
+                    </button>
+                    <span className="cell-subtle">
+                      {tradeSetupLabel(row.trade_setup) ? `${row.code} · ${tradeSetupLabel(row.trade_setup)}` : row.code}
+                    </span>
+                  </div>
+                </td>
+                <td data-label="이유">
+                  <div className="cell-stack">
+                    <StatusBadge tone={row.watchTone}>{row.watchLabel}</StatusBadge>
+                    <span className="cell-subtle">{candidateReasonLine(row)}</span>
+                  </div>
+                </td>
+                <td data-label="매수">
+                  <div className="cell-stack">
+                    <strong>{formatNumber(row.entry_min, 0)} - {formatNumber(row.entry_max, 0)}</strong>
+                    {candidatePrecloseLabel(row) ? <span className="cell-subtle">{candidatePrecloseLabel(row)}</span> : null}
+                    <span className="cell-subtle">{candidateEntrySummary(row)}</span>
+                  </div>
+                </td>
+                <td data-label="상태">
+                  <div className="cell-stack">
+                    <strong>{executionStateLabel(row.runtime_execution_status || row.execution_status)}</strong>
+                    {candidateStatusSummary(row) ? <span className="cell-subtle">{candidateStatusSummary(row)}</span> : null}
+                  </div>
+                </td>
+                <td data-label="손익">
+                  <div className="cell-stack">
+                    <strong>손절 {formatNumber(row.stop_loss, 0)}</strong>
+                    {candidateTargetSummary(row) ? <span className="cell-subtle">{candidateTargetSummary(row)}</span> : null}
+                  </div>
+                </td>
+                <td data-label="제한">{candidateRestriction(row)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    ) : (
+      <EmptyState title={emptyTitle} description={emptyDescription} />
+    );
+
+  return (
+    <div className="page-grid">
+      <Panel
+        title="자동매매 운영"
+        eyebrow="자동매매"
+        className="page-main page-main-wide autotrade-workspace"
+      >
+        <div className="autotrade-command-bar">
+          <div className="autotrade-command-copy">
+            <div className="autotrade-summary-grid autotrade-summary-grid-inline">
+              {[
+                operatorSummary.current,
+                operatorSummary.engine,
+                operatorSummary.account,
+                operatorSummary.scan,
+                operatorSummary.issue,
+                operatorSummary.action,
+              ].map((item) => (
+                <div key={item.label} className={`autotrade-summary-card is-${item.tone}`}>
+                  <span>{item.label}</span>
+                  <strong>{item.value}</strong>
+                  <small>{item.detail}</small>
+                </div>
+              ))}
+            </div>
+            {showOperatorNotice ? <p className={`autotrade-inline-note ${operatorNoticeClass}`.trim()}>{operatorNoticeDisplay}</p> : null}
+            {runtimeWarningText ? (
+              <p className="autotrade-inline-note is-danger">{runtimeWarningText}</p>
+            ) : null}
+            {showDeploymentProfileNote ? (
+              <p className="autotrade-inline-scan-note">
+                <strong>{deploymentProfileLabel}</strong>
+                <span className="autotrade-note-separator"> · </span>
+                <span>최소 {formatNumber(minimumOrderNotional, 0)}원</span>
+              </p>
+            ) : null}
+          </div>
+          <div className="autotrade-console-actions">
+            <label className={`autotrade-ctx-toggle ${contextBrakeVisualOn ? "is-on" : "is-off"}`} title={contextBrakeToggleTitle}>
+              <input
+                type="checkbox"
+                checked={contextBrakeChecked}
+                aria-label={`추격위험 방어 ${contextBrakeToggleState}`}
+                disabled={contextBrakeToggleDisabled}
+                onChange={(event) => toggleContextBrake(event.target.checked)}
+              />
+              <span aria-hidden="true" />
+              <strong>추격위험 방어</strong>
+              <em>{contextBrakeToggleVisibleState}</em>
+            </label>
+            <button
+              type="button"
+              className="soft-button autotrade-scan-refresh-button"
+              onClick={runScanRefresh}
+              disabled={scanRefreshButtonDisabled}
+              title={scanRefreshButtonReason}
+            >
+              {scanRefreshButtonLabel}
+            </button>
+            <button
+              type="button"
+              className="soft-button"
+              onClick={hasQueryError ? refreshConsole : currentAccount.connected ? refreshAccountStatus : disconnectedConnectAction}
+              disabled={topAccountActionDisabled}
+            >
+              {topAccountActionLabel}
+            </button>
+            {!scanRefreshInProgress ? (
+              <button type="button" className="soft-button" onClick={refreshAutotradeStatus} disabled={manualStatusBusy !== null}>
+                {manualStatusBusy === "status" ? "운용 확인 중..." : "운용 확인"}
+              </button>
+            ) : null}
+            {!scanRefreshInProgress ? (
+              <button type="button" className="soft-button" onClick={refreshConsole} disabled={actionBusy !== null || manualStatusBusy !== null}>
+                {manualStatusBusy === "all" ? "전체 확인 중..." : "전체 확인"}
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        {hasQueryError || !summary || !account ? (
+          <div className="readonly-box">
+            <div className="autotrade-readonly-action">
+              <div>
+                <strong>{readinessBannerTitle}</strong>
+                <p>{readinessBannerDetail}</p>
+              </div>
+              <button
+                type="button"
+                className="soft-button"
+                onClick={readinessBannerUsesStatusRefresh ? refreshConsole : disconnectedPrepareAction}
+                disabled={readinessBannerUsesStatusRefresh ? actionBusy !== null || manualStatusBusy !== null : actionBusy !== null}
+              >
+                {readinessBannerButtonLabel}
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        <div className="autotrade-operator-shell">
+          <section className="autotrade-operator-main">
+            <div className="autotrade-data-grid">
+              <section
+                className={`autotrade-data-pane autotrade-data-pane-wide autotrade-data-pane-balanced autotrade-resizable-pane autotrade-resizable-pane-candidate${candidateSnapshotStale ? " is-stale-candidate" : ""}`}
+                style={candidateSnapshotStale ? undefined : { height: candidatePaneHeight }}
+              >
+                <div className="autotrade-stream-head">
+                  <div>
+                    <h3>{candidateSnapshotStale ? "후보 숨김" : "후보"}</h3>
+                  </div>
+                  {candidateSnapshotStale ? (
+                    <StatusBadge tone="warning">스캔 갱신 필요</StatusBadge>
+                  ) : (
+                    <div className="tab-row compact">
+                      {primaryTabs.map(([key, label, count]) => (
+                        <button key={key} type="button" className={`tab-button${activeTab === key ? " active" : ""}`} onClick={() => setActiveTab(key)}>
+                          {label}
+                          {count ? (
+                            <>
+                              {" "}
+                              <span className="tab-button-meta">{count}</span>
+                            </>
+                          ) : null}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="autotrade-pane-body">
+                {showCandidateTabSummary ? (
+                  <>
+                    <div className="autotrade-watch-caption autotrade-watch-caption-spread autotrade-watch-caption-context">
+                      {contextCaptionItems}
+                    </div>
+                    <details className="autotrade-candidate-disclosure">
+                      <summary>상세 보기</summary>
+                      <div className="autotrade-candidate-detail-grid">
+                        <div className="autotrade-candidate-detail-card">
+                          <span>주문 가능</span>
+                          <strong>{formatNumber(displayBuyReviewCandidates.length, 0)}건</strong>
+                          <small>즉시 검토 후보</small>
+                        </div>
+                        <div className="autotrade-candidate-detail-card">
+                          <span>재검토</span>
+                          <strong>{formatNumber(displayWatchBoard.length, 0)}건</strong>
+                          <small>진입 재평가 필요</small>
+                        </div>
+                        <div className="autotrade-candidate-detail-card">
+                          <span>보류 후보</span>
+                          <strong>{formatNumber(displayBlockedCount, 0)}건</strong>
+                          <small>가장 큰 차단 사유 우선</small>
+                        </div>
+                        <div className="autotrade-candidate-detail-card">
+                          <span>전체 후보</span>
+                          <strong>{formatNumber(displayDerivedCandidates.length, 0)}건</strong>
+                          <small>{scanStatusDetail}</small>
+                        </div>
+                        {blockerTopReasons.length ? (
+                          <div className="autotrade-candidate-detail-card">
+                            <span>상위 차단</span>
+                            <strong>{localizeReason(blockerTopReasons[0]?.reason) || "차단 사유"}</strong>
+                            <small>
+                              {blockerTopReasons
+                                .slice(0, 3)
+                                .map((row) => `${localizeReason(row.reason)} ${formatNumber(row.count, 0)}건`)
+                                .join(" · ")}
+                            </small>
+                          </div>
+                        ) : null}
+                      </div>
+                    </details>
+                  </>
+                ) : null}
+                {activeTab === "watch" ? (
+                  displayWatchBoard.length ? (
+                    <>
+                      {renderCandidateTable(
+                        displayWatchBoard,
+                        "재검토 후보 없음",
+                      )}
+                    </>
+                  ) : (
+                    renderCandidateEmptyState("재검토 후보 없음")
+                  )
+                ) : null}
+
+                {activeTab === "recommendations" ? (
+                  displayDerivedCandidates.length ? (
+                    <>
+                      {renderCandidateTable(
+                        displayDerivedCandidates,
+                        "전체 후보 없음",
+                      )}
+                    </>
+                  ) : (
+                    renderCandidateEmptyState("전체 후보 없음")
+                  )
+                ) : null}
+                {activeTab === "buyReview" ? (
+                  displayBuyReviewCandidates.length ? (
+                    renderCandidateTable(
+                      displayBuyReviewCandidates,
+                      "주문 가능 후보 없음",
+                    )
+                  ) : (
+                    renderCandidateEmptyState("주문 가능 후보 없음")
+                  )
+                ) : null}
+                {activeTab === "blocked" ? (
+                  displayBlockedCandidates.length ? (
+                    renderCandidateTable(
+                      displayBlockedCandidates,
+                      "보류 후보 없음",
+                    )
+                  ) : (
+                    renderCandidateEmptyState("보류 후보 없음")
+                  )
+                ) : null}
+                </div>
+                <button
+                  type="button"
+                  className="autotrade-pane-resize-handle"
+                  onPointerDown={(event) => startPaneResize("candidate", event)}
+                  aria-label="매수 후보 영역 높이 조절"
+                  title="위아래로 드래그해서 매수 후보 영역 높이 조절"
+                >
+                  <span aria-hidden="true" />
+                </button>
+              </section>
+
+            </div>
+
+            {!externalGatewayMode ? (
+            <section className="autotrade-account-taskline" aria-label="계좌 로그인과 인증 작업">
+              <details className="autotrade-account-drawer">
+                    <summary>인증</summary>
+                <div className="autotrade-account-drawer-body">
+                  <div className="autotrade-account-drawer-status">
+                    <span>계좌 준비</span>
+                    <strong>{accountLabel(currentAccount)}</strong>
+                    <small>{compactAccount || "계좌 번호"}</small>
+                  </div>
+                  <div className="autotrade-side-account-form">
+                      <label>
+                        계좌 번호
+                        {hasSelectableAccounts ? (
+                          <select
+                            value={accountHintInput}
+                            onChange={(event) => setAccountHintInput(event.target.value)}
+                            disabled={actionBusy !== null || credentialsLocked}
+                          >
+                            <option value="">계좌 선택</option>
+                            {accountOptions.map((option) => (
+                              <option key={option.value} value={option.value}>
+                                {option.label}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <input
+                            value={accountHintInput}
+                            onChange={(event) => setAccountHintInput(event.target.value.replace(/[^\d]/g, ""))}
+                            placeholder="계좌 번호"
+                            inputMode="numeric"
+                            autoComplete="off"
+                            disabled={actionBusy !== null || credentialsLocked}
+                          />
+                        )}
+                      </label>
+                      <label>
+                        비번 4자리
+                        <input
+                          value={accountPasswordInput}
+                          onChange={(event) => setAccountPasswordInput(event.target.value.replace(/[^\d]/g, "").slice(0, 4))}
+                          placeholder="0000"
+                          inputMode="numeric"
+                          autoComplete="off"
+                          type="password"
+                          disabled={actionBusy !== null || credentialsLocked}
+                        />
+                      </label>
+                    </div>
+                  <div className="autotrade-account-drawer-actions">
+                    <button type="button" className="primary-button" onClick={() => runAccountAction("prepare")} disabled={actionBusy !== null}>
+                        {actionBusy === "prepare" ? "계좌 준비..." : "계좌 준비"}
+                    </button>
+                    {!connectLocked ? (
+                      <button type="button" className="soft-button" onClick={() => runAccountAction("connect")} disabled={actionBusy !== null}>
+                        {actionBusy === "connect" ? "키움 로그인..." : simulationServerConnected ? "실서버 전환" : "키움 로그인"}
+                      </button>
+                    ) : null}
+                    <button type="button" className="soft-button" onClick={() => runAccountAction("window")} disabled={actionBusy !== null}>
+                      {actionBusy === "window" ? "비번 창..." : "비번 창"}
+                    </button>
+                    <button type="button" className="soft-button" onClick={() => runAccountAction("reset")} disabled={actionBusy !== null}>
+                      {actionBusy === "reset" ? "초기화..." : "세션 초기화"}
+                    </button>
+                    <button type="button" className="primary-button" onClick={applyAccountAuth} disabled={actionBusy !== null || credentialsLocked || !authInputValid}>
+                      {actionBusy === "apply" ? "비번 적용..." : "비번 적용"}
+                    </button>
+                    <button type="button" className="soft-button" onClick={() => runAccountAction("refresh")} disabled={actionBusy !== null}>
+                        {actionBusy === "refresh" ? "현금 조회..." : "현금 조회"}
+                    </button>
+                  </div>
+                  {credentialsLocked ? (
+                    <button type="button" className="soft-button autotrade-account-drawer-full" onClick={() => setAllowCredentialEdit(true)} disabled={actionBusy !== null}>
+                      비번 수정
+                    </button>
+                  ) : null}
+                    <p className={`autotrade-control-note autotrade-control-note-compact ${authRailMessageClass}`.trim()}>{authRailMessage}</p>
+                </div>
+              </details>
+            </section>
+            ) : null}
+          </section>
+
+          <aside className="autotrade-operator-side">
+            <section
+              className="autotrade-side-group autotrade-side-ledger autotrade-resizable-pane autotrade-resizable-pane-ledger"
+              style={{ height: ledgerPaneHeight }}
+            >
+                <div className="autotrade-stream-head">
+                  <div>
+                    <p className="eyebrow">운용 기록</p>
+                    <h3>보유·주문 기록</h3>
+                  </div>
+                  <div className="tab-row compact">
+                    {ledgerTabs.map(([key, label, count]) => (
+                      <button key={key} type="button" className={`tab-button${ledgerTab === key ? " active" : ""}`} onClick={() => setLedgerTab(key as "positions" | "orders")}>
+                        {label}
+                        {" "}
+                        <span className="tab-button-meta">{count}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="autotrade-pane-body autotrade-pane-body-side">
+                {ledgerTab === "positions" ? (
+                  positions.length ? (
+                    <div className="table-shell autotrade-table-shell">
+                      <table className="insight-table autotrade-table autotrade-table-dense">
+                        <thead>
+                          <tr>
+                            <th>종목</th>
+                            <th>보유</th>
+                            <th>손익</th>
+                            <th>판단</th>
+                            <th>손절·익절</th>
+                            <th>업데이트</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {positions.map((row) => (
+                            <tr key={row.code}>
+                              <td data-label="종목">
+                                <div className="cell-stack">
+                                  <button type="button" className="link-button" onClick={() => openDetail(row.code, row.name)}>
+                                    {row.name || row.code}
+                                  </button>
+                                  <span className="cell-subtle">{row.code}</span>
+                                </div>
+                              </td>
+                              <td data-label="보유">
+                                <div className="cell-stack">
+                                  <strong>{formatNumber(row.qty, 0)}주</strong>
+                                  <span className="cell-subtle">{positionHoldingSummary(row)}</span>
+                                </div>
+                              </td>
+                              <td data-label="손익">
+                                <div className="cell-stack">
+                                  <strong>{formatNumber(row.current_price, 0)}</strong>
+                                  <span className="cell-subtle">{positionProfitSummary(row)}</span>
+                                </div>
+                              </td>
+                              <td data-label="판단">
+                                <div className="cell-stack">
+                                  <strong>{positionActionSummary(row)}</strong>
+                                  {trimRepeatedLeadLabel(
+                                    positionActionSummary(row),
+                                    runtimeTokenLabel(row.status),
+                                    runtimeTokenLabel(row.last_action),
+                                  ) ? (
+                                    <span className="cell-subtle">
+                                      {trimRepeatedLeadLabel(
+                                        positionActionSummary(row),
+                                        runtimeTokenLabel(row.status),
+                                        runtimeTokenLabel(row.last_action),
+                                      )}
+                                    </span>
+                                  ) : null}
+                                </div>
+                              </td>
+                              <td data-label="손절·익절">
+                                <div className="cell-stack">
+                                  <strong>{positionExitPlan(row)}</strong>
+                                  <span className="cell-subtle">{positionExitPlanDetail(row)}</span>
+                                </div>
+                              </td>
+                              <td data-label="업데이트">{formatDateTime(row.synced_at || row.updated_at)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <EmptyState title={positionsEmptyTitle} />
+                  )
+                ) : null}
+
+                {ledgerTab === "orders" ? (
+                  orders.length ? (
+                    <div className="table-shell autotrade-table-shell">
+                      <table className="insight-table autotrade-table autotrade-table-dense">
+                        <thead>
+                          <tr>
+                            <th>시간</th>
+                            <th>종목</th>
+                            <th>사유</th>
+                            <th>상태</th>
+                            <th>체결</th>
+                            <th>손익</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {orders.map((row) => (
+                            <tr key={`${row.code}-${row.ts}-${row.action}`}>
+                              <td data-label="시간">{formatDateTime(row.ts)}</td>
+                              <td data-label="종목">
+                                <div className="cell-stack">
+                                  <button type="button" className="link-button" onClick={() => openDetail(row.code, row.name)}>
+                                    {row.name || row.code}
+                                  </button>
+                                  <span className="cell-subtle">{row.code}</span>
+                                </div>
+                              </td>
+                              <td data-label="사유">
+                                <div className="cell-stack">
+                                  <strong>{localizeReason(row.reason || "--")}</strong>
+                                  {orderReferenceLabel(row) ? <span className="cell-subtle">{orderReferenceLabel(row)}</span> : null}
+                                </div>
+                              </td>
+                              <td data-label="상태">
+                                <div className="cell-stack">
+                                  <strong>{orderActionLabel(row.action)}</strong>
+                                  <span className="cell-subtle">
+                                    {joinDistinctLabels(runtimeTokenLabel(row.status), runtimeTokenLabel(row.broker_mode))}
+                                  </span>
+                                </div>
+                              </td>
+                              <td data-label="체결">
+                                <div className="cell-stack">
+                                  <strong>{formatNumber(row.fill_price ?? row.submitted_price ?? row.price, 0)}</strong>
+                                  <span className="cell-subtle">{orderFillSummary(row)}</span>
+                                </div>
+                              </td>
+                              <td data-label="실현손익">{formatSignedNumber(row.realized_pnl, 0)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <EmptyState title={ordersEmptyTitle} />
+                  )
+                ) : null}
+                </div>
+                <button
+                  type="button"
+                  className="autotrade-pane-resize-handle"
+                  onPointerDown={(event) => startPaneResize("ledger", event)}
+                  aria-label="보유·주문 기록 영역 높이 조절"
+                  title="위아래로 드래그해서 보유·주문 기록 높이 조절"
+                >
+                  <span aria-hidden="true" />
+                </button>
+              </section>
+
+            <section className="autotrade-side-group autotrade-side-engine">
+              <div className="autotrade-stream-head">
+                <div>
+                  <p className="eyebrow">{engineEyebrowLabel}</p>
+                  <h3>실거래 엔진</h3>
+                </div>
+              </div>
+
+            <section className="autotrade-engine-command-zone" aria-label="실거래 엔진 명령">
+                {showLiveStartConfirm ? (
+                  <label className="autotrade-live-confirm-row">
+                    <input type="checkbox" checked={liveStartConfirmed} onChange={(event) => setLiveStartConfirmed(event.target.checked)} />
+                    <span>시작 확인</span>
+                  </label>
+                ) : null}
+                <div className="autotrade-engine-actions autotrade-engine-command-actions">
+                  <button
+                    type="button"
+                    className="primary-button"
+                    onClick={() => runControlAction("start", "real")}
+                    disabled={actionBusy !== null || !controlSurface.start.enabled}
+                    title={localizeReason(controlSurface.start.reason) || primaryStartReason}
+                  >
+                    {actionBusy === "start" ? "시작 중..." : "엔진 시작"}
+                  </button>
+                  {controlSurface.stop.enabled || actionBusy === "stop" ? (
+                    <button
+                      type="button"
+                      className="soft-button"
+                      onClick={() => runControlAction("stop", "real")}
+                      disabled={actionBusy !== null || !controlSurface.stop.enabled}
+                      title={localizeReason(controlSurface.stop.reason) || compactReason(controlSurface.stop.reason, "엔진 상태 확인")}
+                    >
+                      {actionBusy === "stop" ? "중지 중..." : "엔진 중지"}
+                    </button>
+                  ) : null}
+                </div>
+              </section>
+
+              <section className="autotrade-control-panel" aria-label="연결과 실거래 시작 상태">
+                <div className="autotrade-control-matrix" role="table" aria-label="운용 준비 상태">
+                  <div className="autotrade-control-matrix-head" role="row">
+                    <span>구분</span>
+                    <span>상태</span>
+                    <span>내용</span>
+                    <span>작업</span>
+                  </div>
+                  {controlMatrixRows.map((row) => (
+                    <div key={row.label} className={`autotrade-control-matrix-row is-${row.tone}`} role="row">
+                      <span className="autotrade-control-matrix-label">{row.label}</span>
+                      <strong>{row.value}</strong>
+                      <small>{row.detail}</small>
+                      <div className="autotrade-control-matrix-action">
+                        {row.label === "연결" && currentAccount.connected ? (
+                          <a
+                            className="matrix-action-button"
+                            href={gatewaySessionConsoleUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            title={connectionMatrixActionLabel}
+                          >
+                            {connectionMatrixActionLabel}
+                          </a>
+                        ) : row.label === "연결" ? (
+                          <button type="button" className="matrix-action-button" onClick={disconnectedPrepareAction} disabled={actionBusy !== null}>
+                            {externalGatewayMode ? "Gateway 콘솔 열기" : "키움 로그인"}
+                          </button>
+                        ) : row.label === "계좌" ? (
+                          <button type="button" className="matrix-action-button" onClick={() => runAccountAction("refresh")} disabled={accountMatrixActionDisabled}>
+                            {accountMatrixActionLabel}
+                          </button>
+                        ) : row.label === "스캔" ? (
+                          <button type="button" className="matrix-action-button" onClick={runScanRefresh} disabled={scanRefreshButtonDisabled}>
+                            {scanRefreshButtonLabel}
+                          </button>
+                        ) : (
+                          <span className="matrix-action-note" aria-hidden="true" />
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {showStartConclusionAlert ? (
+                  <div className={`autotrade-control-alert is-${startConclusionTone}`}>
+                    <strong>{startConclusionLabel}</strong>
+                    <span>{startNeedsResync ? startResyncAction : startConclusionReason}</span>
+                  </div>
+                ) : null}
+
+                {!externalGatewayMode ? (
+                  <details className="autotrade-control-maintenance">
+                    <summary>계좌 복구</summary>
+                    {credentialsLocked ? (
+                      <div className="autotrade-side-login-saved">
+                        <span>선택 계좌</span>
+                        <strong>{compactAccount || "계좌 번호"}</strong>
+                      </div>
+                    ) : null}
+                    <div className="autotrade-side-login-secondary">
+                      {!connectLocked ? (
+                      <button type="button" className="soft-button" onClick={() => runAccountAction("connect")} disabled={actionBusy !== null} title={simulationServerConnected ? "실서버 전환" : "키움 로그인"}>
+                        {actionBusy === "connect" ? (simulationServerConnected ? "전환..." : "키움 로그인...") : simulationServerConnected ? "실서버 전환" : "키움 로그인"}
+                      </button>
+                      ) : null}
+                      <button type="button" className="soft-button" onClick={() => runAccountAction("window")} disabled={accountWindowActionDisabled} title="비번 창">
+                        {actionBusy === "window" ? "비번 창..." : "비번 창"}
+                      </button>
+                      <button type="button" className="soft-button" onClick={() => runAccountAction("reset")} disabled={actionBusy !== null} title="세션 초기화">
+                        {actionBusy === "reset" ? "초기화..." : "세션 초기화"}
+                      </button>
+                      <button type="button" className="soft-button" onClick={() => runAccountAction("logout")} disabled={actionBusy !== null} title="로그아웃">
+                        {actionBusy === "logout" ? "로그아웃..." : "로그아웃"}
+                      </button>
+                    </div>
+                    {credentialsLocked ? (
+                      <button type="button" className="soft-button autotrade-account-drawer-full" onClick={() => setAllowCredentialEdit(true)} disabled={actionBusy !== null} title="비번 수정">
+                        비번 수정
+                      </button>
+                    ) : null}
+                    {!connectLocked ? null : <p className="autotrade-control-note autotrade-control-note-compact">실서버 연결</p>}
+                    {simulationServerConnected && connectLocked ? <p className="autotrade-control-note autotrade-control-note-compact is-danger">실서버 전환</p> : null}
+                  </details>
+                ) : null}
+              </section>
+
+              <details className="autotrade-detail-disclosure" open={verifyOpenDetail}>
+                <summary>현재 차단</summary>
+                <div className="autotrade-side-subsection">
+                  <ol className="autotrade-number-list autotrade-number-list-compact">
+                    {detailStages.map((stage, index) => (
+                      <li key={stage.label} className="autotrade-number-item">
+                        <span className="autotrade-number-index">{index + 1}</span>
+                        <div className="autotrade-number-copy">
+                          <strong>{stage.label}</strong>
+                          <p>{stage.value}</p>
+                          <small>{stage.detail}</small>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+
+                  {detailSafetyMessages.length ? (
+                    <ul className="autotrade-safety-list autotrade-safety-list-compact">
+                      {detailSafetyMessages.map((message) => (
+                        <li key={message}>{message}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+              </details>
+            </section>
+          </aside>
+        </div>
+      </Panel>
+    </div>
+  );
+}

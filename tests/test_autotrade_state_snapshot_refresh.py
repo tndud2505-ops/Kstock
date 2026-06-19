@@ -95,6 +95,44 @@ class AutoTradeStateSnapshotRefreshTests(unittest.TestCase):
         self.assertEqual(state["candidate_count"], 3)
         self.assertNotIn("Candidate scan is older than 180 minutes.", state["real_readiness"]["live_blockers"])
 
+    def test_get_autotrade_state_explains_dual_refresh_thresholds(self) -> None:
+        now_kst = _WEB_SHELL_SERVICE_MODULE._now_kst()
+        snapshot_scan = (now_kst - timedelta(minutes=20)).isoformat(timespec="seconds")
+        service = object.__new__(WebShellService)
+        service.state_store = _MemoryStateStore({"mode": "real", "engine_state": "STOPPED"})
+        service.position_service = _DummyPositionService()
+        service.order_store = _DummyOrderStore()
+        service.execution_service = _DummyExecutionService()
+        service._start_scan_refresh_lock = type("Lock", (), {"locked": lambda _self: False})()
+        service.get_account_auth_status = lambda: {
+            "backend": "real",
+            "connected": True,
+            "server_mode": "real",
+            "resolved_account_no": "0000000000",
+            "password_configured": True,
+            "auth_status": "ready",
+            "financial_snapshot_ready": True,
+        }
+        service._buy_window_status = lambda: (True, "")
+        service._load_candidate_snapshot = lambda limit=100, force=False: {
+            "built_at": now_kst.isoformat(timespec="seconds"),
+            "scanned_at": snapshot_scan,
+            "candidate_count": 1,
+            "candidates": [{"code": "042700"}],
+        }
+
+        state = WebShellService.get_autotrade_state(service)
+
+        self.assertTrue(state["snapshot_refresh_due"])
+        self.assertTrue(state["candidate_snapshot_cache_refresh_due"])
+        self.assertTrue(state["real_scan_fresh"])
+        self.assertEqual(state["candidate_snapshot_cache_refresh_minutes"], 15.0)
+        self.assertEqual(state["real_scan_max_age_minutes"], 180.0)
+        self.assertEqual(
+            state["scan_freshness_note"],
+            "candidate_snapshot_cache_older_than_refresh_window_but_real_scan_still_trade_fresh",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -721,6 +721,26 @@ class KiwoomSessionGatewayProcessTests(unittest.TestCase):
         self.assertEqual(refreshed["resolved_account_no"], "0000009999")
         self.assertEqual(fake.calls[0]["password"], "4321")
 
+    def test_configure_account_resolves_unique_account_suffix_before_snapshot_refresh(self) -> None:
+        fake = MultiAccountFakeKiwoomClient()
+        gateway = KiwoomSessionGateway(fake, session_id="session-1")
+
+        configured = gateway.handle_request(
+            {
+                "action": "configure_account",
+                "account_no": "2222",
+                "password": "4321",
+            }
+        )
+        refreshed = gateway.handle_request({"action": "account_snapshot_refresh"})
+
+        self.assertTrue(configured["ok"])
+        self.assertEqual(configured["account_no"], "0000002222")
+        self.assertTrue(refreshed["ok"])
+        self.assertEqual(refreshed["resolved_account_no"], "0000002222")
+        self.assertEqual(fake.calls[0]["account_no"], "0000002222")
+        self.assertEqual(fake.calls[0]["password"], "4321")
+
     def test_disconnect_clears_gateway_memory_and_forces_disconnected_status(self) -> None:
         fake = ConnectedFakeKiwoomClient()
         gateway = KiwoomSessionGateway(

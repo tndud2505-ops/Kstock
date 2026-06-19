@@ -1,6 +1,6 @@
 # KIWOM Operating System
 
-Last updated: 2026-06-02
+Last updated: 2026-06-19
 
 This is the main operating structure for KIWOM agents. Its purpose is to make
 future work faster, more critical, and less dependent on the user remembering
@@ -34,6 +34,59 @@ For almost every KIWOM task, read in this order:
 
 Do not crawl the whole repo first. Use the map and this file to choose the
 smallest useful code and evidence set.
+
+## Knowledge Layers
+
+The project now uses three knowledge layers:
+
+- Internal Vault: `C:\DeVelop\Stock_Trading`
+  - project truth
+  - current strategy state
+  - project-specific UX decisions
+  - review entrypoints
+  - decision history
+  - operator communication assets
+- Common external knowledge vault: `C:\DeVelop\Common_Knowledge_Vault`
+  - reusable stock-market knowledge
+  - reusable UI and UX knowledge
+  - review methods, papers, and case studies inside each domain
+- Raw data layer: `C:\DeVelop\KIWOM_Data`
+  - trade logs
+  - screenshots
+  - market CSV or JSON
+  - replay and review raw outputs
+
+Trust rule:
+
+- Internal Vault is the source of truth for KIWOM.
+- `wiki/` inside the Internal Vault explains system meaning and project
+  understanding; `.harness/` explains validation, review, capture, and
+  promotion support.
+- Common external knowledge is reference-only until internal review promotes it.
+- Raw data should be linked from durable notes, not copied into them.
+
+## Wiki And Overlay Rule
+
+Use the repo root as the Internal Vault and keep existing durable docs in place.
+
+- `wiki/` is the physical project-understanding wiki. Its index is a map; leaf
+  pages explain structure, flows, concepts, and maps.
+- `00_Hubs/` owns entry routing and layer explanations.
+- `10_Project_Truth/` through `70_Communication/` are compatibility and
+  vault-entry lanes, not replacements for `docs/` or `wiki/`.
+- `90_Templates/` stores note templates and frontmatter conventions.
+- `.harness/` is outside the wiki layer. It owns validators, review/result
+  artifacts, site checks, candidates, and promotion counters.
+- New vault notes get frontmatter first. Existing core docs can be upgraded
+  progressively when the surrounding workflow is already being touched.
+
+Default communication rule:
+
+- When a change materially alters operator workflow, strategy meaning, trust
+  boundaries, runtime rules, or durable knowledge routing, update the relevant
+  internal docs and operator-facing HTML or deck by default.
+- Ask only when there are multiple plausible communication targets or the user
+  explicitly wants to defer the communication update.
 
 ## Request Classifier
 
@@ -250,15 +303,44 @@ fit into an existing core destination:
 Create a separate document only when the content would make a core file harder
 to use or when it is a bounded artifact that needs its own review trail.
 
+For wiki and Obsidian overlay notes:
+
+- put project-understanding explanations under `wiki/`
+- keep repo-root routing and compatibility lane notes under `00_Hubs/` and
+  `10_*` through `70_*`
+- put reusable cross-project knowledge in
+  `C:\DeVelop\Common_Knowledge_Vault`
+- keep raw logs, screenshots, and large evidence in `C:\DeVelop\KIWOM_Data`
+
 Keep `docs/daily_history/INDEX.md` current. It should summarize recent weeks,
 link all active daily files, and prevent agents from opening every daily note
 just to understand the current state.
+
+## Routing Rule
+
+Default reading routes:
+
+- `strategy`: entry docs, strategy catalog, then only relevant strategy notes
+- `trading_review`: entry docs, review protocol, agent state, matching review
+  notes, and linked raw data
+- `ui`: entry docs, project UX lane, relevant frontend module docs, then
+  optional Common Vault UI support
+- `docs_memory`: entry docs, knowledge layer map, `wiki/index.md` when project
+  understanding is needed, daily history index, task validation matrix, and
+  only then harness support if validation artifacts or candidates are relevant
+- `research` or `strategy_ideation`: internal truth first, then selective
+  Common Vault stock knowledge
+
+`.harness/` is excluded by default and is read only for validation artifacts,
+promotion candidates, or previous review support.
 
 ## Thin Harness Rule
 
 Use `.harness/` as a lightweight development support layer, not as a second
 project knowledge base.
 
+- Exclude `.harness/` from the default Internal Vault reading path.
+- Start harness-specific work from `.harness/content-map.md`.
 - Keep durable memory in `docs/daily_history/`, `docs/decision_history/`,
   `docs/strategy_memory/`, and `docs/strategy_reviews/`.
 - Use `.harness/validators/`, `.harness/results/`, and `.harness/reviews/`

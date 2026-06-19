@@ -387,7 +387,8 @@ need post-market review evidence.
   - `domains/longterm/research_policy_domain.py`
   - `domains/longterm/research_store_infra.py`
   - `platform/api/api_server.py`
-  - `KIWOMWEB/src/pages/LongTermPage.tsx`
+  - `KIWOMWEB/src/pages/public-safe/LongTermPage.tsx`
+  - `KIWOMWEB/src/pages/longterm/*`
 - UI surface:
   - `/longterm`
 - External evidence notes:
@@ -501,7 +502,7 @@ need post-market review evidence.
   - `tests/test_autotrade_context_contract.py`
   - `tests/test_context_field_contracts.py`
 - UI surface:
-  - `KIWOMWEB/src/pages/AutoTradePage.tsx`
+  - `KIWOMWEB/src/pages/operator/AutoTradePage.tsx`
 - Owner agents:
   - `strategy-edge-critic`
   - `recommendation-quality-reviewer`

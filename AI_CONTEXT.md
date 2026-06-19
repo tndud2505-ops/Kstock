@@ -1,6 +1,6 @@
 # KIWOM AI Context
 
-Last updated: 2026-06-16
+Last updated: 2026-06-19
 
 ## What This Project Is
 
@@ -71,6 +71,8 @@ review.
 Thin harness support now lives under `.harness/` for validators, saved
 validation results, concise reviews, and unpromoted skill or routing
 candidates. It is a development support layer, not the durable knowledge source.
+Read `.harness/content-map.md` only when harness validation, review artifacts,
+site checks, candidates, or promotion counters are relevant.
 Routine post-review capture is intentionally conservative: `scripts/capture_post_review_artifacts.ps1`
 does not write daily history unless `-UpdateDailyHistory` is supplied, and
 review/result artifacts are reserved for auto-create recommendations or
@@ -83,6 +85,35 @@ should be absorbed into `docs/PROJECT_MAP.md`,
 daily history, decision history, or strategy review evidence, then the plan
 artifact should be deleted.
 
+## Knowledge Architecture
+
+The project now uses a three-layer Obsidian-friendly knowledge architecture:
+
+- Internal Vault: `C:\DeVelop\Stock_Trading`
+  - repo-root project truth
+  - `wiki/` physical project-understanding wiki
+  - `00_Hubs/` routing notes
+  - `10_Project_Truth/` through `70_Communication/` compatibility and
+    vault-entry lanes
+  - `90_Templates/` note templates
+- Common external knowledge vault: `C:\DeVelop\Common_Knowledge_Vault`
+  - reusable stock-market knowledge
+  - reusable UI and UX knowledge
+  - review methods, paper summaries, and case studies inside each domain
+- Raw data layer: `C:\DeVelop\KIWOM_Data`
+  - trade logs
+  - screenshots
+  - market CSV and JSON
+  - replay or review outputs
+
+Trust boundary:
+
+- Internal Vault is project truth.
+- `wiki/` explains system meaning; `.harness/` explains validation, review,
+  capture, and promotion support.
+- Common Vault is reference-only until internal review promotes a lesson.
+- Raw data stays outside durable prose and should be linked, not copied.
+
 ## Where Memory Lives
 
 - Daily evidence: `docs/strategy_reviews/`
@@ -94,6 +125,9 @@ artifact should be deleted.
 - Current strategy catalog: `docs/strategy_memory/STRATEGY_CATALOG.md`
 - Review board and agent roles: `docs/process/OPERATING_SYSTEM.md`
 - Durable decision rationale: `docs/decision_history/`
+- Project-understanding wiki entry: `wiki/index.md`
+- Internal Vault routing entry: `00_Hubs/00_Internal_Vault_Home.md`
+- Internal Vault reading rules: `00_Hubs/10_Request_Routing.md`
 
 ## High-Risk Areas
 

@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PAGE_PATH = ROOT / "KIWOMWEB" / "src" / "pages" / "LongTermPage.tsx"
+PAGE_PATH = ROOT / "KIWOMWEB" / "src" / "pages" / "public-safe" / "LongTermPage.tsx"
 TYPE_PATH = ROOT / "KIWOMWEB" / "src" / "types" / "longterm.ts"
 API_PATH = ROOT / "KIWOMWEB" / "src" / "api" / "longtermApi.ts"
 RUNTIME_API_PATH = ROOT / "KIWOMWEB" / "src" / "api" / "runtimeApi.ts"
@@ -30,16 +30,16 @@ class LongTermUiContractTest(unittest.TestCase):
     def test_page_uses_extracted_longterm_modules(self) -> None:
         content = self.read(PAGE_PATH)
         for token in (
-            'import { LongTermRsCtxTab } from "./longterm/LongTermRsCtxTab";',
+            'import { LongTermRsCtxTab } from "../longterm/LongTermRsCtxTab";',
             'import { CandidateTab as LongTermCandidateTab }',
             'import { EvidenceTab as LongTermEvidenceTab }',
             'import { ValidationTab as LongTermValidationTab }',
             'import { UniverseAuditTab as LongTermUniverseAuditTab }',
             'import { LongTermPageShell }',
-            'import { SectorTab, TaxonomyTab, ThemeMapTab, ThemesTab } from "./longterm/LongTermResearchTabs";',
-            'from "./longterm/LongTermReviewPanels";',
+            'import { SectorTab, TaxonomyTab, ThemeMapTab, ThemesTab } from "../longterm/LongTermResearchTabs";',
+            'from "../longterm/LongTermReviewPanels";',
             'import {',
-            'from "./longterm/LongTermSharedUi";',
+            'from "../longterm/LongTermSharedUi";',
             'useLongTermQueries(activeTab)',
             'issueQueueQuery',
             '<LongTermPageShell',

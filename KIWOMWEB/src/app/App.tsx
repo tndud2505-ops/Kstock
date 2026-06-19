@@ -2,10 +2,10 @@ import { Suspense, lazy } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppLayout } from "./AppLayout";
 
-const AutoTradePage = lazy(() => import("../pages/AutoTradePage").then((module) => ({ default: module.AutoTradePage })));
-const LongTermPage = lazy(() => import("../pages/LongTermPage").then((module) => ({ default: module.LongTermPage })));
-const ScanPage = lazy(() => import("../pages/ScanPage").then((module) => ({ default: module.ScanPage })));
-const StockDetailPage = lazy(() => import("../pages/StockDetailPage").then((module) => ({ default: module.StockDetailPage })));
+const AutoTradePage = lazy(() => import("../pages/operator/AutoTradePage").then((module) => ({ default: module.AutoTradePage })));
+const LongTermPage = lazy(() => import("../pages/public-safe/LongTermPage").then((module) => ({ default: module.LongTermPage })));
+const ScanPage = lazy(() => import("../pages/public-safe/ScanPage").then((module) => ({ default: module.ScanPage })));
+const StockDetailPage = lazy(() => import("../pages/public-safe/StockDetailPage").then((module) => ({ default: module.StockDetailPage })));
 
 function RouteFallback() {
   return (

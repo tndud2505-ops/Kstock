@@ -9,7 +9,7 @@ function detectLocalPreviewApiBase() {
   return "";
 }
 
-const DEFAULT_API_BASE = import.meta.env.VITE_API_BASE?.trim() || detectLocalPreviewApiBase();
+const DEFAULT_API_BASE = import.meta.env.VITE_API_BASE?.trim() || (import.meta.env.DEV ? detectLocalPreviewApiBase() : "");
 const SHOULD_USE_STATIC_FIRST = !import.meta.env.DEV && !DEFAULT_API_BASE;
 
 function buildUrl(path: string) {

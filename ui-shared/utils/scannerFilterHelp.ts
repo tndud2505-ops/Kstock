@@ -31,7 +31,7 @@ export const SCANNER_FILTER_HELP_TOPICS: Record<ScannerFilterHelpTopicId, Scanne
     ],
     watchouts: [
       "차트 유형은 매수 신호가 아니라 분류 기준입니다.",
-      "차트 상태값이 낮으면 분류 근거가 약할 수 있으니 상세 차트를 같이 봅니다.",
+      "차트 유형 점수가 낮으면 분류 근거가 약할 수 있으니 상세 차트를 같이 봅니다.",
     ],
     methodologyFilter: "resistance",
   },
@@ -63,7 +63,7 @@ export const SCANNER_FILTER_HELP_TOPICS: Record<ScannerFilterHelpTopicId, Scanne
       "숫자 조건은 좋고 나쁨의 정답값이 아니라 현재 보고 싶은 구간을 자르는 기준입니다.",
       "ATR이나 이격은 종목 가격대와 업종에 따라 해석이 달라집니다.",
     ],
-    methodologyFilter: "score",
+    methodologyFilter: "numeric-total",
   },
   score: {
     id: "score",

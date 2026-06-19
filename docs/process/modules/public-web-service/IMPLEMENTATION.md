@@ -58,6 +58,11 @@ detail may offer 240 days.
   `scripts/deploy_public_pages_bundle.ps1 -RefreshStaticSnapshots` when the
   Pages bundle should include freshly exported fallback data in the same
   build/deploy action.
+- Use `scripts/register_daily_public_pages_deploy_task.ps1` to register the
+  daily local refresh and Cloudflare Pages deploy task. The scheduled action
+  calls `scripts/daily_public_pages_deploy.ps1`, which starts or verifies the
+  read-only local public API, exports fresh static snapshots, builds the static
+  bundle, and deploys it to Pages with the logged-in Wrangler account.
 
 ## Validation Entry
 
