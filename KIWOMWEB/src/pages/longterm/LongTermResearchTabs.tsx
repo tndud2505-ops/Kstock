@@ -35,8 +35,8 @@ export function SectorTab({ sectors }: { sectors: LongTermSector[] }) {
             <tr>
               <th>산업</th>
               <th>종목 수</th>
-              <th>점수</th>
-              <th>3/6/12m</th>
+              <th>산업 전환 / 흐름 구간</th>
+              <th>3M / 6M / 12M</th>
             </tr>
           </thead>
           <tbody>

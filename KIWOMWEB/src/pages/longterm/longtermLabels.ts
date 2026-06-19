@@ -42,12 +42,12 @@ export const LONGTERM_EXPANSION_WEEKLY_STEPS = [
 ] as const;
 
 export const cyclePhaseLabel: Record<string, string> = {
-  early_turn: "초기 반전",
-  confirmed_recovery: "회복 확인",
-  extended_momentum: "상승 과열",
-  rollover: "상승 둔화",
-  laggard: "후행",
-  neutral: "중립",
+  early_turn: "전환 초입",
+  confirmed_recovery: "회복 진행",
+  extended_momentum: "상승 추세",
+  rollover: "과열 후 둔화",
+  laggard: "약세 지속",
+  neutral: "혼조 구간",
   data_insufficient: "데이터 부족",
 };
 
