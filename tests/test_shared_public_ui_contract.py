@@ -33,6 +33,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             UI_SHARED / "components" / "StockPriceChart.tsx",
             UI_SHARED / "components" / "StockDetailMetricsGrid.tsx",
             UI_SHARED / "components" / "StockDetailReasonList.tsx",
+            UI_SHARED / "utils" / "longTermIndustryStates.ts",
         ]
         for path in expected_files:
             self.assertTrue(path.is_file(), f"missing shared public api file: {path}")
@@ -163,6 +164,9 @@ class SharedPublicUiContractTest(unittest.TestCase):
         operator_longterm_page = (OPERATOR_WEB / "src" / "pages" / "public-safe" / "LongTermPage.tsx").read_text(encoding="utf-8")
         shared_longterm_types = (UI_SHARED / "types" / "publicLongterm.ts").read_text(encoding="utf-8")
         shared_read_model_adapter = (UI_SHARED / "adapters" / "publicReadModels.ts").read_text(encoding="utf-8")
+        shared_industry_states = (UI_SHARED / "utils" / "longTermIndustryStates.ts").read_text(encoding="utf-8")
+        shared_industry_contract = shared_industry_component + "\n" + shared_industry_states
+        methodology_industry_contract = methodology_page + "\n" + shared_industry_states
 
         for token in (
             "showCandidatePreview={false}",
@@ -222,7 +226,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "3M·6M·12M 초과수익에 최근 지속성, 산업 전환, 선두 비율을 같이 확인합니다.",
             "선두 종목",
         ):
-            self.assertIn(token, shared_industry_component)
+            self.assertIn(token, shared_industry_contract)
         for token in (
             "industry_turnaround_score",
             "sectorIndustries",
@@ -267,13 +271,28 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "industry-stock-linked-panel",
             "industry-stock-link-note",
         ):
+            self.assertIn(token, methodology_industry_contract)
+        for token in (
+            "LONG_TERM_INDUSTRY_STATE_ORDER",
+            "LONG_TERM_INDUSTRY_STATE_PROFILES",
+            "@shared/utils/longTermIndustryStates",
+        ):
             self.assertIn(token, methodology_page)
+        for token in (
+            "LONG_TERM_INDUSTRY_STATE_ORDER",
+            "LONG_TERM_INDUSTRY_STATE_PROFILES",
+            "exampleConfirmations",
+            "manualId",
+            "visualKind",
+        ):
+            self.assertIn(token, shared_industry_states)
         for removed_token in (
             "industryTrendStateRows",
             "IndustryTrendStateSummary",
             "최근 흐름",
             "상대순위",
             "단기 급등 뒤 낙폭·변동성 확대 제외",
+            'id: "industry-uptrend"',
         ):
             self.assertNotIn(removed_token, methodology_page)
         self.assertNotIn("산업군 찾기", methodology_page)
@@ -298,6 +317,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
         methodology_page = (PUBLIC_WEB / "src" / "pages" / "public" / "MethodologyPage.tsx").read_text(encoding="utf-8")
         global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
         shared_help = (UI_SHARED / "utils" / "scannerFilterHelp.ts").read_text(encoding="utf-8")
+        shared_industry_states = (UI_SHARED / "utils" / "longTermIndustryStates.ts").read_text(encoding="utf-8")
+        methodology_industry_contract = methodology_page + "\n" + shared_industry_states
 
         for token in (
             "useSearchParams",
@@ -351,7 +372,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "산업 전환 단독 강세 제외",
             "낙폭·변동성 확대 제외",
         ):
-            self.assertIn(token, methodology_page)
+            self.assertIn(token, methodology_industry_contract)
         for removed_token in (
             "selectedStockManualId",
             "setSelectedStockManualId",

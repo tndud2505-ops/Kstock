@@ -3,6 +3,7 @@ import { normalizePublicLongTermBoard, normalizePublicLongTermTaxonomy } from ".
 import type { PublicLongTermBoard, PublicLongTermCandidate, PublicLongTermTaxonomy } from "../types/publicLongterm";
 import type { PublicSignalRow } from "../types/publicSignals";
 import { formatInteger, formatNumber } from "../utils/formatters";
+import { LONG_TERM_INDUSTRY_STATE_ORDER, LONG_TERM_INDUSTRY_STATE_PROFILES, type LongTermIndustryStateLabel } from "../utils/longTermIndustryStates";
 import { formatPublicIndustryLabel } from "../utils/publicLabels";
 import { Panel } from "./Panel";
 import { StatusBadge } from "./StatusBadge";
@@ -26,71 +27,9 @@ type IndustryHelperRow = {
 };
 
 const EMPTY_PERSISTENCE = "데이터 부족";
-const INDUSTRY_TREND_FILTER_ORDER = ["상승 추세", "전환 초입", "회복 진행", "혼조 구간", "과열 후 둔화", "약세 지속"] as const;
-const industryStateProfiles = {
-  "상승 추세": {
-    className: "is-uptrend",
-    title: "상승 추세",
-    summary: "3M·6M·12M 초과수익이 함께 살아 있는 구간",
-    stateDecision: "3M·6M·12M 동반 강세",
-    stateFocus: "최근 지속성 2/3 이상과 선두 비율 유지",
-    stateAvoid: "단기 급등 뒤 변동성 확대",
-    exampleReturns: [8.5, 12.4, 15.8],
-    exampleConfirmations: { persistenceScore: 3, turnaroundScore: 62, leaderRatio: 28 },
-  },
-  "전환 초입": {
-    className: "is-turnaround",
-    title: "전환 초입",
-    summary: "3M이 먼저 올라오고 6M·12M은 아직 확인 중인 구간",
-    stateDecision: "3M 양전환, 6M·12M 미확인",
-    stateFocus: "산업 전환 점수와 선두 종목 수 증가",
-    stateAvoid: "3M 반등만 있는 단독 강세",
-    exampleReturns: [5.2, -1.5, -4.0],
-    exampleConfirmations: { persistenceScore: 1, turnaroundScore: 46, leaderRatio: 22 },
-  },
-  "회복 진행": {
-    className: "is-recovery",
-    title: "회복 진행",
-    summary: "3M·6M 회복이 이어지고 12M 약세가 줄어드는 구간",
-    stateDecision: "3M·6M 회복 동행",
-    stateFocus: "선두 비율과 선두 종목 수 확산",
-    stateAvoid: "유동성·리스크 약한 종목 쏠림",
-    exampleReturns: [6.8, 4.1, -1.2],
-    exampleConfirmations: { persistenceScore: 2, turnaroundScore: 54, leaderRatio: 26 },
-  },
-  "혼조 구간": {
-    className: "is-mixed",
-    title: "혼조 구간",
-    summary: "3M·6M·12M 방향이 엇갈려 산업 판단이 갈리는 구간",
-    stateDecision: "기간별 초과수익 엇갈림",
-    stateFocus: "종목 회복과 리스크 안정성",
-    stateAvoid: "산업 전환 점수 단독 추종",
-    exampleReturns: [2.6, -1.8, 3.1],
-    exampleConfirmations: { persistenceScore: 1, turnaroundScore: 38, leaderRatio: 14 },
-  },
-  "과열 후 둔화": {
-    className: "is-cooling",
-    title: "과열 후 둔화",
-    summary: "6M·12M 강세 뒤 3M 힘이 식는 구간",
-    stateDecision: "3M 둔화, 6M·12M 잔존 강세",
-    stateFocus: "회복 점수 유지와 낮은 변동성",
-    stateAvoid: "낙폭·변동성 확대",
-    exampleReturns: [-0.9, 7.4, 12.6],
-    exampleConfirmations: { persistenceScore: 1, turnaroundScore: 50, leaderRatio: 18 },
-  },
-  "약세 지속": {
-    className: "is-weak",
-    title: "약세 지속",
-    summary: "3M·6M·12M 초과수익이 모두 약한 구간",
-    stateDecision: "3M·6M·12M 동반 약세",
-    stateFocus: "예외적 종목 회복만 분리",
-    stateAvoid: "산업 전환·종목 회복 동반 약세",
-    exampleReturns: [-2.4, -6.2, -9.1],
-    exampleConfirmations: { persistenceScore: 0, turnaroundScore: 22, leaderRatio: 8 },
-  },
-} as const;
-
-type IndustryTrendLabel = keyof typeof industryStateProfiles;
+const INDUSTRY_TREND_FILTER_ORDER = LONG_TERM_INDUSTRY_STATE_ORDER;
+const industryStateProfiles = LONG_TERM_INDUSTRY_STATE_PROFILES;
+type IndustryTrendLabel = LongTermIndustryStateLabel;
 
 function numberValue(value: number | null | undefined) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;

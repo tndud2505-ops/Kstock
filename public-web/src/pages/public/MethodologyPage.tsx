@@ -3,6 +3,7 @@ import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { PageMeta } from "../../app/PageMeta";
 import { Panel } from "@shared/components/Panel";
 import { StatusBadge } from "@shared/components/StatusBadge";
+import { LONG_TERM_INDUSTRY_STATE_ORDER, LONG_TERM_INDUSTRY_STATE_PROFILES, type LongTermIndustryStateLabel } from "@shared/utils/longTermIndustryStates";
 
 type ChartVariant = "resistance" | "turn" | "pullback" | "channel" | "box" | "gap" | "volume" | "volatility" | "score" | "industry";
 
@@ -53,13 +54,13 @@ type IndustryTabExample = {
 
 type IndustryDecisionFlowStep = {
   id: string;
-  label: string;
+  label: LongTermIndustryStateLabel;
   question: string;
   decision: string;
   usage: string;
   caution: string;
   visualTitle: string;
-  visualKind: "uptrend" | "turnaround" | "recovery" | "mixed" | "cooling" | "weak";
+  visualKind: (typeof LONG_TERM_INDUSTRY_STATE_PROFILES)[LongTermIndustryStateLabel]["visualKind"];
   metrics: Array<{
     label: string;
     value: string;
@@ -624,128 +625,33 @@ const industryItems: FilterManualItem[] = [
   },
 ];
 
-const industryDecisionFlowSteps: IndustryDecisionFlowStep[] = [
-  {
-    id: "industry-uptrend",
-    label: "상승 추세",
-    question: "초과수익 동행",
-    decision: "3M·6M·12M 동반 강세",
-    usage: "최근 지속성 2/3 이상과 선두 비율 유지",
-    caution: "단기 급등 뒤 변동성 확대",
-    visualTitle: "우상향 흐름",
-    visualKind: "uptrend",
-    metrics: [
-      { label: "3M", value: "+8.5%" },
-      { label: "6M", value: "+12.4%" },
-      { label: "12M", value: "+15.8%" },
-    ],
+function formatSignedPercent(value: number) {
+  return `${value > 0 ? "+" : ""}${value.toFixed(1)}%`;
+}
+
+const industryDecisionFlowSteps: IndustryDecisionFlowStep[] = LONG_TERM_INDUSTRY_STATE_ORDER.map((label) => {
+  const profile = LONG_TERM_INDUSTRY_STATE_PROFILES[label];
+  const { persistenceScore, turnaroundScore, leaderRatio } = profile.exampleConfirmations;
+  return {
+    id: profile.manualId,
+    label,
+    question: profile.question,
+    decision: profile.stateDecision,
+    usage: profile.stateFocus,
+    caution: profile.stateAvoid,
+    visualTitle: profile.visualTitle,
+    visualKind: profile.visualKind,
+    metrics: profile.exampleReturns.map((value, index) => ({
+      label: ["3M", "6M", "12M"][index] || "",
+      value: formatSignedPercent(value),
+    })),
     confirmations: [
-      { label: "최근 지속성", value: "3/3", fill: 100 },
-      { label: "산업 전환", value: "62.0", fill: 62 },
-      { label: "선두 비율", value: "28.0%", fill: 28 },
+      { label: "최근 지속성", value: `${persistenceScore}/3`, fill: Math.round((persistenceScore / 3) * 100) },
+      { label: "산업 전환", value: turnaroundScore.toFixed(1), fill: turnaroundScore },
+      { label: "선두 비율", value: `${leaderRatio.toFixed(1)}%`, fill: leaderRatio },
     ],
-  },
-  {
-    id: "industry-turnaround",
-    label: "전환 초입",
-    question: "단기 회복 시작",
-    decision: "3M 양전환, 6M·12M 미확인",
-    usage: "산업 전환 점수와 선두 종목 수 증가",
-    caution: "3M 반등만 있는 단독 강세",
-    visualTitle: "하락 후 회복 초입",
-    visualKind: "turnaround",
-    metrics: [
-      { label: "3M", value: "+5.2%" },
-      { label: "6M", value: "-1.5%" },
-      { label: "12M", value: "-4.0%" },
-    ],
-    confirmations: [
-      { label: "최근 지속성", value: "1/3", fill: 33 },
-      { label: "산업 전환", value: "46.0", fill: 46 },
-      { label: "선두 비율", value: "22.0%", fill: 22 },
-    ],
-  },
-  {
-    id: "industry-recovery",
-    label: "회복 진행",
-    question: "회복 확산",
-    decision: "3M·6M 회복 동행",
-    usage: "선두 비율과 선두 종목 수 확산",
-    caution: "유동성·리스크 약한 종목 쏠림",
-    visualTitle: "확산 흐름",
-    visualKind: "recovery",
-    metrics: [
-      { label: "3M", value: "+6.8%" },
-      { label: "6M", value: "+4.1%" },
-      { label: "12M", value: "-1.2%" },
-    ],
-    confirmations: [
-      { label: "최근 지속성", value: "2/3", fill: 67 },
-      { label: "산업 전환", value: "54.0", fill: 54 },
-      { label: "선두 비율", value: "26.0%", fill: 26 },
-    ],
-  },
-  {
-    id: "industry-mixed",
-    label: "혼조 구간",
-    question: "방향 혼재",
-    decision: "기간별 초과수익 엇갈림",
-    usage: "종목 회복과 리스크 안정성 중심 비교",
-    caution: "산업 전환 단독 추종 제외",
-    visualTitle: "엇갈린 흐름",
-    visualKind: "mixed",
-    metrics: [
-      { label: "3M", value: "+2.6%" },
-      { label: "6M", value: "-1.8%" },
-      { label: "12M", value: "+3.1%" },
-    ],
-    confirmations: [
-      { label: "최근 지속성", value: "1/3", fill: 33 },
-      { label: "산업 전환", value: "38.0", fill: 38 },
-      { label: "선두 비율", value: "14.0%", fill: 14 },
-    ],
-  },
-  {
-    id: "industry-cooling",
-    label: "과열 후 둔화",
-    question: "상승 뒤 둔화",
-    decision: "3M 둔화, 6M·12M 잔존 강세",
-    usage: "회복 점수 유지와 낮은 변동성",
-    caution: "낙폭·변동성 확대",
-    visualTitle: "고점 이후 둔화",
-    visualKind: "cooling",
-    metrics: [
-      { label: "3M", value: "-0.9%" },
-      { label: "6M", value: "+7.4%" },
-      { label: "12M", value: "+12.6%" },
-    ],
-    confirmations: [
-      { label: "최근 지속성", value: "1/3", fill: 33 },
-      { label: "산업 전환", value: "50.0", fill: 50 },
-      { label: "선두 비율", value: "18.0%", fill: 18 },
-    ],
-  },
-  {
-    id: "industry-weak",
-    label: "약세 지속",
-    question: "약한 흐름 유지",
-    decision: "3M·6M·12M 동반 약세",
-    usage: "예외적 회복 종목만 분리",
-    caution: "산업 전환·종목 회복 동반 약세",
-    visualTitle: "하락 지속",
-    visualKind: "weak",
-    metrics: [
-      { label: "3M", value: "-2.4%" },
-      { label: "6M", value: "-6.2%" },
-      { label: "12M", value: "-9.1%" },
-    ],
-    confirmations: [
-      { label: "최근 지속성", value: "0/3", fill: 0 },
-      { label: "산업 전환", value: "22.0", fill: 22 },
-      { label: "선두 비율", value: "8.0%", fill: 8 },
-    ],
-  },
-];
+  };
+});
 
 const industryManualStockTabs: IndustryStockManualTab[] = [
   {
