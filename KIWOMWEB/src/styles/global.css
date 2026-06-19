@@ -8792,6 +8792,30 @@ tbody tr:hover {
   font-weight: 850;
 }
 
+.industry-state-visual.is-uptrend .industry-state-main-line {
+  stroke: var(--positive);
+}
+
+.industry-state-visual.is-turnaround .industry-state-main-line {
+  stroke: var(--warning);
+}
+
+.industry-state-visual.is-recovery .industry-state-main-line {
+  stroke: var(--positive);
+}
+
+.industry-state-visual.is-mixed .industry-state-main-line {
+  stroke: var(--info);
+}
+
+.industry-state-visual.is-cooling .industry-state-main-line {
+  stroke: #8b5cf6;
+}
+
+.industry-state-visual.is-weak .industry-state-main-line {
+  stroke: var(--danger);
+}
+
 .industry-state-caption {
   display: grid;
   gap: 3px;
@@ -8801,6 +8825,69 @@ tbody tr:hover {
   color: var(--muted);
   font-size: 0.82rem;
   line-height: 1.45;
+}
+
+.industry-logic-meter-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.industry-logic-meter {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding-top: 7px;
+  border-top: 1px solid rgba(104, 124, 148, 0.14);
+}
+
+.industry-logic-meter span,
+.industry-logic-meter b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.industry-logic-meter span {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.industry-logic-meter b {
+  color: var(--text);
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.industry-logic-meter i {
+  display: block;
+  height: 5px;
+  border-radius: 999px;
+  background:
+    linear-gradient(90deg, currentColor var(--logic-fill, 0%), rgba(104, 124, 148, 0.16) var(--logic-fill, 0%));
+  color: var(--accent);
+}
+
+.industry-state-visual.is-uptrend .industry-logic-meter i,
+.industry-state-visual.is-recovery .industry-logic-meter i {
+  color: var(--positive);
+}
+
+.industry-state-visual.is-turnaround .industry-logic-meter i {
+  color: var(--warning);
+}
+
+.industry-state-visual.is-mixed .industry-logic-meter i {
+  color: var(--info);
+}
+
+.industry-state-visual.is-cooling .industry-logic-meter i {
+  color: #8b5cf6;
+}
+
+.industry-state-visual.is-weak .industry-logic-meter i {
+  color: var(--danger);
 }
 
 .industry-state-reading {

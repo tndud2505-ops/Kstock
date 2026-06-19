@@ -36,6 +36,7 @@ const industryStateProfiles = {
     stateFocus: "최근 지속성 2/3 이상과 선두 비율 유지",
     stateAvoid: "단기 급등 뒤 변동성 확대",
     exampleReturns: [8.5, 12.4, 15.8],
+    exampleConfirmations: { persistenceScore: 3, turnaroundScore: 62, leaderRatio: 28 },
   },
   "전환 초입": {
     className: "is-turnaround",
@@ -45,6 +46,7 @@ const industryStateProfiles = {
     stateFocus: "산업 전환 점수와 선두 종목 수 증가",
     stateAvoid: "3M 반등만 있는 단독 강세",
     exampleReturns: [5.2, -1.5, -4.0],
+    exampleConfirmations: { persistenceScore: 1, turnaroundScore: 46, leaderRatio: 22 },
   },
   "회복 진행": {
     className: "is-recovery",
@@ -54,6 +56,7 @@ const industryStateProfiles = {
     stateFocus: "선두 비율과 선두 종목 수 확산",
     stateAvoid: "유동성·리스크 약한 종목 쏠림",
     exampleReturns: [6.8, 4.1, -1.2],
+    exampleConfirmations: { persistenceScore: 2, turnaroundScore: 54, leaderRatio: 26 },
   },
   "혼조 구간": {
     className: "is-mixed",
@@ -63,6 +66,7 @@ const industryStateProfiles = {
     stateFocus: "종목 회복과 리스크 안정성",
     stateAvoid: "산업 전환 점수 단독 추종",
     exampleReturns: [2.6, -1.8, 3.1],
+    exampleConfirmations: { persistenceScore: 1, turnaroundScore: 38, leaderRatio: 14 },
   },
   "과열 후 둔화": {
     className: "is-cooling",
@@ -72,6 +76,7 @@ const industryStateProfiles = {
     stateFocus: "회복 점수 유지와 낮은 변동성",
     stateAvoid: "낙폭·변동성 확대",
     exampleReturns: [-0.9, 7.4, 12.6],
+    exampleConfirmations: { persistenceScore: 1, turnaroundScore: 50, leaderRatio: 18 },
   },
   "약세 지속": {
     className: "is-weak",
@@ -81,6 +86,7 @@ const industryStateProfiles = {
     stateFocus: "예외적 종목 회복만 분리",
     stateAvoid: "산업 전환·종목 회복 동반 약세",
     exampleReturns: [-2.4, -6.2, -9.1],
+    exampleConfirmations: { persistenceScore: 0, turnaroundScore: 22, leaderRatio: 8 },
   },
 } as const;
 
@@ -124,6 +130,36 @@ function buildPersistenceProfile(return3m: number | null | undefined, return6m: 
 function formatPercent(value: number | null | undefined) {
   const numeric = numberValue(value);
   return numeric === null ? "--" : `${formatNumber(numeric, 1)}%`;
+}
+
+function clampPercent(value: number | null | undefined) {
+  const numeric = numberValue(value);
+  if (numeric === null) return null;
+  return Math.max(0, Math.min(100, numeric));
+}
+
+function buildVisualConfirmations(profile: (typeof industryStateProfiles)[IndustryTrendLabel], row?: IndustryHelperRow | null) {
+  const persistenceScore = numberValue(row?.persistenceScore) ?? profile.exampleConfirmations.persistenceScore;
+  const turnaroundScore = numberValue(row?.industryTurnaroundScore) ?? profile.exampleConfirmations.turnaroundScore;
+  const leaderRatio = numberValue(row?.leaderRatio) ?? profile.exampleConfirmations.leaderRatio;
+
+  return [
+    {
+      label: "최근 지속성",
+      value: `${formatNumber(persistenceScore, 0)}/3`,
+      fill: clampPercent((persistenceScore / 3) * 100) ?? 0,
+    },
+    {
+      label: "산업 전환",
+      value: formatNumber(turnaroundScore, 1),
+      fill: clampPercent(turnaroundScore) ?? 0,
+    },
+    {
+      label: "선두 비율",
+      value: formatPercent(leaderRatio),
+      fill: clampPercent(leaderRatio) ?? 0,
+    },
+  ];
 }
 
 function compareRows(left: IndustryHelperRow, right: IndustryHelperRow) {
@@ -191,6 +227,7 @@ function trendProfile(value: string): (typeof industryStateProfiles)[IndustryTre
 
 function IndustryStateVisual({ label, row }: { label: string; row?: IndustryHelperRow | null }) {
   const profile = trendProfile(label);
+  const confirmationMetrics = buildVisualConfirmations(profile, row);
   const horizonValues = [
     row?.excessReturn3m ?? profile.exampleReturns[0],
     row?.excessReturn6m ?? profile.exampleReturns[1],
@@ -221,6 +258,15 @@ function IndustryStateVisual({ label, row }: { label: string; row?: IndustryHelp
       <div className="industry-state-caption">
         <strong>{profile.title}</strong>
         <span>{profile.summary}</span>
+      </div>
+      <div className="industry-logic-meter-grid" aria-label={`${profile.title} 확인 지표`}>
+        {confirmationMetrics.map((metric) => (
+          <div key={metric.label} className="industry-logic-meter">
+            <span>{metric.label}</span>
+            <b>{metric.value}</b>
+            <i style={{ ["--logic-fill" as string]: `${metric.fill}%` }} />
+          </div>
+        ))}
       </div>
     </div>
   );

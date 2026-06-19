@@ -3830,6 +3830,69 @@ a:focus-visible {
   line-height: 1.45;
 }
 
+.industry-logic-meter-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+.industry-logic-meter {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--line);
+}
+
+.industry-logic-meter span,
+.industry-logic-meter b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.industry-logic-meter span {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.industry-logic-meter b {
+  color: var(--text);
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.industry-logic-meter i {
+  display: block;
+  height: 0.34rem;
+  border-radius: 999px;
+  background:
+    linear-gradient(90deg, currentColor var(--logic-fill, 0%), rgba(116, 128, 145, 0.16) var(--logic-fill, 0%));
+  color: var(--accent);
+}
+
+.industry-state-visual.is-uptrend .industry-logic-meter i,
+.industry-state-visual.is-recovery .industry-logic-meter i {
+  color: var(--positive);
+}
+
+.industry-state-visual.is-turnaround .industry-logic-meter i {
+  color: var(--warning);
+}
+
+.industry-state-visual.is-mixed .industry-logic-meter i {
+  color: var(--info);
+}
+
+.industry-state-visual.is-cooling .industry-logic-meter i {
+  color: #8b5cf6;
+}
+
+.industry-state-visual.is-weak .industry-logic-meter i {
+  color: var(--danger);
+}
+
 .industry-state-reading {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

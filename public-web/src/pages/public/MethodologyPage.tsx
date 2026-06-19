@@ -64,6 +64,11 @@ type IndustryDecisionFlowStep = {
     label: string;
     value: string;
   }>;
+  confirmations: Array<{
+    label: string;
+    value: string;
+    fill: number;
+  }>;
 };
 
 type IndustryStockManualTab = {
@@ -634,6 +639,11 @@ const industryDecisionFlowSteps: IndustryDecisionFlowStep[] = [
       { label: "6M", value: "+12.4%" },
       { label: "12M", value: "+15.8%" },
     ],
+    confirmations: [
+      { label: "최근 지속성", value: "3/3", fill: 100 },
+      { label: "산업 전환", value: "62.0", fill: 62 },
+      { label: "선두 비율", value: "28.0%", fill: 28 },
+    ],
   },
   {
     id: "industry-turnaround",
@@ -648,6 +658,11 @@ const industryDecisionFlowSteps: IndustryDecisionFlowStep[] = [
       { label: "3M", value: "+5.2%" },
       { label: "6M", value: "-1.5%" },
       { label: "12M", value: "-4.0%" },
+    ],
+    confirmations: [
+      { label: "최근 지속성", value: "1/3", fill: 33 },
+      { label: "산업 전환", value: "46.0", fill: 46 },
+      { label: "선두 비율", value: "22.0%", fill: 22 },
     ],
   },
   {
@@ -664,6 +679,11 @@ const industryDecisionFlowSteps: IndustryDecisionFlowStep[] = [
       { label: "6M", value: "+4.1%" },
       { label: "12M", value: "-1.2%" },
     ],
+    confirmations: [
+      { label: "최근 지속성", value: "2/3", fill: 67 },
+      { label: "산업 전환", value: "54.0", fill: 54 },
+      { label: "선두 비율", value: "26.0%", fill: 26 },
+    ],
   },
   {
     id: "industry-mixed",
@@ -678,6 +698,11 @@ const industryDecisionFlowSteps: IndustryDecisionFlowStep[] = [
       { label: "3M", value: "+2.6%" },
       { label: "6M", value: "-1.8%" },
       { label: "12M", value: "+3.1%" },
+    ],
+    confirmations: [
+      { label: "최근 지속성", value: "1/3", fill: 33 },
+      { label: "산업 전환", value: "38.0", fill: 38 },
+      { label: "선두 비율", value: "14.0%", fill: 14 },
     ],
   },
   {
@@ -694,6 +719,11 @@ const industryDecisionFlowSteps: IndustryDecisionFlowStep[] = [
       { label: "6M", value: "+7.4%" },
       { label: "12M", value: "+12.6%" },
     ],
+    confirmations: [
+      { label: "최근 지속성", value: "1/3", fill: 33 },
+      { label: "산업 전환", value: "50.0", fill: 50 },
+      { label: "선두 비율", value: "18.0%", fill: 18 },
+    ],
   },
   {
     id: "industry-weak",
@@ -708,6 +738,11 @@ const industryDecisionFlowSteps: IndustryDecisionFlowStep[] = [
       { label: "3M", value: "-2.4%" },
       { label: "6M", value: "-6.2%" },
       { label: "12M", value: "-9.1%" },
+    ],
+    confirmations: [
+      { label: "최근 지속성", value: "0/3", fill: 0 },
+      { label: "산업 전환", value: "22.0", fill: 22 },
+      { label: "선두 비율", value: "8.0%", fill: 8 },
     ],
   },
 ];
@@ -1004,6 +1039,15 @@ function IndustryDecisionFlowVisual({ step }: { step: IndustryDecisionFlowStep }
           </g>
         ))}
       </svg>
+      <div className="industry-logic-meter-grid" aria-label={`${step.label} 확인 지표`}>
+        {step.confirmations.map((metric) => (
+          <div key={metric.label} className="industry-logic-meter">
+            <span>{metric.label}</span>
+            <b>{metric.value}</b>
+            <i style={{ ["--logic-fill" as string]: `${metric.fill}%` }} />
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
