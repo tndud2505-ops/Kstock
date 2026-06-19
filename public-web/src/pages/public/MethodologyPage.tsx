@@ -1047,34 +1047,14 @@ function IndustryDecisionFlowVisual({ step }: { step: IndustryDecisionFlowStep }
   );
 }
 
-function IndustryStockManualVisual({ tab }: { tab: IndustryStockManualTab }) {
-  return (
-    <div className={`industry-flow-visual industry-stock-axis-visual is-${tab.visualKind}`} aria-label={`${tab.label} 기준 그림`}>
-      <div className="industry-flow-visual-head">
-        <strong>{tab.label}</strong>
-        <span>{tab.headline}</span>
-      </div>
-      <div className="industry-flow-stock-table">
-        {tab.metrics.map((metric) => (
-          <div key={metric.label}>
-            <strong>{metric.label}</strong>
-            <b>{metric.value}</b>
-            <span>{tab.decision}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function IndustryStockLinkedManualVisual() {
+function IndustryStockLinkedManualVisual({ selectedStep }: { selectedStep: IndustryDecisionFlowStep }) {
   return (
     <div className="industry-stock-linked-panel" aria-label="산업군과 개별종목 연결 설명">
-      <IndustryDecisionFlowVisual step={industryDecisionFlowSteps[1]} />
+      <IndustryDecisionFlowVisual step={selectedStep} />
       <div className="industry-stock-linked-copy">
-        <strong>산업군 상태를 먼저 고르고, 종목은 같은 산업 안에서 비교합니다.</strong>
+        <strong>{`${selectedStep.label} 산업군 안에서 종목을 비교합니다.`}</strong>
         <p>
-          산업군 탭은 흐름의 배경을 정하고, 개별종목은 그 산업 안에서 회복 강도와 리스크가 같이 맞는지 확인하는 단계입니다.
+          산업군 탭은 흐름의 배경을 정하고, 개별종목은 그 상태와 같은 산업 안에서 회복 강도와 리스크가 같이 맞는지 확인하는 단계입니다.
         </p>
       </div>
       <div className="industry-flow-stock-table">
@@ -1200,7 +1180,7 @@ function IndustryMethodologyGuide({
               </>
             ) : (
               <div className="industry-stock-manual-panel">
-                <IndustryStockLinkedManualVisual />
+                <IndustryStockLinkedManualVisual selectedStep={selectedIndustryFlowStep} />
                 <div className="industry-flow-usage-grid">
                   <div>
                     <b>1. 산업군</b>
