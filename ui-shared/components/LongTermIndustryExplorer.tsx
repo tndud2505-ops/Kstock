@@ -291,35 +291,36 @@ function buildIndustryRows(board: PublicLongTermBoard, taxonomy: PublicLongTermT
   for (const taxonomyRow of taxonomy.industries || []) {
     const industry = formatPublicIndustryLabel(taxonomyRow.industry);
     if (rowsByIndustry.has(industry)) continue;
+    const persistence = buildPersistenceProfile(
+      taxonomyRow.excess_return_3m_pct,
+      taxonomyRow.excess_return_6m_pct,
+      taxonomyRow.excess_return_12m_pct,
+    );
+    const persistenceScore = numberValue(taxonomyRow.persistence_3m_score) ?? persistence.score;
+    const trend = buildTrendState({
+      return3m: taxonomyRow.excess_return_3m_pct,
+      return6m: taxonomyRow.excess_return_6m_pct,
+      return12m: taxonomyRow.excess_return_12m_pct,
+      persistenceScore,
+      industryTurnaroundScore: taxonomyRow.industry_turnaround_score,
+      leaderRatio: taxonomyRow.leader_ratio,
+      leaderCount: taxonomyRow.leader_count,
+    });
     rowsByIndustry.set(industry, {
       industry,
       candidateCount: Number(taxonomyRow.candidate_count ?? 0),
-      industryTurnaroundScore: null,
+      industryTurnaroundScore: numberValue(taxonomyRow.industry_turnaround_score),
       excessReturn5d: numberValue(taxonomyRow.excess_return_5d_pct),
       excessReturn1m: numberValue(taxonomyRow.excess_return_1m_pct),
       excessReturn3m: numberValue(taxonomyRow.excess_return_3m_pct),
       excessReturn6m: numberValue(taxonomyRow.excess_return_6m_pct),
       excessReturn12m: numberValue(taxonomyRow.excess_return_12m_pct),
-      persistenceScore: numberValue(taxonomyRow.persistence_3m_score),
-      persistenceLabel: taxonomyRow.persistence_3m_label || EMPTY_PERSISTENCE,
+      persistenceScore,
+      persistenceLabel: taxonomyRow.persistence_3m_label || persistence.label,
       leaderRatio: numberValue(taxonomyRow.leader_ratio),
       leaderCount: numberValue(taxonomyRow.leader_count),
-      trendLabel: buildTrendState({
-        return3m: taxonomyRow.excess_return_3m_pct,
-        return6m: taxonomyRow.excess_return_6m_pct,
-        return12m: taxonomyRow.excess_return_12m_pct,
-        persistenceScore: taxonomyRow.persistence_3m_score,
-        leaderRatio: taxonomyRow.leader_ratio,
-        leaderCount: taxonomyRow.leader_count,
-      }).label,
-      trendTone: buildTrendState({
-        return3m: taxonomyRow.excess_return_3m_pct,
-        return6m: taxonomyRow.excess_return_6m_pct,
-        return12m: taxonomyRow.excess_return_12m_pct,
-        persistenceScore: taxonomyRow.persistence_3m_score,
-        leaderRatio: taxonomyRow.leader_ratio,
-        leaderCount: taxonomyRow.leader_count,
-      }).tone,
+      trendLabel: trend.label,
+      trendTone: trend.tone,
       samples: [],
     });
   }
@@ -347,7 +348,16 @@ export function LongTermIndustryExplorer({
   const normalizedTaxonomy = normalizePublicLongTermTaxonomy(taxonomy);
   const allRows = buildIndustryRows(normalizedBoard, normalizedTaxonomy);
   const availableTrendFilters = INDUSTRY_TREND_FILTER_ORDER;
-  const activeTrendFilter = availableTrendFilters.includes(trendFilter) ? trendFilter : "상승 추세";
+  const trendCounts = new Map(availableTrendFilters.map((label) => [label, 0]));
+  allRows.forEach((row) => {
+    if (!availableTrendFilters.includes(row.trendLabel as IndustryTrendLabel)) return;
+    trendCounts.set(row.trendLabel as IndustryTrendLabel, (trendCounts.get(row.trendLabel as IndustryTrendLabel) || 0) + 1);
+  });
+  const requestedTrendFilter = availableTrendFilters.includes(trendFilter) ? trendFilter : "상승 추세";
+  const activeTrendFilter =
+    (trendCounts.get(requestedTrendFilter) || 0) > 0
+      ? requestedTrendFilter
+      : availableTrendFilters.find((label) => (trendCounts.get(label) || 0) > 0) || requestedTrendFilter;
   const rows = allRows.filter((row) => row.trendLabel === activeTrendFilter);
   const activeIndustry = selectedIndustry && rows.some((row) => row.industry === selectedIndustry) ? selectedIndustry : rows[0]?.industry || null;
   const selectedRow = rows.find((row) => row.industry === activeIndustry) || null;
@@ -357,7 +367,7 @@ export function LongTermIndustryExplorer({
     <section className="shared-industry-explorer">
       <Panel
         title="산업군 추세"
-        subtitle="초과수익, 최근 흐름, 상대순위 흐름"
+        subtitle="3M·6M·12M 초과수익에 최근 지속성, 산업 전환, 선두 비율을 같이 확인합니다."
         actions={<StatusBadge tone="info">{`${formatInteger(rows.length)}개 산업`}</StatusBadge>}
       >
         <div className="industry-trend-tabs" role="tablist" aria-label="산업군 흐름 필터">
@@ -411,6 +421,7 @@ export function LongTermIndustryExplorer({
                       <span className="industry-helper-proof">
                         <small>{`최근 지속성 ${row.persistenceLabel}`}</small>
                         <small>{`선두 비율 ${formatPercent(row.leaderRatio)}`}</small>
+                        <small>{`선두 종목 ${formatInteger(row.leaderCount)}`}</small>
                       </span>
                     </span>
                     <span className="industry-helper-action">{isSelected ? "선택됨" : "이 산업 보기"}</span>

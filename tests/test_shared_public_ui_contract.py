@@ -160,6 +160,9 @@ class SharedPublicUiContractTest(unittest.TestCase):
         shared_industry_component = (UI_SHARED / "components" / "LongTermIndustryExplorer.tsx").read_text(encoding="utf-8")
         shared_workspace_component = (UI_SHARED / "components" / "LongTermStockWorkspace.tsx").read_text(encoding="utf-8")
         methodology_page = (PUBLIC_WEB / "src" / "pages" / "public" / "MethodologyPage.tsx").read_text(encoding="utf-8")
+        operator_longterm_page = (OPERATOR_WEB / "src" / "pages" / "public-safe" / "LongTermPage.tsx").read_text(encoding="utf-8")
+        shared_longterm_types = (UI_SHARED / "types" / "publicLongterm.ts").read_text(encoding="utf-8")
+        shared_read_model_adapter = (UI_SHARED / "adapters" / "publicReadModels.ts").read_text(encoding="utf-8")
 
         for token in (
             "showCandidatePreview={false}",
@@ -210,9 +213,22 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "혼조 구간",
             "과열 후 둔화",
             "약세 지속",
-            "초과수익, 최근 흐름, 상대순위 흐름",
+            "3M·6M·12M 초과수익에 최근 지속성, 산업 전환, 선두 비율을 같이 확인합니다.",
+            "선두 종목",
         ):
             self.assertIn(token, shared_industry_component)
+        for token in (
+            "industry_turnaround_score",
+            "sectorIndustries",
+            "breadth_positive_pct",
+            "leader_count",
+            "excess_return_3m_pct",
+            "excess_return_6m_pct",
+            "excess_return_12m_pct",
+        ):
+            self.assertIn(token, operator_longterm_page)
+        self.assertIn("industry_turnaround_score", shared_longterm_types)
+        self.assertIn("industry_turnaround_score: industry.industry_turnaround_score ?? null", shared_read_model_adapter)
         for removed_token in (
             "5D ${formatPercent(row.excessReturn5d)}",
             "1M ${formatPercent(row.excessReturn1m)}",
@@ -224,6 +240,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "먼저 볼 종목",
             "뒤로 보낼 종목",
             "선두 유지 확인",
+            "초과수익, 최근 흐름, 상대순위 흐름",
         ):
             self.assertNotIn(removed_token, shared_industry_component)
 

@@ -193,25 +193,69 @@ export function LongTermPage() {
   );
 
   const sharedTaxonomy = useMemo(
-    () =>
-      taxonomy
-        ? {
-            industries: (taxonomy.industries || []).map((industry) => ({
-              industry: industry.industry,
-              candidate_count: industry.candidate_count ?? 0,
-              sub_industries: (industry.sub_industries || [])
-                .map((item) => {
-                  if (typeof item === "string") return item;
-                  return item.sub_industry || item.sub_industry_key || "";
-                })
-                .filter(Boolean),
-            })),
-            updated_at: board?.research_updated_at ?? board?.generated_at ?? null,
-            snapshot_scanned_at: board?.snapshot_scanned_at ?? null,
-            freshness_status: board?.freshness_status ?? null,
-          }
-        : null,
-    [board?.freshness_status, board?.generated_at, board?.research_updated_at, board?.snapshot_scanned_at, taxonomy],
+    () => {
+      const sectorIndustries = (board?.sectors || []).map((sector) => ({
+        industry: displayIndustryLabel(sector.sector),
+        candidate_count: sector.member_count ?? 0,
+        sub_industries: [],
+        industry_turnaround_score: sector.industry_turnaround_score ?? sector.sector_rotation_score ?? null,
+        excess_return_3m_pct: sector.return_3m_pct ?? null,
+        excess_return_6m_pct: sector.return_6m_pct ?? null,
+        excess_return_12m_pct: sector.return_12m_pct ?? null,
+        persistence_3m_score: null,
+        persistence_3m_label: null,
+        leader_count:
+          typeof sector.breadth_positive_pct === "number"
+            ? Math.round(((sector.member_count ?? 0) * sector.breadth_positive_pct) / 100)
+            : sector.top_codes?.length ?? null,
+        leader_ratio: sector.breadth_positive_pct ?? null,
+      }));
+      const sectorByIndustry = new Map(sectorIndustries.map((industry) => [industry.industry, industry] as const));
+      const taxonomyIndustries = (taxonomy?.industries || []).map((industry) => {
+        const label = displayIndustryLabel(industry.industry);
+        const sectorMetrics = sectorByIndustry.get(label);
+        const rawIndustry = industry as typeof industry & {
+          industry_turnaround_score?: number | null;
+          excess_return_3m_pct?: number | null;
+          excess_return_6m_pct?: number | null;
+          excess_return_12m_pct?: number | null;
+          persistence_3m_score?: number | null;
+          persistence_3m_label?: string | null;
+          leader_count?: number | null;
+          leader_ratio?: number | null;
+        };
+        return {
+          industry: label,
+          candidate_count: industry.candidate_count ?? sectorMetrics?.candidate_count ?? 0,
+          sub_industries: (industry.sub_industries || [])
+            .map((item) => {
+              if (typeof item === "string") return item;
+              return item.sub_industry || item.sub_industry_key || "";
+            })
+            .filter(Boolean),
+          industry_turnaround_score: rawIndustry.industry_turnaround_score ?? sectorMetrics?.industry_turnaround_score ?? null,
+          excess_return_3m_pct: rawIndustry.excess_return_3m_pct ?? sectorMetrics?.excess_return_3m_pct ?? null,
+          excess_return_6m_pct: rawIndustry.excess_return_6m_pct ?? sectorMetrics?.excess_return_6m_pct ?? null,
+          excess_return_12m_pct: rawIndustry.excess_return_12m_pct ?? sectorMetrics?.excess_return_12m_pct ?? null,
+          persistence_3m_score: rawIndustry.persistence_3m_score ?? sectorMetrics?.persistence_3m_score ?? null,
+          persistence_3m_label: rawIndustry.persistence_3m_label ?? sectorMetrics?.persistence_3m_label ?? null,
+          leader_count: rawIndustry.leader_count ?? sectorMetrics?.leader_count ?? null,
+          leader_ratio: rawIndustry.leader_ratio ?? sectorMetrics?.leader_ratio ?? null,
+        };
+      });
+      const taxonomyIndustrySet = new Set(taxonomyIndustries.map((industry) => industry.industry));
+      const mergedIndustries = [
+        ...taxonomyIndustries,
+        ...sectorIndustries.filter((industry) => !taxonomyIndustrySet.has(industry.industry)),
+      ];
+      return {
+        industries: mergedIndustries,
+        updated_at: board?.research_updated_at ?? board?.generated_at ?? null,
+        snapshot_scanned_at: board?.snapshot_scanned_at ?? null,
+        freshness_status: board?.freshness_status ?? null,
+      };
+    },
+    [board?.freshness_status, board?.generated_at, board?.research_updated_at, board?.sectors, board?.snapshot_scanned_at, taxonomy],
   );
 
   const diagnosticsWarnings = useMemo(() => {

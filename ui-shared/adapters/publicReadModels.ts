@@ -198,6 +198,7 @@ export function normalizePublicLongTermTaxonomy(payload: (Partial<PublicLongTerm
       industry: industry.industry,
       candidate_count: Number(industry.candidate_count ?? 0),
       sub_industries: (industry.sub_industries || []).map((item) => String(item)),
+      industry_turnaround_score: industry.industry_turnaround_score ?? null,
       excess_return_5d_pct: industry.excess_return_5d_pct ?? null,
       excess_return_1m_pct: industry.excess_return_1m_pct ?? null,
       excess_return_3m_pct: industry.excess_return_3m_pct ?? null,
