@@ -3764,8 +3764,7 @@ a:focus-visible {
   fill: none;
 }
 
-.industry-state-main-line,
-.industry-flow-price-line {
+.industry-state-main-line {
   stroke: var(--accent);
   stroke-width: 4;
   stroke-linecap: round;
@@ -3785,33 +3784,27 @@ a:focus-visible {
   font-weight: 850;
 }
 
-.industry-state-visual.is-uptrend .industry-state-main-line,
-.industry-flow-visual.is-uptrend .industry-flow-price-line {
+.industry-state-visual.is-uptrend .industry-state-main-line {
   stroke: var(--positive);
 }
 
-.industry-state-visual.is-turnaround .industry-state-main-line,
-.industry-flow-visual.is-turnaround .industry-flow-price-line {
+.industry-state-visual.is-turnaround .industry-state-main-line {
   stroke: var(--warning);
 }
 
-.industry-state-visual.is-recovery .industry-state-main-line,
-.industry-flow-visual.is-recovery .industry-flow-price-line {
+.industry-state-visual.is-recovery .industry-state-main-line {
   stroke: var(--positive);
 }
 
-.industry-state-visual.is-mixed .industry-state-main-line,
-.industry-flow-visual.is-mixed .industry-flow-price-line {
+.industry-state-visual.is-mixed .industry-state-main-line {
   stroke: var(--info);
 }
 
-.industry-state-visual.is-cooling .industry-state-main-line,
-.industry-flow-visual.is-cooling .industry-flow-price-line {
+.industry-state-visual.is-cooling .industry-state-main-line {
   stroke: #8b5cf6;
 }
 
-.industry-state-visual.is-weak .industry-state-main-line,
-.industry-flow-visual.is-weak .industry-flow-price-line {
+.industry-state-visual.is-weak .industry-state-main-line {
   stroke: var(--danger);
 }
 

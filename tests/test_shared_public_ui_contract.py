@@ -103,6 +103,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
 
         self.assertIn("LongTermPublicOverview", public_longterm_page)
         self.assertIn("showIndustryExplorer", public_longterm_page)
+        self.assertIn("선두 비율·종목 수를 함께 비교합니다.", public_longterm_page)
 
         for removed_token in (
             "average score",
@@ -457,6 +458,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             ".industry-flow-steps",
             ".industry-flow-step",
             ".industry-flow-visual",
+            ".industry-state-main-line",
             ".industry-flow-usage-grid",
             ".industry-logic-meter-grid",
             ".industry-logic-meter",
@@ -464,6 +466,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             ".industry-stock-link-note",
         ):
             self.assertIn(token, global_css)
+        self.assertNotIn("industry-flow-price-line", global_css)
         for removed_token in (
             ".industry-ux-reading-guide",
             ".industry-ux-flow-row",
