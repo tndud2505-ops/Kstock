@@ -240,6 +240,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             UI_SHARED / "types" / "publicStocks.ts",
             UI_SHARED / "utils" / "formatters.ts",
             UI_SHARED / "utils" / "longTermIndustryStates.ts",
+            UI_SHARED / "utils" / "longTermStockAxes.ts",
         ]
 
         for path in expected_files:

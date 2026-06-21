@@ -34,6 +34,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             UI_SHARED / "components" / "StockDetailMetricsGrid.tsx",
             UI_SHARED / "components" / "StockDetailReasonList.tsx",
             UI_SHARED / "utils" / "longTermIndustryStates.ts",
+            UI_SHARED / "utils" / "longTermStockAxes.ts",
         ]
         for path in expected_files:
             self.assertTrue(path.is_file(), f"missing shared public api file: {path}")
@@ -165,8 +166,10 @@ class SharedPublicUiContractTest(unittest.TestCase):
         shared_longterm_types = (UI_SHARED / "types" / "publicLongterm.ts").read_text(encoding="utf-8")
         shared_read_model_adapter = (UI_SHARED / "adapters" / "publicReadModels.ts").read_text(encoding="utf-8")
         shared_industry_states = (UI_SHARED / "utils" / "longTermIndustryStates.ts").read_text(encoding="utf-8")
+        shared_stock_axes = (UI_SHARED / "utils" / "longTermStockAxes.ts").read_text(encoding="utf-8")
         shared_industry_contract = shared_industry_component + "\n" + shared_industry_states
-        methodology_industry_contract = methodology_page + "\n" + shared_industry_states
+        shared_workspace_contract = shared_workspace_component + "\n" + shared_stock_axes
+        methodology_industry_contract = methodology_page + "\n" + shared_industry_states + "\n" + shared_stock_axes
 
         for token in (
             "showCandidatePreview={false}",
@@ -184,13 +187,14 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "liquidity_risk_score",
             "SHORTLIST_LIMIT = 6",
             "STOCK_AXIS_GUIDE",
+            "LONG_TERM_STOCK_AXIS_GUIDE",
             "longterm-stock-linkage-guide",
             'label: "사용자 점수"',
             'label: "종목 회복"',
             'label: "산업 전환"',
             'label: "유동성·리스크"',
         ):
-            self.assertIn(token, shared_workspace_component)
+            self.assertIn(token, shared_workspace_contract)
         self.assertNotIn("longterm-stock-axis-tabs", shared_workspace_component)
         for token in (
             "industry-trend-tabs",
@@ -279,6 +283,11 @@ class SharedPublicUiContractTest(unittest.TestCase):
         ):
             self.assertIn(token, methodology_page)
         for token in (
+            "LONG_TERM_STOCK_AXIS_GUIDE",
+            "@shared/utils/longTermStockAxes",
+        ):
+            self.assertIn(token, methodology_page)
+        for token in (
             "LONG_TERM_INDUSTRY_STATE_ORDER",
             "LONG_TERM_INDUSTRY_STATE_PROFILES",
             "exampleConfirmations",
@@ -286,6 +295,14 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "visualKind",
         ):
             self.assertIn(token, shared_industry_states)
+        for token in (
+            "LONG_TERM_STOCK_AXIS_GUIDE",
+            "manualId",
+            "manualHeadline",
+            "manualDecision",
+            "exampleMetrics",
+        ):
+            self.assertIn(token, shared_stock_axes)
         for removed_token in (
             "industryTrendStateRows",
             "IndustryTrendStateSummary",
@@ -293,6 +310,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "상대순위",
             "단기 급등 뒤 낙폭·변동성 확대 제외",
             'id: "industry-uptrend"',
+            'id: "stock-score"',
         ):
             self.assertNotIn(removed_token, methodology_page)
         self.assertNotIn("산업군 찾기", methodology_page)
@@ -318,7 +336,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
         global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
         shared_help = (UI_SHARED / "utils" / "scannerFilterHelp.ts").read_text(encoding="utf-8")
         shared_industry_states = (UI_SHARED / "utils" / "longTermIndustryStates.ts").read_text(encoding="utf-8")
-        methodology_industry_contract = methodology_page + "\n" + shared_industry_states
+        shared_stock_axes = (UI_SHARED / "utils" / "longTermStockAxes.ts").read_text(encoding="utf-8")
+        methodology_industry_contract = methodology_page + "\n" + shared_industry_states + "\n" + shared_stock_axes
 
         for token in (
             "useSearchParams",

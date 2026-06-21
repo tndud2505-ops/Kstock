@@ -4,6 +4,7 @@ import { PageMeta } from "../../app/PageMeta";
 import { Panel } from "@shared/components/Panel";
 import { StatusBadge } from "@shared/components/StatusBadge";
 import { LONG_TERM_INDUSTRY_STATE_ORDER, LONG_TERM_INDUSTRY_STATE_PROFILES, type LongTermIndustryStateLabel } from "@shared/utils/longTermIndustryStates";
+import { LONG_TERM_STOCK_AXIS_GUIDE, type LongTermStockAxisManualVisualKind } from "@shared/utils/longTermStockAxes";
 
 type ChartVariant = "resistance" | "turn" | "pullback" | "channel" | "box" | "gap" | "volume" | "volatility" | "score" | "industry";
 
@@ -77,7 +78,7 @@ type IndustryStockManualTab = {
   label: string;
   headline: string;
   decision: string;
-  visualKind: "stock-score" | "stock-recovery" | "stock-industry" | "stock-liquidity";
+  visualKind: LongTermStockAxisManualVisualKind;
   metrics: Array<{
     label: string;
     value: string;
@@ -653,56 +654,14 @@ const industryDecisionFlowSteps: IndustryDecisionFlowStep[] = LONG_TERM_INDUSTRY
   };
 });
 
-const industryManualStockTabs: IndustryStockManualTab[] = [
-  {
-    id: "stock-score",
-    label: "사용자 점수",
-    headline: "종목 회복, 산업 전환, 유동성·리스크 합성",
-    decision: "45/35/20 기본 가중치",
-    visualKind: "stock-score",
-    metrics: [
-      { label: "사용자 점수", value: "88.6" },
-      { label: "종목 회복", value: "82.1" },
-      { label: "리스크", value: "74.4" },
-    ],
-  },
-  {
-    id: "stock-recovery",
-    label: "종목 회복",
-    headline: "120일선과 장기 회복 강도",
-    decision: "종목 회복 80+",
-    visualKind: "stock-recovery",
-    metrics: [
-      { label: "종목 회복", value: "80+" },
-      { label: "120일선", value: "위" },
-      { label: "상태", value: "회복" },
-    ],
-  },
-  {
-    id: "stock-industry",
-    label: "산업 전환",
-    headline: "소속 산업 흐름과 종목 회복 동행",
-    decision: "산업 전환 단독 강세 제외",
-    visualKind: "stock-industry",
-    metrics: [
-      { label: "산업 전환", value: "57.2" },
-      { label: "최근 지속성", value: "2/3" },
-      { label: "선두 비율", value: "27.6%" },
-    ],
-  },
-  {
-    id: "stock-liquidity",
-    label: "유동성·리스크",
-    headline: "변동성과 낙폭 안정성",
-    decision: "낙폭·변동성 확대 제외",
-    visualKind: "stock-liquidity",
-    metrics: [
-      { label: "변동성", value: "낮음" },
-      { label: "6M 낙폭", value: "관리" },
-      { label: "유동성", value: "확인" },
-    ],
-  },
-];
+const industryManualStockTabs: IndustryStockManualTab[] = LONG_TERM_STOCK_AXIS_GUIDE.map((axis) => ({
+  id: axis.manualId,
+  label: axis.label,
+  headline: axis.manualHeadline,
+  decision: axis.manualDecision,
+  visualKind: axis.visualKind,
+  metrics: axis.exampleMetrics.map((metric) => ({ ...metric })),
+}));
 
 const industryManualModes = [
   { id: "industry", label: "산업군" },

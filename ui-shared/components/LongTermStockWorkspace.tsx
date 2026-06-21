@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { normalizePublicLongTermBoard, normalizePublicLongTermTaxonomy } from "../adapters/publicReadModels";
 import type { PublicLongTermBoard, PublicLongTermCandidate, PublicLongTermTaxonomy } from "../types/publicLongterm";
 import { formatInteger, formatNumber } from "../utils/formatters";
+import { LONG_TERM_STOCK_AXIS_GUIDE } from "../utils/longTermStockAxes";
 import { formatPublicIndustryLabel } from "../utils/publicLabels";
 import { EmptyState } from "./EmptyState";
 import { LongTermIndustryExplorer } from "./LongTermIndustryExplorer";
@@ -21,12 +22,7 @@ const WORKSPACE_MODES = [
   { id: "industry", label: "산업군", summary: "흐름 구간" },
   { id: "stocks", label: "개별종목", summary: "선택 산업" },
 ] as const;
-const STOCK_AXIS_GUIDE = [
-  { id: "composite", label: "사용자 점수", summary: "45/35/20 합성 점수" },
-  { id: "recovery", label: "종목 회복", summary: "120일선과 회복 강도" },
-  { id: "industry", label: "산업 전환", summary: "소속 산업의 전환 점수" },
-  { id: "liquidity", label: "유동성·리스크", summary: "변동성과 낙폭 안정성" },
-] as const;
+const STOCK_AXIS_GUIDE = LONG_TERM_STOCK_AXIS_GUIDE;
 
 type WorkspaceModeId = (typeof WORKSPACE_MODES)[number]["id"];
 
