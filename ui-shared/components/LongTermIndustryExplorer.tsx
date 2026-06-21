@@ -297,16 +297,12 @@ function buildIndustryRows(board: PublicLongTermBoard, taxonomy: PublicLongTermT
 
   for (const [industry, row] of rowsByIndustry) {
     const taxonomyRow = taxonomyByIndustry.get(industry);
-    const persistence = buildPersistenceProfile(
-      average(row.samples.map((candidate) => candidate.return_3m_pct)),
-      average(row.samples.map((candidate) => candidate.return_6m_pct)),
-      average(row.samples.map((candidate) => candidate.return_12m_pct)),
-    );
     const computedLeaderCount = row.samples.filter((candidate) => (candidate.stock_recovery_score ?? 0) >= 60).length;
     row.industryTurnaroundScore = roundValue(average(row.samples.map((candidate) => candidate.industry_turnaround_score)));
     row.excessReturn3m = roundValue(numberValue(taxonomyRow?.excess_return_3m_pct) ?? average(row.samples.map((candidate) => candidate.industry_excess_return_3m_pct)));
     row.excessReturn6m = roundValue(numberValue(taxonomyRow?.excess_return_6m_pct) ?? average(row.samples.map((candidate) => candidate.industry_excess_return_6m_pct)));
     row.excessReturn12m = roundValue(numberValue(taxonomyRow?.excess_return_12m_pct) ?? average(row.samples.map((candidate) => candidate.industry_excess_return_12m_pct)));
+    const persistence = buildPersistenceProfile(row.excessReturn3m, row.excessReturn6m, row.excessReturn12m);
     row.persistenceScore = numberValue(taxonomyRow?.persistence_3m_score) ?? persistence.score;
     row.persistenceLabel = taxonomyRow?.persistence_3m_label || persistence.label;
     row.leaderCount = numberValue(taxonomyRow?.leader_count) ?? computedLeaderCount;

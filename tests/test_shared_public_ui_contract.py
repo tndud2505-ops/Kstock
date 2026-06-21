@@ -117,6 +117,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         shared_industry_component = (UI_SHARED / "components" / "LongTermIndustryExplorer.tsx").read_text(encoding="utf-8")
         shared_workspace_component = (UI_SHARED / "components" / "LongTermStockWorkspace.tsx").read_text(encoding="utf-8")
         global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
+        operator_global_css = (OPERATOR_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
         for token in (
             "industry-helper-grid",
@@ -160,6 +161,16 @@ class SharedPublicUiContractTest(unittest.TestCase):
         ):
             self.assertIn(token, global_css)
         self.assertNotIn(".longterm-weight-panel", global_css)
+
+        for token in (
+            ".industry-helper-grid",
+            ".industry-helper-row",
+            ".industry-helper-row-main",
+            ".industry-helper-row-meta",
+            ".industry-horizon-strip",
+            ".industry-detail-list",
+        ):
+            self.assertIn(token, operator_global_css)
 
     def test_public_longterm_page_prioritizes_145_dashboard_signals(self) -> None:
         public_longterm_page = (PUBLIC_WEB / "src" / "pages" / "public" / "LongTermPage.tsx").read_text(encoding="utf-8")
@@ -274,6 +285,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "excessReturn1m",
         ):
             self.assertNotIn(removed_token, shared_industry_component)
+        self.assertIn("buildPersistenceProfile(row.excessReturn3m, row.excessReturn6m, row.excessReturn12m)", shared_industry_component)
         for removed_token in (
             "buildStockReviewStrategy",
             "종목 보는 법",
@@ -370,6 +382,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
         methodology_page = (PUBLIC_WEB / "src" / "pages" / "public" / "MethodologyPage.tsx").read_text(encoding="utf-8")
         global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
+        operator_global_css = (OPERATOR_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
         shared_help = (UI_SHARED / "utils" / "scannerFilterHelp.ts").read_text(encoding="utf-8")
         shared_industry_states = (UI_SHARED / "utils" / "longTermIndustryStates.ts").read_text(encoding="utf-8")
         shared_stock_axes = (UI_SHARED / "utils" / "longTermStockAxes.ts").read_text(encoding="utf-8")
@@ -635,6 +648,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         reason_list = (UI_SHARED / "components" / "StockDetailReasonList.tsx").read_text(encoding="utf-8")
         panel = (UI_SHARED / "components" / "Panel.tsx").read_text(encoding="utf-8")
         global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
+        operator_global_css = (OPERATOR_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
         for token in (
             'className="stock-detail-panel"',
@@ -688,6 +702,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
     def test_public_scanner_uses_numbered_pagination_for_large_result_sets(self) -> None:
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
         global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
+        operator_global_css = (OPERATOR_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
         for token in (
             "SCANNER_PAGE_SIZE",
@@ -713,6 +728,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
     def test_public_scanner_top_area_stays_copy_light(self) -> None:
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
         global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
+        operator_global_css = (OPERATOR_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
         for token in (
             'subtitle={scannedAt',
@@ -737,6 +753,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         scanner_overview = (UI_SHARED / "components" / "ScannerPublicOverview.tsx").read_text(encoding="utf-8")
         scanner_table = (UI_SHARED / "components" / "ScannerResultsTable.tsx").read_text(encoding="utf-8")
         global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
+        operator_global_css = (OPERATOR_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
         for token in (
             'const PRIMARY_SORT_KEYS = ["total_score", "rs_score", "quality_score", "pattern_score"] as const;',
@@ -763,6 +780,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         scanner_overview = (UI_SHARED / "components" / "ScannerPublicOverview.tsx").read_text(encoding="utf-8")
         scanner_table = (UI_SHARED / "components" / "ScannerResultsTable.tsx").read_text(encoding="utf-8")
         global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
+        operator_global_css = (OPERATOR_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
         for token in (
             "renderMobileSummary",
