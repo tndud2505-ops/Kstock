@@ -288,10 +288,11 @@ class SharedPublicUiContractTest(unittest.TestCase):
         for token in (
             "초과수익 동행",
             "3M·6M·12M 동반 강세",
-            "최근 지속성 2/3 이상과 선두 비율 유지",
+            "최근 지속성 2/3 이상과 선두 비율·종목 수 유지",
             "산업 흐름 구간",
             "과열 후 둔화",
-            "낙폭·변동성 확대",
+            "선두 이탈 여부와 3M 둔화 폭 확인",
+            "선두 비율·종목 수 동반 축소",
             "IndustryDecisionFlowVisual",
             "IndustryManualPattern",
             "confirmations",
