@@ -3808,6 +3808,56 @@ a:focus-visible {
   stroke: var(--danger);
 }
 
+
+.industry-state-pattern path,
+.industry-state-pattern rect,
+.industry-state-pattern circle {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.28;
+}
+
+.industry-state-pattern rect,
+.industry-state-pattern-recovery circle,
+.industry-state-pattern-cooling circle {
+  fill: currentColor;
+  stroke: none;
+  opacity: 0.14;
+}
+
+.industry-state-pattern-uptrend,
+.industry-state-visual.is-uptrend {
+  color: var(--positive);
+}
+
+.industry-state-pattern-turnaround,
+.industry-state-visual.is-turnaround {
+  color: var(--warning);
+}
+
+.industry-state-pattern-recovery,
+.industry-state-visual.is-recovery {
+  color: var(--positive);
+}
+
+.industry-state-pattern-mixed,
+.industry-state-visual.is-mixed {
+  color: var(--info);
+}
+
+.industry-state-pattern-cooling,
+.industry-state-visual.is-cooling {
+  color: #8b5cf6;
+}
+
+.industry-state-pattern-weak,
+.industry-state-visual.is-weak {
+  color: var(--danger);
+}
+
 .industry-state-caption {
   display: grid;
   gap: 0.15rem;

@@ -168,6 +168,56 @@ function trendProfile(value: string): (typeof industryStateProfiles)[IndustryTre
   return industryStateProfiles[value as IndustryTrendLabel] || industryStateProfiles["혼조 구간"];
 }
 
+function IndustryStatePattern({ kind }: { kind: (typeof industryStateProfiles)[IndustryTrendLabel]["visualKind"] }) {
+  if (kind === "turnaround") {
+    return (
+      <g className="industry-state-pattern industry-state-pattern-turnaround" aria-hidden="true">
+        <path d="M34 70 H248" />
+        <path d="M112 90 C128 78 142 68 162 58" />
+      </g>
+    );
+  }
+  if (kind === "recovery") {
+    return (
+      <g className="industry-state-pattern industry-state-pattern-recovery" aria-hidden="true">
+        <circle cx="74" cy="84" r="3" />
+        <circle cx="116" cy="72" r="4" />
+        <circle cx="162" cy="60" r="5" />
+        <circle cx="210" cy="48" r="6" />
+      </g>
+    );
+  }
+  if (kind === "mixed") {
+    return (
+      <g className="industry-state-pattern industry-state-pattern-mixed" aria-hidden="true">
+        <path d="M48 48 L236 92" />
+        <path d="M48 92 L236 48" />
+      </g>
+    );
+  }
+  if (kind === "cooling") {
+    return (
+      <g className="industry-state-pattern industry-state-pattern-cooling" aria-hidden="true">
+        <path d="M96 34 C132 20 190 26 228 58" />
+        <circle cx="142" cy="27" r="5" />
+      </g>
+    );
+  }
+  if (kind === "weak") {
+    return (
+      <g className="industry-state-pattern industry-state-pattern-weak" aria-hidden="true">
+        <rect x="38" y="70" width="206" height="28" rx="8" />
+        <path d="M58 52 L226 94" />
+      </g>
+    );
+  }
+  return (
+    <g className="industry-state-pattern industry-state-pattern-uptrend" aria-hidden="true">
+      <path d="M54 84 L226 36" />
+      <path d="M214 34 L228 36 L220 48" />
+    </g>
+  );
+}
 function IndustryStateVisual({ label, row }: { label: string; row?: IndustryHelperRow | null }) {
   const profile = trendProfile(label);
   const confirmationMetrics = buildVisualConfirmations(profile, row);
@@ -189,6 +239,7 @@ function IndustryStateVisual({ label, row }: { label: string; row?: IndustryHelp
       <svg viewBox="0 0 280 132" role="img" aria-label={`${profile.title} 3M 6M 12M 흐름 그림`}>
         <line className="industry-state-axis" x1="28" y1="70" x2="252" y2="70" />
         <path className="industry-state-guide-line" d="M54 100 L54 24 M140 100 L140 24 M226 100 L226 24" />
+        <IndustryStatePattern kind={profile.visualKind} />
         <path className="industry-state-main-line" d={linePath} />
         {horizonPoints.map((point) => (
           <g key={point.label}>
