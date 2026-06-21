@@ -630,7 +630,7 @@ function formatSignedPercent(value: number) {
 
 const industryDecisionFlowSteps: IndustryDecisionFlowStep[] = LONG_TERM_INDUSTRY_STATE_ORDER.map((label) => {
   const profile = LONG_TERM_INDUSTRY_STATE_PROFILES[label];
-  const { persistenceScore, turnaroundScore, leaderRatio } = profile.exampleConfirmations;
+  const { persistenceScore, turnaroundScore, leaderRatio, leaderCount } = profile.exampleConfirmations;
   return {
     id: profile.manualId,
     label,
@@ -648,6 +648,7 @@ const industryDecisionFlowSteps: IndustryDecisionFlowStep[] = LONG_TERM_INDUSTRY
       { label: "최근 지속성", value: `${persistenceScore}/3`, fill: Math.round((persistenceScore / 3) * 100) },
       { label: "산업 전환", value: turnaroundScore.toFixed(1), fill: turnaroundScore },
       { label: "선두 비율", value: `${leaderRatio.toFixed(1)}%`, fill: leaderRatio },
+      { label: "선두 종목 수", value: `${leaderCount}`, fill: Math.min(100, leaderCount * 2) },
     ],
   };
 });

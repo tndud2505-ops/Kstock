@@ -13,7 +13,7 @@ export const LONG_TERM_INDUSTRY_STATE_PROFILES = {
     stateFocus: "최근 지속성 2/3 이상과 선두 비율 유지",
     stateAvoid: "단기 급등 뒤 변동성 확대",
     exampleReturns: [8.5, 12.4, 15.8],
-    exampleConfirmations: { persistenceScore: 3, turnaroundScore: 62, leaderRatio: 28 },
+    exampleConfirmations: { persistenceScore: 3, turnaroundScore: 62, leaderRatio: 28, leaderCount: 43 },
   },
   "전환 초입": {
     manualId: "industry-turnaround",
@@ -27,7 +27,7 @@ export const LONG_TERM_INDUSTRY_STATE_PROFILES = {
     stateFocus: "산업 전환 점수와 선두 종목 수 증가",
     stateAvoid: "3M 반등만 있는 단독 강세",
     exampleReturns: [5.2, -1.5, -4.0],
-    exampleConfirmations: { persistenceScore: 1, turnaroundScore: 46, leaderRatio: 22 },
+    exampleConfirmations: { persistenceScore: 1, turnaroundScore: 46, leaderRatio: 22, leaderCount: 18 },
   },
   "회복 진행": {
     manualId: "industry-recovery",
@@ -41,7 +41,7 @@ export const LONG_TERM_INDUSTRY_STATE_PROFILES = {
     stateFocus: "선두 비율과 선두 종목 수 확산",
     stateAvoid: "유동성·리스크 약한 종목 쏠림",
     exampleReturns: [6.8, 4.1, -1.2],
-    exampleConfirmations: { persistenceScore: 2, turnaroundScore: 54, leaderRatio: 26 },
+    exampleConfirmations: { persistenceScore: 2, turnaroundScore: 54, leaderRatio: 26, leaderCount: 31 },
   },
   "혼조 구간": {
     manualId: "industry-mixed",
@@ -55,7 +55,7 @@ export const LONG_TERM_INDUSTRY_STATE_PROFILES = {
     stateFocus: "종목 회복과 리스크 안정성 중심 비교",
     stateAvoid: "산업 전환 단독 추종 제외",
     exampleReturns: [2.6, -1.8, 3.1],
-    exampleConfirmations: { persistenceScore: 1, turnaroundScore: 38, leaderRatio: 14 },
+    exampleConfirmations: { persistenceScore: 1, turnaroundScore: 38, leaderRatio: 14, leaderCount: 12 },
   },
   "과열 후 둔화": {
     manualId: "industry-cooling",
@@ -69,7 +69,7 @@ export const LONG_TERM_INDUSTRY_STATE_PROFILES = {
     stateFocus: "회복 점수 유지와 낮은 변동성",
     stateAvoid: "낙폭·변동성 확대",
     exampleReturns: [-0.9, 7.4, 12.6],
-    exampleConfirmations: { persistenceScore: 1, turnaroundScore: 50, leaderRatio: 18 },
+    exampleConfirmations: { persistenceScore: 1, turnaroundScore: 50, leaderRatio: 18, leaderCount: 16 },
   },
   "약세 지속": {
     manualId: "industry-weak",
@@ -83,7 +83,7 @@ export const LONG_TERM_INDUSTRY_STATE_PROFILES = {
     stateFocus: "예외적 회복 종목만 분리",
     stateAvoid: "산업 전환·종목 회복 동반 약세",
     exampleReturns: [-2.4, -6.2, -9.1],
-    exampleConfirmations: { persistenceScore: 0, turnaroundScore: 22, leaderRatio: 8 },
+    exampleConfirmations: { persistenceScore: 0, turnaroundScore: 22, leaderRatio: 8, leaderCount: 5 },
   },
 } as const;
 

@@ -79,6 +79,7 @@ function buildVisualConfirmations(profile: (typeof industryStateProfiles)[Indust
   const persistenceScore = numberValue(row?.persistenceScore) ?? profile.exampleConfirmations.persistenceScore;
   const turnaroundScore = numberValue(row?.industryTurnaroundScore) ?? profile.exampleConfirmations.turnaroundScore;
   const leaderRatio = numberValue(row?.leaderRatio) ?? profile.exampleConfirmations.leaderRatio;
+  const leaderCount = numberValue(row?.leaderCount) ?? profile.exampleConfirmations.leaderCount;
 
   return [
     {
@@ -95,6 +96,11 @@ function buildVisualConfirmations(profile: (typeof industryStateProfiles)[Indust
       label: "선두 비율",
       value: formatPercent(leaderRatio),
       fill: clampPercent(leaderRatio) ?? 0,
+    },
+    {
+      label: "선두 종목 수",
+      value: formatInteger(leaderCount),
+      fill: clampPercent((leaderCount / 50) * 100) ?? 0,
     },
   ];
 }
@@ -345,7 +351,7 @@ export function LongTermIndustryExplorer({
     <section className="shared-industry-explorer">
       <Panel
         title="산업군 추세"
-        subtitle="3M·6M·12M 초과수익에 최근 지속성, 산업 전환, 선두 비율을 같이 확인합니다."
+        subtitle="3M·6M·12M 초과수익에 최근 지속성, 산업 전환, 선두 비율·종목 수를 같이 확인합니다."
         actions={<StatusBadge tone="info">{`${formatInteger(rows.length)}개 산업`}</StatusBadge>}
       >
         <div className="industry-trend-tabs" role="tablist" aria-label="산업군 흐름 필터">

@@ -78,6 +78,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "industry-mini-horizons",
             "최근 지속성",
             "선두 비율",
+            "선두 종목 수",
             "3M",
             "6M",
             "12M",
@@ -122,6 +123,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "industry-horizon-strip",
             "최근 지속성",
             "선두 비율",
+            "선두 종목 수",
+            "leaderCount",
             "3M",
             "6M",
             "12M",
@@ -240,7 +243,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "혼조 구간",
             "과열 후 둔화",
             "약세 지속",
-            "3M·6M·12M 초과수익에 최근 지속성, 산업 전환, 선두 비율을 같이 확인합니다.",
+            "3M·6M·12M 초과수익에 최근 지속성, 산업 전환, 선두 비율·종목 수를 같이 확인합니다.",
             "선두 종목",
         ):
             self.assertIn(token, shared_industry_contract)
@@ -306,6 +309,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "LONG_TERM_INDUSTRY_STATE_ORDER",
             "LONG_TERM_INDUSTRY_STATE_PROFILES",
             "exampleConfirmations",
+            "leaderCount",
             "manualId",
             "visualKind",
         ):
