@@ -246,6 +246,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
         for removed_token in (
             "5D ${formatPercent(row.excessReturn5d)}",
             "1M ${formatPercent(row.excessReturn1m)}",
+            "excessReturn5d",
+            "excessReturn1m",
         ):
             self.assertNotIn(removed_token, shared_industry_component)
         for removed_token in (

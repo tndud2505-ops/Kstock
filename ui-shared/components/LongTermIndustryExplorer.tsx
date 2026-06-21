@@ -12,8 +12,6 @@ type IndustryHelperRow = {
   industry: string;
   candidateCount: number;
   industryTurnaroundScore: number | null;
-  excessReturn5d: number | null;
-  excessReturn1m: number | null;
   excessReturn3m: number | null;
   excessReturn6m: number | null;
   excessReturn12m: number | null;
@@ -224,8 +222,6 @@ function buildIndustryRows(board: PublicLongTermBoard, taxonomy: PublicLongTermT
         industry,
         candidateCount: 0,
         industryTurnaroundScore: null,
-        excessReturn5d: null,
-        excessReturn1m: null,
         excessReturn3m: null,
         excessReturn6m: null,
         excessReturn12m: null,
@@ -251,8 +247,6 @@ function buildIndustryRows(board: PublicLongTermBoard, taxonomy: PublicLongTermT
     );
     const computedLeaderCount = row.samples.filter((candidate) => (candidate.stock_recovery_score ?? 0) >= 60).length;
     row.industryTurnaroundScore = roundValue(average(row.samples.map((candidate) => candidate.industry_turnaround_score)));
-    row.excessReturn5d = roundValue(numberValue(taxonomyRow?.excess_return_5d_pct) ?? average(row.samples.map((candidate) => candidate.industry_excess_return_5d_pct)));
-    row.excessReturn1m = roundValue(numberValue(taxonomyRow?.excess_return_1m_pct) ?? average(row.samples.map((candidate) => candidate.industry_excess_return_1m_pct)));
     row.excessReturn3m = roundValue(numberValue(taxonomyRow?.excess_return_3m_pct) ?? average(row.samples.map((candidate) => candidate.industry_excess_return_3m_pct)));
     row.excessReturn6m = roundValue(numberValue(taxonomyRow?.excess_return_6m_pct) ?? average(row.samples.map((candidate) => candidate.industry_excess_return_6m_pct)));
     row.excessReturn12m = roundValue(numberValue(taxonomyRow?.excess_return_12m_pct) ?? average(row.samples.map((candidate) => candidate.industry_excess_return_12m_pct)));
@@ -295,8 +289,6 @@ function buildIndustryRows(board: PublicLongTermBoard, taxonomy: PublicLongTermT
       industry,
       candidateCount: Number(taxonomyRow.candidate_count ?? 0),
       industryTurnaroundScore: numberValue(taxonomyRow.industry_turnaround_score),
-      excessReturn5d: numberValue(taxonomyRow.excess_return_5d_pct),
-      excessReturn1m: numberValue(taxonomyRow.excess_return_1m_pct),
       excessReturn3m: numberValue(taxonomyRow.excess_return_3m_pct),
       excessReturn6m: numberValue(taxonomyRow.excess_return_6m_pct),
       excessReturn12m: numberValue(taxonomyRow.excess_return_12m_pct),
