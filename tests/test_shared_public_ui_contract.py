@@ -361,7 +361,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "IndustryMethodologyGuide",
             "industryManualModes",
             "selectedIndustryManualMode",
-            "industryManualStockTabs",
+            "industryStockAxisSummaries",
             "industryDecisionFlowSteps",
             "IndustryDecisionFlowVisual",
             "IndustryStockLinkedManualVisual",
@@ -395,6 +395,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         ):
             self.assertIn(token, methodology_industry_contract)
         for removed_token in (
+            "industryManualStockTabs",
             "selectedStockManualId",
             "setSelectedStockManualId",
             "industryTrendStateRows",

@@ -4,7 +4,7 @@ import { PageMeta } from "../../app/PageMeta";
 import { Panel } from "@shared/components/Panel";
 import { StatusBadge } from "@shared/components/StatusBadge";
 import { LONG_TERM_INDUSTRY_STATE_ORDER, LONG_TERM_INDUSTRY_STATE_PROFILES, type LongTermIndustryStateLabel } from "@shared/utils/longTermIndustryStates";
-import { LONG_TERM_STOCK_AXIS_GUIDE, type LongTermStockAxisManualVisualKind } from "@shared/utils/longTermStockAxes";
+import { LONG_TERM_STOCK_AXIS_GUIDE } from "@shared/utils/longTermStockAxes";
 
 type ChartVariant = "resistance" | "turn" | "pullback" | "channel" | "box" | "gap" | "volume" | "volatility" | "score" | "industry";
 
@@ -73,12 +73,10 @@ type IndustryDecisionFlowStep = {
   }>;
 };
 
-type IndustryStockManualTab = {
+type IndustryStockAxisSummary = {
   id: string;
   label: string;
   headline: string;
-  decision: string;
-  visualKind: LongTermStockAxisManualVisualKind;
   metrics: Array<{
     label: string;
     value: string;
@@ -654,12 +652,10 @@ const industryDecisionFlowSteps: IndustryDecisionFlowStep[] = LONG_TERM_INDUSTRY
   };
 });
 
-const industryManualStockTabs: IndustryStockManualTab[] = LONG_TERM_STOCK_AXIS_GUIDE.map((axis) => ({
+const industryStockAxisSummaries: IndustryStockAxisSummary[] = LONG_TERM_STOCK_AXIS_GUIDE.map((axis) => ({
   id: axis.manualId,
   label: axis.label,
   headline: axis.manualHeadline,
-  decision: axis.manualDecision,
-  visualKind: axis.visualKind,
   metrics: axis.exampleMetrics.map((metric) => ({ ...metric })),
 }));
 
@@ -928,11 +924,11 @@ function IndustryStockLinkedManualVisual({ selectedStep }: { selectedStep: Indus
         </p>
       </div>
       <div className="industry-flow-stock-table">
-        {industryManualStockTabs.map((tab) => (
-          <div key={tab.id}>
-            <strong>{tab.label}</strong>
-            <b>{tab.metrics[0]?.value}</b>
-            <span>{tab.headline}</span>
+        {industryStockAxisSummaries.map((axis) => (
+          <div key={axis.id}>
+            <strong>{axis.label}</strong>
+            <b>{axis.metrics[0]?.value}</b>
+            <span>{axis.headline}</span>
           </div>
         ))}
       </div>
