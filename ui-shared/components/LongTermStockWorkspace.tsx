@@ -17,7 +17,7 @@ const DEFAULT_WEIGHTS = {
 };
 
 const SHORTLIST_LIMIT = 6;
-const LIST_TAB_COUNT = 4;
+const LIST_PAGE_COUNT = 4;
 const WORKSPACE_MODES = [
   { id: "industry", label: "산업군", summary: "흐름 구간" },
   { id: "stocks", label: "개별종목", summary: "선택 산업" },
@@ -62,7 +62,7 @@ function normalizeWeights(weights: typeof DEFAULT_WEIGHTS) {
   };
 }
 
-function chunkItems<T>(items: T[], size: number, limitPages = LIST_TAB_COUNT) {
+function chunkItems<T>(items: T[], size: number, limitPages = LIST_PAGE_COUNT) {
   const pages: T[][] = [];
   for (let index = 0; index < items.length && pages.length < limitPages; index += size) {
     pages.push(items.slice(index, index + size));
@@ -237,7 +237,7 @@ function renderCandidateTable(
   );
 }
 
-function renderListTabs({
+function renderListPageButtons({
   pages,
   activeIndex,
   onSelect,
@@ -250,13 +250,12 @@ function renderListTabs({
 }) {
   if (pages.length <= 1) return null;
   return (
-    <div className="segmented-control segmented-control-tight longterm-list-tabs" role="tablist" aria-label={label}>
+    <div className="segmented-control segmented-control-tight longterm-list-pages" role="navigation" aria-label={label}>
       {pages.map((_, index) => (
         <button
           key={`${label}-${index + 1}`}
           type="button"
-          role="tab"
-          aria-selected={activeIndex === index}
+          aria-current={activeIndex === index ? "page" : undefined}
           className={activeIndex === index ? "is-active" : ""}
           onClick={() => onSelect(index)}
         >
@@ -281,8 +280,8 @@ export function LongTermStockWorkspace({
   const [weights, setWeights] = useState(DEFAULT_WEIGHTS);
   const [showWeightControls, setShowWeightControls] = useState(false);
   const [selectedWorkspaceMode, setSelectedWorkspaceMode] = useState<WorkspaceModeId>("industry");
-  const [shortlistTabIndex, setShortlistTabIndex] = useState(0);
-  const [selectedIndustryTabIndex, setSelectedIndustryTabIndex] = useState(0);
+  const [shortlistPageIndex, setShortlistPageIndex] = useState(0);
+  const [selectedIndustryPageIndex, setSelectedIndustryPageIndex] = useState(0);
   const [selectedIndustry, setSelectedIndustry] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
     const value = new URLSearchParams(window.location.search).get("industry");
@@ -305,8 +304,8 @@ export function LongTermStockWorkspace({
     : [];
   const shortlistPages = chunkItems(mainCandidates, SHORTLIST_LIMIT);
   const selectedIndustryPages = chunkItems(filteredCandidates, SHORTLIST_LIMIT);
-  const shortlistCandidates = shortlistPages[shortlistTabIndex] || [];
-  const visibleSelectedIndustryCandidates = selectedIndustryPages[selectedIndustryTabIndex] || [];
+  const shortlistCandidates = shortlistPages[shortlistPageIndex] || [];
+  const visibleSelectedIndustryCandidates = selectedIndustryPages[selectedIndustryPageIndex] || [];
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -320,15 +319,15 @@ export function LongTermStockWorkspace({
   }, [selectedIndustry]);
 
   useEffect(() => {
-    setShortlistTabIndex((prev) => Math.min(prev, Math.max(shortlistPages.length - 1, 0)));
+    setShortlistPageIndex((prev) => Math.min(prev, Math.max(shortlistPages.length - 1, 0)));
   }, [shortlistPages.length]);
 
   useEffect(() => {
-    setSelectedIndustryTabIndex(0);
+    setSelectedIndustryPageIndex(0);
   }, [selectedIndustry]);
 
   useEffect(() => {
-    setSelectedIndustryTabIndex((prev) => Math.min(prev, Math.max(selectedIndustryPages.length - 1, 0)));
+    setSelectedIndustryPageIndex((prev) => Math.min(prev, Math.max(selectedIndustryPages.length - 1, 0)));
   }, [selectedIndustryPages.length]);
 
   if (isLoading && !hasCandidates && !(normalizedTaxonomy.industries || []).length) {
@@ -349,18 +348,18 @@ export function LongTermStockWorkspace({
       <div className="longterm-main-ranking">
         <Panel
           title="종목 shortlist"
-          subtitle="상위 후보만 짧게 보고, 산업군은 아래 추세 탭에서 바로 이어서 확인합니다."
-          actions={<StatusBadge tone="info">{`상위 ${formatInteger(Math.min(mainCandidates.length, SHORTLIST_LIMIT * LIST_TAB_COUNT))} / ${formatInteger(mainCandidates.length)}개`}</StatusBadge>}
+          subtitle="상위 후보만 짧게 보고, 산업군은 아래 추세 구간에서 바로 이어서 확인합니다."
+          actions={<StatusBadge tone="info">{`상위 ${formatInteger(Math.min(mainCandidates.length, SHORTLIST_LIMIT * LIST_PAGE_COUNT))} / ${formatInteger(mainCandidates.length)}개`}</StatusBadge>}
         >
           <div className="longterm-list-header">
-            <div className="longterm-list-tab-group">
-              {renderListTabs({
+            <div className="longterm-list-page-group">
+              {renderListPageButtons({
                 pages: shortlistPages,
-                activeIndex: shortlistTabIndex,
-                onSelect: setShortlistTabIndex,
+                activeIndex: shortlistPageIndex,
+                onSelect: setShortlistPageIndex,
                 label: "shortlist 묶음",
               })}
-              {shortlistPages.length ? <small>{`${shortlistTabIndex + 1} / ${shortlistPages.length} 묶음`}</small> : null}
+              {shortlistPages.length ? <small>{`${shortlistPageIndex + 1} / ${shortlistPages.length} 묶음`}</small> : null}
             </div>
             <div className="longterm-list-tools">
               <small>{`가중치 ${Math.round(appliedWeights.stockRecovery)}/${Math.round(appliedWeights.industryTurnaround)}/${Math.round(appliedWeights.liquidityRisk)}`}</small>
@@ -476,13 +475,13 @@ export function LongTermStockWorkspace({
               {filteredCandidates.length ? (
                 <>
                   <div className="longterm-list-header">
-                    {renderListTabs({
+                    {renderListPageButtons({
                       pages: selectedIndustryPages,
-                      activeIndex: selectedIndustryTabIndex,
-                      onSelect: setSelectedIndustryTabIndex,
+                      activeIndex: selectedIndustryPageIndex,
+                      onSelect: setSelectedIndustryPageIndex,
                       label: "선택 산업 종목 묶음",
                     })}
-                    {selectedIndustryPages.length ? <small>{`${selectedIndustryTabIndex + 1} / ${selectedIndustryPages.length} 묶음`}</small> : null}
+                    {selectedIndustryPages.length ? <small>{`${selectedIndustryPageIndex + 1} / ${selectedIndustryPages.length} 묶음`}</small> : null}
                   </div>
                   {renderCandidateTable(visibleSelectedIndustryCandidates, appliedWeights, candidateHrefBuilder)}
                 </>

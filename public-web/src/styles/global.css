@@ -3290,7 +3290,7 @@ a:focus-visible {
 .longterm-stock-meta,
 .longterm-axis-cell,
 .longterm-list-header,
-.longterm-list-tab-group,
+.longterm-list-page-group,
 .longterm-list-tools {
   display: grid;
   gap: 0.35rem;
@@ -3304,7 +3304,7 @@ a:focus-visible {
   margin-bottom: 0.25rem;
 }
 
-.longterm-list-tab-group {
+.longterm-list-page-group {
   grid-template-columns: auto auto;
   align-items: center;
 }
@@ -3321,7 +3321,7 @@ a:focus-visible {
   font-size: 0.8rem;
 }
 
-.longterm-list-tabs {
+.longterm-list-pages {
   width: fit-content;
 }
 

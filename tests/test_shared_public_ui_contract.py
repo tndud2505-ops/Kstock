@@ -186,6 +186,10 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "stock_recovery_score",
             "liquidity_risk_score",
             "SHORTLIST_LIMIT = 6",
+            "LIST_PAGE_COUNT = 4",
+            "renderListPageButtons",
+            "longterm-list-pages",
+            "longterm-list-page-group",
             "STOCK_AXIS_GUIDE",
             "LONG_TERM_STOCK_AXIS_GUIDE",
             "longterm-stock-linkage-guide",
@@ -195,7 +199,16 @@ class SharedPublicUiContractTest(unittest.TestCase):
             'label: "유동성·리스크"',
         ):
             self.assertIn(token, shared_workspace_contract)
-        self.assertNotIn("longterm-stock-axis-tabs", shared_workspace_component)
+        for removed_token in (
+            "longterm-stock-axis-tabs",
+            "LIST_TAB_COUNT",
+            "renderListTabs",
+            "shortlistTabIndex",
+            "selectedIndustryTabIndex",
+            "longterm-list-tabs",
+            "longterm-list-tab-group",
+        ):
+            self.assertNotIn(removed_token, shared_workspace_component)
         for token in (
             "industry-trend-tabs",
             "industry-state-visual",
