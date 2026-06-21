@@ -43,9 +43,8 @@ export function ScoreBar({ value, tone = "default" }: { value: number | null | u
 export function ScoreStack({ candidate }: { candidate: LongTermCandidate }) {
   return (
     <div className="longterm-score-stack">
-      <span>{`산업 전환 ${formatNumber(candidate.industry_turnaround_score ?? candidate.sector_rotation_score, 0)}`}</span>
       <span>{`종목 회복 ${formatNumber(candidate.stock_recovery_score ?? candidate.stock_trend_score, 0)}`}</span>
-      <span>{`공식 이벤트 ${formatNumber(candidate.official_event_score, 0)}`}</span>
+      <span>{`산업 전환 ${formatNumber(candidate.industry_turnaround_score ?? candidate.sector_rotation_score, 0)}`}</span>
     </div>
   );
 }

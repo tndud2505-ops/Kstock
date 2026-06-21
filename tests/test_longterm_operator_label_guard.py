@@ -65,13 +65,13 @@ class LongTermOperatorLabelGuardTest(unittest.TestCase):
         for token in (
             "산업 전환",
             "종목 회복",
-            "공식 이벤트",
         ):
             self.assertIn(token, shared)
         for stale_token in (
             "Industry ${",
             "Stock ${",
             "Event ${",
+            "공식 이벤트",
             "<th>점수</th>",
             "<th>최근 흐름</th>",
             "<th>리스크</th>",
