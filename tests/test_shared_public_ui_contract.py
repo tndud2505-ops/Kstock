@@ -289,7 +289,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "industry-logic-meter-grid",
             "IndustryStockLinkedManualVisual",
             "산업군과 연결해서 보기",
-            "선택한 산업군 안에서 네 축을 같이 비교합니다",
+            "선택한 산업군 안에서 네 축을 한 번에 비교합니다",
             "industry-stock-linked-panel",
             "industry-stock-link-note",
         ):
@@ -405,7 +405,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "산업 전환",
             "유동성·리스크",
             "산업군과 연결해서 보기",
-            "선택한 산업군 안에서 네 축을 같이 비교합니다",
+            "선택한 산업군 안에서 네 축을 한 번에 비교합니다",
             "종목 회복 80+",
             "산업 전환 단독 강세 제외",
             "낙폭·변동성 확대 제외",
@@ -420,7 +420,9 @@ class SharedPublicUiContractTest(unittest.TestCase):
         ):
             self.assertNotIn(removed_token, methodology_page)
         for removed_token in (
+            "점수 탭",
             "산업군 탭 구조",
+            "산업군 탭은",
             "산업군 탭은 초과수익, 최근 흐름, 상대순위만 봅니다.",
             "업종 대비 초과수익과 현재 순위로 더 볼 종목을 좁힙니다.",
             "IndustryUxReadingGuide",
@@ -437,6 +439,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "하루 반짝인지 이어지는 흐름인지",
             "한 종목만 튄 건지 업종 전체가 움직이는지",
             "이 업종 안에서 어떤 종목을 볼지",
+            "2. 산업군 탭",
+            "별도 탭으로 나누기보다",
             "산업군 탭 1/6",
             "산업군 탭 2/6",
             "산업군 탭 3/6",

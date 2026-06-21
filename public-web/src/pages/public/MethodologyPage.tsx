@@ -686,7 +686,7 @@ const scorePresetItems: FilterManualItem[] = [
     label: "기본",
     badge: "점수 기준 1/5",
     headline: "저장된 기본 점수 순서를 그대로 보는 기준입니다.",
-    setting: "점수 탭에서 기본을 선택합니다.",
+    setting: "점수 기준에서 기본을 선택합니다.",
     chartExample: "종합 필터값 기준으로 결과 순서를 유지합니다.",
     startValues: ["RS 50%", "차트 35%", "품질 15%"],
     combine: ["종합", "차트", "RS", "품질"],
@@ -699,7 +699,7 @@ const scorePresetItems: FilterManualItem[] = [
     label: "RS 우선",
     badge: "점수 기준 2/5",
     headline: "시장 상대강도 비중을 더 크게 보는 기준입니다.",
-    setting: "점수 탭에서 RS 우선을 선택합니다.",
+    setting: "점수 기준에서 RS 우선을 선택합니다.",
     chartExample: "시장 대비 강한 후보를 앞쪽에 두고 비교합니다.",
     startValues: ["RS 65%", "차트 25%", "품질 10%"],
     combine: ["RS", "산업군", "종합"],
@@ -712,7 +712,7 @@ const scorePresetItems: FilterManualItem[] = [
     label: "차트 우선",
     badge: "점수 기준 3/5",
     headline: "차트 유형 점수 비중을 더 크게 보는 기준입니다.",
-    setting: "점수 탭에서 차트 우선을 선택합니다.",
+    setting: "점수 기준에서 차트 우선을 선택합니다.",
     chartExample: "차트 유형 근거가 뚜렷한 후보를 앞쪽에 둡니다.",
     startValues: ["RS 35%", "차트 50%", "품질 15%"],
     combine: ["차트 유형", "차트 유형 점수", "유사도"],
@@ -725,7 +725,7 @@ const scorePresetItems: FilterManualItem[] = [
     label: "안정형",
     badge: "점수 기준 4/5",
     headline: "품질과 과열 회피를 더 보는 기준입니다.",
-    setting: "점수 탭에서 안정형을 선택합니다.",
+    setting: "점수 기준에서 안정형을 선택합니다.",
     chartExample: "품질 비중을 높여 변동성과 과열 후보를 더 조심스럽게 봅니다.",
     startValues: ["RS 40%", "차트 30%", "품질 30%"],
     combine: ["품질", "ATR", "20일선 이격"],
@@ -738,7 +738,7 @@ const scorePresetItems: FilterManualItem[] = [
     label: "직접 조정",
     badge: "점수 기준 5/5",
     headline: "RS, 차트, 품질 비중을 직접 바꾸는 기준입니다.",
-    setting: "점수 탭에서 직접 조정을 선택하고 슬라이더를 조정합니다.",
+    setting: "점수 기준에서 직접 조정을 선택하고 슬라이더를 조정합니다.",
     chartExample: "현재 화면 안에서만 사용자 기준 점수 순서로 다시 봅니다.",
     startValues: ["RS 슬라이더", "차트 슬라이더", "품질 슬라이더", "품질 세부 기준"],
     combine: ["RS", "차트", "품질", "변동성(ATR)"],
@@ -781,7 +781,7 @@ const filterGroups: FilterManualGroup[] = [
   {
     id: "score-settings",
     title: "점수 기준",
-    subtitle: "점수 탭에서 결과 순서를 다시 봅니다.",
+    subtitle: "점수 기준으로 결과 순서를 다시 봅니다.",
     items: scorePresetItems,
   },
   {
@@ -861,7 +861,7 @@ function MethodologyTabs({ active }: { active: "filters" | "industry" }) {
         1. 검색 필터
       </Link>
       <Link className={active === "industry" ? "is-active" : ""} to="/methodology/industry">
-        2. 산업군 탭
+        2. 산업군
       </Link>
     </nav>
   );
@@ -921,7 +921,7 @@ function IndustryStockLinkedManualVisual({ selectedStep }: { selectedStep: Indus
       <div className="industry-stock-linked-copy">
         <strong>{`${selectedStep.label} 산업군 안에서 종목을 비교합니다.`}</strong>
         <p>
-          산업군 탭은 흐름의 배경을 정하고, 개별종목은 그 상태와 같은 산업 안에서 회복 강도와 리스크가 같이 맞는지 확인하는 단계입니다.
+          산업군 화면은 흐름의 배경을 정하고, 개별종목은 그 상태와 같은 산업 안에서 회복 강도와 리스크가 같이 맞는지 확인하는 단계입니다.
         </p>
       </div>
       <div className="industry-flow-stock-table">
@@ -991,7 +991,7 @@ function IndustryMethodologyGuide({
               <p>
                 {selectedIndustryManualMode === "industry"
                   ? selectedIndustryFlowStep.decision
-                  : "개별종목은 별도 탭으로 나누기보다, 선택한 산업군 안에서 네 축을 같이 비교합니다."}
+                  : "개별종목은 선택한 산업군 안에서 네 축을 한 번에 비교합니다."}
               </p>
             </div>
 
