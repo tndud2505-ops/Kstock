@@ -3,7 +3,12 @@ import { normalizePublicLongTermBoard, normalizePublicLongTermTaxonomy } from ".
 import type { PublicLongTermBoard, PublicLongTermCandidate, PublicLongTermTaxonomy } from "../types/publicLongterm";
 import type { PublicSignalRow } from "../types/publicSignals";
 import { formatInteger, formatNumber } from "../utils/formatters";
-import { LONG_TERM_INDUSTRY_STATE_ORDER, LONG_TERM_INDUSTRY_STATE_PROFILES, type LongTermIndustryStateLabel } from "../utils/longTermIndustryStates";
+import {
+  LONG_TERM_INDUSTRY_STATE_ORDER,
+  LONG_TERM_INDUSTRY_STATE_PROFILES,
+  buildIndustryReturnChartPoints,
+  type LongTermIndustryStateLabel,
+} from "../utils/longTermIndustryStates";
 import { formatPublicIndustryLabel } from "../utils/publicLabels";
 import { Panel } from "./Panel";
 import { StatusBadge } from "./StatusBadge";
@@ -259,11 +264,12 @@ function IndustryStateVisual({ label, row }: { label: string; row?: IndustryHelp
     row?.excessReturn6m ?? profile.exampleReturns[1],
     row?.excessReturn12m ?? profile.exampleReturns[2],
   ];
-  const horizonPoints = horizonValues.map((value, index) => ({
+  const chartPoints = buildIndustryReturnChartPoints(horizonValues);
+  const horizonPoints = chartPoints.map((point, index) => ({
     label: ["3M", "6M", "12M"][index],
-    value,
+    value: point.value,
     x: 54 + index * 86,
-    y: Math.max(24, Math.min(96, 70 - value * 3)),
+    y: point.y,
   }));
   const linePath = horizonPoints.map((point, index) => `${index === 0 ? "M" : "L"}${point.x} ${point.y}`).join(" ");
 

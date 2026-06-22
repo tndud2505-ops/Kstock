@@ -3,7 +3,12 @@ import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { PageMeta } from "../../app/PageMeta";
 import { Panel } from "@shared/components/Panel";
 import { StatusBadge } from "@shared/components/StatusBadge";
-import { LONG_TERM_INDUSTRY_STATE_ORDER, LONG_TERM_INDUSTRY_STATE_PROFILES, type LongTermIndustryStateLabel } from "@shared/utils/longTermIndustryStates";
+import {
+  LONG_TERM_INDUSTRY_STATE_ORDER,
+  LONG_TERM_INDUSTRY_STATE_PROFILES,
+  buildIndustryReturnChartPoints,
+  type LongTermIndustryStateLabel,
+} from "@shared/utils/longTermIndustryStates";
 import { LONG_TERM_STOCK_AXIS_GUIDE } from "@shared/utils/longTermStockAxes";
 
 type ChartVariant = "resistance" | "turn" | "pullback" | "channel" | "box" | "gap" | "volume" | "volatility" | "score" | "industry";
@@ -890,14 +895,12 @@ function IndustryManualPattern({ kind }: { kind: IndustryDecisionFlowStep["visua
   return <g className="industry-state-pattern industry-state-pattern-uptrend" aria-hidden="true"><path d="M54 84 L226 36" /><path d="M214 34 L228 36 L220 48" /></g>;
 }
 function IndustryDecisionFlowVisual({ step }: { step: IndustryDecisionFlowStep }) {
-  const points = step.metrics.map((metric, index) => {
-    const numericValue = metricPercentValue(metric.value);
-    return {
-      ...metric,
-      x: 54 + index * 86,
-      y: Math.max(24, Math.min(96, 70 - numericValue * 3)),
-    };
-  });
+  const chartPoints = buildIndustryReturnChartPoints(step.metrics.map((metric) => metricPercentValue(metric.value)));
+  const points = step.metrics.map((metric, index) => ({
+    ...metric,
+    x: 54 + index * 86,
+    y: chartPoints[index]?.y ?? 70,
+  }));
   const linePath = points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x} ${point.y}`).join(" ");
 
   return (

@@ -95,6 +95,9 @@ class MainRowData:
     pullback20: float | None = None
     rebound20: float | None = None
     vol_ratio: float | None = None
+    foreign_avg_5: float | None = None
+    foreign_avg_20: float | None = None
+    foreign_avg_40: float | None = None
     box_upper: float | None = None
     box_lower: float | None = None
     box_width_pct: float | None = None

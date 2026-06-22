@@ -61,6 +61,9 @@ class RecommendationRowData:
     pullback20: float | None = None
     rebound20: float | None = None
     vol_ratio: float | None = None
+    foreign_avg_5: float | None = None
+    foreign_avg_20: float | None = None
+    foreign_avg_40: float | None = None
     group_leader_weakness_score: float = 0.0
     group_breadth_weakness_score: float = 0.0
     market_risk_off_score: float = 0.0

@@ -16,7 +16,6 @@ import {
 import { EmptyState } from "../../components/common/EmptyState";
 import { Panel } from "../../components/common/Panel";
 import { StatusBadge } from "../../components/common/StatusBadge";
-import { ScannerPublicOverview } from "@shared/components/ScannerPublicOverview";
 import { ScannerResultsTable } from "@shared/components/ScannerResultsTable";
 import {
   SCANNER_FILTER_HELP_MENU_LABEL,
@@ -398,16 +397,6 @@ export function ScanPage() {
                 <span>마지막 저장 결과를 표시 중입니다. 재스캔은 매매창에서 실행하세요.</span>
               </div>
             ) : null}
-            <ScannerPublicOverview
-              rows={allRows}
-              contextLabel="Shared read-only public overview"
-              topHrefBuilder={(row) => `/stocks/${row.code}`}
-              renderCodeCell={(row) => row.code}
-              limit={8}
-              emptyTitle="No shared scanner overview yet"
-              emptyDescription="Operator-only filters and watchlist actions stay below; this top section is the public-safe read-only subset."
-            />
-
             <div className="scan-inline-workbench">
               <div className="toolbar-block toolbar-block-strong">
                 <div className="scan-toolbar scan-toolbar-compact">

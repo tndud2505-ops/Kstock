@@ -82,6 +82,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "3M",
             "6M",
             "12M",
+            "buildIndustryReturnChartPoints(horizonValues)",
         ):
             self.assertIn(token, shared_industry_component)
         for token in (
@@ -186,6 +187,12 @@ class SharedPublicUiContractTest(unittest.TestCase):
             ".industry-detail-list",
         ):
             self.assertIn(token, operator_global_css)
+
+        methodology_page = (PUBLIC_WEB / "src" / "pages" / "public" / "MethodologyPage.tsx").read_text(encoding="utf-8")
+        self.assertIn(
+            "buildIndustryReturnChartPoints(step.metrics.map((metric) => metricPercentValue(metric.value)))",
+            methodology_page,
+        )
 
     def test_public_longterm_page_prioritizes_145_dashboard_signals(self) -> None:
         public_longterm_page = (PUBLIC_WEB / "src" / "pages" / "public" / "LongTermPage.tsx").read_text(encoding="utf-8")
@@ -579,7 +586,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             OPERATOR_WEB / "src" / "api" / "longtermApi.ts": "@shared/api/publicLongtermApi",
             OPERATOR_WEB / "src" / "api" / "stockApi.ts": "@shared/api/publicStocksApi",
             OPERATOR_WEB / "src" / "api" / "client.ts": "@shared/types/apiEnvelope",
-            OPERATOR_WEB / "src" / "pages" / "public-safe" / "ScanPage.tsx": "@shared/components/ScannerPublicOverview",
+            OPERATOR_WEB / "src" / "pages" / "public-safe" / "ScanPage.tsx": "@shared/components/ScannerResultsTable",
             OPERATOR_WEB / "src" / "pages" / "public-safe" / "LongTermPage.tsx": "@shared/components/LongTermPublicOverview",
             OPERATOR_WEB / "src" / "pages" / "public-safe" / "StockDetailPage.tsx": "@shared/components/StockDetailMetricsGrid",
         }
@@ -844,6 +851,21 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn("  .public-side-rail {\n    display: none;\n  }", global_css)
         self.assertIn('tableShellClassName="scanner-data-table-shell"', scanner_page)
         self.assertIn('className={`scanner-topic-map${showAllIndustries ? " is-expanded" : ""}`}', scanner_page)
+
+    def test_public_scanner_merges_quality_and_volatility_into_stability_column(self) -> None:
+        scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
+
+        for token in (
+            'header: renderSortHeader("quality_score", "안정성/과열")',
+            'dataLabel: "안정성/과열"',
+            '<strong>{formatNumber(row.quality_score, 1)}</strong>',
+            '<span className="cell-subtle">{`흔들림 ATR ${formatNumber(row.atr, 2)} · 거래량 ${formatNumber(row.vol_ratio, 2)}`}</span>',
+            '<span className="cell-subtle">{`60일선과 거리 ${formatNumber(row.gap60, 2)} · 멀수록 과열/이탈`}</span>',
+        ):
+            self.assertIn(token, scanner_page)
+
+        self.assertNotIn('header: "변동성"', scanner_page)
+        self.assertNotIn('dataLabel: "변동성"', scanner_page)
 
 
 if __name__ == "__main__":

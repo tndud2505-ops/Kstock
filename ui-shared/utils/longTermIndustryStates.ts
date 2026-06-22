@@ -88,3 +88,30 @@ export const LONG_TERM_INDUSTRY_STATE_PROFILES = {
 } as const;
 
 export type LongTermIndustryStateLabel = keyof typeof LONG_TERM_INDUSTRY_STATE_PROFILES;
+
+const INDUSTRY_VISUAL_AXIS_Y = 70;
+const INDUSTRY_VISUAL_TOP_Y = 24;
+const INDUSTRY_VISUAL_BOTTOM_Y = 96;
+const INDUSTRY_VISUAL_MIN_DOMAIN = 12;
+
+function toFiniteNumber(value: number | null | undefined) {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+export function buildIndustryReturnChartPoints(values: Array<number | null | undefined>) {
+  const normalized = values.map(toFiniteNumber);
+  const domain = Math.max(
+    INDUSTRY_VISUAL_MIN_DOMAIN,
+    ...normalized.map((value) => Math.abs(value)),
+  );
+  const positiveRange = INDUSTRY_VISUAL_AXIS_Y - INDUSTRY_VISUAL_TOP_Y;
+  const negativeRange = INDUSTRY_VISUAL_BOTTOM_Y - INDUSTRY_VISUAL_AXIS_Y;
+
+  return normalized.map((value) => ({
+    value,
+    y:
+      value >= 0
+        ? INDUSTRY_VISUAL_AXIS_Y - (value / domain) * positiveRange
+        : INDUSTRY_VISUAL_AXIS_Y + (Math.abs(value) / domain) * negativeRange,
+  }));
+}

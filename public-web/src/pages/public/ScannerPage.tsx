@@ -1054,7 +1054,7 @@ export function ScannerPage() {
               {userScore.customActive ? (
                 <span className="cell-subtle">{`기본 점수 ${formatNumber(row.total_score, 1)} · RS ${formatNumber(row.rs_score, 1)}`}</span>
               ) : (
-                <span className="cell-subtle">{`RS ${formatNumber(row.rs_score, 1)} · 품질 ${formatNumber(row.quality_score, 1)}`}</span>
+                <span className="cell-subtle">{`RS ${formatNumber(row.rs_score, 1)} · 안정성 ${formatNumber(row.quality_score, 1)}`}</span>
               )}
             </div>
           )}
@@ -1076,7 +1076,7 @@ export function ScannerPage() {
               ? `사용자 ${formatNumber(derivedScoreByCode.get(row.code), 1)}`
               : `종합 ${formatNumber(row.total_score, 1)}`
           }
-          renderMobileSecondaryMetric={(row) => `RS ${formatNumber(row.rs_score, 1)} · 품질 ${formatNumber(row.quality_score, 1)}`}
+          renderMobileSecondaryMetric={(row) => `RS ${formatNumber(row.rs_score, 1)} · 안정성 ${formatNumber(row.quality_score, 1)}`}
           renderMobileDetailHref={(row) => `/stocks/${row.code}`}
           trailingColumns={[
             {
@@ -1090,22 +1090,13 @@ export function ScannerPage() {
               ),
             },
             {
-              header: renderSortHeader("quality_score", "품질"),
-              dataLabel: "품질",
+              header: renderSortHeader("quality_score", "안정성/과열"),
+              dataLabel: "안정성/과열",
               renderCell: (row) => (
                 <div className="cell-stack">
                   <strong>{formatNumber(row.quality_score, 1)}</strong>
-                  <span className="cell-subtle">안정성/과열</span>
-                </div>
-              ),
-            },
-            {
-              header: "변동성",
-              dataLabel: "변동성",
-              renderCell: (row) => (
-                <div className="cell-stack">
-                  <strong>{`ATR ${formatNumber(row.atr, 2)}`}</strong>
-                  <span className="cell-subtle">{`거래량 ${formatNumber(row.vol_ratio, 2)} · 60일선 ${formatNumber(row.gap60, 2)}`}</span>
+                  <span className="cell-subtle">{`흔들림 ATR ${formatNumber(row.atr, 2)} · 거래량 ${formatNumber(row.vol_ratio, 2)}`}</span>
+                  <span className="cell-subtle">{`60일선과 거리 ${formatNumber(row.gap60, 2)} · 멀수록 과열/이탈`}</span>
                 </div>
               ),
             },

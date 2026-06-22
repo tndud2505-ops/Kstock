@@ -75,6 +75,9 @@ def _row_to_dict(row: RecommendationRowData, scanned_at: str) -> dict[str, Any]:
         "rebound20": _safe_float_json(row.rebound20),
         "vol_ratio": _safe_float_json(row.vol_ratio),
         "atr": _safe_float_json(row.atr),
+        "foreign_avg_5": _safe_float_json(getattr(row, "foreign_avg_5", None)),
+        "foreign_avg_20": _safe_float_json(getattr(row, "foreign_avg_20", None)),
+        "foreign_avg_40": _safe_float_json(getattr(row, "foreign_avg_40", None)),
         "signal_state": row.signal_state,
         "bullish_score": _safe_float_json(row.bullish_score),
         "bearish_score": _safe_float_json(row.bearish_score),
@@ -140,6 +143,9 @@ def _dict_to_row(d: dict[str, Any]) -> RecommendationRowData:
         pullback20=d.get("pullback20"),
         rebound20=d.get("rebound20"),
         vol_ratio=d.get("vol_ratio"),
+        foreign_avg_5=d.get("foreign_avg_5"),
+        foreign_avg_20=d.get("foreign_avg_20"),
+        foreign_avg_40=d.get("foreign_avg_40"),
         scanned_at=d.get("scanned_at"),
     )
 
