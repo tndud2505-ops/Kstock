@@ -8720,6 +8720,91 @@ tbody tr:hover {
   min-width: 0;
 }
 
+.industry-selection-grid {
+  grid-template-columns: 1fr;
+}
+
+.industry-selection-summary,
+.industry-selection-summary-copy,
+.industry-selection-name {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.industry-selection-summary {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.9rem;
+  align-items: center;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-soft);
+}
+
+.industry-selection-summary-copy strong {
+  font-size: 0.95rem;
+}
+
+.industry-selection-summary-copy span,
+.industry-selection-name small {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.industry-selection-shell .industry-helper-list {
+  display: none;
+}
+
+.industry-selection-table {
+  min-width: 68rem;
+}
+
+.industry-selection-table tbody tr.is-selected {
+  background: rgba(255, 244, 246, 0.82);
+}
+
+.industry-selection-table td,
+.industry-selection-table th {
+  white-space: nowrap;
+}
+
+.industry-selection-table td:first-child,
+.industry-selection-table th:first-child {
+  white-space: normal;
+}
+
+.industry-selection-state {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.8rem;
+  padding: 0.22rem 0.55rem;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.industry-selection-state.is-positive {
+  color: var(--positive);
+}
+
+.industry-selection-state.is-watch {
+  color: var(--warning);
+}
+
+.industry-selection-state.is-mixed {
+  color: var(--info);
+}
+
+.industry-selection-state.is-weak {
+  color: var(--danger);
+}
+
+.industry-selection-action {
+  white-space: nowrap;
+}
+
 .industry-helper-list,
 .industry-helper-detail {
   display: grid;
@@ -9157,10 +9242,23 @@ tbody tr:hover {
     grid-template-columns: 1fr;
   }
 
+  .industry-selection-summary {
+    grid-template-columns: 1fr;
+    align-items: start;
+  }
+
   .industry-helper-proof,
   .industry-detail-actions {
     text-align: left;
     justify-content: flex-start;
+  }
+
+  .industry-selection-shell .industry-selection-table {
+    display: none;
+  }
+
+  .industry-selection-shell .industry-helper-list {
+    display: grid;
   }
 
   .longterm-stock-linkage-guide {

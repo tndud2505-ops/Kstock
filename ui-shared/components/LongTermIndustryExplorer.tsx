@@ -380,6 +380,7 @@ export function LongTermIndustryExplorer({
   const availableTrendFilters = INDUSTRY_TREND_FILTER_ORDER;
   const trendCounts = new Map(availableTrendFilters.map((label) => [label, 0]));
   allRows.forEach((row) => {
+    if (!row.samples.length) return;
     if (!availableTrendFilters.includes(row.trendLabel as IndustryTrendLabel)) return;
     trendCounts.set(row.trendLabel as IndustryTrendLabel, (trendCounts.get(row.trendLabel as IndustryTrendLabel) || 0) + 1);
   });
@@ -389,10 +390,50 @@ export function LongTermIndustryExplorer({
     trendFilter && availableTrendFilters.includes(trendFilter)
       ? requestedTrendFilter
       : firstPopulatedTrendFilter;
-  const rows = allRows.filter((row) => row.trendLabel === activeTrendFilter);
-  const activeIndustry = selectedIndustry && rows.some((row) => row.industry === selectedIndustry) ? selectedIndustry : rows[0]?.industry || null;
-  const selectedRow = rows.find((row) => row.industry === activeIndustry) || null;
-  const activeProfile = trendProfile(activeTrendFilter);
+  const rows = allRows.filter((row) => row.trendLabel === activeTrendFilter && row.samples.length > 0);
+  const selectedRow = allRows.find((row) => row.industry === selectedIndustry) || null;
+
+  const renderMobileRows = () =>
+    rows.map((row) => {
+      const isSelected = selectedIndustry === row.industry;
+      const rowStateClass = isSelected ? " is-active" : "";
+      return (
+        <button
+          key={row.industry}
+          type="button"
+          className={`industry-helper-row${rowStateClass}`}
+          onClick={() => onSelectIndustry?.(isSelected ? null : row.industry)}
+        >
+          <span className="industry-helper-row-main">
+            <span className="industry-helper-copy">
+              <strong>{row.industry}</strong>
+              <small>{`${formatInteger(row.candidateCount)}개 종목`}</small>
+            </span>
+            <span className="industry-turnaround-summary">
+              <b>{formatNumber(row.industryTurnaroundScore, 1)}</b>
+              <small>산업 전환</small>
+            </span>
+            <span className={`industry-helper-trend is-${row.trendTone}`}>
+              <strong>{row.trendLabel}</strong>
+              <small>흐름 구간</small>
+            </span>
+          </span>
+          <span className="industry-helper-row-meta">
+            <span className="industry-mini-horizons">
+              <small>{`3M ${formatPercent(row.excessReturn3m)}`}</small>
+              <small>{`6M ${formatPercent(row.excessReturn6m)}`}</small>
+              <small>{`12M ${formatPercent(row.excessReturn12m)}`}</small>
+            </span>
+            <span className="industry-helper-proof">
+              <small>{`최근 지속성 ${row.persistenceLabel}`}</small>
+              <small>{`선두 비율 ${formatPercent(row.leaderRatio)}`}</small>
+              <small>{`선두 종목 ${formatInteger(row.leaderCount)}`}</small>
+            </span>
+          </span>
+          <span className="industry-helper-action">{isSelected ? "선택됨" : "이 산업 보기"}</span>
+        </button>
+      );
+    });
 
   return (
     <section className="shared-industry-explorer">
@@ -415,149 +456,100 @@ export function LongTermIndustryExplorer({
             </button>
           ))}
         </div>
-        <div className="industry-helper-grid">
-          <div className="industry-helper-list">
-            {rows.length ? (
-              rows.map((row) => {
-                const isActive = row.industry === activeIndustry;
-                const isSelected = selectedIndustry === row.industry;
-                const rowStateClass = isSelected ? " is-active" : isActive ? " is-preview" : "";
-                return (
-                  <button
-                    key={row.industry}
-                    type="button"
-                    className={`industry-helper-row${rowStateClass}`}
-                    onClick={() => onSelectIndustry?.(isSelected ? null : row.industry)}
-                  >
-                    <span className="industry-helper-row-main">
-                      <span className="industry-helper-copy">
-                        <strong>{row.industry}</strong>
-                        <small>{`${formatInteger(row.candidateCount)}개 종목`}</small>
-                      </span>
-                      <span className="industry-turnaround-summary">
-                        <b>{formatNumber(row.industryTurnaroundScore, 1)}</b>
-                        <small>산업 전환</small>
-                      </span>
-                      <span className={`industry-helper-trend is-${row.trendTone}`}>
-                        <strong>{row.trendLabel}</strong>
-                        <small>흐름 구간</small>
-                      </span>
-                    </span>
-                      <span className="industry-helper-row-meta">
-                        <span className="industry-mini-horizons">
-                        <small>{`3M ${formatPercent(row.excessReturn3m)}`}</small>
-                        <small>{`6M ${formatPercent(row.excessReturn6m)}`}</small>
-                        <small>{`12M ${formatPercent(row.excessReturn12m)}`}</small>
-                      </span>
-                      <span className="industry-helper-proof">
-                        <small>{`최근 지속성 ${row.persistenceLabel}`}</small>
-                        <small>{`선두 비율 ${formatPercent(row.leaderRatio)}`}</small>
-                        <small>{`선두 종목 ${formatInteger(row.leaderCount)}`}</small>
-                      </span>
-                    </span>
-                    <span className="industry-helper-action">{isSelected ? "선택됨" : "이 산업 보기"}</span>
-                  </button>
-                );
-              })
-            ) : (
-              <div className="industry-empty">{`${activeTrendFilter} 산업 데이터가 아직 없습니다.`}</div>
-            )}
-          </div>
 
-          <div className="industry-helper-detail">
-            <div className="industry-detail-title">
-              <div className="industry-detail-title-copy">
-                <strong>{selectedIndustry ? "선택 업종" : "미리 보는 업종"}</strong>
-                <small>{selectedRow?.industry || activeProfile.summary}</small>
+        <div className="industry-helper-grid industry-selection-grid">
+          {selectedRow ? (
+            <div className="industry-selection-summary">
+              <div className="industry-selection-summary-copy">
+                <small>선택 업종</small>
+                <strong>{selectedRow.industry}</strong>
+                <span>{`${selectedRow.trendLabel} · 최근 지속성 ${selectedRow.persistenceLabel} · 선두 비율 ${formatPercent(selectedRow.leaderRatio)} · 선두 종목 수 ${formatInteger(selectedRow.leaderCount)}`}</span>
+              </div>
+              <div className="industry-horizon-strip">
+                <div className="industry-horizon-chip">
+                  <span>3M</span>
+                  <strong>{formatPercent(selectedRow.excessReturn3m)}</strong>
+                  <small>최근 초과수익</small>
+                </div>
+                <div className="industry-horizon-chip">
+                  <span>6M</span>
+                  <strong>{formatPercent(selectedRow.excessReturn6m)}</strong>
+                  <small>중기 초과수익</small>
+                </div>
+                <div className="industry-horizon-chip">
+                  <span>12M</span>
+                  <strong>{formatPercent(selectedRow.excessReturn12m)}</strong>
+                  <small>장기 초과수익</small>
+                </div>
               </div>
               <div className="industry-detail-actions">
-                {selectedIndustry ? (
-                  <a className="industry-helper-jump" href="#longterm-selected-stocks">
-                    아래 종목 보기
-                  </a>
-                ) : null}
-                {selectedIndustry ? (
-                  <button type="button" className="industry-helper-clear" onClick={() => onSelectIndustry?.(null)}>
-                    전체 보기
-                  </button>
-                ) : null}
+                <a className="industry-helper-jump" href="#longterm-selected-stocks">
+                  아래 종목 보기
+                </a>
+                <button type="button" className="industry-helper-clear" onClick={() => onSelectIndustry?.(null)}>
+                  전체 보기
+                </button>
               </div>
             </div>
-            {selectedRow ? (
-              <>
-                <IndustryStateVisual label={activeTrendFilter} row={selectedRow} />
-                <div className={`industry-trend-badge is-${selectedRow.trendTone}`}>{selectedRow.trendLabel}</div>
-                <div className="industry-state-reading">
-                  <div>
-                    <b>판단</b>
-                    <p>{activeProfile.stateDecision}</p>
-                  </div>
-                  <div>
-                    <b>확인</b>
-                    <p>{activeProfile.stateFocus}</p>
-                  </div>
-                  <div>
-                    <b>제외</b>
-                    <p>{activeProfile.stateAvoid}</p>
-                  </div>
-                </div>
-                <dl className="industry-detail-list">
-                  <div>
-                    <dt>산업 전환</dt>
-                    <dd>{formatNumber(selectedRow.industryTurnaroundScore, 1)}</dd>
-                  </div>
-                  <div>
-                    <dt>최근 지속성</dt>
-                    <dd>{selectedRow.persistenceLabel}</dd>
-                  </div>
-                  <div>
-                    <dt>선두 비율</dt>
-                    <dd>{formatPercent(selectedRow.leaderRatio)}</dd>
-                  </div>
-                  <div>
-                    <dt>선두 종목 수</dt>
-                    <dd>{formatInteger(selectedRow.leaderCount)}</dd>
-                  </div>
-                </dl>
-                <div className="industry-horizon-strip">
-                  <div className="industry-horizon-chip">
-                    <span>3M</span>
-                    <strong>{formatPercent(selectedRow.excessReturn3m)}</strong>
-                    <small>최근 초과수익</small>
-                  </div>
-                  <div className="industry-horizon-chip">
-                    <span>6M</span>
-                    <strong>{formatPercent(selectedRow.excessReturn6m)}</strong>
-                    <small>중기 초과수익</small>
-                  </div>
-                  <div className="industry-horizon-chip">
-                    <span>12M</span>
-                    <strong>{formatPercent(selectedRow.excessReturn12m)}</strong>
-                    <small>장기 초과수익</small>
-                  </div>
-                </div>
-              </>
-            ) : (
-              <>
-                <IndustryStateVisual label={activeTrendFilter} />
-                <div className="industry-state-reading">
-                  <div>
-                    <b>판단</b>
-                    <p>{activeProfile.stateDecision}</p>
-                  </div>
-                  <div>
-                    <b>확인</b>
-                    <p>{activeProfile.stateFocus}</p>
-                  </div>
-                  <div>
-                    <b>제외</b>
-                    <p>{activeProfile.stateAvoid}</p>
-                  </div>
-                </div>
-                <div className="industry-empty">선택 가능한 산업이 없습니다.</div>
-              </>
-            )}
-          </div>
+          ) : null}
+
+          {rows.length ? (
+            <div className="table-shell industry-selection-shell">
+              <table className="data-table industry-selection-table">
+                <thead>
+                  <tr>
+                    <th>산업군</th>
+                    <th>상태</th>
+                    <th>산업 전환</th>
+                    <th>3M</th>
+                    <th>6M</th>
+                    <th>12M</th>
+                    <th>최근 지속성</th>
+                    <th>선두 비율</th>
+                    <th>선두 종목 수</th>
+                    <th>보기</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row) => {
+                    const isSelected = selectedIndustry === row.industry;
+                    return (
+                      <tr key={row.industry} className={isSelected ? "is-selected" : undefined}>
+                        <td data-label="산업군">
+                          <div className="industry-selection-name">
+                            <strong>{row.industry}</strong>
+                            <small>{`${formatInteger(row.candidateCount)}개 종목`}</small>
+                          </div>
+                        </td>
+                        <td data-label="상태">
+                          <span className={`industry-selection-state is-${row.trendTone}`}>{row.trendLabel}</span>
+                        </td>
+                        <td data-label="산업 전환">{formatNumber(row.industryTurnaroundScore, 1)}</td>
+                        <td data-label="3M">{formatPercent(row.excessReturn3m)}</td>
+                        <td data-label="6M">{formatPercent(row.excessReturn6m)}</td>
+                        <td data-label="12M">{formatPercent(row.excessReturn12m)}</td>
+                        <td data-label="최근 지속성">{row.persistenceLabel}</td>
+                        <td data-label="선두 비율">{formatPercent(row.leaderRatio)}</td>
+                        <td data-label="선두 종목 수">{formatInteger(row.leaderCount)}</td>
+                        <td data-label="보기">
+                          <button
+                            type="button"
+                            className="industry-helper-action industry-selection-action"
+                            onClick={() => onSelectIndustry?.(isSelected ? null : row.industry)}
+                          >
+                            {isSelected ? "선택됨" : "이 산업 보기"}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              <div className="industry-helper-list">{renderMobileRows()}</div>
+            </div>
+          ) : (
+            <div className="industry-empty">{`${activeTrendFilter} 산업 데이터가 아직 없습니다.`}</div>
+          )}
         </div>
       </Panel>
     </section>

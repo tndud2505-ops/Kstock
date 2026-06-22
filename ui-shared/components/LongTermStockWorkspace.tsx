@@ -299,13 +299,55 @@ export function LongTermStockWorkspace({
   const stockModeIndustry = selectedIndustry || (mainCandidates[0] ? formatPublicIndustryLabel(mainCandidates[0].industry) : null);
   const filteredCandidates = stockModeIndustry
     ? mainCandidates
-        .filter((candidate) => formatPublicIndustryLabel(candidate.industry) === stockModeIndustry)
+        .filter(
+          (candidate) =>
+            formatPublicIndustryLabel(candidate.industry) === stockModeIndustry ||
+            formatPublicIndustryLabel(candidate.sub_industry) === stockModeIndustry,
+        )
         .sort((left, right) => compareMainCandidates(left, right, appliedWeights))
     : [];
   const shortlistPages = chunkItems(mainCandidates, SHORTLIST_LIMIT);
   const selectedIndustryPages = chunkItems(filteredCandidates, SHORTLIST_LIMIT);
   const shortlistCandidates = shortlistPages[shortlistPageIndex] || [];
   const visibleSelectedIndustryCandidates = selectedIndustryPages[selectedIndustryPageIndex] || [];
+  const selectedIndustryPanel = (
+    <div className="longterm-filtered-list longterm-industry-stocks" id="longterm-selected-stocks">
+      <Panel
+        title={`${stockModeIndustry || "선택 산업"} 종목`}
+        subtitle={
+          selectedWorkspaceMode === "industry"
+            ? "산업군 표에서 고른 업종의 개별종목을 아래에서 이어서 확인합니다."
+            : "산업군 흐름을 먼저 고른 뒤 같은 업종 안에서 개별종목을 비교합니다."
+        }
+        actions={<StatusBadge tone="info">{`${formatInteger(filteredCandidates.length)}개 종목`}</StatusBadge>}
+      >
+        <div className="longterm-stock-linkage-guide" aria-label="산업군과 개별종목 연결 기준">
+          {STOCK_AXIS_GUIDE.map((item) => (
+            <div key={item.id}>
+              <strong>{item.label}</strong>
+              <span>{item.summary}</span>
+            </div>
+          ))}
+        </div>
+        {filteredCandidates.length ? (
+          <>
+            <div className="longterm-list-header">
+              {renderListPageButtons({
+                pages: selectedIndustryPages,
+                activeIndex: selectedIndustryPageIndex,
+                onSelect: setSelectedIndustryPageIndex,
+                label: "선택 산업 종목 묶음",
+              })}
+              {selectedIndustryPages.length ? <small>{`${selectedIndustryPageIndex + 1} / ${selectedIndustryPages.length} 묶음`}</small> : null}
+            </div>
+            {renderCandidateTable(visibleSelectedIndustryCandidates, appliedWeights, candidateHrefBuilder)}
+          </>
+        ) : (
+          <EmptyState title="선택 산업 종목 없음" />
+        )}
+      </Panel>
+    </div>
+  );
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -456,43 +498,14 @@ export function LongTermStockWorkspace({
               selectedIndustry={selectedIndustry}
               onSelectIndustry={setSelectedIndustry}
             />
+            {selectedIndustry ? selectedIndustryPanel : null}
           </div>
         ) : (
-          <div className="longterm-filtered-list" id="longterm-selected-stocks">
-            <Panel
-              title={`${stockModeIndustry || "선택 산업"} 종목`}
-              subtitle="산업군 흐름을 먼저 고른 뒤, 같은 산업 안에서 네 축을 함께 비교합니다."
-              actions={<StatusBadge tone="info">{`${formatInteger(filteredCandidates.length)}개 종목`}</StatusBadge>}
-            >
-              <div className="longterm-stock-linkage-guide" aria-label="산업군과 개별종목 연결 기준">
-                {STOCK_AXIS_GUIDE.map((item) => (
-                  <div key={item.id}>
-                    <strong>{item.label}</strong>
-                    <span>{item.summary}</span>
-                  </div>
-                ))}
-              </div>
-              {filteredCandidates.length ? (
-                <>
-                  <div className="longterm-list-header">
-                    {renderListPageButtons({
-                      pages: selectedIndustryPages,
-                      activeIndex: selectedIndustryPageIndex,
-                      onSelect: setSelectedIndustryPageIndex,
-                      label: "선택 산업 종목 묶음",
-                    })}
-                    {selectedIndustryPages.length ? <small>{`${selectedIndustryPageIndex + 1} / ${selectedIndustryPages.length} 묶음`}</small> : null}
-                  </div>
-                  {renderCandidateTable(visibleSelectedIndustryCandidates, appliedWeights, candidateHrefBuilder)}
-                </>
-              ) : (
-                <EmptyState title="선택 산업 종목 없음" />
-              )}
-            </Panel>
-          </div>
+          selectedIndustryPanel
         )}
       </div>
 
     </section>
   );
 }
+
