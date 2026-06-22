@@ -107,13 +107,6 @@ function formatIndustrySourceTimestamp(value: string | null | undefined) {
   return `${yyyy}-${mm}-${dd} ${hh}:${min}`;
 }
 
-function buildRawIndustrySummary(row: IndustryHelperRow) {
-  const rawIndustries = row.rawIndustries.filter((item) => normalizeGroupKey(item) !== row.groupKey);
-  const rawSubIndustries = row.rawSubIndustries.filter(Boolean);
-  const merged = uniqueNonEmpty([...rawIndustries, ...rawSubIndustries]);
-  return merged.length ? merged.slice(0, 2).join(" · ") : "";
-}
-
 function buildVisualConfirmations(profile: (typeof industryStateProfiles)[IndustryTrendLabel], row?: IndustryHelperRow | null) {
   const persistenceScore = numberValue(row?.persistenceScore) ?? profile.exampleConfirmations.persistenceScore;
   const turnaroundScore = numberValue(row?.industryTurnaroundScore) ?? profile.exampleConfirmations.turnaroundScore;
@@ -449,7 +442,6 @@ export function LongTermIndustryExplorer({
   const renderMobileRows = () =>
     rows.map((row) => {
       const isSelected = selectedIndustry === row.groupKey;
-      const rawSummary = buildRawIndustrySummary(row);
       const rowStateClass = isSelected ? " is-active" : "";
       return (
         <button
@@ -462,7 +454,6 @@ export function LongTermIndustryExplorer({
             <span className="industry-helper-copy">
               <strong>{row.industry}</strong>
               <small>{`${formatInteger(row.candidateCount)}개 종목`}</small>
-              {rawSummary ? <small>{rawSummary}</small> : null}
             </span>
             <span className="industry-turnaround-summary">
               <b>{formatNumber(row.industryTurnaroundScore, 1)}</b>
@@ -494,7 +485,6 @@ export function LongTermIndustryExplorer({
     <section className="shared-industry-explorer">
       <Panel
         title="산업군 추세"
-        subtitle="3M·6M·12M 초과수익에 최근 지속성, 산업 전환, 선두 비율·종목 수를 같이 확인합니다."
         actions={<StatusBadge tone="info">{`${formatInteger(rows.length)}개 산업`}</StatusBadge>}
       >
         <div className="industry-source-meta" aria-label="산업군 기준 시각">
@@ -540,14 +530,12 @@ export function LongTermIndustryExplorer({
                 <tbody>
                   {rows.map((row) => {
                     const isSelected = selectedIndustry === row.groupKey;
-                    const rawSummary = buildRawIndustrySummary(row);
                     return (
                       <tr key={row.groupKey} className={isSelected ? "is-selected" : undefined}>
                         <td data-label="산업군">
                           <div className="industry-selection-name">
                             <strong>{row.industry}</strong>
                             <small>{`${formatInteger(row.candidateCount)}개 종목`}</small>
-                            {rawSummary ? <small>{rawSummary}</small> : null}
                           </div>
                         </td>
                         <td data-label="상태">

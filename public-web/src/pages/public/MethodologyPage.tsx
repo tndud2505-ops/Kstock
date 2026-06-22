@@ -984,10 +984,6 @@ function IndustryMethodologyGuide({
     <Panel title="산업군 흐름" actions={<StatusBadge tone="info">6구간</StatusBadge>}>
       <div className="methodology-industry-shell">
         <section className="industry-guide-picker" aria-label="산업군 흐름 단계">
-          <div className="industry-guide-picker-copy">
-            <strong>상태 선택</strong>
-            <span>산업 흐름 구간을 먼저 고르고 같은 구간 안에서 종목을 비교합니다.</span>
-          </div>
           <div className="filter-manual-grid industry-tab-guide">
             <div className="filter-manual-list" aria-label="산업군 흐름 단계">
               <section className="filter-manual-group">
@@ -1008,6 +1004,10 @@ function IndustryMethodologyGuide({
             <span>산업군 흐름</span>
             <h3>{selectedIndustryFlowStep.label}</h3>
             <p>{selectedIndustryFlowStep.decision}</p>
+          </div>
+          <div className="filter-detail-block">
+            <strong>비교 흐름</strong>
+            <p>산업 흐름 구간을 먼저 고르고 같은 구간 안에서 종목을 비교합니다.</p>
           </div>
 
           <div className="industry-flow-steps">
@@ -1051,6 +1051,7 @@ export function MethodologyPage() {
   const [selectedItemId, setSelectedItemId] = useState(() => filterItemIdFromUrl(selectedFilterParam, pathname));
   const activeFilterItems = isIndustryGuide ? industryTabManualItems : filterGuideItems;
   const selectedItem = activeFilterItems.find((item) => item.id === selectedItemId) ?? activeFilterItems[0];
+  const selectedFilterGroup = filterGuideGroups.find((group) => group.items.some((item) => item.id === selectedItem.id)) ?? null;
 
   useEffect(() => {
     setSelectedItemId(filterItemIdFromUrl(selectedFilterParam, pathname));
@@ -1086,10 +1087,7 @@ export function MethodologyPage() {
           <div className="filter-manual-list" aria-label="필터 항목">
             {filterGuideGroups.map((group) => (
               <section key={group.id} className="filter-manual-group">
-                <div>
-                  <strong>{group.title}</strong>
-                  <span>{group.subtitle}</span>
-                </div>
+                <strong>{group.title}</strong>
                 <div className="filter-manual-buttons">
                   {group.items.map((item) => (
                     <button key={item.id} type="button" className={selectedItem.id === item.id ? "is-active" : ""} onClick={() => selectManualItem(item.id)}>
@@ -1107,6 +1105,12 @@ export function MethodologyPage() {
               <h3>{selectedItem.label}</h3>
               <p>{selectedItem.headline}</p>
             </div>
+            {selectedFilterGroup?.subtitle ? (
+              <div className="filter-detail-block">
+                <strong>{selectedFilterGroup.title}</strong>
+                <p>{selectedFilterGroup.subtitle}</p>
+              </div>
+            ) : null}
             {shouldShowFilterVisual(selectedItem) ? <MiniChart variant={selectedItem.chartVariant} label={selectedItem.label} /> : null}
             <div className="filter-detail-block">
               <strong>설정값</strong>

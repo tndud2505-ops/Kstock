@@ -280,7 +280,6 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "혼조 구간",
             "과열 후 둔화",
             "약세 지속",
-            "3M·6M·12M 초과수익에 최근 지속성, 산업 전환, 선두 비율·종목 수를 같이 확인합니다.",
             "선두 종목",
         ):
             self.assertIn(token, shared_industry_contract)
@@ -313,6 +312,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn("groupKey", shared_industry_component)
         self.assertIn("rawIndustries", shared_industry_component)
         for removed_token in (
+            "3M·6M·12M 초과수익에 최근 지속성, 산업 전환, 선두 비율·종목 수를 같이 확인합니다.",
+            "buildRawIndustrySummary(",
             "buildStockReviewStrategy",
             "종목 보는 법",
             "먼저 볼 종목",
@@ -345,7 +346,6 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "industry-logic-meter-grid",
             "IndustryStockDecisionGuide",
             "산업군 선택 후 종목 비교 기준",
-            "상태 선택",
             "산업 흐름 구간을 먼저 고르고 같은 구간 안에서 종목을 비교합니다.",
             "industry-stock-decision-guide",
             "industry-stock-sequence",
@@ -443,7 +443,6 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "industry-stock-sequence",
             "industry-guide-picker",
             "산업군 흐름",
-            "상태 선택",
             "3M",
             "6M",
             "12M",
