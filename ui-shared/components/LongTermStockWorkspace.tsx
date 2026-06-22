@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { normalizePublicLongTermBoard, normalizePublicLongTermTaxonomy } from "../adapters/publicReadModels";
 import type { PublicLongTermBoard, PublicLongTermCandidate, PublicLongTermTaxonomy } from "../types/publicLongterm";
 import { formatInteger, formatNumber } from "../utils/formatters";
-import { LONG_TERM_STOCK_AXIS_GUIDE } from "../utils/longTermStockAxes";
 import { formatPublicIndustryLabel } from "../utils/publicLabels";
 import { EmptyState } from "./EmptyState";
 import { LongTermIndustryExplorer } from "./LongTermIndustryExplorer";
@@ -16,15 +15,8 @@ const DEFAULT_WEIGHTS = {
   liquidityRisk: 20,
 };
 
-const SHORTLIST_LIMIT = 6;
-const LIST_PAGE_COUNT = 4;
-const WORKSPACE_MODES = [
-  { id: "industry", label: "산업군", summary: "흐름 구간" },
-  { id: "stocks", label: "개별종목", summary: "선택 산업" },
-] as const;
-const STOCK_AXIS_GUIDE = LONG_TERM_STOCK_AXIS_GUIDE;
-
-type WorkspaceModeId = (typeof WORKSPACE_MODES)[number]["id"];
+const INDUSTRY_STOCK_PAGE_SIZE = 6;
+const MAX_INDUSTRY_STOCK_PAGES = 4;
 
 const CLASSIFICATION_REVIEW_FLAGS = new Set([
   "low_classification_confidence",
@@ -62,7 +54,7 @@ function normalizeWeights(weights: typeof DEFAULT_WEIGHTS) {
   };
 }
 
-function chunkItems<T>(items: T[], size: number, limitPages = LIST_PAGE_COUNT) {
+function chunkItems<T>(items: T[], size: number, limitPages = MAX_INDUSTRY_STOCK_PAGES) {
   const pages: T[][] = [];
   for (let index = 0; index < items.length && pages.length < limitPages; index += size) {
     pages.push(items.slice(index, index + size));
@@ -277,10 +269,6 @@ export function LongTermStockWorkspace({
   candidateHrefBuilder?: (candidate: PublicLongTermCandidate) => string;
   isLoading?: boolean;
 }) {
-  const [weights, setWeights] = useState(DEFAULT_WEIGHTS);
-  const [showWeightControls, setShowWeightControls] = useState(false);
-  const [selectedWorkspaceMode, setSelectedWorkspaceMode] = useState<WorkspaceModeId>("industry");
-  const [shortlistPageIndex, setShortlistPageIndex] = useState(0);
   const [selectedIndustryPageIndex, setSelectedIndustryPageIndex] = useState(0);
   const [selectedIndustry, setSelectedIndustry] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
@@ -291,63 +279,22 @@ export function LongTermStockWorkspace({
   const normalizedBoard = normalizePublicLongTermBoard(board);
   const normalizedTaxonomy = normalizePublicLongTermTaxonomy(taxonomy);
   const hasCandidates = Boolean(normalizedBoard.candidates?.length);
-  const appliedWeights = normalizeWeights(weights);
+  const appliedWeights = normalizeWeights(DEFAULT_WEIGHTS);
   const candidates = normalizedBoard.candidates || [];
   const mainCandidates = candidates
     .filter((candidate) => !isClassificationReviewCandidate(candidate))
     .sort((left, right) => compareMainCandidates(left, right, appliedWeights));
-  const stockModeIndustry = selectedIndustry || (mainCandidates[0] ? formatPublicIndustryLabel(mainCandidates[0].industry) : null);
-  const filteredCandidates = stockModeIndustry
+  const filteredCandidates = selectedIndustry
     ? mainCandidates
         .filter(
           (candidate) =>
-            formatPublicIndustryLabel(candidate.industry) === stockModeIndustry ||
-            formatPublicIndustryLabel(candidate.sub_industry) === stockModeIndustry,
+            formatPublicIndustryLabel(candidate.industry) === selectedIndustry ||
+            formatPublicIndustryLabel(candidate.sub_industry) === selectedIndustry,
         )
         .sort((left, right) => compareMainCandidates(left, right, appliedWeights))
     : [];
-  const shortlistPages = chunkItems(mainCandidates, SHORTLIST_LIMIT);
-  const selectedIndustryPages = chunkItems(filteredCandidates, SHORTLIST_LIMIT);
-  const shortlistCandidates = shortlistPages[shortlistPageIndex] || [];
+  const selectedIndustryPages = chunkItems(filteredCandidates, INDUSTRY_STOCK_PAGE_SIZE);
   const visibleSelectedIndustryCandidates = selectedIndustryPages[selectedIndustryPageIndex] || [];
-  const selectedIndustryPanel = (
-    <div className="longterm-filtered-list longterm-industry-stocks" id="longterm-selected-stocks">
-      <Panel
-        title={`${stockModeIndustry || "선택 산업"} 종목`}
-        subtitle={
-          selectedWorkspaceMode === "industry"
-            ? "산업군 표에서 고른 업종의 개별종목을 아래에서 이어서 확인합니다."
-            : "산업군 흐름을 먼저 고른 뒤 같은 업종 안에서 개별종목을 비교합니다."
-        }
-        actions={<StatusBadge tone="info">{`${formatInteger(filteredCandidates.length)}개 종목`}</StatusBadge>}
-      >
-        <div className="longterm-stock-linkage-guide" aria-label="산업군과 개별종목 연결 기준">
-          {STOCK_AXIS_GUIDE.map((item) => (
-            <div key={item.id}>
-              <strong>{item.label}</strong>
-              <span>{item.summary}</span>
-            </div>
-          ))}
-        </div>
-        {filteredCandidates.length ? (
-          <>
-            <div className="longterm-list-header">
-              {renderListPageButtons({
-                pages: selectedIndustryPages,
-                activeIndex: selectedIndustryPageIndex,
-                onSelect: setSelectedIndustryPageIndex,
-                label: "선택 산업 종목 묶음",
-              })}
-              {selectedIndustryPages.length ? <small>{`${selectedIndustryPageIndex + 1} / ${selectedIndustryPages.length} 묶음`}</small> : null}
-            </div>
-            {renderCandidateTable(visibleSelectedIndustryCandidates, appliedWeights, candidateHrefBuilder)}
-          </>
-        ) : (
-          <EmptyState title="선택 산업 종목 없음" />
-        )}
-      </Panel>
-    </div>
-  );
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -361,10 +308,6 @@ export function LongTermStockWorkspace({
   }, [selectedIndustry]);
 
   useEffect(() => {
-    setShortlistPageIndex((prev) => Math.min(prev, Math.max(shortlistPages.length - 1, 0)));
-  }, [shortlistPages.length]);
-
-  useEffect(() => {
     setSelectedIndustryPageIndex(0);
   }, [selectedIndustry]);
 
@@ -373,139 +316,47 @@ export function LongTermStockWorkspace({
   }, [selectedIndustryPages.length]);
 
   if (isLoading && !hasCandidates && !(normalizedTaxonomy.industries || []).length) {
-    return <EmptyState title="불러오는 중" description="shortlist와 산업군 추세를 준비하고 있습니다." />;
+    return <EmptyState title="불러오는 중" description="산업군 흐름과 연결 종목을 준비하고 있습니다." />;
   }
 
   if (!hasCandidates && !(normalizedTaxonomy.industries || []).length) {
-    return (
-      <EmptyState
-        title="장기 후보 데이터가 아직 없습니다"
-        description="데이터가 들어오면 종목 shortlist와 산업군 흐름을 같은 화면에서 함께 볼 수 있습니다."
-      />
-    );
+    return <EmptyState title="장기 후보 데이터가 아직 없습니다" description="데이터가 들어오면 산업군 표와 선택 종목 표를 이어서 볼 수 있습니다." />;
   }
 
   return (
     <section className="longterm-stock-workspace">
-      <div className="longterm-main-ranking">
-        <Panel
-          title="종목 shortlist"
-          subtitle="상위 후보만 짧게 보고, 산업군은 아래 추세 구간에서 바로 이어서 확인합니다."
-          actions={<StatusBadge tone="info">{`상위 ${formatInteger(Math.min(mainCandidates.length, SHORTLIST_LIMIT * LIST_PAGE_COUNT))} / ${formatInteger(mainCandidates.length)}개`}</StatusBadge>}
-        >
-          <div className="longterm-list-header">
-            <div className="longterm-list-page-group">
-              {renderListPageButtons({
-                pages: shortlistPages,
-                activeIndex: shortlistPageIndex,
-                onSelect: setShortlistPageIndex,
-                label: "shortlist 묶음",
-              })}
-              {shortlistPages.length ? <small>{`${shortlistPageIndex + 1} / ${shortlistPages.length} 묶음`}</small> : null}
-            </div>
-            <div className="longterm-list-tools">
-              <small>{`가중치 ${Math.round(appliedWeights.stockRecovery)}/${Math.round(appliedWeights.industryTurnaround)}/${Math.round(appliedWeights.liquidityRisk)}`}</small>
-              <button
-                type="button"
-                className="longterm-weight-toggle"
-                aria-expanded={showWeightControls}
-                onClick={() => setShowWeightControls((prev) => !prev)}
-              >
-                {showWeightControls ? "가중치 닫기" : "가중치 조정"}
-              </button>
-            </div>
-          </div>
-          {showWeightControls ? (
-            <div className="longterm-weight-inline">
-              <div className="longterm-weight-summary">
-                <span>현재 화면에서만 적용됩니다. 새로고침하면 45/35/20으로 돌아갑니다.</span>
-              </div>
-              <div className="scanner-slider-group">
-                <label className="scanner-slider-row">
-                  <div>
-                    <strong>종목 회복</strong>
-                    <span>{`${Math.round(appliedWeights.stockRecovery)}%`}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min="0"
-                    max="100"
-                    step="1"
-                    value={weights.stockRecovery}
-                    onChange={(event) => setWeights((prev) => ({ ...prev, stockRecovery: Number(event.target.value || 0) }))}
-                  />
-                </label>
-                <label className="scanner-slider-row">
-                  <div>
-                    <strong>산업 전환</strong>
-                    <span>{`${Math.round(appliedWeights.industryTurnaround)}%`}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min="0"
-                    max="100"
-                    step="1"
-                    value={weights.industryTurnaround}
-                    onChange={(event) => setWeights((prev) => ({ ...prev, industryTurnaround: Number(event.target.value || 0) }))}
-                  />
-                </label>
-                <label className="scanner-slider-row">
-                  <div>
-                    <strong>유동성·리스크</strong>
-                    <span>{`${Math.round(appliedWeights.liquidityRisk)}%`}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min="0"
-                    max="100"
-                    step="1"
-                    value={weights.liquidityRisk}
-                    onChange={(event) => setWeights((prev) => ({ ...prev, liquidityRisk: Number(event.target.value || 0) }))}
-                  />
-                </label>
-              </div>
+      <div className="longterm-workspace-shell">
+        <div className="longterm-industry-helper">
+          <LongTermIndustryExplorer
+            board={normalizedBoard}
+            taxonomy={normalizedTaxonomy}
+            selectedIndustry={selectedIndustry}
+            onSelectIndustry={setSelectedIndustry}
+          />
+          {selectedIndustry ? (
+            <div className="longterm-filtered-list longterm-industry-stocks" id="longterm-selected-stocks">
+              <Panel title={`${selectedIndustry} 종목`} actions={<StatusBadge tone="info">{`${formatInteger(filteredCandidates.length)}개 종목`}</StatusBadge>}>
+                {filteredCandidates.length ? (
+                  <>
+                    <div className="longterm-list-header">
+                      {renderListPageButtons({
+                        pages: selectedIndustryPages,
+                        activeIndex: selectedIndustryPageIndex,
+                        onSelect: setSelectedIndustryPageIndex,
+                        label: "선택 산업 종목 묶음",
+                      })}
+                      {selectedIndustryPages.length ? <small>{`${selectedIndustryPageIndex + 1} / ${selectedIndustryPages.length} 묶음`}</small> : null}
+                    </div>
+                    {renderCandidateTable(visibleSelectedIndustryCandidates, appliedWeights, candidateHrefBuilder)}
+                  </>
+                ) : (
+                  <EmptyState title="선택 산업 종목 없음" />
+                )}
+              </Panel>
             </div>
           ) : null}
-          {shortlistCandidates.length ? (
-            renderCandidateTable(shortlistCandidates, appliedWeights, candidateHrefBuilder)
-          ) : (
-            <EmptyState title="보여줄 종목이 없습니다" description="분류가 불확실한 후보는 기본 shortlist에서 제외했습니다." />
-          )}
-        </Panel>
+        </div>
       </div>
-
-      <div className="longterm-workspace-shell">
-        <nav className="longterm-mode-rail" aria-label="장기 화면 모드">
-          {WORKSPACE_MODES.map((mode) => (
-            <button
-              key={mode.id}
-              type="button"
-              className={selectedWorkspaceMode === mode.id ? "is-active" : ""}
-              aria-pressed={selectedWorkspaceMode === mode.id}
-              onClick={() => setSelectedWorkspaceMode(mode.id)}
-            >
-              <strong>{mode.label}</strong>
-              <span>{mode.summary}</span>
-            </button>
-          ))}
-        </nav>
-
-        {selectedWorkspaceMode === "industry" ? (
-          <div className="longterm-industry-helper">
-            <LongTermIndustryExplorer
-              board={normalizedBoard}
-              taxonomy={normalizedTaxonomy}
-              selectedIndustry={selectedIndustry}
-              onSelectIndustry={setSelectedIndustry}
-            />
-            {selectedIndustry ? selectedIndustryPanel : null}
-          </div>
-        ) : (
-          selectedIndustryPanel
-        )}
-      </div>
-
     </section>
   );
 }
-

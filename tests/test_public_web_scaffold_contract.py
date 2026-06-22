@@ -219,7 +219,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, longterm_page)
         for token in ("3M·6M·12M 흐름", "최근 지속성", "산업 전환", "선두 비율·종목 수"):
             self.assertIn(token, longterm_page)
-        for token in ("산업군 추세", "선택 업종", "3M", "6M", "12M", "최근 지속성", "산업 전환", "선두 비율", "선두 종목"):
+        for token in ("산업군 추세", "3M", "6M", "12M", "최근 지속성", "산업 전환", "선두 비율", "선두 종목"):
             self.assertIn(token, shared_industry_component)
         for token in ("산업군 분류", "근거 상태", "테마 흐름", "fetchLongTermThemeMap", "fetchLongTermEvidence"):
             self.assertNotIn(token, longterm_page)

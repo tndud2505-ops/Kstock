@@ -391,7 +391,6 @@ export function LongTermIndustryExplorer({
       ? requestedTrendFilter
       : firstPopulatedTrendFilter;
   const rows = allRows.filter((row) => row.trendLabel === activeTrendFilter && row.samples.length > 0);
-  const selectedRow = allRows.find((row) => row.industry === selectedIndustry) || null;
 
   const renderMobileRows = () =>
     rows.map((row) => {
@@ -458,41 +457,6 @@ export function LongTermIndustryExplorer({
         </div>
 
         <div className="industry-helper-grid industry-selection-grid">
-          {selectedRow ? (
-            <div className="industry-selection-summary">
-              <div className="industry-selection-summary-copy">
-                <small>선택 업종</small>
-                <strong>{selectedRow.industry}</strong>
-                <span>{`${selectedRow.trendLabel} · 최근 지속성 ${selectedRow.persistenceLabel} · 선두 비율 ${formatPercent(selectedRow.leaderRatio)} · 선두 종목 수 ${formatInteger(selectedRow.leaderCount)}`}</span>
-              </div>
-              <div className="industry-horizon-strip">
-                <div className="industry-horizon-chip">
-                  <span>3M</span>
-                  <strong>{formatPercent(selectedRow.excessReturn3m)}</strong>
-                  <small>최근 초과수익</small>
-                </div>
-                <div className="industry-horizon-chip">
-                  <span>6M</span>
-                  <strong>{formatPercent(selectedRow.excessReturn6m)}</strong>
-                  <small>중기 초과수익</small>
-                </div>
-                <div className="industry-horizon-chip">
-                  <span>12M</span>
-                  <strong>{formatPercent(selectedRow.excessReturn12m)}</strong>
-                  <small>장기 초과수익</small>
-                </div>
-              </div>
-              <div className="industry-detail-actions">
-                <a className="industry-helper-jump" href="#longterm-selected-stocks">
-                  아래 종목 보기
-                </a>
-                <button type="button" className="industry-helper-clear" onClick={() => onSelectIndustry?.(null)}>
-                  전체 보기
-                </button>
-              </div>
-            </div>
-          ) : null}
-
           {rows.length ? (
             <div className="table-shell industry-selection-shell">
               <table className="data-table industry-selection-table">
