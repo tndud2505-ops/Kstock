@@ -210,8 +210,14 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             "formatRowCategoryLabel",
             "INDUSTRY_COLLAPSED_LIMIT",
             "전체 ${formatInteger(groupCounts.length)}개 보기",
+            'setQuery("");',
+            "setGroupKey(industry);",
+            "matchedIndustryLabel",
+            "${matchedIndustryLabel} 산업군은 현재 종목검색 결과가 없습니다",
+            "formatCategoryLabel(row.group_key)",
         ):
             self.assertIn(token, scanner_page)
+        self.assertNotIn("setQuery(industry);", scanner_page)
 
         longterm_page = (PUBLIC_WEB / "src" / "pages" / "public" / "LongTermPage.tsx").read_text(encoding="utf-8")
         shared_industry_component = (UI_SHARED / "components" / "LongTermIndustryExplorer.tsx").read_text(encoding="utf-8")

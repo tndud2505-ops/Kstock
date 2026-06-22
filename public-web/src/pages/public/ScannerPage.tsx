@@ -356,6 +356,8 @@ function buildRowSearchText(row: PublicSignalRow) {
   return [
     row.code,
     row.name,
+    row.group_key,
+    formatCategoryLabel(row.group_key),
     formatRowCategoryLabel(row),
     primaryChartState(row),
     formatPatternLabel(primaryChartState(row)),
@@ -541,6 +543,7 @@ export function ScannerPage() {
   const matchedIndustry = deferredQuery
     ? industryOptions.find((industry) => normalizeSearchToken(industry) === compactQuery || normalizeSearchToken(industry).includes(compactQuery))
     : null;
+  const matchedIndustryLabel = matchedIndustry ? formatCategoryLabel(matchedIndustry) : null;
   const isKnownEmptyIndustry = Boolean(deferredQuery && matchedIndustry && filteredRows.length === 0);
   const totalPages = Math.max(1, Math.ceil(filteredRows.length / SCANNER_PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
@@ -766,7 +769,7 @@ export function ScannerPage() {
               <div className="scanner-search-empty">
                 <strong>
                   {isKnownEmptyIndustry
-                    ? `${matchedIndustry} 산업군은 현재 종목검색 결과가 없습니다`
+                    ? `${matchedIndustryLabel} 산업군은 현재 종목검색 결과가 없습니다`
                     : deferredQuery
                       ? "검색 결과 없음"
                       : "결과 없음"}
@@ -816,7 +819,7 @@ export function ScannerPage() {
                       type="button"
                       className={groupKey === industry || deferredQuery === industry.toLowerCase() ? "is-active" : ""}
                       onClick={() => {
-                        setQuery(industry);
+                        setQuery("");
                         setGroupKey(industry);
                       }}
                     >
@@ -1110,7 +1113,7 @@ export function ScannerPage() {
               ? `사용자 ${formatNumber(derivedScoreByCode.get(row.code), 1)}`
               : `종합 ${formatNumber(row.total_score, 1)}`
           }
-          renderMobileSecondaryMetric={(row) => `${formatNumber(row.rs_score, 1)} / ${formatNumber(row.quality_score, 1)}`}
+          renderMobileSecondaryMetric={(row) => `RS ${formatNumber(row.rs_score, 1)} · 품질 ${formatNumber(row.quality_score, 1)}`}
           renderMobileDetailHref={(row) => `/stocks/${row.code}`}
           trailingColumns={[
             {
