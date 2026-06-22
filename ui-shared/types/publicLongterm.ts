@@ -1,6 +1,7 @@
 export type PublicLongTermCandidate = {
   code: string;
   name: string;
+  group_key?: string | null;
   rank?: number | null;
   longterm_score: number | null;
   review_bucket?: string | null;
@@ -59,8 +60,11 @@ export type PublicLongTermBoard = {
 
 export type PublicLongTermIndustry = {
   industry: string;
+  group_key?: string | null;
   candidate_count: number;
   sub_industries: string[];
+  raw_industries?: string[];
+  raw_sub_industries?: string[];
   industry_turnaround_score?: number | null;
   excess_return_5d_pct?: number | null;
   excess_return_1m_pct?: number | null;

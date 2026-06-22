@@ -295,7 +295,12 @@ class SharedPublicUiContractTest(unittest.TestCase):
         ):
             self.assertIn(token, operator_longterm_page)
         self.assertIn("industry_turnaround_score", shared_longterm_types)
+        self.assertIn("group_key?: string | null;", shared_longterm_types)
+        self.assertIn("raw_industries", shared_longterm_types)
+        self.assertIn("raw_sub_industries", shared_longterm_types)
         self.assertIn("industry_turnaround_score: industry.industry_turnaround_score ?? null", shared_read_model_adapter)
+        self.assertIn("group_key: candidate.group_key ?? null", shared_read_model_adapter)
+        self.assertIn("raw_industries: (industry.raw_industries || []).map((item) => String(item))", shared_read_model_adapter)
         for removed_token in (
             "5D ${formatPercent(row.excessReturn5d)}",
             "1M ${formatPercent(row.excessReturn1m)}",
@@ -304,6 +309,9 @@ class SharedPublicUiContractTest(unittest.TestCase):
         ):
             self.assertNotIn(removed_token, shared_industry_component)
         self.assertIn("buildPersistenceProfile(row.excessReturn3m, row.excessReturn6m, row.excessReturn12m)", shared_industry_component)
+        self.assertIn("scannerSnapshotAt", shared_industry_component)
+        self.assertIn("groupKey", shared_industry_component)
+        self.assertIn("rawIndustries", shared_industry_component)
         for removed_token in (
             "buildStockReviewStrategy",
             "종목 보는 법",
@@ -335,11 +343,12 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "IndustryManualPattern",
             "confirmations",
             "industry-logic-meter-grid",
-            "IndustryStockLinkedManualVisual",
-            "산업군과 연결해서 보기",
-            "선택한 산업군 안에서 네 축을 한 번에 비교합니다",
-            "industry-stock-linked-panel",
-            "industry-stock-link-note",
+            "IndustryStockDecisionGuide",
+            "산업군 선택 후 종목 비교 기준",
+            "상태 선택",
+            "산업 흐름 구간을 먼저 고르고 같은 구간 안에서 종목을 비교합니다.",
+            "industry-stock-decision-guide",
+            "industry-stock-sequence",
         ):
             self.assertIn(token, methodology_industry_contract)
         for token in (
@@ -425,18 +434,16 @@ class SharedPublicUiContractTest(unittest.TestCase):
         for token in (
             "MethodologyTabs",
             "IndustryMethodologyGuide",
-            "industryManualModes",
-            "selectedIndustryManualMode",
             "industryStockAxisSummaries",
             "industryDecisionFlowSteps",
             "IndustryDecisionFlowVisual",
-            "IndustryStockLinkedManualVisual",
+            "IndustryStockDecisionGuide",
             "industry-state-visual",
-            "industry-stock-linked-panel",
-            "industry-stock-link-note",
-            "methodology-industry-mode-rail",
+            "industry-stock-decision-guide",
+            "industry-stock-sequence",
+            "industry-guide-picker",
             "산업군 흐름",
-            "개별종목",
+            "상태 선택",
             "3M",
             "6M",
             "12M",
@@ -453,8 +460,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "종목 회복",
             "산업 전환",
             "유동성·리스크",
-            "산업군과 연결해서 보기",
-            "선택한 산업군 안에서 네 축을 한 번에 비교합니다",
+            "산업군 선택 후 종목 비교 기준",
+            "같은 산업 안에서 네 축이 같이 맞는 종목만 남기고",
             "종목 회복 80+",
             "산업 전환 단독 강세 제외",
             "낙폭·변동성 확대 제외",
@@ -464,6 +471,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "industryManualStockTabs",
             "selectedStockManualId",
             "setSelectedStockManualId",
+            "industryManualModes",
+            "selectedIndustryManualMode",
             "industryTrendStateRows",
             "IndustryTrendStateSummary",
         ):
@@ -516,8 +525,9 @@ class SharedPublicUiContractTest(unittest.TestCase):
             ".industry-flow-usage-grid",
             ".industry-logic-meter-grid",
             ".industry-logic-meter",
-            ".industry-stock-linked-panel",
-            ".industry-stock-link-note",
+            ".industry-stock-decision-guide",
+            ".industry-stock-sequence",
+            ".industry-guide-picker",
         ):
             self.assertIn(token, global_css)
         self.assertNotIn("industry-flow-price-line", global_css)
@@ -648,9 +658,14 @@ class SharedPublicUiContractTest(unittest.TestCase):
         for token in (
             "foreign_avg_source",
             "foreignAvg",
+            "MIN_RENDERABLE_CANDLES = 20",
+            "totalCandles >= MIN_RENDERABLE_CANDLES",
+            "chartDataReady",
             "외국인 평균가",
         ):
             self.assertIn(token, shared_price_chart + "\n" + public_stock_page)
+
+        self.assertIn('replace(/^\\uFEFF/, "")', static_fallback)
 
         self.assertIn("@shared/components/StockPriceChart", public_stock_page)
         self.assertIn("availableWindows={[60, 120, 240]}", public_stock_page)
@@ -675,6 +690,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "stock-detail-subrail",
             "@shared/components/StockDetailMetricsGrid",
             "@shared/components/StockDetailReasonList",
+            "chartDataReady",
         ):
             self.assertIn(token, public_stock_page)
 

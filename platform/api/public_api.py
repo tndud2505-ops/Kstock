@@ -188,6 +188,14 @@ def _bridge_public_group_key(item: dict[str, Any], board: dict[str, Any] | None 
     return normalized_current or "other"
 
 
+def _public_longterm_group_key(item: dict[str, Any]) -> str:
+    for key in ("industry", "group_key", "sector", "recommendation_group"):
+        normalized = _normalize_public_group_key(item.get(key))
+        if normalized and normalized not in {"other", "ungrouped", "none"}:
+            return normalized
+    return "other"
+
+
 def _strip_private_public_keys(value: Any) -> Any:
     if isinstance(value, list):
         return [_strip_private_public_keys(item) for item in value]
@@ -272,9 +280,11 @@ def _public_longterm_candidate(item: Any) -> dict[str, Any] | None:
         return None
     needs_short_horizon_backfill = item.get("return_5d_pct") is None or item.get("return_1m_pct") is None
     daily_return_metrics = _public_daily_return_metrics(code) if needs_short_horizon_backfill else {}
+    group_key = _public_longterm_group_key(item)
     return {
         "code": code,
         "name": name,
+        "group_key": group_key,
         "rank": item.get("rank"),
         "longterm_score": item.get("longterm_score"),
         "review_bucket": item.get("review_bucket"),
@@ -442,24 +452,31 @@ def _build_public_longterm_projection(board: dict[str, Any] | None) -> dict[str,
     universe_avg_12m = _longterm_metric_average([candidate.get("return_12m_pct") for candidate in candidates])
 
     for candidate in candidates:
-        industry = str(candidate.get("industry") or "").strip() or "unclassified"
+        group_key = str(candidate.get("group_key") or "").strip() or "other"
         entry = grouped.setdefault(
-            industry,
+            group_key,
             {
-                "industry": industry,
+                "group_key": group_key,
+                "industry": group_key,
                 "candidates": [],
                 "sub_industries": set(),
+                "raw_industries": set(),
+                "raw_sub_industries": set(),
             },
         )
         entry["candidates"].append(candidate)
+        raw_industry = str(candidate.get("industry") or "").strip()
+        if raw_industry:
+            entry["raw_industries"].add(raw_industry)
         sub_industry = str(candidate.get("sub_industry") or "").strip()
         if sub_industry:
             entry["sub_industries"].add(sub_industry)
+            entry["raw_sub_industries"].add(sub_industry)
 
     annotated_candidates: list[dict[str, Any]] = []
     industries: list[dict[str, Any]] = []
 
-    for industry, entry in grouped.items():
+    for group_key, entry in grouped.items():
         industry_candidates = list(entry["candidates"])
         avg_return_5d = _longterm_metric_average([candidate.get("return_5d_pct") for candidate in industry_candidates])
         avg_return_1m = _longterm_metric_average([candidate.get("return_1m_pct") for candidate in industry_candidates])
@@ -520,9 +537,12 @@ def _build_public_longterm_projection(board: dict[str, Any] | None) -> dict[str,
 
         industries.append(
             {
-                "industry": industry,
+                "industry": group_key,
+                "group_key": group_key,
                 "candidate_count": total_count,
                 "sub_industries": sorted(entry["sub_industries"]),
+                "raw_industries": sorted(entry["raw_industries"]),
+                "raw_sub_industries": sorted(entry["raw_sub_industries"]),
                 "excess_return_5d_pct": _longterm_metric_round(None if avg_return_5d is None or universe_avg_5d is None else avg_return_5d - universe_avg_5d),
                 "excess_return_1m_pct": _longterm_metric_round(None if avg_return_1m is None or universe_avg_1m is None else avg_return_1m - universe_avg_1m),
                 "excess_return_3m_pct": _longterm_metric_round(None if avg_return_3m is None or universe_avg_3m is None else avg_return_3m - universe_avg_3m),
@@ -538,7 +558,7 @@ def _build_public_longterm_projection(board: dict[str, Any] | None) -> dict[str,
     industries.sort(
         key=lambda item: (
             -int(item.get("candidate_count") or 0),
-            str(item.get("industry") or ""),
+            str(item.get("group_key") or item.get("industry") or ""),
         )
     )
     return {
@@ -730,7 +750,7 @@ def scan_snapshot() -> Any:
     taxonomy_industries: list[str] = []
     if isinstance(board, dict):
         taxonomy_industries = [
-            str(item.get("industry") or "").strip()
+            str(item.get("group_key") or item.get("industry") or "").strip()
             for item in (_public_longterm_taxonomy_payload(board).get("industries") or [])
         ]
     unique_group_keys: list[str] = []

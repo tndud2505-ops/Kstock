@@ -23,6 +23,7 @@ export function LongTermPage() {
         board={board}
         taxonomy={taxonomy}
         scannerRows={scannerQuery.data?.rows || []}
+        scannerSnapshotAt={scannerQuery.data?.snapshot?.scanned_at || null}
         contextLabel="공개 리서치 요약"
         candidateHrefBuilder={(candidate) => `/stocks/${candidate.code}`}
         showSnapshotStrip={false}

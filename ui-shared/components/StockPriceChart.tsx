@@ -18,6 +18,7 @@ const WIDTH = 860;
 const HEIGHT = 390;
 const PADDING = { top: 18, right: 28, bottom: 34, left: 34 };
 const VOLUME_HEIGHT = 78;
+const MIN_RENDERABLE_CANDLES = 20;
 const MIN_VISIBLE = 18;
 const DEFAULT_VISIBLE = 54;
 const DEFAULT_INDICATOR_TOGGLES: Record<IndicatorToggleKey, boolean> = {
@@ -98,7 +99,7 @@ function foreignAvgLabel(key: string | null | undefined) {
 
 function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | null | undefined, visibleCount: number, offsetFromEnd: number) {
   const complete = completeCandles(candles);
-  if (!complete.length) return null;
+  if (complete.length < MIN_RENDERABLE_CANDLES) return null;
 
   const count = clamp(visibleCount, MIN_VISIBLE, complete.length);
   const maxOffset = Math.max(0, complete.length - count);
@@ -129,13 +130,13 @@ function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | 
   const maxVolume = Math.max(...shownCandles.map((candle) => numberOrNull(candle.volume) ?? 0), 1);
 
   const priceY = (value: number | null | undefined) => {
-    const number = numberOrNull(value);
-    if (number === null) return null;
-    return PADDING.top + ((maxPrice - number) / priceRange) * priceHeight;
+    const numeric = numberOrNull(value);
+    if (numeric === null) return null;
+    return PADDING.top + ((maxPrice - numeric) / priceRange) * priceHeight;
   };
   const volumeY = (value: number | null | undefined) => {
-    const number = numberOrNull(value) ?? 0;
-    return volumeBottom - (number / maxVolume) * VOLUME_HEIGHT;
+    const numeric = numberOrNull(value) ?? 0;
+    return volumeBottom - (numeric / maxVolume) * VOLUME_HEIGHT;
   };
 
   const plotted = shownCandles.map((candle, index): PlottedCandle => {
@@ -190,6 +191,7 @@ export function StockPriceChart({
 }) {
   const candles = chart?.candles || [];
   const totalCandles = completeCandles(candles).length;
+  const chartDataReady = totalCandles >= MIN_RENDERABLE_CANDLES;
   const [visibleCount, setVisibleCount] = useState(DEFAULT_VISIBLE);
   const [offsetFromEnd, setOffsetFromEnd] = useState(0);
   const [indicatorToggles, setIndicatorToggles] = useState(DEFAULT_INDICATOR_TOGGLES);
@@ -199,10 +201,9 @@ export function StockPriceChart({
   const latestCandle = chartView?.plotted[chartView.plotted.length - 1] ?? null;
   const latestClose = numberOrNull(latestCandle?.close);
   const latestMovePct = closeMovePct(latestCandle);
-  const maxVisible = Math.max(MIN_VISIBLE, totalCandles);
+  const maxVisible = Math.max(MIN_VISIBLE, totalCandles || DEFAULT_VISIBLE);
   const foreignAvgLevels = useMemo(() => normalizeForeignAvgLevels(chart?.foreign_avg), [chart?.foreign_avg]);
   const primaryForeignAvg = useMemo(() => pickPrimaryForeignAvg(foreignAvgLevels), [foreignAvgLevels]);
-  const foreignAvgIsSnapshot = chart?.foreign_avg_source === "scan_snapshot";
   const chartForeignAvgY = chartView && primaryForeignAvg ? chartView.priceY(primaryForeignAvg.value) : null;
   const showForeignAvgLine = Boolean(chartView && indicatorToggles.foreignAvg && primaryForeignAvg && chartForeignAvgY != null);
   const maPaths = useMemo(
@@ -222,10 +223,9 @@ export function StockPriceChart({
 
   useEffect(() => {
     const element = chartContainerRef.current;
-    if (!element) return;
+    if (!element || !chartDataReady) return;
 
     const handleNativeWheel = (event: WheelEvent) => {
-      if (!totalCandles) return;
       event.preventDefault();
       event.stopPropagation();
       if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
@@ -240,9 +240,10 @@ export function StockPriceChart({
 
     element.addEventListener("wheel", handleNativeWheel, { passive: false });
     return () => element.removeEventListener("wheel", handleNativeWheel);
-  }, [maxVisible, totalCandles, visibleCount]);
+  }, [chartDataReady, maxVisible, totalCandles, visibleCount]);
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!chartView) return;
     dragStartRef.current = { x: event.clientX, offset: offsetFromEnd };
     event.currentTarget.setPointerCapture(event.pointerId);
   };
@@ -325,7 +326,7 @@ export function StockPriceChart({
       <div className="chart-toolbar">
         <div className="chart-summary">
           <strong>{chart?.name || chart?.code || "가격 흐름"}</strong>
-          {chartView ? <span>{`${dateLabel(chartView.firstDate)} - ${dateLabel(chartView.lastDate)}`}</span> : <span>가격 차트 준비 중</span>}
+          {chartView ? <span>{`${dateLabel(chartView.firstDate)} - ${dateLabel(chartView.lastDate)}`}</span> : <span>상세 차트 준비 안됨</span>}
           {latestClose !== null ? <span>{`종가 ${formatNumber(latestClose, 0)}`}</span> : null}
           {latestMovePct !== null ? <span>{`당일 ${formatNumber(latestMovePct, 2)}%`}</span> : null}
           {chartView ? <span>{`${formatNumber(chartView.shownCount, 0)} / ${formatNumber(chartView.totalCount, 0)}봉`}</span> : null}
@@ -343,7 +344,7 @@ export function StockPriceChart({
               </button>
             ))}
           </div>
-          {visibleCount < maxVisible || offsetFromEnd > 0 ? (
+          {chartView && (visibleCount < maxVisible || offsetFromEnd > 0) ? (
             <button
               type="button"
               className="chart-reset-button"
@@ -357,25 +358,29 @@ export function StockPriceChart({
           ) : null}
         </div>
       </div>
-      <div className="chart-legend" aria-label="차트 표시값">
-        <span>
-          <i className="legend-swatch is-candle" /> 캔들
-        </span>
-        {legendItems
-          .filter((item) => item.available)
-          .map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              className={`chart-legend-button${item.active ? " is-active" : ""}`}
-              onClick={() => toggleIndicator(item.key)}
-              aria-pressed={item.active}
-            >
-              <i className={item.swatchClassName} />
-              <span>{item.label}</span>
-            </button>
-          ))}
-      </div>
+
+      {chartDataReady ? (
+        <div className="chart-legend" aria-label="차트 표시값">
+          <span>
+            <i className="legend-swatch is-candle" /> 캔들
+          </span>
+          {legendItems
+            .filter((item) => item.available)
+            .map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                className={`chart-legend-button${item.active ? " is-active" : ""}`}
+                onClick={() => toggleIndicator(item.key)}
+                aria-pressed={item.active}
+              >
+                <i className={item.swatchClassName} />
+                <span>{item.label}</span>
+              </button>
+            ))}
+        </div>
+      ) : null}
+
       <div
         ref={chartContainerRef}
         className="chart-stage rich-chart"
@@ -384,7 +389,7 @@ export function StockPriceChart({
         onPointerUp={stopDrag}
         onPointerCancel={stopDrag}
         role="application"
-        aria-label="캔들 차트. 마우스 휠은 확대 축소, 가로 스크롤 또는 드래그는 좌우 이동입니다."
+        aria-label="캔들 차트. 마우스휠로 확대 축소, 드래그로 좌우 이동할 수 있습니다."
       >
         {chartView ? (
           <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="chart-svg" role="img" aria-label={`${chart?.code || "종목"} 캔들 차트`}>
@@ -422,11 +427,16 @@ export function StockPriceChart({
           </svg>
         ) : (
           <div className="chart-empty">
-            <strong>가격 차트는 아직 준비되지 않았습니다.</strong>
-            <span>현재는 종목 검색 스냅샷의 필터값과 분류 정보만 볼 수 있습니다.</span>
+            <strong>{totalCandles > 0 ? "데이터 없음" : "상세 차트 준비 안됨"}</strong>
+            <span>
+              {totalCandles > 0
+                ? `완전한 캔들 ${MIN_RENDERABLE_CANDLES}개 미만이라 차트 대신 데이터 없음으로 처리합니다.`
+                : "현재는 종목 요약과 분류 정보만 볼 수 있습니다."}
+            </span>
           </div>
         )}
       </div>
+
       {chartView ? (
         <div className="chart-stats chart-stats-wide">
           <div>
@@ -467,8 +477,9 @@ export function StockPriceChart({
           </div>
         </div>
       ) : null}
-      {chart?.foreign_avg_source === "close_placeholder" ? (
-        <p className="chart-source-note">외국인 평균가는 아직 실제 snapshot 값이 없어 close 평균 placeholder로만 보조 확인합니다.</p>
+
+      {chartDataReady && chart?.foreign_avg_source === "close_placeholder" ? (
+        <p className="chart-source-note">외국인 평균가는 아직 실제 snapshot 값이 없어 close 평균 placeholder로만 보조 표시됩니다.</p>
       ) : null}
     </section>
   );

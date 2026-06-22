@@ -140,6 +140,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             "/api/longterm/evidence",
             "/api/stocks/$code",
             "/api/stocks/$code/chart?period=$ChartPeriod",
+            "System.Text.UTF8Encoding($false)",
+            "[System.IO.File]::WriteAllText",
         ):
             self.assertIn(token, export_script)
 
@@ -221,7 +223,9 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
 
         longterm_page = (PUBLIC_WEB / "src" / "pages" / "public" / "LongTermPage.tsx").read_text(encoding="utf-8")
         shared_industry_component = (UI_SHARED / "components" / "LongTermIndustryExplorer.tsx").read_text(encoding="utf-8")
-        for token in ("LongTermPublicOverview", "showIndustryExplorer", "fetchLongTermTaxonomy"):
+        for token in ("groupKey", "rawIndustries", "scannerSnapshotAt"):
+            self.assertIn(token, shared_industry_component)
+        for token in ("LongTermPublicOverview", "showIndustryExplorer", "fetchLongTermTaxonomy", "fetchScannerSnapshot", "scannerSnapshotAt"):
             self.assertIn(token, longterm_page)
         for token in ("3M·6M·12M 흐름", "최근 지속성", "산업 전환", "선두 비율·종목 수"):
             self.assertIn(token, longterm_page)

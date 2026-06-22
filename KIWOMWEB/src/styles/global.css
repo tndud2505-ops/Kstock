@@ -8710,6 +8710,26 @@ tbody tr:hover {
   grid-template-columns: 1fr;
 }
 
+.industry-source-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.15rem 0 0.9rem;
+}
+
+.industry-source-meta span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.9rem;
+  padding: 0.32rem 0.62rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 780;
+}
+
 .industry-selection-name {
   display: grid;
   gap: 0.25rem;

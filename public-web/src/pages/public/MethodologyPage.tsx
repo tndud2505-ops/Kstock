@@ -77,6 +77,8 @@ type IndustryStockAxisSummary = {
   id: string;
   label: string;
   headline: string;
+  summary: string;
+  decision: string;
   metrics: Array<{
     label: string;
     value: string;
@@ -657,13 +659,10 @@ const industryStockAxisSummaries: IndustryStockAxisSummary[] = LONG_TERM_STOCK_A
   id: axis.manualId,
   label: axis.label,
   headline: axis.manualHeadline,
+  summary: axis.summary,
+  decision: axis.manualDecision,
   metrics: axis.exampleMetrics.map((metric) => ({ ...metric })),
 }));
-
-const industryManualModes = [
-  { id: "industry", label: "산업군" },
-  { id: "stocks", label: "개별종목" },
-] as const;
 
 const industryTabManualItems: FilterManualItem[] = industryDecisionFlowSteps.map((step) => ({
   id: step.id,
@@ -933,24 +932,39 @@ function IndustryDecisionFlowVisual({ step }: { step: IndustryDecisionFlowStep }
   );
 }
 
-function IndustryStockLinkedManualVisual({ selectedStep }: { selectedStep: IndustryDecisionFlowStep }) {
+function IndustryStockDecisionGuide({ selectedStep }: { selectedStep: IndustryDecisionFlowStep }) {
   return (
-    <div className="industry-stock-linked-panel" aria-label="산업군과 개별종목 연결 설명">
-      <IndustryDecisionFlowVisual step={selectedStep} />
+    <div className="industry-stock-decision-guide" aria-label="산업군 선택 후 종목 비교 기준">
       <div className="industry-stock-linked-copy">
-        <strong>{`${selectedStep.label} 산업군 안에서 종목을 비교합니다.`}</strong>
-        <p>
-          산업군 화면은 흐름의 배경을 정하고, 개별종목은 그 상태와 같은 산업 안에서 회복 강도와 리스크가 같이 맞는지 확인하는 단계입니다.
-        </p>
+        <span>종목 비교</span>
+        <strong>{`${selectedStep.label} 안에서 종목을 고를 때 보는 축`}</strong>
+        <p>같은 산업 안에서 네 축이 같이 맞는 종목만 남기고, 산업만 강한 단독 신호는 뒤로 미룹니다.</p>
       </div>
       <div className="industry-flow-stock-table">
         {industryStockAxisSummaries.map((axis) => (
           <div key={axis.id}>
-            <strong>{axis.label}</strong>
+            <div>
+              <strong>{axis.label}</strong>
+              <small>{axis.summary}</small>
+            </div>
             <b>{axis.metrics[0]?.value}</b>
-            <span>{axis.headline}</span>
+            <span>{axis.decision}</span>
           </div>
         ))}
+      </div>
+      <div className="industry-stock-sequence">
+        <div>
+          <b>1. 산업군</b>
+          <p>{`${selectedStep.label}처럼 먼저 흐름 구간을 고르고 같은 산업만 펼칩니다.`}</p>
+        </div>
+        <div>
+          <b>2. 종목</b>
+          <p>사용자 점수보다 종목 회복, 산업 전환, 유동성·리스크가 같이 맞는지 먼저 봅니다.</p>
+        </div>
+        <div>
+          <b>3. 제외</b>
+          <p>산업은 강한데 종목 회복이 약하거나 변동성만 큰 종목은 바로 분리합니다.</p>
+        </div>
       </div>
     </div>
   );
@@ -963,107 +977,69 @@ function IndustryMethodologyGuide({
   selectedItem: FilterManualItem;
   onSelectItem: (itemId: string) => void;
 }) {
-  const [selectedIndustryManualMode, setSelectedIndustryManualMode] = useState<(typeof industryManualModes)[number]["id"]>("industry");
   const selectedIndustryFlowStep = industryDecisionFlowSteps.find((step) => step.id === selectedItem.id) ?? industryDecisionFlowSteps[0];
   const selectedIndustryFlowIndex = Math.max(0, industryDecisionFlowSteps.findIndex((step) => step.id === selectedIndustryFlowStep.id));
 
   return (
-      <Panel title="산업군 흐름" actions={<StatusBadge tone="info">6구간</StatusBadge>}>
-        <div className="methodology-industry-shell">
-          <nav className="methodology-industry-mode-rail" aria-label="산업군 안내 모드">
-            {industryManualModes.map((mode) => (
-              <button
-                key={mode.id}
-                type="button"
-                className={selectedIndustryManualMode === mode.id ? "is-active" : ""}
-                onClick={() => setSelectedIndustryManualMode(mode.id)}
-              >
-                {mode.label}
-              </button>
-            ))}
-          </nav>
-
+    <Panel title="산업군 흐름" actions={<StatusBadge tone="info">6구간</StatusBadge>}>
+      <div className="methodology-industry-shell">
+        <section className="industry-guide-picker" aria-label="산업군 흐름 단계">
+          <div className="industry-guide-picker-copy">
+            <strong>상태 선택</strong>
+            <span>산업 흐름 구간을 먼저 고르고 같은 구간 안에서 종목을 비교합니다.</span>
+          </div>
           <div className="filter-manual-grid industry-tab-guide">
-            <div className="filter-manual-list" aria-label={selectedIndustryManualMode === "industry" ? "산업군 흐름 단계" : "개별종목 기준"}>
-            <section className="filter-manual-group">
+            <div className="filter-manual-list" aria-label="산업군 흐름 단계">
+              <section className="filter-manual-group">
               <div className="filter-manual-buttons">
-                {selectedIndustryManualMode === "industry"
-                  ? industryDecisionFlowSteps.map((step) => (
-                      <button key={step.id} type="button" className={selectedItem.id === step.id ? "is-active" : ""} onClick={() => onSelectItem(step.id)}>
-                        {step.label}
-                      </button>
-                    ))
-                  : (
-                      <div className="industry-stock-link-note">
-                        <strong>산업군 선택 후 종목 비교</strong>
-                        <span>네 축을 한 번에 보고, 산업 흐름과 맞는 종목만 분리합니다.</span>
-                      </div>
-                    )}
+                {industryDecisionFlowSteps.map((step) => (
+                  <button key={step.id} type="button" className={selectedItem.id === step.id ? "is-active" : ""} onClick={() => onSelectItem(step.id)}>
+                    {step.label}
+                  </button>
+                ))}
               </div>
-            </section>
+              </section>
+            </div>
+          </div>
+        </section>
+
+        <aside className="filter-detail-panel industry-tab-detail" aria-live="polite">
+          <div className="filter-detail-head">
+            <span>산업군 흐름</span>
+            <h3>{selectedIndustryFlowStep.label}</h3>
+            <p>{selectedIndustryFlowStep.decision}</p>
           </div>
 
-          <aside className="filter-detail-panel industry-tab-detail" aria-live="polite">
-            <div className="filter-detail-head">
-              <span>{selectedIndustryManualMode === "industry" ? "산업군 흐름" : "개별종목"}</span>
-              <h3>{selectedIndustryManualMode === "industry" ? selectedIndustryFlowStep.label : "산업군과 연결해서 보기"}</h3>
-              <p>
-                {selectedIndustryManualMode === "industry"
-                  ? selectedIndustryFlowStep.decision
-                  : "개별종목은 선택한 산업군 안에서 네 축을 한 번에 비교합니다."}
-              </p>
-            </div>
-
-            {selectedIndustryManualMode === "industry" ? (
-              <>
-                <div className="industry-flow-steps">
-                  <section className="industry-flow-step industry-flow-step-selected is-active">
-                    <div className="industry-flow-step-copy">
-                      <span>{selectedIndustryFlowIndex + 1}</span>
-                      <h4>{selectedIndustryFlowStep.label}</h4>
-                      <strong>{selectedIndustryFlowStep.question}</strong>
-                      <div className="industry-flow-usage-grid">
-                        <div>
-                          <b>기준</b>
-                          <p>{selectedIndustryFlowStep.decision}</p>
-                        </div>
-                        <div>
-                          <b>확인</b>
-                          <p>{selectedIndustryFlowStep.usage}</p>
-                        </div>
-                        <div>
-                          <b>제외</b>
-                          <p>{selectedIndustryFlowStep.caution}</p>
-                        </div>
-                      </div>
-                    </div>
-                    <IndustryDecisionFlowVisual step={selectedIndustryFlowStep} />
-                  </section>
-                </div>
-              </>
-            ) : (
-              <div className="industry-stock-manual-panel">
-                <IndustryStockLinkedManualVisual selectedStep={selectedIndustryFlowStep} />
+          <div className="industry-flow-steps">
+            <section className="industry-flow-step industry-flow-step-selected is-active">
+              <div className="industry-flow-step-copy">
+                <span>{selectedIndustryFlowIndex + 1}</span>
+                <h4>{selectedIndustryFlowStep.label}</h4>
+                <strong>{selectedIndustryFlowStep.question}</strong>
                 <div className="industry-flow-usage-grid">
                   <div>
-                    <b>1. 산업군</b>
-                    <p>상승 추세, 전환 초입, 회복 진행처럼 먼저 산업 흐름 구간을 고릅니다.</p>
+                    <b>기준</b>
+                    <p>{selectedIndustryFlowStep.decision}</p>
                   </div>
                   <div>
-                    <b>2. 종목</b>
-                    <p>같은 산업 안에서 사용자 점수, 종목 회복, 산업 전환, 유동성·리스크를 같이 봅니다.</p>
+                    <b>확인</b>
+                    <p>{selectedIndustryFlowStep.usage}</p>
                   </div>
                   <div>
-                    <b>3. 제외</b>
-                    <p>산업만 강하거나 종목만 강한 단독 신호는 분리해서 봅니다.</p>
+                    <b>제외</b>
+                    <p>{selectedIndustryFlowStep.caution}</p>
                   </div>
                 </div>
               </div>
-            )}
-          </aside>
+              <IndustryDecisionFlowVisual step={selectedIndustryFlowStep} />
+            </section>
           </div>
-        </div>
-      </Panel>
+          <div className="industry-stock-manual-panel">
+            <IndustryStockDecisionGuide selectedStep={selectedIndustryFlowStep} />
+          </div>
+        </aside>
+      </div>
+    </Panel>
   );
 }
 

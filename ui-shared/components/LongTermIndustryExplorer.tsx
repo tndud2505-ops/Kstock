@@ -9,8 +9,11 @@ import { Panel } from "./Panel";
 import { StatusBadge } from "./StatusBadge";
 
 type IndustryHelperRow = {
+  groupKey: string;
   industry: string;
   candidateCount: number;
+  rawIndustries: string[];
+  rawSubIndustries: string[];
   industryTurnaroundScore: number | null;
   excessReturn3m: number | null;
   excessReturn6m: number | null;
@@ -45,6 +48,22 @@ function average(values: Array<number | null | undefined>) {
   return numbers.reduce((sum, value) => sum + value, 0) / numbers.length;
 }
 
+function normalizeGroupKey(value: string | null | undefined) {
+  const text = String(value || "").trim();
+  if (!text) return "other";
+  return text.replace(/[\s-]+/g, "_").toLowerCase();
+}
+
+function uniqueNonEmpty(values: Array<string | null | undefined>) {
+  return Array.from(
+    new Set(
+      values
+        .map((value) => String(value || "").trim())
+        .filter(Boolean),
+    ),
+  );
+}
+
 function buildPersistenceProfile(return3m: number | null | undefined, return6m: number | null | undefined, return12m: number | null | undefined) {
   const r3 = numberValue(return3m);
   const r6 = numberValue(return6m);
@@ -73,6 +92,26 @@ function clampPercent(value: number | null | undefined) {
   const numeric = numberValue(value);
   if (numeric === null) return null;
   return Math.max(0, Math.min(100, numeric));
+}
+
+function formatIndustrySourceTimestamp(value: string | null | undefined) {
+  const text = String(value || "").trim();
+  if (!text) return "-";
+  const date = new Date(text);
+  if (Number.isNaN(date.getTime())) return text;
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, "0");
+  const dd = String(date.getDate()).padStart(2, "0");
+  const hh = String(date.getHours()).padStart(2, "0");
+  const min = String(date.getMinutes()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd} ${hh}:${min}`;
+}
+
+function buildRawIndustrySummary(row: IndustryHelperRow) {
+  const rawIndustries = row.rawIndustries.filter((item) => normalizeGroupKey(item) !== row.groupKey);
+  const rawSubIndustries = row.rawSubIndustries.filter(Boolean);
+  const merged = uniqueNonEmpty([...rawIndustries, ...rawSubIndustries]);
+  return merged.length ? merged.slice(0, 2).join(" · ") : "";
 }
 
 function buildVisualConfirmations(profile: (typeof industryStateProfiles)[IndustryTrendLabel], row?: IndustryHelperRow | null) {
@@ -218,6 +257,7 @@ function IndustryStatePattern({ kind }: { kind: (typeof industryStateProfiles)[I
     </g>
   );
 }
+
 function IndustryStateVisual({ label, row }: { label: string; row?: IndustryHelperRow | null }) {
   const profile = trendProfile(label);
   const confirmationMetrics = buildVisualConfirmations(profile, row);
@@ -267,17 +307,20 @@ function IndustryStateVisual({ label, row }: { label: string; row?: IndustryHelp
 }
 
 function buildIndustryRows(board: PublicLongTermBoard, taxonomy: PublicLongTermTaxonomy) {
-  const taxonomyByIndustry = new Map(
-    (taxonomy.industries || []).map((item) => [formatPublicIndustryLabel(item.industry), item] as const),
+  const taxonomyByGroupKey = new Map(
+    (taxonomy.industries || []).map((item) => [normalizeGroupKey(item.group_key || item.industry), item] as const),
   );
-  const rowsByIndustry = new Map<string, IndustryHelperRow>();
+  const rowsByGroupKey = new Map<string, IndustryHelperRow>();
 
   (board.candidates || []).forEach((candidate) => {
-    const industry = formatPublicIndustryLabel(candidate.industry);
+    const groupKey = normalizeGroupKey(candidate.group_key || candidate.industry);
     const current =
-      rowsByIndustry.get(industry) || {
-        industry,
+      rowsByGroupKey.get(groupKey) || {
+        groupKey,
+        industry: formatPublicIndustryLabel(groupKey),
         candidateCount: 0,
+        rawIndustries: [],
+        rawSubIndustries: [],
         industryTurnaroundScore: null,
         excessReturn3m: null,
         excessReturn6m: null,
@@ -292,16 +335,21 @@ function buildIndustryRows(board: PublicLongTermBoard, taxonomy: PublicLongTermT
       };
     current.candidateCount += 1;
     current.samples.push(candidate);
-    rowsByIndustry.set(industry, current);
+    current.rawIndustries = uniqueNonEmpty([...current.rawIndustries, candidate.industry]);
+    current.rawSubIndustries = uniqueNonEmpty([...current.rawSubIndustries, candidate.sub_industry, candidate.recommendation_group]);
+    rowsByGroupKey.set(groupKey, current);
   });
 
-  for (const [industry, row] of rowsByIndustry) {
-    const taxonomyRow = taxonomyByIndustry.get(industry);
+  for (const [groupKey, row] of rowsByGroupKey) {
+    const taxonomyRow = taxonomyByGroupKey.get(groupKey);
     const computedLeaderCount = row.samples.filter((candidate) => (candidate.stock_recovery_score ?? 0) >= 60).length;
+    row.industry = String(taxonomyRow?.industry || formatPublicIndustryLabel(groupKey));
     row.industryTurnaroundScore = roundValue(average(row.samples.map((candidate) => candidate.industry_turnaround_score)));
     row.excessReturn3m = roundValue(numberValue(taxonomyRow?.excess_return_3m_pct) ?? average(row.samples.map((candidate) => candidate.industry_excess_return_3m_pct)));
     row.excessReturn6m = roundValue(numberValue(taxonomyRow?.excess_return_6m_pct) ?? average(row.samples.map((candidate) => candidate.industry_excess_return_6m_pct)));
     row.excessReturn12m = roundValue(numberValue(taxonomyRow?.excess_return_12m_pct) ?? average(row.samples.map((candidate) => candidate.industry_excess_return_12m_pct)));
+    row.rawIndustries = uniqueNonEmpty([...(taxonomyRow?.raw_industries || []), ...row.rawIndustries]);
+    row.rawSubIndustries = uniqueNonEmpty([...(taxonomyRow?.raw_sub_industries || []), ...(taxonomyRow?.sub_industries || []), ...row.rawSubIndustries]);
     const persistence = buildPersistenceProfile(row.excessReturn3m, row.excessReturn6m, row.excessReturn12m);
     row.persistenceScore = numberValue(taxonomyRow?.persistence_3m_score) ?? persistence.score;
     row.persistenceLabel = taxonomyRow?.persistence_3m_label || persistence.label;
@@ -321,8 +369,8 @@ function buildIndustryRows(board: PublicLongTermBoard, taxonomy: PublicLongTermT
   }
 
   for (const taxonomyRow of taxonomy.industries || []) {
-    const industry = formatPublicIndustryLabel(taxonomyRow.industry);
-    if (rowsByIndustry.has(industry)) continue;
+    const groupKey = normalizeGroupKey(taxonomyRow.group_key || taxonomyRow.industry);
+    if (rowsByGroupKey.has(groupKey)) continue;
     const persistence = buildPersistenceProfile(
       taxonomyRow.excess_return_3m_pct,
       taxonomyRow.excess_return_6m_pct,
@@ -338,9 +386,12 @@ function buildIndustryRows(board: PublicLongTermBoard, taxonomy: PublicLongTermT
       leaderRatio: taxonomyRow.leader_ratio,
       leaderCount: taxonomyRow.leader_count,
     });
-    rowsByIndustry.set(industry, {
-      industry,
+    rowsByGroupKey.set(groupKey, {
+      groupKey,
+      industry: String(taxonomyRow.industry || formatPublicIndustryLabel(groupKey)),
       candidateCount: Number(taxonomyRow.candidate_count ?? 0),
+      rawIndustries: uniqueNonEmpty(taxonomyRow.raw_industries || []),
+      rawSubIndustries: uniqueNonEmpty([...(taxonomyRow.raw_sub_industries || []), ...(taxonomyRow.sub_industries || [])]),
       industryTurnaroundScore: numberValue(taxonomyRow.industry_turnaround_score),
       excessReturn3m: numberValue(taxonomyRow.excess_return_3m_pct),
       excessReturn6m: numberValue(taxonomyRow.excess_return_6m_pct),
@@ -355,13 +406,14 @@ function buildIndustryRows(board: PublicLongTermBoard, taxonomy: PublicLongTermT
     });
   }
 
-  return [...rowsByIndustry.values()].sort(compareRows);
+  return [...rowsByGroupKey.values()].sort(compareRows);
 }
 
 export function LongTermIndustryExplorer({
   board,
   taxonomy,
   scannerRows: _scannerRows = [],
+  scannerSnapshotAt = null,
   candidateHrefBuilder: _candidateHrefBuilder,
   selectedIndustry,
   onSelectIndustry,
@@ -369,6 +421,7 @@ export function LongTermIndustryExplorer({
   board: Partial<PublicLongTermBoard> | null | undefined;
   taxonomy?: Partial<PublicLongTermTaxonomy> | null | undefined;
   scannerRows?: PublicSignalRow[];
+  scannerSnapshotAt?: string | null;
   candidateHrefBuilder?: (candidate: PublicLongTermCandidate) => string;
   selectedIndustry?: string | null;
   onSelectIndustry?: (industry: string | null) => void;
@@ -391,22 +444,25 @@ export function LongTermIndustryExplorer({
       ? requestedTrendFilter
       : firstPopulatedTrendFilter;
   const rows = allRows.filter((row) => row.trendLabel === activeTrendFilter && row.samples.length > 0);
+  const longtermBoardAt = normalizedBoard.updated_at || normalizedBoard.snapshot_scanned_at || null;
 
   const renderMobileRows = () =>
     rows.map((row) => {
-      const isSelected = selectedIndustry === row.industry;
+      const isSelected = selectedIndustry === row.groupKey;
+      const rawSummary = buildRawIndustrySummary(row);
       const rowStateClass = isSelected ? " is-active" : "";
       return (
         <button
-          key={row.industry}
+          key={row.groupKey}
           type="button"
           className={`industry-helper-row${rowStateClass}`}
-          onClick={() => onSelectIndustry?.(isSelected ? null : row.industry)}
+          onClick={() => onSelectIndustry?.(isSelected ? null : row.groupKey)}
         >
           <span className="industry-helper-row-main">
             <span className="industry-helper-copy">
               <strong>{row.industry}</strong>
               <small>{`${formatInteger(row.candidateCount)}개 종목`}</small>
+              {rawSummary ? <small>{rawSummary}</small> : null}
             </span>
             <span className="industry-turnaround-summary">
               <b>{formatNumber(row.industryTurnaroundScore, 1)}</b>
@@ -441,6 +497,11 @@ export function LongTermIndustryExplorer({
         subtitle="3M·6M·12M 초과수익에 최근 지속성, 산업 전환, 선두 비율·종목 수를 같이 확인합니다."
         actions={<StatusBadge tone="info">{`${formatInteger(rows.length)}개 산업`}</StatusBadge>}
       >
+        <div className="industry-source-meta" aria-label="산업군 기준 시각">
+          <span>{`스캐너 스냅샷 ${formatIndustrySourceTimestamp(scannerSnapshotAt)}`}</span>
+          <span>{`롱텀 보드 ${formatIndustrySourceTimestamp(longtermBoardAt)}`}</span>
+        </div>
+
         <div className="industry-trend-tabs" role="tablist" aria-label="산업군 흐름 필터">
           {availableTrendFilters.map((label) => (
             <button
@@ -455,6 +516,8 @@ export function LongTermIndustryExplorer({
             </button>
           ))}
         </div>
+
+        <IndustryStateVisual label={activeTrendFilter} row={rows.find((row) => row.groupKey === selectedIndustry) || rows[0] || null} />
 
         <div className="industry-helper-grid industry-selection-grid">
           {rows.length ? (
@@ -476,13 +539,15 @@ export function LongTermIndustryExplorer({
                 </thead>
                 <tbody>
                   {rows.map((row) => {
-                    const isSelected = selectedIndustry === row.industry;
+                    const isSelected = selectedIndustry === row.groupKey;
+                    const rawSummary = buildRawIndustrySummary(row);
                     return (
-                      <tr key={row.industry} className={isSelected ? "is-selected" : undefined}>
+                      <tr key={row.groupKey} className={isSelected ? "is-selected" : undefined}>
                         <td data-label="산업군">
                           <div className="industry-selection-name">
                             <strong>{row.industry}</strong>
                             <small>{`${formatInteger(row.candidateCount)}개 종목`}</small>
+                            {rawSummary ? <small>{rawSummary}</small> : null}
                           </div>
                         </td>
                         <td data-label="상태">
@@ -499,7 +564,7 @@ export function LongTermIndustryExplorer({
                           <button
                             type="button"
                             className="industry-helper-action industry-selection-action"
-                            onClick={() => onSelectIndustry?.(isSelected ? null : row.industry)}
+                            onClick={() => onSelectIndustry?.(isSelected ? null : row.groupKey)}
                           >
                             {isSelected ? "선택됨" : "이 산업 보기"}
                           </button>

@@ -1,36 +1,36 @@
-﻿{
-    "generated_at":  "2026-06-19T19:56:23.8240458+09:00",
+{
+    "generated_at":  "2026-06-22T14:38:38.1952582+09:00",
     "api_base":  "local-public-api",
     "mode":  "public-api-export",
     "scan_rows":  2491,
     "min_scan_rows":  2000,
-    "stock_detail_limit":  24,
+    "stock_detail_limit":  80,
     "chart_period":  120,
     "exports":  [
                     {
                         "path":  "/api/scan/snapshot",
                         "output":  "C:\\DeVelop\\Stock_Trading\\public-web\\public\\data\\scan-snapshot.json",
-                        "bytes":  1730310
+                        "bytes":  1737389
                     },
                     {
                         "path":  "/api/longterm/summary",
                         "output":  "C:\\DeVelop\\Stock_Trading\\public-web\\public\\data\\longterm-summary.json",
-                        "bytes":  2550521
+                        "bytes":  2620023
                     },
                     {
                         "path":  "/api/longterm/taxonomy",
                         "output":  "C:\\DeVelop\\Stock_Trading\\public-web\\public\\data\\longterm-taxonomy.json",
-                        "bytes":  6977
+                        "bytes":  8951
                     },
                     {
                         "path":  "/api/longterm/theme-map",
                         "output":  "C:\\DeVelop\\Stock_Trading\\public-web\\public\\data\\longterm-theme-map.json",
-                        "bytes":  77712
+                        "bytes":  77707
                     },
                     {
                         "path":  "/api/longterm/evidence",
                         "output":  "C:\\DeVelop\\Stock_Trading\\public-web\\public\\data\\longterm-evidence.json",
-                        "bytes":  813
+                        "bytes":  808
                     }
                 ],
     "longterm_summary_metrics":  {
@@ -41,172 +41,564 @@
                                  },
     "stock_exports":  [
                           {
-                              "code":  "051390",
-                              "detail":  "data/stocks/051390.json",
-                              "chart":  "data/stocks/051390-chart.json",
-                              "detail_bytes":  694,
-                              "chart_bytes":  18374
-                          },
-                          {
-                              "code":  "008770",
-                              "detail":  "data/stocks/008770.json",
-                              "chart":  "data/stocks/008770-chart.json",
-                              "detail_bytes":  706,
-                              "chart_bytes":  19427
-                          },
-                          {
-                              "code":  "086790",
-                              "detail":  "data/stocks/086790.json",
-                              "chart":  "data/stocks/086790-chart.json",
-                              "detail_bytes":  729,
-                              "chart_bytes":  20188
-                          },
-                          {
-                              "code":  "088350",
-                              "detail":  "data/stocks/088350.json",
-                              "chart":  "data/stocks/088350-chart.json",
-                              "detail_bytes":  733,
-                              "chart_bytes":  18710
-                          },
-                          {
-                              "code":  "031430",
-                              "detail":  "data/stocks/031430.json",
-                              "chart":  "data/stocks/031430-chart.json",
-                              "detail_bytes":  719,
-                              "chart_bytes":  19397
-                          },
-                          {
-                              "code":  "055550",
-                              "detail":  "data/stocks/055550.json",
-                              "chart":  "data/stocks/055550-chart.json",
-                              "detail_bytes":  744,
-                              "chart_bytes":  19614
-                          },
-                          {
-                              "code":  "057050",
-                              "detail":  "data/stocks/057050.json",
-                              "chart":  "data/stocks/057050-chart.json",
-                              "detail_bytes":  708,
-                              "chart_bytes":  19277
-                          },
-                          {
-                              "code":  "273060",
-                              "detail":  "data/stocks/273060.json",
-                              "chart":  "data/stocks/273060-chart.json",
-                              "detail_bytes":  732,
-                              "chart_bytes":  18327
-                          },
-                          {
-                              "code":  "017480",
-                              "detail":  "data/stocks/017480.json",
-                              "chart":  "data/stocks/017480-chart.json",
-                              "detail_bytes":  727,
-                              "chart_bytes":  18432
-                          },
-                          {
-                              "code":  "094840",
-                              "detail":  "data/stocks/094840.json",
-                              "chart":  "data/stocks/094840-chart.json",
-                              "detail_bytes":  754,
-                              "chart_bytes":  18576
-                          },
-                          {
-                              "code":  "473490",
-                              "detail":  "data/stocks/473490.json",
-                              "chart":  "data/stocks/473490-chart.json",
-                              "detail_bytes":  741,
-                              "chart_bytes":  19403
-                          },
-                          {
-                              "code":  "180640",
-                              "detail":  "data/stocks/180640.json",
-                              "chart":  "data/stocks/180640-chart.json",
-                              "detail_bytes":  734,
-                              "chart_bytes":  20339
-                          },
-                          {
                               "code":  "093320",
                               "detail":  "data/stocks/093320.json",
                               "chart":  "data/stocks/093320-chart.json",
-                              "detail_bytes":  751,
-                              "chart_bytes":  20156
-                          },
-                          {
-                              "code":  "498270",
-                              "detail":  "data/stocks/498270.json",
-                              "chart":  "data/stocks/498270-chart.json",
-                              "detail_bytes":  750,
-                              "chart_bytes":  19532
-                          },
-                          {
-                              "code":  "444490",
-                              "detail":  "data/stocks/444490.json",
-                              "chart":  "data/stocks/444490-chart.json",
-                              "detail_bytes":  730,
-                              "chart_bytes":  19418
-                          },
-                          {
-                              "code":  "003490",
-                              "detail":  "data/stocks/003490.json",
-                              "chart":  "data/stocks/003490-chart.json",
-                              "detail_bytes":  721,
-                              "chart_bytes":  19552
+                              "detail_bytes":  738,
+                              "chart_bytes":  20155
                           },
                           {
                               "code":  "093190",
                               "detail":  "data/stocks/093190.json",
                               "chart":  "data/stocks/093190-chart.json",
-                              "detail_bytes":  732,
+                              "detail_bytes":  698,
                               "chart_bytes":  18344
                           },
                           {
-                              "code":  "105560",
-                              "detail":  "data/stocks/105560.json",
-                              "chart":  "data/stocks/105560-chart.json",
-                              "detail_bytes":  715,
-                              "chart_bytes":  20467
+                              "code":  "086790",
+                              "detail":  "data/stocks/086790.json",
+                              "chart":  "data/stocks/086790-chart.json",
+                              "detail_bytes":  733,
+                              "chart_bytes":  20189
                           },
                           {
-                              "code":  "001800",
-                              "detail":  "data/stocks/001800.json",
-                              "chart":  "data/stocks/001800-chart.json",
-                              "detail_bytes":  740,
-                              "chart_bytes":  19411
+                              "code":  "088350",
+                              "detail":  "data/stocks/088350.json",
+                              "chart":  "data/stocks/088350-chart.json",
+                              "detail_bytes":  767,
+                              "chart_bytes":  18707
+                          },
+                          {
+                              "code":  "052330",
+                              "detail":  "data/stocks/052330.json",
+                              "chart":  "data/stocks/052330-chart.json",
+                              "detail_bytes":  697,
+                              "chart_bytes":  18900
                           },
                           {
                               "code":  "462520",
                               "detail":  "data/stocks/462520.json",
                               "chart":  "data/stocks/462520-chart.json",
+                              "detail_bytes":  724,
+                              "chart_bytes":  19259
+                          },
+                          {
+                              "code":  "273060",
+                              "detail":  "data/stocks/273060.json",
+                              "chart":  "data/stocks/273060-chart.json",
+                              "detail_bytes":  741,
+                              "chart_bytes":  18332
+                          },
+                          {
+                              "code":  "094840",
+                              "detail":  "data/stocks/094840.json",
+                              "chart":  "data/stocks/094840-chart.json",
                               "detail_bytes":  730,
-                              "chart_bytes":  19262
+                              "chart_bytes":  18583
                           },
                           {
-                              "code":  "200250",
-                              "detail":  "data/stocks/200250.json",
-                              "chart":  "data/stocks/200250-chart.json",
-                              "detail_bytes":  740,
-                              "chart_bytes":  19427
+                              "code":  "003490",
+                              "detail":  "data/stocks/003490.json",
+                              "chart":  "data/stocks/003490-chart.json",
+                              "detail_bytes":  719,
+                              "chart_bytes":  19553
                           },
                           {
-                              "code":  "449770",
-                              "detail":  "data/stocks/449770.json",
-                              "chart":  "data/stocks/449770-chart.json",
-                              "detail_bytes":  732,
-                              "chart_bytes":  19400
+                              "code":  "057050",
+                              "detail":  "data/stocks/057050.json",
+                              "chart":  "data/stocks/057050-chart.json",
+                              "detail_bytes":  720,
+                              "chart_bytes":  19275
+                          },
+                          {
+                              "code":  "055550",
+                              "detail":  "data/stocks/055550.json",
+                              "chart":  "data/stocks/055550-chart.json",
+                              "detail_bytes":  724,
+                              "chart_bytes":  19611
                           },
                           {
                               "code":  "130730",
                               "detail":  "data/stocks/130730.json",
                               "chart":  "data/stocks/130730-chart.json",
-                              "detail_bytes":  748,
-                              "chart_bytes":  20305
+                              "detail_bytes":  725,
+                              "chart_bytes":  20301
                           },
                           {
-                              "code":  "286750",
-                              "detail":  "data/stocks/286750.json",
-                              "chart":  "data/stocks/286750-chart.json",
-                              "detail_bytes":  769,
-                              "chart_bytes":  18524
+                              "code":  "143240",
+                              "detail":  "data/stocks/143240.json",
+                              "chart":  "data/stocks/143240-chart.json",
+                              "detail_bytes":  713,
+                              "chart_bytes":  19291
+                          },
+                          {
+                              "code":  "180640",
+                              "detail":  "data/stocks/180640.json",
+                              "chart":  "data/stocks/180640-chart.json",
+                              "detail_bytes":  736,
+                              "chart_bytes":  20333
+                          },
+                          {
+                              "code":  "041830",
+                              "detail":  "data/stocks/041830.json",
+                              "chart":  "data/stocks/041830-chart.json",
+                              "detail_bytes":  727,
+                              "chart_bytes":  19317
+                          },
+                          {
+                              "code":  "100910",
+                              "detail":  "data/stocks/100910.json",
+                              "chart":  "data/stocks/100910-chart.json",
+                              "detail_bytes":  731,
+                              "chart_bytes":  19196
+                          },
+                          {
+                              "code":  "451220",
+                              "detail":  "data/stocks/451220.json",
+                              "chart":  "data/stocks/451220-chart.json",
+                              "detail_bytes":  736,
+                              "chart_bytes":  19198
+                          },
+                          {
+                              "code":  "344860",
+                              "detail":  "data/stocks/344860.json",
+                              "chart":  "data/stocks/344860-chart.json",
+                              "detail_bytes":  716,
+                              "chart_bytes":  18469
+                          },
+                          {
+                              "code":  "050120",
+                              "detail":  "data/stocks/050120.json",
+                              "chart":  "data/stocks/050120-chart.json",
+                              "detail_bytes":  695,
+                              "chart_bytes":  18402
+                          },
+                          {
+                              "code":  "065710",
+                              "detail":  "data/stocks/065710.json",
+                              "chart":  "data/stocks/065710-chart.json",
+                              "detail_bytes":  715,
+                              "chart_bytes":  19296
+                          },
+                          {
+                              "code":  "079950",
+                              "detail":  "data/stocks/079950.json",
+                              "chart":  "data/stocks/079950-chart.json",
+                              "detail_bytes":  754,
+                              "chart_bytes":  18471
+                          },
+                          {
+                              "code":  "495330",
+                              "detail":  "data/stocks/495330.json",
+                              "chart":  "data/stocks/495330-chart.json",
+                              "detail_bytes":  720,
+                              "chart_bytes":  19450
+                          },
+                          {
+                              "code":  "086670",
+                              "detail":  "data/stocks/086670.json",
+                              "chart":  "data/stocks/086670-chart.json",
+                              "detail_bytes":  713,
+                              "chart_bytes":  19361
+                          },
+                          {
+                              "code":  "049070",
+                              "detail":  "data/stocks/049070.json",
+                              "chart":  "data/stocks/049070-chart.json",
+                              "detail_bytes":  712,
+                              "chart_bytes":  19385
+                          },
+                          {
+                              "code":  "473490",
+                              "detail":  "data/stocks/473490.json",
+                              "chart":  "data/stocks/473490-chart.json",
+                              "detail_bytes":  734,
+                              "chart_bytes":  19399
+                          },
+                          {
+                              "code":  "252990",
+                              "detail":  "data/stocks/252990.json",
+                              "chart":  "data/stocks/252990-chart.json",
+                              "detail_bytes":  707,
+                              "chart_bytes":  19046
+                          },
+                          {
+                              "code":  "005290",
+                              "detail":  "data/stocks/005290.json",
+                              "chart":  "data/stocks/005290-chart.json",
+                              "detail_bytes":  720,
+                              "chart_bytes":  19465
+                          },
+                          {
+                              "code":  "053280",
+                              "detail":  "data/stocks/053280.json",
+                              "chart":  "data/stocks/053280-chart.json",
+                              "detail_bytes":  730,
+                              "chart_bytes":  18448
+                          },
+                          {
+                              "code":  "104830",
+                              "detail":  "data/stocks/104830.json",
+                              "chart":  "data/stocks/104830-chart.json",
+                              "detail_bytes":  759,
+                              "chart_bytes":  19374
+                          },
+                          {
+                              "code":  "200250",
+                              "detail":  "data/stocks/200250.json",
+                              "chart":  "data/stocks/200250-chart.json",
+                              "detail_bytes":  733,
+                              "chart_bytes":  19426
+                          },
+                          {
+                              "code":  "134060",
+                              "detail":  "data/stocks/134060.json",
+                              "chart":  "data/stocks/134060-chart.json",
+                              "detail_bytes":  689,
+                              "chart_bytes":  18357
+                          },
+                          {
+                              "code":  "053060",
+                              "detail":  "data/stocks/053060.json",
+                              "chart":  "data/stocks/053060-chart.json",
+                              "detail_bytes":  679,
+                              "chart_bytes":  18480
+                          },
+                          {
+                              "code":  "078130",
+                              "detail":  "data/stocks/078130.json",
+                              "chart":  "data/stocks/078130-chart.json",
+                              "detail_bytes":  731,
+                              "chart_bytes":  18376
+                          },
+                          {
+                              "code":  "069080",
+                              "detail":  "data/stocks/069080.json",
+                              "chart":  "data/stocks/069080-chart.json",
+                              "detail_bytes":  732,
+                              "chart_bytes":  19329
+                          },
+                          {
+                              "code":  "403870",
+                              "detail":  "data/stocks/403870.json",
+                              "chart":  "data/stocks/403870-chart.json",
+                              "detail_bytes":  714,
+                              "chart_bytes":  19544
+                          },
+                          {
+                              "code":  "114470",
+                              "detail":  "data/stocks/114470.json",
+                              "chart":  "data/stocks/114470-chart.json",
+                              "detail_bytes":  708,
+                              "chart_bytes":  20252
+                          },
+                          {
+                              "code":  "444490",
+                              "detail":  "data/stocks/444490.json",
+                              "chart":  "data/stocks/444490-chart.json",
+                              "detail_bytes":  697,
+                              "chart_bytes":  19416
+                          },
+                          {
+                              "code":  "362320",
+                              "detail":  "data/stocks/362320.json",
+                              "chart":  "data/stocks/362320-chart.json",
+                              "detail_bytes":  741,
+                              "chart_bytes":  18461
+                          },
+                          {
+                              "code":  "383310",
+                              "detail":  "data/stocks/383310.json",
+                              "chart":  "data/stocks/383310-chart.json",
+                              "detail_bytes":  748,
+                              "chart_bytes":  19435
+                          },
+                          {
+                              "code":  "267790",
+                              "detail":  "data/stocks/267790.json",
+                              "chart":  "data/stocks/267790-chart.json",
+                              "detail_bytes":  682,
+                              "chart_bytes":  18416
+                          },
+                          {
+                              "code":  "219130",
+                              "detail":  "data/stocks/219130.json",
+                              "chart":  "data/stocks/219130-chart.json",
+                              "detail_bytes":  731,
+                              "chart_bytes":  19355
+                          },
+                          {
+                              "code":  "161890",
+                              "detail":  "data/stocks/161890.json",
+                              "chart":  "data/stocks/161890-chart.json",
+                              "detail_bytes":  714,
+                              "chart_bytes":  19431
+                          },
+                          {
+                              "code":  "496090",
+                              "detail":  "data/stocks/496090.json",
+                              "chart":  "data/stocks/496090-chart.json",
+                              "detail_bytes":  723,
+                              "chart_bytes":  19324
+                          },
+                          {
+                              "code":  "383220",
+                              "detail":  "data/stocks/383220.json",
+                              "chart":  "data/stocks/383220-chart.json",
+                              "detail_bytes":  701,
+                              "chart_bytes":  19349
+                          },
+                          {
+                              "code":  "097800",
+                              "detail":  "data/stocks/097800.json",
+                              "chart":  "data/stocks/097800-chart.json",
+                              "detail_bytes":  733,
+                              "chart_bytes":  18456
+                          },
+                          {
+                              "code":  "049430",
+                              "detail":  "data/stocks/049430.json",
+                              "chart":  "data/stocks/049430-chart.json",
+                              "detail_bytes":  696,
+                              "chart_bytes":  19318
+                          },
+                          {
+                              "code":  "430500",
+                              "detail":  "data/stocks/430500.json",
+                              "chart":  "data/stocks/430500-chart.json",
+                              "detail_bytes":  707,
+                              "chart_bytes":  20185
+                          },
+                          {
+                              "code":  "074600",
+                              "detail":  "data/stocks/074600.json",
+                              "chart":  "data/stocks/074600-chart.json",
+                              "detail_bytes":  707,
+                              "chart_bytes":  19436
+                          },
+                          {
+                              "code":  "204620",
+                              "detail":  "data/stocks/204620.json",
+                              "chart":  "data/stocks/204620-chart.json",
+                              "detail_bytes":  692,
+                              "chart_bytes":  18632
+                          },
+                          {
+                              "code":  "244920",
+                              "detail":  "data/stocks/244920.json",
+                              "chart":  "data/stocks/244920-chart.json",
+                              "detail_bytes":  701,
+                              "chart_bytes":  19132
+                          },
+                          {
+                              "code":  "267260",
+                              "detail":  "data/stocks/267260.json",
+                              "chart":  "data/stocks/267260-chart.json",
+                              "detail_bytes":  750,
+                              "chart_bytes":  20702
+                          },
+                          {
+                              "code":  "200470",
+                              "detail":  "data/stocks/200470.json",
+                              "chart":  "data/stocks/200470-chart.json",
+                              "detail_bytes":  710,
+                              "chart_bytes":  18618
+                          },
+                          {
+                              "code":  "322510",
+                              "detail":  "data/stocks/322510.json",
+                              "chart":  "data/stocks/322510-chart.json",
+                              "detail_bytes":  746,
+                              "chart_bytes":  18526
+                          },
+                          {
+                              "code":  "000500",
+                              "detail":  "data/stocks/000500.json",
+                              "chart":  "data/stocks/000500-chart.json",
+                              "detail_bytes":  728,
+                              "chart_bytes":  19820
+                          },
+                          {
+                              "code":  "083660",
+                              "detail":  "data/stocks/083660.json",
+                              "chart":  "data/stocks/083660-chart.json",
+                              "detail_bytes":  732,
+                              "chart_bytes":  17656
+                          },
+                          {
+                              "code":  "066980",
+                              "detail":  "data/stocks/066980.json",
+                              "chart":  "data/stocks/066980-chart.json",
+                              "detail_bytes":  729,
+                              "chart_bytes":  18608
+                          },
+                          {
+                              "code":  "000810",
+                              "detail":  "data/stocks/000810.json",
+                              "chart":  "data/stocks/000810-chart.json",
+                              "detail_bytes":  726,
+                              "chart_bytes":  20364
+                          },
+                          {
+                              "code":  "105560",
+                              "detail":  "data/stocks/105560.json",
+                              "chart":  "data/stocks/105560-chart.json",
+                              "detail_bytes":  723,
+                              "chart_bytes":  20465
+                          },
+                          {
+                              "code":  "110990",
+                              "detail":  "data/stocks/110990.json",
+                              "chart":  "data/stocks/110990-chart.json",
+                              "detail_bytes":  684,
+                              "chart_bytes":  19422
+                          },
+                          {
+                              "code":  "007690",
+                              "detail":  "data/stocks/007690.json",
+                              "chart":  "data/stocks/007690-chart.json",
+                              "detail_bytes":  722,
+                              "chart_bytes":  19288
+                          },
+                          {
+                              "code":  "411860",
+                              "detail":  "data/stocks/411860.json",
+                              "chart":  "data/stocks/411860-chart.json",
+                              "detail_bytes":  703,
+                              "chart_bytes":  19311
+                          },
+                          {
+                              "code":  "330860",
+                              "detail":  "data/stocks/330860.json",
+                              "chart":  "data/stocks/330860-chart.json",
+                              "detail_bytes":  727,
+                              "chart_bytes":  19414
+                          },
+                          {
+                              "code":  "004710",
+                              "detail":  "data/stocks/004710.json",
+                              "chart":  "data/stocks/004710-chart.json",
+                              "detail_bytes":  752,
+                              "chart_bytes":  18767
+                          },
+                          {
+                              "code":  "052710",
+                              "detail":  "data/stocks/052710.json",
+                              "chart":  "data/stocks/052710-chart.json",
+                              "detail_bytes":  711,
+                              "chart_bytes":  19298
+                          },
+                          {
+                              "code":  "023530",
+                              "detail":  "data/stocks/023530.json",
+                              "chart":  "data/stocks/023530-chart.json",
+                              "detail_bytes":  713,
+                              "chart_bytes":  19919
+                          },
+                          {
+                              "code":  "451250",
+                              "detail":  "data/stocks/451250.json",
+                              "chart":  "data/stocks/451250-chart.json",
+                              "detail_bytes":  683,
+                              "chart_bytes":  18398
+                          },
+                          {
+                              "code":  "047770",
+                              "detail":  "data/stocks/047770.json",
+                              "chart":  "data/stocks/047770-chart.json",
+                              "detail_bytes":  738,
+                              "chart_bytes":  18627
+                          },
+                          {
+                              "code":  "122260",
+                              "detail":  "data/stocks/122260.json",
+                              "chart":  "data/stocks/122260-chart.json",
+                              "detail_bytes":  656,
+                              "chart_bytes":  20172
+                          },
+                          {
+                              "code":  "270870",
+                              "detail":  "data/stocks/270870.json",
+                              "chart":  "data/stocks/270870-chart.json",
+                              "detail_bytes":  684,
+                              "chart_bytes":  18400
+                          },
+                          {
+                              "code":  "064290",
+                              "detail":  "data/stocks/064290.json",
+                              "chart":  "data/stocks/064290-chart.json",
+                              "detail_bytes":  717,
+                              "chart_bytes":  19445
+                          },
+                          {
+                              "code":  "005440",
+                              "detail":  "data/stocks/005440.json",
+                              "chart":  "data/stocks/005440-chart.json",
+                              "detail_bytes":  703,
+                              "chart_bytes":  19145
+                          },
+                          {
+                              "code":  "449770",
+                              "detail":  "data/stocks/449770.json",
+                              "chart":  "data/stocks/449770-chart.json",
+                              "detail_bytes":  674,
+                              "chart_bytes":  19397
+                          },
+                          {
+                              "code":  "432980",
+                              "detail":  "data/stocks/432980.json",
+                              "chart":  "data/stocks/432980-chart.json",
+                              "detail_bytes":  707,
+                              "chart_bytes":  18408
+                          },
+                          {
+                              "code":  "272110",
+                              "detail":  "data/stocks/272110.json",
+                              "chart":  "data/stocks/272110-chart.json",
+                              "detail_bytes":  716,
+                              "chart_bytes":  19421
+                          },
+                          {
+                              "code":  "145020",
+                              "detail":  "data/stocks/145020.json",
+                              "chart":  "data/stocks/145020-chart.json",
+                              "detail_bytes":  685,
+                              "chart_bytes":  20257
+                          },
+                          {
+                              "code":  "453080",
+                              "detail":  "data/stocks/453080.json",
+                              "chart":  "data/stocks/453080-chart.json",
+                              "detail_bytes":  673,
+                              "chart_bytes":  19407
+                          },
+                          {
+                              "code":  "001800",
+                              "detail":  "data/stocks/001800.json",
+                              "chart":  "data/stocks/001800-chart.json",
+                              "detail_bytes":  733,
+                              "chart_bytes":  19412
+                          },
+                          {
+                              "code":  "037710",
+                              "detail":  "data/stocks/037710.json",
+                              "chart":  "data/stocks/037710-chart.json",
+                              "detail_bytes":  692,
+                              "chart_bytes":  19294
+                          },
+                          {
+                              "code":  "236200",
+                              "detail":  "data/stocks/236200.json",
+                              "chart":  "data/stocks/236200-chart.json",
+                              "detail_bytes":  684,
+                              "chart_bytes":  19331
+                          },
+                          {
+                              "code":  "004780",
+                              "detail":  "data/stocks/004780.json",
+                              "chart":  "data/stocks/004780-chart.json",
+                              "detail_bytes":  698,
+                              "chart_bytes":  18435
                           }
                       ],
     "warnings":  [

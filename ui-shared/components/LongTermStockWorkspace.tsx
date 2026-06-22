@@ -37,6 +37,12 @@ function numberValue(value: number | null | undefined) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+function normalizeIndustrySelectionKey(value: string | null | undefined) {
+  const text = String(value || "").trim();
+  if (!text) return "other";
+  return text.replace(/[\s-]+/g, "_").toLowerCase();
+}
+
 function normalizeWeights(weights: typeof DEFAULT_WEIGHTS) {
   const total = weights.stockRecovery + weights.industryTurnaround + weights.liquidityRisk;
   if (!total) {
@@ -103,20 +109,33 @@ function compareMainCandidates(left: PublicLongTermCandidate, right: PublicLongT
   return String(left.code || "").localeCompare(String(right.code || ""));
 }
 
+function buildCandidateIndustryMeta(candidate: PublicLongTermCandidate) {
+  const primary = formatPublicIndustryLabel(candidate.group_key || candidate.industry);
+  const extras = Array.from(
+    new Set(
+      [candidate.industry, candidate.sub_industry, candidate.recommendation_group]
+        .map((item) => String(item || "").trim())
+        .filter(Boolean)
+        .filter((item) => normalizeIndustrySelectionKey(item) !== normalizeIndustrySelectionKey(candidate.group_key || candidate.industry)),
+    ),
+  );
+  return extras.length ? `${primary} · ${extras.slice(0, 2).join(" · ")}` : primary;
+}
+
 function axisDetail(candidate: PublicLongTermCandidate, axis: "stock" | "industry" | "liquidity") {
   if (axis === "stock") {
     if (candidate.above_ma120 === true) return "120일선 위";
     if (candidate.above_ma120 === false) return "120일선 아래";
-    return "장기선 확인 필요";
+    return "장기 추세 확인 필요";
   }
 
   if (axis === "industry") {
-    return formatPublicIndustryLabel(candidate.industry);
+    return buildCandidateIndustryMeta(candidate);
   }
 
   const volatility = numberValue(candidate.volatility_60d_pct);
   const drawdown = numberValue(candidate.max_drawdown_6m_pct);
-  if (volatility === null && drawdown === null) return "유동성 데이터 부족";
+  if (volatility === null && drawdown === null) return "변동성 데이터 부족";
   return `변동성 ${formatNumber(volatility, 1)} / 낙폭 ${formatNumber(drawdown, 1)}`;
 }
 
@@ -137,7 +156,7 @@ function renderStockName(candidate: PublicLongTermCandidate, candidateHrefBuilde
   const title = (
     <span className="longterm-stock-meta">
       <strong>{candidate.name || candidate.code}</strong>
-      <small>{`${candidate.code} · ${formatPublicIndustryLabel(candidate.industry)}`}</small>
+      <small>{`${candidate.code} · ${buildCandidateIndustryMeta(candidate)}`}</small>
     </span>
   );
 
@@ -261,11 +280,13 @@ function renderListPageButtons({
 export function LongTermStockWorkspace({
   board,
   taxonomy,
+  scannerSnapshotAt,
   candidateHrefBuilder,
   isLoading = false,
 }: {
   board: Partial<PublicLongTermBoard> | null | undefined;
   taxonomy?: Partial<PublicLongTermTaxonomy> | null | undefined;
+  scannerSnapshotAt?: string | null;
   candidateHrefBuilder?: (candidate: PublicLongTermCandidate) => string;
   isLoading?: boolean;
 }) {
@@ -286,11 +307,7 @@ export function LongTermStockWorkspace({
     .sort((left, right) => compareMainCandidates(left, right, appliedWeights));
   const filteredCandidates = selectedIndustry
     ? mainCandidates
-        .filter(
-          (candidate) =>
-            formatPublicIndustryLabel(candidate.industry) === selectedIndustry ||
-            formatPublicIndustryLabel(candidate.sub_industry) === selectedIndustry,
-        )
+        .filter((candidate) => normalizeIndustrySelectionKey(candidate.group_key || candidate.industry) === selectedIndustry)
         .sort((left, right) => compareMainCandidates(left, right, appliedWeights))
     : [];
   const selectedIndustryPages = chunkItems(filteredCandidates, INDUSTRY_STOCK_PAGE_SIZE);
@@ -316,11 +333,11 @@ export function LongTermStockWorkspace({
   }, [selectedIndustryPages.length]);
 
   if (isLoading && !hasCandidates && !(normalizedTaxonomy.industries || []).length) {
-    return <EmptyState title="불러오는 중" description="산업군 흐름과 연결 종목을 준비하고 있습니다." />;
+    return <EmptyState title="불러오는 중" description="산업 흐름과 연결 종목을 준비하고 있습니다." />;
   }
 
   if (!hasCandidates && !(normalizedTaxonomy.industries || []).length) {
-    return <EmptyState title="장기 후보 데이터가 아직 없습니다" description="데이터가 들어오면 산업군 표와 선택 종목 표를 이어서 볼 수 있습니다." />;
+    return <EmptyState title="장기 후보 데이터가 아직 없습니다" description="데이터가 들어오면 산업군 선택과 연결 종목 비교를 이어서 볼 수 있습니다." />;
   }
 
   return (
@@ -330,12 +347,16 @@ export function LongTermStockWorkspace({
           <LongTermIndustryExplorer
             board={normalizedBoard}
             taxonomy={normalizedTaxonomy}
+            scannerSnapshotAt={scannerSnapshotAt}
             selectedIndustry={selectedIndustry}
             onSelectIndustry={setSelectedIndustry}
           />
           {selectedIndustry ? (
             <div className="longterm-filtered-list longterm-industry-stocks" id="longterm-selected-stocks">
-              <Panel title={`${selectedIndustry} 종목`} actions={<StatusBadge tone="info">{`${formatInteger(filteredCandidates.length)}개 종목`}</StatusBadge>}>
+              <Panel
+                title={`${formatPublicIndustryLabel(selectedIndustry)} 종목`}
+                actions={<StatusBadge tone="info">{`${formatInteger(filteredCandidates.length)}개 종목`}</StatusBadge>}
+              >
                 {filteredCandidates.length ? (
                   <>
                     <div className="longterm-list-header">

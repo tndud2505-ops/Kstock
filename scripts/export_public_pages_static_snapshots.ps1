@@ -62,7 +62,9 @@ function Save-JsonEndpoint([string]$Path, [string]$OutputPath) {
     $data = ConvertFrom-ApiEnvelope -Payload $payload -Path $Path
     $parent = Split-Path -Parent $OutputPath
     New-Item -ItemType Directory -Force -Path $parent | Out-Null
-    $data | ConvertTo-Json -Depth 100 -Compress | Set-Content -LiteralPath $OutputPath -Encoding UTF8
+    $jsonText = $data | ConvertTo-Json -Depth 100 -Compress
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($OutputPath, $jsonText, $utf8NoBom)
     return [ordered]@{
         path = $Path
         output = $OutputPath
@@ -193,6 +195,9 @@ function Get-SafeStockCode([object]$Row) {
 
 New-Item -ItemType Directory -Force -Path $publicDataRoot | Out-Null
 New-Item -ItemType Directory -Force -Path $stockDataRoot | Out-Null
+Get-ChildItem -LiteralPath $stockDataRoot -Filter "*.json" -File -ErrorAction SilentlyContinue | ForEach-Object {
+    Remove-Item -LiteralPath $_.FullName -Force
+}
 
 $apiUri = [Uri]$ApiBase
 $isLocalApi = $apiUri.Host -in @("127.0.0.1", "localhost", "::1")
@@ -280,6 +285,8 @@ $manifest = [ordered]@{
     warnings = $stockWarnings
 }
 $manifestPath = Join-Path $publicDataRoot "manifest.json"
-$manifest | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
+$manifestJson = $manifest | ConvertTo-Json -Depth 30
+$manifestUtf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllText($manifestPath, $manifestJson, $manifestUtf8NoBom)
 
 $manifest | ConvertTo-Json -Depth 30

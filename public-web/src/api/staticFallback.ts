@@ -96,7 +96,8 @@ async function fetchStaticJson<T>(path: string): Promise<T | null> {
   try {
     const response = await fetch(path, { headers: { Accept: "application/json" } });
     if (!response.ok) return null;
-    return (await response.json()) as T;
+    const text = (await response.text()).replace(/^\uFEFF/, "");
+    return JSON.parse(text) as T;
   } catch {
     return null;
   }

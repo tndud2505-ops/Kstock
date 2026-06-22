@@ -142,6 +142,7 @@ class PublicApiContractTest(unittest.TestCase):
             {
                 "code",
                 "name",
+                "group_key",
                 "rank",
                 "longterm_score",
                 "review_bucket",
@@ -177,6 +178,7 @@ class PublicApiContractTest(unittest.TestCase):
                 "industry_persistence_3m_label",
             },
         )
+        self.assertEqual(data["candidates"][0]["group_key"], "technology_hardware")
         self.assertEqual(data["candidates"][0]["recommendation_group"], "semiconductor")
         self.assertEqual(data["candidates"][0]["return_3m_pct"], 12.4)
         self.assertIsNone(data["candidates"][0]["industry_turnaround_score"])
@@ -276,11 +278,12 @@ class PublicApiContractTest(unittest.TestCase):
         alpha = next(item for item in summary["candidates"] if item["code"] == "A001")
         beta = next(item for item in summary["candidates"] if item["code"] == "A002")
         gamma = next(item for item in summary["candidates"] if item["code"] == "A003")
-        comms = next(item for item in taxonomy["industries"] if item["industry"] == "communication_services")
+        comms = next(item for item in taxonomy["industries"] if item["group_key"] == "communication_services")
 
         self.assertAlmostEqual(alpha["industry_excess_return_5d_pct"], 6.0, places=2)
         self.assertAlmostEqual(beta["industry_excess_return_5d_pct"], 0.0, places=2)
         self.assertAlmostEqual(gamma["industry_excess_return_5d_pct"], -6.0, places=2)
+        self.assertEqual(alpha["group_key"], "communication_services")
         self.assertAlmostEqual(alpha["industry_excess_return_1m_pct"], 8.0, places=2)
         self.assertAlmostEqual(beta["industry_excess_return_1m_pct"], -1.0, places=2)
         self.assertAlmostEqual(gamma["industry_excess_return_1m_pct"], -7.0, places=2)
@@ -307,6 +310,63 @@ class PublicApiContractTest(unittest.TestCase):
         self.assertEqual(comms["persistence_3m_label"], "3/3 유지")
         self.assertEqual(comms["leader_count"], 1)
         self.assertAlmostEqual(comms["leader_ratio"], 33.3, places=1)
+        self.assertEqual(comms["raw_industries"], ["communication_services"])
+        self.assertEqual(comms["raw_sub_industries"], [])
+
+    def test_public_longterm_projection_groups_by_scanner_group_key_and_keeps_raw_research_labels(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_longterm_group_key_projection", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        fake_board = {
+            "candidates": [
+                {
+                    "code": "A001",
+                    "name": "Alpha",
+                    "industry": "AI infrastructure",
+                    "sub_industry": "server_power",
+                    "return_3m_pct": 12.0,
+                    "return_6m_pct": 18.0,
+                    "return_12m_pct": 10.0,
+                },
+                {
+                    "code": "A002",
+                    "name": "Beta",
+                    "industry": "ai_infrastructure",
+                    "sub_industry": "gpu_cluster",
+                    "return_3m_pct": 6.0,
+                    "return_6m_pct": 9.0,
+                    "return_12m_pct": 7.0,
+                },
+                {
+                    "code": "B001",
+                    "name": "Gamma",
+                    "industry": "defense",
+                    "sub_industry": "guided_weapon",
+                    "return_3m_pct": 4.0,
+                    "return_6m_pct": 5.0,
+                    "return_12m_pct": 6.0,
+                },
+            ]
+        }
+
+        summary = module._public_longterm_summary_payload(fake_board)
+        taxonomy = module._public_longterm_taxonomy_payload(fake_board)
+
+        ai_candidate = next(item for item in summary["candidates"] if item["code"] == "A001")
+        ai_group = next(item for item in taxonomy["industries"] if item["group_key"] == "ai_infrastructure")
+        defense_group = next(item for item in taxonomy["industries"] if item["group_key"] == "defense")
+
+        self.assertEqual(ai_candidate["group_key"], "ai_infrastructure")
+        self.assertEqual(ai_group["candidate_count"], 2)
+        self.assertEqual(ai_group["raw_industries"], ["AI infrastructure", "ai_infrastructure"])
+        self.assertEqual(ai_group["raw_sub_industries"], ["gpu_cluster", "server_power"])
+        self.assertEqual(defense_group["candidate_count"], 1)
+        self.assertEqual(defense_group["raw_industries"], ["defense"])
 
     def test_public_longterm_theme_map_is_built_from_summary_projection(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_longterm_theme_map", PUBLIC_API_PATH)

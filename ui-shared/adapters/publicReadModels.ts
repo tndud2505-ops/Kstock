@@ -138,6 +138,7 @@ export function normalizePublicLongTermBoard(board: LongTermBoardLike | null | u
     candidates: (board?.candidates || []).map((candidate) => ({
       code: candidate.code,
       name: candidate.name,
+      group_key: candidate.group_key ?? null,
       rank: candidate.rank ?? null,
       longterm_score: candidate.longterm_score ?? null,
       review_bucket: candidate.review_bucket ?? null,
@@ -196,8 +197,11 @@ export function normalizePublicLongTermTaxonomy(payload: (Partial<PublicLongTerm
     ...board,
     industries: (payload?.industries || []).map((industry) => ({
       industry: industry.industry,
+      group_key: industry.group_key ?? null,
       candidate_count: Number(industry.candidate_count ?? 0),
       sub_industries: (industry.sub_industries || []).map((item) => String(item)),
+      raw_industries: (industry.raw_industries || []).map((item) => String(item)),
+      raw_sub_industries: (industry.raw_sub_industries || []).map((item) => String(item)),
       industry_turnaround_score: industry.industry_turnaround_score ?? null,
       excess_return_5d_pct: industry.excess_return_5d_pct ?? null,
       excess_return_1m_pct: industry.excess_return_1m_pct ?? null,

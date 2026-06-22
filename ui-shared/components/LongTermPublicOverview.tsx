@@ -18,6 +18,7 @@ export function LongTermPublicOverview({
   emptyDescription = "산업군 데이터가 연결되면 관심 종목과 테마 흐름이 표시됩니다.",
   taxonomy,
   scannerRows = [],
+  scannerSnapshotAt = null,
   showIndustryExplorer = false,
   showSnapshotStrip = true,
   showFreshnessHint = true,
@@ -34,6 +35,7 @@ export function LongTermPublicOverview({
   emptyDescription?: string;
   taxonomy?: Partial<PublicLongTermTaxonomy> | null | undefined;
   scannerRows?: PublicSignalRow[];
+  scannerSnapshotAt?: string | null;
   showIndustryExplorer?: boolean;
   showSnapshotStrip?: boolean;
   showFreshnessHint?: boolean;
@@ -65,7 +67,13 @@ export function LongTermPublicOverview({
         </div>
       )}
       {showIndustryExplorer ? (
-        <LongTermStockWorkspace board={board} taxonomy={taxonomy} candidateHrefBuilder={candidateHrefBuilder} isLoading={isLoading} />
+        <LongTermStockWorkspace
+          board={board}
+          taxonomy={taxonomy}
+          scannerSnapshotAt={scannerSnapshotAt}
+          candidateHrefBuilder={candidateHrefBuilder}
+          isLoading={isLoading}
+        />
       ) : null}
     </section>
   );

@@ -2131,7 +2131,7 @@ a:focus-visible {
 }
 
 .industry-stock-link-note,
-.industry-stock-linked-panel,
+.industry-stock-decision-guide,
 .industry-stock-linked-copy {
   display: grid;
   min-width: 0;
@@ -2156,16 +2156,20 @@ a:focus-visible {
   line-height: 1.5;
 }
 
-.industry-stock-linked-panel {
+.industry-stock-decision-guide {
   gap: 0.8rem;
 }
 
 .industry-stock-linked-copy {
   gap: 0.35rem;
-  padding: 0.85rem;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface);
+  padding-bottom: 0.25rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.industry-stock-linked-copy > span {
+  color: var(--accent-strong);
+  font-size: 0.76rem;
+  font-weight: 900;
 }
 
 .industry-stock-linked-copy strong {
@@ -2190,14 +2194,53 @@ a:focus-visible {
 }
 
 .industry-flow-stock-table strong,
-.industry-flow-stock-table span {
+.industry-flow-stock-table span,
+.industry-flow-stock-table small {
   min-width: 0;
   font-size: 0.78rem;
+}
+
+.industry-flow-stock-table div > div {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.15rem;
+  padding: 0;
+  border: 0;
 }
 
 .industry-flow-stock-table span {
   color: var(--muted);
   font-weight: 850;
+}
+
+.industry-flow-stock-table small {
+  color: var(--muted);
+  font-weight: 800;
+}
+
+.industry-stock-sequence {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.7rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--line);
+}
+
+.industry-stock-sequence div {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.industry-stock-sequence b {
+  color: var(--accent-strong);
+  font-size: 0.78rem;
+}
+
+.industry-stock-sequence p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.5;
 }
 
 .industry-tab-example-summary {
@@ -2508,7 +2551,7 @@ a:focus-visible {
 }
 
 .filter-manual-grid.industry-tab-guide {
-  grid-template-columns: minmax(13rem, 0.26fr) minmax(0, 0.74fr);
+  grid-template-columns: 1fr;
 }
 
 .filter-manual-list {
@@ -3233,10 +3276,32 @@ a:focus-visible {
 
 .methodology-industry-shell {
   display: grid;
-  grid-template-columns: minmax(8.5rem, 10rem) minmax(0, 1fr);
+  grid-template-columns: minmax(14rem, 16rem) minmax(0, 1fr);
   gap: 1rem;
   align-items: start;
   min-width: 0;
+}
+
+.industry-guide-picker {
+  display: grid;
+  gap: 0.85rem;
+  min-width: 0;
+  align-content: start;
+}
+
+.industry-guide-picker-copy {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.industry-guide-picker-copy strong {
+  font-size: 0.88rem;
+}
+
+.industry-guide-picker-copy span {
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.5;
 }
 
 .longterm-side-stack {
@@ -3434,6 +3499,32 @@ a:focus-visible {
 
 .industry-selection-grid {
   grid-template-columns: 1fr;
+}
+
+.industry-source-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.15rem 0 0.9rem;
+}
+
+.industry-source-meta span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.9rem;
+  padding: 0.32rem 0.62rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 780;
+}
+
+.industry-selection-name {
+  display: grid;
+  gap: 0.18rem;
+  min-width: 0;
 }
 
 .industry-selection-name small {
@@ -4548,13 +4639,13 @@ a:focus-visible {
     grid-template-columns: 1fr;
   }
 
-  .methodology-industry-mode-rail {
-    position: static;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    padding-right: 0;
+  .industry-guide-picker {
     padding-bottom: 0.75rem;
-    border-right: 0;
     border-bottom: 1px solid var(--line);
+  }
+
+  .industry-stock-sequence {
+    grid-template-columns: 1fr;
   }
 
   .public-side-rail {

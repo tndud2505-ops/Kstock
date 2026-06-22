@@ -13,6 +13,8 @@ import { normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
 import { formatInteger, formatNumber } from "@shared/utils/formatters";
 import { formatPublicChartCondition, formatPublicIndustryLabel, formatPublicSignalReason } from "@shared/utils/publicLabels";
 
+const MIN_RENDERABLE_CANDLES = 20;
+
 function labelForSignalState(state: string | null | undefined) {
   const labels: Record<string, string> = {
     BULLISH_CANDIDATE: "비교값 높음",
@@ -33,7 +35,7 @@ function pickForeignAvg(value: unknown) {
     const levels = value as Record<string, number | null | undefined>;
     return levels["20d"] ?? levels["40d"] ?? levels["5d"] ?? levels["60d"] ?? levels["120d"] ?? null;
   }
-  return typeof value === "number" ? value : null;
+  return null;
 }
 
 export function StockDetailPage() {
@@ -53,9 +55,10 @@ export function StockDetailPage() {
   const detail = normalizePublicStockDetail(detailQuery.data);
   const chart = chartQuery.data;
   const candles = chart?.candles || [];
-  const latestClose = candles.length ? candles[candles.length - 1]?.close ?? null : null;
+  const completeCandles = candles.filter((candle) => typeof candle?.close === "number" && Number.isFinite(candle.close));
+  const chartDataReady = completeCandles.length >= MIN_RENDERABLE_CANDLES;
+  const latestClose = chartDataReady ? completeCandles[completeCandles.length - 1]?.close ?? null : null;
   const publicReasons = (detail?.signal_reasons || []).map(formatPublicSignalReason).filter(Boolean);
-  const hasChartData = candles.length > 0;
   const foreignAvg = pickForeignAvg(chart?.foreign_avg);
   const foreignAvgSource = chart?.foreign_avg_source || null;
 
@@ -63,7 +66,7 @@ export function StockDetailPage() {
     return (
       <>
         <PageMeta title="종목 상세 | K Stock" description="선택한 종목의 공개 차트 요약과 필터값을 확인합니다." />
-        <EmptyState title="선택된 종목이 없습니다" description="종목 검색에서 먼저 종목을 선택해 주세요." />
+        <EmptyState title="선택한 종목이 없습니다" description="종목 검색에서 먼저 종목을 선택해 주세요." />
       </>
     );
   }
@@ -88,8 +91,8 @@ export function StockDetailPage() {
                 { key: "pattern", label: "차트 유형", value: labelForPattern(detail.pattern_name) },
                 {
                   key: "close",
-                  label: hasChartData ? "최신 종가" : "가격 자료",
-                  value: hasChartData ? formatNumber(latestClose, 0) : "차트 없음",
+                  label: chartDataReady ? "최신 종가" : "가격 자료",
+                  value: chartDataReady ? formatNumber(latestClose, 0) : "데이터 없음",
                 },
               ]}
             />
@@ -100,21 +103,21 @@ export function StockDetailPage() {
               <span>{`60일선 거리 ${formatNumber(detail.gap60, 2)}`}</span>
               <span>{`외국인 평균가 ${formatNumber(foreignAvg, 0)}`}</span>
               <span>
-                {foreignAvgSource === "scan_snapshot"
+                {foreignAvgSource === "scan_snapshot" && foreignAvg != null
                   ? "외국인 평균가 기준 스냅샷"
                   : foreignAvg != null
                     ? "외국인 평균가 참고값"
-                    : "외국인 평균가 기준 없음"}
+                    : "외국인 평균가 준비 안됨"}
               </span>
               <span>{`변동성 ${formatNumber(detail.atr, 2)}`}</span>
-              {hasChartData ? <span>{`가격 자료 ${formatInteger(candles.length)}개`}</span> : <span>가격 차트 준비 중</span>}
+              {chartDataReady ? <span>{`가격 자료 ${formatInteger(completeCandles.length)}개`}</span> : <span>상세 차트 준비 안됨</span>}
             </div>
             <StockDetailReasonList
               title="필터 근거"
               reasons={publicReasons}
               limit={5}
               emptyTitle="아직 표시할 근거가 없습니다"
-              emptyDescription="종목 자료가 있으면 필터값에 반영된 근거를 보여줍니다."
+              emptyDescription="종목 자료가 쌓이면 필터값에 반영된 근거를 보여줍니다."
             />
           </>
         )}
