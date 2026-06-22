@@ -22,7 +22,6 @@ import {
 
 const SCANNER_PAGE_SIZE = 20;
 const PAGE_NUMBER_WINDOW = 5;
-const SEARCH_SUGGESTION_LIMIT = 6;
 const INDUSTRY_COLLAPSED_LIMIT = 6;
 const PRIMARY_SORT_KEYS = ["total_score", "rs_score", "quality_score", "pattern_score"] as const;
 
@@ -511,18 +510,6 @@ export function ScannerPage() {
     setCurrentPage(1);
   }, [paginationResetKey]);
 
-  const searchSuggestions = useMemo(() => {
-    if (!deferredQuery) return [];
-    return rows
-      .filter((row) => rowMatchesSearch(row, deferredQuery, compactQuery, queryVariants))
-      .sort((left, right) => {
-        const rankDelta = rankSearchMatch(left, deferredQuery, compactQuery, queryVariants) - rankSearchMatch(right, deferredQuery, compactQuery, queryVariants);
-        if (rankDelta !== 0) return rankDelta;
-        return (right.total_score ?? -Infinity) - (left.total_score ?? -Infinity);
-      })
-      .slice(0, SEARCH_SUGGESTION_LIMIT);
-  }, [compactQuery, deferredQuery, queryVariants, rows]);
-
   const groupCounts = useMemo(() => {
     const counts = new Map<string, number>();
     rows.forEach((row) => {
@@ -601,6 +588,10 @@ export function ScannerPage() {
       : "검색어나 필터를 바꿔 다시 확인해보세요.";
 
   const scannerTableStyle = { "--scanner-name-col": `${nameColumnWidth}rem` } as CSSProperties;
+  const resolvedScannerEmptyDescription =
+    isKnownEmptyIndustry && matchedIndustryLabel
+      ? `${matchedIndustryLabel} 산업군은 현재 종목검색 결과가 없습니다.`
+      : scannerEmptyDescription;
   const helpMenuStyle = helpMenu
     ? ({
         left: `${Math.max(12, Math.min(helpMenu.x, (typeof window !== "undefined" ? window.innerWidth : helpMenu.x) - 196))}px`,
@@ -730,7 +721,7 @@ export function ScannerPage() {
         description="한국 주식 종목을 코드, 이름, 산업군, 차트 유형, 변동성 필터로 검색하고 공개 스냅샷 기준으로 비교합니다."
       />
       <Panel title="종목 검색">
-        <section className={`scanner-command${deferredQuery ? " is-searching" : ""}`} aria-label="종목 빠른 검색">
+        <section className="scanner-command" aria-label="종목 빠른 검색">
           <div className="scanner-command-main">
             <label className="field-block scanner-search-field">
               <span>종목명 또는 코드</span>
@@ -750,34 +741,6 @@ export function ScannerPage() {
               </div>
             </label>
           </div>
-
-          {deferredQuery ? (
-            <div className="scanner-suggestion-list" aria-label="검색 제안">
-              {searchSuggestions.length ? (
-              searchSuggestions.map((row) => (
-                <Link key={row.code} to={`/stocks/${row.code}`}>
-                  <strong>{row.name || row.code}</strong>
-                  <span>{row.code}</span>
-                  <span>{formatRowCategoryLabel(row)}</span>
-                  <span>
-                    <small>RS</small>
-                    {formatNumber(row.rs_score, 1)}
-                  </span>
-                </Link>
-              ))
-            ) : (
-              <div className="scanner-search-empty">
-                <strong>
-                  {isKnownEmptyIndustry
-                    ? `${matchedIndustryLabel} 산업군은 현재 종목검색 결과가 없습니다`
-                    : deferredQuery
-                      ? "검색 결과 없음"
-                      : "결과 없음"}
-                </strong>
-              </div>
-            )}
-            </div>
-          ) : null}
         </section>
 
         <section className={`scanner-topic-map${showAllIndustries ? " is-expanded" : ""}`} aria-label="산업과 테마 빠른 검색">
@@ -1157,7 +1120,7 @@ export function ScannerPage() {
             },
           ]}
           emptyTitle={snapshotQuery.isLoading ? "불러오는 중" : hasDataConnectionIssue ? "연결 확인 필요" : "결과 없음"}
-          emptyDescription={scannerEmptyDescription}
+          emptyDescription={resolvedScannerEmptyDescription}
         />
         {totalPages > 1 ? (
           <div className="scanner-pagination" aria-label="종목검색 페이지 이동">
