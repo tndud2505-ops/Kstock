@@ -529,9 +529,9 @@ function normalizeWatchLevel(row: AutoTradeCandidate, nearEntryWindow: boolean, 
 function tierMeta(tier: CandidateTier): Pick<DerivedCandidate, "tierLabel" | "tierTone"> {
   switch (tier) {
     case "ready":
-      return { tierLabel: "검토", tierTone: "positive" };
+      return { tierLabel: "엔진 통과", tierTone: "positive" };
     case "priority":
-      return { tierLabel: "상위", tierTone: "info" };
+      return { tierLabel: "감시", tierTone: "info" };
     case "blocked":
       return { tierLabel: "차단", tierTone: "danger" };
     default:
@@ -583,6 +583,32 @@ function executionStateLabel(value?: string | null) {
       return "추격 금지";
     default:
       return value || "--";
+  }
+}
+
+function candidatePriceSourceLabel(row: DerivedCandidate) {
+  switch (String(row.price_source || "").toLowerCase()) {
+    case "live":
+      return "LIVE";
+    case "snapshot":
+      return "SNAPSHOT";
+    case "position_cache":
+      return "POSITION";
+    default:
+      return "가격";
+  }
+}
+
+function candidatePriceSourceTone(row: DerivedCandidate): BadgeTone {
+  switch (String(row.price_source || "").toLowerCase()) {
+    case "live":
+      return "positive";
+    case "snapshot":
+      return "warning";
+    case "position_cache":
+      return "info";
+    default:
+      return "muted";
   }
 }
 
@@ -2078,10 +2104,10 @@ export function AutoTradePage() {
   const displayBlockedCandidates = candidateSnapshotStale ? [] : blockedCandidates;
   const displayBlockedCount = candidateSnapshotStale ? 0 : blockedCandidates.length;
   const primaryTabs: Array<[Extract<AutoTradeTab, "recommendations" | "buyReview" | "blocked" | "watch">, string, string | null]> = [
-    ["buyReview", "주문 가능", candidateSnapshotStale ? null : formatNumber(displayBuyReviewCandidates.length, 0)],
-    ["watch", "재검토", candidateSnapshotStale ? null : formatNumber(displayWatchBoard.length, 0)],
-    ["blocked", "보류 후보", candidateSnapshotStale ? null : formatNumber(displayBlockedCount, 0)],
-    ["recommendations", "전체 후보", candidateSnapshotStale ? null : formatNumber(displayDerivedCandidates.length, 0)],
+    ["buyReview", "엔진 통과", candidateSnapshotStale ? null : formatNumber(displayBuyReviewCandidates.length, 0)],
+    ["watch", "감시", candidateSnapshotStale ? null : formatNumber(displayWatchBoard.length, 0)],
+    ["blocked", "차단", candidateSnapshotStale ? null : formatNumber(displayBlockedCount, 0)],
+    ["recommendations", "전체", candidateSnapshotStale ? null : formatNumber(displayDerivedCandidates.length, 0)],
   ];
   const ledgerTabs: Array<[Extract<AutoTradeTab, "positions" | "orders">, string, string]> = [
     ["positions", "보유 기록", formatNumber(positions.length, 0)],
@@ -2552,7 +2578,7 @@ export function AutoTradePage() {
               <th>종목</th>
               <th>이유</th>
               <th>매수</th>
-              <th>상태</th>
+              <th>가격</th>
               <th>손익</th>
               <th>제한</th>
             </tr>
@@ -2572,7 +2598,11 @@ export function AutoTradePage() {
                 </td>
                 <td data-label="이유">
                   <div className="cell-stack">
-                    <StatusBadge tone={row.watchTone}>{row.watchLabel}</StatusBadge>
+                    <div className="autotrade-inline-badge-row">
+                      <StatusBadge tone={row.tierTone}>{row.tierLabel}</StatusBadge>
+                      <StatusBadge tone={candidatePriceSourceTone(row)}>{candidatePriceSourceLabel(row)}</StatusBadge>
+                      {row.watchLabel !== row.tierLabel ? <StatusBadge tone={row.watchTone}>{row.watchLabel}</StatusBadge> : null}
+                    </div>
                     <span className="cell-subtle">{candidateReasonLine(row)}</span>
                   </div>
                 </td>
@@ -2722,7 +2752,7 @@ export function AutoTradePage() {
               >
                 <div className="autotrade-stream-head">
                   <div>
-                    <h3>{candidateSnapshotStale ? "후보 숨김" : "후보"}</h3>
+                    <h3>{candidateSnapshotStale ? "엔진 후보 보드" : "엔진 후보 보드"}</h3>
                   </div>
                   {candidateSnapshotStale ? (
                     <StatusBadge tone="warning">스캔 갱신 필요</StatusBadge>
@@ -2753,22 +2783,22 @@ export function AutoTradePage() {
                       <summary>상세 보기</summary>
                       <div className="autotrade-candidate-detail-grid">
                         <div className="autotrade-candidate-detail-card">
-                          <span>주문 가능</span>
+                          <span>엔진 통과</span>
                           <strong>{formatNumber(displayBuyReviewCandidates.length, 0)}건</strong>
-                          <small>즉시 검토 후보</small>
+                          <small>실행 직전 후보</small>
                         </div>
                         <div className="autotrade-candidate-detail-card">
-                          <span>재검토</span>
+                          <span>감시</span>
                           <strong>{formatNumber(displayWatchBoard.length, 0)}건</strong>
-                          <small>진입 재평가 필요</small>
+                          <small>가격·맥락 재확인</small>
                         </div>
                         <div className="autotrade-candidate-detail-card">
-                          <span>보류 후보</span>
+                          <span>차단</span>
                           <strong>{formatNumber(displayBlockedCount, 0)}건</strong>
-                          <small>가장 큰 차단 사유 우선</small>
+                          <small>첫 차단 사유 우선</small>
                         </div>
                         <div className="autotrade-candidate-detail-card">
-                          <span>전체 후보</span>
+                          <span>전체</span>
                           <strong>{formatNumber(displayDerivedCandidates.length, 0)}건</strong>
                           <small>{scanStatusDetail}</small>
                           {scanSummaryChips.length ? (
@@ -2802,11 +2832,11 @@ export function AutoTradePage() {
                     <>
                       {renderCandidateTable(
                         displayWatchBoard,
-                        "재검토 후보 없음",
+                        "감시 후보 없음",
                       )}
                     </>
                   ) : (
-                    renderCandidateEmptyState("재검토 후보 없음")
+                    renderCandidateEmptyState("감시 후보 없음")
                   )
                 ) : null}
 
@@ -2826,20 +2856,20 @@ export function AutoTradePage() {
                   displayBuyReviewCandidates.length ? (
                     renderCandidateTable(
                       displayBuyReviewCandidates,
-                      "주문 가능 후보 없음",
+                      "엔진 통과 후보 없음",
                     )
                   ) : (
-                    renderCandidateEmptyState("주문 가능 후보 없음")
+                    renderCandidateEmptyState("엔진 통과 후보 없음")
                   )
                 ) : null}
                 {activeTab === "blocked" ? (
                   displayBlockedCandidates.length ? (
                     renderCandidateTable(
                       displayBlockedCandidates,
-                      "보류 후보 없음",
+                      "차단 후보 없음",
                     )
                   ) : (
-                    renderCandidateEmptyState("보류 후보 없음")
+                    renderCandidateEmptyState("차단 후보 없음")
                   )
                 ) : null}
                 </div>

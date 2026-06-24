@@ -7984,7 +7984,7 @@ class WebShellService:
         state = self.get_autotrade_state()
         candidates = self.list_autotrade_candidates(
             limit=max(safe_limit, 30),
-            allow_live_prices=False,
+            allow_live_prices=True,
         )
         watch_targets = [item for item in candidates if str(item.get("watch_level") or "") != "NONE"]
         # The summary endpoint is a high-frequency UI poller. Keep it read-only and

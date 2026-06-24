@@ -8710,7 +8710,7 @@ def autotrade_cancel_live_orders(body: _AutotradeCancelLiveOrdersBody):
 def autotrade_candidates(
     limit: int = Query(20, ge=1, le=100, description="Number of items to return"),
 ):
-    rows = _get_web_shell_service().list_autotrade_candidates(limit=limit)
+    rows = _get_web_shell_service().list_autotrade_candidates(limit=limit, allow_live_prices=True)
     return _ok(rows, total=len(rows))
 
 

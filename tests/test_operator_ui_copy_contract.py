@@ -16,6 +16,8 @@ TOP_STATUS = ROOT / "KIWOMWEB" / "src" / "components" / "layout" / "TopStatusBar
 AUTOTRADE_OPERATOR_SUMMARY = ROOT / "KIWOMWEB" / "src" / "utils" / "autotradeOperatorSummary.ts"
 AUTOTRADE_SCAN_STATUS = ROOT / "KIWOMWEB" / "src" / "utils" / "autotradeScanStatus.ts"
 GATEWAY_API = ROOT / "KIWOMWEB" / "src" / "api" / "gatewayApi.ts"
+API_SERVER = ROOT / "platform" / "api" / "api_server.py"
+WEB_SHELL_SERVICE = ROOT / "platform" / "api" / "web_shell_service.py"
 
 
 class OperatorUiCopyContractTests(unittest.TestCase):
@@ -142,6 +144,33 @@ class OperatorUiCopyContractTests(unittest.TestCase):
             "실거래 주문 전송 가능 · 변경은 엔진 중지 후 가능합니다.",
         ):
             self.assertIn(token, gateway_api + page)
+
+    def test_autotrade_candidates_api_uses_live_price_runtime_path(self) -> None:
+        content = self.read(API_SERVER)
+        self.assertIn(
+            "rows = _get_web_shell_service().list_autotrade_candidates(limit=limit, allow_live_prices=True)",
+            content,
+        )
+
+    def test_autotrade_summary_uses_live_price_runtime_path(self) -> None:
+        content = self.read(WEB_SHELL_SERVICE)
+        self.assertIn("allow_live_prices=True,", content)
+
+    def test_autotrade_candidate_board_uses_engine_aligned_labels_and_source_badges(self) -> None:
+        content = self.read(AUTOTRADE_PAGE)
+
+        for token in (
+            'candidatePriceSourceLabel(',
+            'candidatePriceSourceTone(',
+            '"엔진 후보 보드"',
+            '"엔진 통과"',
+            '"감시"',
+            '"차단"',
+            '"가격"',
+            '"LIVE"',
+            '"SNAPSHOT"',
+        ):
+            self.assertIn(token, content)
 
 
 if __name__ == "__main__":
