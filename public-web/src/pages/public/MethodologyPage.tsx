@@ -6,7 +6,6 @@ import { StatusBadge } from "@shared/components/StatusBadge";
 import {
   LONG_TERM_INDUSTRY_STATE_ORDER,
   LONG_TERM_INDUSTRY_STATE_PROFILES,
-  buildIndustryReturnChartPoints,
   type LongTermIndustryStateLabel,
 } from "@shared/utils/longTermIndustryStates";
 import { LONG_TERM_STOCK_AXIS_GUIDE } from "@shared/utils/longTermStockAxes";
@@ -70,6 +69,9 @@ type IndustryDecisionFlowStep = {
   metrics: Array<{
     label: string;
     value: string;
+    baselineValue: number;
+    industryValue: number;
+    excessValue: number;
   }>;
   confirmations: Array<{
     label: string;
@@ -259,18 +261,18 @@ const numericItems: FilterManualItem[] = [
     setting: "수치 조건에서 종합 필터값을 고르고 >= 기준을 넣습니다.",
     chartExample: "종합 필터값이 높으면 여러 기준이 동시에 맞은 후보지만, 매수 점수는 아닙니다.",
     startValues: [">= 60: 넓은 후보 압축.", ">= 65: 상단 후보만 분리.", ">= 75: 강한 후보만 좁게 봅니다."],
-    combine: ["차트 유형", "시장 상대강도", "품질값"],
+    combine: ["차트 유형", "상대강도(RS)", "품질값"],
     avoid: ["종합 점수는 추천 확정값이 아닙니다.", "점수가 높아도 가격 위치와 거래량을 같이 봅니다."],
     chartVariant: "score",
   },
   {
     id: "numeric-rs",
     group: "수치 조건",
-    label: "시장 상대강도",
+    label: "상대강도(RS)",
     badge: "수치 조건",
     headline: "같은 시장 안에서 상대적으로 강한 흐름인지 보는 값입니다.",
-    setting: "수치 조건에서 시장 상대강도를 고르고 >= 기준을 넣습니다.",
-    chartExample: "시장 상대강도 70은 시장 평균보다 강한 쪽으로 분류된 후보입니다.",
+    setting: "수치 조건에서 상대강도(RS)를 고르고 >= 기준을 넣습니다.",
+    chartExample: "상대강도(RS) 70은 비교 기준 안에서 강한 쪽으로 분류된 후보입니다.",
     startValues: [">= 55: 약한 후보를 줄입니다.", ">= 60: 상대강도 우선 후보.", ">= 70: 강한 흐름만 좁게 봅니다."],
     combine: ["산업군", "종합 필터값", "품질값"],
     avoid: ["RS는 시장 대비 강도이지 수익 보장이 아닙니다.", "단기 급등 후보는 이격도 확대를 같이 봅니다."],
@@ -483,9 +485,9 @@ const scoreColumnItems: FilterManualItem[] = [
     group: "결과 표 정렬",
     label: "RS",
     badge: "표 정렬 3/4",
-    headline: "검색 결과 표의 시장 상대강도 열입니다.",
-    setting: "결과 표에서 RS 헤더를 눌러 시장 상대강도 높은 순으로 정렬합니다.",
-    chartExample: "RS가 높으면 같은 시장 안에서 상대적으로 강한 흐름으로 분류된 후보입니다.",
+    headline: "검색 결과 표의 상대강도(RS) 열입니다.",
+    setting: "결과 표에서 RS 헤더를 눌러 상대강도(RS) 높은 순으로 정렬합니다.",
+    chartExample: "RS가 높으면 같은 비교 기준 안에서 상대적으로 강한 흐름으로 분류된 후보입니다.",
     startValues: [">= 55: 약한 후보 제외.", ">= 60: 상대강도 우선 후보.", ">= 70: 강한 흐름 후보."],
     combine: ["산업군", "종합", "품질"],
     avoid: ["RS는 시장 대비 강도입니다.", "단기 과열은 20일선 거리와 함께 봅니다."],
@@ -514,9 +516,9 @@ const comparisonOperatorItems: FilterManualItem[] = [
     badge: "비교 조건 1/4",
     headline: "입력한 값 이상인 후보만 남기는 조건입니다.",
     setting: "조건에서 >=를 고르고 기준값을 넣습니다.",
-    chartExample: "시장 상대강도 >= 60은 시장 상대강도가 60 이상인 후보만 남깁니다.",
+    chartExample: "상대강도(RS) >= 60은 상대강도(RS)가 60 이상인 후보만 남깁니다.",
     startValues: [">= 60: 점수 필터 시작값.", ">= 1.2: 거래량 비율 시작값.", ">= 0: 이동평균선 위 후보."],
-    combine: ["종합 필터값", "시장 상대강도", "거래량 비율"],
+    combine: ["종합 필터값", "상대강도(RS)", "거래량 비율"],
     avoid: ["기준을 높일수록 후보가 줄어듭니다.", "높은 값이 항상 좋은 방향을 뜻하지는 않습니다."],
     chartVariant: "score",
   },
@@ -572,9 +574,9 @@ const industryItems: FilterManualItem[] = [
     chartExample: "반도체, 금융, 전력기기처럼 같은 분야 종목을 한 묶음으로 비교합니다.",
     startValues: [
       "종합 필터값 >= 60: 산업군 안에서 상위 후보 압축.",
-      "시장 상대강도 >= 60: 같은 시장 대비 강한 종목 우선.",
+      "상대강도(RS) >= 60: 같은 비교 기준 안에서 강한 종목 우선.",
     ],
-    combine: ["산업군", "종합 필터값", "시장 상대강도"],
+    combine: ["산업군", "종합 필터값", "상대강도(RS)"],
     avoid: ["산업군 강세는 개별 종목 확정 신호가 아닙니다.", "산업군 안에서도 대장주와 후발주는 따로 봅니다."],
     chartVariant: "industry",
   },
@@ -585,13 +587,13 @@ const industryItems: FilterManualItem[] = [
     badge: "산업군",
     headline: "산업군 안에서 점수와 거래 활동이 먼저 올라오는 종목입니다.",
     setting: "산업군 칩 선택 뒤 결과 표에서 종합, RS, 품질 헤더를 눌러 비교합니다.",
-    chartExample: "같은 산업군 안에서 시장 상대강도, 품질값, 거래량 비율이 같이 높은 종목을 앞쪽에 둡니다.",
+    chartExample: "같은 산업군 안에서 상대강도(RS), 품질값, 거래량 비율이 같이 높은 종목을 앞쪽에 둡니다.",
     startValues: [
       "종합 필터값 >= 65: 산업군 내 상단 후보.",
       "거래량 비율 >= 1.2: 관심 증가 후보.",
       "차트 유형 점수 >= 60: 차트 유형 근거 확인.",
     ],
-    combine: ["거래량 증가", "차트 유형 점수", "시장 상대강도"],
+    combine: ["거래량 증가", "차트 유형 점수", "상대강도(RS)"],
     avoid: ["대표 종목은 매수 대상 확정이 아닙니다.", "뉴스성 거래량 급증은 상세 차트에서 분리합니다."],
     chartVariant: "industry",
   },
@@ -618,14 +620,14 @@ const industryItems: FilterManualItem[] = [
     label: "순환매 후보",
     badge: "산업군",
     headline: "강했던 산업군에서 다음 산업군으로 관심이 이동하는지 봅니다.",
-    setting: "산업군별로 시장 상대강도와 거래량 비율을 비교합니다.",
-    chartExample: "한 산업군의 거래량이 줄고 다른 산업군의 거래량과 시장 상대강도가 올라오는 흐름입니다.",
+    setting: "산업군별로 상대강도(RS)와 거래량 비율을 비교합니다.",
+    chartExample: "한 산업군의 거래량이 줄고 다른 산업군의 거래량과 상대강도(RS)가 올라오는 흐름입니다.",
     startValues: [
       "거래량 비율 >= 1.5: 관심 이동 후보.",
-      "시장 상대강도 >= 55: 약한 산업군 제외.",
+      "상대강도(RS) >= 55: 약한 산업군 제외.",
       "추세전환 시도: 초기 회복 후보.",
     ],
-    combine: ["추세전환 시도", "거래량 증가", "시장 상대강도"],
+    combine: ["추세전환 시도", "거래량 증가", "상대강도(RS)"],
     avoid: ["순환매는 사후 확인이 많습니다.", "단기 급등 산업군은 이격도 확대를 같이 봅니다."],
     chartVariant: "industry",
   },
@@ -635,9 +637,36 @@ function formatSignedPercent(value: number) {
   return `${value > 0 ? "+" : ""}${value.toFixed(1)}%`;
 }
 
+function buildIndustryFlowMetric(label: string, baselineValue: number, industryValue: number) {
+  const excessValue = Number((industryValue - baselineValue).toFixed(1));
+  return {
+    label,
+    value: formatSignedPercent(excessValue),
+    baselineValue,
+    industryValue,
+    excessValue,
+  };
+}
+
 const industryDecisionFlowSteps: IndustryDecisionFlowStep[] = LONG_TERM_INDUSTRY_STATE_ORDER.map((label) => {
   const profile = LONG_TERM_INDUSTRY_STATE_PROFILES[label];
   const { persistenceScore, turnaroundScore, leaderRatio, leaderCount } = profile.exampleConfirmations;
+  const flowMetrics =
+    label === "전환 초입"
+      ? [
+          buildIndustryFlowMetric("12M", 21.7, 14.5),
+          buildIndustryFlowMetric("6M", 5.3, 2.4),
+          buildIndustryFlowMetric("3M", -6.0, -5.6),
+          buildIndustryFlowMetric("1M", -11.6, -11.5),
+          buildIndustryFlowMetric("5D", 5.3, 6.1),
+        ]
+      : [
+          buildIndustryFlowMetric("12M", 0, profile.exampleReturns[2]),
+          buildIndustryFlowMetric("6M", 0, profile.exampleReturns[1]),
+          buildIndustryFlowMetric("3M", 0, profile.exampleReturns[0]),
+          buildIndustryFlowMetric("1M", 0, profile.exampleReturns[3]),
+          buildIndustryFlowMetric("5D", 0, profile.exampleReturns[4]),
+        ];
   return {
     id: profile.manualId,
     label,
@@ -647,10 +676,7 @@ const industryDecisionFlowSteps: IndustryDecisionFlowStep[] = LONG_TERM_INDUSTRY
     caution: profile.stateAvoid,
     visualTitle: profile.visualTitle,
     visualKind: profile.visualKind,
-    metrics: profile.exampleReturns.map((value, index) => ({
-      label: ["3M", "6M", "12M"][index] || "",
-      value: formatSignedPercent(value),
-    })),
+    metrics: flowMetrics,
     confirmations: [
       { label: "최근 지속성", value: `${persistenceScore}/3`, fill: Math.round((persistenceScore / 3) * 100) },
       { label: "산업 전환", value: turnaroundScore.toFixed(1), fill: turnaroundScore },
@@ -702,7 +728,7 @@ const scorePresetItems: FilterManualItem[] = [
     group: "점수 기준",
     label: "RS 우선",
     badge: "점수 기준 2/5",
-    headline: "시장 상대강도 비중을 더 크게 보는 기준입니다.",
+    headline: "상대강도(RS) 비중을 더 크게 보는 기준입니다.",
     setting: "점수 기준에서 RS 우선을 선택합니다.",
     chartExample: "시장 대비 강한 후보를 앞쪽에 두고 비교합니다.",
     startValues: ["RS 65%", "차트 25%", "품질 10%"],
@@ -871,66 +897,117 @@ function MethodologyTabs({ active }: { active: "filters" | "industry" }) {
   );
 }
 
-function metricPercentValue(value: string) {
-  const numeric = Number(value.replace("%", ""));
+function metricPercentValue(value: string | number) {
+  const numeric = typeof value === "number" ? value : Number(value.replace("%", ""));
   return Number.isFinite(numeric) ? numeric : 0;
 }
 
-function IndustryManualPattern({ kind }: { kind: IndustryDecisionFlowStep["visualKind"] }) {
-  if (kind === "turnaround") {
-    return <g className="industry-state-pattern industry-state-pattern-turnaround" aria-hidden="true"><path d="M34 70 H248" /><path d="M112 90 C128 78 142 68 162 58" /></g>;
-  }
-  if (kind === "recovery") {
-    return <g className="industry-state-pattern industry-state-pattern-recovery" aria-hidden="true"><circle cx="74" cy="84" r="3" /><circle cx="116" cy="72" r="4" /><circle cx="162" cy="60" r="5" /><circle cx="210" cy="48" r="6" /></g>;
-  }
-  if (kind === "mixed") {
-    return <g className="industry-state-pattern industry-state-pattern-mixed" aria-hidden="true"><path d="M48 48 L236 92" /><path d="M48 92 L236 48" /></g>;
-  }
-  if (kind === "cooling") {
-    return <g className="industry-state-pattern industry-state-pattern-cooling" aria-hidden="true"><path d="M96 34 C132 20 190 26 228 58" /><circle cx="142" cy="27" r="5" /></g>;
-  }
-  if (kind === "weak") {
-    return <g className="industry-state-pattern industry-state-pattern-weak" aria-hidden="true"><rect x="38" y="70" width="206" height="28" rx="8" /><path d="M58 52 L226 94" /></g>;
-  }
-  return <g className="industry-state-pattern industry-state-pattern-uptrend" aria-hidden="true"><path d="M54 84 L226 36" /><path d="M214 34 L228 36 L220 48" /></g>;
+function metricTone(value: string | number) {
+  const numeric = metricPercentValue(value);
+  if (numeric > 0) return "positive";
+  if (numeric < 0) return "negative";
+  return "flat";
 }
-function IndustryDecisionFlowVisual({ step }: { step: IndustryDecisionFlowStep }) {
-  const chartPoints = buildIndustryReturnChartPoints(step.metrics.map((metric) => metricPercentValue(metric.value)));
-  const points = step.metrics.map((metric, index) => ({
+
+function metricStrength(values: Array<string | number>, positiveLabel: string, weakLabel: string, mixedLabel: string) {
+  const numbers = values.map(metricPercentValue);
+  const positives = numbers.filter((value) => value > 0).length;
+  const negatives = numbers.filter((value) => value < 0).length;
+  if (positives === numbers.length) return positiveLabel;
+  if (negatives === numbers.length) return weakLabel;
+  return mixedLabel;
+}
+
+function IndustryReturnFlowChart({
+  metrics,
+  title,
+}: {
+  metrics: Array<IndustryDecisionFlowStep["metrics"][number] & { tone: string; group: string; industryY: number; baselineY: number }>;
+  title: string;
+}) {
+  const points = metrics.map((metric, index) => ({
     ...metric,
-    x: 54 + index * 86,
-    y: chartPoints[index]?.y ?? 70,
+    x: 24 + index * 46,
   }));
-  const linePath = points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x} ${point.y}`).join(" ");
+  const industryPath = points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x} ${point.industryY}`).join(" ");
+  const baselinePath = points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x} ${point.baselineY}`).join(" ");
+
+  return (
+    <div className="industry-return-flow" aria-label={`${title} 기간별 전체 후보 평균과 산업군 평균 차이`}>
+      <div className="industry-return-legend" aria-label="수익률 기준">
+        <span><i className="is-baseline" />전체 후보 평균</span>
+        <span><i className="is-industry" />산업군 평균</span>
+        <span><i className="is-gap" />차이</span>
+      </div>
+      <svg className="industry-return-flow-svg" viewBox="0 0 266 132" role="img" aria-label={`${title} 전체 후보 평균 산업군 평균 차이`}>
+        <line className="industry-return-zero-line" x1="20" y1="74" x2="246" y2="74" />
+        <path className="industry-return-baseline-line" d={baselinePath} />
+        <path className="industry-return-industry-line" d={industryPath} />
+        {points.map((point) => (
+          <g key={point.label} className={`industry-return-flow-point is-${point.tone}`}>
+            <line className="industry-return-gap-line" x1={point.x} y1={point.baselineY} x2={point.x} y2={point.industryY} />
+            <circle className="industry-return-baseline-dot" cx={point.x} cy={point.baselineY} r="3.5" />
+            <circle className="industry-return-industry-dot" cx={point.x} cy={point.industryY} r="5" />
+            <text className="industry-return-horizon-label" x={point.x} y="122" textAnchor="middle">{point.label}</text>
+            <text className="industry-return-gap-label" x={point.x} y={Math.min(point.baselineY, point.industryY) - 7} textAnchor="middle">
+              {point.value}
+            </text>
+          </g>
+        ))}
+      </svg>
+      <div className="industry-return-delta-row">
+        {points.map((point) => (
+          <div key={point.label} className={`is-${point.tone}`}>
+            <strong>{point.label}</strong>
+            <span>{`기준 ${formatSignedPercent(point.baselineValue)}`}</span>
+            <span>{`산업 ${formatSignedPercent(point.industryValue)}`}</span>
+            <b>{`차이 ${point.value}`}</b>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function IndustryDecisionFlowVisual({ step }: { step: IndustryDecisionFlowStep }) {
+  const domain = Math.max(8, ...step.metrics.flatMap((metric) => [metric.excessValue, metric.industryValue, metric.baselineValue]).map((value) => Math.abs(metricPercentValue(value))));
+  const metrics = step.metrics.map((metric) => ({
+    ...metric,
+    tone: metricTone(metric.excessValue),
+    industryY: 74 - ((metricPercentValue(metric.industryValue) / domain) * 28),
+    baselineY: 74 - ((metricPercentValue(metric.baselineValue) / domain) * 28),
+    group: metric.label === "1M" || metric.label === "5D" ? "최근 온도" : "중장기 체력",
+  }));
+  const longTermLabel = metricStrength(
+    metrics.filter((metric) => metric.group === "중장기 체력").map((metric) => metric.excessValue),
+    "강세",
+    "약세",
+    "혼조",
+  );
+  const shortTermMetrics = metrics.filter((metric) => metric.group === "최근 온도").map((metric) => metric.excessValue);
+  const shortTermLabel = shortTermMetrics.length ? metricStrength(shortTermMetrics, "개선", "약화", "혼조") : "확인";
 
   return (
     <div className={`industry-flow-visual industry-state-visual is-${step.visualKind}`} aria-label={`${step.label} 기준 그림`}>
       <div className="industry-flow-visual-head">
-        <strong>{step.visualTitle}</strong>
-        <span>{step.label}</span>
+        <strong>{step.label}</strong>
+        <span>{step.question}</span>
       </div>
-      <svg viewBox="0 0 280 132" role="img" aria-label={`${step.label} 3M 6M 12M 흐름`}>
-        <line className="industry-state-axis" x1="28" y1="70" x2="252" y2="70" />
-        <path className="industry-state-guide-line" d="M54 100 L54 24 M140 100 L140 24 M226 100 L226 24" />
-        <IndustryManualPattern kind={step.visualKind} />
-        <path className="industry-state-main-line" d={linePath} />
-        {points.map((point) => (
-          <g key={point.label}>
-            <circle cx={point.x} cy={point.y} r="7" />
-            <text x={point.x} y="116" textAnchor="middle">{point.label}</text>
-            <text x={point.x} y={point.y - 12} textAnchor="middle">{point.value}</text>
-          </g>
-        ))}
-      </svg>
-      <div className="industry-logic-meter-grid" aria-label={`${step.label} 확인 지표`}>
-        {step.confirmations.map((metric) => (
-          <div key={metric.label} className="industry-logic-meter">
-            <span>{metric.label}</span>
-            <b>{metric.value}</b>
-            <i style={{ ["--logic-fill" as string]: `${metric.fill}%` }} />
-          </div>
-        ))}
+      <div className="industry-state-readout" aria-label={`${step.label} 해석 요약`}>
+        <div>
+          <span>중장기 체력</span>
+          <strong>{longTermLabel}</strong>
+        </div>
+        <div>
+          <span>최근 온도</span>
+          <strong>{shortTermLabel}</strong>
+        </div>
       </div>
+      <p className="industry-return-note">
+        <strong>상대 흐름</strong>
+        <span>산업군 평균 수익률 - 전체 후보 평균 수익률(%p). 플러스는 같은 기간 시장보다 앞섰다는 뜻입니다.</span>
+      </p>
+      <IndustryReturnFlowChart metrics={metrics} title={step.label} />
     </div>
   );
 }
@@ -941,7 +1018,7 @@ function IndustryStockDecisionGuide({ selectedStep }: { selectedStep: IndustryDe
       <div className="industry-stock-linked-copy">
         <span>종목 비교</span>
         <strong>{`${selectedStep.label} 안에서 종목을 고를 때 보는 축`}</strong>
-        <p>같은 산업 안에서 네 축이 같이 맞는 종목만 남기고, 산업만 강한 단독 신호는 뒤로 미룹니다.</p>
+        <p>산업군 숫자는 상대 흐름입니다. 같은 산업 안에서 시장 평균, 산업 평균, 종목 실제를 함께 보고 실제 상승과 상대 방어를 분리합니다.</p>
       </div>
       <div className="industry-flow-stock-table">
         {industryStockAxisSummaries.map((axis) => (
@@ -958,15 +1035,15 @@ function IndustryStockDecisionGuide({ selectedStep }: { selectedStep: IndustryDe
       <div className="industry-stock-sequence">
         <div>
           <b>1. 산업군</b>
-          <p>{`${selectedStep.label}처럼 먼저 흐름 구간을 고르고 같은 산업만 펼칩니다.`}</p>
+          <p>{`${selectedStep.label}처럼 먼저 상대 흐름 구간을 고르고 같은 산업만 펼칩니다.`}</p>
         </div>
         <div>
           <b>2. 종목</b>
-          <p>사용자 점수보다 종목 회복, 산업 전환, 유동성·리스크가 같이 맞는지 먼저 봅니다.</p>
+          <p>종목 실제 수익률과 산업 대비 차이를 같이 봅니다. +10%p는 산업이 기준보다 10%p 앞섰다는 뜻입니다.</p>
         </div>
         <div>
           <b>3. 제외</b>
-          <p>산업은 강한데 종목 회복이 약하거나 변동성만 큰 종목은 바로 분리합니다.</p>
+          <p>단기 움직임이 약하거나 낙폭·변동성이 커진 종목은 상태가 좋아 보여도 바로 분리합니다.</p>
         </div>
       </div>
     </div>
@@ -1010,7 +1087,7 @@ function IndustryMethodologyGuide({
           </div>
           <div className="filter-detail-block">
             <strong>비교 흐름</strong>
-            <p>산업 흐름 구간을 먼저 고르고 같은 구간 안에서 종목을 비교합니다.</p>
+            <p>12M·6M·3M·1M·5D는 기간 수익률 차이(%p)로 읽습니다. 가격 위치는 종목 비교에서 따로 봅니다.</p>
           </div>
 
           <div className="industry-flow-steps">

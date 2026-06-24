@@ -26,8 +26,11 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
   renderTotalHeader,
   renderPatternHeader,
   renderMobileSummary,
+  renderMobileBadge,
   renderMobilePrimaryMetric,
+  mobilePrimaryLabel,
   renderMobileSecondaryMetric,
+  mobileSecondaryLabel,
   renderMobileDetailHref,
   emptyTitle = "종목 흐름 데이터가 없습니다",
   emptyDescription = "검색어나 필터를 바꿔 다시 확인해보세요.",
@@ -57,8 +60,11 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
   renderTotalHeader?: ReactNode;
   renderPatternHeader?: ReactNode;
   renderMobileSummary?: (row: T, normalized: PublicSignalRow) => ReactNode;
+  renderMobileBadge?: (row: T, normalized: PublicSignalRow) => ReactNode;
   renderMobilePrimaryMetric?: (row: T, normalized: PublicSignalRow) => ReactNode;
+  mobilePrimaryLabel?: ReactNode;
   renderMobileSecondaryMetric?: (row: T, normalized: PublicSignalRow) => ReactNode;
+  mobileSecondaryLabel?: ReactNode;
   renderMobileDetailHref?: (row: T, normalized: PublicSignalRow) => string;
   emptyTitle?: string;
   emptyDescription?: string;
@@ -86,8 +92,11 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
           renderTotalCell={renderTotalCell}
           renderPatternCell={renderPatternCell}
           renderMobileSummary={renderMobileSummary}
+          renderMobileBadge={renderMobileBadge}
           renderMobilePrimaryMetric={renderMobilePrimaryMetric}
+          mobilePrimaryLabel={mobilePrimaryLabel}
           renderMobileSecondaryMetric={renderMobileSecondaryMetric}
+          mobileSecondaryLabel={mobileSecondaryLabel}
           renderMobileDetailHref={renderMobileDetailHref}
           trailingColumns={trailingColumns}
         />

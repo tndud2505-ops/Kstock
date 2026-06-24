@@ -39,7 +39,7 @@ from domains.scan.scan_service_application import ScanService
 from domains.watchlist.watchlist_store_infra import WatchlistStore
 from kiwoom_client import KiwoomClient
 from shared.config.presets import FILTER_PRESETS, WEIGHT_PRESETS
-from storage.snapshot_store import DEFAULT_SNAPSHOT_PATH, load_snapshot_json
+from storage.snapshot_store import DEFAULT_SNAPSHOT_PATH, load_snapshot_json, merge_snapshots
 
 _KST = timezone(timedelta(hours=9))
 _DEFAULT_PAPER_CASH = 50_000_000.0
@@ -70,6 +70,7 @@ _PRECLOSE_SCAN_REFRESH_MAX_AGE_MINUTES = 60.0
 _PRECLOSE_INTRADAY_PRICE_LIMIT = 48
 _START_SCAN_REFRESH_COOLDOWN_SEC = 600.0
 _START_SCAN_REFRESH_TIMEOUT_SEC = 900.0
+_PUBLIC_WEB_REFRESH_COOLDOWN_SEC = 300.0
 _CAPITAL_DEPLOYMENT_PROFILE_DEFAULT = "seed_15m_fast"
 _MINIMUM_ORDER_NOTIONAL_DEFAULT_KRW = 300_000.0
 _SIMULATION_SERVER_MESSAGE = (
@@ -313,6 +314,107 @@ def _scan_freshness_note(*, snapshot_age_minutes: float | None, real_scan_fresh:
     return None
 
 
+def _previous_trading_day(current_date) -> Any:
+    candidate = current_date - timedelta(days=1)
+    while candidate.weekday() >= 5:
+        candidate -= timedelta(days=1)
+    return candidate
+
+
+def _premarket_start_window_open(
+    *,
+    now: datetime | None = None,
+    buy_start_hour: int = 9,
+    buy_start_minute: int = 15,
+) -> bool:
+    current = (now or _now_kst()).astimezone(_KST)
+    if current.weekday() >= 5:
+        return False
+    premarket_start = _intraday_scan_window_start(current)
+    buy_window_start = current.replace(hour=buy_start_hour, minute=buy_start_minute, second=0, microsecond=0)
+    return premarket_start <= current < buy_window_start
+
+
+def _reference_snapshot_start_reason() -> str:
+    return "Premarket start can use the previous close snapshot. New buys stay blocked until today's first refresh."
+
+
+def _reference_snapshot_start_ready(
+    scanned_at: Any,
+    *,
+    now: datetime | None = None,
+    buy_start_hour: int = 9,
+    buy_start_minute: int = 15,
+    min_close_hour: int = 15,
+    min_close_minute: int = 20,
+) -> tuple[bool, str | None]:
+    current = (now or _now_kst()).astimezone(_KST)
+    if not _premarket_start_window_open(
+        now=current,
+        buy_start_hour=buy_start_hour,
+        buy_start_minute=buy_start_minute,
+    ):
+        return False, None
+    scanned_at_dt = _parse_iso_datetime(scanned_at)
+    if scanned_at_dt is None:
+        return False, None
+    previous_session_date = _previous_trading_day(current.date())
+    if scanned_at_dt.astimezone(_KST).date() != previous_session_date:
+        return False, None
+    previous_close_cutoff = datetime.combine(
+        previous_session_date,
+        datetime.strptime(f"{min_close_hour:02d}:{min_close_minute:02d}", "%H:%M").time(),
+        tzinfo=_KST,
+    )
+    if scanned_at_dt.astimezone(_KST) < previous_close_cutoff:
+        return False, None
+    return True, _reference_snapshot_start_reason()
+
+
+def _public_web_refresh_status_path(project_root: Path) -> Path:
+    return Path(project_root) / "tmp" / "public_web_refresh.last.json"
+
+
+def _public_web_refresh_cooldown_state(
+    project_root: Path,
+    *,
+    now: datetime | None = None,
+    cooldown_sec: float | None = None,
+) -> dict[str, Any]:
+    status_path = _public_web_refresh_status_path(project_root)
+    effective_cooldown_sec = float(
+        cooldown_sec
+        if cooldown_sec is not None
+        else _env_float("KIWOM_PUBLIC_WEB_REFRESH_COOLDOWN_SEC", _PUBLIC_WEB_REFRESH_COOLDOWN_SEC)
+    )
+    result = {
+        "status_path": str(status_path),
+        "cooldown_sec": effective_cooldown_sec,
+        "active": False,
+        "remaining_sec": 0.0,
+    }
+    if effective_cooldown_sec <= 0 or not status_path.is_file():
+        return result
+    try:
+        payload = json.loads(status_path.read_text(encoding="utf-8"))
+    except Exception:
+        return result
+    finished_at = _parse_iso_datetime(payload.get("finished_at"))
+    started_at = _parse_iso_datetime(payload.get("started_at"))
+    anchor = finished_at or started_at
+    if anchor is None:
+        return result
+    current = (now or _now_kst()).astimezone(_KST)
+    elapsed_sec = max(0.0, (current - anchor).total_seconds())
+    remaining_sec = max(0.0, effective_cooldown_sec - elapsed_sec)
+    result["active"] = remaining_sec > 0.0
+    result["remaining_sec"] = round(remaining_sec, 3)
+    result["last_status"] = payload.get("status")
+    result["last_finished_at"] = payload.get("finished_at")
+    result["last_started_at"] = payload.get("started_at")
+    return result
+
+
 def _normalize_capital_deployment_profile(value: Any) -> str:
     normalized = str(value or _CAPITAL_DEPLOYMENT_PROFILE_DEFAULT).strip()
     if normalized == "current_safe":
@@ -507,10 +609,110 @@ def _resolve_runtime_scan_snapshot_path(
     universe_size: int,
     full_universe_size: int,
 ) -> Path:
+    return Path(default_path)
+
+
+def _runtime_scan_publish_mode(
+    *,
+    universe_size: int,
+    full_universe_size: int,
+    preclose_mode: bool = False,
+) -> str:
+    if preclose_mode:
+        return "replace"
     if full_universe_size <= 0 or universe_size >= full_universe_size:
-        return Path(default_path)
-    path = Path(default_path)
-    return path.with_name(f"{path.stem}_partial{path.suffix}")
+        return "replace"
+    return "append"
+
+
+def _runtime_scan_interval_ms(
+    *,
+    universe_size: int,
+    full_universe_size: int,
+    preclose_mode: bool = False,
+) -> int:
+    is_full_scan = bool(preclose_mode or (full_universe_size > 0 and universe_size >= full_universe_size))
+    default_value = "1200" if is_full_scan else "350"
+    env_name = "KIWOM_FULL_SCAN_INTERVAL_MS" if is_full_scan else "KIWOM_APPEND_SCAN_INTERVAL_MS"
+    try:
+        return max(50, int(str(os.environ.get(env_name, default_value)).strip() or default_value))
+    except (TypeError, ValueError):
+        return int(default_value)
+
+
+def _save_runtime_scan_snapshot(
+    recommendation_service: RecommendationService,
+    snapshot: Any,
+    *,
+    path: Path,
+    universe_size: int,
+    full_universe_size: int,
+    preclose_mode: bool = False,
+) -> tuple[Path, str]:
+    publish_mode = _runtime_scan_publish_mode(
+        universe_size=universe_size,
+        full_universe_size=full_universe_size,
+        preclose_mode=preclose_mode,
+    )
+    if publish_mode == "append" and hasattr(snapshot, "weights") and hasattr(snapshot, "items"):
+        base_snapshot = load_snapshot_json(path)
+        snapshot = merge_snapshots(base_snapshot, snapshot) if base_snapshot is not None else snapshot
+    saved_path = recommendation_service.save_snapshot_json(snapshot, path)
+    return saved_path, publish_mode
+
+
+def _trigger_public_web_refresh(*, project_root: Path, snapshot_path: Path, force: bool = False) -> dict[str, Any]:
+    normalized_snapshot = Path(snapshot_path)
+    if normalized_snapshot.name != DEFAULT_SNAPSHOT_PATH.name:
+        return {"status": "skipped", "reason": "non_default_snapshot"}
+    if "unittest" in sys.modules and os.environ.get("KIWOM_SCAN_AUTO_REFRESH_PUBLIC_WEB") is None:
+        return {"status": "skipped", "reason": "unittest_default"}
+    if str(os.environ.get("KIWOM_SCAN_AUTO_REFRESH_PUBLIC_WEB", "1")).strip().lower() in {"0", "false", "off", "no"}:
+        return {"status": "disabled", "reason": "env_disabled"}
+    script_path = project_root / "scripts" / "refresh_public_web_static_data.ps1"
+    if not script_path.is_file():
+        return {"status": "skipped", "reason": "refresh_script_missing", "script_path": str(script_path)}
+    if not force:
+        cooldown_state = _public_web_refresh_cooldown_state(project_root)
+        if bool(cooldown_state.get("active")):
+            return {
+                "status": "deferred",
+                "reason": "cooldown_active",
+                "status_path": cooldown_state.get("status_path"),
+                "cooldown_sec": cooldown_state.get("cooldown_sec"),
+                "retry_after_sec": cooldown_state.get("remaining_sec"),
+            }
+    public_api_base = (
+        str(os.environ.get("KIWOM_PUBLIC_SCAN_REFRESH_API_BASE", "http://127.0.0.1:8100")).strip()
+        or "http://127.0.0.1:8100"
+    )
+    command = [
+        "powershell",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        str(script_path),
+        "-ProjectRoot",
+        str(project_root),
+        "-PublicApiBase",
+        public_api_base,
+    ]
+    completed = subprocess.run(command, cwd=str(project_root), capture_output=True, text=True, timeout=180)
+    if completed.returncode != 0:
+        message = (completed.stderr or completed.stdout or "").strip() or f"exit_code={completed.returncode}"
+        return {
+            "status": "failed",
+            "reason": message,
+            "script_path": str(script_path),
+            "api_base": public_api_base,
+        }
+    return {
+        "status": "ok",
+        "script_path": str(script_path),
+        "api_base": public_api_base,
+        "forced": bool(force),
+    }
 
 
 class _ExistingSessionOnlyKiwoomClient:
@@ -2401,6 +2603,7 @@ class WebShellService:
         self,
         *,
         scan_limit: int = 0,
+        scan_codes: list[str] | None = None,
         preclose_mode: bool = False,
     ) -> dict[str, Any]:
         if not bool(self.client.is_connected()):
@@ -2408,15 +2611,31 @@ class WebShellService:
 
         client = _ExistingSessionOnlyKiwoomClient(self.client)
         collector = MarketDataCollector(client)
-        scan_service = ScanService(client, collector=collector)
-        scan_service._timer = None
         rs_service = RSService()
         recommendation_service = RecommendationService()
 
-        universe = list(collector.build_default_universe())
-        full_universe_size = len(universe)
-        if int(scan_limit or 0) > 0:
-            universe = universe[: int(scan_limit)]
+        default_universe = list(collector.build_default_universe())
+        full_universe_size = len(default_universe)
+        if scan_codes:
+            requested_codes: list[str] = []
+            for code in scan_codes:
+                normalized = _normalize_symbol_code(code)
+                if normalized and normalized not in requested_codes:
+                    requested_codes.append(normalized)
+            default_meta_by_code = {
+                _normalize_symbol_code(getattr(meta, "code", "")): meta
+                for meta in default_universe
+            }
+            universe = []
+            for normalized in requested_codes:
+                meta = default_meta_by_code.get(normalized)
+                if meta is None:
+                    meta = collector._build_meta(normalized)  # type: ignore[attr-defined]
+                universe.append(meta)
+        else:
+            universe = list(default_universe)
+            if int(scan_limit or 0) > 0:
+                universe = universe[: int(scan_limit)]
         if not universe:
             raise RuntimeError("No symbols resolved for start-time scan.")
 
@@ -2424,6 +2643,23 @@ class WebShellService:
             target_universe_size=len(universe),
             full_universe_size=full_universe_size,
         )
+        publish_mode = _runtime_scan_publish_mode(
+            universe_size=len(universe),
+            full_universe_size=full_universe_size,
+            preclose_mode=preclose_mode,
+        )
+        scan_interval_ms = _runtime_scan_interval_ms(
+            universe_size=len(universe),
+            full_universe_size=full_universe_size,
+            preclose_mode=preclose_mode,
+        )
+        try:
+            scan_service = ScanService(client, collector=collector, interval_ms=scan_interval_ms)
+        except TypeError:
+            scan_service = ScanService(client, collector=collector)
+            if hasattr(scan_service, "_interval_ms"):
+                setattr(scan_service, "_interval_ms", scan_interval_ms)
+        scan_service._timer = None
         meta_by_code = {_normalize_symbol_code(getattr(meta, "code", "")): meta for meta in universe}
         universe_codes = [str(meta.code) for meta in universe]
         cached_count = _count_fresh_daily_cache_codes(self.client, universe_codes)
@@ -2446,6 +2682,7 @@ class WebShellService:
                 "full_universe_size": full_universe_size,
                 "fresh_cache_count": cached_count,
                 "stale_cache_count_estimate": missing_count,
+                "publish_mode": publish_mode,
                 "updated_at": _now_iso(),
             }
         )
@@ -2468,6 +2705,7 @@ class WebShellService:
                         "full_universe_size": full_universe_size,
                         "fresh_cache_count": cached_count,
                         "stale_cache_count_estimate": missing_count,
+                        "publish_mode": publish_mode,
                         "updated_at": _now_iso(),
                     }
                 )
@@ -2590,13 +2828,28 @@ class WebShellService:
             universe_size=len(universe),
             full_universe_size=full_universe_size,
         )
-        path = recommendation_service.save_snapshot_json(snapshot, snapshot_path)
+        path, publish_mode = _save_runtime_scan_snapshot(
+            recommendation_service,
+            snapshot,
+            path=snapshot_path,
+            universe_size=len(universe),
+            full_universe_size=full_universe_size,
+            preclose_mode=preclose_mode,
+        )
+        public_web_refresh = _trigger_public_web_refresh(
+            project_root=_WORKSPACE_ROOT,
+            snapshot_path=path,
+            force=publish_mode == "replace",
+        )
         return {
             "path": str(path),
             "duration_sec": elapsed,
             "scanned_at": snapshot.scanned_at,
             "scan_profile": "preclose_intraday" if preclose_mode else "default",
             "snapshot_kind": self._snapshot_source_kind(path),
+            "publish_mode": publish_mode,
+            "scan_interval_ms": scan_interval_ms,
+            "public_web_refresh": public_web_refresh,
             "intraday_price_target_count": intraday_target_count,
             "intraday_price_count": len(intraday_price_by_code),
             "targeted_daily_refresh": targeted_daily_refresh,
@@ -2744,12 +2997,44 @@ class WebShellService:
 
         attempted_at = _now_iso()
         started = time.time()
+        refresh_mode = str(os.environ.get("KIWOM_START_SCAN_REFRESH_MODE", "append")).strip().lower() or "append"
         scan_limit = _env_int("KIWOM_START_SCAN_REFRESH_LIMIT", 0)
         timeout_sec = _env_float("KIWOM_START_SCAN_REFRESH_TIMEOUT_SEC", _START_SCAN_REFRESH_TIMEOUT_SEC)
+        targeted_scan_codes: list[str] = []
+        if not preclose_refresh_due and refresh_mode != "full":
+            start_scan_append_limit = max(0, int(_env_int("KIWOM_START_SCAN_REFRESH_APPEND_LIMIT", 120)))
+            if start_scan_append_limit > 0:
+                try:
+                    refresh_positions = list(self.position_service.list_positions())
+                except Exception:
+                    refresh_positions = []
+                try:
+                    refresh_pending_orders = list(self.order_store.list_pending(100))
+                except Exception:
+                    refresh_pending_orders = []
+                snapshot_rows = []
+                for key in ("candidates", "rows", "items"):
+                    value = candidate_snapshot.get(key)
+                    if isinstance(value, list) and value:
+                        snapshot_rows = list(value)
+                        break
+                targeted_scan_codes = _select_targeted_daily_refresh_codes(
+                    provisional_recs=snapshot_rows,
+                    positions=refresh_positions,
+                    pending_orders=refresh_pending_orders,
+                    limit=start_scan_append_limit,
+                    preclose_mode=False,
+                )
+        scan_target_label = (
+            f"codes={len(targeted_scan_codes)} append"
+            if targeted_scan_codes
+            else f"limit={scan_limit or 'FULL'}"
+        )
         command_label = (
             f"in-process existing Kiwoom session "
             f"{'preclose_intraday ' if preclose_refresh_due else ''}scan "
-            f"limit={scan_limit or 'FULL'} timeout={timeout_sec:g}s"
+            f"{scan_target_label} "
+            f"timeout={timeout_sec:g}s"
         )
         self._save_state_patch(
             last_start_scan_refresh_attempt_at=attempted_at,
@@ -2773,6 +3058,8 @@ class WebShellService:
         )
         try:
             scan_kwargs: dict[str, Any] = {"scan_limit": scan_limit}
+            if targeted_scan_codes:
+                scan_kwargs["scan_codes"] = targeted_scan_codes
             if preclose_refresh_due:
                 scan_kwargs["preclose_mode"] = True
             scan_result = self._run_real_scan_with_existing_session(**scan_kwargs)
@@ -2791,6 +3078,9 @@ class WebShellService:
                 "full_universe_size": scan_result.get("full_universe_size"),
                 "fresh_cache_count": scan_result.get("fresh_cache_count"),
                 "stale_cache_count_estimate": scan_result.get("stale_cache_count_estimate"),
+                "publish_mode": scan_result.get("publish_mode"),
+                "scan_interval_ms": scan_result.get("scan_interval_ms"),
+                "public_web_refresh": scan_result.get("public_web_refresh"),
                 "snapshot_scanned_at": candidate_snapshot.get("scanned_at"),
                 "snapshot_age_minutes": _safe_number(age_after, 3),
                 "scan_blocker": fresh_reason_after,
@@ -2834,6 +3124,10 @@ class WebShellService:
             return {"ok": True, "attempted": False, "reason": "not_real_mode"}
         now = _now_kst()
         scan_fresh, scan_reason, scan_age = _scan_freshness_reason((candidate_snapshot or {}).get("scanned_at"))
+        reference_snapshot_ready, reference_snapshot_reason = _reference_snapshot_start_ready(
+            (candidate_snapshot or {}).get("scanned_at"),
+            now=now,
+        )
         preclose_refresh_minutes = _env_float(
             "KIWOM_PRECLOSE_SCAN_REFRESH_MAX_AGE_MINUTES",
             _PRECLOSE_SCAN_REFRESH_MAX_AGE_MINUTES,
@@ -2851,18 +3145,7 @@ class WebShellService:
                 or not using_preclose_snapshot
             )
         )
-        buy_start_hour = int(getattr(getattr(getattr(self, "risk_service", None), "config", None), "buy_start_hour", 9) or 9)
-        buy_start_minute = int(getattr(getattr(getattr(self, "risk_service", None), "config", None), "buy_start_minute", 15) or 15)
-        preopen_intraday_refresh_due = bool(
-            (not buy_window_open)
-            and _preopen_intraday_scan_refresh_due(
-                (candidate_snapshot or {}).get("scanned_at"),
-                now=now,
-                buy_start_hour=buy_start_hour,
-                buy_start_minute=buy_start_minute,
-            )
-        )
-        if scan_fresh and not preclose_refresh_due and not preopen_intraday_refresh_due:
+        if scan_fresh and not preclose_refresh_due:
             result = {
                 "ok": True,
                 "attempted": False,
@@ -2883,14 +3166,24 @@ class WebShellService:
             if result["freshness_note"]:
                 append_jsonl_debug("autotrade_loop", "scan_refresh_dual_threshold_state", dict(result))
             return result
+        if not buy_window_open and reference_snapshot_ready:
+            return {
+                "ok": True,
+                "attempted": False,
+                "reason": "premarket_reference_snapshot",
+                "scan_blocker": scan_reason,
+                "snapshot_scanned_at": (candidate_snapshot or {}).get("scanned_at"),
+                "snapshot_age_minutes": _safe_number(scan_age, 3),
+                "real_scan_fresh": False,
+                "reference_snapshot_ready": True,
+                "reference_snapshot_reason": reference_snapshot_reason,
+            }
         if preclose_refresh_due:
             if not using_preclose_snapshot:
                 scan_reason = "Preclose intraday candidate scan is not ready."
             else:
                 scan_reason = f"Preclose candidate scan is older than {int(preclose_refresh_minutes)} minutes."
-        elif preopen_intraday_refresh_due:
-            scan_reason = "Premarket candidate scan must be refreshed after the intraday data window opens."
-        if not buy_window_open and not preopen_intraday_refresh_due:
+        if not buy_window_open:
             return {
                 "ok": False,
                 "attempted": False,
@@ -2910,14 +3203,10 @@ class WebShellService:
         refresh_kwargs: dict[str, Any] = {
             "max_age_minutes": preclose_refresh_minutes if preclose_refresh_due else None,
         }
-        if preopen_intraday_refresh_due:
-            refresh_kwargs["ignore_cooldown"] = True
         result = dict(self._refresh_scan_before_real_start_if_needed(**refresh_kwargs))
         result["attempted"] = True
         if preclose_refresh_due:
             result["trigger"] = "runtime_preclose_scan_due"
-        elif preopen_intraday_refresh_due:
-            result["trigger"] = "runtime_preopen_scan_due"
         else:
             result["trigger"] = "runtime_buy_scan_stale"
         result["previous_scan_blocker"] = scan_reason
@@ -6782,6 +7071,7 @@ class WebShellService:
         account_payload: dict[str, Any] | None = None,
         order_side: str = "buy",
         candidate_snapshot: dict[str, Any] | None = None,
+        buy_window_open: bool | None = None,
     ) -> dict[str, Any]:
         mode = self._normalize_autotrade_mode(target_mode or self.state_store.load().get("mode", "real"))
         side = str(order_side or "buy").strip().lower()
@@ -6793,6 +7083,18 @@ class WebShellService:
             overview = self._merge_current_auth_with_snapshot(live_auth, account_payload)
         blockers: list[str] = []
         current_candidate_snapshot = dict(candidate_snapshot) if isinstance(candidate_snapshot, dict) else None
+        effective_buy_window_open = buy_window_open
+        if effective_buy_window_open is None:
+            try:
+                effective_buy_window_open, _buy_gate_reason = self._buy_window_status()
+            except Exception:
+                effective_buy_window_open, _buy_gate_reason = True, None
+        else:
+            _buy_gate_reason = None
+        scan_fresh = True
+        scan_reason = None
+        reference_snapshot_ready = False
+        reference_snapshot_reason = None
 
         if str(overview.get("backend") or "") != "real":
             blockers.append("Kiwoom real backend is unavailable in this runtime.")
@@ -6827,8 +7129,12 @@ class WebShellService:
                 if current_candidate_snapshot is None:
                     current_candidate_snapshot = self._load_candidate_snapshot(limit=100, force=False)
                 scan_fresh, scan_reason, _scan_age = _scan_freshness_reason((current_candidate_snapshot or {}).get("scanned_at"))
+                reference_snapshot_ready, reference_snapshot_reason = _reference_snapshot_start_ready(
+                    (current_candidate_snapshot or {}).get("scanned_at")
+                )
                 if not scan_fresh and scan_reason:
-                    blockers.append(scan_reason)
+                    if not (effective_buy_window_open is False and reference_snapshot_ready):
+                        blockers.append(scan_reason)
             sync_context = _normalized_live_sync_context(state)
             last_live_sync_status = str(sync_context.get("status") or "").upper()
             last_live_sync_at = str(sync_context.get("at") or "").strip()
@@ -6853,6 +7159,10 @@ class WebShellService:
             "live_blockers": blockers,
             "can_start": live_ready,
             "account": overview,
+            "scan_fresh": scan_fresh,
+            "scan_blocker": scan_reason,
+            "reference_snapshot_ready": reference_snapshot_ready,
+            "reference_snapshot_reason": reference_snapshot_reason,
         }
 
     def _get_broker_account_context(self, *, side: str = "buy") -> dict[str, Any]:
@@ -6964,6 +7274,16 @@ class WebShellService:
         if requested_mode == "real" and _auto_prepare_paused():
             raise RuntimeError("Real autotrade start is paused by tmp/auto_prepare.paused.")
         buy_window_open, buy_gate_reason = self._buy_window_status()
+        current_candidate_snapshot = self._load_candidate_snapshot(limit=100, force=False)
+        reference_snapshot_ready, _reference_snapshot_reason = _reference_snapshot_start_ready(
+            (current_candidate_snapshot or {}).get("scanned_at")
+        )
+        premarket_start_window_ready = bool(
+            _premarket_start_window_open(now=_now_kst()) and (
+                reference_snapshot_ready
+                or bool(_scan_freshness_reason((current_candidate_snapshot or {}).get("scanned_at"))[0])
+            )
+        )
         positions = self.position_service.list_positions()
         pending_orders = self.order_store.list_pending(200)
         has_active_work = bool(positions or pending_orders)
@@ -6982,26 +7302,35 @@ class WebShellService:
         )
         defer_scan_refresh_until_buy_window = False
         if requested_mode == "real":
-            self._load_candidate_snapshot(limit=100, force=False)
             if isinstance(account_payload, dict) and str(account_payload.get("auth_status") or "") == "ready":
                 self._maybe_sync_positions_from_live_account(force=True)
             positions = self.position_service.list_positions()
             pending_orders = self.order_store.list_pending(200)
             has_active_work = bool(positions or pending_orders)
             defer_scan_refresh_until_buy_window = (not buy_window_open) and has_active_work
-            if not defer_scan_refresh_until_buy_window:
+            if not defer_scan_refresh_until_buy_window and not ((not buy_window_open) and premarket_start_window_ready):
                 scan_refresh = self._refresh_scan_before_real_start_if_needed()
                 if not scan_refresh.get("ok"):
                     reason = str(scan_refresh.get("error") or scan_refresh.get("scan_blocker") or scan_refresh.get("reason") or "Start scan refresh failed.")
                     raise RuntimeError(f"Unable to refresh candidate scan before real start: {reason}")
-        readiness = self._build_autotrade_readiness(target_mode=requested_mode, account_payload=account_payload)
+                current_candidate_snapshot = self._load_candidate_snapshot(limit=100, force=False)
+        readiness = self._build_autotrade_readiness(
+            target_mode=requested_mode,
+            account_payload=account_payload,
+            candidate_snapshot=current_candidate_snapshot,
+            buy_window_open=buy_window_open,
+        )
         if requested_mode == "real" and not readiness["live_ready"]:
             live_blockers = [str(item) for item in list(readiness.get("live_blockers") or []) if str(item).strip()]
             scan_only_blockers = bool(live_blockers) and all(_is_scan_freshness_blocker(item) for item in live_blockers)
-            if not (defer_scan_refresh_until_buy_window and scan_only_blockers):
+            start_autofixable = _only_start_autofixable_blockers(live_blockers)
+            if not (
+                (defer_scan_refresh_until_buy_window and scan_only_blockers)
+                or ((not buy_window_open) and premarket_start_window_ready and start_autofixable)
+            ):
                 raise RuntimeError("; ".join(live_blockers))
 
-        if (not buy_window_open) and (not has_active_work):
+        if (not buy_window_open) and (not has_active_work) and (not premarket_start_window_ready):
             raise RuntimeError(str(buy_gate_reason or "Autotrade start is blocked outside the buy window."))
 
         self.execution_service.start(requested_mode)
@@ -7225,7 +7554,7 @@ class WebShellService:
         today_key = _now_kst().date().isoformat()
         buy_count_by_code: dict[str, int] = {}
         buy_count_today_total = 0
-        for row in self.order_store.list_recent(1000):
+        for row in _safe_list_recent_orders(self.order_store, 1000):
             if not str(row.get("ts", "")).startswith(today_key):
                 continue
             if str(row.get("action", "")).upper() != "BUY":
@@ -7307,15 +7636,18 @@ class WebShellService:
         new_buys_paused, new_buy_block_reason = self._new_buys_paused_context(state)
         overview = self.get_account_auth_status()
         candidate_snapshot = self._load_candidate_snapshot(limit=100, force=False)
+        buy_window_open, buy_gate_reason = self._buy_window_status()
         readiness = self._build_autotrade_readiness(
             target_mode=mode,
             account_payload=overview,
             candidate_snapshot=candidate_snapshot,
+            buy_window_open=buy_window_open,
         )
         real_readiness = self._build_autotrade_readiness(
             target_mode="real",
             account_payload=overview,
             candidate_snapshot=candidate_snapshot,
+            buy_window_open=True,
         )
         engine_state = str(state.get("engine_state", "STOPPED")).upper()
         is_active = self._is_engine_active_state(engine_state)
@@ -7333,7 +7665,15 @@ class WebShellService:
         snapshot_built_at = candidate_snapshot.get("built_at")
         snapshot_scanned_at = candidate_snapshot.get("scanned_at")
         snapshot_age_minutes = _age_minutes(snapshot_scanned_at)
-        buy_window_open, buy_gate_reason = self._buy_window_status()
+        start_reference_snapshot_ready = bool(readiness.get("reference_snapshot_ready"))
+        start_reference_snapshot_reason = str(readiness.get("reference_snapshot_reason") or "").strip() or None
+        premarket_start_window_ready = bool(
+            _premarket_start_window_open(now=_now_kst())
+            and (
+                start_reference_snapshot_ready
+                or bool(readiness.get("scan_fresh"))
+            )
+        )
         pending_orders = self.order_store.list_pending(200)
         pending_orders_count = len(pending_orders)
         live_pending_orders = [
@@ -7379,7 +7719,9 @@ class WebShellService:
             now=_now_kst(),
         )
         start_readiness_ok = mode == "paper" or readiness_live_ready or readiness_start_autofixable
-        start_available = (not is_active) and start_readiness_ok and (buy_window_open or has_active_work)
+        start_available = (not is_active) and start_readiness_ok and (
+            buy_window_open or has_active_work or premarket_start_window_ready
+        )
         stop_available = is_active
         cancel_live_orders_available = mode == "real" and bool(live_pending_orders)
         if mode != "real":
@@ -7440,6 +7782,8 @@ class WebShellService:
         )
         if is_active:
             start_reason = "Engine is already active."
+        elif (not buy_window_open) and premarket_start_window_ready and start_reference_snapshot_reason:
+            start_reason = start_reference_snapshot_reason
         elif readiness_start_autofixable:
             start_reason = "Start will refresh stale scan/live sync before trading."
         elif mode == "real" and not readiness_live_ready:
@@ -7544,6 +7888,8 @@ class WebShellService:
             "real_scan_reason": real_scan_reason,
             "real_scan_age_minutes": _safe_number(_real_scan_age, 3),
             "real_scan_max_age_minutes": float(_REAL_SCAN_MAX_AGE_MINUTES),
+            "start_reference_snapshot_ready": start_reference_snapshot_ready,
+            "start_reference_snapshot_reason": start_reference_snapshot_reason,
             "scan_freshness_note": scan_freshness_note,
             "preclose_scored_count": preclose_scored_count,
             "preclose_ready_count": preclose_ready_count,

@@ -16,5 +16,5 @@ touched: `wiki/index.md`, `wiki/wiki-guidelines.md`, `wiki/log.md`,
 source: User correction that the previous overlay-only change was not an
 actual wiki structure.
 
-result: The wiki is now a map-first explanation layer; `.harness/` remains the
+result: The wiki is now a map-first explanation layer; `.workbench/` remains the
 validation/review/candidate support layer.

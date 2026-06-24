@@ -73,6 +73,8 @@
   ],
   "watch_items_for_next_session": [
     "Verify the next real buy/block result includes loss_reassessment.state, classification, reasons, next_unlock_conditions, stop_loss_summary, and order_plan.capped_by in operator-visible logs.",
+    "Verify 08:30-09:14 KST premarket engine start can use the previous-close snapshot without forcing a pre-open scan, while 09:15+ new buys still wait for the first same-day refresh.",
+    "Verify append-style scan publish updates the canonical snapshot immediately and defers KSTOCK/public static export during the configured cooldown instead of re-exporting on every append.",
     "Before the next normal live buy, prove the running API includes the Bluecom partial-fill cleanup guard and does not sell under-minimum intermediate fills while a same-symbol BUY is still working.",
     "Verify same-day stop-loss pressure is classified by automated loss_reassessment: market/sector breakdown blocks, isolated failures can reduce-size, rebound remains watch-only until recovery evidence.",
     "Check whether future agents start from AGENTS.md and AI_CONTEXT.md instead of crawling the whole repo.",

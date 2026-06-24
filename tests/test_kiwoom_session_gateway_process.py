@@ -942,6 +942,62 @@ class KiwoomSessionGatewayProcessTests(unittest.TestCase):
         self.assertEqual(payload["error"], "gateway_disconnected")
         self.assertEqual(fake.daily_calls, [])
 
+    def test_foreign_avg_prices_delegate_to_existing_session(self) -> None:
+        class ForeignAvgFakeKiwoomClient(ConnectedFakeKiwoomClient):
+            def get_foreign_avg_prices(self, code: str, end_yyyymmdd: str, windows=(5, 20, 40)):
+                self.calls.append(
+                    {
+                        "method": "get_foreign_avg_prices",
+                        "code": code,
+                        "end_yyyymmdd": end_yyyymmdd,
+                        "windows": list(windows),
+                    }
+                )
+                return {"5": 71234.0, "20": 70111.0, "40": None}
+
+        fake = ForeignAvgFakeKiwoomClient()
+        gateway = KiwoomSessionGateway(fake, session_id="session-1")
+
+        payload = gateway.handle_request({"action": "foreign_avg_prices", "code": "A005930", "end_yyyymmdd": "20260524", "windows": [5, 20, 40]})
+
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["code"], "005930")
+        self.assertEqual(payload["foreign_avg"]["5"], 71234.0)
+        self.assertEqual(payload["windows"], [5, 20, 40])
+        self.assertEqual(
+            fake.calls[-1],
+            {"method": "get_foreign_avg_prices", "code": "005930", "end_yyyymmdd": "20260524", "windows": [5, 20, 40]},
+        )
+
+    def test_foreign_avg_price_source_accepts_dataframe(self) -> None:
+        class ForeignSourceFakeKiwoomClient(ConnectedFakeKiwoomClient):
+            def get_foreign_avg_price_source(self, code: str, end_yyyymmdd: str, count: int = 200) -> pd.DataFrame:
+                self.calls.append(
+                    {
+                        "method": "get_foreign_avg_price_source",
+                        "code": code,
+                        "end_yyyymmdd": end_yyyymmdd,
+                        "count": count,
+                    }
+                )
+                return pd.DataFrame(
+                    [
+                        {"date": "20260523", "foreign_net_qty": 1000, "foreign_net_amt": None},
+                        {"date": "20260524", "foreign_net_qty": -500, "foreign_net_amt": None},
+                    ]
+                )
+
+        fake = ForeignSourceFakeKiwoomClient()
+        gateway = KiwoomSessionGateway(fake, session_id="session-1")
+
+        payload = gateway.handle_request({"action": "foreign_avg_price_source", "code": "A005930", "end_yyyymmdd": "20260524", "count": 200})
+
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["code"], "005930")
+        self.assertEqual(payload["rows"], 2)
+        self.assertEqual(payload["foreign_source"][0]["foreign_net_qty"], 1000)
+        self.assertEqual(payload["columns"], ["date", "foreign_net_qty", "foreign_net_amt"])
+
     def test_chejan_events_surfaces_gateway_errors(self) -> None:
         gateway = KiwoomSessionGateway(ChejanFailureFakeKiwoomClient(), session_id="session-1")
 
@@ -1579,6 +1635,34 @@ class KiwoomSessionGatewayProcessTests(unittest.TestCase):
 
         self.assertTrue(preview["accepted"])
         self.assertTrue(preview["capabilities"]["order_submit"])
+
+    def test_order_preview_accepts_market_sell_without_limit_price(self) -> None:
+        fake = LiveOrderFakeKiwoomClient()
+        gateway = KiwoomSessionGateway(
+            fake,
+            session_id="session-1",
+            live_orders_enabled=True,
+            max_order_qty=10,
+            max_order_value=1_000_000,
+        )
+        gateway.handle_request({"action": "account_snapshot_refresh", "account_no": "0000009999", "password": "1234"})
+
+        preview = gateway.handle_request(
+            {
+                "action": "order_preview",
+                "account_no": "0000009999",
+                "code": "005930",
+                "side": "SELL",
+                "qty": 1,
+                "price_type": "market",
+                "limit_price": 0,
+                "hoga": "03",
+                "idempotency_key": "preview-key",
+            }
+        )
+
+        self.assertTrue(preview["accepted"])
+        self.assertNotIn("positive limit_price is required for limit preview", list(preview.get("blockers") or []))
 
     def test_order_preview_blocks_live_submit_when_hard_caps_are_missing(self) -> None:
         fake = LiveOrderFakeKiwoomClient()

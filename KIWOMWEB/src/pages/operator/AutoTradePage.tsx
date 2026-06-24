@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { connectAccountApi, fetchAccountAuthStatus, logoutAccountSession, openAccountWindow, prepareAccountSession, refreshAccountOverview, resetAccountSession, saveAccountConfig } from "../../api/accountApi";
 import { fetchAutoTradeStatus, fetchAutoTradeSummary, refreshAutoTradeScan, setContextBrakeEnabled, startAutoTrade, stopAutoTrade } from "../../api/autotradeApi";
+import { configureGatewayLiveOrders, fetchGatewayStatus } from "../../api/gatewayApi";
 import { EmptyState } from "../../components/common/EmptyState";
 import { Panel } from "../../components/common/Panel";
 import { StatusBadge } from "../../components/common/StatusBadge";
@@ -13,24 +14,29 @@ import type {
   AutoTradeCandidate,
   AutoTradeCycleSummary,
   AutoTradeMode,
+  AutoTradePublicWebRefresh,
   AutoTradeReadiness,
+  AutoTradeScanPublishMode,
   AutoTradeScanRefreshDetail,
   AutoTradeSummary,
   AutoTradeState,
   OrderRow,
   PositionRow,
 } from "../../types/autotrade";
+import type { GatewayStatus } from "../../types/gateway";
 import { compactAccountRef } from "../../utils/autotradeAccountRef";
 import { getAutoTradeOperatorSummary } from "../../utils/autotradeOperatorSummary";
+import { getAutoTradeScanStatusMeta } from "../../utils/autotradeScanStatus";
 import { localizeSystemReason } from "../../utils/localizeSystemReason";
 
 type AutoTradeTab = "watch" | "recommendations" | "buyReview" | "blocked" | "positions" | "orders";
-type BusyAction = "connect" | "prepare" | "window" | "refresh" | "reset" | "logout" | "apply" | "scan" | "start" | "stop";
+type BusyAction = "connect" | "prepare" | "window" | "refresh" | "reset" | "logout" | "apply" | "scan" | "start" | "stop" | "liveOrders";
 type ManualStatusAction = "account" | "status" | "all";
 type BadgeTone = "danger" | "warning" | "positive" | "muted" | "info";
 type ControlMode = "real";
 type CandidateTier = "ready" | "priority" | "monitor" | "blocked";
 type WatchLevel = "entry-window" | "near-entry" | "active" | "tight" | "exit" | "passive" | "blocked";
+type ScanPublishMode = "append" | "replace";
 const ACTIVE_ENGINE_STATES = new Set(["INIT_DATA_LOADING", "ACCOUNT_SYNCING", "BUILDING_SNAPSHOT", "PRICE_WARMUP", "READY", "RUNNING", "PAUSED"]);
 
 type DerivedCandidate = AutoTradeCandidate & {
@@ -67,6 +73,7 @@ type StageCard = {
   value: string;
   tone: BadgeTone;
   detail: string;
+  chips?: Array<{ label: string; tone: BadgeTone }>;
 };
 
 type AccountFlowStage = StageCard & {
@@ -95,6 +102,10 @@ type ContextRiskSummary = {
 
 type ResizablePaneKey = "candidate" | "ledger";
 type ScanRefreshScope = "skip" | "partial" | "full";
+
+const DEFAULT_GATEWAY_MAX_ORDER_QTY = 10_000;
+const DEFAULT_GATEWAY_MAX_ORDER_VALUE = 1_500_000;
+const LIVE_ORDER_GATEWAY_BLOCKER = "External Kiwoom Gateway live order submission is not enabled.";
 
 const PANE_HEIGHT_STORAGE_KEYS: Record<ResizablePaneKey, string> = {
   candidate: "kiwoom.autotrade.candidatePaneHeight",
@@ -204,6 +215,50 @@ function scanRefreshReasonLabel(reason?: string | null) {
       return "부분 스캔";
     case "target_matches_full_universe":
       return "전체 스캔";
+    default:
+      return null;
+  }
+}
+
+function normalizeScanPublishMode(mode?: AutoTradeScanPublishMode | null): ScanPublishMode | null {
+  if (mode === "append" || mode === "replace") return mode;
+  return null;
+}
+
+function scanRefreshPublishModeLabel(mode?: AutoTradeScanPublishMode | null, scope?: ScanRefreshScope | null) {
+  const normalized = normalizeScanPublishMode(mode);
+  if (normalized === "append") return "append 반영";
+  if (normalized === "replace") {
+    return scope === "full" ? "풀 재구성" : "스냅샷 교체";
+  }
+  return null;
+}
+
+function scanPublicWebRefreshLabel(refresh?: AutoTradePublicWebRefresh | null) {
+  switch (refresh?.status) {
+    case "ok":
+      return "웹 반영 완료";
+    case "failed":
+      return "웹 반영 실패";
+    case "deferred":
+      return "publish delayed";
+    case "disabled":
+      return "웹 반영 꺼짐";
+    default:
+      return null;
+  }
+}
+
+function scanPublicWebRefreshTone(refresh?: AutoTradePublicWebRefresh | null): BadgeTone | null {
+  switch (refresh?.status) {
+    case "ok":
+      return "positive";
+    case "failed":
+      return "danger";
+    case "deferred":
+      return "warning";
+    case "disabled":
+      return "muted";
     default:
       return null;
   }
@@ -1246,6 +1301,14 @@ export function AutoTradePage() {
     staleTime: 60_000,
   });
 
+  const gatewayQuery = useQuery({
+    queryKey: ["gateway", "status"],
+    queryFn: () => fetchGatewayStatus(),
+    refetchInterval: authFlowPending ? false : actionBusy === "liveOrders" ? 1_500 : 90_000,
+    refetchOnWindowFocus: false,
+    staleTime: actionBusy === "liveOrders" ? 0 : 60_000,
+  });
+
   const summary = summaryQuery.data ?? null;
   const statusState = statusQuery.data ?? null;
   const account = accountQuery.data ?? null;
@@ -1320,6 +1383,22 @@ export function AutoTradePage() {
         real: { available: false, enabled: false, reason: "상태 복구" },
       },
     },
+  };
+  const fallbackGateway: GatewayStatus = {
+    generated_at: new Date().toISOString(),
+    connected: false,
+    primary_connected: false,
+    server_mode: "unknown",
+    backend: "unknown",
+    account_resolved: false,
+    resolved_account_no: null,
+    password_configured: false,
+    financial_snapshot_ready: false,
+    last_gateway_error: gatewayQuery.isError ? getErrorMessage(gatewayQuery.error) : null,
+    capabilities: {
+      order_submit: false,
+    },
+    source: null,
   };
 
   useEffect(() => {
@@ -1433,6 +1512,7 @@ export function AutoTradePage() {
       setManualStatusBusy("all");
       setActionMessage("전체 확인 중");
       await Promise.all([accountQuery.refetch(), statusQuery.refetch()]);
+      void gatewayQuery.refetch().catch(() => undefined);
       void summaryQuery.refetch().catch(() => undefined);
       setActionMessage(`전체 확인 ${formatDateTime(new Date().toISOString())}`);
     } finally {
@@ -1442,6 +1522,40 @@ export function AutoTradePage() {
 
   function refreshSummaryInBackground() {
     void summaryQuery.refetch().catch(() => undefined);
+  }
+
+  async function runGatewayLiveOrdersUpdate(enable: boolean) {
+    const confirmMessage = enable
+      ? "실주문 전송을 활성화합니다. 실거래 주문 전송이 가능해집니다. 계속할까요?"
+      : "실주문 전송을 비활성화합니다. 새 실거래 주문 전송이 잠깁니다. 계속할까요?";
+    if (!window.confirm(confirmMessage)) {
+      return;
+    }
+    try {
+      setActionBusy("liveOrders");
+      setActionMessage("");
+      const result = await configureGatewayLiveOrders({
+        enable_live_orders: enable,
+        max_order_qty: DEFAULT_GATEWAY_MAX_ORDER_QTY,
+        max_order_value: DEFAULT_GATEWAY_MAX_ORDER_VALUE,
+        confirm_live_orders: true,
+      });
+      setActionMessage(
+        enable
+          ? `실주문 전송 활성 ${formatDateTime(result.generated_at || new Date().toISOString())}`
+          : `실주문 전송 잠금 ${formatDateTime(result.generated_at || new Date().toISOString())}`,
+      );
+      await Promise.all([
+        gatewayQuery.refetch().catch(() => undefined),
+        accountQuery.refetch().catch(() => undefined),
+        statusQuery.refetch().catch(() => undefined),
+        summaryQuery.refetch().catch(() => undefined),
+      ]);
+    } catch (error) {
+      setActionMessage(localizeReason(getErrorMessage(error)));
+    } finally {
+      setActionBusy(null);
+    }
   }
 
   async function runScanRefresh() {
@@ -1653,6 +1767,7 @@ export function AutoTradePage() {
 
   const currentSummary = summary ?? { state: statusState ?? fallbackState, candidates: [], positions: [], orders: [] };
   const currentAccount = account ?? fallbackAccount;
+  const gatewayStatus = gatewayQuery.data ?? fallbackGateway;
   const currentState = currentSummary.state;
   const deploymentProfile = currentState.capital_deployment_profile || currentState.capital_deployment?.profile || "seed_15m_fast";
   const minimumOrderNotional = currentState.minimum_order_notional_krw ?? currentState.capital_deployment?.minimum_order_notional_krw ?? 300_000;
@@ -1675,6 +1790,14 @@ export function AutoTradePage() {
     (deploymentProfileLabel !== "빠른 시드" || Math.round(minimumOrderNotional) !== 300_000);
   const lastScanRefreshResult = currentState.last_start_scan_refresh_result ?? null;
   const scanRefreshProgress = currentState.last_start_scan_refresh_progress ?? null;
+  const lastScanRefreshResultPayload =
+    lastScanRefreshResult?.scan_result && typeof lastScanRefreshResult.scan_result === "object"
+      ? (lastScanRefreshResult.scan_result as {
+          publish_mode?: AutoTradeScanPublishMode | null;
+          scan_interval_ms?: number | null;
+          public_web_refresh?: AutoTradePublicWebRefresh | null;
+        })
+      : null;
   const scanProgressDone = Math.max(0, scanRefreshProgress?.done ?? 0);
   const scanProgressTotal = scanRefreshProgress?.total && scanRefreshProgress.total > 0 ? scanRefreshProgress.total : null;
   const scanProgressPass = Math.max(0, scanRefreshProgress?.pass ?? 0);
@@ -1683,7 +1806,7 @@ export function AutoTradePage() {
   const scanRefreshScopeReason = (scanRefreshInProgress ? scanRefreshProgress?.coverage_scope_reason : lastScanRefreshResult?.coverage_scope_reason) ?? null;
   const scanRefreshScopeLabelText =
     scanRefreshScopeHeadline(scanRefreshScope ?? undefined, {
-      stale: !scanRefreshInProgress && Boolean(currentState.snapshot_refresh_due || currentState.real_scan_fresh === false || !currentState.snapshot_scanned_at),
+      stale: !scanRefreshInProgress && Boolean(currentState.real_scan_fresh === false || !currentState.snapshot_scanned_at),
     }) ||
     scanRefreshReasonLabel(scanRefreshScopeReason);
   const scanRefreshTargetCount = scanRefreshInProgress
@@ -1698,6 +1821,18 @@ export function AutoTradePage() {
   const scanRefreshRequeryCount = scanRefreshInProgress
     ? scanRefreshProgress?.stale_cache_count_estimate ?? scanRefreshProgress?.missing ?? null
     : lastScanRefreshResult?.stale_cache_count_estimate ?? null;
+  const scanRefreshPublishMode = scanRefreshInProgress
+    ? scanRefreshProgress?.publish_mode ?? null
+    : lastScanRefreshResult?.publish_mode ?? lastScanRefreshResultPayload?.publish_mode ?? null;
+  const scanRefreshPublishLabel = scanRefreshPublishModeLabel(scanRefreshPublishMode, scanRefreshScope ?? undefined);
+  const scanRefreshIntervalMs = lastScanRefreshResult?.scan_interval_ms ?? lastScanRefreshResultPayload?.scan_interval_ms ?? null;
+  const scanRefreshIntervalText =
+    !scanRefreshInProgress && scanRefreshIntervalMs && Number.isFinite(scanRefreshIntervalMs) && scanRefreshIntervalMs >= 50
+      ? `간격 ${formatNumber(scanRefreshIntervalMs, 0)}ms`
+      : null;
+  const scanPublicWebRefresh =
+    lastScanRefreshResult?.public_web_refresh ?? lastScanRefreshResultPayload?.public_web_refresh ?? null;
+  const scanPublicWebRefreshLabelText = !scanRefreshInProgress ? scanPublicWebRefreshLabel(scanPublicWebRefresh) : null;
   const scanProgressValue = scanProgressTotal
     ? `${formatNumber(scanProgressDone, 0)}/${formatNumber(scanProgressTotal, 0)}`
     : null;
@@ -1706,7 +1841,34 @@ export function AutoTradePage() {
   const accountOptions = currentAccount.account_options ?? [];
   const scanRefreshTargetText = formatScanRefreshTarget(scanRefreshScope ?? undefined, scanRefreshTargetCount, scanRefreshFullUniverseCount);
   const scanRefreshCountText = formatScanRefreshCounts(scanRefreshCachedCount, scanRefreshRequeryCount);
-  const scanRefreshModeSummary = [scanRefreshScopeLabelText, scanRefreshTargetText, scanRefreshCountText].filter(Boolean).join(" · ");
+  const scanRefreshModeSummary = [
+    scanRefreshScopeLabelText,
+    scanRefreshPublishLabel,
+    scanRefreshTargetText,
+    scanRefreshCountText,
+    scanPublicWebRefreshLabelText,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const scanScopeChipTone: BadgeTone = scanRefreshScope === "full" ? "muted" : "info";
+  const scanPublishChipTone: BadgeTone = scanRefreshPublishMode === "append" ? "info" : "muted";
+  const scanPublicWebRefreshChipTone = scanPublicWebRefreshTone(scanPublicWebRefresh);
+  const scanSummaryChips = [
+    scanRefreshScopeLabelText ? { label: scanRefreshScopeLabelText, tone: scanScopeChipTone } : null,
+    scanRefreshPublishLabel
+      ? {
+          label: scanRefreshPublishLabel,
+          tone: scanPublishChipTone,
+        }
+      : null,
+    scanPublicWebRefreshLabelText && scanPublicWebRefreshChipTone
+      ? {
+          label: scanPublicWebRefreshLabelText,
+          tone: scanPublicWebRefreshChipTone,
+        }
+      : null,
+    scanRefreshIntervalText ? { label: scanRefreshIntervalText, tone: "muted" } : null,
+  ].filter((value): value is { label: string; tone: BadgeTone } => Boolean(value));
   const scanRefreshRecentIssue = scanRefreshIssueDetail(lastScanRefreshResult, currentState.last_start_scan_refresh_error);
   const scanRefreshHasIssue = Boolean(scanRefreshRecentIssue);
   const mode = normalizeMode(currentState.mode);
@@ -1727,6 +1889,42 @@ export function AutoTradePage() {
   const serverModeUnknown = currentAccount.server_mode === "unknown";
   const externalGatewayMode = currentAccount.source === "external_session_gateway" || currentAccount.backend === "external_gateway";
   const gatewaySessionConsoleUrl = "http://127.0.0.1:18765/session";
+  const gatewayOrderSubmitEnabled =
+    typeof gatewayStatus.capabilities?.order_submit === "boolean"
+      ? gatewayStatus.capabilities.order_submit
+      : !liveBlockers.includes(LIVE_ORDER_GATEWAY_BLOCKER);
+  const gatewayConnected = Boolean(gatewayStatus.connected ?? currentAccount.connected);
+  const gatewayLiveOrdersActionBusy = actionBusy === "liveOrders";
+  const gatewayLiveOrdersBlockedReason = !externalGatewayMode
+    ? "Gateway 연동 필요"
+    : !currentAccount.connected || !gatewayConnected
+      ? isExternalGatewayDisconnected(currentAccount)
+        ? "Gateway 확인 후 활성화"
+        : "로그인 후 활성화"
+      : currentAccount.server_mode !== "real"
+        ? "실서버 필요"
+        : engineActive
+          ? gatewayOrderSubmitEnabled
+            ? "엔진 중지 후 비활성화"
+            : "엔진 중지 후 활성화"
+          : gatewayQuery.isError
+            ? "Gateway 상태 확인"
+            : null;
+  const gatewayLiveOrdersButtonDisabled = gatewayLiveOrdersActionBusy || actionBusy !== null || gatewayLiveOrdersBlockedReason !== null;
+  const gatewayLiveOrdersButtonLabel = gatewayLiveOrdersActionBusy
+    ? gatewayOrderSubmitEnabled
+      ? "실주문 비활성화 중..."
+      : "실주문 활성화 중..."
+    : gatewayOrderSubmitEnabled
+      ? "실주문 비활성화"
+      : "실주문 활성화";
+  const gatewayLiveOrdersSummaryValue = gatewayOrderSubmitEnabled ? "활성" : "잠금";
+  const gatewayLiveOrdersSummaryTone: BadgeTone = gatewayOrderSubmitEnabled ? "positive" : gatewayLiveOrdersBlockedReason ? "warning" : "muted";
+  const gatewayLiveOrdersSummaryDetail = gatewayOrderSubmitEnabled
+    ? engineActive
+      ? "실거래 주문 전송 가능 · 변경은 엔진 중지 후 가능합니다."
+      : "실거래 주문 전송 가능"
+    : gatewayLiveOrdersBlockedReason || localizeReason(gatewayStatus.last_gateway_error || LIVE_ORDER_GATEWAY_BLOCKER);
   const openGatewaySessionConsole = () => {
     if (typeof window !== "undefined") {
       window.open(gatewaySessionConsoleUrl, "_blank", "noopener,noreferrer");
@@ -1767,12 +1965,16 @@ export function AutoTradePage() {
       !allowCredentialEdit,
   );
   const hasSelectableAccounts = accountOptions.length > 0 && !accountSelectionLocked;
-  const candidateSnapshotStale = Boolean(currentState.snapshot_refresh_due || currentState.real_scan_fresh === false || !currentState.snapshot_scanned_at);
+  const scanStatusMeta = getAutoTradeScanStatusMeta(currentState, { inProgress: scanRefreshInProgress });
+  const candidateSnapshotStale = scanStatusMeta.candidateSnapshotStale;
+  const usesReferenceSnapshot = scanStatusMeta.usesReferenceSnapshot;
   const candidateStaleReason = localizeReason(currentState.real_scan_reason || "Candidate scan is older than 180 minutes.");
   const scanStatusLabel = scanRefreshInProgress
     ? scanProgressValue
       ? `스캔 갱신 ${scanProgressValue}`
       : "스캔 갱신 중"
+    : usesReferenceSnapshot
+      ? "기준 스냅샷"
     : candidateSnapshotStale
       ? "스캔 갱신 필요"
       : "최신 스캔";
@@ -1784,17 +1986,27 @@ export function AutoTradePage() {
   const scanStatusBaseDetail = scanRefreshInProgress
     ? scanProgressDetail
     : currentState.snapshot_scanned_at
-      ? candidateSnapshotStale
+      ? candidateSnapshotStale || usesReferenceSnapshot
         ? `마지막 ${formatDateTime(currentState.snapshot_scanned_at)}`
         : `최근 ${formatDateTime(currentState.snapshot_scanned_at)}`
       : candidateStaleReason;
   const scanStatusDetail = [
     scanStatusBaseDetail,
-    !scanRefreshInProgress && !candidateSnapshotStale ? scanRefreshRecentIssue : null,
+    !scanRefreshInProgress ? scanRefreshIntervalText : null,
+    !scanRefreshInProgress && !candidateSnapshotStale && !usesReferenceSnapshot ? scanRefreshRecentIssue : null,
   ]
     .filter(Boolean)
     .join(" · ");
-  const scanStatusTone: BadgeTone = scanRefreshInProgress ? "info" : scanRefreshHasIssue ? (candidateSnapshotStale ? "danger" : "warning") : candidateSnapshotStale ? "warning" : "positive";
+  const scanStatusTone: BadgeTone =
+    scanRefreshInProgress
+      ? "info"
+      : scanRefreshHasIssue
+        ? candidateSnapshotStale
+          ? "danger"
+          : "warning"
+        : candidateSnapshotStale || usesReferenceSnapshot
+          ? "warning"
+          : "positive";
   const scanRefreshButtonReason =
     scanRefreshInProgress
       ? "스캔 갱신 중"
@@ -2057,6 +2269,13 @@ export function AutoTradePage() {
       blocking: scanRefreshInProgress || candidateSnapshotStale,
     },
     {
+      label: "주문 전송",
+      value: gatewayLiveOrdersSummaryValue,
+      tone: gatewayLiveOrdersSummaryTone,
+      detail: gatewayLiveOrdersSummaryDetail,
+      blocking: !gatewayOrderSubmitEnabled,
+    },
+    {
       label: "시작",
       value: mode === "real" ? (controlSurface.start.enabled ? "시작" : "차단") : "실거래 전환",
       tone: mode === "real" ? (controlSurface.start.enabled ? "positive" : "danger") : "info",
@@ -2220,9 +2439,9 @@ export function AutoTradePage() {
         : currentState.snapshot_scanned_at
           ? `마지막 ${formatDateTime(currentState.snapshot_scanned_at)}`
           : "갱신 가능"
-      : currentState.snapshot_scanned_at
-        ? `최근 ${formatDateTime(currentState.snapshot_scanned_at)}`
-        : "대기";
+      : [currentState.snapshot_scanned_at ? `최근 ${formatDateTime(currentState.snapshot_scanned_at)}` : "대기", scanRefreshPublishLabel, scanPublicWebRefreshLabelText]
+          .filter(Boolean)
+          .join(" · ");
   const controlMatrixRows: StageCard[] = [
     {
       label: "연결",
@@ -2241,6 +2460,13 @@ export function AutoTradePage() {
       value: scanEngineMatrixValue,
       tone: scanRefreshInProgress ? "info" : candidateSnapshotStale ? "warning" : engineActive ? "positive" : "muted",
       detail: scanEngineMatrixDetail,
+      chips: scanSummaryChips,
+    },
+    {
+      label: "주문 전송",
+      value: gatewayLiveOrdersSummaryValue,
+      tone: gatewayLiveOrdersSummaryTone,
+      detail: gatewayLiveOrdersSummaryDetail,
     },
     {
       label: "시작",
@@ -2431,6 +2657,15 @@ export function AutoTradePage() {
             </label>
             <button
               type="button"
+              className="soft-button"
+              onClick={() => runGatewayLiveOrdersUpdate(!gatewayOrderSubmitEnabled)}
+              disabled={gatewayLiveOrdersButtonDisabled}
+              title={gatewayLiveOrdersBlockedReason || gatewayLiveOrdersSummaryDetail}
+            >
+              {gatewayLiveOrdersButtonLabel}
+            </button>
+            <button
+              type="button"
               className="soft-button autotrade-scan-refresh-button"
               onClick={runScanRefresh}
               disabled={scanRefreshButtonDisabled}
@@ -2536,6 +2771,15 @@ export function AutoTradePage() {
                           <span>전체 후보</span>
                           <strong>{formatNumber(displayDerivedCandidates.length, 0)}건</strong>
                           <small>{scanStatusDetail}</small>
+                          {scanSummaryChips.length ? (
+                            <div className="autotrade-inline-badge-row">
+                              {scanSummaryChips.map((chip) => (
+                                <StatusBadge key={chip.label} tone={chip.tone}>
+                                  {chip.label}
+                                </StatusBadge>
+                              ))}
+                            </div>
+                          ) : null}
                         </div>
                         {blockerTopReasons.length ? (
                           <div className="autotrade-candidate-detail-card">
@@ -2909,7 +3153,18 @@ export function AutoTradePage() {
                     <div key={row.label} className={`autotrade-control-matrix-row is-${row.tone}`} role="row">
                       <span className="autotrade-control-matrix-label">{row.label}</span>
                       <strong>{row.value}</strong>
-                      <small>{row.detail}</small>
+                      <div className="autotrade-control-matrix-detail">
+                        <small>{row.detail}</small>
+                        {row.chips?.length ? (
+                          <div className="autotrade-inline-badge-row autotrade-inline-badge-row-tight">
+                            {row.chips.map((chip) => (
+                              <StatusBadge key={`${row.label}-${chip.label}`} tone={chip.tone}>
+                                {chip.label}
+                              </StatusBadge>
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
                       <div className="autotrade-control-matrix-action">
                         {row.label === "연결" && currentAccount.connected ? (
                           <a
@@ -2932,6 +3187,16 @@ export function AutoTradePage() {
                         ) : row.label === "스캔" ? (
                           <button type="button" className="matrix-action-button" onClick={runScanRefresh} disabled={scanRefreshButtonDisabled}>
                             {scanRefreshButtonLabel}
+                          </button>
+                        ) : row.label === "주문 전송" ? (
+                          <button
+                            type="button"
+                            className="matrix-action-button"
+                            onClick={() => runGatewayLiveOrdersUpdate(!gatewayOrderSubmitEnabled)}
+                            disabled={gatewayLiveOrdersButtonDisabled}
+                            title={gatewayLiveOrdersBlockedReason || gatewayLiveOrdersSummaryDetail}
+                          >
+                            {gatewayLiveOrdersButtonLabel}
                           </button>
                         ) : (
                           <span className="matrix-action-note" aria-hidden="true" />

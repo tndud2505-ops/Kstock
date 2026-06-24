@@ -42,6 +42,7 @@ $buildScript = Join-Path $ProjectRoot "scripts\build_public_pages_bundle.ps1"
 $preflightScript = Join-Path $ProjectRoot "scripts\check_public_pages_preflight.ps1"
 $ensureProjectScript = Join-Path $ProjectRoot "scripts\ensure_public_pages_project.ps1"
 $corsCheckScript = Join-Path $ProjectRoot "scripts\test_public_api_cors.ps1"
+$publicWebValidatorScript = Join-Path $ProjectRoot ".workbench\sites\kiwom-public-web\validators\validate_public_web_service.ps1"
 $distPath = Join-Path $publicWebRoot "dist"
 
 if (-not (Test-Path -LiteralPath $buildScript)) {
@@ -55,6 +56,9 @@ if (-not (Test-Path -LiteralPath $ensureProjectScript)) {
 }
 if (-not (Test-Path -LiteralPath $corsCheckScript)) {
     throw "test_public_api_cors.ps1 was not found: $corsCheckScript"
+}
+if (-not (Test-Path -LiteralPath $publicWebValidatorScript)) {
+    throw "validate_public_web_service.ps1 was not found: $publicWebValidatorScript"
 }
 
 function Get-GitText([string[]]$Arguments) {
@@ -108,6 +112,12 @@ if ($AllowPartialStockDetails.IsPresent) {
 $buildExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
 if ($buildExitCode -ne 0) {
     throw "Public Pages bundle build failed. exit_code=$buildExitCode"
+}
+
+& $publicWebValidatorScript
+$publicWebValidatorExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+if ($publicWebValidatorExitCode -ne 0) {
+    throw "Public web validator failed. exit_code=$publicWebValidatorExitCode"
 }
 
 if (-not (Test-Path -LiteralPath $distPath)) {

@@ -60,7 +60,7 @@ Trust rule:
 
 - Internal Vault is the source of truth for KIWOM.
 - `wiki/` inside the Internal Vault explains system meaning and project
-  understanding; `.harness/` explains validation, review, capture, and
+  understanding; `.workbench/` explains validation, review, capture, and
   promotion support.
 - Common external knowledge is reference-only until internal review promotes it.
 - Raw data should be linked from durable notes, not copied into them.
@@ -75,7 +75,7 @@ Use the repo root as the Internal Vault and keep existing durable docs in place.
 - `10_Project_Truth/` through `70_Communication/` are compatibility and
   vault-entry lanes, not replacements for `docs/` or `wiki/`.
 - `90_Templates/` stores note templates and frontmatter conventions.
-- `.harness/` is outside the wiki layer. It owns validators, review/result
+- `.workbench/` is outside the wiki layer. It owns validators, review/result
   artifacts, site checks, candidates, and promotion counters.
 - New vault notes get frontmatter first. Existing core docs can be upgraded
   progressively when the surrounding workflow is already being touched.
@@ -327,31 +327,31 @@ Default reading routes:
   optional Common Vault UI support
 - `docs_memory`: entry docs, knowledge layer map, `wiki/index.md` when project
   understanding is needed, daily history index, task validation matrix, and
-  only then harness support if validation artifacts or candidates are relevant
+  only then workbench support if validation artifacts or candidates are relevant
 - `research` or `strategy_ideation`: internal truth first, then selective
   Common Vault stock knowledge
 
-`.harness/` is excluded by default and is read only for validation artifacts,
+`.workbench/` is excluded by default and is read only for validation artifacts,
 promotion candidates, or previous review support.
 
-## Thin Harness Rule
+## Workbench Rule
 
-Use `.harness/` as a lightweight development support layer, not as a second
+Use `.workbench/` as a lightweight development support layer, not as a second
 project knowledge base.
 
-- Exclude `.harness/` from the default Internal Vault reading path.
-- Start harness-specific work from `.harness/content-map.md`.
+- Exclude `.workbench/` from the default Internal Vault reading path.
+- Start workbench-specific work from `.workbench/content-map.md`.
 - Keep durable memory in `docs/daily_history/`, `docs/decision_history/`,
   `docs/strategy_memory/`, and `docs/strategy_reviews/`.
-- Use `.harness/validators/`, `.harness/results/`, and `.harness/reviews/`
+- Use `.workbench/validators/`, `.workbench/results/`, and `.workbench/reviews/`
   for repeatable checks and concise validation or review artifacts.
-- Use `.harness/skill-candidates/` and
-  `.harness/routing/routing-candidates/` for unpromoted workflow ideas.
-- Keep `.harness/events/` optional; use it only for incidents or other
+- Use `.workbench/skill-candidates/` and
+  `.workbench/routing/routing-candidates/` for unpromoted workflow ideas.
+- Keep `.workbench/events/` optional; use it only for incidents or other
   high-risk work that benefits from append-only chronology.
-- Do not save a thin-harness artifact after every task. First classify the
+- Do not save a workbench artifact after every task. First classify the
   work as `auto_create`, `ask_user`, or `skip`. Use
-  `scripts\recommend_harness_capture.ps1` to make that recommendation from
+  `scripts\recommend_workbench_capture.ps1` to make that recommendation from
   change size, risk, rollback sensitivity, verification value, and repeated
   pattern signals.
 - Default to `skip` for routine docs-only edits, small UI wording changes,
@@ -361,15 +361,15 @@ project knowledge base.
   patterns.
 - When a meaningful review is already complete and the evidence should become
   reusable project memory, use
-  `scripts\capture_post_review_artifacts.ps1` to save the thin-harness review,
+  `scripts\capture_post_review_artifacts.ps1` to save the workbench review,
   save the validation result when useful, and push any real next-session risk
   into `docs\strategy_memory\agent_state.json`.
 - `scripts\capture_post_review_artifacts.ps1` must not be treated as a
   write-everything button. Use `-SaveReview`, `-SaveResult`, and
   `-UpdateDailyHistory` only when that layer is actually warranted.
-- When the same structural feedback repeats, the harness should not stop at
+- When the same structural feedback repeats, the workbench should not stop at
   review storage. Record a promotion key and target layer so repeated evidence
-  can accumulate in `.harness\memory\promotion-ledger.json` and auto-create a
+  can accumulate in `.workbench\memory\promotion-ledger.json` and auto-create a
   candidate draft once the repetition threshold is met. Use `2` by default for
   `global-skill` or `agents-rule` targets, and `3` by default for
   `project-local-skill` or `strategy-memory` targets unless the case needs an

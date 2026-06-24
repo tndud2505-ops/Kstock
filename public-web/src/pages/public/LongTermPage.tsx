@@ -17,7 +17,7 @@ export function LongTermPage() {
     <div className="page-grid">
       <PageMeta
         title="산업군 리서치 | K Stock"
-        description="산업군의 3M·6M·12M 흐름, 최근 지속성, 산업 전환, 선두 비율·종목 수를 먼저 보고 선택한 산업의 종목을 아래에서 이어서 비교합니다."
+        description="산업군의 5D·1M 조기 회복 신호와 3M·6M·12M 국면, 최근 지속성, 산업 전환, 선두 비율·종목 수를 보고 선택한 산업의 종목을 아래에서 이어서 비교합니다."
       />
       <LongTermPublicOverview
         board={board}

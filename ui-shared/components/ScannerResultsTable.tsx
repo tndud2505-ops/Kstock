@@ -62,8 +62,11 @@ export function ScannerResultsTable<T extends SignalRowLike>({
   renderTotalCell,
   renderPatternCell,
   renderMobileSummary,
+  renderMobileBadge,
   renderMobilePrimaryMetric,
+  mobilePrimaryLabel,
   renderMobileSecondaryMetric,
+  mobileSecondaryLabel,
   renderMobileDetailHref,
   trailingColumns = [],
 }: {
@@ -82,8 +85,11 @@ export function ScannerResultsTable<T extends SignalRowLike>({
   renderTotalCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
   renderPatternCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
   renderMobileSummary?: (row: T, normalized: PublicSignalRow) => ReactNode;
+  renderMobileBadge?: (row: T, normalized: PublicSignalRow) => ReactNode;
   renderMobilePrimaryMetric?: (row: T, normalized: PublicSignalRow) => ReactNode;
+  mobilePrimaryLabel?: ReactNode;
   renderMobileSecondaryMetric?: (row: T, normalized: PublicSignalRow) => ReactNode;
+  mobileSecondaryLabel?: ReactNode;
   renderMobileDetailHref?: (row: T, normalized: PublicSignalRow) => string;
   trailingColumns?: Array<TrailingColumn<T>>;
 }) {
@@ -109,16 +115,17 @@ export function ScannerResultsTable<T extends SignalRowLike>({
                   </a>
                 ) : null}
               </div>
+              {renderMobileBadge ? <div className="mobile-result-badges">{renderMobileBadge(row, normalized)}</div> : null}
               <div className="mobile-result-summary">
                 {renderMobileSummary ? renderMobileSummary(row, normalized) : renderPatternCell ? renderPatternCell(row, normalized) : normalized.pattern_name}
               </div>
               <div className="mobile-result-metrics">
                 <div>
-                  <span>{labels.total}</span>
+                  <span>{mobilePrimaryLabel || labels.total}</span>
                   <strong>{renderMobilePrimaryMetric ? renderMobilePrimaryMetric(row, normalized) : formatNumber(normalized.total_score, 1)}</strong>
                 </div>
                 <div>
-                  <span>RS / 품질</span>
+                  <span>{mobileSecondaryLabel || "RS / 품질"}</span>
                   <strong>{renderMobileSecondaryMetric ? renderMobileSecondaryMetric(row, normalized) : `${formatNumber(normalized.rs_score, 1)} / ${formatNumber(normalized.quality_score, 1)}`}</strong>
                 </div>
               </div>

@@ -114,7 +114,10 @@ function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | 
   const step = plotWidth / Math.max(shownCandles.length, 1);
   const candleBodyWidth = Math.max(4, Math.min(13, step * 0.58));
   const maKeys: MaKey[] = ["ma5", "ma20", "ma60", "ma120"];
-  const foreignAvgValues = Object.values(normalizeForeignAvgLevels(chart?.foreign_avg)).filter((value): value is number => value !== null);
+  const foreignAvgValues =
+    chart?.foreign_avg_source === "scan_snapshot"
+      ? Object.values(normalizeForeignAvgLevels(chart?.foreign_avg)).filter((value): value is number => value !== null)
+      : [];
 
   const priceValues = shownCandles.flatMap((candle) => {
     const high = numberOrNull(candle.high) ?? numberOrNull(candle.close);
@@ -201,11 +204,15 @@ export function StockPriceChart({
   const latestCandle = chartView?.plotted[chartView.plotted.length - 1] ?? null;
   const latestClose = numberOrNull(latestCandle?.close);
   const latestMovePct = closeMovePct(latestCandle);
-  const maxVisible = Math.max(MIN_VISIBLE, totalCandles || DEFAULT_VISIBLE);
-  const foreignAvgLevels = useMemo(() => normalizeForeignAvgLevels(chart?.foreign_avg), [chart?.foreign_avg]);
+  const maxVisible = Math.max(MIN_VISIBLE, Math.min(totalCandles || DEFAULT_VISIBLE, activePeriod || DEFAULT_VISIBLE));
+  const foreignAvgLevels = useMemo(
+    () => (chart?.foreign_avg_source === "scan_snapshot" ? normalizeForeignAvgLevels(chart?.foreign_avg) : {}),
+    [chart?.foreign_avg, chart?.foreign_avg_source],
+  );
   const primaryForeignAvg = useMemo(() => pickPrimaryForeignAvg(foreignAvgLevels), [foreignAvgLevels]);
   const chartForeignAvgY = chartView && primaryForeignAvg ? chartView.priceY(primaryForeignAvg.value) : null;
   const showForeignAvgLine = Boolean(chartView && indicatorToggles.foreignAvg && primaryForeignAvg && chartForeignAvgY != null);
+  const allIndicatorsHidden = Object.values(indicatorToggles).every((value) => !value);
   const maPaths = useMemo(
     () => ({
       ma5: chartView?.maPath("ma5") ?? "",
@@ -217,7 +224,7 @@ export function StockPriceChart({
   );
 
   useEffect(() => {
-    setVisibleCount((value) => clamp(value, MIN_VISIBLE, Math.max(MIN_VISIBLE, totalCandles || DEFAULT_VISIBLE)));
+    setVisibleCount(Math.max(MIN_VISIBLE, Math.min(totalCandles || DEFAULT_VISIBLE, activePeriod || DEFAULT_VISIBLE)));
     setOffsetFromEnd(0);
   }, [activePeriod, totalCandles]);
 
@@ -261,6 +268,28 @@ export function StockPriceChart({
 
   const toggleIndicator = (key: IndicatorToggleKey) => {
     setIndicatorToggles((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const zoomStep = Math.max(6, Math.round(maxVisible / 8));
+  const zoomChart = (direction: "in" | "out") => {
+    const nextCount = direction === "in" ? visibleCount - zoomStep : visibleCount + zoomStep;
+    setVisibleCount(clamp(nextCount, MIN_VISIBLE, maxVisible));
+  };
+
+  const toggleCandleOnly = () => {
+    setIndicatorToggles(
+      allIndicatorsHidden
+        ? DEFAULT_INDICATOR_TOGGLES
+        : {
+            ma5: false,
+            ma20: false,
+            ma60: false,
+            ma120: false,
+            foreignAvg: false,
+            boxUpper: false,
+            boxLower: false,
+          },
+    );
   };
 
   const legendItems: Array<{
@@ -344,6 +373,19 @@ export function StockPriceChart({
               </button>
             ))}
           </div>
+          {chartView ? (
+            <div className="chart-quick-actions" aria-label="모바일 차트 빠른 조절">
+              <button type="button" className="chart-reset-button" onClick={() => zoomChart("in")} disabled={visibleCount <= MIN_VISIBLE}>
+                확대
+              </button>
+              <button type="button" className="chart-reset-button" onClick={() => zoomChart("out")} disabled={visibleCount >= maxVisible}>
+                축소
+              </button>
+              <button type="button" className="chart-reset-button" onClick={toggleCandleOnly}>
+                {allIndicatorsHidden ? "기본선" : "봉만"}
+              </button>
+            </div>
+          ) : null}
           {chartView && (visibleCount < maxVisible || offsetFromEnd > 0) ? (
             <button
               type="button"
@@ -476,10 +518,6 @@ export function StockPriceChart({
             <strong>{formatNumber(chart?.box_lower ?? null, 0)}</strong>
           </div>
         </div>
-      ) : null}
-
-      {chartDataReady && chart?.foreign_avg_source === "close_placeholder" ? (
-        <p className="chart-source-note">외국인 평균가는 아직 실제 snapshot 값이 없어 close 평균 placeholder로만 보조 표시됩니다.</p>
       ) : null}
     </section>
   );

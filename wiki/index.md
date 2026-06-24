@@ -12,7 +12,7 @@ candidates.
    `docs/PROJECT_MAP.md`, and `docs/process/OPERATING_SYSTEM.md`.
 2. Use this wiki only when project understanding is needed.
 3. Read this index, then follow only the 1-2 leaf pages needed for the task.
-4. Use `.harness/content-map.md` only for validation artifacts, review
+4. Use `.workbench/content-map.md` only for validation artifacts, review
    artifacts, candidates, site checks, or promotion counters.
 
 ## Wiki Pages
@@ -41,6 +41,6 @@ candidates.
 
 - Wiki pages explain.
 - Skills and process docs tell agents what to do.
-- Harness files validate, capture, review, or propose promotion.
+- Workbench files validate, capture, review, or propose promotion.
 - `docs/` remains durable project truth.
 - `C:\DeVelop\KIWOM_Data` remains raw evidence storage.

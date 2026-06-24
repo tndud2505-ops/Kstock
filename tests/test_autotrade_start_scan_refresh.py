@@ -277,7 +277,7 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "valid daily data"):
                 web_shell_service.WebShellService._run_real_scan_with_existing_session(service, scan_limit=0)
 
-    def test_existing_session_partial_scan_saves_to_partial_snapshot_path(self) -> None:
+    def test_existing_session_partial_scan_publishes_to_latest_snapshot_with_append_merge(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)
         service.client = type("Client", (), {"is_connected": lambda self: True})()
         service._save_state_patch = lambda **updates: None
@@ -348,7 +348,89 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
             result = web_shell_service.WebShellService._run_real_scan_with_existing_session(service, scan_limit=2)
 
         self.assertEqual(result["coverage_scope"], "partial")
-        self.assertEqual(saved_paths, [Path("cache/latest_scan_partial.json")])
+        self.assertEqual(result["publish_mode"], "append")
+        self.assertEqual(saved_paths, [Path("cache/latest_scan.json")])
+
+    def test_existing_session_scan_can_target_explicit_codes_for_append_refresh(self) -> None:
+        service = object.__new__(web_shell_service.WebShellService)
+        service.client = type("Client", (), {"is_connected": lambda self: True})()
+        service._save_state_patch = lambda **updates: None
+
+        universe = [
+            type("Meta", (), {"code": "000001"})(),
+            type("Meta", (), {"code": "000002"})(),
+            type("Meta", (), {"code": "000003"})(),
+        ]
+        started_codes: list[str] = []
+
+        class _Collector:
+            def __init__(self, client) -> None:
+                self.client = client
+
+            def build_default_universe(self):
+                return list(universe)
+
+            def _build_meta(self, code):
+                return type("Meta", (), {"code": str(code)})()
+
+        class _ScanService:
+            def __init__(self, client, collector=None, interval_ms=200) -> None:
+                self.client = client
+                self.collector = collector
+                self.interval_ms = interval_ms
+                self._timer = None
+                self.on_item_done = None
+                self.collected_cache_all = {}
+                self.collected_cache_pass = {}
+
+            def start(self, metas) -> None:
+                for meta in metas:
+                    code = str(meta.code)
+                    started_codes.append(code)
+                    item = type("ScanItem", (), {"code": code})()
+                    self.collected_cache_all[code] = {"code": code}
+                    self.collected_cache_pass[code] = {"code": code}
+                    if self.on_item_done is not None:
+                        self.on_item_done(item)
+
+            def build_all_main_rows(self, scan_items_by_code, rs_results):
+                return list(scan_items_by_code.values())
+
+        class _RSService:
+            def compute_from_collected(self, collected_by_code):
+                return {"count": len(collected_by_code)}
+
+        class _Snapshot:
+            def __init__(self, items):
+                self.scanned_at = "2026-05-24T09:00:00+09:00"
+                self.items = list(items)
+
+        class _RecommendationService:
+            def build_recommendations(self, rows):
+                return list(rows)
+
+            def build_snapshot(self, rows):
+                return _Snapshot(rows)
+
+            def save_snapshot_json(self, snapshot, path):
+                return path
+
+        with (
+            patch.object(web_shell_service, "MarketDataCollector", _Collector),
+            patch.object(web_shell_service, "ScanService", _ScanService),
+            patch.object(web_shell_service, "RSService", _RSService),
+            patch.object(web_shell_service, "RecommendationService", _RecommendationService),
+            patch.object(web_shell_service, "_count_fresh_daily_cache_codes", return_value=0),
+            patch.object(web_shell_service.time, "time", side_effect=[220.0, 221.0]),
+        ):
+            result = web_shell_service.WebShellService._run_real_scan_with_existing_session(
+                service,
+                scan_codes=["000003", "000001"],
+            )
+
+        self.assertEqual(started_codes, ["000003", "000001"])
+        self.assertEqual(result["coverage_scope"], "partial")
+        self.assertEqual(result["publish_mode"], "append")
 
     def test_existing_session_preclose_scan_saves_to_dedicated_preclose_snapshot_path(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)
@@ -1151,24 +1233,13 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         self.assertFalse(result["attempted"])
         self.assertEqual(result["reason"], "buy_window_closed")
 
-    def test_runtime_cycle_refreshes_stale_scan_during_preopen_intraday_warmup(self) -> None:
+    def test_runtime_cycle_waits_for_buy_window_during_preopen_warmup(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)
         service.client = type("Client", (), {"is_connected": lambda self: True})()
         service.execution_service = type("Execution", (), {"_is_preclose_window": lambda self, now: False})()
         service.risk_service = type("Risk", (), {"config": type("Config", (), {"buy_start_hour": 9, "buy_start_minute": 15})()})()
         stale_scan = "2026-05-27T07:29:09+09:00"
-        calls = []
-
-        def refresh(**kwargs) -> dict:
-            calls.append(kwargs)
-            return {
-                "ok": True,
-                "refreshed": True,
-                "reason": "start_scan_refresh_done",
-                "snapshot_scanned_at": "2026-05-27T08:36:10+09:00",
-            }
-
-        service._refresh_scan_before_real_start_if_needed = refresh
+        service._refresh_scan_before_real_start_if_needed = lambda **kwargs: self.fail("preopen warmup should wait for the buy window")
 
         with patch.object(
             web_shell_service,
@@ -1183,10 +1254,8 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
             )
 
         self.assertTrue(result["ok"])
-        self.assertTrue(result["attempted"])
-        self.assertTrue(result["refreshed"])
-        self.assertEqual(result["trigger"], "runtime_preopen_scan_due")
-        self.assertEqual(calls, [{"max_age_minutes": None, "ignore_cooldown": True}])
+        self.assertFalse(result["attempted"])
+        self.assertEqual(result["reason"], "scan_already_fresh")
 
     def test_runtime_cycle_keeps_fresh_intraday_premarket_scan_without_repeating_refresh(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)
@@ -1248,7 +1317,44 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         self.assertEqual(start_calls, ["real"])
         self.assertEqual(payload["last_cycle_status"], "STARTING")
 
-    def test_run_autotrade_cycle_triggers_preopen_scan_refresh_once_intraday_window_opens(self) -> None:
+    def test_real_start_allows_reference_snapshot_before_buy_window_without_open_positions(self) -> None:
+        service = object.__new__(web_shell_service.WebShellService)
+        service.state_store = _MemoryStateStore({"engine_state": "STOPPED", "mode": "real"})
+        service.client = type("Client", (), {"external_session_gateway": True})()
+        start_calls: list[str] = []
+        service.execution_service = type("Execution", (), {"start": lambda _self, mode: start_calls.append(mode)})()
+        service.position_service = type("PositionService", (), {"list_positions": lambda _self: []})()
+        service.order_store = type("OrderStore", (), {"list_pending": lambda _self, limit=200: []})()
+        service._save_state_patch = lambda **updates: service.state_store.save({**service.state_store.load(), **updates})
+        service.get_gateway_status = lambda: {"connected": True, "capabilities": {"order_submit": True}}
+        service.prepare_account_session = lambda: {"auth_status": "ready"}
+        service.get_account_auth_status = lambda: {"auth_status": "ready"}
+        service._load_candidate_snapshot = lambda limit=100, force=False: {
+            "scanned_at": "2026-05-26T18:10:00+09:00"
+        }
+        service._maybe_sync_positions_from_live_account = lambda force=False: {"ok": True}
+        service._refresh_scan_before_real_start_if_needed = lambda: self.fail("premarket reference start should not force scan refresh")
+        service._build_autotrade_readiness = lambda **kwargs: {
+            "live_ready": False,
+            "live_blockers": [
+                "Candidate scan is older than 180 minutes.",
+                "A successful live account sync is required before real trading.",
+            ],
+        }
+        service._buy_window_status = lambda: (False, "New buys start at 09:15 KST.")
+        service.get_autotrade_state = lambda: service.state_store.load()
+
+        with patch.object(
+            web_shell_service,
+            "_now_kst",
+            return_value=web_shell_service.datetime(2026, 5, 27, 8, 45, tzinfo=web_shell_service._KST),
+        ):
+            payload = web_shell_service.WebShellService._start_autotrade_locked(service, mode="real", confirm_live=True)
+
+        self.assertEqual(start_calls, ["real"])
+        self.assertEqual(payload["last_cycle_status"], "STARTING")
+
+    def test_run_autotrade_cycle_uses_reference_snapshot_before_buy_window(self) -> None:
         class _Orders:
             def list_pending(self, limit: int) -> list[dict]:
                 return []
@@ -1313,9 +1419,9 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         refresh_calls = []
         service._refresh_scan_during_real_cycle_if_needed = lambda **kwargs: refresh_calls.append(dict(kwargs)) or {
             "ok": True,
-            "attempted": True,
+            "attempted": False,
             "refreshed": False,
-            "reason": "scan_already_fresh",
+            "reason": "premarket_reference_snapshot",
         }
 
         with patch.object(
@@ -1327,7 +1433,7 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
 
         self.assertEqual(len(refresh_calls), 1)
         self.assertFalse(refresh_calls[0]["buy_window_open"])
-        self.assertEqual(summary["cycle_scan_refresh"]["reason"], "scan_already_fresh")
+        self.assertEqual(summary["cycle_scan_refresh"]["reason"], "premarket_reference_snapshot")
         self.assertEqual(summary["engine_state"], "PAUSED")
 
     def test_run_autotrade_cycle_rechecks_stop_before_live_buy_submit(self) -> None:

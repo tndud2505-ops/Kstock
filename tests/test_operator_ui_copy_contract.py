@@ -14,6 +14,8 @@ CANDIDATE_TAB = ROOT / "KIWOMWEB" / "src" / "pages" / "longterm" / "CandidateTab
 SCAN_PAGE = ROOT / "KIWOMWEB" / "src" / "pages" / "public-safe" / "ScanPage.tsx"
 TOP_STATUS = ROOT / "KIWOMWEB" / "src" / "components" / "layout" / "TopStatusBar.tsx"
 AUTOTRADE_OPERATOR_SUMMARY = ROOT / "KIWOMWEB" / "src" / "utils" / "autotradeOperatorSummary.ts"
+AUTOTRADE_SCAN_STATUS = ROOT / "KIWOMWEB" / "src" / "utils" / "autotradeScanStatus.ts"
+GATEWAY_API = ROOT / "KIWOMWEB" / "src" / "api" / "gatewayApi.ts"
 
 
 class OperatorUiCopyContractTests(unittest.TestCase):
@@ -31,11 +33,11 @@ class OperatorUiCopyContractTests(unittest.TestCase):
             '"buyReview"',
             '"blocked"',
             'useState<AutoTradeTab>("buyReview")',
-            'contextBrakeVisualOn',
+            "contextBrakeVisualOn",
             'const [contextBrakePending, setContextBrakePending] = useState(false);',
             'const [pendingContextBrakeEnabled, setPendingContextBrakeEnabled] = useState<boolean | null>(null);',
-            'checked={contextBrakeChecked}',
-            'hasQueryError ? refreshConsole',
+            "checked={contextBrakeChecked}",
+            "hasQueryError ? refreshConsole",
             'to: "/autotrade"',
             'tone: "operator"',
         ):
@@ -47,12 +49,12 @@ class OperatorUiCopyContractTests(unittest.TestCase):
     def test_autotrade_external_gateway_uses_gateway_open_cta(self) -> None:
         content = self.read(AUTOTRADE_PAGE)
         for token in (
-            'const openGatewaySessionConsole = () => {',
+            "const openGatewaySessionConsole = () => {",
             'const disconnectedConnectAction = externalGatewayMode ? openGatewaySessionConsole : () => runAccountAction("connect");',
             'const disconnectedPrepareAction = externalGatewayMode ? openGatewaySessionConsole : () => runAccountAction("prepare");',
             '"Gateway 콘솔 열기"',
             '"Gateway 콘솔 여는 중..."',
-            'onClick={readinessBannerUsesStatusRefresh ? refreshConsole : disconnectedPrepareAction}',
+            "onClick={readinessBannerUsesStatusRefresh ? refreshConsole : disconnectedPrepareAction}",
         ):
             self.assertIn(token, content)
 
@@ -97,9 +99,49 @@ class OperatorUiCopyContractTests(unittest.TestCase):
         self.assertNotIn('eyebrow="Signal Workbench"', content)
         self.assertNotIn('{row.group_key || row.group || "--"}', content)
         self.assertIn("openHelpContextMenu", content)
-        self.assertIn("ScannerPublicOverview", content)
         self.assertIn("ScannerResultsTable", content)
+        self.assertNotIn("ScannerPublicOverview", content)
         self.assertNotIn("compareRule", content)
+
+    def test_autotrade_scan_status_separates_cache_due_from_real_stale(self) -> None:
+        page = self.read(AUTOTRADE_PAGE)
+        scan_status = self.read(AUTOTRADE_SCAN_STATUS)
+
+        self.assertIn(
+            'const usesStartReferenceSnapshot = state.start_reference_snapshot_ready === true;',
+            scan_status,
+        )
+        self.assertIn(
+            'const candidateSnapshotStale = Boolean(',
+            scan_status,
+        )
+        self.assertIn(
+            'const usesReferenceSnapshot =',
+            scan_status,
+        )
+        self.assertIn('label: "기준 스냅샷"', scan_status)
+        self.assertIn('const scanStatusMeta = getAutoTradeScanStatusMeta(currentState, { inProgress: scanRefreshInProgress });', page)
+        self.assertNotIn(
+            'const candidateSnapshotStale = Boolean(currentState.snapshot_refresh_due || currentState.real_scan_fresh === false || !currentState.snapshot_scanned_at);',
+            page,
+        )
+
+    def test_autotrade_exposes_gateway_live_order_arming_ui(self) -> None:
+        page = self.read(AUTOTRADE_PAGE)
+        gateway_api = self.read(GATEWAY_API)
+
+        for token in (
+            '"/api/gateway/status"',
+            '"/api/gateway/live-orders/configure"',
+            "runGatewayLiveOrdersUpdate",
+            "실주문 활성화",
+            "실주문 비활성화",
+            "주문 전송",
+            "엔진 중지 후 활성화",
+            "엔진 중지 후 비활성화",
+            "실거래 주문 전송 가능 · 변경은 엔진 중지 후 가능합니다.",
+        ):
+            self.assertIn(token, gateway_api + page)
 
 
 if __name__ == "__main__":

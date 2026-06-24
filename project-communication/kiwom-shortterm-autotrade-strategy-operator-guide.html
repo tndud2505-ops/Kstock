@@ -703,6 +703,31 @@
             최근 런타임 기준 엔진은 real 모드에서 RUNNING, profile은 seed_15m_fast, minimum은 300,000원, 신규매수 pause는 해제된 상태로 확인했다.
           </div>
         </section>
+        <section data-group="Operator Update" data-tab="premarket start and KSTOCK sync">
+          <div class="eyebrow">Operator Update</div>
+          <h2>Premarket start now separates engine start from buy unlock</h2>
+          <div class="grid-2">
+            <div class="panel">
+              <h3>Premarket start</h3>
+              <ul>
+                <li>Between 08:30 and 09:14 KST the engine may start from the previous-close snapshot.</li>
+                <li>This avoids forcing a broad pre-open scan when last evening's snapshot is already the practical reference.</li>
+                <li>If there is no valid previous-close snapshot, the old refresh-before-start path still applies.</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>Buy unlock and site sync</h3>
+              <ul>
+                <li>New buys still wait for the first same-day buy-fresh refresh after the 09:15 KST gate opens.</li>
+                <li>Local autotrade and KSTOCK/public static export now share the same canonical snapshot source.</li>
+                <li>Append updates may delay public-site export during a cooldown window instead of re-exporting on every small append cycle.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="note">
+            Operator meaning: premarket engine start is now a monitoring/readiness action, not an automatic license to place fresh buys before the first same-day refresh succeeds.
+          </div>
+        </section>
       </div>
     </div>
 

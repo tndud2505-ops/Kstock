@@ -26,8 +26,12 @@ export function getAutoTradeScanStatusMeta(
   options?: { inProgress?: boolean },
 ): AutoTradeScanStatusMeta {
   const inProgress = options?.inProgress === true || state.scan_refresh_in_progress === true;
-  const candidateSnapshotStale = Boolean(state.snapshot_refresh_due || state.real_scan_fresh === false || !state.snapshot_scanned_at);
-  const usesReferenceSnapshot = !inProgress && candidateSnapshotStale && state.real_scan_fresh !== false && Boolean(state.snapshot_scanned_at);
+  const usesStartReferenceSnapshot = state.start_reference_snapshot_ready === true;
+  const candidateSnapshotStale = Boolean(
+    (state.real_scan_fresh === false && !usesStartReferenceSnapshot) || !state.snapshot_scanned_at,
+  );
+  const usesReferenceSnapshot =
+    !inProgress && Boolean(usesStartReferenceSnapshot || (state.snapshot_refresh_due && !candidateSnapshotStale));
 
   if (inProgress) {
     return {
@@ -42,8 +46,8 @@ export function getAutoTradeScanStatusMeta(
     return {
       candidateSnapshotStale,
       usesReferenceSnapshot,
-      label: "스캔 갱신 필요",
-      compactValue: "갱신 필요",
+      label: "기준 스냅샷",
+      compactValue: "기준",
     };
   }
 

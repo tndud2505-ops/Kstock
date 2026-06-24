@@ -199,6 +199,18 @@ export function LongTermPage() {
         candidate_count: sector.member_count ?? 0,
         sub_industries: [],
         industry_turnaround_score: sector.industry_turnaround_score ?? sector.sector_rotation_score ?? null,
+        avg_return_5d_pct: sector.return_5d_pct ?? null,
+        avg_return_1m_pct: sector.return_1m_pct ?? null,
+        avg_return_3m_pct: sector.return_3m_pct ?? null,
+        avg_return_6m_pct: sector.return_6m_pct ?? null,
+        avg_return_12m_pct: sector.return_12m_pct ?? null,
+        baseline_return_5d_pct: 0,
+        baseline_return_1m_pct: 0,
+        baseline_return_3m_pct: 0,
+        baseline_return_6m_pct: 0,
+        baseline_return_12m_pct: 0,
+        excess_return_5d_pct: sector.return_5d_pct ?? null,
+        excess_return_1m_pct: sector.return_1m_pct ?? null,
         excess_return_3m_pct: sector.return_3m_pct ?? null,
         excess_return_6m_pct: sector.return_6m_pct ?? null,
         excess_return_12m_pct: sector.return_12m_pct ?? null,
@@ -216,6 +228,18 @@ export function LongTermPage() {
         const sectorMetrics = sectorByIndustry.get(label);
         const rawIndustry = industry as typeof industry & {
           industry_turnaround_score?: number | null;
+          avg_return_5d_pct?: number | null;
+          avg_return_1m_pct?: number | null;
+          avg_return_3m_pct?: number | null;
+          avg_return_6m_pct?: number | null;
+          avg_return_12m_pct?: number | null;
+          baseline_return_5d_pct?: number | null;
+          baseline_return_1m_pct?: number | null;
+          baseline_return_3m_pct?: number | null;
+          baseline_return_6m_pct?: number | null;
+          baseline_return_12m_pct?: number | null;
+          excess_return_5d_pct?: number | null;
+          excess_return_1m_pct?: number | null;
           excess_return_3m_pct?: number | null;
           excess_return_6m_pct?: number | null;
           excess_return_12m_pct?: number | null;
@@ -234,6 +258,18 @@ export function LongTermPage() {
             })
             .filter(Boolean),
           industry_turnaround_score: rawIndustry.industry_turnaround_score ?? sectorMetrics?.industry_turnaround_score ?? null,
+          avg_return_5d_pct: rawIndustry.avg_return_5d_pct ?? sectorMetrics?.avg_return_5d_pct ?? null,
+          avg_return_1m_pct: rawIndustry.avg_return_1m_pct ?? sectorMetrics?.avg_return_1m_pct ?? null,
+          avg_return_3m_pct: rawIndustry.avg_return_3m_pct ?? sectorMetrics?.avg_return_3m_pct ?? null,
+          avg_return_6m_pct: rawIndustry.avg_return_6m_pct ?? sectorMetrics?.avg_return_6m_pct ?? null,
+          avg_return_12m_pct: rawIndustry.avg_return_12m_pct ?? sectorMetrics?.avg_return_12m_pct ?? null,
+          baseline_return_5d_pct: rawIndustry.baseline_return_5d_pct ?? sectorMetrics?.baseline_return_5d_pct ?? null,
+          baseline_return_1m_pct: rawIndustry.baseline_return_1m_pct ?? sectorMetrics?.baseline_return_1m_pct ?? null,
+          baseline_return_3m_pct: rawIndustry.baseline_return_3m_pct ?? sectorMetrics?.baseline_return_3m_pct ?? null,
+          baseline_return_6m_pct: rawIndustry.baseline_return_6m_pct ?? sectorMetrics?.baseline_return_6m_pct ?? null,
+          baseline_return_12m_pct: rawIndustry.baseline_return_12m_pct ?? sectorMetrics?.baseline_return_12m_pct ?? null,
+          excess_return_5d_pct: rawIndustry.excess_return_5d_pct ?? sectorMetrics?.excess_return_5d_pct ?? null,
+          excess_return_1m_pct: rawIndustry.excess_return_1m_pct ?? sectorMetrics?.excess_return_1m_pct ?? null,
           excess_return_3m_pct: rawIndustry.excess_return_3m_pct ?? sectorMetrics?.excess_return_3m_pct ?? null,
           excess_return_6m_pct: rawIndustry.excess_return_6m_pct ?? sectorMetrics?.excess_return_6m_pct ?? null,
           excess_return_12m_pct: rawIndustry.excess_return_12m_pct ?? sectorMetrics?.excess_return_12m_pct ?? null,

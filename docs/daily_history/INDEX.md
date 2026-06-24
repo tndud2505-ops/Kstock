@@ -1,6 +1,6 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-06-20
+Last updated: 2026-06-23
 
 Use this index before reading individual daily files.
 
@@ -193,3 +193,5 @@ Use this index before reading individual daily files.
 - `docs/daily_history/2026-06-18.md`
 - `docs/daily_history/2026-06-19.md`
 - `docs/daily_history/2026-06-20.md`
+- `docs/daily_history/2026-06-23.md`
+- `docs/daily_history/2026-06-24.md`

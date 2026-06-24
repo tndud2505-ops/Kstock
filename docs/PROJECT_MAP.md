@@ -17,7 +17,7 @@ type, read the listed docs, then inspect only the relevant code paths.
 - `wiki/index.md`: map-only project-understanding wiki entry. Follow only the
   1-2 leaf pages needed for the task.
 - `docs/process/task-validation-matrix.md`: scenario-to-verification matrix.
-- `.harness/content-map.md`: harness-only routing for validators, review
+- `.workbench/content-map.md`: workbench-only routing for validators, review
   artifacts, result artifacts, site checks, candidates, and promotion counters.
 - `docs/process/OPERATING_SYSTEM.md`: review board, document cleanup, memory,
   critical thinking, and verification structure.
@@ -81,7 +81,7 @@ type, read the listed docs, then inspect only the relevant code paths.
   `platform/api/public_api.py`.
 - `docs/process/modules/public-web-service/`: Cloudflare Pages public-service
   module docs for product boundary, implementation, reality checks, and tasks.
-- `.harness/sites/kiwom-public-web/`: site-specific validation and review
+- `.workbench/sites/kiwom-public-web/`: site-specific validation and review
   artifacts for the public Pages product.
 - `ui-shared/`: shared read-only UI components, formatters, and public data
   contracts used by `public-web` and the local `KIWOMWEB` scanner/long-term
@@ -102,7 +102,7 @@ type, read the listed docs, then inspect only the relevant code paths.
 - `10_Project_Truth/` through `70_Communication/`: compatibility and vault-entry
   lanes retained while stable understanding is promoted into `wiki/` over time.
 - `90_Templates/`: frontmatter and note templates for the Internal Vault.
-- `.harness/`: thin development support for validators, results, reviews, and
+- `.workbench/`: thin development support for validators, results, reviews, and
   unpromoted workflow or routing candidates; not durable project memory.
 - `.agents/skills/`: promoted project-local skills for repeated workflows after
   explicit approval.
@@ -312,7 +312,7 @@ Likely docs:
 - `50_Decisions_History/`
 - `60_Operations/`
 - `70_Communication/`
-- `.harness/content-map.md` only when the task is about validators, review
+- `.workbench/content-map.md` only when the task is about validators, review
   artifacts, result artifacts, site checks, candidates, or promotion counters
 - `docs/process/task-validation-matrix.md` when choosing minimum verification
   for a docs, wiki, harness, or governance change
@@ -329,8 +329,8 @@ Rules:
   map only; follow only the 1-2 leaf pages needed for the task.
 - Treat `00_Hubs/` and `10_Project_Truth/` through `70_Communication/` as
   compatibility and vault-entry lanes, not the primary wiki.
-- Treat `.harness/` as validation, review, capture, and promotion support. It
-  is not durable project truth and should be read through `.harness/content-map.md`.
+- Treat `.workbench/` as validation, review, capture, and promotion support. It
+  is not durable project truth and should be read through `.workbench/content-map.md`.
 - Use `C:\DeVelop\Common_Knowledge_Vault` for reusable cross-project stock or
   UI knowledge. Do not treat it as active KIWOM truth until a project note,
   review, or decision promotes the lesson internally.

@@ -244,12 +244,22 @@ function buildScanItem(state?: AutoTradeState | null): AutoTradeOperatorSummaryI
   }
   const scanMeta = getAutoTradeScanStatusMeta(state);
   const progress = state.last_start_scan_refresh_progress;
+  const refreshResult = state.last_start_scan_refresh_result;
+  const publishMode = progress?.publish_mode ?? refreshResult?.publish_mode ?? null;
+  const publicWebRefresh = refreshResult?.public_web_refresh ?? null;
+  const compactPublishMode = publishMode === "append" ? "append" : publishMode === "replace" ? "full" : null;
+  const compactWebRefresh =
+    publicWebRefresh?.status === "ok"
+      ? "웹 완료"
+      : publicWebRefresh?.status === "failed"
+        ? "웹 실패"
+        : null;
   const hasProgress = state.scan_refresh_in_progress && typeof progress?.total === "number" && progress.total > 0;
   if (hasProgress) {
     return {
       label: "스캔",
       value: `${progress?.done ?? 0}/${progress?.total ?? 0}`,
-      detail: `통과 ${progress?.pass ?? 0}개`,
+      detail: [`통과 ${progress?.pass ?? 0}개`, compactPublishMode].filter(Boolean).join(" · "),
       tone: "info",
     };
   }
@@ -272,7 +282,13 @@ function buildScanItem(state?: AutoTradeState | null): AutoTradeOperatorSummaryI
   return {
     label: "스캔",
     value: "최신",
-    detail: state.snapshot_scanned_at ? `최근 ${formatDateTime(state.snapshot_scanned_at)}` : "최신 스캔",
+    detail: [
+      state.snapshot_scanned_at ? `최근 ${formatDateTime(state.snapshot_scanned_at)}` : "최신 스캔",
+      compactPublishMode,
+      compactWebRefresh,
+    ]
+      .filter(Boolean)
+      .join(" · "),
     tone: "positive",
   };
 }

@@ -626,7 +626,8 @@ Current readiness checks include:
 - external Gateway connected when split mode is active
 - Gateway `order_submit == true`
 - `tmp/auto_prepare.paused` is not active
-- candidate scan is fresh
+- candidate scan is buy-fresh, or a previous-close reference snapshot is
+  available for premarket engine start
 - successful fresh live holdings/open-orders sync exists
 
 Current freshness windows:
@@ -642,7 +643,14 @@ Buy window:
 
 Start rule:
 
-- outside the buy window, start is blocked unless there is already active work such as positions or pending orders
+- `08:30 ~ 09:14 KST` premarket start is allowed when either:
+  - today's candidate scan is already fresh
+  - or the latest successful snapshot came from the previous trading session
+    after the close
+- this premarket exception allows engine start and monitoring only
+- new buys still stay blocked until today's first buy-fresh refresh succeeds
+- outside that premarket window, start is still blocked unless there is already
+  active work such as positions or pending orders
 
 ## 13. Scan Refresh, Partial Refresh, And Snapshot Safety
 
@@ -652,21 +660,31 @@ Normal snapshot path:
 
 Runtime refresh behavior:
 
-- before real start, stale scan can trigger a refresh
+- before real start, stale scan can still trigger a refresh when no valid
+  premarket reference snapshot exists
 - during a real cycle, stale scan can trigger a refresh
 - preclose window uses a stricter `60-minute` threshold
 
 Important safety rule:
 
-- canonical snapshot storage is full replacement, not append/merge
-- runtime partial refresh must not overwrite the canonical full snapshot
+- explicit full refresh still rebuilds the canonical snapshot
+- default start-time partial refresh now append-merges targeted symbols into the canonical snapshot
+- preclose refresh still writes to the dedicated preclose snapshot path
 
 Current hardening:
 
 - full runtime refresh saves to `cache/latest_scan.json`
-- partial runtime refresh saves to `cache/latest_scan_partial.json`
+- targeted partial runtime refresh also saves to `cache/latest_scan.json` using append/merge semantics
+- default start-time refresh should prefer targeted append mode over a broad full-universe rebuild
+- explicit full refresh should keep a slower request interval than append refresh
+- successful canonical snapshot refresh can trigger public static web-data
+  export through `scripts/refresh_public_web_static_data.ps1`
+- append-style publish now uses the canonical snapshot as the single source of
+  truth for both local autotrade and public-site export
+- append publish can defer public-site export for a cooldown window, while full
+  replace publish can bypass that cooldown
 
-This prevents a limited target-universe refresh from silently replacing the full candidate universe.
+This keeps the live operator snapshot path stable while avoiding a broad full scan for every stale-start recovery.
 
 ## 14. Holdings Sync And Missing Strategy Context
 

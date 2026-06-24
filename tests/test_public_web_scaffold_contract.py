@@ -66,14 +66,16 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertNotIn("메인", layout_content)
         top_nav = layout_content[layout_content.index('<nav className="public-nav"') : layout_content.index("</nav>")]
         self.assertLess(top_nav.index("종목검색"), top_nav.index("산업군"))
-        self.assertLess(top_nav.index("이용안내"), top_nav.index("뉴스"))
+        self.assertLess(top_nav.index("산업군"), top_nav.index("이용안내"))
+        self.assertNotIn("뉴스", top_nav)
         self.assertLess(layout_content.index('short: "S"'), layout_content.index('short: "I"'))
-        self.assertLess(layout_content.index('short: "I"'), layout_content.index('short: "N"'))
+        self.assertLess(layout_content.index('short: "I"'), layout_content.index('short: "M"'))
+        self.assertNotIn('short: "N"', layout_content)
 
         news_page = (PUBLIC_WEB / "src" / "pages" / "public" / "NewsPage.tsx").read_text(encoding="utf-8")
-        self.assertIn("시장 메모", news_page)
-        self.assertIn("뉴스성 움직임은 가격 위치, 거래량, 변동성", news_page)
-        self.assertNotIn("준비 중", news_page)
+        self.assertIn('title="뉴스 | K Stock"', news_page)
+        self.assertIn("준비중입니다.", news_page)
+        self.assertNotIn("시장 메모", news_page)
         self.assertNotIn("EmptyState", news_page)
         self.assertNotIn('to="/"', news_page)
         self.assertNotIn('to="/longterm"', news_page)
@@ -88,6 +90,11 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         for token in ("PageMeta", 'className="document-page"', "페이지를 찾을 수 없습니다 | K Stock"):
             self.assertIn(token, not_found_page)
         self.assertNotIn("EmptyState", not_found_page)
+        self.assertNotIn('to="/news"', not_found_page)
+
+        contact_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ContactPage.tsx").read_text(encoding="utf-8")
+        self.assertIn("support@allrightsoftware.com", contact_page)
+        self.assertIn("mailto:support@allrightsoftware.com", contact_page)
 
         redirects = (PUBLIC_WEB / "public" / "_redirects").read_text(encoding="utf-8")
         self.assertIn("/* /index.html 200", redirects)
@@ -97,8 +104,10 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn("Cache-Control:", headers)
 
         sitemap = (PUBLIC_WEB / "public" / "sitemap.xml").read_text(encoding="utf-8")
-        for route in ("/scanner", "/longterm", "/methodology", "/news", "/about", "/contact", "/privacy", "/terms", "/disclaimer"):
-            self.assertIn(f"https://kiwom-public-web-17i.pages.dev{route}", sitemap)
+        for route in ("/scanner", "/longterm", "/methodology", "/about", "/contact", "/privacy", "/terms", "/disclaimer"):
+            self.assertIn(f"https://kstockclock.com{route}", sitemap)
+        self.assertNotIn("https://kstockclock.com/news", sitemap)
+        self.assertNotIn("https://kiwom-public-web-17i.pages.dev", sitemap)
 
         env_example = (PUBLIC_WEB / ".env.example").read_text(encoding="utf-8")
         self.assertIn("VITE_API_BASE=", env_example)
@@ -227,7 +236,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, shared_industry_component)
         for token in ("LongTermPublicOverview", "showIndustryExplorer", "fetchLongTermTaxonomy", "fetchScannerSnapshot", "scannerSnapshotAt"):
             self.assertIn(token, longterm_page)
-        for token in ("3M·6M·12M 흐름", "최근 지속성", "산업 전환", "선두 비율·종목 수"):
+        for token in ("5D·1M 조기 회복 신호", "3M·6M·12M 국면", "최근 지속성", "산업 전환", "선두 비율·종목 수"):
             self.assertIn(token, longterm_page)
         for token in ("산업군 추세", "3M", "6M", "12M", "최근 지속성", "산업 전환", "선두 비율", "선두 종목"):
             self.assertIn(token, shared_industry_component)

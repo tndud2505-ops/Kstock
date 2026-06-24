@@ -2,12 +2,13 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 from scripts import run_real_scan
 
 
 class RealScanScriptTests(unittest.TestCase):
-    def test_partial_scan_does_not_publish_to_latest_scan_without_explicit_flag(self) -> None:
+    def test_partial_scan_publishes_with_append_merge_by_default(self) -> None:
         path, publish_reason = run_real_scan._resolve_snapshot_path(
             default_path=Path("cache/latest_scan.json"),
             universe_size=250,
@@ -16,8 +17,8 @@ class RealScanScriptTests(unittest.TestCase):
             explicit_output_path=None,
         )
 
-        self.assertEqual(path, Path("cache/latest_scan_partial.json"))
-        self.assertIn("partial", publish_reason)
+        self.assertEqual(path, Path("cache/latest_scan.json"))
+        self.assertIn("append", publish_reason)
 
     def test_full_scan_publishes_to_latest_scan(self) -> None:
         path, publish_reason = run_real_scan._resolve_snapshot_path(
@@ -60,6 +61,73 @@ class RealScanScriptTests(unittest.TestCase):
             self.assertTrue(fresh.exists())
             self.assertFalse(stale.exists())
             self.assertTrue(other.exists())
+
+    def test_public_web_refresh_defers_append_publish_during_cooldown(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script_dir = root / "scripts"
+            script_dir.mkdir(parents=True, exist_ok=True)
+            (script_dir / "refresh_public_web_static_data.ps1").write_text("# noop", encoding="utf-8")
+            tmp_dir = root / "tmp"
+            tmp_dir.mkdir(parents=True, exist_ok=True)
+            (tmp_dir / "public_web_refresh.last.json").write_text(
+                '{"status":"ok","finished_at":"2026-05-27T09:01:00+09:00"}',
+                encoding="utf-8",
+            )
+
+            with (
+                patch.dict(
+                    run_real_scan.os.environ,
+                    {
+                        "KIWOM_PUBLIC_WEB_REFRESH_COOLDOWN_SEC": "300",
+                        "KIWOM_SCAN_AUTO_REFRESH_PUBLIC_WEB": "1",
+                    },
+                    clear=False,
+                ),
+                patch.object(run_real_scan, "_now_kst", return_value=datetime(2026, 5, 27, 9, 3, tzinfo=timezone(timedelta(hours=9)))),
+            ):
+                result = run_real_scan._trigger_public_web_refresh(
+                    project_root=root,
+                    snapshot_path=root / "cache" / "latest_scan.json",
+                )
+
+            self.assertEqual(result["status"], "deferred")
+            self.assertEqual(result["reason"], "cooldown_active")
+
+    def test_public_web_refresh_force_bypasses_cooldown(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script_dir = root / "scripts"
+            script_dir.mkdir(parents=True, exist_ok=True)
+            (script_dir / "refresh_public_web_static_data.ps1").write_text("# noop", encoding="utf-8")
+            tmp_dir = root / "tmp"
+            tmp_dir.mkdir(parents=True, exist_ok=True)
+            (tmp_dir / "public_web_refresh.last.json").write_text(
+                '{"status":"ok","finished_at":"2026-05-27T09:01:00+09:00"}',
+                encoding="utf-8",
+            )
+
+            completed = type("Completed", (), {"returncode": 0, "stderr": "", "stdout": ""})()
+            with (
+                patch.dict(
+                    run_real_scan.os.environ,
+                    {
+                        "KIWOM_PUBLIC_WEB_REFRESH_COOLDOWN_SEC": "300",
+                        "KIWOM_SCAN_AUTO_REFRESH_PUBLIC_WEB": "1",
+                    },
+                    clear=False,
+                ),
+                patch.object(run_real_scan, "_now_kst", return_value=datetime(2026, 5, 27, 9, 3, tzinfo=timezone(timedelta(hours=9)))),
+                patch.object(run_real_scan.subprocess, "run", return_value=completed) as mocked_run,
+            ):
+                result = run_real_scan._trigger_public_web_refresh(
+                    project_root=root,
+                    snapshot_path=root / "cache" / "latest_scan.json",
+                    force=True,
+                )
+
+            self.assertEqual(result["status"], "ok")
+            self.assertTrue(mocked_run.called)
 
 
 if __name__ == "__main__":

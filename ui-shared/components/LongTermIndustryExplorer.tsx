@@ -6,7 +6,6 @@ import { formatInteger, formatNumber } from "../utils/formatters";
 import {
   LONG_TERM_INDUSTRY_STATE_ORDER,
   LONG_TERM_INDUSTRY_STATE_PROFILES,
-  buildIndustryReturnChartPoints,
   type LongTermIndustryStateLabel,
 } from "../utils/longTermIndustryStates";
 import { formatPublicIndustryLabel } from "../utils/publicLabels";
@@ -20,6 +19,18 @@ type IndustryHelperRow = {
   rawIndustries: string[];
   rawSubIndustries: string[];
   industryTurnaroundScore: number | null;
+  industryReturn5d: number | null;
+  industryReturn1m: number | null;
+  industryReturn3m: number | null;
+  industryReturn6m: number | null;
+  industryReturn12m: number | null;
+  baselineReturn5d: number | null;
+  baselineReturn1m: number | null;
+  baselineReturn3m: number | null;
+  baselineReturn6m: number | null;
+  baselineReturn12m: number | null;
+  excessReturn5d: number | null;
+  excessReturn1m: number | null;
   excessReturn3m: number | null;
   excessReturn6m: number | null;
   excessReturn12m: number | null;
@@ -51,6 +62,18 @@ function average(values: Array<number | null | undefined>) {
   const numbers = values.map(numberValue).filter((value): value is number => value !== null);
   if (!numbers.length) return null;
   return numbers.reduce((sum, value) => sum + value, 0) / numbers.length;
+}
+
+function addReturns(left: number | null | undefined, right: number | null | undefined) {
+  const a = numberValue(left);
+  const b = numberValue(right);
+  return a === null || b === null ? null : a + b;
+}
+
+function diffReturns(left: number | null | undefined, right: number | null | undefined) {
+  const a = numberValue(left);
+  const b = numberValue(right);
+  return a === null || b === null ? null : a - b;
 }
 
 function normalizeGroupKey(value: string | null | undefined) {
@@ -93,10 +116,104 @@ function formatPercent(value: number | null | undefined) {
   return numeric === null ? "--" : `${formatNumber(numeric, 1)}%`;
 }
 
-function clampPercent(value: number | null | undefined) {
+function formatSignedIndustryReturn(value: number | null | undefined) {
   const numeric = numberValue(value);
-  if (numeric === null) return null;
-  return Math.max(0, Math.min(100, numeric));
+  if (numeric === null) return "--";
+  return `${numeric > 0 ? "+" : ""}${formatNumber(numeric, 1)}%`;
+}
+
+function signedTone(value: number | null | undefined) {
+  const numeric = numberValue(value);
+  if (numeric === null) return "empty";
+  if (numeric > 0) return "positive";
+  if (numeric < 0) return "negative";
+  return "flat";
+}
+
+function describeStrength(values: Array<number | null | undefined>, positiveLabel: string, weakLabel: string, mixedLabel: string) {
+  const numbers = values.map(numberValue).filter((value): value is number => value !== null);
+  if (!numbers.length) return "데이터 부족";
+  const positives = numbers.filter((value) => value > 0).length;
+  const negatives = numbers.filter((value) => value < 0).length;
+  if (positives === numbers.length) return positiveLabel;
+  if (negatives === numbers.length) return weakLabel;
+  return mixedLabel;
+}
+
+function buildHorizonPerformance(row: IndustryHelperRow | null | undefined, fallback: (typeof industryStateProfiles)[IndustryTrendLabel]) {
+  const values = row
+    ? [
+        { label: "12M", value: row.excessReturn12m, industryValue: row.industryReturn12m, baselineValue: row.baselineReturn12m, group: "중장기 체력" },
+        { label: "6M", value: row.excessReturn6m, industryValue: row.industryReturn6m, baselineValue: row.baselineReturn6m, group: "중장기 체력" },
+        { label: "3M", value: row.excessReturn3m, industryValue: row.industryReturn3m, baselineValue: row.baselineReturn3m, group: "중장기 체력" },
+        { label: "1M", value: row.excessReturn1m, industryValue: row.industryReturn1m, baselineValue: row.baselineReturn1m, group: "최근 온도" },
+        { label: "5D", value: row.excessReturn5d, industryValue: row.industryReturn5d, baselineValue: row.baselineReturn5d, group: "최근 온도" },
+      ]
+    : [
+        { label: "12M", value: fallback.exampleReturns[2], industryValue: fallback.exampleReturns[2], baselineValue: 0, group: "중장기 체력" },
+        { label: "6M", value: fallback.exampleReturns[1], industryValue: fallback.exampleReturns[1], baselineValue: 0, group: "중장기 체력" },
+        { label: "3M", value: fallback.exampleReturns[0], industryValue: fallback.exampleReturns[0], baselineValue: 0, group: "중장기 체력" },
+        { label: "1M", value: fallback.exampleReturns[3], industryValue: fallback.exampleReturns[3], baselineValue: 0, group: "최근 온도" },
+        { label: "5D", value: fallback.exampleReturns[4], industryValue: fallback.exampleReturns[4], baselineValue: 0, group: "최근 온도" },
+      ];
+  const domain = Math.max(8, ...values.flatMap((item) => [item.value, item.industryValue, item.baselineValue]).map((value) => Math.abs(numberValue(value) ?? 0)));
+  return values.map((item) => ({
+    ...item,
+    tone: signedTone(item.value),
+    industryY: 74 - (((numberValue(item.industryValue) ?? 0) / domain) * 28),
+    baselineY: 74 - (((numberValue(item.baselineValue) ?? 0) / domain) * 28),
+  }));
+}
+
+function IndustryReturnFlowChart({
+  metrics,
+  title,
+}: {
+  metrics: ReturnType<typeof buildHorizonPerformance>;
+  title: string;
+}) {
+  const points = metrics.map((metric, index) => ({
+    ...metric,
+    x: 24 + index * 46,
+  }));
+  const industryPath = points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x} ${point.industryY}`).join(" ");
+  const baselinePath = points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x} ${point.baselineY}`).join(" ");
+
+  return (
+    <div className="industry-return-flow" aria-label={`${title} 기간별 전체 후보 평균과 산업군 평균 차이`}>
+      <div className="industry-return-legend" aria-label="수익률 기준">
+        <span><i className="is-baseline" />전체 후보 평균</span>
+        <span><i className="is-industry" />산업군 평균</span>
+        <span><i className="is-gap" />차이</span>
+      </div>
+      <svg className="industry-return-flow-svg" viewBox="0 0 266 132" role="img" aria-label={`${title} 전체 후보 평균 산업군 평균 차이`}>
+        <line className="industry-return-zero-line" x1="20" y1="74" x2="246" y2="74" />
+        <path className="industry-return-baseline-line" d={baselinePath} />
+        <path className="industry-return-industry-line" d={industryPath} />
+        {points.map((point) => (
+          <g key={point.label} className={`industry-return-flow-point is-${point.tone}`}>
+            <line className="industry-return-gap-line" x1={point.x} y1={point.baselineY} x2={point.x} y2={point.industryY} />
+            <circle className="industry-return-baseline-dot" cx={point.x} cy={point.baselineY} r="3.5" />
+            <circle className="industry-return-industry-dot" cx={point.x} cy={point.industryY} r="5" />
+            <text className="industry-return-horizon-label" x={point.x} y="122" textAnchor="middle">{point.label}</text>
+            <text className="industry-return-gap-label" x={point.x} y={Math.min(point.baselineY, point.industryY) - 7} textAnchor="middle">
+              {formatSignedIndustryReturn(point.value)}
+            </text>
+          </g>
+        ))}
+      </svg>
+      <div className="industry-return-delta-row">
+        {points.map((point) => (
+          <div key={point.label} className={`is-${point.tone}`}>
+            <strong>{point.label}</strong>
+            <span>{`기준 ${formatSignedIndustryReturn(point.baselineValue)}`}</span>
+            <span>{`산업 ${formatSignedIndustryReturn(point.industryValue)}`}</span>
+            <b>{`차이 ${formatSignedIndustryReturn(point.value)}`}</b>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 function formatIndustrySourceTimestamp(value: string | null | undefined) {
@@ -112,36 +229,6 @@ function formatIndustrySourceTimestamp(value: string | null | undefined) {
   return `${yyyy}-${mm}-${dd} ${hh}:${min}`;
 }
 
-function buildVisualConfirmations(profile: (typeof industryStateProfiles)[IndustryTrendLabel], row?: IndustryHelperRow | null) {
-  const persistenceScore = numberValue(row?.persistenceScore) ?? profile.exampleConfirmations.persistenceScore;
-  const turnaroundScore = numberValue(row?.industryTurnaroundScore) ?? profile.exampleConfirmations.turnaroundScore;
-  const leaderRatio = numberValue(row?.leaderRatio) ?? profile.exampleConfirmations.leaderRatio;
-  const leaderCount = numberValue(row?.leaderCount) ?? profile.exampleConfirmations.leaderCount;
-
-  return [
-    {
-      label: "최근 지속성",
-      value: `${formatNumber(persistenceScore, 0)}/3`,
-      fill: clampPercent((persistenceScore / 3) * 100) ?? 0,
-    },
-    {
-      label: "산업 전환",
-      value: formatNumber(turnaroundScore, 1),
-      fill: clampPercent(turnaroundScore) ?? 0,
-    },
-    {
-      label: "선두 비율",
-      value: formatPercent(leaderRatio),
-      fill: clampPercent(leaderRatio) ?? 0,
-    },
-    {
-      label: "선두 종목 수",
-      value: formatInteger(leaderCount),
-      fill: clampPercent((leaderCount / 50) * 100) ?? 0,
-    },
-  ];
-}
-
 function compareRows(left: IndustryHelperRow, right: IndustryHelperRow) {
   const turnaroundDelta = (right.industryTurnaroundScore ?? Number.NEGATIVE_INFINITY) - (left.industryTurnaroundScore ?? Number.NEGATIVE_INFINITY);
   if (turnaroundDelta !== 0) return turnaroundDelta;
@@ -152,7 +239,9 @@ function compareRows(left: IndustryHelperRow, right: IndustryHelperRow) {
   return right.candidateCount - left.candidateCount;
 }
 
-function buildTrendState({
+export function buildTrendState({
+  return5d,
+  return1m,
   return3m,
   return6m,
   return12m,
@@ -161,6 +250,8 @@ function buildTrendState({
   leaderRatio,
   leaderCount,
 }: {
+  return5d?: number | null | undefined;
+  return1m?: number | null | undefined;
   return3m: number | null | undefined;
   return6m: number | null | undefined;
   return12m: number | null | undefined;
@@ -169,6 +260,8 @@ function buildTrendState({
   leaderRatio?: number | null | undefined;
   leaderCount?: number | null | undefined;
 }) {
+  const r5 = numberValue(return5d);
+  const r1 = numberValue(return1m);
   const r3 = numberValue(return3m);
   const r6 = numberValue(return6m);
   const r12 = numberValue(return12m);
@@ -179,14 +272,21 @@ function buildTrendState({
   const hasLeaderConfirmation = (leaders ?? 0) >= 3 || (breadth ?? 0) >= 20;
   const hasTurnaroundConfirmation = (turnaround ?? 0) >= 40;
   const hasRecoveryConfirmation = (persistence ?? 0) >= 1 || hasLeaderConfirmation;
+  const hasShortWeakness = (r1 !== null && r1 < 0) || (r5 !== null && r5 < 0);
 
   if (r3 === null && r6 === null && r12 === null) {
     return { label: "판정 보류", tone: "mixed" as const };
   }
-  if ((r3 ?? -1) > 0 && (r6 ?? -1) > 0 && (r12 ?? -1) > 0 && (persistence ?? 0) >= 2 && hasLeaderConfirmation) {
+  if ((r3 ?? -1) > 0 && (r6 ?? -1) > 0 && (r12 ?? -1) > 0 && hasShortWeakness) {
+    return { label: "과열 후 둔화", tone: "mixed" as const };
+  }
+  if ((r3 ?? -1) > 0 && (r6 ?? -1) > 0 && (r12 ?? -1) > 0) {
     return { label: "상승 추세", tone: "positive" as const };
   }
-  if ((r3 ?? -1) > 0 && (((r6 ?? 0) <= 0) || ((r12 ?? 0) <= 0)) && (hasTurnaroundConfirmation || hasLeaderConfirmation)) {
+  if ((r3 ?? -1) > 0 && ((r6 ?? 0) <= 0) && ((r12 ?? 0) <= 0) && (hasTurnaroundConfirmation || hasLeaderConfirmation)) {
+    return { label: "전환 초입", tone: "watch" as const };
+  }
+  if ((r3 ?? 0) <= 0 && ((r6 ?? 0) <= 0) && ((r12 ?? 0) <= 18) && (r1 ?? 0) > 0 && (r5 ?? 0) > 0 && (hasTurnaroundConfirmation || hasLeaderConfirmation)) {
     return { label: "전환 초입", tone: "watch" as const };
   }
   if ((r3 ?? 0) < 0 && (r6 ?? -1) > 0 && (r12 ?? -1) > 0) {
@@ -195,7 +295,7 @@ function buildTrendState({
   if ((r3 ?? 1) < 0 && (r6 ?? 1) < 0 && (r12 ?? 1) < 0) {
     return { label: "약세 지속", tone: "weak" as const };
   }
-  if ((r3 ?? -1) > 0 && (r6 ?? -1) > 0 && hasRecoveryConfirmation) {
+  if ((r3 ?? -1) > 0 && (r6 ?? -1) > 0 && ((r12 ?? 0) <= 0) && hasRecoveryConfirmation) {
     return { label: "회복 진행", tone: "positive" as const };
   }
   return { label: "혼조 구간", tone: "mixed" as const };
@@ -205,101 +305,39 @@ function trendProfile(value: string): (typeof industryStateProfiles)[IndustryTre
   return industryStateProfiles[value as IndustryTrendLabel] || industryStateProfiles["혼조 구간"];
 }
 
-function IndustryStatePattern({ kind }: { kind: (typeof industryStateProfiles)[IndustryTrendLabel]["visualKind"] }) {
-  if (kind === "turnaround") {
-    return (
-      <g className="industry-state-pattern industry-state-pattern-turnaround" aria-hidden="true">
-        <path d="M34 70 H248" />
-        <path d="M112 90 C128 78 142 68 162 58" />
-      </g>
-    );
-  }
-  if (kind === "recovery") {
-    return (
-      <g className="industry-state-pattern industry-state-pattern-recovery" aria-hidden="true">
-        <circle cx="74" cy="84" r="3" />
-        <circle cx="116" cy="72" r="4" />
-        <circle cx="162" cy="60" r="5" />
-        <circle cx="210" cy="48" r="6" />
-      </g>
-    );
-  }
-  if (kind === "mixed") {
-    return (
-      <g className="industry-state-pattern industry-state-pattern-mixed" aria-hidden="true">
-        <path d="M48 48 L236 92" />
-        <path d="M48 92 L236 48" />
-      </g>
-    );
-  }
-  if (kind === "cooling") {
-    return (
-      <g className="industry-state-pattern industry-state-pattern-cooling" aria-hidden="true">
-        <path d="M96 34 C132 20 190 26 228 58" />
-        <circle cx="142" cy="27" r="5" />
-      </g>
-    );
-  }
-  if (kind === "weak") {
-    return (
-      <g className="industry-state-pattern industry-state-pattern-weak" aria-hidden="true">
-        <rect x="38" y="70" width="206" height="28" rx="8" />
-        <path d="M58 52 L226 94" />
-      </g>
-    );
-  }
-  return (
-    <g className="industry-state-pattern industry-state-pattern-uptrend" aria-hidden="true">
-      <path d="M54 84 L226 36" />
-      <path d="M214 34 L228 36 L220 48" />
-    </g>
-  );
-}
-
 function IndustryStateVisual({ label, row }: { label: string; row?: IndustryHelperRow | null }) {
   const profile = trendProfile(label);
-  const confirmationMetrics = buildVisualConfirmations(profile, row);
-  const horizonValues = [
-    row?.excessReturn3m ?? profile.exampleReturns[0],
-    row?.excessReturn6m ?? profile.exampleReturns[1],
-    row?.excessReturn12m ?? profile.exampleReturns[2],
-  ];
-  const chartPoints = buildIndustryReturnChartPoints(horizonValues);
-  const horizonPoints = chartPoints.map((point, index) => ({
-    label: ["3M", "6M", "12M"][index],
-    value: point.value,
-    x: 54 + index * 86,
-    y: point.y,
-  }));
-  const linePath = horizonPoints.map((point, index) => `${index === 0 ? "M" : "L"}${point.x} ${point.y}`).join(" ");
+  const horizonMetrics = buildHorizonPerformance(row, profile);
+  const longTermLabel = describeStrength(
+    row ? [row.excessReturn12m, row.excessReturn6m, row.excessReturn3m] : [profile.exampleReturns[2], profile.exampleReturns[1], profile.exampleReturns[0]],
+    "강세",
+    "약세",
+    "혼조",
+  );
+  const shortTermLabel = row
+    ? describeStrength([row.excessReturn1m, row.excessReturn5d], "개선", "약화", "혼조")
+    : "확인";
 
   return (
     <div className={`industry-state-visual ${profile.className}`} aria-label={`${profile.title} 흐름 그림`}>
-      <svg viewBox="0 0 280 132" role="img" aria-label={`${profile.title} 3M 6M 12M 흐름 그림`}>
-        <line className="industry-state-axis" x1="28" y1="70" x2="252" y2="70" />
-        <path className="industry-state-guide-line" d="M54 100 L54 24 M140 100 L140 24 M226 100 L226 24" />
-        <IndustryStatePattern kind={profile.visualKind} />
-        <path className="industry-state-main-line" d={linePath} />
-        {horizonPoints.map((point) => (
-          <g key={point.label}>
-            <circle cx={point.x} cy={point.y} r="7" />
-            <text x={point.x} y="116" textAnchor="middle">{point.label}</text>
-            <text x={point.x} y={point.y - 12} textAnchor="middle">{formatPercent(point.value)}</text>
-          </g>
-        ))}
-      </svg>
+      <div className="industry-state-readout" aria-label="산업군 해석 요약">
+        <div>
+          <span>중장기 체력</span>
+          <strong>{longTermLabel}</strong>
+        </div>
+        <div>
+          <span>최근 온도</span>
+          <strong>{shortTermLabel}</strong>
+        </div>
+      </div>
+      <p className="industry-return-note">
+        <strong>상대 흐름</strong>
+        <span>산업군 평균 수익률 - 전체 후보 평균 수익률(%p). 플러스는 같은 기간 시장보다 앞섰다는 뜻입니다.</span>
+      </p>
+      <IndustryReturnFlowChart metrics={horizonMetrics} title={profile.title} />
       <div className="industry-state-caption">
         <strong>{profile.title}</strong>
         <span>{profile.summary}</span>
-      </div>
-      <div className="industry-logic-meter-grid" aria-label={`${profile.title} 확인 지표`}>
-        {confirmationMetrics.map((metric) => (
-          <div key={metric.label} className="industry-logic-meter">
-            <span>{metric.label}</span>
-            <b>{metric.value}</b>
-            <i style={{ ["--logic-fill" as string]: `${metric.fill}%` }} />
-          </div>
-        ))}
       </div>
     </div>
   );
@@ -310,6 +348,13 @@ function buildIndustryRows(board: PublicLongTermBoard, taxonomy: PublicLongTermT
     (taxonomy.industries || []).map((item) => [normalizeGroupKey(item.group_key || item.industry), item] as const),
   );
   const rowsByGroupKey = new Map<string, IndustryHelperRow>();
+  const universeBaseline = {
+    return5d: roundValue(average((board.candidates || []).map((candidate) => candidate.return_5d_pct))),
+    return1m: roundValue(average((board.candidates || []).map((candidate) => candidate.return_1m_pct))),
+    return3m: roundValue(average((board.candidates || []).map((candidate) => candidate.return_3m_pct))),
+    return6m: roundValue(average((board.candidates || []).map((candidate) => candidate.return_6m_pct))),
+    return12m: roundValue(average((board.candidates || []).map((candidate) => candidate.return_12m_pct))),
+  };
 
   (board.candidates || []).forEach((candidate) => {
     const groupKey = normalizeGroupKey(candidate.group_key || candidate.industry);
@@ -321,6 +366,18 @@ function buildIndustryRows(board: PublicLongTermBoard, taxonomy: PublicLongTermT
         rawIndustries: [],
         rawSubIndustries: [],
         industryTurnaroundScore: null,
+        industryReturn5d: null,
+        industryReturn1m: null,
+        industryReturn3m: null,
+        industryReturn6m: null,
+        industryReturn12m: null,
+        baselineReturn5d: null,
+        baselineReturn1m: null,
+        baselineReturn3m: null,
+        baselineReturn6m: null,
+        baselineReturn12m: null,
+        excessReturn5d: null,
+        excessReturn1m: null,
         excessReturn3m: null,
         excessReturn6m: null,
         excessReturn12m: null,
@@ -342,11 +399,23 @@ function buildIndustryRows(board: PublicLongTermBoard, taxonomy: PublicLongTermT
   for (const [groupKey, row] of rowsByGroupKey) {
     const taxonomyRow = taxonomyByGroupKey.get(groupKey);
     const computedLeaderCount = row.samples.filter((candidate) => (candidate.stock_recovery_score ?? 0) >= 60).length;
-    row.industry = String(taxonomyRow?.industry || formatPublicIndustryLabel(groupKey));
+    row.industry = formatPublicIndustryLabel(taxonomyRow?.industry || groupKey);
     row.industryTurnaroundScore = roundValue(average(row.samples.map((candidate) => candidate.industry_turnaround_score)));
-    row.excessReturn3m = roundValue(numberValue(taxonomyRow?.excess_return_3m_pct) ?? average(row.samples.map((candidate) => candidate.industry_excess_return_3m_pct)));
-    row.excessReturn6m = roundValue(numberValue(taxonomyRow?.excess_return_6m_pct) ?? average(row.samples.map((candidate) => candidate.industry_excess_return_6m_pct)));
-    row.excessReturn12m = roundValue(numberValue(taxonomyRow?.excess_return_12m_pct) ?? average(row.samples.map((candidate) => candidate.industry_excess_return_12m_pct)));
+    row.baselineReturn5d = roundValue(numberValue(taxonomyRow?.baseline_return_5d_pct) ?? universeBaseline.return5d);
+    row.baselineReturn1m = roundValue(numberValue(taxonomyRow?.baseline_return_1m_pct) ?? universeBaseline.return1m);
+    row.baselineReturn3m = roundValue(numberValue(taxonomyRow?.baseline_return_3m_pct) ?? universeBaseline.return3m);
+    row.baselineReturn6m = roundValue(numberValue(taxonomyRow?.baseline_return_6m_pct) ?? universeBaseline.return6m);
+    row.baselineReturn12m = roundValue(numberValue(taxonomyRow?.baseline_return_12m_pct) ?? universeBaseline.return12m);
+    row.industryReturn5d = roundValue(numberValue(taxonomyRow?.avg_return_5d_pct) ?? average(row.samples.map((candidate) => candidate.return_5d_pct)) ?? addReturns(row.baselineReturn5d, taxonomyRow?.excess_return_5d_pct));
+    row.industryReturn1m = roundValue(numberValue(taxonomyRow?.avg_return_1m_pct) ?? average(row.samples.map((candidate) => candidate.return_1m_pct)) ?? addReturns(row.baselineReturn1m, taxonomyRow?.excess_return_1m_pct));
+    row.industryReturn3m = roundValue(numberValue(taxonomyRow?.avg_return_3m_pct) ?? average(row.samples.map((candidate) => candidate.return_3m_pct)) ?? addReturns(row.baselineReturn3m, taxonomyRow?.excess_return_3m_pct));
+    row.industryReturn6m = roundValue(numberValue(taxonomyRow?.avg_return_6m_pct) ?? average(row.samples.map((candidate) => candidate.return_6m_pct)) ?? addReturns(row.baselineReturn6m, taxonomyRow?.excess_return_6m_pct));
+    row.industryReturn12m = roundValue(numberValue(taxonomyRow?.avg_return_12m_pct) ?? average(row.samples.map((candidate) => candidate.return_12m_pct)) ?? addReturns(row.baselineReturn12m, taxonomyRow?.excess_return_12m_pct));
+    row.excessReturn5d = roundValue(numberValue(taxonomyRow?.excess_return_5d_pct) ?? diffReturns(row.industryReturn5d, row.baselineReturn5d) ?? average(row.samples.map((candidate) => candidate.industry_excess_return_5d_pct)));
+    row.excessReturn1m = roundValue(numberValue(taxonomyRow?.excess_return_1m_pct) ?? diffReturns(row.industryReturn1m, row.baselineReturn1m) ?? average(row.samples.map((candidate) => candidate.industry_excess_return_1m_pct)));
+    row.excessReturn3m = roundValue(numberValue(taxonomyRow?.excess_return_3m_pct) ?? diffReturns(row.industryReturn3m, row.baselineReturn3m) ?? average(row.samples.map((candidate) => candidate.industry_excess_return_3m_pct)));
+    row.excessReturn6m = roundValue(numberValue(taxonomyRow?.excess_return_6m_pct) ?? diffReturns(row.industryReturn6m, row.baselineReturn6m) ?? average(row.samples.map((candidate) => candidate.industry_excess_return_6m_pct)));
+    row.excessReturn12m = roundValue(numberValue(taxonomyRow?.excess_return_12m_pct) ?? diffReturns(row.industryReturn12m, row.baselineReturn12m) ?? average(row.samples.map((candidate) => candidate.industry_excess_return_12m_pct)));
     row.rawIndustries = uniqueNonEmpty([...(taxonomyRow?.raw_industries || []), ...row.rawIndustries]);
     row.rawSubIndustries = uniqueNonEmpty([...(taxonomyRow?.raw_sub_industries || []), ...(taxonomyRow?.sub_industries || []), ...row.rawSubIndustries]);
     const persistence = buildPersistenceProfile(row.excessReturn3m, row.excessReturn6m, row.excessReturn12m);
@@ -355,6 +424,8 @@ function buildIndustryRows(board: PublicLongTermBoard, taxonomy: PublicLongTermT
     row.leaderCount = numberValue(taxonomyRow?.leader_count) ?? computedLeaderCount;
     row.leaderRatio = numberValue(taxonomyRow?.leader_ratio) ?? roundValue(row.candidateCount ? (computedLeaderCount / row.candidateCount) * 100 : null);
     const trend = buildTrendState({
+      return5d: row.excessReturn5d,
+      return1m: row.excessReturn1m,
       return3m: row.excessReturn3m,
       return6m: row.excessReturn6m,
       return12m: row.excessReturn12m,
@@ -377,6 +448,8 @@ function buildIndustryRows(board: PublicLongTermBoard, taxonomy: PublicLongTermT
     );
     const persistenceScore = numberValue(taxonomyRow.persistence_3m_score) ?? persistence.score;
     const trend = buildTrendState({
+      return5d: taxonomyRow.excess_return_5d_pct,
+      return1m: taxonomyRow.excess_return_1m_pct,
       return3m: taxonomyRow.excess_return_3m_pct,
       return6m: taxonomyRow.excess_return_6m_pct,
       return12m: taxonomyRow.excess_return_12m_pct,
@@ -387,14 +460,26 @@ function buildIndustryRows(board: PublicLongTermBoard, taxonomy: PublicLongTermT
     });
     rowsByGroupKey.set(groupKey, {
       groupKey,
-      industry: String(taxonomyRow.industry || formatPublicIndustryLabel(groupKey)),
+      industry: formatPublicIndustryLabel(taxonomyRow.industry || groupKey),
       candidateCount: Number(taxonomyRow.candidate_count ?? 0),
       rawIndustries: uniqueNonEmpty(taxonomyRow.raw_industries || []),
       rawSubIndustries: uniqueNonEmpty([...(taxonomyRow.raw_sub_industries || []), ...(taxonomyRow.sub_industries || [])]),
       industryTurnaroundScore: numberValue(taxonomyRow.industry_turnaround_score),
-      excessReturn3m: numberValue(taxonomyRow.excess_return_3m_pct),
-      excessReturn6m: numberValue(taxonomyRow.excess_return_6m_pct),
-      excessReturn12m: numberValue(taxonomyRow.excess_return_12m_pct),
+      industryReturn5d: numberValue(taxonomyRow.avg_return_5d_pct) ?? numberValue(taxonomyRow.excess_return_5d_pct),
+      industryReturn1m: numberValue(taxonomyRow.avg_return_1m_pct) ?? numberValue(taxonomyRow.excess_return_1m_pct),
+      industryReturn3m: numberValue(taxonomyRow.avg_return_3m_pct) ?? numberValue(taxonomyRow.excess_return_3m_pct),
+      industryReturn6m: numberValue(taxonomyRow.avg_return_6m_pct) ?? numberValue(taxonomyRow.excess_return_6m_pct),
+      industryReturn12m: numberValue(taxonomyRow.avg_return_12m_pct) ?? numberValue(taxonomyRow.excess_return_12m_pct),
+      baselineReturn5d: numberValue(taxonomyRow.baseline_return_5d_pct) ?? 0,
+      baselineReturn1m: numberValue(taxonomyRow.baseline_return_1m_pct) ?? 0,
+      baselineReturn3m: numberValue(taxonomyRow.baseline_return_3m_pct) ?? 0,
+      baselineReturn6m: numberValue(taxonomyRow.baseline_return_6m_pct) ?? 0,
+      baselineReturn12m: numberValue(taxonomyRow.baseline_return_12m_pct) ?? 0,
+      excessReturn5d: numberValue(taxonomyRow.excess_return_5d_pct) ?? diffReturns(taxonomyRow.avg_return_5d_pct, taxonomyRow.baseline_return_5d_pct),
+      excessReturn1m: numberValue(taxonomyRow.excess_return_1m_pct) ?? diffReturns(taxonomyRow.avg_return_1m_pct, taxonomyRow.baseline_return_1m_pct),
+      excessReturn3m: numberValue(taxonomyRow.excess_return_3m_pct) ?? diffReturns(taxonomyRow.avg_return_3m_pct, taxonomyRow.baseline_return_3m_pct),
+      excessReturn6m: numberValue(taxonomyRow.excess_return_6m_pct) ?? diffReturns(taxonomyRow.avg_return_6m_pct, taxonomyRow.baseline_return_6m_pct),
+      excessReturn12m: numberValue(taxonomyRow.excess_return_12m_pct) ?? diffReturns(taxonomyRow.avg_return_12m_pct, taxonomyRow.baseline_return_12m_pct),
       persistenceScore,
       persistenceLabel: taxonomyRow.persistence_3m_label || persistence.label,
       leaderRatio: numberValue(taxonomyRow.leader_ratio),
@@ -436,12 +521,20 @@ export function LongTermIndustryExplorer({
     if (!availableTrendFilters.includes(row.trendLabel as IndustryTrendLabel)) return;
     trendCounts.set(row.trendLabel as IndustryTrendLabel, (trendCounts.get(row.trendLabel as IndustryTrendLabel) || 0) + 1);
   });
+  const selectedIndustryRow = selectedIndustry ? allRows.find((row) => row.groupKey === selectedIndustry) : null;
+  const selectedIndustryTrendFilter =
+    selectedIndustryRow && availableTrendFilters.includes(selectedIndustryRow.trendLabel as IndustryTrendLabel)
+      ? (selectedIndustryRow.trendLabel as IndustryTrendLabel)
+      : null;
   const firstPopulatedTrendFilter = availableTrendFilters.find((label) => (trendCounts.get(label) || 0) > 0) || "상승 추세";
-  const requestedTrendFilter = trendFilter && availableTrendFilters.includes(trendFilter) ? trendFilter : firstPopulatedTrendFilter;
+  const requestedTrendFilter =
+    trendFilter && availableTrendFilters.includes(trendFilter)
+      ? trendFilter
+      : selectedIndustryTrendFilter || firstPopulatedTrendFilter;
   const activeTrendFilter =
     trendFilter && availableTrendFilters.includes(trendFilter)
       ? requestedTrendFilter
-      : firstPopulatedTrendFilter;
+      : selectedIndustryTrendFilter || firstPopulatedTrendFilter;
   const rows = allRows.filter((row) => row.trendLabel === activeTrendFilter && row.samples.length > 0);
   const longtermBoardAt = normalizedBoard.updated_at || normalizedBoard.snapshot_scanned_at || null;
 
@@ -472,9 +565,11 @@ export function LongTermIndustryExplorer({
           </span>
           <span className="industry-helper-row-meta">
             <span className="industry-mini-horizons">
-              <small>{`3M ${formatPercent(row.excessReturn3m)}`}</small>
-              <small>{`6M ${formatPercent(row.excessReturn6m)}`}</small>
               <small>{`12M ${formatPercent(row.excessReturn12m)}`}</small>
+              <small>{`6M ${formatPercent(row.excessReturn6m)}`}</small>
+              <small>{`3M ${formatPercent(row.excessReturn3m)}`}</small>
+              <small>{`1M ${formatPercent(row.excessReturn1m)}`}</small>
+              <small>{`5D ${formatPercent(row.excessReturn5d)}`}</small>
             </span>
             <span className="industry-helper-proof">
               <small>{`최근 지속성 ${row.persistenceLabel}`}</small>
@@ -483,6 +578,11 @@ export function LongTermIndustryExplorer({
             </span>
           </span>
           <span className="industry-helper-action">{isSelected ? "선택됨" : "이 산업 보기"}</span>
+          <span className="industry-helper-row-compact">
+            <small>{`산업 전환 ${formatNumber(row.industryTurnaroundScore, 1)}`}</small>
+            <small>{`선두 비율 ${formatPercent(row.leaderRatio)}`}</small>
+            <small>{`지속성 ${row.persistenceLabel}`}</small>
+          </span>
         </button>
       );
     });
@@ -524,9 +624,11 @@ export function LongTermIndustryExplorer({
                     <th>산업군</th>
                     <th>상태</th>
                     <th>산업 전환</th>
-                    <th>3M</th>
-                    <th>6M</th>
                     <th>12M</th>
+                    <th>6M</th>
+                    <th>3M</th>
+                    <th>1M</th>
+                    <th>5D</th>
                     <th>최근 지속성</th>
                     <th>선두 비율</th>
                     <th>선두 종목 수</th>
@@ -548,9 +650,11 @@ export function LongTermIndustryExplorer({
                           <span className={`industry-selection-state is-${row.trendTone}`}>{row.trendLabel}</span>
                         </td>
                         <td data-label="산업 전환">{formatNumber(row.industryTurnaroundScore, 1)}</td>
-                        <td data-label="3M">{formatPercent(row.excessReturn3m)}</td>
-                        <td data-label="6M">{formatPercent(row.excessReturn6m)}</td>
                         <td data-label="12M">{formatPercent(row.excessReturn12m)}</td>
+                        <td data-label="6M">{formatPercent(row.excessReturn6m)}</td>
+                        <td data-label="3M">{formatPercent(row.excessReturn3m)}</td>
+                        <td data-label="1M">{formatPercent(row.excessReturn1m)}</td>
+                        <td data-label="5D">{formatPercent(row.excessReturn5d)}</td>
                         <td data-label="최근 지속성">{row.persistenceLabel}</td>
                         <td data-label="선두 비율">{formatPercent(row.leaderRatio)}</td>
                         <td data-label="선두 종목 수">{formatInteger(row.leaderCount)}</td>

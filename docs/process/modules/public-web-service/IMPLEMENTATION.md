@@ -69,7 +69,7 @@ detail may offer 240 days.
 Run the site-specific harness before treating the public site as launchable:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .harness\sites\kiwom-public-web\validators\validate_public_web_service.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .workbench\sites\kiwom-public-web\validators\validate_public_web_service.ps1
 ```
 
 This complements the broader repo tests. It checks the public site boundary,

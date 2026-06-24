@@ -721,7 +721,7 @@ class LongTermResearchStrategyTest(unittest.TestCase):
         self.assertEqual(candidates[0]["rank"], 1)
         self.assertEqual(candidates[1]["rank"], 2)
 
-    def test_early_cycle_turnaround_is_prioritized_over_extended_momentum(self) -> None:
+    def test_confirmed_cycle_recovery_is_prioritized_over_extended_momentum(self) -> None:
         with TemporaryDirectory() as tmp:
             turnaround_closes = [130.0 - index * 0.18 for index in range(150)]
             turnaround_closes += [turnaround_closes[-1] + index * 0.34 for index in range(120)]
@@ -740,12 +740,90 @@ class LongTermResearchStrategyTest(unittest.TestCase):
             )
 
         by_code = {candidate["code"]: candidate for candidate in board["candidates"]}
-        self.assertEqual(by_code["111111"]["cycle_phase"], "early_turn")
+        self.assertEqual(by_code["111111"]["cycle_phase"], "confirmed_recovery")
         self.assertEqual(by_code["222222"]["cycle_phase"], "extended_momentum")
         self.assertGreater(by_code["111111"]["industry_turnaround_score"], by_code["222222"]["industry_turnaround_score"])
         self.assertGreater(by_code["111111"]["stock_recovery_score"], by_code["222222"]["stock_recovery_score"])
         self.assertIn("extended_momentum_chase_risk", by_code["222222"]["risk_flags"])
         self.assertEqual(board["score_policy"]["primary_strategy"], "industry_cycle_turnaround")
+
+    def test_cycle_phase_separates_bottom_turn_from_confirmed_recovery(self) -> None:
+        early = LongTermResearchService._cycle_phase(
+            return_3m=0.4,
+            return_6m=-2.9,
+            return_12m=-7.2,
+            return_1m=1.8,
+            return_5d=0.7,
+        )
+        earlier_probe = LongTermResearchService._cycle_phase(
+            return_3m=-1.2,
+            return_6m=-8.0,
+            return_12m=-18.0,
+            return_1m=2.4,
+            return_5d=0.9,
+        )
+        recovery = LongTermResearchService._cycle_phase(
+            return_3m=6.8,
+            return_6m=4.1,
+            return_12m=-1.2,
+            return_1m=1.4,
+            return_5d=0.3,
+        )
+
+        self.assertEqual(early, "early_turn")
+        self.assertEqual(earlier_probe, "early_turn")
+        self.assertEqual(recovery, "confirmed_recovery")
+
+    def test_industry_trend_phase_matches_public_tab_conditions(self) -> None:
+        early = LongTermResearchService._industry_trend_phase(
+            return_3m=0.4,
+            return_6m=-2.9,
+            return_12m=-7.2,
+            return_1m=0.1,
+            return_5d=0.8,
+            persistence_score=1,
+            industry_turnaround_score=41.6,
+            leader_ratio=27.0,
+            leader_count=111,
+        )
+        weak_short_bounce = LongTermResearchService._industry_trend_phase(
+            return_3m=-1.2,
+            return_6m=-8.0,
+            return_12m=-18.0,
+            return_1m=2.4,
+            return_5d=0.9,
+            persistence_score=0,
+            industry_turnaround_score=18.0,
+            leader_ratio=4.0,
+            leader_count=1,
+        )
+        recovery = LongTermResearchService._industry_trend_phase(
+            return_3m=6.8,
+            return_6m=4.1,
+            return_12m=-1.2,
+            return_1m=1.4,
+            return_5d=0.3,
+            persistence_score=2,
+            industry_turnaround_score=54.0,
+            leader_ratio=26.0,
+            leader_count=31,
+        )
+        uptrend = LongTermResearchService._industry_trend_phase(
+            return_3m=10.3,
+            return_6m=20.3,
+            return_12m=10.6,
+            return_1m=-4.1,
+            return_5d=-3.8,
+            persistence_score=2,
+            industry_turnaround_score=74.6,
+            leader_ratio=26.2,
+            leader_count=16,
+        )
+
+        self.assertEqual(early, "early_turn")
+        self.assertEqual(weak_short_bounce, "laggard")
+        self.assertEqual(recovery, "confirmed_recovery")
+        self.assertEqual(uptrend, "extended_momentum")
 
     def test_missing_industry_classification_is_data_check(self) -> None:
         with TemporaryDirectory() as tmp:

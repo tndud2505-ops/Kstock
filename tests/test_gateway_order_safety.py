@@ -30,6 +30,18 @@ def sell_qty(code: str, qty: int) -> GatewayOrderRequest:
     )
 
 
+def market_sell_qty(code: str, qty: int) -> GatewayOrderRequest:
+    return GatewayOrderRequest(
+        account_no="0000009999",
+        code=code,
+        side="SELL",
+        qty=qty,
+        price_type="market",
+        limit_price=None,
+        idempotency_key="test-key",
+    )
+
+
 def snapshot(**updates):
     payload = {
         "generated_at": datetime.now(KST).isoformat(timespec="seconds"),
@@ -90,6 +102,12 @@ class GatewayOrderSafetyTests(unittest.TestCase):
         self.assertTrue(result.accepted)
         self.assertEqual(result.normalized_request["code"], "005930")
         self.assertEqual(result.reserved_exposure["requested_value"], 10000)
+
+    def test_accepts_market_sell_without_limit_price_when_sellable_qty_is_available(self) -> None:
+        result = preview_gateway_order(snapshot=snapshot(), request=market_sell_qty("005930", 1))
+
+        self.assertTrue(result.accepted)
+        self.assertNotIn("positive limit_price is required for limit preview", result.blockers)
 
 
 if __name__ == "__main__":

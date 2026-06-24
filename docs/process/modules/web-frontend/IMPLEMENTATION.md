@@ -6,8 +6,8 @@
 - 공개 앱: `public-web/src/*` -> build output `public-web/dist/*`
 - 공유 읽기 UI/API factory: `ui-shared/*`
 - 로컬 서버 웹 루트 해석: `platform/api/api_server.py`
-- 로컬 사이트 하네스: `.harness/sites/kiwom-local-web/*`
-- split 경계 하네스: `.harness/validators/validate_web_surface_split.ps1`
+- 로컬 사이트 하네스: `.workbench/sites/kiwom-local-web/*`
+- split 경계 하네스: `.workbench/validators/validate_web_surface_split.ps1`
 
 ## 실제 페이지 구조
 

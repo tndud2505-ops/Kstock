@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { PageMeta } from "../../app/PageMeta";
 import { fetchStockChart, fetchStockDetail } from "../../api/stocksApi";
 import { EmptyState } from "@shared/components/EmptyState";
@@ -59,8 +59,8 @@ export function StockDetailPage() {
   const chartDataReady = completeCandles.length >= MIN_RENDERABLE_CANDLES;
   const latestClose = chartDataReady ? completeCandles[completeCandles.length - 1]?.close ?? null : null;
   const publicReasons = (detail?.signal_reasons || []).map(formatPublicSignalReason).filter(Boolean);
-  const foreignAvg = pickForeignAvg(chart?.foreign_avg);
   const foreignAvgSource = chart?.foreign_avg_source || null;
+  const foreignAvg = foreignAvgSource === "scan_snapshot" ? pickForeignAvg(chart?.foreign_avg) : null;
 
   if (!code) {
     return (
@@ -76,7 +76,6 @@ export function StockDetailPage() {
       <PageMeta title={`${detail?.name || code} 종목 상세 | K Stock`} description={`${detail?.name || code}의 공개 차트 요약과 필터 신호 근거를 확인합니다.`} />
       <Panel title={detail?.name || code} subtitle={detail?.code || code} className="stock-detail-panel">
         <div className="toolbar stock-detail-toolbar">
-          <Link to="/scanner">종목 검색으로</Link>
           <StatusBadge tone="info">{labelForSignalState(detail?.signal_state)}</StatusBadge>
         </div>
         {!detail ? (
@@ -97,6 +96,7 @@ export function StockDetailPage() {
               ]}
             />
             <StockPriceChart chart={chart} activePeriod={period} onPeriodChange={setPeriod} availableWindows={[60, 120, 240]} />
+            <div className="stock-detail-desktop-extra">
             <div className="stock-detail-subrail">
               <span>{`구간 ${labelForSignalState(detail.signal_state)}`}</span>
               <span>{`20일선 거리 ${formatNumber(detail.gap20, 2)}`}</span>
@@ -105,9 +105,7 @@ export function StockDetailPage() {
               <span>
                 {foreignAvgSource === "scan_snapshot" && foreignAvg != null
                   ? "외국인 평균가 기준 스냅샷"
-                  : foreignAvg != null
-                    ? "외국인 평균가 참고값"
-                    : "외국인 평균가 준비 안됨"}
+                  : "외국인 평균가 준비 안됨"}
               </span>
               <span>{`변동성 ${formatNumber(detail.atr, 2)}`}</span>
               {chartDataReady ? <span>{`가격 자료 ${formatInteger(completeCandles.length)}개`}</span> : <span>상세 차트 준비 안됨</span>}
@@ -119,6 +117,7 @@ export function StockDetailPage() {
               emptyTitle="아직 표시할 근거가 없습니다"
               emptyDescription="종목 자료가 쌓이면 필터값에 반영된 근거를 보여줍니다."
             />
+            </div>
           </>
         )}
       </Panel>

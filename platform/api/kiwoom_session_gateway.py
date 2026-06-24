@@ -124,6 +124,10 @@ class KiwoomSessionGateway:
             return self._quotes(request)
         if action in {"daily", "daily_bars"}:
             return self._daily_bars(request)
+        if action == "foreign_avg_prices":
+            return self._foreign_avg_prices(request)
+        if action == "foreign_avg_price_source":
+            return self._foreign_avg_price_source(request)
         if action == "order_preview":
             return self._order_preview_basic(request)
         if action == "order_submit":
@@ -953,6 +957,82 @@ class KiwoomSessionGateway:
             rows=len(records),
             columns=columns,
             source="live_daily",
+        )
+
+    def _foreign_avg_prices(self, request: dict[str, Any]) -> dict[str, Any]:
+        code = _normalize_code(request.get("code"))
+        end_yyyymmdd = str(
+            request.get("end_yyyymmdd")
+            or request.get("end_date")
+            or datetime.now(_KST).strftime("%Y%m%d")
+        ).strip()
+        windows = [int(window) for window in list(request.get("windows") or [5, 20, 40]) if str(window).strip()]
+        connected = self._connected()
+        if not connected:
+            return self._base(ok=False, connected=False, code=code or None, end_yyyymmdd=end_yyyymmdd, error="gateway_disconnected")
+        if not code:
+            return self._base(ok=False, connected=True, error="code_required")
+        if not hasattr(self.client, "get_foreign_avg_prices"):
+            return self._base(
+                ok=False,
+                connected=True,
+                code=code,
+                end_yyyymmdd=end_yyyymmdd,
+                error="gateway_foreign_avg_prices_unavailable",
+            )
+        try:
+            raw = self.client.get_foreign_avg_prices(code, end_yyyymmdd=end_yyyymmdd, windows=tuple(windows))
+        except TypeError:
+            raw = self.client.get_foreign_avg_prices(code, end_yyyymmdd, tuple(windows))
+        except Exception as exc:
+            return self._base(ok=False, connected=True, code=code, end_yyyymmdd=end_yyyymmdd, error=str(exc))
+        prices = self._json_safe_value(dict(raw or {}))
+        return self._base(
+            connected=True,
+            code=code,
+            end_yyyymmdd=end_yyyymmdd,
+            windows=windows,
+            foreign_avg=prices,
+            source="live_foreign_avg_prices",
+        )
+
+    def _foreign_avg_price_source(self, request: dict[str, Any]) -> dict[str, Any]:
+        code = _normalize_code(request.get("code"))
+        end_yyyymmdd = str(
+            request.get("end_yyyymmdd")
+            or request.get("end_date")
+            or datetime.now(_KST).strftime("%Y%m%d")
+        ).strip()
+        count = max(1, int(request.get("count") or 200))
+        connected = self._connected()
+        if not connected:
+            return self._base(ok=False, connected=False, code=code or None, end_yyyymmdd=end_yyyymmdd, error="gateway_disconnected")
+        if not code:
+            return self._base(ok=False, connected=True, error="code_required")
+        if not hasattr(self.client, "get_foreign_avg_price_source"):
+            return self._base(
+                ok=False,
+                connected=True,
+                code=code,
+                end_yyyymmdd=end_yyyymmdd,
+                error="gateway_foreign_avg_price_source_unavailable",
+            )
+        try:
+            raw = self.client.get_foreign_avg_price_source(code, end_yyyymmdd=end_yyyymmdd, count=count)
+        except TypeError:
+            raw = self.client.get_foreign_avg_price_source(code, end_yyyymmdd, count)
+        except Exception as exc:
+            return self._base(ok=False, connected=True, code=code, end_yyyymmdd=end_yyyymmdd, error=str(exc))
+        records, columns = self._daily_records(raw)
+        return self._base(
+            connected=True,
+            code=code,
+            end_yyyymmdd=end_yyyymmdd,
+            count=count,
+            foreign_source=records,
+            rows=len(records),
+            columns=columns,
+            source="live_foreign_avg_source",
         )
 
     def _order_preview_basic(self, request: dict[str, Any]) -> dict[str, Any]:

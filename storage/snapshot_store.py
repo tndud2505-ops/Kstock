@@ -24,6 +24,8 @@ _m = _load_snapshot_store_module()
 DEFAULT_SNAPSHOT_PATH = _m.DEFAULT_SNAPSHOT_PATH
 dict_to_snapshot = _m.dict_to_snapshot
 load_snapshot_json = _m.load_snapshot_json
+merge_snapshot_rows = _m.merge_snapshot_rows
+merge_snapshots = _m.merge_snapshots
 save_snapshot_json = _m.save_snapshot_json
 snapshot_to_dict = _m.snapshot_to_dict
 
@@ -31,6 +33,8 @@ __all__ = [
 	"DEFAULT_SNAPSHOT_PATH",
 	"dict_to_snapshot",
 	"load_snapshot_json",
+	"merge_snapshot_rows",
+	"merge_snapshots",
 	"save_snapshot_json",
 	"snapshot_to_dict",
 ]

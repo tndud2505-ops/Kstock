@@ -49,7 +49,8 @@ requireText("src/pages/public/DisclaimerPage.tsx", "매수·매도·수익을 �
 requireText("src/pages/public/DisclaimerPage.tsx", "주문 기능을 제공하지 않습니다");
 requireText("src/pages/public/PrivacyPage.tsx", "광고 제공");
 requireText("src/pages/public/ContactPage.tsx", "매수·매도 의견");
-requireText("public/sitemap.xml", "<loc>https://kiwom-public-web-17i.pages.dev/disclaimer</loc>");
+requireText("public/sitemap.xml", "<loc>https://kstockclock.com/disclaimer</loc>");
+forbidText("public/sitemap.xml", "kiwom-public-web-17i.pages.dev");
 
 forbidText("src/pages/public/NewsPage.tsx", "준비 중");
 forbidText("src/pages/public/NewsPage.tsx", "EmptyState");

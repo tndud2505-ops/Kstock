@@ -17,7 +17,7 @@ autotrade, or AI Lab controls.
   the local operator scanner/long-term views
 - `platform/api/public_api.py` public read-only API contracts
 - `scripts/*public_pages*`
-- `.harness/sites/kiwom-public-web/`
+- `.workbench/sites/kiwom-public-web/`
 
 ## Product Scope
 

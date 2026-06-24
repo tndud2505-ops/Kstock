@@ -1,4 +1,5 @@
 const EXACT_REASON_MAP: Record<string, string> = {
+  "Premarket start can use the previous close snapshot. New buys stay blocked until today's first refresh.": "장전 기준 스냅샷 시작",
   "Kiwoom primary order/API session is not connected.": "실주문 세션 미연결",
   "No connected Kiwoom helper session is available for primary restore yet.": "세션",
   "Account/deposit inquiry is ready, but the primary Kiwoom session must reconnect before live autotrade.": "조회 복구",

@@ -66,6 +66,16 @@ export type PublicLongTermIndustry = {
   raw_industries?: string[];
   raw_sub_industries?: string[];
   industry_turnaround_score?: number | null;
+  avg_return_5d_pct?: number | null;
+  avg_return_1m_pct?: number | null;
+  avg_return_3m_pct?: number | null;
+  avg_return_6m_pct?: number | null;
+  avg_return_12m_pct?: number | null;
+  baseline_return_5d_pct?: number | null;
+  baseline_return_1m_pct?: number | null;
+  baseline_return_3m_pct?: number | null;
+  baseline_return_6m_pct?: number | null;
+  baseline_return_12m_pct?: number | null;
   excess_return_5d_pct?: number | null;
   excess_return_1m_pct?: number | null;
   excess_return_3m_pct?: number | null;

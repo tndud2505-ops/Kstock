@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -11,6 +12,41 @@ OPERATOR_WEB = ROOT / "KIWOMWEB"
 UI_SHARED = ROOT / "ui-shared"
 OPERATOR_APP = OPERATOR_WEB / "src" / "app"
 OPERATOR_LAYOUT = OPERATOR_WEB / "src" / "components" / "layout"
+
+
+def _number_value(value: float | None) -> float | None:
+    return value if isinstance(value, (int, float)) else None
+
+
+def _classify_industry_state(
+    returns: list[float],
+    confirmations: dict[str, float],
+) -> str:
+    r3, r6, r12, r1, r5 = returns
+    persistence = _number_value(confirmations.get("persistenceScore"))
+    turnaround = _number_value(confirmations.get("turnaroundScore"))
+    leaders = _number_value(confirmations.get("leaderCount"))
+    breadth = _number_value(confirmations.get("leaderRatio"))
+    has_leader_confirmation = (leaders or 0) >= 3 or (breadth or 0) >= 20
+    has_turnaround_confirmation = (turnaround or 0) >= 40
+    has_recovery_confirmation = (persistence or 0) >= 1 or has_leader_confirmation
+    has_short_weakness = r1 < 0 or r5 < 0
+
+    if r3 > 0 and r6 > 0 and r12 > 0 and has_short_weakness:
+        return "과열 후 둔화"
+    if r3 > 0 and r6 > 0 and r12 > 0:
+        return "상승 추세"
+    if r3 > 0 and r6 <= 0 and r12 <= 0 and (has_turnaround_confirmation or has_leader_confirmation):
+        return "전환 초입"
+    if r3 <= 0 and r6 <= 0 and r12 <= 18 and r1 > 0 and r5 > 0 and (has_turnaround_confirmation or has_leader_confirmation):
+        return "전환 초입"
+    if r3 < 0 and r6 > 0 and r12 > 0:
+        return "과열 후 둔화"
+    if r3 < 0 and r6 < 0 and r12 < 0:
+        return "약세 지속"
+    if r3 > 0 and r6 > 0 and r12 <= 0 and has_recovery_confirmation:
+        return "회복 진행"
+    return "혼조 구간"
 
 
 class SharedPublicUiContractTest(unittest.TestCase):
@@ -82,7 +118,16 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "3M",
             "6M",
             "12M",
-            "buildIndustryReturnChartPoints(horizonValues)",
+            "industry-state-readout",
+            "industry-return-flow",
+            "industry-return-flow-svg",
+            "전체 후보 평균",
+            "산업군 평균",
+            "차이",
+            "baselineReturn12m",
+            "industryReturn12m",
+            "중장기 체력",
+            "최근 온도",
         ):
             self.assertIn(token, shared_industry_component)
         for token in (
@@ -91,24 +136,46 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "industry_turnaround_score",
             "liquidity_risk_score",
             "longterm-industry-stocks",
+            "stockJudgment",
+            "stockGuideText",
+            "longterm-stock-judge-guide",
+            "longterm-decision-badge",
+            "buildMarketReturns",
+            "renderComparisonCell",
+            "longterm-comparison-cell",
+            "시장·산업·종목 비교",
+            "시장 평균",
+            "산업 평균",
+            "종목 실제",
+            "산업 대비",
+            "위험",
             "renderCandidateTable",
         ):
             self.assertIn(token, shared_workspace_component)
         for removed_token in (
             "검토 필요",
             "산업군 찾기",
+            "상위",
+            "selectedCandidateCode",
+            "longterm-selected-stock-detail",
             "longterm-main-ranking",
             "종목 shortlist",
             "selectedWorkspaceMode",
             "longterm-mode-rail",
             "industry-selection-summary",
             "longterm-stock-linkage-guide",
+            "<th>사용자 점수</th>",
+            "<th>추세 회복</th>",
+            "<th>산업 전환</th>",
+            "<th>변동성 안정</th>",
         ):
             self.assertNotIn(removed_token, shared_workspace_component)
 
         self.assertIn("LongTermPublicOverview", public_longterm_page)
         self.assertIn("showIndustryExplorer", public_longterm_page)
-        self.assertIn("선두 비율·종목 수를 먼저 보고 선택한 산업의 종목을 아래에서 이어서 비교합니다.", public_longterm_page)
+        self.assertIn("5D·1M 조기 회복 신호", public_longterm_page)
+        self.assertIn("3M·6M·12M 국면", public_longterm_page)
+        self.assertIn("선두 비율·종목 수를 보고 선택한 산업의 종목을 아래에서 이어서 비교합니다.", public_longterm_page)
 
         for removed_token in (
             "average score",
@@ -137,7 +204,11 @@ class SharedPublicUiContractTest(unittest.TestCase):
         ):
             self.assertIn(token, shared_industry_component)
         for token in (
-            "longterm-axis-cell",
+            "longterm-decision-cell",
+            "longterm-evidence-cell",
+            "longterm-decision-badge",
+            "longterm-stock-judge-guide",
+            "longterm-row-action",
             "longterm-ranking-shell",
             "longterm-mobile-candidate-list",
             "longterm-mobile-candidate-row",
@@ -190,7 +261,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
 
         methodology_page = (PUBLIC_WEB / "src" / "pages" / "public" / "MethodologyPage.tsx").read_text(encoding="utf-8")
         self.assertIn(
-            "buildIndustryReturnChartPoints(step.metrics.map((metric) => metricPercentValue(metric.value)))",
+            "industry-return-flow",
             methodology_page,
         )
 
@@ -220,10 +291,9 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "liquidity_risk_score",
             "renderListPageButtons",
             "longterm-list-pages",
-            'label: "사용자 점수"',
-            'label: "종목 회복"',
-            'label: "산업 전환"',
-            'label: "유동성·리스크"',
+            'label: "시장·산업·종목 비교"',
+            'label: "위험"',
+            'label: "판단"',
             "selectedIndustryPageIndex",
             "longterm-industry-stocks",
         ):
@@ -252,17 +322,20 @@ class SharedPublicUiContractTest(unittest.TestCase):
         for token in (
             "industry-trend-tabs",
             "industry-state-visual",
-            "IndustryStatePattern",
-            "industry-state-pattern-uptrend",
-            "industry-state-pattern-turnaround",
-            "industry-state-pattern-recovery",
-            "industry-state-pattern-mixed",
-            "industry-state-pattern-cooling",
-            "industry-state-pattern-weak",
+            "industry-state-readout",
+            "industry-return-flow",
+            "industry-return-flow-svg",
+            "industry-return-baseline-line",
+            "industry-return-industry-line",
+            "industry-return-note",
+            "전체 후보 평균",
+            "산업군 평균",
+            "차이",
+            "formatSignedIndustryReturn",
+            "buildHorizonPerformance",
+            "baselineReturn5d",
+            "industryReturn5d",
             "industryStateProfiles",
-            "exampleConfirmations",
-            "buildVisualConfirmations",
-            "industry-logic-meter-grid",
             "stateDecision",
             "stateFocus",
             "stateAvoid",
@@ -272,6 +345,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "excessReturn3m",
             "excessReturn6m",
             "excessReturn12m",
+            "excessReturn5d",
+            "excessReturn1m",
             "is-uptrend",
             "is-turnaround",
             "is-recovery",
@@ -290,34 +365,59 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "선두 종목",
         ):
             self.assertIn(token, shared_industry_contract)
+        self.assertNotIn("시장지수 대비", shared_industry_contract)
+        example_returns = re.findall(r"exampleReturns:\s*\[([^\]]+)\]", shared_industry_states)
+        self.assertTrue(example_returns)
+        for example in example_returns:
+            self.assertEqual(5, len([value.strip() for value in example.split(",") if value.strip()]))
+        state_blocks = re.findall(r'"([^"]+)":\s*\{(.*?)exampleConfirmations:\s*\{([^}]+)\}', shared_industry_states, re.S)
+        self.assertTrue(state_blocks)
+        for label, body, confirmation_source in state_blocks:
+            returns_match = re.search(r"exampleReturns:\s*\[([^\]]+)\]", body)
+            self.assertIsNotNone(returns_match, f"{label} must keep exampleReturns")
+            assert returns_match is not None
+            returns = [float(value.strip()) for value in returns_match.group(1).split(",")]
+            confirmations = {
+                key.strip(): float(value.strip())
+                for key, value in (item.split(":") for item in confirmation_source.split(","))
+            }
+            self.assertEqual(label, _classify_industry_state(returns, confirmations))
         for token in (
             "industry_turnaround_score",
             "sectorIndustries",
             "breadth_positive_pct",
             "leader_count",
+            "avg_return_12m_pct",
+            "baseline_return_12m_pct",
             "excess_return_3m_pct",
             "excess_return_6m_pct",
             "excess_return_12m_pct",
+            "excess_return_5d_pct",
+            "excess_return_1m_pct",
         ):
             self.assertIn(token, operator_longterm_page)
         self.assertIn("industry_turnaround_score", shared_longterm_types)
+        self.assertIn("avg_return_12m_pct?: number | null;", shared_longterm_types)
+        self.assertIn("baseline_return_12m_pct?: number | null;", shared_longterm_types)
         self.assertIn("group_key?: string | null;", shared_longterm_types)
         self.assertIn("raw_industries", shared_longterm_types)
         self.assertIn("raw_sub_industries", shared_longterm_types)
         self.assertIn("industry_turnaround_score: industry.industry_turnaround_score ?? null", shared_read_model_adapter)
+        self.assertIn("avg_return_12m_pct: industry.avg_return_12m_pct ?? null", shared_read_model_adapter)
+        self.assertIn("baseline_return_12m_pct: industry.baseline_return_12m_pct ?? null", shared_read_model_adapter)
         self.assertIn("group_key: candidate.group_key ?? null", shared_read_model_adapter)
         self.assertIn("raw_industries: (industry.raw_industries || []).map((item) => String(item))", shared_read_model_adapter)
-        for removed_token in (
-            "5D ${formatPercent(row.excessReturn5d)}",
-            "1M ${formatPercent(row.excessReturn1m)}",
-            "excessReturn5d",
-            "excessReturn1m",
-        ):
-            self.assertNotIn(removed_token, shared_industry_component)
+        self.assertIn("5D ${formatPercent(row.excessReturn5d)}", shared_industry_component)
+        self.assertIn("1M ${formatPercent(row.excessReturn1m)}", shared_industry_component)
         self.assertIn("buildPersistenceProfile(row.excessReturn3m, row.excessReturn6m, row.excessReturn12m)", shared_industry_component)
+        self.assertIn("return5d: row.excessReturn5d", shared_industry_component)
+        self.assertIn("return1m: row.excessReturn1m", shared_industry_component)
         self.assertIn("scannerSnapshotAt", shared_industry_component)
         self.assertIn("groupKey", shared_industry_component)
         self.assertIn("rawIndustries", shared_industry_component)
+        self.assertIn("상대 흐름", shared_industry_component)
+        self.assertIn("산업군 평균 수익률 - 전체 후보 평균 수익률(%p)", shared_industry_component)
+        self.assertIn("플러스는 같은 기간 시장보다 앞섰다는 뜻", shared_industry_component)
         for removed_token in (
             "3M·6M·12M 초과수익에 최근 지속성, 산업 전환, 선두 비율·종목 수를 같이 확인합니다.",
             "buildRawIndustrySummary(",
@@ -334,26 +434,28 @@ class SharedPublicUiContractTest(unittest.TestCase):
 
         for token in (
             "초과수익 동행",
-            "3M·6M·12M 동반 강세",
-            "최근 지속성 2/3 이상과 선두 비율·종목 수 유지",
-            "선두 비율·종목 수 약화",
-            "산업 흐름 구간",
+            "12M·6M·3M 동반 플러스, 단기 약화 없음",
+            "3M·6M·12M 플러스와 1M·5D 훼손 여부",
+            "1M·5D가 먼저 꺾이는 강세 후 조정",
+            "12M·6M·3M·1M·5D는 기간 수익률 차이(%p)로 읽습니다.",
+            "가격 위치는 종목 비교에서 따로 봅니다.",
             "과열 후 둔화",
             "산업 전환 40 이상 또는 선두 비율·종목 수 증가",
             "최근 지속성 1/3 이상 또는 선두 비율·종목 수 확산",
             "3M·6M만 반등하고 확인 지표가 약한 일부 종목 쏠림",
             "기간별 엇갈림 해소 전 단독 추종 제외",
-            "선두 이탈 여부와 3M 둔화 폭 확인",
-            "선두 비율·종목 수 동반 축소",
+            "1M·5D 약화 폭과 선두 이탈 여부",
+            "최근 약화가 선두 비율·종목 수 축소로 번지는 흐름",
             "선두 비율·종목 수 회복 여부만 분리",
             "3M·6M·12M과 선두 지표 동반 약세",
             "IndustryDecisionFlowVisual",
-            "IndustryManualPattern",
+            "metricStrength",
             "confirmations",
-            "industry-logic-meter-grid",
             "IndustryStockDecisionGuide",
             "산업군 선택 후 종목 비교 기준",
-            "산업 흐름 구간을 먼저 고르고 같은 구간 안에서 종목을 비교합니다.",
+            "산업군 숫자는 상대 흐름입니다.",
+            "상대 흐름 구간을 고르고 같은 산업만 펼칩니다.",
+            "+10%p는 산업이 기준보다 10%p 앞섰다는 뜻입니다.",
             "industry-stock-decision-guide",
             "industry-stock-sequence",
         ):
@@ -462,14 +564,15 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "기준",
             "확인",
             "제외",
-            "사용자 점수",
-            "종목 회복",
-            "산업 전환",
-            "유동성·리스크",
+            "시장·산업·종목 비교",
+            "위험",
+            "판단",
             "산업군 선택 후 종목 비교 기준",
-            "같은 산업 안에서 네 축이 같이 맞는 종목만 남기고",
-            "종목 회복 80+",
-            "산업 전환 단독 강세 제외",
+            "12M·6M·3M·1M·5D는 기간 수익률 차이(%p)로 읽습니다.",
+            "가격 위치는 종목 비교에서 따로 봅니다.",
+            "같은 산업 안에서 시장 평균, 산업 평균, 종목 실제를 함께 보고",
+            "5D·1M·3M 중심, 12M·6M은 맥락",
+            "상대 방어와 실제 회복 분리",
             "낙폭·변동성 확대 제외",
         ):
             self.assertIn(token, methodology_industry_contract)
@@ -487,6 +590,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "점수 탭",
             "산업군 탭 구조",
             "산업군 탭은",
+            "산업 흐름 구간을 먼저 고르고 같은 구간 안에서 종목을 비교합니다.",
             "산업군 탭은 초과수익, 최근 흐름, 상대순위만 봅니다.",
             "업종 대비 초과수익과 현재 순위로 더 볼 종목을 좁힙니다.",
             "IndustryUxReadingGuide",
@@ -521,16 +625,16 @@ class SharedPublicUiContractTest(unittest.TestCase):
             ".industry-flow-steps",
             ".industry-flow-step",
             ".industry-flow-visual",
-            ".industry-state-main-line",
-            ".industry-state-pattern-uptrend",
-            ".industry-state-pattern-turnaround",
-            ".industry-state-pattern-recovery",
-            ".industry-state-pattern-mixed",
-            ".industry-state-pattern-cooling",
-            ".industry-state-pattern-weak",
+            ".industry-state-readout",
+            ".industry-return-flow",
+            ".industry-return-flow-svg",
+            ".industry-return-baseline-line",
+            ".industry-return-industry-line",
+            ".industry-return-note",
             ".industry-flow-usage-grid",
-            ".industry-logic-meter-grid",
-            ".industry-logic-meter",
+            ".longterm-comparison-cell",
+            ".longterm-comparison-periods",
+            ".longterm-comparison-track",
             ".industry-stock-decision-guide",
             ".industry-stock-sequence",
             ".industry-guide-picker",
@@ -646,6 +750,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
         public_stock_page = (PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx").read_text(encoding="utf-8")
         operator_stock_page = (OPERATOR_WEB / "src" / "pages" / "public-safe" / "StockDetailPage.tsx").read_text(encoding="utf-8")
         public_stock_types = (UI_SHARED / "types" / "publicStocks.ts").read_text(encoding="utf-8")
+        public_signal_types = (UI_SHARED / "types" / "publicSignals.ts").read_text(encoding="utf-8")
+        shared_read_models = (UI_SHARED / "adapters" / "publicReadModels.ts").read_text(encoding="utf-8")
         static_fallback = (PUBLIC_WEB / "src" / "api" / "staticFallback.ts").read_text(encoding="utf-8")
 
         for token in (
@@ -673,11 +779,17 @@ class SharedPublicUiContractTest(unittest.TestCase):
 
         self.assertIn('replace(/^\\uFEFF/, "")', static_fallback)
 
+        self.assertNotIn("close 평균 placeholder", shared_price_chart + "\n" + public_stock_page)
+
         self.assertIn("@shared/components/StockPriceChart", public_stock_page)
         self.assertIn("availableWindows={[60, 120, 240]}", public_stock_page)
         self.assertIn("localChartMaxWindow = 120", operator_stock_page)
 
         self.assertIn("Record<string, number | null>", public_stock_types)
+        self.assertIn("foreign_avg_20?: number | null;", public_signal_types)
+        self.assertIn("foreign_avg_20: row.foreign_avg_20 ?? null", shared_read_models)
+        self.assertIn("enrichStockChartWithScannerSnapshot", static_fallback)
+        self.assertIn('foreign_avg_source: "scan_snapshot"', static_fallback)
         self.assertIn("longterm-summary.json", static_fallback)
 
     def test_public_stock_detail_has_mobile_compact_contract(self) -> None:
@@ -699,6 +811,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "chartDataReady",
         ):
             self.assertIn(token, public_stock_page)
+        self.assertNotIn("종목 검색으로", public_stock_page)
+        self.assertNotIn("stock-detail-mobile-disclosure", public_stock_page)
 
         for token in (
             "data-stock-detail-metrics-grid",
@@ -733,6 +847,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             ".stock-detail-panel .chart-stats > div",
             ".stock-detail-panel .chart-stats strong",
             ".stock-detail-subrail span",
+            "grid-template-columns: repeat(2, minmax(0, 1fr))",
         ):
             self.assertIn(token, global_css)
 

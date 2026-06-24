@@ -60,6 +60,6 @@ Use this layer for project truth:
   map, not a mandatory full reading path.
 - `00_Hubs/` and `10_*` through `70_*` remain compatibility and vault-entry
   lanes.
-- `.harness/` stays support-only and is excluded from default reading.
+- `.workbench/` stays support-only and is excluded from default reading.
 - `C:\DeVelop\Common_Knowledge_Vault` is reusable external knowledge, not project truth.
 - `C:\DeVelop\KIWOM_Data` stores raw evidence and large artifacts, not durable prose.

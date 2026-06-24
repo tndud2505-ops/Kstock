@@ -168,7 +168,15 @@ That first rebuilds `public-web/dist/`, then prints the exact Wrangler deploy
 command. When `-RefreshStaticSnapshots` is present, it refreshes
 `public-web/public/data/` from the read-only public API before building. It also
 derives the current git branch/commit metadata and runs public API health plus
-CORS checks unless `-SkipApiChecks` is used. Remove
+CORS checks unless `-SkipApiChecks` is used. It now also runs the workbench
+validator `.workbench\sites\kiwom-public-web\validators\validate_public_web_service.ps1`
+as a hard gate before deploy, including the AdSense ownership contract for:
+
+- `index.html` meta tag
+- `index.html` AdSense script
+- `public/ads.txt`
+
+Remove
 `-DryRun` when Wrangler auth is already configured locally or
 `CLOUDFLARE_API_TOKEN` is supplied through `-CloudflareApiToken`.
 Deploys refuse static scanner snapshots smaller than `-MinScanRows` unless
@@ -234,6 +242,44 @@ Root BAT launcher:
 
 ```text
 start_public_pages_deploy.bat
+```
+
+## AdSense apply and deploy
+
+From the repository root:
+
+```powershell
+Copy-Item public_pages.adsense.env.example public_pages.adsense.env
+powershell -ExecutionPolicy Bypass -File scripts/apply_public_pages_adsense_from_env.ps1 `
+  -AdSenseEnvFile public_pages.adsense.env `
+  -DeployEnvFile public_pages.deploy.env
+```
+
+Fill `public_pages.adsense.env` with either:
+
+- `KIWOM_PUBLIC_ADSENSE_CLIENT=ca-pub-...`
+- or `KIWOM_PUBLIC_ADSENSE_SCRIPT_FILE=C:\path\from\google\adsense-script.html`
+
+If you use the script-file path, also set
+`KIWOM_PUBLIC_ADSENSE_PUBLISHER=pub-...`.
+
+The wrapper will:
+
+- apply the Google-issued AdSense snippet to `public-web/index.html`
+- write `public-web/public/ads.txt`
+- run `npm run verify:adsense:google`
+- redeploy through `scripts/deploy_public_pages_from_env.ps1`
+
+If you only want to update files and verify without redeploying yet, add:
+
+```powershell
+-SkipDeploy
+```
+
+Root BAT launcher:
+
+```text
+start_public_pages_adsense_deploy.bat
 ```
 
 ## Quick tunnel review path

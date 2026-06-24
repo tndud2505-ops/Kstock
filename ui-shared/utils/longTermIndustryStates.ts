@@ -6,13 +6,13 @@ export const LONG_TERM_INDUSTRY_STATE_PROFILES = {
     className: "is-uptrend",
     title: "상승 추세",
     question: "초과수익 동행",
-    visualTitle: "우상향 흐름",
+    visualTitle: "중장기 강세",
     visualKind: "uptrend",
-    summary: "3M·6M·12M 초과수익이 함께 살아 있는 구간",
-    stateDecision: "3M·6M·12M 동반 강세",
-    stateFocus: "최근 지속성 2/3 이상과 선두 비율·종목 수 유지",
-    stateAvoid: "선두 비율·종목 수 약화",
-    exampleReturns: [8.5, 12.4, 15.8],
+    summary: "12M·6M·3M 초과수익이 모두 플러스이고 최근 흐름도 크게 훼손되지 않은 구간",
+    stateDecision: "12M·6M·3M 동반 플러스, 단기 약화 없음",
+    stateFocus: "3M·6M·12M 플러스와 1M·5D 훼손 여부",
+    stateAvoid: "1M·5D가 먼저 꺾이는 강세 후 조정",
+    exampleReturns: [8.5, 12.4, 15.8, 4.2, 1.1],
     exampleConfirmations: { persistenceScore: 3, turnaroundScore: 62, leaderRatio: 28, leaderCount: 43 },
   },
   "전환 초입": {
@@ -20,13 +20,13 @@ export const LONG_TERM_INDUSTRY_STATE_PROFILES = {
     className: "is-turnaround",
     title: "전환 초입",
     question: "단기 회복 시작",
-    visualTitle: "하락 후 회복 초입",
+    visualTitle: "전환 초입",
     visualKind: "turnaround",
-    summary: "3M이 먼저 올라오고 6M·12M은 아직 확인 중인 구간",
-    stateDecision: "3M 양전환, 6M·12M 미확인",
-    stateFocus: "산업 전환 40 이상 또는 선두 비율·종목 수 증가",
-    stateAvoid: "3M 반등만 있는 단독 강세",
-    exampleReturns: [5.2, -1.5, -4.0],
+    summary: "5D·1M 또는 3M이 먼저 살아나고 6M·12M은 아직 확인 중인 구간",
+    stateDecision: "단기 회복 또는 3M 양전환, 6M·12M 미확인",
+    stateFocus: "5D·1M 회복, 산업 전환 40 이상 또는 선두 비율·종목 수 증가",
+    stateAvoid: "단기 반등만 있고 선두 확산이 없는 단독 강세",
+    exampleReturns: [5.2, -1.5, -4.0, 1.8, 0.7],
     exampleConfirmations: { persistenceScore: 1, turnaroundScore: 46, leaderRatio: 22, leaderCount: 18 },
   },
   "회복 진행": {
@@ -36,11 +36,11 @@ export const LONG_TERM_INDUSTRY_STATE_PROFILES = {
     question: "회복 확산",
     visualTitle: "확산 흐름",
     visualKind: "recovery",
-    summary: "3M·6M 회복이 이어지고 12M은 확인 중인 구간",
-    stateDecision: "3M·6M 회복 동행",
+    summary: "3M·6M 초과수익은 플러스지만 12M은 아직 확인 중인 구간",
+    stateDecision: "3M·6M 플러스, 12M 미확인",
     stateFocus: "최근 지속성 1/3 이상 또는 선두 비율·종목 수 확산",
     stateAvoid: "3M·6M만 반등하고 확인 지표가 약한 일부 종목 쏠림",
-    exampleReturns: [6.8, 4.1, -1.2],
+    exampleReturns: [6.8, 4.1, -1.2, 2.4, 0.8],
     exampleConfirmations: { persistenceScore: 2, turnaroundScore: 54, leaderRatio: 26, leaderCount: 31 },
   },
   "혼조 구간": {
@@ -54,21 +54,21 @@ export const LONG_TERM_INDUSTRY_STATE_PROFILES = {
     stateDecision: "기간별 초과수익 엇갈림",
     stateFocus: "산업 전환과 선두 비율·종목 수 확인",
     stateAvoid: "기간별 엇갈림 해소 전 단독 추종 제외",
-    exampleReturns: [2.6, -1.8, 3.1],
+    exampleReturns: [2.6, -1.8, 3.1, -0.6, 0.4],
     exampleConfirmations: { persistenceScore: 1, turnaroundScore: 38, leaderRatio: 14, leaderCount: 12 },
   },
   "과열 후 둔화": {
     manualId: "industry-cooling",
     className: "is-cooling",
     title: "과열 후 둔화",
-    question: "상승 뒤 둔화",
-    visualTitle: "고점 이후 둔화",
+    question: "강세 뒤 조정",
+    visualTitle: "중장기 강세 · 단기 약화",
     visualKind: "cooling",
-    summary: "6M·12M 강세 뒤 3M 힘이 식는 구간",
-    stateDecision: "3M 둔화, 6M·12M 잔존 강세",
-    stateFocus: "선두 이탈 여부와 3M 둔화 폭 확인",
-    stateAvoid: "선두 비율·종목 수 동반 축소",
-    exampleReturns: [-0.9, 7.4, 12.6],
+    summary: "중장기 강세가 남아 있지만 1M·5D 또는 3M 힘이 식는 구간",
+    stateDecision: "중장기 우위 잔존, 최근 약화 확인",
+    stateFocus: "1M·5D 약화 폭과 선두 이탈 여부",
+    stateAvoid: "최근 약화가 선두 비율·종목 수 축소로 번지는 흐름",
+    exampleReturns: [-0.9, 7.4, 12.6, -2.1, -0.8],
     exampleConfirmations: { persistenceScore: 1, turnaroundScore: 50, leaderRatio: 18, leaderCount: 16 },
   },
   "약세 지속": {
@@ -82,36 +82,9 @@ export const LONG_TERM_INDUSTRY_STATE_PROFILES = {
     stateDecision: "3M·6M·12M 동반 약세",
     stateFocus: "선두 비율·종목 수 회복 여부만 분리",
     stateAvoid: "3M·6M·12M과 선두 지표 동반 약세",
-    exampleReturns: [-2.4, -6.2, -9.1],
+    exampleReturns: [-2.4, -6.2, -9.1, -1.3, -0.4],
     exampleConfirmations: { persistenceScore: 0, turnaroundScore: 22, leaderRatio: 8, leaderCount: 5 },
   },
 } as const;
 
 export type LongTermIndustryStateLabel = keyof typeof LONG_TERM_INDUSTRY_STATE_PROFILES;
-
-const INDUSTRY_VISUAL_AXIS_Y = 70;
-const INDUSTRY_VISUAL_TOP_Y = 24;
-const INDUSTRY_VISUAL_BOTTOM_Y = 96;
-const INDUSTRY_VISUAL_MIN_DOMAIN = 12;
-
-function toFiniteNumber(value: number | null | undefined) {
-  return typeof value === "number" && Number.isFinite(value) ? value : 0;
-}
-
-export function buildIndustryReturnChartPoints(values: Array<number | null | undefined>) {
-  const normalized = values.map(toFiniteNumber);
-  const domain = Math.max(
-    INDUSTRY_VISUAL_MIN_DOMAIN,
-    ...normalized.map((value) => Math.abs(value)),
-  );
-  const positiveRange = INDUSTRY_VISUAL_AXIS_Y - INDUSTRY_VISUAL_TOP_Y;
-  const negativeRange = INDUSTRY_VISUAL_BOTTOM_Y - INDUSTRY_VISUAL_AXIS_Y;
-
-  return normalized.map((value) => ({
-    value,
-    y:
-      value >= 0
-        ? INDUSTRY_VISUAL_AXIS_Y - (value / domain) * positiveRange
-        : INDUSTRY_VISUAL_AXIS_Y + (Math.abs(value) / domain) * negativeRange,
-  }));
-}

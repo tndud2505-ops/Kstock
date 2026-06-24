@@ -6,6 +6,7 @@ Extracted from the old screener facade into the platform persistence layer.
 
 from __future__ import annotations
 
+import copy
 import json
 import math
 import os
@@ -22,6 +23,13 @@ from shared.models import (
 
 DEFAULT_SNAPSHOT_PATH = Path("cache/latest_scan.json")
 _SCHEMA_VERSION = 3
+
+
+def _normalize_snapshot_code(value: Any) -> str:
+    text = str(value or "").strip().upper()
+    if text.startswith("A") and len(text) >= 7:
+        text = text[1:]
+    return text[-6:] if len(text) >= 6 else text
 
 
 def _safe_float_json(v: Any) -> float | None:
@@ -215,3 +223,49 @@ def load_snapshot_json(
         return dict_to_snapshot(data)
     except (json.JSONDecodeError, KeyError, TypeError, ValueError):
         return None
+
+
+def merge_snapshot_rows(
+    base_rows: list[RecommendationRowData] | None,
+    incoming_rows: list[RecommendationRowData] | None,
+) -> list[RecommendationRowData]:
+    merged_by_code: dict[str, RecommendationRowData] = {}
+    for row in list(base_rows or []):
+        normalized = _normalize_snapshot_code(getattr(row, "code", ""))
+        if not normalized:
+            continue
+        merged_by_code[normalized] = copy.deepcopy(row)
+    for row in list(incoming_rows or []):
+        normalized = _normalize_snapshot_code(getattr(row, "code", ""))
+        if not normalized:
+            continue
+        merged_by_code[normalized] = copy.deepcopy(row)
+    merged = list(merged_by_code.values())
+    merged.sort(key=lambda row: float(getattr(row, "total_score", 0.0) or 0.0), reverse=True)
+    for index, row in enumerate(merged, start=1):
+        row.rank = index
+    return merged
+
+
+def merge_snapshots(
+    base_snapshot: RecommendationSnapshot | None,
+    incoming_snapshot: RecommendationSnapshot,
+) -> RecommendationSnapshot:
+    weights = incoming_snapshot.weights if incoming_snapshot is not None else (
+        base_snapshot.weights if base_snapshot is not None else RecommendationWeights()
+    )
+    schema_version = max(
+        int(getattr(base_snapshot, "schema_version", _SCHEMA_VERSION) or _SCHEMA_VERSION),
+        int(getattr(incoming_snapshot, "schema_version", _SCHEMA_VERSION) or _SCHEMA_VERSION),
+    )
+    scanned_at = str(getattr(incoming_snapshot, "scanned_at", "") or getattr(base_snapshot, "scanned_at", "") or "")
+    merged_rows = merge_snapshot_rows(
+        list(getattr(base_snapshot, "items", []) or []),
+        list(getattr(incoming_snapshot, "items", []) or []),
+    )
+    return RecommendationSnapshot(
+        scanned_at=scanned_at,
+        weights=weights,
+        items=merged_rows,
+        schema_version=schema_version,
+    )

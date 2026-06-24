@@ -55,6 +55,42 @@ function Convert-WranglerProjectList {
     }
 }
 
+function ConvertFrom-MixedJsonOutput {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$RawOutput,
+        [Parameter(Mandatory = $true)]
+        [string]$Label
+    )
+
+    $text = (($RawOutput | Out-String).Trim())
+    if (-not $text) {
+        throw "$Label returned empty output"
+    }
+
+    try {
+        return ($text | ConvertFrom-Json -ErrorAction Stop)
+    } catch {
+        $objectIndex = $text.IndexOf("{")
+        $arrayIndex = $text.IndexOf("[")
+        $jsonStart = -1
+        if ($objectIndex -ge 0 -and $arrayIndex -ge 0) {
+            $jsonStart = [Math]::Min($objectIndex, $arrayIndex)
+        } elseif ($objectIndex -ge 0) {
+            $jsonStart = $objectIndex
+        } elseif ($arrayIndex -ge 0) {
+            $jsonStart = $arrayIndex
+        }
+
+        if ($jsonStart -lt 0) {
+            throw "$Label did not contain JSON output"
+        }
+
+        $jsonText = $text.Substring($jsonStart).Trim()
+        return ($jsonText | ConvertFrom-Json -ErrorAction Stop)
+    }
+}
+
 $tokenWasSet = $false
 $previousToken = $null
 if ($CloudflareApiToken) {
@@ -83,7 +119,7 @@ try {
         Pop-Location
     }
 
-    $whoami = $whoamiJson | ConvertFrom-Json
+    $whoami = ConvertFrom-MixedJsonOutput -RawOutput $whoamiJson -Label "Wrangler authentication check"
     $projects = Convert-WranglerProjectList -RawOutput $projectsJson
     $projectNames = @(
         $projects | ForEach-Object {

@@ -76,7 +76,7 @@ const maStateLabel: Record<string, string> = {
 const setupLabel: Record<string, string> = {
   breakout: "돌파",
   pullback: "눌림",
-  rebound: "초기 반전",
+  rebound: "반등",
   breakdown_follow: "이탈 추세",
   none: "관망",
 };
@@ -482,7 +482,7 @@ export function ScanPage() {
                           <option value="">전체</option>
                           <option value="breakout">돌파</option>
                           <option value="pullback">눌림</option>
-                          <option value="rebound">초기 반전</option>
+                          <option value="rebound">반등</option>
                           <option value="breakdown_follow">이탈 추세</option>
                         </select>
                       </label>

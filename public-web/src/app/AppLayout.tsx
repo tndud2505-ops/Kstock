@@ -4,7 +4,6 @@ const sideNavItems = [
   { to: "/", label: "종목검색", short: "S" },
   { to: "/longterm", label: "산업군", short: "I" },
   { to: "/methodology", label: "이용안내", short: "M" },
-  { to: "/news", label: "뉴스", short: "N" },
 ];
 
 const footerLinks = [
@@ -49,7 +48,6 @@ export function AppLayout() {
           </NavLink>
           <NavLink to="/longterm">산업군</NavLink>
           <NavLink to="/methodology">이용안내</NavLink>
-          <NavLink to="/news">뉴스</NavLink>
         </nav>
       </header>
       <div className={`public-body${isScannerRoute ? " is-scanner-route" : ""}`}>

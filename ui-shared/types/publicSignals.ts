@@ -16,6 +16,9 @@ export type PublicSignalRow = {
   gap20?: number | null;
   gap60?: number | null;
   ma120?: number | null;
+  foreign_avg_5?: number | null;
+  foreign_avg_20?: number | null;
+  foreign_avg_40?: number | null;
   atr?: number | null;
   pullback20?: number | null;
   rebound20?: number | null;

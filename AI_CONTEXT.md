@@ -68,10 +68,10 @@ Trading-result and strategy-review requests now have a dedicated local skill:
 `시뮬레이션`, and `리플레이` through that workflow before generic code or UI
 review.
 
-Thin harness support now lives under `.harness/` for validators, saved
+Workbench support now lives under `.workbench/` for validators, saved
 validation results, concise reviews, and unpromoted skill or routing
 candidates. It is a development support layer, not the durable knowledge source.
-Read `.harness/content-map.md` only when harness validation, review artifacts,
+Read `.workbench/content-map.md` only when workbench validation, review artifacts,
 site checks, candidates, or promotion counters are relevant.
 Routine post-review capture is intentionally conservative: `scripts/capture_post_review_artifacts.ps1`
 does not write daily history unless `-UpdateDailyHistory` is supplied, and
@@ -109,7 +109,7 @@ The project now uses a three-layer Obsidian-friendly knowledge architecture:
 Trust boundary:
 
 - Internal Vault is project truth.
-- `wiki/` explains system meaning; `.harness/` explains validation, review,
+- `wiki/` explains system meaning; `.workbench/` explains validation, review,
   capture, and promotion support.
 - Common Vault is reference-only until internal review promotes a lesson.
 - Raw data stays outside durable prose and should be linked, not copied.

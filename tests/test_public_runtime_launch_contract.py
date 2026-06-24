@@ -106,6 +106,8 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
             "build_public_pages_bundle.ps1",
             "check_public_pages_preflight.ps1",
             "ensure_public_pages_project.ps1",
+            ".workbench\\sites\\kiwom-public-web\\validators\\validate_public_web_service.ps1",
+            "Public web validator failed. exit_code=",
             "test_public_api_cors.ps1",
             "PublicApiBase is required.",
             "RuntimeApiBase",
@@ -155,6 +157,7 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
             "KIWOM_PUBLIC_PAGES_CREATE_IF_MISSING",
             "KIWOM_PUBLIC_PAGES_SKIP_API_CHECKS",
             "KIWOM_PUBLIC_PAGES_STATIC_ONLY",
+            ".workbench\\sites\\kiwom-public-web\\validators\\validate_public_web_service.ps1",
             "deploy_public_pages_bundle.ps1",
         ):
             self.assertIn(token, deploy_from_env_script)

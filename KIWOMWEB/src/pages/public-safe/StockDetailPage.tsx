@@ -28,7 +28,7 @@ const signalLabel: Record<string, string> = {
 const setupLabel: Record<string, string> = {
   breakout: "돌파",
   pullback: "눌림",
-  rebound: "초기 반전",
+  rebound: "반등",
   breakdown_follow: "이탈 추세",
   none: "관망",
 };

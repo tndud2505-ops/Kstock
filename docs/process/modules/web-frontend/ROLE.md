@@ -14,7 +14,7 @@
 - `KIWOMWEB/public/*`
 - `KIWOMWEB/src/api/*` 중 로컬 웹 전용 클라이언트
 - `ui-shared/*` 중 로컬 읽기 화면에서 재사용하는 public-safe 컴포넌트
-- `.harness/sites/kiwom-local-web/*`
+- `.workbench/sites/kiwom-local-web/*`
 
 ## 읽기 우선순위
 
@@ -23,7 +23,7 @@
 3. `KIWOMWEB/src/pages/operator/*`
 4. `KIWOMWEB/src/pages/longterm/*`
 5. `ui-shared/*`
-6. `.harness/sites/kiwom-local-web/validators/*`
+6. `.workbench/sites/kiwom-local-web/validators/*`
 7. `platform/api/api_server.py`
 
 ## 화면 경계

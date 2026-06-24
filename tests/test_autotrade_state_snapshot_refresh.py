@@ -3,6 +3,7 @@ import unittest
 from datetime import timedelta
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -132,6 +133,50 @@ class AutoTradeStateSnapshotRefreshTests(unittest.TestCase):
             state["scan_freshness_note"],
             "candidate_snapshot_cache_older_than_refresh_window_but_real_scan_still_trade_fresh",
         )
+
+    def test_get_autotrade_state_allows_premarket_reference_snapshot_for_start_only(self) -> None:
+        service = object.__new__(WebShellService)
+        service.state_store = _MemoryStateStore(
+            {
+                "mode": "real",
+                "engine_state": "STOPPED",
+                "last_live_sync_at": "2026-05-27T08:20:00+09:00",
+                "last_live_sync_status": "OK",
+            }
+        )
+        service.position_service = _DummyPositionService()
+        service.order_store = _DummyOrderStore()
+        service.execution_service = _DummyExecutionService()
+        service._start_scan_refresh_lock = type("Lock", (), {"locked": lambda _self: False})()
+        service.get_account_auth_status = lambda: {
+            "backend": "real",
+            "connected": True,
+            "primary_connected": True,
+            "server_mode": "real",
+            "resolved_account_no": "0000000000",
+            "password_configured": True,
+            "auth_status": "ready",
+            "financial_snapshot_ready": True,
+        }
+        service._buy_window_status = lambda: (False, "New buys start at 09:15 KST.")
+        service._load_candidate_snapshot = lambda limit=100, force=False: {
+            "built_at": "2026-05-26T18:05:00+09:00",
+            "scanned_at": "2026-05-26T18:05:00+09:00",
+            "candidate_count": 2,
+            "candidates": [{"code": "037760"}, {"code": "015360"}],
+        }
+
+        with patch.object(
+            _WEB_SHELL_SERVICE_MODULE,
+            "_now_kst",
+            return_value=_WEB_SHELL_SERVICE_MODULE.datetime(2026, 5, 27, 8, 45, tzinfo=_WEB_SHELL_SERVICE_MODULE._KST),
+        ):
+            state = WebShellService.get_autotrade_state(service)
+
+        self.assertFalse(state["real_scan_fresh"])
+        self.assertTrue(state["start_reference_snapshot_ready"])
+        self.assertTrue(state["start_available"])
+        self.assertFalse(state["live_trading_available"])
 
 
 if __name__ == "__main__":

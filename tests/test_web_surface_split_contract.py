@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OPERATOR_WEB = ROOT / "KIWOMWEB"
 PUBLIC_WEB = ROOT / "public-web"
-HARNESS = ROOT / ".harness"
+HARNESS = ROOT / ".workbench"
 
 
 class WebSurfaceSplitContractTest(unittest.TestCase):
@@ -57,6 +57,25 @@ class WebSurfaceSplitContractTest(unittest.TestCase):
         ]
         for path in expected_files:
             self.assertTrue(path.is_file(), f"missing web split validator file: {path}")
+
+    def test_public_web_validator_enforces_adsense_ownership_contract(self) -> None:
+        content = (HARNESS / "sites" / "kiwom-public-web" / "validators" / "validate_public_web_service.ps1").read_text(
+            encoding="utf-8"
+        )
+
+        for token in (
+            "public-web\\public\\ads.txt",
+            "google-adsense-account",
+            "pagead2.googlesyndication.com/pagead/js/adsbygoogle.js",
+            "ca-pub-",
+            "pub-",
+            "AdSense meta tag is missing",
+            "AdSense script is missing",
+            "ads.txt must contain exactly one Google AdSense publisher line",
+            "AdSense client id does not match ads.txt publisher id",
+            "AdSense meta tag does not match script client id",
+        ):
+            self.assertIn(token, content)
 
 
 if __name__ == "__main__":

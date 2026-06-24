@@ -3253,7 +3253,17 @@ class LongTermResearchService:
                 long_ma_above=long_ma_above,
                 rs_score=rs_score,
             )
-            cycle_phase = self._cycle_phase(return_3m, return_6m, return_12m)
+            cycle_phase = self._industry_trend_phase(
+                return_3m=return_3m,
+                return_6m=return_6m,
+                return_12m=return_12m,
+                return_1m=return_1m,
+                return_5d=return_5d,
+                persistence_score=self._industry_persistence_score(return_3m, return_6m, return_12m),
+                industry_turnaround_score=turnaround_score,
+                leader_ratio=breadth_positive,
+                leader_count=positive_count,
+            )
             classifications = [
                 classification_by_code.get(_normalize_code(row.code), {})
                 for row in sector_rows
@@ -3381,6 +3391,8 @@ class LongTermResearchService:
                 _safe_float(metrics.get("return_3m_pct")),
                 _safe_float(metrics.get("return_6m_pct")),
                 _safe_float(metrics.get("return_12m_pct")),
+                return_1m=_safe_float(metrics.get("return_1m_pct")),
+                return_5d=_safe_float(metrics.get("return_5d_pct")),
             )
             score_blockers = [
                 flag
@@ -3683,7 +3695,14 @@ class LongTermResearchService:
             item["rank"] = rank
 
     @staticmethod
-    def _cycle_phase(return_3m: float | None, return_6m: float | None, return_12m: float | None) -> str:
+    def _cycle_phase(
+        return_3m: float | None,
+        return_6m: float | None,
+        return_12m: float | None,
+        *,
+        return_1m: float | None = None,
+        return_5d: float | None = None,
+    ) -> str:
         if return_3m is None or return_6m is None or return_12m is None:
             return "data_insufficient"
         monthly_3m = return_3m / 3.0
@@ -3692,12 +3711,71 @@ class LongTermResearchService:
             return "extended_momentum"
         if return_12m >= 20.0 and return_3m <= -8.0:
             return "rollover"
-        if return_12m <= 18.0 and return_6m > 6.0 and return_3m > 2.0 and monthly_3m >= monthly_12m + 0.75:
+        if return_12m <= 18.0 and return_3m > 0.0 and return_6m <= 0.0:
             return "early_turn"
-        if return_6m > 10.0 and return_3m > 0.0:
+        if return_12m <= 18.0 and return_3m <= 0.0 and return_6m <= 0.0 and (return_1m or 0.0) > 0.0 and (return_5d or 0.0) > 0.0:
+            return "early_turn"
+        if return_12m <= 18.0 and return_6m > 0.0 and return_3m > 0.0:
+            return "confirmed_recovery"
+        if return_6m > 10.0 and return_3m > 0.0 and monthly_3m >= monthly_12m:
             return "confirmed_recovery"
         if return_12m < -20.0 and return_3m <= 0.0:
             return "laggard"
+        return "neutral"
+
+    @staticmethod
+    def _industry_persistence_score(return_3m: float | None, return_6m: float | None, return_12m: float | None) -> int | None:
+        if return_3m is None and return_6m is None and return_12m is None:
+            return None
+        score = 0
+        if return_3m is not None and return_3m > 0.0:
+            score += 1
+        if return_6m is not None and return_6m > 0.0:
+            score += 1
+        if return_3m is not None and return_12m is not None and return_3m > return_12m:
+            score += 1
+        return score
+
+    @classmethod
+    def _industry_trend_phase(
+        cls,
+        *,
+        return_3m: float | None,
+        return_6m: float | None,
+        return_12m: float | None,
+        return_1m: float | None = None,
+        return_5d: float | None = None,
+        persistence_score: int | float | None = None,
+        industry_turnaround_score: float | None = None,
+        leader_ratio: float | None = None,
+        leader_count: int | float | None = None,
+    ) -> str:
+        if return_3m is None and return_6m is None and return_12m is None:
+            return "data_insufficient"
+
+        r5 = return_5d
+        r1 = return_1m
+        r3 = return_3m
+        r6 = return_6m
+        r12 = return_12m
+        persistence = persistence_score
+        has_leader_confirmation = (leader_count or 0.0) >= 3.0 or (leader_ratio or 0.0) >= 20.0
+        has_turnaround_confirmation = (industry_turnaround_score or 0.0) >= 40.0
+        has_recovery_confirmation = (persistence or 0.0) >= 1.0 or has_leader_confirmation
+        has_early_confirmation = has_turnaround_confirmation or has_leader_confirmation
+
+        if (r3 or -1.0) > 0.0 and (r6 or -1.0) > 0.0 and (r12 or -1.0) > 0.0 and (persistence or 0.0) >= 2.0 and has_leader_confirmation:
+            return "extended_momentum"
+        if (r3 or -1.0) > 0.0 and (r6 or 0.0) <= 0.0 and (r12 or 0.0) <= 0.0 and has_early_confirmation:
+            return "early_turn"
+        if (r3 or 0.0) <= 0.0 and (r6 or 0.0) <= 0.0 and (r12 or 0.0) <= 18.0 and (r1 or 0.0) > 0.0 and (r5 or 0.0) > 0.0 and has_early_confirmation:
+            return "early_turn"
+        if (r3 or 0.0) < 0.0 and (r6 or -1.0) > 0.0 and (r12 or -1.0) > 0.0:
+            return "rollover"
+        if (r3 or 1.0) < 0.0 and (r6 or 1.0) < 0.0 and (r12 or 1.0) < 0.0:
+            return "laggard"
+        if (r3 or -1.0) > 0.0 and (r6 or -1.0) > 0.0 and ((r12 or 0.0) <= 0.0 or has_recovery_confirmation):
+            return "confirmed_recovery"
         return "neutral"
 
     @staticmethod
@@ -3767,9 +3845,21 @@ class LongTermResearchService:
             if metrics.get("above_ma120"):
                 score += 5.0
             if return_3m is not None and return_6m is not None and return_12m is not None:
-                if self._cycle_phase(return_3m, return_6m, return_12m) == "early_turn":
+                if self._cycle_phase(
+                    return_3m,
+                    return_6m,
+                    return_12m,
+                    return_1m=_safe_float(metrics.get("return_1m_pct")),
+                    return_5d=_safe_float(metrics.get("return_5d_pct")),
+                ) == "early_turn":
                     score += 12.0
-                if self._cycle_phase(return_3m, return_6m, return_12m) == "extended_momentum":
+                if self._cycle_phase(
+                    return_3m,
+                    return_6m,
+                    return_12m,
+                    return_1m=_safe_float(metrics.get("return_1m_pct")),
+                    return_5d=_safe_float(metrics.get("return_5d_pct")),
+                ) == "extended_momentum":
                     score -= 14.0
             return _clamp(score)
 

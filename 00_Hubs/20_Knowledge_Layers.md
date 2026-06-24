@@ -39,7 +39,7 @@ agents should start. `00_Hubs/` and `10_Project_Truth/` through
 understanding is promoted into `wiki/` leaf pages over time.
 
 Do not put repeatable validation commands, scratch review artifacts, or
-unpromoted workflow candidates in the wiki. Those belong in `.harness/`.
+unpromoted workflow candidates in the wiki. Those belong in `.workbench/`.
 
 ## 2. Common External Knowledge Vault
 
@@ -71,7 +71,7 @@ Durable notes should link to this layer, not copy its raw contents into project 
 
 ## Support Layer
 
-Path: `C:\DeVelop\Stock_Trading\.harness`
+Path: `C:\DeVelop\Stock_Trading\.workbench`
 
 Use it for:
 

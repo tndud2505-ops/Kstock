@@ -124,13 +124,43 @@ function searchSignals(originalPath: string, snapshot: PublicScannerSnapshot): P
       .includes(keyword),
   );
 }
+function numberOrNull(value: number | null | undefined) {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function foreignAvgLevelsFromSignalRow(row: PublicSignalRow | null | undefined) {
+  const levels = {
+    "5d": numberOrNull(row?.foreign_avg_5),
+    "20d": numberOrNull(row?.foreign_avg_20),
+    "40d": numberOrNull(row?.foreign_avg_40),
+  };
+  return Object.values(levels).some((value) => value !== null) ? levels : null;
+}
+
+async function loadStaticScannerSnapshot() {
+  const rawSnapshot = await fetchStaticJson<PublicScannerSnapshot>("/data/scan-snapshot.json");
+  const longtermBoard = await fetchStaticJson<PublicLongTermBoard>("/data/longterm-summary.json");
+  return rawSnapshot ? bridgeScannerSnapshotWithLongtermGroups(rawSnapshot, longtermBoard) : null;
+}
+
+async function enrichStockChartWithScannerSnapshot(code: string, chart: PublicStockChart) {
+  if (chart.foreign_avg_source === "scan_snapshot") return chart;
+  const snapshot = await loadStaticScannerSnapshot();
+  const row = (snapshot?.rows || []).find((item) => item.code === code);
+  const levels = foreignAvgLevelsFromSignalRow(row);
+  if (!levels) return chart;
+  return {
+    ...chart,
+    foreign_avg: levels,
+    foreign_avg_source: "scan_snapshot",
+  };
+}
+
 
 async function loadSignalsDerivedFallback(path: string): Promise<StaticPayload | null> {
   const normalized = normalizePath(path);
   if (!normalized.startsWith("/api/signals") && normalized !== "/api/scan/results") return null;
-  const rawSnapshot = await fetchStaticJson<PublicScannerSnapshot>("/data/scan-snapshot.json");
-  const longtermBoard = await fetchStaticJson<PublicLongTermBoard>("/data/longterm-summary.json");
-  const snapshot = rawSnapshot ? bridgeScannerSnapshotWithLongtermGroups(rawSnapshot, longtermBoard) : null;
+  const snapshot = await loadStaticScannerSnapshot();
   if (!snapshot) return null;
   return searchSignals(path, snapshot) ?? filterSignals(normalized, snapshot);
 }
@@ -141,7 +171,7 @@ async function loadStockFallback(path: string): Promise<StaticPayload | null> {
   if (chartMatch) {
     const code = decodeURIComponent(chartMatch[1]);
     const chart = await fetchStaticJson<PublicStockChart>(`/data/stocks/${code}-chart.json`);
-    if (chart) return chart;
+    if (chart) return enrichStockChartWithScannerSnapshot(code, chart);
     const params = new URLSearchParams(path.split("?")[1] || "");
     return {
       code,
@@ -154,9 +184,7 @@ async function loadStockFallback(path: string): Promise<StaticPayload | null> {
     const code = decodeURIComponent(detailMatch[1]);
     const detail = await fetchStaticJson<PublicStockDetail>(`/data/stocks/${code}.json`);
     if (detail) return detail;
-    const rawSnapshot = await fetchStaticJson<PublicScannerSnapshot>("/data/scan-snapshot.json");
-    const longtermBoard = await fetchStaticJson<PublicLongTermBoard>("/data/longterm-summary.json");
-    const snapshot = rawSnapshot ? bridgeScannerSnapshotWithLongtermGroups(rawSnapshot, longtermBoard) : null;
+    const snapshot = await loadStaticScannerSnapshot();
     const row = (snapshot?.rows || []).find((item) => item.code === code);
     if (!row) return null;
     return {
@@ -183,9 +211,7 @@ async function loadStockFallback(path: string): Promise<StaticPayload | null> {
 export async function loadStaticFallback<T>(path: string): Promise<T | null> {
   const normalized = normalizePath(path);
   if (normalized === "/api/scan/snapshot") {
-    const snapshot = await fetchStaticJson<PublicScannerSnapshot>("/data/scan-snapshot.json");
-    const longtermBoard = await fetchStaticJson<PublicLongTermBoard>("/data/longterm-summary.json");
-    return (snapshot ? bridgeScannerSnapshotWithLongtermGroups(snapshot, longtermBoard) : null) as T | null;
+    return (await loadStaticScannerSnapshot()) as T | null;
   }
   const directPath = STATIC_ENDPOINTS[normalized];
   if (directPath) return fetchStaticJson<T>(directPath);

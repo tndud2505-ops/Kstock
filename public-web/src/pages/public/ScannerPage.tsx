@@ -5,6 +5,7 @@ import { PageMeta } from "../../app/PageMeta";
 import { fetchScannerSnapshot } from "../../api/signalsApi";
 import { Panel } from "@shared/components/Panel";
 import { ScannerPublicOverview } from "@shared/components/ScannerPublicOverview";
+import { StatusBadge } from "@shared/components/StatusBadge";
 import type {
   PublicQualityDetailWeights,
   PublicSignalRow,
@@ -60,7 +61,7 @@ type ScannerHelpContextMenuState = {
 
 const NUMERIC_FIELD_OPTIONS: Array<{ value: NumericField; label: string }> = [
   { value: "total_score", label: "종합 필터값" },
-  { value: "rs_score", label: "시장 상대강도" },
+  { value: "rs_score", label: "상대강도(RS)" },
   { value: "quality_score", label: "품질값" },
   { value: "pattern_score", label: "차트 유형 점수" },
   { value: "similarity", label: "유사도" },
@@ -177,7 +178,7 @@ const SORT_LABELS: Record<string, string> = {
   bullish_score: "상단 비교값",
   bearish_score: "하단 비교값",
   breakdown_score: "범위 밖 값",
-  rs_score: "시장 상대강도",
+  rs_score: "상대강도(RS)",
   quality_score: "품질값",
   pattern_score: "차트 유형 점수",
   similarity: "유사도",
@@ -301,6 +302,16 @@ function buildSearchQueries(value: string) {
 function formatPatternLabel(value: string | null | undefined) {
   if (!value) return "차트 상태 미분류";
   return PATTERN_LABELS[value] || value;
+}
+
+function mobileSignalLabel(value: string | null | undefined) {
+  const labels: Record<string, string> = {
+    BULLISH_CANDIDATE: "상승 후보",
+    NEUTRAL: "관망",
+    BEARISH_WATCH: "하락 주의",
+    BREAKDOWN: "이탈 주의",
+  };
+  return value ? labels[value] || value : "관망";
 }
 
 function primaryChartState(row: PublicSignalRow) {
@@ -1069,14 +1080,17 @@ export function ScannerPage() {
             <>
               <span>{formatRowCategoryLabel(row)}</span>
               <strong>{formatPatternLabel(primaryChartState(row))}</strong>
+              <small>{(row.signal_reasons || []).map(formatPublicSignalReason).filter(Boolean)[0] || "핵심 사유 준비 중"}</small>
             </>
           )}
+          renderMobileBadge={(row) => <StatusBadge tone="info">{mobileSignalLabel(row.signal_state)}</StatusBadge>}
           renderMobilePrimaryMetric={(row) =>
             userScore.customActive
               ? `사용자 ${formatNumber(derivedScoreByCode.get(row.code), 1)}`
               : `종합 ${formatNumber(row.total_score, 1)}`
           }
           renderMobileSecondaryMetric={(row) => `RS ${formatNumber(row.rs_score, 1)} · 안정성 ${formatNumber(row.quality_score, 1)}`}
+          mobilePrimaryLabel={userScore.customActive ? "사용자 점수" : "종합"}
           renderMobileDetailHref={(row) => `/stocks/${row.code}`}
           trailingColumns={[
             {
@@ -1085,7 +1099,7 @@ export function ScannerPage() {
               renderCell: (row) => (
                 <div className="cell-stack">
                   <strong>{formatNumber(row.rs_score, 1)}</strong>
-                  <span className="cell-subtle">시장 상대강도</span>
+                  <span className="cell-subtle">상대강도(RS)</span>
                 </div>
               ),
             },

@@ -5,6 +5,7 @@ import math
 import os
 import shutil
 import tempfile
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -41,7 +42,18 @@ def _atomic_write_text(path: Path, text: str) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(text)
-        os.replace(temp_path, path)
+        last_error: PermissionError | None = None
+        for attempt in range(6):
+            try:
+                os.replace(temp_path, path)
+                break
+            except PermissionError as exc:
+                last_error = exc
+                if attempt >= 5:
+                    raise
+                time.sleep(0.05 * (attempt + 1))
+        if last_error is not None and not path.exists():
+            raise last_error
     except BaseException:
         try:
             os.unlink(temp_path)

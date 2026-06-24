@@ -43,6 +43,8 @@ export type LongTermSector = {
   legacy_momentum_score?: number;
   cycle_phase?: string;
   rs_score: number | null;
+  return_5d_pct: number | null;
+  return_1m_pct: number | null;
   return_3m_pct: number | null;
   return_6m_pct: number | null;
   return_12m_pct: number | null;
@@ -100,6 +102,8 @@ export type LongTermCandidate = {
   classification_confidence?: number | null;
   classification_review_reason?: string;
   cycle_phase?: string;
+  return_5d_pct?: number | null;
+  return_1m_pct?: number | null;
   return_3m_pct: number | null;
   return_6m_pct: number | null;
   return_12m_pct: number | null;

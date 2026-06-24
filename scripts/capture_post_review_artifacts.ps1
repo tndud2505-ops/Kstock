@@ -194,17 +194,17 @@ $FollowUp = Expand-StructuredList -Items $FollowUp
 $RelatedFiles = Expand-StructuredList -Items $RelatedFiles
 $MissingTests = Expand-StructuredList -Items $MissingTests
 $PromotionReason = Expand-StructuredList -Items $PromotionReason
-$reviewPath = Join-Path $projectRootPath (".harness\reviews\{0}-{1}-review.md" -f $Date, $artifactSlug)
-$resultPath = Join-Path $projectRootPath (".harness\results\{0}-{1}.md" -f $Date, $artifactSlug)
+$reviewPath = Join-Path $projectRootPath (".workbench\reviews\{0}-{1}-review.md" -f $Date, $artifactSlug)
+$resultPath = Join-Path $projectRootPath (".workbench\results\{0}-{1}.md" -f $Date, $artifactSlug)
 $dailyHistoryPath = Join-Path $projectRootPath ("docs\daily_history\{0}.md" -f $Date)
 $agentStatePath = Join-Path $projectRootPath "docs\strategy_memory\agent_state.json"
-$promotionLedgerPath = Join-Path $projectRootPath ".harness\memory\promotion-ledger.json"
-$recommenderScript = Join-Path $projectRootPath "scripts\recommend_harness_capture.ps1"
+$promotionLedgerPath = Join-Path $projectRootPath ".workbench\memory\promotion-ledger.json"
+$recommenderScript = Join-Path $projectRootPath "scripts\recommend_workbench_capture.ps1"
 if (-not (Test-Path -LiteralPath $recommenderScript)) {
-    $recommenderScript = Join-Path $PSScriptRoot "recommend_harness_capture.ps1"
+    $recommenderScript = Join-Path $PSScriptRoot "recommend_workbench_capture.ps1"
 }
 if (-not (Test-Path -LiteralPath $recommenderScript)) {
-    throw "recommend_harness_capture.ps1 was not found."
+    throw "recommend_workbench_capture.ps1 was not found."
 }
 if (-not [string]::IsNullOrWhiteSpace($PromotionKey)) {
     if ([string]::IsNullOrWhiteSpace($PromotionTargetType)) {
@@ -247,7 +247,7 @@ if ($verificationWorthSaving) {
 
 $recommendation = (& powershell.exe -NoProfile -ExecutionPolicy Bypass @recommendArgs) | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0) {
-    throw "Failed to evaluate recommend_harness_capture.ps1."
+    throw "Failed to evaluate recommend_workbench_capture.ps1."
 }
 
 $shouldCreateReview = $SaveReview -or (
@@ -357,10 +357,10 @@ if ($UpdateDailyHistory) {
         $historyLines.Add($historyHeading)
         $historyLines.Add("")
         if ($reviewCreated) {
-            $historyLines.Add(("- Saved thin-harness review at `{0}`." -f (Get-RelativeDisplayPath -RootPath $projectRootPath -TargetPath $reviewPath)))
+            $historyLines.Add(("- Saved workbench review at `{0}`." -f (Get-RelativeDisplayPath -RootPath $projectRootPath -TargetPath $reviewPath)))
         }
         if ($resultCreated) {
-            $historyLines.Add(("- Saved thin-harness result at `{0}`." -f (Get-RelativeDisplayPath -RootPath $projectRootPath -TargetPath $resultPath)))
+            $historyLines.Add(("- Saved workbench result at `{0}`." -f (Get-RelativeDisplayPath -RootPath $projectRootPath -TargetPath $resultPath)))
         }
         foreach ($line in @($ChangeSummary | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })) {
             $historyLines.Add(("- Change summary: {0}" -f $line))
@@ -449,9 +449,9 @@ if (-not [string]::IsNullOrWhiteSpace($PromotionKey)) {
         $entry["promotion_trigger_met"] = $true
 
         $candidateSlug = Convert-ToArtifactSlug -Value $PromotionKey
-        $promotionCandidatePath = Join-Path $projectRootPath (".harness\skill-candidates\{0}.md" -f $candidateSlug)
+        $promotionCandidatePath = Join-Path $projectRootPath (".workbench\skill-candidates\{0}.md" -f $candidateSlug)
         if (-not (Test-Path -LiteralPath $promotionCandidatePath)) {
-            $skillTemplatePath = Join-Path $projectRootPath ".harness\skill-candidates\TEMPLATE.md"
+            $skillTemplatePath = Join-Path $projectRootPath ".workbench\skill-candidates\TEMPLATE.md"
             $fieldMap = @{
                 "Status" = "candidate"
                 "Created" = $Date

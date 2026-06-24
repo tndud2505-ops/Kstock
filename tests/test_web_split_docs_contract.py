@@ -11,7 +11,7 @@ class WebSplitDocsContractTest(unittest.TestCase):
     def test_core_docs_describe_local_public_and_shared_boundary(self) -> None:
         ai_context = (ROOT / "AI_CONTEXT.md").read_text(encoding="utf-8")
         project_map = (ROOT / "docs" / "PROJECT_MAP.md").read_text(encoding="utf-8")
-        harness_readme = (ROOT / ".harness" / "README.md").read_text(encoding="utf-8")
+        harness_readme = (ROOT / ".workbench" / "README.md").read_text(encoding="utf-8")
 
         for content in (ai_context, project_map):
             self.assertIn("KIWOMWEB", content)
@@ -32,14 +32,14 @@ class WebSplitDocsContractTest(unittest.TestCase):
         for token in (
             "KIWOMWEB/src/pages/public-safe/*",
             "KIWOMWEB/src/pages/operator/*",
-            ".harness/sites/kiwom-local-web/*",
+            ".workbench/sites/kiwom-local-web/*",
         ):
             self.assertIn(token, role)
 
         for token in (
             "KIWOMWEB/src/pages/public-safe/",
             "KIWOMWEB/src/pages/operator/",
-            ".harness/validators/validate_web_surface_split.ps1",
+            ".workbench/validators/validate_web_surface_split.ps1",
         ):
             self.assertIn(token, implementation)
 

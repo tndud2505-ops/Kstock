@@ -261,6 +261,49 @@ class KiwoomGatewayClient:
             raise RuntimeError("Gateway daily_bars unavailable.")
         return [dict(row) for row in list(rows or []) if isinstance(row, dict)]
 
+    def get_foreign_avg_prices(
+        self,
+        code: str,
+        end_yyyymmdd: str,
+        windows: tuple[int, int, int] = (5, 20, 40),
+    ) -> dict[str, float | None]:
+        payload = self.request(
+            {
+                "action": "foreign_avg_prices",
+                "code": code,
+                "end_yyyymmdd": end_yyyymmdd,
+                "windows": list(windows),
+            }
+        )
+        self._require_ok(payload, action="foreign_avg_prices")
+        foreign_avg = payload.get("foreign_avg")
+        if not isinstance(foreign_avg, dict):
+            raise RuntimeError("Gateway foreign_avg_prices unavailable.")
+        return {
+            str(key): (float(value) if value is not None else None)
+            for key, value in foreign_avg.items()
+        }
+
+    def get_foreign_avg_price_source(
+        self,
+        code: str,
+        end_yyyymmdd: str,
+        count: int = 200,
+    ) -> list[dict[str, Any]]:
+        payload = self.request(
+            {
+                "action": "foreign_avg_price_source",
+                "code": code,
+                "end_yyyymmdd": end_yyyymmdd,
+                "count": count,
+            }
+        )
+        self._require_ok(payload, action="foreign_avg_price_source")
+        rows = payload.get("foreign_source")
+        if rows is None:
+            raise RuntimeError("Gateway foreign_avg_price_source unavailable.")
+        return [dict(row) for row in list(rows or []) if isinstance(row, dict)]
+
     def drain_chejan_events(self, *, limit: int = 200) -> list[dict[str, Any]]:
         payload = self.request({"action": "chejan_events", "limit": limit})
         return self._required_list(payload, field="events")
@@ -289,6 +332,8 @@ class KiwoomGatewayClient:
         )
         normalized_side = str(side or "").strip().lower()
         cancel_requested = normalized_side in {"cancel_buy", "buy_cancel", "cancel_sell", "sell_cancel"}
+        normalized_hoga = str(hoga or "00").strip() or "00"
+        price_type = "market" if normalized_hoga == "03" and not cancel_requested else "limit"
         payload = self.request(
             {
                 "action": "order_cancel" if cancel_requested else "order_submit",
@@ -298,9 +343,9 @@ class KiwoomGatewayClient:
                 "qty": qty,
                 "remaining_qty": qty,
                 "price": price,
-                "price_type": "limit",
+                "price_type": price_type,
                 "limit_price": price,
-                "hoga": hoga,
+                "hoga": normalized_hoga,
                 "screen_no": screen_no,
                 "rqname": rqname,
                 "order_no": order_no,

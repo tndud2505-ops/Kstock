@@ -77,7 +77,7 @@ Read:
 5. [docs/daily_history/INDEX.md](../docs/daily_history/INDEX.md)
 6. [docs/process/task-validation-matrix.md](../docs/process/task-validation-matrix.md)
    when choosing minimum checks by scenario
-7. `.harness/content-map.md` only when validation artifacts, review artifacts,
+7. `.workbench/content-map.md` only when validation artifacts, review artifacts,
    promotion candidates, or harness routing are the task
 
 ## Research Or Strategy Ideation
@@ -103,7 +103,7 @@ or unverifiable broker/account state is involved.
 
 ## Exclusions By Default
 
-- `.harness/`
+- `.workbench/`
 - `cache/`
 - `output/`
 - raw screenshots or logs copied into durable notes
@@ -115,7 +115,7 @@ Read those only when the request explicitly needs validation artifacts or raw ru
 - `wiki/` explains what KIWOM means and where project understanding lives.
 - `00_Hubs/` and `10_*` through `70_*` remain compatibility and vault-entry
   routing lanes.
-- `.harness/` explains how to validate, review, capture, or promote support
+- `.workbench/` explains how to validate, review, capture, or promote support
   artifacts.
 - `docs/` remains the durable source-of-truth layer.
 - `C:\DeVelop\KIWOM_Data` remains the raw evidence layer.

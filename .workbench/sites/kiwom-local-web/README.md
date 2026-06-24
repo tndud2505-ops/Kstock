@@ -1,0 +1,28 @@
+# kiwom-local-web
+
+Local operator web validator surface for `KIWOMWEB`.
+
+Use this site folder for checks that belong to the local operator console and
+should stay separate from the public read-only site validator.
+
+## Boundary
+
+- `KIWOMWEB` is the local operator app.
+- public-safe read pages live under `KIWOMWEB/src/pages/public-safe/*`.
+- operator-only pages live under `KIWOMWEB/src/pages/operator/*`.
+- `ui-shared` is allowed only for read-only scanner/long-term/stock-detail UI.
+- broker, order, risk, Gateway, and autotrade execution controls stay outside
+  `ui-shared`.
+
+## Use
+
+- local-only validator:
+  `powershell -NoProfile -ExecutionPolicy Bypass -File .workbench\sites\kiwom-local-web\validators\validate_local_web_service.ps1`
+- cross-surface validator:
+  `powershell -NoProfile -ExecutionPolicy Bypass -File .workbench\validators\validate_web_surface_split.ps1`
+
+## Folders
+
+- `validators/`: repeatable local operator checks.
+- `reviews/`: saved operator UX/boundary reviews when they are worth keeping.
+- `results/`: saved validation evidence when it is worth keeping.

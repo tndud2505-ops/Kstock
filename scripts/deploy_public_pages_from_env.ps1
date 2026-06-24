@@ -34,8 +34,12 @@ Get-Content $resolvedEnvFile | ForEach-Object {
 }
 
 $deployScript = Join-Path $ProjectRoot "scripts\deploy_public_pages_bundle.ps1"
+$publicWebValidatorScript = Join-Path $ProjectRoot ".workbench\sites\kiwom-public-web\validators\validate_public_web_service.ps1"
 if (-not (Test-Path -LiteralPath $deployScript)) {
     throw "deploy_public_pages_bundle.ps1 was not found: $deployScript"
+}
+if (-not (Test-Path -LiteralPath $publicWebValidatorScript)) {
+    throw "validate_public_web_service.ps1 was not found: $publicWebValidatorScript"
 }
 
 function Get-ProcessEnvOrDefault([string]$Name, [string]$DefaultValue = "") {

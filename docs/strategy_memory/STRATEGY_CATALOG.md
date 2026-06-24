@@ -85,6 +85,32 @@ need post-market review evidence.
   - Candidate and sector rows expose `cycle_phase` values such as
     `early_turn`, `confirmed_recovery`, `extended_momentum`, `rollover`,
     `laggard`, and `data_insufficient`.
+  - The public/local industry tab should be interpreted as an
+    `industry-trend-first` strategy, not a generic score table. The industry
+    state decides what the operator should inspect inside the selected
+    industry's stocks:
+    - `상승 추세`: check whether each stock is still leading the industry,
+      holding above long-term trend, and not showing recent 1M/5D weakness or
+      volatility expansion.
+    - `회복 진행`: check whether the stock is joining the recovery with 3M
+      improvement, 1M/5D follow-through, MA120 recovery or proximity, and
+      smaller drawdown.
+    - `전환 초입`: check whether the stock is leading before the industry is
+      fully confirmed, especially 5D/1M/3M recovery versus the industry and
+      MA120 approach or reclaim.
+    - `혼조 구간`: keep only stocks that are clearly stronger than their
+      industry on recent windows; otherwise treat the group as observation
+      only.
+    - `과열 후 둔화`: do not chase high historical returns; check which stocks
+      are defending recent weakness, avoiding larger 1M/5D breakdowns,
+      volatility expansion, drawdown expansion, or MA120 deterioration.
+    - `약세 지속`: default to exclude; keep only recovery-watch stocks with
+      early 5D/1M improvement, slowing 3M decline, stable volatility, or
+      smaller loss versus the industry.
+    Visible UI should prefer these state-specific judgment labels and raw
+    evidence (`industry-relative returns`, `5D/1M/3M flow`, `MA120 position`,
+    `volatility/drawdown`) over exposing composite scores as the primary
+    operator-facing explanation. Scores may remain internal sorting inputs.
   - `config/longterm_industry_taxonomy.json` now uses schema-version 2 and
     supports `industry -> sub_industry -> value_chain -> theme` structure.
     `config/longterm_theme_taxonomy.json` adds manual-first structured theme
@@ -621,11 +647,17 @@ need post-market review evidence.
 - Confirmed from code:
   - New buys are time-gated through risk preflight.
   - Default buy window is 09:15-15:20 KST.
-  - Real autotrade start tries to refresh the candidate scan before real start;
-    if refresh fails, real start is blocked.
+  - Real autotrade start can use a previous-close reference snapshot during the
+    08:30-09:14 KST premarket window instead of forcing a fresh scan first.
+  - If no valid previous-close reference snapshot exists, real autotrade start
+    still tries to refresh the candidate scan before real start; if refresh
+    fails, real start is blocked.
   - During a real runtime cycle, sell monitoring runs first; then, if the buy
     window is open and the candidate scan is stale for real buys, the runtime
     can refresh the scan before buy-candidate evaluation.
+  - The runtime no longer forces a pre-open intraday scan refresh just because
+    the 08:30 KST data window opened; the first same-day buy refresh matters
+    after the 09:15 KST buy gate, not before it.
   - Runtime cycles still require live price, preflight, entry range, CTX/live
     group checks, and risk gates after the window opens.
   - The opening phase exists in execution as a trailing-stop phase until 10:00
@@ -646,8 +678,10 @@ need post-market review evidence.
 - Failure modes:
   - Calling this an opening strategy can mislead operators; it is an execution
     timing rule, not a proven open-drive edge.
-  - A fresh scan at start can still be poor if live quotes, entry ranges, or
-    CTX/live group checks fail after the open.
+  - A previous-close reference snapshot is good enough for premarket engine
+    start, but it is still too stale for same-day new buys after the open.
+  - A fresh scan at the first buy-capable cycle can still be poor if live
+    quotes, entry ranges, or CTX/live group checks fail after the open.
 - Safe next action:
   - For next-session use, allow opening-period buys only after the 09:15 gate
     and only when the normal setup, live quote, preflight, and context checks

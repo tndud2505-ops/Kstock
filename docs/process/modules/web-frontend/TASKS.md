@@ -42,12 +42,12 @@ public-safe 코어를 재사용한다.
 
 목표:
 
-- local/public site harness를 대칭 구조로 유지한다.
+- local/public site workbench를 대칭 구조로 유지한다.
 
 완료 조건:
 
-- `.harness/sites/kiwom-local-web/`와
-  `.harness/sites/kiwom-public-web/`가 review/result/validator 역할을 같은
+- `.workbench/sites/kiwom-local-web/`와
+  `.workbench/sites/kiwom-public-web/`가 review/result/validator 역할을 같은
   방식으로 설명한다.
-- `.harness/validators/validate_web_surface_split.ps1`가 전체 split을 묶어
+- `.workbench/validators/validate_web_surface_split.ps1`가 전체 split을 묶어
   검증한다.

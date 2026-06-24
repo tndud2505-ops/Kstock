@@ -40,7 +40,7 @@ useful code and document set.
 - `C:\DeVelop\KIWOM_Data` is the raw data layer for logs, screenshots, CSV,
   JSON, and other large evidence artifacts.
 - `00_Hubs/` contains the Internal Vault entry lanes and routing notes.
-- `.harness/` remains support-only and is excluded from default reading unless
+- `.workbench/` remains support-only and is excluded from default reading unless
   the task explicitly needs validation artifacts or promotion history.
 
 ## UI Review Triggering

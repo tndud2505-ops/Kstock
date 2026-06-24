@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import subprocess
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,10 +19,15 @@ from domains.rs.rs_service_application import RSService
 from domains.scan.market_data_collector_infra import MarketDataCollector
 from domains.scan.scan_service_application import ScanService
 from kiwoom_client import KiwoomClient
-from storage.snapshot_store import DEFAULT_SNAPSHOT_PATH
+from storage.snapshot_store import DEFAULT_SNAPSHOT_PATH, load_snapshot_json, merge_snapshots
 
 
 _KST = timezone(timedelta(hours=9))
+_PUBLIC_WEB_REFRESH_COOLDOWN_SEC = 300.0
+
+
+def _now_kst() -> datetime:
+    return datetime.now(_KST)
 
 
 def _purge_stale_daily_cache(cache_dir: Path = ROOT / "cache" / "daily", *, now: datetime | None = None) -> int:
@@ -53,10 +60,126 @@ def _resolve_snapshot_path(
     if full_universe_size <= 0 or universe_size >= full_universe_size:
         return Path(default_path), "full scan publish"
     if publish_partial:
-        return Path(default_path), "partial scan publish requested"
-    path = Path(default_path)
-    partial_path = path.with_name(f"{path.stem}_partial{path.suffix}")
-    return partial_path, "partial scan saved separately; latest_scan.json kept intact"
+        return Path(default_path), "partial append publish requested"
+    return Path(default_path), "partial append publish"
+
+
+def _scan_interval_ms(*, universe_size: int, full_universe_size: int) -> int:
+    is_full_scan = bool(full_universe_size > 0 and universe_size >= full_universe_size)
+    default_value = "1200" if is_full_scan else "350"
+    env_name = "KIWOM_FULL_SCAN_INTERVAL_MS" if is_full_scan else "KIWOM_APPEND_SCAN_INTERVAL_MS"
+    try:
+        return max(50, int(str(os.environ.get(env_name, default_value)).strip() or default_value))
+    except (TypeError, ValueError):
+        return int(default_value)
+
+
+def _parse_iso_datetime(value) -> datetime | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=_KST)
+    return parsed.astimezone(_KST)
+
+
+def _public_web_refresh_status_path(project_root: Path) -> Path:
+    return Path(project_root) / "tmp" / "public_web_refresh.last.json"
+
+
+def _public_web_refresh_cooldown_state(project_root: Path, *, now: datetime | None = None) -> dict[str, object]:
+    status_path = _public_web_refresh_status_path(project_root)
+    try:
+        cooldown_sec = max(
+            0.0,
+            float(str(os.environ.get("KIWOM_PUBLIC_WEB_REFRESH_COOLDOWN_SEC", str(_PUBLIC_WEB_REFRESH_COOLDOWN_SEC))).strip()),
+        )
+    except (TypeError, ValueError):
+        cooldown_sec = float(_PUBLIC_WEB_REFRESH_COOLDOWN_SEC)
+    result: dict[str, object] = {
+        "status_path": str(status_path),
+        "cooldown_sec": cooldown_sec,
+        "active": False,
+        "remaining_sec": 0.0,
+    }
+    if cooldown_sec <= 0 or not status_path.is_file():
+        return result
+    try:
+        payload = json.loads(status_path.read_text(encoding="utf-8"))
+    except Exception:
+        return result
+    finished_at = _parse_iso_datetime(payload.get("finished_at"))
+    started_at = _parse_iso_datetime(payload.get("started_at"))
+    anchor = finished_at or started_at
+    if anchor is None:
+        return result
+    current = now or _now_kst()
+    elapsed_sec = max(0.0, (current - anchor).total_seconds())
+    remaining_sec = max(0.0, cooldown_sec - elapsed_sec)
+    result["active"] = remaining_sec > 0.0
+    result["remaining_sec"] = round(remaining_sec, 3)
+    return result
+
+
+def _save_snapshot_with_publish_mode(
+    recommendation_service: RecommendationService,
+    snapshot,
+    *,
+    path: Path,
+    universe_size: int,
+    full_universe_size: int,
+) -> tuple[Path, str]:
+    publish_mode = "replace" if full_universe_size <= 0 or universe_size >= full_universe_size else "append"
+    if publish_mode == "append":
+        base_snapshot = load_snapshot_json(path)
+        snapshot = merge_snapshots(base_snapshot, snapshot) if base_snapshot is not None else snapshot
+    saved_path = recommendation_service.save_snapshot_json(snapshot, path)
+    return saved_path, publish_mode
+
+
+def _trigger_public_web_refresh(*, project_root: Path, snapshot_path: Path, force: bool = False) -> dict[str, object]:
+    normalized_snapshot = Path(snapshot_path)
+    if normalized_snapshot.name != DEFAULT_SNAPSHOT_PATH.name:
+        return {"status": "skipped", "reason": "non_default_snapshot"}
+    if "unittest" in sys.modules and os.environ.get("KIWOM_SCAN_AUTO_REFRESH_PUBLIC_WEB") is None:
+        return {"status": "skipped", "reason": "unittest_default"}
+    if str(os.environ.get("KIWOM_SCAN_AUTO_REFRESH_PUBLIC_WEB", "1")).strip().lower() in {"0", "false", "off", "no"}:
+        return {"status": "disabled", "reason": "env_disabled"}
+    script_path = project_root / "scripts" / "refresh_public_web_static_data.ps1"
+    if not script_path.is_file():
+        return {"status": "skipped", "reason": "refresh_script_missing", "script_path": str(script_path)}
+    if not force:
+        cooldown_state = _public_web_refresh_cooldown_state(project_root)
+        if bool(cooldown_state.get("active")):
+            return {
+                "status": "deferred",
+                "reason": "cooldown_active",
+                "status_path": str(cooldown_state.get("status_path") or ""),
+                "cooldown_sec": cooldown_state.get("cooldown_sec"),
+                "retry_after_sec": cooldown_state.get("remaining_sec"),
+            }
+    api_base = str(os.environ.get("KIWOM_PUBLIC_SCAN_REFRESH_API_BASE", "http://127.0.0.1:8100")).strip() or "http://127.0.0.1:8100"
+    command = [
+        "powershell",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        str(script_path),
+        "-ProjectRoot",
+        str(project_root),
+        "-PublicApiBase",
+        api_base,
+    ]
+    completed = subprocess.run(command, cwd=str(project_root), capture_output=True, text=True, timeout=180)
+    if completed.returncode != 0:
+        message = (completed.stderr or completed.stdout or "").strip() or f"exit_code={completed.returncode}"
+        return {"status": "failed", "reason": message, "script_path": str(script_path)}
+    return {"status": "ok", "script_path": str(script_path), "api_base": api_base, "forced": bool(force)}
 
 
 def main() -> int:
@@ -70,8 +193,6 @@ def main() -> int:
 
     client = KiwoomClient()
     collector = MarketDataCollector(client)
-    scan_service = ScanService(client, collector=collector)
-    scan_service._timer = None
     rs_service = RSService()
     recommendation_service = RecommendationService()
 
@@ -106,6 +227,9 @@ def main() -> int:
         publish_partial=bool(args.publish_partial),
         explicit_output_path=args.output_path,
     )
+    interval_ms = _scan_interval_ms(universe_size=len(universe), full_universe_size=full_universe_size)
+    scan_service = ScanService(client, collector=collector, interval_ms=interval_ms)
+    scan_service._timer = None
 
     scan_items_by_code = {}
 
@@ -130,13 +254,27 @@ def main() -> int:
     all_main_rows = scan_service.build_all_main_rows(scan_items_by_code, rs_results)
     recs = recommendation_service.build_recommendations(all_main_rows)
     snapshot = recommendation_service.build_snapshot(recs)
-    path = recommendation_service.save_snapshot_json(snapshot, snapshot_path)
+    path, publish_mode = _save_snapshot_with_publish_mode(
+        recommendation_service,
+        snapshot,
+        path=snapshot_path,
+        universe_size=len(universe),
+        full_universe_size=full_universe_size,
+    )
+    public_web_refresh = _trigger_public_web_refresh(
+        project_root=ROOT,
+        snapshot_path=path,
+        force=publish_mode == "replace",
+    )
 
     print("\n[5] Snapshot saved")
     print(json.dumps(
         {
             "path": str(path),
             "publish_reason": publish_reason,
+            "publish_mode": publish_mode,
+            "scan_interval_ms": interval_ms,
+            "public_web_refresh": public_web_refresh,
             "scanned_at": snapshot.scanned_at,
             "items": len(snapshot.items),
             "top5": [

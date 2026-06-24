@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+import time
 from typing import Any, Callable
 
 try:
@@ -22,6 +23,7 @@ from domains.scan.signal_logic_domain import (
     decide_signal_state,
 )
 from domains.scan.market_data_collector_infra import MarketDataCollector
+from domains.scan.stock_service_application import StockService
 from shared.analysis.price_features import compute_box_levels
 from shared.analysis.signal_helpers import safe_float
 from shared.models import MainRowData, RSComputedData, ScanItemResult, SymbolMeta
@@ -102,6 +104,7 @@ class ScanService:
     def __init__(self, client: Any, collector: MarketDataCollector | None = None, interval_ms: int = 200):
         self.client = client
         self.collector = collector or MarketDataCollector(client)
+        self.stock_service = StockService(client, collector=self.collector)
         self.on_log: Callable[[str], None] | None = None
         self.on_progress: Callable[[int, int, int], None] | None = None
         self.on_item_done: Callable[[ScanItemResult], None] | None = None
@@ -137,6 +140,8 @@ class ScanService:
         else:
             while self._running and self._idx < len(self._metas):
                 self._step()
+                if self._running and self._idx < len(self._metas):
+                    time.sleep(self._interval_ms / 1000.0)
 
     def stop(self) -> None:
         self._running = False
@@ -182,6 +187,12 @@ class ScanService:
         feature = dict(item.feature_dict or {})
         if current_price is not None and hasattr(item, "collected"):
             intraday_analysis = analyze_collected(item.collected, current_price=current_price)
+            intraday_analysis = self.stock_service._attach_foreign_metrics(
+                intraday_analysis,
+                item.collected,
+                current_price=current_price,
+                today=datetime.now().strftime("%Y%m%d"),
+            )
             feature = dict(intraday_analysis.feature_dict or {})
             ma_status = intraday_analysis.ma_status
             pattern_name = intraday_analysis.pattern_name
@@ -344,7 +355,7 @@ class ScanService:
         return rows
 
     def build_scan_item_result(self, collected: Any) -> ScanItemResult:
-        analysis = analyze_collected(collected)
+        analysis = self.stock_service.analyze_cached(collected)
         decision = decide_scan_pass(analysis)
         return ScanItemResult(
             code=analysis.code,

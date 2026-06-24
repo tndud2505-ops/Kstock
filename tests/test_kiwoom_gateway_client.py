@@ -287,6 +287,45 @@ class KiwoomGatewayClientTests(unittest.TestCase):
         self.assertEqual(transport.requests[0]["end_yyyymmdd"], "20260524")
         self.assertEqual([row["close"] for row in df], [71000, 72500])
 
+    def test_gateway_client_get_foreign_avg_prices_delegates_to_gateway_action(self) -> None:
+        transport = FakeTransport(
+            {
+                "ok": True,
+                "code": "005930",
+                "foreign_avg": {"5": 71234.0, "20": 70111.0, "40": None},
+            }
+        )
+        client = KiwoomGatewayClient(base_url="http://127.0.0.1:9999", transport=transport)
+
+        payload = client.get_foreign_avg_prices("005930", "20260524", windows=(5, 20, 40))
+
+        self.assertEqual(transport.requests[0]["action"], "foreign_avg_prices")
+        self.assertEqual(transport.requests[0]["code"], "005930")
+        self.assertEqual(transport.requests[0]["end_yyyymmdd"], "20260524")
+        self.assertEqual(transport.requests[0]["windows"], [5, 20, 40])
+        self.assertEqual(payload, {"5": 71234.0, "20": 70111.0, "40": None})
+
+    def test_gateway_client_get_foreign_avg_price_source_delegates_to_gateway_action(self) -> None:
+        transport = FakeTransport(
+            {
+                "ok": True,
+                "code": "005930",
+                "foreign_source": [
+                    {"date": "20260523", "foreign_net_qty": 1000, "foreign_net_amt": None},
+                    {"date": "20260524", "foreign_net_qty": -500, "foreign_net_amt": None},
+                ],
+            }
+        )
+        client = KiwoomGatewayClient(base_url="http://127.0.0.1:9999", transport=transport)
+
+        payload = client.get_foreign_avg_price_source("005930", "20260524", count=200)
+
+        self.assertEqual(transport.requests[0]["action"], "foreign_avg_price_source")
+        self.assertEqual(transport.requests[0]["code"], "005930")
+        self.assertEqual(transport.requests[0]["end_yyyymmdd"], "20260524")
+        self.assertEqual(transport.requests[0]["count"], 200)
+        self.assertEqual(payload[0]["foreign_net_qty"], 1000)
+
     def test_gateway_client_drain_chejan_events_surfaces_gateway_errors(self) -> None:
         transport = FakeTransport({"ok": False, "error": "gateway_request_queue_full"})
         client = KiwoomGatewayClient(base_url="http://127.0.0.1:9999", transport=transport)
@@ -334,6 +373,29 @@ class KiwoomGatewayClientTests(unittest.TestCase):
         self.assertEqual(result["request_name"], "BUY-005930")
         self.assertEqual(transport.requests[-1]["limit_price"], 71000)
         self.assertTrue(transport.requests[-1]["confirm_live"])
+
+    def test_gateway_client_market_sell_uses_market_price_type_and_zero_limit_price(self) -> None:
+        transport = FakeTransport(
+            [
+                {"ok": True, "connected": True, "session_id": "gateway-session-1"},
+                {
+                    "ok": True,
+                    "accepted": True,
+                    "submitted": True,
+                    "status": "ACCEPTED",
+                    "request_id": "request-2",
+                    "broker_response": {"ret_code": 0, "request_name": "SELL-473490"},
+                },
+            ]
+        )
+        client = KiwoomGatewayClient(base_url="http://127.0.0.1:9999", transport=transport)
+
+        result = client.submit_stock_order(account_no="1", code="473490", side="sell", qty=5, price=0, hoga="03")
+
+        self.assertTrue(result["accepted"])
+        self.assertEqual(transport.requests[-1]["price_type"], "market")
+        self.assertEqual(transport.requests[-1]["limit_price"], 0)
+        self.assertEqual(transport.requests[-1]["hoga"], "03")
 
     def test_gateway_client_maps_order_submit_timeout_to_reconciliation_required(self) -> None:
         transport = FakeTransport(

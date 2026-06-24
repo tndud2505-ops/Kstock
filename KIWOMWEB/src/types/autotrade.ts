@@ -79,6 +79,17 @@ export type AutoTradeReadiness = {
   account?: Record<string, unknown>;
 };
 
+export type AutoTradeScanPublishMode = "append" | "replace" | string;
+
+export type AutoTradePublicWebRefresh = {
+  status?: "ok" | "failed" | "skipped" | "disabled" | "deferred" | string;
+  reason?: string | null;
+  error?: string | null;
+  script_path?: string | null;
+  api_base?: string | null;
+  log_path?: string | null;
+};
+
 export type AutoTradeScanRefreshProgress = {
   done?: number | null;
   total?: number | null;
@@ -91,6 +102,7 @@ export type AutoTradeScanRefreshProgress = {
   full_universe_size?: number | null;
   fresh_cache_count?: number | null;
   stale_cache_count_estimate?: number | null;
+  publish_mode?: AutoTradeScanPublishMode | null;
   updated_at?: string | null;
 };
 
@@ -111,6 +123,9 @@ export type AutoTradeScanRefreshDetail = {
   full_universe_size?: number | null;
   fresh_cache_count?: number | null;
   stale_cache_count_estimate?: number | null;
+  publish_mode?: AutoTradeScanPublishMode | null;
+  scan_interval_ms?: number | null;
+  public_web_refresh?: AutoTradePublicWebRefresh | null;
   scan_result?: Record<string, unknown> | null;
 };
 
@@ -205,6 +220,8 @@ export type AutoTradeState = {
   real_scan_fresh?: boolean;
   real_scan_reason?: string | null;
   real_scan_max_age_minutes?: number;
+  start_reference_snapshot_ready?: boolean;
+  start_reference_snapshot_reason?: string | null;
   scan_refresh_in_progress?: boolean;
   last_start_scan_refresh_attempt_at?: string | null;
   last_start_scan_refresh_status?: string | null;
