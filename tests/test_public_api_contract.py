@@ -98,6 +98,7 @@ class PublicApiContractTest(unittest.TestCase):
                     "score_state": "score_input_ready",
                     "watch_reason": "watch",
                     "research_note": "note",
+                    "group_key": "semiconductor",
                     "sector": "semiconductor",
                     "industry": "technology_hardware",
                     "sub_industry": "semiconductor",
@@ -161,6 +162,10 @@ class PublicApiContractTest(unittest.TestCase):
                 "industry_turnaround_score",
                 "stock_recovery_score",
                 "liquidity_risk_score",
+                "atr",
+                "vol_ratio",
+                "avg_volume_20",
+                "avg_trading_value_20",
                 "above_ma120",
                 "volatility_60d_pct",
                 "max_drawdown_6m_pct",
@@ -178,8 +183,9 @@ class PublicApiContractTest(unittest.TestCase):
                 "industry_persistence_3m_label",
             },
         )
-        self.assertEqual(data["candidates"][0]["group_key"], "technology_hardware")
+        self.assertEqual(data["candidates"][0]["group_key"], "semiconductor")
         self.assertEqual(data["candidates"][0]["recommendation_group"], "semiconductor")
+        self.assertEqual(data["candidates"][0]["industry"], "semiconductor")
         self.assertEqual(data["candidates"][0]["return_3m_pct"], 12.4)
         self.assertIsNone(data["candidates"][0]["industry_turnaround_score"])
         self.assertIsNone(data["candidates"][0]["stock_recovery_score"])
@@ -215,7 +221,8 @@ class PublicApiContractTest(unittest.TestCase):
                     "longterm_score": 73.0,
                     "review_bucket": "core_review",
                     "score_state": "watch_only",
-                    "sector": "network",
+                    "group_key": "telecom",
+                    "sector": "telecom",
                     "industry": "communication_services",
                     "return_5d_pct": 9.0,
                     "return_1m_pct": 15.0,
@@ -230,7 +237,8 @@ class PublicApiContractTest(unittest.TestCase):
                     "longterm_score": 68.0,
                     "review_bucket": "watch_review",
                     "score_state": "watch_only",
-                    "sector": "network",
+                    "group_key": "telecom",
+                    "sector": "telecom",
                     "industry": "communication_services",
                     "return_5d_pct": 3.0,
                     "return_1m_pct": 6.0,
@@ -245,7 +253,8 @@ class PublicApiContractTest(unittest.TestCase):
                     "longterm_score": 55.0,
                     "review_bucket": "watch_review",
                     "score_state": "watch_only",
-                    "sector": "network",
+                    "group_key": "telecom",
+                    "sector": "telecom",
                     "industry": "communication_services",
                     "return_5d_pct": -3.0,
                     "return_1m_pct": 0.0,
@@ -260,7 +269,8 @@ class PublicApiContractTest(unittest.TestCase):
                     "longterm_score": 64.0,
                     "review_bucket": "watch_review",
                     "score_state": "watch_only",
-                    "sector": "bank",
+                    "group_key": "financials",
+                    "sector": "financials",
                     "industry": "financials",
                     "return_5d_pct": 1.0,
                     "return_1m_pct": 3.0,
@@ -278,12 +288,12 @@ class PublicApiContractTest(unittest.TestCase):
         alpha = next(item for item in summary["candidates"] if item["code"] == "A001")
         beta = next(item for item in summary["candidates"] if item["code"] == "A002")
         gamma = next(item for item in summary["candidates"] if item["code"] == "A003")
-        comms = next(item for item in taxonomy["industries"] if item["group_key"] == "communication_services")
+        comms = next(item for item in taxonomy["industries"] if item["group_key"] == "telecom")
 
         self.assertAlmostEqual(alpha["industry_excess_return_5d_pct"], 6.0, places=2)
         self.assertAlmostEqual(beta["industry_excess_return_5d_pct"], 0.0, places=2)
         self.assertAlmostEqual(gamma["industry_excess_return_5d_pct"], -6.0, places=2)
-        self.assertEqual(alpha["group_key"], "communication_services")
+        self.assertEqual(alpha["group_key"], "telecom")
         self.assertAlmostEqual(alpha["industry_excess_return_1m_pct"], 8.0, places=2)
         self.assertAlmostEqual(beta["industry_excess_return_1m_pct"], -1.0, places=2)
         self.assertAlmostEqual(gamma["industry_excess_return_1m_pct"], -7.0, places=2)
@@ -320,10 +330,10 @@ class PublicApiContractTest(unittest.TestCase):
         self.assertEqual(comms["persistence_3m_label"], "3/3 유지")
         self.assertEqual(comms["leader_count"], 1)
         self.assertAlmostEqual(comms["leader_ratio"], 33.3, places=1)
-        self.assertEqual(comms["raw_industries"], ["communication_services"])
+        self.assertEqual(comms["raw_industries"], ["telecom"])
         self.assertEqual(comms["raw_sub_industries"], [])
 
-    def test_public_longterm_projection_groups_by_scanner_group_key_and_keeps_raw_research_labels(self) -> None:
+    def test_public_longterm_projection_keeps_primary_group_labels_consistent(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_longterm_group_key_projection", PUBLIC_API_PATH)
         self.assertIsNotNone(spec)
         assert spec is not None
@@ -337,6 +347,8 @@ class PublicApiContractTest(unittest.TestCase):
                 {
                     "code": "A001",
                     "name": "Alpha",
+                    "group_key": "power_equipment",
+                    "sector": "power_equipment",
                     "industry": "AI infrastructure",
                     "sub_industry": "server_power",
                     "return_3m_pct": 12.0,
@@ -346,6 +358,8 @@ class PublicApiContractTest(unittest.TestCase):
                 {
                     "code": "A002",
                     "name": "Beta",
+                    "group_key": "power_equipment",
+                    "sector": "power_equipment",
                     "industry": "ai_infrastructure",
                     "sub_industry": "gpu_cluster",
                     "return_3m_pct": 6.0,
@@ -355,6 +369,8 @@ class PublicApiContractTest(unittest.TestCase):
                 {
                     "code": "B001",
                     "name": "Gamma",
+                    "group_key": "defense",
+                    "sector": "defense",
                     "industry": "defense",
                     "sub_industry": "guided_weapon",
                     "return_3m_pct": 4.0,
@@ -368,12 +384,14 @@ class PublicApiContractTest(unittest.TestCase):
         taxonomy = module._public_longterm_taxonomy_payload(fake_board)
 
         ai_candidate = next(item for item in summary["candidates"] if item["code"] == "A001")
-        ai_group = next(item for item in taxonomy["industries"] if item["group_key"] == "ai_infrastructure")
+        ai_group = next(item for item in taxonomy["industries"] if item["group_key"] == "power_equipment")
         defense_group = next(item for item in taxonomy["industries"] if item["group_key"] == "defense")
 
-        self.assertEqual(ai_candidate["group_key"], "ai_infrastructure")
+        self.assertEqual(ai_candidate["group_key"], "power_equipment")
+        self.assertEqual(ai_candidate["industry"], "power_equipment")
+        self.assertEqual(ai_candidate["recommendation_group"], "power_equipment")
         self.assertEqual(ai_group["candidate_count"], 2)
-        self.assertEqual(ai_group["raw_industries"], ["AI infrastructure", "ai_infrastructure"])
+        self.assertEqual(ai_group["raw_industries"], ["power_equipment"])
         self.assertEqual(ai_group["raw_sub_industries"], ["gpu_cluster", "server_power"])
         self.assertEqual(defense_group["candidate_count"], 1)
         self.assertEqual(defense_group["raw_industries"], ["defense"])
@@ -542,6 +560,50 @@ class PublicApiContractTest(unittest.TestCase):
         self.assertNotIn("_project_public_snapshot_row", module.__dict__)
         self.assertEqual(rows[0]["ma120"], 120000.0)
 
+    def test_public_snapshot_projection_skips_rows_missing_name(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_snapshot_missing_name", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        class FakeItem:
+            def __init__(self, code: str, name: str) -> None:
+                self.code = code
+                self.name = name
+                self.ma120 = 1
+
+        class FakeSnapshot:
+            items = [FakeItem("449770", ""), FakeItem("005930", "삼성전자")]
+
+        class FakeOperatorApi:
+            DEFAULT_SNAPSHOT_PATH = "ignored.json"
+
+            @staticmethod
+            def load_snapshot_json(_path):
+                return FakeSnapshot()
+
+            @staticmethod
+            def _row_to_dict(item):
+                return {
+                    "code": item.code,
+                    "name": item.name,
+                    "signal_state": "NEUTRAL",
+                    "pattern_name": "NONE",
+                    "group_key": "semiconductor",
+                    "total_score": 10.0,
+                    "ma120": 1000.0,
+                }
+
+        module._load_operator_api = lambda: FakeOperatorApi()
+        rows = module._public_scan_rows_from_snapshot()
+
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["code"], "005930")
+        self.assertEqual(rows[0]["name"], "삼성전자")
+
     def test_public_snapshot_projection_uses_public_fallback_snapshot_when_default_lacks_ma120(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_snapshot_fallback", PUBLIC_API_PATH)
         self.assertIsNotNone(spec)
@@ -618,6 +680,40 @@ class PublicApiContractTest(unittest.TestCase):
         self.assertEqual(
             module._bridge_public_group_key({"code": "999999", "group_key": "other"}, board),
             "ai_infrastructure",
+        )
+        self.assertEqual(
+            module._bridge_public_group_key({"code": "888888", "group_key": "other"}, board),
+            "defense",
+        )
+        self.assertEqual(
+            module._bridge_public_group_key({"code": "005930", "group_key": "semiconductor"}, board),
+            "semiconductor",
+        )
+
+    def test_public_group_bridge_uses_canonical_longterm_industry_for_other_rows(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_group_bridge_manual", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        board = {
+            "candidates": [
+                {"code": "122990", "group_key": "electronic_parts", "sector": "electronic_parts", "industry": "technology_hardware"},
+                {"code": "999999", "group_key": "power_equipment", "sector": "power_equipment", "industry": "AI infrastructure"},
+                {"code": "888888", "group_key": "defense", "sector": "defense", "industry": "defense"},
+            ]
+        }
+
+        self.assertEqual(
+            module._bridge_public_group_key({"code": "122990", "group_key": "other"}, board),
+            "electronic_parts",
+        )
+        self.assertEqual(
+            module._bridge_public_group_key({"code": "999999", "group_key": "other"}, board),
+            "power_equipment",
         )
         self.assertEqual(
             module._bridge_public_group_key({"code": "888888", "group_key": "other"}, board),

@@ -181,7 +181,7 @@ def _bridge_public_group_key(item: dict[str, Any], board: dict[str, Any] | None 
     if not isinstance(candidate, dict):
         return normalized_current or "other"
 
-    for key in ("industry", "recommendation_group"):
+    for key in ("group_key", "sector"):
         bridged = _normalize_public_group_key(candidate.get(key))
         if bridged and bridged not in {"other", "ungrouped", "none"}:
             return bridged
@@ -189,7 +189,7 @@ def _bridge_public_group_key(item: dict[str, Any], board: dict[str, Any] | None 
 
 
 def _public_longterm_group_key(item: dict[str, Any]) -> str:
-    for key in ("industry", "group_key", "sector", "recommendation_group"):
+    for key in ("group_key", "sector"):
         normalized = _normalize_public_group_key(item.get(key))
         if normalized and normalized not in {"other", "ungrouped", "none"}:
             return normalized
@@ -240,6 +240,12 @@ def _public_scan_rows_from_snapshot(board: dict[str, Any] | None = None) -> list
     rows: list[dict[str, Any]] = []
     for item in snapshot.items:
         row = _public_signal_row(operator_api._row_to_dict(item))
+        code = str(row.get("code") or "").strip()
+        name = str(row.get("name") or "").strip()
+        if not code or not name:
+            continue
+        row["code"] = code
+        row["name"] = name
         row["group_key"] = _bridge_public_group_key(row, board)
         rows.append(row)
     rows.sort(
@@ -281,6 +287,7 @@ def _public_longterm_candidate(item: Any) -> dict[str, Any] | None:
     needs_short_horizon_backfill = item.get("return_5d_pct") is None or item.get("return_1m_pct") is None
     daily_return_metrics = _public_daily_return_metrics(code) if needs_short_horizon_backfill else {}
     group_key = _public_longterm_group_key(item)
+    primary_industry = group_key or str(item.get("industry") or item.get("sector") or "").strip() or "other"
     return {
         "code": code,
         "name": name,
@@ -291,8 +298,8 @@ def _public_longterm_candidate(item: Any) -> dict[str, Any] | None:
         "score_state": item.get("score_state"),
         "watch_reason": item.get("watch_reason"),
         "research_note": item.get("research_note"),
-        "recommendation_group": item.get("sector") or item.get("group_key"),
-        "industry": item.get("industry"),
+        "recommendation_group": group_key,
+        "industry": primary_industry,
         "sub_industry": item.get("sub_industry"),
         "linked_themes": [str(theme).strip() for theme in (item.get("linked_themes") or []) if str(theme).strip()],
         "return_5d_pct": item.get("return_5d_pct", daily_return_metrics.get("return_5d_pct")),
@@ -303,6 +310,10 @@ def _public_longterm_candidate(item: Any) -> dict[str, Any] | None:
         "industry_turnaround_score": item.get("industry_turnaround_score"),
         "stock_recovery_score": item.get("stock_recovery_score"),
         "liquidity_risk_score": item.get("liquidity_risk_score"),
+        "atr": item.get("atr"),
+        "vol_ratio": item.get("vol_ratio"),
+        "avg_volume_20": item.get("avg_volume_20"),
+        "avg_trading_value_20": item.get("avg_trading_value_20"),
         "above_ma120": item.get("above_ma120"),
         "volatility_60d_pct": item.get("volatility_60d_pct"),
         "max_drawdown_6m_pct": item.get("max_drawdown_6m_pct"),
