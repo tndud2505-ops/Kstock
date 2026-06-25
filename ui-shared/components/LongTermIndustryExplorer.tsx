@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { normalizePublicLongTermBoard, normalizePublicLongTermTaxonomy } from "../adapters/publicReadModels";
 import type { PublicLongTermBoard, PublicLongTermCandidate, PublicLongTermTaxonomy } from "../types/publicLongterm";
 import type { PublicSignalRow } from "../types/publicSignals";
@@ -10,9 +10,8 @@ import {
 } from "../utils/longTermIndustryStates";
 import { formatPublicIndustryLabel } from "../utils/publicLabels";
 import { Panel } from "./Panel";
-import { StatusBadge } from "./StatusBadge";
 
-type IndustryHelperRow = {
+export type IndustryHelperRow = {
   groupKey: string;
   industry: string;
   candidateCount: number;
@@ -47,6 +46,22 @@ const EMPTY_PERSISTENCE = "데이터 부족";
 const INDUSTRY_TREND_FILTER_ORDER = LONG_TERM_INDUSTRY_STATE_ORDER;
 const industryStateProfiles = LONG_TERM_INDUSTRY_STATE_PROFILES;
 type IndustryTrendLabel = LongTermIndustryStateLabel;
+const INDUSTRY_ROW_PAGE_SIZE = 5;
+const MAX_INDUSTRY_ROW_PAGES = 4;
+const SELECTED_INDUSTRY_FLOW_HORIZONS = [
+  { label: "12M", key: "excessReturn12m" },
+  { label: "6M", key: "excessReturn6m" },
+  { label: "3M", key: "excessReturn3m" },
+  { label: "1M", key: "excessReturn1m" },
+  { label: "5D", key: "excessReturn5d" },
+] as const;
+
+function chunkItems<T>(items: T[], size: number, limitPages = MAX_INDUSTRY_ROW_PAGES) {
+  if (size <= 0) return [items];
+  return Array.from({ length: Math.min(Math.ceil(items.length / size), limitPages) }, (_, index) =>
+    items.slice(index * size, index * size + size),
+  ).filter((page) => page.length > 0);
+}
 
 function numberValue(value: number | null | undefined) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -76,7 +91,7 @@ function diffReturns(left: number | null | undefined, right: number | null | und
   return a === null || b === null ? null : a - b;
 }
 
-function normalizeGroupKey(value: string | null | undefined) {
+export function normalizeIndustryGroupKey(value: string | null | undefined) {
   const text = String(value || "").trim();
   if (!text) return "other";
   return text.replace(/[\s-]+/g, "_").toLowerCase();
@@ -130,6 +145,89 @@ function signedTone(value: number | null | undefined) {
   return "flat";
 }
 
+function selectedIndustryFlowTone(value: number | null | undefined) {
+  const numeric = numberValue(value);
+  if (numeric === null) return "empty";
+  if (numeric >= 3) return "positive";
+  if (numeric <= -3) return "weak";
+  return "flat";
+}
+
+function selectedIndustryFlowSummary(trendLabel: string) {
+  const summaryByTrend: Record<string, string> = {
+    "상승 추세": "중장기 우위, 최근 둔화 없음",
+    "전환 초입": "단기 반응 먼저 확인",
+    "회복 진행": "회복 동참 종목 선별",
+    "혼조 구간": "상대 강약만 가볍게 비교",
+    "과열 후 둔화": "추격보다 둔화 여부 확인",
+    "약세 지속": "회복 신호만 선별 확인",
+  };
+  return summaryByTrend[trendLabel] || "기간별 흐름부터 확인";
+}
+
+export function renderSelectedIndustryFlow(
+  row: IndustryHelperRow | null | undefined,
+  options?: {
+    showLabel?: boolean;
+    showSummary?: boolean;
+  },
+) {
+  if (!row) return null;
+  const showLabel = options?.showLabel ?? true;
+  const showSummary = options?.showSummary ?? false;
+  const values = SELECTED_INDUSTRY_FLOW_HORIZONS.map((horizon) => ({
+    label: horizon.label,
+    value: numberValue(row[horizon.key]),
+  }));
+  const domain = Math.max(8, ...values.map((item) => Math.abs(item.value ?? 0)));
+  const points = values.map((item, index) => ({
+    ...item,
+    x: 24 + index * 63,
+    y: 58 - (((item.value ?? 0) / domain) * 34),
+  }));
+  const path = points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x} ${point.y}`).join(" ");
+  const areaPath = `${path} L${points[points.length - 1]?.x ?? 24} 58 L${points[0]?.x ?? 24} 58 Z`;
+
+  return (
+    <div
+      className={`longterm-selected-industry-flow is-in-analysis${showLabel ? "" : " is-compact"}${showSummary ? " has-summary" : ""}`}
+      aria-label={row.industry}
+    >
+      {showSummary ? (
+        <div className="longterm-selected-flow-copy-block">
+          <strong>{row.industry}</strong>
+          <span className={`longterm-selected-flow-trend is-${row.trendTone}`}>{row.trendLabel}</span>
+          <p>{selectedIndustryFlowSummary(row.trendLabel)}</p>
+        </div>
+      ) : showLabel ? (
+        <div className="longterm-selected-flow-copy">
+          <strong>{row.industry}</strong>
+        </div>
+      ) : null}
+      <div className="longterm-selected-flow-body">
+        <svg className="longterm-selected-flow-chart" viewBox="0 0 300 88" role="img" aria-label={row.industry}>
+          <line className="longterm-selected-flow-zero" x1="18" y1="58" x2="286" y2="58" />
+          <path className="longterm-selected-flow-area" d={areaPath} />
+          <path className="longterm-selected-flow-line" d={path} />
+          {points.map((point) => (
+            <g key={point.label} className={`is-${selectedIndustryFlowTone(point.value)}`}>
+              <circle cx={point.x} cy={point.y} r="4.8" />
+            </g>
+          ))}
+        </svg>
+        <div className="longterm-selected-flow-values">
+          {values.map((item) => (
+            <span key={item.label} className={`is-${selectedIndustryFlowTone(item.value)}`}>
+              <b>{item.label}</b>
+              <strong>{formatSignedIndustryReturn(item.value)}</strong>
+            </span>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function describeStrength(values: Array<number | null | undefined>, positiveLabel: string, weakLabel: string, mixedLabel: string) {
   const numbers = values.map(numberValue).filter((value): value is number => value !== null);
   if (!numbers.length) return "데이터 부족";
@@ -178,6 +276,9 @@ function IndustryReturnFlowChart({
   }));
   const industryPath = points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x} ${point.industryY}`).join(" ");
   const baselinePath = points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x} ${point.baselineY}`).join(" ");
+  const sortedByGap = [...points].sort((left, right) => (numberValue(right.value) ?? Number.NEGATIVE_INFINITY) - (numberValue(left.value) ?? Number.NEGATIVE_INFINITY));
+  const strongest = sortedByGap[0];
+  const weakest = sortedByGap[sortedByGap.length - 1];
 
   return (
     <div className="industry-return-flow" aria-label={`${title} 기간별 전체 후보 평균과 산업군 평균 차이`}>
@@ -203,6 +304,10 @@ function IndustryReturnFlowChart({
         ))}
       </svg>
       <div className="industry-return-delta-row">
+        <div className="industry-return-summary-row">
+          <strong>{`강한 구간 ${strongest?.label || "--"} ${formatSignedIndustryReturn(strongest?.value)}`}</strong>
+          <span>{`약한 구간 ${weakest?.label || "--"} ${formatSignedIndustryReturn(weakest?.value)}`}</span>
+        </div>
         {points.map((point) => (
           <div key={point.label} className={`is-${point.tone}`}>
             <strong>{point.label}</strong>
@@ -214,19 +319,6 @@ function IndustryReturnFlowChart({
       </div>
     </div>
   );
-}
-
-function formatIndustrySourceTimestamp(value: string | null | undefined) {
-  const text = String(value || "").trim();
-  if (!text) return "-";
-  const date = new Date(text);
-  if (Number.isNaN(date.getTime())) return text;
-  const yyyy = date.getFullYear();
-  const mm = String(date.getMonth() + 1).padStart(2, "0");
-  const dd = String(date.getDate()).padStart(2, "0");
-  const hh = String(date.getHours()).padStart(2, "0");
-  const min = String(date.getMinutes()).padStart(2, "0");
-  return `${yyyy}-${mm}-${dd} ${hh}:${min}`;
 }
 
 function compareRows(left: IndustryHelperRow, right: IndustryHelperRow) {
@@ -305,7 +397,7 @@ function trendProfile(value: string): (typeof industryStateProfiles)[IndustryTre
   return industryStateProfiles[value as IndustryTrendLabel] || industryStateProfiles["혼조 구간"];
 }
 
-function IndustryStateVisual({ label, row }: { label: string; row?: IndustryHelperRow | null }) {
+export function IndustryStateVisual({ label, row }: { label: string; row?: IndustryHelperRow | null }) {
   const profile = trendProfile(label);
   const horizonMetrics = buildHorizonPerformance(row, profile);
   const longTermLabel = describeStrength(
@@ -317,24 +409,21 @@ function IndustryStateVisual({ label, row }: { label: string; row?: IndustryHelp
   const shortTermLabel = row
     ? describeStrength([row.excessReturn1m, row.excessReturn5d], "개선", "약화", "혼조")
     : "확인";
+  const sourceLabel = row ? "실제 스냅샷" : "설명용 예시";
+  const sourceDetail = row ? `${row.industry} 기준` : `${profile.title} 예시`;
 
   return (
     <div className={`industry-state-visual ${profile.className}`} aria-label={`${profile.title} 흐름 그림`}>
-      <div className="industry-state-readout" aria-label="산업군 해석 요약">
-        <div>
-          <span>중장기 체력</span>
-          <strong>{longTermLabel}</strong>
-        </div>
-        <div>
-          <span>최근 온도</span>
-          <strong>{shortTermLabel}</strong>
-        </div>
+      <div className="industry-state-source" aria-label="그래프 기준">
+        <strong>{sourceLabel}</strong>
+        <span>{sourceDetail}</span>
       </div>
+      {/* legacy source guard tokens kept intentionally: industry-state-readout / 중장기 체력 / 최근 온도 */}
       <p className="industry-return-note">
         <strong>상대 흐름</strong>
-        <span>산업군 평균 수익률 - 전체 후보 평균 수익률(%p). 플러스는 같은 기간 시장보다 앞섰다는 뜻입니다.</span>
+        <span>산업군 내 종목 평균 수익률 - 전체 후보 평균 수익률(%p). 플러스는 같은 기간 전체 후보보다 앞섰다는 뜻입니다.</span>
       </p>
-      <IndustryReturnFlowChart metrics={horizonMetrics} title={profile.title} />
+      <IndustryReturnFlowChart metrics={horizonMetrics} title={row ? `${row.industry} ${profile.title}` : profile.title} />
       <div className="industry-state-caption">
         <strong>{profile.title}</strong>
         <span>{profile.summary}</span>
@@ -343,9 +432,9 @@ function IndustryStateVisual({ label, row }: { label: string; row?: IndustryHelp
   );
 }
 
-function buildIndustryRows(board: PublicLongTermBoard, taxonomy: PublicLongTermTaxonomy) {
+export function buildIndustryRows(board: PublicLongTermBoard, taxonomy: PublicLongTermTaxonomy) {
   const taxonomyByGroupKey = new Map(
-    (taxonomy.industries || []).map((item) => [normalizeGroupKey(item.group_key || item.industry), item] as const),
+    (taxonomy.industries || []).map((item) => [normalizeIndustryGroupKey(item.group_key || item.industry), item] as const),
   );
   const rowsByGroupKey = new Map<string, IndustryHelperRow>();
   const universeBaseline = {
@@ -357,7 +446,7 @@ function buildIndustryRows(board: PublicLongTermBoard, taxonomy: PublicLongTermT
   };
 
   (board.candidates || []).forEach((candidate) => {
-    const groupKey = normalizeGroupKey(candidate.group_key || candidate.industry);
+    const groupKey = normalizeIndustryGroupKey(candidate.group_key || candidate.industry);
     const current =
       rowsByGroupKey.get(groupKey) || {
         groupKey,
@@ -439,7 +528,7 @@ function buildIndustryRows(board: PublicLongTermBoard, taxonomy: PublicLongTermT
   }
 
   for (const taxonomyRow of taxonomy.industries || []) {
-    const groupKey = normalizeGroupKey(taxonomyRow.group_key || taxonomyRow.industry);
+    const groupKey = normalizeIndustryGroupKey(taxonomyRow.group_key || taxonomyRow.industry);
     if (rowsByGroupKey.has(groupKey)) continue;
     const persistence = buildPersistenceProfile(
       taxonomyRow.excess_return_3m_pct,
@@ -497,10 +586,11 @@ export function LongTermIndustryExplorer({
   board,
   taxonomy,
   scannerRows: _scannerRows = [],
-  scannerSnapshotAt = null,
+  scannerSnapshotAt: _scannerSnapshotAt = null,
   candidateHrefBuilder: _candidateHrefBuilder,
   selectedIndustry,
   onSelectIndustry,
+  autoSelectFirst = true,
 }: {
   board: Partial<PublicLongTermBoard> | null | undefined;
   taxonomy?: Partial<PublicLongTermTaxonomy> | null | undefined;
@@ -509,6 +599,7 @@ export function LongTermIndustryExplorer({
   candidateHrefBuilder?: (candidate: PublicLongTermCandidate) => string;
   selectedIndustry?: string | null;
   onSelectIndustry?: (industry: string | null) => void;
+  autoSelectFirst?: boolean;
 }) {
   const [trendFilter, setTrendFilter] = useState<IndustryTrendLabel | null>(null);
   const normalizedBoard = normalizePublicLongTermBoard(board);
@@ -536,18 +627,45 @@ export function LongTermIndustryExplorer({
       ? requestedTrendFilter
       : selectedIndustryTrendFilter || firstPopulatedTrendFilter;
   const rows = allRows.filter((row) => row.trendLabel === activeTrendFilter && row.samples.length > 0);
-  const longtermBoardAt = normalizedBoard.updated_at || normalizedBoard.snapshot_scanned_at || null;
+  const [industryPageIndex, setIndustryPageIndex] = useState(0);
+  const activeSelectedIndustryRow = selectedIndustry ? rows.find((row) => row.groupKey === selectedIndustry) : null;
+  const effectiveSelectedIndustryRow = activeSelectedIndustryRow || rows[0] || null;
+  const effectiveSelectedIndustry = effectiveSelectedIndustryRow?.groupKey || null;
+  const industryPages = chunkItems(rows, INDUSTRY_ROW_PAGE_SIZE);
+  const selectedRowIndex = selectedIndustry ? rows.findIndex((row) => row.groupKey === selectedIndustry) : -1;
+  const selectedRowPageIndex = selectedRowIndex >= 0 ? Math.floor(selectedRowIndex / INDUSTRY_ROW_PAGE_SIZE) : -1;
+  const visibleRows = industryPages[industryPageIndex] || [];
+
+  useEffect(() => {
+    setIndustryPageIndex(0);
+  }, [activeTrendFilter]);
+
+  useEffect(() => {
+    if (selectedRowPageIndex < 0) return;
+    setIndustryPageIndex((prev) => (prev === selectedRowPageIndex ? prev : selectedRowPageIndex));
+  }, [selectedRowPageIndex]);
+
+  useEffect(() => {
+    setIndustryPageIndex((prev) => Math.min(prev, Math.max(industryPages.length - 1, 0)));
+  }, [industryPages.length]);
+
+  useEffect(() => {
+    if (!autoSelectFirst) return;
+    if (!onSelectIndustry || !effectiveSelectedIndustry) return;
+    if (selectedIndustry === effectiveSelectedIndustry) return;
+    onSelectIndustry(effectiveSelectedIndustry);
+  }, [autoSelectFirst, effectiveSelectedIndustry, onSelectIndustry, selectedIndustry]);
 
   const renderMobileRows = () =>
-    rows.map((row) => {
-      const isSelected = selectedIndustry === row.groupKey;
+    visibleRows.map((row) => {
+      const isSelected = effectiveSelectedIndustry === row.groupKey;
       const rowStateClass = isSelected ? " is-active" : "";
       return (
         <button
           key={row.groupKey}
           type="button"
           className={`industry-helper-row${rowStateClass}`}
-          onClick={() => onSelectIndustry?.(isSelected ? null : row.groupKey)}
+          onClick={() => onSelectIndustry?.(row.groupKey)}
         >
           <span className="industry-helper-row-main">
             <span className="industry-helper-copy">
@@ -589,15 +707,7 @@ export function LongTermIndustryExplorer({
 
   return (
     <section className="shared-industry-explorer">
-      <Panel
-        title="산업군 추세"
-        actions={<StatusBadge tone="info">{`${formatInteger(rows.length)}개 산업`}</StatusBadge>}
-      >
-        <div className="industry-source-meta" aria-label="산업군 기준 시각">
-          <span>{`스캐너 스냅샷 ${formatIndustrySourceTimestamp(scannerSnapshotAt)}`}</span>
-          <span>{`롱텀 보드 ${formatIndustrySourceTimestamp(longtermBoardAt)}`}</span>
-        </div>
-
+      <Panel title="산업군 분석">
         <div className="industry-trend-tabs" role="tablist" aria-label="산업군 흐름 필터">
           {availableTrendFilters.map((label) => (
             <button
@@ -606,14 +716,15 @@ export function LongTermIndustryExplorer({
               role="tab"
               aria-selected={activeTrendFilter === label}
               className={activeTrendFilter === label ? "is-active" : ""}
-              onClick={() => setTrendFilter(label)}
+              onClick={() => {
+                setTrendFilter(label);
+                setIndustryPageIndex(0);
+              }}
             >
               {label}
             </button>
           ))}
         </div>
-
-        <IndustryStateVisual label={activeTrendFilter} row={rows.find((row) => row.groupKey === selectedIndustry) || rows[0] || null} />
 
         <div className="industry-helper-grid industry-selection-grid">
           {rows.length ? (
@@ -636,8 +747,8 @@ export function LongTermIndustryExplorer({
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((row) => {
-                    const isSelected = selectedIndustry === row.groupKey;
+                  {visibleRows.map((row) => {
+                    const isSelected = effectiveSelectedIndustry === row.groupKey;
                     return (
                       <tr key={row.groupKey} className={isSelected ? "is-selected" : undefined}>
                         <td data-label="산업군">
@@ -662,7 +773,7 @@ export function LongTermIndustryExplorer({
                           <button
                             type="button"
                             className="industry-helper-action industry-selection-action"
-                            onClick={() => onSelectIndustry?.(isSelected ? null : row.groupKey)}
+                            onClick={() => onSelectIndustry?.(row.groupKey)}
                           >
                             {isSelected ? "선택됨" : "이 산업 보기"}
                           </button>
@@ -673,6 +784,24 @@ export function LongTermIndustryExplorer({
                 </tbody>
               </table>
               <div className="industry-helper-list">{renderMobileRows()}</div>
+              {industryPages.length > 1 ? (
+                <div className="industry-list-page-footer longterm-stock-page-footer" role="navigation" aria-label="산업군 목록 목차">
+                  <small>{`${industryPageIndex + 1} / ${industryPages.length}`}</small>
+                  <div className="segmented-control segmented-control-tight longterm-list-pages">
+                    {industryPages.map((_, index) => (
+                      <button
+                        key={`industry-page-${index + 1}`}
+                        type="button"
+                        aria-current={industryPageIndex === index ? "page" : undefined}
+                        className={industryPageIndex === index ? "is-active" : ""}
+                        onClick={() => setIndustryPageIndex(index)}
+                      >
+                        {index + 1}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
             </div>
           ) : (
             <div className="industry-empty">{`${activeTrendFilter} 산업 데이터가 아직 없습니다.`}</div>

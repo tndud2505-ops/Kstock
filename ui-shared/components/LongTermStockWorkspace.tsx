@@ -1,12 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { normalizePublicLongTermBoard, normalizePublicLongTermTaxonomy } from "../adapters/publicReadModels";
 import type { PublicLongTermBoard, PublicLongTermCandidate, PublicLongTermTaxonomy } from "../types/publicLongterm";
 import { formatInteger, formatNumber } from "../utils/formatters";
 import { formatPublicIndustryLabel } from "../utils/publicLabels";
 import { EmptyState } from "./EmptyState";
-import { buildTrendState, LongTermIndustryExplorer } from "./LongTermIndustryExplorer";
-import { Panel } from "./Panel";
-import { StatusBadge } from "./StatusBadge";
+import { buildIndustryRows, buildTrendState, LongTermIndustryExplorer, renderSelectedIndustryFlow } from "./LongTermIndustryExplorer";
 
 const DEFAULT_WEIGHTS = {
   stockRecovery: 45,
@@ -17,16 +15,16 @@ const DEFAULT_WEIGHTS = {
 const INDUSTRY_STOCK_PAGE_SIZE = 6;
 const MAX_INDUSTRY_STOCK_PAGES = 4;
 const COMPARISON_HORIZONS = [
-  { label: "12M", stockKey: "return_12m_pct", excessKey: "industry_excess_return_12m_pct", context: true },
-  { label: "6M", stockKey: "return_6m_pct", excessKey: "industry_excess_return_6m_pct", context: true },
-  { label: "3M", stockKey: "return_3m_pct", excessKey: "industry_excess_return_3m_pct", context: false },
-  { label: "1M", stockKey: "return_1m_pct", excessKey: "industry_excess_return_1m_pct", context: false },
-  { label: "5D", stockKey: "return_5d_pct", excessKey: "industry_excess_return_5d_pct", context: false },
+  { label: "12M", excessKey: "industry_excess_return_12m_pct" },
+  { label: "6M", excessKey: "industry_excess_return_6m_pct" },
+  { label: "3M", excessKey: "industry_excess_return_3m_pct" },
+  { label: "1M", excessKey: "industry_excess_return_1m_pct", compareKey: "industry_excess_return_3m_pct" },
+  { label: "5D", excessKey: "industry_excess_return_5d_pct", compareKey: "industry_excess_return_1m_pct" },
 ] as const;
 
-type ComparisonStockKey = (typeof COMPARISON_HORIZONS)[number]["stockKey"];
 type ComparisonExcessKey = (typeof COMPARISON_HORIZONS)[number]["excessKey"];
-type MarketReturns = Record<ComparisonStockKey, number | null>;
+type StockSortKey = "judgment" | "relative" | "stability";
+type StockSortDirection = "desc" | "asc";
 
 const CLASSIFICATION_REVIEW_FLAGS = new Set([
   "low_classification_confidence",
@@ -119,42 +117,10 @@ function compareMainCandidates(left: PublicLongTermCandidate, right: PublicLongT
   return String(left.code || "").localeCompare(String(right.code || ""));
 }
 
-function buildCandidateIndustryMeta(candidate: PublicLongTermCandidate) {
-  const primary = formatPublicIndustryLabel(candidate.group_key || candidate.industry);
-  const extras = Array.from(
-    new Set(
-      [candidate.industry, candidate.sub_industry, candidate.recommendation_group]
-        .map((item) => String(item || "").trim())
-        .filter(Boolean)
-        .filter((item) => normalizeIndustrySelectionKey(item) !== normalizeIndustrySelectionKey(candidate.group_key || candidate.industry)),
-    ),
-  );
-  return extras.length ? `${primary} · ${extras.slice(0, 2).join(" · ")}` : primary;
-}
-
-function formatSignedPercent(value: number | null | undefined) {
-  const numeric = numberValue(value);
-  if (numeric === null) return "--";
-  return `${numeric > 0 ? "+" : ""}${formatNumber(numeric, 1)}%`;
-}
-
 function formatSignedPercentPoint(value: number | null | undefined) {
   const numeric = numberValue(value);
   if (numeric === null) return "--";
   return `${numeric > 0 ? "+" : ""}${formatNumber(numeric, 1)}%p`;
-}
-
-function buildMarketReturns(candidates: PublicLongTermCandidate[]): MarketReturns {
-  return COMPARISON_HORIZONS.reduce((acc, horizon) => {
-    acc[horizon.stockKey] = averageCandidateReturn(candidates, horizon.stockKey);
-    return acc;
-  }, {} as MarketReturns);
-}
-
-function averageCandidateReturn(candidates: PublicLongTermCandidate[], key: ComparisonStockKey) {
-  const values = candidates.map((candidate) => numberValue(candidate[key])).filter((value): value is number => value !== null);
-  if (!values.length) return null;
-  return Number((values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(1));
 }
 
 function countPositive(values: Array<number | null | undefined>) {
@@ -199,45 +165,199 @@ function trendPosition(candidate: PublicLongTermCandidate) {
   return "장기선 확인";
 }
 
-function riskEvidence(candidate: PublicLongTermCandidate) {
-  const volatility = numberValue(candidate.volatility_60d_pct);
-  const drawdown = numberValue(candidate.max_drawdown_6m_pct);
-  if (volatility === null && drawdown === null) return "데이터 부족";
-  return `변동성 ${formatNumber(volatility, 1)} / 낙폭 ${formatSignedPercent(drawdown)}`;
-}
-
-function buildComparisonItems(candidate: PublicLongTermCandidate, marketReturns: MarketReturns) {
-  const items = COMPARISON_HORIZONS.map((horizon) => {
-    const stock = numberValue(candidate[horizon.stockKey]);
-    const excess = numberValue(candidate[horizon.excessKey as ComparisonExcessKey]);
-    const industry = stock === null || excess === null ? null : Number((stock - excess).toFixed(1));
-    const market = marketReturns[horizon.stockKey] ?? null;
-    return {
-      ...horizon,
-      stock,
-      industry,
-      market,
-      excess,
-    };
-  });
-  const domain = Math.max(
-    8,
-    ...items.flatMap((item) => [item.market, item.industry, item.stock]).map((value) => Math.abs(numberValue(value) ?? 0)),
-  );
-  return items.map((item) => ({
-    ...item,
-    marketWidth: Math.min(100, (Math.abs(numberValue(item.market) ?? 0) / domain) * 100),
-    industryWidth: Math.min(100, (Math.abs(numberValue(item.industry) ?? 0) / domain) * 100),
-    stockWidth: Math.min(100, (Math.abs(numberValue(item.stock) ?? 0) / domain) * 100),
-  }));
-}
-
-function comparisonBarClass(value: number | null | undefined) {
+function scoreTone(value: number | null | undefined) {
   const numeric = numberValue(value);
-  if (numeric === null) return "is-empty";
-  if (numeric > 0) return "is-positive";
-  if (numeric < 0) return "is-negative";
-  return "is-flat";
+  if (numeric === null) return "mixed";
+  if (numeric >= 75) return "positive";
+  if (numeric >= 55) return "watch";
+  return "weak";
+}
+
+function stabilityLabel(value: number | null | undefined) {
+  const numeric = numberValue(value);
+  if (numeric === null) return "판단 보류";
+  if (numeric >= 75) return "안정";
+  if (numeric >= 55) return "보통";
+  return "변동 큼";
+}
+
+function formatMoneyKrw(value: number | null | undefined) {
+  const numeric = numberValue(value);
+  if (numeric === null || numeric <= 0) return "--";
+  if (numeric >= 100000000) return `${formatNumber(numeric / 100000000, 0)}억`;
+  if (numeric >= 10000000) return `${formatNumber(numeric / 10000000, 0)}천만`;
+  return `${formatNumber(numeric, 0)}`;
+}
+
+function atrKeyword(value: number | null | undefined) {
+  const numeric = numberValue(value);
+  if (numeric === null) return "ATR 확인중";
+  if (numeric <= 3) return "ATR 낮음";
+  if (numeric <= 6) return "ATR 보통";
+  return "ATR 높음";
+}
+
+function volumeKeyword(candidate: PublicLongTermCandidate) {
+  const volumeRatio = numberValue(candidate.vol_ratio);
+  const averageVolume = numberValue(candidate.avg_volume_20);
+  if (volumeRatio !== null) {
+    if (volumeRatio >= 1.6) return "거래량 유입";
+    if (volumeRatio >= 0.9) return "거래량 보통";
+    return "거래량 얕음";
+  }
+  if (averageVolume !== null && averageVolume >= 1000000) return "거래량 풍부";
+  if (averageVolume !== null && averageVolume >= 200000) return "거래량 보통";
+  if (averageVolume !== null) return "거래량 얕음";
+  return "거래량 확인중";
+}
+
+function tradingValueKeyword(value: number | null | undefined) {
+  const numeric = numberValue(value);
+  if (numeric === null) return "거래대금 확인중";
+  if (numeric >= 30000000000) return "거래대금 충분";
+  if (numeric >= 10000000000) return "거래대금 보통";
+  return "거래대금 얕음";
+}
+
+function relativeFlowScore(candidate: PublicLongTermCandidate) {
+  return (
+    (numberValue(candidate.industry_excess_return_12m_pct) ?? 0) * 1.4 +
+    (numberValue(candidate.industry_excess_return_6m_pct) ?? 0) * 1.2 +
+    (numberValue(candidate.industry_excess_return_3m_pct) ?? 0) * 1.0 +
+    (numberValue(candidate.industry_excess_return_1m_pct) ?? 0) * 0.8 +
+    (numberValue(candidate.industry_excess_return_5d_pct) ?? 0) * 0.6
+  );
+}
+
+function stabilityScore(candidate: PublicLongTermCandidate) {
+  const liquidity = numberValue(candidate.liquidity_risk_score) ?? 0;
+  const atr = numberValue(candidate.atr);
+  const atrScore = atr === null ? 0 : atr <= 3 ? 12 : atr <= 6 ? 7 : 1;
+  const value = numberValue(candidate.avg_trading_value_20);
+  const valueScore = value === null ? 0 : value >= 30000000000 ? 12 : value >= 10000000000 ? 7 : 2;
+  return liquidity + atrScore + valueScore;
+}
+
+function relativeFlowKeyword(label: string, excess: number | null, previous: number | null) {
+  if (excess === null) return `${label} 확인중`;
+  if ((label === "1M" || label === "5D") && previous !== null) {
+    if (excess > previous + 1) return `${label} 개선`;
+    if (excess < previous - 1) return `${label} 둔화`;
+  }
+  if (excess >= 3) return `${label} 우위`;
+  if (excess <= -3) return `${label} 열세`;
+  return `${label} 중립`;
+}
+
+function buildRelativeFlowProfile(candidate: PublicLongTermCandidate) {
+  const score = relativeFlowScore(candidate);
+  const positives = countPositive([
+    candidate.industry_excess_return_12m_pct,
+    candidate.industry_excess_return_6m_pct,
+    candidate.industry_excess_return_3m_pct,
+    candidate.industry_excess_return_1m_pct,
+    candidate.industry_excess_return_5d_pct,
+  ]);
+  const negatives = countNegative([
+    candidate.industry_excess_return_12m_pct,
+    candidate.industry_excess_return_6m_pct,
+    candidate.industry_excess_return_3m_pct,
+    candidate.industry_excess_return_1m_pct,
+    candidate.industry_excess_return_5d_pct,
+  ]);
+  const keywords = COMPARISON_HORIZONS.map((horizon) => {
+    const excess = numberValue(candidate[horizon.excessKey as ComparisonExcessKey]);
+    const previous = "compareKey" in horizon ? numberValue(candidate[horizon.compareKey as ComparisonExcessKey]) : null;
+    return relativeFlowKeyword(horizon.label, excess, previous);
+  });
+
+  if (positives >= 4 && score > 12) {
+    return {
+      label: "산업 대비 강함",
+      tone: "positive" as const,
+      score,
+      keywords,
+      detail: `3M ${formatSignedPercentPoint(candidate.industry_excess_return_3m_pct)} · 1M ${formatSignedPercentPoint(candidate.industry_excess_return_1m_pct)}`,
+    };
+  }
+  if ((numberValue(candidate.industry_excess_return_1m_pct) ?? -99) > 0 && (numberValue(candidate.industry_excess_return_5d_pct) ?? -99) > 0) {
+    return {
+      label: "단기 회복",
+      tone: "watch" as const,
+      score,
+      keywords,
+      detail: `1M ${formatSignedPercentPoint(candidate.industry_excess_return_1m_pct)} · 5D ${formatSignedPercentPoint(candidate.industry_excess_return_5d_pct)}`,
+    };
+  }
+  if (negatives >= 4 || score < -12) {
+    return {
+      label: "산업 대비 약함",
+      tone: "weak" as const,
+      score,
+      keywords,
+      detail: `3M ${formatSignedPercentPoint(candidate.industry_excess_return_3m_pct)} · 1M ${formatSignedPercentPoint(candidate.industry_excess_return_1m_pct)}`,
+    };
+  }
+  return {
+    label: "혼조 흐름",
+    tone: "mixed" as const,
+    score,
+    keywords,
+    detail: `6M ${formatSignedPercentPoint(candidate.industry_excess_return_6m_pct)} · 3M ${formatSignedPercentPoint(candidate.industry_excess_return_3m_pct)}`,
+  };
+}
+
+function buildStabilityProfile(candidate: PublicLongTermCandidate) {
+  const liquidity = stabilityLabel(candidate.liquidity_risk_score);
+  return {
+    label: liquidity,
+    tone: scoreTone(candidate.liquidity_risk_score),
+    score: stabilityScore(candidate),
+    keywords: [atrKeyword(candidate.atr), volumeKeyword(candidate), tradingValueKeyword(candidate.avg_trading_value_20)],
+    detail: `ATR ${numberValue(candidate.atr) === null ? "--" : formatNumber(candidate.atr, 1)} · 거래대금 ${formatMoneyKrw(candidate.avg_trading_value_20)}`,
+  };
+}
+
+function judgmentPriority(label: string) {
+  const priorities: Record<string, number> = {
+    "강한 흐름 유지": 9,
+    "회복 흐름 동참": 8,
+    "먼저 돌아서는 중": 8,
+    "산업보다 강한 편": 7,
+    "덜 약하게 버팀": 6,
+    "회복 신호 확인": 5,
+    "확인 더 필요": 4,
+    "최근 힘 약화": 4,
+    "방향 섞여 있음": 3,
+    "과열 부담 있음": 2,
+    "지금 추격 부담": 2,
+    "약한 흐름 지속": 1,
+    "아직 반응 약함": 1,
+    "전환 신호 약함": 1,
+    "우선 제외 구간": 0,
+  };
+  return priorities[label] ?? 0;
+}
+
+function judgmentDescription(label: string) {
+  const descriptions: Record<string, string> = {
+    "강한 흐름 유지": "산업도 강하고 종목도 계속 앞서는 흐름",
+    "산업보다 강한 편": "선두권은 아니어도 같은 산업 안에서 강함",
+    "최근 힘 약화": "산업 흐름보다 최근 1M/5D 힘이 꺾임",
+    "과열 부담 있음": "강하지만 변동성이나 낙폭 부담이 큼",
+    "회복 흐름 동참": "산업 회복에 종목도 같이 붙는 중",
+    "회복 신호 확인": "회복 조짐은 있지만 아직 더 확인 필요",
+    "아직 반응 약함": "산업은 회복 중인데 종목 반응은 약함",
+    "먼저 돌아서는 중": "산업 전환 초입에서 먼저 움직이는 종목",
+    "덜 약하게 버팀": "종목 자체는 약해도 산업 안에서는 덜 무너짐",
+    "확인 더 필요": "반응은 있으나 방향 확정은 이른 구간",
+    "전환 신호 약함": "산업 전환 수혜가 아직 거의 안 보임",
+    "지금 추격 부담": "이미 많이 오른 뒤라 새로 따라붙기 부담",
+    "약한 흐름 지속": "산업도 약하고 종목도 약한 흐름",
+    "우선 제외 구간": "비교 우선순위에서 뒤로 미루는 구간",
+    "방향 섞여 있음": "좋고 나쁨을 아직 단정하기 어려움",
+  };
+  return descriptions[label] || "산업 상태와 종목 흐름을 함께 본 판단";
 }
 
 function stockJudgment(candidate: PublicLongTermCandidate, trendLabel: string) {
@@ -256,49 +376,143 @@ function stockJudgment(candidate: PublicLongTermCandidate, trendLabel: string) {
   const recentAbsoluteWeak = countNegative([candidate.return_3m_pct, candidate.return_1m_pct, candidate.return_5d_pct]) >= 2;
 
   if (trendLabel === "상승 추세") {
-    if (recentNegative > 0 || industryRecentNegative > 0) return { label: "최근 약화", tone: "watch" as const };
-    if (!stableRisk) return { label: "과열 주의", tone: "watch" as const };
-    if (industryRecentPositive >= 2 && aboveLongTrend) return { label: "선도 유지", tone: "positive" as const };
-    return { label: "유지 확인", tone: "mixed" as const };
+    if (recentNegative > 0 || industryRecentNegative > 0) return { label: "최근 힘 약화", tone: "watch" as const };
+    if (!stableRisk) return { label: "과열 부담 있음", tone: "watch" as const };
+    if (industryRecentPositive >= 2 && aboveLongTrend) return { label: "강한 흐름 유지", tone: "positive" as const };
+    return { label: "산업보다 강한 편", tone: "mixed" as const };
   }
 
   if (trendLabel === "회복 진행") {
-    if (recentPositive >= 2 && (aboveLongTrend || industryRecentPositive >= 2)) return { label: "회복 동참", tone: "positive" as const };
-    if (recentPositive >= 1 || industryRecentPositive >= 1) return { label: "회복 확인", tone: "watch" as const };
-    return { label: "아직 약함", tone: "weak" as const };
+    if (recentPositive >= 2 && (aboveLongTrend || industryRecentPositive >= 2)) return { label: "회복 흐름 동참", tone: "positive" as const };
+    if (recentPositive >= 1 || industryRecentPositive >= 1) return { label: "회복 신호 확인", tone: "watch" as const };
+    return { label: "아직 반응 약함", tone: "weak" as const };
   }
 
   if (trendLabel === "전환 초입") {
-    if (recentAbsoluteWeak && industryRecentPositive >= 2) return { label: "상대 방어", tone: "watch" as const };
-    if (recentPositive >= 2 && industryRecentPositive >= 2) return { label: "초기 선행", tone: "positive" as const };
-    if (recentPositive >= 1 || industryRecentPositive >= 1) return { label: "확인 필요", tone: "watch" as const };
-    return { label: "회복 미약", tone: "weak" as const };
+    if (recentAbsoluteWeak && industryRecentPositive >= 2) return { label: "덜 약하게 버팀", tone: "watch" as const };
+    if (recentPositive >= 2 && industryRecentPositive >= 2) return { label: "먼저 돌아서는 중", tone: "positive" as const };
+    if (recentPositive >= 1 || industryRecentPositive >= 1) return { label: "확인 더 필요", tone: "watch" as const };
+    return { label: "전환 신호 약함", tone: "weak" as const };
   }
 
   if (trendLabel === "과열 후 둔화") {
-    if (recentNegative > 0 || industryRecentNegative > 0) return { label: "최근 약화", tone: "weak" as const };
-    if (stableRisk && (industryRecentPositive >= 1 || aboveLongTrend)) return { label: "둔화 방어", tone: "positive" as const };
-    return { label: "추격 주의", tone: "watch" as const };
+    if (recentNegative > 0 || industryRecentNegative > 0) return { label: "최근 힘 약화", tone: "weak" as const };
+    if (stableRisk && (industryRecentPositive >= 1 || aboveLongTrend)) return { label: "덜 약하게 버팀", tone: "positive" as const };
+    return { label: "지금 추격 부담", tone: "watch" as const };
   }
 
   if (trendLabel === "약세 지속") {
-    if (recentPositive >= 1 && industryRecentPositive >= 1 && stableRisk) return { label: "회복 감시", tone: "watch" as const };
-    if (recentNegative > 0 || industryRecentNegative > 0) return { label: "약세 지속", tone: "weak" as const };
-    return { label: "제외 우선", tone: "weak" as const };
+    if (recentPositive >= 1 && industryRecentPositive >= 1 && stableRisk) return { label: "회복 신호 확인", tone: "watch" as const };
+    if (recentNegative > 0 || industryRecentNegative > 0) return { label: "약한 흐름 지속", tone: "weak" as const };
+    return { label: "우선 제외 구간", tone: "weak" as const };
   }
 
-  if (industryRecentPositive >= 2 && recentPositive >= 1) return { label: "상대 강함", tone: "positive" as const };
-  if (recentNegative > 0 || industryRecentNegative > 0) return { label: "제외 우선", tone: "weak" as const };
-  return { label: "혼조", tone: "mixed" as const };
+  if (industryRecentPositive >= 2 && recentPositive >= 1) return { label: "산업보다 강한 편", tone: "positive" as const };
+  if (recentNegative > 0 || industryRecentNegative > 0) return { label: "최근 힘 약화", tone: "weak" as const };
+  return { label: "방향 섞여 있음", tone: "mixed" as const };
 }
 
-function stockGuideText(trendLabel: string) {
-  if (trendLabel === "상승 추세") return "선도 유지 · 최근 약화 제외 · 과열/변동성 확인";
-  if (trendLabel === "회복 진행") return "회복 동참 · 1M/5D follow-through · 120일선 회복 확인";
-  if (trendLabel === "전환 초입") return "초기 선행 · 산업 대비 5D/1M/3M 회복 · 120일선 접근";
-  if (trendLabel === "과열 후 둔화") return "둔화 방어 · 최근 약화 제외 · 낙폭/변동성 확대 확인";
-  if (trendLabel === "약세 지속") return "기본 제외 · 5D/1M 회복 감시 · 산업 대비 덜 빠진 종목만 관찰";
-  return "산업 대비 명확히 강한 종목만 관찰";
+function buildJudgmentMeta(candidate: PublicLongTermCandidate, trendLabel: string) {
+  const judgment = stockJudgment(candidate, trendLabel);
+  const position = trendPosition(candidate);
+  const relative = buildRelativeFlowProfile(candidate);
+  const keywords = [position, relative.label];
+  if (trendLabel === "전환 초입" && (numberValue(candidate.industry_turnaround_score) ?? 0) >= 60) {
+    return {
+      ...judgment,
+      priority: judgmentPriority(judgment.label),
+      emphasis: "산업 전환",
+      emphasisTone: "watch" as const,
+      keywords,
+      description: judgmentDescription(judgment.label),
+      title: judgmentDescription(judgment.label),
+    };
+  }
+  if (trendLabel === "회복 진행" && (numberValue(candidate.stock_recovery_score) ?? 0) >= 60) {
+    return {
+      ...judgment,
+      priority: judgmentPriority(judgment.label),
+      emphasis: "회복 확인",
+      emphasisTone: "positive" as const,
+      keywords,
+      description: judgmentDescription(judgment.label),
+      title: judgmentDescription(judgment.label),
+    };
+  }
+  return {
+    ...judgment,
+    priority: judgmentPriority(judgment.label),
+    emphasis: null,
+    emphasisTone: "mixed" as const,
+    keywords,
+    description: judgmentDescription(judgment.label),
+    title: judgmentDescription(judgment.label),
+  };
+}
+
+function compareNullableDesc(left: number | null, right: number | null) {
+  if (left === null && right === null) return 0;
+  if (left === null) return 1;
+  if (right === null) return -1;
+  return right - left;
+}
+
+function compareNullableAsc(left: number | null, right: number | null) {
+  if (left === null && right === null) return 0;
+  if (left === null) return 1;
+  if (right === null) return -1;
+  return left - right;
+}
+
+function compareCandidateIdentity(left: PublicLongTermCandidate, right: PublicLongTermCandidate) {
+  const leftKey = left.code || left.name || "";
+  const rightKey = right.code || right.name || "";
+  return leftKey.localeCompare(rightKey, "ko-KR");
+}
+
+function compareStabilityEvidence(left: PublicLongTermCandidate, right: PublicLongTermCandidate) {
+  const valueDelta = compareNullableDesc(numberValue(left.avg_trading_value_20), numberValue(right.avg_trading_value_20));
+  if (valueDelta !== 0) return valueDelta;
+  const volumeDelta = compareNullableDesc(numberValue(left.vol_ratio), numberValue(right.vol_ratio));
+  if (volumeDelta !== 0) return volumeDelta;
+  const averageVolumeDelta = compareNullableDesc(numberValue(left.avg_volume_20), numberValue(right.avg_volume_20));
+  if (averageVolumeDelta !== 0) return averageVolumeDelta;
+  const atrDelta = compareNullableAsc(numberValue(left.atr), numberValue(right.atr));
+  if (atrDelta !== 0) return atrDelta;
+  return compareCandidateIdentity(left, right);
+}
+
+function compareCandidatesBySort(
+  left: PublicLongTermCandidate,
+  right: PublicLongTermCandidate,
+  trendLabel: string,
+  sortKey: StockSortKey,
+  weights: ReturnType<typeof normalizeWeights>,
+) {
+  if (sortKey === "judgment") {
+    const judgmentDelta = buildJudgmentMeta(right, trendLabel).priority - buildJudgmentMeta(left, trendLabel).priority;
+    if (judgmentDelta !== 0) return judgmentDelta;
+    const relativeDelta = buildRelativeFlowProfile(right).score - buildRelativeFlowProfile(left).score;
+    if (relativeDelta !== 0) return relativeDelta;
+    return compareMainCandidates(left, right, weights);
+  }
+  if (sortKey === "relative") {
+    const delta = buildRelativeFlowProfile(right).score - buildRelativeFlowProfile(left).score;
+    if (delta !== 0) return delta;
+    return compareMainCandidates(left, right, weights);
+  }
+  if (sortKey === "stability") {
+    const evidenceDelta = compareStabilityEvidence(left, right);
+    if (evidenceDelta !== 0) return evidenceDelta;
+    const delta = buildStabilityProfile(right).score - buildStabilityProfile(left).score;
+    if (delta !== 0) return delta;
+    return compareMainCandidates(left, right, weights);
+  }
+  return compareMainCandidates(left, right, weights);
+}
+
+function applySortDirection(result: number, direction: StockSortDirection) {
+  return direction === "asc" ? -result : result;
 }
 
 function renderEvidenceCell(primary: string, secondary?: string, tertiary?: string) {
@@ -311,65 +525,61 @@ function renderEvidenceCell(primary: string, secondary?: string, tertiary?: stri
   );
 }
 
-function renderComparisonCell(candidate: PublicLongTermCandidate, marketReturns: MarketReturns) {
-  const items = buildComparisonItems(candidate, marketReturns);
+function relativeValueTone(value: number | null | undefined) {
+  const numeric = numberValue(value);
+  if (numeric === null) return "empty";
+  if (numeric >= 3) return "positive";
+  if (numeric <= -3) return "weak";
+  return "flat";
+}
+
+function renderComparisonCell(candidate: PublicLongTermCandidate) {
   return (
-    <div className="longterm-comparison-cell" aria-label={`${candidate.name || candidate.code} 시장 산업 종목 수익률 비교`}>
-      <div className="longterm-comparison-legend" aria-label="비교 기준">
-        <span><i className="is-market" />시장 평균</span>
-        <span><i className="is-industry" />산업 평균</span>
-        <span><i className="is-stock" />종목 실제</span>
-      </div>
-      <div className="longterm-comparison-periods">
-        {items.map((item) => (
-          <div key={item.label} className={`longterm-comparison-period${item.context ? " is-context" : ""}`}>
-            <strong>{item.label}</strong>
-            <span className="longterm-comparison-bar-row">
-              <em>시장</em>
-              <i className="longterm-comparison-track">
-                <b
-                  className={`longterm-comparison-fill is-market ${comparisonBarClass(item.market)}`}
-                  style={{ ["--comparison-width" as string]: `${item.marketWidth}%` }}
-                />
-              </i>
-              <small>{formatSignedPercent(item.market)}</small>
+    <div className="longterm-comparison-cell" aria-label={`${candidate.name || candidate.code} 상대 흐름`}>
+      <span className="longterm-flow-caption">산업 평균 대비 수익률 차이</span>
+      <span className="longterm-flow-values">
+        {COMPARISON_HORIZONS.map((horizon) => {
+          const excess = numberValue(candidate[horizon.excessKey as ComparisonExcessKey]);
+          return (
+            <span key={horizon.label} className={`longterm-flow-value is-${relativeValueTone(excess)}`}>
+              <b>{horizon.label}</b>
+              <strong>{formatSignedPercentPoint(excess)}</strong>
             </span>
-            <span className="longterm-comparison-bar-row">
-              <em>산업</em>
-              <i className="longterm-comparison-track">
-                <b
-                  className={`longterm-comparison-fill is-industry ${comparisonBarClass(item.industry)}`}
-                  style={{ ["--comparison-width" as string]: `${item.industryWidth}%` }}
-                />
-              </i>
-              <small>{formatSignedPercent(item.industry)}</small>
-            </span>
-            <span className="longterm-comparison-bar-row">
-              <em>종목</em>
-              <i className="longterm-comparison-track">
-                <b
-                  className={`longterm-comparison-fill is-stock ${comparisonBarClass(item.stock)}`}
-                  style={{ ["--comparison-width" as string]: `${item.stockWidth}%` }}
-                />
-              </i>
-              <small>{formatSignedPercent(item.stock)}</small>
-            </span>
-            <span className={`longterm-comparison-delta ${comparisonBarClass(item.excess)}`}>
-              {`산업 대비 ${formatSignedPercentPoint(item.excess)}`}
-            </span>
-          </div>
-        ))}
-      </div>
+          );
+        })}
+      </span>
     </div>
   );
 }
 
-function renderJudgmentCell(candidate: PublicLongTermCandidate, trendLabel: string) {
-  const judgment = stockJudgment(candidate, trendLabel);
+function renderMockCandidateRow(
+  candidate: PublicLongTermCandidate,
+  trendLabel: string,
+  candidateHrefBuilder?: (candidate: PublicLongTermCandidate) => string,
+) {
+  const stability = buildStabilityProfile(candidate);
+
   return (
-    <div className="longterm-decision-cell">
+    <article className="longterm-candidate-mockup-row longterm-ranking-row" key={candidate.code}>
+      <div className="longterm-ranking-stock">
+        {renderStockName(candidate, candidateHrefBuilder)}
+      </div>
+      <div className="longterm-ranking-relative">{renderComparisonCell(candidate)}</div>
+      <div className="longterm-ranking-stability">
+        {renderEvidenceCell(`안정성 ${stability.label}`, stability.keywords.join(" · "), stability.detail)}
+      </div>
+      <div className="longterm-ranking-judgment">{renderJudgmentCell(candidate, trendLabel)}</div>
+      <div className="longterm-ranking-action">{renderActionCell(candidate, candidateHrefBuilder)}</div>
+    </article>
+  );
+}
+
+function renderJudgmentCell(candidate: PublicLongTermCandidate, trendLabel: string) {
+  const judgment = buildJudgmentMeta(candidate, trendLabel);
+  return (
+    <div className="longterm-decision-cell" title={judgment.title}>
       <span className={`longterm-decision-badge is-${judgment.tone}`}>{judgment.label}</span>
-      <small>{trendLabel} 기준</small>
+      <small>{judgment.description}</small>
     </div>
   );
 }
@@ -389,7 +599,7 @@ function renderStockName(candidate: PublicLongTermCandidate, candidateHrefBuilde
   const title = (
     <span className="longterm-stock-meta">
       <strong>{candidate.name || candidate.code}</strong>
-      <small>{`${candidate.code} · ${buildCandidateIndustryMeta(candidate)}`}</small>
+      <small>{candidate.code}</small>
     </span>
   );
 
@@ -400,11 +610,11 @@ function renderStockName(candidate: PublicLongTermCandidate, candidateHrefBuilde
 function renderMobileCandidateRow(
   candidate: PublicLongTermCandidate,
   trendLabel: string,
-  marketReturns: MarketReturns,
   candidateHrefBuilder?: (candidate: PublicLongTermCandidate) => string,
 ) {
   const href = candidateHrefBuilder?.(candidate);
-  const judgment = stockJudgment(candidate, trendLabel);
+  const judgment = buildJudgmentMeta(candidate, trendLabel);
+  const stability = buildStabilityProfile(candidate);
 
   return (
     <article className="longterm-mobile-candidate-row" key={candidate.code}>
@@ -412,11 +622,12 @@ function renderMobileCandidateRow(
         {renderStockName(candidate, candidateHrefBuilder)}
         <span className={`longterm-decision-badge is-${judgment.tone}`}>{judgment.label}</span>
       </div>
-      {renderComparisonCell(candidate, marketReturns)}
+      {renderComparisonCell(candidate)}
       <div className="longterm-mobile-risk-line">
-        <span>{trendPosition(candidate)}</span>
-        <small>{riskEvidence(candidate)}</small>
+        <span>{`안정성 ${stability.label}`}</span>
+        <small>{stability.keywords.join(" · ")}</small>
       </div>
+      <small className="longterm-mobile-judge-line">{judgment.description}</small>
       {href ? (
         <a className="longterm-mobile-candidate-action" href={href}>
           상세
@@ -426,38 +637,53 @@ function renderMobileCandidateRow(
   );
 }
 
+function renderSortHeader(
+  key: StockSortKey,
+  label: string,
+  sortKey: StockSortKey,
+  sortDirection: StockSortDirection,
+  onSortChange: (value: StockSortKey) => void,
+  title: string,
+) {
+  const isActive = sortKey === key;
+  return (
+    <button
+      type="button"
+      className={`longterm-table-sort${isActive ? " is-active" : ""}`}
+      aria-pressed={isActive}
+      data-sort-direction={isActive ? sortDirection : undefined}
+      title={title}
+      onClick={() => onSortChange(key)}
+    >
+      {label}
+    </button>
+  );
+}
+
 function renderCandidateTable(
   candidates: PublicLongTermCandidate[],
   trendLabel: string,
-  marketReturns: MarketReturns,
+  sortKey: StockSortKey,
+  sortDirection: StockSortDirection,
+  onSortChange: (value: StockSortKey) => void,
   candidateHrefBuilder?: (candidate: PublicLongTermCandidate) => string,
 ) {
   return (
-    <div className="table-shell longterm-ranking-shell">
-      <table className="data-table longterm-ranking-table">
-        <thead>
-          <tr>
-            <th>종목</th>
-            <th>시장·산업·종목 비교</th>
-            <th>위험</th>
-            <th>판단</th>
-            <th>보기</th>
-          </tr>
-        </thead>
-        <tbody>
-          {candidates.map((candidate) => (
-            <tr key={candidate.code}>
-              <td data-label="종목">{renderStockName(candidate, candidateHrefBuilder)}</td>
-              <td data-label="시장·산업·종목 비교">{renderComparisonCell(candidate, marketReturns)}</td>
-              <td data-label="위험">{renderEvidenceCell(trendPosition(candidate), riskEvidence(candidate))}</td>
-              <td data-label="판단">{renderJudgmentCell(candidate, trendLabel)}</td>
-              <td data-label="보기">{renderActionCell(candidate, candidateHrefBuilder)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="table-shell longterm-ranking-shell longterm-ranking-mockup-shell">
+      <div className="longterm-ranking-table">
+        <div className="longterm-ranking-head">
+          <span>종목</span>
+          {renderSortHeader("relative", "상대 흐름", sortKey, sortDirection, onSortChange, "산업 대비 기간별 강약 순서")}
+          {renderSortHeader("stability", "안정성", sortKey, sortDirection, onSortChange, "ATR · 거래량 · 거래대금 기준 안정성 순서")}
+          {renderSortHeader("judgment", "판단", sortKey, sortDirection, onSortChange, `${trendLabel} 기준 판단 순서`)}
+          <span>보기</span>
+        </div>
+        <div className="longterm-ranking-mockup-list">
+          {candidates.map((candidate) => renderMockCandidateRow(candidate, trendLabel, candidateHrefBuilder))}
+        </div>
+      </div>
       <div className="longterm-mobile-candidate-list">
-        {candidates.map((candidate) => renderMobileCandidateRow(candidate, trendLabel, marketReturns, candidateHrefBuilder))}
+        {candidates.map((candidate) => renderMobileCandidateRow(candidate, trendLabel, candidateHrefBuilder))}
       </div>
     </div>
   );
@@ -476,18 +702,21 @@ function renderListPageButtons({
 }) {
   if (pages.length <= 1) return null;
   return (
-    <div className="segmented-control segmented-control-tight longterm-list-pages" role="navigation" aria-label={label}>
-      {pages.map((_, index) => (
-        <button
-          key={`${label}-${index + 1}`}
-          type="button"
-          aria-current={activeIndex === index ? "page" : undefined}
-          className={activeIndex === index ? "is-active" : ""}
-          onClick={() => onSelect(index)}
-        >
-          {index + 1}
-        </button>
-      ))}
+    <div className="longterm-stock-page-footer" role="navigation" aria-label={label}>
+      <small>{`${activeIndex + 1} / ${pages.length}`}</small>
+      <div className="segmented-control segmented-control-tight longterm-list-pages">
+        {pages.map((_, index) => (
+          <button
+            key={`${label}-${index + 1}`}
+            type="button"
+            aria-current={activeIndex === index ? "page" : undefined}
+            className={activeIndex === index ? "is-active" : ""}
+            onClick={() => onSelect(index)}
+          >
+            {index + 1}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -498,19 +727,27 @@ export function LongTermStockWorkspace({
   scannerSnapshotAt,
   candidateHrefBuilder,
   isLoading = false,
+  selectedIndustry: selectedIndustryProp = null,
+  showIndustryExplorer = true,
 }: {
   board: Partial<PublicLongTermBoard> | null | undefined;
   taxonomy?: Partial<PublicLongTermTaxonomy> | null | undefined;
   scannerSnapshotAt?: string | null;
   candidateHrefBuilder?: (candidate: PublicLongTermCandidate) => string;
   isLoading?: boolean;
+  selectedIndustry?: string | null;
+  showIndustryExplorer?: boolean;
 }) {
   const [selectedIndustryPageIndex, setSelectedIndustryPageIndex] = useState(0);
-  const [selectedIndustry, setSelectedIndustry] = useState<string | null>(() => {
+  const [selectedStockSort, setSelectedStockSort] = useState<StockSortKey>("judgment");
+  const [selectedStockSortDirection, setSelectedStockSortDirection] = useState<StockSortDirection>("desc");
+  const [selectedIndustryState, setSelectedIndustryState] = useState<string | null>(() => {
+    if (selectedIndustryProp) return normalizeIndustrySelectionKey(selectedIndustryProp);
     if (typeof window === "undefined") return null;
     const value = new URLSearchParams(window.location.search).get("industry");
-    return value ? value.trim() : null;
+    return value ? normalizeIndustrySelectionKey(value) : null;
   });
+  const selectedIndustry = selectedIndustryState;
 
   const normalizedBoard = normalizePublicLongTermBoard(board);
   const normalizedTaxonomy = normalizePublicLongTermTaxonomy(taxonomy);
@@ -520,33 +757,65 @@ export function LongTermStockWorkspace({
   const mainCandidates = candidates
     .filter((candidate) => !isClassificationReviewCandidate(candidate))
     .sort((left, right) => compareMainCandidates(left, right, appliedWeights));
-  const filteredCandidates = selectedIndustry
-    ? mainCandidates
-        .filter((candidate) => normalizeIndustrySelectionKey(candidate.group_key || candidate.industry) === selectedIndustry)
-        .sort((left, right) => compareMainCandidates(left, right, appliedWeights))
-    : [];
+  const filteredCandidates = useMemo(
+    () =>
+      selectedIndustry
+        ? mainCandidates.filter((candidate) => normalizeIndustrySelectionKey(candidate.group_key || candidate.industry) === selectedIndustry)
+        : [],
+    [mainCandidates, selectedIndustry],
+  );
   const selectedIndustryRow = selectedIndustry
     ? (normalizedTaxonomy.industries || []).find((row) => normalizeIndustrySelectionKey(row.group_key || row.industry) === selectedIndustry)
     : null;
+  const selectedIndustryFlowRow = selectedIndustry
+    ? buildIndustryRows(normalizedBoard, normalizedTaxonomy).find((row) => row.groupKey === selectedIndustry)
+    : null;
   const selectedIndustryTrend = buildSelectedIndustryTrend(selectedIndustryRow);
-  const selectedIndustryPages = chunkItems(filteredCandidates, INDUSTRY_STOCK_PAGE_SIZE);
+  const sortedFilteredCandidates = useMemo(
+    () =>
+      [...filteredCandidates].sort((left, right) =>
+        applySortDirection(
+          compareCandidatesBySort(left, right, selectedIndustryTrend.label, selectedStockSort, appliedWeights),
+          selectedStockSortDirection,
+        ),
+      ),
+    [appliedWeights, filteredCandidates, selectedIndustryTrend.label, selectedStockSort, selectedStockSortDirection],
+  );
+  const selectedIndustryPages = chunkItems(sortedFilteredCandidates, INDUSTRY_STOCK_PAGE_SIZE);
   const visibleSelectedIndustryCandidates = selectedIndustryPages[selectedIndustryPageIndex] || [];
-  const marketReturns = buildMarketReturns(mainCandidates);
 
   useEffect(() => {
+    if (!selectedIndustryProp) return;
+    setSelectedIndustryState(normalizeIndustrySelectionKey(selectedIndustryProp));
+  }, [selectedIndustryProp]);
+
+  useEffect(() => {
+    if (!showIndustryExplorer) return;
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
+    if (url.pathname.startsWith("/longterm/")) {
+      url.pathname = "/longterm";
+    }
     if (selectedIndustry) {
       url.searchParams.set("industry", selectedIndustry);
     } else {
       url.searchParams.delete("industry");
     }
     window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
-  }, [selectedIndustry]);
+  }, [selectedIndustry, showIndustryExplorer]);
 
   useEffect(() => {
     setSelectedIndustryPageIndex(0);
-  }, [selectedIndustry]);
+  }, [selectedIndustry, selectedStockSort, selectedStockSortDirection]);
+
+  function handleStockSortChange(value: StockSortKey) {
+    if (value === selectedStockSort) {
+      setSelectedStockSortDirection((current) => (current === "desc" ? "asc" : "desc"));
+      return;
+    }
+    setSelectedStockSort(value);
+    setSelectedStockSortDirection("desc");
+  }
 
   useEffect(() => {
     setSelectedIndustryPageIndex((prev) => Math.min(prev, Math.max(selectedIndustryPages.length - 1, 0)));
@@ -564,41 +833,47 @@ export function LongTermStockWorkspace({
     <section className="longterm-stock-workspace">
       <div className="longterm-workspace-shell">
         <div className="longterm-industry-helper">
-          <LongTermIndustryExplorer
-            board={normalizedBoard}
-            taxonomy={normalizedTaxonomy}
-            scannerSnapshotAt={scannerSnapshotAt}
-            selectedIndustry={selectedIndustry}
-            onSelectIndustry={setSelectedIndustry}
-          />
+          {showIndustryExplorer ? (
+            <LongTermIndustryExplorer
+              board={normalizedBoard}
+              taxonomy={normalizedTaxonomy}
+              scannerSnapshotAt={scannerSnapshotAt}
+              selectedIndustry={selectedIndustry}
+              onSelectIndustry={setSelectedIndustryState}
+            />
+          ) : null}
           {selectedIndustry ? (
-            <div className="longterm-filtered-list longterm-industry-stocks" id="longterm-industry-stocks">
-              <Panel
-                title={`${formatPublicIndustryLabel(selectedIndustry)} 종목`}
-                actions={<StatusBadge tone="info">{`${formatInteger(filteredCandidates.length)}개 종목`}</StatusBadge>}
-              >
-                {filteredCandidates.length ? (
+            <section className="longterm-stock-comparison-panel">
+              <header className="longterm-stock-comparison-header">
+                <div className="longterm-stock-comparison-title-row">
+                  <h2>{`${formatPublicIndustryLabel(selectedIndustry)} 종목 비교`}</h2>
+                  <p>{`${formatInteger(sortedFilteredCandidates.length)}개 종목`}</p>
+                </div>
+              </header>
+              <div className="longterm-filtered-list longterm-industry-stocks longterm-stock-comparison-shell" id="longterm-industry-stocks">
+                {renderSelectedIndustryFlow(selectedIndustryFlowRow, { showLabel: false, showSummary: true })}
+                {sortedFilteredCandidates.length ? (
                   <>
-                    <div className="longterm-list-header">
-                      {renderListPageButtons({
-                        pages: selectedIndustryPages,
-                        activeIndex: selectedIndustryPageIndex,
-                        onSelect: setSelectedIndustryPageIndex,
-                        label: "선택 산업 종목 묶음",
-                      })}
-                      {selectedIndustryPages.length ? <small>{`${selectedIndustryPageIndex + 1} / ${selectedIndustryPages.length} 묶음`}</small> : null}
-                    </div>
-                    <p className="longterm-stock-judge-guide">
-                      <strong>{selectedIndustryTrend.label}</strong>
-                      <span>{stockGuideText(selectedIndustryTrend.label)}</span>
-                    </p>
-                    {renderCandidateTable(visibleSelectedIndustryCandidates, selectedIndustryTrend.label, marketReturns, candidateHrefBuilder)}
+                    {renderCandidateTable(
+                      visibleSelectedIndustryCandidates,
+                      selectedIndustryTrend.label,
+                      selectedStockSort,
+                      selectedStockSortDirection,
+                      handleStockSortChange,
+                      candidateHrefBuilder,
+                    )}
+                    {renderListPageButtons({
+                      pages: selectedIndustryPages,
+                      activeIndex: selectedIndustryPageIndex,
+                      onSelect: setSelectedIndustryPageIndex,
+                      label: "선택 산업 종목 목차",
+                    })}
                   </>
                 ) : (
                   <EmptyState title="선택 산업 종목 없음" />
                 )}
-              </Panel>
-            </div>
+              </div>
+            </section>
           ) : null}
         </div>
       </div>
