@@ -8,7 +8,6 @@ import {
   LONG_TERM_INDUSTRY_STATE_PROFILES,
   type LongTermIndustryStateLabel,
 } from "@shared/utils/longTermIndustryStates";
-import { LONG_TERM_STOCK_AXIS_GUIDE } from "@shared/utils/longTermStockAxes";
 
 type ChartVariant = "resistance" | "turn" | "pullback" | "channel" | "box" | "gap" | "volume" | "volatility" | "score" | "industry";
 
@@ -77,18 +76,6 @@ type IndustryDecisionFlowStep = {
     label: string;
     value: string;
     fill: number;
-  }>;
-};
-
-type IndustryStockAxisSummary = {
-  id: string;
-  label: string;
-  headline: string;
-  summary: string;
-  decision: string;
-  metrics: Array<{
-    label: string;
-    value: string;
   }>;
 };
 
@@ -686,15 +673,6 @@ const industryDecisionFlowSteps: IndustryDecisionFlowStep[] = LONG_TERM_INDUSTRY
   };
 });
 
-const industryStockAxisSummaries: IndustryStockAxisSummary[] = LONG_TERM_STOCK_AXIS_GUIDE.map((axis) => ({
-  id: axis.manualId,
-  label: axis.label,
-  headline: axis.manualHeadline,
-  summary: axis.summary,
-  decision: axis.manualDecision,
-  metrics: axis.exampleMetrics.map((metric) => ({ ...metric })),
-}));
-
 const industryTabManualItems: FilterManualItem[] = industryDecisionFlowSteps.map((step) => ({
   id: step.id,
   group: "산업군 흐름",
@@ -909,15 +887,6 @@ function metricTone(value: string | number) {
   return "flat";
 }
 
-function metricStrength(values: Array<string | number>, positiveLabel: string, weakLabel: string, mixedLabel: string) {
-  const numbers = values.map(metricPercentValue);
-  const positives = numbers.filter((value) => value > 0).length;
-  const negatives = numbers.filter((value) => value < 0).length;
-  if (positives === numbers.length) return positiveLabel;
-  if (negatives === numbers.length) return weakLabel;
-  return mixedLabel;
-}
-
 function IndustryReturnFlowChart({
   metrics,
   title,
@@ -930,25 +899,15 @@ function IndustryReturnFlowChart({
     x: 24 + index * 46,
   }));
   const industryPath = points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x} ${point.industryY}`).join(" ");
-  const baselinePath = points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x} ${point.baselineY}`).join(" ");
 
   return (
     <div className="industry-return-flow" aria-label={`${title} 기간별 전체 후보 평균과 산업군 평균 차이`}>
-      <div className="industry-return-legend" aria-label="수익률 기준">
-        <span><i className="is-baseline" />전체 후보 평균</span>
-        <span><i className="is-industry" />산업군 평균</span>
-        <span><i className="is-gap" />차이</span>
-      </div>
       <svg className="industry-return-flow-svg" viewBox="0 0 266 132" role="img" aria-label={`${title} 전체 후보 평균 산업군 평균 차이`}>
         <line className="industry-return-zero-line" x1="20" y1="74" x2="246" y2="74" />
-        <path className="industry-return-baseline-line" d={baselinePath} />
         <path className="industry-return-industry-line" d={industryPath} />
         {points.map((point) => (
           <g key={point.label} className={`industry-return-flow-point is-${point.tone}`}>
-            <line className="industry-return-gap-line" x1={point.x} y1={point.baselineY} x2={point.x} y2={point.industryY} />
-            <circle className="industry-return-baseline-dot" cx={point.x} cy={point.baselineY} r="3.5" />
             <circle className="industry-return-industry-dot" cx={point.x} cy={point.industryY} r="5" />
-            <text className="industry-return-horizon-label" x={point.x} y="122" textAnchor="middle">{point.label}</text>
             <text className="industry-return-gap-label" x={point.x} y={Math.min(point.baselineY, point.industryY) - 7} textAnchor="middle">
               {point.value}
             </text>
@@ -959,9 +918,7 @@ function IndustryReturnFlowChart({
         {points.map((point) => (
           <div key={point.label} className={`is-${point.tone}`}>
             <strong>{point.label}</strong>
-            <span>{`기준 ${formatSignedPercent(point.baselineValue)}`}</span>
-            <span>{`산업 ${formatSignedPercent(point.industryValue)}`}</span>
-            <b>{`차이 ${point.value}`}</b>
+            <b>{point.value}</b>
           </div>
         ))}
       </div>
@@ -969,84 +926,176 @@ function IndustryReturnFlowChart({
   );
 }
 
-function IndustryDecisionFlowVisual({ step }: { step: IndustryDecisionFlowStep }) {
+function buildIndustryGuideSummary(label: LongTermIndustryStateLabel) {
+  const summaries: Record<LongTermIndustryStateLabel, string> = {
+    "상승 추세": "중장기 우위를 먼저 보고 최근 꺾임만 확인합니다.",
+    "전환 초입": "먼저 반응하는 산업인지 단기 회복부터 확인합니다.",
+    "회복 진행": "회복이 실제로 확산되는지 이어서 봅니다.",
+    "혼조 구간": "방향 결론보다 기간별 강약 비교가 먼저입니다.",
+    "과열 후 둔화": "추격보다 최근 둔화 폭을 먼저 봅니다.",
+    "약세 지속": "회복 신호만 선별하고 약한 흐름은 뒤로 미룹니다.",
+  };
+  return summaries[label];
+}
+
+function buildIndustryGuideJudgment(label: LongTermIndustryStateLabel) {
+  const guide: Record<LongTermIndustryStateLabel, { title: string; detail: string }> = {
+    "상승 추세": {
+      title: "강한 흐름 유지",
+      detail: "산업도 강하고 종목도 앞서는 흐름을 우선 확인합니다.",
+    },
+    "전환 초입": {
+      title: "먼저 돌아서는 중",
+      detail: "산업 전환 초입에서 먼저 움직이는 종목을 먼저 봅니다.",
+    },
+    "회복 진행": {
+      title: "회복 흐름에 붙는 중",
+      detail: "산업 회복에 맞춰 실제로 따라붙는 종목을 고릅니다.",
+    },
+    "혼조 구간": {
+      title: "상대 강약만 비교",
+      detail: "방향 확정보다 같은 산업 안 강한 쪽부터 구분합니다.",
+    },
+    "과열 후 둔화": {
+      title: "추격보다 확인",
+      detail: "강세 뒤 둔화가 커지는지 먼저 확인합니다.",
+    },
+    "약세 지속": {
+      title: "회복 신호만 감시",
+      detail: "약한 흐름은 뒤로 미루고 예외적 반응만 확인합니다.",
+    },
+  };
+  return guide[label];
+}
+
+function buildIndustryGuideMetrics(step: IndustryDecisionFlowStep) {
   const domain = Math.max(8, ...step.metrics.flatMap((metric) => [metric.excessValue, metric.industryValue, metric.baselineValue]).map((value) => Math.abs(metricPercentValue(value))));
-  const metrics = step.metrics.map((metric) => ({
+  return step.metrics.map((metric) => ({
     ...metric,
     tone: metricTone(metric.excessValue),
     industryY: 74 - ((metricPercentValue(metric.industryValue) / domain) * 28),
     baselineY: 74 - ((metricPercentValue(metric.baselineValue) / domain) * 28),
     group: metric.label === "1M" || metric.label === "5D" ? "최근 온도" : "중장기 체력",
   }));
-  const longTermLabel = metricStrength(
-    metrics.filter((metric) => metric.group === "중장기 체력").map((metric) => metric.excessValue),
-    "강세",
-    "약세",
-    "혼조",
-  );
-  const shortTermMetrics = metrics.filter((metric) => metric.group === "최근 온도").map((metric) => metric.excessValue);
-  const shortTermLabel = shortTermMetrics.length ? metricStrength(shortTermMetrics, "개선", "약화", "혼조") : "확인";
+}
 
+function IndustryStateSummaryTable({
+  selectedItemId,
+  onSelectItem,
+}: {
+  selectedItemId: string;
+  onSelectItem: (itemId: string) => void;
+}) {
   return (
-    <div className={`industry-flow-visual industry-state-visual is-${step.visualKind}`} aria-label={`${step.label} 기준 그림`}>
-      <div className="industry-flow-visual-head">
-        <strong>{step.label}</strong>
-        <span>{step.question}</span>
-      </div>
-      <div className="industry-state-readout" aria-label={`${step.label} 해석 요약`}>
-        <div>
-          <span>중장기 체력</span>
-          <strong>{longTermLabel}</strong>
-        </div>
-        <div>
-          <span>최근 온도</span>
-          <strong>{shortTermLabel}</strong>
-        </div>
-      </div>
-      <p className="industry-return-note">
-        <strong>상대 흐름</strong>
-        <span>산업군 평균 수익률 - 전체 후보 평균 수익률(%p). 플러스는 같은 기간 시장보다 앞섰다는 뜻입니다.</span>
-      </p>
-      <IndustryReturnFlowChart metrics={metrics} title={step.label} />
+    <div className="industry-analysis-table-shell">
+      <table className="industry-analysis-table">
+        <thead>
+          <tr>
+            <th>상태</th>
+            <th>12M</th>
+            <th>6M</th>
+            <th>3M</th>
+            <th>1M</th>
+            <th>5D</th>
+            <th>판독</th>
+          </tr>
+        </thead>
+        <tbody>
+          {industryDecisionFlowSteps.map((step) => (
+            <tr
+              key={step.id}
+              className={selectedItemId === step.id ? "is-active" : ""}
+              onClick={() => onSelectItem(step.id)}
+            >
+              <td>
+                <button type="button" className="industry-analysis-row-button">
+                  {step.label}
+                </button>
+              </td>
+              {step.metrics.map((metric) => (
+                <td key={metric.label} className={metricTone(metric.excessValue) === "positive" ? "is-positive" : metricTone(metric.excessValue) === "negative" ? "is-negative" : ""}>
+                  {metric.value}
+                </td>
+              ))}
+              <td>{step.decision}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
 
-function IndustryStockDecisionGuide({ selectedStep }: { selectedStep: IndustryDecisionFlowStep }) {
+function IndustrySelectedStateGuide({ step }: { step: IndustryDecisionFlowStep }) {
+  const judgment = buildIndustryGuideJudgment(step.label);
+  const metrics = buildIndustryGuideMetrics(step);
+
   return (
-    <div className="industry-stock-decision-guide" aria-label="산업군 선택 후 종목 비교 기준">
-      <div className="industry-stock-linked-copy">
-        <span>종목 비교</span>
-        <strong>{`${selectedStep.label} 안에서 종목을 고를 때 보는 축`}</strong>
-        <p>산업군 숫자는 상대 흐름입니다. 같은 산업 안에서 시장 평균, 산업 평균, 종목 실제를 함께 보고 실제 상승과 상대 방어를 분리합니다.</p>
-      </div>
-      <div className="industry-flow-stock-table">
-        {industryStockAxisSummaries.map((axis) => (
-          <div key={axis.id}>
-            <div>
-              <strong>{axis.label}</strong>
-              <small>{axis.summary}</small>
-            </div>
-            <b>{axis.metrics[0]?.value}</b>
-            <span>{axis.decision}</span>
-          </div>
-        ))}
-      </div>
-      <div className="industry-stock-sequence">
+    <>
+      <section className="industry-analysis-selected" aria-label={`${step.label} 흐름 예시`}>
+        <div className="industry-analysis-selected-copy">
+          <small>선택 상태</small>
+          <strong>{step.label}</strong>
+          <span>{buildIndustryGuideSummary(step.label)}</span>
+        </div>
+        <div className="industry-analysis-selected-chart">
+          <IndustryReturnFlowChart metrics={metrics} title={step.label} />
+        </div>
+      </section>
+
+      <div className="industry-analysis-reading-strip">
         <div>
-          <b>1. 산업군</b>
-          <p>{`${selectedStep.label}처럼 먼저 상대 흐름 구간을 고르고 같은 산업만 펼칩니다.`}</p>
+          <strong>산업 흐름</strong>
+          <span>12M · 6M · 3M · 1M · 5D %p를 먼저 읽습니다.</span>
         </div>
         <div>
-          <b>2. 종목</b>
-          <p>종목 실제 수익률과 산업 대비 차이를 같이 봅니다. +10%p는 산업이 기준보다 10%p 앞섰다는 뜻입니다.</p>
-        </div>
-        <div>
-          <b>3. 제외</b>
-          <p>단기 움직임이 약하거나 낙폭·변동성이 커진 종목은 상태가 좋아 보여도 바로 분리합니다.</p>
+          <strong>개별 종목 비교</strong>
+          <span>아래 표에서 상대 흐름 · 안정성 · 판단 · 보기를 이어서 봅니다.</span>
         </div>
       </div>
-    </div>
+
+      <section className="industry-stock-preview-panel" aria-label="산업군 선택 후 종목 비교 기준">
+        <div className="industry-stock-preview-head">
+          <strong>개별 종목 비교</strong>
+          <span>같은 산업 안에서 종목 위치를 읽는 화면입니다.</span>
+        </div>
+        <table className="industry-stock-preview-table">
+          <thead>
+            <tr>
+              <th>종목</th>
+              <th>상대 흐름</th>
+              <th>안정성</th>
+              <th>판단</th>
+              <th>보기</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td data-label="종목">
+                <strong>대표 종목 예시</strong>
+                <small>같은 산업 안 비교</small>
+              </td>
+              <td data-label="상대 흐름">
+                <strong>{step.metrics.map((metric) => `${metric.label} ${metric.value}`).join(" · ")}</strong>
+                <small>산업 대비 기간별 차이</small>
+              </td>
+              <td data-label="안정성">
+                <strong>안정성 안정</strong>
+                <small>ATR · 거래량 · 거래대금</small>
+              </td>
+              <td data-label="판단">
+                <strong>{judgment.title}</strong>
+                <small>{judgment.detail}</small>
+              </td>
+              <td data-label="보기">
+                <strong>상세</strong>
+                <small>종목 화면 이동</small>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+    </>
   );
 }
 
@@ -1058,15 +1107,17 @@ function IndustryMethodologyGuide({
   onSelectItem: (itemId: string) => void;
 }) {
   const selectedIndustryFlowStep = industryDecisionFlowSteps.find((step) => step.id === selectedItem.id) ?? industryDecisionFlowSteps[0];
-  const selectedIndustryFlowIndex = Math.max(0, industryDecisionFlowSteps.findIndex((step) => step.id === selectedIndustryFlowStep.id));
 
   return (
-    <Panel title="산업군 흐름" actions={<StatusBadge tone="info">6구간</StatusBadge>}>
+    <Panel title="산업군 분석">
       <div className="methodology-industry-shell">
-        <section className="industry-guide-picker" aria-label="산업군 흐름 단계">
-          <div className="filter-manual-grid industry-tab-guide">
-            <div className="filter-manual-list" aria-label="산업군 흐름 단계">
-              <section className="filter-manual-group">
+        <section className="industry-guide-picker" aria-label="산업군 상태">
+          <div className="industry-guide-picker-head">
+            <strong>산업 상태</strong>
+            <span>상태를 고른 뒤 같은 흐름 안에서 종목을 이어서 비교합니다.</span>
+          </div>
+          <div className="filter-manual-list" aria-label="산업군 상태">
+            <section className="filter-manual-group">
               <div className="filter-manual-buttons">
                 {industryDecisionFlowSteps.map((step) => (
                   <button key={step.id} type="button" className={selectedItem.id === step.id ? "is-active" : ""} onClick={() => onSelectItem(step.id)}>
@@ -1074,50 +1125,14 @@ function IndustryMethodologyGuide({
                   </button>
                 ))}
               </div>
-              </section>
-            </div>
+            </section>
           </div>
         </section>
 
-        <aside className="filter-detail-panel industry-tab-detail" aria-live="polite">
-          <div className="filter-detail-head">
-            <span>산업군 흐름</span>
-            <h3>{selectedIndustryFlowStep.label}</h3>
-            <p>{selectedIndustryFlowStep.decision}</p>
-          </div>
-          <div className="filter-detail-block">
-            <strong>비교 흐름</strong>
-            <p>12M·6M·3M·1M·5D는 기간 수익률 차이(%p)로 읽습니다. 가격 위치는 종목 비교에서 따로 봅니다.</p>
-          </div>
-
-          <div className="industry-flow-steps">
-            <section className="industry-flow-step industry-flow-step-selected is-active">
-              <div className="industry-flow-step-copy">
-                <span>{selectedIndustryFlowIndex + 1}</span>
-                <h4>{selectedIndustryFlowStep.label}</h4>
-                <strong>{selectedIndustryFlowStep.question}</strong>
-                <div className="industry-flow-usage-grid">
-                  <div>
-                    <b>기준</b>
-                    <p>{selectedIndustryFlowStep.decision}</p>
-                  </div>
-                  <div>
-                    <b>확인</b>
-                    <p>{selectedIndustryFlowStep.usage}</p>
-                  </div>
-                  <div>
-                    <b>제외</b>
-                    <p>{selectedIndustryFlowStep.caution}</p>
-                  </div>
-                </div>
-              </div>
-              <IndustryDecisionFlowVisual step={selectedIndustryFlowStep} />
-            </section>
-          </div>
-          <div className="industry-stock-manual-panel">
-            <IndustryStockDecisionGuide selectedStep={selectedIndustryFlowStep} />
-          </div>
-        </aside>
+        <section className="industry-analysis-panel" aria-live="polite">
+          <IndustryStateSummaryTable selectedItemId={selectedItem.id} onSelectItem={onSelectItem} />
+          <IndustrySelectedStateGuide step={selectedIndustryFlowStep} />
+        </section>
       </div>
     </Panel>
   );
@@ -1152,7 +1167,7 @@ export function MethodologyPage() {
       <section className="page-intro methodology-intro">
         <div>
           {isIndustryGuide ? <p className="eyebrow">이용안내</p> : null}
-          <h2>{isIndustryGuide ? "산업군 안내" : "이용안내"}</h2>
+          <h2>{isIndustryGuide ? "산업군 분석" : "이용안내"}</h2>
         </div>
       </section>
 
