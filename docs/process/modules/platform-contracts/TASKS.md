@@ -1,4 +1,4 @@
-# platform-contracts TASKS
+# Platform Contracts Task Queue
 
 ## 현재 우선순위
 
@@ -10,7 +10,7 @@
 
 완료 조건:
 
-- `RESULT_CONTRACT.md`와 실제 파일 구조가 맞춰진다.
+- `result-contract.md`와 실제 파일 구조가 맞춰진다.
 
 ### PC-002 API 어댑터 슬림화
 

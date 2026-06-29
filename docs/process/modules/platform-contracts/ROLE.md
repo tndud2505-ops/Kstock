@@ -1,4 +1,4 @@
-# platform-contracts ROLE
+# Platform Contracts Ownership And Boundaries
 
 ## 목적
 
@@ -20,7 +20,7 @@ API, JSON 스냅샷, 캐시, 이벤트/워치리스트 persistence, 공용 모�
 3. `domains/events/*`
 4. `domains/watchlist/*`
 5. `shared/models/*`
-6. `RESULT_CONTRACT.md`
+6. `result-contract.md`
 
 ## 수정 가능 범위
 

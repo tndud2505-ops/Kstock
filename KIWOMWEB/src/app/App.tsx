@@ -20,7 +20,7 @@ function RouteFallback() {
 
 export default function App() {
   return (
-    <BrowserRouter>
+    <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <Suspense fallback={<RouteFallback />}>
         <Routes>
           <Route element={<AppLayout />}>
@@ -30,6 +30,7 @@ export default function App() {
             <Route path="/stocks" element={<StockDetailPage />} />
             <Route path="/stocks/:code" element={<StockDetailPage />} />
             <Route path="/longterm" element={<LongTermPage />} />
+            <Route path="/longterm/:industry" element={<LongTermPage />} />
             <Route path="/autotrade" element={<AutoTradePage />} />
             <Route path="*" element={<Navigate to="/scanner" replace />} />
           </Route>

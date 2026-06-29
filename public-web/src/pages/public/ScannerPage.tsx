@@ -14,7 +14,7 @@ import type {
   PublicUserScoreWeights,
 } from "@shared/types/publicSignals";
 import { formatInteger, formatNumber } from "@shared/utils/formatters";
-import { formatPublicChartCondition, formatPublicIndustryLabel, formatPublicSignalReason, formatPublicTopIndustryLabel } from "@shared/utils/publicLabels";
+import { formatPublicChartCondition, formatPublicIndustryLabel, formatPublicSignalReason } from "@shared/utils/publicLabels";
 import {
   SCANNER_FILTER_HELP_MENU_LABEL,
   SCANNER_FILTER_HELP_TOPICS,
@@ -332,7 +332,7 @@ function formatCategoryLabel(value: string | null | undefined) {
 }
 
 function formatRowCategoryLabel(row: PublicSignalRow) {
-  return PUBLIC_INDUSTRY_OVERRIDES_BY_CODE[row.code] || formatPublicTopIndustryLabel(row.group_key);
+  return PUBLIC_INDUSTRY_OVERRIDES_BY_CODE[row.code] || formatCategoryLabel(row.group_key);
 }
 
 function formatSortLabel(value: string, fallback?: string | null) {

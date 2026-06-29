@@ -16,3 +16,6 @@ One exception is lightweight workbench support state such as:
 
 - `promotion-ledger.json`: repeated feedback counters and target-layer metadata
   used only to decide when a candidate draft should be auto-created
+  - `blocked-pattern` defaults to a 3-strike skill-candidate promotion flow
+  - `forbidden-pattern` defaults to a 3-strike ban-harness-candidate
+    promotion flow

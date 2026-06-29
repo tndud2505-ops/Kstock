@@ -14,8 +14,8 @@ owner: process
 source_paths:
   - AGENTS.md
   - AI_CONTEXT.md
-  - docs/PROJECT_MAP.md
-  - docs/process/OPERATING_SYSTEM.md
+  - docs/project-map.md
+  - docs/process/operating-system.md
 related_data_paths:
   - C:\DeVelop\KIWOM_Data
 ---
@@ -37,9 +37,11 @@ Use this layer for project truth:
 
 1. [AGENTS.md](../AGENTS.md)
 2. [AI_CONTEXT.md](../AI_CONTEXT.md)
-3. [docs/PROJECT_MAP.md](../docs/PROJECT_MAP.md)
-4. [docs/process/OPERATING_SYSTEM.md](../docs/process/OPERATING_SYSTEM.md)
-5. [docs/strategy_memory/STRATEGY_CATALOG.md](../docs/strategy_memory/STRATEGY_CATALOG.md) when strategy behavior matters
+3. [docs/project-map.md](../docs/project-map.md)
+4. [docs/process/operating-system.md](../docs/process/operating-system.md)
+5. [wiki/index.md](../wiki/index.md) when project-understanding navigation is
+   needed
+6. [docs/strategy_memory/strategy-catalog.md](../docs/strategy_memory/strategy-catalog.md) when strategy behavior matters
 
 ## Vault Lanes
 
@@ -56,8 +58,8 @@ Use this layer for project truth:
 ## Boundaries
 
 - `docs/` stays the durable source-of-truth layer.
-- `wiki/` explains project structure, flows, concepts, and maps; its index is a
-  map, not a mandatory full reading path.
+- `wiki/` explains project structure, flows, concepts, and maps; its index
+  routes into active docs or record layers rather than replacing them.
 - `00_Hubs/` and `10_*` through `70_*` remain compatibility and vault-entry
   lanes.
 - `.workbench/` stays support-only and is excluded from default reading.

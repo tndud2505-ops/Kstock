@@ -73,6 +73,7 @@ export type LongTermCandidate = {
   rank: number;
   code: string;
   name: string;
+  group_key?: string;
   sector: string;
   industry: string;
   sub_industry: string;
@@ -592,10 +593,6 @@ export type LongTermIssueQueue = {
     issuer_clear_bridge_rate?: number | null;
     issuer_clear_topic_breakdown?: IssuerClearTopicBreakdown;
     target_met: boolean;
-    phase1500_ready_now_count: number;
-    phase1500_blocked_taxonomy_count: number;
-    phase1500_blocked_daily_cache_count: number;
-    phase1500_remaining_gap_after_ready_now: number;
     playbook_combo_key?: string | null;
     playbook_status?: string | null;
     playbook_expected_ready_now_delta_per_week?: number | null;
@@ -629,10 +626,6 @@ export type LongTermIssueQueue = {
       generic_official_count: number;
       issuer_clear_bridge_rate?: number | null;
       issuer_clear_topic_breakdown?: IssuerClearTopicBreakdown;
-      phase1500_ready_now_count: number;
-      phase1500_blocked_taxonomy_count: number;
-      phase1500_blocked_daily_cache_count: number;
-      phase1500_remaining_gap_after_ready_now: number;
     };
     latest: {
       audited_match_rate?: number | null;
@@ -648,10 +641,6 @@ export type LongTermIssueQueue = {
       generic_official_count: number;
       issuer_clear_bridge_rate?: number | null;
       issuer_clear_topic_breakdown?: IssuerClearTopicBreakdown;
-      phase1500_ready_now_count: number;
-      phase1500_blocked_taxonomy_count: number;
-      phase1500_blocked_daily_cache_count: number;
-      phase1500_remaining_gap_after_ready_now: number;
     };
     delta: {
       audited_match_rate?: number | null;
@@ -667,10 +656,6 @@ export type LongTermIssueQueue = {
       generic_official_count: number;
       issuer_clear_bridge_rate?: number | null;
       issuer_clear_topic_breakdown?: IssuerClearTopicBreakdown;
-      phase1500_ready_now_count: number;
-      phase1500_blocked_taxonomy_count: number;
-      phase1500_blocked_daily_cache_count: number;
-      phase1500_remaining_gap_after_ready_now: number;
     };
   };
   mapping_audit_projection_summary?: {
@@ -679,14 +664,14 @@ export type LongTermIssueQueue = {
     audited_delta_per_checkpoint?: number | null;
     reviewed_coverage_delta_per_checkpoint?: number | null;
     ready_now_delta_per_checkpoint: number;
-    blocked_taxonomy_delta_per_checkpoint: number;
-    remaining_gap_delta_per_checkpoint: number;
+    invalid_group_key_delta_per_checkpoint: number;
+    unready_daily_cache_delta_per_checkpoint: number;
     estimated_checkpoints_to_match_target?: number | null;
-    estimated_checkpoints_to_clear_taxonomy?: number | null;
-    estimated_checkpoints_to_close_ready_gap?: number | null;
+    estimated_checkpoints_to_clear_invalid_groups?: number | null;
+    estimated_checkpoints_to_clear_unready_daily_cache?: number | null;
     match_target_status: string;
-    taxonomy_clearance_status: string;
-    phase1500_gap_status: string;
+    invalid_group_status: string;
+    daily_cache_readiness_status: string;
   };
   mapping_audit_action_summary?: {
     current_focus: string;
@@ -950,118 +935,6 @@ export type LongTermIssueQueue = {
     mapping_apply_count: number;
     batch_export_count: number;
   };
-  last_mapping_apply_impact?: {
-    suggestion_type: string;
-    target_key: string;
-    applied_at: string;
-    impact_label: string;
-    before: {
-      ready_now_count: number;
-      blocked_taxonomy_count: number;
-      blocked_daily_cache_count: number;
-      blocked_code_overlap_count: number;
-      blocked_codes_without_queue_coverage: number;
-      queue_items_touching_blocked_codes: number;
-      audited_match_rate?: number | null;
-      reviewed_coverage_rate?: number | null;
-    };
-    after: {
-      ready_now_count: number;
-      blocked_taxonomy_count: number;
-      blocked_daily_cache_count: number;
-      blocked_code_overlap_count: number;
-      blocked_codes_without_queue_coverage: number;
-      queue_items_touching_blocked_codes: number;
-      audited_match_rate?: number | null;
-      reviewed_coverage_rate?: number | null;
-    };
-    delta: {
-      ready_now_count?: number | null;
-      blocked_taxonomy_count?: number | null;
-      blocked_daily_cache_count?: number | null;
-      blocked_code_overlap_count?: number | null;
-      blocked_codes_without_queue_coverage?: number | null;
-      queue_items_touching_blocked_codes?: number | null;
-      audited_match_rate?: number | null;
-      reviewed_coverage_rate?: number | null;
-    };
-    note?: string;
-  };
-  mapping_apply_impact_history?: Array<NonNullable<LongTermIssueQueue["last_mapping_apply_impact"]>>;
-  mapping_apply_impact_summary?: {
-    recent_window_count: number;
-    latest_applied_at?: string | null;
-    total_ready_now_delta: number;
-    total_blocked_taxonomy_delta: number;
-    total_blocked_overlap_delta: number;
-    total_queue_touch_delta: number;
-    by_suggestion_type: Array<{
-      suggestion_type: string;
-      apply_count: number;
-      ready_now_delta_sum: number;
-      blocked_taxonomy_delta_sum: number;
-      blocked_overlap_delta_sum: number;
-      queue_touch_delta_sum: number;
-      audited_match_rate_delta_avg?: number | null;
-      reviewed_coverage_rate_delta_avg?: number | null;
-    }>;
-  };
-  phase1500_batch_export_history?: Array<{
-    batch_key: string;
-    row_count: number;
-    exported_at?: string | null;
-    source?: string | null;
-    export_scope?: string | null;
-    lane_type?: string | null;
-    lane_label?: string | null;
-    sample_codes: string[];
-    recommended_batch_key?: string | null;
-    recommended_batch_count: number;
-    snapshot_before_export: {
-      ready_now_count: number;
-      blocked_taxonomy_count: number;
-      blocked_daily_cache_count: number;
-      remaining_gap_after_ready_now: number;
-      blocked_code_overlap_count: number;
-      blocked_codes_without_queue_coverage: number;
-      queue_items_touching_blocked_codes: number;
-      audited_match_rate?: number | null;
-      reviewed_coverage_rate?: number | null;
-    };
-    lane_snapshot_before_export?: {
-      lane_type?: string | null;
-      lane_label?: string | null;
-      count: number;
-      batch_row_count: number;
-      remaining_after_batch_count: number;
-      review_required_count: number;
-      dominant_reason?: string | null;
-      dominant_reason_count: number;
-      dominant_bridge_method?: string | null;
-    } | null;
-  }>;
-  operator_weekly_scorecard?: {
-    recent_week_count: number;
-    busiest_week_key?: string | null;
-    strongest_ready_week_key?: string | null;
-    strongest_taxonomy_week_key?: string | null;
-    strongest_match_week_key?: string | null;
-    weeks: Array<{
-      week_key: string;
-      latest_activity_at?: string | null;
-      mapping_apply_count: number;
-      batch_export_count: number;
-      exported_row_count: number;
-      ready_now_delta_sum: number;
-      blocked_taxonomy_delta_sum: number;
-      audited_match_rate_delta_avg?: number | null;
-      reviewed_coverage_rate_delta_avg?: number | null;
-      top_suggestion_type?: string | null;
-      top_batch_key?: string | null;
-      status: string;
-      activity_count: number;
-    }>;
-  };
   operator_weekly_combo_leaderboard?: {
     current_focus: string;
     leader_count: number;
@@ -1149,6 +1022,35 @@ export type LongTermIssueQueue = {
   items: LongTermIssueQueueItem[];
 };
 
+export type LongTermMappingImpactSummary = {
+  suggestion_type: string;
+  target_key: string;
+  applied_at: string;
+  impact_label: string;
+  before: {
+    ready_now_count: number;
+    blocked_taxonomy_count: number;
+    blocked_daily_cache_count: number;
+    audited_match_rate?: number | null;
+    reviewed_coverage_rate?: number | null;
+  };
+  after: {
+    ready_now_count: number;
+    blocked_taxonomy_count: number;
+    blocked_daily_cache_count: number;
+    audited_match_rate?: number | null;
+    reviewed_coverage_rate?: number | null;
+  };
+  delta: {
+    ready_now_count?: number | null;
+    blocked_taxonomy_count?: number | null;
+    blocked_daily_cache_count?: number | null;
+    audited_match_rate?: number | null;
+    reviewed_coverage_rate?: number | null;
+  };
+  note?: string;
+};
+
 export type LongTermApplyMappingSuggestionResponse = {
   applied: {
     suggestion_type: string;
@@ -1158,7 +1060,7 @@ export type LongTermApplyMappingSuggestionResponse = {
     applied_issue_count: number;
     reclassified_count: number;
   };
-  impact_summary: NonNullable<LongTermIssueQueue["last_mapping_apply_impact"]>;
+  impact_summary: LongTermMappingImpactSummary;
   queue: LongTermIssueQueue;
 };
 
@@ -1408,9 +1310,12 @@ export type LongTermUniverseAudit = {
   autotrade_eligible: boolean;
   universe_policy: string;
   generated_at?: string;
+  last_manual_universe_sync_at?: string | null;
   source_files?: Record<string, string>;
   source_file_status?: Record<string, boolean>;
   daily_cache_min_12m_bars?: number;
+  manual_universe_count?: number;
+  group_counts?: Record<string, number>;
   current_universe: {
     count: number;
     group_key_count: number;
@@ -1427,329 +1332,18 @@ export type LongTermUniverseAudit = {
     daily_cache_readiness?: LongTermDailyCacheReadiness;
     group_counts: Record<string, number>;
     missing_group_keys: Record<string, number>;
-  };
-  all_stocks: {
-    raw_count: number;
-    listing_type_counts: Record<string, number>;
-    common_equity_like_count: number;
-  };
-  phase_target_1500?: {
-    target_count: number;
-    current_count: number;
-    target_gap: number;
-    current_progress_pct: number;
-    ready_now_count: number;
-    ready_now_fill_count: number;
-    ready_now_fill_pct_of_gap: number;
-    remaining_gap_after_ready_now: number;
-    blocked_taxonomy_count: number;
-    blocked_daily_cache_count: number;
-    ready_for_daily_cache_count: number;
-    remaining_unresolved_taxonomy_count?: number;
-    remaining_unresolved_taxonomy_codes?: string[];
-    review_required_ready_now_count?: number;
-    review_required_daily_cache_count?: number;
-    kind_bridge_daily_cache_count?: number;
-    heuristic_daily_cache_count?: number;
-    daily_cache_block_reason_counts?: Record<string, number>;
-    dominant_daily_cache_block_reason?: string | null;
-    dominant_daily_cache_block_reason_count?: number;
-    daily_cache_bridge_method_counts?: Record<string, number>;
-    dominant_daily_cache_bridge_method?: string | null;
-    dominant_daily_cache_bridge_count?: number;
-    daily_cache_priority_lanes?: Array<{
-      lane_type: string;
-      lane_label: string;
-      group_key?: string | null;
-      industry?: string | null;
-      sub_industry?: string | null;
-      count: number;
-      review_required_count: number;
-      kind_bridge_count: number;
-      heuristic_count: number;
-      dominant_reason?: string | null;
-      dominant_reason_count: number;
-      dominant_bridge_method?: string | null;
-      dominant_bridge_count: number;
-      sample_codes: string[];
-      sample_names: string[];
-      batch_key?: string;
-      batch_row_count: number;
-      remaining_after_batch_count: number;
-      batch_rows: Array<{
-        code: string;
-        name: string;
-        group_key?: string;
-        industry?: string | null;
-        sub_industry?: string | null;
-        taxonomy_ready?: boolean;
-        taxonomy_resolution_method?: string;
-        taxonomy_resolution_source?: string;
-        taxonomy_resolution_source_tier?: string;
-        taxonomy_resolution_source_url?: string | null;
-        taxonomy_resolution_review_required?: boolean;
-        bar_count: number;
-        reason: string;
-        score_entry_blockers?: string[];
-        readiness_status?: string;
-        next_action?: string;
-      }>;
-    }>;
-    estimated_batches_to_target: number;
-    batch_size: number;
-    ready_now_batch_count: number;
-    taxonomy_review_batch_count: number;
-    daily_cache_prep_batch_count: number;
-    recommended_batch_key: string;
-    recommended_batch_count: number;
-    recommended_batch_reason: string;
-    ready_now_batch: Array<{
+    duplicate_codes?: string[];
+    invalid_group_keys?: Record<string, number>;
+    missing_required_fields?: Array<{
       code: string;
       name: string;
-      group_key?: string;
-      industry?: string | null;
-      sub_industry?: string | null;
-      taxonomy_ready?: boolean;
-      taxonomy_resolution_method?: string;
-      taxonomy_resolution_source?: string;
-      taxonomy_resolution_source_tier?: string;
-      taxonomy_resolution_source_url?: string | null;
-      taxonomy_resolution_review_required?: boolean;
-      bar_count: number;
-      reason: string;
-      score_entry_blockers?: string[];
-      readiness_status?: string;
-      next_action?: string;
-    }>;
-    taxonomy_review_batch: Array<{
-      code: string;
-      name: string;
-      group_key?: string;
-      industry?: string | null;
-      sub_industry?: string | null;
-      taxonomy_ready?: boolean;
-      taxonomy_resolution_method?: string;
-      taxonomy_resolution_source?: string;
-      taxonomy_resolution_source_tier?: string;
-      taxonomy_resolution_source_url?: string | null;
-      taxonomy_resolution_review_required?: boolean;
-      bar_count: number;
-      reason: string;
-      score_entry_blockers?: string[];
-      readiness_status?: string;
-      next_action?: string;
-    }>;
-    daily_cache_prep_batch: Array<{
-      code: string;
-      name: string;
-      group_key?: string;
-      industry?: string | null;
-      sub_industry?: string | null;
-      taxonomy_ready?: boolean;
-      taxonomy_resolution_method?: string;
-      taxonomy_resolution_source?: string;
-      taxonomy_resolution_source_tier?: string;
-      taxonomy_resolution_source_url?: string | null;
-      taxonomy_resolution_review_required?: boolean;
-      bar_count: number;
-      reason: string;
-      score_entry_blockers?: string[];
-      readiness_status?: string;
-      next_action?: string;
-    }>;
-    ready_now_sample: Array<{
-      code: string;
-      name: string;
-      group_key?: string;
-      industry?: string | null;
-      sub_industry?: string | null;
-      taxonomy_ready?: boolean;
-      taxonomy_resolution_method?: string;
-      taxonomy_resolution_source?: string;
-      taxonomy_resolution_source_tier?: string;
-      taxonomy_resolution_source_url?: string | null;
-      taxonomy_resolution_review_required?: boolean;
-      bar_count: number;
-      reason: string;
-      score_entry_blockers?: string[];
-      readiness_status?: string;
-      next_action?: string;
-    }>;
-    taxonomy_review_sample: Array<{
-      code: string;
-      name: string;
-      group_key?: string;
-      industry?: string | null;
-      sub_industry?: string | null;
-      taxonomy_ready?: boolean;
-      taxonomy_resolution_method?: string;
-      taxonomy_resolution_source?: string;
-      taxonomy_resolution_source_tier?: string;
-      taxonomy_resolution_source_url?: string | null;
-      taxonomy_resolution_review_required?: boolean;
-      bar_count: number;
-      reason: string;
-      score_entry_blockers?: string[];
-      readiness_status?: string;
-      next_action?: string;
-    }>;
-    daily_cache_prep_sample: Array<{
-      code: string;
-      name: string;
-      group_key?: string;
-      industry?: string | null;
-      sub_industry?: string | null;
-      taxonomy_ready?: boolean;
-      taxonomy_resolution_method?: string;
-      taxonomy_resolution_source?: string;
-      taxonomy_resolution_source_tier?: string;
-      taxonomy_resolution_source_url?: string | null;
-      taxonomy_resolution_review_required?: boolean;
-      bar_count: number;
-      reason: string;
-      score_entry_blockers?: string[];
-      readiness_status?: string;
-      next_action?: string;
-    }>;
-    paper_only: boolean;
-    order_enabled: boolean;
-    autotrade_eligible: boolean;
-  };
-  mapping_expansion_linkage?: {
-    blocked_taxonomy_count: number;
-    queue_total_count: number;
-    queue_pending_review_count: number;
-    mapping_reviewed_count: number;
-    mapping_unreviewed_count: number;
-    mapping_confirmed_count: number;
-    mapping_rejected_count: number;
-    mapping_needs_taxonomy_update_count: number;
-    audited_match_rate?: number | null;
-    audited_match_rate_delta?: number | null;
-    reviewed_coverage_rate?: number | null;
-    reviewed_coverage_rate_delta?: number | null;
-    latest_snapshot_at?: string | null;
-    previous_snapshot_at?: string | null;
-    blocked_code_overlap_count: number;
-    blocked_code_overlap_pct: number;
-    blocked_codes_without_queue_coverage: number;
-    queue_items_touching_blocked_codes: number;
-    pipeline_breakdown?: NonNullable<LongTermIssueQueue["mapping_audit"]>["pipeline_breakdown"];
-    mapping_apply_impact_summary?: LongTermIssueQueue["mapping_apply_impact_summary"];
-    mapping_audit_projection_summary?: LongTermIssueQueue["mapping_audit_projection_summary"];
-    operator_pipeline_summary?: LongTermIssueQueue["operator_pipeline_summary"];
-    operator_weekly_pipeline_leaderboard?: LongTermIssueQueue["operator_weekly_pipeline_leaderboard"];
-    operator_weekly_pipeline_combo_leaderboard?: LongTermIssueQueue["operator_weekly_pipeline_combo_leaderboard"];
-    operator_weekly_pipeline_combo_playbook_summary?: LongTermIssueQueue["operator_weekly_pipeline_combo_playbook_summary"];
-    operator_weekly_pipeline_combo_calibration_rollup?: LongTermIssueQueue["operator_weekly_pipeline_combo_calibration_rollup"];
-    operator_weekly_pipeline_combo_playbook_calibration_summary?: LongTermIssueQueue["operator_weekly_pipeline_combo_playbook_calibration_summary"];
-    operator_workloop_summary?: LongTermIssueQueue["operator_workloop_summary"];
-    operator_weekly_mix_summary?: LongTermIssueQueue["operator_weekly_mix_summary"];
-    operator_weekly_scorecard?: LongTermIssueQueue["operator_weekly_scorecard"];
-    operator_weekly_combo_leaderboard?: LongTermIssueQueue["operator_weekly_combo_leaderboard"];
-    operator_weekly_playbook_summary?: LongTermIssueQueue["operator_weekly_playbook_summary"];
-    operator_weekly_playbook_calibration_summary?: LongTermIssueQueue["operator_weekly_playbook_calibration_summary"];
-    phase1500_batch_export_summary?: {
-      recent_window_count: number;
-      last_exported_at?: string | null;
-      last_batch_key?: string | null;
-      last_lane_label?: string | null;
-      since_last_export?: {
-        ready_now_count?: number | null;
-        blocked_taxonomy_count?: number | null;
-        blocked_daily_cache_count?: number | null;
-        blocked_code_overlap_count?: number | null;
-        blocked_codes_without_queue_coverage?: number | null;
-        queue_items_touching_blocked_codes?: number | null;
-        audited_match_rate?: number | null;
-        reviewed_coverage_rate?: number | null;
-        remaining_gap_after_ready_now?: number | null;
-      } | null;
-      by_batch_key: Array<{
-        batch_key: string;
-        export_count: number;
-        total_rows: number;
-        latest_exported_at?: string | null;
-        latest_recommended_batch_key?: string | null;
-      }>;
-      by_lane: Array<{
-        lane_key: string;
-        lane_type?: string | null;
-        lane_label?: string | null;
-        export_count: number;
-        total_rows: number;
-        latest_exported_at?: string | null;
-        latest_batch_key?: string | null;
-      }>;
-      lane_pace_rollup?: {
-        total_lane_count: number;
-        covered_lane_count: number;
-        active_lane_count: number;
-        warming_lane_count: number;
-        stalled_lane_count: number;
-        largest_stalled_lane_label?: string | null;
-        largest_stalled_lane_gap_count?: number | null;
-        fastest_lane_label?: string | null;
-        fastest_lane_coverage_pct?: number | null;
-      } | null;
-      lane_delta_rollup?: {
-        total_lane_count: number;
-        reduced_lane_count: number;
-        flat_lane_count: number;
-        grew_lane_count: number;
-        unknown_lane_count: number;
-        top_reduced_lane_label?: string | null;
-        top_reduced_lane_count?: number | null;
-        top_regressed_lane_label?: string | null;
-        top_regressed_lane_count?: number | null;
-      } | null;
-      current_lane_progress: Array<{
-        lane_key: string;
-        lane_type?: string | null;
-        lane_label?: string | null;
-        current_count: number;
-        current_batch_row_count: number;
-        current_remaining_after_batch_count: number;
-        recent_export_count: number;
-        recent_exported_rows: number;
-        recent_export_gap_count: number;
-        recent_export_coverage_pct: number;
-        recent_export_vs_batch_pct?: number | null;
-        estimated_windows_to_clear_gap?: number | null;
-        recent_export_pace_status?: string | null;
-        last_export_snapshot_count?: number | null;
-        last_export_snapshot_remaining_after_batch_count?: number | null;
-        lane_count_delta_since_last_export?: number | null;
-        remaining_after_batch_delta_since_last_export?: number | null;
-        actual_lane_reduction_count?: number | null;
-        actual_lane_reduction_pct?: number | null;
-        lane_delta_status?: string | null;
-        latest_exported_at?: string | null;
-        latest_batch_key?: string | null;
-        dominant_bridge_method?: string | null;
-        dominant_reason?: string | null;
-      }>;
-    };
-    phase1500_batch_export_history?: LongTermIssueQueue["phase1500_batch_export_history"];
-    recent_mapping_apply_history?: Array<NonNullable<LongTermIssueQueue["last_mapping_apply_impact"]>>;
-    coverage_note?: string;
-    overlap_sample: Array<{
-      issue_id: string;
-      title: string;
-      matched_codes: string[];
-      mapping_method: string;
-      mapping_confidence?: number | null;
-      mapping_audit_status?: string | null;
-      review_status?: string | null;
+      missing_fields: string[];
     }>;
   };
-  expansion_review: {
-    target_after_filters: number;
-    additional_common_equity_candidates: number;
-    daily_cache_readiness?: LongTermDailyCacheReadiness;
-    daily_cache_backfill_plan?: LongTermDailyCacheBackfillPlan;
-    sample_candidates: Array<{ code: string; name: string }>;
-    required_before_expansion: string[];
+  integrity?: {
+    duplicate_code_count: number;
+    invalid_group_key_count: number;
+    missing_required_field_count: number;
   };
 };
 

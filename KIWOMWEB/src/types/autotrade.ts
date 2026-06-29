@@ -262,6 +262,8 @@ export type AutoTradeCandidate = {
   code: string;
   name: string;
   group_key?: string;
+  current_group_count?: number | null;
+  pending_buy_group_count?: number | null;
   signal_state?: string;
   pattern_name?: string;
   total_score?: number;
@@ -318,6 +320,16 @@ export type AutoTradeCandidate = {
   context_watch_category?: string | null;
   context_feed_status?: "LIVE" | "LIMITED" | "STALE" | "OFF" | string;
   context_feed_reason?: string | null;
+  group_live_signal?: string | null;
+  group_live_reason?: string | null;
+  group_live_adjustment?: number | null;
+  group_live_block?: boolean;
+  group_live_block_reason?: string | null;
+  group_live_candidate_return_pct?: number | null;
+  group_live_leader_return_pct?: number | null;
+  group_live_market_return_pct?: number | null;
+  group_live_alignment_ratio?: number | null;
+  group_live_strength_score?: number | null;
   capital_deployment_profile?: string;
   minimum_order_notional_krw?: number | null;
 };
@@ -338,6 +350,7 @@ export type PositionRow = {
   code: string;
   name: string;
   group_key?: string;
+  non_universe_position?: boolean;
   qty: number;
   sellable_qty?: number;
   avg_price: number;
@@ -359,6 +372,8 @@ export type OrderRow = {
   action: string;
   code: string;
   name?: string;
+  group_key?: string;
+  non_universe_order?: boolean;
   price: number;
   qty: number;
   reason?: string;

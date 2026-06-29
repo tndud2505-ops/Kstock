@@ -48,7 +48,7 @@ foreach ($legacyTaskName in @("KIWOM Ensure API Server 2026-05-07", "KIWOM Ensur
     }
 }
 
-Write-StartupLauncher -Disabled:$taskRegistered -Reason $(if ($taskRegistered) { "scheduled_task_registered" } else { "scheduled_task_unavailable_keep_startup_fallback" })
+Write-StartupLauncher -Disabled:$false -Reason $(if ($taskRegistered) { "scheduled_task_registered_keep_startup_fallback" } else { "scheduled_task_unavailable_keep_startup_fallback" })
 
 if ($RunNow) {
     if ($taskRegistered) {

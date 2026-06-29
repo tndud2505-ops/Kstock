@@ -14,16 +14,14 @@ from domains.longterm.taxonomy_audit import audit_longterm_universe, load_json_f
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Audit long-term research universe and taxonomy coverage.")
+    parser = argparse.ArgumentParser(description="Audit manual long-term universe integrity and daily-cache readiness.")
     parser.add_argument("--universe", default=str(ROOT / "cache" / "universe_today.json"))
-    parser.add_argument("--all-stocks", default=str(ROOT / "cache" / "all_stocks.json"))
     parser.add_argument("--taxonomy", default=str(ROOT / "config" / "longterm_industry_taxonomy.json"))
     parser.add_argument("--output", default="")
     args = parser.parse_args()
 
     report = audit_longterm_universe(
         current_universe=load_json_file(args.universe),
-        all_stocks=load_json_file(args.all_stocks),
         taxonomy=load_json_file(args.taxonomy),
         daily_cache_dir=ROOT / "cache" / "daily",
     )

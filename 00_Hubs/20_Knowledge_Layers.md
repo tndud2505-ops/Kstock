@@ -9,7 +9,7 @@ durability: durable
 trust_level: confirmed_project
 owner: process
 source_paths:
-  - docs/process/OPERATING_SYSTEM.md
+  - docs/process/operating-system.md
 related_data_paths:
   - C:\DeVelop\Common_Knowledge_Vault
   - C:\DeVelop\KIWOM_Data
@@ -32,14 +32,20 @@ Use it for:
 - decision history
 - operator communication assets
 
-Within the Internal Vault, `wiki/` is the KIWOM project-understanding layer.
-Use it to explain what the system means, how areas relate, and where future
-agents should start. `00_Hubs/` and `10_Project_Truth/` through
-`70_Communication/` remain compatibility and vault-entry lanes while stable
-understanding is promoted into `wiki/` leaf pages over time.
+Within the Internal Vault, `wiki/` is the KIWOM project-understanding
+navigation layer. Start from `wiki/index.md`, then use the active docs map or
+record-layers guide before going deeper. `00_Hubs/` and `10_Project_Truth/`
+through `70_Communication/` remain compatibility and vault-entry lanes while
+stable understanding is promoted into `wiki/` leaf pages over time.
 
 Do not put repeatable validation commands, scratch review artifacts, or
 unpromoted workflow candidates in the wiki. Those belong in `.workbench/`.
+
+Keep raw ongoing records in their own `docs/` folders:
+
+- `docs/daily_history/`
+- `docs/decision_history/`
+- `docs/strategy_reviews/`
 
 ## 2. Common External Knowledge Vault
 

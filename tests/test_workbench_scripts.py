@@ -44,6 +44,33 @@ class WorkbenchScriptTests(unittest.TestCase):
             self.assertIn("- Promotion trigger met: no", content)
             self.assertIn("- Promotion status: not promoted", content)
 
+    def test_helper_creates_ban_harness_candidate_with_required_defaults(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            project_root = _create_minimal_workbench_project(Path(temp_dir))
+
+            result = _run_powershell(
+                [
+                    "-File",
+                    str(HELPER_SCRIPT),
+                    "-ProjectRoot",
+                    str(project_root),
+                    "-Kind",
+                    "ban-harness-candidate",
+                    "-Slug",
+                    "gateway-restart-ban",
+                ]
+            )
+
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            target = project_root / ".workbench" / "ban-harness-candidates" / "gateway-restart-ban.md"
+            self.assertTrue(target.exists(), f"missing artifact: {target}")
+            content = target.read_text(encoding="utf-8")
+            self.assertIn("- Status: candidate", content)
+            self.assertIn("- Name: gateway-restart-ban", content)
+            self.assertIn("- Promotion recommendation: none", content)
+            self.assertIn("- Promotion trigger met: no", content)
+            self.assertIn("- Promotion status: not promoted", content)
+
     def test_helper_creates_dated_review_artifact(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             project_root = _create_minimal_workbench_project(Path(temp_dir))
@@ -593,6 +620,122 @@ class WorkbenchScriptTests(unittest.TestCase):
             self.assertEqual(ledger[promotion_key]["effective_threshold"], 3)
             self.assertEqual(ledger[promotion_key]["occurrence_count"], 3)
 
+    def test_post_review_capture_uses_three_strikes_for_blocked_pattern_even_on_global_target(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            project_root = _create_minimal_workbench_project(Path(temp_dir))
+            promotion_key = "gateway-session-restart-blockers"
+            target_path = r"docs\process\kiwoom-session-gateway-plan.md"
+
+            payloads = []
+            for attempt in range(1, 4):
+                result = _run_powershell(
+                    [
+                        "-File",
+                        str(POST_REVIEW_CAPTURE_SCRIPT),
+                        "-ProjectRoot",
+                        str(project_root),
+                        "-Slug",
+                        f"gateway-blocked-pass-{attempt}",
+                        "-Title",
+                        f"Gateway blocked pass {attempt}",
+                        "-Date",
+                        "2026-06-25",
+                        "-ChangedFiles",
+                        "2",
+                        "-Validation",
+                        "blocked-path review captured",
+                        "-ChangeSummary",
+                        "gateway restart kept failing because live session evidence was missing",
+                        "-PromotionKey",
+                        promotion_key,
+                        "-PromotionPatternType",
+                        "blocked-pattern",
+                        "-PromotionTargetType",
+                        "global-skill",
+                        "-PromotionTargetPath",
+                        target_path,
+                        "-PromotionReason",
+                        "Repeated blocked session-restart pattern should become a reusable unblock rule",
+                        "-Format",
+                        "json",
+                    ]
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                payloads.append(json.loads(result.stdout))
+
+            self.assertEqual(payloads[0]["promotion_effective_threshold"], 3)
+            self.assertEqual(payloads[1]["promotion_effective_threshold"], 3)
+            self.assertEqual(payloads[2]["promotion_effective_threshold"], 3)
+            self.assertFalse(payloads[0]["promotion_candidate_created"])
+            self.assertFalse(payloads[1]["promotion_candidate_created"])
+            self.assertTrue(payloads[2]["promotion_candidate_created"])
+            self.assertEqual(payloads[2]["promotion_candidate_kind"], "skill-candidate")
+
+            ledger_path = Path(payloads[2]["promotion_ledger_path"])
+            ledger = json.loads(ledger_path.read_text(encoding="utf-8-sig"))
+            self.assertEqual(ledger[promotion_key]["pattern_type"], "blocked-pattern")
+            self.assertEqual(ledger[promotion_key]["candidate_kind"], "skill-candidate")
+            self.assertEqual(ledger[promotion_key]["effective_threshold"], 3)
+
+    def test_post_review_capture_promotes_forbidden_pattern_into_ban_harness_candidate(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            project_root = _create_minimal_workbench_project(Path(temp_dir))
+            promotion_key = "forbid-gateway-restart-while-live"
+            target_path = r".workbench\validators\ban-harness-candidates\forbid-gateway-restart-while-live.md"
+
+            payloads = []
+            for attempt in range(1, 4):
+                result = _run_powershell(
+                    [
+                        "-File",
+                        str(POST_REVIEW_CAPTURE_SCRIPT),
+                        "-ProjectRoot",
+                        str(project_root),
+                        "-Slug",
+                        f"forbidden-pass-{attempt}",
+                        "-Title",
+                        f"Forbidden restart pass {attempt}",
+                        "-Date",
+                        "2026-06-25",
+                        "-ChangedFiles",
+                        "2",
+                        "-Validation",
+                        "forbidden-path review captured",
+                        "-ChangeSummary",
+                        "never restart gateway while live positions or unverifiable state exist",
+                        "-PromotionKey",
+                        promotion_key,
+                        "-PromotionPatternType",
+                        "forbidden-pattern",
+                        "-PromotionTargetType",
+                        "agents-rule",
+                        "-PromotionTargetPath",
+                        target_path,
+                        "-PromotionReason",
+                        "Repeated forbidden live-session restart pattern should become a ban harness candidate",
+                        "-Format",
+                        "json",
+                    ]
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                payloads.append(json.loads(result.stdout))
+
+            self.assertEqual(payloads[2]["promotion_effective_threshold"], 3)
+            self.assertTrue(payloads[2]["promotion_candidate_created"])
+            self.assertEqual(payloads[2]["promotion_candidate_kind"], "ban-harness-candidate")
+
+            ledger_path = Path(payloads[2]["promotion_ledger_path"])
+            ledger = json.loads(ledger_path.read_text(encoding="utf-8-sig"))
+            self.assertEqual(ledger[promotion_key]["pattern_type"], "forbidden-pattern")
+            self.assertEqual(ledger[promotion_key]["candidate_kind"], "ban-harness-candidate")
+            candidate_path = Path(payloads[2]["promotion_candidate_path"])
+            self.assertTrue(candidate_path.exists())
+            self.assertIn(".workbench\\ban-harness-candidates\\", str(candidate_path))
+            candidate_text = candidate_path.read_text(encoding="utf-8")
+            self.assertIn("- Name: forbid-gateway-restart-while-live", candidate_text)
+            self.assertIn("- Promotion recommendation: auto-propose", candidate_text)
+            self.assertIn("- Promotion trigger met: yes", candidate_text)
+
     def test_validator_rejects_candidate_missing_required_fields(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             project_root = _create_minimal_workbench_project(Path(temp_dir))
@@ -744,6 +887,7 @@ def _create_minimal_workbench_project(root: Path) -> Path:
         project_root / ".workbench" / "results",
         project_root / ".workbench" / "reviews",
         project_root / ".workbench" / "skill-candidates",
+        project_root / ".workbench" / "ban-harness-candidates",
         project_root / ".workbench" / "routing" / "routing-candidates",
         project_root / ".workbench" / "events",
         project_root / ".workbench" / "memory",
@@ -770,6 +914,8 @@ def _create_minimal_workbench_project(root: Path) -> Path:
         ROOT / ".workbench" / "reviews" / "TEMPLATE.md": project_root / ".workbench" / "reviews" / "TEMPLATE.md",
         ROOT / ".workbench" / "skill-candidates" / "README.md": project_root / ".workbench" / "skill-candidates" / "README.md",
         ROOT / ".workbench" / "skill-candidates" / "TEMPLATE.md": project_root / ".workbench" / "skill-candidates" / "TEMPLATE.md",
+        ROOT / ".workbench" / "ban-harness-candidates" / "README.md": project_root / ".workbench" / "ban-harness-candidates" / "README.md",
+        ROOT / ".workbench" / "ban-harness-candidates" / "TEMPLATE.md": project_root / ".workbench" / "ban-harness-candidates" / "TEMPLATE.md",
         ROOT / ".workbench" / "routing" / "README.md": project_root / ".workbench" / "routing" / "README.md",
         ROOT / ".workbench" / "routing" / "routing-candidates" / "README.md": project_root / ".workbench" / "routing" / "routing-candidates" / "README.md",
         ROOT / ".workbench" / "routing" / "routing-candidates" / "TEMPLATE.md": project_root / ".workbench" / "routing" / "routing-candidates" / "TEMPLATE.md",
@@ -784,7 +930,7 @@ def _create_minimal_workbench_project(root: Path) -> Path:
         "Workbench support now lives under `.workbench/` for validators and reviews.\n",
         encoding="utf-8",
     )
-    (project_root / "docs" / "PROJECT_MAP.md").write_text(
+    (project_root / "docs" / "project-map.md").write_text(
         "\n".join(
             [
                 "- `.workbench/`: thin development support",
@@ -797,7 +943,7 @@ def _create_minimal_workbench_project(root: Path) -> Path:
         + "\n",
         encoding="utf-8",
     )
-    (project_root / "docs" / "process" / "OPERATING_SYSTEM.md").write_text(
+    (project_root / "docs" / "process" / "operating-system.md").write_text(
         "\n".join(
             [
                 "Use `.workbench/` as a lightweight development support layer.",

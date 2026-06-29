@@ -47,8 +47,6 @@ GROUP_KEYS = [
     "other",
 ]
 
-AUTO_UNIVERSE_TARGET = 2500
-ALL_STOCKS_PATH = Path(__file__).resolve().parent / "cache" / "all_stocks.json"
 MANUAL_UNIVERSE_PATH = Path(__file__).resolve().parent / "data" / "manual_universe_kr.json"
 
 GROUP_LABELS = {
@@ -572,59 +570,53 @@ UNIVERSE_KR = [
 ]
 
 def build_default_universe() -> list[SymbolMeta]:
-    manual = _load_manual_universe()
-    seed_universe = manual if manual else UNIVERSE_KR
-    unique: list[SymbolMeta] = []
-    seen_codes: set[str] = set()
-    for meta in seed_universe:
-        if meta.code in seen_codes:
-            continue
-        seen_codes.add(meta.code)
-        unique.append(_ensure_industry(meta))
-
-    if len(unique) < AUTO_UNIVERSE_TARGET:
-        for meta in _load_auto_universe(tuple(sorted(seen_codes))):
-            if meta.code in seen_codes:
-                continue
-            seen_codes.add(meta.code)
-            unique.append(meta)
-            if len(unique) >= AUTO_UNIVERSE_TARGET:
-                break
-    return unique
+    return _load_manual_universe()
 
 
 def _load_manual_universe() -> list[SymbolMeta]:
     if not MANUAL_UNIVERSE_PATH.is_file():
-        return []
+        raise RuntimeError(f"Manual universe file is missing: {MANUAL_UNIVERSE_PATH}")
     try:
         raw = json.loads(MANUAL_UNIVERSE_PATH.read_text(encoding="utf-8"))
-    except (OSError, ValueError, TypeError):
-        return []
+    except (OSError, ValueError, TypeError) as exc:
+        raise RuntimeError(f"Manual universe file is unreadable: {MANUAL_UNIVERSE_PATH}") from exc
     if not isinstance(raw, list):
-        return []
+        raise RuntimeError("Manual universe payload must be a list.")
 
     out: list[SymbolMeta] = []
     seen_codes: set[str] = set()
     for item in raw:
         if not isinstance(item, dict):
-            continue
+            raise RuntimeError("Manual universe contains a non-object row.")
         code = str(item.get("code") or "").strip().upper()
         name = str(item.get("name") or "").strip()
-        if not code or not name or code in seen_codes:
-            continue
+        if not code or not name:
+            raise RuntimeError(f"Manual universe row is missing required code/name: {item!r}")
+        if code in seen_codes:
+            raise RuntimeError(f"Manual universe contains a duplicate code: {code}")
         seen_codes.add(code)
         group_key = str(item.get("group_key") or "other").strip() or "other"
+        if group_key not in GROUP_LABELS:
+            raise RuntimeError(f"Manual universe contains an unsupported group_key: {group_key} ({code})")
+        industry = str(item.get("industry") or "").strip()
+        market = str(item.get("market") or "").strip()
+        if not industry:
+            raise RuntimeError(f"Manual universe row is missing industry: {code}")
+        if not market:
+            raise RuntimeError(f"Manual universe row is missing market: {code}")
         out.append(
             SymbolMeta(
                 code=code,
                 name=name,
-                market=item.get("market"),
-                industry=str(item.get("industry") or GROUP_LABELS.get(group_key, GROUP_LABELS["other"])),
+                market=market,
+                industry=industry,
                 sub_industry=item.get("sub_industry"),
                 is_etf=bool(item.get("is_etf", False)),
                 group_key=group_key,
             )
         )
+    if not out:
+        raise RuntimeError("Manual universe is empty.")
     return out
 
 
@@ -728,45 +720,3 @@ def _curated_group_by_code() -> dict[str, str]:
             out[meta.code] = meta.group_key or "other"
     return out
 
-
-@lru_cache(maxsize=1)
-def _all_stocks() -> list[dict[str, str]]:
-    if not ALL_STOCKS_PATH.is_file():
-        return []
-    try:
-        raw = json.loads(ALL_STOCKS_PATH.read_text(encoding="utf-8"))
-    except (OSError, ValueError, TypeError):
-        return []
-    if not isinstance(raw, list):
-        return []
-    out: list[dict[str, str]] = []
-    for item in raw:
-        if not isinstance(item, dict):
-            continue
-        code = str(item.get("code") or "").strip()
-        name = str(item.get("name") or "").strip()
-        if code and name:
-            out.append({"code": code, "name": name})
-    return out
-
-
-@lru_cache(maxsize=1)
-def _load_auto_universe(existing_codes_key: tuple[str, ...]) -> list[SymbolMeta]:
-    existing_codes = set(existing_codes_key)
-    curated_map = _curated_group_by_code()
-    generated: list[SymbolMeta] = []
-    for item in _all_stocks():
-        code = item["code"]
-        name = item["name"]
-        if code in existing_codes or not _looks_like_common_stock(code, name):
-            continue
-        group_key = _classify_group(code, name, curated_map)
-        generated.append(
-            SymbolMeta(
-                code=code,
-                name=name,
-                industry=GROUP_LABELS.get(group_key, GROUP_LABELS["other"]),
-                group_key=group_key,
-            )
-        )
-    return generated

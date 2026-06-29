@@ -92,7 +92,6 @@ _LONGTERM_RESEARCH_PATH = Path("cache/longterm_research.json")
 _LONGTERM_REVIEW_LOG_PATH = Path("cache/longterm_review_log.json")
 _LONGTERM_UNIVERSE_SNAPSHOT_PATH = Path("cache/longterm_universe_snapshot.json")
 _UNIVERSE_CACHE_PATH = Path("cache/universe_today.json")
-_ALL_STOCKS_PATH = Path("cache/all_stocks.json")
 _LONGTERM_TAXONOMY_PATH = Path("config/longterm_industry_taxonomy.json")
 _LONGTERM_THEME_TAXONOMY_PATH = Path("config/longterm_theme_taxonomy.json")
 _LONGTERM_NEWS_TOPIC_TAXONOMY_PATH = Path("config/longterm_news_topic_taxonomy.json")
@@ -1182,10 +1181,38 @@ def _longterm_board_matches_current_universe(board: dict[str, Any] | None, rows:
     return input_rows == len(row_codes)
 
 
+def _longterm_board_respects_manual_group_contract(board: dict[str, Any] | None) -> bool:
+    if not isinstance(board, dict):
+        return False
+    candidates = board.get("candidates")
+    if not isinstance(candidates, list):
+        return False
+    for item in candidates:
+        if not isinstance(item, dict):
+            continue
+        group_key = str(item.get("group_key") or "").strip()
+        if not group_key or group_key.upper() == "UNSET":
+            continue
+        sector = str(item.get("sector") or "").strip()
+        if sector and sector != group_key:
+            return False
+        classification = item.get("classification") if isinstance(item.get("classification"), dict) else {}
+        classification_sector = str(classification.get("sector") or "").strip()
+        if classification_sector and classification_sector != group_key:
+            return False
+    return True
+
+
 def _load_or_build_longterm_board(service: LongTermResearchService, *, force_refresh: bool = False) -> dict[str, Any]:
-    cached = service.load_cached_board()
     rows, scanned_at = _longterm_rows_from_latest_snapshot(force_refresh=force_refresh)
     evidence_items = _longterm_evidence_from_config_file() or _default_longterm_evidence_items()
+    if force_refresh:
+        board = service.refresh_board(rows=rows, evidence_items=evidence_items, snapshot_scanned_at=scanned_at)
+        return _attach_longterm_review_delta(board, service)
+    cached = service.load_cached_board()
+    if isinstance(cached, dict) and not _longterm_board_respects_manual_group_contract(cached):
+        board = service.refresh_board(rows=rows, evidence_items=evidence_items, snapshot_scanned_at=scanned_at)
+        return _attach_longterm_review_delta(board, service)
     if isinstance(cached, dict) and _longterm_board_matches_current_universe(cached, rows):
         return _attach_longterm_review_delta(cached, service)
     if isinstance(cached, dict):
@@ -1352,181 +1379,20 @@ def _build_longterm_evidence_payload(
     return _with_longterm_safety(_with_longterm_freshness(payload, board))
 
 
-def _build_mapping_expansion_linkage(report: dict[str, Any]) -> dict[str, Any]:
-    phase1500 = report.get("phase_target_1500") if isinstance(report.get("phase_target_1500"), dict) else {}
-    blocked_codes = {
-        str(code).strip()
-        for code in (phase1500.get("taxonomy_review_codes") or [])
-        if str(code).strip()
-    }
-    classifier = _build_longterm_issue_classifier()
-    queue_payload = _load_longterm_issue_queue_payload(_build_longterm_issue_queue_store(), persist_repairs=True)
-    queue_response = _longterm_issue_queue_response(queue_payload, classifier)
-    mapping_audit = queue_response.get("mapping_audit") if isinstance(queue_response.get("mapping_audit"), dict) else {}
-    operator_workloop_summary = (
-        queue_response.get("operator_workloop_summary")
-        if isinstance(queue_response.get("operator_workloop_summary"), dict)
-        else None
-    )
-    mapping_apply_impact_summary = (
-        queue_response.get("mapping_apply_impact_summary")
-        if isinstance(queue_response.get("mapping_apply_impact_summary"), dict)
-        else None
-    )
-    mapping_projection_summary = (
-        queue_response.get("mapping_audit_projection_summary")
-        if isinstance(queue_response.get("mapping_audit_projection_summary"), dict)
-        else None
-    )
-    operator_weekly_mix_summary = (
-        queue_response.get("operator_weekly_mix_summary")
-        if isinstance(queue_response.get("operator_weekly_mix_summary"), dict)
-        else None
-    )
-    operator_pipeline_summary = (
-        queue_response.get("operator_pipeline_summary")
-        if isinstance(queue_response.get("operator_pipeline_summary"), dict)
-        else None
-    )
-    operator_weekly_pipeline_leaderboard = (
-        queue_response.get("operator_weekly_pipeline_leaderboard")
-        if isinstance(queue_response.get("operator_weekly_pipeline_leaderboard"), dict)
-        else None
-    )
-    operator_weekly_playbook_summary = (
-        queue_response.get("operator_weekly_playbook_summary")
-        if isinstance(queue_response.get("operator_weekly_playbook_summary"), dict)
-        else None
-    )
-    operator_weekly_pipeline_combo_leaderboard = (
-        queue_response.get("operator_weekly_pipeline_combo_leaderboard")
-        if isinstance(queue_response.get("operator_weekly_pipeline_combo_leaderboard"), dict)
-        else None
-    )
-    operator_weekly_pipeline_combo_playbook_summary = (
-        queue_response.get("operator_weekly_pipeline_combo_playbook_summary")
-        if isinstance(queue_response.get("operator_weekly_pipeline_combo_playbook_summary"), dict)
-        else None
-    )
-    operator_weekly_pipeline_combo_calibration_rollup = (
-        queue_response.get("operator_weekly_pipeline_combo_calibration_rollup")
-        if isinstance(queue_response.get("operator_weekly_pipeline_combo_calibration_rollup"), dict)
-        else None
-    )
-    operator_weekly_pipeline_combo_playbook_calibration_summary = (
-        queue_response.get("operator_weekly_pipeline_combo_playbook_calibration_summary")
-        if isinstance(queue_response.get("operator_weekly_pipeline_combo_playbook_calibration_summary"), dict)
-        else None
-    )
-    operator_weekly_playbook_calibration_summary = (
-        queue_response.get("operator_weekly_playbook_calibration_summary")
-        if isinstance(queue_response.get("operator_weekly_playbook_calibration_summary"), dict)
-        else None
-    )
-    operator_weekly_combo_leaderboard = (
-        queue_response.get("operator_weekly_combo_leaderboard")
-        if isinstance(queue_response.get("operator_weekly_combo_leaderboard"), dict)
-        else None
-    )
-    operator_weekly_scorecard = (
-        queue_response.get("operator_weekly_scorecard")
-        if isinstance(queue_response.get("operator_weekly_scorecard"), dict)
-        else None
-    )
-    mapping_apply_impact_history = (
-        queue_response.get("mapping_apply_impact_history")
-        if isinstance(queue_response.get("mapping_apply_impact_history"), list)
-        else []
-    )
-    phase1500_batch_export_history = _normalize_phase1500_batch_export_history(queue_payload.get("phase1500_batch_export_history"))
-    phase1500_batch_export_summary = _build_phase1500_batch_export_summary(
-        phase1500_batch_export_history,
-        current_report=report,
-    )
-    items = queue_response.get("items") if isinstance(queue_response.get("items"), list) else []
-    overlap_codes: set[str] = set()
-    overlap_sample: list[dict[str, Any]] = []
-    queue_items_touching_blocked_codes = 0
-
-    for item in items:
-        if not isinstance(item, dict):
-            continue
-        item_codes = _merge_unique_strings(item.get("code"), item.get("affected_codes"))
-        matched_codes = sorted({code for code in item_codes if code in blocked_codes})
-        if not matched_codes:
-            continue
-        queue_items_touching_blocked_codes += 1
-        overlap_codes.update(matched_codes)
-        if len(overlap_sample) < 8:
-            overlap_sample.append(
-                {
-                    "issue_id": str(item.get("issue_id") or item.get("item_id") or "").strip(),
-                    "title": str(item.get("title") or "").strip(),
-                    "matched_codes": matched_codes,
-                    "mapping_method": str(item.get("mapping_method") or "").strip() or "unknown",
-                    "mapping_confidence": _raw_float(item.get("mapping_confidence")),
-                    "mapping_audit_status": str(item.get("mapping_audit_status") or "").strip() or None,
-                    "review_status": str(item.get("review_status") or "").strip() or None,
-                }
-            )
-
-    blocked_taxonomy_count = int(phase1500.get("blocked_taxonomy_count") or 0)
-    overlap_count = len(overlap_codes)
-    return {
-        "blocked_taxonomy_count": blocked_taxonomy_count,
-        "queue_total_count": int((queue_response.get("counts") or {}).get("total") or 0),
-        "queue_pending_review_count": int((queue_response.get("counts") or {}).get("pending_review") or 0),
-        "mapping_reviewed_count": int(mapping_audit.get("reviewed_count") or 0),
-        "mapping_unreviewed_count": int(mapping_audit.get("unreviewed_count") or 0),
-        "mapping_confirmed_count": int(mapping_audit.get("confirmed_count") or 0),
-        "mapping_rejected_count": int(mapping_audit.get("rejected_count") or 0),
-        "mapping_needs_taxonomy_update_count": int(mapping_audit.get("needs_taxonomy_update_count") or 0),
-        "audited_match_rate": mapping_audit.get("audited_match_rate"),
-        "audited_match_rate_delta": mapping_audit.get("audited_match_rate_delta"),
-        "reviewed_coverage_rate": mapping_audit.get("reviewed_coverage_rate"),
-        "reviewed_coverage_rate_delta": mapping_audit.get("reviewed_coverage_rate_delta"),
-        "pipeline_breakdown": mapping_audit.get("pipeline_breakdown") if isinstance(mapping_audit.get("pipeline_breakdown"), list) else [],
-        "latest_snapshot_at": mapping_audit.get("latest_snapshot_at"),
-        "previous_snapshot_at": mapping_audit.get("previous_snapshot_at"),
-        "blocked_code_overlap_count": overlap_count,
-        "blocked_code_overlap_pct": round((overlap_count / blocked_taxonomy_count * 100.0), 2) if blocked_taxonomy_count else 0.0,
-        "blocked_codes_without_queue_coverage": max(0, blocked_taxonomy_count - overlap_count),
-        "queue_items_touching_blocked_codes": queue_items_touching_blocked_codes,
-        "mapping_apply_impact_summary": mapping_apply_impact_summary,
-        "mapping_audit_projection_summary": mapping_projection_summary,
-        "operator_pipeline_summary": operator_pipeline_summary,
-        "operator_weekly_pipeline_leaderboard": operator_weekly_pipeline_leaderboard,
-        "operator_weekly_pipeline_combo_leaderboard": operator_weekly_pipeline_combo_leaderboard,
-        "operator_weekly_pipeline_combo_playbook_summary": operator_weekly_pipeline_combo_playbook_summary,
-        "operator_weekly_pipeline_combo_calibration_rollup": operator_weekly_pipeline_combo_calibration_rollup,
-        "operator_weekly_pipeline_combo_playbook_calibration_summary": operator_weekly_pipeline_combo_playbook_calibration_summary,
-        "operator_workloop_summary": operator_workloop_summary,
-        "operator_weekly_mix_summary": operator_weekly_mix_summary,
-        "operator_weekly_combo_leaderboard": operator_weekly_combo_leaderboard,
-        "operator_weekly_playbook_summary": operator_weekly_playbook_summary,
-        "operator_weekly_playbook_calibration_summary": operator_weekly_playbook_calibration_summary,
-        "operator_weekly_scorecard": operator_weekly_scorecard,
-        "phase1500_batch_export_summary": phase1500_batch_export_summary,
-        "phase1500_batch_export_history": phase1500_batch_export_history[-5:],
-        "recent_mapping_apply_history": mapping_apply_impact_history[-5:],
-        "overlap_sample": overlap_sample,
-        "coverage_note": "Overlap only counts taxonomy-blocked expansion names that already have direct code-linked issue queue items. Topic-only queue items can still matter even when overlap stays low.",
-    }
-
-
 def _mapping_apply_metric_block(report: dict[str, Any]) -> dict[str, Any]:
-    phase1500 = report.get("phase_target_1500") if isinstance(report.get("phase_target_1500"), dict) else {}
-    linkage = report.get("mapping_expansion_linkage") if isinstance(report.get("mapping_expansion_linkage"), dict) else {}
+    current_universe = report.get("current_universe") if isinstance(report.get("current_universe"), dict) else {}
+    integrity = report.get("integrity") if isinstance(report.get("integrity"), dict) else {}
+    readiness = (
+        current_universe.get("daily_cache_readiness")
+        if isinstance(current_universe.get("daily_cache_readiness"), dict)
+        else {}
+    )
     return {
-        "ready_now_count": int(phase1500.get("ready_now_count") or 0),
-        "blocked_taxonomy_count": int(phase1500.get("blocked_taxonomy_count") or 0),
-        "blocked_daily_cache_count": int(phase1500.get("blocked_daily_cache_count") or 0),
-        "remaining_gap_after_ready_now": int(phase1500.get("remaining_gap_after_ready_now") or 0),
-        "blocked_code_overlap_count": int(linkage.get("blocked_code_overlap_count") or 0),
-        "blocked_codes_without_queue_coverage": int(linkage.get("blocked_codes_without_queue_coverage") or 0),
-        "queue_items_touching_blocked_codes": int(linkage.get("queue_items_touching_blocked_codes") or 0),
-        "audited_match_rate": linkage.get("audited_match_rate"),
-        "reviewed_coverage_rate": linkage.get("reviewed_coverage_rate"),
+        "ready_now_count": int(readiness.get("ready_count") or 0),
+        "blocked_taxonomy_count": int(integrity.get("invalid_group_key_count") or 0),
+        "blocked_daily_cache_count": int(readiness.get("unready_count") or 0),
+        "audited_match_rate": None,
+        "reviewed_coverage_rate": None,
     }
 
 
@@ -1559,9 +1425,6 @@ def _build_mapping_apply_impact_summary(
             "ready_now_count",
             "blocked_taxonomy_count",
             "blocked_daily_cache_count",
-            "blocked_code_overlap_count",
-            "blocked_codes_without_queue_coverage",
-            "queue_items_touching_blocked_codes",
             "audited_match_rate",
             "reviewed_coverage_rate",
         )
@@ -1570,10 +1433,10 @@ def _build_mapping_apply_impact_summary(
         impact_label = "taxonomy_block_reduced"
     elif int(delta.get("ready_now_count") or 0) > 0:
         impact_label = "ready_now_increased"
-    elif int(delta.get("blocked_code_overlap_count") or 0) > 0 or int(delta.get("queue_items_touching_blocked_codes") or 0) > 0:
-        impact_label = "blocked_code_coverage_increased"
+    elif int(delta.get("blocked_daily_cache_count") or 0) < 0:
+        impact_label = "daily_cache_block_reduced"
     else:
-        impact_label = "no_immediate_readiness_change"
+        impact_label = "manual_universe_no_immediate_change"
     return {
         "suggestion_type": str(suggestion_type or ""),
         "target_key": str(target_key or ""),
@@ -1582,7 +1445,7 @@ def _build_mapping_apply_impact_summary(
         "before": before_metrics,
         "after": after_metrics,
         "delta": delta,
-        "note": "Taxonomy and alias updates can improve queue coverage immediately, but ready-now gains still depend on daily-cache readiness and whether blocked expansion names are directly touched by reviewed issues.",
+        "note": "Manual mapping updates now track the manual-universe audit directly: allowed group keys and daily-cache readiness are the operating bottlenecks.",
     }
 
 
@@ -1592,39 +1455,8 @@ def _normalize_mapping_apply_metric_block(raw: Any) -> dict[str, Any]:
         "ready_now_count": int(raw.get("ready_now_count") or 0),
         "blocked_taxonomy_count": int(raw.get("blocked_taxonomy_count") or 0),
         "blocked_daily_cache_count": int(raw.get("blocked_daily_cache_count") or 0),
-        "remaining_gap_after_ready_now": int(raw.get("remaining_gap_after_ready_now") or 0),
-        "blocked_code_overlap_count": int(raw.get("blocked_code_overlap_count") or 0),
-        "blocked_codes_without_queue_coverage": int(raw.get("blocked_codes_without_queue_coverage") or 0),
-        "queue_items_touching_blocked_codes": int(raw.get("queue_items_touching_blocked_codes") or 0),
         "audited_match_rate": _raw_float(raw.get("audited_match_rate")),
         "reviewed_coverage_rate": _raw_float(raw.get("reviewed_coverage_rate")),
-    }
-
-
-def _normalize_phase1500_lane_snapshot(raw: Any) -> dict[str, Any] | None:
-    if not isinstance(raw, dict):
-        return None
-    lane_label = str(raw.get("lane_label") or "").strip() or None
-    lane_type = str(raw.get("lane_type") or "").strip() or None
-    count = int(raw.get("count") or 0)
-    batch_row_count = int(raw.get("batch_row_count") or 0)
-    remaining_after_batch_count = int(raw.get("remaining_after_batch_count") or 0)
-    review_required_count = int(raw.get("review_required_count") or 0)
-    dominant_reason = str(raw.get("dominant_reason") or "").strip() or None
-    dominant_reason_count = int(raw.get("dominant_reason_count") or 0)
-    dominant_bridge_method = str(raw.get("dominant_bridge_method") or "").strip() or None
-    if lane_label is None and count <= 0 and batch_row_count <= 0 and remaining_after_batch_count <= 0:
-        return None
-    return {
-        "lane_type": lane_type,
-        "lane_label": lane_label,
-        "count": count,
-        "batch_row_count": batch_row_count,
-        "remaining_after_batch_count": remaining_after_batch_count,
-        "review_required_count": review_required_count,
-        "dominant_reason": dominant_reason,
-        "dominant_reason_count": dominant_reason_count,
-        "dominant_bridge_method": dominant_bridge_method,
     }
 
 
@@ -1648,9 +1480,6 @@ def _normalize_mapping_apply_impact_history(history: Any) -> list[dict[str, Any]
                     "ready_now_count": _raw_float(delta.get("ready_now_count")),
                     "blocked_taxonomy_count": _raw_float(delta.get("blocked_taxonomy_count")),
                     "blocked_daily_cache_count": _raw_float(delta.get("blocked_daily_cache_count")),
-                    "blocked_code_overlap_count": _raw_float(delta.get("blocked_code_overlap_count")),
-                    "blocked_codes_without_queue_coverage": _raw_float(delta.get("blocked_codes_without_queue_coverage")),
-                    "queue_items_touching_blocked_codes": _raw_float(delta.get("queue_items_touching_blocked_codes")),
                     "audited_match_rate": _raw_float(delta.get("audited_match_rate")),
                     "reviewed_coverage_rate": _raw_float(delta.get("reviewed_coverage_rate")),
                 },
@@ -1660,44 +1489,6 @@ def _normalize_mapping_apply_impact_history(history: Any) -> list[dict[str, Any]
     return normalized[-10:]
 
 
-def _normalize_phase1500_batch_export_history(history: Any) -> list[dict[str, Any]]:
-    normalized: list[dict[str, Any]] = []
-    if not isinstance(history, list):
-        return normalized
-    for raw in history:
-        if not isinstance(raw, dict):
-            continue
-        source = str(raw.get("source") or "").strip() or "ui_export"
-        export_scope = "ui_export"
-        lane_type = None
-        lane_label = None
-        if source.startswith("ui_export:lane:"):
-            export_scope = "lane_export"
-            lane_payload = source[len("ui_export:lane:") :]
-            lane_parts = lane_payload.split(":", 1)
-            if lane_parts:
-                lane_type = str(lane_parts[0] or "").strip() or None
-            if len(lane_parts) > 1:
-                lane_label = str(lane_parts[1] or "").strip() or None
-        normalized.append(
-            {
-                "batch_key": str(raw.get("batch_key") or "").strip() or "unknown",
-                "row_count": int(raw.get("row_count") or 0),
-                "exported_at": str(raw.get("exported_at") or "").strip() or None,
-                "source": source,
-                "export_scope": str(raw.get("export_scope") or "").strip() or export_scope,
-                "lane_type": str(raw.get("lane_type") or "").strip() or lane_type,
-                "lane_label": str(raw.get("lane_label") or "").strip() or lane_label,
-                "sample_codes": _merge_unique_strings(raw.get("sample_codes"))[:20],
-                "recommended_batch_key": str(raw.get("recommended_batch_key") or "").strip() or None,
-                "recommended_batch_count": int(raw.get("recommended_batch_count") or 0),
-                "snapshot_before_export": _normalize_mapping_apply_metric_block(raw.get("snapshot_before_export")),
-                "lane_snapshot_before_export": _normalize_phase1500_lane_snapshot(raw.get("lane_snapshot_before_export")),
-            }
-        )
-    return normalized[-20:]
-
-
 def _build_mapping_apply_impact_rollup(history: list[dict[str, Any]], *, recent_limit: int = 5) -> dict[str, Any] | None:
     if not history:
         return None
@@ -1705,8 +1496,6 @@ def _build_mapping_apply_impact_rollup(history: list[dict[str, Any]], *, recent_
     by_type: dict[str, dict[str, Any]] = {}
     total_ready_now_delta = 0
     total_blocked_taxonomy_delta = 0
-    total_blocked_overlap_delta = 0
-    total_queue_touch_delta = 0
     for item in recent:
         suggestion_type = str(item.get("suggestion_type") or "unknown").strip() or "unknown"
         bucket = by_type.setdefault(
@@ -1716,8 +1505,6 @@ def _build_mapping_apply_impact_rollup(history: list[dict[str, Any]], *, recent_
                 "apply_count": 0,
                 "ready_now_delta_sum": 0,
                 "blocked_taxonomy_delta_sum": 0,
-                "blocked_overlap_delta_sum": 0,
-                "queue_touch_delta_sum": 0,
                 "audited_match_rate_deltas": [],
                 "reviewed_coverage_rate_deltas": [],
             },
@@ -1725,16 +1512,10 @@ def _build_mapping_apply_impact_rollup(history: list[dict[str, Any]], *, recent_
         bucket["apply_count"] += 1
         ready_delta = int(_raw_float(((item.get("delta") or {}) if isinstance(item.get("delta"), dict) else {}).get("ready_now_count")) or 0)
         blocked_taxonomy_delta = int(_raw_float(((item.get("delta") or {}) if isinstance(item.get("delta"), dict) else {}).get("blocked_taxonomy_count")) or 0)
-        blocked_overlap_delta = int(_raw_float(((item.get("delta") or {}) if isinstance(item.get("delta"), dict) else {}).get("blocked_code_overlap_count")) or 0)
-        queue_touch_delta = int(_raw_float(((item.get("delta") or {}) if isinstance(item.get("delta"), dict) else {}).get("queue_items_touching_blocked_codes")) or 0)
         bucket["ready_now_delta_sum"] += ready_delta
         bucket["blocked_taxonomy_delta_sum"] += blocked_taxonomy_delta
-        bucket["blocked_overlap_delta_sum"] += blocked_overlap_delta
-        bucket["queue_touch_delta_sum"] += queue_touch_delta
         total_ready_now_delta += ready_delta
         total_blocked_taxonomy_delta += blocked_taxonomy_delta
-        total_blocked_overlap_delta += blocked_overlap_delta
-        total_queue_touch_delta += queue_touch_delta
         audited_delta = _raw_float(((item.get("delta") or {}) if isinstance(item.get("delta"), dict) else {}).get("audited_match_rate"))
         reviewed_delta = _raw_float(((item.get("delta") or {}) if isinstance(item.get("delta"), dict) else {}).get("reviewed_coverage_rate"))
         if audited_delta is not None:
@@ -1755,277 +1536,7 @@ def _build_mapping_apply_impact_rollup(history: list[dict[str, Any]], *, recent_
         "latest_applied_at": recent[-1].get("applied_at"),
         "total_ready_now_delta": total_ready_now_delta,
         "total_blocked_taxonomy_delta": total_blocked_taxonomy_delta,
-        "total_blocked_overlap_delta": total_blocked_overlap_delta,
-        "total_queue_touch_delta": total_queue_touch_delta,
         "by_suggestion_type": by_suggestion_type,
-    }
-
-
-def _build_phase1500_batch_export_summary(
-    history: list[dict[str, Any]],
-    *,
-    current_report: dict[str, Any],
-    recent_limit: int = 5,
-) -> dict[str, Any] | None:
-    if not history:
-        return None
-    recent = history[-max(1, recent_limit) :]
-    current_metrics = _mapping_apply_metric_block(current_report)
-    last_export = recent[-1] if recent else None
-    by_key: dict[str, dict[str, Any]] = {}
-    lane_buckets: dict[str, dict[str, Any]] = {}
-    for item in recent:
-        batch_key = str(item.get("batch_key") or "unknown").strip() or "unknown"
-        bucket = by_key.setdefault(
-            batch_key,
-            {
-                "batch_key": batch_key,
-                "export_count": 0,
-                "total_rows": 0,
-                "latest_exported_at": None,
-                "latest_recommended_batch_key": None,
-            },
-        )
-        bucket["export_count"] += 1
-        bucket["total_rows"] += int(item.get("row_count") or 0)
-        exported_at = str(item.get("exported_at") or "").strip() or None
-        if exported_at and (bucket["latest_exported_at"] is None or str(bucket["latest_exported_at"]) < exported_at):
-            bucket["latest_exported_at"] = exported_at
-            bucket["latest_recommended_batch_key"] = str(item.get("recommended_batch_key") or "").strip() or None
-        lane_label = str(item.get("lane_label") or "").strip() or None
-        lane_type = str(item.get("lane_type") or "").strip() or None
-        if lane_label:
-            lane_key = f"{lane_type or 'lane'}::{lane_label}"
-            lane_bucket = lane_buckets.setdefault(
-                lane_key,
-                {
-                    "lane_key": lane_key,
-                    "lane_type": lane_type,
-                    "lane_label": lane_label,
-                    "export_count": 0,
-                    "total_rows": 0,
-                    "latest_exported_at": None,
-                    "latest_batch_key": None,
-                    "latest_lane_snapshot_before_export": None,
-                },
-            )
-            lane_bucket["export_count"] += 1
-            lane_bucket["total_rows"] += int(item.get("row_count") or 0)
-            if exported_at and (lane_bucket["latest_exported_at"] is None or str(lane_bucket["latest_exported_at"]) < exported_at):
-                lane_bucket["latest_exported_at"] = exported_at
-                lane_bucket["latest_batch_key"] = batch_key
-                lane_bucket["latest_lane_snapshot_before_export"] = _normalize_phase1500_lane_snapshot(item.get("lane_snapshot_before_export"))
-
-    since_last_export = None
-    if isinstance(last_export, dict):
-        before_metrics = last_export.get("snapshot_before_export") if isinstance(last_export.get("snapshot_before_export"), dict) else {}
-        since_last_export = {
-            "ready_now_count": _metric_delta(current_metrics, before_metrics, "ready_now_count"),
-            "blocked_taxonomy_count": _metric_delta(current_metrics, before_metrics, "blocked_taxonomy_count"),
-            "blocked_daily_cache_count": _metric_delta(current_metrics, before_metrics, "blocked_daily_cache_count"),
-            "blocked_code_overlap_count": _metric_delta(current_metrics, before_metrics, "blocked_code_overlap_count"),
-            "blocked_codes_without_queue_coverage": _metric_delta(current_metrics, before_metrics, "blocked_codes_without_queue_coverage"),
-            "queue_items_touching_blocked_codes": _metric_delta(current_metrics, before_metrics, "queue_items_touching_blocked_codes"),
-            "audited_match_rate": _metric_delta(current_metrics, before_metrics, "audited_match_rate"),
-            "reviewed_coverage_rate": _metric_delta(current_metrics, before_metrics, "reviewed_coverage_rate"),
-            "remaining_gap_after_ready_now": int((current_report.get("phase_target_1500") or {}).get("remaining_gap_after_ready_now") or 0)
-            - int((before_metrics or {}).get("remaining_gap_after_ready_now") or 0),
-        }
-
-    by_batch_key = sorted(
-        by_key.values(),
-        key=lambda row: (-int(row.get("export_count") or 0), -int(row.get("total_rows") or 0), str(row.get("batch_key") or "")),
-    )
-    by_lane = sorted(
-        lane_buckets.values(),
-        key=lambda row: (-int(row.get("export_count") or 0), -int(row.get("total_rows") or 0), str(row.get("lane_label") or "")),
-    )
-    current_phase1500 = current_report.get("phase_target_1500") if isinstance(current_report.get("phase_target_1500"), dict) else {}
-    current_priority_lanes = current_phase1500.get("daily_cache_priority_lanes") if isinstance(current_phase1500, dict) else []
-    current_priority_lanes = current_priority_lanes if isinstance(current_priority_lanes, list) else []
-
-    def lane_export_pace_status(*, current_count: int, recent_exported_rows: int, recent_export_coverage_pct: float) -> str:
-        if current_count <= 0:
-            return "covered"
-        if recent_exported_rows <= 0:
-            return "stalled"
-        if recent_exported_rows >= current_count or recent_export_coverage_pct >= 100.0:
-            return "covered"
-        if recent_export_coverage_pct >= 50.0 or recent_exported_rows >= max(1, int(current_count * 0.25)):
-            return "active"
-        return "warming"
-
-    def estimated_windows_to_clear_gap(*, gap_count: int, recent_exported_rows: int) -> int | None:
-        if gap_count <= 0:
-            return 0
-        if recent_exported_rows <= 0:
-            return None
-        return int(math.ceil(gap_count / recent_exported_rows))
-
-    def lane_delta_status(delta_count: int | None) -> str:
-        if delta_count is None:
-            return "unknown"
-        if delta_count < 0:
-            return "reduced"
-        if delta_count > 0:
-            return "grew"
-        return "flat"
-
-    current_lane_progress: list[dict[str, Any]] = []
-    for raw_lane in current_priority_lanes:
-        if not isinstance(raw_lane, dict):
-            continue
-        lane_type = str(raw_lane.get("lane_type") or "").strip() or None
-        lane_label = str(raw_lane.get("lane_label") or "").strip() or None
-        if not lane_label:
-            continue
-        lane_key = f"{lane_type or 'lane'}::{lane_label}"
-        lane_summary = lane_buckets.get(lane_key) or {}
-        current_count = int(raw_lane.get("count") or 0)
-        current_remaining_after_batch_count = int(raw_lane.get("remaining_after_batch_count") or 0)
-        recent_exported_rows = int(lane_summary.get("total_rows") or 0)
-        recent_export_coverage_pct = round((recent_exported_rows / current_count * 100.0), 2) if current_count > 0 else 0.0
-        recent_export_gap_count = max(0, current_count - recent_exported_rows)
-        current_batch_row_count = int(raw_lane.get("batch_row_count") or 0)
-        recent_export_vs_batch_pct = round((recent_exported_rows / current_batch_row_count * 100.0), 2) if current_batch_row_count > 0 else 0.0
-        latest_lane_snapshot = _normalize_phase1500_lane_snapshot(lane_summary.get("latest_lane_snapshot_before_export"))
-        last_export_snapshot_count = int(latest_lane_snapshot.get("count") or 0) if isinstance(latest_lane_snapshot, dict) else None
-        last_export_snapshot_remaining_after_batch_count = (
-            int(latest_lane_snapshot.get("remaining_after_batch_count") or 0) if isinstance(latest_lane_snapshot, dict) else None
-        )
-        lane_count_delta_since_last_export = current_count - last_export_snapshot_count if isinstance(last_export_snapshot_count, int) else None
-        remaining_after_batch_delta_since_last_export = (
-            current_remaining_after_batch_count - last_export_snapshot_remaining_after_batch_count
-            if isinstance(last_export_snapshot_remaining_after_batch_count, int)
-            else None
-        )
-        actual_lane_reduction_count = max(0, last_export_snapshot_count - current_count) if isinstance(last_export_snapshot_count, int) else None
-        actual_lane_reduction_pct = (
-            round((actual_lane_reduction_count / last_export_snapshot_count * 100.0), 2)
-            if isinstance(last_export_snapshot_count, int) and last_export_snapshot_count > 0 and isinstance(actual_lane_reduction_count, int)
-            else None
-        )
-        current_lane_progress.append(
-            {
-                "lane_key": lane_key,
-                "lane_type": lane_type,
-                "lane_label": lane_label,
-                "current_count": current_count,
-                "current_batch_row_count": current_batch_row_count,
-                "current_remaining_after_batch_count": current_remaining_after_batch_count,
-                "recent_export_count": int(lane_summary.get("export_count") or 0),
-                "recent_exported_rows": recent_exported_rows,
-                "recent_export_gap_count": recent_export_gap_count,
-                "recent_export_coverage_pct": recent_export_coverage_pct,
-                "recent_export_vs_batch_pct": recent_export_vs_batch_pct,
-                "estimated_windows_to_clear_gap": estimated_windows_to_clear_gap(
-                    gap_count=recent_export_gap_count,
-                    recent_exported_rows=recent_exported_rows,
-                ),
-                "recent_export_pace_status": lane_export_pace_status(
-                    current_count=current_count,
-                    recent_exported_rows=recent_exported_rows,
-                    recent_export_coverage_pct=recent_export_coverage_pct,
-                ),
-                "latest_exported_at": lane_summary.get("latest_exported_at"),
-                "latest_batch_key": lane_summary.get("latest_batch_key"),
-                "last_export_snapshot_count": last_export_snapshot_count,
-                "last_export_snapshot_remaining_after_batch_count": last_export_snapshot_remaining_after_batch_count,
-                "lane_count_delta_since_last_export": lane_count_delta_since_last_export,
-                "remaining_after_batch_delta_since_last_export": remaining_after_batch_delta_since_last_export,
-                "actual_lane_reduction_count": actual_lane_reduction_count,
-                "actual_lane_reduction_pct": actual_lane_reduction_pct,
-                "lane_delta_status": lane_delta_status(lane_count_delta_since_last_export),
-                "dominant_bridge_method": raw_lane.get("dominant_bridge_method"),
-                "dominant_reason": raw_lane.get("dominant_reason"),
-            }
-        )
-    pace_counts = {"covered": 0, "active": 0, "warming": 0, "stalled": 0}
-    for row in current_lane_progress:
-        status = str(row.get("recent_export_pace_status") or "").strip() or "stalled"
-        if status not in pace_counts:
-            pace_counts[status] = 0
-        pace_counts[status] += 1
-    largest_stalled_lane = None
-    stalled_lanes = [row for row in current_lane_progress if str(row.get("recent_export_pace_status") or "") == "stalled"]
-    if stalled_lanes:
-        largest_stalled_lane = max(
-            stalled_lanes,
-            key=lambda row: (int(row.get("recent_export_gap_count") or 0), int(row.get("current_count") or 0), str(row.get("lane_label") or "")),
-        )
-    fastest_lane = None
-    moving_lanes = [row for row in current_lane_progress if str(row.get("recent_export_pace_status") or "") in {"covered", "active", "warming"}]
-    if moving_lanes:
-        fastest_lane = max(
-            moving_lanes,
-            key=lambda row: (
-                float(row.get("recent_export_coverage_pct") or 0.0),
-                int(row.get("recent_exported_rows") or 0),
-                -int(row.get("recent_export_gap_count") or 0),
-                str(row.get("lane_label") or ""),
-            ),
-        )
-    delta_counts = {"reduced": 0, "flat": 0, "grew": 0, "unknown": 0}
-    for row in current_lane_progress:
-        status = str(row.get("lane_delta_status") or "").strip() or "unknown"
-        if status not in delta_counts:
-            delta_counts[status] = 0
-        delta_counts[status] += 1
-    reduced_lanes = [row for row in current_lane_progress if str(row.get("lane_delta_status") or "") == "reduced"]
-    top_reduced_lane = None
-    if reduced_lanes:
-        top_reduced_lane = max(
-            reduced_lanes,
-            key=lambda row: (
-                int(row.get("actual_lane_reduction_count") or 0),
-                float(row.get("actual_lane_reduction_pct") or 0.0),
-                str(row.get("lane_label") or ""),
-            ),
-        )
-    regressed_lanes = [row for row in current_lane_progress if str(row.get("lane_delta_status") or "") == "grew"]
-    top_regressed_lane = None
-    if regressed_lanes:
-        top_regressed_lane = max(
-            regressed_lanes,
-            key=lambda row: (
-                int(row.get("lane_count_delta_since_last_export") or 0),
-                int(row.get("current_count") or 0),
-                str(row.get("lane_label") or ""),
-            ),
-        )
-    lane_pace_rollup = {
-        "total_lane_count": len(current_lane_progress),
-        "covered_lane_count": int(pace_counts.get("covered") or 0),
-        "active_lane_count": int(pace_counts.get("active") or 0),
-        "warming_lane_count": int(pace_counts.get("warming") or 0),
-        "stalled_lane_count": int(pace_counts.get("stalled") or 0),
-        "largest_stalled_lane_label": largest_stalled_lane.get("lane_label") if isinstance(largest_stalled_lane, dict) else None,
-        "largest_stalled_lane_gap_count": int(largest_stalled_lane.get("recent_export_gap_count") or 0) if isinstance(largest_stalled_lane, dict) else None,
-        "fastest_lane_label": fastest_lane.get("lane_label") if isinstance(fastest_lane, dict) else None,
-        "fastest_lane_coverage_pct": float(fastest_lane.get("recent_export_coverage_pct") or 0.0) if isinstance(fastest_lane, dict) else None,
-    }
-    lane_delta_rollup = {
-        "total_lane_count": len(current_lane_progress),
-        "reduced_lane_count": int(delta_counts.get("reduced") or 0),
-        "flat_lane_count": int(delta_counts.get("flat") or 0),
-        "grew_lane_count": int(delta_counts.get("grew") or 0),
-        "unknown_lane_count": int(delta_counts.get("unknown") or 0),
-        "top_reduced_lane_label": top_reduced_lane.get("lane_label") if isinstance(top_reduced_lane, dict) else None,
-        "top_reduced_lane_count": int(top_reduced_lane.get("actual_lane_reduction_count") or 0) if isinstance(top_reduced_lane, dict) else None,
-        "top_regressed_lane_label": top_regressed_lane.get("lane_label") if isinstance(top_regressed_lane, dict) else None,
-        "top_regressed_lane_count": int(top_regressed_lane.get("lane_count_delta_since_last_export") or 0) if isinstance(top_regressed_lane, dict) else None,
-    }
-    return {
-        "recent_window_count": len(recent),
-        "last_exported_at": last_export.get("exported_at") if isinstance(last_export, dict) else None,
-        "last_batch_key": last_export.get("batch_key") if isinstance(last_export, dict) else None,
-        "last_lane_label": last_export.get("lane_label") if isinstance(last_export, dict) else None,
-        "since_last_export": since_last_export,
-        "by_batch_key": by_batch_key,
-        "by_lane": by_lane,
-        "lane_pace_rollup": lane_pace_rollup,
-        "lane_delta_rollup": lane_delta_rollup,
-        "current_lane_progress": current_lane_progress[:5],
     }
 
 
@@ -2043,7 +1554,6 @@ def _history_week_key(value: str | None) -> str | None:
 
 def _build_operator_weekly_scorecard(
     mapping_apply_history: list[dict[str, Any]],
-    batch_export_history: list[dict[str, Any]],
     *,
     recent_limit: int = 8,
 ) -> dict[str, Any] | None:
@@ -2056,14 +1566,11 @@ def _build_operator_weekly_scorecard(
                 "week_key": week_key,
                 "latest_activity_at": None,
                 "mapping_apply_count": 0,
-                "batch_export_count": 0,
-                "exported_row_count": 0,
                 "ready_now_delta_sum": 0,
                 "blocked_taxonomy_delta_sum": 0,
                 "audited_match_rate_delta_values": [],
                 "reviewed_coverage_delta_values": [],
                 "suggestion_counts": {},
-                "batch_counts": {},
             }
             buckets[week_key] = bucket
         return bucket
@@ -2092,22 +1599,6 @@ def _build_operator_weekly_scorecard(
         suggestion_counts = bucket["suggestion_counts"]
         suggestion_counts[suggestion_type] = int(suggestion_counts.get(suggestion_type) or 0) + 1
 
-    for item in batch_export_history:
-        if not isinstance(item, dict):
-            continue
-        week_key = _history_week_key(item.get("exported_at"))
-        if not week_key:
-            continue
-        bucket = ensure_bucket(week_key)
-        exported_at = str(item.get("exported_at") or "").strip() or None
-        if exported_at and (bucket["latest_activity_at"] is None or str(bucket["latest_activity_at"]) < exported_at):
-            bucket["latest_activity_at"] = exported_at
-        bucket["batch_export_count"] += 1
-        bucket["exported_row_count"] += int(item.get("row_count") or 0)
-        batch_key = str(item.get("batch_key") or "unknown").strip() or "unknown"
-        batch_counts = bucket["batch_counts"]
-        batch_counts[batch_key] = int(batch_counts.get(batch_key) or 0) + 1
-
     if not buckets:
         return None
 
@@ -2116,13 +1607,9 @@ def _build_operator_weekly_scorecard(
         audited_values = bucket.pop("audited_match_rate_delta_values", [])
         reviewed_values = bucket.pop("reviewed_coverage_delta_values", [])
         suggestion_counts = bucket.pop("suggestion_counts", {})
-        batch_counts = bucket.pop("batch_counts", {})
         top_suggestion_type = None
         if suggestion_counts:
             top_suggestion_type = sorted(suggestion_counts.items(), key=lambda item: (-int(item[1]), str(item[0])))[0][0]
-        top_batch_key = None
-        if batch_counts:
-            top_batch_key = sorted(batch_counts.items(), key=lambda item: (-int(item[1]), str(item[0])))[0][0]
         ready_delta = int(bucket.get("ready_now_delta_sum") or 0)
         taxonomy_delta = int(bucket.get("blocked_taxonomy_delta_sum") or 0)
         audited_avg = round(sum(audited_values) / len(audited_values), 3) if audited_values else None
@@ -2156,9 +1643,11 @@ def _build_operator_weekly_scorecard(
                 "audited_match_rate_delta_avg": audited_avg,
                 "reviewed_coverage_rate_delta_avg": reviewed_avg,
                 "top_suggestion_type": top_suggestion_type,
-                "top_batch_key": top_batch_key,
+                "top_batch_key": None,
                 "status": status,
-                "activity_count": int(bucket.get("mapping_apply_count") or 0) + int(bucket.get("batch_export_count") or 0),
+                "batch_export_count": 0,
+                "exported_row_count": 0,
+                "activity_count": int(bucket.get("mapping_apply_count") or 0),
             }
         )
 
@@ -2590,13 +2079,13 @@ def _build_playbook_calibration_from_pair(
     expected_blocked_taxonomy_delta = _raw_float(baseline_snapshot.get("playbook_expected_blocked_taxonomy_delta_per_week"))
     expected_audited_match_rate_delta = _raw_float(baseline_snapshot.get("playbook_expected_audited_match_rate_delta_avg"))
     actual_ready_now_delta = round(
-        float(int(comparison_snapshot.get("phase1500_ready_now_count") or 0) - int(baseline_snapshot.get("phase1500_ready_now_count") or 0)),
+        float(int(comparison_snapshot.get("manual_ready_count") or 0) - int(baseline_snapshot.get("manual_ready_count") or 0)),
         3,
     )
     actual_blocked_taxonomy_delta = round(
         float(
-            int(comparison_snapshot.get("phase1500_blocked_taxonomy_count") or 0)
-            - int(baseline_snapshot.get("phase1500_blocked_taxonomy_count") or 0)
+            int(comparison_snapshot.get("manual_invalid_group_key_count") or 0)
+            - int(baseline_snapshot.get("manual_invalid_group_key_count") or 0)
         ),
         3,
     )
@@ -3110,22 +2599,18 @@ def _build_operator_weekly_mix_summary(
 def _build_longterm_universe_audit() -> dict[str, Any]:
     report = audit_longterm_universe(
         current_universe=_load_json_file_or_default(_UNIVERSE_CACHE_PATH, {"items": []}),
-        all_stocks=_load_json_file_or_default(_ALL_STOCKS_PATH, []),
         taxonomy=_load_json_file_or_default(_LONGTERM_TAXONOMY_PATH, {}),
         daily_cache_dir=_DAILY_CACHE_DIR,
     )
-    report["mapping_expansion_linkage"] = _build_mapping_expansion_linkage(report)
     report["generated_at"] = datetime.now(_KST).isoformat(timespec="seconds")
     report["source_files"] = {
-        "current_universe": str(_UNIVERSE_CACHE_PATH),
-        "all_stocks": str(_ALL_STOCKS_PATH),
+        "manual_universe_cache": str(_UNIVERSE_CACHE_PATH),
         "taxonomy": str(_LONGTERM_TAXONOMY_PATH),
         "daily_cache": str(_DAILY_CACHE_DIR),
         "issue_queue": str(_LONGTERM_ISSUE_QUEUE_PATH),
     }
     report["source_file_status"] = {
-        "current_universe": _UNIVERSE_CACHE_PATH.is_file(),
-        "all_stocks": _ALL_STOCKS_PATH.is_file(),
+        "manual_universe_cache": _UNIVERSE_CACHE_PATH.is_file(),
         "taxonomy": _LONGTERM_TAXONOMY_PATH.is_file(),
         "daily_cache": _DAILY_CACHE_DIR.is_dir(),
         "issue_queue": _LONGTERM_ISSUE_QUEUE_PATH.is_file(),
@@ -4328,12 +3813,12 @@ def _mapping_audit_history_entry(
     captured_at: str,
     trigger: str,
     total_count: int,
-    phase1500: dict[str, Any] | None = None,
+    manual_universe: dict[str, Any] | None = None,
     playbook_summary: dict[str, Any] | None = None,
     pipeline_combo_playbook_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     reviewed_count = int(audit.get("reviewed_count") or 0)
-    phase1500 = phase1500 if isinstance(phase1500, dict) else {}
+    manual_universe = manual_universe if isinstance(manual_universe, dict) else {}
     playbook_summary = playbook_summary if isinstance(playbook_summary, dict) else {}
     pipeline_combo_playbook_summary = pipeline_combo_playbook_summary if isinstance(pipeline_combo_playbook_summary, dict) else {}
     issuer_clear_topic_breakdown = {
@@ -4378,10 +3863,9 @@ def _mapping_audit_history_entry(
         "issuer_clear_bridge_rate": _raw_float(audit.get("issuer_clear_bridge_rate")),
         "issuer_clear_topic_breakdown": issuer_clear_topic_breakdown,
         "target_met": bool(audit.get("target_met")),
-        "phase1500_ready_now_count": int(phase1500.get("ready_now_count") or 0),
-        "phase1500_blocked_taxonomy_count": int(phase1500.get("blocked_taxonomy_count") or 0),
-        "phase1500_blocked_daily_cache_count": int(phase1500.get("blocked_daily_cache_count") or 0),
-        "phase1500_remaining_gap_after_ready_now": int(phase1500.get("remaining_gap_after_ready_now") or 0),
+        "manual_ready_count": int(manual_universe.get("ready_count") or 0),
+        "manual_invalid_group_key_count": int(manual_universe.get("invalid_group_key_count") or 0),
+        "manual_unready_count": int(manual_universe.get("unready_count") or 0),
         "playbook_combo_key": str(playbook_summary.get("recommended_combo_key") or "").strip() or None,
         "playbook_status": str(playbook_summary.get("playbook_status") or "").strip() or None,
         "playbook_expected_ready_now_delta_per_week": _raw_float(playbook_summary.get("expected_ready_now_delta_per_week")),
@@ -4457,10 +3941,9 @@ def _normalize_mapping_audit_history(history: Any) -> list[dict[str, Any]]:
             if isinstance(raw.get("issuer_clear_topic_breakdown"), dict)
             else {},
             "target_met": bool(raw.get("target_met")),
-            "phase1500_ready_now_count": max(0, int(raw.get("phase1500_ready_now_count") or 0)),
-            "phase1500_blocked_taxonomy_count": max(0, int(raw.get("phase1500_blocked_taxonomy_count") or 0)),
-            "phase1500_blocked_daily_cache_count": max(0, int(raw.get("phase1500_blocked_daily_cache_count") or 0)),
-            "phase1500_remaining_gap_after_ready_now": max(0, int(raw.get("phase1500_remaining_gap_after_ready_now") or 0)),
+            "manual_ready_count": max(0, int(raw.get("manual_ready_count") or 0)),
+            "manual_invalid_group_key_count": max(0, int(raw.get("manual_invalid_group_key_count") or 0)),
+            "manual_unready_count": max(0, int(raw.get("manual_unready_count") or 0)),
             "playbook_combo_key": str(raw.get("playbook_combo_key") or "").strip() or None,
             "playbook_status": str(raw.get("playbook_status") or "").strip() or None,
             "playbook_expected_ready_now_delta_per_week": (
@@ -4547,10 +4030,9 @@ def _mapping_audit_history_signature(entry: dict[str, Any]) -> tuple[Any, ...]:
             if isinstance(value, dict)
         ),
         bool(entry.get("target_met")),
-        int(entry.get("phase1500_ready_now_count") or 0),
-        int(entry.get("phase1500_blocked_taxonomy_count") or 0),
-        int(entry.get("phase1500_blocked_daily_cache_count") or 0),
-        int(entry.get("phase1500_remaining_gap_after_ready_now") or 0),
+        int(entry.get("manual_ready_count") or 0),
+        int(entry.get("manual_invalid_group_key_count") or 0),
+        int(entry.get("manual_unready_count") or 0),
         tuple(
             (
                 str(row.get("pipeline_key") or ""),
@@ -4586,10 +4068,9 @@ def _mapping_audit_trend_summary(
     coverage_latest = _raw_float(latest.get("reviewed_coverage_rate"))
     issuer_clear_bridge_first = _raw_float(first.get("issuer_clear_bridge_rate"))
     issuer_clear_bridge_latest = _raw_float(latest.get("issuer_clear_bridge_rate"))
-    ready_delta = int(latest.get("phase1500_ready_now_count") or 0) - int(first.get("phase1500_ready_now_count") or 0)
-    blocked_taxonomy_delta = int(latest.get("phase1500_blocked_taxonomy_count") or 0) - int(first.get("phase1500_blocked_taxonomy_count") or 0)
-    blocked_daily_delta = int(latest.get("phase1500_blocked_daily_cache_count") or 0) - int(first.get("phase1500_blocked_daily_cache_count") or 0)
-    gap_delta = int(latest.get("phase1500_remaining_gap_after_ready_now") or 0) - int(first.get("phase1500_remaining_gap_after_ready_now") or 0)
+    ready_delta = int(latest.get("manual_ready_count") or 0) - int(first.get("manual_ready_count") or 0)
+    invalid_group_key_delta = int(latest.get("manual_invalid_group_key_count") or 0) - int(first.get("manual_invalid_group_key_count") or 0)
+    unready_delta = int(latest.get("manual_unready_count") or 0) - int(first.get("manual_unready_count") or 0)
     audited_delta = round(audited_latest - audited_first, 3) if audited_first is not None and audited_latest is not None else None
     coverage_delta = round(coverage_latest - coverage_first, 3) if coverage_first is not None and coverage_latest is not None else None
     first_topic_breakdown = {
@@ -4663,13 +4144,13 @@ def _mapping_audit_trend_summary(
         improving_signals += 1
     elif ready_delta < 0:
         worsening_signals += 1
-    if blocked_taxonomy_delta < 0:
+    if invalid_group_key_delta < 0:
         improving_signals += 1
-    elif blocked_taxonomy_delta > 0:
+    elif invalid_group_key_delta > 0:
         worsening_signals += 1
-    if gap_delta < 0:
+    if unready_delta < 0:
         improving_signals += 1
-    elif gap_delta > 0:
+    elif unready_delta > 0:
         worsening_signals += 1
     if improving_signals and not worsening_signals:
         status = "improving"
@@ -4699,10 +4180,9 @@ def _mapping_audit_trend_summary(
             "generic_official_count": int(first.get("generic_official_count") or 0),
             "issuer_clear_bridge_rate": issuer_clear_bridge_first,
             "issuer_clear_topic_breakdown": first_topic_breakdown,
-            "phase1500_ready_now_count": int(first.get("phase1500_ready_now_count") or 0),
-            "phase1500_blocked_taxonomy_count": int(first.get("phase1500_blocked_taxonomy_count") or 0),
-            "phase1500_blocked_daily_cache_count": int(first.get("phase1500_blocked_daily_cache_count") or 0),
-            "phase1500_remaining_gap_after_ready_now": int(first.get("phase1500_remaining_gap_after_ready_now") or 0),
+            "manual_ready_count": int(first.get("manual_ready_count") or 0),
+            "manual_invalid_group_key_count": int(first.get("manual_invalid_group_key_count") or 0),
+            "manual_unready_count": int(first.get("manual_unready_count") or 0),
         },
         "latest": {
             "audited_match_rate": audited_latest,
@@ -4718,10 +4198,9 @@ def _mapping_audit_trend_summary(
             "generic_official_count": int(latest.get("generic_official_count") or 0),
             "issuer_clear_bridge_rate": issuer_clear_bridge_latest,
             "issuer_clear_topic_breakdown": latest_topic_breakdown,
-            "phase1500_ready_now_count": int(latest.get("phase1500_ready_now_count") or 0),
-            "phase1500_blocked_taxonomy_count": int(latest.get("phase1500_blocked_taxonomy_count") or 0),
-            "phase1500_blocked_daily_cache_count": int(latest.get("phase1500_blocked_daily_cache_count") or 0),
-            "phase1500_remaining_gap_after_ready_now": int(latest.get("phase1500_remaining_gap_after_ready_now") or 0),
+            "manual_ready_count": int(latest.get("manual_ready_count") or 0),
+            "manual_invalid_group_key_count": int(latest.get("manual_invalid_group_key_count") or 0),
+            "manual_unready_count": int(latest.get("manual_unready_count") or 0),
         },
         "delta": {
             "audited_match_rate": audited_delta,
@@ -4741,10 +4220,9 @@ def _mapping_audit_trend_summary(
                 else None
             ),
             "issuer_clear_topic_breakdown": delta_topic_breakdown,
-            "phase1500_ready_now_count": ready_delta,
-            "phase1500_blocked_taxonomy_count": blocked_taxonomy_delta,
-            "phase1500_blocked_daily_cache_count": blocked_daily_delta,
-            "phase1500_remaining_gap_after_ready_now": gap_delta,
+            "manual_ready_count": ready_delta,
+            "manual_invalid_group_key_count": invalid_group_key_delta,
+            "manual_unready_count": unready_delta,
         },
     }
 
@@ -4762,24 +4240,24 @@ def _build_mapping_audit_projection_summary(
     audited_latest = _raw_float(latest.get("audited_match_rate"))
     audited_delta = _raw_float(delta.get("audited_match_rate"))
     reviewed_delta = _raw_float(delta.get("reviewed_coverage_rate"))
-    ready_delta = int(delta.get("phase1500_ready_now_count") or 0)
-    blocked_taxonomy_delta = int(delta.get("phase1500_blocked_taxonomy_count") or 0)
-    gap_delta = int(delta.get("phase1500_remaining_gap_after_ready_now") or 0)
+    ready_delta = int(delta.get("manual_ready_count") or 0)
+    invalid_group_key_delta = int(delta.get("manual_invalid_group_key_count") or 0)
+    unready_delta = int(delta.get("manual_unready_count") or 0)
     target_match_rate = _raw_float(trend_summary.get("target_match_rate")) or 0.9
 
     audited_delta_per_checkpoint = round(audited_delta / steps, 3) if audited_delta is not None else None
     reviewed_delta_per_checkpoint = round(reviewed_delta / steps, 3) if reviewed_delta is not None else None
     ready_delta_per_checkpoint = round(ready_delta / steps, 3)
-    blocked_taxonomy_delta_per_checkpoint = round(blocked_taxonomy_delta / steps, 3)
-    gap_delta_per_checkpoint = round(gap_delta / steps, 3)
+    invalid_group_key_delta_per_checkpoint = round(invalid_group_key_delta / steps, 3)
+    unready_delta_per_checkpoint = round(unready_delta / steps, 3)
 
     audited_gap_to_target = (
         round(max(0.0, target_match_rate - audited_latest), 3)
         if audited_latest is not None
         else None
     )
-    latest_blocked_taxonomy = int(latest.get("phase1500_blocked_taxonomy_count") or 0)
-    latest_gap = int(latest.get("phase1500_remaining_gap_after_ready_now") or 0)
+    latest_invalid_group_key_count = int(latest.get("manual_invalid_group_key_count") or 0)
+    latest_unready_count = int(latest.get("manual_unready_count") or 0)
 
     def _estimate_countdown(current_gap: float | int | None, improvement_per_checkpoint: float | int | None) -> int | None:
         if current_gap is None:
@@ -4799,8 +4277,8 @@ def _build_mapping_audit_projection_summary(
         return int(math.ceil(gap_value / improvement_value))
 
     estimated_checkpoints_to_match_target = _estimate_countdown(audited_gap_to_target, audited_delta_per_checkpoint)
-    estimated_checkpoints_to_clear_taxonomy = _estimate_countdown(latest_blocked_taxonomy, -blocked_taxonomy_delta_per_checkpoint)
-    estimated_checkpoints_to_close_ready_gap = _estimate_countdown(latest_gap, -gap_delta_per_checkpoint)
+    estimated_checkpoints_to_clear_invalid_groups = _estimate_countdown(latest_invalid_group_key_count, -invalid_group_key_delta_per_checkpoint)
+    estimated_checkpoints_to_clear_unready_daily_cache = _estimate_countdown(latest_unready_count, -unready_delta_per_checkpoint)
 
     def _progress_status(*, gap: float | int | None, improvement: float | int | None, met_label: str) -> str:
         if gap is None:
@@ -4825,8 +4303,8 @@ def _build_mapping_audit_projection_summary(
         return "stalled"
 
     match_status = _progress_status(gap=audited_gap_to_target, improvement=audited_delta_per_checkpoint, met_label="met")
-    taxonomy_status = _progress_status(gap=latest_blocked_taxonomy, improvement=-blocked_taxonomy_delta_per_checkpoint, met_label="cleared")
-    phase1500_status = _progress_status(gap=latest_gap, improvement=-gap_delta_per_checkpoint, met_label="covered")
+    invalid_group_status = _progress_status(gap=latest_invalid_group_key_count, improvement=-invalid_group_key_delta_per_checkpoint, met_label="cleared")
+    daily_cache_status = _progress_status(gap=latest_unready_count, improvement=-unready_delta_per_checkpoint, met_label="covered")
 
     return {
         "checkpoint_count": checkpoint_count,
@@ -4834,14 +4312,14 @@ def _build_mapping_audit_projection_summary(
         "audited_delta_per_checkpoint": audited_delta_per_checkpoint,
         "reviewed_coverage_delta_per_checkpoint": reviewed_delta_per_checkpoint,
         "ready_now_delta_per_checkpoint": ready_delta_per_checkpoint,
-        "blocked_taxonomy_delta_per_checkpoint": blocked_taxonomy_delta_per_checkpoint,
-        "remaining_gap_delta_per_checkpoint": gap_delta_per_checkpoint,
+        "invalid_group_key_delta_per_checkpoint": invalid_group_key_delta_per_checkpoint,
+        "unready_daily_cache_delta_per_checkpoint": unready_delta_per_checkpoint,
         "estimated_checkpoints_to_match_target": estimated_checkpoints_to_match_target,
-        "estimated_checkpoints_to_clear_taxonomy": estimated_checkpoints_to_clear_taxonomy,
-        "estimated_checkpoints_to_close_ready_gap": estimated_checkpoints_to_close_ready_gap,
+        "estimated_checkpoints_to_clear_invalid_groups": estimated_checkpoints_to_clear_invalid_groups,
+        "estimated_checkpoints_to_clear_unready_daily_cache": estimated_checkpoints_to_clear_unready_daily_cache,
         "match_target_status": match_status,
-        "taxonomy_clearance_status": taxonomy_status,
-        "phase1500_gap_status": phase1500_status,
+        "invalid_group_status": invalid_group_status,
+        "daily_cache_readiness_status": daily_cache_status,
     }
 
 
@@ -4918,7 +4396,7 @@ def _build_mapping_audit_action_summary(
     reviewed_coverage_rate = _raw_float(mapping_audit.get("reviewed_coverage_rate"))
     audited_match_rate = _raw_float(mapping_audit.get("audited_match_rate"))
     target_match_rate = _raw_float(mapping_audit.get("target_match_rate")) or 0.9
-    latest_blocked_taxonomy = int((((trend_summary or {}).get("latest") or {}).get("phase1500_blocked_taxonomy_count")) or 0)
+    latest_invalid_group_key_count = int((((trend_summary or {}).get("latest") or {}).get("manual_invalid_group_key_count")) or 0)
     fast_path_pending_topic_breakdown = (
         mapping_audit.get("issuer_clear_fast_path_pending_topic_breakdown")
         if isinstance(mapping_audit.get("issuer_clear_fast_path_pending_topic_breakdown"), dict)
@@ -5117,19 +4595,19 @@ def _build_mapping_audit_action_summary(
             if best_audited
             else "Audited match is still below target, so focus on resolving rejected or weak mappings first."
         )
-    elif latest_blocked_taxonomy > 0:
+    elif latest_invalid_group_key_count > 0:
         current_focus = "reduce_taxonomy_backlog"
         reason = (
-            f"{str(best_taxonomy.get('suggestion_type') or '').strip() or 'taxonomy work'} has reduced taxonomy blockers best in the recent window."
+            f"{str(best_taxonomy.get('suggestion_type') or '').strip() or 'manual universe repair'} has reduced manual-universe blockers best in the recent window."
             if best_taxonomy
-            else "Match quality is stabilizing, but taxonomy blockers still limit the staged 1500 expansion."
+            else "Match quality is stabilizing, but invalid manual-universe group keys still need cleanup."
         )
     elif best_ready:
         current_focus = "grow_ready_now"
         reason = f"{str(best_ready.get('suggestion_type') or '').strip() or 'mapping maintenance'} has been the best ready-now growth lever recently."
     else:
         current_focus = "maintain_and_monitor"
-        reason = "Current mapping quality and staged readiness are stable enough to monitor while collecting the next review batch."
+        reason = "Current mapping quality and manual-universe readiness are stable enough to monitor while collecting the next review batch."
     if intake_focus == "issuer_filing_source_unavailable":
         next_workbench_label = "Seed issuer_filing_official intake, not more notice review"
     elif current_focus == "fast_path_audit_first":
@@ -6118,19 +5596,19 @@ def _build_operator_weekly_pipeline_combo_playbook_summary(
 
 def _build_operator_workloop_summary(
     action_summary: dict[str, Any] | None,
-    phase1500: dict[str, Any] | None,
+    manual_universe: dict[str, Any] | None,
 ) -> dict[str, Any] | None:
     if not isinstance(action_summary, dict):
         return None
 
-    phase1500 = phase1500 if isinstance(phase1500, dict) else {}
+    manual_universe = manual_universe if isinstance(manual_universe, dict) else {}
     current_focus = str(action_summary.get("current_focus") or "maintain_and_monitor").strip() or "maintain_and_monitor"
     current_focus_reason = str(action_summary.get("current_focus_reason") or "").strip()
-    recommended_batch_key = str(phase1500.get("recommended_batch_key") or "monitor").strip() or "monitor"
+    recommended_batch_key = str(manual_universe.get("recommended_batch_key") or "monitor").strip() or "monitor"
     recommended_batch_reason = (
-        str(phase1500.get("recommended_batch_reason") or "").strip() or "No staged phase-1 batch is currently available."
+        str(manual_universe.get("recommended_batch_reason") or "").strip() or "No manual-universe follow-up batch is currently available."
     )
-    recommended_batch_count = int(phase1500.get("recommended_batch_count") or 0)
+    recommended_batch_count = int(manual_universe.get("recommended_batch_count") or 0)
 
     if current_focus == "review_queue_first":
         primary_metric = "reviewed_coverage_rate"
@@ -6161,13 +5639,13 @@ def _build_operator_workloop_summary(
         primary_suggestion_effect = primary_lever.get("ready_now_delta_sum") if isinstance(primary_lever, dict) else None
 
     def _batch_step() -> str:
-        if recommended_batch_key == "taxonomy_review":
-            return f"Export the taxonomy-review batch ({recommended_batch_count}) and clear classification blockers."
-        if recommended_batch_key == "daily_cache_prep":
-            return f"Export the daily-cache batch ({recommended_batch_count}) and backfill bars before score review."
-        if recommended_batch_key == "ready_now":
-            return f"Export the ready-now batch ({recommended_batch_count}) and move those names into score-input review."
-        return "Keep the phase-1 batch in monitor mode until a clearer ready-now or taxonomy queue appears."
+        if recommended_batch_key == "manual_universe_integrity":
+            return f"Fix the manual-universe integrity queue ({recommended_batch_count}) before widening downstream review."
+        if recommended_batch_key == "daily_cache_readiness":
+            return f"Backfill the daily-cache readiness queue ({recommended_batch_count}) before score review."
+        if recommended_batch_key == "review_pending_queue":
+            return "Keep reviewing pending queue items until coverage rises."
+        return "Keep the manual-universe follow-up queue in monitor mode until a clearer blocker appears."
 
     if current_focus == "review_queue_first":
         coordination_status = "review_first"
@@ -6186,13 +5664,13 @@ def _build_operator_workloop_summary(
             _batch_step(),
         ]
     elif current_focus == "raise_match_rate":
-        coordination_status = "same_track" if recommended_batch_key == "taxonomy_review" else "parallel_tracks" if recommended_batch_key != "monitor" else "focus_only"
+        coordination_status = "same_track" if recommended_batch_key == "review_pending_queue" else "parallel_tracks" if recommended_batch_key != "monitor" else "focus_only"
         coordination_reason = (
-            "Taxonomy review and audited-match repair are pushing the same weak mappings right now."
-            if recommended_batch_key == "taxonomy_review"
+            "Queue review and audited-match repair are pushing the same weak mappings right now."
+            if recommended_batch_key == "review_pending_queue"
             else "Match repair is still the lead task, but readiness work can continue in parallel."
             if recommended_batch_key != "monitor"
-            else "Audited match is still below target, so mapping repair should move before staged expansion work."
+            else "Audited match is still below target, so mapping repair should move before broader readiness work."
         )
         next_steps = [
             f"Apply the strongest audited-match lever{f' ({primary_suggestion_type})' if primary_suggestion_type else ''}.",
@@ -6200,32 +5678,32 @@ def _build_operator_workloop_summary(
             _batch_step(),
         ]
     elif current_focus == "reduce_taxonomy_backlog":
-        coordination_status = "same_track" if recommended_batch_key == "taxonomy_review" else "parallel_tracks"
+        coordination_status = "same_track" if recommended_batch_key == "manual_universe_integrity" else "parallel_tracks"
         coordination_reason = (
-            "The recommended batch and mapping focus both point at taxonomy blockers."
-            if recommended_batch_key == "taxonomy_review"
-            else "Taxonomy blockers remain primary, even if the current phase-1 batch is not pure taxonomy work."
+            "The recommended batch and mapping focus both point at manual-universe blockers."
+            if recommended_batch_key == "manual_universe_integrity"
+            else "Manual-universe blockers remain primary, even if the current follow-up batch is not pure group-key repair."
         )
         next_steps = [
             f"Apply the strongest taxonomy reducer{f' ({primary_suggestion_type})' if primary_suggestion_type else ''}.",
-            "Recheck blocked taxonomy names and overlap coverage.",
+            "Recheck invalid manual group keys after the update lands.",
             _batch_step(),
         ]
     elif current_focus == "grow_ready_now":
-        coordination_status = "same_track" if recommended_batch_key in {"ready_now", "daily_cache_prep"} else "parallel_tracks"
+        coordination_status = "same_track" if recommended_batch_key == "daily_cache_readiness" else "parallel_tracks"
         coordination_reason = (
-            "The recommended batch is aligned with increasing score-input-ready names."
-            if recommended_batch_key in {"ready_now", "daily_cache_prep"}
-            else "Ready-now growth is the focus, but some taxonomy cleanup is still happening in parallel."
+            "The recommended batch is aligned with increasing daily-cache-ready names."
+            if recommended_batch_key == "daily_cache_readiness"
+            else "Daily-cache readiness is the focus, but some manual-universe cleanup is still happening in parallel."
         )
         next_steps = [
             f"Use the strongest ready-now lever{f' ({primary_suggestion_type})' if primary_suggestion_type else ''} to add promotable names.",
             _batch_step(),
-            "Recheck ready-now count and the remaining gap to 1500.",
+            "Recheck ready-now count and remaining unready names in the manual universe.",
         ]
     else:
         coordination_status = "monitor"
-        coordination_reason = "Current mapping quality and staged expansion look stable enough to monitor while collecting the next review batch."
+        coordination_reason = "Current mapping quality and manual-universe readiness look stable enough to monitor while collecting the next review batch."
         next_steps = [
             "Monitor the next checkpoint for drift.",
             _batch_step(),
@@ -6248,33 +5726,49 @@ def _build_operator_workloop_summary(
     }
 
 
-def _phase1500_progress_snapshot() -> dict[str, Any]:
+def _manual_universe_progress_snapshot() -> dict[str, Any]:
     try:
         report = audit_longterm_universe(
             current_universe=_load_json_file_or_default(_UNIVERSE_CACHE_PATH, {"items": []}),
-            all_stocks=_load_json_file_or_default(_ALL_STOCKS_PATH, []),
             taxonomy=_load_json_file_or_default(_LONGTERM_TAXONOMY_PATH, {}),
             daily_cache_dir=_DAILY_CACHE_DIR,
         )
-        phase1500 = report.get("phase_target_1500") if isinstance(report.get("phase_target_1500"), dict) else {}
+        integrity = report.get("integrity") if isinstance(report.get("integrity"), dict) else {}
+        readiness = (
+            (report.get("current_universe") or {}).get("daily_cache_readiness")
+            if isinstance((report.get("current_universe") or {}).get("daily_cache_readiness"), dict)
+            else {}
+        )
+        missing_required_field_count = int(integrity.get("missing_required_field_count") or 0)
+        invalid_group_key_count = int(integrity.get("invalid_group_key_count") or 0)
+        unready_count = int(readiness.get("unready_count") or 0)
+        recommended_batch_key = "monitor"
+        recommended_batch_count = 0
+        recommended_batch_reason = "Manual-universe integrity and daily-cache readiness look stable."
+        if missing_required_field_count > 0 or invalid_group_key_count > 0:
+            recommended_batch_key = "manual_universe_integrity"
+            recommended_batch_count = max(missing_required_field_count, invalid_group_key_count)
+            recommended_batch_reason = "Manual-universe integrity audit found rows that still need required fields or valid group keys."
+        elif unready_count > 0:
+            recommended_batch_key = "daily_cache_readiness"
+            recommended_batch_count = unready_count
+            recommended_batch_reason = "Some manual-universe names still need daily bars before downstream scoring can treat them as ready."
         return {
-            "ready_now_count": int(phase1500.get("ready_now_count") or 0),
-            "blocked_taxonomy_count": int(phase1500.get("blocked_taxonomy_count") or 0),
-            "blocked_daily_cache_count": int(phase1500.get("blocked_daily_cache_count") or 0),
-            "remaining_gap_after_ready_now": int(phase1500.get("remaining_gap_after_ready_now") or 0),
-            "recommended_batch_key": str(phase1500.get("recommended_batch_key") or "").strip() or "monitor",
-            "recommended_batch_count": int(phase1500.get("recommended_batch_count") or 0),
-            "recommended_batch_reason": str(phase1500.get("recommended_batch_reason") or "").strip() or "No staged phase-1 batch is currently available.",
+            "ready_count": int(readiness.get("ready_count") or 0),
+            "invalid_group_key_count": invalid_group_key_count,
+            "unready_count": unready_count,
+            "recommended_batch_key": recommended_batch_key,
+            "recommended_batch_count": recommended_batch_count,
+            "recommended_batch_reason": recommended_batch_reason,
         }
     except Exception:
         return {
-            "ready_now_count": 0,
-            "blocked_taxonomy_count": 0,
-            "blocked_daily_cache_count": 0,
-            "remaining_gap_after_ready_now": 0,
-            "recommended_batch_key": "monitor",
+            "ready_count": 0,
+            "invalid_group_key_count": 0,
+            "unready_count": 0,
+            "recommended_batch_key": "manual_universe_integrity",
             "recommended_batch_count": 0,
-            "recommended_batch_reason": "No staged phase-1 batch is currently available.",
+            "recommended_batch_reason": "Manual-universe integrity audit is unavailable.",
         }
 
 
@@ -6286,16 +5780,15 @@ def _queue_payload_with_mapping_audit_snapshot(
 ) -> dict[str, Any]:
     items = [_issue_response_item(item) for item in queue_payload.get("items", []) if isinstance(item, dict)]
     audit = _build_issue_mapping_audit(items)
-    phase1500 = _phase1500_progress_snapshot()
+    manual_universe = _manual_universe_progress_snapshot()
     mapping_apply_impact_history = _normalize_mapping_apply_impact_history(queue_payload.get("mapping_apply_impact_history"))
-    phase1500_batch_export_history = _normalize_phase1500_batch_export_history(queue_payload.get("phase1500_batch_export_history"))
     mapping_apply_impact_summary = _build_mapping_apply_impact_rollup(mapping_apply_impact_history)
     current_snapshot = _mapping_audit_history_entry(
         audit,
         captured_at=captured_at or _longterm_issue_now_iso(),
         trigger=trigger,
         total_count=len(items),
-        phase1500=phase1500,
+        manual_universe=manual_universe,
     )
     history = _normalize_mapping_audit_history(queue_payload.get("mapping_audit_history"))
     mapping_audit_trend_summary = _mapping_audit_trend_summary(
@@ -6312,12 +5805,9 @@ def _queue_payload_with_mapping_audit_snapshot(
     )
     operator_workloop_summary = _build_operator_workloop_summary(
         mapping_audit_action_summary,
-        phase1500,
+        manual_universe,
     )
-    operator_weekly_scorecard = _build_operator_weekly_scorecard(
-        mapping_apply_impact_history,
-        phase1500_batch_export_history,
-    )
+    operator_weekly_scorecard = _build_operator_weekly_scorecard(mapping_apply_impact_history)
     operator_weekly_combo_calibration_rollup = _build_operator_weekly_combo_calibration_rollup(
         history,
         current_snapshot,
@@ -6332,7 +5822,7 @@ def _queue_payload_with_mapping_audit_snapshot(
         captured_at=captured_at or _longterm_issue_now_iso(),
         trigger="current",
         total_count=len(items),
-        phase1500=phase1500,
+        manual_universe=manual_universe,
     )
     operator_weekly_pipeline_leaderboard = _build_operator_weekly_pipeline_leaderboard(
         history,
@@ -6364,7 +5854,7 @@ def _queue_payload_with_mapping_audit_snapshot(
         captured_at=captured_at or _longterm_issue_now_iso(),
         trigger=trigger,
         total_count=len(items),
-        phase1500=phase1500,
+        manual_universe=manual_universe,
         playbook_summary=operator_weekly_playbook_summary,
         pipeline_combo_playbook_summary=operator_weekly_pipeline_combo_playbook_summary,
     )
@@ -6721,14 +6211,14 @@ def _longterm_issue_queue_response(
     method_counts = dict(Counter(str(item.get("mapping_method") or "unknown") for item in items))
     mapping_audit = _build_issue_mapping_audit(items)
     mapping_audit_history = _normalize_mapping_audit_history(queue_payload.get("mapping_audit_history"))
-    phase1500 = _phase1500_progress_snapshot()
+    manual_universe = _manual_universe_progress_snapshot()
     current_signature = _mapping_audit_history_signature(
         _mapping_audit_history_entry(
             mapping_audit,
             captured_at="current",
             trigger="current",
             total_count=len(items),
-            phase1500=phase1500,
+            manual_universe=manual_universe,
         )
     )
     current_snapshot = _mapping_audit_history_entry(
@@ -6736,7 +6226,7 @@ def _longterm_issue_queue_response(
         captured_at="current",
         trigger="current",
         total_count=len(items),
-        phase1500=phase1500,
+        manual_universe=manual_universe,
     )
     previous_snapshot: dict[str, Any] | None = None
     if mapping_audit_history:
@@ -6784,12 +6274,8 @@ def _longterm_issue_queue_response(
         ),
     }
     mapping_apply_impact_history = _normalize_mapping_apply_impact_history(queue_payload.get("mapping_apply_impact_history"))
-    phase1500_batch_export_history = _normalize_phase1500_batch_export_history(queue_payload.get("phase1500_batch_export_history"))
     mapping_apply_impact_summary = _build_mapping_apply_impact_rollup(mapping_apply_impact_history)
-    operator_weekly_scorecard = _build_operator_weekly_scorecard(
-        mapping_apply_impact_history,
-        phase1500_batch_export_history,
-    )
+    operator_weekly_scorecard = _build_operator_weekly_scorecard(mapping_apply_impact_history)
     mapping_audit_trend_summary = _mapping_audit_trend_summary(
         mapping_audit_history,
         current_snapshot,
@@ -6814,7 +6300,7 @@ def _longterm_issue_queue_response(
     )
     operator_workloop_summary = _build_operator_workloop_summary(
         mapping_audit_action_summary,
-        phase1500,
+        manual_universe,
     )
     operator_weekly_mix_summary = _build_operator_weekly_mix_summary(
         operator_weekly_scorecard,
@@ -6838,7 +6324,7 @@ def _longterm_issue_queue_response(
         captured_at=_longterm_issue_now_iso(),
         trigger="current",
         total_count=len(items),
-        phase1500=phase1500,
+        manual_universe=manual_universe,
         playbook_summary=operator_weekly_playbook_summary,
     )
     operator_weekly_pipeline_combo_leaderboard = _build_operator_weekly_pipeline_combo_leaderboard(
@@ -6863,7 +6349,7 @@ def _longterm_issue_queue_response(
         captured_at=_longterm_issue_now_iso(),
         trigger="current",
         total_count=len(items),
-        phase1500=phase1500,
+        manual_universe=manual_universe,
         playbook_summary=operator_weekly_playbook_summary,
         pipeline_combo_playbook_summary=operator_weekly_pipeline_combo_playbook_summary,
     )
@@ -6930,11 +6416,6 @@ def _longterm_issue_queue_response(
             "operator_weekly_combo_leaderboard": operator_weekly_combo_leaderboard,
             "operator_weekly_playbook_summary": operator_weekly_playbook_summary,
             "operator_weekly_playbook_calibration_summary": operator_weekly_playbook_calibration_summary,
-            "last_mapping_apply_impact": queue_payload.get("last_mapping_apply_impact") if isinstance(queue_payload.get("last_mapping_apply_impact"), dict) else None,
-            "mapping_apply_impact_history": mapping_apply_impact_history,
-            "mapping_apply_impact_summary": mapping_apply_impact_summary,
-            "phase1500_batch_export_history": phase1500_batch_export_history[-5:],
-            "operator_weekly_scorecard": operator_weekly_scorecard,
             "last_collect_summary": queue_payload.get("last_collect_summary") if isinstance(queue_payload.get("last_collect_summary"), dict) else None,
             "saved_raw_queue_repair_status": queue_payload.get("saved_raw_queue_repair_status") if isinstance(queue_payload.get("saved_raw_queue_repair_status"), dict) else None,
             "mapping_improvement_suggestions": _build_issue_mapping_improvement_suggestions(items),
@@ -6946,7 +6427,6 @@ def _longterm_issue_queue_response(
 def _build_longterm_universe_snapshot_payload() -> dict[str, Any]:
     payload = build_longterm_universe_snapshot(
         current_universe=_load_json_file_or_default(_UNIVERSE_CACHE_PATH, {"items": []}),
-        all_stocks=_load_json_file_or_default(_ALL_STOCKS_PATH, []),
         taxonomy=_load_json_file_or_default(_LONGTERM_TAXONOMY_PATH, {}),
         daily_cache_dir=_DAILY_CACHE_DIR,
         generated_at=datetime.now(_KST).isoformat(timespec="seconds"),
@@ -6955,11 +6435,38 @@ def _build_longterm_universe_snapshot_payload() -> dict[str, Any]:
     return payload
 
 
+def _cached_longterm_universe_snapshot_is_current_manual_only(payload: Any) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    items = payload.get("items")
+    if not isinstance(items, list):
+        return False
+    universe_payload = _load_json_file_or_default(_UNIVERSE_CACHE_PATH, {"items": []})
+    universe_items = universe_payload.get("items") if isinstance(universe_payload, dict) else []
+    if not isinstance(universe_items, list) or not universe_items:
+        return False
+    manual_count = len(universe_items)
+    if int(payload.get("manual_universe_count") or 0) != manual_count:
+        return False
+    if int(payload.get("item_count") or 0) != manual_count or len(items) != manual_count:
+        return False
+    if any(key in payload for key in ("current_universe_count", "expansion_count", "taxonomy_review_required_count")):
+        return False
+    for item in items:
+        if not isinstance(item, dict):
+            return False
+        if str(item.get("universe_source") or "").strip() != "manual_universe":
+            return False
+        if str(item.get("taxonomy_resolution_method") or "").strip() != "manual_universe":
+            return False
+    return True
+
+
 def _load_or_build_longterm_universe_snapshot_payload(*, force_refresh: bool = False) -> dict[str, Any]:
     store = _build_longterm_universe_snapshot_store()
     if not force_refresh:
         cached = store.load()
-        if isinstance(cached, dict):
+        if _cached_longterm_universe_snapshot_is_current_manual_only(cached):
             return cached
     return _build_longterm_universe_snapshot_payload()
 
@@ -7947,72 +7454,14 @@ def longterm_shared_group_issue_mapping(body: _LongTermSharedIssueMappingBody):
 def longterm_universe_audit():
     return _ok(_with_longterm_safety(_build_longterm_universe_audit()))
 
-
-def _phase1500_lane_snapshot_for_export(
-    report: dict[str, Any],
-    *,
-    lane_type: str | None,
-    lane_label: str | None,
-) -> dict[str, Any] | None:
-    normalized_label = str(lane_label or "").strip() or None
-    if normalized_label is None:
-        return None
-    normalized_type = str(lane_type or "").strip() or None
-    phase1500 = report.get("phase_target_1500") if isinstance(report.get("phase_target_1500"), dict) else {}
-    lanes = phase1500.get("daily_cache_priority_lanes") if isinstance(phase1500, dict) else []
-    if not isinstance(lanes, list):
-        return None
-    for raw_lane in lanes:
-        if not isinstance(raw_lane, dict):
-            continue
-        raw_label = str(raw_lane.get("lane_label") or "").strip() or None
-        raw_type = str(raw_lane.get("lane_type") or "").strip() or None
-        if raw_label != normalized_label:
-            continue
-        if normalized_type is not None and (raw_type or "lane") != normalized_type:
-            continue
-        return _normalize_phase1500_lane_snapshot(raw_lane)
-    return None
-
-
-@app.post("/api/longterm/universe-audit/log-batch-export", summary="Log a staged phase-1 batch export for operator tracking")
+@app.post("/api/longterm/universe-audit/log-batch-export", summary="Legacy endpoint removed")
 def longterm_universe_audit_log_batch_export(body: _LongTermBatchExportLogBody):
-    before_report = _build_longterm_universe_audit()
-    phase1500 = before_report.get("phase_target_1500") if isinstance(before_report.get("phase_target_1500"), dict) else {}
-    source = str(body.source or "").strip()
-    lane_source = source[len("ui_export:lane:") :] if source.startswith("ui_export:lane:") else ""
-    lane_type = lane_source.split(":", 1)[0].strip() if lane_source else None
-    lane_label = lane_source.split(":", 1)[1].strip() if lane_source and ":" in lane_source else None
-    store = _build_longterm_issue_queue_store()
-    queue_payload = _load_longterm_issue_queue_payload(store, persist_repairs=True)
-    history = _normalize_phase1500_batch_export_history(queue_payload.get("phase1500_batch_export_history"))
-    history.append(
-        {
-            "batch_key": str(body.batch_key or "").strip() or "unknown",
-            "row_count": max(0, int(body.row_count or 0)),
-            "exported_at": _longterm_issue_now_iso(),
-            "source": source or "ui_export",
-            "export_scope": "lane_export" if source.startswith("ui_export:lane:") else "ui_export",
-            "lane_type": lane_type,
-            "lane_label": lane_label,
-            "sample_codes": _merge_unique_strings(body.codes)[:20],
-            "recommended_batch_key": str(phase1500.get("recommended_batch_key") or "").strip() or None,
-            "recommended_batch_count": int(phase1500.get("recommended_batch_count") or 0),
-            "snapshot_before_export": _mapping_apply_metric_block(before_report),
-            "lane_snapshot_before_export": _phase1500_lane_snapshot_for_export(
-                before_report,
-                lane_type=lane_type,
-                lane_label=lane_label,
-            ),
-        }
+    del body
+    raise _err(
+        410,
+        "LEGACY_LONGTERM_BATCH_EXPORT_REMOVED",
+        "Legacy batch export was removed. Use the manual-universe integrity audit instead.",
     )
-    queue_payload["phase1500_batch_export_history"] = history[-20:]
-    queue_payload = _queue_payload_with_mapping_audit_snapshot(
-        queue_payload,
-        trigger="batch_export",
-    )
-    store.save(queue_payload)
-    return _ok(_with_longterm_safety(_build_longterm_universe_audit()))
 
 
 @app.get("/api/longterm/reviews", summary="Long-term review log with outcome tracking")

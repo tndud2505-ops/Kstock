@@ -20,6 +20,10 @@ export type PublicLongTermCandidate = {
   industry_turnaround_score?: number | null;
   stock_recovery_score?: number | null;
   liquidity_risk_score?: number | null;
+  atr?: number | null;
+  vol_ratio?: number | null;
+  avg_volume_20?: number | null;
+  avg_trading_value_20?: number | null;
   above_ma120?: boolean | null;
   volatility_60d_pct?: number | null;
   max_drawdown_6m_pct?: number | null;

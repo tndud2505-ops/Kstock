@@ -14,19 +14,84 @@ import type { PublicStockDetail } from "../types/publicStocks";
 
 type SignalRowLike = Partial<PublicSignalRow> & Pick<PublicSignalRow, "code" | "name" | "signal_state">;
 
-type LongTermCandidateLike = Partial<PublicLongTermCandidate> & Pick<PublicLongTermCandidate, "code" | "name">;
+type LongTermCandidateLike = Partial<PublicLongTermCandidate> & Pick<PublicLongTermCandidate, "code" | "name"> & {
+  sector?: string | null;
+};
 type LongTermThemeLike = Partial<PublicLongTermTheme> & Pick<PublicLongTermTheme, "theme_id">;
 type LongTermBoardLike = Partial<PublicLongTermBoard> & {
   candidates?: LongTermCandidateLike[] | null;
   themes?: LongTermThemeLike[] | null;
+  sectors?: LongTermSectorLike[] | null;
 };
-type LongTermIndustryLike = Partial<PublicLongTermIndustry> & Pick<PublicLongTermIndustry, "industry">;
+type LongTermSectorLike = {
+  sector?: string | null;
+  group_key?: string | null;
+  industry?: string | null;
+  return_5d_pct?: number | null;
+  return_1m_pct?: number | null;
+  return_3m_pct?: number | null;
+  return_6m_pct?: number | null;
+  return_12m_pct?: number | null;
+};
+type StringListLike = string[] | string | null | undefined;
+type LongTermIndustryLike = Omit<Partial<PublicLongTermIndustry>, "sub_industries" | "raw_industries" | "raw_sub_industries"> &
+  Pick<PublicLongTermIndustry, "industry"> & {
+    sub_industries?: StringListLike;
+    raw_industries?: StringListLike;
+    raw_sub_industries?: StringListLike;
+  };
 type LongTermMappedThemeLike = Partial<PublicLongTermMappedTheme> & Pick<PublicLongTermMappedTheme, "theme_id">;
 type LongTermEvidenceGroupLike = Partial<PublicLongTermEvidenceGroup> & Pick<PublicLongTermEvidenceGroup, "key" | "label">;
 type StockDetailLike = Partial<PublicStockDetail> & Pick<PublicStockDetail, "code" | "name">;
 
 function numberValue(value: number | null | undefined) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function stringList(value: unknown) {
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item || "").trim()).filter(Boolean);
+  }
+  if (typeof value === "string") {
+    const item = value.trim();
+    return item ? [item] : [];
+  }
+  return [];
+}
+
+function buildSectorReturnMap(sectors: LongTermSectorLike[] | null | undefined) {
+  const entries = new Map<string, LongTermSectorLike>();
+  for (const sector of sectors || []) {
+    for (const key of [sector.group_key, sector.sector, sector.industry]) {
+      const normalized = String(key || "").trim();
+      if (normalized) entries.set(normalized, sector);
+    }
+  }
+  return entries;
+}
+
+function sectorKey(candidate: LongTermCandidateLike) {
+  return String(candidate.group_key || candidate.industry || candidate.sector || "").trim();
+}
+
+function excessReturn(
+  candidate: LongTermCandidateLike,
+  sectorsByKey: Map<string, LongTermSectorLike>,
+  candidateKey: "return_5d_pct" | "return_1m_pct" | "return_3m_pct" | "return_6m_pct" | "return_12m_pct",
+  explicitKey:
+    | "industry_excess_return_5d_pct"
+    | "industry_excess_return_1m_pct"
+    | "industry_excess_return_3m_pct"
+    | "industry_excess_return_6m_pct"
+    | "industry_excess_return_12m_pct",
+) {
+  const explicit = numberValue(candidate[explicitKey]);
+  if (explicit !== null) return explicit;
+  const sector = sectorsByKey.get(sectorKey(candidate));
+  const stockReturn = numberValue(candidate[candidateKey]);
+  const industryReturn = numberValue(sector?.[candidateKey]);
+  if (stockReturn === null || industryReturn === null) return null;
+  return Number((stockReturn - industryReturn).toFixed(2));
 }
 
 function clamp(value: number, min = 0, max = 100) {
@@ -137,6 +202,7 @@ export function normalizePublicSignalRows(rows: SignalRowLike[] | null | undefin
 }
 
 export function normalizePublicLongTermBoard(board: LongTermBoardLike | null | undefined): PublicLongTermBoard {
+  const sectorsByKey = buildSectorReturnMap(board?.sectors);
   return {
     candidates: (board?.candidates || []).map((candidate) => ({
       code: candidate.code,
@@ -160,17 +226,21 @@ export function normalizePublicLongTermBoard(board: LongTermBoardLike | null | u
       industry_turnaround_score: deriveIndustryTurnaroundScore(candidate),
       stock_recovery_score: deriveStockRecoveryScore(candidate),
       liquidity_risk_score: deriveLiquidityRiskScore(candidate),
+      atr: candidate.atr ?? null,
+      vol_ratio: candidate.vol_ratio ?? null,
+      avg_volume_20: candidate.avg_volume_20 ?? null,
+      avg_trading_value_20: candidate.avg_trading_value_20 ?? null,
       above_ma120: candidate.above_ma120 ?? null,
       volatility_60d_pct: candidate.volatility_60d_pct ?? null,
       max_drawdown_6m_pct: candidate.max_drawdown_6m_pct ?? null,
       data_quality: candidate.data_quality ?? null,
       risk_flags: candidate.risk_flags || [],
       score_entry_blockers: candidate.score_entry_blockers || [],
-      industry_excess_return_5d_pct: candidate.industry_excess_return_5d_pct ?? null,
-      industry_excess_return_1m_pct: candidate.industry_excess_return_1m_pct ?? null,
-      industry_excess_return_3m_pct: candidate.industry_excess_return_3m_pct ?? null,
-      industry_excess_return_6m_pct: candidate.industry_excess_return_6m_pct ?? null,
-      industry_excess_return_12m_pct: candidate.industry_excess_return_12m_pct ?? null,
+      industry_excess_return_5d_pct: excessReturn(candidate, sectorsByKey, "return_5d_pct", "industry_excess_return_5d_pct"),
+      industry_excess_return_1m_pct: excessReturn(candidate, sectorsByKey, "return_1m_pct", "industry_excess_return_1m_pct"),
+      industry_excess_return_3m_pct: excessReturn(candidate, sectorsByKey, "return_3m_pct", "industry_excess_return_3m_pct"),
+      industry_excess_return_6m_pct: excessReturn(candidate, sectorsByKey, "return_6m_pct", "industry_excess_return_6m_pct"),
+      industry_excess_return_12m_pct: excessReturn(candidate, sectorsByKey, "return_12m_pct", "industry_excess_return_12m_pct"),
       industry_relative_rank: candidate.industry_relative_rank ?? null,
       industry_relative_percentile: candidate.industry_relative_percentile ?? null,
       industry_persistence_3m_score: candidate.industry_persistence_3m_score ?? null,
@@ -202,9 +272,9 @@ export function normalizePublicLongTermTaxonomy(payload: (Partial<PublicLongTerm
       industry: industry.industry,
       group_key: industry.group_key ?? null,
       candidate_count: Number(industry.candidate_count ?? 0),
-      sub_industries: (industry.sub_industries || []).map((item) => String(item)),
-      raw_industries: (industry.raw_industries || []).map((item) => String(item)),
-      raw_sub_industries: (industry.raw_sub_industries || []).map((item) => String(item)),
+      sub_industries: stringList(industry.sub_industries),
+      raw_industries: stringList(industry.raw_industries),
+      raw_sub_industries: stringList(industry.raw_sub_industries),
       industry_turnaround_score: industry.industry_turnaround_score ?? null,
       avg_return_5d_pct: industry.avg_return_5d_pct ?? null,
       avg_return_1m_pct: industry.avg_return_1m_pct ?? null,
@@ -226,10 +296,10 @@ export function normalizePublicLongTermTaxonomy(payload: (Partial<PublicLongTerm
       leader_count: industry.leader_count ?? null,
       leader_ratio: industry.leader_ratio ?? null,
     })),
-    news_topics: (payload?.news_topics || []).map((item) => String(item)),
-    sector_aliases: (payload?.sector_aliases || []).map((item) => String(item)),
-    industry_keyword_overrides: (payload?.industry_keyword_overrides || []).map((item) => String(item)),
-    code_overrides: (payload?.code_overrides || []).map((item) => String(item)),
+    news_topics: stringList(payload?.news_topics),
+    sector_aliases: stringList(payload?.sector_aliases),
+    industry_keyword_overrides: stringList(payload?.industry_keyword_overrides),
+    code_overrides: stringList(payload?.code_overrides),
   };
 }
 

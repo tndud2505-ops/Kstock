@@ -1,4 +1,4 @@
-# decisioning-trading TASKS
+# Decisioning And Trading Task Queue
 
 ## 현재 우선순위
 

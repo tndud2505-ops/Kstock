@@ -25,6 +25,8 @@ harness, candidate, or promotion file for the current task.
 - `results/`: saved validation outputs worth keeping
 - `reviews/`: concise review notes for important changes
 - `skill-candidates/`: repeated workflow ideas that may become project skills
+- `ban-harness-candidates/`: repeated forbidden patterns that may become
+  validators, guards, or hard-stop harnesses
 - `routing/routing-candidates/`: repeated routing ideas that may become formal
   rules later
 - `sites/`: site-specific validators and review artifacts for public-facing
@@ -70,6 +72,8 @@ Do not auto-promote directly into any durable layer without explicit approval.
   `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\new_workbench_artifact.ps1 -Kind review -Slug example-task`
 - Create a skill candidate draft:
   `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\new_workbench_artifact.ps1 -Kind skill-candidate -Slug example-candidate`
+- Create a ban-harness candidate draft:
+  `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\new_workbench_artifact.ps1 -Kind ban-harness-candidate -Slug example-ban`
 - Create a routing candidate draft:
   `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\new_workbench_artifact.ps1 -Kind routing-candidate -Slug example-route`
 
@@ -95,6 +99,11 @@ For the web split, prefer this storage boundary:
 - root `.workbench/validators/validate_web_surface_split.ps1`: cross-surface
   boundary enforcement
 
+The local operator surface may reuse the same shell language and presentation
+primitives as the public product, but that does not mean the same component
+tree or content parity. Local harness checks must still preserve the
+autotrade/account/order/Gateway behavior boundary.
+
 When a meaningful review is already complete, use
 `scripts\capture_post_review_artifacts.ps1` to store the review/result only
 when the recommender says `auto_create` or when you pass `-SaveReview` /
@@ -108,6 +117,10 @@ When the same structural feedback repeats, pass promotion fields to
 - count repeated occurrences in `.workbench\memory\promotion-ledger.json`
 - classify the intended promotion layer
 - auto-create a skill candidate draft once the repetition threshold is met
+- treat repeated `blocked-pattern` capture as a three-strike auto-promotion
+  flow for unblock rules
+- treat repeated `forbidden-pattern` capture as a three-strike auto-promotion
+  flow into `.workbench/ban-harness-candidates/`
 - use `2` as the default threshold for `global-skill` and `agents-rule`
 - use `3` as the default threshold for `project-local-skill` and `strategy-memory`
 - allow explicit override with `-PromotionThreshold` when a case truly needs it

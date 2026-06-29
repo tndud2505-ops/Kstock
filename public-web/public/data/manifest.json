@@ -1,9 +1,9 @@
 {
-    "generated_at":  "2026-06-25T18:38:38.3164028+09:00",
+    "generated_at":  "2026-06-25T22:40:45.7090157+09:00",
     "api_base":  "local-public-api",
     "mode":  "public-api-export",
-    "scan_rows":  970,
-    "min_scan_rows":  900,
+    "scan_rows":  2491,
+    "min_scan_rows":  2000,
     "stock_detail_limit":  24,
     "chart_period":  120,
     "scan_snapshot_scanned_at":  "2026-06-25T08:57:49+09:00",
@@ -12,7 +12,7 @@
                     {
                         "path":  "/api/scan/snapshot",
                         "output":  "C:\\DeVelop\\Stock_Trading\\public-web\\public\\data\\scan-snapshot.json",
-                        "bytes":  675568
+                        "bytes":  1697069
                     },
                     {
                         "path":  "/api/longterm/summary",
@@ -43,39 +43,18 @@
                                  },
     "stock_exports":  [
                           {
-                              "code":  "003650",
-                              "detail":  "data/stocks/003650.json",
-                              "chart":  "data/stocks/003650-chart.json",
-                              "detail_bytes":  813,
-                              "chart_bytes":  20046
+                              "code":  "002810",
+                              "detail":  "data/stocks/002810.json",
+                              "chart":  "data/stocks/002810-chart.json",
+                              "detail_bytes":  778,
+                              "chart_bytes":  19221
                           },
                           {
-                              "code":  "003490",
-                              "detail":  "data/stocks/003490.json",
-                              "chart":  "data/stocks/003490-chart.json",
-                              "detail_bytes":  817,
-                              "chart_bytes":  19449
-                          },
-                          {
-                              "code":  "037760",
-                              "detail":  "data/stocks/037760.json",
-                              "chart":  "data/stocks/037760-chart.json",
-                              "detail_bytes":  775,
-                              "chart_bytes":  18333
-                          },
-                          {
-                              "code":  "009320",
-                              "detail":  "data/stocks/009320.json",
-                              "chart":  "data/stocks/009320-chart.json",
-                              "detail_bytes":  790,
-                              "chart_bytes":  18204
-                          },
-                          {
-                              "code":  "039030",
-                              "detail":  "data/stocks/039030.json",
-                              "chart":  "data/stocks/039030-chart.json",
-                              "detail_bytes":  799,
-                              "chart_bytes":  20265
+                              "code":  "444490",
+                              "detail":  "data/stocks/444490.json",
+                              "chart":  "data/stocks/444490-chart.json",
+                              "detail_bytes":  734,
+                              "chart_bytes":  19295
                           },
                           {
                               "code":  "473490",
@@ -85,133 +64,33 @@
                               "chart_bytes":  19303
                           },
                           {
-                              "code":  "004170",
-                              "detail":  "data/stocks/004170.json",
-                              "chart":  "data/stocks/004170-chart.json",
-                              "detail_bytes":  786,
-                              "chart_bytes":  20198
-                          },
-                          {
-                              "code":  "000810",
-                              "detail":  "data/stocks/000810.json",
-                              "chart":  "data/stocks/000810-chart.json",
-                              "detail_bytes":  776,
-                              "chart_bytes":  20263
-                          },
-                          {
-                              "code":  "023530",
-                              "detail":  "data/stocks/023530.json",
-                              "chart":  "data/stocks/023530-chart.json",
-                              "detail_bytes":  833,
-                              "chart_bytes":  19844
-                          },
-                          {
-                              "code":  "028100",
-                              "detail":  "data/stocks/028100.json",
-                              "chart":  "data/stocks/028100-chart.json",
-                              "detail_bytes":  792,
-                              "chart_bytes":  19213
-                          },
-                          {
-                              "code":  "032830",
-                              "detail":  "data/stocks/032830.json",
-                              "chart":  "data/stocks/032830-chart.json",
-                              "detail_bytes":  795,
-                              "chart_bytes":  20289
-                          },
-                          {
-                              "code":  "004710",
-                              "detail":  "data/stocks/004710.json",
-                              "chart":  "data/stocks/004710-chart.json",
-                              "detail_bytes":  812,
-                              "chart_bytes":  18694
-                          },
-                          {
-                              "code":  "286750",
-                              "detail":  "data/stocks/286750.json",
-                              "chart":  "data/stocks/286750-chart.json",
-                              "detail_bytes":  837,
-                              "chart_bytes":  18416
-                          },
-                          {
-                              "code":  "019210",
-                              "detail":  "data/stocks/019210.json",
-                              "chart":  "data/stocks/019210-chart.json",
-                              "detail_bytes":  806,
-                              "chart_bytes":  18943
-                          },
-                          {
-                              "code":  "005440",
-                              "detail":  "data/stocks/005440.json",
-                              "chart":  "data/stocks/005440-chart.json",
-                              "detail_bytes":  807,
-                              "chart_bytes":  19067
-                          },
-                          {
-                              "code":  "083450",
-                              "detail":  "data/stocks/083450.json",
-                              "chart":  "data/stocks/083450-chart.json",
-                              "detail_bytes":  789,
-                              "chart_bytes":  19335
-                          },
-                          {
-                              "code":  "104700",
-                              "detail":  "data/stocks/104700.json",
-                              "chart":  "data/stocks/104700-chart.json",
-                              "detail_bytes":  759,
-                              "chart_bytes":  18430
-                          },
-                          {
-                              "code":  "057050",
-                              "detail":  "data/stocks/057050.json",
-                              "chart":  "data/stocks/057050-chart.json",
-                              "detail_bytes":  765,
-                              "chart_bytes":  19173
-                          },
-                          {
-                              "code":  "055550",
-                              "detail":  "data/stocks/055550.json",
-                              "chart":  "data/stocks/055550-chart.json",
-                              "detail_bytes":  795,
-                              "chart_bytes":  19516
-                          },
-                          {
-                              "code":  "002310",
-                              "detail":  "data/stocks/002310.json",
-                              "chart":  "data/stocks/002310-chart.json",
-                              "detail_bytes":  794,
-                              "chart_bytes":  18405
-                          },
-                          {
-                              "code":  "020560",
-                              "detail":  "data/stocks/020560.json",
-                              "chart":  "data/stocks/020560-chart.json",
-                              "detail_bytes":  767,
-                              "chart_bytes":  18335
-                          },
-                          {
-                              "code":  "019010",
-                              "detail":  "data/stocks/019010.json",
-                              "chart":  "data/stocks/019010-chart.json",
-                              "detail_bytes":  779,
-                              "chart_bytes":  18444
-                          },
-                          {
-                              "code":  "005930",
-                              "detail":  "data/stocks/005930.json",
-                              "chart":  "data/stocks/005930-chart.json",
-                              "detail_bytes":  813,
-                              "chart_bytes":  20501
-                          },
-                          {
-                              "code":  "023450",
-                              "detail":  "data/stocks/023450.json",
-                              "chart":  "data/stocks/023450-chart.json",
-                              "detail_bytes":  778,
-                              "chart_bytes":  19039
+                              "code":  "449770",
+                              "detail":  "data/stocks/449770.json",
+                              "chart":  "data/stocks/449770-chart.json",
+                              "detail_bytes":  726,
+                              "chart_bytes":  19271
                           }
                       ],
     "warnings":  [
-
+                     "Stock fallback export failed for 152870. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+                     "Stock fallback export failed for 159800. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+                     "Stock fallback export failed for 039830. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+                     "Stock fallback export failed for 294400. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+                     "Stock fallback export failed for 140950. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+                     "Stock fallback export failed for 472840. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+                     "Stock fallback export failed for 093320. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+                     "Stock fallback export failed for 122260. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+                     "Stock fallback export failed for 100910. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+                     "Stock fallback export failed for 066620. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+                     "Stock fallback export failed for 069660. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+                     "Stock fallback export failed for 039010. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+                     "Stock fallback export failed for 496090. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+                     "Stock fallback export failed for 491700. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+                     "Stock fallback export failed for 276730. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+                     "Stock fallback export failed for 448100. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+                     "Stock fallback export failed for 498270. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+                     "Stock fallback export failed for 495330. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+                     "Stock fallback export failed for 488210. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+                     "Stock fallback export failed for 483030. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다."
                  ]
 }

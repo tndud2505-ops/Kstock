@@ -629,9 +629,10 @@ class LongTermResearchService:
         code_overrides = self.taxonomy.get("code_overrides") if isinstance(self.taxonomy, dict) else {}
         industry_keyword_overrides = self.taxonomy.get("industry_keyword_overrides") if isinstance(self.taxonomy, dict) else {}
         sector_aliases = self.taxonomy.get("sector_aliases") if isinstance(self.taxonomy, dict) else {}
+        manual_sector_locked = not _is_unclassified_sector(raw_sector)
         override = code_overrides.get(code) if isinstance(code_overrides, dict) else None
         if isinstance(override, dict):
-            sector = str(override.get("sector") or raw_sector or "UNSET").strip() or "UNSET"
+            sector = str(raw_sector if manual_sector_locked else (override.get("sector") or raw_sector or "UNSET")).strip() or "UNSET"
             taxonomy_match = self._taxonomy_entry_for_row(row, sector)
             return self._classification_record(
                 sector=sector,
@@ -654,7 +655,7 @@ class LongTermResearchService:
             )
             if value
         )
-        if isinstance(industry_keyword_overrides, dict) and industry_text:
+        if isinstance(industry_keyword_overrides, dict) and industry_text and not manual_sector_locked:
             for keyword, industry_override in industry_keyword_overrides.items():
                 if str(keyword) in industry_text and isinstance(industry_override, dict):
                     sector = str(industry_override.get("sector") or raw_sector or "UNSET").strip() or "UNSET"
@@ -677,8 +678,9 @@ class LongTermResearchService:
         if isinstance(sector_aliases, dict) and raw_sector:
             alias = sector_aliases.get(raw_sector) or sector_aliases.get(raw_sector.lower())
         if isinstance(alias, dict):
-            sector = str(alias.get("sector") or raw_sector or "UNSET").strip() or "UNSET"
+            sector = str(raw_sector if manual_sector_locked else (alias.get("sector") or raw_sector or "UNSET")).strip() or "UNSET"
             taxonomy_match = self._taxonomy_entry_for_row(row, sector)
+            primary_industry = str(taxonomy_match.get("industry") or raw_sector or alias.get("industry_group") or sector)
             return self._classification_record(
                 sector=sector,
                 raw_sector=raw_sector,
@@ -686,7 +688,7 @@ class LongTermResearchService:
                 theme_tags=[str(item) for item in alias.get("theme_tags") or taxonomy_match.get("theme_tags") or []],
                 source=str(alias.get("source") or "manual_alias"),
                 confidence=self._confidence_value(alias.get("confidence"), 0.85),
-                industry=str(alias.get("industry") or taxonomy_match.get("industry") or alias.get("industry_group") or sector),
+                industry=primary_industry,
                 sub_industry=str(alias.get("sub_industry") or taxonomy_match.get("sub_industry") or ""),
                 value_chain=str(alias.get("value_chain") or taxonomy_match.get("value_chain") or ""),
                 v2_enforced=bool(alias.get("industry") or alias.get("sub_industry") or alias.get("value_chain") or taxonomy_match),
@@ -3213,9 +3215,8 @@ class LongTermResearchService:
     ) -> list[dict[str, Any]]:
         grouped: dict[str, list[RecommendationRowData]] = {}
         for row in rows:
-            classification = classification_by_code.get(_normalize_code(row.code), {})
-            sector = str(classification.get("sector") or row.group_key or "UNSET")
-            grouped.setdefault(sector, []).append(row)
+            manual_group_key = str(row.group_key or "UNSET").strip() or "UNSET"
+            grouped.setdefault(manual_group_key, []).append(row)
 
         results: list[dict[str, Any]] = []
         for sector, sector_rows in grouped.items():
@@ -3270,18 +3271,25 @@ class LongTermResearchService:
             ]
             classified_count = sum(1 for item in classifications if item.get("is_classified"))
             classification_source_counts = Counter(str(item.get("source") or "unknown") for item in classifications)
-            official_events = [
-                item
-                for item in evidence
-                if self._is_scoreable_official_event(item)
-                and str(item.get("affected_sector") or "") == sector
-                and not item.get("affected_codes")
-            ]
-            news_watch = [
-                item
-                for item in evidence
-                if not item["score_eligible"] and str(item.get("affected_sector") or "") == sector
-            ]
+            matched_evidence_by_id: dict[str, dict[str, Any]] = {}
+            anonymous_evidence_items: list[dict[str, Any]] = []
+            for row in sector_rows:
+                classification = classification_by_code.get(_normalize_code(row.code), {})
+                research_sector = str(classification.get("sector") or row.group_key or "UNSET").strip() or "UNSET"
+                for item in self._matching_evidence_items(
+                    row,
+                    evidence,
+                    sector=research_sector,
+                    classification=classification,
+                ):
+                    evidence_id = str(item.get("evidence_id") or "").strip()
+                    if evidence_id:
+                        matched_evidence_by_id.setdefault(evidence_id, item)
+                    elif item not in anonymous_evidence_items:
+                        anonymous_evidence_items.append(item)
+            matched_evidence = list(matched_evidence_by_id.values()) + anonymous_evidence_items
+            official_events = [item for item in matched_evidence if self._is_scoreable_official_event(item)]
+            news_watch = [item for item in matched_evidence if not item["score_eligible"]]
             top_rows = sorted(sector_rows, key=lambda row: _safe_float(row.rs_score) or 0.0, reverse=True)[:3]
             results.append(
                 {
@@ -3321,13 +3329,14 @@ class LongTermResearchService:
         candidates: list[dict[str, Any]] = []
         for row in rows:
             classification = classification_by_code.get(_normalize_code(row.code), {})
-            sector = str(classification.get("sector") or row.group_key or "UNSET")
+            manual_group_key = str(row.group_key or "UNSET").strip() or "UNSET"
+            research_sector = str(classification.get("sector") or manual_group_key or "UNSET").strip() or "UNSET"
             metrics = metrics_by_code.get(row.code, {})
-            sector_score = float(sector_lookup.get(sector, {}).get("sector_rotation_score") or 0.0)
+            sector_score = float(sector_lookup.get(manual_group_key, {}).get("sector_rotation_score") or 0.0)
             trend_score = self._stock_trend_score(row, metrics)
             recovery_score = self._stock_recovery_score(row, metrics)
             liquidity_score = self._liquidity_risk_score(row, metrics)
-            official_event_score = self._official_event_score(row, evidence, sector=sector, classification=classification)
+            official_event_score = self._official_event_score(row, evidence, sector=research_sector, classification=classification)
             classification_quality_score = self._classification_quality_score(classification)
             longterm_score_raw = _clamp(
                 sector_score * 0.40
@@ -3336,7 +3345,7 @@ class LongTermResearchService:
                 + official_event_score * 0.10
                 + classification_quality_score * 0.10
             )
-            matching_evidence = self._matching_evidence_items(row, evidence, sector=sector, classification=classification)
+            matching_evidence = self._matching_evidence_items(row, evidence, sector=research_sector, classification=classification)
             candidate_industry = str(classification.get("industry") or "").strip()
             candidate_sub_industry = str(classification.get("sub_industry") or "").strip()
             candidate_themes = {str(item).strip() for item in classification.get("theme_tags") or [] if str(item).strip()}
@@ -3346,7 +3355,7 @@ class LongTermResearchService:
                 match_weight, match_tier = self._candidate_official_event_match_details(
                     item,
                     code=code,
-                    sector=sector,
+                    sector=research_sector,
                     candidate_industry=candidate_industry,
                     candidate_sub_industry=candidate_sub_industry,
                     candidate_themes=candidate_themes,
@@ -3384,7 +3393,7 @@ class LongTermResearchService:
                     key=lambda item: self._mapping_tier_priority(str(item[0].get("mapping_tier") or "")),
                 )[0].get("mapping_tier") or "none"
             theme_types = sorted({str(item.get("theme_type") or "none") for item in matching_evidence if str(item.get("theme_type") or "").strip()})
-            watch_context = self._watch_context(row, evidence, sector=sector, classification=classification)
+            watch_context = self._watch_context(row, evidence, sector=research_sector, classification=classification)
             risk_flags = self._risk_flags(row, metrics, classification=classification)
             review_bucket, review_bucket_reason = self._review_bucket(longterm_score_raw, risk_flags)
             cycle_phase = self._cycle_phase(
@@ -3451,8 +3460,9 @@ class LongTermResearchService:
                     "rank": 0,
                     "code": row.code,
                     "name": row.name,
-                    "sector": sector,
-                    "industry": str(classification.get("industry") or sector),
+                    "group_key": manual_group_key,
+                    "sector": manual_group_key,
+                    "industry": str(classification.get("industry") or manual_group_key),
                     "sub_industry": str(classification.get("sub_industry") or ""),
                     "value_chain": str(classification.get("value_chain") or ""),
                     "score_state": score_state,
@@ -3495,6 +3505,8 @@ class LongTermResearchService:
                     "gap60": _round(row.gap60),
                     "atr": _round(row.atr),
                     "vol_ratio": _round(row.vol_ratio),
+                    "avg_volume_20": metrics.get("avg_volume_20"),
+                    "avg_trading_value_20": metrics.get("avg_trading_value_20"),
                     "volatility_60d_pct": metrics.get("volatility_60d_pct"),
                     "max_drawdown_6m_pct": metrics.get("max_drawdown_6m_pct"),
                     "trend_consistency_score": metrics.get("trend_consistency_score"),

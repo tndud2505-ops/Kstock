@@ -5,6 +5,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict
 
+from common.json_safety import make_json_safe
+
 
 def append_jsonl_debug(module_name: str, event: str, payload: Dict[str, Any] | None = None) -> None:
     try:
@@ -16,8 +18,8 @@ def append_jsonl_debug(module_name: str, event: str, payload: Dict[str, Any] | N
             "event": event,
         }
         if payload:
-            rec.update(payload)
+            rec.update(make_json_safe(payload))
         with (root / f"{module_name}.jsonl").open("a", encoding="utf-8") as f:
-            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            f.write(json.dumps(make_json_safe(rec), ensure_ascii=False) + "\n")
     except Exception:
         pass

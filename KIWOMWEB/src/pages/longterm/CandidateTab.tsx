@@ -13,14 +13,16 @@ function escapeCsvField(value: string | number | null | undefined) {
   return `"${text.replace(/"/g, '""')}"`;
 }
 
-function buildCandidateLaneKey(candidate: Pick<LongTermCandidate, "industry" | "sector">) {
+function buildCandidateLaneKey(candidate: Pick<LongTermCandidate, "group_key" | "industry" | "sector">) {
+  const groupKey = String(candidate.group_key || candidate.sector || "").trim();
+  if (groupKey) return `industry::${groupKey}`;
   const industry = String(candidate.industry || "").trim();
   if (industry) return `industry::${industry}`;
   const sector = String(candidate.sector || "").trim();
   return sector ? `sector::${sector}` : "";
 }
 
-function buildCandidateMappingHref(candidate: Pick<LongTermCandidate, "industry" | "sector">) {
+function buildCandidateMappingHref(candidate: Pick<LongTermCandidate, "group_key" | "industry" | "sector">) {
   const laneKey = buildCandidateLaneKey(candidate);
   if (!laneKey) return "/longterm?diag=1&diag_section=universe-audit";
   const params = new URLSearchParams();
@@ -30,7 +32,7 @@ function buildCandidateMappingHref(candidate: Pick<LongTermCandidate, "industry"
   return `/longterm?${params.toString()}`;
 }
 
-function buildCandidateUniverseAuditHref(candidate: Pick<LongTermCandidate, "industry" | "sector">) {
+function buildCandidateUniverseAuditHref(candidate: Pick<LongTermCandidate, "group_key" | "industry" | "sector">) {
   const laneKey = buildCandidateLaneKey(candidate);
   if (!laneKey) return "/longterm?diag=1&diag_section=universe-audit";
   const params = new URLSearchParams();
@@ -274,8 +276,8 @@ export function CandidateTab({
         />
         <StatusBadge tone="info">우선 조치</StatusBadge>
         <span>{`점수 준비 ${formatInteger(filteredScoreReadyCount)} · 매핑 ${formatInteger(filteredNeedsMappingCount)} · 일봉 ${formatInteger(filteredDailyCacheBlockedCount)}`}</span>
-        <span>점수 반영 전엔 1500·매핑부터 봅니다.</span>
-        <Link to="/longterm?diag=1&diag_section=universe-audit">1500 준비</Link>
+        <span>점수 반영 전엔 수동 유니버스 점검과 매핑부터 봅니다.</span>
+        <Link to="/longterm?diag=1&diag_section=universe-audit">유니버스 점검</Link>
         <Link to="/longterm?diag=1&diag_section=universe-audit">매핑 확인</Link>
       </div>
 
@@ -378,7 +380,7 @@ export function CandidateTab({
               const nextActionLabel = mappingBlocked
                 ? "매핑 먼저"
                 : dailyCacheBlocked
-                  ? "1500 먼저"
+                  ? "유니버스 점검"
                   : candidate.score_state === "score_input_ready"
                     ? "점수 반영 검토"
                     : "관찰 유지";

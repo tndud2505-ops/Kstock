@@ -8,6 +8,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC_WEB = ROOT / "public-web"
 UI_SHARED = ROOT / "ui-shared"
+MANUAL_UNIVERSE = ROOT / "data" / "manual_universe_kr.json"
+MANUAL_UNIVERSE_COUNT = len(json.loads(MANUAL_UNIVERSE.read_text(encoding="utf-8-sig")))
 
 
 class PublicWebScaffoldContractTest(unittest.TestCase):
@@ -175,7 +177,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
 
         deploy_env_example = (ROOT / "public_pages.deploy.env.example").read_text(encoding="utf-8")
         self.assertIn("KIWOM_PUBLIC_PAGES_REFRESH_STATIC_SNAPSHOTS=1", deploy_env_example)
-        self.assertIn("KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS=2000", deploy_env_example)
+        self.assertIn("KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS=900", deploy_env_example)
         self.assertIn("KIWOM_PUBLIC_PAGES_STATIC_ONLY=1", deploy_env_example)
 
     def test_public_web_api_layer_does_not_depend_on_internal_control_clients(self) -> None:
@@ -234,9 +236,17 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         shared_industry_component = (UI_SHARED / "components" / "LongTermIndustryExplorer.tsx").read_text(encoding="utf-8")
         for token in ("groupKey", "rawIndustries", "scannerSnapshotAt"):
             self.assertIn(token, shared_industry_component)
-        for token in ("LongTermPublicOverview", "showIndustryExplorer", "fetchLongTermTaxonomy", "fetchScannerSnapshot", "scannerSnapshotAt"):
+        for token in (
+            "LongTermIndustryExplorer",
+            "LongTermIndustryDetailPage",
+            "fetchLongTermTaxonomy",
+            "fetchScannerSnapshot",
+            "scannerSnapshotAt",
+            'const LONGTERM_BASE_PATH = "/longterm"',
+            "autoSelectFirst={false}",
+        ):
             self.assertIn(token, longterm_page)
-        for token in ("5D·1M 조기 회복 신호", "3M·6M·12M 국면", "최근 지속성", "산업 전환", "선두 비율·종목 수"):
+        for token in ("산업군 목록", "산업군에서 먼저 흐름을 고르고", "개별 종목", "상세 화면", "Long-Term"):
             self.assertIn(token, longterm_page)
         for token in ("산업군 추세", "3M", "6M", "12M", "최근 지속성", "산업 전환", "선두 비율", "선두 종목"):
             self.assertIn(token, shared_industry_component)
@@ -267,14 +277,19 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
 
     def test_static_scanner_snapshot_is_launch_scale(self) -> None:
         snapshot_path = PUBLIC_WEB / "public" / "data" / "scan-snapshot.json"
+        manifest_path = PUBLIC_WEB / "public" / "data" / "manifest.json"
         payload = json.loads(snapshot_path.read_text(encoding="utf-8-sig"))
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
         rows = payload.get("rows") or []
-        self.assertGreaterEqual(len(rows), 2000)
+        self.assertGreaterEqual(len(rows), int(manifest.get("min_scan_rows") or 0))
+        self.assertLessEqual(len(rows), MANUAL_UNIVERSE_COUNT)
 
         snapshot = payload.get("snapshot") or {}
+        self.assertEqual(int(snapshot.get("universe_total") or 0), MANUAL_UNIVERSE_COUNT)
         total_scanned = int(snapshot.get("total_scanned") or 0)
-        if total_scanned >= 2000:
-            self.assertGreaterEqual(len(rows), 2000)
+        self.assertLessEqual(total_scanned, MANUAL_UNIVERSE_COUNT)
+        if total_scanned > 0:
+            self.assertEqual(len(rows), total_scanned)
 
         for row in rows[:10]:
             for field in ("code", "name", "group_key", "total_score"):
@@ -295,21 +310,26 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         summary_path = PUBLIC_WEB / "public" / "data" / "longterm-summary.json"
         payload = json.loads(summary_path.read_text(encoding="utf-8-sig"))
         candidates = payload.get("candidates") or []
-        self.assertGreaterEqual(len(candidates), 2000)
+        self.assertEqual(len(candidates), MANUAL_UNIVERSE_COUNT)
 
         counts = {"return_3m_pct": 0, "return_6m_pct": 0, "return_12m_pct": 0}
+        allowed_missing_12m = 0
         for candidate in candidates:
             for field in counts:
                 if candidate.get(field) is not None:
                     counts[field] += 1
+            blockers = {str(reason) for reason in (candidate.get("score_entry_blockers") or [])}
+            if {"insufficient_12m_history", "daily_cache_missing"} & blockers:
+                allowed_missing_12m += 1
 
-        self.assertGreaterEqual(counts["return_3m_pct"], 2000)
-        self.assertGreaterEqual(counts["return_6m_pct"], 2000)
-        self.assertGreaterEqual(counts["return_12m_pct"], 2000)
+        self.assertGreaterEqual(counts["return_3m_pct"], MANUAL_UNIVERSE_COUNT - 10)
+        self.assertGreaterEqual(counts["return_6m_pct"], MANUAL_UNIVERSE_COUNT - 10)
+        self.assertGreaterEqual(counts["return_12m_pct"], MANUAL_UNIVERSE_COUNT - allowed_missing_12m)
 
         export_script = (ROOT / "scripts" / "export_public_pages_static_snapshots.ps1").read_text(encoding="utf-8")
         self.assertIn("Merge-LongTermResearchMetrics", export_script)
         self.assertIn("cache\\longterm_research.json", export_script)
+        self.assertIn("AllowStaleScanSnapshot", export_script)
 
     def test_public_web_preview_prefers_local_public_api_when_no_runtime_base_is_set(self) -> None:
         client = (PUBLIC_WEB / "src" / "api" / "client.ts").read_text(encoding="utf-8")

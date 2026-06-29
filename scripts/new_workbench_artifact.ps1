@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet("result", "review", "skill-candidate", "routing-candidate")]
+    [ValidateSet("result", "review", "skill-candidate", "routing-candidate", "ban-harness-candidate")]
     [string]$Kind,
     [Parameter(Mandatory = $true)]
     [string]$Slug,
@@ -89,6 +89,26 @@ function New-DefaultFieldMap {
         }
     }
 
+    if ($ArtifactKind -eq "ban-harness-candidate") {
+        return @{
+            "Status" = "candidate"
+            "Created" = $ArtifactDate
+            "Reason" = ""
+            "Name" = $ArtifactSlug
+            "Forbidden pattern" = ""
+            "Trigger condition" = ""
+            "Non-trigger condition" = ""
+            "Guardrail procedure" = ""
+            "Required checks" = ""
+            "Expected failure message" = ""
+            "Evidence" = ""
+            "Promotion recommendation" = "none"
+            "Promotion trigger met" = "no"
+            "Proposed target" = ""
+            "Promotion status" = "not promoted"
+        }
+    }
+
     return @{
         "Status" = "candidate"
         "Created" = $ArtifactDate
@@ -157,6 +177,10 @@ switch ($Kind) {
         $targetRelativePath = ".workbench/skill-candidates/$artifactSlug.md"
         $templateRelativePath = ".workbench/skill-candidates/TEMPLATE.md"
     }
+    "ban-harness-candidate" {
+        $targetRelativePath = ".workbench/ban-harness-candidates/$artifactSlug.md"
+        $templateRelativePath = ".workbench/ban-harness-candidates/TEMPLATE.md"
+    }
     "routing-candidate" {
         $targetRelativePath = ".workbench/routing/routing-candidates/$artifactSlug.md"
         $templateRelativePath = ".workbench/routing/routing-candidates/TEMPLATE.md"
@@ -183,6 +207,10 @@ switch ($Kind) {
         $content = Get-Content -LiteralPath $templatePath -Raw -Encoding utf8
     }
     "skill-candidate" {
+        $defaults = New-DefaultFieldMap -ArtifactKind $Kind -ArtifactSlug $artifactSlug -ArtifactDate $Date
+        $content = New-CandidateContent -TemplatePath $templatePath -Heading $artifactSlug -DefaultMap $defaults
+    }
+    "ban-harness-candidate" {
         $defaults = New-DefaultFieldMap -ArtifactKind $Kind -ArtifactSlug $artifactSlug -ArtifactDate $Date
         $content = New-CandidateContent -TemplatePath $templatePath -Heading $artifactSlug -DefaultMap $defaults
     }

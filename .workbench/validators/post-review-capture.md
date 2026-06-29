@@ -17,6 +17,9 @@ This flow can:
 - count repeated structural feedback in `.workbench\memory\promotion-ledger.json`
 - auto-create a `.workbench\skill-candidates\` draft when the same promotion key
   reaches the repetition threshold
+- treat `blocked-pattern` capture as a three-strike unblock-rule promotion flow
+- treat `forbidden-pattern` capture as a three-strike promotion flow into
+  `.workbench\ban-harness-candidates\`
 - default the repetition threshold to `2` for `global-skill` and `agents-rule`
 - default the repetition threshold to `3` for `project-local-skill` and `strategy-memory`
 - allow `-PromotionThreshold` to override the default when a case is unusually clear or unusually noisy

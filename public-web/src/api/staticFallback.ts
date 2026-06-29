@@ -36,9 +36,7 @@ const LONGTERM_GROUP_ALIASES: Record<string, string> = {
 function normalizePublicGroupKey(value: string | null | undefined) {
   const text = String(value || "").trim();
   if (!text) return "";
-  if (LONGTERM_GROUP_ALIASES[text]) return LONGTERM_GROUP_ALIASES[text];
   const normalized = text.replace(/[-/]+/g, " ").trim().toLowerCase();
-  if (LONGTERM_GROUP_ALIASES[normalized]) return LONGTERM_GROUP_ALIASES[normalized];
   return normalized.replace(/\s+/g, "_");
 }
 
@@ -47,12 +45,8 @@ function buildLongtermGroupBridge(board: PublicLongTermBoard | null | undefined)
   for (const candidate of board?.candidates || []) {
     const code = String(candidate.code || "").trim();
     if (!code || bridge.has(code)) continue;
-    const bridgedIndustry = normalizePublicGroupKey(candidate.industry);
-    const bridgedGroup = normalizePublicGroupKey(candidate.recommendation_group);
-    const resolved =
-      (bridgedIndustry && !["other", "ungrouped", "none"].includes(bridgedIndustry) && bridgedIndustry) ||
-      (bridgedGroup && !["other", "ungrouped", "none"].includes(bridgedGroup) && bridgedGroup) ||
-      "";
+    const bridgedGroup = normalizePublicGroupKey(candidate.group_key);
+    const resolved = (bridgedGroup && !["other", "ungrouped", "none"].includes(bridgedGroup) && bridgedGroup) || "";
     if (resolved) bridge.set(code, resolved);
   }
   return bridge;

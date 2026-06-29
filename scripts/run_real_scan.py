@@ -206,11 +206,21 @@ def main() -> int:
 
     default_universe = collector.build_default_universe()
     full_universe_size = len(default_universe)
+    skipped_non_universe_codes: list[str] = []
     if args.codes:
-      universe = [meta for meta in default_universe if meta.code in set(args.codes)]
-      missing = [code for code in args.codes if code not in {meta.code for meta in universe}]
-      for code in missing:
-          universe.append(collector._build_meta(code))  # type: ignore[attr-defined]
+      requested_codes: list[str] = []
+      for code in args.codes:
+          normalized = str(code or "").strip().upper()
+          if normalized and normalized not in requested_codes:
+              requested_codes.append(normalized)
+      default_meta_by_code = {str(meta.code or "").strip().upper(): meta for meta in default_universe}
+      universe = []
+      for code in requested_codes:
+          meta = default_meta_by_code.get(code)
+          if meta is None:
+              skipped_non_universe_codes.append(code)
+              continue
+          universe.append(meta)
     else:
       universe = list(default_universe)
 
@@ -275,6 +285,7 @@ def main() -> int:
             "publish_mode": publish_mode,
             "scan_interval_ms": interval_ms,
             "public_web_refresh": public_web_refresh,
+            "skipped_non_universe_codes": skipped_non_universe_codes,
             "scanned_at": snapshot.scanned_at,
             "items": len(snapshot.items),
             "top5": [

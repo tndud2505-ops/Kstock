@@ -1,4 +1,4 @@
-# broker-integration IMPLEMENTATION
+# Broker Integration Implementation Notes
 
 ## TOP
 

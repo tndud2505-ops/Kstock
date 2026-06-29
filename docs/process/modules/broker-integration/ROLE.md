@@ -1,4 +1,4 @@
-# broker-integration ROLE
+# Broker Integration Ownership And Boundaries
 
 ## 목적
 
@@ -16,8 +16,8 @@ Kiwoom/OpenAPI 브로커 연동을 안정적으로 감싸고, 앱 나머지 부�
 1. `kiwoom_client.py`
 2. `domains/execution/account_service_application.py`
 3. `domains/execution/broker_client_infra.py`
-4. `docs/reference/kiwoom/KIWOOM_OPENAPI_COLLECTOR_REFERENCE.md`
-5. `docs/reference/kiwoom/KIWOOM_OPENAPI_PLUS_DEVGUIDE_DETAILED.md`
+4. `docs/reference/kiwoom/kiwoom-openapi-collector-reference.md`
+5. `docs/reference/kiwoom/kiwoom-openapi-plus-devguide-detailed.md`
 
 ## 수정 가능 범위
 

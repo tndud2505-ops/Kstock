@@ -1,53 +1,47 @@
-# web-frontend TASKS
+# Web Frontend Task Queue
 
 ## Current Direction
 
-로컬 운영 앱을 단일 진입점으로 유지하되, 읽기 화면은 `public-web`과 같은
-public-safe 코어를 재사용한다.
-
-1. `KIWOMWEB`는 local operator shell로 유지한다.
-2. `/scanner`, `/longterm`, `/stocks/:code`는 `ui-shared` 중심의
-   public-safe 화면으로 유지한다.
-3. `/autotrade`는 operator 전용 화면으로 유지한다.
-4. 문서, 테스트, 하네스 validator가 같은 split vocabulary를 쓰게 한다.
+1. Keep `KIWOMWEB` as the local operator shell.
+2. Keep `/scanner`, `/longterm`, `/longterm/:industry`, and `/stocks/:code`
+   aligned with the shared public-safe UI contract in `ui-shared`.
+3. Keep `/autotrade` operator-only.
+4. Keep docs, tests, and validators using the same route-split vocabulary.
 
 ## Next Useful Tasks
 
-### WF-001 split 경로 고정
+### WF-001 Keep Active Route Truth Narrow
 
-목표:
+Goal:
 
-- `KIWOMWEB/src/pages/public-safe/*`와
-  `KIWOMWEB/src/pages/operator/*`를 active page path로 고정한다.
+- Make `public-safe/*` and `operator/*` the only active local route sources.
 
-완료 조건:
+Done when:
 
-- 앱 라우터가 split 폴더를 직접 import한다.
-- 문서와 validator가 split 폴더를 active path로 적는다.
+- `KIWOMWEB/src/app/App.tsx` imports those active paths directly.
+- Docs and validators no longer treat helper folders as primary route truth.
 
-### WF-002 local/public 용어 정리
+### WF-002 Keep Long-Term Shared Contract Stable
 
-목표:
+Goal:
 
-- local operator / public read-only / public-safe shared UI 용어를 core doc에
-  같은 의미로 남긴다.
+- Keep long-term route and UI truth centered on `ui-shared` plus the two app
+  containers.
 
-완료 조건:
+Done when:
 
-- `AI_CONTEXT.md`, `docs/PROJECT_MAP.md`, module docs, harness docs가 같은
-  경계를 설명한다.
-- `AI Lab`과 `desktop-runtime` 같은 옛 활성 용어가 core path에서 빠진다.
+- `/longterm` and `/longterm/:industry` behave the same way in local and public
+  shells within their allowed copy and policy differences.
+- Shared long-term labels and table structure stay contract-tested.
 
-### WF-003 하네스 대칭 유지
+### WF-003 Keep Split Docs Honest
 
-목표:
+Goal:
 
-- local/public site workbench를 대칭 구조로 유지한다.
+- Prevent future sessions from reading stale long-term tabs or stale route docs
+  before the real containers.
 
-완료 조건:
+Done when:
 
-- `.workbench/sites/kiwom-local-web/`와
-  `.workbench/sites/kiwom-public-web/`가 review/result/validator 역할을 같은
-  방식으로 설명한다.
-- `.workbench/validators/validate_web_surface_split.ps1`가 전체 split을 묶어
-  검증한다.
+- `AI_CONTEXT.md`, `docs/project-map.md`, module docs, and workbench validators
+  all point first to the same current route truth.

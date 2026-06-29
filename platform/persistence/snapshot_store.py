@@ -7,12 +7,11 @@ Extracted from the old screener facade into the platform persistence layer.
 from __future__ import annotations
 
 import copy
-import json
 import math
-import os
-import tempfile
 from pathlib import Path
 from typing import Any
+
+from common.json_store_utils import load_json_dict, save_json_dict
 
 from shared.models import (
     RecommendationRowData,
@@ -195,19 +194,7 @@ def save_snapshot_json(
     path: str | Path = DEFAULT_SNAPSHOT_PATH,
 ) -> Path:
     path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps(snapshot_to_dict(snapshot), ensure_ascii=False, indent=2)
-    fd, tmp_path = tempfile.mkstemp(dir=str(path.parent), suffix=".tmp", prefix=".scan_")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(payload)
-        os.replace(tmp_path, str(path))
-    except BaseException:
-        try:
-            os.unlink(tmp_path)
-        except OSError:
-            pass
-        raise
+    save_json_dict(path, snapshot_to_dict(snapshot), module_name="snapshot_store")
     return path
 
 
@@ -217,11 +204,12 @@ def load_snapshot_json(
     path = Path(path)
     if not path.is_file():
         return None
+    data = load_json_dict(path, default={}, module_name="snapshot_store")
+    if not data:
+        return None
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
         return dict_to_snapshot(data)
-    except (json.JSONDecodeError, KeyError, TypeError, ValueError):
+    except (KeyError, TypeError, ValueError):
         return None
 
 

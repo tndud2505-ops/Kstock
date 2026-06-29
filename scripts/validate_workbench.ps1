@@ -89,6 +89,9 @@ $requiredRelativePaths = @(
     ".workbench/skill-candidates",
     ".workbench/skill-candidates/README.md",
     ".workbench/skill-candidates/TEMPLATE.md",
+    ".workbench/ban-harness-candidates",
+    ".workbench/ban-harness-candidates/README.md",
+    ".workbench/ban-harness-candidates/TEMPLATE.md",
     ".workbench/routing",
     ".workbench/routing/README.md",
     ".workbench/routing/routing-candidates",
@@ -101,8 +104,8 @@ $requiredRelativePaths = @(
     ".agents/skills",
     ".agents/skills/README.md",
     "AI_CONTEXT.md",
-    "docs/PROJECT_MAP.md",
-    "docs/process/OPERATING_SYSTEM.md"
+    "docs/project-map.md",
+    "docs/process/operating-system.md"
 )
 
 foreach ($relativePath in $requiredRelativePaths) {
@@ -114,8 +117,8 @@ foreach ($relativePath in $requiredRelativePaths) {
 
 $docRelativePaths = @(
     "AI_CONTEXT.md",
-    "docs/PROJECT_MAP.md",
-    "docs/process/OPERATING_SYSTEM.md"
+    "docs/project-map.md",
+    "docs/process/operating-system.md"
 )
 
 foreach ($docRelativePath in $docRelativePaths) {
@@ -133,6 +136,7 @@ foreach ($docRelativePath in $docRelativePaths) {
 }
 
 $skillTemplatePath = Join-Path $projectRootPath ".workbench\skill-candidates\TEMPLATE.md"
+$banHarnessTemplatePath = Join-Path $projectRootPath ".workbench\ban-harness-candidates\TEMPLATE.md"
 $routingTemplatePath = Join-Path $projectRootPath ".workbench\routing\routing-candidates\TEMPLATE.md"
 
 if (Test-Path $skillTemplatePath) {
@@ -160,6 +164,22 @@ if (Test-Path $routingTemplatePath) {
                 continue
             }
             $missingFields = Test-TemplateFieldsPresent -DocumentPath $file.FullName -Fields $routingFields
+            foreach ($field in $missingFields) {
+                $errors.Add("$($file.Name) is missing required field: $field")
+            }
+        }
+    }
+}
+
+if (Test-Path $banHarnessTemplatePath) {
+    $banHarnessFields = Get-TemplateFields -TemplatePath $banHarnessTemplatePath
+    $banHarnessDir = Join-Path $projectRootPath ".workbench\ban-harness-candidates"
+    if (Test-Path $banHarnessDir) {
+        foreach ($file in Get-ChildItem -LiteralPath $banHarnessDir -File -Filter *.md) {
+            if ($file.Name -in @("README.md", "TEMPLATE.md")) {
+                continue
+            }
+            $missingFields = Test-TemplateFieldsPresent -DocumentPath $file.FullName -Fields $banHarnessFields
             foreach ($field in $missingFields) {
                 $errors.Add("$($file.Name) is missing required field: $field")
             }

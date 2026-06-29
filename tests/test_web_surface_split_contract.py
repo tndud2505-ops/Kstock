@@ -26,6 +26,7 @@ class WebSurfaceSplitContractTest(unittest.TestCase):
         self.assertIn("../pages/public-safe/LongTermPage", app_content)
         self.assertIn("../pages/public-safe/StockDetailPage", app_content)
         self.assertIn("../pages/operator/AutoTradePage", app_content)
+        self.assertIn('path="/longterm/:industry"', app_content)
 
     def test_public_web_keeps_product_pages_under_public_folder(self) -> None:
         expected_files = [
@@ -44,6 +45,7 @@ class WebSurfaceSplitContractTest(unittest.TestCase):
         self.assertIn("../pages/public/StockDetailPage", app_content)
         self.assertIn("../pages/public/NewsPage", app_content)
         self.assertIn("../pages/public/MethodologyPage", app_content)
+        self.assertIn('path="/longterm/:industry"', app_content)
 
     def test_harness_exposes_local_public_and_split_validators(self) -> None:
         expected_files = [

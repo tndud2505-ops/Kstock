@@ -1,12 +1,14 @@
 # Maps Index
 
-Use this page for compact maps of project roots, knowledge layers, and legacy
-compatibility routes.
+Use this page for compact maps of project roots, knowledge layers, active docs,
+and legacy compatibility routes.
 
 ## Maps
 
 | Map | Summary |
 | --- | --- |
+| [Active Docs Map](docs-map.md) | Current docs worth reading during normal work, grouped by task type |
+| [Record Layers](record-layers.md) | How daily history, decision history, and strategy reviews are maintained and read |
 | [Knowledge Layers](knowledge-layers.md) | Internal Vault, physical wiki, workbench support, Common Vault, and raw data boundaries |
 
 ## Compatibility Routes

@@ -39,6 +39,7 @@ project truth.
 | Saved validation evidence | `results/README.md` and matching result files |
 | Concise review artifacts | `reviews/README.md` and matching review files |
 | Unpromoted project-local workflow ideas | `skill-candidates/README.md` |
+| Unpromoted forbidden-pattern guard candidates | `ban-harness-candidates/README.md` |
 | Unpromoted routing ideas | `routing/routing-candidates/README.md` |
 | Repeated promotion counters | `memory/README.md` and `memory/promotion-ledger.json` |
 | High-risk chronology or incident trace | `events/README.md` |
@@ -57,8 +58,8 @@ project truth.
 When a workbench result or review exposes a reusable lesson, promote the lesson to
 the smallest durable layer:
 
-- `docs/PROJECT_MAP.md` for routing and ownership.
-- `docs/process/OPERATING_SYSTEM.md` for process rules.
+- `docs/project-map.md` for routing and ownership.
+- `docs/process/operating-system.md` for process rules.
 - `docs/strategy_memory/` for current strategy or operator contracts.
 - `docs/decision_history/` for durable rationale.
 - `docs/daily_history/YYYY-MM-DD.md` for daily change history.

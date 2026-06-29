@@ -16,9 +16,10 @@ param(
     [switch]$RefreshStaticSnapshots,
     [int]$StockDetailLimit = 24,
     [int]$ChartPeriod = 120,
-    [int]$MinScanRows = 2000,
+    [int]$MinScanRows = 900,
     [switch]$AllowSmallStaticSnapshots,
     [switch]$AllowPartialStockDetails,
+    [switch]$AllowStaleScanSnapshot,
     [switch]$CommitDirty,
     [switch]$SkipCaching,
     [switch]$UploadSourceMaps,
@@ -106,6 +107,9 @@ if ($StaticOnly.IsPresent) {
 }
 if ($AllowPartialStockDetails.IsPresent) {
     $buildArgs.AllowPartialStockDetails = $true
+}
+if ($AllowStaleScanSnapshot.IsPresent) {
+    $buildArgs.AllowStaleScanSnapshot = $true
 }
 
 & $buildScript @buildArgs

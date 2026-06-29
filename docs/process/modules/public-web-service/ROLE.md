@@ -1,4 +1,4 @@
-# public-web-service ROLE
+# Public Web Service Ownership And Boundaries
 
 ## Purpose
 
@@ -24,7 +24,7 @@ autotrade, or AI Lab controls.
 - Market/news entry points
 - Stock search and score explorer
 - Stock detail/chart snapshot pages
-- Long-term industry and theme research
+- Long-term industry research with industry list and industry detail pages as the primary user flow
 - User-facing explanation pages for how to read the service
 - Cloudflare Pages static bundle and public API handoff
 

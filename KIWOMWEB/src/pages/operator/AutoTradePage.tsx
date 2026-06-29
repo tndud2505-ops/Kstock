@@ -1,10 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
-import type { PointerEvent as ReactPointerEvent } from "react";
+﻿import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { connectAccountApi, fetchAccountAuthStatus, logoutAccountSession, openAccountWindow, prepareAccountSession, refreshAccountOverview, resetAccountSession, saveAccountConfig } from "../../api/accountApi";
+import { connectAccountApi, fetchAccountAuthStatus, logoutAccountSession, openAccountWindow, prepareAccountSession, refreshAccountOverview, resetAccountSession } from "../../api/accountApi";
 import { fetchAutoTradeStatus, fetchAutoTradeSummary, refreshAutoTradeScan, setContextBrakeEnabled, startAutoTrade, stopAutoTrade } from "../../api/autotradeApi";
 import { configureGatewayLiveOrders, fetchGatewayStatus } from "../../api/gatewayApi";
+import { WorkspaceMetaPanel } from "@shared/components/WorkspaceMetaPanel";
+import { ScannerResultsTable } from "@shared/components/ScannerResultsTable";
+import { WorkspaceSection } from "@shared/components/WorkspaceSection";
+import { WorkspaceSectionHeader } from "@shared/components/WorkspaceSectionHeader";
+import { WorkspaceTabBar } from "@shared/components/WorkspaceTabBar";
 import { EmptyState } from "../../components/common/EmptyState";
 import { Panel } from "../../components/common/Panel";
 import { StatusBadge } from "../../components/common/StatusBadge";
@@ -31,7 +35,7 @@ import { localizeSystemReason } from "../../utils/localizeSystemReason";
 
 type AutoTradeTab = "watch" | "recommendations" | "buyReview" | "blocked" | "positions" | "orders";
 type BusyAction = "connect" | "prepare" | "window" | "refresh" | "reset" | "logout" | "apply" | "scan" | "start" | "stop" | "liveOrders";
-type ManualStatusAction = "account" | "status" | "all";
+type ManualStatusAction = "account" | "all";
 type BadgeTone = "danger" | "warning" | "positive" | "muted" | "info";
 type ControlMode = "real";
 type CandidateTier = "ready" | "priority" | "monitor" | "blocked";
@@ -55,16 +59,13 @@ type DerivedCandidate = AutoTradeCandidate & {
 type ControlButtonState = {
   enabled: boolean;
   reason: string;
-  active?: boolean;
 };
 
 type ControlSurfaceState = {
-  tone: BadgeTone;
   label: string;
   summary: string;
   start: ControlButtonState;
   stop: ControlButtonState;
-  real: ControlButtonState;
   safetyMessages: string[];
 };
 
@@ -74,6 +75,7 @@ type StageCard = {
   tone: BadgeTone;
   detail: string;
   chips?: Array<{ label: string; tone: BadgeTone }>;
+  actionKey?: "connection" | "account" | "scan" | "liveOrders";
 };
 
 type AccountFlowStage = StageCard & {
@@ -100,37 +102,11 @@ type ContextRiskSummary = {
   enabled: boolean;
 };
 
-type ResizablePaneKey = "candidate" | "ledger";
 type ScanRefreshScope = "skip" | "partial" | "full";
 
 const DEFAULT_GATEWAY_MAX_ORDER_QTY = 10_000;
 const DEFAULT_GATEWAY_MAX_ORDER_VALUE = 1_500_000;
 const LIVE_ORDER_GATEWAY_BLOCKER = "External Kiwoom Gateway live order submission is not enabled.";
-
-const PANE_HEIGHT_STORAGE_KEYS: Record<ResizablePaneKey, string> = {
-  candidate: "kiwoom.autotrade.candidatePaneHeight",
-  ledger: "kiwoom.autotrade.ledgerPaneHeight",
-};
-const PANE_HEIGHT_LIMITS: Record<ResizablePaneKey, { min: number; max: number }> = {
-  candidate: { min: 300, max: 820 },
-  ledger: { min: 300, max: 740 },
-};
-const PANE_HEIGHT_DEFAULTS: Record<ResizablePaneKey, number> = {
-  candidate: 380,
-  ledger: 430,
-};
-
-function clampPaneHeight(key: ResizablePaneKey, value: number) {
-  const limit = PANE_HEIGHT_LIMITS[key];
-  return Math.min(limit.max, Math.max(limit.min, Math.round(value)));
-}
-
-function readStoredPaneHeight(key: ResizablePaneKey) {
-  if (typeof window === "undefined") return PANE_HEIGHT_DEFAULTS[key];
-  const raw = window.localStorage.getItem(PANE_HEIGHT_STORAGE_KEYS[key]);
-  const parsed = raw ? Number.parseInt(raw, 10) : Number.NaN;
-  return Number.isFinite(parsed) ? clampPaneHeight(key, parsed) : PANE_HEIGHT_DEFAULTS[key];
-}
 
 function formatNumber(value?: number | null, digits = 1) {
   if (value === null || value === undefined || Number.isNaN(value)) return "--";
@@ -348,7 +324,12 @@ function formatToken(value?: string | null) {
 
 function localizeReason(value?: string | null) {
   value = value ?? "";
-  return localizeSystemReason(value);
+  const localized = localizeSystemReason(value);
+  const normalized = (localized || value).trim();
+  if (normalized === "Kiwoom real backend is unavailable in this runtime.") return "실거래 백엔드 미연결";
+  if (normalized === "Stop loss is required.") return "손절 기준 필요";
+  if (normalized === "Stop loss must be below the current price.") return "손절가가 현재가보다 낮아야 합니다.";
+  return localized;
 }
 
 function formatPriceSources(sources?: Record<string, number> | null) {
@@ -635,7 +616,7 @@ function candidatePrecloseLabel(row: DerivedCandidate) {
 }
 
 function candidateEntrySummary(row: DerivedCandidate) {
-  return `비중 ${formatNumber(row.suggested_position_pct, 1)}% · RR ${formatNumber(row.risk_reward_1, 2)}`;
+  return `${formatNumber(row.suggested_position_pct, 1)}% · RR ${formatNumber(row.risk_reward_1, 2)}`;
 }
 
 function candidateTargetSummary(row: DerivedCandidate) {
@@ -655,6 +636,44 @@ function candidateStatusSummary(row: DerivedCandidate) {
   return [price, gap].filter((value): value is string => Boolean(value) && value !== "--").join(" · ");
 }
 
+function candidateGroupLiveTone(row: DerivedCandidate): BadgeTone {
+  switch (String(row.group_live_signal || "").toUpperCase()) {
+    case "GROUP_SURGE":
+    case "GROUP_BUILDING":
+      return "positive";
+    case "GROUP_BREAKDOWN":
+      return "danger";
+    case "GROUP_WEAKENING":
+      return "warning";
+    default:
+      return "muted";
+  }
+}
+
+function candidateGroupLiveLabel(row: DerivedCandidate) {
+  switch (String(row.group_live_signal || "").toUpperCase()) {
+    case "GROUP_SURGE":
+      return "그룹 급등";
+    case "GROUP_BUILDING":
+      return "그룹 강화";
+    case "GROUP_BREAKDOWN":
+      return "그룹 붕괴";
+    case "GROUP_WEAKENING":
+      return "그룹 약화";
+    default:
+      return "";
+  }
+}
+
+function candidateGroupExposureSummary(row: DerivedCandidate) {
+  const total = row.current_group_count;
+  const pending = row.pending_buy_group_count;
+  if ((total == null || Number.isNaN(total)) && (pending == null || Number.isNaN(pending))) return "";
+  const totalLabel = total != null && !Number.isNaN(total) ? `그룹 노출 ${formatNumber(total, 0)}` : "";
+  const pendingLabel = pending != null && !Number.isNaN(pending) && pending > 0 ? `예정 ${formatNumber(pending, 0)}` : "";
+  return [totalLabel, pendingLabel].filter(Boolean).join(" · ");
+}
+
 function candidateWatchReason(row: DerivedCandidate) {
   if (!row.watch_reason) return "";
   const watchReason = compactReason(row.watch_reason, "");
@@ -665,7 +684,25 @@ function candidateWatchReason(row: DerivedCandidate) {
 function candidateReasonLine(row: DerivedCandidate) {
   const why = candidateWhy(row);
   const watchReason = candidateWatchReason(row);
-  return watchReason ? `${why} · ${watchReason}` : why;
+  const groupExposure = candidateGroupExposureSummary(row);
+  return [why, watchReason, groupExposure].filter(Boolean).join(" · ");
+}
+
+function candidateReasonDetail(row: DerivedCandidate) {
+  return joinDistinctLabels(candidateReasonLine(row), compactReason(row.group_live_reason, ""));
+}
+
+function candidateReasonSummary(row: DerivedCandidate) {
+  return joinDistinctLabels(
+    row.tierLabel,
+    row.watchLabel !== row.tierLabel ? row.watchLabel : null,
+    candidateGroupLiveLabel(row),
+    candidatePriceSourceLabel(row) !== "LIVE" ? candidatePriceSourceLabel(row) : null,
+  );
+}
+
+function candidateEntryDetail(row: DerivedCandidate) {
+  return joinDistinctLabels(candidatePrecloseLabel(row), candidateEntrySummary(row));
 }
 
 function averageMetric(rows: DerivedCandidate[], key: keyof DerivedCandidate) {
@@ -891,6 +928,70 @@ function compactOrderRef(value: string | null | undefined) {
   return trimmed.length > 8 ? trimmed.slice(-8) : trimmed;
 }
 
+function compactActionLabel(label: string) {
+  const normalized = label.trim();
+  switch (normalized) {
+    case "실주문 활성화":
+      return "활성화";
+    case "실주문 비활성화":
+      return "비활성화";
+    case "실주문 활성화 중...":
+      return "활성...";
+    case "실주문 비활성화 중...":
+      return "비활성...";
+    case "실서버 전환":
+      return "전환";
+    case "실서버 로그인":
+    case "키움 로그인":
+    case "다시 로그인":
+      return "로그인";
+    case "Gateway 콘솔 열기":
+      return "열기";
+    case "Gateway 확인":
+    case "Gateway 상태 확인":
+      return "확인";
+    case "현금 조회":
+    case "로그인 후 현금":
+      return "조회";
+    case "현금 조회...":
+      return "조회...";
+    case "스캔 갱신":
+      return "갱신";
+    case "스캔 갱신 중...":
+      return "갱신...";
+    case "세션 초기화":
+      return "초기화";
+    case "초기화...":
+      return "초기화...";
+    case "비번 수정":
+      return "수정";
+    case "비번 창":
+      return "창";
+    default:
+      return normalized;
+  }
+}
+
+function candidateSignalState(row: DerivedCandidate): string {
+  if (row.signal_state) return row.signal_state;
+  if (row.tier === "blocked") return "BREAKDOWN";
+  if (row.tier === "ready" || row.tier === "priority") return "BULLISH_CANDIDATE";
+  return "NEUTRAL";
+}
+
+function renderResponsiveActionLabel(label: string) {
+  const compact = compactActionLabel(label);
+  if (!compact || compact === label) return <span className="matrix-action-label-fallback">{label}</span>;
+  return (
+    <>
+      <span className="matrix-action-label-full">{label}</span>
+      <span className="matrix-action-label-short" aria-hidden="true">
+        {compact}
+      </span>
+    </>
+  );
+}
+
 function orderReferenceLabel(row: OrderRow) {
   if (row.original_order_no && row.original_order_no !== row.order_no && row.original_order_no !== row.order_id) {
     return `원주문 ${compactOrderRef(row.original_order_no)}`;
@@ -911,14 +1012,14 @@ function orderFillSummary(row: OrderRow) {
     typeof row.remaining_qty === "number" && Number.isFinite(row.remaining_qty) ? row.remaining_qty : null;
 
   if (qty !== null && filledQty !== null && remainingQty !== null && qty > 0 && filledQty >= qty && remainingQty <= 0) {
-    return `주문 ${formatNumber(qty, 0)} · 체결 완료`;
+    return `${formatNumber(qty, 0)}주 · 완료`;
   }
 
   if (remainingQty !== null && remainingQty > 0) {
-    return `주문 ${formatNumber(row.qty, 0)} · 체결 ${formatNumber(row.filled_qty ?? row.last_fill_qty, 0)} · 잔량 ${formatNumber(remainingQty, 0)}`;
+    return `${formatNumber(row.filled_qty ?? row.last_fill_qty, 0)}주 · 잔량 ${formatNumber(remainingQty, 0)}`;
   }
 
-  return `주문 ${formatNumber(row.qty, 0)} · 체결 ${formatNumber(row.filled_qty ?? row.last_fill_qty, 0)}`;
+  return `${formatNumber(row.filled_qty ?? row.last_fill_qty, 0)}주 체결`;
 }
 
 function positionActionSummary(row: PositionRow) {
@@ -979,6 +1080,13 @@ function runtimeTokenLabel(value?: string | null) {
 
 function joinDistinctLabels(...values: Array<string | null | undefined>) {
   return values.filter((value, index, all) => value && all.indexOf(value) === index).join(" · ");
+}
+
+function overlapsSummaryText(primary: string | null | undefined, secondary: string | null | undefined) {
+  const left = (primary || "").replace(/\s+/g, " ").trim();
+  const right = (secondary || "").replace(/\s+/g, " ").trim();
+  if (!left || !right) return false;
+  return left === right || left.includes(right) || right.includes(left);
 }
 
 function trimRepeatedLeadLabel(primary: string | null | undefined, ...values: Array<string | null | undefined>) {
@@ -1053,6 +1161,9 @@ function sortWatchCandidates(rows: DerivedCandidate[]) {
 
 function sortPositions(rows: PositionRow[]) {
   return [...rows].sort((left, right) => {
+    if (Boolean(right.non_universe_position) !== Boolean(left.non_universe_position)) {
+      return Number(Boolean(right.non_universe_position)) - Number(Boolean(left.non_universe_position));
+    }
     const rightPct = normalizedPositionPercent(right) ?? Number.NEGATIVE_INFINITY;
     const leftPct = normalizedPositionPercent(left) ?? Number.NEGATIVE_INFINITY;
     if (rightPct !== leftPct) return rightPct - leftPct;
@@ -1088,7 +1199,7 @@ function buildControlSurface(account: AccountOverview, state: AutoTradeState, li
   const stopReason = localizeReason(firstText(state.controls?.stop?.reason, state.stop_reason));
   const realReason = localizeReason(firstText(state.controls?.modes?.real?.reason, state.real_mode_reason, switchReason, liveTradingReason));
 
-  const start: ControlButtonState = { enabled: false, reason: "", active: engineRunning };
+  const start: ControlButtonState = { enabled: false, reason: "" };
   if (mode === "readonly") {
     start.reason = "실거래 전환 필요";
   } else if (engineRunning) {
@@ -1114,7 +1225,7 @@ function buildControlSurface(account: AccountOverview, state: AutoTradeState, li
     start.reason = "시작 가능";
   }
 
-  const stop: ControlButtonState = { enabled: false, reason: "", active: engineRunning };
+  const stop: ControlButtonState = { enabled: false, reason: "" };
   if (!engineRunning) {
     stop.reason = "엔진 이미 중지";
   } else if (globalAvailable === false) {
@@ -1125,7 +1236,7 @@ function buildControlSurface(account: AccountOverview, state: AutoTradeState, li
     stop.enabled = true;
     stop.reason = "중지 가능";
   }
-  const real: ControlButtonState = { enabled: false, reason: "", active: mode === "real" };
+  const real: ControlButtonState = { enabled: false, reason: "" };
   if (mode === "real") {
     real.reason = "이미 실거래 모드입니다.";
   } else if (globalAvailable === false) {
@@ -1174,48 +1285,40 @@ function buildControlSurface(account: AccountOverview, state: AutoTradeState, li
 
   if (globalAvailable === false) {
     return {
-      tone: "muted",
       label: "제어 경로 미사용",
       summary: globalReason || "이 화면에선 제어 불가",
       start,
       stop,
-      real,
       safetyMessages,
     };
   }
 
   if (state.last_cycle_status === "ERROR") {
     return {
-      tone: "danger",
       label: "사이클 오류",
       summary: localizeReason(state.last_cycle_error) || "최근 사이클 실패",
       start,
       stop,
-      real,
       safetyMessages,
     };
   }
 
   if (engineRunning) {
     return {
-      tone: "positive",
       label: "엔진 실행 중",
       summary: `${modeLabel(mode)} 엔진 실행 중`,
       start,
       stop,
-      real,
       safetyMessages,
     };
   }
 
   if (start.enabled || real.enabled) {
     return {
-      tone: "info",
       label: "시작 가능",
       summary: `${modeLabel(mode)} 시작 가능`,
       start,
       stop,
-      real,
       safetyMessages,
     };
   }
@@ -1231,12 +1334,10 @@ function buildControlSurface(account: AccountOverview, state: AutoTradeState, li
           : null;
 
   return {
-    tone: "warning",
     label: exactBlockedLabel || "실거래 준비",
     summary: firstText(start.reason, real.reason, state.live_trading_reason) || "차단 사유 확인",
     start,
     stop,
-    real,
     safetyMessages,
   };
 }
@@ -1253,47 +1354,10 @@ export function AutoTradePage() {
   const [pendingContextBrakeEnabled, setPendingContextBrakeEnabled] = useState<boolean | null>(null);
   const [manualStatusBusy, setManualStatusBusy] = useState<ManualStatusAction | null>(null);
   const [actionMessage, setActionMessage] = useState("");
-  const [accountHintInput, setAccountHintInput] = useState("");
-  const [accountPasswordInput, setAccountPasswordInput] = useState("");
   const [allowCredentialEdit, setAllowCredentialEdit] = useState(false);
   const [liveStartConfirmed, setLiveStartConfirmed] = useState(false);
   const [authFlowPending, setAuthFlowPending] = useState(false);
   const [ledgerTab, setLedgerTab] = useState<"positions" | "orders">("positions");
-  const [candidatePaneHeight, setCandidatePaneHeight] = useState(() => readStoredPaneHeight("candidate"));
-  const [ledgerPaneHeight, setLedgerPaneHeight] = useState(() => readStoredPaneHeight("ledger"));
-
-  useEffect(() => {
-    window.localStorage.setItem(PANE_HEIGHT_STORAGE_KEYS.candidate, String(candidatePaneHeight));
-  }, [candidatePaneHeight]);
-
-  useEffect(() => {
-    window.localStorage.setItem(PANE_HEIGHT_STORAGE_KEYS.ledger, String(ledgerPaneHeight));
-  }, [ledgerPaneHeight]);
-
-  function startPaneResize(key: ResizablePaneKey, event: ReactPointerEvent<HTMLButtonElement>) {
-    event.preventDefault();
-    const handle = event.currentTarget;
-    handle.setPointerCapture?.(event.pointerId);
-    const startY = event.clientY;
-    const startHeight = key === "candidate" ? candidatePaneHeight : ledgerPaneHeight;
-    const setHeight = key === "candidate" ? setCandidatePaneHeight : setLedgerPaneHeight;
-    const previousUserSelect = document.body.style.userSelect;
-    document.body.style.userSelect = "none";
-    const onPointerMove = (moveEvent: PointerEvent) => {
-      moveEvent.preventDefault();
-      setHeight(clampPaneHeight(key, startHeight + moveEvent.clientY - startY));
-    };
-    const onPointerUp = () => {
-      handle.releasePointerCapture?.(event.pointerId);
-      document.body.style.userSelect = previousUserSelect;
-      document.removeEventListener("pointermove", onPointerMove, true);
-      document.removeEventListener("pointerup", onPointerUp, true);
-      document.removeEventListener("pointercancel", onPointerUp, true);
-    };
-    document.addEventListener("pointermove", onPointerMove, true);
-    document.addEventListener("pointerup", onPointerUp, true);
-    document.addEventListener("pointercancel", onPointerUp, true);
-  }
 
   const summaryQuery = useQuery({
     queryKey: ["autotrade", "summary", 30],
@@ -1428,14 +1492,8 @@ export function AutoTradePage() {
   };
 
   useEffect(() => {
-    if (!account?.account_hint) return;
-    setAccountHintInput((current) => (current.trim() ? current : account.account_hint || ""));
-  }, [account?.account_hint]);
-
-  useEffect(() => {
     if (!account?.connected || !account?.password_configured || account?.auth_status === "needs_password") {
       setAllowCredentialEdit(false);
-      setAccountPasswordInput("");
     }
   }, [account?.auth_status, account?.connected, account?.password_configured]);
 
@@ -1516,18 +1574,6 @@ export function AutoTradePage() {
       setActionMessage("현금 조회 중");
       await accountQuery.refetch();
       setActionMessage(`현금 갱신 ${formatDateTime(new Date().toISOString())}`);
-    } finally {
-      setManualStatusBusy(null);
-    }
-  }
-
-  async function refreshAutotradeStatus() {
-    try {
-      setManualStatusBusy("status");
-      setActionMessage("운용 확인 중");
-      await statusQuery.refetch();
-      void summaryQuery.refetch().catch(() => undefined);
-      setActionMessage(`운용 확인 ${formatDateTime(new Date().toISOString())}`);
     } finally {
       setManualStatusBusy(null);
     }
@@ -1670,8 +1716,6 @@ export function AutoTradePage() {
       } else if (action === "logout") {
         setAuthFlowPending(false);
         setAllowCredentialEdit(true);
-        setAccountHintInput("");
-        setAccountPasswordInput("");
         const result = await logoutAccountSession();
         const nextStep = String((result as { next_step?: string }).next_step || "").trim();
         setActionMessage(localizeReason(nextStep) || "로그아웃");
@@ -1698,46 +1742,6 @@ export function AutoTradePage() {
     }
   }
 
-  async function applyAccountAuth() {
-    try {
-      setActionBusy("apply");
-      setActionMessage("");
-      const resolvedHint =
-        accountHintInput.trim() ||
-        currentAccount.account_hint?.trim() ||
-        currentAccount.resolved_account_no?.trim() ||
-        "";
-      await saveAccountConfig({
-        account_hint: resolvedHint,
-        password: accountPasswordInput.trim(),
-      });
-      if (resolvedHint) {
-        setAccountHintInput(resolvedHint);
-      }
-      setAuthFlowPending(false);
-      setAccountPasswordInput("");
-      const refreshedAccount = await accountQuery.refetch();
-      void (async () => {
-        try {
-          await refreshAccountOverview();
-          await accountQuery.refetch();
-          refreshSummaryInBackground();
-        } catch (error) {
-          setActionMessage(localizeReason(getErrorMessage(error)));
-        }
-      })();
-      if (refreshedAccount.data) {
-        setActionMessage(`${accountLabel(refreshedAccount.data)} 갱신`);
-        return;
-      }
-      setActionMessage(accountQuery.data ? `${accountLabel(accountQuery.data)} 갱신` : "비번 적용");
-    } catch (error) {
-      setActionMessage(localizeReason(getErrorMessage(error)));
-    } finally {
-      await summaryQuery.refetch().catch(() => undefined);
-      setActionBusy(null);
-    }
-  }
 
   async function runControlAction(action: "start" | "stop", targetMode: ControlMode) {
     try {
@@ -1745,9 +1749,11 @@ export function AutoTradePage() {
       setActionMessage("");
       if (action === "start") {
         const result = await startAutoTrade(targetMode, { confirmLive: targetMode === "real" ? liveStartConfirmed : false });
+        setLiveStartConfirmed(false);
         setActionMessage(localizeReason(result.message) || `${modeLabel(targetMode)} 시작 요청`);
       } else if (action === "stop") {
         const result = await stopAutoTrade();
+        setLiveStartConfirmed(false);
         setActionMessage(localizeReason(result.message) || "엔진 중지 요청");
       }
       await refreshConsole();
@@ -1804,7 +1810,7 @@ export function AutoTradePage() {
     if (code === "live_sync_stale") return "계좌 동기화 필요";
     return localizeReason(currentState.operator_runtime_warning?.messages_by_code?.[code] || code);
   });
-  const blockerTopReasons = (currentSummary.candidate_blocker_summary?.top_reasons ?? []).slice(0, 5);
+  const blockerTopReasons = (currentSummary.candidate_blocker_summary?.top_reasons ?? []).slice(0, 2);
   const deploymentProfileLabel =
     deploymentProfile === "seed_15m_fast"
       ? "빠른 시드"
@@ -1864,7 +1870,6 @@ export function AutoTradePage() {
     : null;
   const scanProgressPassLabel = scanProgressTotal ? `통과 ${formatNumber(scanProgressPass, 0)}개` : null;
   const scanProgressUpdatedText = scanRefreshProgress?.updated_at ? formatDateTime(scanRefreshProgress.updated_at) : null;
-  const accountOptions = currentAccount.account_options ?? [];
   const scanRefreshTargetText = formatScanRefreshTarget(scanRefreshScope ?? undefined, scanRefreshTargetCount, scanRefreshFullUniverseCount);
   const scanRefreshCountText = formatScanRefreshCounts(scanRefreshCachedCount, scanRefreshRequeryCount);
   const scanRefreshModeSummary = [
@@ -1895,6 +1900,8 @@ export function AutoTradePage() {
       : null,
     scanRefreshIntervalText ? { label: scanRefreshIntervalText, tone: "muted" } : null,
   ].filter((value): value is { label: string; tone: BadgeTone } => Boolean(value));
+  const scanSummaryInlineText =
+    scanRefreshModeSummary || scanSummaryChips.map((chip) => chip.label).join(" · ");
   const scanRefreshRecentIssue = scanRefreshIssueDetail(lastScanRefreshResult, currentState.last_start_scan_refresh_error);
   const scanRefreshHasIssue = Boolean(scanRefreshRecentIssue);
   const mode = normalizeMode(currentState.mode);
@@ -1909,7 +1916,6 @@ export function AutoTradePage() {
     [currentAccount, currentState, hasQueryError, queryErrorReason],
   );
   const liveBlockers = currentState.readiness?.live_blockers || [];
-  const authInputValid = /^\d{4}$/.test(accountPasswordInput.trim()) && (accountHintInput.trim().length === 0 || accountHintInput.trim().length >= 4);
   const simulationServerConnected = currentAccount.server_mode === "simulation" || currentAccount.auth_status === "simulation";
   const realServerConnected = currentAccount.server_mode === "real";
   const serverModeUnknown = currentAccount.server_mode === "unknown";
@@ -1984,13 +1990,6 @@ export function AutoTradePage() {
     currentAccount.password_configured &&
     currentAccount.auth_status !== "needs_password" &&
     !allowCredentialEdit;
-  const accountSelectionLocked = Boolean(
-    currentAccount.account_hint &&
-      currentAccount.password_configured &&
-      currentAccount.runtime_credentials_active &&
-      !allowCredentialEdit,
-  );
-  const hasSelectableAccounts = accountOptions.length > 0 && !accountSelectionLocked;
   const scanStatusMeta = getAutoTradeScanStatusMeta(currentState, { inProgress: scanRefreshInProgress });
   const candidateSnapshotStale = scanStatusMeta.candidateSnapshotStale;
   const usesReferenceSnapshot = scanStatusMeta.usesReferenceSnapshot;
@@ -2145,61 +2144,6 @@ export function AutoTradePage() {
     !(!keepLoginNotice && !keepPrimaryBlockerNotice && operatorNoticeSummary === operatorSummary.issue.value);
   const readinessBannerTitle = hasQueryError ? "서버 확인" : !account ? "로그인 필요" : !summary ? "운용 확인" : disconnectedAccountLabel(currentAccount);
   const readinessBannerDetail = hasQueryError ? "API 연결 확인" : !account ? "키움 로그인" : !summary ? "자동매매 상태 확인" : disconnectedAccountDetail(currentAccount);
-  const readinessBannerUsesStatusRefresh = hasQueryError || Boolean(account && !summary);
-  const readinessBannerButtonLabel = readinessBannerUsesStatusRefresh
-    ? manualStatusBusy === "all"
-      ? "확인 중..."
-      : "전체 확인"
-    : actionBusy === "prepare"
-      ? externalGatewayMode
-        ? "Gateway 콘솔 여는 중..."
-        : "키움 로그인..."
-      : externalGatewayMode
-        ? "Gateway 콘솔 열기"
-        : "키움 로그인";
-  const authRailMessage =
-    actionBusy === "prepare"
-      ? "계좌 준비"
-    : actionBusy === "connect"
-        ? externalGatewayMode
-          ? "Gateway 확인"
-          : "키움 로그인"
-        : actionBusy === "window"
-          ? "비번 창"
-          : actionBusy === "apply"
-            ? "비번 적용"
-            : actionBusy === "refresh"
-              ? "현금 조회"
-              : simulationServerConnected
-                ? "실서버"
-                : currentAccount.last_error
-                  ? localizeReason(currentAccount.last_error)
-                  : currentAccount.next_step
-                    ? localizeReason(currentAccount.next_step)
-                    : connectedNeedsAccountWindow
-                      ? "현금 조회"
-                      : currentAccount.auth_status === "disconnected"
-                        ? disconnectedAccountDetail(currentAccount)
-                        : currentAccount.auth_status === "connected"
-                          ? externalGatewayMode
-                            ? "계좌 준비"
-                            : "비번 입력"
-                          : currentAccount.auth_status === "needs_password"
-                            ? externalGatewayMode
-                              ? "계좌 준비"
-                              : "비번 입력"
-                            : "계좌 준비";
-  const authRailMessageClass = simulationServerConnected || currentAccount.last_error || cashQueryStatus === "error" || cashQueryStatus === "empty" ? "is-danger" : actionBusy ? "is-info" : "";
-  const showExternalAuthRailMessage = Boolean(actionBusy || actionMessage || currentAccount.last_error || cashQueryStatus === "error" || cashQueryStatus === "empty");
-  const applyAccountAuthDisabled = actionBusy !== null || credentialsLocked || !authInputValid;
-  const accountApplyDisabledReason =
-    actionBusy !== null
-      ? "다른 계좌 작업 중"
-      : credentialsLocked
-        ? "비번 잠김"
-        : !authInputValid
-          ? "비번 4자리"
-          : "저장";
   const accountMoneyDetail =
     currentAccount.deposit != null || currentAccount.orderable_cash != null || currentAccount.total_eval_amount != null
       ? `현금 ${formatNumber(currentAccount.deposit, 0)} · 주문 ${formatNumber(currentAccount.orderable_cash, 0)} · 평가 ${formatNumber(currentAccount.total_eval_amount, 0)}`
@@ -2379,6 +2323,15 @@ export function AutoTradePage() {
     if (message === "실주문 미개방" && currentAccount.server_mode !== "real") return false;
     return true;
   });
+  const detailSafetySummary = detailSafetyMessages.length
+    ? joinDistinctLabels(
+        detailSafetyMessages[0] || null,
+        detailSafetyMessages[1] || null,
+        detailSafetyMessages.length > 2 ? `외 ${detailSafetyMessages.length - 2}건` : null,
+      )
+    : "";
+  const showDetailSafetyPanel =
+    detailSafetyMessages.length > 0 && (detailSafetyMessages.length > 2 || detailSafetySummary.length > 34);
   const engineStateLabel = engineActive ? "실행 중" : "중지";
   const accountMatrixValue = accountFinancialReady
     ? "현금"
@@ -2410,23 +2363,6 @@ export function AutoTradePage() {
           ? `${compactAccount} · 현금 조회`
           : "현금 조회"
         : compactAccount || "현금";
-  const accountStatusButtonLabel = manualStatusBusy === "account" ? (currentAccount.connected ? "현금 조회 중..." : "연결 확인 중...") : currentAccount.connected ? "현금 조회" : "연결 확인";
-  const topAccountActionLabel = hasQueryError
-    ? manualStatusBusy === "all"
-      ? "서버 확인 중..."
-      : "서버 확인"
-    : currentAccount.connected
-      ? accountStatusButtonLabel
-    : actionBusy === "connect"
-      ? externalGatewayMode
-          ? "Gateway 콘솔 여는 중..."
-          : "키움 로그인..."
-        : externalGatewayMode
-          ? "Gateway 콘솔 열기"
-          : simulationServerConnected
-            ? "실서버 전환"
-            : "키움 로그인";
-  const topAccountActionDisabled = currentAccount.connected || hasQueryError ? manualStatusBusy !== null : actionBusy !== null;
   const accountMatrixActionDisabled = actionBusy !== null || !currentAccount.connected;
   const accountMatrixActionLabel = !currentAccount.connected ? (isExternalGatewayDisconnected(currentAccount) ? "Gateway 확인 후 현금" : "로그인 후 현금") : actionBusy === "refresh" ? "현금 조회..." : "현금 조회";
   const gatewayOrderDetail = controlSurface.start.enabled
@@ -2473,6 +2409,7 @@ export function AutoTradePage() {
       label: "연결",
       value: currentAccount.connected ? (simulationServerConnected ? "모의 서버" : realServerConnected ? "실서버" : serverModeUnknown ? "실거래 확인" : "실서버 아님") : disconnectedAccountLabel(currentAccount),
       tone: currentAccount.connected ? (simulationServerConnected ? "danger" : "positive") : "danger",
+      actionKey: "connection",
       detail: currentAccount.connected ? (simulationServerConnected ? "모의 서버" : "실서버") : disconnectedAccountDetail(currentAccount),
     },
     {
@@ -2480,6 +2417,7 @@ export function AutoTradePage() {
       value: accountMatrixValue,
       tone: accountMatrixTone,
       detail: accountMatrixDetail,
+      actionKey: "account",
     },
     {
       label: "스캔",
@@ -2487,12 +2425,14 @@ export function AutoTradePage() {
       tone: scanRefreshInProgress ? "info" : candidateSnapshotStale ? "warning" : engineActive ? "positive" : "muted",
       detail: scanEngineMatrixDetail,
       chips: scanSummaryChips,
+      actionKey: "scan",
     },
     {
       label: "주문 전송",
       value: gatewayLiveOrdersSummaryValue,
       tone: gatewayLiveOrdersSummaryTone,
       detail: gatewayLiveOrdersSummaryDetail,
+      actionKey: "liveOrders",
     },
     {
       label: "시작",
@@ -2501,7 +2441,135 @@ export function AutoTradePage() {
       detail: gatewayOrderDetail,
     },
   ];
-  const engineEyebrowLabel = !currentAccount.connected ? disconnectedAccountLabel(currentAccount) : mode === "real" ? (realServerConnected ? "실거래" : serverModeUnknown ? "실거래 확인" : "실거래 준비") : "실거래";
+  const renderControlMatrixAction = (row: StageCard) => {
+    switch (row.actionKey) {
+      case "connection":
+        return currentAccount.connected ? (
+          <a
+            className="matrix-action-button"
+            href={gatewaySessionConsoleUrl}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={connectionMatrixActionLabel}
+            title={connectionMatrixActionLabel}
+          >
+            {renderResponsiveActionLabel(connectionMatrixActionLabel)}
+          </a>
+        ) : (
+          <button
+            type="button"
+            className="matrix-action-button"
+            onClick={disconnectedPrepareAction}
+            disabled={actionBusy !== null}
+            aria-label={externalGatewayMode ? "Gateway 콘솔 열기" : "다시 로그인"}
+          >
+            {renderResponsiveActionLabel(externalGatewayMode ? "Gateway 콘솔 열기" : "다시 로그인")}
+          </button>
+        );
+      case "account":
+        return (
+          <button
+            type="button"
+            className="matrix-action-button"
+            onClick={() => runAccountAction("refresh")}
+            disabled={accountMatrixActionDisabled}
+            aria-label={accountMatrixActionLabel}
+          >
+            {renderResponsiveActionLabel(accountMatrixActionLabel)}
+          </button>
+        );
+      case "scan":
+        return (
+          <button type="button" className="matrix-action-button" onClick={runScanRefresh} disabled={scanRefreshButtonDisabled} aria-label={scanRefreshButtonLabel}>
+            {renderResponsiveActionLabel(scanRefreshButtonLabel)}
+          </button>
+        );
+      case "liveOrders":
+        return (
+          <button
+            type="button"
+            className="matrix-action-button"
+            onClick={() => runGatewayLiveOrdersUpdate(!gatewayOrderSubmitEnabled)}
+            disabled={gatewayLiveOrdersButtonDisabled}
+            aria-label={gatewayLiveOrdersButtonLabel}
+            title={gatewayLiveOrdersBlockedReason || gatewayLiveOrdersSummaryDetail}
+          >
+            {renderResponsiveActionLabel(gatewayLiveOrdersButtonLabel)}
+          </button>
+        );
+      default:
+        return <span className="matrix-action-note" aria-hidden="true" />;
+    }
+  };
+  const maintenanceRows = [
+    !connectLocked
+      ? {
+          key: "connect",
+          label: simulationServerConnected ? "실서버 전환" : "키움 로그인",
+          detail: simulationServerConnected ? "모의 서버에서 실서버로 전환합니다." : "로그인 세션을 다시 엽니다.",
+          actionLabel: actionBusy === "connect" ? (simulationServerConnected ? "전환..." : "키움 로그인...") : simulationServerConnected ? "실서버 전환" : "키움 로그인",
+          onClick: () => runAccountAction("connect"),
+          disabled: actionBusy !== null,
+          title: simulationServerConnected ? "실서버 전환" : "키움 로그인",
+        }
+      : null,
+    {
+      key: "window",
+      label: "비번 창",
+      detail: "계좌 비밀번호 창을 다시 엽니다.",
+      actionLabel: actionBusy === "window" ? "비번 창..." : "비번 창",
+      onClick: () => runAccountAction("window"),
+      disabled: accountWindowActionDisabled,
+      title: "비번 창",
+    },
+    {
+      key: "reset",
+      label: "세션 초기화",
+      detail: "계좌 세션을 정리하고 다시 준비합니다.",
+      actionLabel: actionBusy === "reset" ? "초기화..." : "세션 초기화",
+      onClick: () => runAccountAction("reset"),
+      disabled: actionBusy !== null,
+      title: "세션 초기화",
+    },
+    {
+      key: "logout",
+      label: "로그아웃",
+      detail: "현재 로그인 세션을 종료합니다.",
+      actionLabel: actionBusy === "logout" ? "로그아웃..." : "로그아웃",
+      onClick: () => runAccountAction("logout"),
+      disabled: actionBusy !== null,
+      title: "로그아웃",
+    },
+    credentialsLocked
+      ? {
+          key: "password",
+          label: "비번 수정",
+          detail: "저장된 계좌 비밀번호를 다시 입력합니다.",
+          actionLabel: "비번 수정",
+          onClick: () => setAllowCredentialEdit(true),
+          disabled: actionBusy !== null,
+          title: "비번 수정",
+        }
+      : null,
+  ].filter(
+    (
+      value,
+    ): value is {
+      key: string;
+      label: string;
+      detail: string;
+      actionLabel: string;
+      onClick: () => void;
+      disabled: boolean;
+      title: string;
+    } => Boolean(value),
+  );
+  const maintenanceHeadingMeta = [
+    credentialsLocked ? `${compactAccount || "계좌"} 비번 잠금` : null,
+    connectLocked ? (simulationServerConnected ? "실서버 전환 필요" : "실서버 연결 필요") : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const connectionMatrixActionLabel = simulationServerConnected
     ? "실서버 전환"
     : currentAccount.connected && serverModeUnknown
@@ -2534,7 +2602,7 @@ export function AutoTradePage() {
       : isExternalGatewayDisconnected(currentAccount) && primaryStartReason.includes("로그인")
         ? "Gateway 연결 확인"
         : primaryStartReason;
-  const showLiveStartConfirm = realServerConnected || startConfirmationPending || controlSurface.start.enabled;
+  const showLiveStartConfirm = startConfirmationPending || controlSurface.start.enabled || (liveStartConfirmed && !engineActive && realServerConnected);
   const accountSyncWarningActive = hasStartResyncBlocker(primaryStartReason);
   const runtimeWarningMessages = runtimeWarningCodes.flatMap((code, index) => {
     const message = runtimeWarningMessagesRaw[index];
@@ -2551,290 +2619,322 @@ export function AutoTradePage() {
     !controlSurface.start.enabled &&
     !(startNeedsScan && candidateSnapshotStale && !scanRefreshInProgress) &&
     !(gatewayOrderDetail === startConclusionReason && !startNeedsResync && !startConfirmationPending);
+  const showStartConclusionSummary =
+    showStartConclusionAlert &&
+    (startNeedsResync ||
+      startConfirmationPending ||
+      (detailStages.length === 0 &&
+        (startNeedsScan || !currentAccount.connected || mode === "readonly" || detailSafetyMessages.length > 0)));
+  const blockerHeadingMeta = showStartConclusionSummary
+    ? [startConclusionLabel, startNeedsResync ? startResyncAction : startConclusionReason].filter(Boolean).join(" · ")
+    : `차단 ${detailStages.length}`;
+  const realTradeSectionMeta = [
+    `준비 ${controlMatrixRows.length}`,
+    !externalGatewayMode ? `복구 ${maintenanceRows.length}` : null,
+    `차단 ${detailStages.length}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const contextCaptionSummary = !contextRiskSummary.enabled
     ? "방어 OFF"
     : contextRiskSummary.maxScore != null
       ? `방어 ${contextRiskSummary.label} ${formatNumber(contextRiskSummary.maxScore, 0)}`
       : `방어 ${contextRiskSummary.label}`;
-  const contextCaptionItems = (
-    <>
-      <span className={`autotrade-context-caption-item is-${contextRiskSummary.tone}`}>
-        {contextCaptionSummary}
-      </span>
-      {contextRiskSummary.precloseReadyCount > 0 ? (
-        <span className="autotrade-context-caption-item">막판 {formatNumber(contextRiskSummary.precloseReadyCount, 0)}</span>
-      ) : null}
-    </>
-  );
-  const showCandidateTabSummary = !candidateSnapshotStale;
+  const contextPrecloseCaption =
+    contextRiskSummary.precloseReadyCount > 0 ? `막판 ${formatNumber(contextRiskSummary.precloseReadyCount, 0)}` : null;
+  const candidateBlockerHeadline = localizeReason(blockerTopReasons[0]?.reason) || "주요 차단";
+  const candidatePrimaryBlockerCount = blockerTopReasons[0]?.count ?? null;
+  const candidateMetaDetail = [
+    contextPrecloseCaption,
+    blockerTopReasons.length && candidatePrimaryBlockerCount != null
+      ? `${candidateBlockerHeadline} ${formatNumber(candidatePrimaryBlockerCount, 0)}건`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const operatorHeroCards = [
+    operatorSummary.current,
+    operatorSummary.engine,
+    operatorSummary.account,
+    operatorSummary.scan,
+    operatorSummary.issue,
+    operatorSummary.action,
+  ];
+  const operatorHeroPrimaryCards = operatorHeroCards.slice(0, 4);
+  const operatorHeadlineSummary = [
+    `${operatorSummary.issue.label} ${operatorSummary.issue.value}`.trim(),
+    operatorSummary.issue.detail,
+    `${operatorSummary.action.label} ${operatorSummary.action.value}`.trim(),
+    operatorSummary.action.detail,
+  ]
+    .filter((value, index, items) => Boolean(value) && items.indexOf(value) === index)
+    .join(" · ");
+  const commandUtilityRefreshDetail = manualStatusBusy === "all" ? "API와 상태 보드를 다시 확인하는 중입니다." : "서버, 계좌, 스캔 상태를 한 번에 다시 확인합니다.";
+  const utilityStatusDetail = scanRefreshInProgress ? "서버, 계좌, 스캔 상태를 다시 확인하는 중입니다." : commandUtilityRefreshDetail;
+  const showUtilityStatusDetail = scanRefreshInProgress || manualStatusBusy === "all";
+  const commandUtilitySupport = [
+    showUtilityStatusDetail ? utilityStatusDetail : null,
+    showDeploymentProfileNote ? `${deploymentProfileLabel} · 최소 ${formatNumber(minimumOrderNotional, 0)}원` : null,
+  ]
+    .filter((value, index, items) => Boolean(value) && items.indexOf(value) === index)
+    .join(" · ");
+  const engineCommandDetail = controlSurface.start.enabled
+    ? "실거래 시작 조건이 갖춰졌습니다."
+    : startConclusionReason || compactReason(controlSurface.start.reason || controlSurface.summary, "조건 확인 중");
+  const engineCommandLabel = overlapsSummaryText(controlSurface.label, controlSurface.summary) ? null : controlSurface.label;
+  const readinessInlineSummary = hasQueryError || !summary || !account ? `${readinessBannerTitle} · ${readinessBannerDetail}` : null;
+  const showEngineCommandDetail =
+    startConfirmationPending ||
+    actionBusy !== null ||
+    (!engineActive &&
+      !overlapsSummaryText(engineCommandDetail, controlSurface.summary) &&
+      !overlapsSummaryText(engineCommandDetail, engineCommandLabel));
+  const engineCommandSupport = [showEngineCommandDetail ? engineCommandDetail : null, readinessInlineSummary]
+    .filter((value, index, items) => Boolean(value) && items.indexOf(value) === index)
+    .join(" · ");
+  const commandEngineTone: BadgeTone =
+    engineActive || controlSurface.start.enabled
+      ? "positive"
+      : hasQueryError || Boolean(runtimeWarningText)
+        ? "danger"
+        : startConfirmationPending
+          ? "warning"
+          : "info";
+  const hasCommandStatus = showOperatorNotice || Boolean(runtimeWarningText);
   const renderCandidateEmptyState = (title: string) =>
-    candidateSnapshotStale ? null : <EmptyState title={title} />;
+    candidateSnapshotStale ? null : renderOpenEmptyState(title, "실시간 후보가 들어오면 여기에 바로 표시됩니다.");
+  const renderOpenEmptyState = (title: string, description?: string) => (
+    <div className="autotrade-empty-shell">
+      <EmptyState title={title} description={description} />
+    </div>
+  );
   const renderCandidateTable = (rows: DerivedCandidate[], emptyTitle: string, emptyDescription?: string) =>
     rows.length ? (
-      <div className="table-shell autotrade-table-shell">
-        <table className="insight-table autotrade-table autotrade-table-dense autotrade-candidate-table">
-          <thead>
-            <tr>
-              <th>종목</th>
-              <th>이유</th>
-              <th>매수</th>
-              <th>가격</th>
-              <th>손익</th>
-              <th>제한</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.code}>
-                <td data-label="종목">
-                  <div className="cell-stack">
-                    <button type="button" className="link-button" onClick={() => openDetail(row.code, row.name)}>
-                      {row.name || row.code}
-                    </button>
-                    <span className="cell-subtle">
-                      {tradeSetupLabel(row.trade_setup) ? `${row.code} · ${tradeSetupLabel(row.trade_setup)}` : row.code}
-                    </span>
-                  </div>
-                </td>
-                <td data-label="이유">
-                  <div className="cell-stack">
-                    <div className="autotrade-inline-badge-row">
-                      <StatusBadge tone={row.tierTone}>{row.tierLabel}</StatusBadge>
-                      <StatusBadge tone={candidatePriceSourceTone(row)}>{candidatePriceSourceLabel(row)}</StatusBadge>
-                      {row.watchLabel !== row.tierLabel ? <StatusBadge tone={row.watchTone}>{row.watchLabel}</StatusBadge> : null}
-                    </div>
-                    <span className="cell-subtle">{candidateReasonLine(row)}</span>
-                  </div>
-                </td>
-                <td data-label="매수">
-                  <div className="cell-stack">
-                    <strong>{formatNumber(row.entry_min, 0)} - {formatNumber(row.entry_max, 0)}</strong>
-                    {candidatePrecloseLabel(row) ? <span className="cell-subtle">{candidatePrecloseLabel(row)}</span> : null}
-                    <span className="cell-subtle">{candidateEntrySummary(row)}</span>
-                  </div>
-                </td>
-                <td data-label="상태">
-                  <div className="cell-stack">
-                    <strong>{executionStateLabel(row.runtime_execution_status || row.execution_status)}</strong>
-                    {candidateStatusSummary(row) ? <span className="cell-subtle">{candidateStatusSummary(row)}</span> : null}
-                  </div>
-                </td>
-                <td data-label="손익">
-                  <div className="cell-stack">
-                    <strong>손절 {formatNumber(row.stop_loss, 0)}</strong>
-                    {candidateTargetSummary(row) ? <span className="cell-subtle">{candidateTargetSummary(row)}</span> : null}
-                  </div>
-                </td>
-                <td data-label="제한">{candidateRestriction(row)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <ScannerResultsTable
+        rows={rows.map((row) => ({ ...row, signal_state: candidateSignalState(row) }))}
+        labels={{ code: "코드", name: "종목", state: "상태", total: "매수", pattern: "이유" }}
+        showCodeColumn={false}
+        showMobileList={false}
+        tableShellClassName="autotrade-table-shell autotrade-read-table-shell autotrade-candidate-table-shell"
+        tableClassName="data-table insight-table autotrade-table autotrade-table-dense autotrade-candidate-table"
+        renderNameCell={(row) => (
+          <div className="cell-stack">
+            <button type="button" className="link-button" onClick={() => openDetail(row.code, row.name)}>
+              {row.name || row.code}
+            </button>
+            <span className="cell-subtle">
+              {tradeSetupLabel(row.trade_setup) ? `${tradeSetupLabel(row.trade_setup)} · ${row.group_key || row.code}` : row.group_key || row.code}
+            </span>
+          </div>
+        )}
+        renderStateCell={(row) => (
+          <div className="cell-stack">
+            <StatusBadge tone={row.tierTone}>{row.tierLabel}</StatusBadge>
+            <span className="cell-subtle">
+              {[executionStateLabel(row.runtime_execution_status || row.execution_status), candidateStatusSummary(row)].filter(Boolean).join(" · ")}
+            </span>
+          </div>
+        )}
+        renderTotalCell={(row) => (
+          <div className="cell-stack">
+            <strong>
+              {formatNumber(row.entry_min, 0)} - {formatNumber(row.entry_max, 0)}
+            </strong>
+            <span className="cell-subtle">{candidateEntryDetail(row)}</span>
+          </div>
+        )}
+        renderPatternCell={(row) => (
+          <div className="cell-stack">
+            <strong>{candidateReasonSummary(row)}</strong>
+            <span className="cell-subtle">{candidateReasonDetail(row)}</span>
+          </div>
+        )}
+        trailingColumns={[
+          {
+            header: "손익",
+            dataLabel: "손익",
+            renderCell: (row) => (
+              <div className="cell-stack">
+                <strong>손절 {formatNumber(row.stop_loss, 0)}</strong>
+                {candidateTargetSummary(row) ? <span className="cell-subtle">{candidateTargetSummary(row)}</span> : null}
+              </div>
+            ),
+          },
+          {
+            header: "제한",
+            dataLabel: "제한",
+            renderCell: (row) => candidateRestriction(row),
+          },
+        ]}
+      />
     ) : (
-      <EmptyState title={emptyTitle} description={emptyDescription} />
+      renderOpenEmptyState(emptyTitle, emptyDescription)
     );
 
   return (
     <div className="page-grid">
       <Panel
-        title="자동매매 운영"
-        eyebrow="자동매매"
-        className="page-main page-main-wide autotrade-workspace"
+        title="자동매매"
+        className="page-main page-main-wide detail-workspace workspace-shell-console autotrade-shell-panel"
       >
-        <div className="autotrade-command-bar">
-          <div className="autotrade-command-copy">
-            <div className="autotrade-summary-grid autotrade-summary-grid-inline">
-              {[
-                operatorSummary.current,
-                operatorSummary.engine,
-                operatorSummary.account,
-                operatorSummary.scan,
-                operatorSummary.issue,
-                operatorSummary.action,
-              ].map((item) => (
-                <div key={item.label} className={`autotrade-summary-card is-${item.tone}`}>
-                  <span>{item.label}</span>
-                  <strong>{item.value}</strong>
-                  <small>{item.detail}</small>
+        <section className="hero-stats autotrade-hero-stats" aria-label="자동매매 요약">
+          {operatorHeroPrimaryCards.map((item) => (
+            <div key={item.label} className={`autotrade-hero-stat is-${item.tone}`}>
+              <span>{item.label}</span>
+              <strong>{item.value}</strong>
+              <p>{item.detail}</p>
+            </div>
+          ))}
+        </section>
+        {operatorHeadlineSummary ? <p className="scan-headline-summary autotrade-headline-summary">{operatorHeadlineSummary}</p> : null}
+
+        <div className="workspace-content-console autotrade-shell-body">
+          <WorkspaceSection variant="strong" className="autotrade-section-shell autotrade-command-surface" ariaLabel="자동매매 제어">
+            <WorkspaceSectionHeader className="autotrade-section-head" copyClassName="autotrade-section-copy" copy={<h3>제어</h3>} />
+            <div className="autotrade-command-layout">
+              {hasCommandStatus ? (
+                <div className="autotrade-command-status-strip">
+                  {showOperatorNotice ? <p className={`autotrade-inline-note ${operatorNoticeClass}`.trim()}>{operatorNoticeDisplay}</p> : null}
+                  {runtimeWarningText ? (
+                    <p className="autotrade-inline-note is-danger">{runtimeWarningText}</p>
+                  ) : null}
                 </div>
-              ))}
-            </div>
-            {showOperatorNotice ? <p className={`autotrade-inline-note ${operatorNoticeClass}`.trim()}>{operatorNoticeDisplay}</p> : null}
-            {runtimeWarningText ? (
-              <p className="autotrade-inline-note is-danger">{runtimeWarningText}</p>
-            ) : null}
-            {showDeploymentProfileNote ? (
-              <p className="autotrade-inline-scan-note">
-                <strong>{deploymentProfileLabel}</strong>
-                <span className="autotrade-note-separator"> · </span>
-                <span>최소 {formatNumber(minimumOrderNotional, 0)}원</span>
-              </p>
-            ) : null}
-          </div>
-          <div className="autotrade-console-actions">
-            <label className={`autotrade-ctx-toggle ${contextBrakeVisualOn ? "is-on" : "is-off"}`} title={contextBrakeToggleTitle}>
-              <input
-                type="checkbox"
-                checked={contextBrakeChecked}
-                aria-label={`추격위험 방어 ${contextBrakeToggleState}`}
-                disabled={contextBrakeToggleDisabled}
-                onChange={(event) => toggleContextBrake(event.target.checked)}
-              />
-              <span aria-hidden="true" />
-              <strong>추격위험 방어</strong>
-              <em>{contextBrakeToggleVisibleState}</em>
-            </label>
-            <button
-              type="button"
-              className="soft-button"
-              onClick={() => runGatewayLiveOrdersUpdate(!gatewayOrderSubmitEnabled)}
-              disabled={gatewayLiveOrdersButtonDisabled}
-              title={gatewayLiveOrdersBlockedReason || gatewayLiveOrdersSummaryDetail}
-            >
-              {gatewayLiveOrdersButtonLabel}
-            </button>
-            <button
-              type="button"
-              className="soft-button autotrade-scan-refresh-button"
-              onClick={runScanRefresh}
-              disabled={scanRefreshButtonDisabled}
-              title={scanRefreshButtonReason}
-            >
-              {scanRefreshButtonLabel}
-            </button>
-            <button
-              type="button"
-              className="soft-button"
-              onClick={hasQueryError ? refreshConsole : currentAccount.connected ? refreshAccountStatus : disconnectedConnectAction}
-              disabled={topAccountActionDisabled}
-            >
-              {topAccountActionLabel}
-            </button>
-            {!scanRefreshInProgress ? (
-              <button type="button" className="soft-button" onClick={refreshAutotradeStatus} disabled={manualStatusBusy !== null}>
-                {manualStatusBusy === "status" ? "운용 확인 중..." : "운용 확인"}
-              </button>
-            ) : null}
-            {!scanRefreshInProgress ? (
-              <button type="button" className="soft-button" onClick={refreshConsole} disabled={actionBusy !== null || manualStatusBusy !== null}>
-                {manualStatusBusy === "all" ? "전체 확인 중..." : "전체 확인"}
-              </button>
-            ) : null}
-          </div>
-        </div>
-
-        {hasQueryError || !summary || !account ? (
-          <div className="readonly-box">
-            <div className="autotrade-readonly-action">
-              <div>
-                <strong>{readinessBannerTitle}</strong>
-                <p>{readinessBannerDetail}</p>
-              </div>
-              <button
-                type="button"
-                className="soft-button"
-                onClick={readinessBannerUsesStatusRefresh ? refreshConsole : disconnectedPrepareAction}
-                disabled={readinessBannerUsesStatusRefresh ? actionBusy !== null || manualStatusBusy !== null : actionBusy !== null}
-              >
-                {readinessBannerButtonLabel}
-              </button>
-            </div>
-          </div>
-        ) : null}
-
-        <div className="autotrade-operator-shell">
-          <section className="autotrade-operator-main">
-            <div className="autotrade-data-grid">
-              <section
-                className={`autotrade-data-pane autotrade-data-pane-wide autotrade-data-pane-balanced autotrade-resizable-pane autotrade-resizable-pane-candidate${candidateSnapshotStale ? " is-stale-candidate" : ""}`}
-                style={candidateSnapshotStale ? undefined : { height: candidatePaneHeight }}
-              >
-                <div className="autotrade-stream-head">
-                  <div>
-                    <h3>{candidateSnapshotStale ? "엔진 후보 보드" : "엔진 후보 보드"}</h3>
+              ) : null}
+              <div className="autotrade-command-grid">
+                <WorkspaceMetaPanel tone="info" className="autotrade-section-meta-panel autotrade-command-utility-panel" ariaLabel="로컬 운영 확인">
+                  <div className="autotrade-command-utility-row is-compact">
+                    <div className="autotrade-command-utility-copy">
+                      <p className="autotrade-section-meta-line">
+                        <small>로컬 확인</small>
+                        <strong>추격위험 방어</strong>
+                      </p>
+                      {commandUtilitySupport ? <p className="autotrade-section-meta-support">{commandUtilitySupport}</p> : null}
+                    </div>
+                    <div className="autotrade-command-utility-actions">
+                      <label className={`autotrade-ctx-toggle ${contextBrakeVisualOn ? "is-on" : "is-off"}`} title={contextBrakeToggleTitle}>
+                        <input
+                          type="checkbox"
+                          checked={contextBrakeChecked}
+                          aria-label={`추격위험 방어 ${contextBrakeToggleState}`}
+                          disabled={contextBrakeToggleDisabled}
+                          onChange={(event) => toggleContextBrake(event.target.checked)}
+                        />
+                        <span aria-hidden="true" />
+                        <em>{contextBrakeToggleVisibleState}</em>
+                      </label>
+                      <button type="button" className="soft-button" onClick={refreshConsole} disabled={actionBusy !== null || manualStatusBusy !== null}>
+                        {manualStatusBusy === "all" ? "전체 확인 중..." : "전체 확인"}
+                      </button>
+                    </div>
                   </div>
-                  {candidateSnapshotStale ? (
+                </WorkspaceMetaPanel>
+
+                <WorkspaceMetaPanel tone={commandEngineTone} className="autotrade-section-meta-panel autotrade-command-engine-panel" ariaLabel="실거래 엔진 명령">
+                  <div className="autotrade-engine-command-copy">
+                    <p className="autotrade-section-meta-line">
+                      <small>{engineCommandLabel || "엔진"}</small>
+                      <strong>{controlSurface.summary}</strong>
+                    </p>
+                    {engineCommandSupport ? <p className="autotrade-section-meta-support">{engineCommandSupport}</p> : null}
+                  </div>
+                  <div className="autotrade-engine-command-cluster">
+                    {showLiveStartConfirm ? (
+                      <label className="autotrade-live-confirm-row">
+                        <input type="checkbox" checked={liveStartConfirmed} onChange={(event) => setLiveStartConfirmed(event.target.checked)} />
+                        <span>시작 확인</span>
+                      </label>
+                    ) : null}
+                    <div className="autotrade-engine-actions autotrade-engine-command-actions">
+                      <button
+                        type="button"
+                        className="primary-button"
+                        onClick={() => runControlAction("start", "real")}
+                        disabled={actionBusy !== null || !controlSurface.start.enabled}
+                        title={localizeReason(controlSurface.start.reason) || primaryStartReason}
+                      >
+                        {actionBusy === "start" ? "시작 중..." : "엔진 시작"}
+                      </button>
+                      {controlSurface.stop.enabled || actionBusy === "stop" ? (
+                        <button
+                          type="button"
+                          className="soft-button"
+                          onClick={() => runControlAction("stop", "real")}
+                          disabled={actionBusy !== null || !controlSurface.stop.enabled}
+                          title={localizeReason(controlSurface.stop.reason) || compactReason(controlSurface.stop.reason, "엔진 상태 확인")}
+                        >
+                          {actionBusy === "stop" ? "중지 중..." : "엔진 중지"}
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                </WorkspaceMetaPanel>
+              </div>
+            </div>
+          </WorkspaceSection>
+
+          <div className="autotrade-operator-shell">
+            <WorkspaceSection
+              className={`autotrade-open-section autotrade-data-pane autotrade-section-shell autotrade-section-shell-main autotrade-data-pane-wide autotrade-data-pane-balanced${
+                candidateSnapshotStale ? " is-stale-candidate" : ""
+              }${candidateSnapshotStale ? "" : " has-section-tabs"}`}
+            >
+              <WorkspaceSectionHeader
+                className="autotrade-section-head"
+                copyClassName="autotrade-section-copy"
+                actionsClassName={candidateSnapshotStale ? "autotrade-section-status" : "autotrade-section-actions autotrade-section-tabs"}
+                copy={<h3>후보</h3>}
+                actions={
+                  candidateSnapshotStale ? (
                     <StatusBadge tone="warning">스캔 갱신 필요</StatusBadge>
                   ) : (
-                    <div className="tab-row compact">
-                      {primaryTabs.map(([key, label, count]) => (
-                        <button key={key} type="button" className={`tab-button${activeTab === key ? " active" : ""}`} onClick={() => setActiveTab(key)}>
-                          {label}
-                          {count ? (
-                            <>
-                              {" "}
-                              <span className="tab-button-meta">{count}</span>
-                            </>
-                          ) : null}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                    <WorkspaceTabBar
+                      items={primaryTabs.map(([key, label, count]) => ({ key, label, count }))}
+                      activeKey={activeTab}
+                      onSelect={setActiveTab}
+                      ariaLabel="후보 보기"
+                      compact
+                      hideZeroCounts
+                    />
+                  )
+                }
+              />
 
-                <div className="autotrade-pane-body">
-                {showCandidateTabSummary ? (
-                  <>
-                    <div className="autotrade-watch-caption autotrade-watch-caption-spread autotrade-watch-caption-context">
-                      {contextCaptionItems}
+              <div className="autotrade-pane-body">
+                {candidateSnapshotStale ? (
+                  <WorkspaceMetaPanel className="autotrade-section-meta-panel autotrade-stale-panel">
+                    <div className="autotrade-stale-panel-copy">
+                      <strong>후보 보드를 다시 갱신해야 합니다.</strong>
+                      <p>{scanStatusDetail}</p>
                     </div>
-                    <details className="autotrade-candidate-disclosure">
-                      <summary>상세 보기</summary>
-                      <div className="autotrade-candidate-detail-grid">
-                        <div className="autotrade-candidate-detail-card">
-                          <span>엔진 통과</span>
-                          <strong>{formatNumber(displayBuyReviewCandidates.length, 0)}건</strong>
-                          <small>실행 직전 후보</small>
-                        </div>
-                        <div className="autotrade-candidate-detail-card">
-                          <span>감시</span>
-                          <strong>{formatNumber(displayWatchBoard.length, 0)}건</strong>
-                          <small>가격·맥락 재확인</small>
-                        </div>
-                        <div className="autotrade-candidate-detail-card">
-                          <span>차단</span>
-                          <strong>{formatNumber(displayBlockedCount, 0)}건</strong>
-                          <small>첫 차단 사유 우선</small>
-                        </div>
-                        <div className="autotrade-candidate-detail-card">
-                          <span>전체</span>
-                          <strong>{formatNumber(displayDerivedCandidates.length, 0)}건</strong>
-                          <small>{scanStatusDetail}</small>
-                          {scanSummaryChips.length ? (
-                            <div className="autotrade-inline-badge-row">
-                              {scanSummaryChips.map((chip) => (
-                                <StatusBadge key={chip.label} tone={chip.tone}>
-                                  {chip.label}
-                                </StatusBadge>
-                              ))}
-                            </div>
-                          ) : null}
-                        </div>
-                        {blockerTopReasons.length ? (
-                          <div className="autotrade-candidate-detail-card">
-                            <span>상위 차단</span>
-                            <strong>{localizeReason(blockerTopReasons[0]?.reason) || "차단 사유"}</strong>
-                            <small>
-                              {blockerTopReasons
-                                .slice(0, 3)
-                                .map((row) => `${localizeReason(row.reason)} ${formatNumber(row.count, 0)}건`)
-                                .join(" · ")}
-                            </small>
-                          </div>
-                        ) : null}
-                      </div>
-                    </details>
-                  </>
-                ) : null}
+                    <div className="autotrade-stale-panel-actions">
+                      <button
+                        type="button"
+                        className="soft-button autotrade-scan-refresh-button autotrade-candidate-stale-action"
+                        onClick={runScanRefresh}
+                        disabled={scanRefreshButtonDisabled}
+                        title={scanRefreshButtonReason}
+                      >
+                        {scanRefreshButtonLabel}
+                      </button>
+                      {scanSummaryInlineText ? <p className="autotrade-stale-panel-summary">{scanSummaryInlineText}</p> : null}
+                    </div>
+                  </WorkspaceMetaPanel>
+                ) : (
+                  <WorkspaceMetaPanel tone={contextRiskSummary.tone} className="autotrade-section-meta-panel">
+                    <p className="autotrade-section-meta-line">
+                      <small>맥락</small>
+                      <strong>{contextCaptionSummary}</strong>
+                      {candidateMetaDetail ? <span>{candidateMetaDetail}</span> : null}
+                    </p>
+                    {scanSummaryInlineText ? <p className="autotrade-section-meta-support">{scanSummaryInlineText}</p> : null}
+                  </WorkspaceMetaPanel>
+                )}
                 {activeTab === "watch" ? (
                   displayWatchBoard.length ? (
-                    <>
-                      {renderCandidateTable(
-                        displayWatchBoard,
-                        "감시 후보 없음",
-                      )}
-                    </>
+                    renderCandidateTable(
+                      displayWatchBoard,
+                      "감시 후보 없음",
+                    )
                   ) : (
                     renderCandidateEmptyState("감시 후보 없음")
                   )
@@ -2842,12 +2942,10 @@ export function AutoTradePage() {
 
                 {activeTab === "recommendations" ? (
                   displayDerivedCandidates.length ? (
-                    <>
-                      {renderCandidateTable(
-                        displayDerivedCandidates,
-                        "전체 후보 없음",
-                      )}
-                    </>
+                    renderCandidateTable(
+                      displayDerivedCandidates,
+                      "전체 후보 없음",
+                    )
                   ) : (
                     renderCandidateEmptyState("전체 후보 없음")
                   )
@@ -2872,442 +2970,329 @@ export function AutoTradePage() {
                     renderCandidateEmptyState("차단 후보 없음")
                   )
                 ) : null}
-                </div>
-                <button
-                  type="button"
-                  className="autotrade-pane-resize-handle"
-                  onPointerDown={(event) => startPaneResize("candidate", event)}
-                  aria-label="매수 후보 영역 높이 조절"
-                  title="위아래로 드래그해서 매수 후보 영역 높이 조절"
-                >
-                  <span aria-hidden="true" />
-                </button>
-              </section>
+              </div>
+            </WorkspaceSection>
 
-            </div>
+            <WorkspaceSection className="autotrade-open-section autotrade-section-shell autotrade-side-ledger has-section-tabs">
+              <WorkspaceSectionHeader
+                className="autotrade-section-head"
+                copyClassName="autotrade-section-copy"
+                actionsClassName="autotrade-section-actions autotrade-section-tabs"
+                copy={<h3>기록</h3>}
+                actions={
+                  <WorkspaceTabBar
+                    items={ledgerTabs.map(([key, label, count]) => ({ key: key as "positions" | "orders", label, count }))}
+                    activeKey={ledgerTab}
+                    onSelect={(key) => setLedgerTab(key)}
+                    ariaLabel="기록 보기"
+                    compact
+                  />
+                }
+              />
 
-            {!externalGatewayMode ? (
-            <section className="autotrade-account-taskline" aria-label="계좌 로그인과 인증 작업">
-              <details className="autotrade-account-drawer">
-                    <summary>인증</summary>
-                <div className="autotrade-account-drawer-body">
-                  <div className="autotrade-account-drawer-status">
-                    <span>계좌 준비</span>
-                    <strong>{accountLabel(currentAccount)}</strong>
-                    <small>{compactAccount || "계좌 번호"}</small>
-                  </div>
-                  <div className="autotrade-side-account-form">
-                      <label>
-                        계좌 번호
-                        {hasSelectableAccounts ? (
-                          <select
-                            value={accountHintInput}
-                            onChange={(event) => setAccountHintInput(event.target.value)}
-                            disabled={actionBusy !== null || credentialsLocked}
-                          >
-                            <option value="">계좌 선택</option>
-                            {accountOptions.map((option) => (
-                              <option key={option.value} value={option.value}>
-                                {option.label}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <input
-                            value={accountHintInput}
-                            onChange={(event) => setAccountHintInput(event.target.value.replace(/[^\d]/g, ""))}
-                            placeholder="계좌 번호"
-                            inputMode="numeric"
-                            autoComplete="off"
-                            disabled={actionBusy !== null || credentialsLocked}
-                          />
-                        )}
-                      </label>
-                      <label>
-                        비번 4자리
-                        <input
-                          value={accountPasswordInput}
-                          onChange={(event) => setAccountPasswordInput(event.target.value.replace(/[^\d]/g, "").slice(0, 4))}
-                          placeholder="0000"
-                          inputMode="numeric"
-                          autoComplete="off"
-                          type="password"
-                          disabled={actionBusy !== null || credentialsLocked}
-                        />
-                      </label>
-                    </div>
-                  <div className="autotrade-account-drawer-actions">
-                    <button type="button" className="primary-button" onClick={() => runAccountAction("prepare")} disabled={actionBusy !== null}>
-                        {actionBusy === "prepare" ? "계좌 준비..." : "계좌 준비"}
-                    </button>
-                    {!connectLocked ? (
-                      <button type="button" className="soft-button" onClick={() => runAccountAction("connect")} disabled={actionBusy !== null}>
-                        {actionBusy === "connect" ? "키움 로그인..." : simulationServerConnected ? "실서버 전환" : "키움 로그인"}
-                      </button>
-                    ) : null}
-                    <button type="button" className="soft-button" onClick={() => runAccountAction("window")} disabled={actionBusy !== null}>
-                      {actionBusy === "window" ? "비번 창..." : "비번 창"}
-                    </button>
-                    <button type="button" className="soft-button" onClick={() => runAccountAction("reset")} disabled={actionBusy !== null}>
-                      {actionBusy === "reset" ? "초기화..." : "세션 초기화"}
-                    </button>
-                    <button type="button" className="primary-button" onClick={applyAccountAuth} disabled={actionBusy !== null || credentialsLocked || !authInputValid}>
-                      {actionBusy === "apply" ? "비번 적용..." : "비번 적용"}
-                    </button>
-                    <button type="button" className="soft-button" onClick={() => runAccountAction("refresh")} disabled={actionBusy !== null}>
-                        {actionBusy === "refresh" ? "현금 조회..." : "현금 조회"}
-                    </button>
-                  </div>
-                  {credentialsLocked ? (
-                    <button type="button" className="soft-button autotrade-account-drawer-full" onClick={() => setAllowCredentialEdit(true)} disabled={actionBusy !== null}>
-                      비번 수정
-                    </button>
-                  ) : null}
-                    <p className={`autotrade-control-note autotrade-control-note-compact ${authRailMessageClass}`.trim()}>{authRailMessage}</p>
-                </div>
-              </details>
-            </section>
-            ) : null}
-          </section>
-
-          <aside className="autotrade-operator-side">
-            <section
-              className="autotrade-side-group autotrade-side-ledger autotrade-resizable-pane autotrade-resizable-pane-ledger"
-              style={{ height: ledgerPaneHeight }}
-            >
-                <div className="autotrade-stream-head">
-                  <div>
-                    <p className="eyebrow">운용 기록</p>
-                    <h3>보유·주문 기록</h3>
-                  </div>
-                  <div className="tab-row compact">
-                    {ledgerTabs.map(([key, label, count]) => (
-                      <button key={key} type="button" className={`tab-button${ledgerTab === key ? " active" : ""}`} onClick={() => setLedgerTab(key as "positions" | "orders")}>
-                        {label}
-                        {" "}
-                        <span className="tab-button-meta">{count}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="autotrade-pane-body autotrade-pane-body-side">
+              <div className="autotrade-pane-body">
                 {ledgerTab === "positions" ? (
                   positions.length ? (
-                    <div className="table-shell autotrade-table-shell">
-                      <table className="insight-table autotrade-table autotrade-table-dense">
-                        <thead>
-                          <tr>
-                            <th>종목</th>
-                            <th>보유</th>
-                            <th>손익</th>
-                            <th>판단</th>
-                            <th>손절·익절</th>
-                            <th>업데이트</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {positions.map((row) => (
-                            <tr key={row.code}>
-                              <td data-label="종목">
-                                <div className="cell-stack">
-                                  <button type="button" className="link-button" onClick={() => openDetail(row.code, row.name)}>
-                                    {row.name || row.code}
-                                  </button>
-                                  <span className="cell-subtle">{row.code}</span>
-                                </div>
-                              </td>
-                              <td data-label="보유">
-                                <div className="cell-stack">
-                                  <strong>{formatNumber(row.qty, 0)}주</strong>
-                                  <span className="cell-subtle">{positionHoldingSummary(row)}</span>
-                                </div>
-                              </td>
-                              <td data-label="손익">
-                                <div className="cell-stack">
-                                  <strong>{formatNumber(row.current_price, 0)}</strong>
-                                  <span className="cell-subtle">{positionProfitSummary(row)}</span>
-                                </div>
-                              </td>
-                              <td data-label="판단">
-                                <div className="cell-stack">
-                                  <strong>{positionActionSummary(row)}</strong>
+                    <ScannerResultsTable
+                      rows={positions.map((row) => ({ ...row, signal_state: "NEUTRAL" }))}
+                      labels={{ code: "코드", name: "종목", state: "상태", total: "보유", pattern: "손익" }}
+                      showCodeColumn={false}
+                      showMobileList={false}
+                      showStateColumn={false}
+                      tableShellClassName="autotrade-table-shell autotrade-read-table-shell"
+                      tableClassName="data-table insight-table autotrade-table autotrade-table-dense"
+                      renderNameCell={(row) => (
+                        <div className="cell-stack">
+                          <button type="button" className="link-button" onClick={() => openDetail(row.code, row.name)}>
+                            {row.name || row.code}
+                          </button>
+                          <span className="cell-subtle">{row.code}{row.non_universe_position ? " · 운영 외부" : ""}</span>
+                        </div>
+                      )}
+                      renderTotalCell={(row) => (
+                        <div className="cell-stack">
+                          <strong>{formatNumber(row.qty, 0)}주</strong>
+                          <span className="cell-subtle">{positionHoldingSummary(row)}</span>
+                        </div>
+                      )}
+                      renderPatternCell={(row) => (
+                        <div className="cell-stack">
+                          <strong>{formatNumber(row.current_price, 0)}</strong>
+                          <span className="cell-subtle">{positionProfitSummary(row)}</span>
+                        </div>
+                      )}
+                      trailingColumns={[
+                        {
+                          header: "판단",
+                          dataLabel: "판단",
+                          renderCell: (row) => (
+                            <div className="cell-stack">
+                              <strong>{positionActionSummary(row)}</strong>
+                              {trimRepeatedLeadLabel(
+                                positionActionSummary(row),
+                                runtimeTokenLabel(row.status),
+                                runtimeTokenLabel(row.last_action),
+                              ) ? (
+                                <span className="cell-subtle">
                                   {trimRepeatedLeadLabel(
                                     positionActionSummary(row),
                                     runtimeTokenLabel(row.status),
                                     runtimeTokenLabel(row.last_action),
-                                  ) ? (
-                                    <span className="cell-subtle">
-                                      {trimRepeatedLeadLabel(
-                                        positionActionSummary(row),
-                                        runtimeTokenLabel(row.status),
-                                        runtimeTokenLabel(row.last_action),
-                                      )}
-                                    </span>
-                                  ) : null}
-                                </div>
-                              </td>
-                              <td data-label="손절·익절">
-                                <div className="cell-stack">
-                                  <strong>{positionExitPlan(row)}</strong>
-                                  <span className="cell-subtle">{positionExitPlanDetail(row)}</span>
-                                </div>
-                              </td>
-                              <td data-label="업데이트">{formatDateTime(row.synced_at || row.updated_at)}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                                  )}
+                                </span>
+                              ) : null}
+                            </div>
+                          ),
+                        },
+                        {
+                          header: "손절·익절",
+                          dataLabel: "손절·익절",
+                          renderCell: (row) => (
+                            <div className="cell-stack">
+                              <strong>{positionExitPlan(row)}</strong>
+                              <span className="cell-subtle">{positionExitPlanDetail(row)}</span>
+                            </div>
+                          ),
+                        },
+                        {
+                          header: "업데이트",
+                          dataLabel: "업데이트",
+                          renderCell: (row) => formatDateTime(row.synced_at || row.updated_at),
+                        },
+                      ]}
+                    />
                   ) : (
-                    <EmptyState title={positionsEmptyTitle} />
+                    renderOpenEmptyState(positionsEmptyTitle)
                   )
                 ) : null}
 
                 {ledgerTab === "orders" ? (
                   orders.length ? (
-                    <div className="table-shell autotrade-table-shell">
-                      <table className="insight-table autotrade-table autotrade-table-dense">
+                    <ScannerResultsTable<OrderRow & { name: string; signal_state: string }>
+                      rows={orders.map((row) => ({ ...row, name: row.name || row.code, signal_state: "NEUTRAL" }))}
+                      labels={{ code: "코드", name: "종목", state: "시간", total: "사유", pattern: "상태" }}
+                      showCodeColumn={false}
+                      showMobileList={false}
+                      tableShellClassName="autotrade-table-shell autotrade-read-table-shell"
+                      tableClassName="data-table insight-table autotrade-table autotrade-table-dense"
+                      renderNameCell={(row) => (
+                        <div className="cell-stack">
+                          <button type="button" className="link-button" onClick={() => openDetail(row.code, row.name)}>
+                            {row.name || row.code}
+                          </button>
+                          <span className="cell-subtle">{row.code}{row.non_universe_order ? " · 운영 외부" : ""}</span>
+                        </div>
+                      )}
+                      renderStateCell={(row) => formatDateTime(row.ts)}
+                      renderTotalCell={(row) => (
+                        <div className="cell-stack">
+                          <strong>{localizeReason(row.reason || "--")}</strong>
+                          {orderReferenceLabel(row) ? <span className="cell-subtle">{orderReferenceLabel(row)}</span> : null}
+                        </div>
+                      )}
+                      renderPatternCell={(row) => (
+                        <div className="cell-stack">
+                          <strong>{orderActionLabel(row.action)}</strong>
+                          <span className="cell-subtle">
+                            {joinDistinctLabels(runtimeTokenLabel(row.status), runtimeTokenLabel(row.broker_mode))}
+                          </span>
+                        </div>
+                      )}
+                      trailingColumns={[
+                        {
+                          header: "체결",
+                          dataLabel: "체결",
+                          renderCell: (row) => (
+                            <div className="cell-stack">
+                              <strong>{formatNumber(row.fill_price ?? row.submitted_price ?? row.price, 0)}</strong>
+                              <span className="cell-subtle">{orderFillSummary(row)}</span>
+                            </div>
+                          ),
+                        },
+                        {
+                          header: "손익",
+                          dataLabel: "손익",
+                          renderCell: (row) => formatSignedNumber(row.realized_pnl, 0),
+                        },
+                      ]}
+                    />
+                  ) : (
+                    renderOpenEmptyState(ordersEmptyTitle)
+                  )
+                ) : null}
+              </div>
+            </WorkspaceSection>
+
+            <WorkspaceSection className="autotrade-open-section autotrade-section-shell autotrade-side-engine">
+              <WorkspaceSectionHeader
+                className="autotrade-section-head"
+                copyClassName="autotrade-section-copy"
+                copy={
+                  <>
+                    <h3>실거래</h3>
+                    <p className="autotrade-section-meta">{realTradeSectionMeta}</p>
+                  </>
+                }
+              />
+
+              <div className="autotrade-subsection-stack">
+                <section className="autotrade-subsection is-primary" aria-label="연결과 실거래 시작 상태">
+                  <WorkspaceSectionHeader
+                    className="autotrade-subsection-head"
+                    copyClassName="autotrade-subsection-copy autotrade-subsection-copy-inline"
+                    copy={
+                      <>
+                        <strong>운용 준비</strong>
+                        <span>{`확인 ${controlMatrixRows.length}`}</span>
+                      </>
+                    }
+                  />
+                  <div className="table-shell autotrade-table-shell autotrade-read-table-shell autotrade-engine-table-shell">
+                    <table className="data-table autotrade-engine-table" aria-label="운용 준비 상태">
+                      <thead>
+                        <tr>
+                          <th>항목</th>
+                          <th>상태</th>
+                          <th>세부</th>
+                          <th>작업</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {controlMatrixRows.map((row) => (
+                          <tr key={row.label}>
+                            <td data-label="항목">
+                              <span className="autotrade-engine-table-label">{row.label}</span>
+                            </td>
+                            <td data-label="상태">
+                              <strong className={`autotrade-engine-state is-${row.tone}`}>{row.value}</strong>
+                            </td>
+                            <td data-label="세부">
+                              <div className="cell-stack">
+                                <span className="cell-subtle">{row.detail}</span>
+                                {row.chips?.length ? (
+                                  <span className="cell-subtle">{row.chips.map((chip) => chip.label).join(" · ")}</span>
+                                ) : null}
+                              </div>
+                            </td>
+                            <td data-label="작업">
+                              <div className="autotrade-engine-table-action autotrade-control-item-action">{renderControlMatrixAction(row)}</div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+
+                {!externalGatewayMode ? (
+                  <section className="autotrade-subsection" aria-label="계좌 복구">
+                    <WorkspaceSectionHeader
+                      className="autotrade-subsection-head"
+                      copyClassName="autotrade-subsection-copy autotrade-subsection-copy-inline"
+                      copy={
+                        <>
+                          <strong>계좌 복구</strong>
+                          <span>{maintenanceHeadingMeta || `작업 ${maintenanceRows.length}`}</span>
+                        </>
+                      }
+                    />
+                    <div className="table-shell autotrade-table-shell autotrade-read-table-shell autotrade-engine-table-shell">
+                      <table className="data-table autotrade-engine-table autotrade-engine-table-actions">
                         <thead>
                           <tr>
-                            <th>시간</th>
-                            <th>종목</th>
-                            <th>사유</th>
-                            <th>상태</th>
-                            <th>체결</th>
-                            <th>손익</th>
+                            <th>작업</th>
+                            <th>설명</th>
+                            <th>실행</th>
                           </tr>
                         </thead>
                         <tbody>
-                          {orders.map((row) => (
-                            <tr key={`${row.code}-${row.ts}-${row.action}`}>
-                              <td data-label="시간">{formatDateTime(row.ts)}</td>
-                              <td data-label="종목">
-                                <div className="cell-stack">
-                                  <button type="button" className="link-button" onClick={() => openDetail(row.code, row.name)}>
-                                    {row.name || row.code}
+                          {maintenanceRows.map((row) => (
+                            <tr key={row.key}>
+                              <td data-label="작업">
+                                <span className="autotrade-engine-table-label">{row.label}</span>
+                              </td>
+                              <td data-label="설명">
+                                <span className="cell-subtle">{row.detail}</span>
+                              </td>
+                              <td data-label="실행">
+                                <div className="autotrade-engine-table-action">
+                                  <button
+                                    type="button"
+                                    className="matrix-action-button autotrade-maintenance-action"
+                                    onClick={row.onClick}
+                                    disabled={row.disabled}
+                                    aria-label={row.actionLabel}
+                                    title={row.title}
+                                  >
+                                    {renderResponsiveActionLabel(row.actionLabel)}
                                   </button>
-                                  <span className="cell-subtle">{row.code}</span>
                                 </div>
                               </td>
-                              <td data-label="사유">
-                                <div className="cell-stack">
-                                  <strong>{localizeReason(row.reason || "--")}</strong>
-                                  {orderReferenceLabel(row) ? <span className="cell-subtle">{orderReferenceLabel(row)}</span> : null}
-                                </div>
-                              </td>
-                              <td data-label="상태">
-                                <div className="cell-stack">
-                                  <strong>{orderActionLabel(row.action)}</strong>
-                                  <span className="cell-subtle">
-                                    {joinDistinctLabels(runtimeTokenLabel(row.status), runtimeTokenLabel(row.broker_mode))}
-                                  </span>
-                                </div>
-                              </td>
-                              <td data-label="체결">
-                                <div className="cell-stack">
-                                  <strong>{formatNumber(row.fill_price ?? row.submitted_price ?? row.price, 0)}</strong>
-                                  <span className="cell-subtle">{orderFillSummary(row)}</span>
-                                </div>
-                              </td>
-                              <td data-label="실현손익">{formatSignedNumber(row.realized_pnl, 0)}</td>
                             </tr>
                           ))}
                         </tbody>
                       </table>
                     </div>
-                  ) : (
-                    <EmptyState title={ordersEmptyTitle} />
-                  )
-                ) : null}
-                </div>
-                <button
-                  type="button"
-                  className="autotrade-pane-resize-handle"
-                  onPointerDown={(event) => startPaneResize("ledger", event)}
-                  aria-label="보유·주문 기록 영역 높이 조절"
-                  title="위아래로 드래그해서 보유·주문 기록 높이 조절"
-                >
-                  <span aria-hidden="true" />
-                </button>
-              </section>
-
-            <section className="autotrade-side-group autotrade-side-engine">
-              <div className="autotrade-stream-head">
-                <div>
-                  <p className="eyebrow">{engineEyebrowLabel}</p>
-                  <h3>실거래 엔진</h3>
-                </div>
-              </div>
-
-            <section className="autotrade-engine-command-zone" aria-label="실거래 엔진 명령">
-                {showLiveStartConfirm ? (
-                  <label className="autotrade-live-confirm-row">
-                    <input type="checkbox" checked={liveStartConfirmed} onChange={(event) => setLiveStartConfirmed(event.target.checked)} />
-                    <span>시작 확인</span>
-                  </label>
-                ) : null}
-                <div className="autotrade-engine-actions autotrade-engine-command-actions">
-                  <button
-                    type="button"
-                    className="primary-button"
-                    onClick={() => runControlAction("start", "real")}
-                    disabled={actionBusy !== null || !controlSurface.start.enabled}
-                    title={localizeReason(controlSurface.start.reason) || primaryStartReason}
-                  >
-                    {actionBusy === "start" ? "시작 중..." : "엔진 시작"}
-                  </button>
-                  {controlSurface.stop.enabled || actionBusy === "stop" ? (
-                    <button
-                      type="button"
-                      className="soft-button"
-                      onClick={() => runControlAction("stop", "real")}
-                      disabled={actionBusy !== null || !controlSurface.stop.enabled}
-                      title={localizeReason(controlSurface.stop.reason) || compactReason(controlSurface.stop.reason, "엔진 상태 확인")}
-                    >
-                      {actionBusy === "stop" ? "중지 중..." : "엔진 중지"}
-                    </button>
-                  ) : null}
-                </div>
-              </section>
-
-              <section className="autotrade-control-panel" aria-label="연결과 실거래 시작 상태">
-                <div className="autotrade-control-matrix" role="table" aria-label="운용 준비 상태">
-                  <div className="autotrade-control-matrix-head" role="row">
-                    <span>구분</span>
-                    <span>상태</span>
-                    <span>내용</span>
-                    <span>작업</span>
-                  </div>
-                  {controlMatrixRows.map((row) => (
-                    <div key={row.label} className={`autotrade-control-matrix-row is-${row.tone}`} role="row">
-                      <span className="autotrade-control-matrix-label">{row.label}</span>
-                      <strong>{row.value}</strong>
-                      <div className="autotrade-control-matrix-detail">
-                        <small>{row.detail}</small>
-                        {row.chips?.length ? (
-                          <div className="autotrade-inline-badge-row autotrade-inline-badge-row-tight">
-                            {row.chips.map((chip) => (
-                              <StatusBadge key={`${row.label}-${chip.label}`} tone={chip.tone}>
-                                {chip.label}
-                              </StatusBadge>
-                            ))}
-                          </div>
-                        ) : null}
-                      </div>
-                      <div className="autotrade-control-matrix-action">
-                        {row.label === "연결" && currentAccount.connected ? (
-                          <a
-                            className="matrix-action-button"
-                            href={gatewaySessionConsoleUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            title={connectionMatrixActionLabel}
-                          >
-                            {connectionMatrixActionLabel}
-                          </a>
-                        ) : row.label === "연결" ? (
-                          <button type="button" className="matrix-action-button" onClick={disconnectedPrepareAction} disabled={actionBusy !== null}>
-                            {externalGatewayMode ? "Gateway 콘솔 열기" : "키움 로그인"}
-                          </button>
-                        ) : row.label === "계좌" ? (
-                          <button type="button" className="matrix-action-button" onClick={() => runAccountAction("refresh")} disabled={accountMatrixActionDisabled}>
-                            {accountMatrixActionLabel}
-                          </button>
-                        ) : row.label === "스캔" ? (
-                          <button type="button" className="matrix-action-button" onClick={runScanRefresh} disabled={scanRefreshButtonDisabled}>
-                            {scanRefreshButtonLabel}
-                          </button>
-                        ) : row.label === "주문 전송" ? (
-                          <button
-                            type="button"
-                            className="matrix-action-button"
-                            onClick={() => runGatewayLiveOrdersUpdate(!gatewayOrderSubmitEnabled)}
-                            disabled={gatewayLiveOrdersButtonDisabled}
-                            title={gatewayLiveOrdersBlockedReason || gatewayLiveOrdersSummaryDetail}
-                          >
-                            {gatewayLiveOrdersButtonLabel}
-                          </button>
-                        ) : (
-                          <span className="matrix-action-note" aria-hidden="true" />
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                {showStartConclusionAlert ? (
-                  <div className={`autotrade-control-alert is-${startConclusionTone}`}>
-                    <strong>{startConclusionLabel}</strong>
-                    <span>{startNeedsResync ? startResyncAction : startConclusionReason}</span>
-                  </div>
+                  </section>
                 ) : null}
 
-                {!externalGatewayMode ? (
-                  <details className="autotrade-control-maintenance">
-                    <summary>계좌 복구</summary>
-                    {credentialsLocked ? (
-                      <div className="autotrade-side-login-saved">
-                        <span>선택 계좌</span>
-                        <strong>{compactAccount || "계좌 번호"}</strong>
-                      </div>
-                    ) : null}
-                    <div className="autotrade-side-login-secondary">
-                      {!connectLocked ? (
-                      <button type="button" className="soft-button" onClick={() => runAccountAction("connect")} disabled={actionBusy !== null} title={simulationServerConnected ? "실서버 전환" : "키움 로그인"}>
-                        {actionBusy === "connect" ? (simulationServerConnected ? "전환..." : "키움 로그인...") : simulationServerConnected ? "실서버 전환" : "키움 로그인"}
-                      </button>
-                      ) : null}
-                      <button type="button" className="soft-button" onClick={() => runAccountAction("window")} disabled={accountWindowActionDisabled} title="비번 창">
-                        {actionBusy === "window" ? "비번 창..." : "비번 창"}
-                      </button>
-                      <button type="button" className="soft-button" onClick={() => runAccountAction("reset")} disabled={actionBusy !== null} title="세션 초기화">
-                        {actionBusy === "reset" ? "초기화..." : "세션 초기화"}
-                      </button>
-                      <button type="button" className="soft-button" onClick={() => runAccountAction("logout")} disabled={actionBusy !== null} title="로그아웃">
-                        {actionBusy === "logout" ? "로그아웃..." : "로그아웃"}
-                      </button>
-                    </div>
-                    {credentialsLocked ? (
-                      <button type="button" className="soft-button autotrade-account-drawer-full" onClick={() => setAllowCredentialEdit(true)} disabled={actionBusy !== null} title="비번 수정">
-                        비번 수정
-                      </button>
-                    ) : null}
-                    {!connectLocked ? null : <p className="autotrade-control-note autotrade-control-note-compact">실서버 연결</p>}
-                    {simulationServerConnected && connectLocked ? <p className="autotrade-control-note autotrade-control-note-compact is-danger">실서버 전환</p> : null}
-                  </details>
-                ) : null}
-              </section>
-
-              <details className="autotrade-detail-disclosure" open={verifyOpenDetail}>
-                <summary>현재 차단</summary>
-                <div className="autotrade-side-subsection">
-                  <ol className="autotrade-number-list autotrade-number-list-compact">
-                    {detailStages.map((stage, index) => (
-                      <li key={stage.label} className="autotrade-number-item">
-                        <span className="autotrade-number-index">{index + 1}</span>
-                        <div className="autotrade-number-copy">
-                          <strong>{stage.label}</strong>
-                          <p>{stage.value}</p>
-                          <small>{stage.detail}</small>
+                <section className="autotrade-subsection" aria-label="현재 차단">
+                  <WorkspaceSectionHeader
+                    className="autotrade-subsection-head"
+                    copyClassName="autotrade-subsection-copy"
+                    copy={
+                      <>
+                        <div className="autotrade-subsection-copy-inline">
+                          <strong>현재 차단</strong>
+                          <span>{blockerHeadingMeta}</span>
                         </div>
-                      </li>
-                    ))}
-                  </ol>
+                        {!showDetailSafetyPanel && detailSafetySummary ? <p className="autotrade-subsection-support is-danger">{detailSafetySummary}</p> : null}
+                      </>
+                    }
+                  />
 
-                  {detailSafetyMessages.length ? (
-                    <ul className="autotrade-safety-list autotrade-safety-list-compact">
+                  <div className="table-shell autotrade-table-shell autotrade-read-table-shell autotrade-engine-table-shell">
+                    <table className="data-table autotrade-engine-table autotrade-engine-detail-table">
+                      <thead>
+                        <tr>
+                          <th>항목</th>
+                          <th>상태</th>
+                          <th>이유</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {detailStages.map((stage) => (
+                          <tr key={stage.label}>
+                            <td data-label="항목">
+                              <span className="autotrade-engine-table-label">{stage.label}</span>
+                            </td>
+                            <td data-label="상태">
+                              <strong className={`autotrade-engine-state is-${stage.tone}`}>{stage.value}</strong>
+                            </td>
+                            <td data-label="이유">
+                              <span className="cell-subtle">{stage.detail}</span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {showDetailSafetyPanel ? (
+                    <WorkspaceMetaPanel tone="danger" className="autotrade-section-meta-panel">
                       {detailSafetyMessages.map((message) => (
-                        <li key={message}>{message}</li>
+                        <p key={message} className="autotrade-section-meta-support">{message}</p>
                       ))}
-                    </ul>
+                    </WorkspaceMetaPanel>
                   ) : null}
-                </div>
-              </details>
-            </section>
-          </aside>
+                </section>
+              </div>
+            </WorkspaceSection>
+          </div>
         </div>
       </Panel>
     </div>
   );
 }
+
+

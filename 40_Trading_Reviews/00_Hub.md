@@ -9,8 +9,8 @@ durability: evidence
 trust_level: runtime_evidence
 owner: review
 source_paths:
-  - docs/process/AUTONOMOUS_REVIEW_AGENT_PROTOCOL.md
-  - docs/strategy_reviews/README.md
+  - docs/process/autonomous-review-agent-protocol.md
+  - docs/strategy_reviews/strategy-review-guide.md
   - docs/strategy_memory/agent_state.json
 related_data_paths:
   - C:\DeVelop\KIWOM_Data\trade-logs
@@ -24,9 +24,9 @@ Use this lane for post-market review, loss review, replay review, and review-mem
 
 Read:
 
-- [docs/process/AUTONOMOUS_REVIEW_AGENT_PROTOCOL.md](../docs/process/AUTONOMOUS_REVIEW_AGENT_PROTOCOL.md)
-- [docs/strategy_reviews/README.md](../docs/strategy_reviews/README.md)
+- [docs/process/autonomous-review-agent-protocol.md](../docs/process/autonomous-review-agent-protocol.md)
+- [docs/strategy_reviews/strategy-review-guide.md](../docs/strategy_reviews/strategy-review-guide.md)
 - [docs/strategy_memory/agent_state.json](../docs/strategy_memory/agent_state.json)
-- [docs/strategy_memory/review_curriculum.md](../docs/strategy_memory/review_curriculum.md)
+- [docs/strategy_memory/review-curriculum.md](../docs/strategy_memory/review-curriculum.md)
 
 Raw evidence lives outside the vault notes under `C:\DeVelop\KIWOM_Data`.

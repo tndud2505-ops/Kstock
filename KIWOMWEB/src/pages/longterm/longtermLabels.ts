@@ -168,11 +168,13 @@ const taxonomyNextActionLabel: Record<string, string> = {
 
 const industryKeyLabel: Record<string, string> = {
   telecom: "통신",
+  semicon_material: "반도체 소재",
   semiconductor_materials: "반도체 소재",
   semiconductor: "반도체",
   utility: "유틸리티",
   display: "디스플레이",
   battery: "배터리",
+  semicon_equipment: "반도체 장비",
   semiconductor_equipment: "반도체 장비",
   construction: "건설",
   game: "게임",
@@ -197,6 +199,7 @@ const industryKeyLabel: Record<string, string> = {
   healthcare: "헬스케어",
   consumer: "소비재",
   platform: "플랫폼",
+  medical_device: "의료기기",
   "medical device": "의료기기",
   bank: "은행",
   banks: "은행",

@@ -48,7 +48,7 @@ Notes:
 - cache headers are included through `public/_headers`
 - the public API must stay read-only and separate from operator endpoints
 - on the backend machine, set `KIWOM_PUBLIC_API_ALLOWED_ORIGINS` to your
-  Pages domain such as `https://kiwom-public-web.pages.dev`
+  public domain such as `https://kstockclock.com`
 
 ## Backend machine
 
@@ -81,7 +81,7 @@ Example CORS verification after startup:
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/test_public_api_cors.ps1 `
   -ApiBase http://127.0.0.1:8100 `
-  -Origin https://kiwom-public-web.pages.dev
+  -Origin https://kstockclock.com
 ```
 
 Static Pages fallback export:
@@ -91,7 +91,7 @@ powershell -ExecutionPolicy Bypass -File scripts/export_public_pages_static_snap
   -ApiBase http://127.0.0.1:8100 `
   -StockDetailLimit 24 `
   -ChartPeriod 120 `
-  -MinScanRows 2000
+  -MinScanRows 900
 ```
 
 That writes the read-only scanner, long-term research, and representative stock
@@ -101,13 +101,13 @@ tunnel is unavailable.
 
 The exporter fails when the scanner snapshot has fewer than `-MinScanRows`
 rows. This keeps a static Pages deploy from accidentally shipping a tiny review
-fixture while the page claims a 2000+ stock universe.
+fixture while the page claims the manual-universe scanner.
 
 End-to-end local rehearsal:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/verify_public_stack_deploy_path.ps1 `
-  -PagesOrigin https://kiwom-public-web.pages.dev
+  -PagesOrigin https://kstockclock.com
 ```
 
 That spins up a temporary public API on an alternate port, checks CORS and
@@ -141,7 +141,7 @@ powershell -ExecutionPolicy Bypass -File scripts/build_public_pages_bundle.ps1 `
   -RefreshStaticSnapshots `
   -StockDetailLimit 24 `
   -ChartPeriod 120 `
-  -MinScanRows 2000
+  -MinScanRows 900
 ```
 
 Use `-StaticOnly` when `-PublicApiBase` points at a local machine or temporary
@@ -157,10 +157,10 @@ From the repository root:
 powershell -ExecutionPolicy Bypass -File scripts/deploy_public_pages_bundle.ps1 `
   -PublicApiBase http://127.0.0.1:8100 `
   -ProjectName kiwom-public-web `
-  -PagesOrigin https://kiwom-public-web.pages.dev `
+  -PagesOrigin https://kstockclock.com `
   -StaticOnly `
   -RefreshStaticSnapshots `
-  -MinScanRows 2000 `
+  -MinScanRows 900 `
   -DryRun
 ```
 
@@ -221,7 +221,7 @@ powershell -ExecutionPolicy Bypass -File scripts/deploy_public_pages_bundle.ps1 
   -PublicApiBase https://your-public-api.example.com `
   -ProjectName kiwom-public-web `
   -ProductionBranch main `
-  -PagesOrigin https://kiwom-public-web.pages.dev `
+  -PagesOrigin https://kstockclock.com `
   -CreateProjectIfMissing
 ```
 

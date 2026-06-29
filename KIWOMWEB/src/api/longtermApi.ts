@@ -91,18 +91,6 @@ export function fetchLongTermUniverseAudit() {
   return apiRequest<LongTermUniverseAudit>("/api/longterm/universe-audit");
 }
 
-export function logLongTermExpansionBatchExport(body: {
-  batch_key: string;
-  row_count: number;
-  codes?: string[];
-  source?: string;
-}) {
-  return apiRequest<LongTermUniverseAudit>("/api/longterm/universe-audit/log-batch-export", {
-    method: "POST",
-    body: JSON.stringify(body),
-  });
-}
-
 export function fetchLongTermIssueQueue() {
   return apiRequest<LongTermIssueQueue>("/api/longterm/issues");
 }

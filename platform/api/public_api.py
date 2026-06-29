@@ -231,8 +231,17 @@ def _public_signal_row(item: dict[str, Any]) -> dict[str, Any]:
 def _public_scan_rows_from_snapshot(board: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     operator_api = _load_operator_api()
     snapshot = operator_api.load_snapshot_json(operator_api.DEFAULT_SNAPSHOT_PATH)
-    if snapshot is None or not any(getattr(item, "ma120", None) is not None for item in snapshot.items):
-        public_snapshot = operator_api.load_snapshot_json(_PUBLIC_SCAN_SNAPSHOT_PATH)
+    public_snapshot = operator_api.load_snapshot_json(_PUBLIC_SCAN_SNAPSHOT_PATH)
+    snapshot_count = len(getattr(snapshot, "items", []) or []) if snapshot is not None else 0
+    public_snapshot_count = len(getattr(public_snapshot, "items", []) or []) if public_snapshot is not None else 0
+    snapshot_has_ma120 = bool(snapshot is not None and any(getattr(item, "ma120", None) is not None for item in snapshot.items))
+    public_snapshot_has_ma120 = bool(
+        public_snapshot is not None and any(getattr(item, "ma120", None) is not None for item in public_snapshot.items)
+    )
+
+    if public_snapshot is not None and public_snapshot_has_ma120 and public_snapshot_count > snapshot_count:
+        snapshot = public_snapshot
+    elif snapshot is None or not snapshot_has_ma120:
         if public_snapshot is not None:
             snapshot = public_snapshot
     if snapshot is None:

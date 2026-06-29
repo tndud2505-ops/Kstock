@@ -19,8 +19,10 @@ export default function App() {
         <Route element={<AppLayout />}>
           <Route index element={<ScannerPage />} />
           <Route path="/news" element={<NewsPage />} />
+          <Route path="/scan" element={<ScannerPage />} />
           <Route path="/scanner" element={<ScannerPage />} />
           <Route path="/longterm" element={<LongTermPage />} />
+          <Route path="/longterm/:industry" element={<LongTermPage />} />
           <Route path="/methodology" element={<MethodologyPage />} />
           <Route path="/methodology/filters" element={<MethodologyPage />} />
           <Route path="/methodology/industry" element={<MethodologyPage />} />

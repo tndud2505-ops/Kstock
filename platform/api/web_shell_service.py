@@ -78,6 +78,9 @@ _SIMULATION_SERVER_MESSAGE = (
     "session and log in to the live server before real trading."
 )
 _WORKSPACE_ROOT = Path(__file__).resolve().parents[2]
+_UNIVERSE_CACHE_PATH = _WORKSPACE_ROOT / "cache" / "universe_today.json"
+_MANUAL_UNIVERSE_PATH = _WORKSPACE_ROOT / "data" / "manual_universe_kr.json"
+_PUBLIC_WEB_MANIFEST_PATH = _WORKSPACE_ROOT / "public-web" / "public" / "data" / "manifest.json"
 _PRECLOSE_SNAPSHOT_PATH = DEFAULT_SNAPSHOT_PATH.with_name(f"{DEFAULT_SNAPSHOT_PATH.stem}_preclose{DEFAULT_SNAPSHOT_PATH.suffix}")
 _AUTO_PREPARE_PAUSE_PATH = _WORKSPACE_ROOT / "tmp" / "auto_prepare.paused"
 _ACCOUNT_BUNDLE_HELPER = Path(__file__).resolve().with_name("account_bundle_cli.py")
@@ -375,6 +378,131 @@ def _public_web_refresh_status_path(project_root: Path) -> Path:
     return Path(project_root) / "tmp" / "public_web_refresh.last.json"
 
 
+def _current_manual_universe_size() -> int:
+    for path in (_UNIVERSE_CACHE_PATH, _MANUAL_UNIVERSE_PATH):
+        if not path.is_file():
+            continue
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if isinstance(payload, dict):
+            items = payload.get("items")
+            if isinstance(items, list):
+                return len(items)
+        if isinstance(payload, list):
+            return len(payload)
+    return 0
+
+
+def _latest_public_web_refresh_status(project_root: Path) -> dict[str, Any] | None:
+    status_path = _public_web_refresh_status_path(project_root)
+    payload: dict[str, Any] | None = None
+    if status_path.is_file():
+        try:
+            raw_payload = json.loads(status_path.read_text(encoding="utf-8"))
+        except Exception:
+            raw_payload = None
+        if isinstance(raw_payload, dict):
+            payload = raw_payload
+
+    if _PUBLIC_WEB_MANIFEST_PATH.is_file():
+        try:
+            manifest_payload = json.loads(_PUBLIC_WEB_MANIFEST_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            manifest_payload = None
+        if isinstance(manifest_payload, dict):
+            try:
+                scan_rows = int(manifest_payload.get("scan_rows") or 0)
+            except (TypeError, ValueError):
+                scan_rows = 0
+            try:
+                min_scan_rows = int(manifest_payload.get("min_scan_rows") or 0)
+            except (TypeError, ValueError):
+                min_scan_rows = 0
+            generated_at = manifest_payload.get("generated_at")
+            manifest_ok = scan_rows > 0 and (min_scan_rows <= 0 or scan_rows >= min_scan_rows)
+            if manifest_ok:
+                manifest_status = {
+                    "ok": True,
+                    "status": "ok",
+                    "started_at": generated_at,
+                    "finished_at": generated_at,
+                    "api_base": manifest_payload.get("api_base"),
+                    "project_root": str(project_root),
+                    "script_path": str(Path(project_root) / "scripts" / "export_public_pages_static_snapshots.ps1"),
+                    "source": "public-web-manifest",
+                    "scan_rows": scan_rows,
+                    "min_scan_rows": min_scan_rows,
+                }
+                if payload is None:
+                    return manifest_status
+                failed_reason = str(payload.get("error") or payload.get("reason") or "")
+                if (
+                    str(payload.get("status") or "").strip().lower() == "failed"
+                    and "Static scanner snapshot is too small for launch." in failed_reason
+                ):
+                    return manifest_status
+
+    return payload if isinstance(payload, dict) else None
+
+
+def _normalize_scan_refresh_payload(
+    payload: Any,
+    *,
+    manual_universe_size: int,
+    latest_public_refresh: dict[str, Any] | None = None,
+) -> Any:
+    if not isinstance(payload, dict):
+        return payload
+
+    normalized = dict(payload)
+    try:
+        full_universe_size = int(normalized.get("full_universe_size") or 0)
+    except (TypeError, ValueError):
+        full_universe_size = 0
+    if manual_universe_size > 0 and (full_universe_size <= 0 or full_universe_size > manual_universe_size):
+        normalized["full_universe_size"] = manual_universe_size
+        full_universe_size = manual_universe_size
+
+    try:
+        target_universe_size = int(normalized.get("target_universe_size") or normalized.get("universe_size") or 0)
+    except (TypeError, ValueError):
+        target_universe_size = 0
+    if target_universe_size > 0 and full_universe_size > 0:
+        coverage_scope, coverage_scope_reason = _scan_refresh_coverage_scope_for_target(
+            target_universe_size=target_universe_size,
+            full_universe_size=full_universe_size,
+        )
+        if coverage_scope is not None:
+            normalized["coverage_scope"] = coverage_scope
+        if coverage_scope_reason is not None:
+            normalized["coverage_scope_reason"] = coverage_scope_reason
+
+    public_refresh = normalized.get("public_web_refresh")
+    if isinstance(public_refresh, dict):
+        refresh_status = str(public_refresh.get("status") or "").strip().lower()
+        refresh_reason = str(public_refresh.get("reason") or "").strip()
+        latest_status = str((latest_public_refresh or {}).get("status") or "").strip().lower()
+        if refresh_status == "failed" and "Static scanner snapshot is too small for launch." in refresh_reason and latest_status == "ok":
+            normalized["public_web_refresh"] = {
+                "status": "ok",
+                "reason": "latest_manual_universe_static_refresh_ok",
+                "script_path": (latest_public_refresh or {}).get("script_path"),
+                "api_base": (latest_public_refresh or {}).get("api_base"),
+                "finished_at": (latest_public_refresh or {}).get("finished_at"),
+            }
+
+    for nested_key in ("scan_result", "previous_result"):
+        if isinstance(normalized.get(nested_key), dict):
+            normalized[nested_key] = _normalize_scan_refresh_payload(
+                normalized.get(nested_key),
+                manual_universe_size=manual_universe_size,
+                latest_public_refresh=latest_public_refresh,
+            )
+    return normalized
+
+
 def _public_web_refresh_cooldown_state(
     project_root: Path,
     *,
@@ -437,6 +565,46 @@ def _minimum_order_notional_from_state(state: dict[str, Any] | None) -> float:
 
 def _capital_deployment_profile_from_state(state: dict[str, Any] | None) -> str:
     return _normalize_capital_deployment_profile((state or {}).get("capital_deployment_profile"))
+
+
+def _capital_deployment_trace(
+    *,
+    capital_profile: Any,
+    capital_deployment_profile: str,
+    actionable_count: int,
+    actionable_top_score: float,
+    market_regime: Any,
+    cycle_buy_cap: int,
+    current_investment_ratio: float | None,
+) -> dict[str, Any]:
+    profile_name = str(getattr(capital_profile, "name", "") or "")
+    requested_profile = _normalize_capital_deployment_profile(capital_deployment_profile)
+    fast_overlay_requested = requested_profile == "seed_15m_fast"
+    fast_overlay_applied = bool(fast_overlay_requested and profile_name == "seed_15m")
+    fast_overlay_blocked_reason = None
+    if fast_overlay_requested and not fast_overlay_applied:
+        fast_overlay_blocked_reason = (
+            "seed_15m_fast only applies when capital_profile.name is seed_15m; "
+            f"current capital_profile.name={profile_name or 'unknown'}"
+        )
+    return {
+        "capital_base": _safe_number(getattr(capital_profile, "capital_base", None), 2),
+        "capital_profile": profile_name,
+        "capital_deployment_profile": requested_profile,
+        "fast_overlay_requested": fast_overlay_requested,
+        "fast_overlay_applied": fast_overlay_applied,
+        "fast_overlay_blocked_reason": fast_overlay_blocked_reason,
+        "current_investment_ratio": _safe_number(current_investment_ratio, 4),
+        "actionable_count": int(actionable_count),
+        "top_candidate_score": _safe_number(actionable_top_score, 2),
+        "market_regime_name": str(getattr(market_regime, "name", "") or ""),
+        "target_investment_ratio": _safe_number(getattr(market_regime, "target_investment_ratio", None), 4),
+        "target_position_count": int(getattr(market_regime, "target_position_count", 0) or 0),
+        "market_regime_max_new_buys_per_cycle": int(getattr(market_regime, "max_new_buys_per_cycle", 0) or 0),
+        "cycle_buy_cap": int(cycle_buy_cap),
+        "allow_new_buys": bool(getattr(market_regime, "allow_new_buys", False)),
+        "market_regime_reason": str(getattr(market_regime, "reason", "") or ""),
+    }
 
 
 def _operator_runtime_warning(
@@ -2477,6 +2645,8 @@ class WebShellService:
         snapshot_path = self._active_runtime_snapshot_path()
         meta = get_snapshot_meta(path=snapshot_path)
         scanned_at = meta.get("scanned_at")
+        signal_counts = meta.get("signal_counts") if isinstance(meta.get("signal_counts"), dict) else {}
+        bullish_available = max(0, int(signal_counts.get("BULLISH_CANDIDATE", 0) or 0))
         now = _now_kst()
         cached_age = _age_minutes((cached or {}).get("built_at"), now=now) if isinstance(cached, dict) else None
         cached_candidates = list((cached or {}).get("candidates") or []) if isinstance(cached, dict) else []
@@ -2507,7 +2677,8 @@ class WebShellService:
         if not refresh_due and isinstance(cached, dict):
             return cached
 
-        rows = get_top_recommendations(n=max(limit, 100), signal_filter="bullish", path=snapshot_path)
+        candidate_limit = max(int(limit or 0), bullish_available, 100)
+        rows = get_top_recommendations(n=candidate_limit, signal_filter="bullish", path=snapshot_path)
         built_at = _now_iso()
         source_age_minutes = _age_minutes(scanned_at)
         candidates = [
@@ -2616,6 +2787,7 @@ class WebShellService:
 
         default_universe = list(collector.build_default_universe())
         full_universe_size = len(default_universe)
+        skipped_non_universe_codes: list[str] = []
         if scan_codes:
             requested_codes: list[str] = []
             for code in scan_codes:
@@ -2630,7 +2802,8 @@ class WebShellService:
             for normalized in requested_codes:
                 meta = default_meta_by_code.get(normalized)
                 if meta is None:
-                    meta = collector._build_meta(normalized)  # type: ignore[attr-defined]
+                    skipped_non_universe_codes.append(normalized)
+                    continue
                 universe.append(meta)
         else:
             universe = list(default_universe)
@@ -2683,6 +2856,7 @@ class WebShellService:
                 "fresh_cache_count": cached_count,
                 "stale_cache_count_estimate": missing_count,
                 "publish_mode": publish_mode,
+                "skipped_non_universe_codes": list(skipped_non_universe_codes),
                 "updated_at": _now_iso(),
             }
         )
@@ -2706,6 +2880,7 @@ class WebShellService:
                         "fresh_cache_count": cached_count,
                         "stale_cache_count_estimate": missing_count,
                         "publish_mode": publish_mode,
+                        "skipped_non_universe_codes": list(skipped_non_universe_codes),
                         "updated_at": _now_iso(),
                     }
                 )
@@ -2850,6 +3025,7 @@ class WebShellService:
             "publish_mode": publish_mode,
             "scan_interval_ms": scan_interval_ms,
             "public_web_refresh": public_web_refresh,
+            "skipped_non_universe_codes": skipped_non_universe_codes,
             "intraday_price_target_count": intraday_target_count,
             "intraday_price_count": len(intraday_price_by_code),
             "targeted_daily_refresh": targeted_daily_refresh,
@@ -3388,6 +3564,11 @@ class WebShellService:
             if isinstance(runtime_context.get("group_position_counts"), dict)
             else None
         )
+        pending_buy_group_counts = (
+            runtime_context.get("pending_buy_group_counts")
+            if isinstance(runtime_context.get("pending_buy_group_counts"), dict)
+            else None
+        )
         pending_buy_codes = (
             runtime_context.get("pending_buy_codes")
             if isinstance(runtime_context.get("pending_buy_codes"), set)
@@ -3426,6 +3607,12 @@ class WebShellService:
             if group_position_counts is not None
             else sum(1 for pos in positions_for_preflight if str(pos.get("group_key") or "") == current_group_key)
         )
+        pending_group_buy_count = (
+            int(pending_buy_group_counts.get(current_group_key, 0))
+            if pending_buy_group_counts is not None
+            else self._pending_buy_group_count(group_key=current_group_key)
+        )
+        current_group_count += pending_group_buy_count
         today_buy_count_total = (
             int(runtime_context.get("buy_count_today_total") or 0)
             if "buy_count_today_total" in runtime_context
@@ -3523,6 +3710,8 @@ class WebShellService:
         item["preflight"] = preflight
         item["preflight"]["blockers"] = blockers
         item["preflight"]["ok"] = not blockers
+        item["current_group_count"] = current_group_count
+        item["pending_buy_group_count"] = pending_group_buy_count
         item["candidate_tier"] = self._candidate_tier_for_runtime(item)
         watch_level, watch_reason = self._watch_level_for_candidate(item)
         item["watch_level"] = watch_level
@@ -6783,6 +6972,26 @@ class WebShellService:
             int(self.execution_service.config.max_new_buys_per_cycle),
             int(market_regime.max_new_buys_per_cycle),
         )
+        deployed_capital_for_trace = 0.0
+        for pos in list(positions_before_cycle or []):
+            qty = _safe_int(pos.get("qty"), 0)
+            avg_price = _safe_number(pos.get("avg_price"), 4) or 0.0
+            if qty > 0 and avg_price > 0:
+                deployed_capital_for_trace += float(qty) * float(avg_price)
+        investment_ratio_for_trace = (
+            deployed_capital_for_trace / float(account_equity)
+            if float(account_equity or 0.0) > 0
+            else None
+        )
+        capital_deployment_trace = _capital_deployment_trace(
+            capital_profile=capital_profile,
+            capital_deployment_profile=capital_deployment_profile,
+            actionable_count=len(actionable),
+            actionable_top_score=actionable_top_score,
+            market_regime=market_regime,
+            cycle_buy_cap=cycle_buy_cap,
+            current_investment_ratio=investment_ratio_for_trace,
+        )
         for item in actionable:
             if cycle_new_buys_paused:
                 skipped_buys.append(
@@ -6949,6 +7158,7 @@ class WebShellService:
                 "allow_new_buys": bool(market_regime.allow_new_buys),
                 "reason": market_regime.reason,
             },
+            "capital_deployment_trace": capital_deployment_trace,
             "cycle_buy_cap": cycle_buy_cap,
         }
         if stop_requested:
@@ -7003,6 +7213,7 @@ class WebShellService:
                     "allow_new_buys": bool(market_regime.allow_new_buys),
                     "reason": market_regime.reason,
                 },
+                "capital_deployment_trace": capital_deployment_trace,
                 "cycle_buy_cap": cycle_buy_cap,
                 "stop_requested_during_cycle": bool(stop_requested),
                 "new_buys_paused": cycle_new_buys_paused,
@@ -7032,6 +7243,7 @@ class WebShellService:
                     "allow_new_buys": bool(market_regime.allow_new_buys),
                     "reason": market_regime.reason,
                 },
+                "capital_deployment_trace": capital_deployment_trace,
                 "cycle_buy_cap": cycle_buy_cap,
                 "stop_requested_during_cycle": bool(stop_requested),
                 "new_buys_paused": cycle_new_buys_paused,
@@ -7546,6 +7758,14 @@ class WebShellService:
         for pos in positions:
             group_key = str(pos.get("group_key") or "")
             group_position_counts[group_key] = group_position_counts.get(group_key, 0) + 1
+        pending_buy_group_counts: dict[str, int] = {}
+        for row in pending_orders:
+            if str(row.get("action") or "").strip().upper() != "BUY":
+                continue
+            group_key = str(row.get("group_key") or "").strip()
+            if not group_key:
+                continue
+            pending_buy_group_counts[group_key] = pending_buy_group_counts.get(group_key, 0) + 1
         pending_buy_codes = {
             _normalize_symbol_code(row.get("code"))
             for row in pending_orders
@@ -7580,6 +7800,7 @@ class WebShellService:
             "positions": positions,
             "position_by_code": position_by_code,
             "group_position_counts": group_position_counts,
+            "pending_buy_group_counts": pending_buy_group_counts,
             "pending_buy_codes": pending_buy_codes,
             "daily_realized_pnl": self.order_store.realized_pnl_today(),
             "buy_count_today_total": buy_count_today_total,
@@ -7658,6 +7879,23 @@ class WebShellService:
         mode_switch_reason = "Stop the autotrade engine before switching mode." if is_active else ""
         last_cycle_summary = state.get("last_cycle_summary") if isinstance(state.get("last_cycle_summary"), dict) else None
         live_watch_set = state.get("live_watch_set") if isinstance(state.get("live_watch_set"), dict) else {}
+        manual_universe_size = _current_manual_universe_size()
+        latest_public_refresh = _latest_public_web_refresh_status(_WORKSPACE_ROOT)
+        last_cycle_summary = _normalize_scan_refresh_payload(
+            last_cycle_summary,
+            manual_universe_size=manual_universe_size,
+            latest_public_refresh=latest_public_refresh,
+        )
+        last_start_scan_refresh_result = _normalize_scan_refresh_payload(
+            state.get("last_start_scan_refresh_result"),
+            manual_universe_size=manual_universe_size,
+            latest_public_refresh=latest_public_refresh,
+        )
+        last_start_scan_refresh_progress = _normalize_scan_refresh_payload(
+            state.get("last_start_scan_refresh_progress"),
+            manual_universe_size=manual_universe_size,
+            latest_public_refresh=latest_public_refresh,
+        )
         preclose_ready_count = int((last_cycle_summary or {}).get("preclose_ready_count", 0) or 0)
         preclose_ready_pullback_count = int((last_cycle_summary or {}).get("preclose_ready_pullback_count", 0) or 0)
         preclose_ready_actionable_count = int((last_cycle_summary or {}).get("preclose_ready_actionable_count", 0) or 0)
@@ -7903,8 +8141,8 @@ class WebShellService:
             "last_start_scan_refresh_status": last_scan_refresh_status,
             "last_start_scan_refresh_error": state.get("last_start_scan_refresh_error"),
             "last_start_scan_refresh_command": state.get("last_start_scan_refresh_command"),
-            "last_start_scan_refresh_result": state.get("last_start_scan_refresh_result"),
-            "last_start_scan_refresh_progress": state.get("last_start_scan_refresh_progress"),
+            "last_start_scan_refresh_result": last_start_scan_refresh_result,
+            "last_start_scan_refresh_progress": last_start_scan_refresh_progress,
             "start_scan_refresh_cooldown_until": scan_refresh_cooldown_until,
             "candidate_count": int(candidate_snapshot.get("candidate_count", 0) or 0),
             "max_new_buys_per_cycle": int(self.execution_service.config.max_new_buys_per_cycle),
@@ -7967,10 +8205,40 @@ class WebShellService:
         mode = self._normalize_autotrade_mode(state.get("mode", "paper"))
         if mode == "real" and refresh_live:
             self._maybe_sync_positions_from_live_account(force=False)
-        return self.position_service.list_positions()
+        return self._annotate_runtime_rows_with_universe_flags(self.position_service.list_positions(), row_flag="non_universe_position")
 
     def list_orders(self, *, limit: int = 50) -> list[dict[str, Any]]:
-        return self.order_store.list_recent(limit)
+        return self._annotate_runtime_rows_with_universe_flags(self.order_store.list_recent(limit), row_flag="non_universe_order")
+
+    def _default_universe_meta_by_code(self) -> dict[str, Any]:
+        collector = MarketDataCollector(self.client)
+        return {
+            str(getattr(meta, "code", "") or "").strip().upper(): meta
+            for meta in collector.build_default_universe()
+            if str(getattr(meta, "code", "") or "").strip()
+        }
+
+    def _annotate_runtime_rows_with_universe_flags(
+        self,
+        rows: list[dict[str, Any]],
+        *,
+        row_flag: str,
+    ) -> list[dict[str, Any]]:
+        try:
+            meta_by_code = self._default_universe_meta_by_code()
+        except Exception:
+            return list(rows)
+
+        annotated: list[dict[str, Any]] = []
+        for row in rows:
+            payload = dict(row)
+            code = str(payload.get("code") or "").strip().upper()
+            meta = meta_by_code.get(code)
+            payload[row_flag] = meta is None
+            if meta is not None and not str(payload.get("group_key") or "").strip():
+                payload["group_key"] = str(getattr(meta, "group_key", "") or "").strip()
+            annotated.append(payload)
+        return annotated
 
     def get_autotrade_summary(self, *, limit: int = 10) -> dict[str, Any]:
         safe_limit = max(1, int(limit or 10))

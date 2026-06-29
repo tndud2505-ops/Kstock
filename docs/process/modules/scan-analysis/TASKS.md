@@ -1,4 +1,4 @@
-# scan-analysis TASKS
+# Scan Analysis Task Queue
 
 ## 현재 우선순위
 

@@ -1,4 +1,4 @@
-# public-web-service TASKS
+# Public Web Service Task Queue
 
 ## Current Direction
 

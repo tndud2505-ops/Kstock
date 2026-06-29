@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import math
 import os
 import shutil
 import tempfile
@@ -11,20 +10,11 @@ from pathlib import Path
 from typing import Any
 
 from common.debug_utils import append_jsonl_debug
+from common.json_safety import dumps_json_safe, make_json_safe
 
 
 def _json_safe(value: Any) -> Any:
-    if isinstance(value, dict):
-        return {str(key): _json_safe(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_json_safe(item) for item in value]
-    if isinstance(value, tuple):
-        return [_json_safe(item) for item in value]
-    if isinstance(value, float):
-        if math.isnan(value) or math.isinf(value):
-            return None
-        return value
-    return value
+    return make_json_safe(value)
 
 
 def _backup_path(path: Path) -> Path:
@@ -87,7 +77,7 @@ def load_json_dict(path: str | Path, *, default: dict[str, Any], module_name: st
                     raise ValueError("json_store_backup_root_not_object")
                 _atomic_write_text(
                     target,
-                    json.dumps(_json_safe(backup_payload), ensure_ascii=False, indent=2),
+                    dumps_json_safe(backup_payload, ensure_ascii=False, indent=2),
                 )
                 append_jsonl_debug(
                     module_name,
@@ -130,7 +120,7 @@ def load_json_dict(path: str | Path, *, default: dict[str, Any], module_name: st
 def save_json_dict(path: str | Path, data: dict[str, Any], *, module_name: str) -> None:
     target = Path(path)
     normalized = _json_safe(data)
-    payload = json.dumps(normalized, ensure_ascii=False, indent=2)
+    payload = dumps_json_safe(normalized, ensure_ascii=False, indent=2)
     try:
         _atomic_write_text(target, payload)
     except Exception as exc:

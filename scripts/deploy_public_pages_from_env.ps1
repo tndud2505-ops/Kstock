@@ -64,7 +64,7 @@ $staticOnly = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_STATIC_ONLY" -De
 $refreshStaticSnapshots = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_REFRESH_STATIC_SNAPSHOTS" -DefaultValue "0"
 $stockDetailLimit = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_STOCK_DETAIL_LIMIT" -DefaultValue "24"
 $chartPeriod = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_CHART_PERIOD" -DefaultValue "120"
-$minScanRows = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS" -DefaultValue "2000"
+$minScanRows = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS" -DefaultValue "900"
 $allowSmallStaticSnapshots = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_ALLOW_SMALL_STATIC_SNAPSHOTS" -DefaultValue "0"
 $allowPartialStockDetails = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_ALLOW_PARTIAL_STOCK_DETAILS" -DefaultValue "0"
 

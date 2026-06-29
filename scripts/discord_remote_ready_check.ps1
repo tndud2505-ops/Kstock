@@ -147,7 +147,7 @@ $steps.kiwom_project_root = Invoke-Step "kiwom_project_root" { Test-FileExists $
 $steps.bot_status = Invoke-Step "bot_status" { Get-BotStatus }
 $steps.discord_registrations = Invoke-Step "discord_registrations" { Get-DiscordRegistrations }
 $steps.kiwom_ops_doctor = Invoke-Step "kiwom_ops_doctor" { Get-KiwomOpsDoctor }
-$steps.runbook = Invoke-Step "runbook" { Test-FileExists (Join-Path $ProjectRoot "docs\process\DISCORD_REMOTE_AUTOTRADE_RUNBOOK.md") }
+$steps.runbook = Invoke-Step "runbook" { Test-FileExists (Join-Path $ProjectRoot "docs\process\discord-remote-autotrade-runbook.md") }
 $steps.ops_script = Invoke-Step "ops_script" { Test-FileExists (Join-Path $ProjectRoot "scripts\discord_autotrade_ops.ps1") }
 
 $registrations = @()

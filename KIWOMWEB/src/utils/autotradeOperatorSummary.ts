@@ -38,7 +38,10 @@ function firstText(...values: Array<unknown>): string | undefined {
 
 function localizeReason(value?: string | null) {
   if (!value) return "";
-  return localizeSystemReason(value) || value;
+  const localized = localizeSystemReason(value) || value;
+  const normalized = localized.trim();
+  if (normalized === "Kiwoom real backend is unavailable in this runtime.") return "실거래 백엔드 미연결";
+  return localized;
 }
 
 function isExternalGatewayDisconnected(account?: AccountOverview | null) {

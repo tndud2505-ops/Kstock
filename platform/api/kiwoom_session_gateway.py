@@ -1892,15 +1892,22 @@ def _session_console_html(status: dict[str, Any]) -> str:
     }}
     $("login").addEventListener("click", async () => {{
       setBusy(true);
+      let loginErrorMessage = "";
       try {{
         const payload = await gateway("connect", {{ confirm_connect: true, request_login_only: true, timeout_sec: 5 }});
         const waitingForLogin = !payload.connected && payload.login_requested;
         showMessage(payload.connected ? "로그인 연결 확인됨" : (waitingForLogin ? "키움 로그인 창을 완료한 뒤 상태를 새로고침하세요" : "로그인 창을 완료한 뒤 상태를 새로고침하세요"), (payload.connected || waitingForLogin) ? "ok" : "error");
       }} catch (error) {{
-        showMessage(error.error || error.reason || "로그인 요청 실패", "error");
+        loginErrorMessage = error.error || error.reason || "로그인 요청 실패";
+        showMessage(loginErrorMessage, "error");
       }} finally {{
         setBusy(false);
         await refreshStatus();
+        if (state.status && state.status.connected) {{
+          showMessage("로그인 연결 확인됨", "ok");
+        }} else if (loginErrorMessage) {{
+          showMessage(loginErrorMessage, "error");
+        }}
       }}
     }});
     $("disconnect").addEventListener("click", async () => {{

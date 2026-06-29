@@ -51,6 +51,22 @@ const INDUSTRY_LABELS: Record<string, string> = {
   holding_company: "지주사",
 };
 
+
+const EXTRA_INDUSTRY_LABELS: Record<string, string> = {
+  semiconductor_equipment: "반도체 장비",
+  semiconductor_materials: "반도체 소재",
+  electronic_parts: "전자부품",
+  media_device: "미디어 장비",
+  broadcast_equipment: "방송 장비",
+  computer_hardware: "컴퓨터 하드웨어",
+  precision_instrument: "정밀기기",
+  business_services: "기업 서비스",
+  professional_services: "전문 서비스",
+  environmental_services: "환경 서비스",
+  education_services: "교육 서비스",
+};
+
+
 const TOP_INDUSTRY_BY_GROUP_KEY: Record<string, string> = {
   semiconductor: "technology_hardware",
   semicon_material: "technology_hardware",
@@ -182,7 +198,7 @@ export function formatPublicIndustryLabel(value: string | null | undefined) {
   if (!value) return "기타/미분류";
   const normalized = value.replace(/[\s-]+/g, "_");
   const normalizedLower = normalized.toLowerCase();
-  return INDUSTRY_LABELS[value] || INDUSTRY_LABELS[normalized] || INDUSTRY_LABELS[normalizedLower] || value.replace(/[_-]+/g, " ");
+  return EXTRA_INDUSTRY_LABELS[value] || EXTRA_INDUSTRY_LABELS[normalized] || EXTRA_INDUSTRY_LABELS[normalizedLower] || INDUSTRY_LABELS[value] || INDUSTRY_LABELS[normalized] || INDUSTRY_LABELS[normalizedLower] || value.replace(/[_-]+/g, " ");
 }
 
 export function formatPublicTopIndustryLabel(value: string | null | undefined) {

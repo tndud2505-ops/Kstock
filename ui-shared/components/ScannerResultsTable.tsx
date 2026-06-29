@@ -49,6 +49,8 @@ function labelForSignalState(state: string) {
 export function ScannerResultsTable<T extends SignalRowLike>({
   rows,
   labels = DEFAULT_LABELS,
+  showCodeColumn = true,
+  showMobileList = true,
   showStateColumn = true,
   tableClassName = "data-table",
   tableShellClassName = "",
@@ -72,6 +74,8 @@ export function ScannerResultsTable<T extends SignalRowLike>({
 }: {
   rows: T[];
   labels?: ScannerTableLabels;
+  showCodeColumn?: boolean;
+  showMobileList?: boolean;
   showStateColumn?: boolean;
   tableClassName?: string;
   tableShellClassName?: string;
@@ -98,7 +102,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
 
   return (
     <div className={shellClassName}>
-      <div className="mobile-result-list">
+      {showMobileList ? <div className="mobile-result-list">
         {rows.map((row, index) => {
           const normalized = normalizedRows[index];
           const detailHref = renderMobileDetailHref ? renderMobileDetailHref(row, normalized) : undefined;
@@ -132,11 +136,11 @@ export function ScannerResultsTable<T extends SignalRowLike>({
             </article>
           );
         })}
-      </div>
+      </div> : null}
       <table className={tableClassName} style={tableStyle}>
         <thead>
           <tr>
-            <th>{labels.code}</th>
+            {showCodeColumn ? <th>{labels.code}</th> : null}
             <th className={onNameColumnResizeStart ? "is-resizable-column" : undefined}>
               <span className="table-header-label">{labels.name}</span>
               {onNameColumnResizeStart ? (
@@ -158,7 +162,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
             const normalized = normalizedRows[index];
             return (
               <tr key={`${normalized.code}-${normalized.scanned_at || index}`}>
-                <td data-label={labels.code}>{renderCodeCell ? renderCodeCell(row, normalized) : normalized.code}</td>
+                {showCodeColumn ? <td data-label={labels.code}>{renderCodeCell ? renderCodeCell(row, normalized) : normalized.code}</td> : null}
                 <td data-label={labels.name}>{renderNameCell ? renderNameCell(row, normalized) : normalized.name}</td>
                 {showStateColumn ? (
                   <td data-label={labels.state}>

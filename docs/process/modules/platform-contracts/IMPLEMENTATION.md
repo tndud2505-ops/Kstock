@@ -1,4 +1,4 @@
-# platform-contracts IMPLEMENTATION
+# Platform Contracts Implementation Notes
 
 ## TOP
 

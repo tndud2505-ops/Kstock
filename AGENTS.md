@@ -8,8 +8,8 @@ order, and autotrade change as potentially loss-making until verified.
 Before broad repository search, read:
 
 1. `AI_CONTEXT.md`
-2. `docs/PROJECT_MAP.md`
-3. `docs/process/OPERATING_SYSTEM.md`
+2. `docs/project-map.md`
+3. `docs/process/operating-system.md`
 4. The code paths named by the project map for the current task
 
 Do not scan all folders by default. Use the context map to choose the smallest
@@ -88,8 +88,8 @@ forced trading-review workflow.
 For these requests:
 
 1. Load the project-local `kiwom-trading-review-agent` skill when available.
-2. Read `docs/process/AUTONOMOUS_REVIEW_AGENT_PROTOCOL.md`,
-   `docs/strategy_memory/STRATEGY_CATALOG.md`, and
+2. Read `docs/process/autonomous-review-agent-protocol.md`,
+   `docs/strategy_memory/strategy-catalog.md`, and
    `docs/strategy_memory/agent_state.json` before inspecting runtime evidence.
 3. Review with at least:
    - `strategy-edge-critic`
@@ -103,18 +103,18 @@ For these requests:
 
 ## Required Reading By Task
 
-- Feature change: `AI_CONTEXT.md`, `docs/PROJECT_MAP.md`,
-  `docs/process/OPERATING_SYSTEM.md`, relevant code.
-- Trading strategy: `docs/process/OPERATING_SYSTEM.md`,
-  `docs/strategy_memory/STRATEGY_CATALOG.md`, strategy memory.
-- Review or multi-agent work: `docs/process/OPERATING_SYSTEM.md`.
-- Research/news/disclosure work: `docs/research/SOURCE_REGISTRY.md`.
-- Documentation cleanup: `docs/process/OPERATING_SYSTEM.md`.
+- Feature change: `AI_CONTEXT.md`, `docs/project-map.md`,
+  `docs/process/operating-system.md`, relevant code.
+- Trading strategy: `docs/process/operating-system.md`,
+  `docs/strategy_memory/strategy-catalog.md`, strategy memory.
+- Review or multi-agent work: `docs/process/operating-system.md`.
+- Research/news/disclosure work: `docs/research/source-registry.md`.
+- Documentation cleanup: `docs/process/operating-system.md`.
 - Obsidian / knowledge routing: `00_Hubs/00_Internal_Vault_Home.md`,
-  `00_Hubs/10_Request_Routing.md`, `docs/process/OPERATING_SYSTEM.md`.
-- AI memory/self-learning: `docs/process/OPERATING_SYSTEM.md`,
+  `00_Hubs/10_Request_Routing.md`, `docs/process/operating-system.md`.
+- AI memory/self-learning: `docs/process/operating-system.md`,
   `docs/strategy_memory/agent_state.json`.
-- UI verification: `docs/process/OPERATING_SYSTEM.md`.
+- UI verification: `docs/process/operating-system.md`.
 
 ## Handoff Contract
 

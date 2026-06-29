@@ -10,6 +10,9 @@ should stay separate from the public read-only site validator.
 - `KIWOMWEB` is the local operator app.
 - public-safe read pages live under `KIWOMWEB/src/pages/public-safe/*`.
 - operator-only pages live under `KIWOMWEB/src/pages/operator/*`.
+- operator-only pages may reuse the same shell language through local shared
+  presentation primitives, but that does not claim the same component tree or
+  content parity as public-web.
 - `ui-shared` is allowed only for read-only scanner/long-term/stock-detail UI.
 - broker, order, risk, Gateway, and autotrade execution controls stay outside
   `ui-shared`.

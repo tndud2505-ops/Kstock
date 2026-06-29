@@ -23,6 +23,8 @@ param(
     [ValidateSet("project-local-skill", "global-skill", "agents-rule", "strategy-memory")]
     [string]$PromotionTargetType = "",
     [string]$PromotionTargetPath = "",
+    [ValidateSet("generic", "blocked-pattern", "forbidden-pattern")]
+    [string]$PromotionPatternType = "generic",
     [string[]]$PromotionReason = @(),
     [int]$PromotionThreshold = 0,
     [ValidateSet("text", "json")]
@@ -185,6 +187,24 @@ function ConvertTo-NativeMap {
     return $Value
 }
 
+function Test-MapContainsKey {
+    param(
+        [object]$Map,
+        [string]$Key
+    )
+
+    if ($null -eq $Map) {
+        return $false
+    }
+    if ($Map -is [System.Collections.IDictionary]) {
+        return $Map.Contains($Key)
+    }
+    if ($Map.PSObject) {
+        return $null -ne $Map.PSObject.Properties[$Key]
+    }
+    return $false
+}
+
 $projectRootPath = [System.IO.Path]::GetFullPath($ProjectRoot)
 $artifactSlug = Convert-ToArtifactSlug -Value $Slug
 $ChangeSummary = Expand-StructuredList -Items $ChangeSummary
@@ -216,9 +236,22 @@ if (-not [string]::IsNullOrWhiteSpace($PromotionKey)) {
 }
 
 $effectivePromotionThreshold = 0
+$promotionCandidateKind = $null
 if (-not [string]::IsNullOrWhiteSpace($PromotionKey)) {
+    switch ($PromotionPatternType) {
+        "forbidden-pattern" {
+            $promotionCandidateKind = "ban-harness-candidate"
+        }
+        default {
+            $promotionCandidateKind = "skill-candidate"
+        }
+    }
+
     if ($PromotionThreshold -gt 0) {
         $effectivePromotionThreshold = $PromotionThreshold
+    }
+    elseif ($PromotionPatternType -in @("blocked-pattern", "forbidden-pattern")) {
+        $effectivePromotionThreshold = 3
     }
     elseif ($PromotionTargetType -in @("global-skill", "agents-rule")) {
         $effectivePromotionThreshold = 2
@@ -396,11 +429,13 @@ if (-not [string]::IsNullOrWhiteSpace($PromotionKey)) {
         }
     }
 
-    if (-not $promotionLedger.Contains($PromotionKey)) {
+    if (-not (Test-MapContainsKey -Map $promotionLedger -Key $PromotionKey)) {
         $promotionLedger[$PromotionKey] = [ordered]@{
             occurrence_count = 0
             target_type = $PromotionTargetType
             target_path = $PromotionTargetPath
+            pattern_type = $PromotionPatternType
+            candidate_kind = $promotionCandidateKind
             effective_threshold = $effectivePromotionThreshold
             reason = ""
             evidence_titles = @()
@@ -410,16 +445,21 @@ if (-not [string]::IsNullOrWhiteSpace($PromotionKey)) {
         }
     }
 
-    $entry = $promotionLedger[$PromotionKey]
-    if (-not $entry.Contains("evidence_titles")) {
+    $entry = ConvertTo-NativeMap -Value $promotionLedger[$PromotionKey]
+    if ($null -eq $entry) {
+        $entry = [ordered]@{}
+    }
+    if (-not (Test-MapContainsKey -Map $entry -Key "evidence_titles")) {
         $entry["evidence_titles"] = @()
     }
-    if (-not $entry.Contains("evidence_dates")) {
+    if (-not (Test-MapContainsKey -Map $entry -Key "evidence_dates")) {
         $entry["evidence_dates"] = @()
     }
 
     $entry["target_type"] = $PromotionTargetType
     $entry["target_path"] = $PromotionTargetPath
+    $entry["pattern_type"] = $PromotionPatternType
+    $entry["candidate_kind"] = $promotionCandidateKind
     $entry["effective_threshold"] = $effectivePromotionThreshold
     if ($PromotionReason.Count -gt 0) {
         $entry["reason"] = ($PromotionReason -join "; ")
@@ -449,27 +489,60 @@ if (-not [string]::IsNullOrWhiteSpace($PromotionKey)) {
         $entry["promotion_trigger_met"] = $true
 
         $candidateSlug = Convert-ToArtifactSlug -Value $PromotionKey
-        $promotionCandidatePath = Join-Path $projectRootPath (".workbench\skill-candidates\{0}.md" -f $candidateSlug)
-        if (-not (Test-Path -LiteralPath $promotionCandidatePath)) {
-            $skillTemplatePath = Join-Path $projectRootPath ".workbench\skill-candidates\TEMPLATE.md"
-            $fieldMap = @{
-                "Status" = "candidate"
-                "Created" = $Date
-                "Reason" = $(if ($PromotionReason.Count -gt 0) { $PromotionReason -join "; " } else { "Repeated feedback captured through post-review artifacts." })
-                "Name" = $candidateSlug
-                "Trigger condition" = ("Repeated review feedback with key `{0}` reached the {1}-occurrence promotion threshold." -f $PromotionKey, $effectivePromotionThreshold)
-                "Non-trigger condition" = "One-off wording edits or isolated presentation tweaks that do not repeat across reviews."
-                "Procedure" = ("Review the repeated feedback, update the intended promotion layer, and verify the next communication artifact follows the promoted rule by default.")
-                "Required inputs" = "Captured review summaries, validation evidence, and promotion target classification."
-                "Expected outputs" = "A reusable rule promoted into the correct layer and fewer repeated operator-facing feedback loops."
-                "Validator" = "Post-review capture evidence plus rendered artifact checks."
-                "Evidence" = ("Captured reviews: {0}" -f ((@($entry["evidence_titles"])) -join "; "))
-                "Promotion recommendation" = "auto-propose"
-                "Promotion trigger met" = "yes"
-                "Proposed target" = ("{0}: {1}" -f $PromotionTargetType, $PromotionTargetPath)
-                "Promotion status" = "not promoted"
+        switch ($promotionCandidateKind) {
+            "ban-harness-candidate" {
+                $promotionCandidatePath = Join-Path $projectRootPath (".workbench\ban-harness-candidates\{0}.md" -f $candidateSlug)
+                $templatePath = Join-Path $projectRootPath ".workbench\ban-harness-candidates\TEMPLATE.md"
+                $fieldMap = @{
+                    "Status" = "candidate"
+                    "Created" = $Date
+                    "Reason" = $(if ($PromotionReason.Count -gt 0) { $PromotionReason -join "; " } else { "Repeated forbidden pattern captured through post-review artifacts." })
+                    "Name" = $candidateSlug
+                    "Forbidden pattern" = ('Repeated forbidden pattern key {0}' -f $PromotionKey)
+                    "Trigger condition" = ("The same forbidden pattern is recorded three or more times across reviews or daily capture notes.")
+                    "Non-trigger condition" = "One-off operator reminders or isolated mistakes that did not repeat."
+                    "Guardrail procedure" = "Create or tighten a validator, explicit block path, or operator-facing hard-stop so the forbidden path fails loudly by default."
+                    "Required checks" = "Review evidence, affected code paths, and the validator or guardrail target that should block the pattern."
+                    "Expected failure message" = "The forbidden path should surface an explicit block reason instead of silently proceeding."
+                    "Evidence" = ("Captured reviews: {0}" -f ((@($entry["evidence_titles"])) -join "; "))
+                    "Promotion recommendation" = "auto-propose"
+                    "Promotion trigger met" = "yes"
+                    "Proposed target" = ("{0}: {1}" -f $PromotionTargetType, $PromotionTargetPath)
+                    "Promotion status" = "not promoted"
+                }
             }
-            $candidateContent = New-SkillCandidateContent -TemplatePath $skillTemplatePath -Heading $candidateSlug -FieldMap $fieldMap
+            default {
+                $promotionCandidatePath = Join-Path $projectRootPath (".workbench\skill-candidates\{0}.md" -f $candidateSlug)
+                $templatePath = Join-Path $projectRootPath ".workbench\skill-candidates\TEMPLATE.md"
+                $fieldMap = @{
+                    "Status" = "candidate"
+                    "Created" = $Date
+                    "Reason" = $(if ($PromotionReason.Count -gt 0) { $PromotionReason -join "; " } else { "Repeated feedback captured through post-review artifacts." })
+                    "Name" = $candidateSlug
+                    "Trigger condition" = ('Repeated review feedback with key {0} reached the {1}-occurrence promotion threshold.' -f $PromotionKey, $effectivePromotionThreshold)
+                    "Non-trigger condition" = "One-off wording edits or isolated presentation tweaks that do not repeat across reviews."
+                    "Procedure" = $(if ($PromotionPatternType -eq "blocked-pattern") {
+                        "Review the repeated blocker, write the unblock rule into the intended durable layer, and make the next agent start from that rule by default."
+                    } else {
+                        "Review the repeated feedback, update the intended promotion layer, and verify the next communication artifact follows the promoted rule by default."
+                    })
+                    "Required inputs" = "Captured review summaries, validation evidence, and promotion target classification."
+                    "Expected outputs" = $(if ($PromotionPatternType -eq "blocked-pattern") {
+                        "A reusable unblock rule promoted into the correct layer and fewer repeated stuck states."
+                    } else {
+                        "A reusable rule promoted into the correct layer and fewer repeated operator-facing feedback loops."
+                    })
+                    "Validator" = "Post-review capture evidence plus rendered artifact checks."
+                    "Evidence" = ("Captured reviews: {0}" -f ((@($entry["evidence_titles"])) -join "; "))
+                    "Promotion recommendation" = "auto-propose"
+                    "Promotion trigger met" = "yes"
+                    "Proposed target" = ("{0}: {1}" -f $PromotionTargetType, $PromotionTargetPath)
+                    "Promotion status" = "not promoted"
+                }
+            }
+        }
+        if (-not (Test-Path -LiteralPath $promotionCandidatePath)) {
+            $candidateContent = New-SkillCandidateContent -TemplatePath $templatePath -Heading $candidateSlug -FieldMap $fieldMap
             Set-Content -LiteralPath $promotionCandidatePath -Value $candidateContent -Encoding utf8
             $promotionCandidateCreated = $true
         }
@@ -486,9 +559,11 @@ if (-not [string]::IsNullOrWhiteSpace($PromotionKey)) {
         $promotionLines = New-Object System.Collections.Generic.List[string]
         $promotionLines.Add(('- Promotion feedback key `{0}` occurrence count: {1}' -f $PromotionKey, $promotionOccurrenceCount))
         $promotionLines.Add(('- Promotion threshold used: {0}' -f $effectivePromotionThreshold))
+        $promotionLines.Add(('- Promotion pattern type: `{0}`' -f $PromotionPatternType))
+        $promotionLines.Add(('- Promotion candidate kind: `{0}`' -f $promotionCandidateKind))
         $promotionLines.Add(('- Promotion target classification: `{0}` -> `{1}`' -f $PromotionTargetType, $PromotionTargetPath))
         if ($promotionCandidateCreated -and $promotionCandidatePath) {
-            $promotionLines.Add(('- Auto-created skill candidate at `{0}`.' -f (Get-RelativeDisplayPath -RootPath $projectRootPath -TargetPath $promotionCandidatePath)))
+            $promotionLines.Add(('- Auto-created promotion candidate at `{0}`.' -f (Get-RelativeDisplayPath -RootPath $projectRootPath -TargetPath $promotionCandidatePath)))
         }
         Add-Content -LiteralPath $dailyHistoryPath -Value (($promotionLines -join [Environment]::NewLine) + [Environment]::NewLine) -Encoding utf8
     }
@@ -509,6 +584,8 @@ $payload = [ordered]@{
     promotion_key = $(if ([string]::IsNullOrWhiteSpace($PromotionKey)) { $null } else { $PromotionKey })
     promotion_target_type = $(if ([string]::IsNullOrWhiteSpace($PromotionTargetType)) { $null } else { $PromotionTargetType })
     promotion_target_path = $(if ([string]::IsNullOrWhiteSpace($PromotionTargetPath)) { $null } else { $PromotionTargetPath })
+    promotion_pattern_type = $(if ([string]::IsNullOrWhiteSpace($PromotionKey)) { $null } else { $PromotionPatternType })
+    promotion_candidate_kind = $promotionCandidateKind
     promotion_effective_threshold = $(if ([string]::IsNullOrWhiteSpace($PromotionKey)) { $null } else { $effectivePromotionThreshold })
     promotion_ledger_path = $(if ([string]::IsNullOrWhiteSpace($PromotionKey)) { $null } else { $promotionLedgerPath })
     promotion_occurrence_count = $promotionOccurrenceCount

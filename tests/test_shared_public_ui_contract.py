@@ -310,8 +310,10 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "industry-analysis-selected",
             "industry-analysis-reading-strip",
             "industry-stock-preview-panel",
+            "industry-stock-type-table",
             "산업군 분석",
             "개별 종목 비교",
+            "개별 종목 유형",
         ):
             self.assertIn(token, methodology_page)
         for removed_token in (
@@ -320,6 +322,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "시장 평균",
             "산업 평균",
             "종목 실제",
+            "대표 종목 예시",
+            "종목 화면 이동",
         ):
             self.assertNotIn(removed_token, methodology_page)
 
@@ -502,12 +506,13 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "IndustryStateSummaryTable",
             "IndustrySelectedStateGuide",
             "buildIndustryGuideSummary",
-            "buildIndustryGuideJudgment",
+            "buildIndustryGuideDescriptor",
+            "buildIndustryGuideStockTypes",
             "industry-analysis-table-shell",
             "industry-analysis-selected",
             "industry-analysis-reading-strip",
             "industry-stock-preview-panel",
-            "industry-stock-preview-table",
+            "industry-stock-type-table",
             "상승 추세",
             "전환 초입",
             "회복 진행",
@@ -517,11 +522,12 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "상대 흐름",
             "안정성",
             "판단",
-            "보기",
+            "유형",
+            "읽는 법",
             "12M · 6M · 3M · 1M · 5D %p",
             "ATR · 거래량 · 거래대금",
             "상태를 고른 뒤 같은 흐름 안에서 종목을 이어서 비교합니다.",
-            "같은 산업 안에서 종목 위치를 읽는 화면입니다.",
+            "개별 종목 유형",
         ):
             self.assertIn(token, methodology_industry_contract)
         for token in (
@@ -631,7 +637,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "industry-analysis-selected",
             "industry-analysis-reading-strip",
             "industry-stock-preview-panel",
-            "industry-stock-preview-table",
+            "industry-stock-type-table",
             "industry-guide-picker",
             "산업군 분석",
             "3M",
@@ -646,12 +652,13 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "상대 흐름",
             "안정성",
             "판단",
-            "보기",
-            "산업군 선택 후 종목 비교 기준",
+            "유형",
+            "읽는 법",
+            "산업군 선택 후 개별 종목 유형",
             "12M · 6M · 3M · 1M · 5D %p",
             "ATR · 거래량 · 거래대금",
             "상태를 고른 뒤 같은 흐름 안에서 종목을 이어서 비교합니다.",
-            "같은 산업 안에서 종목 위치를 읽는 화면입니다.",
+            "개별 종목 유형",
         ):
             self.assertIn(token, methodology_industry_contract)
         for removed_token in (
@@ -709,7 +716,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             ".industry-return-industry-line",
             ".industry-analysis-panel",
             ".industry-stock-preview-panel",
-            ".industry-stock-preview-table",
+            ".industry-stock-type-table",
             ".longterm-comparison-cell",
             ".longterm-flow-values",
             ".longterm-flow-value",
@@ -764,16 +771,20 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn('"@shared"', vite_config)
         self.assertIn("../ui-shared", vite_config)
 
-        expected_imports = {
-            OPERATOR_WEB / "src" / "api" / "scanApi.ts": "@shared/api/publicSignalsApi",
-            OPERATOR_WEB / "src" / "api" / "longtermApi.ts": "@shared/api/publicLongtermApi",
-            OPERATOR_WEB / "src" / "api" / "stockApi.ts": "@shared/api/publicStocksApi",
-            OPERATOR_WEB / "src" / "api" / "client.ts": "@shared/types/apiEnvelope",
-            OPERATOR_WEB / "src" / "pages" / "public-safe" / "ScanPage.tsx": "@shared/components/ScannerResultsTable",
-            OPERATOR_WEB / "src" / "pages" / "public-safe" / "LongTermPage.tsx": "@shared/components/LongTermStockWorkspace",
-            OPERATOR_WEB / "src" / "pages" / "public-safe" / "StockDetailPage.tsx": "@shared/components/StockDetailMetricsGrid",
-        }
-        for path, token in expected_imports.items():
+        expected_imports = [
+            (OPERATOR_WEB / "src" / "api" / "scanApi.ts", "@shared/api/publicSignalsApi"),
+            (OPERATOR_WEB / "src" / "api" / "longtermApi.ts", "@shared/api/publicLongtermApi"),
+            (OPERATOR_WEB / "src" / "api" / "stockApi.ts", "@shared/api/publicStocksApi"),
+            (OPERATOR_WEB / "src" / "api" / "client.ts", "@shared/types/apiEnvelope"),
+            (OPERATOR_WEB / "src" / "pages" / "public-safe" / "ScanPage.tsx", "@shared/components/ScannerResultsTable"),
+            (OPERATOR_WEB / "src" / "pages" / "public-safe" / "ScanPage.tsx", "@shared/components/WorkspaceMetaPanel"),
+            (OPERATOR_WEB / "src" / "pages" / "public-safe" / "ScanPage.tsx", "@shared/components/WorkspaceSection"),
+            (OPERATOR_WEB / "src" / "pages" / "public-safe" / "ScanPage.tsx", "@shared/components/WorkspaceSectionHeader"),
+            (OPERATOR_WEB / "src" / "pages" / "public-safe" / "ScanPage.tsx", "@shared/components/WorkspaceTabBar"),
+            (OPERATOR_WEB / "src" / "pages" / "public-safe" / "LongTermPage.tsx", "@shared/components/LongTermStockWorkspace"),
+            (OPERATOR_WEB / "src" / "pages" / "public-safe" / "StockDetailPage.tsx", "@shared/components/StockDetailMetricsGrid"),
+        ]
+        for path, token in expected_imports:
             content = path.read_text(encoding="utf-8")
             self.assertIn(token, content, f"{path} must reuse shared public-safe contract token {token}")
 
@@ -1008,7 +1019,11 @@ class SharedPublicUiContractTest(unittest.TestCase):
 
         self.assertIn("showStateColumn?: boolean;", scanner_overview)
         self.assertIn("showStateColumn?: boolean;", scanner_table)
+        self.assertIn("showCodeColumn?: boolean;", scanner_table)
+        self.assertIn("showMobileList?: boolean;", scanner_table)
+        self.assertIn("{showCodeColumn ? <th>{labels.code}</th> : null}", scanner_table)
         self.assertIn("{showStateColumn ? <th>{labels.state}</th> : null}", scanner_table)
+        self.assertIn('{showMobileList ? <div className="mobile-result-list">', scanner_table)
         self.assertIn(".scanner-filter-grid", global_css)
 
     def test_public_scanner_has_mobile_first_result_and_navigation_contract(self) -> None:

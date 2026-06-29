@@ -16,7 +16,11 @@ import {
 import { EmptyState } from "../../components/common/EmptyState";
 import { Panel } from "../../components/common/Panel";
 import { StatusBadge } from "../../components/common/StatusBadge";
+import { WorkspaceMetaPanel } from "@shared/components/WorkspaceMetaPanel";
 import { ScannerResultsTable } from "@shared/components/ScannerResultsTable";
+import { WorkspaceSection } from "@shared/components/WorkspaceSection";
+import { WorkspaceSectionHeader } from "@shared/components/WorkspaceSectionHeader";
+import { WorkspaceTabBar } from "@shared/components/WorkspaceTabBar";
 import {
   SCANNER_FILTER_HELP_MENU_LABEL,
   SCANNER_FILTER_HELP_TOPICS,
@@ -392,13 +396,13 @@ export function ScanPage() {
               스냅샷 {snapshotMeta?.scanned_at ? new Date(snapshotMeta.scanned_at).toLocaleString("ko-KR") : "없음"} · {formatInteger(visibleRows.length)}개 표시 · 관심 {formatInteger(watchlistRows.length)}
             </p>
             {snapshotStale ? (
-              <div className="toolbar-meta toolbar-meta-panel scan-toolbar-meta-panel" role="status" aria-live="polite">
+              <WorkspaceMetaPanel className="scan-toolbar-meta-panel" role="status" ariaLive="polite">
                 <StatusBadge tone="warning">오래된 스냅샷</StatusBadge>
                 <span>마지막 저장 결과를 표시 중입니다. 재스캔은 매매창에서 실행하세요.</span>
-              </div>
+              </WorkspaceMetaPanel>
             ) : null}
             <div className="scan-inline-workbench">
-              <div className="toolbar-block toolbar-block-strong">
+              <WorkspaceSection as="div" variant="strong">
                 <div className="scan-toolbar scan-toolbar-compact">
                   <div className="control-strip scan-toolbar-main-row">
                     <div className="search-box search-box-wide">
@@ -409,40 +413,34 @@ export function ScanPage() {
                         <option key={option.value} value={option.value}>{option.label}</option>
                       ))}
                     </select>
-                    <div className="toolbar-meta toolbar-meta-panel scan-toolbar-meta-panel">
+                    <WorkspaceMetaPanel className="scan-toolbar-meta-panel">
                       <p className="result-summary">
                         <strong style={{ color: "var(--text)" }}>{formatInteger(visibleRows.length)}</strong>개 표시
                       </p>
                       <span className="filter-count">적용 조건 {activeChips.length}개</span>
-                    </div>
+                    </WorkspaceMetaPanel>
                   </div>
                   <p className="scan-toolbar-caption">페이지 {safePage}/{totalPages} · 상승 {formatInteger(bullishCount)} · 관망 {formatInteger(neutralCount)} · 하락 {formatInteger(bearishCount)} · 이탈 {formatInteger(breakdownCount)}</p>
-                  <div className="tab-row">
-                    {tabs.map((item) => (
-                      <button key={item.key} type="button" className={`tab-button${tab === item.key ? " active" : ""}`} onClick={() => setTab(item.key)}>
-                        {item.label} <span className="tab-button-meta">{item.count}</span>
-                      </button>
-                    ))}
-                  </div>
+                  <WorkspaceTabBar items={tabs} activeKey={tab} onSelect={setTab} />
                 </div>
-                <div className="toolbar-block-head toolbar-block-head-compact">
-                  <div>
-                    <span className="toolbar-label">상태별 보기</span>
-                  </div>
-                  <button
-                    type="button"
-                    className="soft-button"
-                    onClick={() => {
-                      setPattern("");
-                      setMaState("");
-                      setTradeSetup("");
-                      setExecutionStatus("");
-                      setMetricRule(null);
-                    }}
-                  >
-                    조건 초기화
-                  </button>
-                </div>
+                <WorkspaceSectionHeader
+                  copy={<span className="toolbar-label">상태별 보기</span>}
+                  actions={
+                    <button
+                      type="button"
+                      className="soft-button"
+                      onClick={() => {
+                        setPattern("");
+                        setMaState("");
+                        setTradeSetup("");
+                        setExecutionStatus("");
+                        setMetricRule(null);
+                      }}
+                    >
+                      조건 초기화
+                    </button>
+                  }
+                />
 
                 <div className="scan-filter-stack">
                   <div className="scan-filter-section scanner-help-target" onContextMenu={(event) => openHelpContextMenu(event, "pattern")}>
@@ -574,7 +572,7 @@ export function ScanPage() {
                     </div>
                   </div>
                 ) : null}
-              </div>
+              </WorkspaceSection>
             </div>
 
             {resultsUnavailable ? (
@@ -655,6 +653,7 @@ export function ScanPage() {
                 />
 
                 <div className="pagination-row">
+                  <button type="button" className="soft-button" disabled={safePage <= 1} onClick={() => setCurrentPage(1)}>처음</button>
                   <button type="button" className="soft-button" disabled={safePage <= 1} onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}>이전</button>
                   <div className="page-number-group">
                     {Array.from({ length: totalPages }, (_, index) => index + 1).slice(Math.max(0, safePage - 3), Math.min(totalPages, safePage + 2)).map((page) => (
@@ -662,6 +661,7 @@ export function ScanPage() {
                     ))}
                   </div>
                   <button type="button" className="soft-button" disabled={safePage >= totalPages} onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}>다음</button>
+                  <button type="button" className="soft-button" disabled={safePage >= totalPages} onClick={() => setCurrentPage(totalPages)}>마지막</button>
                 </div>
               </>
             ) : (

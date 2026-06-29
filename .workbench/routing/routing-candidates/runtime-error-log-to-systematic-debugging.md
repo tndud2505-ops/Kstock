@@ -28,7 +28,7 @@
   - repeated runtime/log investigations captured in
     `docs/daily_history/2026-05-25.md`
   - existing project reliance on `cache/debug/*.jsonl` and runtime diagnostics
-    documented in `docs/PROJECT_MAP.md`
+    documented in `docs/project-map.md`
 - Expected behavior:
   - start from symptoms and evidence rather than jumping to code edits
   - narrow the fault boundary before proposing fixes

@@ -97,7 +97,51 @@ class GatewayLaunchScriptContractTests(unittest.TestCase):
         self.assertIn("KIWOM_ALLOW_AFTER_HOURS_REAL_START", content)
         self.assertIn("buy_window_open", content)
         self.assertIn("Refusing after-hours real autotrade start", content)
+        self.assertIn("conditional_real_start_blocked", content)
+        self.assertIn("conditional_real_start_precheck_deferred_to_server", content)
+        self.assertIn("server-side scan refresh/live sync readiness can recalculate", content)
+        self.assertIn("morning_autostart.jsonl", content)
         self.assertIn('Write-Output ("blocked: {0}" -f $_.Exception.Message)', content)
+
+    def test_morning_autostart_diagnose_captures_required_blockers_without_mutating_runtime(self):
+        content = self._read(ROOT / "scripts" / "morning_autostart_diagnose.ps1")
+
+        for token in [
+            "Get-ScheduledTask",
+            "KIWOM_Auto_Prepare_Forever.cmd",
+            "/health",
+            "/api/gateway/status",
+            "/api/account/overview",
+            "/api/autotrade/state",
+            "scheduled_task_missing",
+            "startup_fallback_disabled",
+            "start_available_false",
+            "buy_window_closed",
+            "morning_autostart.jsonl",
+        ]:
+            self.assertIn(token, content)
+        self.assertNotIn("/api/autotrade/start", content)
+        self.assertNotIn("/api/gateway/live-orders/configure", content)
+
+    def test_real_autostart_watchdog_writes_structured_review_events(self):
+        content = self._read(ROOT / "scripts" / "run_real_autotrade_watchdog.ps1")
+
+        for token in [
+            "watchdog_started",
+            "watchdog_state_snapshot",
+            "watchdog_safe_start_result",
+            "watchdog_blocked_pause_marker",
+            "morning_autostart.jsonl",
+        ]:
+            self.assertIn(token, content)
+
+    def test_review_evidence_rotation_only_targets_cache_evidence(self):
+        content = self._read(ROOT / "scripts" / "rotate_trading_review_evidence.ps1")
+
+        self.assertIn("cache\\debug\\*.jsonl", content)
+        self.assertIn("cache\\*.corrupt.*.json", content)
+        self.assertIn("RetentionDays", content)
+        self.assertIn('-or $relative -like "docs/*"', content)
 
     def test_discord_remote_ready_safe_start_matches_buy_window_guard(self):
         content = self._read(ROOT / "scripts" / "discord_remote_ready_check.ps1")
@@ -166,6 +210,8 @@ class GatewayLaunchScriptContractTests(unittest.TestCase):
             "run_kiwoom_auto_prepare_forever.ps1",
             "register_longterm_issue_weekly_task.ps1",
             "run_real_autotrade_watchdog.ps1",
+            "morning_autostart_diagnose.ps1",
+            "rotate_trading_review_evidence.ps1",
             "scheduled_pre_market_prepare.ps1",
             "session_guard.ps1",
             "start_kiwoom_auto_prepare_session.ps1",
@@ -207,6 +253,35 @@ class GatewayLaunchScriptContractTests(unittest.TestCase):
         )
 
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_autostart_review_scripts_are_powershell_parseable(self):
+        for script_name in [
+            "conditional_real_autotrade_start.ps1",
+            "run_real_autotrade_watchdog.ps1",
+            "morning_autostart_diagnose.ps1",
+            "rotate_trading_review_evidence.ps1",
+        ]:
+            with self.subTest(script=script_name):
+                script_path = ROOT / "scripts" / script_name
+                command = (
+                    "$errors = $null; "
+                    "$tokens = $null; "
+                    f"[void][System.Management.Automation.Language.Parser]::ParseFile('{script_path}', [ref]$tokens, [ref]$errors); "
+                    "if ($errors.Count -gt 0) { "
+                    "$errors | ForEach-Object { $_.Message } | Out-String | Write-Output; "
+                    "exit 1 "
+                    "}"
+                )
+                result = subprocess.run(
+                    ["powershell.exe", "-NoProfile", "-Command", command],
+                    cwd=ROOT,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                )
+
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_auto_prepare_forever_skips_full_prepare_when_auth_status_is_already_ready(self):
         content = self._read(ROOT / "scripts" / "run_kiwoom_auto_prepare_forever.ps1")

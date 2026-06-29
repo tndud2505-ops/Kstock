@@ -10,8 +10,8 @@ trust_level: confirmed_project
 owner: ui
 source_paths:
   - AI_CONTEXT.md
-  - docs/PROJECT_MAP.md
-  - docs/process/modules/web-frontend/ROLE.md
+  - docs/project-map.md
+  - docs/process/modules/web-frontend/role.md
 related_data_paths:
   - C:\DeVelop\KIWOM_Data\screenshots
 ---

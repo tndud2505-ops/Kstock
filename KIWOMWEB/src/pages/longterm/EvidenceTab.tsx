@@ -1369,7 +1369,7 @@ export function EvidenceTab({
             : "No official evidence rows are waiting for mapping handoff right now."}
         </span>
         <Link to="/longterm?tab=evidence">Open mapping audit</Link>
-        <Link to="/longterm?diag=1&diag_section=universe-audit">Open 1500 readiness</Link>
+        <Link to="/longterm?diag=1&diag_section=universe-audit">Open manual-universe audit</Link>
       </div>
 
       {priorityMappingRows.length ? (

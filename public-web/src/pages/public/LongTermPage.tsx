@@ -1,38 +1,35 @@
 import { useQuery } from "@tanstack/react-query";
+import { useParams, useSearchParams } from "react-router-dom";
 import { PageMeta } from "../../app/PageMeta";
 import { fetchLongTermBoard, fetchLongTermTaxonomy } from "../../api/longtermApi";
 import { fetchScannerSnapshot } from "../../api/signalsApi";
-import { LongTermPublicOverview } from "@shared/components/LongTermPublicOverview";
-import { normalizePublicLongTermBoard, normalizePublicLongTermTaxonomy } from "@shared/adapters/publicReadModels";
+import { LongTermStockWorkspace } from "@shared/components/LongTermStockWorkspace";
 
 export function LongTermPage() {
+  const params = useParams();
+  const [searchParams] = useSearchParams();
+  const requestedIndustry = String(params.industry || searchParams.get("industry") || "").trim();
   const boardQuery = useQuery({ queryKey: ["public", "longterm", "summary"], queryFn: fetchLongTermBoard });
   const taxonomyQuery = useQuery({ queryKey: ["public", "longterm", "taxonomy"], queryFn: fetchLongTermTaxonomy });
   const scannerQuery = useQuery({ queryKey: ["public", "scan", "snapshot"], queryFn: fetchScannerSnapshot });
-  const board = normalizePublicLongTermBoard(boardQuery.data);
-  const taxonomy = normalizePublicLongTermTaxonomy(taxonomyQuery.data);
   const isLoading = boardQuery.isLoading || taxonomyQuery.isLoading;
 
   return (
     <div className="page-grid">
       <PageMeta
-        title="산업군 리서치 | K Stock"
-        description="산업군의 5D·1M 조기 회복 신호와 3M·6M·12M 국면, 최근 지속성, 산업 전환, 선두 비율·종목 수를 보고 선택한 산업의 종목을 아래에서 이어서 비교합니다."
+        title="산업군 분석 | K Stock"
+        description="산업군 흐름을 고르고 같은 화면에서 개별 종목을 비교합니다."
       />
-      <LongTermPublicOverview
-        board={board}
-        taxonomy={taxonomy}
-        scannerRows={scannerQuery.data?.rows || []}
-        scannerSnapshotAt={scannerQuery.data?.snapshot?.scanned_at || null}
-        contextLabel="공개 리서치 요약"
-        candidateHrefBuilder={(candidate) => `/stocks/${candidate.code}`}
-        showSnapshotStrip={false}
-        showFreshnessHint={false}
-        showCandidatePreview={false}
-        showThemePreview={false}
-        showIndustryExplorer
-        isLoading={isLoading}
-      />
+      <section className="longterm-route-shell">
+        <LongTermStockWorkspace
+          board={boardQuery.data}
+          taxonomy={taxonomyQuery.data}
+          scannerSnapshotAt={scannerQuery.data?.snapshot?.scanned_at || null}
+          candidateHrefBuilder={(candidate) => `/stocks/${candidate.code}`}
+          isLoading={isLoading}
+          selectedIndustry={requestedIndustry || null}
+        />
+      </section>
     </div>
   );
 }

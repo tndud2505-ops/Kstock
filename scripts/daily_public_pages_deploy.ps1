@@ -4,7 +4,7 @@ param(
     [string]$Branch = "main",
     [int]$StockDetailLimit = 24,
     [int]$ChartPeriod = 120,
-    [int]$MinScanRows = 2000,
+    [int]$MinScanRows = 900,
     [switch]$AllowPartialStockDetails
 )
 

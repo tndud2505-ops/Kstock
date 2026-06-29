@@ -1,4 +1,4 @@
-# broker-integration TASKS
+# Broker Integration Task Queue
 
 ## 현재 우선순위
 

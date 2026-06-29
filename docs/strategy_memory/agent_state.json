@@ -135,7 +135,7 @@
     {
       "date": "2026-06-04",
       "summary": "Intraday runtime review found strategy-consistent risk-exit sells but unsafe/suspicious new buys during risk reduction; follow-up patch added pre-submit stop checks, same-cycle no-new-buy behavior after real sells, manual new_buys_paused/sell_only controls, and cancel-confirm normalization.",
-      "review_path": "docs/strategy_reviews/2026-06-04_shortterm_autotrade_strategy_runtime_review.md"
+      "review_path": "docs/strategy_reviews/2026-06-04-shortterm-autotrade-strategy-runtime-review.md"
     }
   ],
   "daily_project_history": {

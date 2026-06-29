@@ -928,42 +928,176 @@ function IndustryReturnFlowChart({
 
 function buildIndustryGuideSummary(label: LongTermIndustryStateLabel) {
   const summaries: Record<LongTermIndustryStateLabel, string> = {
-    "상승 추세": "중장기 우위를 먼저 보고 최근 꺾임만 확인합니다.",
-    "전환 초입": "먼저 반응하는 산업인지 단기 회복부터 확인합니다.",
-    "회복 진행": "회복이 실제로 확산되는지 이어서 봅니다.",
-    "혼조 구간": "방향 결론보다 기간별 강약 비교가 먼저입니다.",
-    "과열 후 둔화": "추격보다 최근 둔화 폭을 먼저 봅니다.",
-    "약세 지속": "회복 신호만 선별하고 약한 흐름은 뒤로 미룹니다.",
+    "상승 추세": "선도 유지와 최근 둔화를 같이 봅니다.",
+    "전환 초입": "먼저 움직이는 종목과 아직 미약한 종목을 가릅니다.",
+    "회복 진행": "회복 동참과 확인중인 종목을 나눠 봅니다.",
+    "혼조 구간": "뚜렷한 결론보다 상대 강약을 먼저 봅니다.",
+    "과열 후 둔화": "추격보다 버티는 종목과 꺾이는 종목을 나눕니다.",
+    "약세 지속": "회복 신호만 선별하고 약한 종목은 뒤로 둡니다.",
   };
   return summaries[label];
 }
 
-function buildIndustryGuideJudgment(label: LongTermIndustryStateLabel) {
-  const guide: Record<LongTermIndustryStateLabel, { title: string; detail: string }> = {
-    "상승 추세": {
-      title: "강한 흐름 유지",
-      detail: "산업도 강하고 종목도 앞서는 흐름을 우선 확인합니다.",
-    },
-    "전환 초입": {
-      title: "먼저 돌아서는 중",
-      detail: "산업 전환 초입에서 먼저 움직이는 종목을 먼저 봅니다.",
-    },
-    "회복 진행": {
-      title: "회복 흐름에 붙는 중",
-      detail: "산업 회복에 맞춰 실제로 따라붙는 종목을 고릅니다.",
-    },
-    "혼조 구간": {
-      title: "상대 강약만 비교",
-      detail: "방향 확정보다 같은 산업 안 강한 쪽부터 구분합니다.",
-    },
-    "과열 후 둔화": {
-      title: "추격보다 확인",
-      detail: "강세 뒤 둔화가 커지는지 먼저 확인합니다.",
-    },
-    "약세 지속": {
-      title: "회복 신호만 감시",
-      detail: "약한 흐름은 뒤로 미루고 예외적 반응만 확인합니다.",
-    },
+function buildIndustryGuideDescriptor(label: LongTermIndustryStateLabel) {
+  const guide: Record<LongTermIndustryStateLabel, string> = {
+    "상승 추세": "중장기 플러스가 이어지는 산업",
+    "전환 초입": "짧은 반등이 먼저 붙는 산업",
+    "회복 진행": "회복 흐름이 넓어지는 산업",
+    "혼조 구간": "기간마다 강약이 엇갈리는 산업",
+    "과열 후 둔화": "강세 뒤 속도가 식는 산업",
+    "약세 지속": "반등보다 선별 확인이 필요한 산업",
+  };
+  return guide[label];
+}
+
+type IndustryGuideStockTypeRow = {
+  type: string;
+  relativeFlow: string;
+  stability: string;
+  judgment: string;
+  note: string;
+};
+
+function buildIndustryGuideStockTypes(label: LongTermIndustryStateLabel): IndustryGuideStockTypeRow[] {
+  const guide: Record<LongTermIndustryStateLabel, IndustryGuideStockTypeRow[]> = {
+    "상승 추세": [
+      {
+        type: "선도 유지형",
+        relativeFlow: "12M·6M·3M 우위, 1M·5D 둔화 없음",
+        stability: "ATR 양호 · 거래대금 유지",
+        judgment: "강한 흐름 유지",
+        note: "산업이 강할 때 먼저 보는 유형",
+      },
+      {
+        type: "상대 강함형",
+        relativeFlow: "중장기 우위, 단기 과열은 크지 않음",
+        stability: "안정성 보통 이상",
+        judgment: "산업보다 강함",
+        note: "선두는 아니어도 계속 앞서는 유형",
+      },
+      {
+        type: "최근 약화형",
+        relativeFlow: "중장기 우위, 1M 또는 5D 둔화",
+        stability: "ATR · 거래량 재확인",
+        judgment: "최근 힘 약화",
+        note: "앞서 강했어도 최근 꺾임 확인",
+      },
+    ],
+    "전환 초입": [
+      {
+        type: "전환 선행형",
+        relativeFlow: "3M·1M 개선, 5D 반응 지속",
+        stability: "거래량 확인 필요",
+        judgment: "먼저 돌아서는 중",
+        note: "산업 전환 초입에서 먼저 붙는 유형",
+      },
+      {
+        type: "상대 방어형",
+        relativeFlow: "열세 폭 축소, 단기 덜 약함",
+        stability: "안정성 보통",
+        judgment: "덜 약한 편",
+        note: "아직 강하지 않아도 덜 무너지는 유형",
+      },
+      {
+        type: "전환 미약형",
+        relativeFlow: "장기 열세 유지, 단기 반응 약함",
+        stability: "거래대금 확인 필요",
+        judgment: "확인 더 필요",
+        note: "전환 수혜가 아직 약한 유형",
+      },
+    ],
+    "회복 진행": [
+      {
+        type: "회복 동참형",
+        relativeFlow: "6M·3M 개선, 1M 플러스 유지",
+        stability: "거래량 회복",
+        judgment: "회복 흐름에 올라탐",
+        note: "산업 회복과 함께 따라붙는 유형",
+      },
+      {
+        type: "회복 확인형",
+        relativeFlow: "단기 개선, 장기 미확인",
+        stability: "안정성 보통",
+        judgment: "회복 신호 확인중",
+        note: "조금 더 붙는지 봐야 하는 유형",
+      },
+      {
+        type: "아직 약함형",
+        relativeFlow: "산업 대비 개선 폭이 작음",
+        stability: "거래대금 약함",
+        judgment: "아직 반응 약함",
+        note: "회복 산업 안에서도 뒤처지는 유형",
+      },
+    ],
+    "혼조 구간": [
+      {
+        type: "상대 우위형",
+        relativeFlow: "기간 엇갈림 속 3M 또는 1M 우위",
+        stability: "안정성 보통 이상",
+        judgment: "엇갈려도 강한 편",
+        note: "애매한 산업 안에서 먼저 보는 유형",
+      },
+      {
+        type: "단기 반등형",
+        relativeFlow: "1M·5D만 개선",
+        stability: "ATR 확인중",
+        judgment: "짧게 반등 중",
+        note: "방향 확정보다 지속성 확인",
+      },
+      {
+        type: "방향 약함형",
+        relativeFlow: "기간별 신호가 섞여 있음",
+        stability: "거래량 약함",
+        judgment: "방향 아직 약함",
+        note: "결론보다 관찰이 먼저인 유형",
+      },
+    ],
+    "과열 후 둔화": [
+      {
+        type: "둔화 방어형",
+        relativeFlow: "장기 우위 유지, 1M·5D 둔화",
+        stability: "안정성 양호",
+        judgment: "식어도 버티는 편",
+        note: "열기 이후에도 비교적 견디는 유형",
+      },
+      {
+        type: "추격 주의형",
+        relativeFlow: "장기 우위 크지만 변동성 확대",
+        stability: "ATR 높음",
+        judgment: "지금 추격은 부담",
+        note: "강하지만 낙폭 부담이 큰 유형",
+      },
+      {
+        type: "최근 약화형",
+        relativeFlow: "3M 이후 둔화 확대",
+        stability: "거래량 · 거래대금 둔화",
+        judgment: "최근 꺾이는 중",
+        note: "둔화가 실제 약화로 넘어가는 유형",
+      },
+    ],
+    "약세 지속": [
+      {
+        type: "회복 감시형",
+        relativeFlow: "장기 열세, 1M·5D만 개선",
+        stability: "거래량 확인중",
+        judgment: "회복 시도 감시",
+        note: "약세 산업 안 예외적 반응 유형",
+      },
+      {
+        type: "약세 지속형",
+        relativeFlow: "전 기간 약함",
+        stability: "안정성 보통",
+        judgment: "약한 흐름 지속",
+        note: "기본적으로 뒤로 보는 유형",
+      },
+      {
+        type: "제외 우선형",
+        relativeFlow: "장기·단기 모두 약함",
+        stability: "거래대금 약함",
+        judgment: "우선 제외",
+        note: "굳이 볼 이유가 적은 유형",
+      },
+    ],
   };
   return guide[label];
 }
@@ -1027,8 +1161,8 @@ function IndustryStateSummaryTable({
 }
 
 function IndustrySelectedStateGuide({ step }: { step: IndustryDecisionFlowStep }) {
-  const judgment = buildIndustryGuideJudgment(step.label);
   const metrics = buildIndustryGuideMetrics(step);
+  const stockTypes = buildIndustryGuideStockTypes(step.label);
 
   return (
     <>
@@ -1036,7 +1170,8 @@ function IndustrySelectedStateGuide({ step }: { step: IndustryDecisionFlowStep }
         <div className="industry-analysis-selected-copy">
           <small>선택 상태</small>
           <strong>{step.label}</strong>
-          <span>{buildIndustryGuideSummary(step.label)}</span>
+          <span>{buildIndustryGuideDescriptor(step.label)}</span>
+          <p>{buildIndustryGuideSummary(step.label)}</p>
         </div>
         <div className="industry-analysis-selected-chart">
           <IndustryReturnFlowChart metrics={metrics} title={step.label} />
@@ -1054,44 +1189,46 @@ function IndustrySelectedStateGuide({ step }: { step: IndustryDecisionFlowStep }
         </div>
       </div>
 
-      <section className="industry-stock-preview-panel" aria-label="산업군 선택 후 종목 비교 기준">
+      <section className="industry-stock-preview-panel" aria-label="산업군 선택 후 개별 종목 유형">
         <div className="industry-stock-preview-head">
-          <strong>개별 종목 비교</strong>
-          <span>같은 산업 안에서 종목 위치를 읽는 화면입니다.</span>
+          <strong>개별 종목 유형</strong>
+          <span>상대 흐름 · 안정성 · 판단을 이런 유형으로 읽습니다.</span>
         </div>
-        <table className="industry-stock-preview-table">
+        <table className="industry-stock-type-table">
           <thead>
             <tr>
-              <th>종목</th>
+              <th>유형</th>
               <th>상대 흐름</th>
               <th>안정성</th>
               <th>판단</th>
-              <th>보기</th>
+              <th>읽는 법</th>
             </tr>
           </thead>
           <tbody>
-            <tr>
-              <td data-label="종목">
-                <strong>대표 종목 예시</strong>
-                <small>같은 산업 안 비교</small>
-              </td>
-              <td data-label="상대 흐름">
-                <strong>{step.metrics.map((metric) => `${metric.label} ${metric.value}`).join(" · ")}</strong>
-                <small>산업 대비 기간별 차이</small>
-              </td>
-              <td data-label="안정성">
-                <strong>안정성 안정</strong>
-                <small>ATR · 거래량 · 거래대금</small>
-              </td>
-              <td data-label="판단">
-                <strong>{judgment.title}</strong>
-                <small>{judgment.detail}</small>
-              </td>
-              <td data-label="보기">
-                <strong>상세</strong>
-                <small>종목 화면 이동</small>
-              </td>
-            </tr>
+            {stockTypes.map((item) => (
+              <tr key={item.type}>
+                <td data-label="유형">
+                  <strong>{item.type}</strong>
+                  <small>{step.label} 안에서 보이는 종목 성격</small>
+                </td>
+                <td data-label="상대 흐름">
+                  <strong>{item.relativeFlow}</strong>
+                  <small>산업 대비 기간별 차이</small>
+                </td>
+                <td data-label="안정성">
+                  <strong>{item.stability}</strong>
+                  <small>ATR · 거래량 · 거래대금</small>
+                </td>
+                <td data-label="판단">
+                  <strong>{item.judgment}</strong>
+                  <small>{buildIndustryGuideSummary(step.label)}</small>
+                </td>
+                <td data-label="읽는 법">
+                  <strong>{item.note}</strong>
+                  <small>실제 표에서는 상세로 이어서 확인합니다.</small>
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </section>

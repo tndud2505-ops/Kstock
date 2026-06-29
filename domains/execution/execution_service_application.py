@@ -32,6 +32,15 @@ _SELL_REPRICE_REASONS = {
     "under_minimum_partial_fill_cleanup",
 }
 _MARKET_SELL_HOGA = "03"
+_NON_COUNTING_TRADE_STATUSES = {
+    "IDEMPOTENCY_KEY_CONFLICT",
+    "LIVE_SUBMIT_BLOCKED",
+    "NOT_IMPLEMENTED",
+    "ORDER_REQUEST_TIMEOUT_NOT_SUBMITTED",
+    "PREVIEW_BLOCKED",
+    "PREVIEW_OK",
+    "REJECTED",
+}
 
 
 @dataclass
@@ -88,6 +97,19 @@ class ExecutionService:
         state.update(extra)
         self.state_store.save(state)
 
+    def _counts_toward_daily_trade_limits(self, row: dict[str, Any]) -> bool:
+        status = str(row.get("status", "")).upper()
+        if status in _NON_COUNTING_TRADE_STATUSES:
+            return False
+        if bool(row.get("fill_pending")):
+            return True
+        metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+        if bool(metadata.get("submitted")) or bool(metadata.get("accepted")):
+            return True
+        if metadata.get("submitted") is False:
+            return False
+        return True
+
     def _buy_count_today(self, *, code: str) -> int:
         today = datetime.now(_KST).date().isoformat()
         target = str(code or "").upper()
@@ -99,7 +121,7 @@ class ExecutionService:
                 continue
             if str(row.get("action", "")).upper() != "BUY":
                 continue
-            if str(row.get("status", "")).upper() == "REJECTED":
+            if not self._counts_toward_daily_trade_limits(row):
                 continue
             count += 1
         return count
@@ -112,7 +134,7 @@ class ExecutionService:
                 continue
             if str(row.get("action", "")).upper() != "BUY":
                 continue
-            if str(row.get("status", "")).upper() == "REJECTED":
+            if not self._counts_toward_daily_trade_limits(row):
                 continue
             count += 1
         return count
@@ -123,7 +145,7 @@ class ExecutionService:
         for row in self.order_store.list_recent(1000):
             if not str(row.get("ts", "")).startswith(today):
                 continue
-            if str(row.get("status", "")).upper() == "REJECTED":
+            if not self._counts_toward_daily_trade_limits(row):
                 continue
             action = str(row.get("action", "")).upper()
             if action not in {"BUY", "SELL"}:

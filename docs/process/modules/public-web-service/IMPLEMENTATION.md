@@ -1,4 +1,4 @@
-# public-web-service IMPLEMENTATION
+# Public Web Service Implementation Notes
 
 ## Runtime Shape
 
@@ -20,7 +20,7 @@ Core public pages should be treated as product surfaces, not operator tools:
 - Home or main page: scanner-first service entry point.
 - News: public news feed and market context.
 - Scanner: stock/code/category search, score rows, and stock detail entry.
-- Long-term: industry and theme research.
+- Long-term: industry list at `/longterm` and industry detail at `/longterm/:industry`.
 - Stock detail: chart snapshot, score breakdown, same-group comparison.
 - Methodology/help: plain-language explanation of scores and fields.
 
@@ -41,6 +41,16 @@ Shared scanner/recommendation display, long-term industry exploration, and the
 public-safe stock chart should live in `ui-shared`. App pages should pass policy
 through props, such as local stock detail showing 120 days while public stock
 detail may offer 240 days.
+
+The current long-term shared UI truth is:
+
+- `ui-shared/components/LongTermIndustryExplorer.tsx`
+- `ui-shared/components/LongTermIndustryDetailPage.tsx`
+- `ui-shared/components/LongTermStockWorkspace.tsx`
+
+Supporting long-term endpoints such as taxonomy, theme-map, evidence, reviews,
+and universe-audit still exist, but they are not the default route story for
+the public long-term product.
 
 ## Data Rules
 

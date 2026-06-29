@@ -85,6 +85,8 @@ const EXACT_REASON_MAP: Record<string, string> = {
   "Position already exists for this symbol.": "이미 보유 중",
   "Daily buy limit already reached for this symbol.": "당일 매수 한도 도달",
   "Per-symbol daily buy limit reached.": "당일 매수 한도 도달",
+  "Daily new-buy limit reached.": "당일 신규매수 한도 도달",
+  "Daily new-buy limit reached": "당일 신규매수 한도 도달",
   "Current price is unavailable.": "현재가 없음",
   "Available cash is too low for one share.": "주문가능금액 부족",
   "Risk/reward is below the minimum threshold.": "손익비 미달",

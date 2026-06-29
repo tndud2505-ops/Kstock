@@ -1,6 +1,6 @@
 # KIWOM AI Context
 
-Last updated: 2026-06-19
+Last updated: 2026-06-25
 
 ## What This Project Is
 
@@ -9,7 +9,7 @@ review, web UI, broker integration, risk, execution, and post-market learning
 workflows.
 
 The project has grown large enough that AI agents must not start by crawling
-every folder. Start with this file and `docs/PROJECT_MAP.md`, then inspect only
+every folder. Start with this file and `docs/project-map.md`, then inspect only
 the task-relevant module.
 
 ## Current Strategic Context
@@ -28,7 +28,7 @@ prediction engine. Real intraday VWAP, live leader monitoring, and minute-level
 breadth are still future work unless code proves otherwise.
 
 The current architecture target is to split the long-lived Kiwoom OpenAPI
-session from restartable strategy/API code. `docs/process/KIWOM_SESSION_GATEWAY_PLAN.md`
+session from restartable strategy/API code. `docs/process/kiwoom-session-gateway-plan.md`
 is the durable plan. Phase 1 added an in-process `KiwoomSessionPort`. The
 read-only external gateway scaffold now exists in
 `platform/api/kiwoom_session_gateway.py`, and API startup can use
@@ -58,7 +58,7 @@ The user wants Codex to behave like a critical project partner:
 - avoid blind agreement
 
 Use the global local skill `kiwom-project-operator` when available.
-Use `docs/process/OPERATING_SYSTEM.md` as the main structure for review board
+Use `docs/process/operating-system.md` as the main structure for review board
 roles, memory rules, document cleanup, critical thinking, and verification
 boundaries.
 
@@ -80,8 +80,8 @@ explicit `-SaveReview` / `-SaveResult` use.
 
 Completed Superpowers planning artifacts are not kept as active project docs.
 Do not treat old plans/specs as current system behavior; their durable lessons
-should be absorbed into `docs/PROJECT_MAP.md`,
-`docs/process/OPERATING_SYSTEM.md`, `docs/strategy_memory/STRATEGY_CATALOG.md`,
+should be absorbed into `docs/project-map.md`,
+`docs/process/operating-system.md`, `docs/strategy_memory/strategy-catalog.md`,
 daily history, decision history, or strategy review evidence, then the plan
 artifact should be deleted.
 
@@ -109,23 +109,26 @@ The project now uses a three-layer Obsidian-friendly knowledge architecture:
 Trust boundary:
 
 - Internal Vault is project truth.
-- `wiki/` explains system meaning; `.workbench/` explains validation, review,
-  capture, and promotion support.
+- `wiki/` explains system meaning and routes into active docs or record layers;
+  `.workbench/` explains validation, review, capture, and promotion support.
 - Common Vault is reference-only until internal review promotes a lesson.
 - Raw data stays outside durable prose and should be linked, not copied.
 
 ## Where Memory Lives
 
 - Daily evidence: `docs/strategy_reviews/`
-- Durable lessons: `docs/strategy_memory/strategy_memory.md`
-- Open hypotheses: `docs/strategy_memory/review_curriculum.md`
-- Reusable review procedures: `docs/strategy_memory/strategy_skill_library.md`
+- Durable lessons: `docs/strategy_memory/durable-strategy-memory.md`
+- Open hypotheses: `docs/strategy_memory/review-curriculum.md`
+- Reusable review procedures: `docs/strategy_memory/strategy-skill-library.md`
 - Compact continuity state: `docs/strategy_memory/agent_state.json`
 - Daily project/feature history: `docs/daily_history/YYYY-MM-DD.md`
-- Current strategy catalog: `docs/strategy_memory/STRATEGY_CATALOG.md`
-- Review board and agent roles: `docs/process/OPERATING_SYSTEM.md`
+- Daily history entrypoint: `docs/daily_history/daily-history-index.md`
+- Current strategy catalog: `docs/strategy_memory/strategy-catalog.md`
+- Review board and agent roles: `docs/process/operating-system.md`
 - Durable decision rationale: `docs/decision_history/`
 - Project-understanding wiki entry: `wiki/index.md`
+- Active docs navigation page: `wiki/maps/docs-map.md`
+- Record-layer navigation page: `wiki/maps/record-layers.md`
 - Internal Vault routing entry: `00_Hubs/00_Internal_Vault_Home.md`
 - Internal Vault reading rules: `00_Hubs/10_Request_Routing.md`
 
@@ -189,6 +192,16 @@ The public web runtime now also has a clearer delivery path:
 - the public long-term routes now project a reduced research-only payload from
   the operator long-term board instead of exposing the full operator-facing
   long-term structure
+- long-term route truth is now industry-first and split:
+  - `/longterm` = industry list
+  - `/longterm/:industry` = industry detail plus stock comparison table
+- the current shared long-term route and UI truth lives in:
+  - `ui-shared/components/LongTermIndustryExplorer.tsx`
+  - `ui-shared/components/LongTermIndustryDetailPage.tsx`
+  - `ui-shared/components/LongTermStockWorkspace.tsx`
+- the operating universe truth is manual-only. Long-term audit, scan, RS, CTX,
+  recommendation, and runtime non-universe flags are all aligned to the manual
+  universe instead of legacy expansion or backlog flows
 - the public API CORS allowlist can now be narrowed with
   `KIWOM_PUBLIC_API_ALLOWED_ORIGINS` for the Cloudflare Pages domain
 - `public_api.env.example`, `scripts/run_public_api_server.ps1`, and
@@ -221,16 +234,16 @@ The public web runtime now also has a clearer delivery path:
   Cloudflare Quick Tunnel path so the public Pages branch can temporarily point
   at this PC's read-only public API without a separate hosted API first
 - stock detail now includes a public-safe chart range surface, and long-term
-  public UI stays explicitly research-only / execution-disconnected
-  with the public board now widened to candidate preview, industry taxonomy,
-  review-evidence counts, and theme-map sampling
+  public UI stays explicitly research-only / execution-disconnected with the
+  default operator story centered on industry list and industry detail routes,
+  not the older tab-heavy candidate and theme board
 
 Use critical review and explicit verification before editing these areas.
 
 ## Preferred Workflow
 
 1. Read context and project map.
-2. Read `docs/process/OPERATING_SYSTEM.md` and classify the user request.
+2. Read `docs/process/operating-system.md` and classify the user request.
 3. If the user asks what exists, introduce the strategy catalog and relevant
    agent bundle before diving into code.
 4. Read only the relevant code and evidence.

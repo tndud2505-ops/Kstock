@@ -14,8 +14,8 @@ owner: process
 source_paths:
   - AGENTS.md
   - AI_CONTEXT.md
-  - docs/PROJECT_MAP.md
-  - docs/process/OPERATING_SYSTEM.md
+  - docs/project-map.md
+  - docs/process/operating-system.md
 related_data_paths: []
 ---
 
@@ -25,8 +25,8 @@ Read these before deeper exploration:
 
 - [AGENTS.md](../AGENTS.md)
 - [AI_CONTEXT.md](../AI_CONTEXT.md)
-- [docs/PROJECT_MAP.md](../docs/PROJECT_MAP.md)
-- [docs/process/OPERATING_SYSTEM.md](../docs/process/OPERATING_SYSTEM.md)
+- [docs/project-map.md](../docs/project-map.md)
+- [docs/process/operating-system.md](../docs/process/operating-system.md)
 
 Use this lane when the question is about:
 

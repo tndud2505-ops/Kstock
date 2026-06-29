@@ -11,9 +11,9 @@ durability: durable
 trust_level: confirmed_project
 owner: process
 source_paths:
-  - docs/process/OPERATING_SYSTEM.md
-  - docs/process/modules/README.md
-  - docs/process/KIWOM_SESSION_GATEWAY_PLAN.md
+  - docs/process/operating-system.md
+  - docs/process/modules/module-docs-index.md
+  - docs/process/kiwoom-session-gateway-plan.md
 related_data_paths: []
 ---
 
@@ -23,8 +23,8 @@ This lane is for operating rules, module ownership, runbooks, and boundary docs.
 
 Read:
 
-- [docs/process/OPERATING_SYSTEM.md](../docs/process/OPERATING_SYSTEM.md)
-- [docs/process/modules/README.md](../docs/process/modules/README.md)
-- [docs/process/KIWOM_SESSION_GATEWAY_PLAN.md](../docs/process/KIWOM_SESSION_GATEWAY_PLAN.md)
-- [docs/process/AUTOTRADE_PREMARKET_READINESS_AND_AUTOSTART.md](../docs/process/AUTOTRADE_PREMARKET_READINESS_AND_AUTOSTART.md)
-- [docs/process/DISCORD_REMOTE_AUTOTRADE_RUNBOOK.md](../docs/process/DISCORD_REMOTE_AUTOTRADE_RUNBOOK.md)
+- [docs/process/operating-system.md](../docs/process/operating-system.md)
+- [docs/process/modules/module-docs-index.md](../docs/process/modules/module-docs-index.md)
+- [docs/process/kiwoom-session-gateway-plan.md](../docs/process/kiwoom-session-gateway-plan.md)
+- [docs/process/autotrade-premarket-readiness-and-autostart.md](../docs/process/autotrade-premarket-readiness-and-autostart.md)
+- [docs/process/discord-remote-autotrade-runbook.md](../docs/process/discord-remote-autotrade-runbook.md)

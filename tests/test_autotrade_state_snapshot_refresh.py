@@ -3,6 +3,7 @@ import unittest
 from datetime import timedelta
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+import tempfile
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,6 +51,38 @@ class _DummyExecutionService:
 
 
 class AutoTradeStateSnapshotRefreshTests(unittest.TestCase):
+    def test_latest_public_refresh_prefers_manifest_when_status_file_has_legacy_min_2000_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            project_root = Path(tmpdir)
+            tmp_path = project_root / "tmp"
+            tmp_path.mkdir(parents=True, exist_ok=True)
+            status_path = tmp_path / "public_web_refresh.last.json"
+            status_path.write_text(
+                (
+                    '{"ok": false, "status": "failed", "error": '
+                    '"Static scanner snapshot is too small for launch. rows=972 min=2000"}'
+                ),
+                encoding="utf-8",
+            )
+            manifest_path = project_root / "public-web" / "public" / "data" / "manifest.json"
+            manifest_path.parent.mkdir(parents=True, exist_ok=True)
+            manifest_path.write_text(
+                (
+                    '{"generated_at":"2026-06-24T13:40:00+09:00","api_base":"local-public-api",'
+                    '"scan_rows":972,"min_scan_rows":900}'
+                ),
+                encoding="utf-8",
+            )
+
+            with patch.object(_WEB_SHELL_SERVICE_MODULE, "_PUBLIC_WEB_MANIFEST_PATH", manifest_path):
+                payload = _WEB_SHELL_SERVICE_MODULE._latest_public_web_refresh_status(project_root)
+
+            self.assertIsNotNone(payload)
+            self.assertEqual(payload["status"], "ok")
+            self.assertEqual(payload["source"], "public-web-manifest")
+            self.assertEqual(payload["scan_rows"], 972)
+            self.assertEqual(payload["min_scan_rows"], 900)
+
     def test_get_autotrade_state_uses_refreshed_snapshot_when_state_cache_is_stale(self) -> None:
         now_kst = _WEB_SHELL_SERVICE_MODULE._now_kst()
         stale_scan = (now_kst - timedelta(days=1)).isoformat(timespec="seconds")

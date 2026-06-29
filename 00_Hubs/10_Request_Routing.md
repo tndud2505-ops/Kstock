@@ -14,8 +14,8 @@ owner: process
 source_paths:
   - AGENTS.md
   - AI_CONTEXT.md
-  - docs/PROJECT_MAP.md
-  - docs/process/OPERATING_SYSTEM.md
+  - docs/project-map.md
+  - docs/process/operating-system.md
 related_data_paths:
   - C:\DeVelop\KIWOM_Data
 ---
@@ -25,8 +25,8 @@ related_data_paths:
 Use the smallest reading path that can answer the request.
 
 Entry docs are [AGENTS.md](../AGENTS.md), [AI_CONTEXT.md](../AI_CONTEXT.md),
-[docs/PROJECT_MAP.md](../docs/PROJECT_MAP.md), and
-[docs/process/OPERATING_SYSTEM.md](../docs/process/OPERATING_SYSTEM.md).
+[docs/project-map.md](../docs/project-map.md), and
+[docs/process/operating-system.md](../docs/process/operating-system.md).
 
 ## Strategy
 
@@ -34,9 +34,9 @@ Read:
 
 1. [AGENTS.md](../AGENTS.md)
 2. [AI_CONTEXT.md](../AI_CONTEXT.md)
-3. [docs/PROJECT_MAP.md](../docs/PROJECT_MAP.md)
-4. [docs/process/OPERATING_SYSTEM.md](../docs/process/OPERATING_SYSTEM.md)
-5. [docs/strategy_memory/STRATEGY_CATALOG.md](../docs/strategy_memory/STRATEGY_CATALOG.md)
+3. [docs/project-map.md](../docs/project-map.md)
+4. [docs/process/operating-system.md](../docs/process/operating-system.md)
+5. [docs/strategy_memory/strategy-catalog.md](../docs/strategy_memory/strategy-catalog.md)
 6. only the relevant current-strategy notes from [20_Strategy_Current/00_Hub.md](../20_Strategy_Current/00_Hub.md)
 
 ## Trading Review
@@ -44,7 +44,7 @@ Read:
 Read:
 
 1. the four entry docs above
-2. [docs/process/AUTONOMOUS_REVIEW_AGENT_PROTOCOL.md](../docs/process/AUTONOMOUS_REVIEW_AGENT_PROTOCOL.md)
+2. [docs/process/autonomous-review-agent-protocol.md](../docs/process/autonomous-review-agent-protocol.md)
 3. [docs/strategy_memory/agent_state.json](../docs/strategy_memory/agent_state.json)
 4. the relevant notes from [40_Trading_Reviews/00_Hub.md](../40_Trading_Reviews/00_Hub.md)
 5. linked raw data under `C:\DeVelop\KIWOM_Data`
@@ -64,9 +64,11 @@ Read:
 
 1. the four entry docs above
 2. [00_Hubs/20_Knowledge_Layers.md](./20_Knowledge_Layers.md)
-3. [wiki/index.md](../wiki/index.md) only when project understanding is needed,
-   then follow only the 1-2 needed leaf pages
-4. the relevant compatibility lane only when an older vault entry is needed:
+3. [wiki/index.md](../wiki/index.md) only when project understanding is needed
+4. [wiki/maps/docs-map.md](../wiki/maps/docs-map.md) for active working truth
+   or [wiki/maps/record-layers.md](../wiki/maps/record-layers.md) for raw
+   history and review evidence
+5. the relevant compatibility lane only when an older vault entry is needed:
    [10_Project_Truth](../10_Project_Truth/00_Hub.md),
    [20_Strategy_Current](../20_Strategy_Current/00_Hub.md),
    [30_Project_UX](../30_Project_UX/00_Hub.md),
@@ -74,10 +76,10 @@ Read:
    [50_Decisions_History](../50_Decisions_History/00_Hub.md),
    [60_Operations](../60_Operations/00_Hub.md), or
    [70_Communication](../70_Communication/00_Hub.md)
-5. [docs/daily_history/INDEX.md](../docs/daily_history/INDEX.md)
-6. [docs/process/task-validation-matrix.md](../docs/process/task-validation-matrix.md)
+6. [docs/daily_history/daily-history-index.md](../docs/daily_history/daily-history-index.md)
+7. [docs/process/task-validation-matrix.md](../docs/process/task-validation-matrix.md)
    when choosing minimum checks by scenario
-7. `.workbench/content-map.md` only when validation artifacts, review artifacts,
+8. `.workbench/content-map.md` only when validation artifacts, review artifacts,
    promotion candidates, or harness routing are the task
 
 ## Research Or Strategy Ideation
@@ -93,8 +95,8 @@ Read:
 Read:
 
 1. the entry docs
-2. [docs/process/KIWOM_SESSION_GATEWAY_PLAN.md](../docs/process/KIWOM_SESSION_GATEWAY_PLAN.md)
-3. relevant startup or guard scripts from [docs/PROJECT_MAP.md](../docs/PROJECT_MAP.md)
+2. [docs/process/kiwoom-session-gateway-plan.md](../docs/process/kiwoom-session-gateway-plan.md)
+3. relevant startup or guard scripts from [docs/project-map.md](../docs/project-map.md)
 4. [docs/process/task-validation-matrix.md](../docs/process/task-validation-matrix.md)
    before choosing checks
 

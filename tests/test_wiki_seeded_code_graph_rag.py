@@ -1,0 +1,110 @@
+from __future__ import annotations
+
+import json
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from common.code_graph_index import build_code_graph_index, save_code_graph_index
+from common.wiki_code_rag import WikiSeededCodeGraphRAG
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CLI_SCRIPT = ROOT / "scripts" / "run_wiki_code_rag.py"
+
+
+class WikiSeededCodeGraphRAGTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.retriever = WikiSeededCodeGraphRAG(
+            ROOT,
+            graph_index_path=ROOT / "cache" / "__missing_test_graph_index__.json",
+        )
+
+    def test_strategy_query_routes_to_trade_plan_docs_code_and_tests(self) -> None:
+        result = self.retriever.retrieve("pullback trade plan strategy update", top_k=8)
+
+        self.assertEqual(result.route_key, "recommendation-trade-plan-preclose-entry")
+        self.assertIn("docs/strategy_memory/shortterm-autotrade-runtime-guide.md", result.docs_to_read)
+        self.assertIn("docs/process/modules/decisioning-trading/role.md", result.docs_to_read)
+        self.assertIn(
+            "domains/recommendation/trade_plan_logic_domain.py",
+            result.primary_code_files,
+        )
+        self.assertIn("shared/models/recommendation.py", result.primary_code_files)
+        self.assertIn("tests/test_trade_plan_logic.py", result.related_tests)
+
+    def test_public_longterm_ui_query_routes_to_shared_public_code(self) -> None:
+        result = self.retriever.retrieve("public longterm industry explorer ui update", top_k=10)
+
+        self.assertEqual(result.route_key, "web-ui")
+        self.assertIn("docs/process/modules/web-frontend/role.md", result.docs_to_read)
+        self.assertIn(
+            "docs/process/modules/public-web-service/role.md",
+            result.docs_to_read,
+        )
+        self.assertNotIn("ui-shared/components/", result.docs_to_read)
+        self.assertNotIn("public-web/src/pages/public/", result.docs_to_read)
+        self.assertIn(
+            "ui-shared/components/LongTermIndustryExplorer.tsx",
+            result.primary_code_files,
+        )
+        self.assertIn(
+            "ui-shared/components/LongTermIndustryDetailPage.tsx",
+            result.primary_code_files,
+        )
+        self.assertIn("tests/test_shared_public_ui_contract.py", result.related_tests)
+
+    def test_news_feature_query_routes_to_research_docs_and_event_code(self) -> None:
+        result = self.retriever.retrieve("news disclosure event summary feature", top_k=10)
+
+        self.assertEqual(result.route_key, "research-news-disclosures")
+        self.assertIn("docs/research/source-registry.md", result.docs_to_read)
+        self.assertIn(
+            "domains/events/event_summary_domain.py",
+            result.primary_code_files,
+        )
+        self.assertIn("tests/test_research_shared_contract.py", result.related_tests)
+
+    def test_retriever_uses_saved_graph_index_metadata(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            graph_path = Path(tmp_dir) / "graph.json"
+            save_code_graph_index(build_code_graph_index(ROOT), graph_path)
+            retriever = WikiSeededCodeGraphRAG(ROOT, graph_index_path=graph_path)
+
+            result = retriever.retrieve("gateway session restart safety", top_k=8)
+
+            self.assertIn("platform/api/kiwoom_session_gateway.py", result.primary_code_files)
+            self.assertTrue(
+                any(item.startswith("graph_index=loaded") for item in result.why_matched),
+                result.why_matched,
+            )
+
+    def test_cli_outputs_json_result(self) -> None:
+        result = subprocess.run(
+            [
+                "python",
+                str(CLI_SCRIPT),
+                "--query",
+                "public longterm industry explorer ui update",
+                "--top-k",
+                "6",
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["route_key"], "web-ui")
+        self.assertIn(
+            "ui-shared/components/LongTermIndustryExplorer.tsx",
+            payload["primary_code_files"],
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

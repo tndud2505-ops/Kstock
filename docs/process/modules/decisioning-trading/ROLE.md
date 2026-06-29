@@ -1,4 +1,4 @@
-# decisioning-trading ROLE
+# Decisioning And Trading Ownership And Boundaries
 
 ## 목적
 

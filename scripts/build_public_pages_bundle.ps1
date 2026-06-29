@@ -6,8 +6,9 @@ param(
     [switch]$RefreshStaticSnapshots,
     [int]$StockDetailLimit = 24,
     [int]$ChartPeriod = 120,
-    [int]$MinScanRows = 2000,
-    [switch]$AllowPartialStockDetails
+    [int]$MinScanRows = 900,
+    [switch]$AllowPartialStockDetails,
+    [switch]$AllowStaleScanSnapshot
 )
 
 $ErrorActionPreference = "Stop"
@@ -52,6 +53,9 @@ if ($RefreshStaticSnapshots.IsPresent) {
     }
     if ($AllowPartialStockDetails.IsPresent) {
         $exportArgs.AllowPartialStockDetails = $true
+    }
+    if ($AllowStaleScanSnapshot.IsPresent) {
+        $exportArgs.AllowStaleScanSnapshot = $true
     }
 
     & $exportSnapshotsScript @exportArgs

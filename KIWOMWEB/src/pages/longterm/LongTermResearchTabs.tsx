@@ -59,11 +59,13 @@ export function SectorTab({ sectors }: { sectors: LongTermSector[] }) {
 }
 
 export function TaxonomyTab({ candidates, taxonomy, themes }: { candidates: LongTermCandidate[]; taxonomy?: LongTermTaxonomy; themes?: LongTermTheme[] }) {
+  const candidateExampleLimit = 12;
+  const topicExampleLimit = 12;
   const grouped = useMemo(() => {
     const items: Array<{ key: string; industry: string; sub: string; chain: string; themeNames: string[]; stockLabels: string[] }> = [];
-    candidates.slice(0, 12).forEach((candidate) => {
+    candidates.slice(0, candidateExampleLimit).forEach((candidate) => {
       items.push({
-        key: `${candidate.industry}-${candidate.sub_industry}-${candidate.value_chain}`,
+        key: `${candidate.code}-${candidate.industry}-${candidate.sub_industry}-${candidate.value_chain}`,
         industry: candidate.industry,
         sub: candidate.sub_industry,
         chain: candidate.value_chain,
@@ -72,7 +74,7 @@ export function TaxonomyTab({ candidates, taxonomy, themes }: { candidates: Long
       });
     });
     return items;
-  }, [candidates]);
+  }, [candidateExampleLimit, candidates]);
   const newsTopics = taxonomy?.news_topics || [];
   const officialBridgeTopics = useMemo(
     () => newsTopics.filter((topic) => Object.prototype.hasOwnProperty.call(OFFICIAL_BRIDGE_TOPIC_META, topic.news_topic_id)),
@@ -102,7 +104,7 @@ export function TaxonomyTab({ candidates, taxonomy, themes }: { candidates: Long
             매핑 점검 열기
           </Link>
           <Link className="soft-button" to="/longterm?diag=1&diag_section=universe-audit">
-            1500 준비 열기
+            수동 유니버스 점검
           </Link>
         </div>
         <table className="longterm-table">
@@ -142,6 +144,9 @@ export function TaxonomyTab({ candidates, taxonomy, themes }: { candidates: Long
         </table>
       </div>
       <div className="table-shell longterm-table-shell">
+        <div className="longterm-policy-line">
+          <span>{`뉴스 주제 예시 ${formatInteger(Math.min(newsTopics.length, topicExampleLimit))} / ${formatInteger(newsTopics.length)}`}</span>
+        </div>
         <table className="longterm-table">
           <thead>
             <tr>
@@ -153,7 +158,7 @@ export function TaxonomyTab({ candidates, taxonomy, themes }: { candidates: Long
             </tr>
           </thead>
           <tbody>
-            {newsTopics.slice(0, 12).map((topic) => (
+            {newsTopics.slice(0, topicExampleLimit).map((topic) => (
               <tr key={topic.news_topic_id}>
                 <td>
                   <strong>{topic.news_topic_name}</strong>
@@ -169,6 +174,9 @@ export function TaxonomyTab({ candidates, taxonomy, themes }: { candidates: Long
         </table>
       </div>
       <div className="table-shell longterm-table-shell">
+        <div className="longterm-policy-line">
+          <span>{`분류 예시 ${formatInteger(Math.min(candidates.length, candidateExampleLimit))} / ${formatInteger(candidates.length)}`}</span>
+        </div>
         <table className="longterm-table">
           <thead>
             <tr>
@@ -197,6 +205,7 @@ export function TaxonomyTab({ candidates, taxonomy, themes }: { candidates: Long
 }
 
 export function ThemeMapTab({ themeMap }: { themeMap?: LongTermThemeMap }) {
+  const themeExampleLimit = 20;
   return (
     <section className="longterm-tab-panel">
       <div className="longterm-policy-line">
@@ -205,6 +214,7 @@ export function ThemeMapTab({ themeMap }: { themeMap?: LongTermThemeMap }) {
           requiresRefreshBeforeInterpretation={themeMap?.requires_refresh_before_interpretation}
         />
         <span>{`테마 ${formatInteger(themeMap?.themes.length || 0)}`}</span>
+        <span>{`표시 ${formatInteger(Math.min(themeMap?.themes.length || 0, themeExampleLimit))}`}</span>
       </div>
       <div className="table-shell longterm-table-shell">
         <table className="longterm-table">
@@ -218,7 +228,7 @@ export function ThemeMapTab({ themeMap }: { themeMap?: LongTermThemeMap }) {
             </tr>
           </thead>
           <tbody>
-            {(themeMap?.themes || []).slice(0, 20).map((theme) => (
+            {(themeMap?.themes || []).slice(0, themeExampleLimit).map((theme) => (
               <tr key={theme.theme_id}>
                 <td>
                   <strong>{theme.theme_name}</strong>
@@ -246,6 +256,7 @@ export function ThemesTab({
   freshnessStatus?: string;
   requiresRefreshBeforeInterpretation?: boolean;
 }) {
+  const themeExampleLimit = 20;
   return (
     <section className="longterm-tab-panel">
       <div className="longterm-policy-line">
@@ -254,6 +265,7 @@ export function ThemesTab({
           requiresRefreshBeforeInterpretation={requiresRefreshBeforeInterpretation}
         />
         <span>{`활성 테마 ${formatInteger(themes.length)}`}</span>
+        <span>{`표시 ${formatInteger(Math.min(themes.length, themeExampleLimit))}`}</span>
       </div>
       <div className="table-shell longterm-table-shell">
         <table className="longterm-table">
@@ -266,7 +278,7 @@ export function ThemesTab({
             </tr>
           </thead>
           <tbody>
-            {themes.slice(0, 20).map((theme) => (
+            {themes.slice(0, themeExampleLimit).map((theme) => (
               <tr key={theme.theme_id}>
                 <td>
                   <strong>{theme.theme_name}</strong>

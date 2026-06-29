@@ -1,4 +1,4 @@
-# decisioning-trading IMPLEMENTATION
+# Decisioning And Trading Implementation Notes
 
 ## TOP
 
