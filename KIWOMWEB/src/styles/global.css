@@ -568,6 +568,65 @@ a {
   line-height: 1.5;
 }
 
+.autotrade-shared-status-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.autotrade-shared-status-item {
+  min-width: 0;
+  padding: 0.8rem 0.9rem;
+  border-left: 1px solid var(--line);
+  display: grid;
+  gap: 0.14rem;
+}
+
+.autotrade-shared-status-item:first-child {
+  border-left: 0;
+}
+
+.autotrade-shared-status-item span,
+.autotrade-policy-strip span {
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+
+.autotrade-shared-status-item strong {
+  font-size: 0.95rem;
+  line-height: 1.25;
+}
+
+.autotrade-shared-status-item small {
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+
+.autotrade-shared-status-item.is-positive strong {
+  color: #0f6c51;
+}
+
+.autotrade-shared-status-item.is-warning strong,
+.autotrade-shared-status-item.is-info strong {
+  color: #8a5208;
+}
+
+.autotrade-shared-status-item.is-danger strong {
+  color: #b23434;
+}
+
+.autotrade-policy-strip {
+  padding: 0.68rem 0.9rem;
+  border: 1px solid rgba(104, 124, 148, 0.14);
+  border-radius: 8px;
+  background: rgba(245, 248, 252, 0.72);
+}
+
 .autotrade-hero-stat.is-positive strong {
   color: #0f6c51;
 }
@@ -2143,6 +2202,10 @@ a {
   display: grid;
   grid-template-columns: minmax(0, 1.26fr) minmax(420px, 1.08fr);
   gap: 14px;
+}
+
+.public-safe-page-grid {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .detail-grid {
@@ -4808,6 +4871,191 @@ a {
   gap: 0;
 }
 
+.autotrade-engine-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(320px, 0.95fr);
+  gap: 22px;
+  align-items: start;
+}
+
+.autotrade-engine-lane {
+  min-width: 0;
+}
+
+.autotrade-shortterm-stack {
+  display: grid;
+  gap: 18px;
+}
+
+.autotrade-engine-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.autotrade-engine-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.autotrade-engine-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  margin: 0 0 14px;
+  border: 1px solid rgba(104, 124, 148, 0.14);
+  border-radius: 8px;
+  background: rgba(250, 252, 255, 0.82);
+  overflow: hidden;
+}
+
+.autotrade-engine-summary-strip-longterm {
+  border-color: rgba(216, 120, 32, 0.2);
+  background: rgba(255, 248, 240, 0.72);
+}
+
+.autotrade-engine-summary-metric {
+  min-width: 0;
+  padding: 0.82rem 0.9rem;
+  border-left: 1px solid rgba(104, 124, 148, 0.12);
+  display: grid;
+  gap: 0.16rem;
+}
+
+.autotrade-engine-summary-metric:first-child {
+  border-left: 0;
+}
+
+.autotrade-engine-summary-metric span {
+  color: var(--muted);
+  font-size: 0.73rem;
+}
+
+.autotrade-engine-summary-metric strong {
+  font-size: 0.96rem;
+  line-height: 1.25;
+}
+
+.autotrade-engine-summary-metric small {
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+
+.autotrade-shortterm-meta-panel,
+.autotrade-longterm-meta-panel {
+  margin-bottom: 16px;
+}
+
+.autotrade-runtime-lane {
+  min-width: 0;
+}
+
+.autotrade-longterm-lane .autotrade-section-copy h3 {
+  color: #c76519;
+}
+
+.autotrade-longterm-sector-section,
+.autotrade-longterm-table-section {
+  display: grid;
+  gap: 10px;
+}
+
+.autotrade-longterm-table-section + .autotrade-longterm-table-section,
+.autotrade-longterm-sector-section + .autotrade-longterm-table-section {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(104, 124, 148, 0.12);
+}
+
+.autotrade-longterm-sector-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.autotrade-longterm-sector-chip {
+  min-width: 0;
+  padding: 0.75rem 0.82rem;
+  border: 1px solid rgba(104, 124, 148, 0.14);
+  border-radius: 8px;
+  background: rgba(250, 252, 255, 0.84);
+  display: grid;
+  gap: 0.14rem;
+  text-align: left;
+}
+
+.autotrade-longterm-sector-chip strong {
+  font-size: 0.84rem;
+}
+
+.autotrade-longterm-sector-chip span,
+.autotrade-longterm-sector-chip small,
+.autotrade-longterm-empty-line span {
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+
+.autotrade-longterm-sector-chip.is-positive strong {
+  color: #0f6c51;
+}
+
+.autotrade-longterm-sector-chip.is-warning strong,
+.autotrade-longterm-sector-chip.is-info strong {
+  color: #8a5208;
+}
+
+.autotrade-longterm-sector-chip.is-danger strong {
+  color: #b23434;
+}
+
+.autotrade-longterm-empty-line,
+.autotrade-longterm-empty-shell {
+  padding: 0.85rem 0;
+}
+
+.autotrade-longterm-empty-line strong {
+  display: block;
+  margin-bottom: 0.2rem;
+}
+
+.autotrade-longterm-table-shell {
+  border: 1px solid rgba(216, 120, 32, 0.12);
+}
+
+.autotrade-longterm-table {
+  min-width: 38rem;
+}
+
+.autotrade-longterm-table th,
+.autotrade-longterm-table td {
+  padding: 0.6rem 0.7rem;
+}
+
+.autotrade-longterm-table-compact {
+  min-width: 34rem;
+}
+
+@media (max-width: 980px) {
+  .autotrade-shared-status-strip,
+  .autotrade-engine-summary-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .autotrade-engine-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+
+  .autotrade-longterm-sector-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .autotrade-side-engine,
 .autotrade-side-ledger {
   grid-column: auto;
@@ -5802,6 +6050,12 @@ a {
 }
 
 @media (max-width: 360px) {
+  .autotrade-shared-status-strip,
+  .autotrade-engine-summary-strip,
+  .autotrade-longterm-sector-grid {
+    grid-template-columns: 1fr;
+  }
+
   .autotrade-hero-stats {
     grid-template-columns: 1fr;
   }

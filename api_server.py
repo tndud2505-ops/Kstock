@@ -17,9 +17,10 @@ import sys
 _PROJECT_ROOT = Path(__file__).resolve().parent
 _EXPECTED_PYTHON = _PROJECT_ROOT / ".venv" / "Scripts" / "python.exe"
 _PLATFORM_API_ENTRY = _PROJECT_ROOT / "platform" / "api" / "api_server.py"
+_WEB_SHELL_SERVICE_ENTRY = _PROJECT_ROOT / "platform" / "api" / "web_shell_service.py"
 _RUNTIME_MARKER = _PROJECT_ROOT / "tmp" / "runtime_api_server.json"
 _SIGNATURE_OWNER = "kiwoom-workspace-api"
-_SIGNATURE_VERSION = "2026-06-01.runtime-v3"
+_SIGNATURE_VERSION = "2026-06-29.runtime-v4"
 _WORKSPACE_SIGNATURE_PAYLOAD: dict[str, object] | None = None
 
 
@@ -52,6 +53,7 @@ def _sha256_file(path: Path) -> str:
 def _build_workspace_signature_payload(*, host: str, port: int, pid: int | None = None) -> dict[str, object]:
     wrapper_sha256 = _sha256_file(Path(__file__).resolve())
     platform_api_sha256 = _sha256_file(_PLATFORM_API_ENTRY)
+    web_shell_service_sha256 = _sha256_file(_WEB_SHELL_SERVICE_ENTRY)
     python_executable = str(Path(sys.executable).resolve())
     api_entry = str(Path(__file__).resolve())
     project_root = str(_PROJECT_ROOT)
@@ -63,6 +65,7 @@ def _build_workspace_signature_payload(*, host: str, port: int, pid: int | None 
             api_entry,
             wrapper_sha256,
             platform_api_sha256,
+            web_shell_service_sha256,
         ]
     )
     payload = {
@@ -73,8 +76,10 @@ def _build_workspace_signature_payload(*, host: str, port: int, pid: int | None 
         "python_executable": python_executable,
         "api_entry": api_entry,
         "platform_api_entry": str(_PLATFORM_API_ENTRY),
+        "web_shell_service_entry": str(_WEB_SHELL_SERVICE_ENTRY),
         "wrapper_sha256": wrapper_sha256,
         "platform_api_sha256": platform_api_sha256,
+        "web_shell_service_sha256": web_shell_service_sha256,
         "cwd": str(Path.cwd().resolve()),
         "host": host,
         "port": port,

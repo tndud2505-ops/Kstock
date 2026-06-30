@@ -58,6 +58,7 @@ from domains.events.watchlist_event_service_application import (
 )
 from domains.longterm.issue_collection_application import LongTermIssueCollector
 from domains.longterm.issue_classification_application import LongTermIssueClassifier
+from domains.longterm.engine_service_application import LongTermEngineService
 from domains.longterm.research_models import ResearchEvidence
 from domains.longterm.research_service_application import LongTermResearchService
 from domains.longterm.research_store_infra import LongTermIssueQueueStore, LongTermResearchStore, LongTermReviewJournal, LongTermSharedGroupStore, LongTermUniverseSnapshotStore
@@ -194,6 +195,7 @@ def _load_web_shell_service():
 _web_shell_service = None
 _web_shell_service_error: Exception | None = None
 _main_thread_kiwoom_proxy = None
+_longterm_engine_service: LongTermEngineService | None = None
 
 
 def _external_gateway_url() -> str:
@@ -283,6 +285,113 @@ def _get_web_shell_service():
             f"????嶺뚯쉶理????類λ룴??? ?釉띾쐞???? 嶺뚮쪇沅?쭛???鍮?? {exc}",
         ) from exc
     return _web_shell_service
+
+
+def _longterm_engine_account_context() -> dict[str, Any]:
+    web_shell = _get_web_shell_service()
+    overview = web_shell.get_account_overview()
+    total_eval_amount = float(overview.get("total_eval_amount") or 0.0)
+    orderable_cash = float(overview.get("orderable_cash") or 0.0)
+    if total_eval_amount <= 0.0:
+        positions = web_shell.position_service.list_positions()
+        total_eval_amount = orderable_cash + sum(
+            max(0, int(float(item.get("qty") or 0))) * float(item.get("avg_price") or 0.0)
+            for item in positions
+            if isinstance(item, dict)
+        )
+    return {
+        "total_equity_krw": max(0.0, total_eval_amount),
+        "available_cash_krw": max(0.0, orderable_cash),
+    }
+
+
+def _submit_longterm_engine_order(action: dict[str, Any]) -> dict[str, Any]:
+    web_shell = _get_web_shell_service()
+    normalized_action = str(action.get("action") or "").strip().upper()
+    code = str(action.get("code") or "").strip().upper()
+    qty = max(0, int(float(action.get("qty") or 0)))
+    reference_price = float(action.get("reference_price") or 0.0)
+    strategy_scope = "longterm"
+    strategy_ref = f"longterm:{action.get('scenario_id') or 'default'}"
+    idempotency_key = f"longterm-{normalized_action.lower()}-{code}-{qty}-{datetime.now(_KST).strftime('%Y%m%d%H%M%S')}"
+    if normalized_action not in {"BUY", "SELL"} or not code or qty <= 0:
+        return {
+            "ok": False,
+            "status": "REJECTED",
+            "reason": "invalid_longterm_action",
+            "code": code,
+            "qty": qty,
+            "strategy_scope": strategy_scope,
+        }
+    payload = web_shell.submit_gateway_order(
+        side=normalized_action,
+        code=code,
+        qty=qty,
+        price_type="market",
+        limit_price=None,
+        idempotency_key=idempotency_key,
+        strategy_ref=strategy_ref,
+        confirm_live=True,
+    )
+    order_row = {
+        "ts": datetime.now(_KST).isoformat(timespec="seconds"),
+        "code": code,
+        "name": action.get("name") or code,
+        "action": normalized_action,
+        "qty": qty,
+        "order_qty": qty,
+        "submitted_price": reference_price,
+        "fill_price": reference_price if bool(payload.get("accepted")) and not bool(payload.get("submitted", True)) else None,
+        "status": str(payload.get("status") or ("FILLED" if bool(payload.get("accepted")) and not bool(payload.get("submitted", True)) else "REJECTED")).upper(),
+        "reason": str(payload.get("reason") or f"longterm_{normalized_action.lower()}"),
+        "broker_mode": "real",
+        "group_key": action.get("sector") or "",
+        "strategy_scope": strategy_scope,
+        "engine_id": "longterm",
+        "scenario_id": action.get("scenario_id"),
+        "target_weight_pct": action.get("target_weight_pct"),
+        "metadata": {
+            "strategy_scope": strategy_scope,
+            "engine_id": "longterm",
+            "target_weight_pct": action.get("target_weight_pct"),
+            "review_bucket": action.get("review_bucket"),
+            "risk_flags": list(action.get("risk_flags") or []),
+            "data_quality": action.get("data_quality"),
+            "gateway_payload": payload,
+            "idempotency_key": idempotency_key,
+        },
+    }
+    web_shell.order_store.add(order_row)
+    return {
+        "ok": bool(payload.get("accepted")),
+        "status": str(payload.get("status") or "").upper() or ("ACCEPTED" if bool(payload.get("accepted")) else "REJECTED"),
+        "reason": str(payload.get("reason") or payload.get("error") or ""),
+        "code": code,
+        "qty": qty,
+        "strategy_scope": strategy_scope,
+        "submitted": bool(payload.get("submitted")),
+    }
+
+
+def _get_longterm_engine_service() -> LongTermEngineService:
+    global _longterm_engine_service
+    if _longterm_engine_service is not None:
+        return _longterm_engine_service
+
+    def _load_board(force_refresh: bool = False) -> dict[str, Any]:
+        service = _build_longterm_service()
+        board = _load_or_build_longterm_board(service, force_refresh=force_refresh)
+        return _with_longterm_safety(board)
+
+    _longterm_engine_service = LongTermEngineService(
+        board_loader=_load_board,
+        positions_provider=lambda: _get_web_shell_service().position_service.list_positions(),
+        orders_provider=lambda: _get_web_shell_service().order_store.list_recent(500),
+        account_context_provider=_longterm_engine_account_context,
+        order_submitter=_submit_longterm_engine_order,
+        state_path=Path("cache/longterm_engine_state.json"),
+    )
+    return _longterm_engine_service
 
 
 def _ensure_frontend_ready() -> None:
@@ -7057,6 +7166,14 @@ class _AutotradeModeBody(BaseModel):
     mode: str
 
 
+class _LongTermEngineStartBody(BaseModel):
+    force_refresh: bool = False
+
+
+class _LongTermEngineStopBody(BaseModel):
+    reason: str = "manual_stop"
+
+
 class _AutotradeStartBody(BaseModel):
     mode: str | None = None
     confirm_live: bool = False
@@ -7332,6 +7449,35 @@ def dashboard(
 @app.get("/api/account/auth-status", summary="Get account auth status")
 def account_auth_status():
     return _ok(_get_web_shell_service().get_account_auth_status())
+
+
+@app.get("/api/longterm/state", summary="Long-term engine state")
+def longterm_state():
+    return _ok(_get_longterm_engine_service().get_state())
+
+
+@app.post("/api/longterm/start", summary="Start long-term engine")
+def longterm_start(body: _LongTermEngineStartBody | None = None):
+    payload = _get_longterm_engine_service().start()
+    if body is not None and bool(body.force_refresh):
+        payload = _get_longterm_engine_service().run_close_cycle(force_refresh=True)
+    return _ok(payload)
+
+
+@app.post("/api/longterm/stop", summary="Stop long-term engine")
+def longterm_stop(body: _LongTermEngineStopBody | None = None):
+    payload = _get_longterm_engine_service().stop(reason=(body.reason if body else "manual_stop"))
+    return _ok(payload)
+
+
+@app.post("/api/longterm/run-close-cycle", summary="Run long-term close cycle")
+def longterm_run_close_cycle():
+    return _ok(_get_longterm_engine_service().run_close_cycle(force_refresh=True))
+
+
+@app.post("/api/longterm/run-next-session-orders", summary="Run long-term next-session orders")
+def longterm_run_next_session_orders():
+    return _ok(_get_longterm_engine_service().run_next_session_orders())
 
 
 @app.get("/api/longterm/summary", summary="Long-term research board")
@@ -8041,7 +8187,9 @@ def account_prepare():
 @app.get("/api/autotrade/state", summary="Get autotrade state")
 @app.get("/api/autotrade/status", summary="Get autotrade status")
 def autotrade_state():
-    return _ok(_get_web_shell_service().get_autotrade_state())
+    payload = dict(_get_web_shell_service().get_autotrade_state())
+    payload["longterm"] = _get_longterm_engine_service().get_state()
+    return _ok(payload)
 
 
 @app.get("/api/strategy/health", summary="Strategy engine health")

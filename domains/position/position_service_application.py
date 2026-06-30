@@ -32,6 +32,10 @@ class PositionService:
         target_2: float | None,
         atr: float | None = None,
         trade_setup: str | None = None,
+        strategy_scope: str | None = None,
+        engine_id: str | None = None,
+        scenario_id: str | None = None,
+        target_weight_pct: float | None = None,
     ) -> None:
         db = self._store.load()
         positions = db.setdefault("positions", {})
@@ -59,6 +63,14 @@ class PositionService:
                 prev["atr"] = float(atr)
             if trade_setup:
                 prev["trade_setup"] = str(trade_setup)
+            if strategy_scope:
+                prev["strategy_scope"] = str(strategy_scope)
+            if engine_id:
+                prev["engine_id"] = str(engine_id)
+            if scenario_id:
+                prev["scenario_id"] = str(scenario_id)
+            if target_weight_pct is not None:
+                prev["target_weight_pct"] = float(target_weight_pct)
             if float(price) > float(prev.get("highest_price") or 0.0):
                 prev["highest_price"] = float(price)
                 prev["highest_price_at"] = now
@@ -82,6 +94,10 @@ class PositionService:
                 "peak_qty": int(qty),
                 "atr": float(atr) if atr is not None else None,
                 "trade_setup": str(trade_setup or ""),
+                "strategy_scope": str(strategy_scope or ""),
+                "engine_id": str(engine_id or ""),
+                "scenario_id": str(scenario_id or ""),
+                "target_weight_pct": float(target_weight_pct) if target_weight_pct is not None else None,
                 "highest_price": float(price),
                 "highest_price_at": now,
             }
@@ -233,6 +249,10 @@ class PositionService:
                 "unrealized_pnl": row.get("unrealized_pnl", prev.get("unrealized_pnl")),
                 "atr": prev.get("atr", row.get("atr")),
                 "trade_setup": prev.get("trade_setup", row.get("trade_setup")),
+                "strategy_scope": str(prev.get("strategy_scope") or row.get("strategy_scope") or ""),
+                "engine_id": str(prev.get("engine_id") or row.get("engine_id") or ""),
+                "scenario_id": str(prev.get("scenario_id") or row.get("scenario_id") or ""),
+                "target_weight_pct": row.get("target_weight_pct", prev.get("target_weight_pct")),
                 "highest_price": prev.get("highest_price", current_price or avg_price),
                 "highest_price_at": prev.get("highest_price_at", now),
             }
@@ -277,13 +297,17 @@ class PositionService:
                 continue
             pos = positions[code]
             changed = False
-            for key in ("group_key", "stop_loss", "target_1", "target_2", "atr", "trade_setup", "highest_price"):
+            for key in ("group_key", "stop_loss", "target_1", "target_2", "atr", "trade_setup", "highest_price", "strategy_scope", "engine_id", "scenario_id", "target_weight_pct"):
                 value = strategy.get(key)
                 if key == "group_key":
                     if value is not None and str(value).strip() and not str(pos.get(key) or "").strip():
                         pos[key] = str(value).strip()
                         changed = True
                 elif key == "trade_setup":
+                    if value is not None and str(value).strip() and not str(pos.get(key) or "").strip():
+                        pos[key] = str(value).strip()
+                        changed = True
+                elif key in {"strategy_scope", "engine_id", "scenario_id"}:
                     if value is not None and str(value).strip() and not str(pos.get(key) or "").strip():
                         pos[key] = str(value).strip()
                         changed = True

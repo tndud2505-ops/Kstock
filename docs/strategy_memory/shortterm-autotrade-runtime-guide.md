@@ -1,6 +1,6 @@
 # Short-Term Autotrade Runtime Guide
 
-Last updated: 2026-05-25
+Last updated: 2026-06-29
 
 ## Scope
 
@@ -630,11 +630,25 @@ Current readiness checks include:
   available for premarket engine start
 - successful fresh live holdings/open-orders sync exists
 
+Automation ownership:
+
+- On this workstation, Windows Task Scheduler registration can still fail with
+  `Access is denied.`
+- The practical unattended owner is the Startup bootstrap plus
+  `scripts/run_kiwoom_auto_prepare_forever.ps1`.
+- That forever loop owns the weekday `08:40 -> 09:05 -> 09:08 -> 09:12 ->
+  09:15` morning chain and should be treated as the real fallback automation
+  path until scheduled-task registration is verified on the target machine.
+
 Current freshness windows:
 
 - normal real scan freshness: `180` minutes
 - preclose refresh freshness: `60` minutes
 - live sync freshness requirement: roughly `4` minutes max age
+- if a live-sync call returns `sync_in_progress` while a cached live-sync
+  timestamp is still inside that freshness window, the engine should preserve
+  the fresh sync state instead of downgrading runtime readiness to a hard
+  failure
 
 Buy window:
 
@@ -708,6 +722,9 @@ This matters because:
 - the API state now separates:
   - `auto_managed_positions_missing_risk_levels`
   - `manual_watch_positions_missing_risk_levels`
+- keepalive or manual refresh callers must inspect the returned
+  `live_sync_result`; a transport-level `200 OK` alone is not enough to claim
+  the runtime live-sync contract was refreshed
 
 ## 15. What Is Not Connected To Live Orders
 

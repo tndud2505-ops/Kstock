@@ -39,7 +39,7 @@ Supported commands:
 
 - `status`: Read-only health, account, readiness, engine, cash, blocker, and log path summary.
 - `prepare`: Ensure API server is alive, re-enable Kiwoom auto-login/auto-prepare if needed, run one account preparation pass, then report readiness.
-- `safe-start`: Run `conditional_real_autotrade_start.ps1`; it starts real trading only when readiness and time gates pass.
+- `safe-start`: Run `conditional_real_autotrade_start.ps1`; it now behaves as the one-shot real start path. When the only missing gate is external Gateway live-order arming, it auto-arms live orders with the configured caps, refreshes live sync/account state, and then starts real trading only when readiness and time gates pass.
 - `arm-live-orders`: Explicitly arm Gateway live order submission through the running API/Gateway runtime without restarting the Gateway or reopening the login session. This command requires a connected real-server Gateway account session, ready account auth/snapshot state, and a stopped autotrade engine. It uses `KIWOM_GATEWAY_MAX_ORDER_QTY` and `KIWOM_GATEWAY_MAX_ORDER_VALUE` when present, otherwise falls back to the current default guardrails (`10000`, `1500000`).
 - `stop`: Stop the autotrade engine. This does not cancel already submitted live broker orders.
 - `audit`: Summarize order storage and return the key debug log paths used to explain buys, sells, and skipped buys.
@@ -92,6 +92,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\discord_autotrad
 - If `financial_snapshot_ready=false`, do not start trading. Run `prepare` or `status` again after the TTL window.
 - `prepare` is not a read-only check. It can clear pause/breaker markers and restart the auto-prepare path, so do not use it casually during an intentional trading pause.
 - If `safe-start` is blocked, do not retry in a tight loop. Report the blocker and wait for the next meaningful market checkpoint.
+- Prefer `safe-start` over telling the operator to run `arm-live-orders` first when the operator intent is plainly "start now"; direct `arm-live-orders` remains for explicit maintenance or inspection flows.
 - If `restart-server` is blocked by the session guard, do not bypass it from Discord. Use `status`, `doctor`, and `audit`; only a local operator should force a restart after accepting that the Kiwoom session may need a fresh login.
 - If Kiwoom shows over-request warnings, use `stop`, then `audit`, and avoid repeated account/chart refreshes.
 

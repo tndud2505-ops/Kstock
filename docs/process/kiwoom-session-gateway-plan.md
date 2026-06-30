@@ -442,6 +442,10 @@ Recently added and verified:
   evidence over stale cached open-order rows, so a drain-confirmed fill/cancel
   can replay the terminal result without a second broker cancel even before the
   next account-snapshot refresh catches up
+- Gateway account-snapshot keepalive must not treat transport success as
+  runtime live-sync success; callers need to inspect `live_sync_result`, and a
+  `sync_in_progress` response is acceptable only when a still-fresh
+  `last_live_sync_at` already exists
 - WebShell/API order-preview contracts preserve broker-synced sellable-quantity
   blockers from the external Gateway, so split-process preview does not hide a
   sell rejection above the pure Gateway/process test layer

@@ -16,6 +16,23 @@ class MarketDataCollector:
     def __init__(self, client: Any):
         self.client = client
 
+    def _failure_kind(self, error: Any) -> str:
+        text = str(error or "").strip().lower()
+        if not text:
+            return "unknown"
+        overload_markers = (
+            "gateway_request_queue_full",
+            "request queue is full",
+            "timed out",
+            "timeout",
+            "too many requests",
+        )
+        if any(marker in text for marker in overload_markers):
+            return "provider_overload"
+        if "login" in text:
+            return "login"
+        return "collector_error"
+
     def collect_daily(
         self,
         code: str,
@@ -27,7 +44,11 @@ class MarketDataCollector:
         end = end_yyyymmdd or datetime.now().strftime("%Y%m%d")
         resolved_meta = meta or self._build_meta(code)
         warnings: list[str] = []
-        debug_info: dict[str, Any] = {"source": "tr", "end_yyyymmdd": end}
+        debug_info: dict[str, Any] = {
+            "source": "tr",
+            "end_yyyymmdd": end,
+            "force_refresh": bool(force_refresh),
+        }
 
         try:
             if hasattr(self.client, "ensure_login"):
@@ -43,7 +64,18 @@ class MarketDataCollector:
                 raw = self.client.get_daily(code, end_yyyymmdd=end)
         except Exception as exc:
             error = f"get_daily_failed:{exc}"
-            append_jsonl_debug("collector", "get_daily_failed", {"code": code, "name": resolved_meta.name, "error": str(exc)})
+            append_jsonl_debug(
+                "collector",
+                "get_daily_failed",
+                {
+                    "code": code,
+                    "name": resolved_meta.name,
+                    "error": str(exc),
+                    "failure_kind": self._failure_kind(exc),
+                    "force_refresh": bool(force_refresh),
+                    "end_yyyymmdd": end,
+                },
+            )
             return CollectedSymbolData(
                 code=code,
                 name=resolved_meta.name,
@@ -61,7 +93,17 @@ class MarketDataCollector:
         debug_info.update({"rows": int(len(df)) if hasattr(df, "__len__") else None, "columns": list(df.columns)[:20] if hasattr(df, "columns") else []})
 
         event = "daily_ok" if ok else "daily_invalid"
-        append_jsonl_debug("collector", event, {"code": code, "name": resolved_meta.name, "error": error, "warnings": warnings[:10], **debug_info})
+        append_jsonl_debug(
+            "collector",
+            event,
+            {
+                "code": code,
+                "name": resolved_meta.name,
+                "error": error,
+                "warnings": warnings[:10],
+                **debug_info,
+            },
+        )
 
         return CollectedSymbolData(
             code=code,

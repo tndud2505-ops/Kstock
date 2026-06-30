@@ -32,6 +32,7 @@ class PublicApiContractTest(unittest.TestCase):
             "/api/meta/snapshot",
             "/api/meta/filters",
             "/api/scan/snapshot",
+            "/api/simulation/shortterm/summary",
             "/api/signals/bullish",
             "/api/signals/bearish",
             "/api/signals/breakdown",
@@ -71,6 +72,33 @@ class PublicApiContractTest(unittest.TestCase):
         for route in routes:
             self.assertFalse(route in forbidden_exact, f"forbidden public route leaked: {route}")
             self.assertFalse(route.startswith(forbidden_prefixes), f"forbidden public route leaked: {route}")
+
+    def test_public_shortterm_simulation_filters_exchange_traded_products(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_simulation_filter", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        filtered_rows, meta = module._filter_public_simulation_rows(
+            [
+                {"code": "005930", "name": "Samsung Electronics", "signal_state": "BULLISH_CANDIDATE"},
+                {"code": "152870", "name": "POWER 200", "signal_state": "BULLISH_CANDIDATE"},
+                {"code": "069660", "name": "KIWOOM 200", "signal_state": "BULLISH_CANDIDATE"},
+                {"code": "005935", "name": "Samsung Electronics우", "signal_state": "BULLISH_CANDIDATE"},
+                {"code": "000660", "name": "SK hynix", "signal_state": "BEARISH_WATCH"},
+            ]
+        )
+
+        self.assertEqual(["005930", "000660"], [row["code"] for row in filtered_rows])
+        self.assertEqual(meta["raw_row_count"], 5)
+        self.assertEqual(meta["raw_bullish_count"], 4)
+        self.assertEqual(meta["included_row_count"], 2)
+        self.assertEqual(meta["included_bullish_count"], 1)
+        self.assertEqual(meta["excluded_row_count"], 3)
+        self.assertEqual(meta["excluded_bullish_count"], 3)
 
     def test_public_longterm_summary_is_sanitized(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_longterm_summary", PUBLIC_API_PATH)

@@ -708,7 +708,7 @@ export function LongTermIndustryExplorer({
   return (
     <section className="shared-industry-explorer">
       <Panel title="산업군 분석">
-        <div className="industry-trend-tabs" role="tablist" aria-label="산업군 흐름 필터">
+        <div className="industry-trend-tabs" role="tablist" aria-label="산업군 추세 필터">
           {availableTrendFilters.map((label) => (
             <button
               key={label}

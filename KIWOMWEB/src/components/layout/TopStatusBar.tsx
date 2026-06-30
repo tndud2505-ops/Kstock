@@ -244,7 +244,7 @@ export function TopStatusBar() {
     () =>
       getAutoTradeOperatorSummary(autotrade.data?.state, account.data, {
         hasQueryError: backendState === "unreachable",
-        queryErrorReason: backendState === "unreachable" ? "API 연결 확인" : null,
+        queryErrorReason: backendState === "unreachable" ? "키움 연결 확인" : null,
       }),
     [account.data, autotrade.data?.state, backendState],
   );

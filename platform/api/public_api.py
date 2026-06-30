@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import math
 from contextlib import asynccontextmanager
 import os
@@ -11,10 +12,20 @@ from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from domains.longterm.taxonomy_audit import classify_listing_type
+from domains.recommendation.simulation_service import build_shortterm_simulation_summary
 
 _API_SERVER_PATH = Path(__file__).with_name("api_server.py")
 _PUBLIC_SCAN_SNAPSHOT_PATH = Path(__file__).resolve().parents[2] / "cache" / "public_scan_snapshot.json"
+_PUBLIC_SHORTTERM_SIMULATION_SUMMARY_PATH = (
+    Path(__file__).resolve().parents[2] / "public-web" / "public" / "data" / "shortterm-simulation-summary.json"
+)
 _API_SERVER_MODULE: Any | None = None
+_PUBLIC_SIMULATION_PRODUCT_PREFIXES = (
+    "POWER ",
+    "MIGHTY ",
+    "HK ",
+)
 
 
 class ApiError(Exception):
@@ -383,6 +394,7 @@ def _longterm_metric_round(value: float | None, digits: int = 2) -> float | None
 
 
 _PUBLIC_DAILY_RETURN_CACHE: dict[str, tuple[int, dict[str, float | None]]] = {}
+_PUBLIC_SHORTTERM_SIMULATION_CACHE: dict[tuple[str, int], dict[str, Any]] = {}
 
 
 def _public_daily_return_metrics(code: str) -> dict[str, float | None]:
@@ -437,6 +449,124 @@ def _public_daily_return_metrics(code: str) -> dict[str, float | None]:
     }
     _PUBLIC_DAILY_RETURN_CACHE[safe_code] = (mtime_ns, metrics)
     return dict(metrics)
+
+
+def _public_scan_row_limit(snapshot_meta: dict[str, Any] | None = None) -> int:
+    operator_api = _load_operator_api()
+    universe_limit = 0
+    size_loader = getattr(operator_api, "_current_manual_universe_size", None)
+    if callable(size_loader):
+        try:
+            universe_limit = int(size_loader() or 0)
+        except Exception:
+            universe_limit = 0
+    total_scanned = 0
+    if isinstance(snapshot_meta, dict):
+        try:
+            total_scanned = int(snapshot_meta.get("total_scanned") or 0)
+        except (TypeError, ValueError):
+            total_scanned = 0
+    positive_limits = [value for value in (universe_limit, total_scanned) if value > 0]
+    return min(positive_limits) if positive_limits else max(universe_limit, total_scanned, 0)
+
+
+def _slice_public_scan_rows(rows: list[dict[str, Any]], snapshot_meta: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    limit = _public_scan_row_limit(snapshot_meta)
+    if limit <= 0 or len(rows) <= limit:
+        return rows
+    return rows[:limit]
+
+
+def _is_public_simulation_common_equity(row: dict[str, Any]) -> bool:
+    code = str(row.get("code") or "").strip()
+    name = str(row.get("name") or "").strip()
+    if not code or not name:
+        return False
+    if bool(row.get("is_etf")):
+        return False
+    upper_name = name.upper()
+    if any(upper_name.startswith(prefix) for prefix in _PUBLIC_SIMULATION_PRODUCT_PREFIXES):
+        return False
+    listing_type = str(row.get("listing_type") or "").strip()
+    if listing_type:
+        return listing_type == "common_equity"
+    return classify_listing_type(code, name) == "common_equity"
+
+
+def _filter_public_simulation_rows(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    raw_bullish_count = sum(1 for row in rows if str(row.get("signal_state") or "").strip() == "BULLISH_CANDIDATE")
+    filtered_rows = [row for row in rows if _is_public_simulation_common_equity(row)]
+    filtered_bullish_count = sum(
+        1 for row in filtered_rows if str(row.get("signal_state") or "").strip() == "BULLISH_CANDIDATE"
+    )
+    return filtered_rows, {
+        "raw_row_count": len(rows),
+        "raw_bullish_count": raw_bullish_count,
+        "included_row_count": len(filtered_rows),
+        "included_bullish_count": filtered_bullish_count,
+        "excluded_row_count": max(0, len(rows) - len(filtered_rows)),
+        "excluded_bullish_count": max(0, raw_bullish_count - filtered_bullish_count),
+    }
+
+
+def _load_static_public_shortterm_simulation_summary(scanned_at: str) -> dict[str, Any] | None:
+    if not scanned_at or not _PUBLIC_SHORTTERM_SIMULATION_SUMMARY_PATH.is_file():
+        return None
+    try:
+        payload = json.loads(_PUBLIC_SHORTTERM_SIMULATION_SUMMARY_PATH.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, TypeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    meta = payload.get("meta")
+    if not isinstance(meta, dict):
+        return None
+    if str(meta.get("snapshot_scanned_at") or "") != scanned_at:
+        return None
+    if "excluded_bullish_count" not in meta:
+        return None
+    return payload
+
+
+def _public_shortterm_simulation_payload() -> dict[str, Any]:
+    board = None
+    try:
+        board = _operator_longterm_board()
+    except Exception:
+        board = None
+    snapshot_meta = _unwrap_ok(_delegate("meta_snapshot")) or {}
+    raw_rows = _slice_public_scan_rows(_public_scan_rows_from_snapshot(board=board), snapshot_meta)
+    rows, source_meta = _filter_public_simulation_rows(raw_rows)
+    scanned_at = str(snapshot_meta.get("scanned_at") or "")
+    cache_key = (
+        scanned_at,
+        source_meta["raw_row_count"],
+        source_meta["included_row_count"],
+        source_meta["excluded_bullish_count"],
+    )
+    cached = _PUBLIC_SHORTTERM_SIMULATION_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
+    static_payload = _load_static_public_shortterm_simulation_summary(scanned_at)
+    if static_payload is not None:
+        _PUBLIC_SHORTTERM_SIMULATION_CACHE.clear()
+        _PUBLIC_SHORTTERM_SIMULATION_CACHE[cache_key] = static_payload
+        return static_payload
+
+    operator_api = _load_operator_api()
+    payload = build_shortterm_simulation_summary(
+        snapshot_rows=rows,
+        load_daily_df=lambda code: operator_api._load_daily_cache_df(code),
+    )
+    payload["meta"] = {
+        **dict(payload.get("meta") or {}),
+        "snapshot_scanned_at": snapshot_meta.get("scanned_at"),
+        **source_meta,
+    }
+    _PUBLIC_SHORTTERM_SIMULATION_CACHE.clear()
+    _PUBLIC_SHORTTERM_SIMULATION_CACHE[cache_key] = payload
+    return payload
 
 
 def _longterm_persistence_profile(return_3m: Any, return_6m: Any, return_12m: Any) -> tuple[int | None, str]:
@@ -776,7 +906,8 @@ def scan_snapshot() -> Any:
     except Exception:
         board = None
     filters = _unwrap_ok(_delegate("meta_filters")) or {}
-    rows = _public_scan_rows_from_snapshot(board=board)
+    snapshot_meta = _unwrap_ok(_delegate("meta_snapshot")) or {}
+    rows = _slice_public_scan_rows(_public_scan_rows_from_snapshot(board=board), snapshot_meta)
     taxonomy_industries: list[str] = []
     if isinstance(board, dict):
         taxonomy_industries = [
@@ -801,7 +932,10 @@ def scan_snapshot() -> Any:
     return {
         "ok": True,
         "data": {
-            "snapshot": _unwrap_ok(_delegate("meta_snapshot")),
+            "snapshot": {
+                **dict(snapshot_meta),
+                "total_scanned": len(rows),
+            },
             "filters": filters,
             "rows": rows,
         },
@@ -868,6 +1002,11 @@ def get_scan_results(
             )
         )
     )
+
+
+@app.get("/api/simulation/shortterm/summary", summary="Get short-term simulation summary")
+def shortterm_simulation_summary() -> Any:
+    return {"ok": True, "data": _public_shortterm_simulation_payload()}
 
 
 @app.get("/api/stocks/{code}", summary="Get stock detail")

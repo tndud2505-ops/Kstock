@@ -9,6 +9,7 @@ from domains.execution.autotrade_state_store_infra import AutoTradeStateStore
 from domains.execution.broker_client_infra import BrokerClient, OrderResult
 from domains.execution.order_logic_domain import build_order_plan, in_entry_range
 from domains.execution.order_store_infra import OrderStore
+from domains.longterm.execution_policy_domain import is_shortterm_owned
 from domains.position.position_service_application import PositionService
 from domains.risk.risk_service_application import RiskService
 
@@ -110,11 +111,21 @@ class ExecutionService:
             return False
         return True
 
+    def _shortterm_positions(self) -> list[dict[str, Any]]:
+        return [row for row in self.position_service.list_positions() if is_shortterm_owned(row, include_unscoped=True)]
+
+    def _shortterm_orders(self, limit: int) -> list[dict[str, Any]]:
+        return [
+            row
+            for row in self.order_store.list_recent(limit)
+            if is_shortterm_owned(row, include_unscoped=True)
+        ]
+
     def _buy_count_today(self, *, code: str) -> int:
         today = datetime.now(_KST).date().isoformat()
         target = str(code or "").upper()
         count = 0
-        for row in self.order_store.list_recent(500):
+        for row in self._shortterm_orders(500):
             if not str(row.get("ts", "")).startswith(today):
                 continue
             if str(row.get("code", "")).upper() != target:
@@ -129,7 +140,7 @@ class ExecutionService:
     def _buy_count_today_total(self) -> int:
         today = datetime.now(_KST).date().isoformat()
         count = 0
-        for row in self.order_store.list_recent(1000):
+        for row in self._shortterm_orders(1000):
             if not str(row.get("ts", "")).startswith(today):
                 continue
             if str(row.get("action", "")).upper() != "BUY":
@@ -142,7 +153,7 @@ class ExecutionService:
     def _trade_count_today_total(self) -> int:
         today = datetime.now(_KST).date().isoformat()
         count = 0
-        for row in self.order_store.list_recent(1000):
+        for row in self._shortterm_orders(1000):
             if not str(row.get("ts", "")).startswith(today):
                 continue
             if not self._counts_toward_daily_trade_limits(row):
@@ -157,7 +168,7 @@ class ExecutionService:
         today = datetime.now(_KST).date().isoformat()
         count = 0
         seen_stop_events: set[str] = set()
-        for row in reversed(self.order_store.list_recent(1000)):
+        for row in reversed(self._shortterm_orders(1000)):
             if not str(row.get("ts", "")).startswith(today):
                 continue
             if str(row.get("action", "")).upper() != "SELL":
@@ -183,9 +194,9 @@ class ExecutionService:
         recent_count = 0
         position_groups = {
             str(pos.get("code") or "").strip().upper(): str(pos.get("group_key") or "").strip()
-            for pos in self.position_service.list_positions()
+            for pos in self._shortterm_positions()
         }
-        for row in self.order_store.list_recent(1000):
+        for row in self._shortterm_orders(1000):
             if str(row.get("action", "")).upper() != "SELL":
                 continue
             if str(row.get("reason", "")).lower() != "stop_loss":
@@ -882,7 +893,7 @@ class ExecutionService:
             return {"ok": False, "reason": "Price is too close to the first target."}
 
         daily_pnl = self.order_store.realized_pnl_today()
-        positions = self.position_service.list_positions()
+        positions = self._shortterm_positions()
         portfolio_unrealized_pnl = self._portfolio_unrealized_pnl(positions)
         negative_position_ratio = self._portfolio_negative_position_ratio(positions)
         current_open_positions = len(positions)
@@ -1228,7 +1239,7 @@ class ExecutionService:
     ) -> list[dict[str, Any]]:
         actions: list[dict[str, Any]] = []
         current_time = (now or datetime.now(_KST)).astimezone(_KST)
-        positions = self.position_service.list_positions()
+        positions = self._shortterm_positions()
         for pos in positions:
             code = str(pos.get("code", "")).upper()
             if code not in current_price_by_code:

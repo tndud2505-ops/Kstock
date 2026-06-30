@@ -3,6 +3,7 @@ import { createPublicLongTermApi } from "@shared/api/publicLongtermApi";
 import type {
   LongTermApplyMappingSuggestionResponse,
   LongTermBoard,
+  LongTermEngineState,
   LongTermEvidenceBoard,
   LongTermSharedGroupWorkspace,
   LongTermIssuePromoteResponse,
@@ -18,6 +19,31 @@ import type {
 const publicLongTermApi = createPublicLongTermApi(apiRequest);
 
 export const fetchLongTermBoard = publicLongTermApi.fetchLongTermBoard as () => Promise<LongTermBoard>;
+export function fetchLongTermEngineState() {
+  return apiRequest<LongTermEngineState>("/api/longterm/state");
+}
+export function startLongTermEngine() {
+  return apiRequest<LongTermEngineState>("/api/longterm/start", {
+    method: "POST",
+    body: JSON.stringify({ force_refresh: false }),
+  });
+}
+export function stopLongTermEngine() {
+  return apiRequest<LongTermEngineState>("/api/longterm/stop", {
+    method: "POST",
+    body: JSON.stringify({ reason: "web_operator_stop" }),
+  });
+}
+export function runLongTermCloseCycle() {
+  return apiRequest<LongTermEngineState>("/api/longterm/run-close-cycle", {
+    method: "POST",
+  });
+}
+export function runLongTermNextSessionOrders() {
+  return apiRequest<LongTermEngineState>("/api/longterm/run-next-session-orders", {
+    method: "POST",
+  });
+}
 export async function fetchLongTermTaxonomy(): Promise<LongTermTaxonomy> {
   return (await publicLongTermApi.fetchLongTermTaxonomy()) as unknown as LongTermTaxonomy;
 }

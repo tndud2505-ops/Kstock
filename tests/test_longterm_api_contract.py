@@ -21,6 +21,43 @@ _API_SERVER_SPEC.loader.exec_module(api_server)
 
 
 class LongTermApiContractTest(unittest.TestCase):
+    def test_longterm_state_endpoint_wraps_engine_state_with_operator_scope(self) -> None:
+        class FakeService:
+            def get_state(self):
+                return {
+                    "engine_state": "STOPPED",
+                    "is_active": False,
+                    "strategy_scope": "longterm",
+                    "start_available": True,
+                    "stop_available": False,
+                }
+
+        with mock.patch.object(api_server, "_get_longterm_engine_service", return_value=FakeService()):
+            payload = api_server.longterm_state()
+
+        self.assertEqual(payload["ok"], True)
+        self.assertEqual(payload["data"]["engine_state"], "STOPPED")
+        self.assertEqual(payload["data"]["strategy_scope"], "longterm")
+
+    def test_autotrade_state_includes_longterm_section(self) -> None:
+        class FakeWebShell:
+            def get_autotrade_state(self):
+                return {"engine_state": "STOPPED", "mode": "real"}
+
+        class FakeLongTerm:
+            def get_state(self):
+                return {"engine_state": "SCHEDULED", "strategy_scope": "longterm"}
+
+        with (
+            mock.patch.object(api_server, "_get_web_shell_service", return_value=FakeWebShell()),
+            mock.patch.object(api_server, "_get_longterm_engine_service", return_value=FakeLongTerm()),
+        ):
+            payload = api_server.autotrade_state()
+
+        self.assertEqual(payload["data"]["engine_state"], "STOPPED")
+        self.assertEqual(payload["data"]["longterm"]["engine_state"], "SCHEDULED")
+        self.assertEqual(payload["data"]["longterm"]["strategy_scope"], "longterm")
+
     def test_load_or_build_longterm_board_force_refresh_bypasses_stale_cache(self) -> None:
         class FakeService:
             def __init__(self) -> None:

@@ -1,6 +1,6 @@
 # KIWOM Strategy Catalog
 
-Last updated: 2026-06-24
+Last updated: 2026-06-30
 
 This catalog is the first place a conversation agent should read when the user
 asks, "What strategies exist?" or mentions a trading feature from memory.
@@ -32,97 +32,95 @@ stand-alone alpha predictors; they are defensive execution controls that still
 need post-market review evidence.
 ```
 
-## Strategy: Long-Term Industry Cycle Research
+## Strategy: Long-Term Industry Cycle Engine
 
-- Status: `watch_only`
-- Purpose: Review industries first, then compare stocks inside the chosen
-  industry. This is a research board, not a live allocation or autotrade lane.
+- Status: `active`
+- Purpose: Rank industries first, then build stock-level rebalance actions
+  from the selected long-term scenario at the daily close and submit approved
+  orders only in the next session.
 - Confirmed from code:
-  - Implemented under `domains/longterm/` and kept paper-only:
-    `research_only=true`, `paper_only=true`, `order_enabled=false`,
-    `autotrade_eligible=false`, `live_trading_approved=false`.
-  - The operating universe is now manual-only. Long-term audit and projection
-    use the same manual universe truth as scan, RS, CTX, recommendation, and
-    runtime non-universe handling.
-  - `/api/longterm/universe-audit` is now a manual-universe integrity view:
-    duplicate codes, invalid or missing `group_key`, missing required fields,
-    and daily-cache readiness. Legacy expansion and backlog contracts are not
-    part of the active operating story.
-  - The default UI is route-split, not tab-first:
-    - `/longterm` = industry list
-    - `/longterm/:industry` = industry detail plus stock comparison table
-  - The current shared long-term UI truth lives in:
-    - `ui-shared/components/LongTermIndustryExplorer.tsx`
-    - `ui-shared/components/LongTermIndustryDetailPage.tsx`
-    - `ui-shared/components/LongTermStockWorkspace.tsx`
-  - Local and public containers both reuse that shared read-only surface:
-    - `KIWOMWEB/src/pages/public-safe/LongTermPage.tsx`
-    - `public-web/src/pages/public/LongTermPage.tsx`
-  - The industry detail page is `industry-trend-first`. Visible stock
-    interpretation should prioritize market/industry/stock return comparison,
-    recent relative flow, MA120 position, and stability metrics such as
-    volatility, ATR, volume, and trading value. Composite scores may remain as
-    internal sort inputs but should not be the first operator explanation.
-  - Current visible industry states:
-    - `상승 추세`
-    - `회복 진행`
-    - `전환 초입`
-    - `혼조 구간`
-    - `과열 후 둔화`
-    - `약세 지속`
-  - Current state-specific stock judgments:
-    - `상승 추세`: `선도 유지`, `상대 강함`, `최근 약화`, `과열 주의`
-    - `회복 진행`: `회복 동참`, `회복 확인`, `아직 약함`
-    - `전환 초입`: `전환 선행`, `상대 방어`, `확인 필요`, `전환 미약`
-    - `과열 후 둔화`: `둔화 방어`, `추격 주의`, `최근 약화`
-    - `약세 지속`: `회복 감시`, `약세 지속`, `제외 우선`
-    - `혼조 구간`: `상대 우위`, `단기 반등`, `방향 약함`, `혼조`
-  - Supporting research endpoints still exist, but they are not the default
-    route story for `/longterm`:
-    - `/api/longterm/taxonomy`
-    - `/api/longterm/themes`
-    - `/api/longterm/theme-map`
-    - `/api/longterm/evidence`
-    - `/api/longterm/reviews`
-    - `/api/longterm/universe-audit`
+  - The live long-term engine now exists under `domains/longterm/`:
+    - `execution_policy_domain.py`
+    - `rebalance_logic_domain.py`
+    - `engine_service_application.py`
+  - Shared data and account plumbing are reused, but execution ownership is
+    isolated:
+    - long-term rows use `strategy_scope=longterm`
+    - short-term execution filters to `strategy_scope=shortterm`
+    - shared rows preserve `strategy_scope`, `engine_id`, `scenario_id`, and
+      `target_weight_pct`
+  - The engine keeps separate runtime state in
+    `cache/longterm_engine_state.json`.
+  - Operator control endpoints now exist:
+    - `GET /api/longterm/state`
+    - `POST /api/longterm/start`
+    - `POST /api/longterm/stop`
+    - `POST /api/longterm/run-close-cycle`
+    - `POST /api/longterm/run-next-session-orders`
+  - The close cycle now creates a next-session rebalance plan instead of
+    stopping at research refresh.
+  - The next-session order path submits market orders through the shared
+    Gateway submitter and writes shared order rows tagged
+    `strategy_scope=longterm`.
+  - The unattended owner loop now covers both long-term windows:
+    - `18:05` close-cycle refresh
+    - `09:01` next-session rebalance submit
+  - The operator UI now exposes a dedicated long-term engine lane through:
+    - `KIWOMWEB/src/pages/operator/AutoTradePage.tsx`
+    - `KIWOMWEB/src/pages/operator/LongTermEnginePanel.tsx`
+  - The read-only research routes remain route-split:
+    - `/longterm`
+    - `/longterm/:industry`
+  - The long-term board still depends on the manual-universe truth and its
+    integrity checks. Legacy expansion and backlog fields remain outside the
+    active operating story.
 - Not confirmed:
-  - Long-term net edge after tax, slippage, timing delay, and regime change.
-  - Any live allocation, rebalance, or autotrade authority.
-  - A proven weekly evidence-ingestion loop that should be treated as trading
-    input.
-- Evidence level: code plus API and UI contract tests. Research-only, no
-  execution evidence.
+  - Net live edge after tax, slippage, next-session gap risk, and regime
+    change.
+  - Whether scenario weights are robust enough for unattended scale-up without
+    more post-trade review.
+  - Whether market-order submit at next session open needs extra price-band
+    protection for volatile names.
+- Evidence level: code plus engine/API/UI/harness contract tests. Execution
+  authority now exists, but real-money outcome evidence is still limited.
 - Related tests:
-  - `tests/test_longterm_research_strategy.py`
+  - `tests/test_longterm_engine_contract.py`
   - `tests/test_longterm_api_contract.py`
-  - `tests/test_longterm_ui_contract.py`
-  - `tests/test_shared_public_ui_contract.py`
+  - `tests/test_longterm_close_refresh_script.py`
+  - `tests/test_tomorrow_automation_go_no_go.py`
+  - `tests/test_today_real_trade_check.py`
+  - `tests/test_gateway_launch_scripts.py`
+  - `tests/test_operator_ui_copy_contract.py`
 - Main code paths:
-  - `domains/longterm/research_service_application.py`
-  - `domains/longterm/taxonomy_audit.py`
+  - `domains/longterm/engine_service_application.py`
+  - `domains/longterm/rebalance_logic_domain.py`
+  - `domains/longterm/execution_policy_domain.py`
+  - `domains/position/position_service_application.py`
+  - `domains/execution/execution_service_application.py`
   - `platform/api/api_server.py`
-  - `ui-shared/components/LongTermIndustryExplorer.tsx`
-  - `ui-shared/components/LongTermIndustryDetailPage.tsx`
-  - `ui-shared/components/LongTermStockWorkspace.tsx`
+  - `platform/api/web_shell_service.py`
+  - `scripts/run_longterm_close_refresh.py`
+  - `scripts/run_longterm_next_session_orders.py`
+  - `scripts/run_kiwoom_auto_prepare_forever.ps1`
+  - `KIWOMWEB/src/pages/operator/AutoTradePage.tsx`
+  - `KIWOMWEB/src/pages/operator/LongTermEnginePanel.tsx`
 - Failure modes:
-  - Letting stale or mismatched manual `group_key` classifications distort
-    industry comparison.
-  - Showing composite score language as if it were a recommendation signal.
-  - Letting public and local route shells drift away from the shared long-term
-    UI contract.
-  - Reintroducing legacy expansion or backlog fields into the active audit,
-    API, or UI story.
-  - Letting long-term research rows leak into autotrade or order-preview
-    behavior.
+  - Letting short-term counts or execution paths accidentally include
+    long-term rows.
+  - Submitting rebalance orders from stale long-term board data.
+  - Opening-session retry storms if markers do not suppress duplicate runs.
+  - Treating shared account data as shared position ownership.
 - Safe next action:
-  - Keep long-term paper-only.
-  - Keep manual-universe integrity checks ahead of any future universe change.
-  - Review industry states and stock-judgment wording through the shared UI
-    contract before adding new long-term surfaces.
+  - Keep shared data plus shared account, but separate engine state and
+    separate `strategy_scope`.
+  - Review actual open-session fills and slippage before increasing allocation
+    or broadening scenario count.
+  - Add price-band or opening-volatility brakes if live evidence shows market
+    orders are too blunt.
 - Escalation boundary:
-  - Do not connect this strategy to order, broker, autotrade, or live
-    portfolio behavior without explicit approval, rollback notes, and new
-    isolation tests.
+  - Do not merge long-term and short-term execution ownership.
+  - Do not remove `strategy_scope` filtering or next-session-only execution
+    gating without explicit approval, rollback notes, and new regression tests.
 
 ## Strategy: Context Weakening / Sector Weakness Brake
 

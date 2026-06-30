@@ -26,6 +26,41 @@ function Has-Value($value) {
     return $true
 }
 
+function Get-ExpectedWorkspaceSignatureMetadata() {
+    $apiEntry = Join-Path $projectRoot "api_server.py"
+    $platformApiEntry = Join-Path $projectRoot "platform\api\api_server.py"
+    $webShellServiceEntry = Join-Path $projectRoot "platform\api\web_shell_service.py"
+    $expectedSignatureVersion = $null
+    try {
+        $signatureMatch = Select-String -LiteralPath $apiEntry -Pattern '_SIGNATURE_VERSION\s*=\s*"([^"]+)"' | Select-Object -First 1
+        if ($null -ne $signatureMatch -and $signatureMatch.Matches.Count -gt 0) {
+            $expectedSignatureVersion = [string]$signatureMatch.Matches[0].Groups[1].Value
+        }
+    } catch {
+    }
+    $wrapperSha256 = $null
+    $platformSha256 = $null
+    $webShellServiceSha256 = $null
+    try {
+        $wrapperSha256 = ((Get-FileHash -LiteralPath $apiEntry -Algorithm SHA256).Hash | ForEach-Object { $_.ToLowerInvariant() })
+    } catch {
+    }
+    try {
+        $platformSha256 = ((Get-FileHash -LiteralPath $platformApiEntry -Algorithm SHA256).Hash | ForEach-Object { $_.ToLowerInvariant() })
+    } catch {
+    }
+    try {
+        $webShellServiceSha256 = ((Get-FileHash -LiteralPath $webShellServiceEntry -Algorithm SHA256).Hash | ForEach-Object { $_.ToLowerInvariant() })
+    } catch {
+    }
+    return [pscustomobject]@{
+        signature_version = $expectedSignatureVersion
+        wrapper_sha256 = $wrapperSha256
+        platform_api_sha256 = $platformSha256
+        web_shell_service_sha256 = $webShellServiceSha256
+    }
+}
+
 function Add-Failure($message) {
     $script:failures += $message
     Write-Log ("FAIL {0}" -f $message)
@@ -43,6 +78,31 @@ try {
     Write-Log ("workspace_signature owner={0} version={1} pid={2}" -f $signature.owner, $signature.signature_version, $signature.pid)
     if (-not (Has-Value $signature.workspace_signature)) { Add-Failure "__workspace_signature.workspace_signature missing" }
     if ($signature.owner -ne "kiwoom-workspace-api") { Add-Failure "__workspace_signature.owner unexpected" }
+    $expectedSignature = Get-ExpectedWorkspaceSignatureMetadata
+    if (
+        (Has-Value $expectedSignature.signature_version) -and
+        ([string]$signature.signature_version -ne [string]$expectedSignature.signature_version)
+    ) {
+        Add-Failure ("runtime signature_version mismatch expected={0} current={1}" -f $expectedSignature.signature_version, $signature.signature_version)
+    }
+    if (
+        (Has-Value $expectedSignature.wrapper_sha256) -and
+        ([string]$signature.wrapper_sha256 -ne [string]$expectedSignature.wrapper_sha256)
+    ) {
+        Add-Failure "runtime api_server.py source hash mismatch"
+    }
+    if (
+        (Has-Value $expectedSignature.platform_api_sha256) -and
+        ([string]$signature.platform_api_sha256 -ne [string]$expectedSignature.platform_api_sha256)
+    ) {
+        Add-Failure "runtime platform/api/api_server.py source hash mismatch"
+    }
+    if (
+        (Has-Value $expectedSignature.web_shell_service_sha256) -and
+        ([string]$signature.web_shell_service_sha256 -ne [string]$expectedSignature.web_shell_service_sha256)
+    ) {
+        Add-Failure "runtime platform/api/web_shell_service.py source hash mismatch"
+    }
 
     $auth = (Get-Json "$root/api/account/auth-status").data
     Write-Log ("auth connected={0} auth_status={1} server_mode={2} account={3} password_configured={4}" -f $auth.connected, $auth.auth_status, $auth.server_mode, $auth.resolved_account_no, $auth.password_configured)

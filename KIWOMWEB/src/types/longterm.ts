@@ -1468,6 +1468,45 @@ export type LongTermBoard = {
   shared_group_workspace?: LongTermSharedGroupWorkspace;
 };
 
+export type LongTermEngineReadiness = {
+  ready: boolean;
+  blockers: string[];
+  freshness_status?: string | null;
+  board_generated_at?: string | null;
+};
+
+export type LongTermEngineState = {
+  strategy_scope: "longterm" | string;
+  engine_state: string;
+  is_active: boolean;
+  paper_only: boolean;
+  order_enabled: boolean;
+  autotrade_eligible: boolean;
+  live_trading_approved: boolean;
+  last_updated_at?: string | null;
+  last_close_cycle_at?: string | null;
+  last_cycle_error?: string | null;
+  last_cycle_summary?: Record<string, unknown> | null;
+  last_rebalance_plan?: {
+    scenario_id?: string;
+    rebalance_interval?: string;
+    action_count?: number;
+    actionable_count?: number;
+    actions?: Array<Record<string, unknown>>;
+  } | null;
+  last_execution_result?: {
+    generated_at?: string;
+    submitted_count?: number;
+    skipped_count?: number;
+    submitted?: Array<Record<string, unknown>>;
+    skipped?: Array<Record<string, unknown>>;
+  } | null;
+  start_available: boolean;
+  stop_available: boolean;
+  readiness: LongTermEngineReadiness;
+  owned_position_count?: number;
+};
+
 export type LongTermSharedGroupIssuePreview = {
   issue_id: string;
   title: string;

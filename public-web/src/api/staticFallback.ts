@@ -1,10 +1,12 @@
 import type { PublicLongTermBoard, PublicLongTermEvidence, PublicLongTermTaxonomy, PublicLongTermThemeMap } from "@shared/types/publicLongterm";
+import type { PublicShorttermSimulationSummary } from "@shared/types/publicSimulation";
 import type { PublicScannerSnapshot, PublicSignalRow } from "@shared/types/publicSignals";
 import type { PublicStockChart, PublicStockDetail } from "@shared/types/publicStocks";
 
 type StaticPayload =
   | PublicScannerSnapshot
   | PublicSignalRow[]
+  | PublicShorttermSimulationSummary
   | PublicLongTermBoard
   | PublicLongTermTaxonomy
   | PublicLongTermThemeMap
@@ -14,6 +16,7 @@ type StaticPayload =
 
 const STATIC_ENDPOINTS: Record<string, string> = {
   "/api/scan/snapshot": "/data/scan-snapshot.json",
+  "/api/simulation/shortterm/summary": "/data/shortterm-simulation-summary.json",
   "/api/longterm/summary": "/data/longterm-summary.json",
   "/api/longterm/taxonomy": "/data/longterm-taxonomy.json",
   "/api/longterm/theme-map": "/data/longterm-theme-map.json",

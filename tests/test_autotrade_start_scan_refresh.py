@@ -129,6 +129,133 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         self.assertEqual(progress_updates[0]["missing"], 2)
         self.assertEqual(progress_updates[0]["fresh_cache_count"], 1)
         self.assertEqual(progress_updates[0]["stale_cache_count_estimate"], 2)
+        self.assertIn("scan_diagnostics", progress_updates[0])
+        self.assertEqual(progress_updates[0]["scan_diagnostics"]["current_interval_ms"], 1200)
+        self.assertFalse(bool(progress_updates[0]["scan_diagnostics"]["include_foreign_metrics"]))
+
+    def test_existing_session_scan_disables_foreign_metrics_and_enables_overload_abort(self) -> None:
+        service = object.__new__(web_shell_service.WebShellService)
+        service.client = type("Client", (), {"is_connected": lambda self: True})()
+        service._save_state_patch = lambda **updates: None
+
+        universe = [type("Meta", (), {"code": "000001"})()]
+        captured: dict[str, object] = {}
+
+        class _Collector:
+            def __init__(self, client) -> None:
+                self.client = client
+
+            def build_default_universe(self):
+                return list(universe)
+
+        class _ScanService:
+            def __init__(self, client, collector=None, interval_ms=200) -> None:
+                self.client = client
+                self.collector = collector
+                self.interval_ms = interval_ms
+                self.include_foreign_metrics = True
+                self.abort_on_provider_overload = False
+                self.overload_failure_threshold = 0
+                self.abort_reason = None
+                self._timer = None
+                self.on_item_done = None
+                self.collected_cache_all = {}
+                self.collected_cache_pass = {}
+                self.stock_service = type("StockService", (), {"include_foreign_metrics": True})()
+
+            def start(self, metas) -> None:
+                captured["include_foreign_metrics"] = self.include_foreign_metrics
+                captured["stock_include_foreign_metrics"] = self.stock_service.include_foreign_metrics
+                captured["abort_on_provider_overload"] = self.abort_on_provider_overload
+                captured["overload_failure_threshold"] = self.overload_failure_threshold
+                for meta in metas:
+                    code = str(meta.code)
+                    item = type("ScanItem", (), {"code": code})()
+                    self.collected_cache_all[code] = {"code": code}
+                    self.collected_cache_pass[code] = {"code": code}
+                    if self.on_item_done is not None:
+                        self.on_item_done(item)
+
+            def build_all_main_rows(self, scan_items_by_code, rs_results):
+                return list(scan_items_by_code.values())
+
+        class _RSService:
+            def compute_from_collected(self, collected_by_code):
+                return {"count": len(collected_by_code)}
+
+        class _Snapshot:
+            def __init__(self, items):
+                self.scanned_at = "2026-05-24T09:00:00+09:00"
+                self.items = list(items)
+
+        class _RecommendationService:
+            def build_recommendations(self, rows):
+                return list(rows)
+
+            def build_snapshot(self, rows):
+                return _Snapshot(rows)
+
+            def save_snapshot_json(self, snapshot, path):
+                return path
+
+        with (
+            patch.object(web_shell_service, "MarketDataCollector", _Collector),
+            patch.object(web_shell_service, "ScanService", _ScanService),
+            patch.object(web_shell_service, "RSService", _RSService),
+            patch.object(web_shell_service, "RecommendationService", _RecommendationService),
+            patch.object(web_shell_service, "_count_fresh_daily_cache_codes", return_value=0),
+            patch.object(web_shell_service.time, "time", side_effect=[120.0, 121.0]),
+        ):
+            result = web_shell_service.WebShellService._run_real_scan_with_existing_session(service, scan_limit=0)
+
+        self.assertEqual(result["coverage_scope"], "full")
+        self.assertFalse(bool(captured["include_foreign_metrics"]))
+        self.assertFalse(bool(captured["stock_include_foreign_metrics"]))
+        self.assertTrue(bool(captured["abort_on_provider_overload"]))
+        self.assertEqual(captured["overload_failure_threshold"], 3)
+        self.assertIn("scan_diagnostics", result)
+        self.assertEqual(result["scan_diagnostics"]["current_interval_ms"], 1200)
+        self.assertEqual(result["scan_diagnostics"]["provider_overload_failures"], 0)
+
+    def test_existing_session_scan_raises_when_provider_overload_abort_reason_is_set(self) -> None:
+        service = object.__new__(web_shell_service.WebShellService)
+        service.client = type("Client", (), {"is_connected": lambda self: True})()
+        service._save_state_patch = lambda **updates: None
+
+        universe = [type("Meta", (), {"code": "000001"})()]
+
+        class _Collector:
+            def __init__(self, client) -> None:
+                self.client = client
+
+            def build_default_universe(self):
+                return list(universe)
+
+        class _ScanService:
+            def __init__(self, client, collector=None, interval_ms=200) -> None:
+                self.client = client
+                self.collector = collector
+                self.interval_ms = interval_ms
+                self.abort_reason = None
+                self._timer = None
+                self.on_item_done = None
+                self.collected_cache_all = {}
+                self.collected_cache_pass = {}
+
+            def start(self, metas) -> None:
+                self.abort_reason = (
+                    "Scan aborted after repeated provider overload errors: "
+                    "get_daily_failed:gateway_request_queue_full: Gateway owner request queue is full."
+                )
+
+        with (
+            patch.object(web_shell_service, "MarketDataCollector", _Collector),
+            patch.object(web_shell_service, "ScanService", _ScanService),
+            patch.object(web_shell_service, "_count_fresh_daily_cache_codes", return_value=0),
+            patch.object(web_shell_service.time, "time", side_effect=[130.0, 131.0]),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "provider overload errors"):
+                web_shell_service.WebShellService._run_real_scan_with_existing_session(service, scan_limit=0)
 
     def test_existing_session_scan_reports_partial_refresh_scope_when_target_is_limited(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)
@@ -1030,6 +1157,122 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         self.assertEqual(state["last_start_scan_refresh_progress"]["coverage_scope"], "partial")
         self.assertEqual(state["last_start_scan_refresh_progress"]["stale_cache_count_estimate"], 1)
 
+    def test_get_autotrade_state_flags_stalled_in_progress_cycle(self) -> None:
+        class _DummyPositionService:
+            def list_positions(self) -> list[dict]:
+                return []
+
+        class _DummyOrderStore:
+            def list_pending(self, _limit: int) -> list[dict]:
+                return []
+
+            def realized_pnl_today(self) -> float:
+                return 0.0
+
+        class _DummyExecutionConfig:
+            max_new_buys_per_cycle = 2
+
+        class _DummyExecutionService:
+            config = _DummyExecutionConfig()
+
+        fresh_scan = web_shell_service._now_iso()
+        stalled_start = (web_shell_service._now_kst() - web_shell_service.timedelta(minutes=5)).isoformat(timespec="seconds")
+        service = object.__new__(web_shell_service.WebShellService)
+        service.state_store = _MemoryStateStore(
+            {
+                "mode": "real",
+                "engine_state": "PRICE_WARMUP",
+                "cycle_started_at": stalled_start,
+                "candidate_snapshot": {
+                    "built_at": fresh_scan,
+                    "scanned_at": fresh_scan,
+                    "candidate_count": 1,
+                    "candidates": [{"code": "000001"}],
+                },
+                "last_live_sync_at": fresh_scan,
+                "last_live_sync_status": "OK",
+            }
+        )
+        service.position_service = _DummyPositionService()
+        service.order_store = _DummyOrderStore()
+        service.execution_service = _DummyExecutionService()
+        service._buy_window_status = lambda: (True, "")
+        service._load_candidate_snapshot = lambda limit=100, force=False: service.state_store.load()["candidate_snapshot"]
+        service.get_account_auth_status = lambda: {
+            "backend": "real",
+            "connected": True,
+            "server_mode": "real",
+            "resolved_account_no": "0000000000",
+            "password_configured": True,
+            "auth_status": "ready",
+            "financial_snapshot_ready": True,
+        }
+
+        state = web_shell_service.WebShellService.get_autotrade_state(service)
+
+        self.assertTrue(state["cycle_stalled"])
+        self.assertEqual(state["cycle_started_at"], stalled_start)
+        self.assertIn("stalled", state["start_reason"].lower())
+        self.assertIn("cycle_stalled", state["operator_runtime_warning"]["codes"])
+        self.assertGreaterEqual(float(state["cycle_stalled_for_seconds"] or 0.0), 180.0)
+
+    def test_get_autotrade_state_does_not_flag_paused_engine_as_stalled_cycle(self) -> None:
+        class _DummyPositionService:
+            def list_positions(self) -> list[dict]:
+                return []
+
+        class _DummyOrderStore:
+            def list_pending(self, _limit: int) -> list[dict]:
+                return []
+
+            def realized_pnl_today(self) -> float:
+                return 0.0
+
+        class _DummyExecutionConfig:
+            max_new_buys_per_cycle = 2
+
+        class _DummyExecutionService:
+            config = _DummyExecutionConfig()
+
+        fresh_scan = web_shell_service._now_iso()
+        old_cycle_start = (web_shell_service._now_kst() - web_shell_service.timedelta(minutes=10)).isoformat(timespec="seconds")
+        service = object.__new__(web_shell_service.WebShellService)
+        service.state_store = _MemoryStateStore(
+            {
+                "mode": "real",
+                "engine_state": "PAUSED",
+                "cycle_started_at": old_cycle_start,
+                "candidate_snapshot": {
+                    "built_at": fresh_scan,
+                    "scanned_at": fresh_scan,
+                    "candidate_count": 1,
+                    "candidates": [{"code": "000001"}],
+                },
+                "last_live_sync_at": fresh_scan,
+                "last_live_sync_status": "OK",
+            }
+        )
+        service.position_service = _DummyPositionService()
+        service.order_store = _DummyOrderStore()
+        service.execution_service = _DummyExecutionService()
+        service._buy_window_status = lambda: (True, "")
+        service._load_candidate_snapshot = lambda limit=100, force=False: service.state_store.load()["candidate_snapshot"]
+        service.get_account_auth_status = lambda: {
+            "backend": "real",
+            "connected": True,
+            "server_mode": "real",
+            "resolved_account_no": "0000000000",
+            "password_configured": True,
+            "auth_status": "ready",
+            "financial_snapshot_ready": True,
+        }
+
+        state = web_shell_service.WebShellService.get_autotrade_state(service)
+
+        self.assertFalse(state["cycle_stalled"])
+        self.assertNotIn("cycle_stalled", state["operator_runtime_warning"]["codes"])
+        self.assertEqual(state["start_reason"], "Engine is already active.")
+
     def test_running_progress_schema_is_initialized_before_scan_details_are_known(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)
         stale_scan = (web_shell_service._now_kst() - web_shell_service.timedelta(minutes=181)).isoformat(timespec="seconds")
@@ -1435,6 +1678,101 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         self.assertFalse(refresh_calls[0]["buy_window_open"])
         self.assertEqual(summary["cycle_scan_refresh"]["reason"], "premarket_reference_snapshot")
         self.assertEqual(summary["engine_state"], "PAUSED")
+
+    def test_run_autotrade_cycle_keeps_fresh_live_sync_when_lock_is_already_held(self) -> None:
+        class _Orders:
+            def list_pending(self, limit: int) -> list[dict]:
+                return []
+
+            def realized_pnl_today(self) -> float:
+                return 0.0
+
+        class _Positions:
+            def list_positions(self) -> list[dict]:
+                return []
+
+        class _ExecutionConfig:
+            max_new_buys_per_cycle = 2
+
+        class _Execution:
+            config = _ExecutionConfig()
+
+            def monitor_and_sell(self, **kwargs) -> list[dict]:
+                return []
+
+            def stop(self) -> None:
+                return None
+
+            def _consecutive_stop_loss_count(self) -> int:
+                return 0
+
+        fresh_sync = web_shell_service._now_iso()
+        service = object.__new__(web_shell_service.WebShellService)
+        service.state_store = _MemoryStateStore(
+            {
+                "engine_state": "PAUSED",
+                "mode": "real",
+                "last_live_sync_status": "OK",
+                "last_live_sync_at": fresh_sync,
+            }
+        )
+        service.order_store = _Orders()
+        service.position_service = _Positions()
+        service.execution_service = _Execution()
+        service.risk_service = web_shell_service.RiskService()
+        service.client = type("Client", (), {"is_connected": lambda self: True})()
+        service._save_state_patch = lambda **updates: service.state_store.save({**service.state_store.load(), **updates})
+        service._buy_window_status = lambda: (False, "New buys start at 09:15 KST.")
+        service._cached_account_payload = lambda: {"auth_status": "ready"}
+        service._refresh_account_for_loop = lambda force=False: {"auth_status": "ready", "orderable_cash": 1000000.0}
+        service._maybe_sync_positions_from_live_account = lambda force=False: {
+            "ok": True,
+            "skipped": True,
+            "reason": "sync_in_progress",
+        }
+        service._stop_requested_since = lambda cycle_started_at: False
+        service._finish_stopped_cycle = lambda **kwargs: self.fail("cycle should not stop")
+        service._load_candidate_snapshot = lambda limit=100, force=False: {
+            "built_at": "2026-05-27T07:29:09+09:00",
+            "scanned_at": "2026-05-27T07:29:09+09:00",
+            "candidate_count": 0,
+            "candidates": [],
+        }
+        service._restore_cached_position_strategy_context = lambda snapshot: {"updated": False}
+        service._build_context_live_watch_set = lambda **kwargs: {"codes": [], "count": 0, "categories": {}}
+        service._collect_current_prices = lambda **kwargs: ({}, {}, [])
+        service._record_context_live_prices = lambda **kwargs: {"tracked_codes": 0}
+        service._context_feed_status = lambda **kwargs: {
+            "status": "OFF",
+            "reason": "",
+            "code_count": 0,
+            "live_count": 0,
+            "covered_count": 0,
+        }
+        service._build_live_group_context = lambda **kwargs: {}
+        service._paper_cash_balance = lambda: 0.0
+        service._available_cash_from_account = lambda snapshot: 1000000.0
+        service._account_equity = lambda snapshot, cash_balance=0.0: 1000000.0
+        service._decorate_candidate_for_runtime = lambda item, **kwargs: dict(item)
+        service._refresh_scan_during_real_cycle_if_needed = lambda **kwargs: {
+            "ok": True,
+            "attempted": False,
+            "refreshed": False,
+            "reason": "premarket_reference_snapshot",
+        }
+
+        with patch.object(
+            web_shell_service,
+            "_now_kst",
+            return_value=web_shell_service.datetime(2026, 5, 27, 8, 31, tzinfo=web_shell_service._KST),
+        ):
+            summary = web_shell_service.WebShellService.run_autotrade_cycle(service)
+
+        self.assertEqual(summary["live_sync_status"], "OK")
+        self.assertIsNone(summary["live_sync_error"])
+        persisted = service.state_store.load()
+        self.assertEqual(persisted["last_live_sync_status"], "OK")
+        self.assertIsNone(persisted["last_live_sync_error"])
 
     def test_run_autotrade_cycle_rechecks_stop_before_live_buy_submit(self) -> None:
         class _Orders:

@@ -305,7 +305,7 @@ function buildIssueItem(
     return {
       label: "가장 큰 문제",
       value: "서버 확인",
-      detail: options.queryErrorReason || "API 연결 확인",
+      detail: options.queryErrorReason || "키움 연결 확인",
       tone: "danger",
     };
   }
@@ -379,7 +379,7 @@ function buildActionItem(
     return {
       label: "다음 행동",
       value: "전체 확인",
-      detail: options.queryErrorReason || "API 연결 확인",
+      detail: options.queryErrorReason || "키움 연결 확인",
       tone: "danger",
     };
   }

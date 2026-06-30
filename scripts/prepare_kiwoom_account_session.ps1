@@ -152,6 +152,13 @@ function Get-PrepareBackoffExitCode([string]$Text) {
     )) {
         return 3
     }
+    if (Test-PrepareBackoffText -Text $Text -Candidates @(
+        "gateway_request_queue_full",
+        "request queue is full",
+        "요청 큐"
+    )) {
+        return 5
+    }
     return 0
 }
 
@@ -383,7 +390,11 @@ try {
         ($env:KIWOM_ENABLE_ACCOUNT_WINDOW_AUTOMATION -eq "1")
     )
 
-    & (Join-Path $projectRoot "scripts\ensure_api_server.ps1")
+    if ($env:KIWOM_SKIP_ENSURE_API_SERVER -eq "1") {
+        Write-Log "prepare test hook enabled; skipping ensure_api_server bootstrap"
+    } else {
+        & (Join-Path $projectRoot "scripts\ensure_api_server.ps1")
+    }
     Wait-ForApiHealth -rootUrl $RootUrl
 
     $runtimeState = Get-RuntimeStateSnapshot
@@ -416,8 +427,7 @@ try {
                 exit 0
             }
             if (Test-LiveConnectedPayload $credentialResponse.data) {
-                Write-Log ("prepare skipped because Kiwoom is already connected; not reopening login/account windows account={0} auth_status={1}" -f $credentialResponse.data.resolved_account_no, $credentialResponse.data.auth_status)
-                exit 0
+                Write-Log ("runtime credentials attached to an already-connected live session; continue unattended refresh account={0} auth_status={1}" -f $credentialResponse.data.resolved_account_no, $credentialResponse.data.auth_status)
             }
         }
     }
@@ -436,10 +446,6 @@ try {
             Write-Log "prepare account session done"
             exit 0
         }
-        if (Test-LiveConnectedPayload $data) {
-            Write-Log ("prepare account session soft-done; Kiwoom is already connected so GUI retry is suppressed auth_status={0} account={1}" -f $data.auth_status, $data.resolved_account_no)
-            exit 0
-        }
 
         $nextStep = [string]$data.next_step
         $authStatus = [string]$data.auth_status
@@ -453,6 +459,10 @@ try {
         if ($backoffExitCode -gt 0) {
             Write-Log ("prepare account session backoff exit={0} reason={1}" -f $backoffExitCode, $backoffText)
             exit $backoffExitCode
+        }
+        if (Test-LiveConnectedPayload $data) {
+            Write-Log ("prepare account session connected-but-not-ready; GUI retry suppressed while outer loop keeps refreshing auth_status={0} account={1}" -f $data.auth_status, $data.resolved_account_no)
+            exit 5
         }
 
         if (($serverMode -eq "simulation") -or ($authStatus -eq "simulation")) {

@@ -4,6 +4,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 from typing import Any
 
 
@@ -11,8 +12,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from domains.longterm.research_service_application import LongTermResearchService
-from domains.longterm.research_store_infra import LongTermResearchStore, LongTermReviewJournal
+if TYPE_CHECKING:
+    from domains.longterm.research_service_application import LongTermResearchService
+    from domains.longterm.research_store_infra import LongTermResearchStore, LongTermReviewJournal
 
 
 def _load_json(path: Path) -> dict[str, Any]:
@@ -35,12 +37,82 @@ def _bucket_counts(board: dict[str, Any]) -> dict[str, int]:
     return counts
 
 
+def _execution_flags(payload: dict[str, Any] | None) -> dict[str, bool]:
+    source = payload if isinstance(payload, dict) else {}
+    return {
+        "paper_only": bool(source.get("paper_only")),
+        "order_enabled": bool(source.get("order_enabled")),
+        "autotrade_eligible": bool(source.get("autotrade_eligible")),
+        "live_trading_approved": bool(source.get("live_trading_approved")),
+    }
+
+
+def _is_execution_disconnected(flags: dict[str, bool]) -> bool:
+    return (
+        flags.get("paper_only", False)
+        and not flags.get("order_enabled", False)
+        and not flags.get("autotrade_eligible", False)
+        and not flags.get("live_trading_approved", False)
+    )
+
+
+def _build_execution_guard(board: dict[str, Any] | None) -> dict[str, Any]:
+    if board is None:
+        return {
+            "execution_disconnected": False,
+            "reason": "board_missing",
+        }
+
+    top_level = _execution_flags(board)
+    scenario_review = board.get("scenario_review") if isinstance(board.get("scenario_review"), dict) else {}
+    scenario_review_flags = _execution_flags(scenario_review)
+    unsafe_candidate_codes: list[str] = []
+    for candidate in board.get("candidates") or []:
+        if not isinstance(candidate, dict):
+            continue
+        if _is_execution_disconnected(_execution_flags(candidate)):
+            continue
+        unsafe_candidate_codes.append(str(candidate.get("code") or "unknown"))
+
+    unsafe_scenario_ids: list[str] = []
+    for scenario in scenario_review.get("scenarios") or []:
+        if not isinstance(scenario, dict):
+            continue
+        if _is_execution_disconnected(_execution_flags(scenario)):
+            continue
+        unsafe_scenario_ids.append(str(scenario.get("scenario_id") or "unknown"))
+
+    execution_disconnected = (
+        _is_execution_disconnected(top_level)
+        and _is_execution_disconnected(scenario_review_flags)
+        and not unsafe_candidate_codes
+        and not unsafe_scenario_ids
+    )
+    return {
+        "execution_disconnected": execution_disconnected,
+        "top_level": top_level,
+        "scenario_review": scenario_review_flags,
+        "unsafe_candidate_count": len(unsafe_candidate_codes),
+        "unsafe_candidate_codes_sample": unsafe_candidate_codes[:10],
+        "unsafe_scenario_count": len(unsafe_scenario_ids),
+        "unsafe_scenario_ids": unsafe_scenario_ids[:10],
+    }
+
+
+def _load_longterm_dependencies():
+    from domains.longterm.research_service_application import LongTermResearchService
+    from domains.longterm.research_store_infra import LongTermResearchStore, LongTermReviewJournal
+
+    return LongTermResearchService, LongTermResearchStore, LongTermReviewJournal
+
+
 def _build_findings(
     *,
     board: dict[str, Any] | None,
     evidence_payload: dict[str, Any],
     review_log: dict[str, Any],
     validation_gate: dict[str, Any],
+    execution_guard: dict[str, Any],
 ) -> list[str]:
     findings: list[str] = []
     evidence_count = len([item for item in evidence_payload.get("evidence_items") or [] if isinstance(item, dict)])
@@ -61,6 +133,17 @@ def _build_findings(
         findings.append("monthly baseline review log has 0 entries")
     if validation_gate.get("promotion_status") == "collect_monthly_baselines":
         findings.append("paper validation gate is still collecting monthly baselines")
+    if not bool(execution_guard.get("execution_disconnected")):
+        findings.append("long-term research payload is not fully execution-disconnected")
+    unsafe_candidate_count = int(execution_guard.get("unsafe_candidate_count") or 0)
+    if unsafe_candidate_count > 0:
+        findings.append(f"{unsafe_candidate_count} long-term candidates expose execution-enabled flags")
+    unsafe_scenario_ids = [str(item) for item in execution_guard.get("unsafe_scenario_ids") or [] if str(item).strip()]
+    if unsafe_scenario_ids:
+        findings.append(
+            "scenario review exposes execution-enabled scenarios: "
+            + ", ".join(unsafe_scenario_ids)
+        )
     if capture:
         findings.append(
             f"capture readiness is {capture.get('status') or 'unknown'}"
@@ -77,6 +160,7 @@ def build_report(
     daily_cache_dir: Path,
     taxonomy_path: Path,
 ) -> dict[str, Any]:
+    LongTermResearchService, LongTermResearchStore, LongTermReviewJournal = _load_longterm_dependencies()
     service = LongTermResearchService(
         daily_cache_dir=daily_cache_dir,
         taxonomy_path=taxonomy_path,
@@ -94,6 +178,7 @@ def build_report(
         normalized_reviews.append(copied)
     validation_gate = service.build_paper_validation_gate({"reviews": normalized_reviews})
     evidence_payload = _load_json(evidence_path)
+    execution_guard = _build_execution_guard(board)
 
     report = {
         "strategy_scope": "longterm_research_only",
@@ -106,6 +191,7 @@ def build_report(
         },
         "board_available": board is not None,
         "board": None,
+        "execution_guard": execution_guard,
         "review_log": {
             "schema_version": int(review_log.get("schema_version") or 1),
             "review_count": len(normalized_reviews),
@@ -135,6 +221,7 @@ def build_report(
         evidence_payload=evidence_payload,
         review_log=review_log,
         validation_gate=validation_gate,
+        execution_guard=execution_guard,
     )
     return report
 

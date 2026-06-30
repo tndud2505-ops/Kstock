@@ -47,7 +47,7 @@ function ConvertFrom-ApiEnvelope([object]$Payload, [string]$Path) {
 
 function Save-JsonEndpoint([string]$Path, [string]$OutputPath) {
     $url = $ApiBase.TrimEnd("/") + $Path
-    $response = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 30
+    $response = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 600
     if ([int]$response.StatusCode -lt 200 -or [int]$response.StatusCode -ge 300) {
         throw ("Static snapshot export failed for {0}. status={1}" -f $Path, [int]$response.StatusCode)
     }
@@ -239,6 +239,7 @@ try {
     $exports = @()
     $scanOutput = Join-Path $publicDataRoot "scan-snapshot.json"
     $exports += Save-JsonEndpoint -Path "/api/scan/snapshot" -OutputPath $scanOutput
+    $exports += Save-JsonEndpoint -Path "/api/simulation/shortterm/summary" -OutputPath (Join-Path $publicDataRoot "shortterm-simulation-summary.json")
     $longtermSummaryOutput = Join-Path $publicDataRoot "longterm-summary.json"
     $exports += Save-JsonEndpoint -Path "/api/longterm/summary" -OutputPath $longtermSummaryOutput
     $longtermSummaryMetrics = Merge-LongTermResearchMetrics -SummaryPath $longtermSummaryOutput -ProjectRoot $ProjectRoot

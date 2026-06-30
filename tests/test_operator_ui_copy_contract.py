@@ -6,6 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 AUTOTRADE_PAGE = ROOT / "KIWOMWEB" / "src" / "pages" / "operator" / "AutoTradePage.tsx"
+AUTOTRADE_LONGTERM_PANEL = ROOT / "KIWOMWEB" / "src" / "pages" / "operator" / "LongTermEnginePanel.tsx"
 SIDENAV = ROOT / "KIWOMWEB" / "src" / "components" / "layout" / "SideNav.tsx"
 LONGTERM_PAGE = ROOT / "KIWOMWEB" / "src" / "pages" / "public-safe" / "LongTermPage.tsx"
 LONGTERM_SHARED = ROOT / "KIWOMWEB" / "src" / "pages" / "longterm" / "LongTermSharedUi.tsx"
@@ -211,6 +212,34 @@ class OperatorUiCopyContractTests(unittest.TestCase):
         self.assertIn("공개 웹 쉘 기반 · 자동매매 전용 화면", layout)
         self.assertIn("공개 웹 쉘과 같은 바깥 구조를 쓰되 계좌, 주문, Gateway 상태와 실행 제어는 이 화면에만 둡니다.", layout)
 
+    def test_autotrade_embeds_separate_longterm_engine_lane(self) -> None:
+        page = self.read(AUTOTRADE_PAGE)
+        longterm_panel = self.read(AUTOTRADE_LONGTERM_PANEL)
+
+        for token in (
+            'import { fetchLongTermBoard } from "../../api/longtermApi";',
+            "fetchLongTermEngineState",
+            "startLongTermEngine",
+            "runLongTermCloseCycle",
+            "runLongTermNextSessionOrders",
+            "LongTermEnginePanel",
+            'queryKey: ["autotrade", "longterm", "board"]',
+            'queryKey: ["autotrade", "longterm", "engine"]',
+            "autotrade-shared-status-strip",
+            "operatorPolicyLine",
+            "<h3>단기 엔진</h3>",
+            "<h3>장기 엔진</h3>",
+            "동일 계좌 사용 · 버킷 분리 · 포지션 공유 금지",
+            "종가 재평가형",
+            "장기 시작",
+            "장기 중지",
+            "종가 재평가 실행",
+            "다음 세션 주문 실행",
+            "장기 리밸런싱 대상",
+            "종가 재평가 변화",
+        ):
+            self.assertIn(token, page + longterm_panel)
+
 
     def test_local_layout_uses_public_shell_tokens_and_autotrade_adopts_public_workspace_panel(self) -> None:
         layout = self.read(APP_LAYOUT)
@@ -303,7 +332,7 @@ class OperatorUiCopyContractTests(unittest.TestCase):
             'className="autotrade-section-shell autotrade-command-surface"',
             'className={`autotrade-open-section autotrade-data-pane autotrade-section-shell autotrade-section-shell-main autotrade-data-pane-wide autotrade-data-pane-balanced${',
             'className="autotrade-open-section autotrade-section-shell autotrade-side-ledger has-section-tabs"',
-            'className="autotrade-open-section autotrade-section-shell autotrade-side-engine"',
+            'className="autotrade-open-section autotrade-section-shell autotrade-side-engine autotrade-runtime-lane"',
             'className="autotrade-command-layout"',
             'className="autotrade-command-status-strip"',
             'className="autotrade-command-grid"',
@@ -502,6 +531,38 @@ class OperatorUiCopyContractTests(unittest.TestCase):
             self.assertIn(token, css)
 
         self.assertIn('className="table-shell autotrade-table-shell autotrade-read-table-shell autotrade-engine-table-shell"', page)
+
+    def test_autotrade_dual_engine_mobile_override_is_declared_after_base_grid(self) -> None:
+        css = self.read(GLOBAL_CSS)
+
+        base_index = css.rfind(
+            ".autotrade-engine-grid {\n"
+            "  display: grid;\n"
+            "  grid-template-columns: minmax(0, 1.25fr) minmax(320px, 0.95fr);\n"
+            "  gap: 22px;\n"
+            "  align-items: start;\n"
+            "}"
+        )
+        mobile_index = css.rfind(
+            "@media (max-width: 980px) {\n"
+            "  .autotrade-shared-status-strip,\n"
+            "  .autotrade-engine-summary-strip {\n"
+            "    grid-template-columns: repeat(2, minmax(0, 1fr));\n"
+            "  }\n"
+            "\n"
+            "  .autotrade-engine-grid {\n"
+            "    grid-template-columns: minmax(0, 1fr);\n"
+            "    gap: 18px;\n"
+            "  }"
+        )
+
+        self.assertGreaterEqual(base_index, 0)
+        self.assertGreaterEqual(mobile_index, 0)
+        self.assertGreater(
+            mobile_index,
+            base_index,
+            "The mobile single-column override must appear after the base dual-engine grid rule.",
+        )
 
     def test_autotrade_localizes_new_buy_limit_reason_copy(self) -> None:
         localize = self.read(ROOT / "KIWOMWEB" / "src" / "utils" / "localizeSystemReason.ts")

@@ -7211,3 +7211,323 @@ a:focus-visible {
   }
 
 }
+
+.simulation-page {
+  display: grid;
+  gap: 1rem;
+}
+
+.simulation-panel,
+.simulation-section,
+.simulation-disclosure {
+  background: #ffffff;
+  border: 1px solid rgba(18, 32, 51, 0.12);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(18, 32, 51, 0.04);
+}
+
+.simulation-section,
+.simulation-disclosure {
+  padding: 1.05rem 1.1rem;
+}
+
+.simulation-hero-copy {
+  display: grid;
+  gap: 0.85rem;
+  margin-bottom: 1rem;
+}
+
+.simulation-hero-copy > p {
+  margin: 0;
+  color: #334155;
+  line-height: 1.6;
+}
+
+.simulation-explainer-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.8rem;
+}
+
+.simulation-explainer-grid > div {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(248, 250, 252, 0.95), rgba(255, 255, 255, 1));
+}
+
+.simulation-explainer-grid strong,
+.simulation-table-head strong,
+.simulation-section-head h3,
+.simulation-disclosure strong {
+  color: #0f172a;
+}
+
+.simulation-explainer-grid span,
+.simulation-table-head span,
+.simulation-section-head p,
+.simulation-disclosure span,
+.simulation-stat-card small {
+  color: #64748b;
+}
+
+.simulation-filter-panel {
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
+  padding-top: 0.95rem;
+}
+
+.simulation-filter-panel summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.simulation-filter-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 0.85rem;
+  margin-top: 0.9rem;
+  align-items: end;
+}
+
+.simulation-filter-group {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.simulation-filter-group > span,
+.simulation-section-head > div > span,
+.simulation-stat-card span,
+.simulation-section-tag span {
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+.simulation-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.simulation-chip-row button,
+.simulation-apply-button {
+  min-height: 2.5rem;
+  padding: 0.55rem 0.85rem;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: #ffffff;
+  color: #0f172a;
+  font: inherit;
+}
+
+.simulation-chip-row button.is-active {
+  border-color: rgba(15, 118, 110, 0.55);
+  background: rgba(15, 118, 110, 0.08);
+  color: #115e59;
+}
+
+.simulation-apply-button {
+  background: #0f172a;
+  color: #f8fafc;
+  border-color: #0f172a;
+}
+
+.simulation-loading-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.8rem;
+}
+
+.simulation-loading-grid > div {
+  min-height: 6rem;
+  border-radius: 8px;
+  background: linear-gradient(90deg, rgba(226, 232, 240, 0.55), rgba(241, 245, 249, 0.9), rgba(226, 232, 240, 0.55));
+}
+
+.simulation-section {
+  display: grid;
+  gap: 1rem;
+}
+
+.simulation-section-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.8rem;
+  align-items: flex-start;
+}
+
+.simulation-section-head h3,
+.simulation-section-head p,
+.simulation-table-head,
+.simulation-disclosure {
+  margin: 0;
+}
+
+.simulation-section-tag {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 9rem;
+  padding: 0.7rem 0.8rem;
+  border-radius: 8px;
+  background: rgba(248, 250, 252, 0.95);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.simulation-section-tag strong,
+.simulation-stat-card strong {
+  color: #0f172a;
+}
+
+.simulation-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.simulation-stat-card {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.8rem 0.85rem;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.simulation-stat-card strong {
+  font-size: 1.05rem;
+}
+
+.simulation-stat-card.is-positive strong,
+.simulation-table td.is-positive,
+.simulation-trend-meta .is-positive {
+  color: #0f766e;
+}
+
+.simulation-stat-card.is-negative strong,
+.simulation-table td.is-negative,
+.simulation-trend-meta .is-negative {
+  color: #be123c;
+}
+
+.simulation-breakdown-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
+  gap: 0.85rem;
+}
+
+.simulation-table-shell,
+.simulation-chart-shell {
+  display: grid;
+  gap: 0.7rem;
+  padding: 0.9rem;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: #ffffff;
+}
+
+.simulation-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.simulation-table th,
+.simulation-table td {
+  padding: 0.7rem 0.55rem;
+  border-bottom: 1px solid rgba(226, 232, 240, 0.9);
+  text-align: left;
+  font-size: 0.93rem;
+}
+
+.simulation-table th {
+  color: #475569;
+  font-weight: 700;
+}
+
+.simulation-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.simulation-trend-chart {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.simulation-trend-chart svg {
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(248, 250, 252, 0.9), rgba(255, 255, 255, 1));
+  border: 1px solid rgba(226, 232, 240, 0.9);
+}
+
+.simulation-trend-zero {
+  stroke: rgba(100, 116, 139, 0.35);
+  stroke-dasharray: 4 4;
+}
+
+.simulation-trend-line {
+  fill: none;
+  stroke: #0f766e;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.simulation-trend-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.7rem;
+  align-items: center;
+  color: #475569;
+}
+
+.simulation-trend-empty {
+  display: grid;
+  gap: 0.35rem;
+  min-height: 12rem;
+  align-content: center;
+  justify-items: start;
+  padding: 0.9rem;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px dashed rgba(148, 163, 184, 0.5);
+}
+
+.simulation-disclosure {
+  display: grid;
+  gap: 0.3rem;
+}
+
+@media (max-width: 1024px) {
+  .simulation-filter-grid,
+  .simulation-stat-grid,
+  .simulation-breakdown-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .simulation-section-head {
+    flex-direction: column;
+  }
+
+  .simulation-section-tag {
+    min-width: 0;
+  }
+}
+
+@media (max-width: 720px) {
+  .simulation-explainer-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .simulation-table {
+    min-width: 38rem;
+  }
+
+  .simulation-table-shell {
+    overflow-x: auto;
+  }
+}

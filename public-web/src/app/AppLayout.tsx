@@ -2,6 +2,7 @@ import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 
 const sideNavItems = [
   { to: "/", label: "종목검색", short: "S" },
+  { to: "/simulation", label: "추천 검증", short: "Y" },
   { to: "/longterm", label: "산업군", short: "I" },
   { to: "/methodology", label: "이용안내", short: "M" },
 ];
@@ -46,12 +47,13 @@ export function AppLayout() {
           <NavLink to="/" end>
             종목검색
           </NavLink>
+          <NavLink to="/simulation">추천 검증</NavLink>
           <NavLink to="/longterm">산업군</NavLink>
           <NavLink to="/methodology">이용안내</NavLink>
         </nav>
       </header>
       <div className={`public-body${isScannerRoute ? " is-scanner-route" : ""}`}>
-        <aside className="public-side-rail" aria-label="핵심 도구">
+        <aside className="public-side-rail" aria-label="빠른 탐색">
           {sideNavItems.map((item) => (
             <NavLink key={item.to} to={item.to} title={item.label}>
               <span aria-hidden="true">{item.short}</span>

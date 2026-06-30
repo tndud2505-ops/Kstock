@@ -4,18 +4,20 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from domains.longterm.issue_collection_application import LongTermIssueCollector
-from domains.longterm.issue_classification_application import LongTermIssueClassifier
-from domains.longterm.issue_weekly_sync_application import run_weekly_issue_sync
-from domains.longterm.research_service_application import LongTermResearchService
-from domains.longterm.research_store_infra import LongTermIssueQueueStore, LongTermResearchStore
-from domains.events.watchlist_event_service_application import GoogleNewsRssProvider
+if TYPE_CHECKING:
+    from domains.events.watchlist_event_service_application import GoogleNewsRssProvider
+    from domains.longterm.issue_classification_application import LongTermIssueClassifier
+    from domains.longterm.issue_collection_application import LongTermIssueCollector
+    from domains.longterm.issue_weekly_sync_application import run_weekly_issue_sync
+    from domains.longterm.research_service_application import LongTermResearchService
+    from domains.longterm.research_store_infra import LongTermIssueQueueStore, LongTermResearchStore
 
 
 DEFAULT_STATE_PATH = ROOT / "cache" / "longterm_issue_weekly_sync_state.json"
@@ -30,6 +32,25 @@ DEFAULT_UNIVERSE_PATH = ROOT / "cache" / "universe_today.json"
 DEFAULT_WATCHLIST_PATH = ROOT / "cache" / "watchlist.json"
 DEFAULT_POSITIONS_PATH = ROOT / "cache" / "positions.json"
 DEFAULT_WATCHLIST_USER = "default"
+
+
+def _load_longterm_dependencies():
+    from domains.events.watchlist_event_service_application import GoogleNewsRssProvider
+    from domains.longterm.issue_classification_application import LongTermIssueClassifier
+    from domains.longterm.issue_collection_application import LongTermIssueCollector
+    from domains.longterm.issue_weekly_sync_application import run_weekly_issue_sync
+    from domains.longterm.research_service_application import LongTermResearchService
+    from domains.longterm.research_store_infra import LongTermIssueQueueStore, LongTermResearchStore
+
+    return {
+        "GoogleNewsRssProvider": GoogleNewsRssProvider,
+        "LongTermIssueClassifier": LongTermIssueClassifier,
+        "LongTermIssueCollector": LongTermIssueCollector,
+        "LongTermIssueQueueStore": LongTermIssueQueueStore,
+        "LongTermResearchService": LongTermResearchService,
+        "LongTermResearchStore": LongTermResearchStore,
+        "run_weekly_issue_sync": run_weekly_issue_sync,
+    }
 
 
 def _universe_by_code(universe_path: Path) -> dict[str, dict]:
@@ -133,20 +154,21 @@ def main() -> int:
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args()
 
-    service = LongTermResearchService(
+    deps = _load_longterm_dependencies()
+    service = deps["LongTermResearchService"](
         daily_cache_dir=Path(args.daily_cache_dir),
-        store=LongTermResearchStore(Path(args.board)),
+        store=deps["LongTermResearchStore"](Path(args.board)),
         taxonomy_path=Path(args.taxonomy),
         theme_taxonomy_path=Path(args.theme_taxonomy),
         issue_policy_path=Path(args.issue_policy),
     )
     universe_by_code = _universe_by_code(Path(args.universe))
-    collector = LongTermIssueCollector(
+    collector = deps["LongTermIssueCollector"](
         theme_taxonomy=service.theme_taxonomy,
         universe_by_code=universe_by_code,
-        provider=GoogleNewsRssProvider(),
+        provider=deps["GoogleNewsRssProvider"](),
     )
-    classifier = LongTermIssueClassifier(
+    classifier = deps["LongTermIssueClassifier"](
         theme_taxonomy=service.theme_taxonomy,
         issue_policy=service.issue_policy,
     )
@@ -163,10 +185,10 @@ def main() -> int:
     effective_include_stock_events = bool(args.include_stock_events) if args.include_stock_events is not None else bool(resolved_codes)
     effective_include_theme_news = True if args.theme_ids or not list(args.codes or []) else False
 
-    result = run_weekly_issue_sync(
+    result = deps["run_weekly_issue_sync"](
         collector=collector,
         classifier=classifier,
-        queue_store=LongTermIssueQueueStore(Path(args.queue)),
+        queue_store=deps["LongTermIssueQueueStore"](Path(args.queue)),
         state_path=Path(args.state),
         expected_weekday=max(0, min(6, int(args.expected_weekday))),
         force=bool(args.force),

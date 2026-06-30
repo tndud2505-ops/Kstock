@@ -18,12 +18,22 @@ $GatewayUrl = $GatewayUrl.TrimEnd("/")
 $pythonPath = Join-Path $projectRoot ".venv\Scripts\python.exe"
 $apiEntry = Join-Path $projectRoot "api_server.py"
 $platformApiEntry = Join-Path $projectRoot "platform\api\api_server.py"
+$webShellServiceEntry = Join-Path $projectRoot "platform\api\web_shell_service.py"
 $stdoutLog = Join-Path $projectRoot "tmp\api_server_stdout.log"
 $stderrLog = Join-Path $projectRoot "tmp\api_server_stderr.log"
 $launchLog = Join-Path $projectRoot "tmp\ensure_api_server_launch.log"
 $startGatewayScript = Join-Path $projectRoot "scripts\start_kiwoom_session_gateway.ps1"
+$sessionGuardScript = Join-Path $projectRoot "scripts\session_guard.ps1"
 
 New-Item -ItemType Directory -Force -Path (Join-Path $projectRoot "tmp") | Out-Null
+
+if (Test-Path -LiteralPath $sessionGuardScript) {
+    try {
+        . $sessionGuardScript
+    } catch {
+        Write-LaunchLog ("session guard load failed: {0}" -f $_.Exception.Message)
+    }
+}
 
 function Write-LaunchLog($message) {
     $line = "[{0}] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $message
@@ -84,6 +94,7 @@ function Get-ExpectedApiSignatureMetadata() {
     }
     $wrapperSha256 = $null
     $platformSha256 = $null
+    $webShellServiceSha256 = $null
     try {
         $wrapperSha256 = ((Get-FileHash -LiteralPath $apiEntry -Algorithm SHA256).Hash | ForEach-Object { $_.ToLowerInvariant() })
     } catch {
@@ -92,10 +103,15 @@ function Get-ExpectedApiSignatureMetadata() {
         $platformSha256 = ((Get-FileHash -LiteralPath $platformApiEntry -Algorithm SHA256).Hash | ForEach-Object { $_.ToLowerInvariant() })
     } catch {
     }
+    try {
+        $webShellServiceSha256 = ((Get-FileHash -LiteralPath $webShellServiceEntry -Algorithm SHA256).Hash | ForEach-Object { $_.ToLowerInvariant() })
+    } catch {
+    }
     return [pscustomobject]@{
         signature_version = $expectedSignatureVersion
         wrapper_sha256 = $wrapperSha256
         platform_api_sha256 = $platformSha256
+        web_shell_service_sha256 = $webShellServiceSha256
     }
 }
 
@@ -175,6 +191,12 @@ function Get-ApiCompatibilityIssue() {
             message = ("api server platform sha256 did not match source expected={0} current={1}" -f [string]$expectedSignature.platform_api_sha256, [string]$signature.platform_api_sha256)
         }
     }
+    if (-not [string]::IsNullOrWhiteSpace([string]$expectedSignature.web_shell_service_sha256) -and [string]$signature.web_shell_service_sha256 -ne [string]$expectedSignature.web_shell_service_sha256) {
+        return [pscustomobject]@{
+            code = "source_hash_mismatch"
+            message = ("api server web shell service sha256 did not match source expected={0} current={1}" -f [string]$expectedSignature.web_shell_service_sha256, [string]$signature.web_shell_service_sha256)
+        }
+    }
     $pythonRuntimeMatches = ([string]$signature.python_executable -eq $pythonPath)
     if ((-not $RequireExternalGateway) -and [string]::IsNullOrWhiteSpace($GatewayUrl)) {
         if (-not $pythonRuntimeMatches) {
@@ -237,6 +259,35 @@ function Test-ReadyApi() {
         return $false
     }
     return $true
+}
+
+function Test-SafeApiRuntimeReplacementAllowed([string]$Reason) {
+    if (-not (Get-Command Test-KiwomSessionRestartAllowed -ErrorAction SilentlyContinue)) {
+        Write-LaunchLog "session guard helper is unavailable; refusing incompatible api runtime replacement"
+        return $false
+    }
+    try {
+        $decision = Test-KiwomSessionRestartAllowed `
+            -RootUrl "http://127.0.0.1:8000" `
+            -Reason $Reason `
+            -RestartMode "ApiRestart"
+        if (-not [bool]$decision.allowed) {
+            $guardReasons = @($decision.api_restart_protect_reasons)
+            if ($guardReasons.Count -eq 0) {
+                $guardReasons = @($decision.state.protect_reasons)
+            }
+            Write-LaunchLog (
+                "incompatible api runtime replacement blocked by session guard reason={0} guard_reasons={1}" -f
+                $Reason,
+                ($guardReasons -join "; ")
+            )
+            return $false
+        }
+        return $true
+    } catch {
+        Write-LaunchLog ("session guard decision failed for incompatible api runtime replacement: {0}" -f $_.Exception.Message)
+        return $false
+    }
 }
 
 function Stop-IncompatibleApiRuntime([string]$Reason) {
@@ -305,6 +356,9 @@ function Try-ReplaceIncompatibleApiRuntime([string]$Stage) {
         "source_hash_mismatch"
     )
     if ($replaceableCodes -notcontains [string]$issue.code) {
+        return $false
+    }
+    if (-not (Test-SafeApiRuntimeReplacementAllowed -Reason "ensure_api_server_incompatible_runtime")) {
         return $false
     }
     Write-LaunchLog ("api runtime is incompatible during {0}; attempting replacement reason={1}" -f $Stage, [string]$issue.code)

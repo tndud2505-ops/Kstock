@@ -1,6 +1,6 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-06-26
+Last updated: 2026-06-29
 
 Use this index before reading individual daily files.
 
@@ -134,6 +134,10 @@ Use this index before reading individual daily files.
   consume same-day buy slots, then applied the fix with an API-only restart and
   verified the live engine recovered with `003650` now blocked only by the
   Gateway max-order-value cap instead of a stale per-symbol buy-limit lockout.
+- 2026-06-29: Disabled the active Windows Startup
+  `KIWOM_Auto_Prepare_Forever.cmd` launcher again and wrote the repo-local
+  `tmp/auto_prepare.paused` marker so Kiwoom auto-prepare no longer starts at
+  PC logon by default.
 
 ## Recent Strategy / Policy Changes
 
@@ -221,3 +225,4 @@ Use this index before reading individual daily files.
 - `docs/daily_history/2026-06-24.md`
 - `docs/daily_history/2026-06-25.md`
 - `docs/daily_history/2026-06-26.md`
+- `docs/daily_history/2026-06-29.md`

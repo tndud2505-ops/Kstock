@@ -249,7 +249,7 @@ $result = [ordered]@{
         if (-not $botRunning) { "Start Discord remote agent with $DiscordAgentRoot\win-start.bat" }
         if (-not $registeredForKiwoom) { "In Discord, run /register $ProjectRoot and /agent set type:kiwoom" }
         if ($registeredForKiwoom -and -not $codexChannelReady) { "Send a new message in the registered Discord channel to attach a Codex session before remote operations." }
-        if ($gatewayNeedsArm) { "Run scripts\discord_autotrade_ops.ps1 -Command arm-live-orders after confirming the real account session is ready and the engine is stopped." }
+        if ($gatewayNeedsArm) { "Use safe-start during the allowed window; safe-start will auto-arm live orders, refresh live sync, and start the engine." }
         if (-not $kiwomRuntimeReady -and $kiwomSafeStartReady) { "Use safe-start during the allowed window; the API start path will refresh stale scan/live sync automatically before trading." }
         if (-not $kiwomRuntimeReady -and -not $kiwomSafeStartReady -and -not $gatewayNeedsArm) { "Run scripts\discord_autotrade_ops.ps1 -Command prepare and inspect blockers" }
     )

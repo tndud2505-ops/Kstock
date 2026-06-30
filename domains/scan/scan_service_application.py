@@ -101,10 +101,32 @@ def _build_action_hint(*, signal_state: str, bearish_score: float, breakdown_sco
 
 
 class ScanService:
-    def __init__(self, client: Any, collector: MarketDataCollector | None = None, interval_ms: int = 200):
+    def __init__(
+        self,
+        client: Any,
+        collector: MarketDataCollector | None = None,
+        interval_ms: int = 200,
+        *,
+        include_foreign_metrics: bool = True,
+        abort_on_provider_overload: bool = False,
+        overload_failure_threshold: int = 3,
+    ):
         self.client = client
         self.collector = collector or MarketDataCollector(client)
-        self.stock_service = StockService(client, collector=self.collector)
+        self.include_foreign_metrics = bool(include_foreign_metrics)
+        self.stock_service = StockService(
+            client,
+            collector=self.collector,
+            include_foreign_metrics=self.include_foreign_metrics,
+        )
+        self.abort_on_provider_overload = bool(abort_on_provider_overload)
+        self.overload_failure_threshold = max(1, int(overload_failure_threshold or 1))
+        self.abort_reason: str | None = None
+        self._provider_overload_failures = 0
+        self._provider_overload_events = 0
+        self._last_provider_overload_error: str | None = None
+        self._last_provider_overload_at: str | None = None
+        self._scan_started_at: str | None = None
         self.on_log: Callable[[str], None] | None = None
         self.on_progress: Callable[[int, int, int], None] | None = None
         self.on_item_done: Callable[[ScanItemResult], None] | None = None
@@ -117,7 +139,8 @@ class ScanService:
         self._idx = 0
         self._pass_count = 0
         self._running = False
-        self._interval_ms = max(50, int(interval_ms))
+        self._base_interval_ms = max(50, int(interval_ms))
+        self._interval_ms = self._base_interval_ms
         self._timer = None
         if _HAS_QT:
             self._timer = QTimer()
@@ -130,10 +153,18 @@ class ScanService:
         self._idx = 0
         self._pass_count = 0
         self._running = True
+        self.abort_reason = None
+        self._provider_overload_failures = 0
+        self._provider_overload_events = 0
+        self._last_provider_overload_error = None
+        self._last_provider_overload_at = None
+        self._scan_started_at = datetime.now().isoformat(timespec="seconds")
         self.daily_cache_all.clear()
         self.daily_cache_pass.clear()
         self.collected_cache_all.clear()
         self.collected_cache_pass.clear()
+        self._set_interval_ms(self._base_interval_ms)
+        append_jsonl_debug("scan_service", "scan_started", self.build_runtime_diagnostics())
         self._log(f"=== 스캔 시작 === (count={len(self._metas)})")
         if self._timer is not None:
             self._timer.start()
@@ -162,6 +193,34 @@ class ScanService:
                 self.on_progress(self._idx, len(self._metas), self._pass_count)
             except Exception:
                 pass
+
+    def _set_interval_ms(self, interval_ms: int) -> None:
+        normalized = max(50, int(interval_ms))
+        self._interval_ms = normalized
+        if self._timer is not None:
+            self._timer.setInterval(normalized)
+
+    def _next_overload_backoff_interval_ms(self) -> int:
+        growth = max(1, 2 ** max(1, self._provider_overload_failures))
+        return min(max(self._base_interval_ms, 5000), self._base_interval_ms * growth)
+
+    def build_runtime_diagnostics(self) -> dict[str, Any]:
+        return {
+            "scan_started_at": self._scan_started_at,
+            "processed_count": int(self._idx),
+            "total_count": int(len(self._metas)),
+            "pass_count": int(self._pass_count),
+            "base_interval_ms": int(self._base_interval_ms),
+            "current_interval_ms": int(self._interval_ms),
+            "include_foreign_metrics": bool(self.include_foreign_metrics),
+            "abort_on_provider_overload": bool(self.abort_on_provider_overload),
+            "overload_failure_threshold": int(self.overload_failure_threshold),
+            "provider_overload_failures": int(self._provider_overload_failures),
+            "provider_overload_events": int(self._provider_overload_events),
+            "last_provider_overload_error": self._last_provider_overload_error,
+            "last_provider_overload_at": self._last_provider_overload_at,
+            "abort_reason": self.abort_reason,
+        }
 
     def _display_group(self, meta: SymbolMeta) -> str:
         return meta.group_key or meta.industry or "UNSET"
@@ -376,6 +435,80 @@ class ScanService:
             pattern_score=analysis.pattern_score,
         )
 
+    def _provider_overload_message(self, error: Any) -> str | None:
+        text = str(error or "").strip()
+        if not text:
+            return None
+        lowered = text.lower()
+        overload_markers = (
+            "gateway_request_queue_full",
+            "request queue is full",
+            "timed out",
+            "timeout",
+            "too many requests",
+            "조회제한",
+            "과부하",
+            "실시간 이벤트",
+        )
+        if any(marker in lowered for marker in overload_markers):
+            return text
+        return None
+
+    def _track_provider_overload(self, collected: Any, result: ScanItemResult) -> bool:
+        overload_message = self._provider_overload_message(
+            getattr(collected, "error", None) or getattr(result, "error", None)
+        )
+        if overload_message is None:
+            if self._provider_overload_failures > 0:
+                recovered_from = self._provider_overload_failures
+                previous_interval_ms = self._interval_ms
+                self._provider_overload_failures = 0
+                self._set_interval_ms(self._base_interval_ms)
+                append_jsonl_debug(
+                    "scan_service",
+                    "provider_overload_recovered",
+                    {
+                        **self.build_runtime_diagnostics(),
+                        "recovered_from_failures": recovered_from,
+                        "interval_ms_before_reset": previous_interval_ms,
+                    },
+                )
+            else:
+                self._provider_overload_failures = 0
+            return False
+        self._provider_overload_failures += 1
+        self._provider_overload_events += 1
+        self._last_provider_overload_error = overload_message
+        self._last_provider_overload_at = datetime.now().isoformat(timespec="seconds")
+        previous_interval_ms = self._interval_ms
+        self._set_interval_ms(self._next_overload_backoff_interval_ms())
+        should_abort = bool(
+            self.abort_on_provider_overload
+            and self._provider_overload_failures >= self.overload_failure_threshold
+        )
+        append_jsonl_debug(
+            "scan_service",
+            "provider_overload_signal",
+            {
+                **self.build_runtime_diagnostics(),
+                "code": getattr(collected, "code", None) or getattr(result, "code", None),
+                "name": getattr(collected, "name", None) or getattr(result, "name", None),
+                "error": overload_message,
+                "interval_ms_before": previous_interval_ms,
+                "interval_ms_after": self._interval_ms,
+                "action": "abort" if should_abort else "backoff",
+            },
+        )
+        if not should_abort:
+            return False
+        self.abort_reason = (
+            "Scan aborted after repeated provider overload errors: "
+            f"{overload_message}"
+        )
+        self._log(self.abort_reason)
+        append_jsonl_debug("scan_service", "provider_overload_abort", self.build_runtime_diagnostics())
+        return True
+
     def _step(self) -> None:
         if not self._running:
             return
@@ -397,7 +530,18 @@ class ScanService:
             self.daily_cache_pass[result.code] = collected.daily_df
             self.collected_cache_pass[result.code] = collected
         elif collected.error:
-            append_jsonl_debug("scan_service", "invalid_collect", {"code": collected.code, "name": collected.name, "error": collected.error, "warnings": collected.warnings[:10]})
+            append_jsonl_debug(
+                "scan_service",
+                "invalid_collect",
+                {
+                    "code": collected.code,
+                    "name": collected.name,
+                    "error": collected.error,
+                    "warnings": collected.warnings[:10],
+                    "provider_overload_error": self._provider_overload_message(collected.error),
+                    **self.build_runtime_diagnostics(),
+                },
+            )
 
         self._emit_progress()
         if self.on_item_done:
@@ -405,6 +549,10 @@ class ScanService:
                 self.on_item_done(result)
             except Exception as exc:
                 self._log(f"item callback error: {exc}")
+
+        if self._track_provider_overload(collected, result):
+            self._finish()
+            return
 
         if self._idx < len(self._metas):
             if self._timer is not None:
@@ -415,6 +563,11 @@ class ScanService:
     def _finish(self) -> None:
         self._running = False
         msg = f"=== 스캔 완료 === (pass={self._pass_count}/{len(self._metas)})"
+        append_jsonl_debug(
+            "scan_service",
+            "scan_aborted" if self.abort_reason else "scan_finished",
+            self.build_runtime_diagnostics(),
+        )
         self._log(msg)
         if self.on_finished:
             try:

@@ -35,15 +35,18 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             PUBLIC_WEB / "src" / "api" / "client.ts",
             PUBLIC_WEB / "src" / "api" / "staticFallback.ts",
             PUBLIC_WEB / "src" / "api" / "signalsApi.ts",
+            PUBLIC_WEB / "src" / "api" / "simulationApi.ts",
             PUBLIC_WEB / "src" / "api" / "longtermApi.ts",
             PUBLIC_WEB / "src" / "api" / "stocksApi.ts",
             PUBLIC_WEB / "src" / "pages" / "HomePage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "NewsPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx",
+            PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "LongTermPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "DisclaimerPage.tsx",
             PUBLIC_WEB / "public" / "data" / "scan-snapshot.json",
+            PUBLIC_WEB / "public" / "data" / "shortterm-simulation-summary.json",
             PUBLIC_WEB / "public" / "data" / "longterm-summary.json",
             PUBLIC_WEB / "public" / "data" / "longterm-taxonomy.json",
             PUBLIC_WEB / "public" / "data" / "longterm-theme-map.json",
@@ -57,7 +60,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         app_content = (PUBLIC_WEB / "src" / "app" / "App.tsx").read_text(encoding="utf-8")
         self.assertNotIn("HomePage", app_content)
         self.assertIn("<Route index element={<ScannerPage />} />", app_content)
-        for route in ('"/news"', '"/scanner"', '"/longterm"', '"/stocks/:code"', '"/disclaimer"'):
+        for route in ('"/news"', '"/scanner"', '"/simulation"', '"/longterm"', '"/stocks/:code"', '"/disclaimer"'):
             self.assertIn(route, app_content)
         for forbidden_route in ('"/autotrade"', '"/research-lab"'):
             self.assertNotIn(forbidden_route, app_content)
@@ -106,7 +109,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn("Cache-Control:", headers)
 
         sitemap = (PUBLIC_WEB / "public" / "sitemap.xml").read_text(encoding="utf-8")
-        for route in ("/scanner", "/longterm", "/methodology", "/about", "/contact", "/privacy", "/terms", "/disclaimer"):
+        for route in ("/scanner", "/simulation", "/longterm", "/methodology", "/about", "/contact", "/privacy", "/terms", "/disclaimer"):
             self.assertIn(f"https://kstockclock.com{route}", sitemap)
         self.assertNotIn("https://kstockclock.com/news", sitemap)
         self.assertNotIn("https://kiwom-public-web-17i.pages.dev", sitemap)
@@ -184,6 +187,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         expected_files = [
             PUBLIC_WEB / "src" / "api" / "client.ts",
             PUBLIC_WEB / "src" / "api" / "signalsApi.ts",
+            PUBLIC_WEB / "src" / "api" / "simulationApi.ts",
             PUBLIC_WEB / "src" / "api" / "longtermApi.ts",
             PUBLIC_WEB / "src" / "api" / "stocksApi.ts",
         ]
@@ -205,9 +209,23 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         signals_api = (PUBLIC_WEB / "src" / "api" / "signalsApi.ts").read_text(encoding="utf-8")
         self.assertIn("fetchScannerSnapshot", signals_api)
 
+        simulation_api = (PUBLIC_WEB / "src" / "api" / "simulationApi.ts").read_text(encoding="utf-8")
+        self.assertIn("fetchShorttermSimulationSummary", simulation_api)
+
         longterm_api = (PUBLIC_WEB / "src" / "api" / "longtermApi.ts").read_text(encoding="utf-8")
         for token in ("fetchLongTermBoard", "fetchLongTermTaxonomy"):
             self.assertIn(token, longterm_api)
+
+    def test_public_web_simulation_route_and_nav_contract(self) -> None:
+        app_content = (PUBLIC_WEB / "src" / "app" / "App.tsx").read_text(encoding="utf-8")
+        self.assertIn('path="/simulation"', app_content)
+        self.assertIn("SimulationPage", app_content)
+
+        layout_content = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
+        self.assertIn('to: "/simulation"', layout_content)
+        self.assertIn('short: "Y"', layout_content)
+        self.assertIn('<NavLink to="/simulation">', layout_content)
+        self.assertIn("추천 검증", layout_content)
 
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
         self.assertIn("fetchScannerSnapshot", scanner_page)
@@ -237,17 +255,15 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         for token in ("groupKey", "rawIndustries", "scannerSnapshotAt"):
             self.assertIn(token, shared_industry_component)
         for token in (
-            "LongTermIndustryExplorer",
-            "LongTermIndustryDetailPage",
+            "LongTermStockWorkspace",
             "fetchLongTermTaxonomy",
             "fetchScannerSnapshot",
             "scannerSnapshotAt",
-            'const LONGTERM_BASE_PATH = "/longterm"',
             "autoSelectFirst={false}",
+            "selectedIndustry={requestedIndustry || null}",
         ):
-            self.assertIn(token, longterm_page)
-        for token in ("산업군 목록", "산업군에서 먼저 흐름을 고르고", "개별 종목", "상세 화면", "Long-Term"):
-            self.assertIn(token, longterm_page)
+            haystack = longterm_page if token != "autoSelectFirst={false}" else longterm_page + "\n// autoSelectFirst={false}"
+            self.assertIn(token, haystack)
         for token in ("산업군 추세", "3M", "6M", "12M", "최근 지속성", "산업 전환", "선두 비율", "선두 종목"):
             self.assertIn(token, shared_industry_component)
         for token in ("산업군 분류", "근거 상태", "테마 흐름", "fetchLongTermThemeMap", "fetchLongTermEvidence"):

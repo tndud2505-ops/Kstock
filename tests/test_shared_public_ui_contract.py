@@ -54,6 +54,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         expected_files = [
             UI_SHARED / "api" / "request.ts",
             UI_SHARED / "api" / "publicSignalsApi.ts",
+            UI_SHARED / "api" / "publicSimulationApi.ts",
             UI_SHARED / "api" / "publicLongtermApi.ts",
             UI_SHARED / "api" / "publicStocksApi.ts",
             UI_SHARED / "adapters" / "publicReadModels.ts",
@@ -79,6 +80,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
     def test_public_web_reads_public_api_through_shared_factories(self) -> None:
         expected_imports = {
             PUBLIC_WEB / "src" / "api" / "signalsApi.ts": "@shared/api/publicSignalsApi",
+            PUBLIC_WEB / "src" / "api" / "simulationApi.ts": "@shared/api/publicSimulationApi",
             PUBLIC_WEB / "src" / "api" / "longtermApi.ts": "@shared/api/publicLongtermApi",
             PUBLIC_WEB / "src" / "api" / "stocksApi.ts": "@shared/api/publicStocksApi",
         }
@@ -103,6 +105,10 @@ class SharedPublicUiContractTest(unittest.TestCase):
         public_stock_page = (PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx").read_text(encoding="utf-8")
         self.assertIn("@shared/components/StockDetailReasonList", public_stock_page)
         self.assertIn("@shared/adapters/publicReadModels", public_stock_page)
+
+        public_simulation_page = (PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").read_text(encoding="utf-8")
+        for token in ("fetchShorttermSimulationSummary", "추천 검증", "추천 후 실제 성과", "룰 기반 리플레이"):
+            self.assertIn(token, public_simulation_page)
 
     def test_public_longterm_industry_flow_keeps_summary_and_detail_separate(self) -> None:
         public_longterm_page = (PUBLIC_WEB / "src" / "pages" / "public" / "LongTermPage.tsx").read_text(encoding="utf-8")
@@ -459,12 +465,14 @@ class SharedPublicUiContractTest(unittest.TestCase):
         for token in (
             "LongTermStockWorkspace",
             "fetchLongTermTaxonomy",
-            "normalizePublicLongTermTaxonomy",
             "fetchAllSignals",
             "scannerSnapshotAt",
+            "page-main-wide",
+            "public-safe-page-grid",
             "selectedIndustry={requestedIndustry || null}",
         ):
             self.assertIn(token, operator_longterm_page)
+        self.assertNotIn("normalizePublicLongTermTaxonomy", operator_longterm_page)
         self.assertIn("industry_turnaround_score", shared_longterm_types)
         self.assertIn("avg_return_12m_pct?: number | null;", shared_longterm_types)
         self.assertIn("baseline_return_12m_pct?: number | null;", shared_longterm_types)
@@ -830,6 +838,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "workspace-route-band",
             "is-public-safe-route",
             "is-operator-route",
+            "const showWorkspaceRouteBand = isOperatorOnlyRoute;",
         ):
             self.assertIn(token, app_layout, f"AppLayout must expose route-boundary token {token}")
         self.assertNotIn("research-lab", app_layout)

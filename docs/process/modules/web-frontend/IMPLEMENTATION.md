@@ -24,6 +24,16 @@
 
 ## Recent Parity Notes
 
+- `/autotrade` now acts as a dual-engine operator console, not a short-term
+  page with a separate long-term destination. Keep short-term execution
+  controls local to `/autotrade`, but treat the embedded long-term lane as a
+  read-only research adapter over `/api/longterm/board` until a separate
+  long-term execution workflow is explicitly approved.
+- When dual-engine responsive rules are added for `/autotrade`, declare the
+  narrow-screen override after the base grid definition in
+  `KIWOMWEB/src/styles/global.css`. The built local bundle follows normal CSS
+  cascade order, so an earlier mobile block can be silently overridden by a
+  later base two-column rule even when the media query itself matches.
 - In the top `/autotrade` summary copy, do not leak raw backend/runtime
   English when the same warning is already part of the operator workflow.
   Localize the headline issue/action line so the shared shell still reads like

@@ -2,6 +2,7 @@ param(
     [string]$RootUrl = "http://127.0.0.1:8000",
     [int]$LoopDelaySec = 90,
     [int]$ReadyLoopDelaySec = 300,
+    [int]$ConnectedWarmupBackoffSec = 120,
     [int]$SimulationBlockDelaySec = 900,
     [int]$FailureBackoffSec = 900,
     [int]$GatewayDisconnectedBackoffSec = 1800,
@@ -19,7 +20,12 @@ $breakerPath = Join-Path $projectRoot "tmp\auto_prepare_breaker.json"
 $scheduledPrepareScript = Join-Path $projectRoot "scripts\scheduled_pre_market_prepare.ps1"
 $readinessScript = Join-Path $projectRoot "scripts\pre_market_readiness_check.ps1"
 $watchdogScript = Join-Path $projectRoot "scripts\run_real_autotrade_watchdog.ps1"
+$morningDiagnoseScript = Join-Path $projectRoot "scripts\morning_autostart_diagnose.ps1"
+$preLiveVerificationScript = Join-Path $projectRoot "scripts\run_pre_live_full_verification.ps1"
 $liveSyncScript = Join-Path $projectRoot "scripts\run_autotrade_live_sync_keepalive.ps1"
+$longtermOpenOrdersScript = Join-Path $projectRoot "scripts\run_longterm_next_session_orders.ps1"
+$longtermCloseRefreshScript = Join-Path $projectRoot "scripts\run_longterm_close_refresh.ps1"
+$longtermIssueWeeklySyncScript = Join-Path $projectRoot "scripts\run_longterm_issue_weekly_sync.ps1"
 New-Item -ItemType Directory -Force -Path (Split-Path $logPath) | Out-Null
 
 # Weekday opening chain owned by this loop:
@@ -28,6 +34,11 @@ New-Item -ItemType Directory -Force -Path (Split-Path $logPath) | Out-Null
 # 09:08 live sync keepalive
 # 09:12 readiness check
 # 09:15 real autostart watchdog
+# 09:18 post-watchdog diagnose snapshot
+# 09:19 pre-live full verification bundle
+# 09:01 long-term next-session orders
+# 18:05 long-term close refresh
+# 18:10 long-term weekly issue sync
 
 function Write-Log($message) {
     $line = "[{0}] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $message
@@ -127,11 +138,15 @@ function Invoke-RepoPowerShellStep(
     [string]$StepId,
     [string]$ScriptPath,
     [hashtable]$ArgumentMap = @{},
+    [int[]]$AcceptedExitCodes = @(0),
     [switch]$Background
 ) {
     if (-not (Test-Path -LiteralPath $ScriptPath)) {
         Write-Log ("opening chain missing step={0} script={1}" -f $StepId, $ScriptPath)
-        return $false
+        return @{
+            ok = $false
+            outcome = "missing"
+        }
     }
 
     if ($Background) {
@@ -147,10 +162,16 @@ function Invoke-RepoPowerShellStep(
             ) + (Convert-ArgumentMapToPowerShellArgs -ArgumentMap $ArgumentMap)
             Start-Process -FilePath "powershell.exe" -ArgumentList $fullArgs -WindowStyle Hidden | Out-Null
             Write-Log ("opening chain started background step={0} script={1}" -f $StepId, $ScriptPath)
-            return $true
+            return @{
+                ok = $true
+                outcome = "started"
+            }
         } catch {
             Write-Log ("opening chain background start failed step={0} error={1}" -f $StepId, $_.Exception.Message)
-            return $false
+            return @{
+                ok = $false
+                outcome = "start_failed"
+            }
         }
     }
 
@@ -162,10 +183,20 @@ function Invoke-RepoPowerShellStep(
         }
         $exitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
         Write-Log ("opening chain step={0} exit_code={1}" -f $StepId, $exitCode)
-        return ($exitCode -eq 0)
+        $accepted = @($AcceptedExitCodes)
+        if ($accepted.Count -eq 0) {
+            $accepted = @(0)
+        }
+        return @{
+            ok = ($accepted -contains $exitCode)
+            outcome = $(if ($accepted -contains $exitCode) { "ok" } else { "failed" })
+        }
     } catch {
         Write-Log ("opening chain step failed step={0} error={1}" -f $StepId, $_.Exception.Message)
-        return $false
+        return @{
+            ok = $false
+            outcome = "failed"
+        }
     }
 }
 
@@ -176,7 +207,9 @@ function Invoke-OpeningStepIfDue(
     [datetime]$Latest,
     [string]$ScriptPath,
     [hashtable]$ArgumentMap = @{},
-    [switch]$Background
+    [int[]]$AcceptedExitCodes = @(0),
+    [switch]$Background,
+    [switch]$MarkFailureDone
 ) {
     if (-not (Test-MarketWeekday $Now)) {
         return
@@ -188,9 +221,13 @@ function Invoke-OpeningStepIfDue(
         return
     }
 
-    $started = Invoke-RepoPowerShellStep -StepId $StepId -ScriptPath $ScriptPath -ArgumentMap $ArgumentMap -Background:$Background
-    if ($started) {
-        Set-OpeningStepDone -Now $Now -StepId $StepId -Outcome $(if ($Background) { "started" } else { "ok" })
+    $stepResult = Invoke-RepoPowerShellStep -StepId $StepId -ScriptPath $ScriptPath -ArgumentMap $ArgumentMap -AcceptedExitCodes $AcceptedExitCodes -Background:$Background
+    if ($stepResult.ok) {
+        Set-OpeningStepDone -Now $Now -StepId $StepId -Outcome ([string]$stepResult.outcome)
+        return
+    }
+    if ($MarkFailureDone -and (-not $Background)) {
+        Set-OpeningStepDone -Now $Now -StepId $StepId -Outcome "failed"
     }
 }
 
@@ -227,7 +264,8 @@ function Invoke-OpeningWorkflow([datetime]$Now) {
         -StepId "readiness_check_0912" `
         -Earliest ($today.AddHours(9).AddMinutes(12)) `
         -Latest ($today.AddHours(9).AddMinutes(25)) `
-        -ScriptPath $readinessScript
+        -ScriptPath $readinessScript `
+        -MarkFailureDone
 
     Invoke-OpeningStepIfDue `
         -Now $Now `
@@ -235,8 +273,46 @@ function Invoke-OpeningWorkflow([datetime]$Now) {
         -Earliest ($today.AddHours(9).AddMinutes(15)) `
         -Latest ($today.AddHours(9).AddMinutes(45)) `
         -ScriptPath $watchdogScript `
-        -ArgumentMap @{ LoopDelaySec = 60 } `
+        -ArgumentMap @{ RootUrl = $RootUrl; LoopDelaySec = 60 } `
         -Background
+
+    Invoke-OpeningStepIfDue `
+        -Now $Now `
+        -StepId "morning_autostart_diagnose_0918" `
+        -Earliest ($today.AddHours(9).AddMinutes(18)) `
+        -Latest ($today.AddHours(9).AddMinutes(35)) `
+        -ScriptPath $morningDiagnoseScript `
+        -ArgumentMap @{ RootUrl = $RootUrl }
+
+    Invoke-OpeningStepIfDue `
+        -Now $Now `
+        -StepId "pre_live_full_verification_0919" `
+        -Earliest ($today.AddHours(9).AddMinutes(19)) `
+        -Latest ($today.AddHours(9).AddMinutes(40)) `
+        -ScriptPath $preLiveVerificationScript `
+        -AcceptedExitCodes @(0, 2)
+
+    Invoke-OpeningStepIfDue `
+        -Now $Now `
+        -StepId "longterm_next_session_orders_0901" `
+        -Earliest ($today.AddHours(9).AddMinutes(1)) `
+        -Latest ($today.AddHours(9).AddMinutes(10)) `
+        -ScriptPath $longtermOpenOrdersScript `
+        -AcceptedExitCodes @(0)
+
+    Invoke-OpeningStepIfDue `
+        -Now $Now `
+        -StepId "longterm_close_refresh_1805" `
+        -Earliest ($today.AddHours(18).AddMinutes(5)) `
+        -Latest ($today.AddHours(18).AddMinutes(35)) `
+        -ScriptPath $longtermCloseRefreshScript
+
+    Invoke-OpeningStepIfDue `
+        -Now $Now `
+        -StepId "longterm_issue_weekly_sync_1810" `
+        -Earliest ($today.AddHours(18).AddMinutes(10)) `
+        -Latest ($today.AddHours(18).AddMinutes(40)) `
+        -ScriptPath $longtermIssueWeeklySyncScript
 }
 
 function Get-OpeningWindowLoopDelay([datetime]$Now, [int]$DefaultDelaySec) {
@@ -244,6 +320,13 @@ function Get-OpeningWindowLoopDelay([datetime]$Now, [int]$DefaultDelaySec) {
         (Test-MarketWeekday $Now) -and
         ($Now -ge $Now.Date.AddHours(8).AddMinutes(35)) -and
         ($Now -le $Now.Date.AddHours(9).AddMinutes(20))
+    ) {
+        return [Math]::Min($DefaultDelaySec, 60)
+    }
+    if (
+        (Test-MarketWeekday $Now) -and
+        ($Now -ge $Now.Date.AddHours(18)) -and
+        ($Now -le $Now.Date.AddHours(18).AddMinutes(15))
     ) {
         return [Math]::Min($DefaultDelaySec, 60)
     }
@@ -299,7 +382,7 @@ try {
         } elseif ($prepareExitCode -eq 2) {
             Write-BreakerPause -Reason "simulation server session detected" -ConsecutiveFailures $consecutiveFailures
             exit 2
-        } elseif ($prepareExitCode -in @(3, 4)) {
+        } elseif ($prepareExitCode -in @(3, 4, 5)) {
             $consecutiveFailures = 0
         } else {
             $consecutiveFailures += 1
@@ -319,6 +402,9 @@ try {
         } elseif ($prepareExitCode -eq 3) {
             Write-Log "gateway disconnected failure detected; backing off before the next prepare attempt"
             [Math]::Max($LoopDelaySec, $GatewayDisconnectedBackoffSec)
+        } elseif ($prepareExitCode -eq 5) {
+            Write-Log "connected-but-not-ready or gateway queue saturation detected; backing off before the next prepare refresh attempt"
+            [Math]::Max($LoopDelaySec, $ConnectedWarmupBackoffSec)
         } elseif ($consecutiveFailures -ge 3) {
             Write-Log ("prepare failed repeatedly; continuing with safe backoff consecutive_failures={0}" -f $consecutiveFailures)
             [Math]::Max($LoopDelaySec, $FailureBackoffSec)

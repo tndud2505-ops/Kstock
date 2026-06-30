@@ -19,7 +19,7 @@ export function AppLayout({ children }: PropsWithChildren) {
     isLongtermRoute;
   const isOperatorOnlyRoute = isAutotradeRoute;
   const hideTopStatus = isAutotradeRoute || isLongtermRoute;
-  const showWorkspaceRouteBand = !isAutotradeRoute;
+  const showWorkspaceRouteBand = isOperatorOnlyRoute;
   const backendLabel =
     backendState === "reachable" ? "online" : backendState === "checking" ? "checking" : "offline";
   const sessionLabel = kiwoomConnected ? "connected" : backendReachable ? "login required" : "unavailable";

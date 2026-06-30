@@ -25,18 +25,33 @@ function Write-StartupLauncher([bool]$Disabled, [string]$Reason) {
     Write-Log ("startup launcher updated disabled={0} reason={1}" -f $Disabled, $Reason)
 }
 
+function Try-RegisterAutoPrepareTask([string]$TaskName, $Action, $Trigger, $Principal, $Settings, [string]$ModeLabel) {
+    Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger $Trigger -Principal $Principal -Settings $Settings -Force | Out-Null
+    Write-Log ("registered scheduled task name={0} run_level={1}" -f $TaskName, $ModeLabel)
+}
+
 $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$bootstrapScript`""
 $trigger = New-ScheduledTaskTrigger -AtLogOn
 $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Highest
+$limitedPrincipal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
 
 $taskRegistered = $false
 try {
-    Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
+    Try-RegisterAutoPrepareTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -ModeLabel "highest"
     $taskRegistered = $true
-    Write-Log ("registered scheduled task name={0}" -f $TaskName)
 } catch {
-    Write-Log ("scheduled task registration failed name={0} reason={1}" -f $TaskName, $_.Exception.Message)
+    $highestReason = $_.Exception.Message
+    Write-Log ("scheduled task registration failed name={0} run_level=highest reason={1}" -f $TaskName, $highestReason)
+    if ($highestReason -match "Access is denied") {
+        try {
+            Write-Log ("scheduled task registration highest_failed_access_denied_retrying_limited name={0}" -f $TaskName)
+            Try-RegisterAutoPrepareTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $limitedPrincipal -Settings $settings -ModeLabel "limited"
+            $taskRegistered = $true
+        } catch {
+            Write-Log ("scheduled task registration failed name={0} run_level=limited reason={1}" -f $TaskName, $_.Exception.Message)
+        }
+    }
 }
 
 foreach ($legacyTaskName in @("KIWOM Ensure API Server 2026-05-07", "KIWOM Ensure API Server 2026-05-08")) {

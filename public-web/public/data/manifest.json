@@ -1,96 +1,101 @@
 {
-    "generated_at":  "2026-06-25T22:40:45.7090157+09:00",
-    "api_base":  "local-public-api",
-    "mode":  "public-api-export",
-    "scan_rows":  2491,
-    "min_scan_rows":  2000,
-    "stock_detail_limit":  24,
-    "chart_period":  120,
-    "scan_snapshot_scanned_at":  "2026-06-25T08:57:49+09:00",
-    "scan_snapshot_is_stale":  true,
-    "exports":  [
-                    {
-                        "path":  "/api/scan/snapshot",
-                        "output":  "C:\\DeVelop\\Stock_Trading\\public-web\\public\\data\\scan-snapshot.json",
-                        "bytes":  1697069
-                    },
-                    {
-                        "path":  "/api/longterm/summary",
-                        "output":  "C:\\DeVelop\\Stock_Trading\\public-web\\public\\data\\longterm-summary.json",
-                        "bytes":  2225815
-                    },
-                    {
-                        "path":  "/api/longterm/taxonomy",
-                        "output":  "C:\\DeVelop\\Stock_Trading\\public-web\\public\\data\\longterm-taxonomy.json",
-                        "bytes":  21918
-                    },
-                    {
-                        "path":  "/api/longterm/theme-map",
-                        "output":  "C:\\DeVelop\\Stock_Trading\\public-web\\public\\data\\longterm-theme-map.json",
-                        "bytes":  53373
-                    },
-                    {
-                        "path":  "/api/longterm/evidence",
-                        "output":  "C:\\DeVelop\\Stock_Trading\\public-web\\public\\data\\longterm-evidence.json",
-                        "bytes":  801
-                    }
-                ],
-    "longterm_summary_metrics":  {
-                                     "applied":  true,
-                                     "reason":  "research_cache_merge",
-                                     "enriched_candidates":  0,
-                                     "source":  "C:\\DeVelop\\Stock_Trading\\cache\\longterm_research.json"
-                                 },
-    "stock_exports":  [
-                          {
-                              "code":  "002810",
-                              "detail":  "data/stocks/002810.json",
-                              "chart":  "data/stocks/002810-chart.json",
-                              "detail_bytes":  778,
-                              "chart_bytes":  19221
-                          },
-                          {
-                              "code":  "444490",
-                              "detail":  "data/stocks/444490.json",
-                              "chart":  "data/stocks/444490-chart.json",
-                              "detail_bytes":  734,
-                              "chart_bytes":  19295
-                          },
-                          {
-                              "code":  "473490",
-                              "detail":  "data/stocks/473490.json",
-                              "chart":  "data/stocks/473490-chart.json",
-                              "detail_bytes":  808,
-                              "chart_bytes":  19303
-                          },
-                          {
-                              "code":  "449770",
-                              "detail":  "data/stocks/449770.json",
-                              "chart":  "data/stocks/449770-chart.json",
-                              "detail_bytes":  726,
-                              "chart_bytes":  19271
-                          }
-                      ],
-    "warnings":  [
-                     "Stock fallback export failed for 152870. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
-                     "Stock fallback export failed for 159800. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
-                     "Stock fallback export failed for 039830. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
-                     "Stock fallback export failed for 294400. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
-                     "Stock fallback export failed for 140950. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
-                     "Stock fallback export failed for 472840. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
-                     "Stock fallback export failed for 093320. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
-                     "Stock fallback export failed for 122260. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
-                     "Stock fallback export failed for 100910. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
-                     "Stock fallback export failed for 066620. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
-                     "Stock fallback export failed for 069660. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
-                     "Stock fallback export failed for 039010. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
-                     "Stock fallback export failed for 496090. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
-                     "Stock fallback export failed for 491700. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
-                     "Stock fallback export failed for 276730. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
-                     "Stock fallback export failed for 448100. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
-                     "Stock fallback export failed for 498270. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
-                     "Stock fallback export failed for 495330. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
-                     "Stock fallback export failed for 488210. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
-                     "Stock fallback export failed for 483030. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다."
-                 ]
+    "generated_at": "2026-06-30T09:24:59.798179+09:00",
+    "api_base": "local-public-api",
+    "mode": "public-api-export",
+    "scan_rows": 972,
+    "min_scan_rows": 900,
+    "stock_detail_limit": 24,
+    "chart_period": 120,
+    "scan_snapshot_scanned_at": "2026-06-30T09:15:47+09:00",
+    "scan_snapshot_is_stale": false,
+    "exports": [
+        {
+            "path": "/api/scan/snapshot",
+            "output": "C:\\DeVelop\\Stock_Trading\\public-web\\public\\data\\scan-snapshot.json",
+            "bytes": 665789
+        },
+        {
+            "path": "/api/simulation/shortterm/summary",
+            "output": "C:\\DeVelop\\Stock_Trading\\public-web\\public\\data\\shortterm-simulation-summary.json",
+            "bytes": 72666
+        },
+        {
+            "path": "/api/longterm/summary",
+            "output": "C:\\DeVelop\\Stock_Trading\\public-web\\public\\data\\longterm-summary.json",
+            "bytes": 2225815
+        },
+        {
+            "path": "/api/longterm/taxonomy",
+            "output": "C:\\DeVelop\\Stock_Trading\\public-web\\public\\data\\longterm-taxonomy.json",
+            "bytes": 21918
+        },
+        {
+            "path": "/api/longterm/theme-map",
+            "output": "C:\\DeVelop\\Stock_Trading\\public-web\\public\\data\\longterm-theme-map.json",
+            "bytes": 53373
+        },
+        {
+            "path": "/api/longterm/evidence",
+            "output": "C:\\DeVelop\\Stock_Trading\\public-web\\public\\data\\longterm-evidence.json",
+            "bytes": 801
+        }
+    ],
+    "longterm_summary_metrics": {
+        "applied": true,
+        "reason": "research_cache_merge",
+        "enriched_candidates": 0,
+        "source": "C:\\DeVelop\\Stock_Trading\\cache\\longterm_research.json"
+    },
+    "stock_exports": [
+        {
+            "code": "002810",
+            "detail": "data/stocks/002810.json",
+            "chart": "data/stocks/002810-chart.json",
+            "detail_bytes": 778,
+            "chart_bytes": 19221
+        },
+        {
+            "code": "444490",
+            "detail": "data/stocks/444490.json",
+            "chart": "data/stocks/444490-chart.json",
+            "detail_bytes": 734,
+            "chart_bytes": 19295
+        },
+        {
+            "code": "473490",
+            "detail": "data/stocks/473490.json",
+            "chart": "data/stocks/473490-chart.json",
+            "detail_bytes": 808,
+            "chart_bytes": 19303
+        },
+        {
+            "code": "449770",
+            "detail": "data/stocks/449770.json",
+            "chart": "data/stocks/449770-chart.json",
+            "detail_bytes": 726,
+            "chart_bytes": 19271
+        }
+    ],
+    "warnings": [
+        "Stock fallback export failed for 152870. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+        "Stock fallback export failed for 159800. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+        "Stock fallback export failed for 039830. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+        "Stock fallback export failed for 294400. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+        "Stock fallback export failed for 140950. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+        "Stock fallback export failed for 472840. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+        "Stock fallback export failed for 093320. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+        "Stock fallback export failed for 122260. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+        "Stock fallback export failed for 100910. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+        "Stock fallback export failed for 066620. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+        "Stock fallback export failed for 069660. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+        "Stock fallback export failed for 039010. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+        "Stock fallback export failed for 496090. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+        "Stock fallback export failed for 491700. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+        "Stock fallback export failed for 276730. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+        "Stock fallback export failed for 448100. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+        "Stock fallback export failed for 498270. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+        "Stock fallback export failed for 495330. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+        "Stock fallback export failed for 488210. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다.",
+        "Stock fallback export failed for 483030. 원격 서버에서 (404) 찾을 수 없음 오류를 반환했습니다."
+    ]
 }

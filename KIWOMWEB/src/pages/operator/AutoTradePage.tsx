@@ -4,6 +4,8 @@ import { useNavigate } from "react-router-dom";
 import { connectAccountApi, fetchAccountAuthStatus, logoutAccountSession, openAccountWindow, prepareAccountSession, refreshAccountOverview, resetAccountSession } from "../../api/accountApi";
 import { fetchAutoTradeStatus, fetchAutoTradeSummary, refreshAutoTradeScan, setContextBrakeEnabled, startAutoTrade, stopAutoTrade } from "../../api/autotradeApi";
 import { configureGatewayLiveOrders, fetchGatewayStatus } from "../../api/gatewayApi";
+import { fetchLongTermBoard } from "../../api/longtermApi";
+import { fetchLongTermEngineState, runLongTermCloseCycle, runLongTermNextSessionOrders, startLongTermEngine, stopLongTermEngine } from "../../api/longtermApi";
 import { WorkspaceMetaPanel } from "@shared/components/WorkspaceMetaPanel";
 import { ScannerResultsTable } from "@shared/components/ScannerResultsTable";
 import { WorkspaceSection } from "@shared/components/WorkspaceSection";
@@ -28,13 +30,15 @@ import type {
   PositionRow,
 } from "../../types/autotrade";
 import type { GatewayStatus } from "../../types/gateway";
+import type { LongTermBoard, LongTermEngineState } from "../../types/longterm";
 import { compactAccountRef } from "../../utils/autotradeAccountRef";
 import { getAutoTradeOperatorSummary } from "../../utils/autotradeOperatorSummary";
 import { getAutoTradeScanStatusMeta } from "../../utils/autotradeScanStatus";
 import { localizeSystemReason } from "../../utils/localizeSystemReason";
+import { LongTermEnginePanel } from "./LongTermEnginePanel";
 
 type AutoTradeTab = "watch" | "recommendations" | "buyReview" | "blocked" | "positions" | "orders";
-type BusyAction = "connect" | "prepare" | "window" | "refresh" | "reset" | "logout" | "apply" | "scan" | "start" | "stop" | "liveOrders";
+type BusyAction = "connect" | "prepare" | "window" | "refresh" | "reset" | "logout" | "apply" | "scan" | "start" | "stop" | "liveOrders" | "longtermStart" | "longtermStop" | "longtermClose" | "longtermOrders";
 type ManualStatusAction = "account" | "all";
 type BadgeTone = "danger" | "warning" | "positive" | "muted" | "info";
 type ControlMode = "real";
@@ -1399,9 +1403,27 @@ export function AutoTradePage() {
     staleTime: actionBusy === "liveOrders" ? 0 : 60_000,
   });
 
+  const longtermQuery = useQuery({
+    queryKey: ["autotrade", "longterm", "board"],
+    queryFn: fetchLongTermBoard,
+    refetchInterval: authFlowPending ? false : 180_000,
+    refetchOnWindowFocus: false,
+    staleTime: 120_000,
+  });
+
+  const longtermEngineQuery = useQuery({
+    queryKey: ["autotrade", "longterm", "engine"],
+    queryFn: fetchLongTermEngineState,
+    refetchInterval: authFlowPending ? false : 30_000,
+    refetchOnWindowFocus: false,
+    staleTime: 10_000,
+  });
+
   const summary = summaryQuery.data ?? null;
   const statusState = statusQuery.data ?? null;
   const account = accountQuery.data ?? null;
+  const longtermBoard: LongTermBoard | null = longtermQuery.data ?? null;
+  const longtermEngineState: LongTermEngineState | null = longtermEngineQuery.data ?? null;
   const isLoading = (summaryQuery.isPending && statusQuery.isPending) || accountQuery.isPending;
   const hasQueryError = (summaryQuery.isError && statusQuery.isError) || accountQuery.isError;
   const queryErrorReason = localizeReason(getErrorMessage(summaryQuery.error || statusQuery.error || accountQuery.error));
@@ -1568,6 +1590,10 @@ export function AutoTradePage() {
     navigate(`/stocks/${code}`);
   }
 
+  function openLongTermIndustry(industry: string) {
+    navigate(`/longterm/${encodeURIComponent(industry)}`);
+  }
+
   async function refreshAccountStatus() {
     try {
       setManualStatusBusy("account");
@@ -1583,9 +1609,10 @@ export function AutoTradePage() {
     try {
       setManualStatusBusy("all");
       setActionMessage("전체 확인 중");
-      await Promise.all([accountQuery.refetch(), statusQuery.refetch()]);
+      await Promise.all([accountQuery.refetch(), statusQuery.refetch(), longtermEngineQuery.refetch()]);
       void gatewayQuery.refetch().catch(() => undefined);
       void summaryQuery.refetch().catch(() => undefined);
+      void longtermQuery.refetch().catch(() => undefined);
       setActionMessage(`전체 확인 ${formatDateTime(new Date().toISOString())}`);
     } finally {
       setManualStatusBusy(null);
@@ -1594,6 +1621,46 @@ export function AutoTradePage() {
 
   function refreshSummaryInBackground() {
     void summaryQuery.refetch().catch(() => undefined);
+  }
+
+  async function refreshLongTermConsole() {
+    await Promise.all([
+      longtermQuery.refetch().catch(() => undefined),
+      longtermEngineQuery.refetch().catch(() => undefined),
+      statusQuery.refetch().catch(() => undefined),
+      summaryQuery.refetch().catch(() => undefined),
+    ]);
+  }
+
+  async function runLongTermEngineAction(action: "start" | "stop" | "close" | "orders") {
+    try {
+      const busyMap = {
+        start: "longtermStart",
+        stop: "longtermStop",
+        close: "longtermClose",
+        orders: "longtermOrders",
+      } as const;
+      setActionBusy(busyMap[action]);
+      setActionMessage("");
+      if (action === "start") {
+        await startLongTermEngine();
+        setActionMessage("장기 엔진 시작");
+      } else if (action === "stop") {
+        await stopLongTermEngine();
+        setActionMessage("장기 엔진 중지");
+      } else if (action === "close") {
+        await runLongTermCloseCycle();
+        setActionMessage("장기 종가 재평가 완료");
+      } else {
+        await runLongTermNextSessionOrders();
+        setActionMessage("장기 다음 세션 주문 실행");
+      }
+    } catch (error) {
+      setActionMessage(localizeReason(getErrorMessage(error)));
+    } finally {
+      await refreshLongTermConsole();
+      setActionBusy(null);
+    }
   }
 
   async function runGatewayLiveOrdersUpdate(enable: boolean) {
@@ -2127,7 +2194,7 @@ export function AutoTradePage() {
     (hasQueryError ? queryErrorReason : null);
   const operatorNoticeSummary = compactReason(operatorNotice || "", "");
   const operatorNoticeDisplay = hasQueryError
-    ? `서버 확인 · ${queryErrorReason || "API 연결 확인"}`
+    ? `서버 확인 · ${queryErrorReason || "키움 연결 확인"}`
     : !currentAccount.connected && operatorNoticeSummary === "키움 로그인"
       ? disconnectedAccountLabel(currentAccount)
       : operatorNotice;
@@ -2143,7 +2210,7 @@ export function AutoTradePage() {
     !(controlSurface.label === "엔진 실행 중" && operatorNotice === controlSurface.summary) &&
     !(!keepLoginNotice && !keepPrimaryBlockerNotice && operatorNoticeSummary === operatorSummary.issue.value);
   const readinessBannerTitle = hasQueryError ? "서버 확인" : !account ? "로그인 필요" : !summary ? "운용 확인" : disconnectedAccountLabel(currentAccount);
-  const readinessBannerDetail = hasQueryError ? "API 연결 확인" : !account ? "키움 로그인" : !summary ? "자동매매 상태 확인" : disconnectedAccountDetail(currentAccount);
+  const readinessBannerDetail = hasQueryError ? "키움 연결 확인" : !account ? "키움 로그인" : !summary ? "자동매매 상태 확인" : disconnectedAccountDetail(currentAccount);
   const accountMoneyDetail =
     currentAccount.deposit != null || currentAccount.orderable_cash != null || currentAccount.total_eval_amount != null
       ? `현금 ${formatNumber(currentAccount.deposit, 0)} · 주문 ${formatNumber(currentAccount.orderable_cash, 0)} · 평가 ${formatNumber(currentAccount.total_eval_amount, 0)}`
@@ -2701,6 +2768,39 @@ export function AutoTradePage() {
           ? "warning"
           : "info";
   const hasCommandStatus = showOperatorNotice || Boolean(runtimeWarningText);
+  const longtermStatusLabel = longtermBoard
+    ? longtermBoard.paper_only || longtermBoard.order_enabled === false
+      ? "연구 전용"
+      : longtermBoard.freshness_status === "fresh"
+        ? "준비"
+        : "재평가 대기"
+    : longtermQuery.isLoading
+      ? "불러오는 중"
+      : "미연결";
+  const longtermStatusTone: BadgeTone = longtermBoard
+    ? longtermBoard.paper_only || longtermBoard.order_enabled === false
+      ? longtermBoard.freshness_status === "fresh"
+        ? "warning"
+        : "danger"
+      : longtermBoard.freshness_status === "fresh"
+        ? "positive"
+        : "warning"
+    : longtermQuery.isError
+      ? "danger"
+      : "muted";
+  const shorttermSummaryItems = [
+    ["운용 자금", totalPositionValue > 0 ? `${formatNumber(totalPositionValue, 0)}원` : "--", positions.length ? `보유 ${formatNumber(positions.length, 0)}종목` : "보유 종목 없음"],
+    ["보유 수", formatNumber(positions.length, 0), currentState.positions_open ? `실보유 ${formatNumber(currentState.positions_open, 0)}` : "포지션 대기"],
+    ["대기 주문", formatNumber(currentState.pending_orders_count, 0), currentState.working_live_orders_count ? `실주문 ${formatNumber(currentState.working_live_orders_count, 0)}` : "대기 없음"],
+    ["마지막 사이클", formatDateTime(currentState.last_cycle_at), currentState.last_cycle_status ? runtimeTokenLabel(currentState.last_cycle_status) : "사이클 대기"],
+  ] as const;
+  const sharedStatusItems = [
+    ["계좌", compactAccountRef(currentAccount.resolved_account_no, currentAccount.account_hint) || disconnectedAccountLabel(currentAccount), currentAccount.connected ? "동일 계좌 사용" : "로그인 필요", currentAccount.connected ? "positive" : "warning"],
+    ["단기 엔진", engineStateLabel, `${formatNumber(displayBuyReviewCandidates.length, 0)}개 통과`, engineActive ? "positive" : "muted"],
+    ["장기 엔진", longtermStatusLabel, longtermBoard?.refresh_policy?.rebalance_interval ? `주기 ${longtermBoard.refresh_policy.rebalance_interval}` : "종가 재평가형", longtermStatusTone],
+    ["운용 규칙", "버킷 분리", "포지션 공유 금지", "info"],
+  ] as const;
+  const operatorPolicyLine = "동일 계좌 사용 · 버킷 분리 · 포지션 공유 금지";
   const renderCandidateEmptyState = (title: string) =>
     candidateSnapshotStale ? null : renderOpenEmptyState(title, "실시간 후보가 들어오면 여기에 바로 표시됩니다.");
   const renderOpenEmptyState = (title: string, description?: string) => (
@@ -2787,6 +2887,18 @@ export function AutoTradePage() {
           ))}
         </section>
         {operatorHeadlineSummary ? <p className="scan-headline-summary autotrade-headline-summary">{operatorHeadlineSummary}</p> : null}
+        <div className="autotrade-shared-status-strip" aria-label="엔진 공통 상태">
+          {sharedStatusItems.map(([label, value, detail, tone]) => (
+            <div key={label} className={`autotrade-shared-status-item is-${tone}` as const}>
+              <span>{label}</span>
+              <strong>{value}</strong>
+              <small>{detail}</small>
+            </div>
+          ))}
+        </div>
+        <div className="autotrade-policy-strip" role="note">
+          <span>{operatorPolicyLine}</span>
+        </div>
 
         <div className="workspace-content-console autotrade-shell-body">
           <WorkspaceSection variant="strong" className="autotrade-section-shell autotrade-command-surface" ariaLabel="자동매매 제어">
@@ -2795,9 +2907,7 @@ export function AutoTradePage() {
               {hasCommandStatus ? (
                 <div className="autotrade-command-status-strip">
                   {showOperatorNotice ? <p className={`autotrade-inline-note ${operatorNoticeClass}`.trim()}>{operatorNoticeDisplay}</p> : null}
-                  {runtimeWarningText ? (
-                    <p className="autotrade-inline-note is-danger">{runtimeWarningText}</p>
-                  ) : null}
+                  {runtimeWarningText ? <p className="autotrade-inline-note is-danger">{runtimeWarningText}</p> : null}
                 </div>
               ) : null}
               <div className="autotrade-command-grid">
@@ -2872,423 +2982,417 @@ export function AutoTradePage() {
             </div>
           </WorkspaceSection>
 
-          <div className="autotrade-operator-shell">
-            <WorkspaceSection
-              className={`autotrade-open-section autotrade-data-pane autotrade-section-shell autotrade-section-shell-main autotrade-data-pane-wide autotrade-data-pane-balanced${
-                candidateSnapshotStale ? " is-stale-candidate" : ""
-              }${candidateSnapshotStale ? "" : " has-section-tabs"}`}
-            >
-              <WorkspaceSectionHeader
-                className="autotrade-section-head"
-                copyClassName="autotrade-section-copy"
-                actionsClassName={candidateSnapshotStale ? "autotrade-section-status" : "autotrade-section-actions autotrade-section-tabs"}
-                copy={<h3>후보</h3>}
-                actions={
-                  candidateSnapshotStale ? (
-                    <StatusBadge tone="warning">스캔 갱신 필요</StatusBadge>
-                  ) : (
-                    <WorkspaceTabBar
-                      items={primaryTabs.map(([key, label, count]) => ({ key, label, count }))}
-                      activeKey={activeTab}
-                      onSelect={setActiveTab}
-                      ariaLabel="후보 보기"
-                      compact
-                      hideZeroCounts
-                    />
-                  )
-                }
-              />
-
-              <div className="autotrade-pane-body">
-                {candidateSnapshotStale ? (
-                  <WorkspaceMetaPanel className="autotrade-section-meta-panel autotrade-stale-panel">
-                    <div className="autotrade-stale-panel-copy">
-                      <strong>후보 보드를 다시 갱신해야 합니다.</strong>
-                      <p>{scanStatusDetail}</p>
-                    </div>
-                    <div className="autotrade-stale-panel-actions">
-                      <button
-                        type="button"
-                        className="soft-button autotrade-scan-refresh-button autotrade-candidate-stale-action"
-                        onClick={runScanRefresh}
-                        disabled={scanRefreshButtonDisabled}
-                        title={scanRefreshButtonReason}
-                      >
-                        {scanRefreshButtonLabel}
-                      </button>
-                      {scanSummaryInlineText ? <p className="autotrade-stale-panel-summary">{scanSummaryInlineText}</p> : null}
-                    </div>
-                  </WorkspaceMetaPanel>
-                ) : (
-                  <WorkspaceMetaPanel tone={contextRiskSummary.tone} className="autotrade-section-meta-panel">
-                    <p className="autotrade-section-meta-line">
-                      <small>맥락</small>
-                      <strong>{contextCaptionSummary}</strong>
-                      {candidateMetaDetail ? <span>{candidateMetaDetail}</span> : null}
-                    </p>
-                    {scanSummaryInlineText ? <p className="autotrade-section-meta-support">{scanSummaryInlineText}</p> : null}
-                  </WorkspaceMetaPanel>
-                )}
-                {activeTab === "watch" ? (
-                  displayWatchBoard.length ? (
-                    renderCandidateTable(
-                      displayWatchBoard,
-                      "감시 후보 없음",
-                    )
-                  ) : (
-                    renderCandidateEmptyState("감시 후보 없음")
-                  )
-                ) : null}
-
-                {activeTab === "recommendations" ? (
-                  displayDerivedCandidates.length ? (
-                    renderCandidateTable(
-                      displayDerivedCandidates,
-                      "전체 후보 없음",
-                    )
-                  ) : (
-                    renderCandidateEmptyState("전체 후보 없음")
-                  )
-                ) : null}
-                {activeTab === "buyReview" ? (
-                  displayBuyReviewCandidates.length ? (
-                    renderCandidateTable(
-                      displayBuyReviewCandidates,
-                      "엔진 통과 후보 없음",
-                    )
-                  ) : (
-                    renderCandidateEmptyState("엔진 통과 후보 없음")
-                  )
-                ) : null}
-                {activeTab === "blocked" ? (
-                  displayBlockedCandidates.length ? (
-                    renderCandidateTable(
-                      displayBlockedCandidates,
-                      "차단 후보 없음",
-                    )
-                  ) : (
-                    renderCandidateEmptyState("차단 후보 없음")
-                  )
-                ) : null}
-              </div>
-            </WorkspaceSection>
-
-            <WorkspaceSection className="autotrade-open-section autotrade-section-shell autotrade-side-ledger has-section-tabs">
-              <WorkspaceSectionHeader
-                className="autotrade-section-head"
-                copyClassName="autotrade-section-copy"
-                actionsClassName="autotrade-section-actions autotrade-section-tabs"
-                copy={<h3>기록</h3>}
-                actions={
-                  <WorkspaceTabBar
-                    items={ledgerTabs.map(([key, label, count]) => ({ key: key as "positions" | "orders", label, count }))}
-                    activeKey={ledgerTab}
-                    onSelect={(key) => setLedgerTab(key)}
-                    ariaLabel="기록 보기"
-                    compact
-                  />
-                }
-              />
-
-              <div className="autotrade-pane-body">
-                {ledgerTab === "positions" ? (
-                  positions.length ? (
-                    <ScannerResultsTable
-                      rows={positions.map((row) => ({ ...row, signal_state: "NEUTRAL" }))}
-                      labels={{ code: "코드", name: "종목", state: "상태", total: "보유", pattern: "손익" }}
-                      showCodeColumn={false}
-                      showMobileList={false}
-                      showStateColumn={false}
-                      tableShellClassName="autotrade-table-shell autotrade-read-table-shell"
-                      tableClassName="data-table insight-table autotrade-table autotrade-table-dense"
-                      renderNameCell={(row) => (
-                        <div className="cell-stack">
-                          <button type="button" className="link-button" onClick={() => openDetail(row.code, row.name)}>
-                            {row.name || row.code}
-                          </button>
-                          <span className="cell-subtle">{row.code}{row.non_universe_position ? " · 운영 외부" : ""}</span>
-                        </div>
-                      )}
-                      renderTotalCell={(row) => (
-                        <div className="cell-stack">
-                          <strong>{formatNumber(row.qty, 0)}주</strong>
-                          <span className="cell-subtle">{positionHoldingSummary(row)}</span>
-                        </div>
-                      )}
-                      renderPatternCell={(row) => (
-                        <div className="cell-stack">
-                          <strong>{formatNumber(row.current_price, 0)}</strong>
-                          <span className="cell-subtle">{positionProfitSummary(row)}</span>
-                        </div>
-                      )}
-                      trailingColumns={[
-                        {
-                          header: "판단",
-                          dataLabel: "판단",
-                          renderCell: (row) => (
-                            <div className="cell-stack">
-                              <strong>{positionActionSummary(row)}</strong>
-                              {trimRepeatedLeadLabel(
-                                positionActionSummary(row),
-                                runtimeTokenLabel(row.status),
-                                runtimeTokenLabel(row.last_action),
-                              ) ? (
-                                <span className="cell-subtle">
-                                  {trimRepeatedLeadLabel(
-                                    positionActionSummary(row),
-                                    runtimeTokenLabel(row.status),
-                                    runtimeTokenLabel(row.last_action),
-                                  )}
-                                </span>
-                              ) : null}
-                            </div>
-                          ),
-                        },
-                        {
-                          header: "손절·익절",
-                          dataLabel: "손절·익절",
-                          renderCell: (row) => (
-                            <div className="cell-stack">
-                              <strong>{positionExitPlan(row)}</strong>
-                              <span className="cell-subtle">{positionExitPlanDetail(row)}</span>
-                            </div>
-                          ),
-                        },
-                        {
-                          header: "업데이트",
-                          dataLabel: "업데이트",
-                          renderCell: (row) => formatDateTime(row.synced_at || row.updated_at),
-                        },
-                      ]}
-                    />
-                  ) : (
-                    renderOpenEmptyState(positionsEmptyTitle)
-                  )
-                ) : null}
-
-                {ledgerTab === "orders" ? (
-                  orders.length ? (
-                    <ScannerResultsTable<OrderRow & { name: string; signal_state: string }>
-                      rows={orders.map((row) => ({ ...row, name: row.name || row.code, signal_state: "NEUTRAL" }))}
-                      labels={{ code: "코드", name: "종목", state: "시간", total: "사유", pattern: "상태" }}
-                      showCodeColumn={false}
-                      showMobileList={false}
-                      tableShellClassName="autotrade-table-shell autotrade-read-table-shell"
-                      tableClassName="data-table insight-table autotrade-table autotrade-table-dense"
-                      renderNameCell={(row) => (
-                        <div className="cell-stack">
-                          <button type="button" className="link-button" onClick={() => openDetail(row.code, row.name)}>
-                            {row.name || row.code}
-                          </button>
-                          <span className="cell-subtle">{row.code}{row.non_universe_order ? " · 운영 외부" : ""}</span>
-                        </div>
-                      )}
-                      renderStateCell={(row) => formatDateTime(row.ts)}
-                      renderTotalCell={(row) => (
-                        <div className="cell-stack">
-                          <strong>{localizeReason(row.reason || "--")}</strong>
-                          {orderReferenceLabel(row) ? <span className="cell-subtle">{orderReferenceLabel(row)}</span> : null}
-                        </div>
-                      )}
-                      renderPatternCell={(row) => (
-                        <div className="cell-stack">
-                          <strong>{orderActionLabel(row.action)}</strong>
-                          <span className="cell-subtle">
-                            {joinDistinctLabels(runtimeTokenLabel(row.status), runtimeTokenLabel(row.broker_mode))}
-                          </span>
-                        </div>
-                      )}
-                      trailingColumns={[
-                        {
-                          header: "체결",
-                          dataLabel: "체결",
-                          renderCell: (row) => (
-                            <div className="cell-stack">
-                              <strong>{formatNumber(row.fill_price ?? row.submitted_price ?? row.price, 0)}</strong>
-                              <span className="cell-subtle">{orderFillSummary(row)}</span>
-                            </div>
-                          ),
-                        },
-                        {
-                          header: "손익",
-                          dataLabel: "손익",
-                          renderCell: (row) => formatSignedNumber(row.realized_pnl, 0),
-                        },
-                      ]}
-                    />
-                  ) : (
-                    renderOpenEmptyState(ordersEmptyTitle)
-                  )
-                ) : null}
-              </div>
-            </WorkspaceSection>
-
-            <WorkspaceSection className="autotrade-open-section autotrade-section-shell autotrade-side-engine">
+          <div className="autotrade-engine-grid">
+            <WorkspaceSection className="autotrade-open-section autotrade-section-shell autotrade-engine-lane autotrade-shortterm-lane">
               <WorkspaceSectionHeader
                 className="autotrade-section-head"
                 copyClassName="autotrade-section-copy"
                 copy={
                   <>
-                    <h3>실거래</h3>
-                    <p className="autotrade-section-meta">{realTradeSectionMeta}</p>
+                    <div className="autotrade-engine-title-row">
+                      <h3>단기 엔진</h3>
+                      <div className="autotrade-engine-badges">
+                        <StatusBadge tone="info">실시간 운용</StatusBadge>
+                        <StatusBadge tone={engineActive ? "positive" : "muted"}>{engineStateLabel}</StatusBadge>
+                      </div>
+                    </div>
+                    <p className="autotrade-section-meta">{controlSurface.summary}</p>
                   </>
                 }
               />
+              <div className="autotrade-engine-summary-strip">
+                {shorttermSummaryItems.map(([label, value, detail]) => (
+                  <div key={label} className="autotrade-engine-summary-metric">
+                    <span>{label}</span>
+                    <strong>{value}</strong>
+                    <small>{detail}</small>
+                  </div>
+                ))}
+              </div>
+              <WorkspaceMetaPanel tone={contextRiskSummary.tone} className="autotrade-section-meta-panel autotrade-shortterm-meta-panel">
+                <p className="autotrade-section-meta-line">
+                  <small>맥락</small>
+                  <strong>{contextCaptionSummary}</strong>
+                  {candidateMetaDetail ? <span>{candidateMetaDetail}</span> : null}
+                </p>
+                <p className="autotrade-section-meta-support">{scanSummaryInlineText || "실시간 후보, 감시, 차단, 보유 기록을 한 화면에서 봅니다."}</p>
+              </WorkspaceMetaPanel>
 
-              <div className="autotrade-subsection-stack">
-                <section className="autotrade-subsection is-primary" aria-label="연결과 실거래 시작 상태">
+              <div className="autotrade-shortterm-stack">
+                <WorkspaceSection
+                  className={`autotrade-open-section autotrade-data-pane autotrade-section-shell autotrade-section-shell-main autotrade-data-pane-wide autotrade-data-pane-balanced${
+                    candidateSnapshotStale ? " is-stale-candidate" : ""
+                  }${candidateSnapshotStale ? "" : " has-section-tabs"}`}
+                >
+                  <WorkspaceSectionHeader
+                    className="autotrade-section-head"
+                    copyClassName="autotrade-section-copy"
+                    actionsClassName={candidateSnapshotStale ? "autotrade-section-status" : "autotrade-section-actions autotrade-section-tabs"}
+                    copy={<h3>후보</h3>}
+                    actions={
+                      candidateSnapshotStale ? (
+                        <StatusBadge tone="warning">스캔 갱신 필요</StatusBadge>
+                      ) : (
+                        <WorkspaceTabBar
+                          items={primaryTabs.map(([key, label, count]) => ({ key, label, count }))}
+                          activeKey={activeTab}
+                          onSelect={setActiveTab}
+                          ariaLabel="후보 보기"
+                          compact
+                          hideZeroCounts
+                        />
+                      )
+                    }
+                  />
+
+                  <div className="autotrade-pane-body">
+                    {candidateSnapshotStale ? (
+                      <WorkspaceMetaPanel className="autotrade-section-meta-panel autotrade-stale-panel">
+                        <div className="autotrade-stale-panel-copy">
+                          <strong>후보 보드를 다시 갱신해야 합니다.</strong>
+                          <p>{scanStatusDetail}</p>
+                        </div>
+                        <div className="autotrade-stale-panel-actions">
+                          <button
+                            type="button"
+                            className="soft-button autotrade-scan-refresh-button autotrade-candidate-stale-action"
+                            onClick={runScanRefresh}
+                            disabled={scanRefreshButtonDisabled}
+                            title={scanRefreshButtonReason}
+                          >
+                            {scanRefreshButtonLabel}
+                          </button>
+                          {scanSummaryInlineText ? <p className="autotrade-stale-panel-summary">{scanSummaryInlineText}</p> : null}
+                        </div>
+                      </WorkspaceMetaPanel>
+                    ) : null}
+                    {activeTab === "watch" ? (displayWatchBoard.length ? renderCandidateTable(displayWatchBoard, "감시 후보 없음") : renderCandidateEmptyState("감시 후보 없음")) : null}
+                    {activeTab === "recommendations" ? (displayDerivedCandidates.length ? renderCandidateTable(displayDerivedCandidates, "전체 후보 없음") : renderCandidateEmptyState("전체 후보 없음")) : null}
+                    {activeTab === "buyReview" ? (displayBuyReviewCandidates.length ? renderCandidateTable(displayBuyReviewCandidates, "엔진 통과 후보 없음") : renderCandidateEmptyState("엔진 통과 후보 없음")) : null}
+                    {activeTab === "blocked" ? (displayBlockedCandidates.length ? renderCandidateTable(displayBlockedCandidates, "차단 후보 없음") : renderCandidateEmptyState("차단 후보 없음")) : null}
+                  </div>
+                </WorkspaceSection>
+
+                <WorkspaceSection className="autotrade-open-section autotrade-section-shell autotrade-side-ledger has-section-tabs">
+                  <WorkspaceSectionHeader
+                    className="autotrade-section-head"
+                    copyClassName="autotrade-section-copy"
+                    actionsClassName="autotrade-section-actions autotrade-section-tabs"
+                    copy={<h3>기록</h3>}
+                    actions={
+                      <WorkspaceTabBar
+                        items={ledgerTabs.map(([key, label, count]) => ({ key: key as "positions" | "orders", label, count }))}
+                        activeKey={ledgerTab}
+                        onSelect={(key) => setLedgerTab(key)}
+                        ariaLabel="기록 보기"
+                        compact
+                      />
+                    }
+                  />
+
+                  <div className="autotrade-pane-body">
+                    {ledgerTab === "positions" ? (
+                      positions.length ? (
+                        <ScannerResultsTable
+                          rows={positions.map((row) => ({ ...row, signal_state: "NEUTRAL" }))}
+                          labels={{ code: "코드", name: "종목", state: "상태", total: "보유", pattern: "손익" }}
+                          showCodeColumn={false}
+                          showMobileList={false}
+                          showStateColumn={false}
+                          tableShellClassName="autotrade-table-shell autotrade-read-table-shell"
+                          tableClassName="data-table insight-table autotrade-table autotrade-table-dense"
+                          renderNameCell={(row) => (
+                            <div className="cell-stack">
+                              <button type="button" className="link-button" onClick={() => openDetail(row.code, row.name)}>
+                                {row.name || row.code}
+                              </button>
+                              <span className="cell-subtle">{row.code}{row.non_universe_position ? " · 운영 외부" : ""}</span>
+                            </div>
+                          )}
+                          renderTotalCell={(row) => (
+                            <div className="cell-stack">
+                              <strong>{formatNumber(row.qty, 0)}주</strong>
+                              <span className="cell-subtle">{positionHoldingSummary(row)}</span>
+                            </div>
+                          )}
+                          renderPatternCell={(row) => (
+                            <div className="cell-stack">
+                              <strong>{formatNumber(row.current_price, 0)}</strong>
+                              <span className="cell-subtle">{positionProfitSummary(row)}</span>
+                            </div>
+                          )}
+                          trailingColumns={[
+                            {
+                              header: "판단",
+                              dataLabel: "판단",
+                              renderCell: (row) => (
+                                <div className="cell-stack">
+                                  <strong>{positionActionSummary(row)}</strong>
+                                  {trimRepeatedLeadLabel(positionActionSummary(row), runtimeTokenLabel(row.status), runtimeTokenLabel(row.last_action)) ? (
+                                    <span className="cell-subtle">
+                                      {trimRepeatedLeadLabel(positionActionSummary(row), runtimeTokenLabel(row.status), runtimeTokenLabel(row.last_action))}
+                                    </span>
+                                  ) : null}
+                                </div>
+                              ),
+                            },
+                            {
+                              header: "손절·익절",
+                              dataLabel: "손절·익절",
+                              renderCell: (row) => (
+                                <div className="cell-stack">
+                                  <strong>{positionExitPlan(row)}</strong>
+                                  <span className="cell-subtle">{positionExitPlanDetail(row)}</span>
+                                </div>
+                              ),
+                            },
+                            {
+                              header: "업데이트",
+                              dataLabel: "업데이트",
+                              renderCell: (row) => formatDateTime(row.synced_at || row.updated_at),
+                            },
+                          ]}
+                        />
+                      ) : (
+                        renderOpenEmptyState(positionsEmptyTitle)
+                      )
+                    ) : null}
+
+                    {ledgerTab === "orders" ? (
+                      orders.length ? (
+                        <ScannerResultsTable<OrderRow & { name: string; signal_state: string }>
+                          rows={orders.map((row) => ({ ...row, name: row.name || row.code, signal_state: "NEUTRAL" }))}
+                          labels={{ code: "코드", name: "종목", state: "시간", total: "사유", pattern: "상태" }}
+                          showCodeColumn={false}
+                          showMobileList={false}
+                          tableShellClassName="autotrade-table-shell autotrade-read-table-shell"
+                          tableClassName="data-table insight-table autotrade-table autotrade-table-dense"
+                          renderNameCell={(row) => (
+                            <div className="cell-stack">
+                              <button type="button" className="link-button" onClick={() => openDetail(row.code, row.name)}>
+                                {row.name || row.code}
+                              </button>
+                              <span className="cell-subtle">{row.code}{row.non_universe_order ? " · 운영 외부" : ""}</span>
+                            </div>
+                          )}
+                          renderStateCell={(row) => formatDateTime(row.ts)}
+                          renderTotalCell={(row) => (
+                            <div className="cell-stack">
+                              <strong>{localizeReason(row.reason || "--")}</strong>
+                              {orderReferenceLabel(row) ? <span className="cell-subtle">{orderReferenceLabel(row)}</span> : null}
+                            </div>
+                          )}
+                          renderPatternCell={(row) => (
+                            <div className="cell-stack">
+                              <strong>{orderActionLabel(row.action)}</strong>
+                              <span className="cell-subtle">{joinDistinctLabels(runtimeTokenLabel(row.status), runtimeTokenLabel(row.broker_mode))}</span>
+                            </div>
+                          )}
+                          trailingColumns={[
+                            {
+                              header: "체결",
+                              dataLabel: "체결",
+                              renderCell: (row) => (
+                                <div className="cell-stack">
+                                  <strong>{formatNumber(row.fill_price ?? row.submitted_price ?? row.price, 0)}</strong>
+                                  <span className="cell-subtle">{orderFillSummary(row)}</span>
+                                </div>
+                              ),
+                            },
+                            {
+                              header: "손익",
+                              dataLabel: "손익",
+                              renderCell: (row) => formatSignedNumber(row.realized_pnl, 0),
+                            },
+                          ]}
+                        />
+                      ) : (
+                        renderOpenEmptyState(ordersEmptyTitle)
+                      )
+                    ) : null}
+                  </div>
+                </WorkspaceSection>
+              </div>
+            </WorkspaceSection>
+
+            <LongTermEnginePanel
+              board={longtermBoard}
+              engineState={longtermEngineState}
+              isLoading={longtermQuery.isLoading}
+              actionBusy={Boolean(actionBusy && String(actionBusy).startsWith("longterm"))}
+              errorText={longtermQuery.isError ? localizeReason(getErrorMessage(longtermQuery.error)) : null}
+              onStartEngine={() => void runLongTermEngineAction("start")}
+              onStopEngine={() => void runLongTermEngineAction("stop")}
+              onRunCloseCycle={() => void runLongTermEngineAction("close")}
+              onRunNextSessionOrders={() => void runLongTermEngineAction("orders")}
+              onOpenIndustry={openLongTermIndustry}
+              onOpenStock={openDetail}
+            />
+          </div>
+
+          <WorkspaceSection className="autotrade-open-section autotrade-section-shell autotrade-side-engine autotrade-runtime-lane">
+            <WorkspaceSectionHeader
+              className="autotrade-section-head"
+              copyClassName="autotrade-section-copy"
+              copy={
+                <>
+                  <h3>실거래</h3>
+                  <p className="autotrade-section-meta">{realTradeSectionMeta}</p>
+                </>
+              }
+            />
+
+            <div className="autotrade-subsection-stack">
+              <section className="autotrade-subsection is-primary" aria-label="연결과 실거래 시작 상태">
+                <WorkspaceSectionHeader
+                  className="autotrade-subsection-head"
+                  copyClassName="autotrade-subsection-copy autotrade-subsection-copy-inline"
+                  copy={
+                    <>
+                      <strong>운용 준비</strong>
+                      <span>{`확인 ${controlMatrixRows.length}`}</span>
+                    </>
+                  }
+                />
+                <div className="table-shell autotrade-table-shell autotrade-read-table-shell autotrade-engine-table-shell">
+                  <table className="data-table autotrade-engine-table" aria-label="운용 준비 상태">
+                    <thead>
+                      <tr>
+                        <th>항목</th>
+                        <th>상태</th>
+                        <th>세부</th>
+                        <th>작업</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {controlMatrixRows.map((row) => (
+                        <tr key={row.label}>
+                          <td data-label="항목">
+                            <span className="autotrade-engine-table-label">{row.label}</span>
+                          </td>
+                          <td data-label="상태">
+                            <strong className={`autotrade-engine-state is-${row.tone}`}>{row.value}</strong>
+                          </td>
+                          <td data-label="세부">
+                            <div className="cell-stack">
+                              <span className="cell-subtle">{row.detail}</span>
+                              {row.chips?.length ? <span className="cell-subtle">{row.chips.map((chip) => chip.label).join(" · ")}</span> : null}
+                            </div>
+                          </td>
+                          <td data-label="작업">
+                            <div className="autotrade-engine-table-action autotrade-control-item-action">{renderControlMatrixAction(row)}</div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              {!externalGatewayMode ? (
+                <section className="autotrade-subsection" aria-label="계좌 복구">
                   <WorkspaceSectionHeader
                     className="autotrade-subsection-head"
                     copyClassName="autotrade-subsection-copy autotrade-subsection-copy-inline"
                     copy={
                       <>
-                        <strong>운용 준비</strong>
-                        <span>{`확인 ${controlMatrixRows.length}`}</span>
+                        <strong>계좌 복구</strong>
+                        <span>{maintenanceHeadingMeta || `작업 ${maintenanceRows.length}`}</span>
                       </>
                     }
                   />
                   <div className="table-shell autotrade-table-shell autotrade-read-table-shell autotrade-engine-table-shell">
-                    <table className="data-table autotrade-engine-table" aria-label="운용 준비 상태">
+                    <table className="data-table autotrade-engine-table autotrade-engine-table-actions">
                       <thead>
                         <tr>
-                          <th>항목</th>
-                          <th>상태</th>
-                          <th>세부</th>
                           <th>작업</th>
+                          <th>설명</th>
+                          <th>실행</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {controlMatrixRows.map((row) => (
-                          <tr key={row.label}>
-                            <td data-label="항목">
+                        {maintenanceRows.map((row) => (
+                          <tr key={row.key}>
+                            <td data-label="작업">
                               <span className="autotrade-engine-table-label">{row.label}</span>
                             </td>
-                            <td data-label="상태">
-                              <strong className={`autotrade-engine-state is-${row.tone}`}>{row.value}</strong>
+                            <td data-label="설명">
+                              <span className="cell-subtle">{row.detail}</span>
                             </td>
-                            <td data-label="세부">
-                              <div className="cell-stack">
-                                <span className="cell-subtle">{row.detail}</span>
-                                {row.chips?.length ? (
-                                  <span className="cell-subtle">{row.chips.map((chip) => chip.label).join(" · ")}</span>
-                                ) : null}
+                            <td data-label="실행">
+                              <div className="autotrade-engine-table-action">
+                                <button
+                                  type="button"
+                                  className="matrix-action-button autotrade-maintenance-action"
+                                  onClick={row.onClick}
+                                  disabled={row.disabled}
+                                  aria-label={row.actionLabel}
+                                  title={row.title}
+                                >
+                                  {renderResponsiveActionLabel(row.actionLabel)}
+                                </button>
                               </div>
                             </td>
-                            <td data-label="작업">
-                              <div className="autotrade-engine-table-action autotrade-control-item-action">{renderControlMatrixAction(row)}</div>
-                            </td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
                 </section>
+              ) : null}
 
-                {!externalGatewayMode ? (
-                  <section className="autotrade-subsection" aria-label="계좌 복구">
-                    <WorkspaceSectionHeader
-                      className="autotrade-subsection-head"
-                      copyClassName="autotrade-subsection-copy autotrade-subsection-copy-inline"
-                      copy={
-                        <>
-                          <strong>계좌 복구</strong>
-                          <span>{maintenanceHeadingMeta || `작업 ${maintenanceRows.length}`}</span>
-                        </>
-                      }
-                    />
-                    <div className="table-shell autotrade-table-shell autotrade-read-table-shell autotrade-engine-table-shell">
-                      <table className="data-table autotrade-engine-table autotrade-engine-table-actions">
-                        <thead>
-                          <tr>
-                            <th>작업</th>
-                            <th>설명</th>
-                            <th>실행</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {maintenanceRows.map((row) => (
-                            <tr key={row.key}>
-                              <td data-label="작업">
-                                <span className="autotrade-engine-table-label">{row.label}</span>
-                              </td>
-                              <td data-label="설명">
-                                <span className="cell-subtle">{row.detail}</span>
-                              </td>
-                              <td data-label="실행">
-                                <div className="autotrade-engine-table-action">
-                                  <button
-                                    type="button"
-                                    className="matrix-action-button autotrade-maintenance-action"
-                                    onClick={row.onClick}
-                                    disabled={row.disabled}
-                                    aria-label={row.actionLabel}
-                                    title={row.title}
-                                  >
-                                    {renderResponsiveActionLabel(row.actionLabel)}
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </section>
-                ) : null}
+              <section className="autotrade-subsection" aria-label="현재 차단">
+                <WorkspaceSectionHeader
+                  className="autotrade-subsection-head"
+                  copyClassName="autotrade-subsection-copy"
+                  copy={
+                    <>
+                      <div className="autotrade-subsection-copy-inline">
+                        <strong>현재 차단</strong>
+                        <span>{blockerHeadingMeta}</span>
+                      </div>
+                      {!showDetailSafetyPanel && detailSafetySummary ? <p className="autotrade-subsection-support is-danger">{detailSafetySummary}</p> : null}
+                    </>
+                  }
+                />
 
-                <section className="autotrade-subsection" aria-label="현재 차단">
-                  <WorkspaceSectionHeader
-                    className="autotrade-subsection-head"
-                    copyClassName="autotrade-subsection-copy"
-                    copy={
-                      <>
-                        <div className="autotrade-subsection-copy-inline">
-                          <strong>현재 차단</strong>
-                          <span>{blockerHeadingMeta}</span>
-                        </div>
-                        {!showDetailSafetyPanel && detailSafetySummary ? <p className="autotrade-subsection-support is-danger">{detailSafetySummary}</p> : null}
-                      </>
-                    }
-                  />
-
-                  <div className="table-shell autotrade-table-shell autotrade-read-table-shell autotrade-engine-table-shell">
-                    <table className="data-table autotrade-engine-table autotrade-engine-detail-table">
-                      <thead>
-                        <tr>
-                          <th>항목</th>
-                          <th>상태</th>
-                          <th>이유</th>
+                <div className="table-shell autotrade-table-shell autotrade-read-table-shell autotrade-engine-table-shell">
+                  <table className="data-table autotrade-engine-table autotrade-engine-detail-table">
+                    <thead>
+                      <tr>
+                        <th>항목</th>
+                        <th>상태</th>
+                        <th>이유</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {detailStages.map((stage) => (
+                        <tr key={stage.label}>
+                          <td data-label="항목">
+                            <span className="autotrade-engine-table-label">{stage.label}</span>
+                          </td>
+                          <td data-label="상태">
+                            <strong className={`autotrade-engine-state is-${stage.tone}`}>{stage.value}</strong>
+                          </td>
+                          <td data-label="이유">
+                            <span className="cell-subtle">{stage.detail}</span>
+                          </td>
                         </tr>
-                      </thead>
-                      <tbody>
-                        {detailStages.map((stage) => (
-                          <tr key={stage.label}>
-                            <td data-label="항목">
-                              <span className="autotrade-engine-table-label">{stage.label}</span>
-                            </td>
-                            <td data-label="상태">
-                              <strong className={`autotrade-engine-state is-${stage.tone}`}>{stage.value}</strong>
-                            </td>
-                            <td data-label="이유">
-                              <span className="cell-subtle">{stage.detail}</span>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  {showDetailSafetyPanel ? (
-                    <WorkspaceMetaPanel tone="danger" className="autotrade-section-meta-panel">
-                      {detailSafetyMessages.map((message) => (
-                        <p key={message} className="autotrade-section-meta-support">{message}</p>
                       ))}
-                    </WorkspaceMetaPanel>
-                  ) : null}
-                </section>
-              </div>
-            </WorkspaceSection>
-          </div>
+                    </tbody>
+                  </table>
+                </div>
+
+                {showDetailSafetyPanel ? (
+                  <WorkspaceMetaPanel tone="danger" className="autotrade-section-meta-panel">
+                    {detailSafetyMessages.map((message) => (
+                      <p key={message} className="autotrade-section-meta-support">{message}</p>
+                    ))}
+                  </WorkspaceMetaPanel>
+                ) : null}
+              </section>
+            </div>
+          </WorkspaceSection>
         </div>
       </Panel>
     </div>

@@ -202,6 +202,10 @@ class StrategyRuntimeRestartContractTests(unittest.TestCase):
         content = script.read_text(encoding="utf-8")
 
         self.assertIn("KIWOM_SESSION_GATEWAY_URL", content)
+        self.assertIn("session_guard.ps1", content)
+        self.assertIn("Test-KiwomSessionRestartAllowed", content)
+        self.assertIn("ensure_api_server_incompatible_runtime", content)
+        self.assertIn("web_shell_service_sha256", content)
         self.assertIn("KIWOM_RESEARCH_ONLY_API", content)
         self.assertIn("start_kiwoom_session_gateway.ps1", content)
         self.assertIn("Get-ApiCompatibilityIssue", content)
@@ -215,6 +219,7 @@ class StrategyRuntimeRestartContractTests(unittest.TestCase):
         self.assertLess(content.index("start_kiwoom_session_gateway.ps1"), content.index("Start-Process"))
         self.assertLess(content.index("$env:KIWOM_SESSION_GATEWAY_URL = $GatewayUrl"), content.index("Start-Process"))
         self.assertLess(content.index("Remove-Item Env:\\KIWOM_RESEARCH_ONLY_API"), content.index("Start-Process"))
+        self.assertLess(content.index("Test-SafeApiRuntimeReplacementAllowed"), content.index("Stop-IncompatibleApiRuntime"))
 
     def test_session_guard_allows_api_restart_but_blocks_gateway_restart_with_external_gateway(self) -> None:
         _FakeExternalGatewayApiHandler.live_positions_count = 0

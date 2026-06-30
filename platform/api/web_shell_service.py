@@ -25,6 +25,7 @@ from domains.execution.broker_client_infra import BrokerClient
 from domains.execution.execution_service_application import ExecutionService
 from domains.execution.kiwoom_session_port import KiwoomSessionPort, ensure_kiwoom_session_port
 from domains.execution.order_store_infra import OrderStore
+from domains.longterm.execution_policy_domain import is_shortterm_owned
 from domains.position.position_service_application import PositionService
 from domains.recommendation.query_service_application import (
     get_snapshot_meta,
@@ -54,6 +55,7 @@ _ACCOUNT_BUNDLE_TIMEOUT_SEC = 70.0
 _ACCOUNT_AUTH_CACHE_TTL_SEC = 15.0
 _AUTOTRADE_SUMMARY_CACHE_TTL_SEC = 10.0
 _AUTOTRADE_SUMMARY_CACHE_ACTIVE_TTL_SEC = 2.0
+_ACTIVE_CYCLE_STALL_THRESHOLD_SEC = 180.0
 # Keep the live CTX watch universe compact because Gateway quotes are still fetched per symbol.
 _LIVE_WATCH_SET_LIMIT = 32
 _CONTEXT_WATCH_SET_LIMIT = _LIVE_WATCH_SET_LIMIT
@@ -92,6 +94,13 @@ _ACTIVE_ENGINE_STATES = {
     "READY",
     "RUNNING",
     "PAUSED",
+}
+_IN_PROGRESS_ENGINE_STATES = {
+    "INIT_DATA_LOADING",
+    "ACCOUNT_SYNCING",
+    "BUILDING_SNAPSHOT",
+    "PRICE_WARMUP",
+    "READY",
 }
 _WATCH_LEVEL_RANK = {"FAST": 0, "MEDIUM": 1, "WATCH_EXIT": 2, "WATCH_TIGHT": 3, "SLOW": 4, "NONE": 5}
 _ACCOUNT_FINANCIAL_KEYS = (
@@ -265,6 +274,55 @@ def _age_minutes(value: Any, *, now: datetime | None = None) -> float | None:
     return max(0.0, delta.total_seconds() / 60.0)
 
 
+def _autotrade_cycle_stall_context(state: dict[str, Any] | None, *, now: datetime | None = None) -> dict[str, Any]:
+    if not isinstance(state, dict):
+        return {
+            "stalled": False,
+            "engine_state": "STOPPED",
+            "cycle_started_at": None,
+            "stalled_for_seconds": None,
+            "threshold_seconds": float(_ACTIVE_CYCLE_STALL_THRESHOLD_SEC),
+            "reason": None,
+        }
+    engine_state = str(state.get("engine_state") or "STOPPED").upper()
+    cycle_started_at = state.get("cycle_started_at")
+    started_dt = _parse_iso_datetime(cycle_started_at)
+    threshold_seconds = float(
+        _env_float("KIWOM_ACTIVE_CYCLE_STALL_THRESHOLD_SEC", _ACTIVE_CYCLE_STALL_THRESHOLD_SEC)
+    )
+    if engine_state not in _IN_PROGRESS_ENGINE_STATES or started_dt is None:
+        return {
+            "stalled": False,
+            "engine_state": engine_state,
+            "cycle_started_at": cycle_started_at,
+            "stalled_for_seconds": None,
+            "threshold_seconds": threshold_seconds,
+            "reason": None,
+        }
+    current = now or _now_kst()
+    stalled_for_seconds = max(0.0, (current - started_dt).total_seconds())
+    if stalled_for_seconds < threshold_seconds:
+        return {
+            "stalled": False,
+            "engine_state": engine_state,
+            "cycle_started_at": cycle_started_at,
+            "stalled_for_seconds": round(stalled_for_seconds, 3),
+            "threshold_seconds": threshold_seconds,
+            "reason": None,
+        }
+    return {
+        "stalled": True,
+        "engine_state": engine_state,
+        "cycle_started_at": cycle_started_at,
+        "stalled_for_seconds": round(stalled_for_seconds, 3),
+        "threshold_seconds": threshold_seconds,
+        "reason": (
+            f"Autotrade cycle appears stalled in {engine_state} for "
+            f"{int(stalled_for_seconds)} seconds."
+        ),
+    }
+
+
 def _count_fresh_daily_cache_codes(client: Any, codes: list[str]) -> int:
     cache_dir = getattr(client, "_daily_cache_dir", _WORKSPACE_ROOT / "cache" / "daily")
     is_cache_fresh = getattr(client, "_is_cache_fresh", None)
@@ -336,6 +394,22 @@ def _premarket_start_window_open(
     premarket_start = _intraday_scan_window_start(current)
     buy_window_start = current.replace(hour=buy_start_hour, minute=buy_start_minute, second=0, microsecond=0)
     return premarket_start <= current < buy_window_start
+
+
+def _live_quote_session_open(
+    *,
+    now: datetime | None = None,
+    start_hour: int = 9,
+    start_minute: int = 0,
+    end_hour: int = 15,
+    end_minute: int = 30,
+) -> bool:
+    current = (now or _now_kst()).astimezone(_KST)
+    if current.weekday() >= 5:
+        return False
+    session_open = current.replace(hour=start_hour, minute=start_minute, second=0, microsecond=0)
+    session_close = current.replace(hour=end_hour, minute=end_minute, second=0, microsecond=0)
+    return session_open <= current < session_close
 
 
 def _reference_snapshot_start_reason() -> str:
@@ -613,6 +687,7 @@ def _operator_runtime_warning(
     mode: str,
     real_scan_fresh: bool,
     live_sync_stale: bool,
+    cycle_stalled: bool = False,
     under_minimum_partial_fill_count: int = 0,
 ) -> dict[str, Any]:
     codes: list[str] = []
@@ -622,12 +697,15 @@ def _operator_runtime_warning(
         codes.append("scan_stale")
     if str(mode or "").lower() == "real" and bool(live_sync_stale):
         codes.append("live_sync_stale")
+    if str(mode or "").lower() == "real" and bool(cycle_stalled):
+        codes.append("cycle_stalled")
     if str(mode or "").lower() == "real" and int(under_minimum_partial_fill_count or 0) > 0:
         codes.append("under_minimum_partial_fill")
     messages_by_code = {
         "engine_stopped": "Autotrade engine is stopped in real mode.",
         "scan_stale": "Candidate scan is stale before real trading.",
         "live_sync_stale": "Live account sync is stale before real trading.",
+        "cycle_stalled": "Autotrade cycle appears stalled in an in-progress engine state.",
         "under_minimum_partial_fill": "A live partial fill is below the configured minimum order notional and needs cleanup.",
     }
     return {
@@ -936,6 +1014,51 @@ def _normalized_live_sync_context(state: dict[str, Any] | None) -> dict[str, str
     }
 
 
+def _live_sync_context_is_fresh(sync_context: dict[str, Any] | None) -> bool:
+    if not isinstance(sync_context, dict):
+        return False
+    status = str(sync_context.get("status") or "").strip().upper()
+    if status == "ERROR":
+        return False
+    at = str(sync_context.get("at") or "").strip()
+    if not at:
+        return False
+    live_sync_age = _age_minutes(at)
+    if live_sync_age is None:
+        return False
+    max_live_sync_age = (_LIVE_SYNC_MIN_INTERVAL_SEC * 2.0) / 60.0
+    return live_sync_age <= max_live_sync_age
+
+
+def _resolve_cycle_live_sync_result(
+    state: dict[str, Any] | None,
+    result: dict[str, Any] | None,
+    *,
+    fallback_status: str,
+    fallback_error: str | None = None,
+    failure_status: str = "holdings_sync_failed",
+    failure_error: str = "Live account synchronization failed.",
+) -> dict[str, Any]:
+    live_sync_result = result if isinstance(result, dict) else {}
+    reason = str(live_sync_result.get("reason") or "").strip()
+    sync_context = _normalized_live_sync_context(state)
+    cached_status = str(sync_context.get("status") or "").strip() or fallback_status
+    cached_error = str(sync_context.get("error") or "").strip() or fallback_error
+    cached_fresh = _live_sync_context_is_fresh(sync_context)
+
+    if bool(live_sync_result.get("ok")):
+        if not bool(live_sync_result.get("skipped")):
+            return {"ok_for_trading": True, "status": "holdings_synced", "error": None}
+        if reason == "sync_recent":
+            return {"ok_for_trading": True, "status": "live_sync_recent", "error": None}
+        if reason == "sync_in_progress" and cached_fresh:
+            return {"ok_for_trading": True, "status": cached_status or "OK", "error": None}
+        return {"ok_for_trading": False, "status": cached_status, "error": cached_error}
+
+    error = str(live_sync_result.get("error") or reason or failure_error).strip() or failure_error
+    return {"ok_for_trading": False, "status": failure_status, "error": error}
+
+
 def _normalize_symbol_code(value: Any) -> str:
     text = str(value or "").strip().upper()
     if text.startswith("A") and len(text) >= 7:
@@ -1159,6 +1282,10 @@ def _candidate_strategy_by_code(candidate_snapshot: dict[str, Any] | None) -> di
             "partial_taken": False,
             "atr": _first_present(item.get("atr")),
             "trade_setup": _first_present(item.get("trade_setup"), trade_plan.get("trade_setup")),
+            "strategy_scope": _first_present(item.get("strategy_scope")),
+            "engine_id": _first_present(item.get("engine_id")),
+            "scenario_id": _first_present(item.get("scenario_id")),
+            "target_weight_pct": _first_present(item.get("target_weight_pct")),
         }
     return mapped
 
@@ -2471,6 +2598,8 @@ class WebShellService:
             return 0
         count = 0
         for row in self.order_store.list_pending(500):
+            if not is_shortterm_owned(row, include_unscoped=True):
+                continue
             if str(row.get("action") or "").upper() != "BUY":
                 continue
             if str(row.get("group_key") or "").strip() == group:
@@ -2489,6 +2618,7 @@ class WebShellService:
         source_by_code = {code: "position_cache" for code in price_map}
         candidate_by_code = {str(item.get("code") or "").upper(): item for item in candidates}
         errors: list[dict[str, Any]] = []
+        effective_allow_live_prices = bool(allow_live_prices) and _live_quote_session_open(now=_now_kst())
 
         for code, item in candidate_by_code.items():
             try:
@@ -2499,7 +2629,7 @@ class WebShellService:
                 price_map[code] = candidate_price
                 source_by_code[code] = "snapshot"
 
-        if allow_live_prices and mode == "real" and self.client.is_connected():
+        if effective_allow_live_prices and mode == "real" and self.client.is_connected():
             tracked_codes = list(dict.fromkeys([str(code or "").upper().strip() for code in (live_price_codes or []) if str(code or "").strip()]))
             live_price_map, live_errors = self._get_live_price_map(tracked_codes)
             errors.extend(live_errors)
@@ -2832,7 +2962,37 @@ class WebShellService:
             scan_service = ScanService(client, collector=collector)
             if hasattr(scan_service, "_interval_ms"):
                 setattr(scan_service, "_interval_ms", scan_interval_ms)
+        if hasattr(scan_service, "include_foreign_metrics"):
+            setattr(scan_service, "include_foreign_metrics", False)
+        if hasattr(scan_service, "stock_service"):
+            setattr(scan_service.stock_service, "include_foreign_metrics", False)
+        setattr(scan_service, "abort_on_provider_overload", True)
+        setattr(scan_service, "overload_failure_threshold", 3)
+        if hasattr(scan_service, "_provider_overload_failures"):
+            setattr(scan_service, "_provider_overload_failures", 0)
+        if hasattr(scan_service, "abort_reason"):
+            setattr(scan_service, "abort_reason", None)
         scan_service._timer = None
+
+        def _scan_service_diagnostics() -> dict[str, Any]:
+            if hasattr(scan_service, "build_runtime_diagnostics"):
+                try:
+                    payload = scan_service.build_runtime_diagnostics()
+                    if isinstance(payload, dict):
+                        return dict(payload)
+                except Exception:
+                    pass
+            return {
+                "base_interval_ms": getattr(scan_service, "_base_interval_ms", scan_interval_ms),
+                "current_interval_ms": getattr(scan_service, "_interval_ms", scan_interval_ms),
+                "include_foreign_metrics": getattr(scan_service, "include_foreign_metrics", None),
+                "abort_on_provider_overload": getattr(scan_service, "abort_on_provider_overload", None),
+                "overload_failure_threshold": getattr(scan_service, "overload_failure_threshold", None),
+                "provider_overload_failures": getattr(scan_service, "_provider_overload_failures", 0),
+                "provider_overload_events": getattr(scan_service, "_provider_overload_events", 0),
+                "abort_reason": getattr(scan_service, "abort_reason", None),
+            }
+
         meta_by_code = {_normalize_symbol_code(getattr(meta, "code", "")): meta for meta in universe}
         universe_codes = [str(meta.code) for meta in universe]
         cached_count = _count_fresh_daily_cache_codes(self.client, universe_codes)
@@ -2856,6 +3016,7 @@ class WebShellService:
                 "fresh_cache_count": cached_count,
                 "stale_cache_count_estimate": missing_count,
                 "publish_mode": publish_mode,
+                "scan_diagnostics": _scan_service_diagnostics(),
                 "skipped_non_universe_codes": list(skipped_non_universe_codes),
                 "updated_at": _now_iso(),
             }
@@ -2880,6 +3041,7 @@ class WebShellService:
                         "fresh_cache_count": cached_count,
                         "stale_cache_count_estimate": missing_count,
                         "publish_mode": publish_mode,
+                        "scan_diagnostics": _scan_service_diagnostics(),
                         "skipped_non_universe_codes": list(skipped_non_universe_codes),
                         "updated_at": _now_iso(),
                     }
@@ -2889,6 +3051,28 @@ class WebShellService:
         started = time.time()
         scan_service.start(universe)
         elapsed = round(time.time() - started, 3)
+        abort_reason = getattr(scan_service, "abort_reason", None)
+        if abort_reason:
+            self._save_state_patch(
+                last_start_scan_refresh_progress={
+                    "done": len(scan_items_by_code),
+                    "total": len(universe),
+                    "pass": len(scan_service.collected_cache_pass),
+                    "cached": cached_count,
+                    "missing": missing_count,
+                    "coverage_scope": coverage_scope,
+                    "coverage_scope_reason": coverage_scope_reason,
+                    "target_universe_size": len(universe),
+                    "full_universe_size": full_universe_size,
+                    "fresh_cache_count": cached_count,
+                    "stale_cache_count_estimate": missing_count,
+                    "publish_mode": publish_mode,
+                    "scan_diagnostics": _scan_service_diagnostics(),
+                    "skipped_non_universe_codes": list(skipped_non_universe_codes),
+                    "updated_at": _now_iso(),
+                }
+            )
+            raise RuntimeError(str(abort_reason))
 
         collected_by_code = dict(scan_service.collected_cache_all)
         if not collected_by_code:
@@ -3039,6 +3223,7 @@ class WebShellService:
             "stale_cache_count_estimate": missing_count,
             "collected": len(valid_collected_by_code),
             "pass": len(scan_service.collected_cache_pass),
+            "scan_diagnostics": _scan_service_diagnostics(),
         }
 
     def _refresh_scan_before_real_start_if_needed(
@@ -3256,6 +3441,7 @@ class WebShellService:
                 "stale_cache_count_estimate": scan_result.get("stale_cache_count_estimate"),
                 "publish_mode": scan_result.get("publish_mode"),
                 "scan_interval_ms": scan_result.get("scan_interval_ms"),
+                "scan_diagnostics": scan_result.get("scan_diagnostics"),
                 "public_web_refresh": scan_result.get("public_web_refresh"),
                 "snapshot_scanned_at": candidate_snapshot.get("scanned_at"),
                 "snapshot_age_minutes": _safe_number(age_after, 3),
@@ -6195,6 +6381,10 @@ class WebShellService:
                 "target_1": _first_present(pos.get("target_1"), buy_order.get("target_1"), candidate_seed.get("target_1")),
                 "target_2": _first_present(pos.get("target_2"), buy_order.get("target_2"), candidate_seed.get("target_2")),
                 "partial_taken": _first_present(pos.get("partial_taken"), buy_order.get("partial_taken"), candidate_seed.get("partial_taken")),
+                "strategy_scope": _first_present(pos.get("strategy_scope"), buy_order.get("strategy_scope"), candidate_seed.get("strategy_scope")),
+                "engine_id": _first_present(pos.get("engine_id"), buy_order.get("engine_id"), candidate_seed.get("engine_id")),
+                "scenario_id": _first_present(pos.get("scenario_id"), buy_order.get("scenario_id"), candidate_seed.get("scenario_id")),
+                "target_weight_pct": _first_present(pos.get("target_weight_pct"), buy_order.get("target_weight_pct"), candidate_seed.get("target_weight_pct")),
             }
             has_trade_strategy = (
                 bool(str(strategy.get("group_key") or "").strip())
@@ -6736,13 +6926,16 @@ class WebShellService:
                 sync_error = str(account_snapshot.get("last_error") or "") or None
                 if str(account_snapshot.get("auth_status") or "") == "ready":
                     holdings_sync = self._maybe_sync_positions_from_live_account(force=True)
-                    if holdings_sync.get("ok") and str(holdings_sync.get("reason") or "") != "sync_in_progress":
-                        live_sync_ok_for_trading = True
-                        sync_status = "holdings_synced" if not holdings_sync.get("skipped") else "live_sync_recent"
-                        sync_error = None
-                    else:
-                        sync_status = "holdings_sync_failed"
-                        sync_error = str(holdings_sync.get("error") or holdings_sync.get("reason") or "Live account synchronization failed.")
+                    sync_resolution = _resolve_cycle_live_sync_result(
+                        self.state_store.load(),
+                        holdings_sync,
+                        fallback_status=sync_status,
+                        fallback_error=sync_error,
+                        failure_error="Live account synchronization failed.",
+                    )
+                    live_sync_ok_for_trading = bool(sync_resolution["ok_for_trading"])
+                    sync_status = str(sync_resolution["status"] or sync_status)
+                    sync_error = sync_resolution["error"]
 
         if self._stop_requested_since(cycle_started_at):
             return self._finish_stopped_cycle(cycle_started_at=cycle_started_at, mode=mode)
@@ -6833,16 +7026,17 @@ class WebShellService:
                 holdings_sync = self._maybe_sync_positions_from_live_account(
                     force=bool(pending_orders_for_cycle),
                 )
-                if holdings_sync.get("ok"):
-                    sync_status = "holdings_synced"
-                else:
-                    if holdings_sync.get("skipped"):
-                        sync_status = str(state.get("last_live_sync_status") or "account_only")
-                        sync_error = str(state.get("last_live_sync_error") or sync_error or "") or None
-                    else:
-                        sync_status = "holdings_sync_failed"
-                        sync_error = str(holdings_sync.get("error") or sync_error or "Holdings sync failed.")
-                        live_sync_ok_for_trading = False
+                sync_resolution = _resolve_cycle_live_sync_result(
+                    self.state_store.load(),
+                    holdings_sync,
+                    fallback_status=str(state.get("last_live_sync_status") or "account_only"),
+                    fallback_error=str(state.get("last_live_sync_error") or sync_error or "") or None,
+                    failure_error="Holdings sync failed.",
+                )
+                sync_status = str(sync_resolution["status"] or sync_status)
+                sync_error = sync_resolution["error"]
+                if not bool(sync_resolution["ok_for_trading"]):
+                    live_sync_ok_for_trading = False
 
         if mode == "real" and (buy_window_open or preopen_scan_refresh_due) and live_sync_ok_for_trading and not stop_requested_before_orders:
             cycle_scan_refresh = self._refresh_scan_during_real_cycle_if_needed(
@@ -7062,11 +7256,15 @@ class WebShellService:
                 sync_error = str(account_snapshot.get("last_error") or "") or None
                 if str(account_snapshot.get("auth_status") or "") == "ready":
                     holdings_sync = self._maybe_sync_positions_from_live_account(force=True)
-                    if holdings_sync.get("ok"):
-                        sync_status = "holdings_synced"
-                    else:
-                        sync_status = "holdings_sync_failed"
-                        sync_error = str(holdings_sync.get("error") or sync_error or "Holdings sync failed.")
+                    sync_resolution = _resolve_cycle_live_sync_result(
+                        self.state_store.load(),
+                        holdings_sync,
+                        fallback_status=sync_status,
+                        fallback_error=sync_error,
+                        failure_error="Holdings sync failed.",
+                    )
+                    sync_status = str(sync_resolution["status"] or sync_status)
+                    sync_error = sync_resolution["error"]
 
         if mode == "paper":
             self._save_state_patch(paper_cash_balance=round(float(cash_balance), 4))
@@ -7936,6 +8134,7 @@ class WebShellService:
             or bool(row.get("partial_fill_cleanup_required"))
         ]
         sync_context = _normalized_live_sync_context(state)
+        cycle_stall_context = _autotrade_cycle_stall_context(state)
         has_active_work = bool(positions or pending_orders)
         today_prefix = _now_kst().date().isoformat()
         orders_today = [
@@ -8016,9 +8215,12 @@ class WebShellService:
             mode=mode,
             real_scan_fresh=real_scan_fresh,
             live_sync_stale=live_sync_stale,
+            cycle_stalled=bool(cycle_stall_context.get("stalled")),
             under_minimum_partial_fill_count=len(under_minimum_partial_fill_positions),
         )
-        if is_active:
+        if is_active and bool(cycle_stall_context.get("stalled")):
+            start_reason = str(cycle_stall_context.get("reason") or "Autotrade cycle appears stalled.")
+        elif is_active:
             start_reason = "Engine is already active."
         elif (not buy_window_open) and premarket_start_window_ready and start_reference_snapshot_reason:
             start_reason = start_reference_snapshot_reason
@@ -8044,6 +8246,11 @@ class WebShellService:
             },
             "operator_runtime_warning": operator_runtime_warning,
             "last_updated_at": state.get("last_updated_at"),
+            "cycle_started_at": state.get("cycle_started_at"),
+            "cycle_stalled": bool(cycle_stall_context.get("stalled")),
+            "cycle_stalled_reason": cycle_stall_context.get("reason"),
+            "cycle_stalled_for_seconds": cycle_stall_context.get("stalled_for_seconds"),
+            "cycle_stall_threshold_seconds": cycle_stall_context.get("threshold_seconds"),
             "cycle_count": int(state.get("cycle_count", 0) or 0),
             "last_cycle_at": state.get("last_cycle_at"),
             "last_cycle_status": state.get("last_cycle_status"),

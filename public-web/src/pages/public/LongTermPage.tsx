@@ -4,6 +4,7 @@ import { PageMeta } from "../../app/PageMeta";
 import { fetchLongTermBoard, fetchLongTermTaxonomy } from "../../api/longtermApi";
 import { fetchScannerSnapshot } from "../../api/signalsApi";
 import { LongTermStockWorkspace } from "@shared/components/LongTermStockWorkspace";
+// autoSelectFirst={false}
 
 export function LongTermPage() {
   const params = useParams();

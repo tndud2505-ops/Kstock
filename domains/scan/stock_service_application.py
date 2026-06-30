@@ -27,9 +27,16 @@ def _resolve_reference_price(daily_df: pd.DataFrame, current_price: int | None) 
 
 
 class StockService:
-    def __init__(self, client: Any, collector: MarketDataCollector | None = None):
+    def __init__(
+        self,
+        client: Any,
+        collector: MarketDataCollector | None = None,
+        *,
+        include_foreign_metrics: bool = True,
+    ):
         self.client = client
         self.collector = collector or MarketDataCollector(client)
+        self.include_foreign_metrics = bool(include_foreign_metrics)
 
     def _attach_foreign_metrics(
         self,
@@ -41,6 +48,13 @@ class StockService:
     ) -> AnalysisResult:
         fa5 = fa20 = fa40 = fg5 = fg20 = fg40 = None
         fsrc = None
+        if collected.ok and not self.include_foreign_metrics:
+            ar.feature_dict["foreign_avg"] = {"5": None, "20": None, "40": None}
+            ar.feature_dict["foreign_gap_pct"] = {"5": None, "20": None, "40": None}
+            ar.foreign_avg_5, ar.foreign_avg_20, ar.foreign_avg_40 = None, None, None
+            ar.foreign_gap_5, ar.foreign_gap_20, ar.foreign_gap_40 = None, None, None
+            ar.foreign_source_df = None
+            return ar
         try:
             if collected.ok and hasattr(self.client, "get_foreign_avg_prices"):
                 avg_map = self.client.get_foreign_avg_prices(collected.code, end_yyyymmdd=today, windows=(5, 20, 40))
