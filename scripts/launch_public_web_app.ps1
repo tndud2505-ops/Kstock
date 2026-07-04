@@ -34,6 +34,11 @@ try {
     } else {
         $ProjectRoot = (Resolve-Path -LiteralPath $ProjectRoot).Path
     }
+    $envImportScript = Join-Path $ProjectRoot "scripts\import_key_value_env.ps1"
+    if (Test-Path -LiteralPath $envImportScript) {
+        . $envImportScript
+        Import-KeyValueEnvFile -Path (Join-Path $ProjectRoot "public_api.env") -Quiet | Out-Null
+    }
 
     $publicWebRoot = Join-Path $ProjectRoot "public-web"
     $ensureScript = Join-Path $ProjectRoot "scripts\ensure_public_api_server.ps1"
@@ -55,7 +60,34 @@ try {
         throw "public-web package.json was not found: $publicWebRoot"
     }
 
-    & $ensureScript -ProjectRoot $ProjectRoot
+    $resolvedPublicApiHost = [string]$env:KIWOM_PUBLIC_API_HOST
+    if ([string]::IsNullOrWhiteSpace($resolvedPublicApiHost)) {
+        $resolvedPublicApiHost = "127.0.0.1"
+    } elseif ($resolvedPublicApiHost -eq "0.0.0.0") {
+        $resolvedPublicApiHost = "127.0.0.1"
+    }
+    $resolvedPublicApiPort = [string]$env:KIWOM_PUBLIC_API_PORT
+    if ([string]::IsNullOrWhiteSpace($resolvedPublicApiPort)) {
+        $resolvedPublicApiPort = "8100"
+    }
+    if (-not $PSBoundParameters.ContainsKey("PublicApiUrl")) {
+        $PublicApiUrl = ("http://{0}:{1}" -f $resolvedPublicApiHost, $resolvedPublicApiPort)
+    }
+
+    $ensureArgs = @{
+        ProjectRoot = $ProjectRoot
+    }
+    if (-not [string]::IsNullOrWhiteSpace([string]$env:KIWOM_PUBLIC_API_HOST)) {
+        $ensureArgs.HostAddress = [string]$env:KIWOM_PUBLIC_API_HOST
+    }
+    if (-not [string]::IsNullOrWhiteSpace([string]$env:KIWOM_PUBLIC_API_PORT)) {
+        $ensureArgs.Port = [int][string]$env:KIWOM_PUBLIC_API_PORT
+    }
+    if (-not [string]::IsNullOrWhiteSpace([string]$env:KIWOM_PUBLIC_API_ALLOWED_ORIGINS)) {
+        $ensureArgs.AllowedOrigins = [string]$env:KIWOM_PUBLIC_API_ALLOWED_ORIGINS
+    }
+
+    & $ensureScript @ensureArgs
     $exitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
     if ($exitCode -ne 0) {
         throw "Public API server failed to start. exit_code=$exitCode"

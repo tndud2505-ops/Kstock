@@ -24,13 +24,31 @@ try {
     } else {
         $ProjectRoot = (Resolve-Path -LiteralPath $ProjectRoot).Path
     }
+    $envImportScript = Join-Path $ProjectRoot "scripts\import_key_value_env.ps1"
+    if (Test-Path -LiteralPath $envImportScript) {
+        . $envImportScript
+        Import-KeyValueEnvFile -Path (Join-Path $ProjectRoot "public_api.env") -Quiet | Out-Null
+    }
 
     $ensureScript = Join-Path $ProjectRoot "scripts\ensure_public_api_server.ps1"
     if (-not (Test-Path -LiteralPath $ensureScript)) {
         throw "ensure_public_api_server.ps1 was not found: $ensureScript"
     }
 
-    & $ensureScript -ProjectRoot $ProjectRoot
+    $ensureArgs = @{
+        ProjectRoot = $ProjectRoot
+    }
+    if (-not [string]::IsNullOrWhiteSpace([string]$env:KIWOM_PUBLIC_API_HOST)) {
+        $ensureArgs.HostAddress = [string]$env:KIWOM_PUBLIC_API_HOST
+    }
+    if (-not [string]::IsNullOrWhiteSpace([string]$env:KIWOM_PUBLIC_API_PORT)) {
+        $ensureArgs.Port = [int][string]$env:KIWOM_PUBLIC_API_PORT
+    }
+    if (-not [string]::IsNullOrWhiteSpace([string]$env:KIWOM_PUBLIC_API_ALLOWED_ORIGINS)) {
+        $ensureArgs.AllowedOrigins = [string]$env:KIWOM_PUBLIC_API_ALLOWED_ORIGINS
+    }
+
+    & $ensureScript @ensureArgs
     $exitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
     if ($exitCode -ne 0) {
         throw "Public API server failed to start. exit_code=$exitCode"

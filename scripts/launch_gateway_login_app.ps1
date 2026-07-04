@@ -25,6 +25,14 @@ try {
     } else {
         $ProjectRoot = (Resolve-Path -LiteralPath $ProjectRoot).Path
     }
+    $envImportScript = Join-Path $ProjectRoot "scripts\import_key_value_env.ps1"
+    if (Test-Path -LiteralPath $envImportScript) {
+        . $envImportScript
+        Import-KeyValueEnvFile -Path (Join-Path $ProjectRoot "kiwoom.gateway.env") -Quiet | Out-Null
+    }
+    if (-not $PSBoundParameters.ContainsKey("GatewayUrl") -and -not [string]::IsNullOrWhiteSpace([string]$env:KIWOM_SESSION_GATEWAY_URL)) {
+        $GatewayUrl = [string]$env:KIWOM_SESSION_GATEWAY_URL
+    }
     $GatewayUrl = $GatewayUrl.TrimEnd("/")
     $gatewayUri = [Uri]$GatewayUrl
     $gatewayPort = $gatewayUri.Port
