@@ -436,11 +436,18 @@ def _is_legacy_static_path(frontend_path: str) -> bool:
     return normalized.startswith(_LEGACY_STATIC_PREFIXES)
 
 
-def _resolve_event_provider(*, use_sample_data: bool = False):
+def _resolve_event_provider(*, use_sample_data: bool = False, compact: bool = False):
     if use_sample_data:
         return SampleSamsungProvider()
-    # ?リ옇???泥? ?????RSS provider. ???덉넮 ?????????????嶺뚮ㅄ維뽨빳??怨쀬Ŧ ???깆쓧 嶺뚳퐣瑗??
-    return GoogleNewsRssProvider()
+    provider = (
+        GoogleNewsRssProvider(max_items_per_query=4, timeout_sec=2, max_queries_per_symbol=1)
+        if compact
+        else GoogleNewsRssProvider()
+    )
+    if compact:
+        provider.disclosure_page_count = 40
+        provider.kind_disclosure_page_size = 10
+    return provider
 
 
 # ??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫??믊삳쫫
@@ -6995,6 +7002,26 @@ def get_stock(code: str):
     if row is None:
         raise _err(404, "NOT_FOUND", "??リ턁???嶺뚢돦堉??????怨룸????덈펲.")
     payload = _row_to_dict(row)
+    event_payload = build_stock_event_payload_from_provider(
+        StockEventRequest(
+            code=str(row.code or "").upper(),
+            name=str(row.name or row.code or "").strip(),
+            group_key=getattr(row, "group_key", None),
+        ),
+        provider=_resolve_event_provider(compact=True),
+        cache_store=_event_store,
+        max_age_minutes=30,
+    )
+    payload.update({
+        "last_event_summary": event_payload.get("last_event_summary", ""),
+        "event_direction": event_payload.get("event_direction"),
+        "event_severity": event_payload.get("event_severity"),
+        "event_signal_level": event_payload.get("event_signal_level"),
+        "event_updated_at": event_payload.get("last_updated_at"),
+        "top_risks": event_payload.get("top_risks", []),
+        "top_catalysts": event_payload.get("top_catalysts", []),
+        "event_payload": event_payload,
+    })
     if not payload.get("scanned_at"):
         meta = get_snapshot_meta()
         if isinstance(meta, dict):

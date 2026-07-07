@@ -32,6 +32,12 @@ class ReplayRow:
     bullish_score: float
     bearish_score: float
     breakdown_score: float
+    rs_score: float | None = None
+    quality_score: float | None = None
+    gap20: float | None = None
+    gap60: float | None = None
+    atr: float | None = None
+    vol_ratio: float | None = None
     entry_min: float | None = None
     entry_max: float | None = None
     stop_loss: float | None = None
@@ -174,6 +180,12 @@ def replay_dataframe(
                 bullish_score=row.bullish_score,
                 bearish_score=row.bearish_score,
                 breakdown_score=row.breakdown_score,
+                rs_score=rs_score,
+                quality_score=quality_score,
+                gap20=row.gap20,
+                gap60=row.gap60,
+                atr=row.atr,
+                vol_ratio=row.vol_ratio,
                 entry_min=trade_plan.entry_min,
                 entry_max=trade_plan.entry_max,
                 stop_loss=trade_plan.stop_loss,

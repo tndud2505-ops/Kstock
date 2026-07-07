@@ -14,6 +14,7 @@ class WebSurfaceSplitContractTest(unittest.TestCase):
     def test_operator_web_keeps_public_safe_and_operator_pages_in_separate_folders(self) -> None:
         expected_files = [
             OPERATOR_WEB / "src" / "pages" / "public-safe" / "ScanPage.tsx",
+            OPERATOR_WEB / "src" / "pages" / "public-safe" / "SimulationPage.tsx",
             OPERATOR_WEB / "src" / "pages" / "public-safe" / "LongTermPage.tsx",
             OPERATOR_WEB / "src" / "pages" / "public-safe" / "StockDetailPage.tsx",
             OPERATOR_WEB / "src" / "pages" / "operator" / "AutoTradePage.tsx",
@@ -23,9 +24,11 @@ class WebSurfaceSplitContractTest(unittest.TestCase):
 
         app_content = (OPERATOR_WEB / "src" / "app" / "App.tsx").read_text(encoding="utf-8")
         self.assertIn("../pages/public-safe/ScanPage", app_content)
+        self.assertIn("../pages/public-safe/SimulationPage", app_content)
         self.assertIn("../pages/public-safe/LongTermPage", app_content)
         self.assertIn("../pages/public-safe/StockDetailPage", app_content)
         self.assertIn("../pages/operator/AutoTradePage", app_content)
+        self.assertIn('path="/simulation"', app_content)
         self.assertIn('path="/longterm/:industry"', app_content)
 
     def test_public_web_keeps_product_pages_under_public_folder(self) -> None:
@@ -59,6 +62,21 @@ class WebSurfaceSplitContractTest(unittest.TestCase):
         ]
         for path in expected_files:
             self.assertTrue(path.is_file(), f"missing web split validator file: {path}")
+
+    def test_local_web_validator_tracks_simulation_as_public_safe_surface(self) -> None:
+        validator = (
+            HARNESS / "sites" / "kiwom-local-web" / "validators" / "validate_local_web_service.ps1"
+        ).read_text(encoding="utf-8")
+        local_readme = (HARNESS / "sites" / "kiwom-local-web" / "README.md").read_text(encoding="utf-8")
+
+        for token in (
+            "KIWOMWEB\\src\\pages\\public-safe\\SimulationPage.tsx",
+            "simulation",
+            "public-safe",
+        ):
+            self.assertIn(token, validator)
+
+        self.assertIn("SimulationPage.tsx", local_readme)
 
     def test_public_web_validator_enforces_adsense_ownership_contract(self) -> None:
         content = (HARNESS / "sites" / "kiwom-public-web" / "validators" / "validate_public_web_service.ps1").read_text(

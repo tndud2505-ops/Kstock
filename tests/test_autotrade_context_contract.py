@@ -47,8 +47,15 @@ class _DummyPositionService:
 
 
 class _DummyOrderStore:
+    def __init__(self, *, recent_orders: list[dict] | None = None, pending_orders: list[dict] | None = None) -> None:
+        self._recent_orders = list(recent_orders or [])
+        self._pending_orders = list(pending_orders or [])
+
     def list_pending(self, _limit: int) -> list[dict]:
-        return []
+        return list(self._pending_orders)
+
+    def list_recent(self, _limit: int) -> list[dict]:
+        return list(self._recent_orders)
 
     def realized_pnl_today(self) -> float:
         return 0.0
@@ -603,6 +610,80 @@ class AutoTradeContextContractTests(unittest.TestCase):
         self.assertEqual(summary["preclose_ready_count"], 2)
         self.assertEqual(summary["preclose_ready_pullback_count"], 2)
         self.assertEqual(summary["preclose_ready_actionable_count"], 1)
+
+    def test_list_candidates_ignores_preview_blocked_orders_for_buy_limit_preflight(self) -> None:
+        fresh_scan = _WEB_SHELL_SERVICE_MODULE._now_iso()
+        service = object.__new__(WebShellService)
+        service.state_store = _MemoryStateStore({"mode": "real"})
+        service.position_service = _DummyPositionService()
+        service.order_store = _DummyOrderStore(
+            recent_orders=[
+                {
+                    "ts": fresh_scan,
+                    "code": "111111",
+                    "action": "BUY",
+                    "status": "PREVIEW_BLOCKED",
+                    "metadata": {"accepted": False, "submitted": False},
+                }
+            ]
+        )
+        service.execution_service = _DummyExecutionService()
+        service.risk_service = RiskService()
+        service.client = _ConnectedClient()
+        service._context_live_price_history = {}
+        service._last_account_overview = None
+        service._load_candidate_snapshot = lambda **kwargs: {
+            "built_at": fresh_scan,
+            "scanned_at": fresh_scan,
+            "candidates": [
+                {
+                    "code": "111111",
+                    "name": "Preview Blocked Retry",
+                    "group_key": "semiconductor",
+                    "trade_setup": "pullback",
+                    "execution_status": "wait",
+                    "entry_min": 99.0,
+                    "entry_max": 101.0,
+                    "current_price": 100.0,
+                    "stop_loss": 95.0,
+                    "target_1": 110.0,
+                    "risk_reward_1": 1.8,
+                    "suggested_position_pct": 10.0,
+                    "total_score": 72.0,
+                    "rs_score": 70.0,
+                    "quality_score": 68.0,
+                }
+            ],
+        }
+        service.get_account_auth_status = lambda: {
+            "backend": "real",
+            "connected": True,
+            "primary_connected": True,
+            "server_mode": "real",
+            "resolved_account_no": "0000000000",
+            "password_configured": True,
+            "auth_status": "ready",
+            "financial_snapshot_ready": True,
+            "orderable_cash": 2_000_000.0,
+            "total_eval_amount": 2_000_000.0,
+        }
+        service._available_cash_from_account = lambda _payload: 2_000_000.0
+        service._account_equity = lambda _payload, cash_balance=0.0: max(2_000_000.0, float(cash_balance or 0.0))
+        service._buy_window_status = lambda: (True, None)
+        service._build_context_live_watch_set = lambda **kwargs: {
+            "codes": ["111111"],
+            "categories": {"111111": "candidate"},
+        }
+        service._collect_current_prices = lambda **kwargs: ({"111111": 100.0}, {"111111": "live"}, [])
+        service._record_context_live_prices = lambda **kwargs: None
+        service._context_feed_status = lambda **kwargs: {"status": "OFF", "reason": ""}
+        service._build_live_group_context = lambda **kwargs: {}
+
+        candidates = WebShellService.list_autotrade_candidates(service, limit=10, allow_live_prices=False)
+
+        self.assertEqual(len(candidates), 1)
+        self.assertNotIn("Daily new-buy limit reached.", candidates[0]["preflight_blockers"])
+        self.assertNotIn("Per-symbol daily buy limit reached.", candidates[0]["preflight_blockers"])
 
     def test_autotrade_summary_exposes_candidate_blocker_summary(self) -> None:
         service = object.__new__(WebShellService)

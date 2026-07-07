@@ -59,16 +59,12 @@ class SharedPublicUiContractTest(unittest.TestCase):
             UI_SHARED / "api" / "publicStocksApi.ts",
             UI_SHARED / "adapters" / "publicReadModels.ts",
             UI_SHARED / "components" / "SignalSnapshotStrip.tsx",
-            UI_SHARED / "components" / "LongTermSnapshotStrip.tsx",
             UI_SHARED / "components" / "ScannerResultsTable.tsx",
             UI_SHARED / "components" / "ScannerPublicOverview.tsx",
-            UI_SHARED / "components" / "LongTermCandidatePreviewList.tsx",
-            UI_SHARED / "components" / "LongTermThemeSummaryList.tsx",
             UI_SHARED / "components" / "LongTermIndustryExplorer.tsx",
-            UI_SHARED / "components" / "LongTermIndustryDetailPage.tsx",
             UI_SHARED / "components" / "LongTermStockWorkspace.tsx",
-            UI_SHARED / "components" / "LongTermPublicOverview.tsx",
             UI_SHARED / "components" / "StockPriceChart.tsx",
+            UI_SHARED / "components" / "PublicStockDetailWorkspace.tsx",
             UI_SHARED / "components" / "StockDetailMetricsGrid.tsx",
             UI_SHARED / "components" / "StockDetailReasonList.tsx",
             UI_SHARED / "utils" / "longTermIndustryStates.ts",
@@ -91,7 +87,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         shared_page_imports = {
             PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx": "@shared/components/ScannerPublicOverview",
             PUBLIC_WEB / "src" / "pages" / "public" / "LongTermPage.tsx": "@shared/components/LongTermStockWorkspace",
-            PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx": "@shared/components/StockDetailMetricsGrid",
+            PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx": "@shared/components/PublicStockDetailWorkspace",
         }
         for path, token in shared_page_imports.items():
             content = path.read_text(encoding="utf-8")
@@ -103,8 +99,19 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn("selectedIndustry={requestedIndustry || null}", public_longterm_page)
 
         public_stock_page = (PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx").read_text(encoding="utf-8")
-        self.assertIn("@shared/components/StockDetailReasonList", public_stock_page)
+        self.assertIn("@shared/components/PublicStockDetailWorkspace", public_stock_page)
         self.assertIn("@shared/adapters/publicReadModels", public_stock_page)
+
+        operator_stock_page = (OPERATOR_WEB / "src" / "pages" / "public-safe" / "StockDetailPage.tsx").read_text(encoding="utf-8")
+        self.assertIn("@shared/components/PublicStockDetailWorkspace", operator_stock_page)
+        self.assertNotIn("chartWindow", operator_stock_page)
+        self.assertNotIn("chartStartIndex", operator_stock_page)
+
+        shared_stock_workspace = (UI_SHARED / "components" / "PublicStockDetailWorkspace.tsx").read_text(encoding="utf-8")
+        self.assertIn("StockPriceChart", shared_stock_workspace)
+        self.assertIn("StockDetailReasonList", shared_stock_workspace)
+        self.assertIn("StockDetailMetricsGrid", shared_stock_workspace)
+        self.assertIn("선택한 종목이 없습니다", shared_stock_workspace)
 
         public_simulation_page = (PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").read_text(encoding="utf-8")
         for token in ("fetchShorttermSimulationSummary", "추천 검증", "추천 후 실제 성과", "룰 기반 리플레이"):
@@ -624,15 +631,21 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "filterItemIdFromUrl",
             "selectedFilterParam",
             "selectManualItem",
-            "setSearchParams({ filter: itemId }",
+            "setSearchParams(nextParams",
+            'nextParams.set("view", "industry")',
         ):
             self.assertIn(token, methodology_page)
 
         for token in (
-            'path="/methodology/filters"',
-            'path="/methodology/industry"',
+            'path="/methodology"',
         ):
             self.assertIn(token, app)
+        for removed_route in (
+            'path="/methodology/filters"',
+            'path="/methodology/industry"',
+            'path="/methodology/terms"',
+        ):
+            self.assertNotIn(removed_route, app)
 
         for token in (
             "MethodologyTabs",
@@ -781,6 +794,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
 
         expected_imports = [
             (OPERATOR_WEB / "src" / "api" / "scanApi.ts", "@shared/api/publicSignalsApi"),
+            (OPERATOR_WEB / "src" / "api" / "simulationApi.ts", "@shared/api/publicSimulationApi"),
             (OPERATOR_WEB / "src" / "api" / "longtermApi.ts", "@shared/api/publicLongtermApi"),
             (OPERATOR_WEB / "src" / "api" / "stockApi.ts", "@shared/api/publicStocksApi"),
             (OPERATOR_WEB / "src" / "api" / "client.ts", "@shared/types/apiEnvelope"),
@@ -789,30 +803,20 @@ class SharedPublicUiContractTest(unittest.TestCase):
             (OPERATOR_WEB / "src" / "pages" / "public-safe" / "ScanPage.tsx", "@shared/components/WorkspaceSection"),
             (OPERATOR_WEB / "src" / "pages" / "public-safe" / "ScanPage.tsx", "@shared/components/WorkspaceSectionHeader"),
             (OPERATOR_WEB / "src" / "pages" / "public-safe" / "ScanPage.tsx", "@shared/components/WorkspaceTabBar"),
+            (OPERATOR_WEB / "src" / "pages" / "public-safe" / "SimulationPage.tsx", "../../api/simulationApi"),
             (OPERATOR_WEB / "src" / "pages" / "public-safe" / "LongTermPage.tsx", "@shared/components/LongTermStockWorkspace"),
-            (OPERATOR_WEB / "src" / "pages" / "public-safe" / "StockDetailPage.tsx", "@shared/components/StockDetailMetricsGrid"),
+            (OPERATOR_WEB / "src" / "pages" / "public-safe" / "StockDetailPage.tsx", "@shared/components/PublicStockDetailWorkspace"),
         ]
         for path, token in expected_imports:
             content = path.read_text(encoding="utf-8")
             self.assertIn(token, content, f"{path} must reuse shared public-safe contract token {token}")
 
         operator_stock_page = (OPERATOR_WEB / "src" / "pages" / "public-safe" / "StockDetailPage.tsx").read_text(encoding="utf-8")
-        self.assertIn("@shared/components/StockDetailReasonList", operator_stock_page)
-        self.assertIn("@shared/adapters/publicReadModels", operator_stock_page)
+        self.assertIn("@shared/components/PublicStockDetailWorkspace", operator_stock_page)
 
         scanner_overview_component = (UI_SHARED / "components" / "ScannerPublicOverview.tsx").read_text(encoding="utf-8")
         for token in ("./SignalSnapshotStrip", "./ScannerResultsTable"):
             self.assertIn(token, scanner_overview_component, f"ScannerPublicOverview must compose shared token {token}")
-
-        overview_component = (UI_SHARED / "components" / "LongTermPublicOverview.tsx").read_text(encoding="utf-8")
-        for token in (
-            "./LongTermSnapshotStrip",
-            "./LongTermCandidatePreviewList",
-            "./LongTermThemeSummaryList",
-            "./LongTermIndustryExplorer",
-            "./LongTermStockWorkspace",
-        ):
-            self.assertIn(token, overview_component, f"LongTermPublicOverview must compose shared token {token}")
 
         operator_longterm_page = (OPERATOR_WEB / "src" / "pages" / "public-safe" / "LongTermPage.tsx").read_text(encoding="utf-8")
         self.assertIn("@shared/components/LongTermStockWorkspace", operator_longterm_page)
@@ -821,9 +825,13 @@ class SharedPublicUiContractTest(unittest.TestCase):
         side_nav = (OPERATOR_LAYOUT / "SideNav.tsx").read_text(encoding="utf-8")
         for token in (
             "종목검색",
-            "산업군",
+            "시뮬레이션",
+            "RS 리더보드",
+            "업종연구",
             "자동매매",
             'to: "/scanner"',
+            'to: "/simulation"',
+            'to: "/rs"',
             'to: "/longterm"',
             'to: "/autotrade"',
             'tone: "public"',
@@ -849,6 +857,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         shared_price_chart = (UI_SHARED / "components" / "StockPriceChart.tsx").read_text(encoding="utf-8")
         public_stock_page = (PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx").read_text(encoding="utf-8")
         operator_stock_page = (OPERATOR_WEB / "src" / "pages" / "public-safe" / "StockDetailPage.tsx").read_text(encoding="utf-8")
+        shared_stock_workspace = (UI_SHARED / "components" / "PublicStockDetailWorkspace.tsx").read_text(encoding="utf-8")
         public_stock_types = (UI_SHARED / "types" / "publicStocks.ts").read_text(encoding="utf-8")
         public_signal_types = (UI_SHARED / "types" / "publicSignals.ts").read_text(encoding="utf-8")
         shared_read_models = (UI_SHARED / "adapters" / "publicReadModels.ts").read_text(encoding="utf-8")
@@ -875,25 +884,32 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "chartDataReady",
             "외국인 평균가",
         ):
-            self.assertIn(token, shared_price_chart + "\n" + public_stock_page)
+            self.assertIn(token, shared_price_chart + "\n" + shared_stock_workspace)
 
         self.assertIn('replace(/^\\uFEFF/, "")', static_fallback)
 
         self.assertNotIn("close 평균 placeholder", shared_price_chart + "\n" + public_stock_page)
 
-        self.assertIn("@shared/components/StockPriceChart", public_stock_page)
-        self.assertIn("availableWindows={[60, 120, 240]}", public_stock_page)
-        self.assertIn("localChartMaxWindow = 120", operator_stock_page)
+        self.assertIn("@shared/components/PublicStockDetailWorkspace", public_stock_page)
+        self.assertIn("@shared/components/PublicStockDetailWorkspace", operator_stock_page)
+        self.assertIn("availableWindows = [60, 120, 240]", shared_stock_workspace)
+        self.assertNotIn("localChartMaxWindow = 120", operator_stock_page)
 
         self.assertIn("Record<string, number | null>", public_stock_types)
+        self.assertIn("event_payload?: PublicStockEventPayload | null;", public_stock_types)
+        self.assertIn("event_signal_level?: string | null;", public_stock_types)
+        self.assertIn("last_event_summary: detail.last_event_summary ?? null", shared_read_models)
+        self.assertIn("event_signal_level: detail.event_signal_level ?? null", shared_read_models)
         self.assertIn("foreign_avg_20?: number | null;", public_signal_types)
         self.assertIn("foreign_avg_20: row.foreign_avg_20 ?? null", shared_read_models)
         self.assertIn("enrichStockChartWithScannerSnapshot", static_fallback)
+        self.assertIn("if (!chart) return null;", static_fallback)
         self.assertIn('foreign_avg_source: "scan_snapshot"', static_fallback)
         self.assertIn("longterm-summary.json", static_fallback)
 
     def test_public_stock_detail_has_mobile_compact_contract(self) -> None:
         public_stock_page = (PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx").read_text(encoding="utf-8")
+        shared_stock_workspace = (UI_SHARED / "components" / "PublicStockDetailWorkspace.tsx").read_text(encoding="utf-8")
         public_api_client = (PUBLIC_WEB / "src" / "api" / "client.ts").read_text(encoding="utf-8")
         metrics_grid = (UI_SHARED / "components" / "StockDetailMetricsGrid.tsx").read_text(encoding="utf-8")
         metric_card = (UI_SHARED / "components" / "MetricCard.tsx").read_text(encoding="utf-8")
@@ -903,14 +919,23 @@ class SharedPublicUiContractTest(unittest.TestCase):
         operator_global_css = (OPERATOR_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
         for token in (
+            "@shared/components/PublicStockDetailWorkspace",
+            "detailQuery.isError",
+        ):
+            self.assertIn(token, public_stock_page)
+        for token in (
             'className="stock-detail-panel"',
             "stock-detail-toolbar",
             "stock-detail-subrail",
-            "@shared/components/StockDetailMetricsGrid",
-            "@shared/components/StockDetailReasonList",
+            "stock-detail-event-panel",
+            "EventGroupSection",
+            "labelForEventSignalLevel",
+            "뉴스 / 공시 근거",
+            "StockDetailMetricsGrid",
+            "StockDetailReasonList",
             "chartDataReady",
         ):
-            self.assertIn(token, public_stock_page)
+            self.assertIn(token, shared_stock_workspace)
         self.assertNotIn("종목 검색으로", public_stock_page)
         self.assertNotIn("stock-detail-mobile-disclosure", public_stock_page)
 
@@ -947,6 +972,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
             ".stock-detail-panel .chart-stats > div",
             ".stock-detail-panel .chart-stats strong",
             ".stock-detail-subrail span",
+            ".stock-detail-event-panel",
+            ".stock-detail-event-grid",
             "grid-template-columns: repeat(2, minmax(0, 1fr))",
         ):
             self.assertIn(token, global_css)

@@ -1,13 +1,62 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any, Iterable
 
 from .event_classifier_domain import classify_raw_item
 from .event_rules_domain import EVENT_TEMPLATES
 
+_ACTIONABLE_EVENT_TYPES = {
+    "convertible",
+    "dilution",
+    "earnings_cut",
+    "legal_issue",
+    "operations_issue",
+}
+_NOISE_EVENT_TYPES = {
+    "market_notice",
+    "ownership_report",
+    "sustainability_report",
+}
+
 
 def summary_line(event_type: str) -> str:
     return EVENT_TEMPLATES.get(event_type, EVENT_TEMPLATES["other"])
+
+
+def _event_timestamp(value: Any) -> float:
+    text = str(value or "").strip()
+    if not text:
+        return 0.0
+    try:
+        if len(text) == 8 and text.isdigit():
+            return datetime.strptime(text, "%Y%m%d").replace(tzinfo=timezone.utc).timestamp()
+        return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def event_sort_key(item: dict[str, Any]) -> tuple[int, float]:
+    try:
+        severity = int(item.get("severity") or 0)
+    except (TypeError, ValueError):
+        severity = 0
+    return (severity, _event_timestamp(item.get("published_at")))
+
+
+def event_signal_level(event_type: Any, severity: Any) -> str:
+    normalized_type = str(event_type or "").strip()
+    try:
+        score = int(severity or 0)
+    except (TypeError, ValueError):
+        score = 0
+    if normalized_type in _NOISE_EVENT_TYPES:
+        return "noise"
+    if normalized_type in _ACTIONABLE_EVENT_TYPES and score >= 70:
+        return "actionable"
+    if score >= 40:
+        return "context"
+    return "noise"
 
 
 def build_event_items(*, code: str, name: str, group_key: str | None = None, disclosure_items: Iterable[dict[str, Any]] | None = None, news_items: Iterable[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
@@ -24,6 +73,7 @@ def build_event_items(*, code: str, name: str, group_key: str | None = None, dis
             published_at=raw.get("published_at") or raw.get("rcept_dt"),
         )
         item["summary"] = summary_line(item["event_type"])
+        item["signal_level"] = event_signal_level(item.get("event_type"), item.get("severity"))
         out.append(item)
 
     for raw in news_items or []:
@@ -37,9 +87,10 @@ def build_event_items(*, code: str, name: str, group_key: str | None = None, dis
             published_at=raw.get("published_at") or raw.get("pubDate"),
         )
         item["summary"] = summary_line(item["event_type"])
+        item["signal_level"] = event_signal_level(item.get("event_type"), item.get("severity"))
         out.append(item)
 
-    out.sort(key=lambda x: (x.get("severity") or 0), reverse=True)
+    out.sort(key=event_sort_key, reverse=True)
     return out
 
 
@@ -81,6 +132,7 @@ def build_stock_event_payload(*, code: str, name: str, group_key: str | None = N
         "last_event_summary": top_event.get("summary") if top_event else "",
         "event_direction": top_event.get("direction") if top_event else None,
         "event_severity": top_event.get("severity") if top_event else None,
+        "event_signal_level": top_event.get("signal_level") if top_event else None,
         "direct_events": direct_events,
         "sector_events": sector_events,
         "macro_events": macro_events,
@@ -95,6 +147,7 @@ def attach_event_summary_to_watchlist_entry(entry: dict[str, Any], payload: dict
         "last_event_summary": payload.get("last_event_summary", ""),
         "event_direction": payload.get("event_direction"),
         "event_severity": payload.get("event_severity"),
+        "event_signal_level": payload.get("event_signal_level"),
         "event_updated_at": payload.get("last_updated_at"),
         "top_risks": payload.get("top_risks", []),
         "top_catalysts": payload.get("top_catalysts", []),

@@ -3,8 +3,8 @@
 ## Purpose
 
 Own the local operator web shell in `KIWOMWEB` while keeping scanner,
-long-term, and stock-detail read-only surfaces aligned with the shared
-`ui-shared` contract and the public product.
+simulation, long-term, and stock-detail read-only surfaces aligned with the
+shared `ui-shared` contract and the public product.
 
 ## Owned Surface
 
@@ -29,6 +29,7 @@ long-term, and stock-detail read-only surfaces aligned with the shared
 
 - Public-safe local routes:
   - `/scanner`
+  - `/simulation`
   - `/longterm`
   - `/longterm/:industry`
   - `/stocks/:code`
@@ -42,8 +43,8 @@ long-term, and stock-detail read-only surfaces aligned with the shared
 
 - Treat `KIWOMWEB/src/pages/public-safe/LongTermPage.tsx` plus shared
   `ui-shared` long-term components as the primary truth.
-- Treat `KIWOMWEB/src/pages/longterm/*` only as supporting or legacy helper
-  material, not as the default operator route story.
+- Keep old long-term helper trees out of the active route contract once the
+  route truth lives in `public-safe` plus `ui-shared`.
 
 ## Not Owned
 

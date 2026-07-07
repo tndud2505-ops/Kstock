@@ -31,6 +31,7 @@ $requiredFiles = @(
     "KIWOMWEB\src\app\App.tsx",
     "KIWOMWEB\src\app\AppLayout.tsx",
     "KIWOMWEB\src\pages\public-safe\ScanPage.tsx",
+    "KIWOMWEB\src\pages\public-safe\SimulationPage.tsx",
     "KIWOMWEB\src\pages\public-safe\LongTermPage.tsx",
     "KIWOMWEB\src\pages\public-safe\StockDetailPage.tsx",
     "KIWOMWEB\src\pages\operator\AutoTradePage.tsx",
@@ -44,7 +45,14 @@ foreach ($file in $requiredFiles) {
 $appPath = Join-Path $operatorWeb "src\app\App.tsx"
 if (Test-Path -LiteralPath $appPath -PathType Leaf) {
     $app = Get-Content -LiteralPath $appPath -Raw -Encoding UTF8
-    foreach ($token in @("../pages/public-safe/ScanPage", "../pages/public-safe/LongTermPage", "../pages/public-safe/StockDetailPage", "../pages/operator/AutoTradePage")) {
+    foreach ($token in @(
+        "../pages/public-safe/ScanPage",
+        "../pages/public-safe/SimulationPage",
+        "../pages/public-safe/LongTermPage",
+        "../pages/public-safe/StockDetailPage",
+        "../pages/operator/AutoTradePage",
+        'path="/simulation"'
+    )) {
         if ($app -notlike "*$token*") {
             Add-Failure "operator app must import split route module $token"
         }
@@ -54,7 +62,12 @@ if (Test-Path -LiteralPath $appPath -PathType Leaf) {
 $layoutPath = Join-Path $operatorWeb "src\app\AppLayout.tsx"
 if (Test-Path -LiteralPath $layoutPath -PathType Leaf) {
     $layout = Get-Content -LiteralPath $layoutPath -Raw -Encoding UTF8
-    foreach ($token in @("workspace-route-band", "isOperatorOnlyRoute", 'location.pathname.startsWith("/autotrade")')) {
+    foreach ($token in @(
+        "workspace-route-band",
+        "isOperatorOnlyRoute",
+        'location.pathname.startsWith("/autotrade")',
+        'location.pathname.startsWith("/simulation")'
+    )) {
         if ($layout -notlike "*$token*") {
             Add-Failure "operator layout must retain shared UI-language token $token"
         }
@@ -64,7 +77,13 @@ if (Test-Path -LiteralPath $layoutPath -PathType Leaf) {
 $autotradePath = Join-Path $operatorWeb "src\pages\operator\AutoTradePage.tsx"
 if (Test-Path -LiteralPath $autotradePath -PathType Leaf) {
     $autotrade = Get-Content -LiteralPath $autotradePath -Raw -Encoding UTF8
-    foreach ($token in @('className="hero-stats autotrade-hero-stats"', 'autotrade-hero-stat is-', 'className="scan-headline-summary autotrade-headline-summary"', 'import { WorkspaceSection } from "@shared/components/WorkspaceSection";', '<WorkspaceSection')) {
+    foreach ($token in @(
+        'className="hero-stats autotrade-hero-stats"',
+        'autotrade-hero-stat is-',
+        'className="scan-headline-summary autotrade-headline-summary"',
+        'import { WorkspaceSection } from "@shared/components/WorkspaceSection";',
+        '<WorkspaceSection'
+    )) {
         if ($autotrade -notlike "*$token*") {
             Add-Failure "operator autotrade page must retain shared local presentation token $token"
         }
@@ -72,12 +91,25 @@ if (Test-Path -LiteralPath $autotradePath -PathType Leaf) {
     if ($autotrade -like "*ui-shared*") {
         Add-Failure "operator autotrade page must not move execution UI into ui-shared"
     }
-    foreach ($token in @('eyebrow="자동매매"', 'autotrade-shell-actions')) {
-        if ($autotrade -like "*$token*") {
-            Add-Failure "operator autotrade page must drop retired local-only header chrome $token"
-        }
-    }
-    foreach ($token in @('autotrade-command-band-grid', 'autotrade-command-band', 'autotrade-command-utility-strip', 'autotrade-engine-command-zone', 'autotrade-engine-band-grid', 'autotrade-engine-block', 'autotrade-engine-block-head', 'autotrade-engine-block-copy', 'autotrade-engine-subband-head', 'autotrade-engine-note-stack', 'autotrade-engine-inline-note', 'autotrade-engine-block-meta', 'autotrade-engine-block-status', 'autotrade-detail-summary', 'autotrade-inline-scan-note', 'autotrade-note-separator')) {
+    foreach ($token in @(
+        'autotrade-shell-actions',
+        'autotrade-command-band-grid',
+        'autotrade-command-band',
+        'autotrade-command-utility-strip',
+        'autotrade-engine-command-zone',
+        'autotrade-engine-band-grid',
+        'autotrade-engine-block',
+        'autotrade-engine-block-head',
+        'autotrade-engine-block-copy',
+        'autotrade-engine-subband-head',
+        'autotrade-engine-note-stack',
+        'autotrade-engine-inline-note',
+        'autotrade-engine-block-meta',
+        'autotrade-engine-block-status',
+        'autotrade-detail-summary',
+        'autotrade-inline-scan-note',
+        'autotrade-note-separator'
+    )) {
         if ($autotrade -like "*$token*") {
             Add-Failure "operator autotrade page must drop retired autotrade chrome $token"
         }
@@ -87,7 +119,17 @@ if (Test-Path -LiteralPath $autotradePath -PathType Leaf) {
 $sideNavPath = Join-Path $operatorWeb "src\components\layout\SideNav.tsx"
 if (Test-Path -LiteralPath $sideNavPath -PathType Leaf) {
     $sideNav = Get-Content -LiteralPath $sideNavPath -Raw -Encoding UTF8
-    foreach ($token in @('to: "/scanner"', 'to: "/longterm"', 'to: "/autotrade"', 'public-side-rail', 'brand-mark')) {
+    foreach ($token in @(
+        'to: "/scanner"',
+        'to: "/simulation"',
+        'to: "/rs"',
+        'to: "/longterm"',
+        'to: "/autotrade"',
+        'public-side-rail',
+        'brand-mark',
+        'tone: "public"',
+        'tone: "operator"'
+    )) {
         if ($sideNav -notlike "*$token*") {
             Add-Failure "operator SideNav must retain route boundary token $token"
         }

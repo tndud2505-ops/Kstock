@@ -16,6 +16,21 @@ from shared.models.recommendation import RecommendationRowData
 from .research_models import ResearchEvidence
 from .research_policy_domain import is_score_eligible, normalize_source_tier, normalize_theme_type, strict_bool, theme_risk
 from .research_store_infra import LongTermResearchStore, LongTermReviewJournal
+from .state_cycle_domain import (
+    TRADE_DECISION_BUY_OR_ADD,
+    TRADE_DECISION_BUY_OR_HOLD,
+    TRADE_DECISION_SMALL_NEW_BUY,
+    classify_industry_state,
+    classify_stock_state,
+    classify_trade_decision,
+    industry_state_label,
+    normalize_industry_state,
+    normalize_stock_state,
+    normalize_trade_decision,
+    stock_state_label,
+    trade_decision_label,
+    trade_decision_weight_multiplier,
+)
 
 
 KST = timezone(timedelta(hours=9))
@@ -31,7 +46,7 @@ DEFAULT_NEWS_TOPIC_TAXONOMY_PATH = Path("config/longterm_news_topic_taxonomy.jso
 DEFAULT_ISSUE_CLASSIFICATION_POLICY_PATH = Path("config/longterm_issue_classification_policy.json")
 UNCLASSIFIED_SECTORS = {"", "unset", "none", "null", "nan"}
 DATA_CHECK_SCORE_CAP = 39.9
-MIN_CLASSIFICATION_CONFIDENCE = 0.55
+MIN_CLASSIFICATION_CONFIDENCE = 0.70
 SOURCE_REGISTRY = [
     {
         "name": "KRX 시장데이터",
@@ -96,9 +111,9 @@ LEGACY_LONGTERM_TEXT_MAP = {
 SCENARIO_POLICIES = [
     {
         "scenario_id": "quality_core_monthly",
-        "label": "품질 코어 월간",
-        "objective": "일봉 데이터와 리스크 필터를 통과한 후보만 월간 검토합니다.",
-        "rebalance_interval": "monthly_review_only",
+        "label": "품질 코어 종가형",
+        "objective": "일봉 종가 기준으로 산업군 우선 + 종목 회복 후보를 매일 재평가합니다.",
+        "rebalance_interval": "daily_close_review_next_session_execution",
         "allowed_buckets": {"core_review", "watch_review"},
         "min_score": 58.0,
         "max_positions": 10,
@@ -108,9 +123,9 @@ SCENARIO_POLICIES = [
     },
     {
         "scenario_id": "defensive_core_quarterly",
-        "label": "방어 코어 분기",
-        "objective": "핵심 검토 후보만 남기고 회전율과 편중을 더 강하게 낮춥니다.",
-        "rebalance_interval": "quarterly_review_only",
+        "label": "방어 코어 종가형",
+        "objective": "핵심 후보만 남기고 매일 종가에 편중과 회전율을 더 보수적으로 점검합니다.",
+        "rebalance_interval": "daily_close_review_next_session_execution",
         "allowed_buckets": {"core_review"},
         "min_score": 70.0,
         "max_positions": 8,
@@ -122,7 +137,7 @@ SCENARIO_POLICIES = [
         "scenario_id": "broad_rotation_watch",
         "label": "분산 로테이션 감시",
         "objective": "여러 산업의 중상위 후보를 넓게 관찰하되 주문은 연결하지 않습니다.",
-        "rebalance_interval": "monthly_watch_only",
+        "rebalance_interval": "daily_close_watch_only",
         "allowed_buckets": {"core_review", "watch_review"},
         "min_score": 58.0,
         "max_positions": 16,
@@ -1605,15 +1620,15 @@ class LongTermResearchService:
                     "research_interval_days": RESEARCH_INTERVAL_DAYS,
                     "snapshot_stale_after_hours": SNAPSHOT_STALE_HOURS,
                     "manual_refresh_enabled": True,
-                    "rebalance_interval": "monthly",
+                    "rebalance_interval": "daily_close_review_next_session_execution",
                 },
                 "score_policy": {
-                    "primary_strategy": "industry_cycle_turnaround",
-                    "industry_turnaround": 40,
+                    "primary_strategy": "industry_state_cycle",
+                    "industry_turnaround": 60,
                     "stock_recovery": 25,
                     "liquidity_risk": 15,
-                    "official_event": 10,
-                    "classification_quality": 10,
+                    "official_event": 0,
+                    "classification_quality": 0,
                     "news_and_politics": "watch_only",
                     "official_event_max_age_days": OFFICIAL_EVENT_SCORE_MAX_AGE_DAYS,
                     "risk_metrics": ["60d volatility", "6m max drawdown", "trend consistency", "classification coverage"],
@@ -1678,23 +1693,23 @@ class LongTermResearchService:
                 "research_interval_days": RESEARCH_INTERVAL_DAYS,
                 "snapshot_stale_after_hours": SNAPSHOT_STALE_HOURS,
                 "manual_refresh_enabled": True,
-                "rebalance_interval": "monthly",
+                "rebalance_interval": "daily_close_review_next_session_execution",
             },
         )
         if isinstance(copied.get("refresh_policy"), dict):
             copied["refresh_policy"]["research_interval_days"] = RESEARCH_INTERVAL_DAYS
             copied["refresh_policy"]["snapshot_stale_after_hours"] = SNAPSHOT_STALE_HOURS
             copied["refresh_policy"].setdefault("manual_refresh_enabled", True)
-            copied["refresh_policy"].setdefault("rebalance_interval", "monthly")
+            copied["refresh_policy"].setdefault("rebalance_interval", "daily_close_review_next_session_execution")
         copied.setdefault(
             "score_policy",
             {
-                "primary_strategy": "industry_cycle_turnaround",
-                "industry_turnaround": 40,
+                "primary_strategy": "industry_state_cycle",
+                "industry_turnaround": 60,
                 "stock_recovery": 25,
                 "liquidity_risk": 15,
-                "official_event": 10,
-                "classification_quality": 10,
+                "official_event": 0,
+                "classification_quality": 0,
                 "news_and_politics": "watch_only",
                 "official_event_max_age_days": OFFICIAL_EVENT_SCORE_MAX_AGE_DAYS,
                 "risk_metrics": ["60d volatility", "6m max drawdown", "trend consistency", "classification coverage"],
@@ -1986,7 +2001,17 @@ class LongTermResearchService:
                 "classification_quality_score": _round(copied.get("classification_quality_score")) or 0.0,
                 "classification_confidence": _round(copied.get("classification_confidence")),
                 "classification_review_reason": str(copied.get("classification_review_reason") or ""),
-                "cycle_phase": str(copied.get("cycle_phase") or "legacy_unknown"),
+                "industry_state": normalize_industry_state(copied.get("industry_state") or copied.get("cycle_phase") or "legacy_unknown"),
+                "industry_state_label": industry_state_label(copied.get("industry_state") or copied.get("cycle_phase") or "legacy_unknown"),
+                "stock_state": normalize_stock_state(copied.get("stock_state")),
+                "stock_state_label": stock_state_label(copied.get("stock_state")),
+                "trade_decision": normalize_trade_decision(copied.get("trade_decision")),
+                "trade_decision_label": trade_decision_label(copied.get("trade_decision")),
+                "trade_weight_multiplier": _round(
+                    trade_decision_weight_multiplier(copied.get("trade_decision"))
+                )
+                or 0.0,
+                "cycle_phase": normalize_industry_state(copied.get("industry_state") or copied.get("cycle_phase") or "legacy_unknown"),
                 "return_5d_pct": copied.get("return_5d_pct"),
                 "return_1m_pct": copied.get("return_1m_pct"),
                 "return_3m_pct": copied.get("return_3m_pct"),
@@ -2022,14 +2047,14 @@ class LongTermResearchService:
                 "data_quality": str(copied.get("data_quality") or "legacy_cache"),
                 "score_breakdown": copied.get("score_breakdown")
                 or {
-                    "primary_strategy": "industry_cycle_turnaround",
-                    "industry_turnaround_weight": 40,
+                    "primary_strategy": "industry_state_cycle",
+                    "industry_turnaround_weight": 60,
                     "stock_recovery_weight": 25,
-                    "classification_quality_weight": 10,
-                    "sector_rotation_weight": 40,
+                    "classification_quality_weight": 0,
+                    "sector_rotation_weight": 60,
                     "stock_trend_weight": 25,
                     "liquidity_risk_weight": 15,
-                    "official_event_weight": 10,
+                    "official_event_weight": 0,
                 },
             }
         )
@@ -2095,6 +2120,13 @@ class LongTermResearchService:
             "return_6m_pct": candidate.get("return_6m_pct"),
             "return_12m_pct": candidate.get("return_12m_pct"),
             "data_quality": candidate.get("data_quality"),
+            "industry_state": candidate.get("industry_state"),
+            "industry_state_label": candidate.get("industry_state_label"),
+            "stock_state": candidate.get("stock_state"),
+            "stock_state_label": candidate.get("stock_state_label"),
+            "trade_decision": candidate.get("trade_decision"),
+            "trade_decision_label": candidate.get("trade_decision_label"),
+            "trade_weight_multiplier": candidate.get("trade_weight_multiplier"),
             "cycle_phase": candidate.get("cycle_phase"),
             "classification_confidence": candidate.get("classification_confidence"),
             "classification_review_reason": candidate.get("classification_review_reason"),
@@ -2170,7 +2202,17 @@ class LongTermResearchService:
                 "return_6m_pct": copied.get("return_6m_pct"),
                 "return_12m_pct": copied.get("return_12m_pct"),
                 "data_quality": copied.get("data_quality") or "unknown",
-                "cycle_phase": copied.get("cycle_phase") or "unknown",
+                "industry_state": normalize_industry_state(copied.get("industry_state") or copied.get("cycle_phase") or "unknown"),
+                "industry_state_label": industry_state_label(copied.get("industry_state") or copied.get("cycle_phase") or "unknown"),
+                "stock_state": normalize_stock_state(copied.get("stock_state")),
+                "stock_state_label": stock_state_label(copied.get("stock_state")),
+                "trade_decision": normalize_trade_decision(copied.get("trade_decision")),
+                "trade_decision_label": trade_decision_label(copied.get("trade_decision")),
+                "trade_weight_multiplier": _round(
+                    trade_decision_weight_multiplier(copied.get("trade_decision"))
+                )
+                or 0.0,
+                "cycle_phase": normalize_industry_state(copied.get("industry_state") or copied.get("cycle_phase") or "unknown"),
                 "classification_confidence": _round(copied.get("classification_confidence")),
                 "classification_review_reason": str(copied.get("classification_review_reason") or ""),
                 "classification": copied.get("classification") or {},
@@ -2755,6 +2797,14 @@ class LongTermResearchService:
                 if score < min_score:
                     excluded_counts["score_below_min"] += 1
                     continue
+                trade_decision = normalize_trade_decision(candidate.get("trade_decision"))
+                if trade_decision not in {
+                    TRADE_DECISION_BUY_OR_HOLD,
+                    TRADE_DECISION_SMALL_NEW_BUY,
+                    TRADE_DECISION_BUY_OR_ADD,
+                }:
+                    excluded_counts["trade_decision"] += 1
+                    continue
                 eligible.append(candidate)
 
             eligible.sort(
@@ -2778,14 +2828,22 @@ class LongTermResearchService:
                 selected.append(candidate)
                 sector_counts[sector] += 1
 
-            paper_weight_pct = min(max_single_weight_pct, 100.0 / len(selected)) if selected else 0.0
-            allocations = [self._scenario_allocation(candidate, paper_weight_pct) for candidate in selected]
+            base_weight_pct = min(max_single_weight_pct, 100.0 / len(selected)) if selected else 0.0
+            allocations = [
+                self._scenario_allocation(
+                    candidate,
+                    base_weight_pct * trade_decision_weight_multiplier(candidate.get("trade_decision")),
+                )
+                for candidate in selected
+            ]
             allocated_pct = sum(_safe_float(item.get("paper_weight_pct")) or 0.0 for item in allocations)
             cash_weight_pct = _round(max(0.0, 100.0 - allocated_pct)) or 0.0
-            sector_weights = {
-                sector: _round(count * paper_weight_pct) or 0.0
-                for sector, count in sorted(sector_counts.items(), key=lambda item: (-item[1], item[0]))
-            }
+            sector_weights: dict[str, float] = {}
+            for allocation in allocations:
+                sector = str(allocation.get("sector") or "UNSET")
+                sector_weights[sector] = _round(
+                    (sector_weights.get(sector) or 0.0) + (_safe_float(allocation.get("paper_weight_pct")) or 0.0)
+                ) or 0.0
             estimated_cost_drag_pct = (
                 None
                 if turnover_pct_for_cost is None
@@ -3120,8 +3178,16 @@ class LongTermResearchService:
             "review_bucket": candidate.get("review_bucket") or "",
             "longterm_score": _round(candidate.get("longterm_score")) or 0.0,
             "paper_weight_pct": _round(paper_weight_pct) or 0.0,
+            "target_weight_pct": _round(paper_weight_pct) or 0.0,
             "risk_flags": [str(flag) for flag in candidate.get("risk_flags") or []],
             "data_quality": str(candidate.get("data_quality") or ""),
+            "industry_state": candidate.get("industry_state"),
+            "industry_state_label": candidate.get("industry_state_label"),
+            "stock_state": candidate.get("stock_state"),
+            "stock_state_label": candidate.get("stock_state_label"),
+            "trade_decision": candidate.get("trade_decision"),
+            "trade_decision_label": candidate.get("trade_decision_label"),
+            "trade_weight_multiplier": _round(candidate.get("trade_weight_multiplier")) or 0.0,
         }
 
     def _daily_metrics(self, code: str) -> dict[str, Any]:
@@ -3254,14 +3320,15 @@ class LongTermResearchService:
                 long_ma_above=long_ma_above,
                 rs_score=rs_score,
             )
-            cycle_phase = self._industry_trend_phase(
+            persistence_score = self._industry_persistence_score(return_3m, return_6m, return_12m)
+            industry_state = classify_industry_state(
+                return_5d=return_5d,
+                return_1m=return_1m,
                 return_3m=return_3m,
                 return_6m=return_6m,
                 return_12m=return_12m,
-                return_1m=return_1m,
-                return_5d=return_5d,
-                persistence_score=self._industry_persistence_score(return_3m, return_6m, return_12m),
-                industry_turnaround_score=turnaround_score,
+                persistence_score=persistence_score,
+                turnaround_score=turnaround_score,
                 leader_ratio=breadth_positive,
                 leader_count=positive_count,
             )
@@ -3298,7 +3365,10 @@ class LongTermResearchService:
                     "sector_rotation_score": round(turnaround_score, 2),
                     "industry_turnaround_score": round(turnaround_score, 2),
                     "legacy_momentum_score": round(legacy_momentum_score, 2),
-                    "cycle_phase": cycle_phase,
+                    "cycle_phase": industry_state,
+                    "industry_state": industry_state,
+                    "industry_state_label": industry_state_label(industry_state),
+                    "persistence_3m_score": persistence_score,
                     "rs_score": _round(rs_score),
                     "return_5d_pct": _round(return_5d),
                     "return_1m_pct": _round(return_1m),
@@ -3332,18 +3402,35 @@ class LongTermResearchService:
             manual_group_key = str(row.group_key or "UNSET").strip() or "UNSET"
             research_sector = str(classification.get("sector") or manual_group_key or "UNSET").strip() or "UNSET"
             metrics = metrics_by_code.get(row.code, {})
-            sector_score = float(sector_lookup.get(manual_group_key, {}).get("sector_rotation_score") or 0.0)
+            sector_metrics = sector_lookup.get(manual_group_key, {})
+            sector_score = float(sector_metrics.get("sector_rotation_score") or 0.0)
             trend_score = self._stock_trend_score(row, metrics)
             recovery_score = self._stock_recovery_score(row, metrics)
             liquidity_score = self._liquidity_risk_score(row, metrics)
             official_event_score = self._official_event_score(row, evidence, sector=research_sector, classification=classification)
             classification_quality_score = self._classification_quality_score(classification)
+            industry_state = str(sector_metrics.get("industry_state") or sector_metrics.get("cycle_phase") or "").strip().lower() or "mixed"
+            stock_state = classify_stock_state(
+                industry_state=industry_state,
+                return_5d=_safe_float(metrics.get("return_5d_pct")),
+                return_1m=_safe_float(metrics.get("return_1m_pct")),
+                return_3m=_safe_float(metrics.get("return_3m_pct")),
+                above_ma120=metrics.get("above_ma120"),
+                max_drawdown_6m_pct=_safe_float(metrics.get("max_drawdown_6m_pct")),
+                volatility_60d_pct=_safe_float(metrics.get("volatility_60d_pct")),
+                industry_return_5d=_safe_float(sector_metrics.get("return_5d_pct")),
+                industry_return_1m=_safe_float(sector_metrics.get("return_1m_pct")),
+                industry_return_3m=_safe_float(sector_metrics.get("return_3m_pct")),
+            )
+            trade_decision = classify_trade_decision(
+                industry_state=industry_state,
+                stock_state=stock_state,
+            )
+            trade_weight_multiplier = trade_decision_weight_multiplier(trade_decision)
             longterm_score_raw = _clamp(
-                sector_score * 0.40
+                sector_score * 0.60
                 + recovery_score * 0.25
                 + liquidity_score * 0.15
-                + official_event_score * 0.10
-                + classification_quality_score * 0.10
             )
             matching_evidence = self._matching_evidence_items(row, evidence, sector=research_sector, classification=classification)
             candidate_industry = str(classification.get("industry") or "").strip()
@@ -3396,13 +3483,6 @@ class LongTermResearchService:
             watch_context = self._watch_context(row, evidence, sector=research_sector, classification=classification)
             risk_flags = self._risk_flags(row, metrics, classification=classification)
             review_bucket, review_bucket_reason = self._review_bucket(longterm_score_raw, risk_flags)
-            cycle_phase = self._cycle_phase(
-                _safe_float(metrics.get("return_3m_pct")),
-                _safe_float(metrics.get("return_6m_pct")),
-                _safe_float(metrics.get("return_12m_pct")),
-                return_1m=_safe_float(metrics.get("return_1m_pct")),
-                return_5d=_safe_float(metrics.get("return_5d_pct")),
-            )
             score_blockers = [
                 flag
                 for flag in risk_flags
@@ -3487,9 +3567,16 @@ class LongTermResearchService:
                     "liquidity_risk_score": round(liquidity_score, 2),
                     "official_event_score": round(official_event_score, 2),
                     "classification_quality_score": round(classification_quality_score, 2),
+                    "industry_state": industry_state,
+                    "industry_state_label": industry_state_label(industry_state),
+                    "stock_state": stock_state,
+                    "stock_state_label": stock_state_label(stock_state),
+                    "trade_decision": trade_decision,
+                    "trade_decision_label": trade_decision_label(trade_decision),
+                    "trade_weight_multiplier": round(trade_weight_multiplier, 4),
                     "classification_confidence": _round(classification.get("confidence")),
                     "classification_review_reason": str(classification.get("review_reason") or ""),
-                    "cycle_phase": cycle_phase,
+                    "cycle_phase": industry_state,
                     "return_5d_pct": metrics.get("return_5d_pct"),
                     "return_1m_pct": metrics.get("return_1m_pct"),
                     "return_3m_pct": metrics.get("return_3m_pct"),
@@ -3516,13 +3603,13 @@ class LongTermResearchService:
                     "watch_reason": watch_context["watch_reason"],
                     "research_note": watch_context["research_note"],
                     "score_breakdown": {
-                        "primary_strategy": "industry_cycle_turnaround",
-                        "industry_turnaround_weight": 40,
+                        "primary_strategy": "industry_state_cycle",
+                        "industry_turnaround_weight": 60,
                         "stock_recovery_weight": 25,
                         "liquidity_risk_weight": 15,
-                        "official_event_weight": 10,
-                        "classification_quality_weight": 10,
-                        "sector_rotation_weight": 40,
+                        "official_event_weight": 0,
+                        "classification_quality_weight": 0,
+                        "sector_rotation_weight": 60,
                         "stock_trend_weight": 25,
                     },
                     "data_quality": "daily_cache" if metrics.get("available") else "scan_snapshot_proxy",

@@ -39,7 +39,6 @@ function forbidText(relativePath, text) {
 }
 
 requireFile("src/pages/public/DisclaimerPage.tsx");
-requireFile("src/pages/DisclaimerPage.tsx");
 requireFile("public/sitemap.xml");
 
 requireText("src/app/App.tsx", 'path="/disclaimer"');

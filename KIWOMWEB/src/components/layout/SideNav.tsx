@@ -26,11 +26,9 @@ export function SideNav() {
   const showRailBrand = !isAutotradeRoute;
 
   const showSelected = effectiveBackendReachable && Boolean(selectedCode);
-  const selectedHint =
-    backendState === "checking" ? "대기" : effectiveBackendReachable ? "검색에서 선택" : "서버 필요";
-  const modeLabel = mode === "real" || mode === "paper" ? "거래" : "읽기";
-  const backendLabel =
-    backendState === "reachable" ? "온라인" : backendState === "checking" ? "확인 중" : "오프라인";
+  const selectedHint = backendState === "checking" ? "대기 중" : effectiveBackendReachable ? "검색에서 선택" : "서버 필요";
+  const modeLabel = mode === "real" || mode === "paper" ? "거래 모드" : "읽기 모드";
+  const backendLabel = backendState === "reachable" ? "온라인" : backendState === "checking" ? "확인 중" : "오프라인";
   const sessionLabel = kiwoomConnected ? "연결됨" : effectiveBackendReachable ? "로그인 필요" : "사용 불가";
 
   const navItems: NavItem[] = [
@@ -39,7 +37,23 @@ export function SideNav() {
       to: "/scanner",
       label: "종목검색",
       short: "S",
-      detail: "공개 웹과 같은 스캔",
+      detail: "공개 웹과 같은 검색 흐름",
+      tone: "public",
+    },
+    {
+      key: "simulation",
+      to: "/simulation",
+      label: "시뮬레이션",
+      short: "Y",
+      detail: "추천 검증과 룰 기반 리플레이",
+      tone: "public",
+    },
+    {
+      key: "rs",
+      to: "/rs",
+      label: "RS 리더보드",
+      short: "R",
+      detail: "상대강도 리더와 후발 강세 흐름",
       tone: "public",
     },
     showSelected && selectedCode
@@ -60,9 +74,9 @@ export function SideNav() {
     {
       key: "longterm",
       to: "/longterm",
-      label: "산업군",
+      label: "업종연구",
       short: "I",
-      detail: "공개 웹과 같은 읽기",
+      detail: "공개 웹과 같은 장기 읽기 흐름",
       tone: "public",
     },
     {
@@ -76,9 +90,12 @@ export function SideNav() {
   ];
 
   return (
-    <aside className={`public-side-rail public-side-rail-local${isAutotradeRoute ? " is-autotrade-nav" : ""}`} aria-label="핵심 도구">
+    <aside
+      className={`public-side-rail public-side-rail-local${isAutotradeRoute ? " is-autotrade-nav" : ""}`}
+      aria-label="빠른 이동"
+    >
       {showRailBrand ? (
-        <Link className="brand-mark brand-mark-rail" to="/scanner" aria-label="K Stock 로컬 운영">
+        <Link className="brand-mark brand-mark-rail" to="/scanner" aria-label="K Stock 로컬 홈">
           <span className="brand-symbol" aria-hidden="true">
             K
           </span>
@@ -108,21 +125,21 @@ export function SideNav() {
       {isAutotradeRoute ? null : (
         <div className="public-side-summary">
           {isLongtermRoute ? (
-          <>
-            <div className="public-side-summary-head">
-              <span>READ</span>
-              <strong>산업군</strong>
-            </div>
-            <p className="public-side-summary-copy">공개 웹과 같은 읽기 리듬을 유지합니다.</p>
-          </>
-        ) : (
-          <>
-            <div className="public-side-summary-head">
-              <span>{backendLabel}</span>
-              <strong>{modeLabel}</strong>
-            </div>
-            <p className="public-side-summary-copy">{sessionLabel}</p>
-          </>
+            <>
+              <div className="public-side-summary-head">
+                <span>READ</span>
+                <strong>업종 연구</strong>
+              </div>
+              <p className="public-side-summary-copy">공개 웹과 같은 장기 읽기 리듬으로 구성했습니다.</p>
+            </>
+          ) : (
+            <>
+              <div className="public-side-summary-head">
+                <span>{backendLabel}</span>
+                <strong>{modeLabel}</strong>
+              </div>
+              <p className="public-side-summary-copy">{sessionLabel}</p>
+            </>
           )}
         </div>
       )}

@@ -371,5 +371,29 @@ export function normalizePublicStockDetail(detail: StockDetailLike | null | unde
     action_hint: detail.action_hint ?? null,
     reason: detail.reason ?? null,
     signal_reasons: detail.signal_reasons || [],
+    last_event_summary: detail.last_event_summary ?? null,
+    event_direction: detail.event_direction ?? null,
+    event_severity: detail.event_severity ?? null,
+    event_signal_level: detail.event_signal_level ?? null,
+    event_updated_at: detail.event_updated_at ?? null,
+    top_risks: detail.top_risks || [],
+    top_catalysts: detail.top_catalysts || [],
+    event_payload: detail.event_payload
+      ? {
+          code: detail.event_payload.code ?? detail.code,
+          name: detail.event_payload.name ?? detail.name,
+          last_updated_at: detail.event_payload.last_updated_at ?? detail.event_updated_at ?? null,
+          last_event_summary: detail.event_payload.last_event_summary ?? detail.last_event_summary ?? null,
+          event_direction: detail.event_payload.event_direction ?? detail.event_direction ?? null,
+          event_severity: detail.event_payload.event_severity ?? detail.event_severity ?? null,
+          event_signal_level: detail.event_payload.event_signal_level ?? detail.event_signal_level ?? null,
+          direct_events: detail.event_payload.direct_events || [],
+          sector_events: detail.event_payload.sector_events || [],
+          macro_events: detail.event_payload.macro_events || [],
+          top_risks: detail.event_payload.top_risks || detail.top_risks || [],
+          top_catalysts: detail.event_payload.top_catalysts || detail.top_catalysts || [],
+          total_events: detail.event_payload.total_events ?? null,
+        }
+      : null,
   };
 }

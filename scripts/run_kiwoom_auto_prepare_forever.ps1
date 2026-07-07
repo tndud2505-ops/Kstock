@@ -15,6 +15,7 @@ param(
 $ErrorActionPreference = "Continue"
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
 $logPath = Join-Path $projectRoot ("tmp\run_kiwoom_auto_prepare_forever_{0}.log" -f (Get-Date -Format "yyyy-MM-dd"))
+$heartbeatPath = Join-Path $projectRoot "tmp\auto_prepare_heartbeat.json"
 $pausePath = Join-Path $projectRoot "tmp\auto_prepare.paused"
 $breakerPath = Join-Path $projectRoot "tmp\auto_prepare_breaker.json"
 $scheduledPrepareScript = Join-Path $projectRoot "scripts\scheduled_pre_market_prepare.ps1"
@@ -23,6 +24,7 @@ $watchdogScript = Join-Path $projectRoot "scripts\run_real_autotrade_watchdog.ps
 $morningDiagnoseScript = Join-Path $projectRoot "scripts\morning_autostart_diagnose.ps1"
 $preLiveVerificationScript = Join-Path $projectRoot "scripts\run_pre_live_full_verification.ps1"
 $liveSyncScript = Join-Path $projectRoot "scripts\run_autotrade_live_sync_keepalive.ps1"
+$longtermEnsureScript = Join-Path $projectRoot "scripts\ensure_longterm_engine.ps1"
 $longtermOpenOrdersScript = Join-Path $projectRoot "scripts\run_longterm_next_session_orders.ps1"
 $longtermCloseRefreshScript = Join-Path $projectRoot "scripts\run_longterm_close_refresh.ps1"
 $longtermIssueWeeklySyncScript = Join-Path $projectRoot "scripts\run_longterm_issue_weekly_sync.ps1"
@@ -36,6 +38,7 @@ New-Item -ItemType Directory -Force -Path (Split-Path $logPath) | Out-Null
 # 09:15 real autostart watchdog
 # 09:18 post-watchdog diagnose snapshot
 # 09:19 pre-live full verification bundle
+# 08:55 long-term engine ensure
 # 09:01 long-term next-session orders
 # 18:05 long-term close refresh
 # 18:10 long-term weekly issue sync
@@ -43,6 +46,27 @@ New-Item -ItemType Directory -Force -Path (Split-Path $logPath) | Out-Null
 function Write-Log($message) {
     $line = "[{0}] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $message
     Add-Content -LiteralPath $logPath -Value $line
+}
+
+function Write-Heartbeat([string]$Phase, [int]$RemainingSeconds = 0) {
+    $payload = @{
+        pid = $PID
+        phase = $Phase
+        remaining_seconds = $RemainingSeconds
+        updated_at = (Get-Date).ToString("s")
+    }
+    $payload | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath $heartbeatPath -Encoding UTF8
+}
+
+function Wait-WithHeartbeat([int]$Seconds) {
+    $remaining = [Math]::Max(0, [int]$Seconds)
+    while ($remaining -gt 0) {
+        Write-Heartbeat -Phase "sleep" -RemainingSeconds $remaining
+        Write-Log ("heartbeat phase=sleep remaining_seconds={0}" -f $remaining)
+        $chunk = [Math]::Min(60, $remaining)
+        Start-Sleep -Seconds $chunk
+        $remaining -= $chunk
+    }
 }
 
 function Get-Json($url) {
@@ -294,6 +318,14 @@ function Invoke-OpeningWorkflow([datetime]$Now) {
 
     Invoke-OpeningStepIfDue `
         -Now $Now `
+        -StepId "longterm_engine_ensure_0855" `
+        -Earliest ($today.AddHours(8).AddMinutes(55)) `
+        -Latest ($today.AddHours(9).AddMinutes(5)) `
+        -ScriptPath $longtermEnsureScript `
+        -AcceptedExitCodes @(0)
+
+    Invoke-OpeningStepIfDue `
+        -Now $Now `
         -StepId "longterm_next_session_orders_0901" `
         -Earliest ($today.AddHours(9).AddMinutes(1)) `
         -Latest ($today.AddHours(9).AddMinutes(10)) `
@@ -337,13 +369,16 @@ $loopMutex = $null
 try {
     $loopMutex = Acquire-LoopMutex
     Write-Log ("forever auto-prepare loop started pid={0}" -f $PID)
+    Write-Heartbeat -Phase "started"
     $consecutiveFailures = 0
 
     while ($true) {
         if (Test-Path $pausePath) {
+            Write-Heartbeat -Phase "pause_exit"
             Write-Log ("auto-prepare loop exiting because pause marker exists: {0}" -f $pausePath)
             exit 0
         }
+        Write-Heartbeat -Phase "cycle_begin"
         $prepareExitCode = 1
         $skipPrepare = $false
         try {
@@ -413,9 +448,10 @@ try {
         }
         $sleepSec = Get-OpeningWindowLoopDelay -Now (Get-Date) -DefaultDelaySec $sleepSec
         Write-Log ("sleeping before next prepare run seconds={0}" -f $sleepSec)
-        Start-Sleep -Seconds $sleepSec
+        Wait-WithHeartbeat -Seconds $sleepSec
     }
 } catch {
+    Write-Heartbeat -Phase "skipped"
     Write-Log ("forever auto-prepare loop skipped: {0}" -f $_.Exception.Message)
     exit 0
 } finally {

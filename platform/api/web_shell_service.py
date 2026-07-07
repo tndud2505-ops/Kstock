@@ -25,7 +25,11 @@ from domains.execution.broker_client_infra import BrokerClient
 from domains.execution.execution_service_application import ExecutionService
 from domains.execution.kiwoom_session_port import KiwoomSessionPort, ensure_kiwoom_session_port
 from domains.execution.order_store_infra import OrderStore
-from domains.longterm.execution_policy_domain import is_shortterm_owned
+from domains.longterm.execution_policy_domain import (
+    SHORTTERM_STRATEGY_SCOPE,
+    is_shortterm_owned,
+    normalize_strategy_scope,
+)
 from domains.position.position_service_application import PositionService
 from domains.recommendation.query_service_application import (
     get_snapshot_meta,
@@ -133,6 +137,15 @@ _AUTO_MANAGED_POSITION_ACTIONS = {
     "BREAK_EVEN_STOP",
 }
 _ACTIVE_GATEWAY_INTENT_BLOCK_TEXT = "active gateway order intent already exists"
+_NON_COUNTING_RUNTIME_ORDER_STATUSES = {
+    "IDEMPOTENCY_KEY_CONFLICT",
+    "LIVE_SUBMIT_BLOCKED",
+    "NOT_IMPLEMENTED",
+    "ORDER_REQUEST_TIMEOUT_NOT_SUBMITTED",
+    "PREVIEW_BLOCKED",
+    "PREVIEW_OK",
+    "REJECTED",
+}
 
 
 def _env_flag_enabled(name: str, default: bool = False) -> bool:
@@ -1185,6 +1198,42 @@ def _latest_engine_buy_orders_by_code(rows: list[dict[str, Any]]) -> dict[str, d
             continue
         latest[code] = dict(row)
     return latest
+
+
+def _strategy_context_order_rows(order_store: Any) -> list[dict[str, Any]]:
+    if hasattr(order_store, "list_all"):
+        try:
+            return list(order_store.list_all() or [])
+        except Exception:
+            pass
+    return list(order_store.list_recent(5000) or [])
+
+
+def _legacy_shortterm_scope_from_sources(
+    *,
+    prev: dict[str, Any] | None = None,
+    buy_order: dict[str, Any] | None = None,
+    candidate_seed: dict[str, Any] | None = None,
+) -> str | None:
+    explicit_scope = normalize_strategy_scope(
+        _first_present(
+            (prev or {}).get("strategy_scope"),
+            (buy_order or {}).get("strategy_scope"),
+            (candidate_seed or {}).get("strategy_scope"),
+        )
+    )
+    if explicit_scope:
+        return explicit_scope
+    if any(
+        str(_first_present((source or {}).get("engine_id"), (source or {}).get("scenario_id")) or "").strip()
+        for source in (prev, buy_order, candidate_seed)
+        if isinstance(source, dict)
+    ):
+        return None
+    buy_reason = str((buy_order or {}).get("reason") or "").strip().lower()
+    if buy_reason == "rule_engine_buy":
+        return SHORTTERM_STRATEGY_SCOPE
+    return None
 
 
 def _order_requested_qty(row: dict[str, Any] | None) -> int:
@@ -3499,6 +3548,9 @@ class WebShellService:
         except Exception:
             preclose_window = False
         using_preclose_snapshot = str((candidate_snapshot or {}).get("source_kind") or "") == "preclose_intraday"
+        candidate_snapshot_cache_refresh_due = bool(
+            scan_fresh and scan_age is not None and scan_age >= float(_SNAPSHOT_REFRESH_MINUTES)
+        )
         preclose_refresh_due = bool(
             preclose_window
             and (
@@ -3507,7 +3559,7 @@ class WebShellService:
                 or not using_preclose_snapshot
             )
         )
-        if scan_fresh and not preclose_refresh_due:
+        if scan_fresh and not preclose_refresh_due and (not candidate_snapshot_cache_refresh_due or not buy_window_open):
             result = {
                 "ok": True,
                 "attempted": False,
@@ -3516,9 +3568,7 @@ class WebShellService:
                 "snapshot_age_minutes": _safe_number(scan_age, 3),
                 "real_scan_fresh": True,
                 "real_scan_max_age_minutes": float(_REAL_SCAN_MAX_AGE_MINUTES),
-                "candidate_snapshot_cache_refresh_due": bool(
-                    scan_age is not None and scan_age >= float(_SNAPSHOT_REFRESH_MINUTES)
-                ),
+                "candidate_snapshot_cache_refresh_due": candidate_snapshot_cache_refresh_due,
                 "candidate_snapshot_cache_refresh_minutes": float(_SNAPSHOT_REFRESH_MINUTES),
             }
             result["freshness_note"] = _scan_freshness_note(
@@ -3545,6 +3595,8 @@ class WebShellService:
                 scan_reason = "Preclose intraday candidate scan is not ready."
             else:
                 scan_reason = f"Preclose candidate scan is older than {int(preclose_refresh_minutes)} minutes."
+        elif candidate_snapshot_cache_refresh_due:
+            scan_reason = f"Candidate snapshot cache is older than {int(_SNAPSHOT_REFRESH_MINUTES)} minutes."
         if not buy_window_open:
             return {
                 "ok": False,
@@ -3563,12 +3615,20 @@ class WebShellService:
             }
 
         refresh_kwargs: dict[str, Any] = {
-            "max_age_minutes": preclose_refresh_minutes if preclose_refresh_due else None,
+            "max_age_minutes": (
+                preclose_refresh_minutes
+                if preclose_refresh_due
+                else float(_SNAPSHOT_REFRESH_MINUTES)
+                if candidate_snapshot_cache_refresh_due
+                else None
+            ),
         }
         result = dict(self._refresh_scan_before_real_start_if_needed(**refresh_kwargs))
         result["attempted"] = True
         if preclose_refresh_due:
             result["trigger"] = "runtime_preclose_scan_due"
+        elif candidate_snapshot_cache_refresh_due:
+            result["trigger"] = "runtime_buy_candidate_cache_due"
         else:
             result["trigger"] = "runtime_buy_scan_stale"
         result["previous_scan_blocker"] = scan_reason
@@ -3972,7 +4032,7 @@ class WebShellService:
             for row in self.position_service.list_positions()
             if _normalize_symbol_code(row.get("code"))
         }
-        latest_buy_orders = _latest_engine_buy_orders_by_code(self.order_store.list_recent(500))
+        latest_buy_orders = _latest_engine_buy_orders_by_code(_strategy_context_order_rows(self.order_store))
         candidate_strategy = _candidate_strategy_by_code(state.get("candidate_snapshot"))
         enriched_holdings: list[dict[str, Any]] = []
         for row in holdings:
@@ -4006,6 +4066,17 @@ class WebShellService:
                 buy_order.get("target_2"),
                 candidate_seed.get("target_2"),
             )
+            strategy_scope = _first_present(
+                prev.get("strategy_scope"),
+                buy_order.get("strategy_scope"),
+                candidate_seed.get("strategy_scope"),
+            )
+            if not str(strategy_scope or "").strip():
+                strategy_scope = _legacy_shortterm_scope_from_sources(
+                    prev=prev,
+                    buy_order=buy_order,
+                    candidate_seed=candidate_seed,
+                )
 
             if group_key is not None:
                 enriched["group_key"] = group_key
@@ -4015,6 +4086,8 @@ class WebShellService:
                 enriched["target_1"] = target_1
             if target_2 is not None:
                 enriched["target_2"] = target_2
+            if str(strategy_scope or "").strip():
+                enriched["strategy_scope"] = str(strategy_scope).strip()
             if prev.get("partial_taken") is not None:
                 enriched["partial_taken"] = bool(prev.get("partial_taken"))
             elif "partial_taken" in buy_order:
@@ -6364,7 +6437,7 @@ class WebShellService:
         candidate_snapshot: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         strategies = _candidate_strategy_by_code(candidate_snapshot)
-        latest_buy_orders = _latest_engine_buy_orders_by_code(self.order_store.list_recent(500))
+        latest_buy_orders = _latest_engine_buy_orders_by_code(_strategy_context_order_rows(self.order_store))
         if not strategies and not latest_buy_orders:
             return {"ok": True, "updated": 0, "reason": "no_strategy_context"}
 
@@ -6386,6 +6459,12 @@ class WebShellService:
                 "scenario_id": _first_present(pos.get("scenario_id"), buy_order.get("scenario_id"), candidate_seed.get("scenario_id")),
                 "target_weight_pct": _first_present(pos.get("target_weight_pct"), buy_order.get("target_weight_pct"), candidate_seed.get("target_weight_pct")),
             }
+            if not str(strategy.get("strategy_scope") or "").strip():
+                strategy["strategy_scope"] = _legacy_shortterm_scope_from_sources(
+                    prev=pos,
+                    buy_order=buy_order,
+                    candidate_seed=candidate_seed,
+                )
             has_trade_strategy = (
                 bool(str(strategy.get("group_key") or "").strip())
                 or strategy.get("stop_loss") is not None
@@ -6397,6 +6476,7 @@ class WebShellService:
                 or pos.get("stop_loss") is None
                 or pos.get("target_1") is None
                 or pos.get("target_2") is None
+                or not str(pos.get("strategy_scope") or "").strip()
             )
             if missing_strategy and has_trade_strategy:
                 updates[code] = strategy
@@ -7972,13 +8052,28 @@ class WebShellService:
         today_key = _now_kst().date().isoformat()
         buy_count_by_code: dict[str, int] = {}
         buy_count_today_total = 0
+        count_toward_limits = getattr(self.execution_service, "_counts_toward_daily_trade_limits", None)
         for row in _safe_list_recent_orders(self.order_store, 1000):
+            if not is_shortterm_owned(row, include_unscoped=True):
+                continue
             if not str(row.get("ts", "")).startswith(today_key):
                 continue
             if str(row.get("action", "")).upper() != "BUY":
                 continue
-            if str(row.get("status", "")).upper() == "REJECTED":
-                continue
+            if callable(count_toward_limits):
+                if not bool(count_toward_limits(row)):
+                    continue
+            else:
+                status = str(row.get("status", "")).upper()
+                metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+                if status in _NON_COUNTING_RUNTIME_ORDER_STATUSES:
+                    continue
+                if bool(row.get("fill_pending")):
+                    pass
+                elif bool(metadata.get("submitted")) or bool(metadata.get("accepted")):
+                    pass
+                elif metadata.get("submitted") is False:
+                    continue
             buy_count_today_total += 1
             row_code = _normalize_symbol_code(row.get("code"))
             if row_code:

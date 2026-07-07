@@ -118,10 +118,21 @@ if ($buildExitCode -ne 0) {
     throw "Public Pages bundle build failed. exit_code=$buildExitCode"
 }
 
-& $publicWebValidatorScript
-$publicWebValidatorExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
-if ($publicWebValidatorExitCode -ne 0) {
-    throw "Public web validator failed. exit_code=$publicWebValidatorExitCode"
+$previousMinScanRows = [Environment]::GetEnvironmentVariable("KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS", "Process")
+$minScanRowsWasSet = $false
+try {
+    [Environment]::SetEnvironmentVariable("KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS", [string]$MinScanRows, "Process")
+    $minScanRowsWasSet = $true
+
+    & $publicWebValidatorScript
+    $publicWebValidatorExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+    if ($publicWebValidatorExitCode -ne 0) {
+        throw "Public web validator failed. exit_code=$publicWebValidatorExitCode"
+    }
+} finally {
+    if ($minScanRowsWasSet) {
+        [Environment]::SetEnvironmentVariable("KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS", $previousMinScanRows, "Process")
+    }
 }
 
 if (-not (Test-Path -LiteralPath $distPath)) {

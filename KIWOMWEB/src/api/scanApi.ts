@@ -1,6 +1,6 @@
 import { apiRequest } from "./client";
 import { createPublicSignalsApi } from "@shared/api/publicSignalsApi";
-import type { FilterMeta, SignalRow, WatchlistPayload, WatchlistSignalsPayload } from "../types/scan";
+import type { FilterMeta, SignalRow, WatchlistIssuesPayload, WatchlistPayload, WatchlistSignalsPayload } from "../types/scan";
 
 const publicSignalsApi = createPublicSignalsApi(apiRequest);
 
@@ -17,6 +17,10 @@ export function fetchWatchlist(userId = "default") {
 
 export function fetchWatchlistSignals(userId = "default") {
   return apiRequest<WatchlistSignalsPayload>(`/api/watchlist/${encodeURIComponent(userId)}/signals`);
+}
+
+export function fetchWatchlistIssues(userId = "default") {
+  return apiRequest<WatchlistIssuesPayload>(`/api/watchlist/${encodeURIComponent(userId)}/issues`);
 }
 
 export function addWatchlistItem(userId: string, code: string, name: string) {

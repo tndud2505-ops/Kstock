@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { PageMeta } from "../../app/PageMeta";
 import { Panel } from "@shared/components/Panel";
 import { StatusBadge } from "@shared/components/StatusBadge";
@@ -803,16 +803,15 @@ const filterGroups: FilterManualGroup[] = [
 const filterGuideGroups = filterGroups.filter((group) => group.id !== "industry");
 const filterGuideItems = filterGuideGroups.flatMap((group) => group.items);
 
-function initialItemId(pathname: string) {
-  if (pathname.includes("/industry")) return "industry-uptrend";
-  if (pathname.includes("/terms")) return "industry-uptrend";
+function initialItemId(view: "filters" | "industry") {
+  if (view === "industry") return "industry-uptrend";
   return "resistance";
 }
 
-function filterItemIdFromUrl(value: string | null, pathname: string) {
-  const availableItems = pathname.includes("/industry") ? industryTabManualItems : filterGuideItems;
+function filterItemIdFromUrl(value: string | null, view: "filters" | "industry") {
+  const availableItems = view === "industry" ? industryTabManualItems : filterGuideItems;
   if (value && availableItems.some((item) => item.id === value)) return value;
-  return initialItemId(pathname);
+  return initialItemId(view);
 }
 
 function shouldShowFilterVisual(item: FilterManualItem) {
@@ -865,10 +864,10 @@ function MiniChart({ variant, label }: { variant: ChartVariant; label: string })
 function MethodologyTabs({ active }: { active: "filters" | "industry" }) {
   return (
     <nav className="methodology-page-tabs" aria-label="이용안내 페이지">
-      <Link className={active === "filters" ? "is-active" : ""} to="/methodology/filters">
+      <Link className={active === "filters" ? "is-active" : ""} to="/methodology">
         1. 검색 필터
       </Link>
-      <Link className={active === "industry" ? "is-active" : ""} to="/methodology/industry">
+      <Link className={active === "industry" ? "is-active" : ""} to="/methodology?view=industry">
         2. 산업군
       </Link>
     </nav>
@@ -1276,22 +1275,25 @@ function IndustryMethodologyGuide({
 }
 
 export function MethodologyPage() {
-  const { pathname } = useLocation();
-  const isIndustryGuide = pathname.includes("/industry");
   const [searchParams, setSearchParams] = useSearchParams();
+  const isIndustryGuide = searchParams.get("view") === "industry";
   const selectedFilterParam = searchParams.get("filter");
-  const [selectedItemId, setSelectedItemId] = useState(() => filterItemIdFromUrl(selectedFilterParam, pathname));
+  const activeView = isIndustryGuide ? "industry" : "filters";
+  const [selectedItemId, setSelectedItemId] = useState(() => filterItemIdFromUrl(selectedFilterParam, activeView));
   const activeFilterItems = isIndustryGuide ? industryTabManualItems : filterGuideItems;
   const selectedItem = activeFilterItems.find((item) => item.id === selectedItemId) ?? activeFilterItems[0];
   const selectedFilterGroup = filterGuideGroups.find((group) => group.items.some((item) => item.id === selectedItem.id)) ?? null;
 
   useEffect(() => {
-    setSelectedItemId(filterItemIdFromUrl(selectedFilterParam, pathname));
-  }, [pathname, selectedFilterParam]);
+    setSelectedItemId(filterItemIdFromUrl(selectedFilterParam, activeView));
+  }, [activeView, selectedFilterParam]);
 
   const selectManualItem = (itemId: string) => {
     setSelectedItemId(itemId);
-    setSearchParams({ filter: itemId }, { replace: false });
+    const nextParams = new URLSearchParams();
+    if (isIndustryGuide) nextParams.set("view", "industry");
+    nextParams.set("filter", itemId);
+    setSearchParams(nextParams, { replace: false });
   };
 
   return (

@@ -18,7 +18,7 @@ class WebSplitDocsContractTest(unittest.TestCase):
             self.assertIn("public-web", content)
             self.assertIn("ui-shared", content)
             self.assertIn("/autotrade", content)
-            self.assertIn("research-lab", content)
+            self.assertIn("AI Lab", content)
 
         self.assertIn("kiwom-local-web", harness_readme)
         self.assertIn("kiwom-public-web", harness_readme)

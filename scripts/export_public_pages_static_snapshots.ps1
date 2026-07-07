@@ -47,36 +47,34 @@ function ConvertFrom-ApiEnvelope([object]$Payload, [string]$Path) {
 
 function Save-JsonEndpoint([string]$Path, [string]$OutputPath) {
     $url = $ApiBase.TrimEnd("/") + $Path
-    $response = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 600
-    if ([int]$response.StatusCode -lt 200 -or [int]$response.StatusCode -ge 300) {
-        throw ("Static snapshot export failed for {0}. status={1}" -f $Path, [int]$response.StatusCode)
+    $downloadPath = Join-Path $tmpRoot ("snapshot-" + [System.Guid]::NewGuid().ToString("N") + ".json")
+    $response = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 600 -OutFile $downloadPath
+    $statusCode = 0
+    if ($null -ne $response.PSObject.Properties["StatusCode"] -and $null -ne $response.StatusCode) {
+        $statusCode = [int]$response.StatusCode
+    } elseif ($null -ne $response.BaseResponse -and $null -ne $response.BaseResponse.StatusCode) {
+        $statusCode = [int]$response.BaseResponse.StatusCode
     }
-
-    $content = $response.Content
-    if ($null -ne $response.RawContentStream) {
-        try {
-            $response.RawContentStream.Position = 0
-            $memory = New-Object System.IO.MemoryStream
-            $response.RawContentStream.CopyTo($memory)
-            $content = [System.Text.Encoding]::UTF8.GetString($memory.ToArray())
-        } finally {
-            if ($memory) {
-                $memory.Dispose()
-            }
+    if ($statusCode -gt 0 -and ($statusCode -lt 200 -or $statusCode -ge 300)) {
+        Remove-Item -LiteralPath $downloadPath -Force -ErrorAction SilentlyContinue
+        throw ("Static snapshot export failed for {0}. status={1}" -f $Path, $statusCode)
+    }
+    try {
+        $content = [System.IO.File]::ReadAllText($downloadPath, [System.Text.Encoding]::UTF8)
+        $payload = $content | ConvertFrom-Json
+        $data = ConvertFrom-ApiEnvelope -Payload $payload -Path $Path
+        $parent = Split-Path -Parent $OutputPath
+        New-Item -ItemType Directory -Force -Path $parent | Out-Null
+        $jsonText = $data | ConvertTo-Json -Depth 100 -Compress
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        [System.IO.File]::WriteAllText($OutputPath, $jsonText, $utf8NoBom)
+        return [ordered]@{
+            path = $Path
+            output = $OutputPath
+            bytes = (Get-Item -LiteralPath $OutputPath).Length
         }
-    }
-
-    $payload = $content | ConvertFrom-Json
-    $data = ConvertFrom-ApiEnvelope -Payload $payload -Path $Path
-    $parent = Split-Path -Parent $OutputPath
-    New-Item -ItemType Directory -Force -Path $parent | Out-Null
-    $jsonText = $data | ConvertTo-Json -Depth 100 -Compress
-    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-    [System.IO.File]::WriteAllText($OutputPath, $jsonText, $utf8NoBom)
-    return [ordered]@{
-        path = $Path
-        output = $OutputPath
-        bytes = (Get-Item -LiteralPath $OutputPath).Length
+    } finally {
+        Remove-Item -LiteralPath $downloadPath -Force -ErrorAction SilentlyContinue
     }
 }
 
@@ -240,6 +238,9 @@ try {
     $scanOutput = Join-Path $publicDataRoot "scan-snapshot.json"
     $exports += Save-JsonEndpoint -Path "/api/scan/snapshot" -OutputPath $scanOutput
     $exports += Save-JsonEndpoint -Path "/api/simulation/shortterm/summary" -OutputPath (Join-Path $publicDataRoot "shortterm-simulation-summary.json")
+    $simulationWarmupOutput = Join-Path $tmpRoot "shortterm-simulation-base-warm.json"
+    $simulationBaseWarmup = Save-JsonEndpoint -Path "/api/simulation/shortterm/summary?window=6m&industry=all&top_n=3" -OutputPath $simulationWarmupOutput
+    Remove-Item -LiteralPath $simulationWarmupOutput -Force -ErrorAction SilentlyContinue
     $longtermSummaryOutput = Join-Path $publicDataRoot "longterm-summary.json"
     $exports += Save-JsonEndpoint -Path "/api/longterm/summary" -OutputPath $longtermSummaryOutput
     $longtermSummaryMetrics = Merge-LongTermResearchMetrics -SummaryPath $longtermSummaryOutput -ProjectRoot $ProjectRoot
@@ -275,9 +276,6 @@ try {
         if ($code -and -not $codes.Contains($code)) {
             $codes.Add($code)
         }
-        if ($codes.Count -ge $StockDetailLimit) {
-            break
-        }
     }
 
     foreach ($code in $codes) {
@@ -300,6 +298,9 @@ try {
                 throw $message
             }
         }
+        if ($stockExports.Count -ge $StockDetailLimit) {
+            break
+        }
     }
 
     $manifest = [ordered]@{
@@ -313,6 +314,7 @@ try {
         scan_snapshot_scanned_at = if ($null -ne $scanSnapshotMeta) { [string]$scanSnapshotMeta.scanned_at } else { $null }
         scan_snapshot_is_stale = $scanSnapshotIsStale
         exports = $exports
+        simulation_base_warmup = $simulationBaseWarmup
         longterm_summary_metrics = $longtermSummaryMetrics
         stock_exports = $stockExports
         warnings = $stockWarnings

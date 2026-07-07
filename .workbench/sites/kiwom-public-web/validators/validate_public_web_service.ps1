@@ -40,9 +40,11 @@ $requiredFiles = @(
     "public-web\src\app\AppLayout.tsx",
     "public-web\src\api\client.ts",
     "public-web\src\api\signalsApi.ts",
+    "public-web\src\api\simulationApi.ts",
     "public-web\src\api\longtermApi.ts",
     "public-web\src\api\stocksApi.ts",
     "public-web\src\pages\public\ScannerPage.tsx",
+    "public-web\src\pages\public\SimulationPage.tsx",
     "public-web\src\pages\public\LongTermPage.tsx",
     "public-web\src\pages\public\StockDetailPage.tsx",
     "public-web\src\pages\public\NewsPage.tsx",
@@ -135,12 +137,12 @@ if (Test-Path -LiteralPath $wranglerPath -PathType Leaf) {
 $appPath = Join-Path $publicWeb "src\app\App.tsx"
 if (Test-Path -LiteralPath $appPath -PathType Leaf) {
     $app = Get-Content -LiteralPath $appPath -Raw -Encoding UTF8
-    foreach ($route in @('"/news"', '"/scanner"', '"/longterm"', '"/methodology"', '"/stocks/:code"', '"/disclaimer"')) {
+    foreach ($route in @('"/news"', '"/scanner"', '"/simulation"', '"/longterm"', '"/methodology"', '"/stocks/:code"', '"/disclaimer"')) {
         if ($app -notlike "*$route*") {
             Add-Failure "public App.tsx is missing route token $route"
         }
     }
-    foreach ($token in @("../pages/public/ScannerPage", "../pages/public/LongTermPage", "../pages/public/StockDetailPage", "../pages/public/NewsPage", "../pages/public/MethodologyPage", "../pages/public/DisclaimerPage")) {
+    foreach ($token in @("../pages/public/ScannerPage", "../pages/public/SimulationPage", "../pages/public/LongTermPage", "../pages/public/StockDetailPage", "../pages/public/NewsPage", "../pages/public/MethodologyPage", "../pages/public/DisclaimerPage")) {
         if ($app -notlike "*$token*") {
             Add-Failure "public App.tsx must import split route module $token"
         }
@@ -216,6 +218,7 @@ $dataDir = Join-Path $publicWeb "public\data"
 $manifestPath = Join-Path $dataDir "manifest.json"
 $scanSnapshotPath = Join-Path $dataDir "scan-snapshot.json"
 $minScanRows = 2000
+$manifest = $null
 try {
     $configuredMinScanRows = [Environment]::GetEnvironmentVariable("KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS", "Process")
     if ($null -eq $configuredMinScanRows) {
@@ -223,9 +226,14 @@ try {
     }
     if ($configuredMinScanRows.Trim()) {
         $minScanRows = [Math]::Max(0, [int]$configuredMinScanRows.Trim())
+    } elseif (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
+        $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($null -ne $manifest.min_scan_rows -and [string]$manifest.min_scan_rows -ne "") {
+            $minScanRows = [Math]::Max(0, [int]$manifest.min_scan_rows)
+        }
     }
 } catch {
-    Add-Failure "KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS must be an integer when set"
+    Add-Failure "KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS and manifest.min_scan_rows must be integers when set"
 }
 if (Test-Path -LiteralPath $scanSnapshotPath -PathType Leaf) {
     try {
@@ -252,7 +260,9 @@ if (Test-Path -LiteralPath $scanSnapshotPath -PathType Leaf) {
 
 if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
     try {
-        $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($null -eq $manifest) {
+            $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        }
         if (-not $manifest.stock_exports -or $manifest.stock_exports.Count -lt 1) {
             Add-Failure "static manifest must include stock_exports for stock detail fallback files"
         } else {

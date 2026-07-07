@@ -9,9 +9,7 @@ AUTOTRADE_PAGE = ROOT / "KIWOMWEB" / "src" / "pages" / "operator" / "AutoTradePa
 AUTOTRADE_LONGTERM_PANEL = ROOT / "KIWOMWEB" / "src" / "pages" / "operator" / "LongTermEnginePanel.tsx"
 SIDENAV = ROOT / "KIWOMWEB" / "src" / "components" / "layout" / "SideNav.tsx"
 LONGTERM_PAGE = ROOT / "KIWOMWEB" / "src" / "pages" / "public-safe" / "LongTermPage.tsx"
-LONGTERM_SHARED = ROOT / "KIWOMWEB" / "src" / "pages" / "longterm" / "LongTermSharedUi.tsx"
-LONGTERM_LABELS = ROOT / "KIWOMWEB" / "src" / "pages" / "longterm" / "longtermLabels.ts"
-CANDIDATE_TAB = ROOT / "KIWOMWEB" / "src" / "pages" / "longterm" / "CandidateTab.tsx"
+LONGTERM_INDUSTRY_EXPLORER = ROOT / "ui-shared" / "components" / "LongTermIndustryExplorer.tsx"
 SCAN_PAGE = ROOT / "KIWOMWEB" / "src" / "pages" / "public-safe" / "ScanPage.tsx"
 TOP_STATUS = ROOT / "KIWOMWEB" / "src" / "components" / "layout" / "TopStatusBar.tsx"
 AUTOTRADE_OPERATOR_SUMMARY = ROOT / "KIWOMWEB" / "src" / "utils" / "autotradeOperatorSummary.ts"
@@ -21,6 +19,7 @@ API_SERVER = ROOT / "platform" / "api" / "api_server.py"
 WEB_SHELL_SERVICE = ROOT / "platform" / "api" / "web_shell_service.py"
 APP_LAYOUT = ROOT / "KIWOMWEB" / "src" / "app" / "AppLayout.tsx"
 GLOBAL_CSS = ROOT / "KIWOMWEB" / "src" / "styles" / "global.css"
+LONGTERM_WORKSPACE = ROOT / "ui-shared" / "components" / "LongTermStockWorkspace.tsx"
 
 
 class OperatorUiCopyContractTests(unittest.TestCase):
@@ -64,41 +63,36 @@ class OperatorUiCopyContractTests(unittest.TestCase):
 
         self.assertNotIn("readinessBannerUsesStatusRefresh", content)
 
-    def test_longterm_uses_operator_specific_modules(self) -> None:
-        labels = self.read(LONGTERM_LABELS)
-        shared = self.read(LONGTERM_SHARED)
+    def test_longterm_uses_shared_public_safe_workspace_only(self) -> None:
         page = self.read(LONGTERM_PAGE)
-        candidate = self.read(CANDIDATE_TAB)
-
-        for token in (
-            "LONGTERM_CANDIDATE_PAGE_SIZE",
-            "portfolioWarningLabel",
-            "themeStatusLabel",
-        ):
-            self.assertIn(token, labels)
-
-        for token in (
-            "reviewBucketTone",
-            "scoreStateTone",
-            "LongTermHeader",
-            "SummaryStrip",
-        ):
-            self.assertIn(token, shared)
+        workspace = self.read(LONGTERM_WORKSPACE)
+        explorer = self.read(LONGTERM_INDUSTRY_EXPLORER)
 
         for token in (
             "<LongTermStockWorkspace",
             "candidateHrefBuilder={(candidate) => `/stocks/${candidate.code}`}",
             "selectedIndustry={requestedIndustry || null}",
             'queryKey: ["local", "longterm", "summary"]',
+            'queryKey: ["local", "longterm", "taxonomy"]',
         ):
             self.assertIn(token, page)
 
         for token in (
-            "pageSizeDefault: number;",
-            "setPageSize(Number(event.target.value) || pageSizeDefault);",
-            "reviewBucketTone(candidate.review_bucket)",
+            "longterm-stock-workspace",
+            "selectedIndustry",
         ):
-            self.assertIn(token, candidate)
+            self.assertIn(token, workspace)
+
+        self.assertIn("industry-turnaround-summary", explorer)
+
+        for forbidden in (
+            "pages/longterm",
+            "LongTermSharedUi",
+            "CandidateTab",
+            "LongTermResearchTabs",
+            "LongTermReviewPanels",
+        ):
+            self.assertNotIn(forbidden, page)
 
     def test_scan_reduces_internal_copy_and_raw_group_key_surface(self) -> None:
         content = self.read(SCAN_PAGE)

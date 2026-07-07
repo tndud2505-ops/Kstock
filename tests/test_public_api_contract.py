@@ -87,18 +87,89 @@ class PublicApiContractTest(unittest.TestCase):
                 {"code": "005930", "name": "Samsung Electronics", "signal_state": "BULLISH_CANDIDATE"},
                 {"code": "152870", "name": "POWER 200", "signal_state": "BULLISH_CANDIDATE"},
                 {"code": "069660", "name": "KIWOOM 200", "signal_state": "BULLISH_CANDIDATE"},
+                {"code": "159800", "name": "마이티 코스피100", "signal_state": "BULLISH_CANDIDATE"},
                 {"code": "005935", "name": "Samsung Electronics우", "signal_state": "BULLISH_CANDIDATE"},
                 {"code": "000660", "name": "SK hynix", "signal_state": "BEARISH_WATCH"},
             ]
         )
 
         self.assertEqual(["005930", "000660"], [row["code"] for row in filtered_rows])
-        self.assertEqual(meta["raw_row_count"], 5)
-        self.assertEqual(meta["raw_bullish_count"], 4)
+        self.assertEqual(meta["raw_row_count"], 6)
+        self.assertEqual(meta["raw_bullish_count"], 5)
         self.assertEqual(meta["included_row_count"], 2)
         self.assertEqual(meta["included_bullish_count"], 1)
-        self.assertEqual(meta["excluded_row_count"], 3)
-        self.assertEqual(meta["excluded_bullish_count"], 3)
+        self.assertEqual(meta["excluded_row_count"], 4)
+        self.assertEqual(meta["excluded_bullish_count"], 4)
+
+    def test_public_shortterm_simulation_endpoint_forwards_filter_query_params(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_simulation_query_params", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        captured: dict[str, object] = {}
+
+        def fake_payload(
+            *,
+            window: str,
+            industry: str,
+            top_n: int,
+            start_date: str | None = None,
+            end_date: str | None = None,
+            score_preset: str = "default",
+            score_weights: dict[str, object] | None = None,
+            quality_weights: dict[str, object] | None = None,
+        ):
+            captured.update(
+                {
+                    "window": window,
+                    "industry": industry,
+                    "top_n": top_n,
+                    "start_date": start_date,
+                    "end_date": end_date,
+                    "score_preset": score_preset,
+                    "score_weights": score_weights,
+                    "quality_weights": quality_weights,
+                }
+            )
+            return {"filters": dict(captured)}
+
+        module._public_shortterm_simulation_payload = fake_payload
+
+        response = module.shortterm_simulation_summary(
+            window="6m",
+            industry="semiconductor",
+            top_n=7,
+            start_date="20250103",
+            end_date="20250630",
+            score_preset="custom",
+            rs_weight=70,
+            chart_weight=20,
+            quality_weight=10,
+            quality_atr_weight=40,
+            quality_gap20_weight=20,
+            quality_gap60_weight=20,
+            quality_vol_ratio_weight=20,
+        )
+
+        self.assertTrue(response["ok"])
+        self.assertEqual(
+            captured,
+            {
+                "window": "6m",
+                "industry": "semiconductor",
+                "top_n": 7,
+                "start_date": "20250103",
+                "end_date": "20250630",
+                "score_preset": "custom",
+                "score_weights": {"rs": 70, "chart": 20, "quality": 10},
+                "quality_weights": {"atr": 40, "gap20": 20, "gap60": 20, "vol_ratio": 20},
+            },
+        )
+        self.assertEqual(response["data"]["filters"]["top_n"], 7)
 
     def test_public_longterm_summary_is_sanitized(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_longterm_summary", PUBLIC_API_PATH)
@@ -582,6 +653,7 @@ class PublicApiContractTest(unittest.TestCase):
                 }
 
         module._load_operator_api = lambda: FakeOperatorApi()
+        module._public_stock_static_codes = lambda: set()
         rows = module._public_scan_rows_from_snapshot()
 
         self.assertEqual(len(rows), 1)
@@ -626,6 +698,7 @@ class PublicApiContractTest(unittest.TestCase):
                 }
 
         module._load_operator_api = lambda: FakeOperatorApi()
+        module._public_stock_static_codes = lambda: set()
         rows = module._public_scan_rows_from_snapshot()
 
         self.assertEqual(len(rows), 1)
@@ -679,6 +752,7 @@ class PublicApiContractTest(unittest.TestCase):
                 return data
 
         module._load_operator_api = lambda: FakeOperatorApi()
+        module._public_stock_static_codes = lambda: set()
         rows = module._public_scan_rows_from_snapshot()
 
         self.assertEqual(len(rows), 1)
@@ -728,9 +802,301 @@ class PublicApiContractTest(unittest.TestCase):
                 }
 
         module._load_operator_api = lambda: FakeOperatorApi()
+        module._public_stock_static_codes = lambda: set()
         rows = module._public_scan_rows_from_snapshot()
 
         self.assertEqual(len(rows), 2)
+        self.assertEqual({row["code"] for row in rows}, {"001", "002"})
+
+    def test_public_snapshot_projection_does_not_prefer_older_larger_public_snapshot_over_fresher_default_snapshot(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_snapshot_avoids_stale_public", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        class FakeItem:
+            def __init__(self, code: str, ma120: float) -> None:
+                self.code = code
+                self.ma120 = ma120
+
+        class FakeSnapshot:
+            def __init__(self, items, scanned_at: str) -> None:
+                self.items = items
+                self.scanned_at = scanned_at
+
+        default_snapshot = FakeSnapshot([FakeItem("001", 1.0)], "2026-07-03T14:08:00+09:00")
+        public_snapshot = FakeSnapshot(
+            [FakeItem("001", 10.0), FakeItem("002", 20.0)],
+            "2026-06-15T12:05:08+09:00",
+        )
+        module._PUBLIC_SCAN_SNAPSHOT_PATH = "public-scan.json"
+        module._operator_chart_cache_codes = lambda _operator_api: {"001", "002"}
+        module._public_stock_static_codes = lambda: set()
+
+        class FakeOperatorApi:
+            DEFAULT_SNAPSHOT_PATH = "default-scan.json"
+
+            @staticmethod
+            def load_snapshot_json(path):
+                if str(path) == "public-scan.json":
+                    return public_snapshot
+                return default_snapshot
+
+            @staticmethod
+            def _row_to_dict(item):
+                return {
+                    "code": item.code,
+                    "name": f"Name-{item.code}",
+                    "signal_state": "BULLISH_CANDIDATE",
+                    "pattern_name": "BREAKOUT_READY",
+                    "group_key": "semiconductor",
+                    "total_score": float(item.ma120),
+                    "ma120": item.ma120,
+                }
+
+        module._load_operator_api = lambda: FakeOperatorApi()
+        rows = module._public_scan_rows_from_snapshot()
+
+        self.assertEqual(len(rows), 1)
+        self.assertEqual([row["code"] for row in rows], ["001"])
+
+    def test_public_scan_snapshot_endpoint_does_not_trim_larger_public_snapshot_to_smaller_default_meta(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_scan_snapshot_prefers_public_count", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        class FakeItem:
+            def __init__(self, code: str, ma120: float) -> None:
+                self.code = code
+                self.ma120 = ma120
+
+        class FakeSnapshot:
+            def __init__(self, items):
+                self.items = items
+
+        default_snapshot = FakeSnapshot([FakeItem("001", 1.0)])
+        public_snapshot = FakeSnapshot(
+            [
+                FakeItem("001", 10.0),
+                FakeItem("002", 20.0),
+                FakeItem("003", 30.0),
+            ]
+        )
+        module._PUBLIC_SCAN_SNAPSHOT_PATH = "public-scan.json"
+        module._operator_chart_cache_codes = lambda _operator_api: {"001", "002", "003"}
+        module._public_stock_static_codes = lambda: set()
+
+        class FakeOperatorApi:
+            DEFAULT_SNAPSHOT_PATH = "default-scan.json"
+
+            @staticmethod
+            def load_snapshot_json(path):
+                if str(path) == "public-scan.json":
+                    return public_snapshot
+                return default_snapshot
+
+            @staticmethod
+            def _row_to_dict(item):
+                return {
+                    "code": item.code,
+                    "name": f"Name-{item.code}",
+                    "signal_state": "BULLISH_CANDIDATE",
+                    "pattern_name": "BREAKOUT_READY",
+                    "group_key": "semiconductor",
+                    "total_score": float(item.ma120),
+                    "ma120": item.ma120,
+                }
+
+        def fake_delegate(handler_name, *args, **kwargs):
+            if handler_name == "meta_filters":
+                return {"ok": True, "data": {"group_keys": ["legacy"]}}
+            if handler_name == "meta_snapshot":
+                return {"ok": True, "data": {"total_scanned": 1, "scanned_at": "2026-07-03T09:08:20+09:00"}}
+            return {"ok": True, "data": {}}
+
+        module._load_operator_api = lambda: FakeOperatorApi()
+        module._delegate = fake_delegate
+        module._operator_longterm_board = lambda: {}
+
+        response = module.scan_snapshot()
+
+        self.assertTrue(response["ok"])
+        data = response["data"]
+        self.assertEqual(data["snapshot"]["total_scanned"], 3)
+        self.assertEqual(len(data["rows"]), 3)
+        self.assertEqual({row["code"] for row in data["rows"]}, {"001", "002", "003"})
+
+    def test_public_scan_snapshot_endpoint_filters_exchange_traded_product_rows(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_scan_snapshot_filters_products", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        class FakeItem:
+            def __init__(self, code: str, name: str, ma120: float) -> None:
+                self.code = code
+                self.name = name
+                self.ma120 = ma120
+
+        class FakeSnapshot:
+            def __init__(self, items, scanned_at: str) -> None:
+                self.items = items
+                self.scanned_at = scanned_at
+
+        default_snapshot = FakeSnapshot(
+            [
+                FakeItem("152870", "POWER 200", 10.0),
+                FakeItem("005930", "Samsung Electronics", 20.0),
+            ],
+            "2026-07-03T14:08:00+09:00",
+        )
+        module._operator_chart_cache_codes = lambda _operator_api: {"152870", "005930"}
+        module._public_stock_static_codes = lambda: set()
+
+        class FakeOperatorApi:
+            DEFAULT_SNAPSHOT_PATH = "default-scan.json"
+
+            @staticmethod
+            def load_snapshot_json(_path):
+                return default_snapshot
+
+            @staticmethod
+            def _row_to_dict(item):
+                return {
+                    "code": item.code,
+                    "name": item.name,
+                    "signal_state": "BULLISH_CANDIDATE",
+                    "pattern_name": "UP_CHANNEL",
+                    "group_key": "other",
+                    "total_score": float(item.ma120),
+                    "ma120": item.ma120,
+                }
+
+        def fake_delegate(handler_name, *args, **kwargs):
+            if handler_name == "meta_filters":
+                return {"ok": True, "data": {"group_keys": []}}
+            if handler_name == "meta_snapshot":
+                return {"ok": True, "data": {"total_scanned": 2, "scanned_at": "2026-07-03T14:08:00+09:00"}}
+            return {"ok": True, "data": {}}
+
+        module._load_operator_api = lambda: FakeOperatorApi()
+        module._delegate = fake_delegate
+        module._operator_longterm_board = lambda: {}
+
+        response = module.scan_snapshot()
+
+        self.assertTrue(response["ok"])
+        rows = response["data"]["rows"]
+        self.assertEqual([row["code"] for row in rows], ["005930"])
+
+    def test_public_snapshot_projection_filters_codes_without_chart_availability(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_snapshot_chart_filter", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        class FakeItem:
+            def __init__(self, code: str, ma120: float) -> None:
+                self.code = code
+                self.ma120 = ma120
+
+        class FakeSnapshot:
+            def __init__(self, items):
+                self.items = items
+
+        default_snapshot = FakeSnapshot([FakeItem("001", 1.0)])
+        public_snapshot = FakeSnapshot([FakeItem("001", 10.0), FakeItem("002", 20.0)])
+        module._PUBLIC_SCAN_SNAPSHOT_PATH = "public-scan.json"
+        module._operator_chart_cache_codes = lambda _operator_api: {"001"}
+        module._public_stock_static_codes = lambda: set()
+
+        class FakeOperatorApi:
+            DEFAULT_SNAPSHOT_PATH = "default-scan.json"
+
+            @staticmethod
+            def load_snapshot_json(path):
+                if str(path) == "public-scan.json":
+                    return public_snapshot
+                return default_snapshot
+
+            @staticmethod
+            def _row_to_dict(item):
+                return {
+                    "code": item.code,
+                    "name": f"Name-{item.code}",
+                    "signal_state": "BULLISH_CANDIDATE",
+                    "pattern_name": "BREAKOUT_READY",
+                    "group_key": "semiconductor",
+                    "total_score": 68.0,
+                    "ma120": item.ma120,
+                }
+
+        module._load_operator_api = lambda: FakeOperatorApi()
+        rows = module._public_scan_rows_from_snapshot()
+
+        self.assertEqual([row["code"] for row in rows], ["001"])
+
+    def test_public_snapshot_projection_keeps_public_only_code_when_static_chart_assets_exist(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_snapshot_static_chart_keep", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        class FakeItem:
+            def __init__(self, code: str, ma120: float) -> None:
+                self.code = code
+                self.ma120 = ma120
+
+        class FakeSnapshot:
+            def __init__(self, items):
+                self.items = items
+
+        default_snapshot = FakeSnapshot([FakeItem("001", 1.0)])
+        public_snapshot = FakeSnapshot([FakeItem("001", 10.0), FakeItem("002", 20.0)])
+        module._PUBLIC_SCAN_SNAPSHOT_PATH = "public-scan.json"
+        module._operator_chart_cache_codes = lambda _operator_api: {"001"}
+        module._public_stock_static_codes = lambda: {"002"}
+
+        class FakeOperatorApi:
+            DEFAULT_SNAPSHOT_PATH = "default-scan.json"
+
+            @staticmethod
+            def load_snapshot_json(path):
+                if str(path) == "public-scan.json":
+                    return public_snapshot
+                return default_snapshot
+
+            @staticmethod
+            def _row_to_dict(item):
+                return {
+                    "code": item.code,
+                    "name": f"Name-{item.code}",
+                    "signal_state": "BULLISH_CANDIDATE",
+                    "pattern_name": "BREAKOUT_READY",
+                    "group_key": "semiconductor",
+                    "total_score": 68.0,
+                    "ma120": item.ma120,
+                }
+
+        module._load_operator_api = lambda: FakeOperatorApi()
+        rows = module._public_scan_rows_from_snapshot()
+
         self.assertEqual({row["code"] for row in rows}, {"001", "002"})
 
     def test_public_group_bridge_uses_canonical_longterm_industry_for_other_rows(self) -> None:
@@ -800,6 +1166,56 @@ class PublicApiContractTest(unittest.TestCase):
             module._bridge_public_group_key({"code": "005930", "group_key": "semiconductor"}, board),
             "semiconductor",
         )
+
+    def test_public_stock_detail_preserves_event_payload_fields(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_stock_event_payload", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        module._delegate = lambda handler_name, *args, **kwargs: {
+            "ok": True,
+            "data": {
+                "code": "005930",
+                "name": "Samsung Electronics",
+                "signal_state": "BULLISH_CANDIDATE",
+                "last_event_summary": "official filing with positive tone",
+                "event_direction": "positive",
+                "event_severity": 78,
+                "event_signal_level": "actionable",
+                "event_updated_at": "2026-07-02T09:05:00+09:00",
+                "top_risks": ["supply delay"],
+                "top_catalysts": ["buyback"],
+                "event_payload": {
+                    "last_event_summary": "official filing with positive tone",
+                    "event_direction": "positive",
+                    "event_severity": 78,
+                    "event_signal_level": "actionable",
+                    "direct_events": [{"source": "disclosure", "title": "buyback filing", "signal_level": "actionable"}],
+                    "sector_events": [],
+                    "macro_events": [],
+                    "top_risks": ["supply delay"],
+                    "top_catalysts": ["buyback"],
+                    "total_events": 1,
+                },
+            },
+        }
+
+        response = module.get_stock("005930")
+
+        self.assertTrue(response["ok"])
+        data = response["data"]
+        self.assertEqual(data["last_event_summary"], "official filing with positive tone")
+        self.assertEqual(data["event_direction"], "positive")
+        self.assertEqual(data["event_signal_level"], "actionable")
+        self.assertEqual(data["top_catalysts"], ["buyback"])
+        self.assertEqual(data["event_payload"]["event_signal_level"], "actionable")
+        self.assertEqual(data["event_payload"]["direct_events"][0]["signal_level"], "actionable")
+        self.assertEqual(data["event_payload"]["direct_events"][0]["source"], "disclosure")
+        self.assertEqual(data["event_payload"]["total_events"], 1)
 
 
 if __name__ == "__main__":

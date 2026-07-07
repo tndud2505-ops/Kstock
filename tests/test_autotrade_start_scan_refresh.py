@@ -1531,6 +1531,36 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
             "candidate_snapshot_cache_older_than_refresh_window_but_real_scan_still_trade_fresh",
         )
 
+    def test_runtime_cycle_refreshes_candidate_cache_when_trade_fresh_but_cache_window_expired(self) -> None:
+        service = object.__new__(web_shell_service.WebShellService)
+        service.client = type("Client", (), {"is_connected": lambda self: True})()
+        service.execution_service = type("Execution", (), {"_is_preclose_window": lambda self, now: False})()
+        service.risk_service = type("Risk", (), {"config": type("Config", (), {"buy_start_hour": 9, "buy_start_minute": 15})()})()
+        refresh_calls: list[dict[str, object]] = []
+        service._refresh_scan_before_real_start_if_needed = lambda **kwargs: refresh_calls.append(dict(kwargs)) or {
+            "ok": True,
+            "refreshed": True,
+            "reason": "start_scan_refresh_done",
+        }
+
+        with patch.object(
+            web_shell_service,
+            "_now_kst",
+            return_value=web_shell_service.datetime(2026, 5, 27, 9, 40, tzinfo=web_shell_service._KST),
+        ):
+            result = web_shell_service.WebShellService._refresh_scan_during_real_cycle_if_needed(
+                service,
+                candidate_snapshot={"scanned_at": "2026-05-27T09:18:00+09:00"},
+                mode="real",
+                buy_window_open=True,
+            )
+
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["attempted"])
+        self.assertEqual(result["trigger"], "runtime_buy_candidate_cache_due")
+        self.assertEqual(len(refresh_calls), 1)
+        self.assertEqual(refresh_calls[0]["max_age_minutes"], 15.0)
+
     def test_real_start_with_open_positions_defers_stale_scan_refresh_until_buy_window(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)
         service.state_store = _MemoryStateStore({"engine_state": "STOPPED", "mode": "real"})

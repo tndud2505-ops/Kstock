@@ -6,7 +6,12 @@ from typing import Any, Callable
 
 from common.json_store_utils import load_json_dict, save_json_dict
 
-from .execution_policy_domain import LONGTERM_STRATEGY_SCOPE, is_longterm_owned
+from .execution_policy_domain import (
+    LONGTERM_STRATEGY_SCOPE,
+    current_holding_qty,
+    is_longterm_owned,
+    normalize_strategy_scope,
+)
 from .rebalance_logic_domain import build_rebalance_plan
 
 
@@ -191,13 +196,38 @@ class LongTermEngineService:
         self._save_state({**state, "engine_state": "SUBMITTING_REBALANCE", "is_active": True})
         submitted: list[dict[str, Any]] = []
         skipped: list[dict[str, Any]] = []
+        current_positions = {
+            str(row.get("code") or "").strip().upper(): row
+            for row in self._positions_provider()
+            if isinstance(row, dict) and str(row.get("code") or "").strip()
+        }
         for action in list(plan.get("actions") or []):
             if not isinstance(action, dict):
                 continue
             side = str(action.get("action") or "").upper()
+            code = str(action.get("code") or "").strip().upper()
             qty = int(action.get("qty") or 0)
             if side not in {"BUY", "SELL"} or qty <= 0:
                 skipped.append({"code": action.get("code"), "reason": "non_actionable"})
+                continue
+            conflicting_row = current_positions.get(code)
+            if (
+                side == "BUY"
+                and conflicting_row is not None
+                and not is_longterm_owned(conflicting_row)
+                and current_holding_qty(conflicting_row) > 0
+            ):
+                skipped.append(
+                    {
+                        "code": code,
+                        "reason": "symbol_owned_by_other_strategy_scope",
+                        "conflicting_qty": int(current_holding_qty(conflicting_row)),
+                        "conflicting_strategy_scope": normalize_strategy_scope(
+                            conflicting_row.get("strategy_scope"),
+                            default="unscoped",
+                        ),
+                    }
+                )
                 continue
             result = self._order_submitter(dict(action))
             submitted.append(dict(result or {}))

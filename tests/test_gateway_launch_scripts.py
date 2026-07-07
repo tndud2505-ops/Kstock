@@ -53,9 +53,26 @@ class GatewayLaunchScriptContractTests(unittest.TestCase):
             / "KIWOM_Auto_Prepare_Forever.cmd"
         )
 
-        self.assertIn(r"C:\DeVelop\Stock_Trading\scripts\start_kiwoom_auto_prepare_session.ps1", startup_cmd)
-        self.assertIn("powershell.exe", startup_cmd)
-        self.assertNotIn("Disabled in favor of the elevated scheduled task", startup_cmd)
+        self.assertIn("KIWOM auto-prepare autostart disabled", startup_cmd)
+        self.assertIn("exit /b 0", startup_cmd)
+        self.assertNotIn("start \"\" powershell.exe", startup_cmd)
+
+    def test_auto_prepare_bootstrap_checks_pause_before_starting_api(self):
+        content = self._read(ROOT / "scripts" / "start_kiwoom_auto_prepare_session.ps1")
+
+        pause_check = content.index("if (Test-Path $pausePath)")
+        ensure_api = content.index("& (Join-Path $projectRoot \"scripts\\ensure_api_server.ps1\")")
+        self.assertLess(pause_check, ensure_api)
+
+    def test_auto_prepare_registration_keeps_login_fallbacks_disabled_by_default(self):
+        content = self._read(ROOT / "scripts" / "register_kiwoom_auto_prepare_task.ps1")
+
+        self.assertIn("[switch]$EnableAutoPrepare", content)
+        self.assertIn("[switch]$EnableLoginFallbacks", content)
+        self.assertIn("$autoPrepareEnabled = $EnableAutoPrepare.IsPresent", content)
+        self.assertIn("$loginFallbacksEnabled = $EnableLoginFallbacks.IsPresent -and $autoPrepareEnabled", content)
+        self.assertIn("Write-StartupLauncher -Disabled:(-not $loginFallbacksEnabled)", content)
+        self.assertIn("Write-RunRegistryLauncher -Disabled:(-not $loginFallbacksEnabled)", content)
 
     def test_legacy_desktop_screener_entrypoint_and_module_docs_are_removed(self):
         self.assertFalse((ROOT / "app.py").exists())
@@ -490,6 +507,12 @@ class GatewayLaunchScriptContractTests(unittest.TestCase):
         self.assertIn("run_longterm_next_session_orders.ps1", content)
         self.assertIn("longterm_next_session_orders_0901", content)
 
+    def test_owner_loop_ensures_longterm_engine_before_next_session_orders(self):
+        content = self._read(ROOT / "scripts" / "run_kiwoom_auto_prepare_forever.ps1")
+
+        self.assertIn("ensure_longterm_engine.ps1", content)
+        self.assertIn("longterm_engine_ensure_0855", content)
+
     def test_register_auto_prepare_task_retries_with_limited_run_level_when_highest_is_denied(self):
         content = self._read(ROOT / "scripts" / "register_kiwoom_auto_prepare_task.ps1")
 
@@ -497,6 +520,30 @@ class GatewayLaunchScriptContractTests(unittest.TestCase):
         self.assertIn("RunLevel Limited", content)
         self.assertIn("highest_failed_access_denied_retrying_limited", content)
         self.assertIn('run_level=limited', content)
+
+    def test_register_auto_prepare_task_disables_hkcu_run_fallback_by_default(self):
+        content = self._read(ROOT / "scripts" / "register_kiwoom_auto_prepare_task.ps1")
+
+        self.assertIn(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Run", content)
+        self.assertIn("run registry launcher", content)
+        self.assertIn("auto_prepare_autostart_disabled_by_default", content)
+        self.assertIn("Remove-ItemProperty", content)
+        self.assertNotIn("scheduled_task_unavailable_keep_login_fallbacks", content)
+
+    def test_bootstrap_script_includes_late_longterm_order_catchup_contract(self):
+        content = self._read(ROOT / "scripts" / "start_kiwoom_auto_prepare_session.ps1")
+
+        self.assertIn("late long-term next-session order catch-up", content)
+        self.assertIn("longterm_next_session_orders_0901", content)
+        self.assertIn("late_catchup", content)
+        self.assertIn("09:30", content)
+
+    def test_owner_loop_writes_sleep_heartbeat_contract(self):
+        content = self._read(ROOT / "scripts" / "run_kiwoom_auto_prepare_forever.ps1")
+
+        self.assertIn("auto_prepare_heartbeat.json", content)
+        self.assertIn("Wait-WithHeartbeat", content)
+        self.assertIn("heartbeat phase=sleep", content)
 
     def test_conditional_real_start_recovers_active_engine_by_arming_live_orders_without_duplicate_start(self):
         server = _JsonHttpServer(
@@ -559,36 +606,39 @@ class GatewayLaunchScriptContractTests(unittest.TestCase):
         self.assertIn("Stop-Process", content)
         self.assertIn("restart complete active_loop_pids", content)
 
-    def test_watchdog_recovers_paused_engine_during_buy_window_before_exiting(self):
+    def test_watchdog_keeps_monitoring_after_initial_recovery_and_rearms_when_live_sync_turns_stale(self):
+        payloads: dict[str, object] = {}
         server = _JsonHttpServer(
             {},
-            dynamic_handler=_watchdog_recovery_dynamic_handler,
+            dynamic_handler=lambda method, path, body, _: _watchdog_live_sync_stale_dynamic_handler(
+                method, path, body, payloads
+            ),
         )
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmp_path = Path(tmpdir)
-            enable_script = tmp_path / "enable.ps1"
-            start_script = tmp_path / "start.ps1"
-            touched_path = tmp_path / "start_touched.txt"
-            enable_script.write_text("param([switch]$StartNow)\nexit 0\n", encoding="utf-8")
-            start_script.write_text(
-                "\n".join(
-                    [
-                        "param()",
-                        f'Set-Content -LiteralPath "{touched_path}" -Value "started" -Encoding UTF8',
-                        f'Invoke-RestMethod -UseBasicParsing -Method Post -Uri "{server.url}/mock/recover" -TimeoutSec 10 | Out-Null',
-                        "exit 0",
-                        "",
-                    ]
-                ),
-                encoding="utf-8",
-            )
-            env = os.environ.copy()
-            env["KIWOM_TEST_ENABLE_SCRIPT"] = str(enable_script)
-            env["KIWOM_TEST_START_SCRIPT"] = str(start_script)
-            env["KIWOM_REAL_AUTOSTART_WATCHDOG_LOG_PATH"] = str(tmp_path / "watchdog.log")
-            env["KIWOM_AUTOSTART_DEBUG_PATH"] = str(tmp_path / "morning_autostart.jsonl")
-            try:
-                result = subprocess.run(
+        try:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                tmp_path = Path(tmpdir)
+                enable_script = tmp_path / "enable.ps1"
+                start_script = tmp_path / "start.ps1"
+                pause_path = tmp_path / "watchdog.pause"
+                enable_script.write_text("param([switch]$StartNow)\nexit 0\n", encoding="utf-8")
+                start_script.write_text(
+                    "\n".join(
+                        [
+                            "param()",
+                            f'Invoke-RestMethod -UseBasicParsing -Method Post -Uri "{server.url}/mock/recover" -TimeoutSec 10 | Out-Null',
+                            "exit 0",
+                            "",
+                        ]
+                    ),
+                    encoding="utf-8",
+                )
+                env = os.environ.copy()
+                env["KIWOM_TEST_ENABLE_SCRIPT"] = str(enable_script)
+                env["KIWOM_TEST_START_SCRIPT"] = str(start_script)
+                env["KIWOM_REAL_AUTOSTART_WATCHDOG_LOG_PATH"] = str(tmp_path / "watchdog.log")
+                env["KIWOM_AUTOSTART_DEBUG_PATH"] = str(tmp_path / "morning_autostart.jsonl")
+                mutex_name = f"Local\\watchdog-test-{next(tempfile._get_candidate_names())}"
+                process = subprocess.Popen(
                     [
                         "powershell.exe",
                         "-NoProfile",
@@ -600,22 +650,194 @@ class GatewayLaunchScriptContractTests(unittest.TestCase):
                         server.url,
                         "-LoopDelaySec",
                         "1",
+                        "-PausePath",
+                        str(pause_path),
+                        "-MutexName",
+                        mutex_name,
                     ],
                     cwd=ROOT,
                     text=True,
-                    capture_output=True,
-                    timeout=20,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
                     env=env,
                 )
-                touched_exists = touched_path.exists()
-            finally:
+                try:
+                    for _ in range(50):
+                        if int(payloads.get("recover_calls", 0)) >= 2 and int(payloads.get("recovered_state_gets", 0)) >= 2:
+                            pause_path.write_text("pause", encoding="utf-8")
+                            break
+                        if process.poll() is not None:
+                            break
+                        threading.Event().wait(0.2)
+                    stdout, stderr = process.communicate(timeout=15)
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+                        stdout, stderr = process.communicate()
                 requests = list(server.requests)
-                server.close()
+        finally:
+            server.close()
 
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertTrue(touched_exists)
+        self.assertEqual(process.returncode, 0, stdout + stderr)
+        self.assertGreaterEqual(int(payloads.get("recover_calls", 0)), 2, requests)
+        self.assertGreaterEqual(int(payloads.get("recovered_state_gets", 0)), 2, requests)
         request_paths = [item["path"] for item in requests]
+        self.assertGreaterEqual(request_paths.count("/mock/recover"), 2, request_paths)
+
+    def test_watchdog_stops_stalled_price_warmup_before_restart_attempt(self):
+        payloads: dict[str, object] = {}
+        server = _JsonHttpServer(
+            {},
+            dynamic_handler=lambda method, path, body, _: _watchdog_stalled_price_warmup_dynamic_handler(
+                method, path, body, payloads
+            ),
+        )
+        try:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                tmp_path = Path(tmpdir)
+                enable_script = tmp_path / "enable.ps1"
+                start_script = tmp_path / "start.ps1"
+                pause_path = tmp_path / "watchdog.pause"
+                enable_script.write_text("param([switch]$StartNow)\nexit 0\n", encoding="utf-8")
+                start_script.write_text(
+                    "\n".join(
+                        [
+                            "param()",
+                            f'Invoke-RestMethod -UseBasicParsing -Method Post -Uri "{server.url}/mock/recover" -TimeoutSec 10 | Out-Null',
+                            "exit 0",
+                            "",
+                        ]
+                    ),
+                    encoding="utf-8",
+                )
+                env = os.environ.copy()
+                env["KIWOM_TEST_ENABLE_SCRIPT"] = str(enable_script)
+                env["KIWOM_TEST_START_SCRIPT"] = str(start_script)
+                env["KIWOM_REAL_AUTOSTART_WATCHDOG_LOG_PATH"] = str(tmp_path / "watchdog.log")
+                env["KIWOM_AUTOSTART_DEBUG_PATH"] = str(tmp_path / "morning_autostart.jsonl")
+                mutex_name = f"Local\\watchdog-test-{next(tempfile._get_candidate_names())}"
+                process = subprocess.Popen(
+                    [
+                        "powershell.exe",
+                        "-NoProfile",
+                        "-ExecutionPolicy",
+                        "Bypass",
+                        "-File",
+                        str(ROOT / "scripts" / "run_real_autotrade_watchdog.ps1"),
+                        "-RootUrl",
+                        server.url,
+                        "-LoopDelaySec",
+                        "1",
+                        "-PausePath",
+                        str(pause_path),
+                        "-MutexName",
+                        mutex_name,
+                    ],
+                    cwd=ROOT,
+                    text=True,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    env=env,
+                )
+                try:
+                    for _ in range(40):
+                        if bool(payloads.get("recovered", False)):
+                            pause_path.write_text("pause", encoding="utf-8")
+                            break
+                        if process.poll() is not None:
+                            break
+                        threading.Event().wait(0.2)
+                    stdout, stderr = process.communicate(timeout=15)
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+                        stdout, stderr = process.communicate()
+                requests = list(server.requests)
+        finally:
+            server.close()
+
+        self.assertEqual(process.returncode, 0, stdout + stderr)
+        request_paths = [item["path"] for item in requests]
+        self.assertIn("/api/autotrade/stop", request_paths)
         self.assertIn("/mock/recover", request_paths)
+        self.assertLess(request_paths.index("/api/autotrade/stop"), request_paths.index("/mock/recover"))
+
+    def test_watchdog_clears_stalled_price_warmup_after_buy_window_without_restart_attempt(self):
+        payloads: dict[str, object] = {}
+        server = _JsonHttpServer(
+            {},
+            dynamic_handler=lambda method, path, body, _: _watchdog_stalled_price_warmup_closed_window_dynamic_handler(
+                method, path, body, payloads
+            ),
+        )
+        try:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                tmp_path = Path(tmpdir)
+                enable_script = tmp_path / "enable.ps1"
+                start_script = tmp_path / "start.ps1"
+                pause_path = tmp_path / "watchdog.pause"
+                enable_script.write_text("param([switch]$StartNow)\nexit 0\n", encoding="utf-8")
+                start_script.write_text(
+                    "\n".join(
+                        [
+                            "param()",
+                            f'Invoke-RestMethod -UseBasicParsing -Method Post -Uri "{server.url}/mock/recover" -TimeoutSec 10 | Out-Null',
+                            "exit 0",
+                            "",
+                        ]
+                    ),
+                    encoding="utf-8",
+                )
+                env = os.environ.copy()
+                env["KIWOM_TEST_ENABLE_SCRIPT"] = str(enable_script)
+                env["KIWOM_TEST_START_SCRIPT"] = str(start_script)
+                env["KIWOM_REAL_AUTOSTART_WATCHDOG_LOG_PATH"] = str(tmp_path / "watchdog.log")
+                env["KIWOM_AUTOSTART_DEBUG_PATH"] = str(tmp_path / "morning_autostart.jsonl")
+                mutex_name = f"Local\\watchdog-test-{next(tempfile._get_candidate_names())}"
+                process = subprocess.Popen(
+                    [
+                        "powershell.exe",
+                        "-NoProfile",
+                        "-ExecutionPolicy",
+                        "Bypass",
+                        "-File",
+                        str(ROOT / "scripts" / "run_real_autotrade_watchdog.ps1"),
+                        "-RootUrl",
+                        server.url,
+                        "-LoopDelaySec",
+                        "1",
+                        "-PausePath",
+                        str(pause_path),
+                        "-MutexName",
+                        mutex_name,
+                    ],
+                    cwd=ROOT,
+                    text=True,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    env=env,
+                )
+                try:
+                    for _ in range(40):
+                        if bool(payloads.get("stopped", False)):
+                            pause_path.write_text("pause", encoding="utf-8")
+                            break
+                        if process.poll() is not None:
+                            break
+                        threading.Event().wait(0.2)
+                    stdout, stderr = process.communicate(timeout=15)
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+                        stdout, stderr = process.communicate()
+                requests = list(server.requests)
+        finally:
+            server.close()
+
+        self.assertEqual(process.returncode, 0, stdout + stderr)
+        request_paths = [item["path"] for item in requests]
+        self.assertIn("/api/autotrade/stop", request_paths)
+        self.assertNotIn("/mock/recover", request_paths)
 
     def test_prepare_script_helper_functions_classify_connected_not_ready_as_retryable(self):
         source = self._read(ROOT / "scripts" / "prepare_kiwoom_account_session.ps1")
@@ -916,6 +1138,166 @@ def _watchdog_recovery_dynamic_handler(method: str, path: str, body: str, payloa
         return 200, active_blocked
     if path == "/mock/recover" and method == "POST":
         payloads["__recovered__"] = True
+        return 200, {"ok": True}
+    return None, None
+
+
+def _watchdog_live_sync_stale_dynamic_handler(
+    method: str, path: str, body: str, payloads: dict[str, object]
+):
+    active_blocked = {
+        "data": {
+            "engine_state": "PAUSED",
+            "is_engine_active": True,
+            "mode": "real",
+            "buy_window_open": True,
+            "start_available": False,
+            "start_reason": "Engine is already active.",
+            "buy_gate_reason": None,
+            "live_trading_available": False,
+            "live_trading_reason": "External Kiwoom Gateway live order submission is not enabled.",
+            "last_live_sync_status": "HOLDINGS_SYNCED",
+            "last_live_sync_at": "2026-06-30T09:14:30+09:00",
+            "last_live_sync_error": None,
+            "snapshot_scanned_at": "2026-06-30T09:14:00+09:00",
+            "snapshot_age_minutes": 1.0,
+        }
+    }
+    active_ready = {
+        "data": {
+            **active_blocked["data"],
+            "engine_state": "RUNNING",
+            "live_trading_available": True,
+            "live_trading_reason": None,
+        }
+    }
+    active_stale_again = {
+        "data": {
+            **active_ready["data"],
+            "live_trading_available": False,
+            "live_trading_reason": "A fresh live account sync is required before real trading.",
+            "last_live_sync_status": "ERROR",
+            "last_live_sync_error": "stale sync",
+        }
+    }
+    if path == "/api/autotrade/state":
+        if int(payloads.get("recover_calls", 0)) == 0:
+            return 200, active_blocked
+        payloads["recovered_state_gets"] = int(payloads.get("recovered_state_gets", 0)) + 1
+        if int(payloads.get("recovered_state_gets", 0)) == 1:
+            return 200, active_ready
+        if int(payloads.get("recover_calls", 0)) == 1:
+            return 200, active_stale_again
+        return 200, active_ready
+    if path == "/mock/recover" and method == "POST":
+        payloads["recover_calls"] = int(payloads.get("recover_calls", 0)) + 1
+        return 200, {"ok": True}
+    return None, None
+
+
+def _watchdog_stalled_price_warmup_dynamic_handler(
+    method: str, path: str, body: str, payloads: dict[str, object]
+):
+    stalled_state = {
+        "data": {
+            "engine_state": "PRICE_WARMUP",
+            "is_engine_active": True,
+            "mode": "real",
+            "buy_window_open": True,
+            "start_available": False,
+            "start_reason": "Autotrade cycle appears stalled in PRICE_WARMUP for 1229 seconds.",
+            "buy_gate_reason": None,
+            "live_trading_available": False,
+            "live_trading_reason": "A fresh live account sync is required before real trading.",
+            "cycle_started_at": "2026-07-01T14:46:00+09:00",
+            "cycle_stalled": True,
+            "cycle_stalled_reason": "Autotrade cycle appears stalled in PRICE_WARMUP for 1229 seconds.",
+            "cycle_stalled_for_seconds": 1229,
+            "stop_available": True,
+            "pending_orders_count": 0,
+            "working_live_orders_count": 0,
+            "live_open_orders_count": 0,
+            "last_live_sync_status": "ERROR",
+            "last_live_sync_at": "2026-07-01T14:40:00+09:00",
+            "last_live_sync_error": "stale sync",
+            "snapshot_scanned_at": "2026-07-01T14:46:00+09:00",
+            "snapshot_age_minutes": 21.0,
+        }
+    }
+    recovered_state = {
+        "data": {
+            **stalled_state["data"],
+            "engine_state": "RUNNING",
+            "live_trading_available": True,
+            "live_trading_reason": None,
+            "cycle_stalled": False,
+            "cycle_stalled_reason": None,
+            "cycle_stalled_for_seconds": None,
+            "stop_available": False,
+        }
+    }
+    if path == "/api/autotrade/state":
+        if bool(payloads.get("recovered", False)):
+            return 200, recovered_state
+        return 200, stalled_state
+    if path == "/api/autotrade/stop" and method == "POST":
+        payloads["stopped"] = True
+        return 200, {"data": {"stopped": True}}
+    if path == "/mock/recover" and method == "POST":
+        payloads["recovered"] = True
+        return 200, {"ok": True}
+    return None, None
+
+
+def _watchdog_stalled_price_warmup_closed_window_dynamic_handler(
+    method: str, path: str, body: str, payloads: dict[str, object]
+):
+    stalled_state = {
+        "data": {
+            "engine_state": "PRICE_WARMUP",
+            "is_engine_active": True,
+            "mode": "real",
+            "buy_window_open": False,
+            "start_available": False,
+            "start_reason": "Autotrade cycle appears stalled in PRICE_WARMUP for 2253 seconds.",
+            "buy_gate_reason": "Buy window is closed.",
+            "live_trading_available": False,
+            "live_trading_reason": "A fresh live account sync is required before real trading.",
+            "cycle_started_at": "2026-07-01T14:47:10+09:00",
+            "cycle_stalled": True,
+            "cycle_stalled_reason": "Autotrade cycle appears stalled in PRICE_WARMUP for 2253 seconds.",
+            "cycle_stalled_for_seconds": 2253,
+            "stop_available": True,
+            "pending_orders_count": 0,
+            "working_live_orders_count": 0,
+            "live_open_orders_count": 0,
+            "last_live_sync_status": "OK",
+            "last_live_sync_at": "2026-07-01T14:47:11+09:00",
+            "last_live_sync_error": None,
+            "snapshot_scanned_at": "2026-07-01T14:38:49+09:00",
+            "snapshot_age_minutes": 9.5,
+        }
+    }
+    stopped_state = {
+        "data": {
+            **stalled_state["data"],
+            "engine_state": "STOPPED",
+            "is_engine_active": False,
+            "cycle_stalled": False,
+            "cycle_stalled_reason": None,
+            "cycle_stalled_for_seconds": None,
+            "stop_available": False,
+        }
+    }
+    if path == "/api/autotrade/state":
+        if bool(payloads.get("stopped", False)):
+            return 200, stopped_state
+        return 200, stalled_state
+    if path == "/api/autotrade/stop" and method == "POST":
+        payloads["stopped"] = True
+        return 200, {"data": {"stopped": True}}
+    if path == "/mock/recover" and method == "POST":
+        payloads["recovered"] = True
         return 200, {"ok": True}
     return None, None
 

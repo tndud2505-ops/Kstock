@@ -133,6 +133,9 @@ class OrderStore:
         rows = self._load().get("orders", [])
         return list(rows[-max(1, int(limit)):])
 
+    def list_all(self) -> list[dict[str, Any]]:
+        return list(self._load().get("orders", []))
+
     def find_by_intent_idempotency_key(self, idempotency_key: str) -> dict[str, Any] | None:
         target = str(idempotency_key or "").strip()
         if not target:

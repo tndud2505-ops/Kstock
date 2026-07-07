@@ -41,6 +41,8 @@ export type LongTermSector = {
   sector_rotation_score: number;
   industry_turnaround_score?: number;
   legacy_momentum_score?: number;
+  industry_state?: string;
+  industry_state_label?: string;
   cycle_phase?: string;
   rs_score: number | null;
   return_5d_pct: number | null;
@@ -102,6 +104,13 @@ export type LongTermCandidate = {
   classification_quality_score?: number;
   classification_confidence?: number | null;
   classification_review_reason?: string;
+  industry_state?: string;
+  industry_state_label?: string;
+  stock_state?: string;
+  stock_state_label?: string;
+  trade_decision?: string;
+  trade_decision_label?: string;
+  trade_weight_multiplier?: number;
   cycle_phase?: string;
   return_5d_pct?: number | null;
   return_1m_pct?: number | null;
@@ -1220,8 +1229,16 @@ export type LongTermScenarioAllocation = {
   review_bucket: string;
   longterm_score: number;
   paper_weight_pct: number;
+  target_weight_pct?: number;
   risk_flags: string[];
   data_quality: string;
+  industry_state?: string;
+  industry_state_label?: string;
+  stock_state?: string;
+  stock_state_label?: string;
+  trade_decision?: string;
+  trade_decision_label?: string;
+  trade_weight_multiplier?: number;
 };
 
 export type LongTermScenario = {

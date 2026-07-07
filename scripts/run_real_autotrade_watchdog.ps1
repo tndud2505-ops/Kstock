@@ -2,7 +2,10 @@ param(
     [int]$LoopDelaySec = 60,
     [string]$RootUrl = "http://127.0.0.1:8000",
     [string]$EnableScriptPath = "",
-    [string]$StartScriptPath = ""
+    [string]$StartScriptPath = "",
+    [string]$PausePath = "",
+    [datetime]$Until = [datetime]::MinValue,
+    [string]$MutexName = ""
 )
 
 $ErrorActionPreference = "Continue"
@@ -13,7 +16,13 @@ $logPath = if (-not [string]::IsNullOrWhiteSpace([string]$env:KIWOM_REAL_AUTOSTA
 } else {
     Join-Path $projectRoot ("tmp\run_real_autotrade_watchdog_{0}.log" -f (Get-Date -Format "yyyy-MM-dd"))
 }
-$pausePath = Join-Path $projectRoot "tmp\auto_prepare.paused"
+$pausePath = if (-not [string]::IsNullOrWhiteSpace($PausePath)) {
+    $PausePath
+} elseif (-not [string]::IsNullOrWhiteSpace([string]$env:KIWOM_AUTOSTART_PAUSE_PATH)) {
+    [string]$env:KIWOM_AUTOSTART_PAUSE_PATH
+} else {
+    Join-Path $projectRoot "tmp\auto_prepare.paused"
+}
 $debugPath = if (-not [string]::IsNullOrWhiteSpace([string]$env:KIWOM_AUTOSTART_DEBUG_PATH)) {
     [string]$env:KIWOM_AUTOSTART_DEBUG_PATH
 } else {
@@ -33,6 +42,18 @@ $startScript = if (-not [string]::IsNullOrWhiteSpace($StartScriptPath)) {
     [string]$env:KIWOM_TEST_START_SCRIPT
 } else {
     Join-Path $projectRoot "scripts\conditional_real_autotrade_start.ps1"
+}
+$watchdogUntil = if ($Until -gt [datetime]::MinValue.AddDays(1)) {
+    $Until
+} else {
+    (Get-Date).Date.AddHours(15).AddMinutes(40)
+}
+$watchdogMutexName = if (-not [string]::IsNullOrWhiteSpace($MutexName)) {
+    $MutexName
+} elseif (-not [string]::IsNullOrWhiteSpace([string]$env:KIWOM_AUTOSTART_WATCHDOG_MUTEX_NAME)) {
+    [string]$env:KIWOM_AUTOSTART_WATCHDOG_MUTEX_NAME
+} else {
+    "Global\KIWOM_REAL_AUTOSTART_WATCHDOG"
 }
 
 New-Item -ItemType Directory -Force -Path (Split-Path $logPath) | Out-Null
@@ -58,7 +79,7 @@ function Write-AutostartEvent($event, $details) {
 
 function Acquire-WatchdogMutex() {
     $createdNew = $false
-    $mutex = New-Object System.Threading.Mutex($true, "Global\KIWOM_REAL_AUTOSTART_WATCHDOG", [ref]$createdNew)
+    $mutex = New-Object System.Threading.Mutex($true, $watchdogMutexName, [ref]$createdNew)
     if (-not $createdNew) {
         try {
             if (-not $mutex.WaitOne(0)) {
@@ -161,6 +182,9 @@ function Test-WatchdogEngineSatisfied($state) {
     if (-not [bool]$state.is_engine_active) {
         return $false
     }
+    if ([bool]$state.cycle_stalled) {
+        return $false
+    }
     return -not (Test-WatchdogEngineNeedsRecovery $state)
 }
 
@@ -168,7 +192,13 @@ $watchdogMutex = $null
 try {
     $watchdogMutex = Acquire-WatchdogMutex
     Write-Log ("real autostart watchdog started pid={0}" -f $PID)
-    Write-AutostartEvent "watchdog_started" @{ pid = $PID; loop_delay_sec = $LoopDelaySec }
+    Write-AutostartEvent "watchdog_started" @{
+        pid = $PID
+        loop_delay_sec = $LoopDelaySec
+        pause_path = $pausePath
+        until = $watchdogUntil.ToString("o")
+        mutex_name = $watchdogMutexName
+    }
 
     if (Test-Path -LiteralPath $pausePath) {
         Write-Log ("watchdog exiting because pause marker exists: {0}" -f $pausePath)
@@ -183,7 +213,13 @@ try {
         Write-Log ("auto-prepare enable failed: {0}" -f $_.Exception.Message)
     }
 
+    $lastHealthyStateKey = $null
     while ($true) {
+        if ((Get-Date) -ge $watchdogUntil) {
+            Write-Log ("watchdog exiting because monitoring window ended: {0}" -f $watchdogUntil.ToString("s"))
+            Write-AutostartEvent "watchdog_monitoring_window_complete" @{ until = $watchdogUntil.ToString("o") }
+            exit 0
+        }
         if (Test-Path -LiteralPath $pausePath) {
             Write-Log ("watchdog exiting because pause marker exists: {0}" -f $pausePath)
             Write-AutostartEvent "watchdog_blocked_pause_marker" @{ pause_path = $pausePath }
@@ -191,14 +227,46 @@ try {
         }
 
         $state = Get-AutotradeState
-        if (Test-WatchdogEngineSatisfied $state) {
-            Write-Log ("watchdog done engine_state={0} mode={1}" -f $state.engine_state, $state.mode)
-            Write-AutostartEvent "watchdog_engine_already_active" @{
+        if (Test-WatchdogShouldForceStop $state) {
+            Write-Log ("watchdog forcing stop before restart engine_state={0} stalled_for={1}s reason={2}" -f $state.engine_state, $state.cycle_stalled_for_seconds, $state.cycle_stalled_reason)
+            Write-AutostartEvent "watchdog_force_stop_for_stalled_cycle" @{
                 engine_state = $state.engine_state
-                mode = $state.mode
+                cycle_started_at = $state.cycle_started_at
+                cycle_stalled_for_seconds = $state.cycle_stalled_for_seconds
+                cycle_stalled_reason = $state.cycle_stalled_reason
+                buy_window_open = $state.buy_window_open
             }
-            exit 0
+            if (Request-AutotradeStopForRecovery $state) {
+                Start-Sleep -Seconds 5
+                $state = Get-AutotradeState
+                if ($null -ne $state -and (-not [bool]$state.buy_window_open) -and (-not [bool]$state.is_engine_active)) {
+                    Write-Log "watchdog cleared stalled cycle outside buy window; waiting for next trading window"
+                    Write-AutostartEvent "watchdog_stalled_cycle_cleared_waiting_for_next_window" @{
+                        buy_window_open = $state.buy_window_open
+                        engine_state = $state.engine_state
+                        is_engine_active = $state.is_engine_active
+                    }
+                    Start-Sleep -Seconds ([Math]::Max(1, $LoopDelaySec))
+                    continue
+                }
+            }
         }
+        if (Test-WatchdogEngineSatisfied $state) {
+            $healthyStateKey = "{0}|{1}|{2}" -f $state.engine_state, $state.mode, $state.live_trading_available
+            if ($healthyStateKey -ne $lastHealthyStateKey) {
+                Write-Log ("watchdog monitoring active engine_state={0} mode={1}" -f $state.engine_state, $state.mode)
+                Write-AutostartEvent "watchdog_engine_already_active" @{
+                    engine_state = $state.engine_state
+                    mode = $state.mode
+                    live_trading_available = $state.live_trading_available
+                    monitor_only = $true
+                }
+                $lastHealthyStateKey = $healthyStateKey
+            }
+            Start-Sleep -Seconds ([Math]::Max(1, $LoopDelaySec))
+            continue
+        }
+        $lastHealthyStateKey = $null
         if ($null -ne $state) {
             Write-AutostartEvent "watchdog_state_snapshot" @{
                 engine_state = $state.engine_state
@@ -234,19 +302,9 @@ try {
                 }
             }
         }
-
-        if (Test-WatchdogShouldForceStop $state) {
-            Write-Log ("watchdog forcing stop before restart engine_state={0} stalled_for={1}s reason={2}" -f $state.engine_state, $state.cycle_stalled_for_seconds, $state.cycle_stalled_reason)
-            Write-AutostartEvent "watchdog_force_stop_for_stalled_cycle" @{
-                engine_state = $state.engine_state
-                cycle_started_at = $state.cycle_started_at
-                cycle_stalled_for_seconds = $state.cycle_stalled_for_seconds
-                cycle_stalled_reason = $state.cycle_stalled_reason
-            }
-            if (Request-AutotradeStopForRecovery $state) {
-                Start-Sleep -Seconds 5
-                $state = Get-AutotradeState
-            }
+        if ($null -ne $state -and (-not [bool]$state.buy_window_open) -and (-not [bool]$state.is_engine_active)) {
+            Start-Sleep -Seconds ([Math]::Max(1, $LoopDelaySec))
+            continue
         }
 
         try {
@@ -257,12 +315,14 @@ try {
             if ($exitCode -eq 0) {
                 $state = Get-AutotradeState
                 if (Test-WatchdogEngineSatisfied $state) {
-                    Write-Log ("watchdog confirmed engine_state={0} mode={1}" -f $state.engine_state, $state.mode)
+                    Write-Log ("watchdog confirmed engine_state={0} mode={1}; continuing monitor" -f $state.engine_state, $state.mode)
                     Write-AutostartEvent "watchdog_engine_started" @{
                         engine_state = $state.engine_state
                         mode = $state.mode
                     }
-                    exit 0
+                    $lastHealthyStateKey = "{0}|{1}|{2}" -f $state.engine_state, $state.mode, $state.live_trading_available
+                    Start-Sleep -Seconds ([Math]::Max(1, $LoopDelaySec))
+                    continue
                 }
             }
         } catch {
@@ -270,7 +330,7 @@ try {
             Write-AutostartEvent "watchdog_safe_start_exception" @{ error = $_.Exception.Message }
         }
 
-        Start-Sleep -Seconds ([Math]::Max(15, $LoopDelaySec))
+        Start-Sleep -Seconds ([Math]::Max(1, $LoopDelaySec))
     }
 } catch {
     Write-Log ("watchdog skipped: {0}" -f $_.Exception.Message)

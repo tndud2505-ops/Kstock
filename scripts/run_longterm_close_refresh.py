@@ -14,13 +14,22 @@ DEFAULT_BASE_URL = os.environ.get("KIWOM_API_BASE_URL", "http://127.0.0.1:8000")
 DEFAULT_OUTPUT_PATH = PROJECT_ROOT / "output" / "longterm_close_refresh_latest.json"
 
 
-def request_json(method: str, path: str, *, base_url: str, timeout: float) -> dict[str, Any]:
+def request_json(
+    method: str,
+    path: str,
+    *,
+    base_url: str,
+    timeout: float,
+    body: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     url = f"{base_url.rstrip('/')}{path}"
-    body = b"{}" if method.upper() == "POST" else None
+    payload_bytes = None
+    if method.upper() == "POST":
+        payload_bytes = json.dumps(body or {}, ensure_ascii=False).encode("utf-8")
     headers = {"Accept": "application/json"}
-    if body is not None:
+    if payload_bytes is not None:
         headers["Content-Type"] = "application/json"
-    request = urllib.request.Request(url, data=body, headers=headers, method=method.upper())
+    request = urllib.request.Request(url, data=payload_bytes, headers=headers, method=method.upper())
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             raw = response.read().decode("utf-8", errors="replace")
@@ -35,7 +44,24 @@ def request_json(method: str, path: str, *, base_url: str, timeout: float) -> di
     return payload
 
 
-def build_refresh_report(refresh_payload: dict[str, Any], *, base_url: str) -> dict[str, Any]:
+def choose_refresh_request(state_payload: dict[str, Any]) -> dict[str, Any]:
+    state = state_payload.get("data") if isinstance(state_payload.get("data"), dict) else state_payload
+    engine_state = str(state.get("engine_state") or "").upper()
+    is_active = bool(state.get("is_active"))
+    if (not is_active) or engine_state in {"STOPPED", "ERROR"}:
+        return {
+            "method": "POST",
+            "path": "/api/longterm/start",
+            "body": {"force_refresh": True},
+        }
+    return {
+        "method": "POST",
+        "path": "/api/longterm/run-close-cycle",
+        "body": {},
+    }
+
+
+def build_refresh_report(refresh_payload: dict[str, Any], *, base_url: str, source_path: str) -> dict[str, Any]:
     board = refresh_payload.get("data") if isinstance(refresh_payload.get("data"), dict) else refresh_payload
     rebalance_plan = board.get("rebalance_plan") if isinstance(board.get("rebalance_plan"), dict) else {}
     warnings = [str(item) for item in list((board.get("readiness") or {}).get("blockers") or []) if str(item).strip()]
@@ -58,7 +84,7 @@ def build_refresh_report(refresh_payload: dict[str, Any], *, base_url: str) -> d
         "warnings": warnings[:10],
         "source": {
             "base_url": base_url,
-            "path": "/api/longterm/run-close-cycle",
+            "path": source_path,
         },
     }
 
@@ -70,8 +96,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", default=str(DEFAULT_OUTPUT_PATH), help="refresh summary output path")
     args = parser.parse_args(argv)
 
-    payload = request_json("POST", "/api/longterm/run-close-cycle", base_url=args.base_url, timeout=args.timeout)
-    report = build_refresh_report(payload, base_url=args.base_url)
+    state_payload = request_json("GET", "/api/longterm/state", base_url=args.base_url, timeout=args.timeout)
+    request = choose_refresh_request(state_payload)
+    payload = request_json(
+        request["method"],
+        request["path"],
+        base_url=args.base_url,
+        timeout=args.timeout,
+        body=request.get("body"),
+    )
+    report = build_refresh_report(payload, base_url=args.base_url, source_path=str(request["path"]))
     output_path = Path(args.output)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

@@ -7,14 +7,14 @@ deployed to Cloudflare Pages and reviewed as a standalone service.
 
 This module is separate from the operator console. Its job is to help a public
 user understand market news, stock search results, stock detail snapshots, and
-long-term industry research without exposing account, order, Gateway, risk,
-autotrade, or AI Lab controls.
+short-term replay validation, and long-term industry research without exposing
+account, order, Gateway, risk, autotrade, or AI Lab controls.
 
 ## Owned Surface
 
 - `public-web/`
 - `ui-shared/` public-safe components and read models used by `public-web` and
-  the local operator scanner/long-term views
+  the local operator scanner/simulation/long-term views
 - `platform/api/public_api.py` public read-only API contracts
 - `scripts/*public_pages*`
 - `.workbench/sites/kiwom-public-web/`
@@ -23,6 +23,7 @@ autotrade, or AI Lab controls.
 
 - Market/news entry points
 - Stock search and score explorer
+- Short-term simulation replay and recommendation validation
 - Stock detail/chart snapshot pages
 - Long-term industry research with industry list and industry detail pages as the primary user flow
 - User-facing explanation pages for how to read the service

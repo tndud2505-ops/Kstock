@@ -13,10 +13,120 @@ from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 import re
 
+from domains.events.event_classifier_domain import classify_raw_item
 from domains.events.event_summary_domain import (
     attach_event_summary_to_watchlist_entry,
     build_stock_event_payload,
+    event_signal_level,
+    event_sort_key,
+    summary_line,
 )
+
+
+_MOJIBAKE_MARKERS = ("챙", "챘", "챠", "챗", "횂", "횄", "�")
+
+
+def _looks_broken_text(value: str) -> bool:
+    text = str(value or "")
+    if not text:
+        return False
+    if any(marker in text for marker in _MOJIBAKE_MARKERS):
+        return True
+    compact = text.replace(" ", "")
+    return len(compact) >= 4 and compact.count("?") >= max(2, len(compact) // 4)
+
+
+def _repair_text(value: str) -> str:
+    text = str(value or "")
+    if not text:
+        return ""
+    if not _looks_broken_text(text):
+        return text
+    try:
+        repaired = text.encode("latin-1").decode("utf-8")
+    except UnicodeError:
+        repaired = text
+    return repaired if repaired and not _looks_broken_text(repaired) else text
+
+
+def _normalize_event_item(item: dict[str, Any], *, code: str, name: str, group_key: str | None) -> dict[str, Any]:
+    normalized = dict(item)
+    normalized["code"] = code
+    normalized["name"] = name
+    title = _repair_text(str(normalized.get("title") or "")).strip()
+    summary_source = _repair_text(str(normalized.get("summary_source") or "")).strip()
+    if _looks_broken_text(title):
+        title = ""
+    normalized["summary_source"] = "" if _looks_broken_text(summary_source) else summary_source
+    reclassified = classify_raw_item(
+        code=code,
+        name=name,
+        group_key=group_key,
+        source=str(normalized.get("source") or "").strip() or "news",
+        title=title or str(normalized.get("title") or ""),
+        summary_source=normalized["summary_source"] or str(normalized.get("summary") or ""),
+        published_at=normalized.get("published_at"),
+    )
+    normalized.update({
+        "scope": reclassified.get("scope"),
+        "event_type": reclassified.get("event_type"),
+        "direction": reclassified.get("direction"),
+        "severity": reclassified.get("severity"),
+        "tag": reclassified.get("tag"),
+        "sector_hits": reclassified.get("sector_hits"),
+        "numbers": reclassified.get("numbers"),
+    })
+    normalized["title"] = title or reclassified.get("title") or ""
+    normalized["summary"] = summary_line(str(normalized.get("event_type") or "other"))
+    normalized["signal_level"] = event_signal_level(normalized.get("event_type"), normalized.get("severity"))
+    return normalized
+
+
+def _normalized_event_tags(values: Iterable[Any]) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in values:
+        text = _repair_text(str(raw or "")).strip()
+        if not text or _looks_broken_text(text) or text in seen:
+            continue
+        seen.add(text)
+        out.append(text)
+    return out
+
+
+def _normalize_event_payload(payload: dict[str, Any], *, req: "StockEventRequest") -> dict[str, Any]:
+    normalized = dict(payload)
+    normalized["code"] = req.code
+    normalized["name"] = req.name
+    for key in ("direct_events", "sector_events", "macro_events"):
+        rows = normalized.get(key) or []
+        normalized_rows = [
+            _normalize_event_item(item, code=req.code, name=req.name, group_key=req.group_key)
+            for item in rows
+            if isinstance(item, dict)
+        ]
+        normalized_rows.sort(key=event_sort_key, reverse=True)
+        normalized[key] = normalized_rows
+    normalized["top_risks"] = _normalized_event_tags(normalized.get("top_risks") or [])
+    normalized["top_catalysts"] = _normalized_event_tags(normalized.get("top_catalysts") or [])
+    all_items = [
+        item
+        for key in ("direct_events", "sector_events", "macro_events")
+        for item in normalized.get(key) or []
+    ]
+    all_items.sort(key=event_sort_key, reverse=True)
+    top_event = all_items[0] if all_items else None
+    normalized["last_event_summary"] = str((top_event or {}).get("summary") or "").strip()
+    normalized["event_direction"] = (top_event or {}).get("direction")
+    normalized["event_severity"] = (top_event or {}).get("severity")
+    normalized["event_signal_level"] = (top_event or {}).get("signal_level")
+    normalized["last_updated_at"] = (top_event or {}).get("published_at")
+    normalized["total_events"] = int(
+        normalized.get("total_events")
+        or sum(len(normalized.get(key) or []) for key in ("direct_events", "sector_events", "macro_events"))
+    )
+    normalized["queries"] = [str(query or "").strip() for query in normalized.get("queries") or [] if str(query or "").strip()]
+    return normalized
 
 
 class EventSearchProvider(Protocol):
@@ -403,7 +513,7 @@ def build_stock_event_payload_from_provider(
     if cache_store is not None:
         cached = cache_store.get(req.code, max_age_minutes=max_age_minutes)
         if cached is not None:
-            return cached
+            return _normalize_event_payload(cached, req=req)
 
     queries = build_news_queries(code=req.code, name=req.name, group_key=req.group_key, aliases=req.aliases)
     if not fetch_remote_if_missing:
@@ -415,7 +525,7 @@ def build_stock_event_payload_from_provider(
             news_items=[],
         )
         payload["queries"] = queries
-        return payload
+        return _normalize_event_payload(payload, req=req)
 
     disclosure_items = provider.search_disclosures(code=req.code, name=req.name, group_key=req.group_key)
     news_items = provider.search_news(code=req.code, name=req.name, group_key=req.group_key, queries=queries)
@@ -429,6 +539,7 @@ def build_stock_event_payload_from_provider(
     )
 
     payload["queries"] = queries
+    payload = _normalize_event_payload(payload, req=req)
     if cache_store is not None:
         cache_store.set(req.code, payload)
     return payload

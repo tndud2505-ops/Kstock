@@ -20,6 +20,7 @@ Core public pages should be treated as product surfaces, not operator tools:
 - Home or main page: scanner-first service entry point.
 - News: public news feed and market context.
 - Scanner: stock/code/category search, score rows, and stock detail entry.
+- Simulation: short-term replay and weight/range validation at `/simulation`.
 - Long-term: industry list at `/longterm` and industry detail at `/longterm/:industry`.
 - Stock detail: chart snapshot, score breakdown, same-group comparison.
 - Methodology/help: plain-language explanation of scores and fields.
@@ -27,25 +28,25 @@ Core public pages should be treated as product surfaces, not operator tools:
 ## Shared UI Boundary
 
 `ui-shared/` contains read-only components and public API factories used by
-both `public-web` and the public-safe local `KIWOMWEB` scanner/long-term
-screens. Shared components must not import operator API clients, account
-types, autotrade controls, broker state, Gateway controls, or AI Lab clients.
+both `public-web` and the public-safe local `KIWOMWEB`
+scanner/simulation/long-term screens. Shared components must not import
+operator API clients, account types, autotrade controls, broker state, Gateway
+controls, or AI Lab clients.
 
 Keep app responsibility separate:
 
-- `public-web`: scanner, long-term, methodology, news, stock detail.
-- `KIWOMWEB`: scanner, long-term, stock detail, local-only autotrade.
+- `public-web`: scanner, simulation, long-term, methodology, news, stock detail.
+- `KIWOMWEB`: scanner, simulation, long-term, stock detail, local-only autotrade.
 - `ui-shared`: reusable read-only UI/read-model/API factory code only.
 
-Shared scanner/recommendation display, long-term industry exploration, and the
-public-safe stock chart should live in `ui-shared`. App pages should pass policy
-through props, such as local stock detail showing 120 days while public stock
-detail may offer 240 days.
+Shared scanner/recommendation display, short-term simulation replay,
+long-term industry exploration, and the public-safe stock chart should live in
+`ui-shared`. App pages should pass policy through props, such as local stock
+detail showing 120 days while public stock detail may offer 240 days.
 
 The current long-term shared UI truth is:
 
 - `ui-shared/components/LongTermIndustryExplorer.tsx`
-- `ui-shared/components/LongTermIndustryDetailPage.tsx`
 - `ui-shared/components/LongTermStockWorkspace.tsx`
 
 Supporting long-term endpoints such as taxonomy, theme-map, evidence, reviews,

@@ -634,11 +634,17 @@ Automation ownership:
 
 - On this workstation, Windows Task Scheduler registration can still fail with
   `Access is denied.`
-- The practical unattended owner is the Startup bootstrap plus
-  `scripts/run_kiwoom_auto_prepare_forever.ps1`.
-- That forever loop owns the weekday `08:40 -> 09:05 -> 09:08 -> 09:12 ->
-  09:15` morning chain and should be treated as the real fallback automation
-  path until scheduled-task registration is verified on the target machine.
+- As of 2026-07-01, Kiwoom auto-prepare autostart is disabled by default on
+  this workstation. The Startup-folder launcher is a no-op, the
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\KIWOMAutoPrepareForever`
+  fallback is removed, and `tmp/auto_prepare.paused` is present.
+- Re-enabling unattended auto-prepare requires an explicit operator action:
+  run `scripts/register_kiwoom_auto_prepare_task.ps1 -EnableAutoPrepare`, and
+  add `-EnableLoginFallbacks` only if Startup/HKCU fallback launchers are
+  intentionally wanted.
+- When intentionally enabled, the forever loop owns the weekday
+  `08:40 -> 09:05 -> 09:08 -> 09:12 -> 09:15` morning chain. Treat that as an
+  opt-in live automation path, not the default workstation state.
 
 Current freshness windows:
 

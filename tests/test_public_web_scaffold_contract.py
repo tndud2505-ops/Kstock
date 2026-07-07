@@ -38,7 +38,6 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             PUBLIC_WEB / "src" / "api" / "simulationApi.ts",
             PUBLIC_WEB / "src" / "api" / "longtermApi.ts",
             PUBLIC_WEB / "src" / "api" / "stocksApi.ts",
-            PUBLIC_WEB / "src" / "pages" / "HomePage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "NewsPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx",
@@ -120,6 +119,14 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         client = (PUBLIC_WEB / "src" / "api" / "client.ts").read_text(encoding="utf-8")
         self.assertIn("loadStaticFallback", client)
 
+        static_fallback = (PUBLIC_WEB / "src" / "api" / "staticFallback.ts").read_text(encoding="utf-8")
+        self.assertIn("canUseStaticSimulationSummary", static_fallback)
+        self.assertIn('normalized === "/api/simulation/shortterm/summary"', static_fallback)
+        self.assertIn('["window", "1y"]', static_fallback)
+        self.assertIn('["industry", "all"]', static_fallback)
+        self.assertIn('["top_n", "5"]', static_fallback)
+        self.assertIn('["score_preset", "default"]', static_fallback)
+
         readme = (PUBLIC_WEB / "README.md").read_text(encoding="utf-8")
         self.assertIn("Cloudflare Pages", readme)
         self.assertIn("Build output directory: `dist`", readme)
@@ -148,6 +155,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         export_script = (ROOT / "scripts" / "export_public_pages_static_snapshots.ps1").read_text(encoding="utf-8")
         for token in (
             "/api/scan/snapshot",
+            "/api/simulation/shortterm/summary",
             "/api/longterm/summary",
             "/api/longterm/taxonomy",
             "/api/longterm/theme-map",
@@ -156,8 +164,32 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             "/api/stocks/$code/chart?period=$ChartPeriod",
             "System.Text.UTF8Encoding($false)",
             "[System.IO.File]::WriteAllText",
+            "ReadAllText",
         ):
             self.assertIn(token, export_script)
+        self.assertIn("/api/simulation/shortterm/summary?window=6m&industry=all&top_n=3", export_script)
+        self.assertNotIn("preset=strict", export_script)
+
+        simulation_summary = json.loads((PUBLIC_WEB / "public" / "data" / "shortterm-simulation-summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(
+            simulation_summary["filters"]["window_options"],
+            [
+                {"key": "3m", "label": "3개월"},
+                {"key": "6m", "label": "6개월"},
+                {"key": "1y", "label": "1년"},
+            ],
+        )
+        self.assertEqual(simulation_summary["filters"]["industry_options"][0], {"key": "all", "label": "전체 산업군"})
+        self.assertEqual(simulation_summary["filters"]["score_preset"], "default")
+        self.assertIn("start_date", simulation_summary["filters"])
+        self.assertIn("end_date", simulation_summary["filters"])
+
+        manifest_payload = json.loads((PUBLIC_WEB / "public" / "data" / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(
+            manifest_payload["simulation_base_warmup"]["path"],
+            "/api/simulation/shortterm/summary?window=6m&industry=all&top_n=3",
+        )
+        self.assertEqual(manifest_payload.get("warnings"), [])
 
         build_script = (ROOT / "scripts" / "build_public_pages_bundle.ps1").read_text(encoding="utf-8")
         for token in ("RefreshStaticSnapshots", "export_public_pages_static_snapshots.ps1", "StockDetailLimit", "ChartPeriod"):
@@ -225,7 +257,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn('to: "/simulation"', layout_content)
         self.assertIn('short: "Y"', layout_content)
         self.assertIn('<NavLink to="/simulation">', layout_content)
-        self.assertIn("추천 검증", layout_content)
+        self.assertIn("시뮬레이션", layout_content)
 
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
         self.assertIn("fetchScannerSnapshot", scanner_page)

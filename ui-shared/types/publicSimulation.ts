@@ -1,87 +1,102 @@
-export type PublicSimulationPeriodFilter = {
+import type { PublicQualityDetailWeights, PublicUserScorePreset, PublicUserScoreWeights } from "./publicSignals";
+
+export type PublicSimulationOption = {
   key: string;
   label: string;
-  bars: number;
 };
 
-export type PublicSimulationPresetFilter = {
-  key: string;
-  label: string;
-  min_total_score: number;
+export type PublicSimulationEquityPoint = {
+  date: string;
+  daily_return_pct: number;
+  cumulative_return_pct: number;
+  open_position_count: number;
 };
 
-export type PublicSimulationTrendPoint = {
-  day: number;
-  average_return_pct: number;
-  sample_count: number;
-};
-
-export type PublicSimulationActualSetupRow = {
+export type PublicSimulationTradeRow = {
+  model: string;
+  code: string;
+  name: string;
+  group_key: string;
   setup: string;
-  recommendation_count: number;
-  average_return_pct: number;
-  positive_rate_pct: number;
+  entry_date: string;
+  exit_date: string;
+  entry_price: number;
+  exit_price: number;
+  return_pct: number;
+  hold_days: number;
+  exit_reason: string;
+  entry_score: number;
+};
+
+export type PublicSimulationModelSummary = {
+  cumulative_return_pct: number;
   max_drawdown_pct: number;
-};
-
-export type PublicSimulationReplaySetupRow = {
-  setup: string;
-  total_trades: number;
-  win_count: number;
-  average_r: number;
-  max_loss_r: number;
-};
-
-export type PublicSimulationActualPeriodSummary = {
-  bars: number;
-  recommendation_count: number;
-  average_return_pct: number;
-  positive_rate_pct: number;
-  max_drawdown_pct: number;
-  trend: PublicSimulationTrendPoint[];
-  setup_rows: PublicSimulationActualSetupRow[];
-};
-
-export type PublicSimulationReplayPeriodSummary = {
-  bars: number;
-  total_signals: number;
-  total_trades: number;
   win_rate_pct: number;
-  average_r: number;
-  max_loss_r: number;
-  setup_rows: PublicSimulationReplaySetupRow[];
-};
-
-export type PublicSimulationActualPresetSummary = {
-  label: string;
-  min_total_score: number;
-  by_period: Record<string, PublicSimulationActualPeriodSummary>;
-};
-
-export type PublicSimulationReplayPresetSummary = {
-  label: string;
-  min_total_score: number;
-  by_period: Record<string, PublicSimulationReplayPeriodSummary>;
+  average_trade_return_pct: number;
+  median_hold_days: number;
+  trade_count: number;
+  equity_curve: PublicSimulationEquityPoint[];
+  trade_rows: PublicSimulationTradeRow[];
 };
 
 export type PublicShorttermSimulationSummary = {
   filters: {
-    periods: PublicSimulationPeriodFilter[];
-    presets: PublicSimulationPresetFilter[];
+    window: string;
+    industry: string;
+    top_n: number;
+    start_date: string;
+    end_date: string;
+    available_start_date: string;
+    available_end_date: string;
+    date_options: string[];
+    score_preset: PublicUserScorePreset;
+    score_weights: PublicUserScoreWeights;
+    quality_weights: PublicQualityDetailWeights;
+    window_options: PublicSimulationOption[];
+    industry_options: PublicSimulationOption[];
+    top_n_min: number;
+    top_n_max: number;
   };
-  meta: {
-    bullish_snapshot_count: number;
-    source_code_count: number;
+  coverage: {
+    source_symbols: number;
+    simulated_symbols: number;
+    excluded_symbols?: number;
+    recommendation_episodes: number;
+    completed_trades: number;
+  };
+  models: {
+    recommendation_lifecycle: PublicSimulationModelSummary;
+    recommendation_plan_guard: PublicSimulationModelSummary;
+  };
+  trade_rows: PublicSimulationTradeRow[];
+  methodology: {
+    entry_rule: string;
+    exit_rule: string;
+    reentry_rule: string;
+    portfolio_rule: string;
+    price_basis: string;
+    fees_slippage_included: boolean;
+    window_label?: string;
+    research_note?: string;
+  };
+  meta?: {
     snapshot_scanned_at?: string | null;
+    raw_row_count?: number;
+    raw_bullish_count?: number;
+    included_row_count?: number;
+    included_bullish_count?: number;
+    excluded_row_count?: number;
+    excluded_bullish_count?: number;
   };
-  actual_outcomes: {
-    by_preset: Record<string, PublicSimulationActualPresetSummary>;
-  };
-  rule_replay: {
-    by_preset: Record<string, PublicSimulationReplayPresetSummary>;
-  };
-  disclosure: {
-    rule_replay_research_only: boolean;
-    message: string;
-  };
+};
+
+export type PublicSimulationQuery = {
+  window?: string;
+  industry?: string;
+  top_n?: number;
+  start_date?: string;
+  end_date?: string;
+  score_preset?: PublicUserScorePreset;
+  score_weights?: Partial<PublicUserScoreWeights>;
+  quality_weights?: Partial<PublicQualityDetailWeights>;
 };

@@ -56,6 +56,8 @@ function formatDateTime(value?: string | null) {
 function rebalanceLabel(value?: string | null) {
   const normalized = String(value || "").trim().toLowerCase();
   if (!normalized) return "주기 확인";
+  if (normalized.includes("daily_close_review_next_session_execution")) return "매일 종가 점검";
+  if (normalized.includes("daily_close_watch_only")) return "매일 종가 관찰";
   if (normalized.includes("monthly")) return "월간 종가";
   if (normalized.includes("quarterly")) return "분기 종가";
   return normalized.replace(/_/g, " ");
@@ -134,6 +136,11 @@ function sectorMomentumLabel(sector: LongTermSector) {
 function allocationAction(allocation: LongTermScenarioAllocation) {
   if (allocation.data_quality !== "daily_cache") return { label: "데이터 확인", tone: "danger" as const };
   if (allocation.risk_flags.length) return { label: "점검", tone: "warning" as const };
+  if (allocation.trade_decision === "buy_or_hold") return { label: "신규/보유", tone: "positive" as const };
+  if (allocation.trade_decision === "small_new_buy") return { label: "소규모 편입", tone: "info" as const };
+  if (allocation.trade_decision === "buy_or_add") return { label: "편입/추가", tone: "positive" as const };
+  if (allocation.trade_decision === "trim_hold") return { label: "비중 축소", tone: "warning" as const };
+  if (allocation.trade_decision === "exit") return { label: "청산", tone: "danger" as const };
   if (allocation.review_bucket === "core_review") return { label: "유지", tone: "positive" as const };
   if (allocation.review_bucket === "watch_review") return { label: "편입 후보", tone: "info" as const };
   return { label: "제외 검토", tone: "danger" as const };
@@ -395,12 +402,14 @@ export function LongTermEnginePanel({
                       <td data-label="장투 점수">
                         <div className="cell-stack">
                           <strong>{formatNumber(row.longterm_score, 0)}</strong>
-                          <span className="cell-subtle">{reviewBucketLabel(row.review_bucket)}</span>
+                          <span className="cell-subtle">{row.stock_state_label || reviewBucketLabel(row.review_bucket)}</span>
                         </div>
                       </td>
                       <td data-label="목표 비중">{formatPercent(row.paper_weight_pct, 1)}</td>
                       <td data-label="검토 구간">
-                        <StatusBadge tone={reviewBucketTone(row.review_bucket)}>{reviewBucketLabel(row.review_bucket)}</StatusBadge>
+                        <StatusBadge tone={reviewBucketTone(row.review_bucket)}>
+                          {row.industry_state_label || reviewBucketLabel(row.review_bucket)}
+                        </StatusBadge>
                       </td>
                       <td data-label="액션">
                         <StatusBadge tone={action.tone}>{action.label}</StatusBadge>

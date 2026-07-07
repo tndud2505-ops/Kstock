@@ -51,26 +51,27 @@ generic code review.
 
 Common trigger phrases include:
 
-- `ui 蹂대㈃??`
-- `遺덊렪?쒖젏`
-- `?ъ슜?섍린 ?명븳吏`
-- `踰꾪듉???꾩슂?쒖?`
-- `?뺣낫媛 ?덈Т ?⑥뼱?몄엳吏 ?딆?吏`
-- `蹂??꾩슂?녿뒗 臾멸뎄`
-- `媛?湲곕뒫`
-- `?쒕굹由ъ삤`
-- `?먯씠?꾪듃 援ъ꽦?댁꽌 寃??`
-- `?붾㈃ 寃??`
-- `?ъ슜???낆옣?먯꽌`
+- `ui 보여줘`
+- `불편한점`
+- `사용하기 편한지`
+- `버튼이 필요한지`
+- `정보가 너무 흩어져있지 않은지`
+- `불필요한 문구`
+- `각 기능`
+- `시나리오`
+- `사이트 구성에서 검토`
+- `화면 검토`
+- `사용자 입장에서`
 
 For these requests:
 
-1. Load the project-local `kiwom-project-operator` skill.
-2. Route into `ui-workflow-orchestrator`.
-3. Prefer Browser-based rendered inspection over code reading alone.
-4. If the request asks for multiple scenarios, multiple reviewer roles, or
+1. Load the project-local `kiwom-project-operator` skill when available.
+2. If that skill is absent, follow the same UI-review workflow directly.
+3. Route into `ui-workflow-orchestrator`.
+4. Prefer Browser-based rendered inspection over code reading alone.
+5. If the request asks for multiple scenarios, multiple reviewer roles, or
    broad UX critique, also load `superpowers-aggressive-operator`.
-5. Review the UI for:
+6. Review the UI for:
    - real operator usability
    - button necessity
    - information grouping distance
@@ -78,27 +79,42 @@ For these requests:
    - stale or misleading wording
    - scenario coverage across recommendation, autotrade, and long-term pages
 
+## UI Defaults
+
+- For read-only table-first pages, do not repeat the route title inside another
+  large panel title when the shell navigation or page context already names the
+  surface.
+- When the main content is a ranking or ledger table, prefer a compact
+  search/meta row above the table and keep the table itself as the visual
+  primary surface.
+- For long table pages, prefer internal vertical table scrolling with sticky
+  table headers before adding more helper bands, duplicate section titles, or
+  extra card wrappers.
+- If a row opens child rows or detail content, keep that expansion in the same
+  table rhythm instead of breaking the flow into a second summary section.
+
 ## Trading Review Triggering
 
-When the user asks for `嫄곕옒 由щ럭`, `?꾨왂 由щ럭`, `留ㅻℓ 寃곌낵`, `?먯떎 寃??,
-`?곗넀??, `?κ린 異붿쿇`, `?④린 異붿쿇`, `異붿쿇 ?꾨왂`, `?쒕??덉씠??,
-`由ы뵆?덉씠`, `postmarket`, or trading result review, treat the request as a
+When the user asks for `거래 리뷰`, `전략 리뷰`, `매매 결과`, `손실 검토`,
+`큰손해`, `장기 추천`, `단기 추천`, `추천 전략`, `시뮬레이션`,
+`리플레이`, `postmarket`, or trading result review, treat the request as a
 forced trading-review workflow.
 
 For these requests:
 
 1. Load the project-local `kiwom-trading-review-agent` skill when available.
-2. Read `docs/process/autonomous-review-agent-protocol.md`,
+2. If that skill is absent, follow the trading-review protocol directly.
+3. Read `docs/process/autonomous-review-agent-protocol.md`,
    `docs/strategy_memory/strategy-catalog.md`, and
    `docs/strategy_memory/agent_state.json` before inspecting runtime evidence.
-3. Review with at least:
+4. Review with at least:
    - `strategy-edge-critic`
    - `recommendation-quality-reviewer`
    - `execution-safety-reviewer`
    - `qa-evidence-reviewer`
-4. Add `research-source-reviewer` for long-term, news, disclosure, or official
+5. Add `research-source-reviewer` for long-term, news, disclosure, or official
    evidence claims.
-5. Separate confirmed runtime/code facts from inference and do not turn review
+6. Separate confirmed runtime/code facts from inference and do not turn review
    findings into live behavior without explicit approval.
 
 ## Required Reading By Task

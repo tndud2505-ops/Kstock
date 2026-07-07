@@ -87,10 +87,11 @@ type, read the listed docs, then inspect only the relevant code paths.
 - `KIWOMWEB/`: local operator React web frontend. It owns local-only
   autotrade under `/autotrade`, keeps public-safe read screens under
   `src/pages/public-safe/`, operator-only screens under `src/pages/operator/`,
-  and reuses `ui-shared` for scanner/simulation/long-term/stock-detail reading
-  surfaces.
-- `public-web/`: public read-only React web frontend for scanner, simulation,
-  long-term, and stock-detail product surfaces. Default dev runtime is
+  and reuses `ui-shared` for scanner, anomaly, RS leaderboard, simulation,
+  long-term, manual, and stock-detail read surfaces.
+- `public-web/`: public read-only React web frontend for scanner, anomaly, RS
+  leaderboard, simulation, long-term, manual, news, methodology, and
+  stock-detail product surfaces. Default dev runtime is
   `127.0.0.1:5174`, and it should talk only to the public API runtime on
   `127.0.0.1:8100`. It is now prepared for static Pages deployment through
   `public/_redirects`, and hosted environments should wire the API through
@@ -103,11 +104,12 @@ type, read the listed docs, then inspect only the relevant code paths.
   artifacts for the public Pages product.
 - `ui-shared/`: shared read-only UI components, formatters, and public data
   contracts used by `public-web` and the local `KIWOMWEB`
-  scanner/simulation/long-term views. It must not import account, order,
-  Gateway, broker, risk, or autotrade modules. The shared UI core owns
-  scanner/recommendation display, short-term simulation replay, long-term
-  industry exploration, and the public-safe stock chart; app containers own
-  route policy and chart-window limits.
+  scanner/anomaly/rs/simulation/long-term/manual views. It must not import
+  account, order, Gateway, broker, risk, or autotrade modules. The shared UI
+  core owns scanner/recommendation display, anomaly summary, RS leaderboard,
+  short-term simulation replay, manual guidance, long-term industry
+  exploration, and the public-safe stock chart; app containers own route
+  policy and chart-window limits.
 - `tests/`: unit and strategy regression tests.
 - `scripts/`: operational, readiness, scan, and fixture scripts.
 - `cache/`: generated runtime state and snapshots; not durable docs.
@@ -273,8 +275,8 @@ Read first:
 
 Likely code:
 
-- `KIWOMWEB/src/pages/public-safe/` for local scanner, long-term, and stock
-  detail screens, plus the local simulation surface
+- `KIWOMWEB/src/pages/public-safe/` for local scanner, anomaly, RS, simulation,
+  long-term, manual, and stock-detail screens
 - `KIWOMWEB/src/pages/operator/` for local-only autotrade
 - `ui-shared/components/` for shared scanner, simulation, long-term, and
   stock-detail read-only UI truth
@@ -316,10 +318,11 @@ Likely code:
 
 Current frontend boundary:
 
-- public routes: `/`, `/scanner`, `/longterm`, `/longterm/:industry`,
-  `/simulation`, `/methodology`, `/news`, `/stocks/:code`
-- local routes: `/scanner`, `/simulation`, `/longterm`, `/longterm/:industry`,
-  `/stocks/:code`, `/autotrade`
+- public routes: `/`, `/scanner`, `/anomaly`, `/rs`, `/simulation`,
+  `/longterm`, `/longterm/:industry`, `/manual`, `/methodology`, `/news`,
+  `/about`, `/contact`, `/privacy`, `/terms`, `/disclaimer`, `/stocks/:code`
+- local routes: `/scanner`, `/anomaly`, `/rs`, `/simulation`, `/longterm`,
+  `/longterm/:industry`, `/manual`, `/stocks/:code`, `/autotrade`
 - current long-term route truth:
   - `/longterm` = industry list
   - `/longterm/:industry` = industry detail plus stock comparison table
@@ -447,7 +450,7 @@ Trigger phrases:
 
 Read first:
 
-- `.codex/skills/kiwom-trading-review-agent/SKILL.md`
+- project-local `kiwom-trading-review-agent` skill when present
 - `docs/process/autonomous-review-agent-protocol.md`
 - `docs/strategy_memory/strategy-catalog.md`
 - `docs/strategy_memory/shortterm-autotrade-runtime-guide.md` for short-term

@@ -14,6 +14,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
+try:
+    import winreg
+except ImportError:  # pragma: no cover - Windows-only registry helper
+    winreg = None
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BASE_URL = os.environ.get("KIWOM_API_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
@@ -395,6 +400,18 @@ def _startup_launcher_path() -> Path:
     return Path.home() / "AppData" / "Roaming" / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / "KIWOM_Auto_Prepare_Forever.cmd"
 
 
+def _run_registry_bootstrap_command() -> str | None:
+    if winreg is None:
+        return None
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as key:
+            value, _value_type = winreg.QueryValueEx(key, "KIWOMAutoPrepareForever")
+    except OSError:
+        return None
+    text = str(value or "").strip()
+    return text or None
+
+
 def _owner_loop_process_snapshot(project_root: Path) -> dict[str, Any]:
     try:
         if project_root.resolve() != PROJECT_ROOT.resolve():
@@ -617,6 +634,8 @@ def inspect_automation_harness(*, project_root: Path = PROJECT_ROOT, now: dateti
     longterm_close_marker_path = project_root / "tmp" / f"opening_schedule_state_{current.strftime('%Y-%m-%d')}_longterm_close_refresh_1805.marker"
     longterm_close_script = project_root / "scripts" / "run_longterm_close_refresh.py"
     longterm_close_wrapper = project_root / "scripts" / "run_longterm_close_refresh.ps1"
+    longterm_ensure_script = project_root / "scripts" / "ensure_longterm_engine.py"
+    longterm_ensure_wrapper = project_root / "scripts" / "ensure_longterm_engine.ps1"
     longterm_open_script = project_root / "scripts" / "run_longterm_next_session_orders.py"
     longterm_open_wrapper = project_root / "scripts" / "run_longterm_next_session_orders.ps1"
     longterm_issue_wrapper = project_root / "scripts" / "run_longterm_issue_weekly_sync.ps1"
@@ -624,6 +643,12 @@ def inspect_automation_harness(*, project_root: Path = PROJECT_ROOT, now: dateti
     owner_loop_started_at = _parse_iso_datetime(str(owner_loop_process.get("newest_process_started_at") or ""))
     elevated_task = _scheduled_task_snapshot("KIWOM Auto Prepare Elevated")
     autostart_evidence = _morning_autostart_evidence_snapshot(project_root, current)
+    run_registry_command = None
+    try:
+        if project_root.resolve() == PROJECT_ROOT.resolve():
+            run_registry_command = _run_registry_bootstrap_command()
+    except OSError:
+        run_registry_command = None
 
     startup_exists = startup_path.exists()
     startup_bootstrap_ok = False
@@ -637,6 +662,7 @@ def inspect_automation_harness(*, project_root: Path = PROJECT_ROOT, now: dateti
         blockers.append(f"Startup launcher is missing: {startup_path}")
     if startup_exists and not startup_bootstrap_ok:
         blockers.append("Startup launcher does not point to start_kiwoom_auto_prepare_session.ps1.")
+    run_registry_bootstrap_ok = "start_kiwoom_auto_prepare_session.ps1" in str(run_registry_command or "")
     pause_marker_exists = pause_marker_path.exists()
     if pause_marker_exists:
         blockers.append(f"Auto-prepare is paused by marker: {pause_marker_path}")
@@ -668,14 +694,30 @@ def inspect_automation_harness(*, project_root: Path = PROJECT_ROOT, now: dateti
             "restart the loop before the next session to pick up the latest harness fixes."
         )
     if elevated_task.get("probe_ok") and elevated_task.get("exists") is False:
+        if startup_bootstrap_ok and run_registry_bootstrap_ok:
+            fallback_text = "autostart currently depends on login fallbacks (Startup folder + HKCU Run)."
+        elif startup_bootstrap_ok:
+            fallback_text = "autostart currently depends on the Startup-folder fallback launcher only."
+        elif run_registry_bootstrap_ok:
+            fallback_text = "autostart currently depends on the HKCU Run fallback launcher only."
+        else:
+            fallback_text = "no verified login fallback launcher is configured."
         warnings.append(
             "The elevated logon task 'KIWOM Auto Prepare Elevated' is missing; "
-            "autostart currently depends on the Startup-folder fallback launcher only."
+            f"{fallback_text}"
         )
 
     longterm_scripts_ready = all(
         path.exists()
-        for path in (longterm_close_script, longterm_close_wrapper, longterm_open_script, longterm_open_wrapper, longterm_issue_wrapper)
+        for path in (
+            longterm_close_script,
+            longterm_close_wrapper,
+            longterm_ensure_script,
+            longterm_ensure_wrapper,
+            longterm_open_script,
+            longterm_open_wrapper,
+            longterm_issue_wrapper,
+        )
     )
     if not longterm_scripts_ready:
         blockers.append("Long-term engine harness scripts are missing.")
@@ -772,6 +814,8 @@ def inspect_automation_harness(*, project_root: Path = PROJECT_ROOT, now: dateti
             "startup_launcher_path": str(startup_path),
             "startup_launcher_exists": startup_exists,
             "startup_launcher_bootstrap_ok": startup_bootstrap_ok,
+            "run_registry_bootstrap_exists": bool(run_registry_command),
+            "run_registry_bootstrap_ok": run_registry_bootstrap_ok,
             "pause_marker_path": str(pause_marker_path),
             "pause_marker_exists": pause_marker_exists,
             "owner_loop_log_path": str(loop_log_path),
@@ -804,6 +848,8 @@ def inspect_automation_harness(*, project_root: Path = PROJECT_ROOT, now: dateti
             "longterm_next_session_orders_wrapper_exists": longterm_open_wrapper.exists(),
             "longterm_close_refresh_script_exists": longterm_close_script.exists(),
             "longterm_close_refresh_wrapper_exists": longterm_close_wrapper.exists(),
+            "longterm_ensure_script_exists": longterm_ensure_script.exists(),
+            "longterm_ensure_wrapper_exists": longterm_ensure_wrapper.exists(),
             "longterm_issue_weekly_sync_wrapper_exists": longterm_issue_wrapper.exists(),
             "longterm_scripts_ready": longterm_scripts_ready,
             "prelive_output_path": str(prelive_output_path),
@@ -1063,6 +1109,10 @@ def render_report(report: TradeReadinessReport) -> str:
                 f"- startup launcher: present={report.harness_summary.get('startup_launcher_exists')} "
                 f"bootstrap_ok={report.harness_summary.get('startup_launcher_bootstrap_ok')} "
                 f"pause_marker={report.harness_summary.get('pause_marker_exists')}"
+            ),
+            (
+                f"- login fallback registry: present={report.harness_summary.get('run_registry_bootstrap_exists')} "
+                f"bootstrap_ok={report.harness_summary.get('run_registry_bootstrap_ok')}"
             ),
             (
                 f"- owner loop: present={report.harness_summary.get('owner_loop_log_exists')} "

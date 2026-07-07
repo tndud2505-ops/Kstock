@@ -751,6 +751,11 @@ export function ScannerPage() {
                 ) : null}
               </div>
             </label>
+            <div className="inline-actions scan-route-shortcuts">
+              <Link to="/simulation" className="soft-button">
+                시뮬레이션
+              </Link>
+            </div>
           </div>
         </section>
 
@@ -1017,7 +1022,7 @@ export function ScannerPage() {
                 </div>
               </div>
               <div className="scanner-help-dialog-foot">
-                <Link to={`/methodology/filters?filter=${activeHelpEntry.methodologyFilter}`} onClick={() => setActiveHelpTopic(null)}>
+                <Link to={`/methodology?filter=${activeHelpEntry.methodologyFilter}`} onClick={() => setActiveHelpTopic(null)}>
                   이용안내에서 이어보기
                 </Link>
               </div>
@@ -1038,9 +1043,10 @@ export function ScannerPage() {
 
         <ScannerPublicOverview
           rows={visibleRows}
+          snapshotMeta={snapshotMeta}
           showStateColumn={false}
           contextLabel={snapshotQuery.isLoading ? "불러오는 중" : "검색 자료"}
-          showSnapshotStrip={false}
+          showSnapshotStrip
           tableClassName="data-table scanner-data-table"
           tableShellClassName="scanner-data-table-shell"
           tableStyle={scannerTableStyle}

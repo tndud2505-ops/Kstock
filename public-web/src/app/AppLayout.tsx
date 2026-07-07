@@ -2,8 +2,9 @@ import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 
 const sideNavItems = [
   { to: "/", label: "종목검색", short: "S" },
-  { to: "/simulation", label: "추천 검증", short: "Y" },
-  { to: "/longterm", label: "산업군", short: "I" },
+  { to: "/rs", label: "RS 리더보드", short: "R" },
+  { to: "/simulation", label: "시뮬레이션", short: "Y" },
+  { to: "/longterm", label: "업종연구", short: "I" },
   { to: "/methodology", label: "이용안내", short: "M" },
 ];
 
@@ -28,6 +29,14 @@ const footerLinks = [
 export function AppLayout() {
   const location = useLocation();
   const isScannerRoute = location.pathname === "/" || location.pathname === "/scanner";
+  const isSimulationRoute = location.pathname === "/simulation";
+  const bodyClassName = [
+    "public-body",
+    isScannerRoute ? "is-scanner-route" : "",
+    isSimulationRoute ? "is-simulation-route" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <div className="public-shell">
@@ -36,7 +45,7 @@ export function AppLayout() {
       </a>
       <header className="public-header">
         <div className="brand-block">
-          <Link className="brand-mark" to="/" aria-label="K Stock 종목검색">
+          <Link className="brand-mark" to="/" aria-label="K Stock 홈">
             <span className="brand-symbol" aria-hidden="true">
               K
             </span>
@@ -47,13 +56,14 @@ export function AppLayout() {
           <NavLink to="/" end>
             종목검색
           </NavLink>
-          <NavLink to="/simulation">추천 검증</NavLink>
-          <NavLink to="/longterm">산업군</NavLink>
+          <NavLink to="/rs">RS 리더보드</NavLink>
+          <NavLink to="/simulation">시뮬레이션</NavLink>
+          <NavLink to="/longterm">업종연구</NavLink>
           <NavLink to="/methodology">이용안내</NavLink>
         </nav>
       </header>
-      <div className={`public-body${isScannerRoute ? " is-scanner-route" : ""}`}>
-        <aside className="public-side-rail" aria-label="빠른 탐색">
+      <div className={bodyClassName}>
+        <aside className="public-side-rail" aria-label="빠른 이동">
           {sideNavItems.map((item) => (
             <NavLink key={item.to} to={item.to} title={item.label}>
               <span aria-hidden="true">{item.short}</span>

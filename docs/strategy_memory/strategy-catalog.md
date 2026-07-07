@@ -39,6 +39,24 @@ need post-market review evidence.
   from the selected long-term scenario at the daily close and submit approved
   orders only in the next session.
 - Confirmed from code:
+  - The active long-term decision chain is now split into three layers so UI
+    and backend use the same language:
+    - `industry_state`
+    - `stock_state`
+    - `trade_decision`
+  - The current industry-state cycle is:
+    - `uptrend` -> hold or fresh buy only when the stock is also strong
+    - `turnaround` -> small new buy only after stock-level recovery confirmation
+    - `recovery` -> buy or add only when the stock is moving with the group
+    - `mixed` -> watch only
+    - `cooling` -> no fresh buy; trim only when weakness is visible
+    - `weak` -> exit / no new buy
+  - The long-term ranking no longer uses official-event or classification-quality
+    score weight in the active cycle score. Those remain context or gating
+    fields, not primary ranking drivers.
+  - Classification confidence is now a harder gate at `0.70`; low-confidence
+    names are blocked from active candidate scoring instead of being treated as
+    soft quality hints.
   - The live long-term engine now exists under `domains/longterm/`:
     - `execution_policy_domain.py`
     - `rebalance_logic_domain.py`
@@ -59,18 +77,43 @@ need post-market review evidence.
     - `POST /api/longterm/run-next-session-orders`
   - The close cycle now creates a next-session rebalance plan instead of
     stopping at research refresh.
+  - Scenario review now allocates only `buy_or_hold`, `small_new_buy`, and
+    `buy_or_add` decisions. `small_new_buy` receives a smaller paper weight than
+    the full-size buy states.
   - The next-session order path submits market orders through the shared
     Gateway submitter and writes shared order rows tagged
     `strategy_scope=longterm`.
+  - Long-term rebalance planning now skips BUY actions when the same symbol is
+    already held by another strategy scope in the shared account, so engine
+    ownership stays separate instead of double-stacking the same name.
+  - Existing long-term holdings that fall out of target allocations now branch
+    by state instead of forcing one blanket sell:
+    - `watch_only` -> hold
+    - `trim_hold` -> partial reduce
+    - `exit` -> full sell
   - The unattended owner loop now covers both long-term windows:
     - `18:05` close-cycle refresh
     - `09:01` next-session rebalance submit
+  - The unattended runtime now also self-heals long-term activation:
+    - `scripts/ensure_longterm_engine.py`
+    - `scripts/ensure_longterm_engine.ps1`
+    - owner loop now runs a `08:55` long-term engine ensure step before the
+      `09:01` next-session order window
+    - close refresh can auto-start an inactive long-term engine with
+      `force_refresh=true` instead of silently failing when the engine was
+      stopped overnight
+    - bootstrap now performs a late next-session order catch-up until `09:30`
+      when the `09:01` marker is still missing and today's long-term submit has
+      not already been recorded
   - The operator UI now exposes a dedicated long-term engine lane through:
     - `KIWOMWEB/src/pages/operator/AutoTradePage.tsx`
     - `KIWOMWEB/src/pages/operator/LongTermEnginePanel.tsx`
   - The read-only research routes remain route-split:
     - `/longterm`
     - `/longterm/:industry`
+  - The active public-safe long-term page lives at:
+    - `KIWOMWEB/src/pages/public-safe/LongTermPage.tsx`
+    - `ui-shared/components/LongTermStockWorkspace.tsx`
   - The long-term board still depends on the manual-universe truth and its
     integrity checks. Legacy expansion and backlog fields remain outside the
     active operating story.
@@ -100,6 +143,7 @@ need post-market review evidence.
   - `platform/api/api_server.py`
   - `platform/api/web_shell_service.py`
   - `scripts/run_longterm_close_refresh.py`
+  - `scripts/ensure_longterm_engine.py`
   - `scripts/run_longterm_next_session_orders.py`
   - `scripts/run_kiwoom_auto_prepare_forever.ps1`
   - `KIWOMWEB/src/pages/operator/AutoTradePage.tsx`
@@ -109,7 +153,8 @@ need post-market review evidence.
     long-term rows.
   - Submitting rebalance orders from stale long-term board data.
   - Opening-session retry storms if markers do not suppress duplicate runs.
-  - Treating shared account data as shared position ownership.
+  - Letting another engine already own the same symbol in the shared account
+    while long-term still tries to open a fresh BUY.
 - Safe next action:
   - Keep shared data plus shared account, but separate engine state and
     separate `strategy_scope`.

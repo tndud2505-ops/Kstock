@@ -1,13 +1,14 @@
 import { EmptyState } from "./EmptyState";
 import { ScannerResultsTable } from "./ScannerResultsTable";
 import { SignalSnapshotStrip } from "./SignalSnapshotStrip";
-import type { PublicSignalRow } from "../types/publicSignals";
+import type { PublicSignalRow, PublicSnapshotMeta } from "../types/publicSignals";
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 
 type SignalRowLike = Partial<PublicSignalRow> & Pick<PublicSignalRow, "code" | "name" | "signal_state">;
 
 export function ScannerPublicOverview<T extends SignalRowLike>({
   rows,
+  snapshotMeta,
   contextLabel,
   showStateColumn = true,
   topHrefBuilder,
@@ -36,6 +37,7 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
   emptyDescription = "검색어나 필터를 바꿔 다시 확인해보세요.",
 }: {
   rows: T[];
+  snapshotMeta?: PublicSnapshotMeta | null;
   contextLabel: string;
   showStateColumn?: boolean;
   topHrefBuilder?: (row: PublicSignalRow) => string;
@@ -73,7 +75,9 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
 
   return (
     <section className="shared-overview-block">
-      {showSnapshotStrip ? <SignalSnapshotStrip rows={rows} contextLabel={contextLabel} topHrefBuilder={topHrefBuilder} /> : null}
+      {showSnapshotStrip ? (
+        <SignalSnapshotStrip rows={rows} snapshotMeta={snapshotMeta} contextLabel={contextLabel} topHrefBuilder={topHrefBuilder} />
+      ) : null}
       {!visibleRows.length ? (
         <EmptyState title={emptyTitle} description={emptyDescription} />
       ) : (

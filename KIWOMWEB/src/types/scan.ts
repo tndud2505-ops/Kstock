@@ -166,6 +166,12 @@ export type WatchlistSignalItem = SignalRow & {
   note?: string;
   last_risk_summary?: string;
   last_event_summary?: string;
+  event_direction?: string | null;
+  event_severity?: number | null;
+  event_signal_level?: string | null;
+  event_updated_at?: string | null;
+  top_risks?: string[];
+  top_catalysts?: string[];
 };
 
 export type WatchlistSignalsPayload = {
@@ -173,6 +179,48 @@ export type WatchlistSignalsPayload = {
   scanned_at?: string | null;
   total: number;
   items: WatchlistSignalItem[];
+};
+
+export type StockEventItem = {
+  source?: string | null;
+  scope?: string | null;
+  title?: string | null;
+  summary?: string | null;
+  event_type?: string | null;
+  direction?: string | null;
+  severity?: number | null;
+  signal_level?: string | null;
+  tag?: string | null;
+  published_at?: string | null;
+};
+
+export type WatchlistIssuePayload = {
+  code: string;
+  name: string;
+  last_updated_at?: string | null;
+  last_event_summary?: string;
+  event_direction?: string | null;
+  event_severity?: number | null;
+  event_signal_level?: string | null;
+  direct_events?: StockEventItem[];
+  sector_events?: StockEventItem[];
+  macro_events?: StockEventItem[];
+  top_risks?: string[];
+  top_catalysts?: string[];
+  total_events?: number | null;
+};
+
+export type WatchlistIssueItem = {
+  code: string;
+  name: string;
+  added_at: string;
+  issue: WatchlistIssuePayload;
+};
+
+export type WatchlistIssuesPayload = {
+  user_id: string;
+  total: number;
+  items: WatchlistIssueItem[];
 };
 
 export type DashboardPayload = {

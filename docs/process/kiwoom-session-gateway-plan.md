@@ -308,6 +308,12 @@ Keep gateway facts separate from strategy facts.
 - Use `scripts/session_guard.ps1` before any restart-like operation.
 - Treat `tmp/auto_prepare.paused` as the pause marker for migration windows
   when watchdog-style flows must be prevented.
+- As of 2026-07-01, the workstation default is paused/no autostart:
+  `scripts/start_kiwoom_auto_prepare_session.ps1` must check the pause marker
+  before API/Gateway ensure, and
+  `scripts/register_kiwoom_auto_prepare_task.ps1` must not recreate Startup or
+  HKCU Run fallbacks unless `-EnableAutoPrepare -EnableLoginFallbacks` is
+  supplied intentionally.
 
 ### Phase 1: In-Process Gateway Port
 

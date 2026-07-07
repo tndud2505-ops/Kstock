@@ -1,5 +1,5 @@
 import { normalizePublicSignalRows } from "../adapters/publicReadModels";
-import type { PublicSignalRow } from "../types/publicSignals";
+import type { PublicSignalRow, PublicSnapshotMeta } from "../types/publicSignals";
 import { formatDateTime, formatInteger, formatNumber } from "../utils/formatters";
 import { formatPublicChartCondition } from "../utils/publicLabels";
 import { StatusBadge } from "./StatusBadge";
@@ -15,10 +15,10 @@ function toneForState(state: string): "positive" | "warning" | "danger" | "muted
 
 function labelForState(state: string) {
   const labels: Record<string, string> = {
-    BULLISH_CANDIDATE: "비교값 높음",
+    BULLISH_CANDIDATE: "상승 후보",
     NEUTRAL: "중립",
-    BEARISH_WATCH: "비교값 낮음",
-    BREAKDOWN: "범위 밖",
+    BEARISH_WATCH: "하락 주의",
+    BREAKDOWN: "이탈 주의",
   };
   return labels[state] || state.replace(/_/g, " ");
 }
@@ -29,10 +29,12 @@ function labelForPattern(pattern: string | null | undefined) {
 
 export function SignalSnapshotStrip({
   rows,
+  snapshotMeta,
   contextLabel,
   topHrefBuilder,
 }: {
   rows: Array<Partial<PublicSignalRow> & Pick<PublicSignalRow, "code" | "name" | "signal_state">>;
+  snapshotMeta?: PublicSnapshotMeta | null;
   contextLabel: string;
   topHrefBuilder?: (row: PublicSignalRow) => string;
 }) {
@@ -43,18 +45,22 @@ export function SignalSnapshotStrip({
       const rightScore = right.total_score ?? Number.NEGATIVE_INFINITY;
       return rightScore - leftScore;
     })[0] || null;
-  const scannedAt = normalizedRows.find((row) => row.scanned_at)?.scanned_at ?? null;
+  const scannedAt = snapshotMeta?.scanned_at ?? normalizedRows.find((row) => row.scanned_at)?.scanned_at ?? null;
+  const snapshotUpdatedAt = snapshotMeta?.snapshot_updated_at ?? null;
+  const scanIsStale = snapshotMeta?.snapshot_is_stale ?? false;
 
   return (
     <section className="shared-summary-strip">
       <div className="shared-summary-line">
         <StatusBadge tone="info">{contextLabel}</StatusBadge>
-        <span>{`기준 ${formatDateTime(scannedAt)}`}</span>
+        <span>{`스캔 기준 ${formatDateTime(scannedAt)}`}</span>
+        {snapshotUpdatedAt ? <span>{`사이트 반영 ${formatDateTime(snapshotUpdatedAt)}`}</span> : null}
+        {scanIsStale ? <StatusBadge tone="warning">지연 데이터</StatusBadge> : null}
         <span>{`종목 ${formatInteger(normalizedRows.length)}`}</span>
-        <span>{`비교값 높음 ${formatInteger(countByState(normalizedRows, "BULLISH_CANDIDATE"))}`}</span>
+        <span>{`상승 후보 ${formatInteger(countByState(normalizedRows, "BULLISH_CANDIDATE"))}`}</span>
         <span>{`중립 ${formatInteger(countByState(normalizedRows, "NEUTRAL"))}`}</span>
-        <span>{`비교값 낮음 ${formatInteger(countByState(normalizedRows, "BEARISH_WATCH"))}`}</span>
-        <span>{`범위 밖 ${formatInteger(countByState(normalizedRows, "BREAKDOWN"))}`}</span>
+        <span>{`하락 주의 ${formatInteger(countByState(normalizedRows, "BEARISH_WATCH"))}`}</span>
+        <span>{`이탈 주의 ${formatInteger(countByState(normalizedRows, "BREAKDOWN"))}`}</span>
       </div>
       <div className="shared-summary-line">
         {topRow ? (
@@ -65,13 +71,13 @@ export function SignalSnapshotStrip({
             ) : (
               <strong>{`${topRow.code} ${topRow.name}`}</strong>
             )}
-            <span>{`대표 필터값 ${formatNumber(topRow.total_score, 1)}`}</span>
-            <span>{`대표 상태 ${labelForPattern(topRow.primary_chart_state || topRow.pattern_name)}`}</span>
+            <span>{`기본 점수 ${formatNumber(topRow.total_score, 1)}`}</span>
+            <span>{`차트 상태 ${labelForPattern(topRow.primary_chart_state || topRow.pattern_name)}`}</span>
           </>
         ) : (
           <>
             <StatusBadge tone="muted">비어 있음</StatusBadge>
-            <span>아직 표시할 검색 자료가 없습니다.</span>
+            <span>아직 표시할 검색 결과가 없습니다.</span>
           </>
         )}
       </div>

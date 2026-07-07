@@ -69,7 +69,7 @@
   "reusable_review_skills_used": [],
   "qa_cache_topics": [
     "Use the review board operating system for future UI, strategy, recommendation, execution, contract, research, and docs-memory requests.",
-    "When the user says 거래 리뷰, 전략 리뷰, 매매 결과, 손실 검토, 큰손해, 장기 추천, 단기 추천, 시뮬레이션, or 리플레이, route through .codex/skills/kiwom-trading-review-agent/SKILL.md and the trading review protocol before generic review."
+    "When the user says 거래 리뷰, 전략 리뷰, 매매 결과, 손실 검토, 큰손해, 장기 추천, 단기 추천, 시뮬레이션, or 리플레이, route through the trading review protocol first, and load the project-local kiwom-trading-review-agent skill when it actually exists."
   ],
   "watch_items_for_next_session": [
     "Verify the next real buy/block result includes loss_reassessment.state, classification, reasons, next_unlock_conditions, stop_loss_summary, and order_plan.capped_by in operator-visible logs.",

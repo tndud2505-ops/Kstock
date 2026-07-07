@@ -19,6 +19,36 @@ def _load_module(path: Path, name: str):
 
 
 class LongTermCloseRefreshScriptTest(unittest.TestCase):
+    def test_choose_refresh_request_auto_starts_inactive_engine(self) -> None:
+        module = _load_module(SCRIPT_PATH, "run_longterm_close_refresh_test")
+
+        request = module.choose_refresh_request(  # type: ignore[attr-defined]
+            {
+                "data": {
+                    "engine_state": "STOPPED",
+                    "is_active": False,
+                }
+            }
+        )
+
+        self.assertEqual(request["path"], "/api/longterm/start")
+        self.assertEqual(request["body"], {"force_refresh": True})
+
+    def test_choose_refresh_request_uses_close_cycle_when_engine_is_active(self) -> None:
+        module = _load_module(SCRIPT_PATH, "run_longterm_close_refresh_test")
+
+        request = module.choose_refresh_request(  # type: ignore[attr-defined]
+            {
+                "data": {
+                    "engine_state": "READY_FOR_NEXT_SESSION",
+                    "is_active": True,
+                }
+            }
+        )
+
+        self.assertEqual(request["path"], "/api/longterm/run-close-cycle")
+        self.assertEqual(request["body"], {})
+
     def test_build_refresh_report_preserves_longterm_engine_guardrails(self) -> None:
         module = _load_module(SCRIPT_PATH, "run_longterm_close_refresh_test")
 
@@ -48,6 +78,7 @@ class LongTermCloseRefreshScriptTest(unittest.TestCase):
                 }
             },
             base_url="http://127.0.0.1:8000",
+            source_path="/api/longterm/run-close-cycle",
         )
 
         self.assertFalse(report["paper_only"])

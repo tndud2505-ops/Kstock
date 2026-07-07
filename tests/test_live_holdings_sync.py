@@ -258,6 +258,188 @@ class LiveHoldingsSyncTests(unittest.TestCase):
         self.assertEqual(synced["target_1"], 70555.11)
         self.assertEqual(synced["target_2"], 73586.2)
 
+    def test_live_holdings_sync_backfills_shortterm_scope_for_legacy_auto_managed_position(self) -> None:
+        original_account_service = _WEB_SHELL_SERVICE_MODULE.AccountService
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            positions_path = Path(temp_dir) / "positions.json"
+            orders_path = Path(temp_dir) / "orders.json"
+            position_service = PositionService(PositionStore(positions_path))
+            order_store = OrderStore(orders_path)
+            position_service.replace_positions_from_account(
+                [
+                    {
+                        "code": "037760",
+                        "name": "쎄니트",
+                        "group_key": "steel",
+                        "qty": 229,
+                        "sellable_qty": 229,
+                        "avg_price": 2365.0,
+                        "current_price": 2220.0,
+                        "stop_loss": 2200.2,
+                        "target_1": 2686.5,
+                        "target_2": 2881.02,
+                        "strategy_scope": "",
+                    }
+                ]
+            )
+            order_store.add(
+                {
+                    "action": "BUY",
+                    "code": "037760",
+                    "qty": 229,
+                    "price": 2365.0,
+                    "reason": "rule_engine_buy",
+                    "status": "FILLED",
+                    "broker_mode": "real",
+                    "fill_pending": False,
+                    "name": "쎄니트",
+                    "group_key": "steel",
+                }
+            )
+
+            service = object.__new__(WebShellService)
+            service.client = object()
+            service.position_service = position_service
+            service.order_store = order_store
+            service._load_account_credentials = lambda: ("9999", "1234", "runtime")
+            service._cached_account_payload = lambda: {"resolved_account_no": "0000009999"}
+            service._save_state_patch = lambda **_kwargs: None
+            service.state_store = type(
+                "StateStore",
+                (),
+                {
+                    "load": lambda _self: {
+                        "candidate_snapshot": {
+                            "candidates": [
+                                {
+                                    "code": "037760",
+                                    "name": "쎄니트",
+                                    "group_key": "steel",
+                                    "trade_setup": "breakout",
+                                    "trade_plan": {
+                                        "trade_setup": "breakout",
+                                        "stop_loss": 2200.2,
+                                        "target_1": 2686.5,
+                                        "target_2": 2881.02,
+                                    },
+                                }
+                            ]
+                        }
+                    }
+                },
+            )()
+
+            _HoldingOnlyAccountService.holdings = [
+                {
+                    "code": "037760",
+                    "name": "쎄니트",
+                    "qty": 229,
+                    "sellable_qty": 229,
+                    "avg_price": 2365.0,
+                    "current_price": 2220.0,
+                }
+            ]
+            _WEB_SHELL_SERVICE_MODULE.AccountService = _HoldingOnlyAccountService
+            try:
+                result = WebShellService._sync_positions_from_live_account(service)
+                synced = position_service.get_position("037760")
+            finally:
+                _WEB_SHELL_SERVICE_MODULE.AccountService = original_account_service
+
+        self.assertTrue(result["ok"])
+        self.assertIsNotNone(synced)
+        self.assertEqual(synced["strategy_scope"], "shortterm")
+
+    def test_live_holdings_sync_backfills_shortterm_scope_from_historical_buy_outside_recent_limit(self) -> None:
+        original_account_service = _WEB_SHELL_SERVICE_MODULE.AccountService
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            positions_path = Path(temp_dir) / "positions.json"
+            orders_path = Path(temp_dir) / "orders.json"
+            position_service = PositionService(PositionStore(positions_path))
+            order_store = OrderStore(orders_path)
+            position_service.replace_positions_from_account(
+                [
+                    {
+                        "code": "037760",
+                        "name": "쎄니트",
+                        "group_key": "steel",
+                        "qty": 229,
+                        "sellable_qty": 229,
+                        "avg_price": 2365.0,
+                        "current_price": 2220.0,
+                        "stop_loss": 2200.2,
+                        "target_1": 2686.5,
+                        "target_2": 2881.02,
+                        "strategy_scope": "",
+                    }
+                ]
+            )
+            order_store.add(
+                {
+                    "action": "BUY",
+                    "code": "037760",
+                    "qty": 229,
+                    "price": 2365.0,
+                    "reason": "rule_engine_buy",
+                    "status": "FILLED",
+                    "broker_mode": "real",
+                    "fill_pending": False,
+                    "name": "쎄니트",
+                    "group_key": "steel",
+                }
+            )
+            for index in range(600):
+                order_store.add(
+                    {
+                        "action": "BUY",
+                        "code": f"{900000 + index:06d}",
+                        "qty": 1,
+                        "price": 1000.0 + index,
+                        "reason": "noise",
+                        "status": "FILLED",
+                        "broker_mode": "real",
+                        "fill_pending": False,
+                        "name": f"Noise{index}",
+                    }
+                )
+
+            service = object.__new__(WebShellService)
+            service.client = object()
+            service.position_service = position_service
+            service.order_store = order_store
+            service._load_account_credentials = lambda: ("9999", "1234", "runtime")
+            service._cached_account_payload = lambda: {"resolved_account_no": "0000009999"}
+            service._save_state_patch = lambda **_kwargs: None
+            service.state_store = type("StateStore", (), {"load": lambda _self: {"candidate_snapshot": {"candidates": []}}})()
+
+            class _HoldingOnlyAccountServiceRecentWindow(_HoldingOnlyAccountService):
+                holdings = [
+                    {
+                        "code": "037760",
+                        "name": "쎄니트",
+                        "qty": 229,
+                        "sellable_qty": 229,
+                        "avg_price": 2365.0,
+                        "current_price": 2215.0,
+                    }
+                ]
+
+                def get_recent_order_history(self, order_date=None) -> list[dict]:
+                    return []
+
+            _WEB_SHELL_SERVICE_MODULE.AccountService = _HoldingOnlyAccountServiceRecentWindow
+            try:
+                result = WebShellService._sync_positions_from_live_account(service)
+                synced = position_service.get_position("037760")
+            finally:
+                _WEB_SHELL_SERVICE_MODULE.AccountService = original_account_service
+
+        self.assertTrue(result["ok"])
+        self.assertIsNotNone(synced)
+        self.assertEqual(synced["strategy_scope"], "shortterm")
+
     def test_live_holdings_sync_does_not_cleanup_working_under_minimum_partial_buy(self) -> None:
         original_account_service = _WEB_SHELL_SERVICE_MODULE.AccountService
 
@@ -1141,6 +1323,110 @@ class LiveHoldingsSyncTests(unittest.TestCase):
         self.assertTrue(payload["ok"])
         self.assertEqual(payload["updated"], 0)
         self.assertEqual(updates, [])
+
+    def test_restore_cached_position_strategy_context_backfills_missing_scope_only(self) -> None:
+        service = object.__new__(WebShellService)
+        positions = [
+            {
+                "code": "037760",
+                "group_key": "steel",
+                "stop_loss": 2200.2,
+                "target_1": 2686.5,
+                "target_2": 2881.02,
+                "partial_taken": False,
+                "strategy_scope": "",
+            }
+        ]
+        updates: list[dict[str, dict[str, object]]] = []
+
+        service.position_service = type(
+            "PositionServiceStub",
+            (),
+            {
+                "list_positions": lambda _self: positions,
+                "merge_strategy_contexts": lambda _self, payload: updates.append(payload) or list(payload.keys()),
+            },
+        )()
+        service.order_store = type(
+            "OrderStoreStub",
+            (),
+            {
+                "list_recent": lambda _self, _limit: [
+                    {
+                        "action": "BUY",
+                        "code": "037760",
+                        "reason": "rule_engine_buy",
+                        "group_key": "steel",
+                    }
+                ]
+            },
+        )()
+
+        payload = WebShellService._restore_cached_position_strategy_context(
+            service,
+            {"candidates": []},
+        )
+
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["updated"], 1)
+        self.assertEqual(updates[0]["037760"]["strategy_scope"], "shortterm")
+
+    def test_restore_cached_position_strategy_context_uses_historical_buy_outside_recent_limit(self) -> None:
+        service = object.__new__(WebShellService)
+        positions = [
+            {
+                "code": "037760",
+                "group_key": "steel",
+                "stop_loss": 2200.2,
+                "target_1": 2686.5,
+                "target_2": 2881.02,
+                "partial_taken": False,
+                "strategy_scope": "",
+            }
+        ]
+        updates: list[dict[str, dict[str, object]]] = []
+        filler = [
+            {
+                "action": "BUY",
+                "code": f"{900000 + index:06d}",
+                "reason": "noise",
+            }
+            for index in range(600)
+        ]
+
+        service.position_service = type(
+            "PositionServiceStub",
+            (),
+            {
+                "list_positions": lambda _self: positions,
+                "merge_strategy_contexts": lambda _self, payload: updates.append(payload) or list(payload.keys()),
+            },
+        )()
+        service.order_store = type(
+            "OrderStoreStub",
+            (),
+            {
+                "list_recent": lambda _self, limit: filler[-max(1, int(limit)):],
+                "list_all": lambda _self: [
+                    {
+                        "action": "BUY",
+                        "code": "037760",
+                        "reason": "rule_engine_buy",
+                        "group_key": "steel",
+                    },
+                    *filler,
+                ],
+            },
+        )()
+
+        payload = WebShellService._restore_cached_position_strategy_context(
+            service,
+            {"candidates": []},
+        )
+
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["updated"], 1)
+        self.assertEqual(updates[0]["037760"]["strategy_scope"], "shortterm")
 
     def test_account_overview_prefers_connected_primary_client_over_helper_status(self) -> None:
         service = object.__new__(WebShellService)

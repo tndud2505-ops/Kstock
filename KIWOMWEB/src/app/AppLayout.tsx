@@ -12,9 +12,11 @@ export function AppLayout({ children }: PropsWithChildren) {
   const location = useLocation();
   const isAutotradeRoute = location.pathname.startsWith("/autotrade");
   const isLongtermRoute = location.pathname.startsWith("/longterm");
+  const isSimulationRoute = location.pathname.startsWith("/simulation");
   const isPublicSafeRoute =
-    location.pathname.startsWith("/scan") ||
     location.pathname.startsWith("/scanner") ||
+    isSimulationRoute ||
+    location.pathname.startsWith("/rs") ||
     location.pathname.startsWith("/stocks") ||
     isLongtermRoute;
   const isOperatorOnlyRoute = isAutotradeRoute;
@@ -43,7 +45,7 @@ export function AppLayout({ children }: PropsWithChildren) {
       </a>
       <header className="public-header public-header-local">
         <div className="brand-block">
-          <Link className="brand-mark brand-mark-header" to="/scanner" aria-label="K Stock 로컬 운영">
+          <Link className="brand-mark brand-mark-header" to="/scanner" aria-label="K Stock 로컬 홈">
             <span className="brand-symbol" aria-hidden="true">
               K
             </span>
@@ -52,7 +54,9 @@ export function AppLayout({ children }: PropsWithChildren) {
         </div>
         <nav className="public-nav public-nav-local" aria-label="상단 메뉴">
           <NavLink to="/scanner">종목검색</NavLink>
-          <NavLink to="/longterm">산업군</NavLink>
+          <NavLink to="/simulation">시뮬레이션</NavLink>
+          <NavLink to="/rs">RS 리더보드</NavLink>
+          <NavLink to="/longterm">업종연구</NavLink>
           <NavLink to="/autotrade">자동매매</NavLink>
         </nav>
       </header>
@@ -66,19 +70,23 @@ export function AppLayout({ children }: PropsWithChildren) {
             </div>
           ) : null}
           {showWorkspaceRouteBand ? (
-          <div className={`workspace-route-band${isPublicSafeRoute ? " is-public-safe" : ""}${isOperatorOnlyRoute ? " is-operator" : ""}`}>
-            <strong>{isOperatorOnlyRoute ? "공개 웹 쉘 기반 · 자동매매 전용 화면" : "공개 웹 쉘 기반 읽기 화면"}</strong>
-            <span>
-              {isOperatorOnlyRoute
-                ? "공개 웹 쉘과 같은 바깥 구조를 쓰되 계좌, 주문, Gateway 상태와 실행 제어는 이 화면에만 둡니다."
-                : "검색과 산업군 화면은 공개 웹 UI와 같은 읽기 전용 기준을 따릅니다."}
-            </span>
-          </div>
+            <div
+              className={`workspace-route-band${isPublicSafeRoute ? " is-public-safe" : ""}${
+                isOperatorOnlyRoute ? " is-operator" : ""
+              }`}
+            >
+              <strong>{isOperatorOnlyRoute ? "공개 구조 기반 자동매매 전용 화면" : "공개 구조 기반 읽기 화면"}</strong>
+              <span>
+                {isOperatorOnlyRoute
+                  ? "공개 UI와 같은 탐색 구조를 유지하되 계좌, 주문, Gateway 상태와 실행 제어만 이 화면에서 다룹니다."
+                  : "검색과 업종연구 화면은 공개 웹 UI와 같은 읽기 전용 기준선을 따릅니다."}
+              </span>
+            </div>
           ) : null}
           {backendState === "unreachable" ? (
             <div className="engine-gate">
               <strong>서버 연결이 필요합니다.</strong>
-              <p>현재 앱이 서버에 연결되지 않아 화면 상태가 정확하지 않을 수 있습니다. 서버 상태를 먼저 확인해 주세요.</p>
+              <p>현재 앱이 서버와 연결되지 않아 화면 상태가 정확하지 않을 수 있습니다. 서버 상태를 먼저 확인해 주세요.</p>
             </div>
           ) : backendReachable || backendState === "checking" ? (
             children ?? <Outlet />
@@ -91,27 +99,27 @@ export function AppLayout({ children }: PropsWithChildren) {
           {isAutotradeRoute ? null : <span className="public-footer-kicker">local</span>}
           <strong>K Stock</strong>
         </div>
-          <div className="public-footer-links" aria-label="로컬 상태">
-            <div className="public-footer-group">
-              <span>surface</span>
-              <div>
-                <span>{surfaceLabel}</span>
-              </div>
-            </div>
-            <div className="public-footer-group">
-              <span>backend</span>
-              <div>
-                <span>{backendLabel}</span>
-                <span>{sessionLabel}</span>
-              </div>
-            </div>
-            <div className="public-footer-group">
-              <span>mode</span>
-              <div>
-                <span>{modeLabel}</span>
-              </div>
+        <div className="public-footer-links" aria-label="로컬 상태">
+          <div className="public-footer-group">
+            <span>surface</span>
+            <div>
+              <span>{surfaceLabel}</span>
             </div>
           </div>
+          <div className="public-footer-group">
+            <span>backend</span>
+            <div>
+              <span>{backendLabel}</span>
+              <span>{sessionLabel}</span>
+            </div>
+          </div>
+          <div className="public-footer-group">
+            <span>mode</span>
+            <div>
+              <span>{modeLabel}</span>
+            </div>
+          </div>
+        </div>
       </footer>
     </div>
   );

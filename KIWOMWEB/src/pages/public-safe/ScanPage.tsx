@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { refreshAutoTradeScan } from "../../api/autotradeApi";
 import { fetchSnapshotMeta } from "../../api/kiwoomApi";
 import {
@@ -21,6 +21,7 @@ import { ScannerResultsTable } from "@shared/components/ScannerResultsTable";
 import { WorkspaceSection } from "@shared/components/WorkspaceSection";
 import { WorkspaceSectionHeader } from "@shared/components/WorkspaceSectionHeader";
 import { WorkspaceTabBar } from "@shared/components/WorkspaceTabBar";
+import { labelForEventSignalLevel, toneForEventSignalLevel } from "@shared/utils/eventSignals";
 import {
   SCANNER_FILTER_HELP_MENU_LABEL,
   SCANNER_FILTER_HELP_TOPICS,
@@ -99,6 +100,18 @@ const executionLabel: Record<string, string> = {
   now: "검토 가능",
   wait: "대기",
   chase_forbidden: "추격 금지",
+};
+
+const eventTone: Record<string, "positive" | "warning" | "muted" | "info"> = {
+  positive: "positive",
+  negative: "warning",
+  neutral: "muted",
+};
+
+const eventLabel: Record<string, string> = {
+  positive: "호재",
+  negative: "리스크",
+  neutral: "중립",
 };
 
 const numericFieldOptions: Array<{ value: NumericField; label: string }> = [
@@ -184,6 +197,13 @@ function metricChipLabel(rule: NumericRule) {
 function patternDisplayName(value?: string | null) {
   if (!value) return "--";
   return patternLabel[value] || value;
+}
+
+function formatEventTime(value?: string | null) {
+  if (!value) return "시간 정보 없음";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return parsed.toLocaleString("ko-KR");
 }
 
 function getRowPattern(row: Pick<SignalRow, "pattern" | "pattern_name">) {
@@ -338,8 +358,8 @@ export function ScanPage() {
     return chips;
   }, [executionStatus, maState, metricRule, pattern, tradeSetup]);
 
-  const openDetail = (row: SignalRow | WatchlistSignalItem) => {
-    setSelectedStock({ code: row.code, name: row.name, source: tab === "watchlist" ? "watchlist" : "scan" });
+  const openDetail = (row: Pick<SignalRow, "code" | "name">, source: "scan" | "watchlist" = tab === "watchlist" ? "watchlist" : "scan") => {
+    setSelectedStock({ code: row.code, name: row.name, source });
     navigate(`/stocks/${row.code}`);
   };
 
@@ -395,6 +415,11 @@ export function ScanPage() {
             <p className="scan-headline-summary">
               스냅샷 {snapshotMeta?.scanned_at ? new Date(snapshotMeta.scanned_at).toLocaleString("ko-KR") : "없음"} · {formatInteger(visibleRows.length)}개 표시 · 관심 {formatInteger(watchlistRows.length)}
             </p>
+            <div className="inline-actions scan-route-shortcuts">
+              <Link to="/simulation" className="soft-button">
+                시뮬레이션
+              </Link>
+            </div>
             {snapshotStale ? (
               <WorkspaceMetaPanel className="scan-toolbar-meta-panel" role="status" ariaLive="polite">
                 <StatusBadge tone="warning">오래된 스냅샷</StatusBadge>
@@ -574,6 +599,83 @@ export function ScanPage() {
                 ) : null}
               </WorkspaceSection>
             </div>
+
+            {tab === "watchlist" ? (
+              watchlistSignalsQuery.isPending ? (
+                <div className="watchlist-inline-panel" role="status" aria-live="polite">
+                  <div className="watchlist-inline-head">
+                    <strong>관심종목 이벤트 점검</strong>
+                    <p>공시와 뉴스 근거를 불러오는 중입니다.</p>
+                  </div>
+                </div>
+              ) : watchlistSignalsQuery.isError ? (
+                <div className="watchlist-inline-panel">
+                  <div className="watchlist-inline-head">
+                    <strong>관심종목 이벤트 점검</strong>
+                    <p>이벤트 요약을 불러오지 못했습니다. 잠시 후 다시 확인해 주세요.</p>
+                  </div>
+                </div>
+              ) : watchlistRows.length ? (
+                <div className="watchlist-inline-panel">
+                  <div className="watchlist-inline-head">
+                    <div>
+                      <strong>관심종목 이벤트 점검</strong>
+                      <p>이미 수집된 관심종목 이벤트 요약으로 지금 먼저 확인할 종목을 보여줍니다.</p>
+                    </div>
+                    <StatusBadge tone="info">{`${formatInteger(watchlistRows.length)}종목`}</StatusBadge>
+                  </div>
+                  <div className="watchlist-inline-grid">
+                    {watchlistRows.slice(0, 4).map((item) => (
+                      <article key={`${item.code}-${item.added_at}`} className="watchlist-inline-card">
+                        <div className="watchlist-inline-head">
+                          <div className="cell-stack">
+                            <strong>{item.name || item.code}</strong>
+                            <p>{item.last_event_summary || "최근 분류된 이벤트가 없습니다."}</p>
+                          </div>
+                          <StatusBadge tone={eventTone[item.event_direction || "neutral"] || "muted"}>
+                            {eventLabel[item.event_direction || "neutral"] || "중립"}
+                          </StatusBadge>
+                          <StatusBadge tone={toneForEventSignalLevel(item.event_signal_level)}>
+                            {labelForEventSignalLevel(item.event_signal_level)}
+                          </StatusBadge>
+                        </div>
+                        <div className="watchlist-inline-meta">
+                          <strong>{`업데이트 ${formatEventTime(item.event_updated_at)}`}</strong>
+                        </div>
+                        {item.top_catalysts?.length ? (
+                          <div className="chip-stack is-inline">
+                            {item.top_catalysts.slice(0, 3).map((tag) => (
+                              <span key={`${item.code}-catalyst-${tag}`} className="stock-detail-event-chip is-positive">
+                                {tag}
+                              </span>
+                            ))}
+                          </div>
+                        ) : null}
+                        {item.top_risks?.length ? (
+                          <div className="chip-stack is-inline">
+                            {item.top_risks.slice(0, 3).map((tag) => (
+                              <span key={`${item.code}-risk-${tag}`} className="stock-detail-event-chip is-warning">
+                                {tag}
+                              </span>
+                            ))}
+                          </div>
+                        ) : null}
+                        <button type="button" className="soft-button soft-button-inline" onClick={() => openDetail(item, "watchlist")}>
+                          상세 보기
+                        </button>
+                      </article>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="watchlist-inline-panel">
+                  <div className="watchlist-inline-head">
+                    <strong>관심종목 이벤트 점검</strong>
+                    <p>관심종목이 없거나 아직 묶을 이벤트가 없습니다.</p>
+                  </div>
+                </div>
+              )
+            ) : null}
 
             {resultsUnavailable ? (
               <EmptyState title="스캔 결과를 불러오지 못했습니다" description="서버에서 스캔 결과를 받지 못했습니다. 새로고침 후 다시 확인하세요." />

@@ -13,12 +13,11 @@
 
 - `KIWOMWEB/src/pages/public-safe/`
   - `ScanPage.tsx`
+  - `SimulationPage.tsx`
   - `LongTermPage.tsx`
   - `StockDetailPage.tsx`
 - `KIWOMWEB/src/pages/operator/`
   - `AutoTradePage.tsx`
-- `KIWOMWEB/src/pages/*.tsx`
-  - compatibility or shim exports only
 
 `KIWOMWEB/src/app/App.tsx` should import active split pages directly.
 
@@ -74,13 +73,11 @@
   - `KIWOMWEB/src/pages/public-safe/LongTermPage.tsx`
 - Shared route and UI truth:
   - `ui-shared/components/LongTermIndustryExplorer.tsx`
-  - `ui-shared/components/LongTermIndustryDetailPage.tsx`
   - `ui-shared/components/LongTermStockWorkspace.tsx`
-- Supporting helper area only:
-  - `KIWOMWEB/src/pages/longterm/*`
 
-Do not treat the helper folder as the first place to infer current operator
-behavior for `/longterm`.
+Do not infer current `/longterm` operator behavior from retired helper trees or
+wrapper exports; the live route truth is the `public-safe` page plus shared
+workspace components.
 
 ## Boundary Rules
 

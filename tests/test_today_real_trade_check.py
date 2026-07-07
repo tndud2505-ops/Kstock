@@ -759,6 +759,8 @@ class TodayRealTradeCheckTests(unittest.TestCase):
             output_dir.mkdir(parents=True, exist_ok=True)
 
             for name in (
+                "ensure_longterm_engine.py",
+                "ensure_longterm_engine.ps1",
                 "run_longterm_next_session_orders.py",
                 "run_longterm_next_session_orders.ps1",
                 "run_longterm_close_refresh.py",
@@ -819,6 +821,8 @@ class TodayRealTradeCheckTests(unittest.TestCase):
             output_dir.mkdir(parents=True, exist_ok=True)
 
             for name in (
+                "ensure_longterm_engine.py",
+                "ensure_longterm_engine.ps1",
                 "run_longterm_next_session_orders.py",
                 "run_longterm_next_session_orders.ps1",
                 "run_longterm_close_refresh.py",
@@ -874,6 +878,8 @@ class TodayRealTradeCheckTests(unittest.TestCase):
             output_dir.mkdir(parents=True, exist_ok=True)
 
             for name in (
+                "ensure_longterm_engine.py",
+                "ensure_longterm_engine.ps1",
                 "run_longterm_next_session_orders.py",
                 "run_longterm_next_session_orders.ps1",
                 "run_longterm_close_refresh.py",
@@ -991,6 +997,8 @@ class TodayRealTradeCheckTests(unittest.TestCase):
             output_dir.mkdir(parents=True, exist_ok=True)
 
             for name in (
+                "ensure_longterm_engine.py",
+                "ensure_longterm_engine.ps1",
                 "run_longterm_next_session_orders.py",
                 "run_longterm_next_session_orders.ps1",
                 "run_longterm_close_refresh.py",

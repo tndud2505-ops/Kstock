@@ -22,6 +22,37 @@ export type PublicStockChart = {
   candles?: PublicStockCandle[];
 };
 
+export type PublicStockEventItem = {
+  source?: string | null;
+  code?: string | null;
+  name?: string | null;
+  scope?: string | null;
+  title?: string | null;
+  summary?: string | null;
+  event_type?: string | null;
+  direction?: string | null;
+  severity?: number | null;
+  signal_level?: string | null;
+  tag?: string | null;
+  published_at?: string | null;
+};
+
+export type PublicStockEventPayload = {
+  code?: string | null;
+  name?: string | null;
+  last_updated_at?: string | null;
+  last_event_summary?: string | null;
+  event_direction?: string | null;
+  event_severity?: number | null;
+  event_signal_level?: string | null;
+  direct_events?: PublicStockEventItem[];
+  sector_events?: PublicStockEventItem[];
+  macro_events?: PublicStockEventItem[];
+  top_risks?: string[];
+  top_catalysts?: string[];
+  total_events?: number | null;
+};
+
 export type PublicStockDetail = {
   code: string;
   name: string;
@@ -40,4 +71,12 @@ export type PublicStockDetail = {
   action_hint?: string | null;
   reason?: string | null;
   signal_reasons?: string[];
+  last_event_summary?: string | null;
+  event_direction?: string | null;
+  event_severity?: number | null;
+  event_signal_level?: string | null;
+  event_updated_at?: string | null;
+  top_risks?: string[];
+  top_catalysts?: string[];
+  event_payload?: PublicStockEventPayload | null;
 };

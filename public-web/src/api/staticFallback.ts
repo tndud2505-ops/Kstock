@@ -29,6 +29,28 @@ function normalizePath(path: string) {
   return pathname.replace(/\/+$/, "") || "/";
 }
 
+function canUseStaticSimulationSummary(path: string) {
+  const rawPath = path.startsWith("http") ? new URL(path).pathname + new URL(path).search : path;
+  const [pathname, search = ""] = rawPath.split("?");
+  if (pathname.replace(/\/+$/, "") !== "/api/simulation/shortterm/summary") return true;
+  const params = new URLSearchParams(search);
+  const allowedPairs: Array<[string, string]> = [
+    ["window", "1y"],
+    ["industry", "all"],
+    ["top_n", "5"],
+    ["score_preset", "default"],
+  ];
+  const allowedKeys = new Set(allowedPairs.map(([key]) => key));
+  for (const [key, value] of allowedPairs) {
+    const current = params.get(key);
+    if (current !== null && current !== value) return false;
+  }
+  for (const key of params.keys()) {
+    if (!allowedKeys.has(key)) return false;
+  }
+  return true;
+}
+
 const LONGTERM_GROUP_ALIASES: Record<string, string> = {
   "ai infrastructure": "ai_infrastructure",
   "ai 인프라": "ai_infrastructure",
@@ -181,6 +203,8 @@ async function loadStockFallback(path: string): Promise<StaticPayload | null> {
     const code = decodeURIComponent(detailMatch[1]);
     const detail = await fetchStaticJson<PublicStockDetail>(`/data/stocks/${code}.json`);
     if (detail) return detail;
+    const chart = await fetchStaticJson<PublicStockChart>(`/data/stocks/${code}-chart.json`);
+    if (!chart) return null;
     const snapshot = await loadStaticScannerSnapshot();
     const row = (snapshot?.rows || []).find((item) => item.code === code);
     if (!row) return null;
@@ -209,6 +233,9 @@ export async function loadStaticFallback<T>(path: string): Promise<T | null> {
   const normalized = normalizePath(path);
   if (normalized === "/api/scan/snapshot") {
     return (await loadStaticScannerSnapshot()) as T | null;
+  }
+  if (normalized === "/api/simulation/shortterm/summary" && !canUseStaticSimulationSummary(path)) {
+    return null;
   }
   const directPath = STATIC_ENDPOINTS[normalized];
   if (directPath) return fetchStaticJson<T>(directPath);

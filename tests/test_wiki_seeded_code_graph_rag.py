@@ -50,7 +50,7 @@ class WikiSeededCodeGraphRAGTest(unittest.TestCase):
             result.primary_code_files,
         )
         self.assertIn(
-            "ui-shared/components/LongTermIndustryDetailPage.tsx",
+            "ui-shared/components/LongTermStockWorkspace.tsx",
             result.primary_code_files,
         )
         self.assertIn("tests/test_shared_public_ui_contract.py", result.related_tests)

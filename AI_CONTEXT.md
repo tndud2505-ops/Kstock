@@ -57,7 +57,8 @@ The user wants Codex to behave like a critical project partner:
 - challenge ideas that may not help
 - avoid blind agreement
 
-Use the global local skill `kiwom-project-operator` when available.
+Use the project-local `kiwom-project-operator` skill when available.
+If it is absent, follow `docs/process/operating-system.md` directly.
 Use `docs/process/operating-system.md` as the main structure for review board
 roles, memory rules, document cleanup, critical thinking, and verification
 boundaries.
@@ -158,12 +159,15 @@ The frontend split direction is now also locked:
 - `KIWOMWEB` remains the local operator console
 - `public-web` is the public read-only product surface
 - `ui-shared` holds shared read-only UI primitives and public-facing data
-  contracts for scanner, simulation, long-term, and stock detail surfaces
-- local scanner, simulation, and long-term screens should reuse the public-safe
-  `ui-shared` experience as much as possible
+  contracts for scanner, anomaly, RS leaderboard, simulation, long-term,
+  manual, and stock detail surfaces
+- local public-safe read screens should reuse the public-safe `ui-shared`
+  experience as much as possible
 - search/recommendation tables, short-term simulation replay, long-term
   industry exploration, and the public-safe stock chart are shared UI cores;
-  app containers decide only route, copy, and data-window policy
+  anomaly summary, RS leaderboard, and manual guidance are now part of that
+  shared read-only surface family too; app containers decide route, copy, and
+  data-window policy
 - local stock detail fetches enough chart history for context but displays a
   120-day operator window, while the public site may expose a 240-day window
 - local autotrade stays in `KIWOMWEB` only under the operator route

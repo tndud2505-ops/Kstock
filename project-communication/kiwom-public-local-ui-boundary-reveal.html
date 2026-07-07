@@ -276,9 +276,12 @@
               <p>방문자가 종목과 산업군을 비교하는 읽기 전용 제품이다.</p>
               <ul>
                 <li><code>/scanner</code>: 종목 검색</li>
+                <li><code>/anomaly</code>: 공매도·대차·뉴스 이상징후 공개 화면</li>
+                <li><code>/rs</code>: RS 리더보드</li>
                 <li><code>/simulation</code>: 리플레이 전용 단기 시뮬레이션</li>
                 <li><code>/longterm</code>: 산업군 목록</li>
                 <li><code>/longterm/:industry</code>: 산업군 상세와 종목 비교</li>
+                <li><code>/manual</code>: 이용안내</li>
                 <li><code>/stocks/:code</code>: 공개 안전 종목 상세</li>
                 <li><code>/methodology</code>: 설명과 기준</li>
                 <li><code>/news</code>: 읽기 전용 메모/안내</li>
@@ -289,9 +292,12 @@
               <p>운영자가 키움 세션과 실행 상태를 보는 로컬 콘솔이다.</p>
               <ul>
                 <li><code>/scanner</code>: 공개 웹과 같은 검색 경험</li>
+                <li><code>/anomaly</code>: 공개 웹과 같은 이상징후 읽기 경험</li>
+                <li><code>/rs</code>: 공개 웹과 같은 RS 리더보드 경험</li>
                 <li><code>/simulation</code>: 공개 웹과 같은 리플레이 경험</li>
                 <li><code>/longterm</code>: 공개 웹과 같은 산업군 시작점</li>
                 <li><code>/longterm/:industry</code>: 공개 웹과 같은 산업군 상세 흐름</li>
+                <li><code>/manual</code>: 공개 웹과 같은 이용안내 읽기 경험</li>
                 <li><code>/stocks/:code</code>: 공개 웹과 같은 종목 상세 읽기 경험</li>
                 <li><code>/autotrade</code>: 로컬 자동매매 운영</li>
               </ul>
@@ -444,8 +450,8 @@
             <div class="panel">
               <h3>브라우저 확인</h3>
               <ul>
-                <li>공개: <code>/scanner</code>, <code>/simulation</code>, <code>/longterm</code>, <code>/longterm/:industry</code>, <code>/stocks/:code</code></li>
-                <li>로컬: <code>/scanner</code>, <code>/simulation</code>, <code>/longterm</code>, <code>/longterm/:industry</code>, <code>/stocks/:code</code>, <code>/autotrade</code></li>
+                <li>공개: <code>/scanner</code>, <code>/anomaly</code>, <code>/rs</code>, <code>/simulation</code>, <code>/longterm</code>, <code>/longterm/:industry</code>, <code>/manual</code>, <code>/stocks/:code</code></li>
+                <li>로컬: <code>/scanner</code>, <code>/anomaly</code>, <code>/rs</code>, <code>/simulation</code>, <code>/longterm</code>, <code>/longterm/:industry</code>, <code>/manual</code>, <code>/stocks/:code</code>, <code>/autotrade</code></li>
                 <li>AI Lab 문구와 route가 보이지 않아야 한다.</li>
               </ul>
             </div>

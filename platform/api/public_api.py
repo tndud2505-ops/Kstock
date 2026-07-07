@@ -3,7 +3,9 @@ from __future__ import annotations
 import importlib.util
 import json
 import math
+import re
 from contextlib import asynccontextmanager
+from datetime import datetime
 import os
 from pathlib import Path
 from typing import Any, Optional
@@ -13,18 +15,28 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from domains.longterm.taxonomy_audit import classify_listing_type
-from domains.recommendation.simulation_service import build_shortterm_simulation_summary
+from domains.recommendation.simulation_service import (
+    build_shortterm_simulation_base,
+    summarize_shortterm_simulation_base,
+)
 
 _API_SERVER_PATH = Path(__file__).with_name("api_server.py")
 _PUBLIC_SCAN_SNAPSHOT_PATH = Path(__file__).resolve().parents[2] / "cache" / "public_scan_snapshot.json"
+_PUBLIC_STOCK_DATA_DIR = Path(__file__).resolve().parents[2] / "public-web" / "public" / "data" / "stocks"
 _PUBLIC_SHORTTERM_SIMULATION_SUMMARY_PATH = (
     Path(__file__).resolve().parents[2] / "public-web" / "public" / "data" / "shortterm-simulation-summary.json"
 )
+_PUBLIC_SHORTTERM_SIMULATION_BASE_PATH = Path(__file__).resolve().parents[2] / "cache" / "public_shortterm_simulation_base.json"
+_PUBLIC_SHORTTERM_SIMULATION_FILTER_VERSION = 3
 _API_SERVER_MODULE: Any | None = None
 _PUBLIC_SIMULATION_PRODUCT_PREFIXES = (
     "POWER ",
     "MIGHTY ",
     "HK ",
+    "KIWOOM ",
+)
+_PUBLIC_SIMULATION_PRODUCT_NAME_PATTERNS = (
+    re.compile(r"^키움\s*\d"),
 )
 
 
@@ -94,6 +106,42 @@ def _repair_public_payload(value: Any) -> Any:
     if isinstance(value, dict):
         return {key: _repair_public_payload(item) for key, item in value.items()}
     return value
+
+
+def _snapshot_codes(snapshot: Any) -> set[str]:
+    items = getattr(snapshot, "items", []) or []
+    codes: set[str] = set()
+    for item in items:
+        code = str(getattr(item, "code", "") or "").strip()
+        if code:
+            codes.add(code)
+    return codes
+
+
+def _operator_chart_cache_codes(operator_api: Any) -> set[str]:
+    daily_cache_dir = getattr(operator_api, "_DAILY_CACHE_DIR", None)
+    if daily_cache_dir is None:
+        return set()
+    cache_dir = Path(daily_cache_dir)
+    if not cache_dir.is_dir():
+        return set()
+    return {path.stem.upper() for path in cache_dir.glob("*.pkl") if path.stem}
+
+
+def _public_stock_static_codes() -> set[str]:
+    if not _PUBLIC_STOCK_DATA_DIR.is_dir():
+        return set()
+    detail_codes: set[str] = set()
+    chart_codes: set[str] = set()
+    for path in _PUBLIC_STOCK_DATA_DIR.glob("*.json"):
+        stem = path.stem.upper()
+        if not stem:
+            continue
+        if stem.endswith("-CHART"):
+            chart_codes.add(stem[:-6])
+            continue
+        detail_codes.add(stem)
+    return detail_codes & chart_codes
 
 
 _PUBLIC_SIGNAL_ROW_FIELDS = (
@@ -241,7 +289,8 @@ def _public_signal_row(item: dict[str, Any]) -> dict[str, Any]:
 
 def _public_scan_rows_from_snapshot(board: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     operator_api = _load_operator_api()
-    snapshot = operator_api.load_snapshot_json(operator_api.DEFAULT_SNAPSHOT_PATH)
+    default_snapshot = operator_api.load_snapshot_json(operator_api.DEFAULT_SNAPSHOT_PATH)
+    snapshot = default_snapshot
     public_snapshot = operator_api.load_snapshot_json(_PUBLIC_SCAN_SNAPSHOT_PATH)
     snapshot_count = len(getattr(snapshot, "items", []) or []) if snapshot is not None else 0
     public_snapshot_count = len(getattr(public_snapshot, "items", []) or []) if public_snapshot is not None else 0
@@ -249,8 +298,19 @@ def _public_scan_rows_from_snapshot(board: dict[str, Any] | None = None) -> list
     public_snapshot_has_ma120 = bool(
         public_snapshot is not None and any(getattr(item, "ma120", None) is not None for item in public_snapshot.items)
     )
+    available_codes = _operator_chart_cache_codes(operator_api) | _public_stock_static_codes()
+    default_scanned_at = _snapshot_scanned_at(default_snapshot)
+    public_scanned_at = _snapshot_scanned_at(public_snapshot)
+    public_not_older_than_default = bool(
+        public_scanned_at is None or default_scanned_at is None or public_scanned_at >= default_scanned_at
+    )
 
-    if public_snapshot is not None and public_snapshot_has_ma120 and public_snapshot_count > snapshot_count:
+    if (
+        public_snapshot is not None
+        and public_snapshot_has_ma120
+        and public_snapshot_count > snapshot_count
+        and public_not_older_than_default
+    ):
         snapshot = public_snapshot
     elif snapshot is None or not snapshot_has_ma120:
         if public_snapshot is not None:
@@ -264,8 +324,12 @@ def _public_scan_rows_from_snapshot(board: dict[str, Any] | None = None) -> list
         name = str(row.get("name") or "").strip()
         if not code or not name:
             continue
+        if available_codes and code.upper() not in available_codes:
+            continue
         row["code"] = code
         row["name"] = name
+        if not _is_public_simulation_common_equity(row):
+            continue
         row["group_key"] = _bridge_public_group_key(row, board)
         rows.append(row)
     rows.sort(
@@ -393,8 +457,19 @@ def _longterm_metric_round(value: float | None, digits: int = 2) -> float | None
     return round(value, digits)
 
 
+def _snapshot_scanned_at(snapshot: Any) -> datetime | None:
+    value = str(getattr(snapshot, "scanned_at", "") or "").strip()
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        return None
+
+
 _PUBLIC_DAILY_RETURN_CACHE: dict[str, tuple[int, dict[str, float | None]]] = {}
-_PUBLIC_SHORTTERM_SIMULATION_CACHE: dict[tuple[str, int], dict[str, Any]] = {}
+_PUBLIC_SHORTTERM_SIMULATION_CACHE: dict[tuple[Any, ...], dict[str, Any]] = {}
+_PUBLIC_SHORTTERM_SIMULATION_BASE_CACHE: dict[tuple[str, int, int, int], dict[str, Any]] = {}
 
 
 def _public_daily_return_metrics(code: str) -> dict[str, float | None]:
@@ -477,6 +552,21 @@ def _slice_public_scan_rows(rows: list[dict[str, Any]], snapshot_meta: dict[str,
     return rows[:limit]
 
 
+def _effective_public_scan_snapshot_meta(
+    rows: list[dict[str, Any]],
+    snapshot_meta: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    effective_meta = dict(snapshot_meta) if isinstance(snapshot_meta, dict) else {}
+    row_count = len(rows)
+    try:
+        meta_total_scanned = int(effective_meta.get("total_scanned") or 0)
+    except (TypeError, ValueError):
+        meta_total_scanned = 0
+    if row_count > meta_total_scanned:
+        effective_meta["total_scanned"] = row_count
+    return effective_meta
+
+
 def _is_public_simulation_common_equity(row: dict[str, Any]) -> bool:
     code = str(row.get("code") or "").strip()
     name = str(row.get("name") or "").strip()
@@ -486,6 +576,11 @@ def _is_public_simulation_common_equity(row: dict[str, Any]) -> bool:
         return False
     upper_name = name.upper()
     if any(upper_name.startswith(prefix) for prefix in _PUBLIC_SIMULATION_PRODUCT_PREFIXES):
+        return False
+    normalized_name = name.strip()
+    if normalized_name.startswith(("파워", "마이티")):
+        return False
+    if any(pattern.search(normalized_name) for pattern in _PUBLIC_SIMULATION_PRODUCT_NAME_PATTERNS):
         return False
     listing_type = str(row.get("listing_type") or "").strip()
     if listing_type:
@@ -509,8 +604,68 @@ def _filter_public_simulation_rows(rows: list[dict[str, Any]]) -> tuple[list[dic
     }
 
 
-def _load_static_public_shortterm_simulation_summary(scanned_at: str) -> dict[str, Any] | None:
+def _load_static_public_shortterm_simulation_base(
+    scanned_at: str,
+    *,
+    source_meta: dict[str, int],
+) -> dict[str, Any] | None:
+    if not scanned_at or not _PUBLIC_SHORTTERM_SIMULATION_BASE_PATH.is_file():
+        return None
+    try:
+        payload = json.loads(_PUBLIC_SHORTTERM_SIMULATION_BASE_PATH.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, TypeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    meta = payload.get("meta")
+    if not isinstance(meta, dict):
+        return None
+    if int(meta.get("simulation_filter_version") or 0) != _PUBLIC_SHORTTERM_SIMULATION_FILTER_VERSION:
+        return None
+    if str(meta.get("snapshot_scanned_at") or "") != scanned_at:
+        return None
+    if int(meta.get("included_bullish_count") or 0) != int(source_meta.get("included_bullish_count") or 0):
+        return None
+    if int(meta.get("raw_row_count") or 0) != int(source_meta.get("raw_row_count") or 0):
+        return None
+    if int(payload.get("schema_version") or 0) < 2:
+        return None
+    if not isinstance(payload.get("symbol_meta"), list):
+        return None
+    if not isinstance(payload.get("replays"), list):
+        return None
+    return payload
+
+
+def _write_public_shortterm_simulation_base(payload: dict[str, Any]) -> None:
+    parent = _PUBLIC_SHORTTERM_SIMULATION_BASE_PATH.parent
+    try:
+        parent.mkdir(parents=True, exist_ok=True)
+        _PUBLIC_SHORTTERM_SIMULATION_BASE_PATH.write_text(
+            json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+            encoding="utf-8",
+        )
+    except OSError:
+        return
+
+
+def _load_static_public_shortterm_simulation_summary(
+    scanned_at: str,
+    *,
+    window: str,
+    industry: str,
+    top_n: int,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    score_preset: str = "default",
+    score_weights: dict[str, Any] | None = None,
+    quality_weights: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
     if not scanned_at or not _PUBLIC_SHORTTERM_SIMULATION_SUMMARY_PATH.is_file():
+        return None
+    has_custom_weights = bool(score_weights) or bool(quality_weights) or str(score_preset or "default") != "default"
+    has_custom_range = bool(start_date) or bool(end_date)
+    if window != "1y" or industry != "all" or int(top_n) != 5 or has_custom_range or has_custom_weights:
         return None
     try:
         payload = json.loads(_PUBLIC_SHORTTERM_SIMULATION_SUMMARY_PATH.read_text(encoding="utf-8-sig"))
@@ -521,21 +676,40 @@ def _load_static_public_shortterm_simulation_summary(scanned_at: str) -> dict[st
     meta = payload.get("meta")
     if not isinstance(meta, dict):
         return None
+    if int(meta.get("simulation_filter_version") or 0) != _PUBLIC_SHORTTERM_SIMULATION_FILTER_VERSION:
+        return None
     if str(meta.get("snapshot_scanned_at") or "") != scanned_at:
         return None
     if "excluded_bullish_count" not in meta:
         return None
+    if not isinstance(payload.get("models"), dict):
+        return None
+    filters = payload.get("filters")
+    if not isinstance(filters, dict) or "window" not in filters:
+        return None
     return payload
 
 
-def _public_shortterm_simulation_payload() -> dict[str, Any]:
+def _public_shortterm_simulation_payload(
+    *,
+    window: str,
+    industry: str,
+    top_n: int,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    score_preset: str = "default",
+    score_weights: dict[str, Any] | None = None,
+    quality_weights: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     board = None
     try:
         board = _operator_longterm_board()
     except Exception:
         board = None
     snapshot_meta = _unwrap_ok(_delegate("meta_snapshot")) or {}
-    raw_rows = _slice_public_scan_rows(_public_scan_rows_from_snapshot(board=board), snapshot_meta)
+    snapshot_rows = _public_scan_rows_from_snapshot(board=board)
+    effective_snapshot_meta = _effective_public_scan_snapshot_meta(snapshot_rows, snapshot_meta)
+    raw_rows = _slice_public_scan_rows(snapshot_rows, effective_snapshot_meta)
     rows, source_meta = _filter_public_simulation_rows(raw_rows)
     scanned_at = str(snapshot_meta.get("scanned_at") or "")
     cache_key = (
@@ -543,25 +717,94 @@ def _public_shortterm_simulation_payload() -> dict[str, Any]:
         source_meta["raw_row_count"],
         source_meta["included_row_count"],
         source_meta["excluded_bullish_count"],
+        window,
+        industry,
+        int(top_n),
+        str(start_date or ""),
+        str(end_date or ""),
+        json.dumps(score_weights or {}, sort_keys=True, ensure_ascii=False),
+        json.dumps(quality_weights or {}, sort_keys=True, ensure_ascii=False),
+        str(score_preset or "default"),
     )
     cached = _PUBLIC_SHORTTERM_SIMULATION_CACHE.get(cache_key)
     if cached is not None:
         return cached
 
-    static_payload = _load_static_public_shortterm_simulation_summary(scanned_at)
+    base_cache_key = (
+        scanned_at,
+        source_meta["raw_row_count"],
+        source_meta["included_row_count"],
+        source_meta["included_bullish_count"],
+    )
+    base_payload = _PUBLIC_SHORTTERM_SIMULATION_BASE_CACHE.get(base_cache_key)
+    if base_payload is None:
+        base_payload = _load_static_public_shortterm_simulation_base(scanned_at, source_meta=source_meta)
+        if base_payload is not None:
+            _PUBLIC_SHORTTERM_SIMULATION_BASE_CACHE.clear()
+            _PUBLIC_SHORTTERM_SIMULATION_BASE_CACHE[base_cache_key] = base_payload
+
+    static_payload = _load_static_public_shortterm_simulation_summary(
+        scanned_at,
+        window=window,
+        industry=industry,
+        top_n=top_n,
+        start_date=start_date,
+        end_date=end_date,
+        score_preset=score_preset,
+        score_weights=score_weights,
+        quality_weights=quality_weights,
+    )
     if static_payload is not None:
         _PUBLIC_SHORTTERM_SIMULATION_CACHE.clear()
         _PUBLIC_SHORTTERM_SIMULATION_CACHE[cache_key] = static_payload
         return static_payload
 
-    operator_api = _load_operator_api()
-    payload = build_shortterm_simulation_summary(
-        snapshot_rows=rows,
-        load_daily_df=lambda code: operator_api._load_daily_cache_df(code),
-    )
+    if base_payload is not None:
+        payload = summarize_shortterm_simulation_base(
+            base_payload,
+            window=window,
+            industry=industry,
+            top_n=top_n,
+            start_date=start_date,
+            end_date=end_date,
+            score_preset=score_preset,
+            score_weights=score_weights,
+            quality_weights=quality_weights,
+        )
+    else:
+        operator_api = _load_operator_api()
+        base_payload = build_shortterm_simulation_base(
+            snapshot_rows=rows,
+            load_daily_df=lambda code: operator_api._load_daily_cache_df(code),
+            max_window="1y",
+        )
+        base_payload["meta"] = {
+            "snapshot_scanned_at": snapshot_meta.get("scanned_at"),
+            "simulation_filter_version": _PUBLIC_SHORTTERM_SIMULATION_FILTER_VERSION,
+            **source_meta,
+        }
+        _write_public_shortterm_simulation_base(base_payload)
+        _PUBLIC_SHORTTERM_SIMULATION_BASE_CACHE.clear()
+        _PUBLIC_SHORTTERM_SIMULATION_BASE_CACHE[base_cache_key] = base_payload
+        payload = summarize_shortterm_simulation_base(
+            base_payload,
+            window=window,
+            industry=industry,
+            top_n=top_n,
+            start_date=start_date,
+            end_date=end_date,
+            score_preset=score_preset,
+            score_weights=score_weights,
+            quality_weights=quality_weights,
+        )
+    payload["coverage"] = {
+        **dict(payload.get("coverage") or {}),
+        "source_symbols": source_meta["included_bullish_count"],
+        "excluded_symbols": source_meta["excluded_row_count"],
+    }
     payload["meta"] = {
-        **dict(payload.get("meta") or {}),
         "snapshot_scanned_at": snapshot_meta.get("scanned_at"),
+        "simulation_filter_version": _PUBLIC_SHORTTERM_SIMULATION_FILTER_VERSION,
         **source_meta,
     }
     _PUBLIC_SHORTTERM_SIMULATION_CACHE.clear()
@@ -907,7 +1150,9 @@ def scan_snapshot() -> Any:
         board = None
     filters = _unwrap_ok(_delegate("meta_filters")) or {}
     snapshot_meta = _unwrap_ok(_delegate("meta_snapshot")) or {}
-    rows = _slice_public_scan_rows(_public_scan_rows_from_snapshot(board=board), snapshot_meta)
+    snapshot_rows = _public_scan_rows_from_snapshot(board=board)
+    effective_snapshot_meta = _effective_public_scan_snapshot_meta(snapshot_rows, snapshot_meta)
+    rows = _slice_public_scan_rows(snapshot_rows, effective_snapshot_meta)
     taxonomy_industries: list[str] = []
     if isinstance(board, dict):
         taxonomy_industries = [
@@ -933,7 +1178,7 @@ def scan_snapshot() -> Any:
         "ok": True,
         "data": {
             "snapshot": {
-                **dict(snapshot_meta),
+                **effective_snapshot_meta,
                 "total_scanned": len(rows),
             },
             "filters": filters,
@@ -1005,8 +1250,51 @@ def get_scan_results(
 
 
 @app.get("/api/simulation/shortterm/summary", summary="Get short-term simulation summary")
-def shortterm_simulation_summary() -> Any:
-    return {"ok": True, "data": _public_shortterm_simulation_payload()}
+def shortterm_simulation_summary(
+    window: str = Query("1y"),
+    industry: str = Query("all"),
+    top_n: int = Query(5, ge=1, le=30),
+    start_date: Optional[str] = Query(None),
+    end_date: Optional[str] = Query(None),
+    score_preset: str = Query("default"),
+    rs_weight: Optional[float] = Query(None, ge=0, le=100),
+    chart_weight: Optional[float] = Query(None, ge=0, le=100),
+    quality_weight: Optional[float] = Query(None, ge=0, le=100),
+    quality_atr_weight: Optional[float] = Query(None, ge=0, le=100),
+    quality_gap20_weight: Optional[float] = Query(None, ge=0, le=100),
+    quality_gap60_weight: Optional[float] = Query(None, ge=0, le=100),
+    quality_vol_ratio_weight: Optional[float] = Query(None, ge=0, le=100),
+) -> Any:
+    return {
+        "ok": True,
+        "data": _public_shortterm_simulation_payload(
+            window=window,
+            industry=industry,
+            top_n=top_n,
+            start_date=start_date,
+            end_date=end_date,
+            score_preset=score_preset,
+            score_weights={
+                key: value
+                for key, value in {
+                    "rs": rs_weight,
+                    "chart": chart_weight,
+                    "quality": quality_weight,
+                }.items()
+                if value is not None
+            },
+            quality_weights={
+                key: value
+                for key, value in {
+                    "atr": quality_atr_weight,
+                    "gap20": quality_gap20_weight,
+                    "gap60": quality_gap60_weight,
+                    "vol_ratio": quality_vol_ratio_weight,
+                }.items()
+                if value is not None
+            },
+        ),
+    }
 
 
 @app.get("/api/stocks/{code}", summary="Get stock detail")
