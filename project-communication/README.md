@@ -56,9 +56,6 @@ These are still useful, but they are not the main current truth:
 - `kiwom-loss-reassessment-trading-logic-guide.html`
   - status: historical change deck
   - role: explains the 2026-06-06 loss-reassessment refactor
-- `kiwom-longterm-shared-rsctx-operator-update-reveal.html`
-  - status: historical addendum
-  - role: explains an older long-term shared RS/CTX grouping story
 
 ## UX Concept Boards
 
@@ -72,6 +69,9 @@ These are proposal or comparison artifacts, not evergreen operator guides:
 
 - Prefer keeping existing filenames when a record-layer file already links to
   them.
+- If a historical deck becomes mojibake or no longer carries unique value,
+  preserve the history note in daily history and retire the file instead of
+  keeping a misleading artifact in the active communication folder.
 - If an HTML file becomes historical, mark that clearly here and in the file
   itself before considering deletion.
 - Keep the current flat filenames unless a later reclassification justifies a

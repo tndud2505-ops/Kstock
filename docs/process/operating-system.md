@@ -1,6 +1,6 @@
 # KIWOM Operating System
 
-Last updated: 2026-06-25
+Last updated: 2026-07-07
 
 This is the main operating structure for KIWOM agents. Its purpose is to make
 future work faster, more critical, and less dependent on the user remembering

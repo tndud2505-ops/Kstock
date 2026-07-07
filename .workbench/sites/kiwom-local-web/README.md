@@ -9,15 +9,18 @@ should stay separate from the public read-only site validator.
 
 - `KIWOMWEB` is the local operator app.
 - public-safe read pages live under `KIWOMWEB/src/pages/public-safe/*`.
-- the active public-safe route set includes `/scanner`, `/simulation`,
-  `/longterm`, and `/stocks/:code`.
-- key public-safe files include `ScanPage.tsx`, `SimulationPage.tsx`,
-  `LongtermPage.tsx`, and `StockDetailPage.tsx`.
+- the active public-safe route set includes `/scanner`, `/anomaly`,
+  `/simulation`, `/rs`, `/longterm`, `/longterm/:industry`, and
+  `/stocks/:code`.
+- key public-safe files include `ScanPage.tsx`, `AnomalyPage.tsx`,
+  `SimulationPage.tsx`, `RsLeaderboardPage.tsx`, `LongTermPage.tsx`, and
+  `StockDetailPage.tsx`.
 - operator-only pages live under `KIWOMWEB/src/pages/operator/*`.
 - operator-only pages may reuse the same shell language through local shared
   presentation primitives, but that does not claim the same component tree or
   content parity as public-web.
-- `ui-shared` is allowed only for read-only scanner/long-term/stock-detail UI.
+- `ui-shared` is allowed only for read-only public-safe UI such as scanner,
+  anomaly, RS, simulation, long-term, and stock-detail surfaces.
 - broker, order, risk, Gateway, and autotrade execution controls stay outside
   `ui-shared`.
 

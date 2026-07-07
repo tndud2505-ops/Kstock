@@ -31,7 +31,9 @@ $requiredFiles = @(
     "KIWOMWEB\src\app\App.tsx",
     "KIWOMWEB\src\app\AppLayout.tsx",
     "KIWOMWEB\src\pages\public-safe\ScanPage.tsx",
+    "KIWOMWEB\src\pages\public-safe\AnomalyPage.tsx",
     "KIWOMWEB\src\pages\public-safe\SimulationPage.tsx",
+    "KIWOMWEB\src\pages\public-safe\RsLeaderboardPage.tsx",
     "KIWOMWEB\src\pages\public-safe\LongTermPage.tsx",
     "KIWOMWEB\src\pages\public-safe\StockDetailPage.tsx",
     "KIWOMWEB\src\pages\operator\AutoTradePage.tsx",
@@ -47,11 +49,20 @@ if (Test-Path -LiteralPath $appPath -PathType Leaf) {
     $app = Get-Content -LiteralPath $appPath -Raw -Encoding UTF8
     foreach ($token in @(
         "../pages/public-safe/ScanPage",
+        "../pages/public-safe/AnomalyPage",
         "../pages/public-safe/SimulationPage",
+        "../pages/public-safe/RsLeaderboardPage",
         "../pages/public-safe/LongTermPage",
         "../pages/public-safe/StockDetailPage",
         "../pages/operator/AutoTradePage",
-        'path="/simulation"'
+        'path="/scanner"',
+        'path="/anomaly"',
+        'path="/simulation"',
+        'path="/rs"',
+        'path="/stocks/:code"',
+        'path="/longterm"',
+        'path="/longterm/:industry"',
+        'path="/autotrade"'
     )) {
         if ($app -notlike "*$token*") {
             Add-Failure "operator app must import split route module $token"
@@ -121,6 +132,7 @@ if (Test-Path -LiteralPath $sideNavPath -PathType Leaf) {
     $sideNav = Get-Content -LiteralPath $sideNavPath -Raw -Encoding UTF8
     foreach ($token in @(
         'to: "/scanner"',
+        'to: "/anomaly"',
         'to: "/simulation"',
         'to: "/rs"',
         'to: "/longterm"',
