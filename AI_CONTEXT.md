@@ -63,19 +63,24 @@ Use `docs/process/operating-system.md` as the main structure for review board
 roles, memory rules, document cleanup, critical thinking, and verification
 boundaries.
 
-Trading-result and strategy-review requests now have a dedicated local skill:
-`.codex/skills/kiwom-trading-review-agent/SKILL.md`. Route `거래 리뷰`,
-`전략 리뷰`, `매매 결과`, `손실 검토`, `큰손해`, `장기 추천`, `단기 추천`,
-`시뮬레이션`, and `리플레이` through that workflow before generic code or UI
-review.
+Trading-result and strategy-review requests should route through the
+project-local `kiwom-trading-review-agent` skill when it exists.
+If the skill is absent, follow
+`docs/process/autonomous-review-agent-protocol.md` directly.
 
-Canonical trading-review routing rule:
+Trading-review workflow trigger phrases:
 
-- load the project-local `kiwom-trading-review-agent` skill when it exists
-- otherwise follow `docs/process/autonomous-review-agent-protocol.md` directly
-- treat `거래 리뷰`, `전략 리뷰`, `매매 결과`, `손실 검토`,
-  `큰손해`, `장기 추천`, `단기 추천`, `시뮬레이션`, and `리플레이`
-  as trading-review workflow triggers before generic code or UI review
+- `거래 리뷰`
+- `전략 리뷰`
+- `매매 결과`
+- `손실 검토`
+- `큰손해`
+- `장기 추천`
+- `단기 추천`
+- `추천 전략`
+- `시뮬레이션`
+- `리플레이`
+- `postmarket`
 
 Workbench support now lives under `.workbench/` for validators, saved
 validation results, concise reviews, and unpromoted skill or routing

@@ -4,8 +4,8 @@ This folder supports development work without becoming a second project
 knowledge system.
 
 Start with [`content-map.md`](content-map.md) when a task explicitly needs
-workbench support. It routes to the smallest validator, review, result, site
-harness, candidate, or promotion file for the current task.
+workbench support. It routes to the smallest validator, review, result,
+site-specific support, candidate, or promotion file for the current task.
 
 ## Core Rule
 
@@ -57,8 +57,8 @@ Do not auto-promote directly into any durable layer without explicit approval.
 
 - Recommend whether to save a workbench artifact:
   `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\recommend_workbench_capture.ps1 -ChangedFiles 3 -Format json`
-- Capture a completed review into harness + memory, and opt into daily history
-  only when the change is durable enough:
+- Capture a completed review into workbench artifacts + memory, and opt into
+  daily history only when the change is durable enough:
   `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\capture_post_review_artifacts.ps1 -Slug example-review -Title "Example review" -Date 2026-05-28 -ChangedFiles 4 -Validation "build passed||browser console clean" -ChangeSummary "operator copy clarified" -RemainingRisk "fresh-state visual pass still pending" -FollowUp "After the next fresh scan, confirm fresh candidate rows still render cleanly." -SaveReview -SaveResult -UpdateDailyHistory -Format json`
 - Validate the workbench:
   `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\validate_workbench.ps1`
@@ -92,7 +92,7 @@ intended workflow is:
 
 - high-value work creates its own draft
 - medium-value work asks the user briefly
-- low-value work leaves no thin-harness record
+- low-value work leaves no workbench record
 
 For the web split, prefer this storage boundary:
 
@@ -103,7 +103,7 @@ For the web split, prefer this storage boundary:
 
 The local operator surface may reuse the same shell language and presentation
 primitives as the public product, but that does not mean the same component
-tree or content parity. Local harness checks must still preserve the
+tree or content parity. Local workbench checks must still preserve the
 autotrade/account/order/Gateway behavior boundary.
 
 When a meaningful review is already complete, use
@@ -114,7 +114,7 @@ when the recommender says `auto_create` or when you pass `-SaveReview` /
 `-UpdateDailyHistory` only for meaningful durable project history.
 
 When the same structural feedback repeats, pass promotion fields to
-`scripts\capture_post_review_artifacts.ps1` so the harness can:
+`scripts\capture_post_review_artifacts.ps1` so the capture flow can:
 
 - count repeated occurrences in `.workbench\memory\promotion-ledger.json`
 - classify the intended promotion layer

@@ -3,8 +3,8 @@
 This folder holds validation and review artifacts for the Cloudflare Pages
 public site.
 
-It is intentionally separate from the general harness because this site has its
-own launch boundary:
+It is intentionally separate from the general workbench layer because this site
+has its own launch boundary:
 
 - `public-web` is the public read-only product.
 - `KIWOMWEB` remains the operator console.

@@ -29,7 +29,7 @@ smallest doc path that matches the real code or runtime surface.
 | Task type | Read next | Why this is the right truth surface |
 | --- | --- | --- |
 | Docs, cleanup, memory routing | `docs/project-map.md`, `docs/process/operating-system.md`, `docs/daily_history/daily-history-index.md` | Defines entry flow, cleanup rules, and recent change context |
-| Communication or operator HTML | `project-communication/README.md`, `70_Communication/00_Hub.md` | Separates current operator guides from historical decks and concept boards before opening HTML artifacts |
+| Communication or operator HTML | `project-communication/README.md`, `70_Communication/00_Hub.md` | Uses the flat communication index to separate current operator guides from historical decks and concept boards before opening HTML artifacts |
 | Strategy meaning | `docs/strategy_memory/strategy-catalog.md`, `docs/strategy_memory/durable-strategy-memory.md` | Separates current strategy menu from cross-day lessons |
 | Trading review | `docs/process/autonomous-review-agent-protocol.md`, `docs/strategy_memory/agent_state.json`, `docs/strategy_reviews/strategy-review-guide.md` | Keeps review workflow and review evidence separate |
 | Short-term simulation or replay surface | `docs/strategy_memory/shortterm-autotrade-runtime-guide.md`, `docs/strategy_memory/strategy-catalog.md`, `docs/process/modules/public-web-service/implementation.md` | This lane is replay/read-only product truth, not a trading-review shortcut |

@@ -36,7 +36,7 @@ foreach ($relativePath in @(
 )) {
     $path = Join-Path $repoRoot $relativePath
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-        Add-Failure "missing site harness file: $relativePath"
+        Add-Failure "missing site workbench file: $relativePath"
     }
 }
 

@@ -16,6 +16,21 @@ from:
 3. `docs/project-map.md`
 4. `docs/process/operating-system.md`
 
+## Current Structure Decision
+
+Keep this folder flat for now.
+
+- current file count is still small enough to scan from one README
+- existing daily-history and record-layer links already point at these names
+- splitting into subfolders now would add link churn without reducing much
+  reading cost
+
+Split only when one of these becomes true:
+
+- active guides grow beyond a small handful and need their own sub-index
+- historical change decks start to dominate the folder
+- concept boards become a repeated workflow instead of occasional references
+
 ## Active Guides
 
 These are the current operator-facing communication entrypoints:
@@ -55,6 +70,8 @@ These are proposal or comparison artifacts, not evergreen operator guides:
   them.
 - If an HTML file becomes historical, mark that clearly here and in the file
   itself before considering deletion.
+- Keep the current flat filenames unless a later reclassification justifies a
+  full link-update pass.
 - If a new operator guide is created, add it here and update
   `70_Communication/00_Hub.md`.
 - Keep volatile runtime snapshots and one-day outcomes in `docs/daily_history/`

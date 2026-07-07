@@ -77,7 +77,8 @@ the public long-term product.
 
 ## Validation Entry
 
-Run the site-specific harness before treating the public site as launchable:
+Run the site-specific workbench validator before treating the public site as
+launchable:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .workbench\sites\kiwom-public-web\validators\validate_public_web_service.ps1

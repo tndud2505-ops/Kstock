@@ -8,5 +8,5 @@ Use:
 
 Interpretation:
 
-- this is the closest thing to a build gate for the harness scripts right now
+- this is the closest thing to a build gate for the workbench scripts right now
 - if the helper or validator interface drifts, this should fail first

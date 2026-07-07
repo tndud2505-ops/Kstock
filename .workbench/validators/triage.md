@@ -11,7 +11,7 @@ Decision rule:
 
 - `auto_create`: high-value capture; create the recommended draft now
 - `ask_user`: useful enough to ask once, but not strong enough to auto-save
-- `skip`: do not add thin-harness paperwork
+- `skip`: do not add workbench paperwork
 
 Good automatic capture triggers:
 

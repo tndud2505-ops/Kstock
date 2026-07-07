@@ -4,7 +4,7 @@
 
 Move `public-web` from a technical scaffold into a usable public product:
 
-1. Standalone site structure and validation harness.
+1. Standalone site structure and validation checks.
 2. Scanner/search UX that is useful without operator knowledge.
 3. Long-term industry research that reads as public research, not internal
    strategy state.
@@ -18,7 +18,7 @@ Move `public-web` from a technical scaffold into a usable public product:
 - Add a public-web-specific smoke test for `/scanner`, `/longterm`, and stock
   detail route rendering.
 - Add a copy guard for public UI terms that must not imply order execution.
-- Add screenshot-based desktop/mobile review results under the site harness
+- Add screenshot-based desktop/mobile review results under the site workbench
   when a meaningful UI pass is complete.
 - Decide whether the public home page should be a community placeholder, a news
   feed, or a search-first service dashboard.

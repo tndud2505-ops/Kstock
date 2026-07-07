@@ -21,9 +21,9 @@ Use this index before reading individual daily files.
   workflows, issuer-clear evidence contracts, operator surfaces, and short-term
   autotrade pullback/sell-block visibility.
 - 2026-06-02: Removed completed Superpowers plans from the active reading path,
-  tightened post-review capture defaults, kept the thin harness as a support
-  layer rather than a second knowledge base, and recovered the Trading Center
-  API before re-arming capped live orders and re-entering real autotrade.
+  tightened post-review capture defaults, kept the support-layer workbench from
+  turning into a second knowledge base, and recovered the Trading Center API
+  before re-arming capped live orders and re-entering real autotrade.
 - 2026-06-03: Added root quality-gate tool config and dependency metadata,
   excluded third-party/runtime noise from project-owned audits, and cleaned up
   the remaining workspace lint/dead-code/dependency findings surfaced by the
@@ -99,8 +99,8 @@ Use this index before reading individual daily files.
 - 2026-06-19: Consolidated the public `/methodology/industry` guide from
   repeated tab explanations into a single industry decision flow with distinct
   visuals for trend, turnaround, persistence, breadth, and stock selection.
-- 2026-06-19: Clarified the KIWOM wiki/harness separation by adding a physical
-  `wiki/` project-understanding root, keeping `00_Hubs/` and
+- 2026-06-19: Clarified the KIWOM wiki/workbench separation by adding a
+  physical `wiki/` project-understanding root, keeping `00_Hubs/` and
   `10_Project_Truth/` through `70_Communication/` as compatibility lanes,
   adding `.workbench/content-map.md` for support-layer routing, and adding
   `docs/process/task-validation-matrix.md` for scenario-based checks.
@@ -122,7 +122,7 @@ Use this index before reading individual daily files.
   and core docs instead of folder crawling.
 - 2026-06-26: Moved the local `/autotrade` summary strip onto shared local
   presentation primitives, tightened the operator route-boundary copy, and
-  updated the local web docs/harness so future UI cleanup can share public
+  updated the local web docs/workbench so future UI cleanup can share public
   language without leaking execution controls into `ui-shared`.
 - 2026-06-26: Recovered the real `09:15` opening chain for the current
   workstation by re-arming capped Gateway live-order submit, confirming the

@@ -122,7 +122,7 @@
 2. 각 페이지 담당자는 공용 파일 수정이 필요하면 `need:` 형식으로 요청한다.
 3. 차트 관련 질문은 `frontend-chart-panel`이 1차 소유권을 가진다.
 4. API 필드/에러코드/nullable 변경은 `platform-contracts`에 먼저 맞춘다.
-5. split 구조 변경 시 local/public/harness docs까지 같이 확인한다.
+5. split 구조 변경 시 local/public/workbench docs까지 같이 확인한다.
 
 ## 질문 예시
 

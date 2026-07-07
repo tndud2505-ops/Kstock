@@ -34,6 +34,8 @@ Current operator guides:
 
 Historical or concept artifacts stay in `project-communication/`, but they
 should be classified in the README before being treated as active guides.
+Keep the folder flat until the communication index says the artifact volume is
+large enough to justify a link-update pass.
 
 Use this lane when a project meaning change should be reflected in operator
 explanation, onboarding, or review communication.

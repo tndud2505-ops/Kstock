@@ -401,7 +401,7 @@ Likely docs:
 - `.workbench/content-map.md` only when the task is about validators, review
   artifacts, result artifacts, site checks, candidates, or promotion counters
 - `docs/process/task-validation-matrix.md` when choosing minimum verification
-  for a docs, wiki, harness, or governance change
+  for a docs, wiki, workbench, or governance change
 
 Rules:
 
@@ -435,20 +435,6 @@ Rules:
 ### Trading / Strategy Review Agent
 
 Trigger phrases:
-
-- `거래 리뷰`
-- `전략 리뷰`
-- `매매 결과`
-- `손실 검토`
-- `큰손해`
-- `장기 추천`
-- `단기 추천`
-- `추천 전략`
-- `시뮬레이션`
-- `리플레이`
-- `postmarket`
-
-Canonical trigger set for active routing:
 
 - `거래 리뷰`
 - `전략 리뷰`
