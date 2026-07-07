@@ -21,7 +21,9 @@ from:
 Keep this folder flat for now.
 
 - current file count is still small enough to scan from one README
+- active hub docs and route docs already point at these names
 - existing daily-history and record-layer links already point at these names
+- scenario routing config also hard-codes at least one current guide path
 - splitting into subfolders now would add link churn without reducing much
   reading cost
 
@@ -30,6 +32,8 @@ Split only when one of these becomes true:
 - active guides grow beyond a small handful and need their own sub-index
 - historical change decks start to dominate the folder
 - concept boards become a repeated workflow instead of occasional references
+- a deliberate link-update pass is approved for hubs, route docs, config, and
+  historical records
 
 ## Active Guides
 

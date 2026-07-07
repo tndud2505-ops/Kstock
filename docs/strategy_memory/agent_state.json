@@ -146,7 +146,7 @@
     "last_task_answered": "Review the 2026-06-05 Friday loss and strategy behavior.",
     "last_critique": "Do not treat Friday as only a stop-loss day: the review found a confirmed Bluecom partial-fill cleanup round-trip bug and an insufficiently explained risk_off-to-defensive recovery after early stop-losses."
   },
-  "last_review_path": "project-communication/kiwom-loss-reassessment-trading-logic-guide.html",
+  "last_review_path": "docs/strategy_reviews/2026-06-05-loss-autopsy.md",
   "last_memory_update_date": "2026-06-06",
   "notes": "Keep this file compact. Use it to preserve cross-day continuity, not to store raw logs."
 }
