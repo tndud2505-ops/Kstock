@@ -189,8 +189,9 @@ Use this index before reading individual daily files.
 - Completed Superpowers plans/specs should be deleted after their durable
   lessons are absorbed into core docs.
 - Before adding a new document, first check whether the content belongs in
-  `PROJECT_MAP`, `OPERATING_SYSTEM`, `STRATEGY_CATALOG`, daily history,
-  decision history, or strategy review evidence.
+  `docs/project-map.md`, `docs/process/operating-system.md`,
+  `docs/strategy_memory/strategy-catalog.md`, daily history, decision history,
+  or strategy review evidence.
 
 ## Open Follow-Ups
 
