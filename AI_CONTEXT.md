@@ -69,6 +69,14 @@ Trading-result and strategy-review requests now have a dedicated local skill:
 `시뮬레이션`, and `리플레이` through that workflow before generic code or UI
 review.
 
+Canonical trading-review routing rule:
+
+- load the project-local `kiwom-trading-review-agent` skill when it exists
+- otherwise follow `docs/process/autonomous-review-agent-protocol.md` directly
+- treat `거래 리뷰`, `전략 리뷰`, `매매 결과`, `손실 검토`,
+  `큰손해`, `장기 추천`, `단기 추천`, `시뮬레이션`, and `리플레이`
+  as trading-review workflow triggers before generic code or UI review
+
 Workbench support now lives under `.workbench/` for validators, saved
 validation results, concise reviews, and unpromoted skill or routing
 candidates. It is a development support layer, not the durable knowledge source.

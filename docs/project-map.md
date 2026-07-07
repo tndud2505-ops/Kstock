@@ -448,6 +448,20 @@ Trigger phrases:
 - `리플레이`
 - `postmarket`
 
+Canonical trigger set for active routing:
+
+- `거래 리뷰`
+- `전략 리뷰`
+- `매매 결과`
+- `손실 검토`
+- `큰손해`
+- `장기 추천`
+- `단기 추천`
+- `추천 전략`
+- `시뮬레이션`
+- `리플레이`
+- `postmarket`
+
 Read first:
 
 - project-local `kiwom-trading-review-agent` skill when present

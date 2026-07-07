@@ -1,8 +1,8 @@
 # KIWOM Workspace Bootstrap
 
-This repository is the full local KIWOM workspace: code, docs, thin workbench support layer,
-startup scripts, public-web bundle, operator web shell, and trading/runtime
-support scripts.
+This repository is the full local KIWOM workspace: code, docs, thin workbench
+support layer, startup scripts, public-web bundle, operator web shell, and
+trading/runtime support scripts.
 
 Use this README when you want a new Windows PC to become usable quickly after
 `git clone`, while keeping real credentials and broker-side secrets out of git.
@@ -97,7 +97,7 @@ Root launchers:
 Bootstrap also writes Desktop `DEVELOP` BAT launchers for the same repo path so
 the next PC can feel closer to this workstation setup.
 
-## Public Web And Docs/Harness Work
+## Public Web And Docs/Workbench Work
 
 Useful commands after bootstrap:
 
@@ -108,14 +108,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .workbench\sites\kiwom-local
 powershell -NoProfile -ExecutionPolicy Bypass -File .workbench\sites\kiwom-public-web\validators\validate_public_web_service.ps1
 ```
 
-The thin workbench support layer lives under `.workbench`. It is support-only, but it is part
-of the repo and should be cloned with everything else so docs, validators, and
-review flows work immediately on the new PC.
+The thin workbench support layer lives under `.workbench`. It is support-only,
+but it is part of the repo and should be cloned with everything else so docs,
+validators, and review flows work immediately on the new PC.
 
 ## Real Trading Boundary
 
-`scripts/bootstrap_dev_env.ps1` gets the repo and workbench support ready, but `실거래` still
-needs machine-local broker preparation.
+`scripts/bootstrap_dev_env.ps1` gets the repo and workbench support ready, but
+real trading still needs machine-local broker preparation.
 
 Real-trading checklist:
 
