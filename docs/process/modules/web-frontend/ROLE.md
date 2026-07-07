@@ -29,15 +29,17 @@ shared `ui-shared` contract and the public product.
 
 - Public-safe local routes:
   - `/scanner`
+  - `/anomaly`
+  - `/rs`
   - `/simulation`
   - `/longterm`
   - `/longterm/:industry`
   - `/stocks/:code`
 - Operator-only route:
   - `/autotrade`
-- Not active:
-  - `AI Lab`
-  - `/research-lab`
+
+AI Lab / `/research-lab` is removed from the active local and public route
+contract.
 
 ## Long-Term Rule
 
@@ -58,11 +60,13 @@ shared `ui-shared` contract and the public product.
 1. Keep `KIWOMWEB` as the local operator shell.
 2. Reuse shared read-only UI for scanner, long-term, and stock detail whenever
    possible.
-3. Keep autotrade isolated to `/autotrade`.
-4. Keep operator-only pages in the same visual language as the public product
+3. Treat manual guidance as a public-web surface unless the local router
+   explicitly reintroduces it.
+4. Keep autotrade isolated to `/autotrade`.
+5. Keep operator-only pages in the same visual language as the public product
    when local shared presentation primitives are enough.
-5. Treat shared shell parity and shared content parity as different claims;
+6. Treat shared shell parity and shared content parity as different claims;
    `/autotrade` can reuse the shell rhythm without becoming a shared `ui-shared`
    screen.
-6. Keep docs, validators, and route contracts aligned with the same local and
+7. Keep docs, validators, and route contracts aligned with the same local and
    public split vocabulary.
