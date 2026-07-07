@@ -39,9 +39,11 @@ Use this layer for project truth:
 2. [AI_CONTEXT.md](../AI_CONTEXT.md)
 3. [docs/project-map.md](../docs/project-map.md)
 4. [docs/process/operating-system.md](../docs/process/operating-system.md)
-5. [wiki/index.md](../wiki/index.md) when project-understanding navigation is
+5. [project-communication/README.md](../project-communication/README.md) when
+   operator-facing communication or HTML guide truth is relevant
+6. [wiki/index.md](../wiki/index.md) when project-understanding navigation is
    needed
-6. [docs/strategy_memory/strategy-catalog.md](../docs/strategy_memory/strategy-catalog.md) when strategy behavior matters
+7. [docs/strategy_memory/strategy-catalog.md](../docs/strategy_memory/strategy-catalog.md) when strategy behavior matters
 
 ## Vault Lanes
 

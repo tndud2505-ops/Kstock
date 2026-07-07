@@ -8,7 +8,7 @@ KIWOM now has a physical wiki and a separate workbench support root.
 
 - Project root: `C:\DeVelop\Stock_Trading`
 - Physical wiki: `C:\DeVelop\Stock_Trading\wiki`
-- Harness support: `C:\DeVelop\Stock_Trading\.workbench`
+- Workbench support: `C:\DeVelop\Stock_Trading\.workbench`
 - Common Vault: `C:\DeVelop\Common_Knowledge_Vault`
 - Raw data: `C:\DeVelop\KIWOM_Data`
 

@@ -1,6 +1,6 @@
 # KIWOM Workspace Bootstrap
 
-This repository is the full local KIWOM workspace: code, docs, thin harness,
+This repository is the full local KIWOM workspace: code, docs, thin workbench support layer,
 startup scripts, public-web bundle, operator web shell, and trading/runtime
 support scripts.
 
@@ -13,7 +13,7 @@ Use this README when you want a new Windows PC to become usable quickly after
 - `KIWOMWEB` local operator/public-safe web app
 - `public-web` read-only public site
 - `docs/`, `wiki/`, `00_Hubs/`, and daily history
-- `.workbench` validators, reviews, and site harness support
+- `.workbench` validators, reviews, and site workbench support
 - root BAT launchers for Gateway, Trading Center, local web, public API, and
   public web
 
@@ -56,7 +56,7 @@ What the bootstrap does:
 - creates `.venv` if missing
 - upgrades `pip`
 - installs `requirements.txt`
-- installs Playwright Chromium for local harness/browser checks
+- installs Playwright Chromium for local workbench/browser checks
 - installs `KIWOMWEB` and `public-web` Node dependencies
 - creates missing `tmp/` and `output/`
 - copies local env templates when the real files do not exist yet
@@ -108,13 +108,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .workbench\sites\kiwom-local
 powershell -NoProfile -ExecutionPolicy Bypass -File .workbench\sites\kiwom-public-web\validators\validate_public_web_service.ps1
 ```
 
-The thin harness lives under `.workbench`. It is support-only, but it is part
+The thin workbench support layer lives under `.workbench`. It is support-only, but it is part
 of the repo and should be cloned with everything else so docs, validators, and
 review flows work immediately on the new PC.
 
 ## Real Trading Boundary
 
-`scripts/bootstrap_dev_env.ps1` gets the repo and harness ready, but `실거래` still
+`scripts/bootstrap_dev_env.ps1` gets the repo and workbench support ready, but `실거래` still
 needs machine-local broker preparation.
 
 Real-trading checklist:
@@ -160,7 +160,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\deploy_public_page
 
 ## Git Hygiene
 
-The repo is meant to carry code, docs, and harness together.
+The repo is meant to carry code, docs, and the workbench support layer together.
 
 - push `docs/`, `wiki/`, `00_Hubs/`, `.workbench/`, scripts, tests, and app code
 - keep real filled env files untracked

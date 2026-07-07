@@ -15,8 +15,8 @@ type, read the listed docs, then inspect only the relevant code paths.
 - `00_Hubs/00_Internal_Vault_Home.md`: Internal Vault entry lane for Obsidian
   and AI reading.
 - `00_Hubs/10_Request_Routing.md`: default request-to-doc routing rules.
-- `00_Hubs/20_Knowledge_Layers.md`: Internal Vault, physical wiki, harness,
-  Common Vault, and raw-data boundary.
+- `00_Hubs/20_Knowledge_Layers.md`: Internal Vault, physical wiki, workbench
+  support layer, Common Vault, and raw-data boundary.
 - `wiki/index.md`: project-understanding navigation entry. Use it to choose
   `wiki/maps/docs-map.md` or `wiki/maps/record-layers.md`, then open only the
   1-2 leaf pages needed for the task.

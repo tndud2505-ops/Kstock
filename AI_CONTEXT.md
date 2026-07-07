@@ -129,6 +129,7 @@ Trust boundary:
 - Project-understanding wiki entry: `wiki/index.md`
 - Active docs navigation page: `wiki/maps/docs-map.md`
 - Record-layer navigation page: `wiki/maps/record-layers.md`
+- Operator-facing communication entry: `project-communication/README.md`
 - Internal Vault routing entry: `00_Hubs/00_Internal_Vault_Home.md`
 - Internal Vault reading rules: `00_Hubs/10_Request_Routing.md`
 
@@ -157,12 +158,12 @@ The frontend split direction is now also locked:
 - `KIWOMWEB` remains the local operator console
 - `public-web` is the public read-only product surface
 - `ui-shared` holds shared read-only UI primitives and public-facing data
-  contracts for scanner, long-term, and stock detail surfaces
-- local scanner and long-term screens should reuse the public-safe `ui-shared`
-  experience as much as possible
-- search/recommendation tables, long-term industry exploration, and the
-  public-safe stock chart are shared UI cores; app containers decide only route,
-  copy, and data-window policy
+  contracts for scanner, simulation, long-term, and stock detail surfaces
+- local scanner, simulation, and long-term screens should reuse the public-safe
+  `ui-shared` experience as much as possible
+- search/recommendation tables, short-term simulation replay, long-term
+  industry exploration, and the public-safe stock chart are shared UI cores;
+  app containers decide only route, copy, and data-window policy
 - local stock detail fetches enough chart history for context but displays a
   120-day operator window, while the public site may expose a 240-day window
 - local autotrade stays in `KIWOMWEB` only under the operator route
@@ -197,7 +198,6 @@ The public web runtime now also has a clearer delivery path:
   - `/longterm/:industry` = industry detail plus stock comparison table
 - the current shared long-term route and UI truth lives in:
   - `ui-shared/components/LongTermIndustryExplorer.tsx`
-  - `ui-shared/components/LongTermIndustryDetailPage.tsx`
   - `ui-shared/components/LongTermStockWorkspace.tsx`
 - the operating universe truth is manual-only. Long-term audit, scan, RS, CTX,
   recommendation, and runtime non-universe flags are all aligned to the manual

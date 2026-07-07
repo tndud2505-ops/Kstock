@@ -21,7 +21,7 @@ smallest doc path that matches the real code or runtime surface.
 | --- | --- |
 | `AGENTS.md` | Required repo rules, reading order, risk boundaries |
 | `AI_CONTEXT.md` | Compact current project truth and risk context |
-| `docs/project-map.md` | Task-to-doc and task-to-code routing |
+| `docs/project-map.md` | Task-to-doc and task-to-code routing, plus the wiki-seeded Code GraphRAG seed truth |
 | `docs/process/operating-system.md` | Review lenses, cleanup rules, and verification expectations |
 
 ## Task Routes
@@ -29,9 +29,12 @@ smallest doc path that matches the real code or runtime surface.
 | Task type | Read next | Why this is the right truth surface |
 | --- | --- | --- |
 | Docs, cleanup, memory routing | `docs/project-map.md`, `docs/process/operating-system.md`, `docs/daily_history/daily-history-index.md` | Defines entry flow, cleanup rules, and recent change context |
+| Communication or operator HTML | `project-communication/README.md`, `70_Communication/00_Hub.md` | Separates current operator guides from historical decks and concept boards before opening HTML artifacts |
 | Strategy meaning | `docs/strategy_memory/strategy-catalog.md`, `docs/strategy_memory/durable-strategy-memory.md` | Separates current strategy menu from cross-day lessons |
 | Trading review | `docs/process/autonomous-review-agent-protocol.md`, `docs/strategy_memory/agent_state.json`, `docs/strategy_reviews/strategy-review-guide.md` | Keeps review workflow and review evidence separate |
+| Short-term simulation or replay surface | `docs/strategy_memory/shortterm-autotrade-runtime-guide.md`, `docs/strategy_memory/strategy-catalog.md`, `docs/process/modules/public-web-service/implementation.md` | This lane is replay/read-only product truth, not a trading-review shortcut |
 | Autotrade, broker, risk, execution | `docs/strategy_memory/shortterm-autotrade-runtime-guide.md`, `docs/process/kiwoom-session-gateway-plan.md`, relevant module docs | Maps money-risk behavior to the actual runtime boundaries |
+| Automation readiness, pre-live checks, or long-term engine | `docs/strategy_memory/strategy-catalog.md`, `docs/process/autotrade-premarket-readiness-and-autostart.md`, `docs/process/discord-remote-autotrade-runbook.md` | Keeps scheduled automation, verification, and long-term engine behavior out of generic UI or broker buckets |
 | UI or frontend | `docs/process/modules/module-docs-index.md`, relevant module folder, and `docs/strategy_memory/strategy-catalog.md` when UI meaning depends on strategy wording | Keeps UI wording, boundary, and strategy meaning aligned |
 | Research, news, disclosures, official evidence | `docs/research/source-registry.md`, relevant long-term or event code paths from `docs/project-map.md` | Keeps source trust and current code route together |
 | Public web service | `docs/process/modules/public-web-service/role.md`, `implementation.md`, `reality-check.md`, `tasks.md` | This surface has its own boundary and launchability checks |
@@ -54,3 +57,9 @@ Read module docs only when the code path actually lands there.
 - `docs/reference/` is reference support, not normal workflow truth.
 - `.workbench/` is support-only unless the task is explicitly about validation,
   review artifacts, or promotion candidates.
+
+## RAG Maintenance Note
+
+- When a task route changes materially, update `docs/project-map.md` first.
+- Then update `config/wiki_code_rag_scenarios.json` so the repo-local
+  GraphRAG keeps proving the route instead of silently drifting.

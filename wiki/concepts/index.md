@@ -6,7 +6,7 @@ Use this page for recurring distinctions that prevent mistaken edits.
 
 | Concept | Meaning |
 | --- | --- |
-| Wiki vs harness | Wiki explains project meaning; harness validates, captures, reviews, and proposes promotion. |
+| Wiki vs workbench support layer | Wiki explains project meaning; `.workbench` validates, captures, reviews, and proposes promotion. |
 | Durable truth vs raw evidence | Durable truth lives in `docs/` and wiki maps; raw logs, screenshots, CSV, JSON, and replay exports live under `C:\DeVelop\KIWOM_Data`. |
 | Public-safe vs operator-only UI | Public/local read-only surfaces can share `ui-shared`; autotrade, account, order, risk, and Gateway controls stay local-only. |
 | Defensive filter vs alpha source | Context weakening reduces risky entries; it is not proven prediction by itself. |

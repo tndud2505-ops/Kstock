@@ -49,6 +49,20 @@ Read:
 4. the relevant notes from [40_Trading_Reviews/00_Hub.md](../40_Trading_Reviews/00_Hub.md)
 5. linked raw data under `C:\DeVelop\KIWOM_Data`
 
+## Simulation / Replay Surface
+
+Read:
+
+1. the four entry docs above
+2. [docs/strategy_memory/shortterm-autotrade-runtime-guide.md](../docs/strategy_memory/shortterm-autotrade-runtime-guide.md)
+3. [docs/strategy_memory/strategy-catalog.md](../docs/strategy_memory/strategy-catalog.md)
+4. the simulation lane in [docs/project-map.md](../docs/project-map.md)
+5. relevant public/local web module docs only after the route is clear
+
+Use this lane for replay summaries, simulation API, and `/simulation` UI work.
+Do not route these questions through trading review unless the request is
+explicitly about outcome critique or post-market evidence.
+
 ## UI Or UX Review
 
 Read:
@@ -80,7 +94,19 @@ Read:
 7. [docs/process/task-validation-matrix.md](../docs/process/task-validation-matrix.md)
    when choosing minimum checks by scenario
 8. `.workbench/content-map.md` only when validation artifacts, review artifacts,
-   promotion candidates, or harness routing are the task
+   promotion candidates, or support-layer routing are the task
+
+## Communication Or Operator HTML
+
+Read:
+
+1. the four entry docs above
+2. [project-communication/README.md](../project-communication/README.md)
+3. [70_Communication/00_Hub.md](../70_Communication/00_Hub.md)
+4. only then the specific HTML guide that matches the operator question
+
+Use this lane when the task is about operator-facing explanation HTML, active
+guide versus historical deck classification, or communication artifact cleanup.
 
 ## Research Or Strategy Ideation
 
@@ -102,6 +128,21 @@ Read:
 
 Escalate when Gateway restart, live session state, positions, working orders,
 or unverifiable broker/account state is involved.
+
+## Automation / Pre-Live / Long-Term Engine
+
+Read:
+
+1. the four entry docs above
+2. [docs/strategy_memory/strategy-catalog.md](../docs/strategy_memory/strategy-catalog.md)
+3. [docs/process/autotrade-premarket-readiness-and-autostart.md](../docs/process/autotrade-premarket-readiness-and-autostart.md)
+4. [docs/process/discord-remote-autotrade-runbook.md](../docs/process/discord-remote-autotrade-runbook.md)
+5. the automation or long-term-engine lane in [docs/project-map.md](../docs/project-map.md)
+6. only then the relevant scripts, tests, and runtime outputs
+
+Use this lane for `pre_live_full_verification`, `tomorrow_automation_go_no_go`,
+`run_longterm_next_session_orders`, `run_longterm_close_refresh`, and
+long-term engine readiness or rebalance questions.
 
 ## Exclusions By Default
 
