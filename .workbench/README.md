@@ -25,8 +25,9 @@ site-specific support, candidate, or promotion file for the current task.
 - `results/`: saved validation outputs worth keeping
 - `reviews/`: concise review notes for important changes
 - `skill-candidates/`: repeated workflow ideas that may become project skills
-- `ban-harness-candidates/`: repeated forbidden patterns that may become
-  validators, guards, or hard-stop harnesses
+- `ban-harness-candidates/`: legacy compatibility folder name for repeated
+  forbidden-pattern candidates that may become validators, guards, or hard
+  stops
 - `routing/routing-candidates/`: repeated routing ideas that may become formal
   rules later
 - `sites/`: site-specific validators and review artifacts for public-facing
@@ -122,7 +123,8 @@ When the same structural feedback repeats, pass promotion fields to
 - treat repeated `blocked-pattern` capture as a three-strike auto-promotion
   flow for unblock rules
 - treat repeated `forbidden-pattern` capture as a three-strike auto-promotion
-  flow into `.workbench/ban-harness-candidates/`
+  flow into `.workbench/ban-harness-candidates/` (legacy compatibility folder
+  name)
 - use `2` as the default threshold for `global-skill` and `agents-rule`
 - use `3` as the default threshold for `project-local-skill` and `strategy-memory`
 - allow explicit override with `-PromotionThreshold` when a case truly needs it

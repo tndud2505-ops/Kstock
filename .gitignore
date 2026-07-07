@@ -45,6 +45,8 @@ tmp_browser_profile/
 %SystemDrive%/
 output/
 .playwright-cli/
+.wrangler/
+.venv.old.64bit/
 .codex-screenshots/
 KIWOMWEB/node_modules/
 

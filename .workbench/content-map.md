@@ -40,7 +40,7 @@ project truth.
 | Concise review artifacts | `reviews/README.md` and matching review files |
 | Third-party research snapshots kept for comparison only | `external/` |
 | Unpromoted project-local workflow ideas | `skill-candidates/README.md` |
-| Unpromoted forbidden-pattern guard candidates | `ban-harness-candidates/README.md` |
+| Unpromoted forbidden-pattern guard candidates (legacy compatibility folder name) | `ban-harness-candidates/README.md` |
 | Unpromoted routing ideas | `routing/routing-candidates/README.md` |
 | Repeated promotion counters | `memory/README.md` and `memory/promotion-ledger.json` |
 | High-risk chronology or incident trace | `events/README.md` |

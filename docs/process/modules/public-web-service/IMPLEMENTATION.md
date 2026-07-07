@@ -5,7 +5,8 @@
 The public service has three separable layers:
 
 1. `public-web/`: static React SPA for Cloudflare Pages.
-2. `public_api.py` / `platform/api/public_api.py`: read-only public API.
+2. `platform/api/public_api.py`: canonical read-only public API implementation
+   (`public_api.py` remains the root compatibility entrypoint).
 3. Static snapshot files under `public-web/public/data/`: review fallback data
    for Pages when the backend PC or tunnel is unavailable.
 
