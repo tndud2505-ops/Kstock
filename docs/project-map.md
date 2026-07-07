@@ -1,12 +1,15 @@
 # KIWOM Project Map
 
-Last updated: 2026-06-25
+Last updated: 2026-07-07
 
 Use this map to avoid blind repository-wide exploration. Start with the task
 type, read the listed docs, then inspect only the relevant code paths.
 
 ## Root Entry Points
 
+- `README.md`: human bootstrap and new-machine setup entrypoint. Use it for
+  Windows workstation reproduction, launcher map, env-template handoff, and
+  docs/workbench onboarding after clone.
 - `AGENTS.md`: required AI operating rules.
 - `AI_CONTEXT.md`: compact current context and risk notes.
 - `00_Hubs/00_Internal_Vault_Home.md`: Internal Vault entry lane for Obsidian
@@ -17,6 +20,9 @@ type, read the listed docs, then inspect only the relevant code paths.
 - `wiki/index.md`: project-understanding navigation entry. Use it to choose
   `wiki/maps/docs-map.md` or `wiki/maps/record-layers.md`, then open only the
   1-2 leaf pages needed for the task.
+- `project-communication/README.md`: operator-facing communication artifact
+  index. Use it to distinguish current guides from historical change decks or
+  UX concept boards before trusting an HTML asset as current truth.
 - `docs/process/task-validation-matrix.md`: scenario-to-verification matrix.
 - `scripts/run_wiki_code_rag.py`: wiki-seeded code GraphRAG MVP. It reads the
   current docs route, classifies the task, and returns likely code/tests/scripts
@@ -81,9 +87,10 @@ type, read the listed docs, then inspect only the relevant code paths.
 - `KIWOMWEB/`: local operator React web frontend. It owns local-only
   autotrade under `/autotrade`, keeps public-safe read screens under
   `src/pages/public-safe/`, operator-only screens under `src/pages/operator/`,
-  and reuses `ui-shared` for scanner/long-term/stock-detail reading surfaces.
-- `public-web/`: public read-only React web frontend for scanner, long-term,
-  and stock-detail product surfaces. Default dev runtime is
+  and reuses `ui-shared` for scanner/simulation/long-term/stock-detail reading
+  surfaces.
+- `public-web/`: public read-only React web frontend for scanner, simulation,
+  long-term, and stock-detail product surfaces. Default dev runtime is
   `127.0.0.1:5174`, and it should talk only to the public API runtime on
   `127.0.0.1:8100`. It is now prepared for static Pages deployment through
   `public/_redirects`, and hosted environments should wire the API through
@@ -95,11 +102,12 @@ type, read the listed docs, then inspect only the relevant code paths.
 - `.workbench/sites/kiwom-public-web/`: site-specific validation and review
   artifacts for the public Pages product.
 - `ui-shared/`: shared read-only UI components, formatters, and public data
-  contracts used by `public-web` and the local `KIWOMWEB` scanner/long-term
-  views. It must not import account, order, Gateway, broker, risk, or
-  autotrade modules. The shared UI core owns scanner/recommendation display,
-  long-term industry exploration, and the public-safe stock chart; app
-  containers own route policy and chart-window limits.
+  contracts used by `public-web` and the local `KIWOMWEB`
+  scanner/simulation/long-term views. It must not import account, order,
+  Gateway, broker, risk, or autotrade modules. The shared UI core owns
+  scanner/recommendation display, short-term simulation replay, long-term
+  industry exploration, and the public-safe stock chart; app containers own
+  route policy and chart-window limits.
 - `tests/`: unit and strategy regression tests.
 - `scripts/`: operational, readiness, scan, and fixture scripts.
 - `cache/`: generated runtime state and snapshots; not durable docs.
@@ -161,6 +169,36 @@ Likely code:
 - `tests/test_trade_plan_logic.py`
 - `tests/test_intraday_execution_strategy.py`
 
+### Short-Term Simulation / Replay / Public Summary
+
+Read first:
+
+- `docs/strategy_memory/shortterm-autotrade-runtime-guide.md`
+- `docs/strategy_memory/strategy-catalog.md`
+- `docs/process/modules/web-frontend/role.md`
+- `docs/process/modules/public-web-service/implementation.md`
+
+Likely code:
+
+- `domains/recommendation/simulation_service.py`
+- `platform/api/public_api.py`
+- `public-web/src/pages/public/SimulationPage.tsx`
+- `KIWOMWEB/src/pages/public-safe/SimulationPage.tsx`
+- `ui-shared/api/publicSimulationApi.ts`
+- `ui-shared/types/publicSimulation.ts`
+- `tests/test_shortterm_simulation_service.py`
+- `tests/test_public_api_contract.py`
+
+Useful review tools:
+
+- `scripts/build_public_pages_bundle.ps1`
+- `scripts/export_public_pages_static_snapshots.ps1`
+
+Rules:
+
+- Keep the public simulation surface explicitly replay-only and read-only.
+- Do not let simulation UI work imply live-trading readiness or predictive claims.
+
 ### Autotrade / Execution / Broker / Risk
 
 Read first:
@@ -193,6 +231,36 @@ Rules:
 - Do not change live order behavior without explicit user approval.
 - Prefer tests, dry-run, and block-reason visibility before live changes.
 
+### Automation / Readiness / Long-Term Engine
+
+Read first:
+
+- `docs/strategy_memory/strategy-catalog.md`
+- `docs/strategy_memory/shortterm-autotrade-runtime-guide.md`
+- `docs/process/autotrade-premarket-readiness-and-autostart.md`
+- `docs/process/discord-remote-autotrade-runbook.md`
+- `docs/process/operating-system.md`
+
+Likely code:
+
+- `domains/longterm/engine_service_application.py`
+- `domains/longterm/rebalance_logic_domain.py`
+- `domains/longterm/execution_policy_domain.py`
+- `scripts/run_pre_live_full_verification.py`
+- `scripts/tomorrow_automation_go_no_go.py`
+- `scripts/run_longterm_next_session_orders.py`
+- `scripts/run_longterm_close_refresh.py`
+- `scripts/run_kiwoom_auto_prepare_forever.ps1`
+- `tests/test_longterm_engine_contract.py`
+- `tests/test_longterm_close_refresh_script.py`
+- `tests/test_pre_live_full_verification.py`
+- `tests/test_tomorrow_automation_go_no_go.py`
+
+Rules:
+
+- Treat this lane as operational readiness and scheduled automation truth, not as a generic UI route.
+- Do not turn readiness summaries into live-order changes without explicit approval.
+
 ### Web UI
 
 Read first:
@@ -206,18 +274,17 @@ Read first:
 Likely code:
 
 - `KIWOMWEB/src/pages/public-safe/` for local scanner, long-term, and stock
-  detail screens
+  detail screens, plus the local simulation surface
 - `KIWOMWEB/src/pages/operator/` for local-only autotrade
-- `ui-shared/components/` for shared scanner, long-term, and stock-detail
-  read-only UI truth
-- `KIWOMWEB/src/pages/longterm/` only for supporting or legacy helper
-  screens, not the default long-term route story
+- `ui-shared/components/` for shared scanner, simulation, long-term, and
+  stock-detail read-only UI truth
 - `public-web/src/pages/public/`
 - `ui-shared/`
 - `KIWOMWEB/src/types/`
 - `platform/api/`
 - `platform/api/public_api.py` `/api/scan/snapshot` for the snapshot-first
-  public scanner path, the public-safe long-term projection routes, and the
+  public scanner path, `/api/simulation/shortterm/summary` for the shared
+  replay surface, the public-safe long-term projection routes, and the
   `KIWOM_PUBLIC_API_ALLOWED_ORIGINS` CORS allowlist path
 - `public-web/wrangler.toml` and `scripts/build_public_pages_bundle.ps1` for
   the Cloudflare Pages static deployment handoff
@@ -250,15 +317,14 @@ Likely code:
 Current frontend boundary:
 
 - public routes: `/`, `/scanner`, `/longterm`, `/longterm/:industry`,
-  `/methodology`, `/news`, `/stocks/:code`
-- local routes: `/scanner`, `/longterm`, `/longterm/:industry`,
+  `/simulation`, `/methodology`, `/news`, `/stocks/:code`
+- local routes: `/scanner`, `/simulation`, `/longterm`, `/longterm/:industry`,
   `/stocks/:code`, `/autotrade`
 - current long-term route truth:
   - `/longterm` = industry list
   - `/longterm/:industry` = industry detail plus stock comparison table
   - shared long-term UI truth =
     `ui-shared/components/LongTermIndustryExplorer.tsx`,
-    `ui-shared/components/LongTermIndustryDetailPage.tsx`,
     `ui-shared/components/LongTermStockWorkspace.tsx`
 - local page folders:
   - `public-safe/*` = shared read-only surface inside the local app
@@ -296,7 +362,6 @@ For long-term industry turnaround UI/API work, inspect:
 - `KIWOMWEB/src/pages/public-safe/LongTermPage.tsx`
 - `public-web/src/pages/public/LongTermPage.tsx`
 - `ui-shared/components/LongTermIndustryExplorer.tsx`
-- `ui-shared/components/LongTermIndustryDetailPage.tsx`
 - `ui-shared/components/LongTermStockWorkspace.tsx`
 - `KIWOMWEB/src/types/longterm.ts`
 
@@ -319,6 +384,8 @@ Likely docs:
 - `docs/daily_history/`
 - `docs/decision_history/`
 - `docs/process/`
+- `project-communication/README.md` for active versus historical communication
+  assets before opening individual HTML files
 - `wiki/`
 - `00_Hubs/`
 - `10_Project_Truth/`

@@ -255,15 +255,15 @@
       <div class="slides">
         <section data-tab="결론">
           <div class="eyebrow">Decision</div>
-          <h1>웹과 로컬은 따로 관리하고, 검색/롱텀만 공유한다</h1>
+          <h1>웹과 로컬은 따로 관리하고, 검색·시뮬레이션·롱텀·종목상세만 공유한다</h1>
           <p class="lead">
             공개 사이트와 키움 로컬 앱은 책임이 다르다. 다만 사용자가 보는 검색과
             산업군 경험은 같은 기준으로 맞추기 위해 읽기 전용 UI 코어를 공유한다.
           </p>
           <div class="grid-3">
-            <div class="fact"><span>공개 웹</span><strong>검색 · 롱텀 · 안내 · 뉴스(준비중)</strong></div>
-            <div class="fact"><span>로컬 앱</span><strong>검색 · 롱텀 · 자동매매</strong></div>
-            <div class="fact"><span>공유 코어</span><strong>검색/롱텀 읽기 UI</strong></div>
+            <div class="fact"><span>공개 웹</span><strong>검색 · 시뮬레이션 · 롱텀 · 종목상세 · 안내</strong></div>
+            <div class="fact"><span>로컬 앱</span><strong>검색 · 시뮬레이션 · 롱텀 · 종목상세 · 자동매매</strong></div>
+            <div class="fact"><span>공유 코어</span><strong>read-only public-safe UI</strong></div>
           </div>
         </section>
 
@@ -276,9 +276,12 @@
               <p>방문자가 종목과 산업군을 비교하는 읽기 전용 제품이다.</p>
               <ul>
                 <li><code>/scanner</code>: 종목 검색</li>
-                <li><code>/longterm</code>: 산업군 리서치</li>
+                <li><code>/simulation</code>: 리플레이 전용 단기 시뮬레이션</li>
+                <li><code>/longterm</code>: 산업군 목록</li>
+                <li><code>/longterm/:industry</code>: 산업군 상세와 종목 비교</li>
+                <li><code>/stocks/:code</code>: 공개 안전 종목 상세</li>
                 <li><code>/methodology</code>: 설명과 기준</li>
-                <li><code>/news</code>: 준비중 안내</li>
+                <li><code>/news</code>: 읽기 전용 메모/안내</li>
               </ul>
             </div>
             <div class="panel">
@@ -286,7 +289,10 @@
               <p>운영자가 키움 세션과 실행 상태를 보는 로컬 콘솔이다.</p>
               <ul>
                 <li><code>/scanner</code>: 공개 웹과 같은 검색 경험</li>
-                <li><code>/longterm</code>: 공개 웹과 같은 롱텀 읽기 경험</li>
+                <li><code>/simulation</code>: 공개 웹과 같은 리플레이 경험</li>
+                <li><code>/longterm</code>: 공개 웹과 같은 산업군 시작점</li>
+                <li><code>/longterm/:industry</code>: 공개 웹과 같은 산업군 상세 흐름</li>
+                <li><code>/stocks/:code</code>: 공개 웹과 같은 종목 상세 읽기 경험</li>
                 <li><code>/autotrade</code>: 로컬 자동매매 운영</li>
               </ul>
             </div>
@@ -297,10 +303,10 @@
           <div class="eyebrow">Shared UI</div>
           <h2><code>ui-shared</code>는 읽기 전용 화면만 담는다</h2>
           <div class="flow">
-            <div class="flow-step"><strong>검색 테이블</strong>종목명, 코드, 산업군, 점수, 상세 진입</div>
-            <div class="flow-step"><strong>롱텀 요약</strong>산업군, 후보, 테마, 근거 요약</div>
-            <div class="flow-step"><strong>종목 상세</strong>차트 스냅샷, 지표, 이유 목록</div>
-            <div class="flow-step"><strong>API factory</strong>공개 가능한 read model만 호출</div>
+            <div class="flow-step"><strong>검색</strong>종목명, 코드, 산업군, 점수, 상세 진입</div>
+            <div class="flow-step"><strong>시뮬레이션</strong>리플레이 요약과 후보 비교</div>
+            <div class="flow-step"><strong>롱텀</strong>산업군 목록, 산업군 상세, 종목 비교</div>
+            <div class="flow-step"><strong>종목 상세</strong>차트, 지표, 이유 목록, 공개 안전 설명</div>
           </div>
           <p class="note">
             여기에 계좌, 주문, Gateway, broker, risk, autotrade import가 들어오면
@@ -319,13 +325,13 @@
               <tr>
                 <td><code>public_api.py</code></td>
                 <td>공개 사이트용 read-only API</td>
-                <td>scan snapshot, long-term projection, stock detail</td>
+                 <td>scan snapshot, simulation summary, long-term projection, stock detail</td>
                 <td>account, order, gateway, autotrade</td>
               </tr>
               <tr>
                 <td><code>api_server.py</code></td>
                 <td>로컬 운영 API</td>
-                <td>검색/롱텀 읽기 + 자동매매 운영 상태</td>
+                 <td>검색/시뮬레이션/롱텀/종목상세 읽기 + 자동매매 운영 상태</td>
                 <td>AI Lab route 복구, 공개 웹 노출</td>
               </tr>
               <tr>
@@ -396,10 +402,22 @@
                 <td>후보 비교, 상세 진입</td>
               </tr>
               <tr>
+                <td>시뮬레이션</td>
+                <td>short-term simulation summary, replay read model</td>
+                <td>서버 계산/저장된 리플레이 요약</td>
+                <td>후보 흐름과 결과 복기</td>
+              </tr>
+              <tr>
                 <td>롱텀</td>
                 <td>long-term summary, taxonomy, theme/evidence projection</td>
                 <td>롱텀 도메인 규칙과 저장된 근거</td>
-                <td>산업군 흐름과 후보 검토</td>
+                <td>산업군 흐름과 종목 비교</td>
+              </tr>
+              <tr>
+                <td>종목 상세</td>
+                <td>stock detail read model, public-safe chart payload</td>
+                <td>서버 projection과 정적 자산</td>
+                <td>종목 단위 맥락 읽기</td>
               </tr>
               <tr>
                 <td>자동매매</td>
@@ -419,15 +437,15 @@
               <h3>테스트 계약</h3>
               <ul>
                 <li>공개 웹에는 <code>/autotrade</code>, 계좌, Gateway, AI Lab이 없다.</li>
-                <li>로컬에는 검색, 롱텀, 자동매매가 있다.</li>
-                <li>검색/롱텀은 <code>ui-shared</code>를 사용한다.</li>
+                <li>로컬에는 검색, 시뮬레이션, 롱텀, 종목상세, 자동매매가 있다.</li>
+                <li>검색/시뮬레이션/롱텀/종목상세는 <code>ui-shared</code> 읽기 코어를 재사용한다.</li>
               </ul>
             </div>
             <div class="panel">
               <h3>브라우저 확인</h3>
               <ul>
-                <li>공개: <code>/scanner</code>, <code>/longterm</code></li>
-                <li>로컬: <code>/scanner</code>, <code>/longterm</code>, <code>/autotrade</code></li>
+                <li>공개: <code>/scanner</code>, <code>/simulation</code>, <code>/longterm</code>, <code>/longterm/:industry</code>, <code>/stocks/:code</code></li>
+                <li>로컬: <code>/scanner</code>, <code>/simulation</code>, <code>/longterm</code>, <code>/longterm/:industry</code>, <code>/stocks/:code</code>, <code>/autotrade</code></li>
                 <li>AI Lab 문구와 route가 보이지 않아야 한다.</li>
               </ul>
             </div>

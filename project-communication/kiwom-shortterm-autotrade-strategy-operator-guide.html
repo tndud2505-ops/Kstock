@@ -615,6 +615,83 @@
           </div>
         </section>
 
+        <section data-group="운영" data-tab="엔진 상태와 stalled">
+          <div class="eyebrow">Engine State</div>
+          <h2>cycle_stalled는 멈춤 상태명이 아니라, 시작 중 사이클이 너무 오래 걸린다는 경고다</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>상태</th>
+                <th>무슨 단계인가</th>
+                <th>운영자 해석</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>STOPPED</code></td>
+                <td>엔진이 꺼진 상태</td>
+                <td>실행 전이다. readiness와 start 가능 여부를 본다.</td>
+              </tr>
+              <tr>
+                <td><code>INIT_DATA_LOADING</code></td>
+                <td>새 cycle을 열고 기본 상태를 읽는 단계</td>
+                <td>시작은 됐지만 아직 계좌/후보 판단 전이다.</td>
+              </tr>
+              <tr>
+                <td><code>ACCOUNT_SYNCING</code></td>
+                <td>실계좌, 보유, 미체결 동기화 단계</td>
+                <td>실거래라면 이 단계가 특히 중요하다. 오래 걸리면 live sync 쪽을 본다.</td>
+              </tr>
+              <tr>
+                <td><code>BUILDING_SNAPSHOT</code></td>
+                <td>후보 snapshot 로드, 복구, refresh 반영 단계</td>
+                <td>후보가 없거나 stale인지 볼 때 같이 보는 상태다.</td>
+              </tr>
+              <tr>
+                <td><code>PRICE_WARMUP</code></td>
+                <td>live price와 문맥 가격을 채우는 단계</td>
+                <td>실시간 시세, context feed, 매도 모니터링 직전 구간이다.</td>
+              </tr>
+              <tr>
+                <td><code>READY</code></td>
+                <td>입력값은 모였고 후보 판정/주문 직전인 단계</td>
+                <td>이름과 달리 최종 안정 상태가 아니다. stalled 판정 대상이다.</td>
+              </tr>
+              <tr>
+                <td><code>RUNNING</code></td>
+                <td>한 cycle이 정상 종료되고 다음 loop를 기다리는 상태</td>
+                <td>엔진은 살아 있다. stalled보다 후보 수, 차단 사유, 미체결을 본다.</td>
+              </tr>
+              <tr>
+                <td><code>PAUSED</code></td>
+                <td>엔진은 살아 있지만 신규 진행을 잠시 멈춘 상태</td>
+                <td>대개 buy window 밖이거나 live sync 문제가 있다. <code>pause_reason</code>를 본다.</td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="grid-2" style="margin-top: 0.72rem;">
+            <div class="panel">
+              <h3>cycle_stalled=true가 붙는 경우</h3>
+              <ul>
+                <li><code>INIT_DATA_LOADING</code>, <code>ACCOUNT_SYNCING</code>, <code>BUILDING_SNAPSHOT</code>, <code>PRICE_WARMUP</code>, <code>READY</code> 중 하나일 때만 본다.</li>
+                <li>같은 cycle이 threshold를 넘길 만큼 오래 이어지면 stalled로 본다.</li>
+                <li>즉 “시작은 했는데 다음 단계로 못 넘어간다”는 뜻이다.</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>같이 볼 필드</h3>
+              <ul>
+                <li><code>cycle_started_at</code>과 경과 초</li>
+                <li><code>pause_reason</code>, live sync 상태, snapshot freshness</li>
+                <li>working orders나 live positions가 있으면 Gateway 재시작보다 stop/recovery 경로를 먼저 본다.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="note">
+            요약하면 <code>cycle_stalled</code>는 “엔진이 꺼졌다”가 아니라 “시작 중인 루프가 비정상적으로 길다”는 경고다. 반대로 <code>STOPPED</code>, <code>RUNNING</code>, <code>PAUSED</code>는 stalled 판정 대상이 아니다.
+          </div>
+        </section>
+
         <section data-group="운영" data-tab="실전 체크 순서">
           <div class="eyebrow">Operator Checklist</div>
           <h2>매매가 이상해 보이면 이 순서로 본다</h2>
@@ -700,32 +777,34 @@
             </div>
           </div>
           <div class="note">
-            최근 런타임 기준 엔진은 real 모드에서 RUNNING, profile은 seed_15m_fast, minimum은 300,000원, 신규매수 pause는 해제된 상태로 확인했다.
+            런타임 상태 예시는 날짜와 세션에 따라 달라진다. 이 슬라이드는
+            상태 필드 해석과 롤백 경로를 설명하는 용도이며, 당일 실제 상태는
+            `/autotrade` 화면과 최신 검증 결과를 같이 봐야 한다.
           </div>
         </section>
         <section data-group="Operator Update" data-tab="premarket start and KSTOCK sync">
           <div class="eyebrow">Operator Update</div>
-          <h2>Premarket start now separates engine start from buy unlock</h2>
+          <h2>장전 시작은 엔진 기동과 신규매수 해제를 분리해서 본다</h2>
           <div class="grid-2">
             <div class="panel">
-              <h3>Premarket start</h3>
+              <h3>장전 시작</h3>
               <ul>
-                <li>Between 08:30 and 09:14 KST the engine may start from the previous-close snapshot.</li>
-                <li>This avoids forcing a broad pre-open scan when last evening's snapshot is already the practical reference.</li>
-                <li>If there is no valid previous-close snapshot, the old refresh-before-start path still applies.</li>
+                <li>08:30~09:14 KST 구간에는 전일 종가 snapshot을 기준으로 엔진이 먼저 기동할 수 있다.</li>
+                <li>전날 저녁 snapshot이 이미 실전 기준점이면, 장전 전 전체 refresh를 강제하지 않기 위한 구조다.</li>
+                <li>유효한 전일 종가 snapshot이 없으면 예전처럼 refresh 후 시작 경로를 탄다.</li>
               </ul>
             </div>
             <div class="panel">
-              <h3>Buy unlock and site sync</h3>
+              <h3>신규매수 해제와 사이트 동기화</h3>
               <ul>
-                <li>New buys still wait for the first same-day buy-fresh refresh after the 09:15 KST gate opens.</li>
-                <li>Local autotrade and KSTOCK/public static export now share the same canonical snapshot source.</li>
-                <li>Append updates may delay public-site export during a cooldown window instead of re-exporting on every small append cycle.</li>
+                <li>신규매수는 여전히 09:15 KST 게이트 이후 첫 same-day buy-fresh refresh가 성공해야 열린다.</li>
+                <li>로컬 autotrade와 KSTOCK/public 정적 export는 이제 같은 canonical snapshot 기준을 공유한다.</li>
+                <li>append 업데이트는 작은 변화마다 바로 export하지 않고 cooldown 구간 동안 public-site 반영을 지연할 수 있다.</li>
               </ul>
             </div>
           </div>
           <div class="note">
-            Operator meaning: premarket engine start is now a monitoring/readiness action, not an automatic license to place fresh buys before the first same-day refresh succeeds.
+            운영 해석: 장전 엔진 기동은 모니터링/준비 상태 진입이지, 당일 첫 refresh 전에 곧바로 신규매수를 허용한다는 뜻이 아니다.
           </div>
         </section>
       </div>

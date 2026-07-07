@@ -32,6 +32,8 @@ harness, candidate, or promotion file for the current task.
 - `sites/`: site-specific validators and review artifacts for public-facing
   products such as `kiwom-public-web` and local web surfaces such as
   `kiwom-local-web`
+- `external/`: third-party research snapshots kept only for comparison or
+  scouting; not repo truth and not part of the normal reading path
 
 ## Optional Folders
 

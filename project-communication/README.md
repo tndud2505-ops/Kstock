@@ -1,0 +1,61 @@
+# Project Communication
+
+This folder holds human-facing communication artifacts for KIWOM.
+
+Use this folder for:
+
+- operator-facing HTML guides
+- dated change decks that explain a specific refactor or policy shift
+- UX concept boards that help compare directions before implementation
+
+Do not treat these files as the primary source of truth. Confirm current meaning
+from:
+
+1. `AGENTS.md`
+2. `AI_CONTEXT.md`
+3. `docs/project-map.md`
+4. `docs/process/operating-system.md`
+
+## Active Guides
+
+These are the current operator-facing communication entrypoints:
+
+- `kiwom-trading-review-agent-guide.html`
+  - audience: operator / reviewer
+  - role: current trading-review workflow explainer
+- `kiwom-shortterm-autotrade-strategy-operator-guide.html`
+  - audience: operator
+  - role: current short-term autotrade operating guide
+- `kiwom-public-local-ui-boundary-reveal.html`
+  - audience: operator / reviewer
+  - role: current local-vs-public surface boundary explainer
+
+## Historical Change Decks
+
+These are still useful, but they are not the main current truth:
+
+- `kiwom-loss-reassessment-trading-logic-guide.html`
+  - status: historical change deck
+  - role: explains the 2026-06-06 loss-reassessment refactor
+- `kiwom-longterm-shared-rsctx-operator-update-reveal.html`
+  - status: historical addendum
+  - role: explains an older long-term shared RS/CTX grouping story
+
+## UX Concept Boards
+
+These are proposal or comparison artifacts, not evergreen operator guides:
+
+- `kiwom-public-web-ux-comparison-board.html`
+  - status: concept board
+  - role: public-web layout comparison and direction material
+
+## Maintenance Rules
+
+- Prefer keeping existing filenames when a record-layer file already links to
+  them.
+- If an HTML file becomes historical, mark that clearly here and in the file
+  itself before considering deletion.
+- If a new operator guide is created, add it here and update
+  `70_Communication/00_Hub.md`.
+- Keep volatile runtime snapshots and one-day outcomes in `docs/daily_history/`
+  or `docs/strategy_reviews/`, not as evergreen claims inside these decks.

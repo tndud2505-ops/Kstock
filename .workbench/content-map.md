@@ -38,6 +38,7 @@ project truth.
 | Cross-surface local/public boundary check | `validators/validate_web_surface_split.ps1` |
 | Saved validation evidence | `results/README.md` and matching result files |
 | Concise review artifacts | `reviews/README.md` and matching review files |
+| Third-party research snapshots kept for comparison only | `external/` |
 | Unpromoted project-local workflow ideas | `skill-candidates/README.md` |
 | Unpromoted forbidden-pattern guard candidates | `ban-harness-candidates/README.md` |
 | Unpromoted routing ideas | `routing/routing-candidates/README.md` |
@@ -52,6 +53,10 @@ project truth.
 - Project decisions that should live in `docs/decision_history/`.
 - Daily project history that should live in `docs/daily_history/`.
 - Raw runtime data that belongs under `C:\DeVelop\KIWOM_Data`.
+
+`external/` is allowed only for third-party research snapshots or repo mirrors
+kept for comparison. It is not KIWOM truth, not a reviewed dependency lane, and
+not part of the default reading path.
 
 ## Promotion Rule
 

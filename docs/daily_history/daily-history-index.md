@@ -1,6 +1,6 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-06-29
+Last updated: 2026-07-07
 
 Use this index before reading individual daily files.
 
@@ -102,7 +102,7 @@ Use this index before reading individual daily files.
 - 2026-06-19: Clarified the KIWOM wiki/harness separation by adding a physical
   `wiki/` project-understanding root, keeping `00_Hubs/` and
   `10_Project_Truth/` through `70_Communication/` as compatibility lanes,
-  adding `.harness/content-map.md` for harness routing, and adding
+  adding `.workbench/content-map.md` for support-layer routing, and adding
   `docs/process/task-validation-matrix.md` for scenario-based checks.
 - 2026-06-19: Improved the local `KIWOMWEB` stock-detail chart labels so
   pullback entry bands read as `눌림 진입대` and rebound entry bands read as
@@ -138,6 +138,38 @@ Use this index before reading individual daily files.
   `KIWOM_Auto_Prepare_Forever.cmd` launcher again and wrote the repo-local
   `tmp/auto_prepare.paused` marker so Kiwoom auto-prepare no longer starts at
   PC logon by default.
+- 2026-06-30: Fixed the public-web stock-detail/chart mismatch so the public
+  scanner only exposes codes with real chart coverage or matching static stock
+  assets, and direct unsupported stock routes now fail with an explicit detail
+  error instead of a broken partial chart page.
+- 2026-07-01: Disabled Kiwoom auto-prepare autostart by default, moved the
+  pause-marker check before API/Gateway bootstrap, removed the current
+  Startup/HKCU Run fallback triggers on the workstation, and stopped the
+  running owner loop so Kiwoom API/login automation cannot recur unless
+  explicitly re-enabled.
+- 2026-07-02: Reviewed all public/local tab roles for practical news usage,
+  confirmed the existing event pipeline already supports operator-grade
+  summaries, inspected external Korean-market news/disclosure GitHub projects,
+  and locked an operator-first news integration plan that starts with local
+  watchlist and stock-detail evidence before any standalone public news page.
+- 2026-07-03: Tightened the wiki-seeded Code GraphRAG so recent short-term
+  simulation, pre-live verification, tomorrow go/no-go, and long-term engine
+  changes route into dedicated task lanes instead of falling back to the older
+  trading-review or generic execution buckets.
+- 2026-07-04: Added a root workspace bootstrap path with `README.md`,
+  `scripts/bootstrap_dev_env.ps1`, tracked Gateway/runtime env templates, and
+  launcher-side env loading so a new Windows PC can clone the repo and recover
+  docs, workbench, public-web, and local runtime entrypoints much faster.
+- 2026-07-05: Restored the public manual/page guide shape, refreshed manual
+  route previews, and reframed `/rs` from an `RS 점수` leaderboard into an
+  industry leader/follower structure board with leader gap, similarity, trend
+  state, and follower-candidate verdicts.
+- 2026-07-06: Linked `/rs` to the public scanner's shared `RS / chart /
+  quality` score settings, kept `RS raw score` separate from the adjustable
+  user score, and made follower selection respond to the shared weighting.
+- 2026-07-07: Expanded the short-term autotrade operator communication deck
+  with a plain-language engine-state and `cycle_stalled` explanation so
+  operators can interpret runtime status fields without opening code.
 
 ## Recent Strategy / Policy Changes
 
@@ -147,7 +179,7 @@ Use this index before reading individual daily files.
   next-day-riser engine.
 - Pending-order continuity is classified as active execution safety behavior.
 - Daily history must capture meaningful feature changes and rationale.
-- `.harness/` remains a thin development support layer, not a second memory
+- `.workbench/` remains a thin development support layer, not a second memory
   system.
 - The repo root is now the Internal Vault, `wiki/` is the physical
   project-understanding layer, `00_Hubs/` plus `10_Project_Truth/` through
@@ -212,6 +244,7 @@ Use this index before reading individual daily files.
 - `docs/daily_history/2026-06-07.md`
 - `docs/daily_history/2026-06-09.md`
 - `docs/daily_history/2026-06-11.md`
+- `docs/daily_history/2026-06-12.md`
 - `docs/daily_history/2026-06-13.md`
 - `docs/daily_history/2026-06-14.md`
 - `docs/daily_history/2026-06-15.md`
@@ -226,3 +259,11 @@ Use this index before reading individual daily files.
 - `docs/daily_history/2026-06-25.md`
 - `docs/daily_history/2026-06-26.md`
 - `docs/daily_history/2026-06-29.md`
+- `docs/daily_history/2026-06-30.md`
+- `docs/daily_history/2026-07-01.md`
+- `docs/daily_history/2026-07-02.md`
+- `docs/daily_history/2026-07-03.md`
+- `docs/daily_history/2026-07-04.md`
+- `docs/daily_history/2026-07-05.md`
+- `docs/daily_history/2026-07-06.md`
+- `docs/daily_history/2026-07-07.md`

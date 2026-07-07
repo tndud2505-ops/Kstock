@@ -10,10 +10,8 @@ durability: durable
 trust_level: confirmed_project
 owner: process
 source_paths:
-  - project-communication/kiwom-longterm-shared-rsctx-operator-update-reveal.html
-  - project-communication/kiwom-loss-reassessment-trading-logic-guide.html
+  - project-communication/README.md
   - project-communication/kiwom-public-local-ui-boundary-reveal.html
-  - project-communication/kiwom-public-web-ux-comparison-board.html
   - project-communication/kiwom-shortterm-autotrade-strategy-operator-guide.html
   - project-communication/kiwom-trading-review-agent-guide.html
 related_data_paths: []
@@ -21,15 +19,21 @@ related_data_paths: []
 
 # Communication Hub
 
-This lane indexes operator-facing HTML communication assets.
+This lane indexes operator-facing communication assets and points to the
+communication artifact status map.
 
-Current assets:
+Start here:
 
-- [project-communication/kiwom-longterm-shared-rsctx-operator-update-reveal.html](../project-communication/kiwom-longterm-shared-rsctx-operator-update-reveal.html)
-- [project-communication/kiwom-loss-reassessment-trading-logic-guide.html](../project-communication/kiwom-loss-reassessment-trading-logic-guide.html)
+- [project-communication/README.md](../project-communication/README.md)
+
+Current operator guides:
+
 - [project-communication/kiwom-public-local-ui-boundary-reveal.html](../project-communication/kiwom-public-local-ui-boundary-reveal.html)
-- [project-communication/kiwom-public-web-ux-comparison-board.html](../project-communication/kiwom-public-web-ux-comparison-board.html)
 - [project-communication/kiwom-shortterm-autotrade-strategy-operator-guide.html](../project-communication/kiwom-shortterm-autotrade-strategy-operator-guide.html)
 - [project-communication/kiwom-trading-review-agent-guide.html](../project-communication/kiwom-trading-review-agent-guide.html)
 
-Use this lane when a project meaning change should be reflected in operator explanation, onboarding, or review communication.
+Historical or concept artifacts stay in `project-communication/`, but they
+should be classified in the README before being treated as active guides.
+
+Use this lane when a project meaning change should be reflected in operator
+explanation, onboarding, or review communication.
