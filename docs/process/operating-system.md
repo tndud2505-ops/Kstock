@@ -59,7 +59,8 @@ The project now uses three knowledge layers:
 
 Trust rule:
 
-- Internal Vault is the source of truth for KIWOM.
+- `C:\DeVelop\Stock_Trading` is the Internal Vault boundary for KIWOM truth.
+- Within that boundary, `docs/` holds durable truth and raw record layers.
 - `wiki/` inside the Internal Vault explains system meaning and project
   understanding; `.workbench/` explains validation, review, capture, and
   promotion support.
@@ -386,9 +387,9 @@ project knowledge base.
   getting stuck on the same unblock problem and should promote that workaround
   or rule.
 - For repeated `forbidden-pattern` capture, use a three-strike default and
-  auto-create a `.workbench/ban-harness-candidates/` draft so the repeated
-  `do not do this` lesson can graduate into a validator, guard, or hard-stop
-  harness candidate.
+  auto-create a `.workbench/ban-harness-candidates/` draft. That folder name
+  is kept for legacy compatibility; the repeated `do not do this` lesson
+  should graduate into a validator, guard, or hard-stop rule candidate.
 - If a skill or routing candidate clearly meets its promotion threshold,
   automatically raise a promotion suggestion in the current review or final
   response, but still require explicit approval before promotion.

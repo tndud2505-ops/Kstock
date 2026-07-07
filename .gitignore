@@ -40,6 +40,8 @@ tmp-*.log
 .tmp-public*.log
 .codex-*.log
 KIWOMWEB/preview*.log
+public-web/*.log
+public-web/*.err.log
 tmp_browser_profile/
 .tmp-edge-*/
 %SystemDrive%/

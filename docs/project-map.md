@@ -94,7 +94,7 @@ type, read the listed docs, then inspect only the relevant code paths.
   stock-detail product surfaces. Default dev runtime is
   `127.0.0.1:5174`, and it should talk only to the public API runtime on
   `127.0.0.1:8100`. It is now prepared for static Pages deployment through
-  `public/_redirects`, and hosted environments should wire the API through
+  `public-web/public/_redirects`, and hosted environments should wire the API through
   `public-web/.env.example` / `VITE_API_BASE`. Long-term public routes should
   consume only the reduced research-only projection exposed by
   `platform/api/public_api.py`.
@@ -104,7 +104,8 @@ type, read the listed docs, then inspect only the relevant code paths.
   artifacts for the public Pages product.
 - `ui-shared/`: shared read-only UI components, formatters, and public data
   contracts used by `public-web` and the local `KIWOMWEB`
-  scanner/anomaly/rs/simulation/long-term/manual views. It must not import
+  scanner/anomaly/rs/simulation/long-term/stock-detail views, plus public-only
+  manual guidance. It must not import
   account, order, Gateway, broker, risk, or autotrade modules. The shared UI
   core owns scanner/recommendation display, anomaly summary, RS leaderboard,
   short-term simulation replay, manual guidance, long-term industry
@@ -322,7 +323,7 @@ Current frontend boundary:
   `/longterm`, `/longterm/:industry`, `/manual`, `/methodology`, `/news`,
   `/about`, `/contact`, `/privacy`, `/terms`, `/disclaimer`, `/stocks/:code`
 - local routes: `/scanner`, `/anomaly`, `/rs`, `/simulation`, `/longterm`,
-  `/longterm/:industry`, `/manual`, `/stocks/:code`, `/autotrade`
+  `/longterm/:industry`, `/stocks/:code`, `/autotrade`
 - current long-term route truth:
   - `/longterm` = industry list
   - `/longterm/:industry` = industry detail plus stock comparison table

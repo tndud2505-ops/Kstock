@@ -1,6 +1,6 @@
 # KIWOM AI Context
 
-Last updated: 2026-06-25
+Last updated: 2026-07-07
 
 ## What This Project Is
 
@@ -122,7 +122,9 @@ The project now uses a three-layer Obsidian-friendly knowledge architecture:
 
 Trust boundary:
 
-- Internal Vault is project truth.
+- `C:\DeVelop\Stock_Trading` is the Internal Vault boundary for project truth.
+- Within that boundary, `docs/` holds durable project truth and raw record
+  layers.
 - `wiki/` explains system meaning and routes into active docs or record layers;
   `.workbench/` explains validation, review, capture, and promotion support.
 - Common Vault is reference-only until internal review promotes a lesson.
@@ -181,6 +183,8 @@ The frontend split direction is now also locked:
   anomaly summary, RS leaderboard, and manual guidance are now part of that
   shared read-only surface family too; app containers decide route, copy, and
   data-window policy
+- the shared manual guidance UI currently ships on `public-web`; local
+  `KIWOMWEB` does not currently expose a `/manual` route
 - local stock detail fetches enough chart history for context but displays a
   120-day operator window, while the public site may expose a 240-day window
 - local autotrade stays in `KIWOMWEB` only under the operator route
@@ -199,7 +203,8 @@ surface; former mapping/audit work belongs under Long-Term diagnostics.
 
 The public web runtime now also has a clearer delivery path:
 
-- `public-web` is Pages-ready as a static SPA with `public/_redirects`
+- `public-web` is Pages-ready as a static SPA with
+  `public-web/public/_redirects`
 - `public-web/.env.example` documents `VITE_API_BASE` for hosted public API wiring
 - `public-web/wrangler.toml` now pins the Pages static output directory for
   direct `wrangler pages deploy` usage

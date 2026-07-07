@@ -40,8 +40,9 @@ scratch artifacts.
 
 ## Authority Boundary
 
+- `C:\DeVelop\Stock_Trading` is the Internal Vault boundary for project truth.
 - Wiki pages route.
-- `docs/` owns durable project truth.
+- Within that boundary, `docs/` owns durable project truth.
 - Record layers stay in their own `docs/` folders as raw ongoing evidence.
 - Skills and process docs tell agents what to do.
 - `.workbench/` validates, captures, reviews, and proposes promotion.
