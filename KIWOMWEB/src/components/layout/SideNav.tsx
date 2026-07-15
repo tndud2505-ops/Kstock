@@ -69,7 +69,7 @@ export function SideNav() {
       to: "/anomaly",
       label: "공매도",
       short: "A",
-      detail: "공매도·대차·뉴스 이상징후",
+      detail: "대차잔고와 공매도 거래 흐름",
       tone: "public",
     },
   ];

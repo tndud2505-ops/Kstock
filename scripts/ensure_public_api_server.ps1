@@ -2,7 +2,8 @@ param(
     [string]$ProjectRoot = "",
     [string]$HostAddress = "127.0.0.1",
     [int]$Port = 8100,
-    [string]$AllowedOrigins = ""
+    [string]$AllowedOrigins = "",
+    [string]$PythonPath = ""
 )
 
 $ErrorActionPreference = "SilentlyContinue"
@@ -13,7 +14,14 @@ if (-not $ProjectRoot) {
     $projectRoot = (Resolve-Path -LiteralPath $ProjectRoot).Path
 }
 
-$pythonPath = Join-Path $projectRoot ".venv\Scripts\python.exe"
+if (-not $PythonPath) {
+    if (-not [string]::IsNullOrWhiteSpace($env:KIWOOM_PUBLIC_API_EXPECTED_PYTHON)) {
+        $PythonPath = $env:KIWOOM_PUBLIC_API_EXPECTED_PYTHON
+    } else {
+        $PythonPath = Join-Path $projectRoot ".venv\Scripts\python.exe"
+    }
+}
+$pythonPath = [System.IO.Path]::GetFullPath($PythonPath)
 $publicApiEntry = Join-Path $projectRoot "public_api.py"
 $platformPublicApiEntry = Join-Path $projectRoot "platform\api\public_api.py"
 $stdoutLog = Join-Path $projectRoot "tmp\public_api_stdout.log"
@@ -42,7 +50,14 @@ function Start-PublicApiProcess() {
         ("cd /d {0}" -f (Quote-CmdArg $projectRoot)),
         ("set KIWOM_PUBLIC_API_HOST={0}" -f $HostAddress),
         ("set KIWOM_PUBLIC_API_PORT={0}" -f $Port),
-        "set KIWOM_RESEARCH_ONLY_API=1"
+        "set KIWOM_RESEARCH_ONLY_API=1",
+        "set KIWOM_REST_LIVE_ORDERS=0",
+        "set KIWOM_GATEWAY_ENABLE_LIVE_ORDERS=0",
+        "set KIWOOM_REST_APP_KEY=",
+        "set KIWOOM_REST_APP_SECRET=",
+        "set CLOUDFLARE_API_TOKEN=",
+        "set KIWOOM_REST_ENV_FILE=",
+        ("set KIWOM_PUBLIC_API_EXPECTED_PYTHON={0}" -f $pythonPath)
     )
     if (-not [string]::IsNullOrWhiteSpace($AllowedOrigins)) {
         $cmdLines += ("set KIWOM_PUBLIC_API_ALLOWED_ORIGINS={0}" -f $AllowedOrigins)
@@ -85,6 +100,7 @@ function Get-PublicApiWorkspaceProcesses() {
                 $_.CommandLine -like "*public_api.py*" -and
                 (
                     ([string]$_.ExecutablePath -eq $pythonPath) -or
+                    ([string]$_.ExecutablePath -like "$projectRoot\*") -or
                     ([string]$_.CommandLine -like "*$projectRoot*")
                 )
             }
@@ -225,11 +241,21 @@ function Test-ReadyPublicApi() {
 function Stop-IncompatiblePublicApiRuntime([string]$Reason) {
     $stopped = @()
     $warnings = @()
+    $workspaceProcesses = @(Get-PublicApiWorkspaceProcesses)
+    $workspacePids = @($workspaceProcesses | Select-Object -ExpandProperty ProcessId -Unique)
     $listeners = @(
         Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue |
             Where-Object { $_.OwningProcess -gt 0 } |
             Select-Object -ExpandProperty OwningProcess -Unique
     )
+    $foreignListeners = @($listeners | Where-Object { $workspacePids -notcontains $_ })
+    if ($foreignListeners.Count -gt 0) {
+        Write-LaunchLog (
+            "refusing to stop non-workspace port listener reason={0} listener_pids={1}" -f `
+                $Reason, (($foreignListeners | Sort-Object -Unique) -join ",")
+        )
+        return $false
+    }
     foreach ($listenerPid in ($listeners | Sort-Object -Unique)) {
         try {
             Stop-Process -Id $listenerPid -Force -ErrorAction Stop
@@ -238,18 +264,6 @@ function Stop-IncompatiblePublicApiRuntime([string]$Reason) {
             $warnings += ("listener_pid={0}:{1}" -f $listenerPid, $_.Exception.Message)
         }
     }
-    foreach ($proc in (Get-PublicApiWorkspaceProcesses | Sort-Object ProcessId -Descending)) {
-        if ($stopped -contains $proc.ProcessId) {
-            continue
-        }
-        try {
-            Stop-Process -Id $proc.ProcessId -Force -ErrorAction Stop
-            $stopped += $proc.ProcessId
-        } catch {
-            $warnings += ("process_pid={0}:{1}" -f $proc.ProcessId, $_.Exception.Message)
-        }
-    }
-
     $deadline = (Get-Date).AddSeconds(10)
     while ((Get-Date) -lt $deadline) {
         $remaining = @(

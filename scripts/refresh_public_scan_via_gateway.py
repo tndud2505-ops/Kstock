@@ -6,63 +6,13 @@ import os
 import sys
 import uuid
 from pathlib import Path
-from typing import Any
 
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from domains.execution.kiwoom_gateway_client import KiwoomGatewayClient
 from scripts import run_real_scan
-
-
-class PublicMarketDataGateway:
-    """Expose only the Gateway market-data methods used by the scanner."""
-
-    def __init__(self, base_url: str) -> None:
-        self._client = KiwoomGatewayClient(base_url=base_url)
-
-    def ensure_login(self) -> None:
-        self._client.ensure_login()
-
-    def backend_status(self) -> dict[str, Any]:
-        status = self._client.backend_status()
-        return {
-            "ok": bool(status.get("ok", True)),
-            "source": "external_session_gateway",
-            "connected": bool(status.get("connected")),
-            "backend": status.get("backend"),
-            "server_mode": status.get("server_mode"),
-            "live_orders_enabled": bool(status.get("live_orders_enabled")),
-            "capabilities": {
-                key: value
-                for key, value in dict(status.get("capabilities") or {}).items()
-                if key in {"quotes", "daily_bars", "foreign_avg_prices", "foreign_avg_price_source"}
-            },
-        }
-
-    def get_daily(self, code: str, end_yyyymmdd: str | None = None) -> list[dict[str, Any]]:
-        return self._client.get_daily(code, end_yyyymmdd=end_yyyymmdd)
-
-    def get_current_price(self, code: str) -> float | None:
-        return self._client.get_current_price(code)
-
-    def get_foreign_avg_prices(
-        self,
-        code: str,
-        end_yyyymmdd: str,
-        windows: tuple[int, int, int] = (5, 20, 40),
-    ) -> dict[str, float | None]:
-        return self._client.get_foreign_avg_prices(code, end_yyyymmdd=end_yyyymmdd, windows=windows)
-
-    def get_foreign_avg_price_source(
-        self,
-        code: str,
-        end_yyyymmdd: str,
-        count: int = 200,
-    ) -> list[dict[str, Any]]:
-        return self._client.get_foreign_avg_price_source(code, end_yyyymmdd=end_yyyymmdd, count=count)
 
 
 def parse_args() -> argparse.Namespace:
@@ -103,13 +53,17 @@ def main() -> int:
     tmp_dir.mkdir(parents=True, exist_ok=True)
     temporary_snapshot = tmp_dir / f"public-gateway-scan-{uuid.uuid4().hex}.json"
     original_argv = list(sys.argv)
-    original_client = run_real_scan.KiwoomClient
     previous_auto_refresh = os.environ.get("KIWOM_SCAN_AUTO_REFRESH_PUBLIC_WEB")
+    previous_gateway_url = os.environ.get("KIWOM_SESSION_GATEWAY_URL")
     try:
-        run_real_scan.KiwoomClient = lambda: PublicMarketDataGateway(args.gateway_url)
         os.environ["KIWOM_SCAN_AUTO_REFRESH_PUBLIC_WEB"] = "0"
+        os.environ["KIWOM_SESSION_GATEWAY_URL"] = args.gateway_url
         sys.argv = [
             "run_real_scan.py",
+            "--provider",
+            "openapi_gateway",
+            "--min-success-ratio",
+            "1.0",
             "--codes",
             *codes,
             "--output-path",
@@ -137,11 +91,14 @@ def main() -> int:
         return 0
     finally:
         sys.argv = original_argv
-        run_real_scan.KiwoomClient = original_client
         if previous_auto_refresh is None:
             os.environ.pop("KIWOM_SCAN_AUTO_REFRESH_PUBLIC_WEB", None)
         else:
             os.environ["KIWOM_SCAN_AUTO_REFRESH_PUBLIC_WEB"] = previous_auto_refresh
+        if previous_gateway_url is None:
+            os.environ.pop("KIWOOM_SESSION_GATEWAY_URL", None)
+        else:
+            os.environ["KIWOOM_SESSION_GATEWAY_URL"] = previous_gateway_url
         temporary_snapshot.unlink(missing_ok=True)
 
 

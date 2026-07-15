@@ -57,6 +57,10 @@ type, read the listed docs, then inspect only the relevant code paths.
   the read-only public API on `127.0.0.1:8100`, reuse `KIWOMWEB/node_modules`
   for `public-web` when needed, and open the public web app on
   `127.0.0.1:5174/`.
+- `scripts/run_rest_morning_pipeline.py` and
+  `scripts/register_rest_morning_task.ps1`: Windows fixed-IPv4 server path for
+  the weekday read-only REST collection, research/anomaly refresh, static
+  export/build, and guarded Cloudflare Pages deployment.
 - `start_gateway_login_server.bat`: root split-server BAT for the Gateway
   login/session console.
 - `start_kiwoom_web_app.bat`: root BAT for the local operator web UI.
@@ -81,6 +85,11 @@ type, read the listed docs, then inspect only the relevant code paths.
 - `domains/execution/`: order execution and intraday execution decisions.
 - `domains/risk/`: exposure/risk decisions.
 - `domains/events/`: news/disclosure/event summaries.
+- `domains/market_data/`: read-only market-data provider boundary. Kiwoom REST
+  is the default for stock lists, daily bars, lending, and short-sale reads;
+  provider selection keeps explicit legacy rollback options.
+- `domains/anomaly/`: public short-sale/lending snapshot calculation and strict
+  REST-only snapshot validation.
 - `domains/rs/`: relative strength and group leader calculations.
 - `shared/models/`: dataclasses shared across domains and API layers.
 - `platform/api/`: FastAPI endpoints and web shell service.
@@ -90,24 +99,26 @@ type, read the listed docs, then inspect only the relevant code paths.
   and reuses `ui-shared` for scanner, anomaly, RS leaderboard, simulation,
   long-term, manual, and stock-detail read surfaces.
 - `public-web/`: public read-only React web frontend for scanner, RS
-  leaderboard, simulation, long-term, methodology, policy, and stock-detail
-  product surfaces. Anomaly code is retained but its public route is disabled;
-  news is also hidden until complete. Default dev runtime is
+  leaderboard, simulation, long-term, anomaly/short-selling, methodology,
+  policy, and stock-detail product surfaces. `/anomaly` is enabled and accepts
+  only a validated fresh Kiwoom REST snapshot; `/news` remains hidden and
+  returns a real 404. Default dev runtime is
   `127.0.0.1:5174`, and it should talk only to the public API runtime on
   `127.0.0.1:8100`. Cloudflare Pages receives only explicitly valid route
   shells plus a top-level `404.html`; `_redirects` owns permanent aliases but
   must not contain a catch-all `200`. Hosted environments should wire the API
   through `public-web/.env.example` / `VITE_API_BASE`. Long-term public routes
   consume only the reduced research-only projection exposed by
-  `platform/api/public_api.py`. Missing scanner inputs are refreshed through
-  `scripts/refresh_public_scan_via_gateway.py`, whose Gateway facade exposes
-  market-data methods only and validates the exact 948-code result before
-  replacing `cache/latest_scan.json`. Long-term daily gaps use
-  `scripts/refresh_public_longterm_daily_via_gateway.py`, limited to Gateway
-  status and daily-bar reads, followed by
+  `platform/api/public_api.py`. Scheduled collection refreshes the exact
+  2,000-stock daily-cache universe through
+  `scripts/refresh_public_longterm_daily_via_rest.py`, then projects the exact
+  948-code scanner result with `scripts/refresh_public_scan_via_rest.py` before
+  replacing `cache/latest_scan.json`. It then runs
   `scripts/refresh_public_longterm_research.py` to rebuild the research-only
-  board from local caches. Insufficient source history is not synthesized.
-  Public API launchers force
+  board from local caches and `scripts/refresh_public_anomaly_via_rest.py` to
+  build the REST-only short-sale/lending snapshot. The older Gateway refresh
+  scripts remain manual rollback paths. Insufficient source history is not
+  synthesized. Public API launchers force
   `KIWOM_RESEARCH_ONLY_API=1`; account, order, and autotrade paths remain on the
   separate operator runtime.
 - `docs/process/modules/public-web-service/`: Cloudflare Pages public-service
@@ -117,8 +128,8 @@ type, read the listed docs, then inspect only the relevant code paths.
 - `ui-shared/`: shared read-only UI components, formatters, and public data
   contracts used by `public-web` and the local `KIWOMWEB`
   scanner/anomaly/rs/simulation/long-term/stock-detail views, plus public-only
-  methodology guidance. Shared anomaly code is preserved even while the public
-  route is disabled. It must not import
+  methodology guidance. Shared anomaly code backs the enabled public
+  `/anomaly` route and the local read-only screen. It must not import
   account, order, Gateway, broker, risk, or autotrade modules. The shared UI
   core owns scanner/recommendation display, anomaly summary, RS leaderboard,
   short-term simulation replay, manual guidance, long-term industry
@@ -192,7 +203,7 @@ Read first:
 - `docs/strategy_memory/shortterm-autotrade-runtime-guide.md`
 - `docs/strategy_memory/strategy-catalog.md`
 - `docs/process/modules/web-frontend/role.md`
-- `docs/process/modules/public-web-service/implementation.md`
+- `docs/process/modules/public-web-service/IMPLEMENTATION.md`
 
 Likely code:
 
@@ -215,13 +226,52 @@ Rules:
 - Keep the public simulation surface explicitly replay-only and read-only.
 - Do not let simulation UI work imply live-trading readiness or predictive claims.
 
+### Read-Only Market Data / Public Morning Pipeline
+
+Read first:
+
+- `docs/process/modules/public-web-service/IMPLEMENTATION.md`
+- `docs/process/modules/broker-integration/ROLE.md`
+- `docs/process/operating-system.md`
+
+Likely code:
+
+- `domains/market_data/kiwoom_rest_client.py`
+- `domains/market_data/provider_factory.py`
+- `domains/anomaly/rest_snapshot_application.py`
+- `scripts/refresh_public_longterm_daily_via_rest.py`
+- `scripts/refresh_public_scan_via_rest.py`
+- `scripts/refresh_public_longterm_research.py`
+- `scripts/refresh_public_anomaly_via_rest.py`
+- `scripts/run_rest_morning_pipeline.py`
+- `scripts/register_rest_morning_task.ps1`
+- `platform/api/public_api.py`
+
+Rules:
+
+- Kiwoom REST is the default only for read-only stock/list/daily/lending/
+  short-sale collection. Do not infer account or order migration from this.
+- The unattended server must use a registered fixed outbound IPv4 and must
+  fail before collection or publication when the IP preflight does not match.
+- The exact flow is 2,000 fresh daily histories -> 948 public scanner rows ->
+  research/anomaly outputs -> public API/static export/build/deploy.
+- Pipeline stage order is `rest_daily_2000` -> `rest_scan_948` ->
+  `longterm_research` -> `rest_anomaly` -> `public_api_ready` ->
+  `public_bundle` -> `public_deploy`.
+- Keep live-order flags off. The OpenAPI Gateway remains the operator/order
+  boundary and the explicit legacy read-path rollback. Legacy provider clients
+  must stay behind `ReadOnlyMarketDataAdapter` when used by scanner paths.
+- The long-term research stage seeds from tracked
+  `data/manual_universe_kr.json`; ignored `cache/universe_today.json` state is
+  not a clean-server prerequisite.
+
 ### Autotrade / Execution / Broker / Risk
 
 Read first:
 
 - `docs/strategy_memory/shortterm-autotrade-runtime-guide.md`
 - `docs/process/modules/decisioning-trading/reality-check.md`
-- `docs/process/modules/broker-integration/role.md`
+- `docs/process/modules/broker-integration/ROLE.md`
 - `docs/process/operating-system.md`
 - `docs/process/kiwoom-session-gateway-plan.md` when the task involves API
   restart safety, Kiwoom session ownership, broker/account split, or live order
@@ -284,8 +334,8 @@ Read first:
 - `docs/process/modules/web-frontend/role.md`
 - `docs/process/modules/web-frontend/implementation.md`
 - For Cloudflare Pages/public-service work, also read
-  `docs/process/modules/public-web-service/role.md` and
-  `docs/process/modules/public-web-service/implementation.md`.
+  `docs/process/modules/public-web-service/ROLE.md` and
+  `docs/process/modules/public-web-service/IMPLEMENTATION.md`.
 
 Likely code:
 
@@ -300,7 +350,8 @@ Likely code:
 - `platform/api/`
 - `platform/api/public_api.py` `/api/scan/snapshot` for the snapshot-first
   public scanner path, `/api/simulation/shortterm/summary` for the shared
-  replay surface, the public-safe long-term projection routes, and the
+  replay surface, `/api/anomaly/summary` for the validated REST-only anomaly
+  snapshot, the public-safe long-term projection routes, and the
   `KIWOM_PUBLIC_API_ALLOWED_ORIGINS` CORS allowlist path
 - `public-web/wrangler.toml` and `scripts/build_public_pages_bundle.ps1` for
   the Cloudflare Pages static deployment handoff
@@ -332,12 +383,12 @@ Likely code:
 
 Current frontend boundary:
 
-- public `200` routes: `/`, `/rs`, `/simulation`, `/longterm`,
+- public `200` routes: `/`, `/rs`, `/simulation`, `/longterm`, `/anomaly`,
   `/longterm/:industry`, `/methodology`, `/about`, `/contact`, `/privacy`,
   `/terms`, `/disclaimer`, and the generated `/stocks/:code` set
 - public aliases: `/scanner -> /`, `/manual -> /methodology` with `301`
-- public `404` routes while incomplete: `/anomaly`, `/news`, unknown paths, and
-  unknown stock codes
+- public `404` routes while incomplete: `/news`, unknown paths, and unknown
+  stock codes
 - local routes: `/scanner`, `/anomaly`, `/rs`, `/simulation`, `/longterm`,
   `/longterm/:industry`, `/stocks/:code`, `/autotrade`
 - current long-term route truth:

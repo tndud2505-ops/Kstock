@@ -1,0 +1,10 @@
+# Read-only REST collection, research engines, and public API runtime.
+# Windows OpenAPI+ dependencies are intentionally excluded.
+fastapi
+finance-datareader
+matplotlib
+numpy
+pandas
+pydantic
+pykrx
+uvicorn

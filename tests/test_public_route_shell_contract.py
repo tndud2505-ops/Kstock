@@ -181,6 +181,7 @@ class PublicRouteShellContractTest(unittest.TestCase):
             expected_html = {
                 "index.html",
                 "404.html",
+                "anomaly.html",
                 "simulation.html",
                 "rs.html",
                 "longterm.html",
@@ -205,6 +206,10 @@ class PublicRouteShellContractTest(unittest.TestCase):
             self.assertEqual(root_shell.count('name="robots"'), 1)
             self.assertNotIn("stale.example", root_shell)
 
+            anomaly_shell = (dist / "anomaly.html").read_text(encoding="utf-8")
+            self.assertIn('href="https://kstockclock.com/anomaly"', anomaly_shell)
+            self.assertIn('content="index,follow"', anomaly_shell)
+
             industry_shell = (dist / "longterm" / "steel.html").read_text(encoding="utf-8")
             self.assertIn('href="https://kstockclock.com/longterm/steel"', industry_shell)
             self.assertIn('content="index,follow"', industry_shell)
@@ -213,6 +218,11 @@ class PublicRouteShellContractTest(unittest.TestCase):
             self.assertIn('href="https://kstockclock.com/stocks/005930"', stock_shell)
             self.assertIn('content="noindex,follow"', stock_shell)
             self.assertEqual((dist / "404.html").read_text(encoding="utf-8"), static_404)
+
+    def test_sitemap_includes_the_public_anomaly_route(self) -> None:
+        sitemap = (ROOT / "public-web" / "public" / "sitemap.xml").read_text(encoding="utf-8")
+
+        self.assertIn("https://kstockclock.com/anomaly", sitemap)
 
 
 if __name__ == "__main__":

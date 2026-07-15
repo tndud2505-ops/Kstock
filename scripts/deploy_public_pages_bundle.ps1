@@ -87,7 +87,7 @@ function Get-GitText([string[]]$Arguments) {
     $output = & git -C $ProjectRoot @Arguments 2>$null
     $exitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
     if ($exitCode -eq 0) {
-        return [string](($output | Out-String).Trim())
+        return [string](($output | Out-String).TrimEnd())
     }
 
     $adminRoot = Join-Path $ProjectRoot ".git\worktrees"
@@ -96,7 +96,7 @@ function Get-GitText([string[]]$Arguments) {
             $output = & git "--git-dir=$($candidate.FullName)" "--work-tree=$ProjectRoot" @Arguments 2>$null
             $candidateExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
             if ($candidateExitCode -eq 0) {
-                return [string](($output | Out-String).Trim())
+                return [string](($output | Out-String).TrimEnd())
             }
         }
     }
@@ -116,6 +116,26 @@ if (-not $Branch) {
 $dirtyState = Get-GitText @("status", "--porcelain")
 if ($dirtyState -and -not $CommitDirty.IsPresent) {
     throw "Public Pages deploy requires a clean worktree unless -CommitDirty is explicitly supplied."
+}
+if ($dirtyState -and $CommitDirty.IsPresent) {
+    $dirtyLines = @($dirtyState -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    $unsafeDirtyPaths = @()
+    foreach ($dirtyLine in $dirtyLines) {
+        if ($dirtyLine.Length -lt 4 -or $dirtyLine.Substring(3).Contains(" -> ")) {
+            $unsafeDirtyPaths += $dirtyLine
+            continue
+        }
+        $dirtyPath = $dirtyLine.Substring(3).Trim('"') -replace '\\', '/'
+        if (-not $dirtyPath.StartsWith("public-web/public/data/", [System.StringComparison]::OrdinalIgnoreCase)) {
+            $unsafeDirtyPaths += $dirtyPath
+        }
+    }
+    if ($unsafeDirtyPaths.Count -gt 0) {
+        throw (
+            "-CommitDirty permits only generated public-web/public/data changes. unsafe={0}" -f `
+                (($unsafeDirtyPaths | Sort-Object -Unique) -join ",")
+        )
+    }
 }
 if ($DeploymentMode -eq "production") {
     if ($Branch -cne "main") {

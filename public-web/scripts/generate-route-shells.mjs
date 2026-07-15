@@ -7,6 +7,7 @@ const PRODUCTION_EXPECTED_STOCK_COUNT = 948;
 const SCANNER_MAX_AGE_MS = 72 * 60 * 60 * 1000;
 const LONGTERM_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const FIXED_ROUTES = [
+  "/anomaly",
   "/simulation",
   "/rs",
   "/longterm",

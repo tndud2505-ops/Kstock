@@ -151,8 +151,15 @@ try {
     $cors = $corsJson | ConvertFrom-Json
     $scan = Invoke-JsonWithRetry -Url "$apiBase/api/scan/snapshot" -TimeoutSec 20 -Attempts 3
     $longterm = Invoke-JsonWithRetry -Url "$apiBase/api/longterm/summary" -TimeoutSec 30 -Attempts 3
+    $anomaly = Invoke-JsonWithRetry -Url "$apiBase/api/anomaly/summary" -TimeoutSec 30 -Attempts 3
+    if ([string]$anomaly.data.snapshot.source -cne "kiwoom_rest" -or [string]$anomaly.data.snapshot.freshness_status -cne "fresh") {
+        throw "public anomaly API did not return a fresh kiwoom_rest snapshot"
+    }
 
-    & powershell -ExecutionPolicy Bypass -File $buildScript -ProjectRoot $ProjectRoot -PublicApiBase $apiBase
+    & powershell -ExecutionPolicy Bypass -File $buildScript `
+        -ProjectRoot $ProjectRoot `
+        -PublicApiBase $apiBase `
+        -RefreshStaticSnapshots
     $exitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
     if ($exitCode -ne 0) {
         throw "public Pages bundle build failed. exit_code=$exitCode"
@@ -204,18 +211,20 @@ try {
 
     $previewRoot = Assert-HttpStatus -BaseUrl $previewUrl -Path "/" -ExpectedStatus 200
     $previewLongterm = Assert-HttpStatus -BaseUrl $previewUrl -Path "/longterm" -ExpectedStatus 200
+    $previewAnomaly = Assert-HttpStatus -BaseUrl $previewUrl -Path "/anomaly" -ExpectedStatus 200
     Assert-HttpStatus -BaseUrl $previewUrl -Path "/simulation" -ExpectedStatus 200 | Out-Null
     Assert-HttpStatus -BaseUrl $previewUrl -Path "/rs" -ExpectedStatus 200 | Out-Null
     Assert-HttpStatus -BaseUrl $previewUrl -Path "/methodology" -ExpectedStatus 200 | Out-Null
     Assert-HttpStatus -BaseUrl $previewUrl -Path ("/stocks/{0}" -f $sampleStockCode) -ExpectedStatus 200 | Out-Null
     Assert-HttpStatus -BaseUrl $previewUrl -Path "/scanner" -ExpectedStatus 301 -ExpectedLocation "/" | Out-Null
     Assert-HttpStatus -BaseUrl $previewUrl -Path "/manual" -ExpectedStatus 301 -ExpectedLocation "/methodology" | Out-Null
-    foreach ($missingPath in @("/anomaly", "/news", "/not-a-public-route", "/stocks/999999")) {
+    foreach ($missingPath in @("/news", "/not-a-public-route", "/stocks/999999")) {
         Assert-HttpStatus -BaseUrl $previewUrl -Path $missingPath -ExpectedStatus 404 | Out-Null
     }
     $previewRootReady = $previewRoot.body -like '*id="root"*'
     $previewLongtermServed = $previewLongterm.body -like '*id="root"*'
-    if (-not $previewRootReady -or -not $previewLongtermServed) {
+    $previewAnomalyServed = $previewAnomaly.body -like '*id="root"*'
+    if (-not $previewRootReady -or -not $previewLongtermServed -or -not $previewAnomalyServed) {
         throw "Cloudflare Pages route shells did not return the React root markup"
     }
 
@@ -229,11 +238,14 @@ try {
         cors_origin_matched = [bool]$cors.OriginMatched
         scan_rows = $scanRows.Count
         longterm_candidates = @($longterm.data.candidates).Count
+        anomaly_as_of_date = [string]$anomaly.data.snapshot.as_of_date
+        anomaly_source = [string]$anomaly.data.snapshot.source
         dist_index_exists = Test-Path -LiteralPath (Join-Path $publicWebRoot "dist\index.html")
         dist_api_base_embedded = $apiBaseEmbedded
         preview_url = $previewUrl
         preview_root_ready = $previewRootReady
         preview_longterm_served = $previewLongtermServed
+        preview_anomaly_served = $previewAnomalyServed
         preview_alias_statuses = "verified"
         preview_missing_route_statuses = "verified"
         sample_stock_code = $sampleStockCode

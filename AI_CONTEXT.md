@@ -46,6 +46,16 @@ site startup follows the two-process split. Live order submit remains blocked
 by default and must stay behind
 idempotency/reconciliation gates before any real `SendOrder` migration.
 
+Read-only market-data collection now has a separate default path through
+`domains/market_data/kiwoom_rest_client.py` and
+`domains/market_data/provider_factory.py`. The Kiwoom REST adapter is limited
+to an explicit stock-list, daily-bar, lending, and short-sale API allowlist and
+is the default provider for scheduled public-data refreshes. The external
+OpenAPI Gateway remains available as the legacy read-path rollback and remains
+the operator/account/order session boundary. Account reads, order submission,
+cancel, risk, position, and live-autotrade behavior were not migrated to REST
+or enabled by this change.
+
 ## Current AI Operating Model
 
 The user wants Codex to behave like a critical project partner:
@@ -186,8 +196,11 @@ The frontend split direction is now also locked:
   data-window policy
 - public methodology is canonical at `/methodology`; `/manual` is only a
   permanent redirect and is excluded from the sitemap
-- public anomaly and news routes are disabled until their content is complete;
-  anomaly code and the local operator surface remain available
+- public anomaly is enabled at `/anomaly` as the read-only `공매도` surface;
+  `/news` remains disabled and returns a real 404
+- `/anomaly` accepts only a fresh Kiwoom REST snapshot. Until a real snapshot
+  is collected and exported, its committed static marker is treated as
+  unavailable and the page fails closed instead of showing fabricated rows
 - local stock detail fetches enough chart history for context but displays a
   120-day operator window, while the public site may expose a 240-day window
 - local autotrade stays in `KIWOMWEB` only under the operator route
@@ -218,18 +231,37 @@ The public web runtime now also has a clearer delivery path:
 - Pages production exports must be all-or-nothing across the current scanner
   universe. Scan rows, stock-detail exports, chart exports, and manifest counts
   must match; scanner data older than 72 hours or long-term data older than
-  seven days blocks deployment
-- missing public scanner data is refreshed with
-  `scripts/refresh_public_scan_via_gateway.py`, which exposes only market-data
-  methods from the external Gateway and atomically promotes the result after
-  the exact 948-code/cache contract passes; it has no account or order methods
-- missing long-term daily inputs are refreshed with
-  `scripts/refresh_public_longterm_daily_via_gateway.py`, whose Gateway facade
-  exposes only status and daily-bar reads. The research board is then rebuilt
-  from local market-data caches by
+  seven days blocks deployment. The anomaly export additionally requires a
+  fresh `kiwoom_rest` snapshot from `ka90012`, `ka20068`, and `ka10014`
+- scheduled read-only refreshes use Kiwoom REST by default. The morning data
+  flow refreshes the exact 2,000-stock daily-cache universe with
+  `scripts/refresh_public_longterm_daily_via_rest.py`, projects the exact
+  948-stock public scanner set with `scripts/refresh_public_scan_via_rest.py`,
+  rebuilds research output, and writes the public anomaly snapshot with
+  `scripts/refresh_public_anomaly_via_rest.py`
+- the older `refresh_*_via_gateway.py` scripts remain explicit legacy rollback
+  paths; they are not the unattended public-data default. Their provider
+  objects are narrowed to an explicit market-data-only adapter and do not
+  expose account, submit, or cancel methods
+- `scripts/run_rest_morning_pipeline.py` and
+  `scripts/register_rest_morning_task.ps1` provide the Windows fixed-IPv4
+  weekday automation path for collection, engines, public API/static export,
+  bundle validation, and Cloudflare Pages deployment. It verifies the outbound
+  IPv4 before collection, rejects live-order flags, uses a single-run lock, and
+  stops before publishing when a required stage fails
+- the stage contract is `rest_daily_2000` -> `rest_scan_948` ->
+  `longterm_research` -> `rest_anomaly` -> `public_api_ready` ->
+  `public_bundle` -> `public_deploy`
+- the REST App Key's registered fixed outbound IPv4 must match the server.
+  Error code `8050` means designated-device/IP authentication failed, not a
+  network port. Until the registered IP matches, no unattended 2,000-stock
+  collection or production deploy should be claimed
+- the research board is rebuilt from local market-data caches by
   `scripts/refresh_public_longterm_research.py` with execution eligibility
-  forced off; insufficient source history remains missing instead of being
-  fabricated
+  forced off. It seeds from tracked `data/manual_universe_kr.json` through a
+  run-scoped temporary universe file, so ignored runtime universe state is not
+  required on a clean server; insufficient source history remains missing
+  instead of being fabricated
 - both public API launch paths force `KIWOM_RESEARCH_ONLY_API=1`, so the public
   runtime cannot fall back to direct broker cache collection or operator web
   shell services

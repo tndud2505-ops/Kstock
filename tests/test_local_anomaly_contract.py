@@ -29,7 +29,8 @@ class LocalAnomalyContractTest(unittest.TestCase):
         self.assertIn('to="/anomaly"', layout_content)
         self.assertIn('to: "/anomaly"', side_nav_content)
         self.assertIn('label: "공매도"', side_nav_content)
-        self.assertIn('detail: "공매도·대차·뉴스 이상징후"', side_nav_content)
+        self.assertIn('detail: "대차잔고와 공매도 거래 흐름"', side_nav_content)
+        self.assertNotIn("뉴스 이상징후", side_nav_content)
 
     def test_local_anomaly_page_uses_shared_workspace(self) -> None:
         page_content = (LOCAL_WEB / "src" / "pages" / "public-safe" / "AnomalyPage.tsx").read_text(encoding="utf-8")

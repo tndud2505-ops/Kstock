@@ -1,0 +1,434 @@
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+import pandas as pd
+
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts import refresh_public_longterm_daily_via_rest as longterm_refresh
+from scripts import refresh_public_longterm_research as longterm_research
+from scripts import refresh_public_scan_via_rest as scan_refresh
+
+
+def _write_daily_cache(path: Path, *, end_date: str, rows: int = 20) -> pd.DataFrame:
+    end = datetime.strptime(end_date, "%Y%m%d")
+    dates = [(end - timedelta(days=rows - index - 1)).strftime("%Y%m%d") for index in range(rows)]
+    frame = pd.DataFrame(
+        {
+            "date": dates,
+            "open": [100.0] * rows,
+            "high": [102.0] * rows,
+            "low": [99.0] * rows,
+            "close": [101.0] * rows,
+            "volume": [1000.0] * rows,
+        }
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    frame.to_pickle(path)
+    return frame
+
+
+class _FakeRestClient:
+    def __init__(self, cache_root: Path, *, fail_codes: set[str] | None = None) -> None:
+        self.cache_root = cache_root
+        self.fail_codes = set(fail_codes or ())
+        self.login_calls = 0
+        self.daily_calls: list[tuple[str, str, bool]] = []
+        self.transport = SimpleNamespace(
+            config=SimpleNamespace(app_key="key-value", app_secret="secret-value"),
+            _token="access-token-value",
+        )
+
+    def ensure_login(self) -> None:
+        self.login_calls += 1
+
+    def backend_status(self) -> dict[str, object]:
+        return {
+            "ok": True,
+            "backend": "kiwoom_rest_read_only",
+            "connected": True,
+            "live_orders_enabled": False,
+            "capabilities": {"daily_bars": True, "order_submit": False, "order_cancel": False},
+        }
+
+    def get_daily(self, code: str, end_yyyymmdd: str, *, force_refresh: bool = False) -> pd.DataFrame:
+        self.daily_calls.append((code, end_yyyymmdd, force_refresh))
+        if code in self.fail_codes:
+            raise RuntimeError(f"failed with secret-value, key-value, and access-token-value for {code}")
+        return _write_daily_cache(self.cache_root / f"{code}.pkl", end_date=end_yyyymmdd)
+
+
+class PublicRestScanRefreshContractTest(unittest.TestCase):
+    def test_public_projection_and_scan_snapshot_require_exact_code_coverage(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            source = root / "scan-snapshot.json"
+            source.write_text(
+                json.dumps({"rows": [{"code": "005930"}, {"code": "000660"}]}),
+                encoding="utf-8",
+            )
+            codes = scan_refresh.load_public_codes(source, 2)
+            self.assertEqual(codes, ["005930", "000660"])
+
+            candidate = root / "candidate.json"
+            candidate.write_text(
+                json.dumps(
+                    {
+                        "scanned_at": "2026-07-15T08:00:00+09:00",
+                        "items": [{"code": "005930"}, {"code": "000660"}],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            cache_root = root / "daily"
+            cache_root.mkdir()
+            for code in codes:
+                (cache_root / f"{code}.pkl").write_bytes(b"cache")
+
+            payload = scan_refresh.validate_snapshot(candidate, codes, cache_root=cache_root)
+            self.assertEqual(len(payload["items"]), 2)
+
+            (cache_root / "000660.pkl").unlink()
+            with self.assertRaisesRegex(RuntimeError, "missing 1 daily cache"):
+                scan_refresh.validate_snapshot(candidate, codes, cache_root=cache_root)
+
+    def test_scan_entry_runs_rest_provider_to_temporary_output_and_atomically_promotes(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            source = root / "public.json"
+            output = root / "cache" / "latest_scan.json"
+            env_file = root / "kiwoom.rest.env"
+            source.write_text(
+                json.dumps({"rows": [{"code": "005930"}, {"code": "000660"}]}),
+                encoding="utf-8",
+            )
+            output.parent.mkdir(parents=True)
+            output.write_text('{"old": true}', encoding="utf-8")
+            env_file.write_text("KIWOOM_REST_APP_KEY=test\nKIWOOM_REST_APP_SECRET=test\n", encoding="utf-8")
+            captured_argv: list[str] = []
+
+            def fake_scan_main() -> int:
+                captured_argv.extend(sys.argv)
+                self.assertEqual(os.environ.get("KIWOOM_SCAN_AUTO_REFRESH_PUBLIC_WEB"), "0")
+                temporary = Path(sys.argv[sys.argv.index("--output-path") + 1])
+                temporary.parent.mkdir(parents=True, exist_ok=True)
+                temporary.write_text(
+                    json.dumps(
+                        {
+                            "scanned_at": "2026-07-15T08:00:00+09:00",
+                            "items": [{"code": "005930"}, {"code": "000660"}],
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                cache_root = root / "cache" / "daily"
+                cache_root.mkdir(parents=True, exist_ok=True)
+                for code in ("005930", "000660"):
+                    (cache_root / f"{code}.pkl").write_bytes(b"cache")
+                return 0
+
+            argv = [
+                "refresh_public_scan_via_rest.py",
+                "--env-file",
+                str(env_file),
+                "--expected-count",
+                "2",
+                "--source-snapshot",
+                str(source),
+                "--output-snapshot",
+                str(output),
+                "--min-success-ratio",
+                "1.0",
+            ]
+            with (
+                mock.patch.object(scan_refresh, "ROOT", root),
+                mock.patch.object(scan_refresh.run_real_scan, "main", side_effect=fake_scan_main),
+                mock.patch.object(sys, "argv", argv),
+                mock.patch.dict(os.environ, {"KIWOOM_SCAN_AUTO_REFRESH_PUBLIC_WEB": "keep"}),
+            ):
+                self.assertEqual(scan_refresh.main(), 0)
+                self.assertEqual(os.environ["KIWOOM_SCAN_AUTO_REFRESH_PUBLIC_WEB"], "keep")
+
+            self.assertIn("--provider", captured_argv)
+            self.assertEqual(captured_argv[captured_argv.index("--provider") + 1], "rest")
+            self.assertIn("--env-file", captured_argv)
+            self.assertIn("--no-include-foreign-metrics", captured_argv)
+            self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["items"][0]["code"], "005930")
+            self.assertFalse(any((root / "tmp").glob("public-rest-scan-*.json")))
+
+
+class PublicRestLongTermRefreshContractTest(unittest.TestCase):
+    def test_longterm_research_main_runs_without_ignored_universe_cache(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            universe_path = root / "manual.json"
+            universe_path.write_text(
+                json.dumps(
+                    [
+                        {"code": "005930", "name": "A", "group_key": "semi", "market": "KOSPI"},
+                        {"code": "000660", "name": "B", "group_key": "semi", "market": "KOSPI"},
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            ignored_universe_path = root / "cache" / "universe_today.json"
+
+            class FakeService:
+                def refresh_board(self, *, rows, evidence_items, snapshot_scanned_at):
+                    candidates = [
+                        {
+                            **dict(row),
+                            "return_3m_pct": 1.0,
+                            "return_6m_pct": 2.0,
+                            "return_12m_pct": 3.0,
+                        }
+                        for row in rows
+                    ]
+                    board = {
+                        "candidates": candidates,
+                        "snapshot_scanned_at": snapshot_scanned_at,
+                        "research_updated_at": "2026-07-15T06:20:00+09:00",
+                        "freshness_status": "fresh",
+                        "research_only": True,
+                        "autotrade_eligible": False,
+                        "order_enabled": False,
+                    }
+                    output = root / "cache" / "longterm_research.json"
+                    output.parent.mkdir(parents=True, exist_ok=True)
+                    output.write_text(json.dumps(board), encoding="utf-8")
+                    return board
+
+            class FakeApiServer:
+                _UNIVERSE_CACHE_PATH = ignored_universe_path
+
+                def _build_longterm_service(self):
+                    return FakeService()
+
+                def _longterm_rows_from_latest_snapshot(self, *, force_refresh: bool):
+                    self.assert_temporary_universe(force_refresh)
+                    payload = json.loads(self._UNIVERSE_CACHE_PATH.read_text(encoding="utf-8"))
+                    return payload["items"], "2026-07-15T06:19:00+09:00"
+
+                def assert_temporary_universe(self, force_refresh: bool) -> None:
+                    if not force_refresh or self._UNIVERSE_CACHE_PATH == ignored_universe_path:
+                        raise AssertionError("tracked universe was not materialized for this run")
+
+                def _longterm_evidence_from_config_file(self):
+                    return []
+
+                def _default_longterm_evidence_items(self):
+                    return []
+
+            fake_api_server = FakeApiServer()
+            argv = [
+                "refresh_public_longterm_research.py",
+                "--expected-count",
+                "2",
+                "--min-return-coverage",
+                "2",
+                "--universe-path",
+                str(universe_path),
+            ]
+            with (
+                mock.patch.object(longterm_research, "ROOT", root),
+                mock.patch.object(longterm_research, "_load_api_server", return_value=fake_api_server),
+                mock.patch.object(sys, "argv", argv),
+            ):
+                self.assertEqual(longterm_research.main(), 0)
+
+            self.assertEqual(fake_api_server._UNIVERSE_CACHE_PATH, ignored_universe_path)
+            self.assertFalse(ignored_universe_path.exists())
+            self.assertFalse(any((root / "tmp").glob("public-longterm-universe-*.json")))
+
+    def test_longterm_research_seeds_from_tracked_manual_universe_without_cache_state(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            universe_path = root / "manual.json"
+            universe_path.write_text(
+                json.dumps(
+                    [
+                        {"code": "005930", "name": "A", "group_key": "반도체", "industry": "반도체", "market": "KOSPI", "is_etf": False},
+                        {"code": "000660", "name": "B", "group_key": "반도체", "industry": "반도체", "market": "KOSPI", "is_etf": False},
+                    ],
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+
+            items = longterm_research.load_tracked_manual_universe(universe_path, 2)
+            with mock.patch.object(longterm_research, "ROOT", root):
+                temporary = longterm_research.materialize_temporary_universe(items)
+                payload = json.loads(temporary.read_text(encoding="utf-8"))
+                temporary.unlink()
+
+            self.assertEqual(payload["final"], 2)
+            self.assertEqual(payload["codes"], ["005930", "000660"])
+            self.assertEqual(len(payload["items"]), 2)
+
+    def test_longterm_research_rejects_missing_or_duplicate_tracked_codes(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            universe_path = Path(temp_dir) / "manual.json"
+            universe_path.write_text(
+                json.dumps([{"code": "005930"}, {"code": "005930"}]),
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(RuntimeError, "Tracked manual universe mismatch"):
+                longterm_research.load_tracked_manual_universe(universe_path, 2)
+
+    def test_manual_universe_requires_exact_unique_six_digit_codes(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "manual.json"
+            path.write_text(
+                json.dumps([{"code": "005930", "name": "A"}, {"code": "000660", "name": "B"}]),
+                encoding="utf-8",
+            )
+            self.assertEqual(longterm_refresh.load_manual_codes(path, 2), ["005930", "000660"])
+
+            path.write_text(
+                json.dumps([{"code": "005930", "name": "A"}, {"code": "005930", "name": "B"}]),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(RuntimeError, "unique six-digit manual-universe codes"):
+                longterm_refresh.load_manual_codes(path, 2)
+
+    def test_longterm_refresh_reuses_current_cache_and_refreshes_missing_cache(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            universe = root / "manual.json"
+            cache_root = root / "cache" / "daily"
+            report = root / "tmp" / "report.json"
+            env_file = root / "kiwoom.rest.env"
+            universe.write_text(
+                json.dumps([{"code": "005930", "name": "A"}, {"code": "000660", "name": "B"}]),
+                encoding="utf-8",
+            )
+            env_file.write_text("KIWOOM_REST_APP_KEY=test\nKIWOOM_REST_APP_SECRET=test\n", encoding="utf-8")
+            _write_daily_cache(cache_root / "005930.pkl", end_date="20260715")
+            client = _FakeRestClient(cache_root)
+            argv = [
+                "refresh_public_longterm_daily_via_rest.py",
+                "--env-file",
+                str(env_file),
+                "--universe-path",
+                str(universe),
+                "--cache-root",
+                str(cache_root),
+                "--end-date",
+                "20260715",
+                "--report",
+                str(report),
+                "--progress-every",
+                "1",
+                "--max-insufficient-history",
+                "0",
+                "--reuse-current-cache",
+            ]
+            with (
+                mock.patch.object(longterm_refresh, "REQUIRED_MANUAL_UNIVERSE_COUNT", 2),
+                mock.patch.object(longterm_refresh, "create_market_data_client", return_value=client),
+                mock.patch.object(sys, "argv", argv),
+            ):
+                self.assertEqual(longterm_refresh.main(), 0)
+
+            payload = json.loads(report.read_text(encoding="utf-8"))
+            self.assertTrue(payload["ok"])
+            self.assertEqual(payload["candidate_count"], 2)
+            self.assertEqual(payload["reused_count"], 1)
+            self.assertEqual(payload["refreshed_count"], 1)
+            self.assertEqual(client.daily_calls, [("000660", "20260715", True)])
+            self.assertFalse(list(report.parent.glob(f".{report.name}.*.tmp")))
+
+    def test_longterm_morning_default_refreshes_even_a_valid_existing_cache(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            universe = root / "manual.json"
+            cache_root = root / "cache" / "daily"
+            report = root / "report.json"
+            env_file = root / "kiwoom.rest.env"
+            universe.write_text(json.dumps([{"code": "005930", "name": "A"}]), encoding="utf-8")
+            env_file.write_text("KIWOOM_REST_APP_KEY=test\nKIWOOM_REST_APP_SECRET=test\n", encoding="utf-8")
+            _write_daily_cache(cache_root / "005930.pkl", end_date="20260715")
+            client = _FakeRestClient(cache_root)
+            argv = [
+                "refresh_public_longterm_daily_via_rest.py",
+                "--env-file",
+                str(env_file),
+                "--universe-path",
+                str(universe),
+                "--cache-root",
+                str(cache_root),
+                "--end-date",
+                "20260715",
+                "--report",
+                str(report),
+                "--max-insufficient-history",
+                "0",
+            ]
+            with (
+                mock.patch.object(longterm_refresh, "REQUIRED_MANUAL_UNIVERSE_COUNT", 1),
+                mock.patch.object(longterm_refresh, "create_market_data_client", return_value=client),
+                mock.patch.object(sys, "argv", argv),
+            ):
+                self.assertEqual(longterm_refresh.main(), 0)
+
+            self.assertEqual(client.daily_calls, [("005930", "20260715", True)])
+            self.assertFalse(json.loads(report.read_text(encoding="utf-8"))["reuse_current_cache"])
+
+    def test_longterm_failure_threshold_is_fail_closed_and_redacts_secrets(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            universe = root / "manual.json"
+            cache_root = root / "daily"
+            report = root / "report.json"
+            env_file = root / "kiwoom.rest.env"
+            universe.write_text(json.dumps([{"code": "005930", "name": "A"}]), encoding="utf-8")
+            env_file.write_text("KIWOOM_REST_APP_KEY=test\nKIWOOM_REST_APP_SECRET=test\n", encoding="utf-8")
+            client = _FakeRestClient(cache_root, fail_codes={"005930"})
+            argv = [
+                "refresh_public_longterm_daily_via_rest.py",
+                "--env-file",
+                str(env_file),
+                "--universe-path",
+                str(universe),
+                "--cache-root",
+                str(cache_root),
+                "--end-date",
+                "20260715",
+                "--report",
+                str(report),
+                "--max-failures",
+                "0",
+                "--max-insufficient-history",
+                "0",
+            ]
+            with (
+                mock.patch.object(longterm_refresh, "REQUIRED_MANUAL_UNIVERSE_COUNT", 1),
+                mock.patch.object(longterm_refresh, "create_market_data_client", return_value=client),
+                mock.patch.object(sys, "argv", argv),
+            ):
+                self.assertEqual(longterm_refresh.main(), 1)
+
+            report_text = report.read_text(encoding="utf-8")
+            payload = json.loads(report_text)
+            self.assertFalse(payload["ok"])
+            self.assertEqual(payload["failure_count"], 1)
+            self.assertNotIn("secret-value", report_text)
+            self.assertNotIn("key-value", report_text)
+            self.assertNotIn("access-token-value", report_text)
+
+
+if __name__ == "__main__":
+    unittest.main()

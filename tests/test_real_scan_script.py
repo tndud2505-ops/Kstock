@@ -8,6 +8,16 @@ from scripts import run_real_scan
 
 
 class RealScanScriptTests(unittest.TestCase):
+    def test_rest_scan_uses_transport_limiter_not_openapi_delay(self) -> None:
+        with patch.dict(run_real_scan.os.environ, {"KIWOOM_REST_SCAN_INTERVAL_MS": "50"}, clear=False):
+            interval = run_real_scan._scan_interval_ms(
+                universe_size=2000,
+                full_universe_size=2000,
+                provider="rest",
+            )
+
+        self.assertEqual(interval, 50)
+
     def test_partial_scan_publishes_with_append_merge_by_default(self) -> None:
         path, publish_reason = run_real_scan._resolve_snapshot_path(
             default_path=Path("cache/latest_scan.json"),

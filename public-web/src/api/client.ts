@@ -11,6 +11,7 @@ function detectLocalPreviewApiBase() {
 
 const DEFAULT_API_BASE = import.meta.env.VITE_API_BASE?.trim() || (import.meta.env.DEV ? detectLocalPreviewApiBase() : "");
 const SHOULD_USE_STATIC_FIRST = !import.meta.env.DEV && !DEFAULT_API_BASE;
+const FAIL_CLOSED_STATIC_ENDPOINTS = new Set(["/api/anomaly/summary"]);
 
 function buildUrl(path: string) {
   if (!DEFAULT_API_BASE) {
@@ -25,6 +26,10 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
   if (SHOULD_USE_STATIC_FIRST && !init?.body) {
     const fallback = await loadStaticFallback<T>(path);
     if (fallback !== null) return fallback;
+    const pathname = path.split("?", 1)[0].replace(/\/+$/, "") || "/";
+    if (FAIL_CLOSED_STATIC_ENDPOINTS.has(pathname)) {
+      throw new Error("Verified REST snapshot is unavailable");
+    }
   }
 
   try {

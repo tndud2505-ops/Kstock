@@ -1,0 +1,361 @@
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
+
+import pandas as pd
+
+from domains.market_data.kiwoom_rest_client import (
+    KiwoomRestConfig,
+    KiwoomRestMarketDataClient,
+    KiwoomRestNetworkError,
+    KiwoomRestReadOnlyViolation,
+    KiwoomRestTransport,
+)
+from domains.market_data.provider_factory import load_key_value_env
+from domains.market_data.provider_factory import create_market_data_client
+
+
+class _FakeResponse:
+    def __init__(self, payload: dict, *, status_code: int = 200, headers: dict[str, str] | None = None) -> None:
+        self._payload = payload
+        self.status_code = status_code
+        self.headers = headers or {}
+
+    def json(self) -> dict:
+        return self._payload
+
+
+class _FakeSession:
+    def __init__(self, responses: list[Any]) -> None:
+        self.responses = list(responses)
+        self.calls: list[dict] = []
+
+    def request(self, **kwargs):
+        self.calls.append(kwargs)
+        if not self.responses:
+            raise AssertionError("unexpected HTTP request")
+        response = self.responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+
+def _config() -> KiwoomRestConfig:
+    return KiwoomRestConfig(
+        base_url="https://mockapi.kiwoom.com",
+        app_key="test-app-key-value",
+        app_secret="test-app-secret-value",
+        requests_per_second=4.0,
+        timeout_seconds=3.0,
+        max_retries=2,
+    )
+
+
+class KiwoomRestTransportTest(unittest.TestCase):
+    def test_oauth_and_read_only_headers_are_applied_without_secret_repr(self) -> None:
+        session = _FakeSession(
+            [
+                _FakeResponse(
+                    {
+                        "return_code": 0,
+                        "token": "access-token",
+                        "token_type": "bearer",
+                        "expires_dt": "20991231235959",
+                    }
+                ),
+                _FakeResponse({"return_code": 0, "list": []}),
+            ]
+        )
+        transport = KiwoomRestTransport(_config(), session=session, sleeper=lambda _: None)
+
+        response = transport.request("ka10099", "/api/dostk/stkinfo", {"mrkt_tp": "0"})
+
+        self.assertEqual(response.body["return_code"], 0)
+        self.assertEqual(session.calls[0]["url"], "https://mockapi.kiwoom.com/oauth2/token")
+        self.assertEqual(session.calls[1]["headers"]["api-id"], "ka10099")
+        self.assertEqual(session.calls[1]["headers"]["authorization"], "Bearer access-token")
+        self.assertNotIn("test-app-key-value", repr(transport))
+        self.assertNotIn("test-app-secret-value", repr(transport))
+        self.assertNotIn("test-app-secret-value", repr(_config()))
+
+    def test_continuation_headers_are_forwarded(self) -> None:
+        session = _FakeSession(
+            [
+                _FakeResponse(
+                    {
+                        "return_code": 0,
+                        "token": "access-token",
+                        "token_type": "bearer",
+                        "expires_dt": "20991231235959",
+                    }
+                ),
+                _FakeResponse(
+                    {"return_code": 0, "list": [{"code": "005930"}]},
+                    headers={"cont-yn": "Y", "next-key": "cursor-1"},
+                ),
+                _FakeResponse(
+                    {"return_code": 0, "list": [{"code": "000660"}]},
+                    headers={"cont-yn": "N"},
+                ),
+            ]
+        )
+        transport = KiwoomRestTransport(_config(), session=session, sleeper=lambda _: None)
+
+        pages = list(
+            transport.iter_pages(
+                "ka10099",
+                "/api/dostk/stkinfo",
+                {"mrkt_tp": "0"},
+                max_pages=3,
+            )
+        )
+
+        self.assertEqual(len(pages), 2)
+        self.assertEqual(session.calls[2]["headers"]["cont-yn"], "Y")
+        self.assertEqual(session.calls[2]["headers"]["next-key"], "cursor-1")
+
+    def test_rate_limit_response_retries_with_retry_after(self) -> None:
+        sleeps: list[float] = []
+        session = _FakeSession(
+            [
+                _FakeResponse(
+                    {
+                        "return_code": 0,
+                        "token": "access-token",
+                        "token_type": "bearer",
+                        "expires_dt": "20991231235959",
+                    }
+                ),
+                _FakeResponse({"return_code": 1700, "return_msg": "rate limited"}, status_code=429, headers={"Retry-After": "0.25"}),
+                _FakeResponse({"return_code": 0, "list": []}),
+            ]
+        )
+        transport = KiwoomRestTransport(_config(), session=session, sleeper=sleeps.append)
+
+        response = transport.request("ka10099", "/api/dostk/stkinfo", {"mrkt_tp": "0"})
+
+        self.assertEqual(response.body["return_code"], 0)
+        self.assertIn(0.25, sleeps)
+
+    def test_transient_network_errors_retry_for_oauth_and_data_requests(self) -> None:
+        sleeps: list[float] = []
+        session = _FakeSession(
+            [
+                KiwoomRestNetworkError("temporary oauth network failure"),
+                _FakeResponse(
+                    {
+                        "return_code": 0,
+                        "token": "access-token",
+                        "token_type": "bearer",
+                        "expires_dt": "20991231235959",
+                    }
+                ),
+                KiwoomRestNetworkError("temporary data network failure"),
+                _FakeResponse({"return_code": 0, "list": []}),
+            ]
+        )
+        transport = KiwoomRestTransport(_config(), session=session, sleeper=sleeps.append)
+
+        response = transport.request("ka10099", "/api/dostk/stkinfo", {"mrkt_tp": "0"})
+
+        self.assertEqual(response.body["return_code"], 0)
+        self.assertEqual(len(session.calls), 4)
+        self.assertGreaterEqual(sleeps.count(0.5), 2)
+
+    def test_base_url_rejects_non_official_hosts_before_credentials_can_be_sent(self) -> None:
+        with self.assertRaisesRegex(ValueError, "official Kiwoom HTTPS origin"):
+            KiwoomRestConfig(
+                base_url="https://api.kiwoom.com.attacker.example",
+                app_key="test-app-key-value",
+                app_secret="test-app-secret-value",
+            )
+
+    def test_auth_refresh_is_one_shot_even_when_rate_limit_follows(self) -> None:
+        session = _FakeSession(
+            [
+                _FakeResponse(
+                    {
+                        "return_code": 0,
+                        "token": "first-token",
+                        "token_type": "bearer",
+                        "expires_dt": "20991231235959",
+                    }
+                ),
+                _FakeResponse({"return_code": 8005, "return_msg": "expired"}),
+                _FakeResponse(
+                    {
+                        "return_code": 0,
+                        "token": "second-token",
+                        "token_type": "bearer",
+                        "expires_dt": "20991231235959",
+                    }
+                ),
+                _FakeResponse({"return_code": 1700, "return_msg": "rate limited"}, status_code=429),
+                _FakeResponse({"return_code": 0, "list": []}),
+            ]
+        )
+        transport = KiwoomRestTransport(_config(), session=session, sleeper=lambda _: None)
+
+        response = transport.request("ka10099", "/api/dostk/stkinfo", {"mrkt_tp": "0"})
+
+        self.assertEqual(response.body["return_code"], 0)
+        oauth_calls = [call for call in session.calls if call["url"].endswith("/oauth2/token")]
+        self.assertEqual(len(oauth_calls), 2)
+        self.assertEqual(session.calls[-1]["headers"]["authorization"], "Bearer second-token")
+
+    def test_order_tr_is_rejected_before_network_access(self) -> None:
+        session = _FakeSession([])
+        transport = KiwoomRestTransport(_config(), session=session, sleeper=lambda _: None)
+
+        with self.assertRaises(KiwoomRestReadOnlyViolation):
+            transport.request("kt10000", "/api/dostk/ordr", {})
+
+        self.assertEqual(session.calls, [])
+
+
+class _FakeTransport:
+    def __init__(self) -> None:
+        self.fail = False
+        self.calls: list[tuple[str, str, dict]] = []
+
+    def ensure_token(self) -> str:
+        return "token"
+
+    def token_is_valid(self) -> bool:
+        return True
+
+    def collect_list(self, api_id: str, path: str, body: dict, list_key: str, **kwargs) -> list[dict]:
+        self.calls.append((api_id, path, body))
+        if self.fail:
+            raise RuntimeError("provider failed")
+        self.asserted_list_key = list_key
+        return [
+            {
+                "dt": "20260714",
+                "cur_prc": "-70000",
+                "open_pric": "+69000",
+                "high_pric": "71000",
+                "low_pric": "68000",
+                "trde_qty": "1,200",
+                "trde_prica": "84000",
+            },
+            {
+                "dt": "20260715",
+                "cur_prc": "+72000",
+                "open_pric": "70000",
+                "high_pric": "+73000",
+                "low_pric": "-69500",
+                "trde_qty": "1,500",
+                "trde_prica": "108000",
+            },
+        ]
+
+
+class KiwoomRestMarketDataClientTest(unittest.TestCase):
+    def test_daily_rows_are_normalized_and_cached_atomically(self) -> None:
+        transport = _FakeTransport()
+        with tempfile.TemporaryDirectory() as tmp:
+            client = KiwoomRestMarketDataClient(transport, cache_dir=Path(tmp))
+
+            frame = client.get_daily("005930", "20260715", force_refresh=True)
+
+            self.assertEqual(list(frame.columns[:6]), ["date", "open", "high", "low", "close", "volume"])
+            self.assertEqual(frame.iloc[-1]["close"], 72000)
+            self.assertEqual(frame.iloc[-1]["low"], 69500)
+
+    def test_today_mtime_does_not_reuse_a_daily_cache_with_an_old_market_date(self) -> None:
+        transport = _FakeTransport()
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_path = Path(tmp) / "005930.pkl"
+            pd.DataFrame(
+                {
+                    "date": ["20260101", "20260102"],
+                    "open": [1, 1],
+                    "high": [1, 1],
+                    "low": [1, 1],
+                    "close": [1, 1],
+                    "volume": [1, 1],
+                }
+            ).to_pickle(cache_path)
+            client = KiwoomRestMarketDataClient(transport, cache_dir=Path(tmp))
+
+            frame = client.get_daily("005930", "20260715")
+
+            self.assertEqual(len(transport.calls), 1)
+            self.assertEqual(frame.iloc[-1]["date"], "20260715")
+            self.assertTrue((Path(tmp) / "005930.pkl").is_file())
+            self.assertEqual(transport.calls[0][0], "ka10081")
+
+    def test_failed_refresh_preserves_last_valid_cache(self) -> None:
+        transport = _FakeTransport()
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_dir = Path(tmp)
+            client = KiwoomRestMarketDataClient(transport, cache_dir=cache_dir)
+            expected = client.get_daily("005930", "20260715", force_refresh=True)
+            transport.fail = True
+
+            with self.assertRaises(RuntimeError):
+                client.get_daily("005930", "20260715", force_refresh=True)
+
+            actual = pd.read_pickle(cache_dir / "005930.pkl")
+            pd.testing.assert_frame_equal(actual, expected)
+
+    def test_from_env_requires_explicit_read_only_configuration(self) -> None:
+        with patch.dict(
+            "os.environ",
+            {
+                "KIWOOM_REST_BASE_URL": "https://mockapi.kiwoom.com",
+                "KIWOOM_REST_APP_KEY": "env-app-key",
+                "KIWOOM_REST_APP_SECRET": "env-app-secret",
+                "KIWOOM_REST_REQUESTS_PER_SECOND": "4",
+                "KIWOOM_REST_LIVE_ORDERS": "0",
+            },
+            clear=False,
+        ):
+            config = KiwoomRestConfig.from_env()
+
+        self.assertEqual(config.base_url, "https://mockapi.kiwoom.com")
+        self.assertFalse(config.live_orders_enabled)
+
+    def test_env_loader_reports_names_without_exposing_values(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env_path = Path(tmp) / "kiwoom.rest.env"
+            env_path.write_text(
+                "KIWOOM_REST_APP_KEY=private-key-value\nKIWOOM_REST_APP_SECRET=private-secret-value\n",
+                encoding="utf-8",
+            )
+            target: dict[str, str] = {}
+
+            loaded = load_key_value_env(env_path, required=True, environ=target)
+
+        self.assertEqual(loaded, ("KIWOOM_REST_APP_KEY", "KIWOOM_REST_APP_SECRET"))
+        self.assertEqual(target["KIWOOM_REST_APP_KEY"], "private-key-value")
+        self.assertNotIn("private-key-value", repr(loaded))
+
+    def test_factory_uses_supplied_environment_without_mutating_process_env(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env_path = Path(tmp) / "kiwoom.rest.env"
+            env_path.write_text(
+                "KIWOOM_REST_APP_KEY=file-key\nKIWOOM_REST_APP_SECRET=file-secret\n",
+                encoding="utf-8",
+            )
+            supplied = {
+                "KIWOOM_MARKET_DATA_PROVIDER": "rest",
+                "KIWOOM_REST_BASE_URL": "https://mockapi.kiwoom.com",
+                "KIWOOM_REST_REQUESTS_PER_SECOND": "3",
+                "KIWOOM_REST_LIVE_ORDERS": "0",
+            }
+
+            client = create_market_data_client(environ=supplied, env_file=env_path, cache_dir=Path(tmp) / "cache")
+
+        self.assertEqual(client.transport.config.app_key, "file-key")
+        self.assertEqual(client.transport.config.requests_per_second, 3.0)
+        self.assertNotIn("KIWOOM_REST_APP_KEY", supplied)
+
+
+if __name__ == "__main__":
+    unittest.main()

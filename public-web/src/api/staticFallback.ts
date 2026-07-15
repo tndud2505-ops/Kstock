@@ -125,6 +125,47 @@ async function fetchStaticJson<T>(path: string): Promise<T | null> {
   }
 }
 
+const ANOMALY_SOURCE_API_IDS = ["ka90012", "ka20068", "ka10014"];
+
+function isPublishableAnomalySummary(value: unknown): value is PublicAnomalySummary {
+  if (!value || typeof value !== "object") return false;
+  const payload = value as Partial<PublicAnomalySummary> & Record<string, unknown>;
+  const snapshot = payload.snapshot;
+  if (!snapshot || snapshot.source !== "kiwoom_rest" || snapshot.freshness_status !== "fresh") return false;
+  if (
+    !Array.isArray(snapshot.source_api_ids) ||
+    snapshot.source_api_ids.length !== ANOMALY_SOURCE_API_IDS.length ||
+    !ANOMALY_SOURCE_API_IDS.every((apiId, index) => snapshot.source_api_ids[index] === apiId)
+  ) {
+    return false;
+  }
+  const collectedAt = Date.parse(snapshot.collected_at);
+  const asOfDate = Date.parse(`${snapshot.as_of_date}T00:00:00+09:00`);
+  const now = Date.now();
+  const hour = 60 * 60 * 1000;
+  const day = 24 * hour;
+  if (!Number.isFinite(collectedAt) || collectedAt > now + hour || now - collectedAt > 96 * hour) return false;
+  if (!Number.isFinite(asOfDate) || asOfDate > now + day || now - asOfDate > 10 * day) return false;
+  if (
+    snapshot.universe_count !== 2000 ||
+    !Number.isInteger(snapshot.collected_count) ||
+    !Number.isInteger(snapshot.excluded_count) ||
+    snapshot.collected_count + snapshot.excluded_count !== snapshot.universe_count
+  ) {
+    return false;
+  }
+  if (
+    !Array.isArray(payload.loan_pressure) ||
+    payload.loan_pressure.length === 0 ||
+    !Array.isArray(payload.short_pressure) ||
+    payload.short_pressure.length === 0
+  ) {
+    return false;
+  }
+  const serialized = JSON.stringify(payload);
+  return !serialized.includes('"news"') && !serialized.includes('"short_balance_ratio"');
+}
+
 function filterSignals(path: string, snapshot: PublicScannerSnapshot): PublicSignalRow[] | null {
   const rows = snapshot.rows || [];
   if (path === "/api/scan/results") return rows;
@@ -234,6 +275,10 @@ async function loadStockFallback(path: string): Promise<StaticPayload | null> {
 
 export async function loadStaticFallback<T>(path: string): Promise<T | null> {
   const normalized = normalizePath(path);
+  if (normalized === "/api/anomaly/summary") {
+    const payload = await fetchStaticJson<PublicAnomalySummary>("/data/anomaly-summary.json");
+    return (isPublishableAnomalySummary(payload) ? payload : null) as T | null;
+  }
   if (normalized === "/api/scan/snapshot") {
     return (await loadStaticScannerSnapshot()) as T | null;
   }

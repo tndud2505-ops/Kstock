@@ -15,10 +15,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from domains.recommendation.recommendation_service_application import RecommendationService
+from domains.market_data.provider_factory import create_market_data_client
 from domains.rs.rs_service_application import RSService
 from domains.scan.market_data_collector_infra import MarketDataCollector
 from domains.scan.scan_service_application import ScanService
-from kiwoom_client import KiwoomClient
 from storage.snapshot_store import DEFAULT_SNAPSHOT_PATH, load_snapshot_json, merge_snapshots
 
 
@@ -64,8 +64,13 @@ def _resolve_snapshot_path(
     return Path(default_path), "partial append publish"
 
 
-def _scan_interval_ms(*, universe_size: int, full_universe_size: int) -> int:
+def _scan_interval_ms(*, universe_size: int, full_universe_size: int, provider: str = "openapi_inprocess") -> int:
     is_full_scan = bool(full_universe_size > 0 and universe_size >= full_universe_size)
+    if provider == "rest":
+        try:
+            return max(50, int(str(os.environ.get("KIWOOM_REST_SCAN_INTERVAL_MS", "50")).strip() or "50"))
+        except (TypeError, ValueError):
+            return 50
     default_value = "1200" if is_full_scan else "350"
     env_name = "KIWOM_FULL_SCAN_INTERVAL_MS" if is_full_scan else "KIWOM_APPEND_SCAN_INTERVAL_MS"
     try:
@@ -183,26 +188,43 @@ def _trigger_public_web_refresh(*, project_root: Path, snapshot_path: Path, forc
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run a real Kiwoom scan and refresh cache/latest_scan.json")
+    parser = argparse.ArgumentParser(description="Run a market-data scan and refresh cache/latest_scan.json")
     parser.add_argument("--limit", type=int, default=0, help="Scan only the first N symbols from the default universe")
     parser.add_argument("--codes", nargs="*", default=None, help="Optional explicit symbol list to scan")
     parser.add_argument("--publish-partial", action="store_true", help="Allow limited/code scans to overwrite cache/latest_scan.json")
     parser.add_argument("--output-path", default=None, help="Optional snapshot output path")
     parser.add_argument("--keep-stale-cache", action="store_true", help="Keep stale cache/daily/*.pkl files instead of deleting them first")
+    parser.add_argument(
+        "--provider",
+        choices=("rest", "openapi_gateway", "openapi_inprocess"),
+        default=os.environ.get("KIWOOM_MARKET_DATA_PROVIDER", "rest"),
+    )
+    parser.add_argument("--env-file", type=Path, default=ROOT / "kiwoom.rest.env")
+    parser.add_argument("--min-success-ratio", type=float, default=0.99)
+    parser.add_argument(
+        "--include-foreign-metrics",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="REST defaults off until ka10008 parity is separately verified.",
+    )
     args = parser.parse_args()
 
-    client = KiwoomClient()
+    if not 0 < float(args.min_success_ratio) <= 1:
+        parser.error("--min-success-ratio must be in (0, 1]")
+    client = create_market_data_client(args.provider, env_file=args.env_file.resolve())
     collector = MarketDataCollector(client)
     rs_service = RSService()
     recommendation_service = RecommendationService()
 
-    print("[1] Login")
+    print("[1] Market-data authentication")
     client.ensure_login()
     print(json.dumps(client.backend_status(), ensure_ascii=False, indent=2))
 
-    if not args.keep_stale_cache:
+    if not args.keep_stale_cache and args.provider != "rest":
         deleted = _purge_stale_daily_cache()
         print(f"\n[1.5] Stale daily cache purged: {deleted}")
+    elif args.provider == "rest":
+        print("\n[1.5] Existing daily caches retained until each REST refresh is atomically validated")
 
     default_universe = collector.build_default_universe()
     full_universe_size = len(default_universe)
@@ -237,8 +259,23 @@ def main() -> int:
         publish_partial=bool(args.publish_partial),
         explicit_output_path=args.output_path,
     )
-    interval_ms = _scan_interval_ms(universe_size=len(universe), full_universe_size=full_universe_size)
-    scan_service = ScanService(client, collector=collector, interval_ms=interval_ms)
+    interval_ms = _scan_interval_ms(
+        universe_size=len(universe),
+        full_universe_size=full_universe_size,
+        provider=args.provider,
+    )
+    include_foreign_metrics = (
+        bool(args.include_foreign_metrics)
+        if args.include_foreign_metrics is not None
+        else args.provider != "rest"
+    )
+    scan_service = ScanService(
+        client,
+        collector=collector,
+        interval_ms=interval_ms,
+        include_foreign_metrics=include_foreign_metrics,
+        abort_on_provider_overload=True,
+    )
     scan_service._timer = None
 
     scan_items_by_code = {}
@@ -256,8 +293,29 @@ def main() -> int:
     elapsed = time.time() - started
 
     collected_by_code = dict(scan_service.collected_cache_all)
+    successful_collection_count = sum(1 for collected in collected_by_code.values() if bool(getattr(collected, "ok", False)))
+    success_ratio = successful_collection_count / len(universe)
     print(f"\n[3] Scan finished in {elapsed:.1f}s")
-    print(f"    collected={len(collected_by_code)} pass={len(scan_service.collected_cache_pass)}")
+    print(
+        f"    collected={len(collected_by_code)} success={successful_collection_count} "
+        f"ratio={success_ratio:.4f} pass={len(scan_service.collected_cache_pass)}"
+    )
+    if scan_service.abort_reason or success_ratio < float(args.min_success_ratio):
+        print(
+            json.dumps(
+                {
+                    "ok": False,
+                    "provider": args.provider,
+                    "abort_reason": scan_service.abort_reason,
+                    "success_ratio": round(success_ratio, 6),
+                    "required_success_ratio": float(args.min_success_ratio),
+                    "snapshot_published": False,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 3
 
     print("\n[4] RS compute")
     rs_results = rs_service.compute_from_collected(collected_by_code)
@@ -284,6 +342,9 @@ def main() -> int:
             "publish_reason": publish_reason,
             "publish_mode": publish_mode,
             "scan_interval_ms": interval_ms,
+            "market_data_provider": args.provider,
+            "include_foreign_metrics": include_foreign_metrics,
+            "success_ratio": round(success_ratio, 6),
             "public_web_refresh": public_web_refresh,
             "skipped_non_universe_codes": skipped_non_universe_codes,
             "scanned_at": snapshot.scanned_at,

@@ -41,11 +41,13 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             PUBLIC_WEB / "src" / "api" / "signalsApi.ts",
             PUBLIC_WEB / "src" / "api" / "simulationApi.ts",
             PUBLIC_WEB / "src" / "api" / "longtermApi.ts",
+            PUBLIC_WEB / "src" / "api" / "anomalyApi.ts",
             PUBLIC_WEB / "src" / "api" / "stocksApi.ts",
             PUBLIC_WEB / "src" / "pages" / "public" / "NewsPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "LongTermPage.tsx",
+            PUBLIC_WEB / "src" / "pages" / "public" / "AnomalyPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "ManualPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "DisclaimerPage.tsx",
@@ -64,10 +66,9 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         app_content = (PUBLIC_WEB / "src" / "app" / "App.tsx").read_text(encoding="utf-8")
         self.assertNotIn("HomePage", app_content)
         self.assertIn("<Route index element={<ScannerPage />} />", app_content)
-        for route in ('"/simulation"', '"/rs"', '"/longterm"', '"/methodology"', '"/stocks/:code"', '"/disclaimer"'):
+        for route in ('"/simulation"', '"/rs"', '"/longterm"', '"/anomaly"', '"/methodology"', '"/stocks/:code"', '"/disclaimer"'):
             self.assertIn(route, app_content)
         for forbidden_route in (
-            'path="/anomaly"',
             'path="/news"',
             'path="/scanner"',
             'path="/manual"',
@@ -75,14 +76,9 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             '"/research-lab"',
         ):
             self.assertNotIn(forbidden_route, app_content)
-        for retired_page in ("AnomalyPage", "NewsPage", "ManualPage"):
+        for retired_page in ("NewsPage", "ManualPage"):
             self.assertNotIn(retired_page, app_content)
-        for token in (
-            "MethodologyRoute",
-            'searchParams.get("view") === "anomaly"',
-            '<Navigate to="/methodology" replace />',
-        ):
-            self.assertIn(token, app_content)
+        self.assertIn('<Route path="/methodology" element={<MethodologyPage />} />', app_content)
 
         layout_content = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
         self.assertIn("primaryNavItems", layout_content)
@@ -91,13 +87,15 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertLess(layout_content.index('{ to: "/", label: "\\uC885\\uBAA9\\uAC80\\uC0C9"'), layout_content.index('{ to: "/simulation", label: "\\uC2DC\\uBBAC\\uB808\\uC774\\uC158"'))
         self.assertLess(layout_content.index('{ to: "/simulation", label: "\\uC2DC\\uBBAC\\uB808\\uC774\\uC158"'), layout_content.index('{ to: "/rs", label: "RS"'))
         self.assertLess(layout_content.index('{ to: "/rs", label: "RS"'), layout_content.index('{ to: "/longterm", label: "\\uC0B0\\uC5C5\\uAD70"'))
-        self.assertLess(layout_content.index('{ to: "/longterm", label: "\\uC0B0\\uC5C5\\uAD70"'), layout_content.index('{ to: "/methodology", label: "\\uC774\\uC6A9\\uC548\\uB0B4"'))
+        self.assertLess(layout_content.index('{ to: "/longterm", label: "\\uC0B0\\uC5C5\\uAD70"'), layout_content.index('{ to: "/anomaly", label: "\\uACF5\\uB9E4\\uB3C4"'))
+        self.assertLess(layout_content.index('{ to: "/anomaly", label: "\\uACF5\\uB9E4\\uB3C4"'), layout_content.index('{ to: "/methodology", label: "\\uC774\\uC6A9\\uC548\\uB0B4"'))
         primary_nav = layout_content[layout_content.index("const primaryNavItems") : layout_content.index("const footerLinks")]
-        for retired_path in ('"/anomaly"', '"/news"', '"/scanner"', '"/manual"'):
+        for retired_path in ('"/news"', '"/scanner"', '"/manual"'):
             self.assertNotIn(retired_path, primary_nav)
         self.assertLess(layout_content.index('short: "S"'), layout_content.index('short: "I"'))
         self.assertLess(layout_content.index('short: "I"'), layout_content.index('short: "M"'))
-        for retired_shortcut in ('short: "A"', 'short: "N"'):
+        self.assertIn('short: "A"', layout_content)
+        for retired_shortcut in ('short: "N"',):
             self.assertNotIn(retired_shortcut, layout_content)
 
         news_page = (PUBLIC_WEB / "src" / "pages" / "public" / "NewsPage.tsx").read_text(encoding="utf-8")
@@ -147,6 +145,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
                 "https://kstockclock.com/simulation",
                 "https://kstockclock.com/rs",
                 "https://kstockclock.com/longterm",
+                "https://kstockclock.com/anomaly",
                 "https://kstockclock.com/methodology",
                 "https://kstockclock.com/about",
                 "https://kstockclock.com/contact",
@@ -332,7 +331,9 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn('short: "Y"', layout_content)
         self.assertIn("\\uC2DC\\uBBAC\\uB808\\uC774\\uC158", layout_content)
         self.assertIn("\\uC774\\uC6A9\\uC548\\uB0B4", layout_content)
-        self.assertNotIn("\\uACF5\\uB9E4\\uB3C4", layout_content)
+        self.assertIn("\\uACF5\\uB9E4\\uB3C4", layout_content)
+        self.assertIn('to: "/anomaly"', layout_content)
+        self.assertIn('short: "A"', layout_content)
         self.assertNotIn('location.pathname === "/manual"', layout_content)
         self.assertNotIn("isSimulationRoute", layout_content)
         self.assertNotIn("is-simulation-route", layout_content)

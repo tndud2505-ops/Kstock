@@ -35,6 +35,7 @@ class WebSurfaceSplitContractTest(unittest.TestCase):
         expected_files = [
             PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "LongTermPage.tsx",
+            PUBLIC_WEB / "src" / "pages" / "public" / "AnomalyPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "NewsPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "MethodologyPage.tsx",
@@ -45,12 +46,13 @@ class WebSurfaceSplitContractTest(unittest.TestCase):
         app_content = (PUBLIC_WEB / "src" / "app" / "App.tsx").read_text(encoding="utf-8")
         self.assertIn("../pages/public/ScannerPage", app_content)
         self.assertIn("../pages/public/LongTermPage", app_content)
+        self.assertIn("../pages/public/AnomalyPage", app_content)
         self.assertIn("../pages/public/StockDetailPage", app_content)
         self.assertIn("../pages/public/MethodologyPage", app_content)
         self.assertIn('path="/longterm/:industry"', app_content)
+        self.assertIn('path="/anomaly"', app_content)
         self.assertNotIn("../pages/public/NewsPage", app_content)
         self.assertNotIn('path="/news"', app_content)
-        self.assertNotIn('path="/anomaly"', app_content)
 
     def test_harness_exposes_local_public_and_split_validators(self) -> None:
         expected_files = [

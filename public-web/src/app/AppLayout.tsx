@@ -5,6 +5,7 @@ const primaryNavItems = [
   { to: "/simulation", label: "\uC2DC\uBBAC\uB808\uC774\uC158", short: "Y" },
   { to: "/rs", label: "RS", short: "R" },
   { to: "/longterm", label: "\uC0B0\uC5C5\uAD70", short: "I" },
+  { to: "/anomaly", label: "\uACF5\uB9E4\uB3C4", short: "A" },
   { to: "/methodology", label: "\uC774\uC6A9\uC548\uB0B4", short: "M" },
 ];
 

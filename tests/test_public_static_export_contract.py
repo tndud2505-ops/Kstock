@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
+import threading
 from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlparse
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,6 +33,50 @@ def _iso_now() -> str:
 def _write_json(path: Path, payload: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+
+def _anomaly_fixture(*, collected_age_hours: int = 0, as_of_age_days: int = 0) -> dict[str, object]:
+    now = datetime.now(timezone.utc).astimezone()
+    collected_at = (now - timedelta(hours=collected_age_hours)).isoformat()
+    as_of_date = (now - timedelta(days=as_of_age_days)).date().isoformat()
+    return {
+        "snapshot": {
+            "as_of_date": as_of_date,
+            "collected_at": collected_at,
+            "source_note": "Kiwoom REST previous-close snapshot",
+            "source": "kiwoom_rest",
+            "source_api_ids": ["ka90012", "ka20068", "ka10014"],
+            "freshness_status": "fresh",
+            "universe_count": 2000,
+            "collected_count": 2000,
+            "excluded_count": 0,
+            "calculation_version": "kiwoom-rest-anomaly-v1",
+        },
+        "loan_pressure": [
+            {
+                "code": "000001",
+                "name": "Stock 1",
+                "loan_balance": 1000,
+                "loan_change_5d_pct": 4.2,
+                "loan_repayment_qty": 50,
+                "price_change_5d_pct": 1.3,
+                "status": "loan balance increased",
+                "summary_line": "verified lending snapshot",
+            }
+        ],
+        "short_pressure": [
+            {
+                "code": "000002",
+                "name": "Stock 2",
+                "short_trade_qty": 300,
+                "short_trade_ratio": 7.5,
+                "volume_ratio": 1.4,
+                "price_change_5d_pct": -0.8,
+                "status": "short trading share observed",
+                "summary_line": "verified short-sale snapshot",
+            }
+        ],
+    }
 
 
 def _write_static_fixture(
@@ -102,7 +150,7 @@ def _write_static_fixture(
     _write_json(data_root / "longterm-theme-map.json", {"themes": []})
     _write_json(data_root / "longterm-taxonomy.json", {})
     _write_json(data_root / "shortterm-simulation-summary.json", {})
-    _write_json(data_root / "anomaly-summary.json", {"source_note": "normal--range"})
+    _write_json(data_root / "anomaly-summary.json", _anomaly_fixture())
 
     stock_exports: list[dict[str, object]] = []
     for row in rows:
@@ -134,7 +182,10 @@ def _write_static_fixture(
         )
 
     generated_at = _iso_now()
-    data_as_of = {"scanner": scanner_as_of, "longterm": longterm_as_of}
+    anomaly_collected_at = json.loads((data_root / "anomaly-summary.json").read_text(encoding="utf-8"))["snapshot"][
+        "collected_at"
+    ]
+    data_as_of = {"scanner": scanner_as_of, "longterm": longterm_as_of, "anomaly": anomaly_collected_at}
     deployment_contract = {
         "version": 1,
         "expected_stock_count": 2,
@@ -143,6 +194,8 @@ def _write_static_fixture(
         "allow_partial_stock_details": False,
         "scanner_max_age_hours": 72,
         "longterm_max_age_days": 7,
+        "anomaly_max_age_hours": 96,
+        "anomaly_max_as_of_age_days": 10,
         "total_stock_count": 2,
         "successful_detail_count": 2,
         "chart_count": 2,
@@ -168,7 +221,7 @@ def _write_static_fixture(
             "longterm_snapshot_scanned_at": longterm_as_of,
             "stock_exports": stock_exports,
             "warnings": [],
-            "preserved_files": ["data/anomaly-summary.json"],
+            "preserved_files": [],
             "deployment_contract": deployment_contract,
         },
     )
@@ -232,6 +285,13 @@ def test_scripts_define_atomic_full_export_and_production_defaults() -> None:
     assert "warning_count" in export_script
     assert "data_as_of" in export_script
     assert "anomaly-summary.json" in export_script
+    assert 'Save-JsonEndpoint -Path "/api/anomaly/summary"' in export_script
+    assert '$preservedStaticFiles = @("anomaly-summary.json")' not in export_script
+    assert "Assert-AnomalySummaryPayload" in export_script
+    assert "$anomalyExpectedUniverseCount = 2000" in export_script
+    assert "$anomalyMinShortCoverageRatio = 0.90" in export_script
+    assert "universe_count must equal" in export_script
+    assert "short-sale coverage below threshold" in export_script
 
     assert '[string]$DeploymentMode = "production"' in refresh_script
     assert "[int]$StockDetailLimit = 2000" in refresh_script
@@ -245,12 +305,16 @@ def test_scripts_define_atomic_full_export_and_production_defaults() -> None:
     assert 'Preview deploys require a non-main branch' in deploy_script
     assert "Requested deploy branch must match the current Git branch" in deploy_script
     assert "requires a clean worktree unless -CommitDirty" in deploy_script
+    assert "-CommitDirty permits only generated public-web/public/data changes" in deploy_script
+    assert "($output | Out-String).TrimEnd()" in deploy_script
     assert "StockDetailLimit = 2000" in build_script
     assert "validate_public_web_service.ps1" in build_script
     assert build_script.index("& powershell -NoProfile") < build_script.index("npm run build")
     assert build_script.index("npm run build") < build_script.index("npm run verify:adsense:google")
     assert "scanner_max_age_hours = 72" in export_script
     assert "longterm_max_age_days = 7" in export_script
+    assert "anomaly_max_age_hours = 96" in export_script
+    assert "anomaly_max_as_of_age_days = 10" in export_script
     assert "PRODUCTION_EXPECTED_STOCK_COUNT = 948" in route_generator
     assert "manifest must disable partial stock details" in route_generator
     assert "longterm-summary.json must have freshness_status=fresh" in route_generator
@@ -316,6 +380,164 @@ def test_failed_export_keeps_existing_data_and_removes_staging(tmp_path: Path) -
     assert json.loads(sentinel.read_text(encoding="utf-8")) == {"state": "keep"}
     assert not list(public_root.glob(".data-staging-*"))
     assert not list(public_root.glob(".data-backup-*"))
+
+
+def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp_path: Path) -> None:
+    now = datetime.now(timezone.utc).astimezone()
+    scanned_at = now.isoformat()
+    codes = ("000001", "000002")
+    rows = [
+        {
+            "code": code,
+            "name": f"Stock {index}",
+            "group_key": "group",
+            "signal_state": "NEUTRAL",
+            "pattern_name": "WEAK_MIXED",
+            "primary_chart_state": "WEAK_MIXED",
+            "scanned_at": scanned_at,
+            "total_score": 50 + index,
+            "rs_score": 40 + index,
+            "quality_score": 30 + index,
+            "pattern_score": 20 + index,
+            "signal_reasons": ["validated fixture reason"],
+        }
+        for index, code in enumerate(codes, start=1)
+    ]
+    charts = {
+        code: {
+            "code": code,
+            "name": row["name"],
+            "period": 120,
+            "candles": [
+                {
+                    "date": (now.date() - timedelta(days=19 - offset)).isoformat(),
+                    "open": 100,
+                    "high": 102,
+                    "low": 99,
+                    "close": 101,
+                    "volume": 1000,
+                }
+                for offset in range(20)
+            ],
+        }
+        for code, row in zip(codes, rows, strict=True)
+    }
+    payloads: dict[str, object] = {
+        "/api/scan/snapshot": {
+            "snapshot": {"scanned_at": scanned_at, "total_scanned": 2, "snapshot_is_stale": False},
+            "filters": {},
+            "rows": rows,
+        },
+        "/api/anomaly/summary": _anomaly_fixture(),
+        "/api/simulation/shortterm/summary": {},
+        "/api/longterm/summary": {
+            "snapshot_scanned_at": scanned_at,
+            "freshness_status": "fresh",
+            "candidates": [],
+            "themes": [],
+        },
+        "/api/longterm/taxonomy": {},
+        "/api/longterm/theme-map": {"themes": []},
+        "/api/longterm/evidence": {
+            "counts": {
+                "candidates": 0,
+                "core_review": 0,
+                "watch_review": 0,
+                "risk_review": 0,
+                "data_check": 0,
+                "score_input_ready": 0,
+                "official_but_not_ready": 0,
+                "watch_only": 0,
+            }
+        },
+    }
+    for row in rows:
+        code = str(row["code"])
+        payloads[f"/api/stocks/{code}"] = row
+        payloads[f"/api/stocks/{code}/chart"] = charts[code]
+
+    class FixtureHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            path = urlparse(self.path).path
+            payload = payloads.get(path)
+            if payload is None:
+                self.send_error(404)
+                return
+            body = json.dumps({"ok": True, "data": payload}, ensure_ascii=False).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    validator_target = tmp_path / ".workbench" / "sites" / "kiwom-public-web" / "validators" / VALIDATOR.name
+    validator_target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(VALIDATOR, validator_target)
+    public_data = tmp_path / "public-web" / "public" / "data"
+    _write_json(public_data / "anomaly-summary.json", {"state": "old-fixture"})
+    _write_json(public_data / "sentinel.json", {"state": "keep"})
+    for code in codes:
+        cache_path = tmp_path / "cache" / "daily" / f"{code}.pkl"
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        cache_path.write_bytes(b"fixture")
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), FixtureHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        result = subprocess.run(
+            [
+                "powershell",
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                str(EXPORT_SCRIPT),
+                "-ProjectRoot",
+                str(tmp_path),
+                "-ApiBase",
+                f"http://127.0.0.1:{server.server_port}",
+                "-DeploymentMode",
+                "preview",
+                "-ExpectedStockCount",
+                "2",
+                "-MinScanRows",
+                "2",
+                "-StockDetailLimit",
+                "2000",
+                "-SkipApiEnsure",
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    published_anomaly = json.loads((public_data / "anomaly-summary.json").read_text(encoding="utf-8"))
+    assert published_anomaly["snapshot"]["source"] == "kiwoom_rest"
+    assert "news" not in published_anomaly
+    assert json.loads((public_data / "sentinel.json").read_text(encoding="utf-8")) == {"state": "keep"}
+    manifest = json.loads((public_data / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["preserved_files"] == []
+    assert manifest["data_as_of"]["anomaly"] == published_anomaly["snapshot"]["collected_at"]
+    anomaly_exports = [item for item in manifest["exports"] if item["path"] == "/api/anomaly/summary"]
+    assert anomaly_exports == [
+        {
+            "path": "/api/anomaly/summary",
+            "output": "data/anomaly-summary.json",
+            "bytes": (public_data / "anomaly-summary.json").stat().st_size,
+        }
+    ]
 
 
 def test_interrupted_swap_backup_is_restored_before_export_attempt(tmp_path: Path) -> None:
@@ -496,6 +718,72 @@ def test_validator_blocks_non_fresh_longterm_status(tmp_path: Path) -> None:
 
     assert result.returncode == 1
     assert "longterm summary must have freshness_status=fresh" in result.stdout + result.stderr
+
+
+def test_validator_blocks_stale_anomaly_collection(tmp_path: Path) -> None:
+    data_root = tmp_path / "data"
+    _write_static_fixture(data_root)
+    _write_json(data_root / "anomaly-summary.json", _anomaly_fixture(collected_age_hours=97))
+
+    result = _run_validator(data_root)
+
+    assert result.returncode == 1
+    assert "anomaly snapshot is stale" in result.stdout + result.stderr
+
+
+def test_validator_blocks_old_anomaly_market_date(tmp_path: Path) -> None:
+    data_root = tmp_path / "data"
+    _write_static_fixture(data_root)
+    _write_json(data_root / "anomaly-summary.json", _anomaly_fixture(as_of_age_days=11))
+
+    result = _run_validator(data_root)
+
+    assert result.returncode == 1
+    assert "anomaly as_of_date is stale" in result.stdout + result.stderr
+
+
+def test_validator_blocks_non_rest_anomaly_source(tmp_path: Path) -> None:
+    data_root = tmp_path / "data"
+    _write_static_fixture(data_root)
+    payload = _anomaly_fixture()
+    payload["snapshot"]["source"] = "fixture"  # type: ignore[index]
+    _write_json(data_root / "anomaly-summary.json", payload)
+
+    result = _run_validator(data_root)
+
+    assert result.returncode == 1
+    assert "source must be kiwoom_rest" in result.stdout + result.stderr
+
+
+def test_validator_blocks_unsupported_anomaly_fields(tmp_path: Path) -> None:
+    data_root = tmp_path / "data"
+    _write_static_fixture(data_root)
+    payload = _anomaly_fixture()
+    payload["news"] = []
+    payload["short_pressure"][0]["short_balance_ratio"] = 3.2  # type: ignore[index]
+    _write_json(data_root / "anomaly-summary.json", payload)
+
+    result = _run_validator(data_root)
+
+    assert result.returncode == 1
+    output = result.stdout + result.stderr
+    assert "unsupported root field 'news'" in output
+    assert "unsupported short_pressure field 'short_balance_ratio'" in output
+
+
+def test_validator_blocks_anomaly_manifest_timestamp_mismatch(tmp_path: Path) -> None:
+    data_root = tmp_path / "data"
+    _write_static_fixture(data_root)
+    manifest_path = data_root / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["data_as_of"]["anomaly"] = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+    manifest["deployment_contract"]["data_as_of"]["anomaly"] = manifest["data_as_of"]["anomaly"]
+    _write_json(manifest_path, manifest)
+
+    result = _run_validator(data_root)
+
+    assert result.returncode == 1
+    assert "data_as_of does not match exported anomaly timestamp" in result.stdout + result.stderr
 
 
 def test_validator_blocks_exact_placeholder_value_without_raw_double_hyphen_false_positive(tmp_path: Path) -> None:

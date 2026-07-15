@@ -5,7 +5,9 @@ import importlib.util
 import json
 import os
 import sys
+import uuid
 from pathlib import Path
+from typing import Any
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,19 +31,62 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Rebuild the public long-term research board from local market-data caches.")
     parser.add_argument("--expected-count", type=int, default=2000)
     parser.add_argument("--min-return-coverage", type=int, default=1990)
+    parser.add_argument("--universe-path", type=Path, default=ROOT / "data" / "manual_universe_kr.json")
     return parser.parse_args()
+
+
+def load_tracked_manual_universe(path: Path, expected_count: int) -> list[dict[str, Any]]:
+    payload = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    if not isinstance(payload, list):
+        raise RuntimeError("Tracked manual universe must be a list")
+    items = [dict(item) for item in payload if isinstance(item, dict)]
+    codes = [str(item.get("code") or "").strip() for item in items]
+    if (
+        len(items) != expected_count
+        or len(codes) != len(set(codes))
+        or any(len(code) != 6 or not code.isdigit() for code in codes)
+    ):
+        raise RuntimeError(
+            f"Tracked manual universe mismatch. expected={expected_count} actual={len(items)} unique={len(set(codes))}"
+        )
+    return items
+
+
+def materialize_temporary_universe(items: list[dict[str, Any]]) -> Path:
+    temporary_root = ROOT / "tmp"
+    temporary_root.mkdir(parents=True, exist_ok=True)
+    target = temporary_root / f"public-longterm-universe-{uuid.uuid4().hex}.json"
+    payload = {
+        "base": len(items),
+        "etl": 0,
+        "etf": sum(1 for item in items if bool(item.get("is_etf"))),
+        "auto_added": 0,
+        "final": len(items),
+        "codes": [str(item.get("code") or "").strip() for item in items],
+        "items": items,
+    }
+    target.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+    return target
 
 
 def main() -> int:
     args = parse_args()
+    universe_items = load_tracked_manual_universe(args.universe_path.resolve(), args.expected_count)
     api_server = _load_api_server()
-    service = api_server._build_longterm_service()
-    rows, scanned_at = api_server._longterm_rows_from_latest_snapshot(force_refresh=True)
-    if len(rows) != args.expected_count:
-        raise RuntimeError(f"Long-term universe mismatch. expected={args.expected_count} actual={len(rows)}")
+    temporary_universe_path = materialize_temporary_universe(universe_items)
+    previous_universe_path = api_server._UNIVERSE_CACHE_PATH
+    try:
+        api_server._UNIVERSE_CACHE_PATH = temporary_universe_path
+        service = api_server._build_longterm_service()
+        rows, scanned_at = api_server._longterm_rows_from_latest_snapshot(force_refresh=True)
+        if len(rows) != args.expected_count:
+            raise RuntimeError(f"Long-term universe mismatch. expected={args.expected_count} actual={len(rows)}")
 
-    evidence_items = api_server._longterm_evidence_from_config_file() or api_server._default_longterm_evidence_items()
-    board = service.refresh_board(rows=rows, evidence_items=evidence_items, snapshot_scanned_at=scanned_at)
+        evidence_items = api_server._longterm_evidence_from_config_file() or api_server._default_longterm_evidence_items()
+        board = service.refresh_board(rows=rows, evidence_items=evidence_items, snapshot_scanned_at=scanned_at)
+    finally:
+        api_server._UNIVERSE_CACHE_PATH = previous_universe_path
+        temporary_universe_path.unlink(missing_ok=True)
     candidates = [item for item in board.get("candidates") or [] if isinstance(item, dict)]
     if len(candidates) != args.expected_count:
         raise RuntimeError(f"Long-term board mismatch. expected={args.expected_count} actual={len(candidates)}")

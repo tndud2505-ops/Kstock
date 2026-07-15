@@ -8,8 +8,10 @@ The public service has three separable layers:
    HTML shells for explicitly valid routes and a real `404.html` fallback.
 2. `platform/api/public_api.py`: canonical read-only public API implementation
    (`public_api.py` remains the root compatibility entrypoint).
-3. Static snapshot files under `public-web/public/data/`: review fallback data
-   for Pages when the backend PC or tunnel is unavailable.
+3. Static snapshot files under `public-web/public/data/`: validated read-only
+   fallback data for Pages when the backend server is unavailable. The anomaly
+   placeholder is an explicit unavailable marker, not sample market data, and
+   production export rejects it until a real fresh REST snapshot exists.
 
 Cloudflare Pages should serve only the static bundle. The backend remains a
 read-only public API on the user's machine or a later hosted API. Operator API
@@ -24,6 +26,7 @@ Core public pages should be treated as product surfaces, not operator tools:
 - RS: relative-strength comparison at `/rs`.
 - Simulation: short-term replay and weight/range validation at `/simulation`.
 - Long-term: industry list at `/longterm` and industry detail at `/longterm/:industry`.
+- Short-selling/anomaly: REST-backed lending and short-sale summary at `/anomaly`.
 - Stock detail: chart snapshot, score breakdown, same-group comparison.
 - Methodology/help: plain-language explanation of scores and fields.
 
@@ -31,21 +34,22 @@ Canonical route rules:
 
 - `/` is the scanner canonical; `/scanner` permanently redirects to `/`.
 - `/methodology` is the guide canonical; `/manual` permanently redirects to it.
-- `/anomaly` and `/news` return a real 404 while those products are incomplete.
+- `/anomaly` is a valid public route; `/news` returns a real 404 while it is
+  incomplete.
 - Arbitrary paths and unknown stock codes do not receive generated route shells.
 
 ## Shared UI Boundary
 
 `ui-shared/` contains read-only components and public API factories used by
 both `public-web` and the public-safe local `KIWOMWEB`
-scanner/simulation/long-term screens. Shared components must not import
+scanner/anomaly/simulation/long-term screens. Shared components must not import
 operator API clients, account types, autotrade controls, broker state, Gateway
 controls, or AI Lab clients.
 
 Keep app responsibility separate:
 
-- `public-web`: scanner, RS, simulation, long-term, methodology, stock detail.
-- `KIWOMWEB`: scanner, simulation, long-term, stock detail, local-only autotrade.
+- `public-web`: scanner, RS, simulation, long-term, anomaly, methodology, stock detail.
+- `KIWOMWEB`: scanner, anomaly, simulation, long-term, stock detail, local-only autotrade.
 - `ui-shared`: reusable read-only UI/read-model/API factory code only.
 
 Shared scanner/recommendation display, short-term simulation replay,
@@ -68,20 +72,43 @@ the public long-term product.
 - Public web may filter, sort, and render already-prepared data in the browser.
 - Backend owns collection, scan calculation, score generation, long-term
   research projection, cache generation, and public read-only API responses.
-- Refresh missing scanner inputs with
-  `scripts/refresh_public_scan_via_gateway.py`. Its Gateway adapter exposes
-  market-data methods only, requires the exact 948-code set and matching daily
-  caches, then atomically replaces `cache/latest_scan.json`; it does not expose
-  account or order methods.
-- Refresh missing long-term daily inputs with
-  `scripts/refresh_public_longterm_daily_via_gateway.py`. Its adapter is limited
-  to Gateway status and daily-bar reads, verifies at least 20 current rows for
-  usable histories, and reports source-history exceptions separately from hard
-  failures.
+- Read-only collection defaults to the provider returned by
+  `domains/market_data/provider_factory.py`, which defaults to Kiwoom REST.
+  `domains/market_data/kiwoom_rest_client.py` allows only the stock-list,
+  daily-bar, lending, and short-sale TR/path pairs used by this pipeline. It
+  does not expose account or order methods. Credentials can be sent only to
+  the official `api.kiwoom.com` or `mockapi.kiwoom.com` HTTPS origins;
+  transient OAuth/data network failures use bounded retries.
+- Refresh the exact 2,000-stock daily-cache universe with
+  `scripts/refresh_public_longterm_daily_via_rest.py`. Each usable history must
+  contain at least 20 current rows; incomplete source histories remain explicit
+  failures or insufficient-history cases instead of synthetic data.
+- After the 2,000-cache refresh, project the exact 948-stock public scanner set
+  with `scripts/refresh_public_scan_via_rest.py`. It validates code/cache counts
+  and atomically replaces `cache/latest_scan.json` only after the contract
+  passes.
 - Rebuild `cache/longterm_research.json` with
   `scripts/refresh_public_longterm_research.py`. It consumes local market-data
-  caches under forced research-only mode and rejects execution-eligible output;
-  it does not invent return values for insufficient histories.
+  caches under forced research-only mode and rejects execution-eligible output.
+  A clean server seeds the engine from the tracked, exact 2,000-code
+  `data/manual_universe_kr.json` through a run-scoped temporary universe file;
+  the ignored `cache/universe_today.json` is not a deployment prerequisite. It
+  does not invent return values for insufficient histories.
+- Build `cache/public_anomaly_summary.json` with
+  `scripts/refresh_public_anomaly_via_rest.py`. The public contract accepts only
+  `source=kiwoom_rest`, `freshness_status=fresh`, and the exact source API list
+  `ka90012`, `ka20068`, `ka10014`. It derives only supported lending,
+  short-sale, price, and volume fields; it does not claim short-position
+  balance or attach news. Production requires exactly 2,000 universe rows,
+  at least 90% short-sale coverage, at least 200 lending candidates, and source
+  rows within the bounded as-of window. Limited smoke runs must use an explicit
+  non-production output path.
+- The older `refresh_public_scan_via_gateway.py` and
+  `refresh_public_longterm_daily_via_gateway.py` scripts remain explicit
+  legacy rollback paths. Provider construction narrows both the Gateway and
+  in-process OpenAPI clients to an explicit market-data-only adapter, so the
+  scanner cannot call account, submit, or cancel methods through this boundary.
+  They are not the scheduled default.
 - Public stock detail does not render the news/disclosure evidence panel. The
   shared workspace defaults event evidence off, while the local operator page
   opts in explicitly. The underlying read-model contract remains intact for
@@ -99,7 +126,12 @@ the public long-term product.
   required identity/score fields and at least 20 valid candles.
 - Scanner data older than 72 hours and long-term data older than seven days
   block a build or deploy. A partial or mismatched manifest also blocks it.
+- Anomaly collection older than 96 hours, a market as-of date older than ten
+  days, a non-REST source, a partial coverage result, or the committed
+  unavailable marker blocks static promotion and deployment.
 - The production Pages branch is `main`; other branches are preview-only.
+- Scheduled deploys may mark only generated `public-web/public/data/**` files
+  dirty. `-CommitDirty` rejects source changes, renames, and every other path.
 - Use `scripts/export_public_pages_static_snapshots.ps1` to refresh the Pages
   fallback JSON from the read-only public API. The script exports scanner,
   long-term, evidence/theme-map, and the complete 948-stock detail/chart set
@@ -109,10 +141,48 @@ the public long-term product.
   Pages bundle should include freshly exported fallback data in the same
   build/deploy action.
 - Use `scripts/register_daily_public_pages_deploy_task.ps1` to register the
-  daily local refresh and Cloudflare Pages deploy task. The scheduled action
-  calls `scripts/daily_public_pages_deploy.ps1`, which starts or verifies the
-  read-only local public API, exports fresh static snapshots, builds the static
-  bundle, and deploys it to Pages with the logged-in Wrangler account.
+  legacy build/deploy-only task when collection is managed elsewhere.
+
+## Unattended Windows Morning Pipeline
+
+Use `scripts/run_rest_morning_pipeline.py` as the fail-closed orchestration
+entrypoint and `scripts/register_rest_morning_task.ps1` to register its weekday
+Windows Task Scheduler trigger. The intended sequence is:
+
+1. `rest_daily_2000`: refresh exactly 2,000 daily histories through Kiwoom REST.
+2. `rest_scan_948`: project and publish exactly 948 public scanner rows from
+   those fresh caches.
+3. `longterm_research` then `rest_anomaly`: rebuild the long-term research
+   output and the REST-only anomaly snapshot.
+4. `public_api_ready`, `public_bundle`, then `public_deploy`: ensure the
+   read-only public API, export validated static snapshots, build the public
+   bundle, and deploy Cloudflare Pages.
+
+The server must have a stable outbound IPv4 registered for the Kiwoom REST App
+Key. `KIWOOM_REST_EXPECTED_OUTBOUND_IP` is checked before collection; mismatch
+or missing registration stops the run. Kiwoom error `8050` is a
+designated-device/IP authentication failure, not a port number.
+
+Copy `kiwoom.rest.env.example` and `public_pipeline.env.example` to ignored,
+machine-local env files. Protect them with Windows ACLs and make Python, Node,
+Wrangler, and PowerShell available to the scheduled-task runtime account.
+Install the server Python environment from `requirements-server.txt`. The
+current end-to-end deploy chain is Windows-specific; a Linux timer is not an
+approved equivalent in this implementation.
+
+Task registration fails unless the server timezone is `Korea Standard Time`,
+Node/npm/npx/Git/PowerShell are on the machine-wide PATH, and both env files
+deny broad access while granting `NT AUTHORITY\SYSTEM` access. Missed triggers
+are not replayed later in the trading day. The loopback public API starts with
+the pipeline Python, clears broker/deploy secrets from its child environment,
+and refuses to terminate a non-workspace process that already owns its port.
+
+The pipeline rejects `KIWOOM_REST_LIVE_ORDERS=1` and
+`KIWOOM_GATEWAY_ENABLE_LIVE_ORDERS=1`, forces research-only public API mode,
+uses a single-run lock, and stops before publication when any required stage
+fails. Live account, order, cancel, risk, position, and autotrade behavior stay
+on the separate OpenAPI Gateway/operator runtime and require separate explicit
+approval to change.
 
 ## Validation Entry
 

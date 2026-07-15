@@ -3,7 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>KIWOM 공개/로컬 UI 경계</title>
+    <title>KIWOM 공개·로컬·REST 운영 경계</title>
+    <link rel="icon" href="data:," />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@6.0.1/dist/reveal.css" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@6.0.1/dist/theme/white.css" />
     <style>
@@ -24,6 +25,8 @@
       }
 
       .reveal {
+        width: calc(100% - var(--sidebar));
+        margin-right: var(--sidebar);
         color: var(--ink);
         font-family: "Segoe UI", "Malgun Gothic", sans-serif;
         font-size: 31px;
@@ -33,8 +36,8 @@
       }
 
       .reveal .slides {
-        width: calc(100% - var(--sidebar));
-        margin-right: var(--sidebar);
+        width: 100%;
+        margin-right: 0;
         text-align: left;
       }
 
@@ -255,13 +258,14 @@
       <div class="slides">
         <section data-tab="결론">
           <div class="eyebrow">Decision</div>
-          <h1>웹과 로컬은 따로 관리하고, 검색·시뮬레이션·롱텀·종목상세만 공유한다</h1>
+          <h1>웹과 로컬은 분리하고, 읽기 전용 데이터는 REST로 자동 공급한다</h1>
           <p class="lead">
             공개 사이트와 키움 로컬 앱은 책임이 다르다. 다만 사용자가 보는 검색과
-            산업군 경험은 같은 기준으로 맞추기 위해 읽기 전용 UI 코어를 공유한다.
+            산업군·공매도 경험은 같은 기준으로 맞춘다. 아침 수집은 키움 REST가 맡고,
+            주문과 계좌는 이 자동화에 포함하지 않는다.
           </p>
           <div class="grid-3">
-            <div class="fact"><span>공개 웹</span><strong>검색 · 시뮬레이션 · 롱텀 · 종목상세 · 안내</strong></div>
+            <div class="fact"><span>공개 웹</span><strong>검색 · 공매도 · 시뮬레이션 · 롱텀 · 종목상세</strong></div>
             <div class="fact"><span>로컬 앱</span><strong>검색 · 시뮬레이션 · 롱텀 · 종목상세 · 자동매매</strong></div>
             <div class="fact"><span>공유 코어</span><strong>read-only public-safe UI</strong></div>
           </div>
@@ -276,15 +280,14 @@
               <p>방문자가 종목과 산업군을 비교하는 읽기 전용 제품이다.</p>
               <ul>
                 <li><code>/scanner</code>: 종목 검색</li>
-                <li><code>/anomaly</code>: 공매도·대차·뉴스 이상징후 공개 화면</li>
+                <li><code>/anomaly</code>: REST 대차잔고·공매도 거래 요약</li>
                 <li><code>/rs</code>: RS 리더보드</li>
                 <li><code>/simulation</code>: 리플레이 전용 단기 시뮬레이션</li>
                 <li><code>/longterm</code>: 산업군 목록</li>
                 <li><code>/longterm/:industry</code>: 산업군 상세와 종목 비교</li>
-                <li><code>/manual</code>: 이용안내</li>
                 <li><code>/stocks/:code</code>: 공개 안전 종목 상세</li>
                 <li><code>/methodology</code>: 설명과 기준</li>
-                <li><code>/news</code>: 읽기 전용 메모/안내</li>
+                <li><code>/manual</code>: <code>/methodology</code>로 영구 이동</li>
                 <li><code>/about</code>, <code>/contact</code>, <code>/privacy</code>, <code>/terms</code>, <code>/disclaimer</code>: 공개 안내/정책 페이지</li>
               </ul>
             </div>
@@ -311,6 +314,7 @@
           <h2><code>ui-shared</code>는 읽기 전용 화면만 담는다</h2>
           <div class="flow">
             <div class="flow-step"><strong>검색</strong>종목명, 코드, 산업군, 점수, 상세 진입</div>
+            <div class="flow-step"><strong>공매도</strong>대차잔고와 공매도 거래량·비중</div>
             <div class="flow-step"><strong>시뮬레이션</strong>리플레이 요약과 후보 비교</div>
             <div class="flow-step"><strong>롱텀</strong>산업군 목록, 산업군 상세, 종목 비교</div>
             <div class="flow-step"><strong>종목 상세</strong>차트, 지표, 이유 목록, 공개 안전 설명</div>
@@ -332,7 +336,7 @@
               <tr>
                 <td><code>public_api.py</code> → <code>platform/api/public_api.py</code></td>
                 <td>공개 사이트용 read-only API</td>
-                 <td>scan snapshot, simulation summary, long-term projection, stock detail</td>
+                 <td>scan snapshot, anomaly summary, simulation summary, long-term projection, stock detail</td>
                 <td>account, order, gateway, autotrade</td>
               </tr>
               <tr>
@@ -365,8 +369,26 @@
             </div>
           </div>
           <p class="note">
-            이번 구조 변경은 live order, broker, Gateway, risk, autotrade runtime
-            동작을 바꾸지 않는다. 화면과 계약 경계를 정리한 것이다.
+            REST 전환 범위는 종목목록·일봉·대차·공매도 같은 읽기 전용 수집이다.
+            live order, account, cancel, risk, autotrade 실행 동작은 바꾸지 않는다.
+          </p>
+        </section>
+
+        <section data-tab="아침 자동화">
+          <div class="eyebrow">Morning Pipeline</div>
+          <h2>고정 IP 서버가 마지막 정상본을 지키며 순서대로 처리한다</h2>
+          <p class="lead">
+            한 단계라도 실패하면 뒤 단계를 실행하지 않는다. 실패한 아침에는 이전 정상 사이트가 그대로 남는다.
+          </p>
+          <div class="flow">
+            <div class="flow-step"><strong>06:20 · 인증</strong>고정 IP에서 REST 토큰 발급, 주문 기능 비활성 확인</div>
+            <div class="flow-step"><strong>수집</strong>2,000종목 목록·일봉과 대차·공매도 원천값 수집</div>
+            <div class="flow-step"><strong>내부 규칙</strong>스캐너·RS·롱텀·공매도 요약 계산</div>
+            <div class="flow-step"><strong>검증</strong>수량·신선도·허용 필드·성공률 검사</div>
+            <div class="flow-step"><strong>배포</strong>검증된 JSON과 공개 웹만 원자적으로 배포</div>
+          </div>
+          <p class="note">
+            분류와 요약 문구는 서버의 고정 규칙이 만든다. 직접 LLM 판단이나 사람의 수동 승격은 이 파이프라인에 없다.
           </p>
         </section>
 
@@ -404,9 +426,15 @@
             <tbody>
               <tr>
                 <td>검색</td>
-                <td>scan snapshot, public signal read model</td>
-                <td>서버 계산/스냅샷 생성</td>
+                <td>키움 REST 일봉 → scan snapshot</td>
+                <td>내부 스캔·RS·추천 규칙</td>
                 <td>후보 비교, 상세 진입</td>
+              </tr>
+              <tr>
+                <td>공매도</td>
+                <td>키움 REST <code>ka90012</code>, <code>ka20068</code>, <code>ka10014</code></td>
+                <td>고정 계산 규칙과 사실형 문구</td>
+                <td>대차잔고·공매도 거래 관찰</td>
               </tr>
               <tr>
                 <td>시뮬레이션</td>
@@ -444,14 +472,16 @@
               <h3>테스트 계약</h3>
               <ul>
                 <li>공개 웹에는 <code>/autotrade</code>, 계좌, Gateway, AI Lab이 없다.</li>
-                <li>로컬에는 검색, 시뮬레이션, 롱텀, 종목상세, 자동매매가 있다.</li>
-                <li>검색/시뮬레이션/롱텀/종목상세는 <code>ui-shared</code> 읽기 코어를 재사용한다.</li>
+                <li>로컬에는 검색, 공매도, 시뮬레이션, 롱텀, 종목상세, 자동매매가 있다.</li>
+                <li>검색/공매도/시뮬레이션/롱텀/종목상세는 <code>ui-shared</code> 읽기 코어를 재사용한다.</li>
+                <li>REST 스냅샷이 오래됐거나 불완전하면 새 배포를 막는다.</li>
               </ul>
             </div>
             <div class="panel">
               <h3>브라우저 확인</h3>
               <ul>
-                <li>공개: <code>/scanner</code>, <code>/anomaly</code>, <code>/rs</code>, <code>/simulation</code>, <code>/longterm</code>, <code>/longterm/:industry</code>, <code>/manual</code>, <code>/stocks/:code</code>, <code>/methodology</code>, <code>/news</code>, <code>/about</code>, <code>/contact</code>, <code>/privacy</code>, <code>/terms</code>, <code>/disclaimer</code></li>
+                <li>공개: <code>/scanner</code>, <code>/anomaly</code>, <code>/rs</code>, <code>/simulation</code>, <code>/longterm</code>, <code>/longterm/:industry</code>, <code>/stocks/:code</code>, <code>/methodology</code>, 정책 페이지</li>
+                <li><code>/manual</code>은 영구 이동, <code>/news</code>는 404여야 한다.</li>
                 <li>로컬: <code>/scanner</code>, <code>/anomaly</code>, <code>/rs</code>, <code>/simulation</code>, <code>/longterm</code>, <code>/longterm/:industry</code>, <code>/stocks/:code</code>, <code>/autotrade</code></li>
                 <li>AI Lab 문구와 route가 보이지 않아야 한다.</li>
               </ul>
@@ -468,7 +498,7 @@
             <div class="fact"><span>주문과 연결되나?</span><strong>autotrade boundary</strong><p>공개 웹에 절대 넣지 않는다.</p></div>
           </div>
           <p class="note">
-            새 기능이 검색/롱텀을 바꾸면 public/local 양쪽 화면과 계약 테스트를 같이 본다.
+            새 기능이 검색/공매도/롱텀을 바꾸면 public/local 양쪽 화면과 계약 테스트를 같이 본다.
             자동매매를 바꾸면 실행 안전 리뷰와 rollback 경로가 먼저다.
           </p>
         </section>
@@ -476,7 +506,7 @@
     </div>
 
     <aside class="slide-sidebar">
-      <div class="sidebar-title">UI Boundary</div>
+      <div class="sidebar-title">UI · REST Boundary</div>
       <div class="slide-tabs" id="slideTabs"></div>
     </aside>
 

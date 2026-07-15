@@ -47,7 +47,9 @@ These are the current operator-facing communication entrypoints:
   - role: current short-term autotrade operating guide
 - `kiwom-public-local-ui-boundary-reveal.html`
   - audience: operator / reviewer
-  - role: current local-vs-public surface boundary explainer
+  - role: current local-vs-public UI and read-only REST operating-boundary
+    explainer, including the fixed-IP morning pipeline and the separate
+    OpenAPI order/session boundary
 
 ## Historical Change Decks
 

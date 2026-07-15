@@ -32,7 +32,10 @@ $tmpRoot = Join-Path $ProjectRoot "tmp"
 $statusPath = Join-Path $tmpRoot "public_web_refresh.last.json"
 $scannerMaxAgeHours = 72
 $longtermMaxAgeDays = 7
-$preservedStaticFiles = @("anomaly-summary.json")
+$anomalyMaxAgeHours = 96
+$anomalyMaxAsOfAgeDays = 10
+$anomalyExpectedUniverseCount = 2000
+$anomalyMinShortCoverageRatio = 0.90
 
 if ($DeploymentMode -eq "production") {
     if ($MinScanRows -lt 900) {
@@ -226,6 +229,151 @@ function Assert-FreshTimestamp([string]$Value, [string]$Label, [double]$MaxAgeHo
     $ageHours = ($now - $timestamp).TotalHours
     if ($ageHours -ge $MaxAgeHours) {
         throw "$Label is stale. age_hours=$([Math]::Round($ageHours, 2)) max_exclusive=$MaxAgeHours"
+    }
+}
+
+function Assert-ExactPropertySet([object]$Payload, [string[]]$ExpectedFields, [string]$Label) {
+    if ($null -eq $Payload) {
+        throw "$Label must be an object."
+    }
+    $actualFields = @($Payload.PSObject.Properties.Name)
+    foreach ($field in $ExpectedFields) {
+        if ($actualFields -notcontains $field) {
+            throw "$Label is missing required field '$field'."
+        }
+    }
+    foreach ($field in $actualFields) {
+        if ($ExpectedFields -notcontains $field) {
+            throw "$Label contains unsupported field '$field'."
+        }
+    }
+}
+
+function Assert-AnomalySummaryPayload([object]$Payload) {
+    Assert-ExactPropertySet `
+        -Payload $Payload `
+        -ExpectedFields @("snapshot", "loan_pressure", "short_pressure") `
+        -Label "anomaly summary"
+
+    $snapshot = $Payload.snapshot
+    $snapshotFields = @(
+        "as_of_date",
+        "collected_at",
+        "source_note",
+        "source",
+        "source_api_ids",
+        "freshness_status",
+        "universe_count",
+        "collected_count",
+        "excluded_count",
+        "calculation_version"
+    )
+    Assert-ExactPropertySet -Payload $snapshot -ExpectedFields $snapshotFields -Label "anomaly snapshot"
+
+    foreach ($field in @("as_of_date", "collected_at", "source_note", "source", "freshness_status", "calculation_version")) {
+        if (-not (Test-RequiredProperty -Payload $snapshot -Field $field)) {
+            throw "anomaly snapshot field '$field' is required."
+        }
+    }
+    if ([string]$snapshot.source -cne "kiwoom_rest") {
+        throw "anomaly snapshot source must be kiwoom_rest. actual=$($snapshot.source)"
+    }
+    if ([string]$snapshot.freshness_status -cne "fresh") {
+        throw "anomaly snapshot freshness_status must be fresh. actual=$($snapshot.freshness_status)"
+    }
+    if ([string]$snapshot.calculation_version -cne "kiwoom-rest-anomaly-v1") {
+        throw "anomaly snapshot calculation_version is unsupported. actual=$($snapshot.calculation_version)"
+    }
+    $sourceApiIds = @($snapshot.source_api_ids | ForEach-Object { ([string]$_).Trim() })
+    if ([string]::Join("|", $sourceApiIds) -cne "ka90012|ka20068|ka10014") {
+        throw "anomaly snapshot source_api_ids do not match the verified REST collector."
+    }
+
+    foreach ($field in @("universe_count", "collected_count", "excluded_count")) {
+        if (-not (Test-JsonNumber $snapshot.$field) -or [double]$snapshot.$field -lt 0) {
+            throw "anomaly snapshot field '$field' must be a non-negative number."
+        }
+        if ([double]$snapshot.$field -ne [Math]::Truncate([double]$snapshot.$field)) {
+            throw "anomaly snapshot field '$field' must be a whole number."
+        }
+    }
+    $universeCount = [int]$snapshot.universe_count
+    $collectedCount = [int]$snapshot.collected_count
+    $excludedCount = [int]$snapshot.excluded_count
+    if ($universeCount -le 0 -or $collectedCount -le 0) {
+        throw "anomaly snapshot must contain a positive universe and collected count."
+    }
+    if (($collectedCount + $excludedCount) -ne $universeCount) {
+        throw "anomaly snapshot counts must reconcile. universe=$universeCount collected=$collectedCount excluded=$excludedCount"
+    }
+    if ($universeCount -ne $anomalyExpectedUniverseCount) {
+        throw "anomaly snapshot universe_count must equal $anomalyExpectedUniverseCount. actual=$universeCount"
+    }
+    $shortCoverageRatio = [double]$collectedCount / [double]$universeCount
+    if ($shortCoverageRatio -lt $anomalyMinShortCoverageRatio) {
+        throw "anomaly snapshot short-sale coverage below threshold. actual=$shortCoverageRatio required=$anomalyMinShortCoverageRatio"
+    }
+
+    Assert-FreshTimestamp `
+        -Value ([string]$snapshot.collected_at) `
+        -Label "anomaly snapshot" `
+        -MaxAgeHours $anomalyMaxAgeHours
+
+    $asOfDate = [DateTime]::MinValue
+    $asOfReady = [DateTime]::TryParseExact(
+        [string]$snapshot.as_of_date,
+        "yyyy-MM-dd",
+        [System.Globalization.CultureInfo]::InvariantCulture,
+        [System.Globalization.DateTimeStyles]::None,
+        [ref]$asOfDate
+    )
+    if (-not $asOfReady) {
+        throw "anomaly as_of_date must use yyyy-MM-dd. actual=$($snapshot.as_of_date)"
+    }
+    $asOfAgeDays = ([DateTimeOffset]::Now.Date - $asOfDate.Date).TotalDays
+    if ($asOfAgeDays -lt -1) {
+        throw "anomaly as_of_date is unexpectedly in the future. actual=$($snapshot.as_of_date)"
+    }
+    if ($asOfAgeDays -gt $anomalyMaxAsOfAgeDays) {
+        throw "anomaly as_of_date is stale. age_days=$asOfAgeDays max=$anomalyMaxAsOfAgeDays"
+    }
+
+    $rowContracts = @(
+        [pscustomobject]@{
+            Name = "loan_pressure"
+            Fields = @("code", "name", "loan_balance", "loan_change_5d_pct", "loan_repayment_qty", "price_change_5d_pct", "status", "summary_line")
+            NumericFields = @("loan_balance", "loan_change_5d_pct", "loan_repayment_qty", "price_change_5d_pct")
+        },
+        [pscustomobject]@{
+            Name = "short_pressure"
+            Fields = @("code", "name", "short_trade_qty", "short_trade_ratio", "volume_ratio", "price_change_5d_pct", "status", "summary_line")
+            NumericFields = @("short_trade_qty", "short_trade_ratio", "volume_ratio", "price_change_5d_pct")
+        }
+    )
+    foreach ($contract in $rowContracts) {
+        $rows = @($Payload.($contract.Name))
+        if ($rows.Count -eq 0) {
+            throw "anomaly summary $($contract.Name) must include at least one real row."
+        }
+        $codes = New-Object System.Collections.Generic.HashSet[string]
+        foreach ($row in $rows) {
+            Assert-ExactPropertySet -Payload $row -ExpectedFields $contract.Fields -Label "anomaly $($contract.Name) row"
+            $code = ([string]$row.code).Trim()
+            if ($code -notmatch '^[0-9]{6}$' -or -not $codes.Add($code)) {
+                throw "anomaly summary $($contract.Name) contains an invalid or duplicate stock code: $code"
+            }
+            foreach ($field in @("name", "status", "summary_line")) {
+                if (-not (Test-RequiredProperty -Payload $row -Field $field)) {
+                    throw "anomaly summary $($contract.Name) row field '$field' is required."
+                }
+            }
+            foreach ($field in $contract.NumericFields) {
+                $value = $row.$field
+                if ($null -ne $value -and -not (Test-JsonNumber $value)) {
+                    throw "anomaly summary $($contract.Name) row field '$field' must be numeric or null."
+                }
+            }
+        }
     }
 }
 
@@ -520,6 +668,12 @@ try {
     $scanExport = Save-JsonEndpoint -Path "/api/scan/snapshot" -OutputPath $scanOutput
     $scanExport.output = "data/scan-snapshot.json"
     $exports += $scanExport
+    $anomalyOutput = Join-Path $stagingDataRoot "anomaly-summary.json"
+    $anomalyExport = Save-JsonEndpoint -Path "/api/anomaly/summary" -OutputPath $anomalyOutput
+    $anomalySummary = Get-Content -LiteralPath $anomalyOutput -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert-AnomalySummaryPayload -Payload $anomalySummary
+    $anomalyExport.output = "data/anomaly-summary.json"
+    $exports += $anomalyExport
     $simulationExport = Save-JsonEndpoint -Path "/api/simulation/shortterm/summary" -OutputPath (Join-Path $stagingDataRoot "shortterm-simulation-summary.json")
     $simulationExport.output = "data/shortterm-simulation-summary.json"
     $exports += $simulationExport
@@ -658,23 +812,11 @@ try {
         }
     }
 
-    $preservedFiles = @()
-    foreach ($fileName in $preservedStaticFiles) {
-        $sourcePath = Join-Path $publicDataRoot $fileName
-        $stagedPath = Join-Path $stagingDataRoot $fileName
-        if (Test-Path -LiteralPath $sourcePath -PathType Leaf) {
-            Copy-Item -LiteralPath $sourcePath -Destination $stagedPath -Force
-        }
-        if (-not (Test-Path -LiteralPath $stagedPath -PathType Leaf)) {
-            throw "Required preserved public static file is missing: $fileName"
-        }
-        $preservedFiles += "data/$fileName"
-    }
-
     $generatedAt = (Get-Date).ToString("o")
     $dataAsOf = [ordered]@{
         scanner = $scannerAsOfText
         longterm = $longtermAsOfText
+        anomaly = [string]$anomalySummary.snapshot.collected_at
     }
     $warningCount = $stockWarnings.Count
     $deploymentContract = [ordered]@{
@@ -685,6 +827,8 @@ try {
         allow_partial_stock_details = $false
         scanner_max_age_hours = 72
         longterm_max_age_days = 7
+        anomaly_max_age_hours = 96
+        anomaly_max_as_of_age_days = 10
         total_stock_count = $codes.Count
         successful_detail_count = $successfulDetailCount
         chart_count = $successfulChartCount
@@ -715,7 +859,7 @@ try {
         longterm_summary_metrics = $longtermSummaryMetrics
         stock_exports = $stockExports
         warnings = $stockWarnings
-        preserved_files = $preservedFiles
+        preserved_files = @()
         deployment_contract = $deploymentContract
     }
     $manifestPath = Join-Path $stagingDataRoot "manifest.json"

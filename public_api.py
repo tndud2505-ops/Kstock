@@ -15,7 +15,14 @@ import sys
 
 
 _PROJECT_ROOT = Path(__file__).resolve().parent
-_EXPECTED_PYTHON = _PROJECT_ROOT / ".venv" / "Scripts" / "python.exe"
+_CONFIGURED_EXPECTED_PYTHON = os.environ.get("KIWOOM_PUBLIC_API_EXPECTED_PYTHON", "").strip()
+_EXPECTED_PYTHON = (
+    Path(_CONFIGURED_EXPECTED_PYTHON).expanduser()
+    if _CONFIGURED_EXPECTED_PYTHON
+    else _PROJECT_ROOT / ".venv" / "Scripts" / "python.exe"
+)
+if not _EXPECTED_PYTHON.is_absolute():
+    _EXPECTED_PYTHON = _PROJECT_ROOT / _EXPECTED_PYTHON
 _PLATFORM_PUBLIC_API_ENTRY = _PROJECT_ROOT / "platform" / "api" / "public_api.py"
 _RUNTIME_MARKER = _PROJECT_ROOT / "tmp" / "runtime_public_api_server.json"
 _SIGNATURE_OWNER = "kiwoom-workspace-public-api"
@@ -178,6 +185,8 @@ if not getattr(app.state, "kiwoom_public_workspace_signature_installed", False):
 
 
 def main() -> None:
+    if os.environ.get("KIWOM_RESEARCH_ONLY_API") != "1":
+        raise SystemExit("Public API startup requires KIWOM_RESEARCH_ONLY_API=1.")
     try:
         import uvicorn
     except ImportError:

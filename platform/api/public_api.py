@@ -5,7 +5,7 @@ import json
 import math
 import re
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 import os
 from pathlib import Path
 from typing import Any, Optional
@@ -20,7 +20,7 @@ _PUBLIC_STOCK_DATA_DIR = Path(__file__).resolve().parents[2] / "public-web" / "p
 _PUBLIC_SHORTTERM_SIMULATION_SUMMARY_PATH = (
     Path(__file__).resolve().parents[2] / "public-web" / "public" / "data" / "shortterm-simulation-summary.json"
 )
-_PUBLIC_ANOMALY_SUMMARY_PATH = Path(__file__).resolve().parents[2] / "public-web" / "public" / "data" / "anomaly-summary.json"
+_PUBLIC_ANOMALY_SUMMARY_PATH = Path(__file__).resolve().parents[2] / "cache" / "public_anomaly_summary.json"
 _PUBLIC_SHORTTERM_SIMULATION_BASE_PATH = Path(__file__).resolve().parents[2] / "cache" / "public_shortterm_simulation_base.json"
 _PUBLIC_SHORTTERM_SIMULATION_FILTER_VERSION = 3
 _API_SERVER_MODULE: Any | None = None
@@ -128,6 +128,36 @@ def _public_anomaly_summary_payload() -> dict[str, Any]:
     payload = _load_public_json_file(_PUBLIC_ANOMALY_SUMMARY_PATH)
     if not isinstance(payload, dict):
         raise ApiError(500, "invalid_payload", "public anomaly payload must be an object")
+    try:
+        from domains.anomaly.rest_snapshot_application import (
+            EXPECTED_PRODUCTION_UNIVERSE_COUNT,
+            validate_anomaly_summary,
+        )
+
+        validate_anomaly_summary(
+            payload,
+            expected_universe_count=EXPECTED_PRODUCTION_UNIVERSE_COUNT,
+        )
+    except (ImportError, ValueError) as exc:
+        raise ApiError(503, "invalid_anomaly_snapshot", str(exc)) from exc
+    snapshot = payload.get("snapshot") if isinstance(payload.get("snapshot"), dict) else {}
+    collected_at_text = str(snapshot.get("collected_at") or "").strip()
+    as_of_date_text = str(snapshot.get("as_of_date") or "").strip()
+    try:
+        collected_at = datetime.fromisoformat(collected_at_text)
+        if collected_at.tzinfo is None:
+            collected_at = collected_at.replace(tzinfo=timezone(timedelta(hours=9)))
+        as_of_date = datetime.strptime(as_of_date_text, "%Y-%m-%d").date()
+        max_age_hours = max(1.0, float(os.environ.get("KIWOOM_PUBLIC_ANOMALY_MAX_AGE_HOURS", "96")))
+        max_market_age_days = max(1, int(os.environ.get("KIWOOM_PUBLIC_ANOMALY_MAX_MARKET_AGE_DAYS", "10")))
+        age_hours = (datetime.now(timezone.utc) - collected_at.astimezone(timezone.utc)).total_seconds() / 3600.0
+        market_age_days = (datetime.now(timezone(timedelta(hours=9))).date() - as_of_date).days
+    except (TypeError, ValueError) as exc:
+        raise ApiError(503, "invalid_anomaly_snapshot", "public anomaly snapshot dates are invalid") from exc
+    if age_hours < -1.0 or age_hours > max_age_hours:
+        raise ApiError(503, "stale_anomaly_snapshot", "public anomaly snapshot is stale")
+    if market_age_days < -1 or market_age_days > max_market_age_days:
+        raise ApiError(503, "stale_anomaly_snapshot", "public anomaly market date is stale")
     return _repair_public_payload(payload)
 
 

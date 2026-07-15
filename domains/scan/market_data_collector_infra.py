@@ -26,6 +26,10 @@ class MarketDataCollector:
             "timed out",
             "timeout",
             "too many requests",
+            "rate limit",
+            "status=429",
+            "(1700)",
+            "조회제한",
         )
         if any(marker in text for marker in overload_markers):
             return "provider_overload"

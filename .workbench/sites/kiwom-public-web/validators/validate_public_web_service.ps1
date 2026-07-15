@@ -58,6 +58,7 @@ $requiredFiles = @(
     "public-web\src\api\signalsApi.ts",
     "public-web\src\api\simulationApi.ts",
     "public-web\src\api\longtermApi.ts",
+    "public-web\src\api\anomalyApi.ts",
     "public-web\src\api\stocksApi.ts",
     "public-web\src\pages\public\ScannerPage.tsx",
     "public-web\src\pages\public\SimulationPage.tsx",
@@ -147,22 +148,22 @@ if (Test-Path -LiteralPath $appPath -PathType Leaf) {
     if ($app -notmatch '<Route\s+index\s+element=') {
         Add-Failure "public App.tsx must expose the scanner at the canonical root route"
     }
-    foreach ($route in @('"/rs"', '"/simulation"', '"/longterm"', '"/longterm/:industry"', '"/methodology"', '"/stocks/:code"', '"/disclaimer"')) {
+    foreach ($route in @('"/rs"', '"/simulation"', '"/longterm"', '"/longterm/:industry"', '"/anomaly"', '"/methodology"', '"/stocks/:code"', '"/disclaimer"')) {
         if ($app -notlike "*$route*") {
             Add-Failure "public App.tsx is missing route token $route"
         }
     }
-    foreach ($token in @("../pages/public/ScannerPage", "../pages/public/RsLeaderboardPage", "../pages/public/SimulationPage", "../pages/public/LongTermPage", "../pages/public/StockDetailPage", "../pages/public/MethodologyPage", "../pages/public/DisclaimerPage")) {
+    foreach ($token in @("../pages/public/ScannerPage", "../pages/public/RsLeaderboardPage", "../pages/public/SimulationPage", "../pages/public/LongTermPage", "../pages/public/AnomalyPage", "../pages/public/StockDetailPage", "../pages/public/MethodologyPage", "../pages/public/DisclaimerPage")) {
         if ($app -notlike "*$token*") {
             Add-Failure "public App.tsx must import split route module $token"
         }
     }
-    foreach ($forbiddenRoute in @('"/anomaly"', '"/news"', '"/scanner"', '"/manual"', '"/autotrade"', '"/account"', '"/order"', '"/gateway"', '"/research-lab"')) {
+    foreach ($forbiddenRoute in @('"/news"', '"/scanner"', '"/manual"', '"/autotrade"', '"/account"', '"/order"', '"/gateway"', '"/research-lab"')) {
         if ($app -like "*$forbiddenRoute*") {
             Add-Failure "public App.tsx must not expose operator route $forbiddenRoute"
         }
     }
-    foreach ($forbiddenImport in @("../pages/public/AnomalyPage", "../pages/public/NewsPage")) {
+    foreach ($forbiddenImport in @("../pages/public/NewsPage")) {
         if ($app -like "*$forbiddenImport*") {
             Add-Failure "public App.tsx must not import hidden route module $forbiddenImport"
         }
@@ -172,7 +173,10 @@ if (Test-Path -LiteralPath $appPath -PathType Leaf) {
 $layoutPath = Join-Path $publicWeb "src\app\AppLayout.tsx"
 if (Test-Path -LiteralPath $layoutPath -PathType Leaf) {
     $layout = Get-Content -LiteralPath $layoutPath -Raw -Encoding UTF8
-    foreach ($hiddenPath in @('/anomaly', '/news')) {
+    if ($layout -notlike '*/anomaly*') {
+        Add-Failure "public AppLayout.tsx must link public path /anomaly"
+    }
+    foreach ($hiddenPath in @('/news')) {
         if ($layout -like "*$hiddenPath*") {
             Add-Failure "public AppLayout.tsx must not link hidden path $hiddenPath"
         }
@@ -239,13 +243,14 @@ if (Test-Path -LiteralPath $sitemapPath -PathType Leaf) {
             'https://kstockclock.com/simulation',
             'https://kstockclock.com/rs',
             'https://kstockclock.com/longterm',
+            'https://kstockclock.com/anomaly',
             'https://kstockclock.com/methodology'
         )) {
             if ($sitemapUrls -notcontains $requiredUrl) {
                 Add-Failure "public sitemap is missing canonical URL: $requiredUrl"
             }
         }
-        foreach ($forbiddenFragment in @('/scanner', '/manual', '/anomaly', '/news', '/stocks/')) {
+        foreach ($forbiddenFragment in @('/scanner', '/manual', '/news', '/stocks/')) {
             if ($sitemapUrls | Where-Object { $_ -like "*$forbiddenFragment*" }) {
                 Add-Failure "public sitemap must not include $forbiddenFragment"
             }
@@ -324,11 +329,14 @@ $dataDir = if ($DataRoot) {
 $manifestPath = Join-Path $dataDir "manifest.json"
 $scanSnapshotPath = Join-Path $dataDir "scan-snapshot.json"
 $longtermSummaryPath = Join-Path $dataDir "longterm-summary.json"
+$anomalySummaryPath = Join-Path $dataDir "anomaly-summary.json"
 $longtermEvidencePath = Join-Path $dataDir "longterm-evidence.json"
 $longtermThemeMapPath = Join-Path $dataDir "longterm-theme-map.json"
 $stockDataRoot = Join-Path $dataDir "stocks"
 $scannerMaxAgeHours = 72
 $longtermMaxAgeDays = 7
+$anomalyMaxAgeHours = 96
+$anomalyMaxAsOfAgeDays = 10
 $productionStockDetailLimit = 2000
 
 function Test-RequiredProperty([object]$Payload, [string]$Field) {
@@ -382,6 +390,158 @@ function Test-JsonNumber([object]$Value) {
         return (-not [double]::IsNaN($number)) -and (-not [double]::IsInfinity($number))
     } catch {
         return $false
+    }
+}
+
+function Test-ExactAnomalyFields([object]$Payload, [string[]]$ExpectedFields, [string]$Scope) {
+    if ($null -eq $Payload) {
+        Add-Failure "anomaly summary $Scope must be an object"
+        return
+    }
+    $actualFields = @($Payload.PSObject.Properties.Name)
+    foreach ($field in $ExpectedFields) {
+        if ($actualFields -notcontains $field) {
+            Add-Failure "anomaly summary $Scope is missing required field '$field'"
+        }
+    }
+    foreach ($field in $actualFields) {
+        if ($ExpectedFields -notcontains $field) {
+            Add-Failure "anomaly summary contains unsupported $Scope field '$field'"
+        }
+    }
+}
+
+function Test-AnomalySummaryContract([object]$Payload) {
+    if ($null -eq $Payload) {
+        return
+    }
+    Test-ExactAnomalyFields `
+        -Payload $Payload `
+        -ExpectedFields @("snapshot", "loan_pressure", "short_pressure") `
+        -Scope "root"
+
+    $snapshot = $Payload.snapshot
+    $snapshotFields = @(
+        "as_of_date",
+        "collected_at",
+        "source_note",
+        "source",
+        "source_api_ids",
+        "freshness_status",
+        "universe_count",
+        "collected_count",
+        "excluded_count",
+        "calculation_version"
+    )
+    Test-ExactAnomalyFields -Payload $snapshot -ExpectedFields $snapshotFields -Scope "snapshot"
+    if ($null -eq $snapshot) {
+        return
+    }
+
+    foreach ($field in @("as_of_date", "collected_at", "source_note", "source", "freshness_status", "calculation_version")) {
+        if (-not (Test-RequiredProperty -Payload $snapshot -Field $field)) {
+            Add-Failure "anomaly snapshot field '$field' is required"
+        }
+    }
+    if ([string]$snapshot.source -cne "kiwoom_rest") {
+        Add-Failure "anomaly snapshot source must be kiwoom_rest. actual=$($snapshot.source)"
+    }
+    if ([string]$snapshot.freshness_status -cne "fresh") {
+        Add-Failure "anomaly snapshot freshness_status must be fresh. actual=$($snapshot.freshness_status)"
+    }
+    if ([string]$snapshot.calculation_version -cne "kiwoom-rest-anomaly-v1") {
+        Add-Failure "anomaly snapshot calculation_version is unsupported. actual=$($snapshot.calculation_version)"
+    }
+    $sourceApiIds = @($snapshot.source_api_ids | ForEach-Object { ([string]$_).Trim() })
+    if ([string]::Join("|", $sourceApiIds) -cne "ka90012|ka20068|ka10014") {
+        Add-Failure "anomaly snapshot source_api_ids do not match the verified REST collector"
+    }
+
+    $countsReady = $true
+    foreach ($field in @("universe_count", "collected_count", "excluded_count")) {
+        if (-not (Test-JsonNumber -Value $snapshot.$field) -or [double]$snapshot.$field -lt 0) {
+            Add-Failure "anomaly snapshot field '$field' must be a non-negative number"
+            $countsReady = $false
+        }
+    }
+    if ($countsReady) {
+        $universeCount = [int]$snapshot.universe_count
+        $collectedCount = [int]$snapshot.collected_count
+        $excludedCount = [int]$snapshot.excluded_count
+        if ($universeCount -le 0 -or $collectedCount -le 0) {
+            Add-Failure "anomaly snapshot must contain a positive universe and collected count"
+        }
+        if (($collectedCount + $excludedCount) -ne $universeCount) {
+            Add-Failure "anomaly snapshot counts must reconcile. universe=$universeCount collected=$collectedCount excluded=$excludedCount"
+        }
+    }
+
+    $collectedAt = ConvertTo-ContractTimestamp -Value ([string]$snapshot.collected_at) -Label "anomaly snapshot collected_at"
+    $now = [DateTimeOffset]::Now
+    if ($null -ne $collectedAt) {
+        if ($collectedAt -gt $now.AddMinutes(5)) {
+            Add-Failure "anomaly snapshot collected_at is unexpectedly in the future"
+        } elseif (($now - $collectedAt).TotalHours -ge $anomalyMaxAgeHours) {
+            Add-Failure "anomaly snapshot is stale. age_hours=$([Math]::Round(($now - $collectedAt).TotalHours, 2)) max_exclusive=$anomalyMaxAgeHours"
+        }
+    }
+
+    $asOfDate = [DateTime]::MinValue
+    $asOfReady = [DateTime]::TryParseExact(
+        [string]$snapshot.as_of_date,
+        "yyyy-MM-dd",
+        [System.Globalization.CultureInfo]::InvariantCulture,
+        [System.Globalization.DateTimeStyles]::None,
+        [ref]$asOfDate
+    )
+    if (-not $asOfReady) {
+        Add-Failure "anomaly as_of_date must use yyyy-MM-dd"
+    } else {
+        $asOfAgeDays = ($now.Date - $asOfDate.Date).TotalDays
+        if ($asOfAgeDays -lt -1) {
+            Add-Failure "anomaly as_of_date is unexpectedly in the future"
+        } elseif ($asOfAgeDays -gt $anomalyMaxAsOfAgeDays) {
+            Add-Failure "anomaly as_of_date is stale. age_days=$asOfAgeDays max=$anomalyMaxAsOfAgeDays"
+        }
+    }
+
+    $rowContracts = @(
+        [pscustomobject]@{
+            Name = "loan_pressure"
+            Fields = @("code", "name", "loan_balance", "loan_change_5d_pct", "loan_repayment_qty", "price_change_5d_pct", "status", "summary_line")
+            NumericFields = @("loan_balance", "loan_change_5d_pct", "loan_repayment_qty", "price_change_5d_pct")
+        },
+        [pscustomobject]@{
+            Name = "short_pressure"
+            Fields = @("code", "name", "short_trade_qty", "short_trade_ratio", "volume_ratio", "price_change_5d_pct", "status", "summary_line")
+            NumericFields = @("short_trade_qty", "short_trade_ratio", "volume_ratio", "price_change_5d_pct")
+        }
+    )
+    foreach ($contract in $rowContracts) {
+        $rows = @($Payload.($contract.Name))
+        if ($rows.Count -eq 0) {
+            Add-Failure "anomaly summary $($contract.Name) must include at least one real row"
+            continue
+        }
+        $codes = New-Object System.Collections.Generic.HashSet[string]
+        foreach ($row in $rows) {
+            Test-ExactAnomalyFields -Payload $row -ExpectedFields $contract.Fields -Scope $contract.Name
+            $code = ([string]$row.code).Trim()
+            if ($code -notmatch '^[0-9]{6}$' -or -not $codes.Add($code)) {
+                Add-Failure "anomaly summary $($contract.Name) contains an invalid or duplicate stock code: $code"
+            }
+            foreach ($field in @("name", "status", "summary_line")) {
+                if (-not (Test-RequiredProperty -Payload $row -Field $field)) {
+                    Add-Failure "anomaly summary $($contract.Name) row field '$field' is required"
+                }
+            }
+            foreach ($field in $contract.NumericFields) {
+                $value = $row.$field
+                if ($null -ne $value -and -not (Test-JsonNumber -Value $value)) {
+                    Add-Failure "anomaly summary $($contract.Name) row field '$field' must be numeric or null"
+                }
+            }
+        }
     }
 }
 
@@ -496,6 +656,8 @@ foreach ($requiredStaticFile in @(
 $manifest = Read-JsonFile -Path $manifestPath -Label "manifest.json"
 $scanSnapshot = Read-JsonFile -Path $scanSnapshotPath -Label "scan-snapshot.json"
 $longtermSummary = Read-JsonFile -Path $longtermSummaryPath -Label "longterm-summary.json"
+$anomalySummary = Read-JsonFile -Path $anomalySummaryPath -Label "anomaly-summary.json"
+Test-AnomalySummaryContract -Payload $anomalySummary
 $scanRows = if ($null -ne $scanSnapshot) { @($scanSnapshot.rows) } else { @() }
 $manifestStockExports = if ($null -ne $manifest) { @($manifest.stock_exports) } else { @() }
 $scanCodes = New-Object System.Collections.Generic.HashSet[string]
@@ -555,6 +717,7 @@ if ($null -ne $scanSnapshot) {
 
 $scannerAsOfText = if ($null -ne $scanSnapshot) { [string]$scanSnapshot.snapshot.scanned_at } else { "" }
 $longtermAsOfText = if ($null -ne $longtermSummary) { [string]$longtermSummary.snapshot_scanned_at } else { "" }
+$anomalyAsOfText = if ($null -ne $anomalySummary) { [string]$anomalySummary.snapshot.collected_at } else { "" }
 if ($null -ne $longtermSummary) {
     $longtermFreshnessStatus = ([string]$longtermSummary.freshness_status).Trim().ToLowerInvariant()
     if ($longtermFreshnessStatus -ne "fresh") {
@@ -615,6 +778,10 @@ if ($null -ne $manifest) {
         if ($null -ne $longtermAsOf -and $manifestGeneratedAt -lt $longtermAsOf) {
             Add-Failure "manifest.generated_at must not precede longterm data_as_of"
         }
+        $anomalyAsOf = ConvertTo-ContractTimestamp -Value $anomalyAsOfText -Label "anomaly data_as_of"
+        if ($null -ne $anomalyAsOf -and $manifestGeneratedAt -lt $anomalyAsOf) {
+            Add-Failure "manifest.generated_at must not precede anomaly data_as_of"
+        }
     }
     $warningCount = @($manifest.warnings).Count
     $manifestComparisons = [ordered]@{
@@ -641,13 +808,12 @@ if ($null -ne $manifest) {
     if ([string]$manifest.data_as_of.scanner -ne $scannerAsOfText -or [string]$manifest.data_as_of.longterm -ne $longtermAsOfText) {
         Add-Failure "static manifest data_as_of does not match exported scanner and longterm timestamps"
     }
+    if ([string]$manifest.data_as_of.anomaly -ne $anomalyAsOfText) {
+        Add-Failure "static manifest data_as_of does not match exported anomaly timestamp"
+    }
     if ([int]$manifest.chart_period -lt 20) {
         Add-Failure "static manifest chart_period must be at least 20"
     }
-    if (@($manifest.preserved_files) -notcontains "data/anomaly-summary.json") {
-        Add-Failure "static manifest must preserve data/anomaly-summary.json"
-    }
-
     $contract = $manifest.deployment_contract
     if ($null -ne $contract) {
         $contractComparisons = [ordered]@{
@@ -657,6 +823,8 @@ if ($null -ne $manifest) {
             stock_detail_limit = $productionStockDetailLimit
             scanner_max_age_hours = $scannerMaxAgeHours
             longterm_max_age_days = $longtermMaxAgeDays
+            anomaly_max_age_hours = $anomalyMaxAgeHours
+            anomaly_max_as_of_age_days = $anomalyMaxAsOfAgeDays
             total_stock_count = [int]$manifest.total_stock_count
             successful_detail_count = [int]$manifest.successful_detail_count
             chart_count = [int]$manifest.chart_count
@@ -675,6 +843,9 @@ if ($null -ne $manifest) {
         }
         if ([string]$contract.data_as_of.scanner -ne $scannerAsOfText -or [string]$contract.data_as_of.longterm -ne $longtermAsOfText) {
             Add-Failure "deployment_contract.data_as_of must match exported data timestamps"
+        }
+        if ([string]$contract.data_as_of.anomaly -ne $anomalyAsOfText) {
+            Add-Failure "deployment_contract.data_as_of must match exported anomaly timestamp"
         }
     }
 }
