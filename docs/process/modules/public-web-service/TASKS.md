@@ -25,10 +25,18 @@ Move `public-web` from a technical scaffold into a usable public product:
 - Anomaly and news code remains available locally while the public routes stay
   disabled.
 
+## 2026-07-15 Preview Gate
+
+- Preview deployment: `https://37dcd936.kiwom-public-web.pages.dev`.
+- Preview root SHA-256:
+  `0c61229438db552b43ad17a6035926524c983522babde9159471f8c6ebcceb4c`.
+- Core, stock, and industry routes return 200; `/scanner` and `/manual` return
+  301; anomaly, news, arbitrary paths, and unknown stock codes return 404.
+- Remote manifest remains 948 scanner rows, 948 details, 948 charts, and zero
+  warnings. Desktop/mobile browser checks have no overflow or console errors.
+
 ## Next Useful Tasks
 
-- Deploy the clean commit to a non-main Preview and repeat route/hash checks on
-  its remote URL.
 - Promote the same verified commit to the Cloudflare Pages `main` production
   branch and confirm the live hash, aliases, real 404s, canonical, and robots.
 - Confirm canonical, robots, and real-404 behavior in Search Console before
