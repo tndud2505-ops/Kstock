@@ -46,11 +46,11 @@ _ROUTE_ALIASES = {
         "ctx",
         "rs",
         "scanner",
-        "스캔",
-        "섹터",
-        "문맥",
-        "약화",
-        "강도",
+        "\uc2a4\uce94",
+        "\uc139\ud130",
+        "\ubb38\ub9e5",
+        "\uc57d\ud654",
+        "\uac15\ub3c4",
     ),
     "recommendation-trade-plan-preclose-entry": (
         "recommendation",
@@ -61,13 +61,25 @@ _ROUTE_ALIASES = {
         "breakout",
         "rebound",
         "entry",
-        "추천",
-        "전략",
-        "눌림",
-        "돌파",
-        "반등",
-        "종가",
-        "매매",
+        "\ucd94\ucc9c",
+        "\uc804\ub7b5",
+        "\ub20c\ub9bc",
+        "\ub3cc\ud30c",
+        "\ubc18\ub4f1",
+        "\uc885\uac00",
+        "\ub9e4\ub9e4",
+    ),
+    "short-term-simulation-replay-public-summary": (
+        "simulation",
+        "shortterm simulation",
+        "simulation summary",
+        "replay surface",
+        "backtest",
+        "summary api",
+        "\uc2dc\ubbac\ub808\uc774\uc158",
+        "\ubc31\ud14c\uc2a4\ud2b8",
+        "\uc694\uc57d",
+        "\ub9ac\ud50c\ub808\uc774",
     ),
     "autotrade-execution-broker-risk": (
         "autotrade",
@@ -78,12 +90,29 @@ _ROUTE_ALIASES = {
         "order",
         "live",
         "cancel",
-        "자동매매",
-        "주문",
-        "리스크",
-        "브로커",
-        "게이트웨이",
-        "실행",
+        "\uc790\ub3d9\ub9e4\ub9e4",
+        "\uc8fc\ubb38",
+        "\ub9ac\uc2a4\ud06c",
+        "\ube0c\ub85c\ucee4",
+        "\uac8c\uc774\ud2b8\uc6e8\uc774",
+        "\uc2e4\ud589",
+    ),
+    "automation-readiness-long-term-engine": (
+        "longterm engine",
+        "rebalance",
+        "execution policy",
+        "next session",
+        "pre live",
+        "full verification",
+        "go no go",
+        "automation",
+        "readiness",
+        "\uc7a5\uae30 \uc5d4\uc9c4",
+        "\ub9ac\ubc38\ub7f0\uc2f1",
+        "\uc2e4\ud589 \uc815\ucc45",
+        "\ub2e4\uc74c \uc138\uc158",
+        "\uc0ac\uc804 \uc810\uac80",
+        "\uc790\ub3d9\ud654",
     ),
     "web-ui": (
         "ui",
@@ -98,11 +127,11 @@ _ROUTE_ALIASES = {
         "longterm",
         "stock detail",
         "web",
-        "화면",
-        "페이지",
-        "문구",
-        "웹",
-        "산업",
+        "\ud654\uba74",
+        "\ud398\uc774\uc9c0",
+        "\ubb38\uad6c",
+        "\uc6f9",
+        "\uc0b0\uc5c5",
     ),
     "research-news-disclosures": (
         "research",
@@ -113,12 +142,12 @@ _ROUTE_ALIASES = {
         "industry",
         "evidence",
         "taxonomy",
-        "뉴스",
-        "공시",
-        "리서치",
-        "장기",
-        "근거",
-        "이벤트",
+        "\ub274\uc2a4",
+        "\uacf5\uc2dc",
+        "\ub9ac\uc11c\uce58",
+        "\uc7a5\uae30",
+        "\uadfc\uac70",
+        "\uc774\ubca4\ud2b8",
     ),
     "documentation-memory-cleanup": (
         "docs",
@@ -128,38 +157,46 @@ _ROUTE_ALIASES = {
         "history",
         "decision",
         "record",
-        "문서",
-        "위키",
-        "정리",
-        "기록",
+        "\ubb38\uc11c",
+        "\uc704\ud0a4",
+        "\uc815\ub9ac",
+        "\uae30\ub85d",
     ),
     "trading-strategy-review-agent": (
         "review",
         "loss",
         "replay",
-        "simulation",
         "postmarket",
         "trading review",
-        "손실",
-        "리뷰",
-        "시뮬레이션",
-        "리플레이",
-        "거래 리뷰",
+        "simulation review",
+        "\uc190\uc2e4",
+        "\ub9ac\ubdf0",
+        "\uc2dc\ubbac\ub808\uc774\uc158 \ub9ac\ubdf0",
+        "\ub9ac\ud50c\ub808\uc774",
+        "\uac70\ub798 \ub9ac\ubdf0",
     ),
 }
 _TOKEN_SYNONYMS = {
-    "뉴스": {"news"},
-    "공시": {"disclosure"},
-    "장기": {"longterm", "research"},
-    "전략": {"strategy"},
-    "위키": {"wiki"},
-    "문서": {"docs"},
-    "화면": {"ui", "screen"},
-    "페이지": {"page"},
-    "산업": {"industry", "longterm"},
-    "자동매매": {"autotrade"},
-    "매매": {"trade"},
-    "추천": {"recommendation"},
+    "\ub274\uc2a4": {"news"},
+    "\uacf5\uc2dc": {"disclosure"},
+    "\uc7a5\uae30": {"longterm", "research"},
+    "\uc804\ub7b5": {"strategy"},
+    "\uc704\ud0a4": {"wiki"},
+    "\ubb38\uc11c": {"docs"},
+    "\ud654\uba74": {"ui", "screen"},
+    "\ud398\uc774\uc9c0": {"page"},
+    "\uc0b0\uc5c5": {"industry", "longterm"},
+    "\uc790\ub3d9\ub9e4\ub9e4": {"autotrade"},
+    "\ub9e4\ub9e4": {"trade"},
+    "\ucd94\ucc9c": {"recommendation"},
+    "\uc2dc\ubbac\ub808\uc774\uc158": {"simulation"},
+    "\ub9ac\ud50c\ub808\uc774": {"replay"},
+    "\ubc31\ud14c\uc2a4\ud2b8": {"backtest", "simulation"},
+    "\ub9ac\ubc38\ub7f0\uc2f1": {"rebalance"},
+    "\uc790\ub3d9\ud654": {"automation"},
+    "\uc0ac\uc804": {"prelive", "verification"},
+    "\uc810\uac80": {"readiness", "verification"},
+    "\uc5d4\uc9c4": {"engine"},
 }
 
 
@@ -236,9 +273,7 @@ class WikiSeededCodeGraphRAG:
                 anchor_paths=primary_code_files,
                 top_k=min(6, top_k),
             )
-        docs_to_read = tuple(
-            dict.fromkeys([*_CORE_ENTRY_DOCS, *route.read_first_docs]).keys()
-        )
+        docs_to_read = tuple(dict.fromkeys([*_CORE_ENTRY_DOCS, *route.read_first_docs]).keys())
         why_matched = (
             f"route={route.key}",
             f"docs={len(route.read_first_docs)}",
@@ -259,6 +294,16 @@ class WikiSeededCodeGraphRAG:
 
     def _select_route(self, query: str) -> RouteSpec:
         normalized_query = query.casefold()
+        review_tokens = (
+            "review",
+            "loss",
+            "postmarket",
+            "trading review",
+            "replay",
+            "\uc190\uc2e4",
+            "\ub9ac\ubdf0",
+            "\uac70\ub798 \ub9ac\ubdf0",
+        )
         scored: list[tuple[int, RouteSpec]] = []
         for route in self.route_specs.values():
             score = 0
@@ -269,14 +314,46 @@ class WikiSeededCodeGraphRAG:
             for token in _keyword_tokens(route.title):
                 if token and token in normalized_query:
                     score += 1
-            if route.key == "research-news-disclosures" and "뉴스" in normalized_query:
-                score += 2
-            if route.key == "web-ui" and any(token in normalized_query for token in ("ui", "화면", "페이지", "public", "web")):
-                score += 2
-            if route.key == "recommendation-trade-plan-preclose-entry" and any(
-                token in normalized_query for token in ("전략", "매매", "눌림", "trade", "plan")
+            if route.key == "research-news-disclosures" and any(
+                token in normalized_query for token in ("news", "\ub274\uc2a4", "disclosure", "\uacf5\uc2dc")
             ):
                 score += 2
+            if route.key == "web-ui" and any(
+                token in normalized_query for token in ("ui", "\ud654\uba74", "\ud398\uc774\uc9c0", "public", "web")
+            ):
+                score += 2
+            if route.key == "recommendation-trade-plan-preclose-entry" and any(
+                token in normalized_query for token in ("\uc804\ub7b5", "\ub9e4\ub9e4", "\ub20c\ub9bc", "trade", "plan")
+            ):
+                score += 2
+            if route.key == "short-term-simulation-replay-public-summary" and any(
+                token in normalized_query
+                for token in ("simulation", "backtest", "summary api", "replay surface", "\uc2dc\ubbac\ub808\uc774\uc158")
+            ):
+                score += 3
+                if not any(token in normalized_query for token in review_tokens):
+                    score += 3
+            if route.key == "automation-readiness-long-term-engine" and any(
+                token in normalized_query
+                for token in (
+                    "longterm engine",
+                    "rebalance",
+                    "execution policy",
+                    "next session",
+                    "pre live",
+                    "full verification",
+                    "go no go",
+                    "automation",
+                    "readiness",
+                    "\ub9ac\ubc38\ub7f0\uc2f1",
+                    "\uc790\ub3d9\ud654",
+                )
+            ):
+                score += 4
+            if route.key == "trading-strategy-review-agent" and not any(
+                token in normalized_query for token in review_tokens
+            ):
+                score -= 3
             scored.append((score, route))
         scored.sort(key=lambda item: item[0], reverse=True)
         best_score, best_route = scored[0]
@@ -348,9 +425,11 @@ class WikiSeededCodeGraphRAG:
             if alias_lower and alias_lower in lowered_path:
                 score += 1.5
         if rel_path.startswith("ui-shared/"):
-            score += 0.7 if route.key == "web-ui" else 0.0
+            score += 0.7 if route.key in {"web-ui", "short-term-simulation-replay-public-summary"} else 0.0
         if rel_path.startswith("domains/"):
             score += 0.5 if route.key != "web-ui" else 0.0
+        if rel_path.startswith("scripts/"):
+            score += 0.8 if route.key == "automation-readiness-long-term-engine" else 0.0
         return score
 
     def _imports_for(self, rel_path: str) -> set[str]:
@@ -489,7 +568,26 @@ def _extract_paths_from_text(text: str) -> list[str]:
         cleaned = cleaned.rstrip(".,)")
         if "/" not in cleaned and not cleaned.endswith(".md") and not cleaned.endswith(".json"):
             continue
-        if cleaned.startswith(".workbench/") or cleaned.startswith("docs/") or cleaned.startswith("domains/") or cleaned.startswith("platform/") or cleaned.startswith("KIWOMWEB/") or cleaned.startswith("public-web/") or cleaned.startswith("ui-shared/") or cleaned.startswith("shared/") or cleaned.startswith("tests/") or cleaned.startswith("scripts/") or cleaned.startswith("config/") or cleaned.startswith("project-communication/") or cleaned.endswith(".py") or cleaned.endswith(".ps1") or cleaned.endswith(".tsx") or cleaned.endswith(".ts") or cleaned.endswith(".json") or cleaned.endswith(".html"):
+        if (
+            cleaned.startswith(".workbench/")
+            or cleaned.startswith("docs/")
+            or cleaned.startswith("domains/")
+            or cleaned.startswith("platform/")
+            or cleaned.startswith("KIWOMWEB/")
+            or cleaned.startswith("public-web/")
+            or cleaned.startswith("ui-shared/")
+            or cleaned.startswith("shared/")
+            or cleaned.startswith("tests/")
+            or cleaned.startswith("scripts/")
+            or cleaned.startswith("config/")
+            or cleaned.startswith("project-communication/")
+            or cleaned.endswith(".py")
+            or cleaned.endswith(".ps1")
+            or cleaned.endswith(".tsx")
+            or cleaned.endswith(".ts")
+            or cleaned.endswith(".json")
+            or cleaned.endswith(".html")
+        ):
             paths.append(cleaned)
     return list(dict.fromkeys(paths).keys())
 
@@ -547,7 +645,7 @@ def _slugify(text: str) -> str:
 
 
 def _keyword_tokens(text: str) -> set[str]:
-    tokens = set(re.findall(r"[a-z0-9_]{2,}|[가-힣]{2,}", text.casefold()))
+    tokens = set(re.findall(r"[a-z0-9_]{2,}|[\uac00-\ud7a3]{2,}", text.casefold()))
     expanded = set(tokens)
     for token in list(tokens):
         expanded.update(part for part in token.replace("_", " ").split() if len(part) >= 2)

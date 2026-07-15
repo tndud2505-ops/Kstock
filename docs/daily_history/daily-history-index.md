@@ -1,6 +1,6 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-07-07
+Last updated: 2026-07-09
 
 Use this index before reading individual daily files.
 
@@ -164,12 +164,22 @@ Use this index before reading individual daily files.
   route previews, and reframed `/rs` from an `RS 점수` leaderboard into an
   industry leader/follower structure board with leader gap, similarity, trend
   state, and follower-candidate verdicts.
-- 2026-07-06: Linked `/rs` to the public scanner's shared `RS / chart /
-  quality` score settings, kept `RS raw score` separate from the adjustable
-  user score, and made follower selection respond to the shared weighting.
-- 2026-07-07: Expanded the short-term autotrade operator communication deck
-  with a plain-language engine-state and `cycle_stalled` explanation so
-  operators can interpret runtime status fields without opening code.
+- 2026-07-06: Tried linking `/rs` to scanner-style `RS / chart / quality`
+  weighting, then marked that approach superseded after the RS formula was
+  narrowed on 2026-07-07.
+- 2026-07-07: Simplified the visible RS formula to `leader gap + similarity`
+  with trend fixed at zero, shared that RS formula between `/rs` and
+  `종목검색`, and kept live recommendation/autotrade ranking untouched; also
+  expanded the short-term autotrade operator communication deck with
+  engine-state and `cycle_stalled` explanations.
+- 2026-07-09: Aligned the backend short-term recommendation RS score with the
+  visible `leader gap + similarity` RS formula, gave leaders the default
+  similarity-only score, removed trend from backend RS scoring, removed
+  similarity from recommendation quality scoring, and dropped the extra
+  follower-strength preset similarity gate; added an autotrade candidate score
+  basis so the operator can explicitly apply `RS / pattern / quality` weights
+  before refreshing candidates while live execution/risk gates remain unchanged;
+  added a reusable autotrade score-basis browser harness.
 
 ## Recent Strategy / Policy Changes
 
@@ -268,3 +278,4 @@ Use this index before reading individual daily files.
 - `docs/daily_history/2026-07-05.md`
 - `docs/daily_history/2026-07-06.md`
 - `docs/daily_history/2026-07-07.md`
+- `docs/daily_history/2026-07-09.md`

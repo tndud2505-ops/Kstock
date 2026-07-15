@@ -18,9 +18,9 @@ class LaggardConfig:
     min_corr: float = 0.30
     min_group_size: int = 2
     laggard_min_score: float = 30.0
-    w_gap: float = 0.55
-    w_sim: float = 0.25
-    w_trend: float = 0.20
+    w_gap: float = 70.0
+    w_sim: float = 30.0
+    w_trend: float = 0.0
     score_max: float = 100.0
 
 
@@ -73,6 +73,39 @@ def _corr_with(a: np.ndarray, b: np.ndarray) -> float:
     if np.std(aa) == 0 or np.std(bb) == 0:
         return float("nan")
     return float(np.corrcoef(aa, bb)[0, 1])
+
+
+def _clamp_score(value: float, min_value: float = 0.0, max_value: float = 100.0) -> float:
+    if not np.isfinite(value):
+        return min_value
+    return float(min(max(value, min_value), max_value))
+
+
+def compute_rs_follow_score(
+    *,
+    rs_gap: float | None,
+    similarity: float | None,
+    trend_score: float | None = None,
+    is_leader: bool = False,
+    gap_weight: float = 70.0,
+    similarity_weight: float = 30.0,
+) -> float:
+    del trend_score
+    gap_w = max(0.0, float(gap_weight or 0.0))
+    sim_w = max(0.0, float(similarity_weight or 0.0))
+    total_w = gap_w + sim_w
+    if total_w <= 0:
+        return 0.0
+
+    gap_component = 0.0 if is_leader else _clamp_score(float(rs_gap or 0.0))
+    sim_raw = safe_float(similarity)
+    if sim_raw is None:
+        sim_component = 0.0
+    else:
+        sim_unit = sim_raw / 100.0 if abs(sim_raw) > 1.0 else sim_raw
+        sim_component = _clamp_score(sim_unit * 100.0)
+
+    return round(((gap_component * gap_w) + (sim_component * sim_w)) / total_w, 1)
 
 
 def _rs_ma(series: np.ndarray, window: int) -> float:
@@ -209,11 +242,6 @@ def _score_rs_group(
     for code in missing:
         sim_map[code] = None
 
-    rs_list = list(valid_rs.values())
-    rs_span = (max(rs_list) - min(rs_list)) if len(rs_list) >= 2 else 1.0
-    if rs_span <= 1e-9:
-        rs_span = 1.0
-
     items: list[RSItem] = []
     for code in codes:
         meta = _get_meta(code)
@@ -244,6 +272,7 @@ def _score_rs_group(
         trend = trend_map.get(code, 0.0)
 
         if is_leader:
+            rs_value_pct = (rs_val * 100.0) if rs_val is not None else None
             items.append(
                 RSItem(
                     code=code,
@@ -251,11 +280,18 @@ def _score_rs_group(
                     group_key=group_key,
                     leader_code=leader_code,
                     leader_name=leader_name,
-                    rs_value=rs_val,
+                    rs_value=rs_value_pct,
                     rs_gap=0.0,
                     similarity=1.0,
                     trend_score=trend,
-                    total_score=None,
+                    total_score=compute_rs_follow_score(
+                        rs_gap=0.0,
+                        similarity=1.0,
+                        trend_score=trend,
+                        is_leader=True,
+                        gap_weight=cfg.w_gap,
+                        similarity_weight=cfg.w_sim,
+                    ),
                     is_leader=True,
                     is_laggard_candidate=False,
                     notes=["leader"],
@@ -271,7 +307,7 @@ def _score_rs_group(
                     group_key=group_key,
                     leader_code=leader_code,
                     leader_name=leader_name,
-                    rs_value=rs_val,
+                    rs_value=(rs_val * 100.0) if rs_val is not None else None,
                     rs_gap=None,
                     similarity=safe_float(sim),
                     trend_score=trend,
@@ -283,24 +319,24 @@ def _score_rs_group(
             )
             continue
 
-        rs_gap_val = float(leader_rs - rs_val)
-        gap_pos = max(rs_gap_val, 0.0)
-        gap_norm = float(min(gap_pos / rs_span, 1.0))
+        rs_gap_val = float((leader_rs - rs_val) * 100.0)
         if rs_gap_val <= 0:
             item_notes.append("not_laggard")
 
         sim_f = safe_float(sim)
         if sim_f is None:
-            sim_norm = 0.0
             item_notes.append("sim_nan")
         elif sim_f < cfg.min_corr:
-            sim_norm = 0.0
             item_notes.append("sim_low")
-        else:
-            sim_norm = float(min(max((sim_f - cfg.min_corr) / (1.0 - cfg.min_corr), 0.0), 1.0))
 
-        raw = cfg.w_gap * gap_norm + cfg.w_sim * sim_norm + cfg.w_trend * float(trend)
-        total = float(min(max(raw * cfg.score_max, 0.0), cfg.score_max))
+        total = compute_rs_follow_score(
+            rs_gap=rs_gap_val,
+            similarity=sim_f,
+            trend_score=trend,
+            is_leader=False,
+            gap_weight=cfg.w_gap,
+            similarity_weight=cfg.w_sim,
+        )
         is_laggard = rs_gap_val > 0 and total >= cfg.laggard_min_score
 
         items.append(
@@ -310,7 +346,7 @@ def _score_rs_group(
                 group_key=group_key,
                 leader_code=leader_code,
                 leader_name=leader_name,
-                rs_value=rs_val,
+                rs_value=rs_val * 100.0,
                 rs_gap=rs_gap_val,
                 similarity=sim_f,
                 trend_score=trend,

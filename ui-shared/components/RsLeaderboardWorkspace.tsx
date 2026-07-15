@@ -1,29 +1,30 @@
+import { useEffect, useMemo, useState } from "react";
 import type { PublicSignalRow, PublicSnapshotMeta } from "../types/publicSignals";
-import { buildRsLeaderboardModel } from "../lib/rsLeaderboard";
-import type { RsFollowerEntry, RsGroupLeaderEntry, RsLeaderboardEntry } from "../lib/rsLeaderboard";
+import { buildRsGroupMembers } from "../lib/rsLeaderboard";
+import type { RsFollowerEntry } from "../lib/rsLeaderboard";
 import { formatInteger, formatNumber } from "../utils/formatters";
-import { formatPublicIndustryLabel, formatPublicSignalReason } from "../utils/publicLabels";
+import { formatPublicIndustryLabel } from "../utils/publicLabels";
+import {
+  DEFAULT_RS_SCORE_SETTINGS,
+  clampRsWeight,
+  readSharedRsScoreSettings,
+  writeSharedRsScoreSettings,
+} from "../utils/rsScoreSettings";
+import type { PublicRsScoreSettings } from "../utils/rsScoreSettings";
 import { EmptyState } from "./EmptyState";
 import { Panel } from "./Panel";
-import { StatusBadge } from "./StatusBadge";
 
-function signalTone(state: string | null | undefined): "positive" | "warning" | "muted" | "info" {
-  if (state === "BULLISH_CANDIDATE") return "positive";
-  if (state === "BEARISH_WATCH" || state === "BREAKDOWN") return "warning";
-  return "info";
-}
+type RsDisplayRow = RsFollowerEntry & {
+  groupLabel: string;
+};
 
-function signalLabel(state: string | null | undefined) {
-  if (state === "BULLISH_CANDIDATE") return "강세";
-  if (state === "BEARISH_WATCH") return "약세 주의";
-  if (state === "BREAKDOWN") return "이탈 주의";
-  return "관망";
-}
-
-function renderReasons(reasons: string[]) {
-  const normalized = reasons.map(formatPublicSignalReason).filter(Boolean);
-  return normalized.slice(0, 2).join(" · ") || "상대강도 흐름을 먼저 확인할 구간";
-}
+type RsGroupSummary = {
+  groupKey: string;
+  groupLabel: string;
+  memberCount: number;
+  topRow: RsDisplayRow;
+  members: RsDisplayRow[];
+};
 
 function formatScannedAt(value: string | null | undefined) {
   if (!value) return "스캔 시각 없음";
@@ -32,23 +33,119 @@ function formatScannedAt(value: string | null | undefined) {
   return parsed.toLocaleString("ko-KR");
 }
 
+function normalizeSearch(value: string) {
+  return value.trim().toLowerCase().replace(/\s+/g, "");
+}
+
+function formatSimilarity(value: number | null | undefined) {
+  if (value === null || value === undefined || Number.isNaN(value)) return "--";
+  if (Math.abs(value) <= 1) return `${formatNumber(value * 100, 0)}%`;
+  return `${formatNumber(value, 0)}%`;
+}
+
+function formatGap(value: number | null | undefined) {
+  if (value === null || value === undefined || Number.isNaN(value)) return "--";
+  return `${formatNumber(value, 1)}p`;
+}
+
+function settingSummary(settings: PublicRsScoreSettings) {
+  return `갭 ${Math.round(settings.gapWeight)} / 유사도 ${Math.round(settings.similarityWeight)}`;
+}
+
 export function RsLeaderboardWorkspace({
   rows,
   snapshotMeta,
   isLoading,
+  initialSearch = "",
   detailHrefBuilder,
 }: {
   rows: PublicSignalRow[];
   snapshotMeta?: PublicSnapshotMeta | null;
   isLoading?: boolean;
+  initialSearch?: string;
   detailHrefBuilder: (row: Pick<PublicSignalRow, "code">) => string;
 }) {
+  const [search, setSearch] = useState(initialSearch);
+  const [selectedGroupKey, setSelectedGroupKey] = useState<string | null>(null);
+  const [rsSettings, setRsSettings] = useState<PublicRsScoreSettings>(() => readSharedRsScoreSettings());
+
+  useEffect(() => {
+    setSearch(initialSearch);
+  }, [initialSearch]);
+
+  useEffect(() => {
+    writeSharedRsScoreSettings(rsSettings);
+  }, [rsSettings]);
+
+  const groupSummaries = useMemo<RsGroupSummary[]>(() => {
+    const membersByGroup = buildRsGroupMembers(rows, rsSettings);
+    return Array.from(membersByGroup.entries())
+      .map(([groupKey, members]) => {
+        const groupLabel = formatPublicIndustryLabel(groupKey);
+        const displayMembers = members
+          .map((member) => ({
+            ...member,
+            groupLabel,
+          }))
+          .sort(
+            (left, right) =>
+              right.rsScore - left.rsScore ||
+              Number(right.similarityToLeader ?? -1) - Number(left.similarityToLeader ?? -1) ||
+              left.name.localeCompare(right.name, "ko"),
+          );
+        const topRow = displayMembers[0];
+        if (!topRow) return null;
+        return {
+          groupKey,
+          groupLabel,
+          memberCount: displayMembers.length,
+          topRow,
+          members: displayMembers,
+        };
+      })
+      .filter((item): item is RsGroupSummary => Boolean(item))
+      .sort((left, right) => right.topRow.rsScore - left.topRow.rsScore || left.groupLabel.localeCompare(right.groupLabel, "ko"));
+  }, [rows, rsSettings]);
+
+  const normalizedSearch = normalizeSearch(search);
+  const filteredGroups = groupSummaries.filter((item) => {
+    if (!normalizedSearch) return true;
+    return (
+      normalizeSearch(item.groupLabel).includes(normalizedSearch) ||
+      normalizeSearch(item.groupKey).includes(normalizedSearch) ||
+      item.members.some((member) => normalizeSearch(member.name).includes(normalizedSearch) || normalizeSearch(member.code).includes(normalizedSearch))
+    );
+  });
+  const selectedGroup = filteredGroups.find((item) => item.groupKey === selectedGroupKey) ?? filteredGroups[0] ?? null;
+  const scannedAt = rows[0]?.scanned_at || snapshotMeta?.scanned_at || null;
+
+  useEffect(() => {
+    if (!filteredGroups.length) {
+      setSelectedGroupKey(null);
+      return;
+    }
+    if (!selectedGroupKey || !filteredGroups.some((item) => item.groupKey === selectedGroupKey)) {
+      setSelectedGroupKey(filteredGroups[0].groupKey);
+    }
+  }, [filteredGroups, selectedGroupKey]);
+
+  const resetRsSettings = () => {
+    setRsSettings((prev) => ({ ...DEFAULT_RS_SCORE_SETTINGS, panelOpen: prev.panelOpen }));
+  };
+
+  const updateRsSetting = (key: "gapWeight" | "similarityWeight", value: number) => {
+    setRsSettings((prev) => ({
+      ...prev,
+      [key]: clampRsWeight(value),
+    }));
+  };
+
   if (isLoading) {
     return (
-      <Panel title="RS 리더보드" subtitle="상대강도 상위 종목과 그룹 리더 흐름">
+      <Panel title="" hideHeader className="rs-page-panel">
         <div className="rs-loading-shell" role="status" aria-live="polite">
-          <strong>RS 리더보드를 준비하는 중입니다.</strong>
-          <p>스냅샷과 그룹 흐름을 정리하고 있습니다.</p>
+          <strong>RS 점수를 계산하는 중입니다.</strong>
+          <p>유사도와 갭만 사용해 종목별 점수를 다시 계산합니다.</p>
         </div>
       </Panel>
     );
@@ -56,202 +153,171 @@ export function RsLeaderboardWorkspace({
 
   if (!rows.length) {
     return (
-      <Panel title="RS 리더보드" subtitle="상대강도 상위 종목과 그룹 리더 흐름">
-        <EmptyState
-          title="RS 리더보드에 표시할 스냅샷이 없습니다"
-          description="현재 스캔 결과가 없어 상대강도 리더를 만들지 못했습니다."
-        />
+      <Panel title="" hideHeader className="rs-page-panel">
+        <EmptyState title="표시할 RS 데이터가 없습니다" description="현재 스냅샷에서 RS 점수를 계산할 수 없습니다." />
       </Panel>
     );
   }
 
-  const model = buildRsLeaderboardModel(rows, {
-    heroLimit: 10,
-    groupLimit: 8,
-    followerLimit: 8,
-    laggardLimit: 8,
-  });
-
   return (
-    <Panel title="RS 리더보드" subtitle="상대강도 상위 종목과 그룹 리더 흐름" className="rs-page-panel">
+    <Panel title="" hideHeader className="rs-page-panel">
       <section className="rs-board-shell">
-        <div className="rs-hero-shell">
-          <div className="rs-hero-copy">
-            <span className="eyebrow">RS Leaderboard</span>
-            <h1>오늘 강한 종목과 업종 리더를 한 화면에서 봅니다.</h1>
-            <p>
-              기존 스캐너의 <strong>RS 점수</strong>를 리더 중심 화면으로 다시 묶었습니다. 매수 추천이 아니라
-              상대강도, 그룹 리더, 후발 강세, 약세 하위권을 같이 보는 관찰 화면입니다.
-            </p>
-          </div>
-          <div className="rs-hero-meta">
-            <StatusBadge tone={snapshotMeta?.snapshot_is_stale ? "warning" : "info"}>
-              {snapshotMeta?.snapshot_is_stale ? "오래된 스냅샷" : "최신 스냅샷"}
-            </StatusBadge>
-            <strong>{formatScannedAt(model.summary.scannedAt || snapshotMeta?.scanned_at || null)}</strong>
-            <span>{`분석 대상 ${formatInteger(model.summary.scoredRows)}종목 · 그룹 ${formatInteger(model.summary.groups)}개`}</span>
+        <div className="rs-toolbar">
+          <label className="rs-search-field">
+            <span>검색</span>
+            <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="업종 또는 종목명 검색" />
+          </label>
+          <div className="rs-toolbar-meta">
+            <span>{settingSummary(rsSettings)}</span>
+            <span>{`업종 ${formatInteger(filteredGroups.length)}개`}</span>
+            <span>{formatScannedAt(scannedAt)}</span>
           </div>
         </div>
 
-        <div className="hero-stats rs-hero-stats">
-          <article>
-            <span>평균 RS</span>
-            <strong>{formatNumber(model.summary.averageRsScore, 1)}</strong>
-          </article>
-          <article>
-            <span>오늘의 리더</span>
-            <strong>{formatInteger(model.heroLeaders.length)}종목</strong>
-          </article>
-          <article>
-            <span>후발 강세 후보</span>
-            <strong>{formatInteger(model.followerCandidates.length)}종목</strong>
-          </article>
-          <article>
-            <span>약세 하위권</span>
-            <strong>{formatInteger(model.laggards.length)}종목</strong>
-          </article>
-        </div>
-
-        <section className="rs-section-shell">
-          <div className="rs-section-head">
-            <div>
-              <span>Hero</span>
-              <h2>오늘의 RS 리더 Top</h2>
+        <details
+          className="scanner-user-score-panel rs-score-panel"
+          open={rsSettings.panelOpen}
+          onToggle={(event) => {
+            const panelOpen = event.currentTarget.open;
+            setRsSettings((prev) => ({ ...prev, panelOpen }));
+          }}
+        >
+          <summary>
+            <div className="scanner-user-score-summary">
+              <span>RS 산식 설정</span>
+              <strong>{settingSummary(rsSettings)}</strong>
             </div>
-            <p>상대강도 점수가 높은 순서대로 지금 가장 앞에 있는 종목을 먼저 봅니다.</p>
-          </div>
-          <div className="rs-hero-grid">
-            {model.heroLeaders.slice(0, 6).map((item: RsLeaderboardEntry, index: number) => (
-              <article key={item.code} className="rs-rank-card">
-                <div className="rs-rank-card-head">
-                  <span className="rs-rank-badge">{String(index + 1).padStart(2, "0")}</span>
-                  <StatusBadge tone={signalTone(item.signalState)}>{signalLabel(item.signalState)}</StatusBadge>
-                </div>
-                <div className="rs-rank-card-body">
-                  <div className="rs-stock-copy">
-                    <strong>{item.name}</strong>
-                    <span>{item.code}</span>
-                  </div>
-                  <div className="rs-stock-meta">
-                    <span>{formatPublicIndustryLabel(item.groupKey)}</span>
-                    <strong>{`RS ${formatNumber(item.rsScore, 1)}`}</strong>
-                  </div>
-                  <p>{renderReasons(item.reasons)}</p>
-                </div>
-                <a className="rs-detail-link" href={detailHrefBuilder({ code: item.code })}>
-                  종목 상세
-                </a>
-              </article>
-            ))}
-          </div>
-        </section>
-
-        <section className="rs-section-shell">
-          <div className="rs-section-head">
-            <div>
-              <span>Groups</span>
-              <h2>업종별 리더</h2>
+          </summary>
+          <div className="scanner-user-score-body">
+            <div className="scanner-user-score-copy">
+              <p>RS 점수는 갭과 유사도만 반영합니다.</p>
+              <span>이 설정은 종목검색 화면과 공유됩니다.</span>
             </div>
-            <p>같은 그룹 안에서 누가 제일 강한지, 바로 아래 누가 따라붙는지 같이 봅니다.</p>
-          </div>
-          <div className="rs-list-shell">
-            {model.groupLeaders.map((item: RsGroupLeaderEntry) => (
-              <article key={item.code} className="rs-list-row">
-                <div className="rs-list-primary">
-                  <strong>{item.name}</strong>
-                  <span>{`${formatPublicIndustryLabel(item.groupKey)} · ${item.code}`}</span>
-                </div>
-                <div className="rs-list-metric">
-                  <span>리더 RS</span>
-                  <strong>{formatNumber(item.rsScore, 1)}</strong>
-                </div>
-                <div className="rs-list-support">
-                  <strong>{item.followerName ? `2위 ${item.followerName}` : "단독 리더"}</strong>
-                  <span>
-                    {item.followerName
-                      ? `RS ${formatNumber(item.followerRsScore, 1)} · 격차 ${formatNumber(item.rsGapToFollower, 1)}`
-                      : `구성 ${formatInteger(item.memberCount)}종목`}
-                  </span>
-                </div>
-                <a className="rs-detail-link is-inline" href={detailHrefBuilder({ code: item.code })}>
-                  상세
-                </a>
-              </article>
-            ))}
-          </div>
-        </section>
-
-        <div className="rs-dual-grid">
-          <section className="rs-section-shell">
-            <div className="rs-section-head">
-              <div>
-                <span>Followers</span>
-                <h2>후발 강세 후보</h2>
-              </div>
-              <p>리더는 아니지만 같은 그룹 안에서 따라붙는 흐름이 보이는 종목입니다.</p>
-            </div>
-            <div className="rs-list-shell">
-              {model.followerCandidates.length ? (
-                model.followerCandidates.map((item: RsFollowerEntry) => (
-                  <article key={item.code} className="rs-list-row">
-                    <div className="rs-list-primary">
-                      <strong>{item.name}</strong>
-                      <span>{`${formatPublicIndustryLabel(item.groupKey)} · ${item.code}`}</span>
+            <div className="scanner-slider-group">
+              {([
+                ["gapWeight", "갭", rsSettings.gapWeight, 0, 100, 1],
+                ["similarityWeight", "유사도", rsSettings.similarityWeight, 0, 100, 1],
+              ] as Array<["gapWeight" | "similarityWeight", string, number, number, number, number]>).map(
+                ([key, label, value, min, max, step]) => (
+                  <label key={key} className="scanner-slider-row">
+                    <div>
+                      <strong>{label}</strong>
+                      <span>{`${Math.round(value)}%`}</span>
                     </div>
-                    <div className="rs-list-metric">
-                      <span>RS</span>
-                      <strong>{formatNumber(item.rsScore, 1)}</strong>
-                    </div>
-                    <div className="rs-list-support">
-                      <strong>{`리더 ${item.leaderName}`}</strong>
-                      <span>{`격차 ${formatNumber(item.rsGapToLeader, 1)} · 총점 ${formatNumber(item.totalScore, 1)}`}</span>
-                    </div>
-                    <a className="rs-detail-link is-inline" href={detailHrefBuilder({ code: item.code })}>
-                      상세
-                    </a>
-                  </article>
-                ))
-              ) : (
-                <div className="rs-empty-block">지금은 후발 강세 후보가 선명하지 않습니다.</div>
+                    <input
+                      type="range"
+                      min={min}
+                      max={max}
+                      step={step}
+                      value={value}
+                      onChange={(event) => updateRsSetting(key, Number(event.target.value || 0))}
+                    />
+                  </label>
+                ),
               )}
             </div>
-          </section>
+            <div className="scanner-user-score-actions">
+              <button type="button" className="scanner-user-score-reset" onClick={resetRsSettings}>
+                초기화
+              </button>
+              <span>기본값은 갭 70%, 유사도 30%입니다.</span>
+            </div>
+          </div>
+        </details>
 
-          <section className="rs-section-shell">
-            <div className="rs-section-head">
-              <div>
-                <span>Laggards</span>
-                <h2>RS 약세 하위권</h2>
-              </div>
-              <p>같은 그룹 리더 대비 많이 뒤처진 종목입니다. 알림 후보가 아니라 약세 확인 구간입니다.</p>
+        {!filteredGroups.length ? (
+          <div className="rs-empty-block">검색 조건에 맞는 업종이나 종목이 없습니다.</div>
+        ) : (
+          <>
+            <div className="rs-section-label">
+              <strong>상단 요약</strong>
+              <span>업종별 상위 RS 종목</span>
             </div>
-            <div className="rs-list-shell">
-              {model.laggards.length ? (
-                model.laggards.map((item: RsFollowerEntry) => (
-                  <article key={item.code} className="rs-list-row">
-                    <div className="rs-list-primary">
-                      <strong>{item.name}</strong>
-                      <span>{`${formatPublicIndustryLabel(item.groupKey)} · ${item.code}`}</span>
-                    </div>
-                    <div className="rs-list-metric">
-                      <span>RS</span>
-                      <strong>{formatNumber(item.rsScore, 1)}</strong>
-                    </div>
-                    <div className="rs-list-support">
-                      <strong>{`리더 ${item.leaderName}`}</strong>
-                      <span>{`격차 ${formatNumber(item.rsGapToLeader, 1)} · 총점 ${formatNumber(item.totalScore, 1)}`}</span>
-                    </div>
-                    <a className="rs-detail-link is-inline" href={detailHrefBuilder({ code: item.code })}>
-                      상세
-                    </a>
-                  </article>
-                ))
-              ) : (
-                <div className="rs-empty-block">지금은 약세 하위권으로 크게 벌어진 종목이 많지 않습니다.</div>
-              )}
+            <div className="rs-table-shell rs-table-shell-top">
+              <table className="rs-table">
+                <thead>
+                  <tr>
+                    <th>업종</th>
+                    <th>종목</th>
+                    <th>RS 점수</th>
+                    <th>갭</th>
+                    <th>유사도</th>
+                    <th>종목 수</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredGroups.map((item) => (
+                    <tr
+                      key={item.groupKey}
+                      className={`rs-table-row${selectedGroup?.groupKey === item.groupKey ? " is-expanded" : ""}`}
+                      onClick={() => setSelectedGroupKey(item.groupKey)}
+                    >
+                      <td>
+                        <div className="rs-table-industry">
+                          <strong>{item.groupLabel}</strong>
+                        </div>
+                      </td>
+                      <td>
+                        <div className="rs-table-stock">
+                          <strong>{item.topRow.name}</strong>
+                          <span>{item.topRow.code}</span>
+                        </div>
+                      </td>
+                      <td className="rs-table-strength">
+                        <strong>{formatNumber(item.topRow.rsScore, 1)}</strong>
+                      </td>
+                      <td className="rs-table-gap">{formatGap(item.topRow.leaderGap)}</td>
+                      <td className="rs-table-score">{formatSimilarity(item.topRow.similarityToLeader)}</td>
+                      <td className="rs-table-score">{formatInteger(item.memberCount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          </section>
-        </div>
+
+            {selectedGroup ? (
+              <>
+                <div className="rs-section-label">
+                  <strong>하단 상세</strong>
+                  <span>{selectedGroup.groupLabel}</span>
+                </div>
+                <div className="rs-table-shell rs-table-shell-bottom">
+                  <table className="rs-table rs-member-table">
+                    <thead>
+                      <tr>
+                        <th>순위</th>
+                        <th>종목</th>
+                        <th>RS 점수</th>
+                        <th>갭</th>
+                        <th>유사도</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {selectedGroup.members.map((item, index) => (
+                        <tr key={`${selectedGroup.groupKey}-${item.code}`}>
+                          <td className="rs-member-rank">{String(index + 1).padStart(2, "0")}</td>
+                          <td>
+                            <div className="rs-table-stock">
+                              <a className="rs-member-name" href={detailHrefBuilder({ code: item.code })}>
+                                {item.name}
+                              </a>
+                              <span>{item.code}</span>
+                            </div>
+                          </td>
+                          <td className="rs-member-score">
+                            <strong>{formatNumber(item.rsScore, 1)}</strong>
+                          </td>
+                          <td className="rs-member-score">{formatGap(item.leaderGap)}</td>
+                          <td className="rs-member-score">{formatSimilarity(item.similarityToLeader)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            ) : null}
+          </>
+        )}
       </section>
     </Panel>
   );

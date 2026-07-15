@@ -66,6 +66,7 @@ class OperatorApiBoundaryContractTest(unittest.TestCase):
             "/health",
             "/api/meta/snapshot",
             "/api/meta/filters",
+            "/api/simulation/shortterm/summary",
             "/api/signals/bullish",
             "/api/signals/bearish",
             "/api/signals/breakdown",
@@ -81,6 +82,50 @@ class OperatorApiBoundaryContractTest(unittest.TestCase):
         }
         self.assertTrue(public_whitelist.issubset(public_routes), "public API whitelist drifted")
         self.assertTrue(public_whitelist.issubset(operator_routes), "operator API must still serve the public-safe subset")
+
+    def test_operator_simulation_route_forwards_public_query_params(self) -> None:
+        module = _load_module("kiwom_operator_api_contract_simulation_params", API_SERVER_PATH)
+        captured: dict[str, object] = {}
+
+        class FakePublicApiModule:
+            @staticmethod
+            def _public_shortterm_simulation_payload(**kwargs):
+                captured.update(kwargs)
+                return {"filters": dict(kwargs)}
+
+        module._load_public_api_module = lambda: FakePublicApiModule()
+
+        response = module.shortterm_simulation_summary(
+            window="6m",
+            industry="semiconductor",
+            top_n=7,
+            start_date="20250103",
+            end_date="20250630",
+            score_preset="custom",
+            rs_weight=70,
+            chart_weight=20,
+            quality_weight=10,
+            quality_atr_weight=40,
+            quality_gap20_weight=20,
+            quality_gap60_weight=20,
+            quality_vol_ratio_weight=20,
+        )
+
+        self.assertTrue(response["ok"])
+        self.assertEqual(
+            captured,
+            {
+                "window": "6m",
+                "industry": "semiconductor",
+                "top_n": 7,
+                "start_date": "20250103",
+                "end_date": "20250630",
+                "score_preset": "custom",
+                "score_weights": {"rs": 70, "chart": 20, "quality": 10},
+                "quality_weights": {"atr": 40, "gap20": 20, "gap60": 20, "vol_ratio": 20},
+            },
+        )
+        self.assertEqual(response["data"]["filters"]["top_n"], 7)
 
     def test_public_api_source_does_not_delegate_to_operator_only_handlers(self) -> None:
         content = PUBLIC_API_PATH.read_text(encoding="utf-8")

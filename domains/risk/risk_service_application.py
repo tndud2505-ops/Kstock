@@ -170,9 +170,9 @@ class RiskService:
         score = float(top_candidate_score or 0.0)
         actionables = max(0, int(actionable_candidates_count or 0))
         effective_daily_loss_limit = abs(float(daily_loss_limit if daily_loss_limit is not None else self.config.daily_loss_limit))
-        fast_seed_15m = (
+        fast_seed_profile = (
             str(capital_deployment_profile or "current_safe").strip() == "seed_15m_fast"
-            and str(capital_profile_name or "").strip() == "seed_15m"
+            and str(capital_profile_name or "").strip() in {"small_seed_10m", "seed_15m"}
         )
 
         if consecutive_stop_losses >= 2:
@@ -194,14 +194,14 @@ class RiskService:
                 reason="Daily loss drawdown exceeded the defensive threshold.",
             )
         if actionables >= 5 and score >= 67.0 and daily_realized_pnl >= -(effective_daily_loss_limit * 0.2):
-            if fast_seed_15m:
+            if fast_seed_profile:
                 return MarketRegimeProfile(
                     name="good",
-                    target_investment_ratio=0.75,
+                    target_investment_ratio=1.00,
                     target_position_count=12,
                     max_new_buys_per_cycle=3,
                     allow_new_buys=True,
-                    reason="Seed 15m fast profile allows stronger deployment when candidate breadth and quality are good.",
+                    reason="Seed fast profile allows stronger combined exposure when candidate breadth and quality are good.",
                 )
             return MarketRegimeProfile(
                 name="good",
@@ -212,14 +212,14 @@ class RiskService:
                 reason="Candidate breadth and quality are strong enough to expand deployed capital and press the best intraday setups.",
             )
         if actionables >= 2 and score >= 63.0 and daily_realized_pnl > -(effective_daily_loss_limit * 0.45):
-            if fast_seed_15m:
+            if fast_seed_profile:
                 return MarketRegimeProfile(
                     name="neutral",
                     target_investment_ratio=0.50,
                     target_position_count=9,
                     max_new_buys_per_cycle=2,
                     allow_new_buys=True,
-                    reason="Seed 15m fast profile deploys toward nine positions when breadth is acceptable.",
+                    reason="Seed fast profile deploys toward nine positions when breadth is acceptable.",
                 )
             return MarketRegimeProfile(
                 name="neutral",
@@ -229,14 +229,14 @@ class RiskService:
                 allow_new_buys=True,
                 reason="Candidate breadth is acceptable, but deployed capital stays moderate until the session proves stronger.",
             )
-        if fast_seed_15m:
+        if fast_seed_profile:
             return MarketRegimeProfile(
                 name="defensive",
-                target_investment_ratio=0.28,
+                target_investment_ratio=0.30,
                 target_position_count=6,
                 max_new_buys_per_cycle=1,
                 allow_new_buys=True,
-                reason="Seed 15m fast profile keeps one buy slot but raises the defensive deployment target.",
+                reason="Seed fast profile targets about 30 percent combined exposure in defensive mode.",
             )
         return MarketRegimeProfile(
             name="defensive",

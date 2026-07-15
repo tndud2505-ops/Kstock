@@ -28,6 +28,33 @@ class LongTermStateCycleContractTests(unittest.TestCase):
             issue_policy_path=None,
         )
 
+    def test_rebalance_plan_defaults_longterm_engine_budget_to_35_percent(self) -> None:
+        board = {
+            "generated_at": "2026-07-10T14:30:00+09:00",
+            "candidates": [],
+            "scenario_review": {
+                "scenarios": [
+                    {
+                        "scenario_id": "quality_core_monthly",
+                        "label": "quality_core_monthly",
+                        "rebalance_interval": "daily_close_review_next_session_execution",
+                        "max_single_weight_pct": 10.0,
+                        "allocations": [],
+                    }
+                ]
+            },
+        }
+
+        plan = build_rebalance_plan(
+            board=board,
+            positions=[],
+            total_equity_krw=10_000_000.0,
+            available_cash_krw=10_000_000.0,
+        )
+
+        self.assertEqual(plan["engine_budget_pct"], 35.0)
+        self.assertEqual(plan["budget_krw"], 3_500_000.0)
+
     def test_scenario_review_allocates_only_buy_states_and_sizes_turnaround_smaller(self) -> None:
         service = self._service()
 

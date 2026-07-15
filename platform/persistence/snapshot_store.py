@@ -22,6 +22,7 @@ from shared.models import (
 
 DEFAULT_SNAPSHOT_PATH = Path("cache/latest_scan.json")
 _SCHEMA_VERSION = 3
+SCORING_VERSION = "rs_gap70_similarity30_quality_no_similarity_v1"
 
 
 def _normalize_snapshot_code(value: Any) -> str:
@@ -160,6 +161,7 @@ def _dict_to_row(d: dict[str, Any]) -> RecommendationRowData:
 def snapshot_to_dict(snap: RecommendationSnapshot) -> dict[str, Any]:
     return {
         "schema_version": snap.schema_version,
+        "scoring_version": SCORING_VERSION,
         "scanned_at": snap.scanned_at,
         "weights": {
             "rs": snap.weights.rs,

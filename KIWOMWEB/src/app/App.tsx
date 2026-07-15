@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppLayout } from "./AppLayout";
 
 const AutoTradePage = lazy(() => import("../pages/operator/AutoTradePage").then((module) => ({ default: module.AutoTradePage })));
+const AnomalyPage = lazy(() => import("../pages/public-safe/AnomalyPage").then((module) => ({ default: module.AnomalyPage })));
 const LongTermPage = lazy(() => import("../pages/public-safe/LongTermPage").then((module) => ({ default: module.LongTermPage })));
 const RsLeaderboardPage = lazy(() => import("../pages/public-safe/RsLeaderboardPage").then((module) => ({ default: module.RsLeaderboardPage })));
 const ScanPage = lazy(() => import("../pages/public-safe/ScanPage").then((module) => ({ default: module.ScanPage })));
@@ -28,6 +29,7 @@ export default function App() {
           <Route element={<AppLayout />}>
             <Route index element={<Navigate to="/scanner" replace />} />
             <Route path="/scanner" element={<ScanPage />} />
+            <Route path="/anomaly" element={<AnomalyPage />} />
             <Route path="/simulation" element={<SimulationPage />} />
             <Route path="/rs" element={<RsLeaderboardPage />} />
             <Route path="/stocks/:code" element={<StockDetailPage />} />

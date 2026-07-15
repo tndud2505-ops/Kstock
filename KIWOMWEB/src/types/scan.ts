@@ -31,6 +31,11 @@ export type SignalRow = {
   bearish_score?: number;
   breakdown_score?: number;
   rs_score?: number;
+  rs_gap?: number;
+  rs_value?: number;
+  leader_code?: string | null;
+  leader_name?: string | null;
+  is_laggard_candidate?: boolean;
   quality_score?: number;
   total_score?: number;
   similarity?: number;

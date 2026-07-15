@@ -117,6 +117,34 @@ class SharedPublicUiContractTest(unittest.TestCase):
         for token in ("fetchShorttermSimulationSummary", "추천 검증", "추천 후 실제 성과", "룰 기반 리플레이"):
             self.assertIn(token, public_simulation_page)
 
+    def test_simulation_pages_explain_metric_basis_and_use_stronger_range_editor(self) -> None:
+        public_simulation_page = (PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").read_text(encoding="utf-8")
+        operator_simulation_page = (OPERATOR_WEB / "src" / "pages" / "public-safe" / "SimulationPage.tsx").read_text(encoding="utf-8")
+        public_global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
+        operator_global_css = (OPERATOR_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
+
+        for page_content in (public_simulation_page, operator_simulation_page):
+            for token in (
+                "동시 보유 포트폴리오",
+                "종료 거래 단순 평균",
+                "simulation-v2-range-summary",
+                "simulation-v2-range-presets",
+                "simulation-v2-range-studio",
+                "기간 편집",
+            ):
+                self.assertIn(token, page_content)
+            self.assertNotIn("구간 편집", page_content)
+
+        for css_content in (public_global_css, operator_global_css):
+            for token in (
+                ".simulation-v2-chart-shell",
+                ".simulation-v2-range-summary",
+                ".simulation-v2-range-presets",
+                ".simulation-v2-range-studio",
+                ".simulation-v2-range-pill",
+            ):
+                self.assertIn(token, css_content)
+
     def test_public_longterm_industry_flow_keeps_summary_and_detail_separate(self) -> None:
         public_longterm_page = (PUBLIC_WEB / "src" / "pages" / "public" / "LongTermPage.tsx").read_text(encoding="utf-8")
         shared_industry_component = (UI_SHARED / "components" / "LongTermIndustryExplorer.tsx").read_text(encoding="utf-8")

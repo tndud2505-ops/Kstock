@@ -1,5 +1,5 @@
 import { apiRequest } from "./client";
-import type { AutoTradeControlResult, AutoTradeScanRefreshResult, AutoTradeState, AutoTradeSummary } from "../types/autotrade";
+import type { AutoTradeControlResult, AutoTradeScanRefreshResult, AutoTradeState, AutoTradeSummary, AutoTradeScoreWeights } from "../types/autotrade";
 
 type AutoTradeModePayload = {
   mode: "real";
@@ -29,9 +29,13 @@ export function startAutoTrade(mode: "real", options?: { confirmLive?: boolean }
   });
 }
 
-export function refreshAutoTradeScan() {
+export function refreshAutoTradeScan(options?: { scoreWeights?: AutoTradeScoreWeights; source?: string }) {
   return apiRequest<AutoTradeScanRefreshResult>("/api/autotrade/refresh-scan", {
     method: "POST",
+    body: JSON.stringify({
+      score_weights: options?.scoreWeights,
+      source: options?.source || "web_autotrade_page",
+    }),
   });
 }
 

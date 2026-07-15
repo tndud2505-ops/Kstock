@@ -6,6 +6,7 @@ import { fetchAutoTradeStatus, fetchAutoTradeSummary, refreshAutoTradeScan, setC
 import { configureGatewayLiveOrders, fetchGatewayStatus } from "../../api/gatewayApi";
 import { fetchLongTermBoard } from "../../api/longtermApi";
 import { fetchLongTermEngineState, runLongTermCloseCycle, runLongTermNextSessionOrders, startLongTermEngine, stopLongTermEngine } from "../../api/longtermApi";
+import { fetchOperatorShorttermSimulationSummary } from "../../api/simulationApi";
 import { WorkspaceMetaPanel } from "@shared/components/WorkspaceMetaPanel";
 import { ScannerResultsTable } from "@shared/components/ScannerResultsTable";
 import { WorkspaceSection } from "@shared/components/WorkspaceSection";
@@ -24,6 +25,7 @@ import type {
   AutoTradeReadiness,
   AutoTradeScanPublishMode,
   AutoTradeScanRefreshDetail,
+  AutoTradeScoreWeights,
   AutoTradeSummary,
   AutoTradeState,
   OrderRow,
@@ -46,6 +48,8 @@ type CandidateTier = "ready" | "priority" | "monitor" | "blocked";
 type WatchLevel = "entry-window" | "near-entry" | "active" | "tight" | "exit" | "passive" | "blocked";
 type ScanPublishMode = "append" | "replace";
 const ACTIVE_ENGINE_STATES = new Set(["INIT_DATA_LOADING", "ACCOUNT_SYNCING", "BUILDING_SNAPSHOT", "PRICE_WARMUP", "READY", "RUNNING", "PAUSED"]);
+const DEFAULT_CANDIDATE_SCORE_WEIGHTS: AutoTradeScoreWeights = { rs: 50, pattern: 35, quality: 15 };
+const CANDIDATE_SCORE_WEIGHTS_STORAGE_KEY = "kiwom.autotrade.candidateScoreWeights.v1";
 
 type DerivedCandidate = AutoTradeCandidate & {
   tier: CandidateTier;
@@ -111,6 +115,40 @@ type ScanRefreshScope = "skip" | "partial" | "full";
 const DEFAULT_GATEWAY_MAX_ORDER_QTY = 10_000;
 const DEFAULT_GATEWAY_MAX_ORDER_VALUE = 1_500_000;
 const LIVE_ORDER_GATEWAY_BLOCKER = "External Kiwoom Gateway live order submission is not enabled.";
+
+function normalizeScoreWeights(value?: Partial<AutoTradeScoreWeights> | null): AutoTradeScoreWeights {
+  const next = {
+    rs: Number.isFinite(value?.rs) ? Number(value?.rs) : DEFAULT_CANDIDATE_SCORE_WEIGHTS.rs,
+    pattern: Number.isFinite(value?.pattern) ? Number(value?.pattern) : DEFAULT_CANDIDATE_SCORE_WEIGHTS.pattern,
+    quality: Number.isFinite(value?.quality) ? Number(value?.quality) : DEFAULT_CANDIDATE_SCORE_WEIGHTS.quality,
+  };
+  return {
+    rs: Math.max(0, Math.min(100, Math.round(next.rs))),
+    pattern: Math.max(0, Math.min(100, Math.round(next.pattern))),
+    quality: Math.max(0, Math.min(100, Math.round(next.quality))),
+  };
+}
+
+function loadCandidateScoreWeights(): AutoTradeScoreWeights {
+  if (typeof window === "undefined") return DEFAULT_CANDIDATE_SCORE_WEIGHTS;
+  try {
+    const raw = window.localStorage.getItem(CANDIDATE_SCORE_WEIGHTS_STORAGE_KEY);
+    if (!raw) return DEFAULT_CANDIDATE_SCORE_WEIGHTS;
+    return normalizeScoreWeights(JSON.parse(raw) as Partial<AutoTradeScoreWeights>);
+  } catch {
+    return DEFAULT_CANDIDATE_SCORE_WEIGHTS;
+  }
+}
+
+function weightsKey(weights?: Partial<AutoTradeScoreWeights> | null) {
+  const safe = normalizeScoreWeights(weights);
+  return `${safe.rs}/${safe.pattern}/${safe.quality}`;
+}
+
+function weightsLabel(weights?: Partial<AutoTradeScoreWeights> | null) {
+  const safe = normalizeScoreWeights(weights);
+  return `RS ${safe.rs} · 패턴 ${safe.pattern} · 품질 ${safe.quality}`;
+}
 
 function formatNumber(value?: number | null, digits = 1) {
   if (value === null || value === undefined || Number.isNaN(value)) return "--";
@@ -1362,6 +1400,7 @@ export function AutoTradePage() {
   const [liveStartConfirmed, setLiveStartConfirmed] = useState(false);
   const [authFlowPending, setAuthFlowPending] = useState(false);
   const [ledgerTab, setLedgerTab] = useState<"positions" | "orders">("positions");
+  const [candidateScoreWeights, setCandidateScoreWeights] = useState<AutoTradeScoreWeights>(() => loadCandidateScoreWeights());
 
   const summaryQuery = useQuery({
     queryKey: ["autotrade", "summary", 30],
@@ -1419,11 +1458,33 @@ export function AutoTradePage() {
     staleTime: 10_000,
   });
 
+  const simulationSummaryQuery = useQuery({
+    queryKey: ["autotrade", "simulation", "shortterm", weightsKey(candidateScoreWeights)],
+    queryFn: () =>
+      fetchOperatorShorttermSimulationSummary({
+        window: "3m",
+        top_n: 5,
+        score_preset: "custom",
+        score_weights: {
+          rs: candidateScoreWeights.rs,
+          chart: candidateScoreWeights.pattern,
+          quality: candidateScoreWeights.quality,
+        },
+      }),
+    refetchOnWindowFocus: false,
+    staleTime: 60_000,
+  });
+
   const summary = summaryQuery.data ?? null;
   const statusState = statusQuery.data ?? null;
   const account = accountQuery.data ?? null;
   const longtermBoard: LongTermBoard | null = longtermQuery.data ?? null;
   const longtermEngineState: LongTermEngineState | null = longtermEngineQuery.data ?? null;
+  const simulationSummary = simulationSummaryQuery.data ?? null;
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.localStorage.setItem(CANDIDATE_SCORE_WEIGHTS_STORAGE_KEY, JSON.stringify(candidateScoreWeights));
+  }, [candidateScoreWeights]);
   const isLoading = (summaryQuery.isPending && statusQuery.isPending) || accountQuery.isPending;
   const hasQueryError = (summaryQuery.isError && statusQuery.isError) || accountQuery.isError;
   const queryErrorReason = localizeReason(getErrorMessage(summaryQuery.error || statusQuery.error || accountQuery.error));
@@ -1697,6 +1758,15 @@ export function AutoTradePage() {
     }
   }
 
+  function updateCandidateScoreWeight(key: keyof AutoTradeScoreWeights, value: number) {
+    const safeValue = Math.max(0, Math.min(100, Math.round(value)));
+    setCandidateScoreWeights((current) => ({ ...current, [key]: safeValue }));
+  }
+
+  function resetCandidateScoreWeights() {
+    setCandidateScoreWeights(DEFAULT_CANDIDATE_SCORE_WEIGHTS);
+  }
+
   async function runScanRefresh() {
     try {
       setActionBusy("scan");
@@ -1715,7 +1785,10 @@ export function AutoTradePage() {
           },
         };
       });
-      const result = await refreshAutoTradeScan();
+      const result = await refreshAutoTradeScan({
+        scoreWeights: candidateScoreWeights,
+        source: "autotrade_start_panel",
+      });
       const scanResult = result.scan_refresh;
       const reason = localizeReason(scanResult?.error || scanResult?.scan_blocker || scanResult?.reason || result.message);
       if (result.ok) {
@@ -1726,9 +1799,9 @@ export function AutoTradePage() {
             : "";
         setActionMessage(
           alreadyFresh && scanResult?.snapshot_scanned_at
-            ? `최신 ${formatDateTime(scanResult.snapshot_scanned_at)}${ageText}`
+            ? `후보 기준 적용 · ${weightsLabel(result.candidate_score_weights || candidateScoreWeights)} · 최신 ${formatDateTime(scanResult.snapshot_scanned_at)}${ageText}`
             : scanResult?.snapshot_scanned_at
-            ? `완료 ${formatDateTime(scanResult.snapshot_scanned_at)}`
+            ? `후보 기준 적용 · ${weightsLabel(result.candidate_score_weights || candidateScoreWeights)} · 완료 ${formatDateTime(scanResult.snapshot_scanned_at)}`
             : localizeReason(result.message) || "스캔 완료",
         );
       } else {
@@ -1973,6 +2046,37 @@ export function AutoTradePage() {
   const scanRefreshHasIssue = Boolean(scanRefreshRecentIssue);
   const mode = normalizeMode(currentState.mode);
   const engineActive = Boolean(currentState.is_engine_active) || ACTIVE_ENGINE_STATES.has(String(currentState.engine_state || "").toUpperCase());
+  const appliedCandidateScoreWeights = normalizeScoreWeights(currentState.candidate_score_weights || DEFAULT_CANDIDATE_SCORE_WEIGHTS);
+  const candidateScoreWeightTotal = candidateScoreWeights.rs + candidateScoreWeights.pattern + candidateScoreWeights.quality;
+  const candidateScoreWeightsValid = candidateScoreWeightTotal === 100;
+  const candidateScoreWeightsDirty = weightsKey(candidateScoreWeights) !== weightsKey(appliedCandidateScoreWeights);
+  const candidateWeightControlsDisabled = engineActive || actionBusy !== null;
+  const candidateWeightApplyDisabled = candidateWeightControlsDisabled || !candidateScoreWeightsValid || !candidateScoreWeightsDirty;
+  const candidateWeightApplyReason = engineActive
+    ? "엔진 실행 중에는 후보 기준을 바꿀 수 없습니다"
+    : !candidateScoreWeightsValid
+      ? "가중치 합계가 100이어야 합니다"
+      : !candidateScoreWeightsDirty
+        ? "현재 후보 기준과 같습니다"
+        : "가중치 적용해 후보 갱신";
+  const candidateAppliedAtText = currentState.candidate_score_weights_applied_at
+    ? formatDateTime(currentState.candidate_score_weights_applied_at)
+    : "--";
+  const candidateBasisScannedAt = currentState.candidate_snapshot_scanned_at || currentState.snapshot_scanned_at;
+  const simulationWeights = simulationSummary?.filters?.score_weights;
+  const simulationWeightKey = simulationWeights
+    ? `${Math.round(simulationWeights.rs)}/${Math.round(simulationWeights.chart)}/${Math.round(simulationWeights.quality)}`
+    : weightsKey(candidateScoreWeights);
+  const simulationMatchesAppliedWeights = simulationWeightKey === weightsKey(appliedCandidateScoreWeights);
+  const simulationPlanGuard = simulationSummary?.models?.recommendation_plan_guard ?? null;
+  const weightOptimizationResult = currentState.last_candidate_weight_optimization_result ?? null;
+  const weightOptimizationMetrics = weightOptimizationResult?.selected_metrics ?? null;
+  const weightOptimizationText =
+    currentState.last_candidate_weight_optimization_status === "ok" && weightOptimizationResult?.selected_weights
+      ? `자동 선택 ${weightsLabel(weightOptimizationResult.selected_weights)} · 수익 ${formatSignedNumber(weightOptimizationMetrics?.cumulative_return_pct, 2)}% · 조합 ${formatNumber(weightOptimizationResult.evaluated_count, 0)}`
+      : currentState.last_candidate_weight_optimization_status === "failed"
+        ? `자동 선택 실패 · ${currentState.last_candidate_weight_optimization_error || weightOptimizationResult?.error || "시뮬레이션 확인 필요"}`
+        : null;
   const controlSurface = buildControlSurface(currentAccount, currentState, liveStartConfirmed);
   const operatorSummary = useMemo(
     () =>
@@ -3016,6 +3120,73 @@ export function AutoTradePage() {
                   {candidateMetaDetail ? <span>{candidateMetaDetail}</span> : null}
                 </p>
                 <p className="autotrade-section-meta-support">{scanSummaryInlineText || "실시간 후보, 감시, 차단, 보유 기록을 한 화면에서 봅니다."}</p>
+              </WorkspaceMetaPanel>
+
+              <WorkspaceMetaPanel tone={candidateScoreWeightsDirty ? "warning" : "info"} className="autotrade-section-meta-panel autotrade-score-basis-panel">
+                <div className="autotrade-score-basis-grid">
+                  <div className="autotrade-score-basis-controls">
+                    <p className="autotrade-section-meta-line">
+                      <small>추천 가중치</small>
+                      <strong>{weightsLabel(candidateScoreWeights)}</strong>
+                      {candidateScoreWeightsDirty ? <span>미적용 변경 있음</span> : <span>현재 후보 기준</span>}
+                    </p>
+                    <div className="autotrade-score-weight-row" aria-label="추천 가중치">
+                      {(["rs", "pattern", "quality"] as const).map((key) => (
+                        <label key={key} className="autotrade-score-weight-control">
+                          <span>{key === "rs" ? "RS" : key === "pattern" ? "패턴" : "품질"}</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            step={5}
+                            value={candidateScoreWeights[key]}
+                            disabled={candidateWeightControlsDisabled}
+                            onChange={(event) => updateCandidateScoreWeight(key, Number(event.target.value))}
+                          />
+                        </label>
+                      ))}
+                    </div>
+                    <div className="autotrade-score-basis-actions">
+                      <button type="button" className="soft-button" onClick={resetCandidateScoreWeights} disabled={candidateWeightControlsDisabled}>
+                        기본값
+                      </button>
+                      <button type="button" className="primary-button" onClick={runScanRefresh} disabled={candidateWeightApplyDisabled} title={candidateWeightApplyReason}>
+                        {actionBusy === "scan" ? "후보 갱신 중..." : "가중치 적용해 후보 갱신"}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="autotrade-score-basis-status">
+                    <p className="autotrade-section-meta-line">
+                      <small>현재 후보 기준</small>
+                      <strong>{weightsLabel(appliedCandidateScoreWeights)}</strong>
+                    </p>
+                    <p className="autotrade-section-meta-support">
+                      적용 {candidateAppliedAtText} · 스캔 {formatDateTime(candidateBasisScannedAt)} · 후보 {formatNumber(currentState.candidate_snapshot_count ?? currentState.candidate_count, 0)}
+                    </p>
+                    {weightOptimizationText ? <p className="autotrade-section-meta-support">{weightOptimizationText}</p> : null}
+                    {!candidateScoreWeightsValid ? <p className="autotrade-section-meta-support is-warning">가중치 합계 {candidateScoreWeightTotal}</p> : null}
+                    {engineActive ? <p className="autotrade-section-meta-support is-warning">엔진 실행 중에는 후보 기준을 바꿀 수 없습니다</p> : null}
+                  </div>
+
+                  <div className="autotrade-score-basis-simulation">
+                    <p className="autotrade-section-meta-line">
+                      <small>최근 시뮬레이션</small>
+                      <strong>
+                        {simulationPlanGuard ? `${formatSignedNumber(simulationPlanGuard.cumulative_return_pct, 2)}%` : simulationSummaryQuery.isPending ? "불러오는 중" : "--"}
+                      </strong>
+                      {simulationPlanGuard ? <span>승률 {formatNumber(simulationPlanGuard.win_rate_pct, 1)}%</span> : null}
+                    </p>
+                    <p className="autotrade-section-meta-support">
+                      {simulationPlanGuard
+                        ? `MDD ${formatSignedNumber(simulationPlanGuard.max_drawdown_pct, 2)}% · 거래 ${formatNumber(simulationPlanGuard.trade_count, 0)} · ${simulationSummary?.filters?.start_date || "--"}~${simulationSummary?.filters?.end_date || "--"}`
+                        : simulationSummaryQuery.isError
+                          ? "시뮬레이션 요약 확인 실패"
+                          : "참고 지표 대기"}
+                    </p>
+                    {!simulationMatchesAppliedWeights ? <p className="autotrade-section-meta-support is-warning">현재 후보 기준과 다름</p> : null}
+                  </div>
+                </div>
               </WorkspaceMetaPanel>
 
               <div className="autotrade-shortterm-stack">

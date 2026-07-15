@@ -80,6 +80,9 @@ class MainRowData:
     rs_score: float | None = None
     similarity: float | None = None
     rs_gap: float | None = None
+    rs_value: float | None = None
+    leader_code: str | None = None
+    leader_name: str | None = None
     is_laggard_candidate: bool = False
     ma5: float | None = None
     ma20: float | None = None

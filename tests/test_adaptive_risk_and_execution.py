@@ -99,7 +99,7 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         self.assertFalse(regime.allow_new_buys)
         self.assertEqual(regime.max_new_buys_per_cycle, 0)
 
-    def test_seed_15m_fast_defensive_targets_28_percent(self) -> None:
+    def test_seed_15m_fast_defensive_targets_30_percent_combined_exposure(self) -> None:
         service = RiskService()
 
         profile = service.build_capital_profile(
@@ -119,7 +119,31 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
 
         self.assertEqual(profile.name, "seed_15m")
         self.assertEqual(regime.name, "defensive")
-        self.assertEqual(regime.target_investment_ratio, 0.28)
+        self.assertEqual(regime.target_investment_ratio, 0.30)
+        self.assertEqual(regime.target_position_count, 6)
+        self.assertEqual(regime.max_new_buys_per_cycle, 1)
+
+    def test_seed_15m_fast_small_seed_defensive_targets_30_percent_combined_exposure(self) -> None:
+        service = RiskService()
+
+        profile = service.build_capital_profile(
+            account_equity=10_000_000.0,
+            available_cash=10_000_000.0,
+            current_price=100_000.0,
+        )
+        regime = service.assess_market_regime(
+            actionable_candidates_count=1,
+            top_candidate_score=57.0,
+            consecutive_stop_losses=0,
+            daily_realized_pnl=0.0,
+            daily_loss_limit=profile.daily_loss_limit,
+            capital_deployment_profile="seed_15m_fast",
+            capital_profile_name=profile.name,
+        )
+
+        self.assertEqual(profile.name, "small_seed_10m")
+        self.assertEqual(regime.name, "defensive")
+        self.assertEqual(regime.target_investment_ratio, 0.30)
         self.assertEqual(regime.target_position_count, 6)
         self.assertEqual(regime.max_new_buys_per_cycle, 1)
 
@@ -155,7 +179,7 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         self.assertEqual(neutral.target_position_count, 9)
         self.assertEqual(neutral.max_new_buys_per_cycle, 2)
         self.assertEqual(good.name, "good")
-        self.assertEqual(good.target_investment_ratio, 0.75)
+        self.assertEqual(good.target_investment_ratio, 1.00)
         self.assertEqual(good.target_position_count, 12)
         self.assertEqual(good.max_new_buys_per_cycle, 3)
 
@@ -401,6 +425,56 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         self.assertLessEqual(plan["allocation_budget"], spendable_cash * 0.10)
         self.assertGreater(plan["target_floor_budget"], plan["allocation_budget"])
 
+    def test_order_plan_blocks_new_buy_when_combined_exposure_target_is_filled(self) -> None:
+        plan = build_order_plan(
+            available_cash=5_000_000.0,
+            account_equity=10_000_000.0,
+            suggested_position_pct=12.0,
+            current_price=70_000.0,
+            stop_loss=68_000.0,
+            atr_pct=2.0,
+            risk_reward_1=2.0,
+            same_group_penalty=False,
+            max_account_risk_pct=0.004,
+            cash_reserve_pct=0.04,
+            position_pct_multiplier=1.0,
+            allocation_cap=0.14,
+            current_investment_ratio=0.50,
+            target_investment_ratio=0.50,
+            target_position_count=6,
+            current_open_positions=2,
+            minimum_order_notional=300_000.0,
+        )
+
+        self.assertEqual(plan["qty"], 0)
+        self.assertEqual(plan["capped_by"], "target_investment_ratio")
+        self.assertEqual(plan["target_remaining_value"], 0.0)
+
+    def test_order_plan_blocks_minimum_notional_when_target_remaining_is_too_small(self) -> None:
+        plan = build_order_plan(
+            available_cash=7_600_000.0,
+            account_equity=15_000_000.0,
+            suggested_position_pct=2.0,
+            current_price=3_440.0,
+            stop_loss=3_300.0,
+            atr_pct=2.0,
+            risk_reward_1=2.0,
+            same_group_penalty=False,
+            max_account_risk_pct=0.0045,
+            cash_reserve_pct=0.04,
+            position_pct_multiplier=0.5,
+            allocation_cap=0.14,
+            current_investment_ratio=0.4933333333,
+            target_investment_ratio=0.50,
+            target_position_count=9,
+            current_open_positions=0,
+            minimum_order_notional=300_000.0,
+        )
+
+        self.assertEqual(plan["qty"], 0)
+        self.assertEqual(plan["capped_by"], "target_investment_ratio_below_minimum_notional")
+        self.assertLess(plan["target_remaining_value"], 300_000.0)
+
     def test_order_plan_uplifts_below_300k_notional_when_risk_allows(self) -> None:
         plan = build_order_plan(
             available_cash=2_000_000.0,
@@ -428,6 +502,34 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         self.assertLess(plan["computed_notional_before_minimum"], 300_000.0)
         self.assertGreaterEqual(plan["notional"], 300_000.0)
         self.assertEqual(plan["minimum_notional_uplift_qty"], 5)
+
+    def test_order_plan_caps_qty_by_gateway_max_order_value(self) -> None:
+        plan = build_order_plan(
+            available_cash=15_000_000.0,
+            account_equity=15_000_000.0,
+            suggested_position_pct=12.0,
+            current_price=128_800.0,
+            stop_loss=125_714.61,
+            atr_pct=2.0,
+            risk_reward_1=2.0,
+            same_group_penalty=False,
+            max_account_risk_pct=0.0045,
+            cash_reserve_pct=0.04,
+            position_pct_multiplier=1.0,
+            allocation_cap=0.14,
+            current_investment_ratio=0.0,
+            target_investment_ratio=0.50,
+            target_position_count=9,
+            current_open_positions=0,
+            minimum_order_notional=300_000.0,
+            max_order_value=1_500_000.0,
+        )
+
+        self.assertEqual(plan["qty"], 11)
+        self.assertEqual(plan["capped_by"], "gateway_max_value")
+        self.assertLessEqual(plan["notional"], 1_500_000.0)
+        self.assertEqual(plan["gateway_max_value_qty"], 11)
+        self.assertGreater(plan["computed_notional_before_gateway_cap"], 1_500_000.0)
 
     def test_order_plan_blocks_minimum_notional_uplift_when_risk_is_too_high(self) -> None:
         plan = build_order_plan(
@@ -638,7 +740,7 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
                 execution_status="now",
                 entry_min=60_500.0,
                 entry_max=61_500.0,
-                stop_loss=59_000.0,
+                stop_loss=59_500.0,
                 target_1=67_000.0,
                 target_2=70_000.0,
                 risk_reward_1=2.0,
@@ -651,7 +753,7 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
             result = execution.evaluate_and_buy(
                 candidate=candidate,
                 available_cash=2_000_000.0,
-                account_equity=15_000_000.0,
+                account_equity=2_000_000.0,
                 current_price=61_000.0,
                 current_group_count=0,
                 actionable_candidates_count=1,
@@ -666,6 +768,66 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         self.assertEqual(result["qty"], 5)
         self.assertEqual(result["order_plan"]["capped_by"], "minimum_notional_uplift")
         self.assertEqual(broker.buy_calls[0]["qty"], 5)
+
+    def test_live_buy_caps_order_value_before_gateway_submit(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            order_store = OrderStore(root / "orders.json")
+            position_service = PositionService(PositionStore(root / "positions.json"))
+            state_store = AutoTradeStateStore(root / "autotrade_state.json")
+            broker = self._RecordingBroker()
+            execution = ExecutionService(
+                position_service=position_service,
+                risk_service=RiskService(),
+                order_store=order_store,
+                state_store=state_store,
+                broker_client=broker,
+            )
+            execution.start("real")
+
+            candidate = AutoTradeCandidateView(
+                code="003650",
+                name="Michang Oil",
+                group_key="energy",
+                signal_state="BULLISH_CANDIDATE",
+                pattern_name="UP_CHANNEL",
+                total_score=69.5,
+                rs_score=68.0,
+                quality_score=67.0,
+                trade_setup="pullback",
+                execution_status="now",
+                entry_min=128_000.0,
+                entry_max=129_000.0,
+                stop_loss=125_714.61,
+                target_1=140_000.0,
+                target_2=145_000.0,
+                risk_reward_1=2.0,
+                warning_text="",
+                suggested_position_pct=12.0,
+                atr=2.0,
+                vol_ratio=1.0,
+            )
+
+            result = execution.evaluate_and_buy(
+                candidate=candidate,
+                available_cash=15_000_000.0,
+                account_equity=15_000_000.0,
+                current_price=128_800.0,
+                current_group_count=0,
+                actionable_candidates_count=3,
+                top_candidate_score=64.0,
+                snapshot_age_minutes=10.0,
+                now=datetime(2026, 5, 15, 10, 0, tzinfo=_KST),
+                capital_deployment_profile="seed_15m_fast",
+                minimum_order_notional=300_000.0,
+                max_order_value=1_500_000.0,
+            )
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["qty"], 11)
+        self.assertEqual(result["order_plan"]["capped_by"], "gateway_max_value")
+        self.assertLessEqual(result["order_plan"]["notional"], 1_500_000.0)
+        self.assertEqual(broker.buy_calls[0]["qty"], 11)
 
     def test_live_buy_blocks_minimum_notional_uplift_when_stop_risk_is_too_wide(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -762,7 +924,7 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
                 execution_status="now",
                 entry_min=60_500.0,
                 entry_max=61_500.0,
-                stop_loss=59_000.0,
+                stop_loss=59_500.0,
                 target_1=67_000.0,
                 target_2=70_000.0,
                 risk_reward_1=2.0,
@@ -774,7 +936,7 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
 
             result = execution.evaluate_and_buy(
                 candidate=candidate,
-                available_cash=2_000_000.0,
+                available_cash=15_000_000.0,
                 account_equity=15_000_000.0,
                 current_price=61_000.0,
                 current_group_count=1,
@@ -1079,7 +1241,7 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
 
             result = execution.evaluate_and_buy(
                 candidate=candidate,
-                available_cash=2_000_000.0,
+                available_cash=7_850_000.0,
                 account_equity=15_000_000.0,
                 current_price=3_440.0,
                 current_group_count=0,

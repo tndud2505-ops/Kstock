@@ -197,6 +197,51 @@
       ]
     },
     {
+      "id": "simulation-public-summary",
+      "query": "shortterm simulation summary api route",
+      "expected_route": "short-term-simulation-replay-public-summary",
+      "expected_docs_any": [
+        "docs/process/modules/public-web-service/implementation.md",
+        "docs/strategy_memory/shortterm-autotrade-runtime-guide.md"
+      ],
+      "expected_code_any": [
+        "domains/recommendation/simulation_service.py",
+        "public-web/src/pages/public/SimulationPage.tsx",
+        "ui-shared/api/publicSimulationApi.ts"
+      ],
+      "expected_tests_any": [
+        "tests/test_shortterm_simulation_service.py",
+        "tests/test_public_api_contract.py"
+      ],
+      "expected_scripts_any": [
+        "scripts/build_public_pages_bundle.ps1"
+      ]
+    },
+    {
+      "id": "automation-prelive-longterm-engine",
+      "query": "pre live full verification longterm engine rebalance",
+      "expected_route": "automation-readiness-long-term-engine",
+      "expected_docs_any": [
+        "docs/strategy_memory/strategy-catalog.md",
+        "docs/process/autotrade-premarket-readiness-and-autostart.md"
+      ],
+      "expected_code_any": [
+        "domains/longterm/engine_service_application.py",
+        "domains/longterm/rebalance_logic_domain.py",
+        "scripts/run_pre_live_full_verification.py"
+      ],
+      "expected_tests_any": [
+        "tests/test_longterm_engine_contract.py",
+        "tests/test_pre_live_full_verification.py",
+        "tests/test_tomorrow_automation_go_no_go.py"
+      ],
+      "expected_scripts_any": [
+        "scripts/run_pre_live_full_verification.py",
+        "scripts/tomorrow_automation_go_no_go.py",
+        "scripts/run_longterm_next_session_orders.py"
+      ]
+    },
+    {
       "id": "web-operator-copy",
       "query": "operator autotrade page copy cleanup",
       "expected_route": "web-ui",

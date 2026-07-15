@@ -435,6 +435,9 @@ class KiwoomSessionGatewayProcessTests(unittest.TestCase):
         self.assertTrue(armed["ok"])
         self.assertEqual(armed["status"], "LIVE_ORDERS_ENABLED")
         self.assertTrue(status["capabilities"]["order_submit"])
+        self.assertTrue(status["live_orders_enabled"])
+        self.assertEqual(status["max_order_qty"], 10000)
+        self.assertEqual(status["max_order_value"], 1_500_000)
 
     def test_live_orders_runtime_arm_requires_positive_caps(self) -> None:
         gateway = KiwoomSessionGateway(ConnectedFakeKiwoomClient(), session_id="session-1")

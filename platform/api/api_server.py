@@ -192,6 +192,16 @@ def _load_web_shell_service():
     return module.WebShellService
 
 
+def _load_public_api_module():
+    target = Path(__file__).resolve().with_name("public_api.py")
+    spec = importlib.util.spec_from_file_location("kiwoom_public_api_runtime", target)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Cannot load public API module: {target}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 _web_shell_service = None
 _web_shell_service_error: Exception | None = None
 _main_thread_kiwoom_proxy = None
@@ -792,6 +802,11 @@ def _row_to_dict(row) -> dict:
         "quality_score": _safe(row.quality_score),
         "total_score": _safe(row.total_score),
         "similarity": _safe(row.similarity),
+        "rs_gap": _safe(getattr(row, "rs_gap", None)),
+        "rs_value": _safe(getattr(row, "rs_value", None)),
+        "leader_code": getattr(row, "leader_code", None),
+        "leader_name": getattr(row, "leader_name", None),
+        "is_laggard_candidate": bool(getattr(row, "is_laggard_candidate", False)),
         "gap20": _safe(row.gap20),
         "gap60": _safe(row.gap60),
         "ma120": _safe(getattr(row, "ma120", None)),
@@ -1068,6 +1083,11 @@ def _snapshot_row_to_main_row(snapshot_row, *, use_daily_cache: bool = False) ->
         warnings=str(getattr(snapshot_row, "reason", "") or ""),
         rs_score=_raw_float(getattr(snapshot_row, "rs_score", None)),
         similarity=_raw_float(getattr(snapshot_row, "similarity", None)),
+        rs_gap=_raw_float(getattr(snapshot_row, "rs_gap", None)),
+        rs_value=_raw_float(getattr(snapshot_row, "rs_value", None)),
+        leader_code=getattr(snapshot_row, "leader_code", None),
+        leader_name=getattr(snapshot_row, "leader_name", None),
+        is_laggard_candidate=bool(getattr(snapshot_row, "is_laggard_candidate", False)),
         ma5=_coalesce_metric(features.get("ma5")),
         ma20=_coalesce_metric(features.get("ma20")),
         ma60=_coalesce_metric(features.get("ma60")),
@@ -1113,6 +1133,11 @@ def _main_row_to_dict(row: MainRowData, snapshot_row) -> dict[str, Any]:
             "chart_conditions": list(row.chart_conditions or []),
             "pattern": row.pattern_name,
             "pattern_score": _safe(row.pattern_score),
+            "rs_gap": _safe(row.rs_gap),
+            "rs_value": _safe(row.rs_value),
+            "leader_code": row.leader_code,
+            "leader_name": row.leader_name,
+            "is_laggard_candidate": bool(row.is_laggard_candidate),
             "ma5": _safe(row.ma5),
             "ma20": _safe(row.ma20),
             "ma60": _safe(row.ma60),
@@ -6996,7 +7021,56 @@ def get_scan_results(
     return _ok(payload, total=len(payload))
 
 
-@app.get("/api/stocks/{code}", summary="??リ턁????⑤㈇??(???고돩???リ옇?↑?")
+@app.get("/api/simulation/shortterm/summary", summary="Get short-term simulation summary")
+def shortterm_simulation_summary(
+    window: str = Query("1y"),
+    industry: str = Query("all"),
+    top_n: int = Query(5, ge=1, le=30),
+    start_date: Optional[str] = Query(None),
+    end_date: Optional[str] = Query(None),
+    score_preset: str = Query("default"),
+    rs_weight: Optional[float] = Query(None, ge=0, le=100),
+    chart_weight: Optional[float] = Query(None, ge=0, le=100),
+    quality_weight: Optional[float] = Query(None, ge=0, le=100),
+    quality_atr_weight: Optional[float] = Query(None, ge=0, le=100),
+    quality_gap20_weight: Optional[float] = Query(None, ge=0, le=100),
+    quality_gap60_weight: Optional[float] = Query(None, ge=0, le=100),
+    quality_vol_ratio_weight: Optional[float] = Query(None, ge=0, le=100),
+):
+    public_api = _load_public_api_module()
+    return {
+        "ok": True,
+        "data": public_api._public_shortterm_simulation_payload(
+            window=window,
+            industry=industry,
+            top_n=top_n,
+            start_date=start_date,
+            end_date=end_date,
+            score_preset=score_preset,
+            score_weights={
+                key: value
+                for key, value in {
+                    "rs": rs_weight,
+                    "chart": chart_weight,
+                    "quality": quality_weight,
+                }.items()
+                if value is not None
+            },
+            quality_weights={
+                key: value
+                for key, value in {
+                    "atr": quality_atr_weight,
+                    "gap20": quality_gap20_weight,
+                    "gap60": quality_gap60_weight,
+                    "vol_ratio": quality_vol_ratio_weight,
+                }.items()
+                if value is not None
+            },
+        ),
+    }
+
+
+@app.get("/api/stocks/{code}", summary="Get stock detail")
 def get_stock(code: str):
     row = get_stock_detail(code.upper())
     if row is None:
@@ -7204,6 +7278,11 @@ class _LongTermEngineStopBody(BaseModel):
 class _AutotradeStartBody(BaseModel):
     mode: str | None = None
     confirm_live: bool = False
+
+
+class _AutotradeRefreshScanBody(BaseModel):
+    score_weights: dict[str, float] | None = None
+    source: str = "api"
 
 
 class _AutotradeStopBody(BaseModel):
@@ -8257,8 +8336,17 @@ def autotrade_start(body: _AutotradeStartBody):
 
 
 @app.post("/api/autotrade/refresh-scan", summary="Refresh autotrade candidate scan")
-def autotrade_refresh_scan():
-    return _ok(_get_web_shell_service().refresh_candidate_scan())
+def autotrade_refresh_scan(body: _AutotradeRefreshScanBody | None = None):
+    payload = body or _AutotradeRefreshScanBody()
+    try:
+        return _ok(
+            _get_web_shell_service().refresh_candidate_scan(
+                score_weights=payload.score_weights,
+                source=payload.source,
+            )
+        )
+    except ValueError as exc:
+        raise _err(400, "INVALID_AUTOTRADE_RECOMMENDATION_WEIGHTS", str(exc))
 
 
 @app.post("/api/autotrade/context-brake", summary="CTX defensive brake toggle")

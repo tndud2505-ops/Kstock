@@ -1,6 +1,6 @@
 # Short-Term Autotrade Runtime Guide
 
-Last updated: 2026-06-29
+Last updated: 2026-07-10
 
 ## Scope
 
@@ -76,7 +76,7 @@ Important fields:
 | `signal_state` | Broad lane such as `BULLISH_CANDIDATE`, `BEARISH_WATCH`, `BREAKDOWN` |
 | `pattern_name` | Pattern label such as `UP_CHANNEL`, `TIGHT_BASE`, `BREAKOUT_READY`, `EARLY_TURN` |
 | `pattern_score` | Pattern quality score from the scan domain |
-| `rs_score` | Relative strength score |
+| `rs_score` | Industry leader-follow score: leader gap plus leader similarity. Trend is not part of this score. |
 | `bullish_score` / `breakdown_score` | Long strength and damage context |
 | `ma20`, `gap20`, `gap60` | Reference price/trend distance inputs |
 | `pullback20`, `rebound20` | Pullback and rebound features |
@@ -90,13 +90,24 @@ Important fields:
 `RecommendationService` builds:
 
 - `quality_score`
-  - derived from `atr`, `gap20`, `gap60`, `vol_ratio`, `similarity`
+  - derived from `atr`, `gap20`, `gap60`, `vol_ratio`
+  - does not include `similarity`; similarity belongs to `rs_score`
 - `total_score`
   - weighted average of `rs_score`, `pattern_score`, `quality_score`
 - default weight dataclass:
   - `RS 50`
   - `pattern 35`
   - `quality 15`
+
+The autotrade page can apply a candidate-specific score basis before a manual
+candidate refresh:
+
+- accepted keys: `rs`, `pattern`, `quality`
+- the three values must be numeric percentages and sum to `100`
+- the backend also accepts `chart` as a compatibility alias for `pattern`
+- the applied basis is saved with `candidate_score_weights`,
+  `candidate_score_weights_applied_at`, and `candidate_score_source`
+- candidate rows are resorted with this basis before runtime decoration
 
 This score is ranking input.
 It is not enough by itself to create a live order.
@@ -269,6 +280,8 @@ Order connection:
 
 The runtime uses a small market-regime gate before sizing and cycle buy count.
 
+For the default `current_safe` profile:
+
 - `good`
   - requires strong breadth and top-candidate quality
   - target investment ratio `0.78`
@@ -286,7 +299,21 @@ The runtime uses a small market-regime gate before sizing and cycle buy count.
 - `risk_off`
   - new buys disabled
 
-This means the engine now adds aggression mainly in `good`, while `neutral` and `defensive` are meant to preserve capital and wait for better breadth.
+For `seed_15m_fast`, the target investment ratio is interpreted as combined
+account exposure, not short-term-only exposure:
+
+- `defensive`: `0.30`
+- `neutral`: `0.50`
+- `good`: `1.00`
+
+Order planning caps the next BUY by the remaining value under that combined
+exposure target. If long-term holdings or existing short-term holdings already
+fill the target, the next short-term BUY quantity is `0`.
+
+This means the engine adds aggression mainly in `good`, while `neutral` and
+`defensive` preserve capital and wait for better breadth. Even in `good`,
+available cash, cash reserve, per-trade risk, position count, and Gateway hard
+caps can keep actual exposure below the target.
 
 ## 4. Preclose Pullback Entry
 
@@ -677,6 +704,8 @@ Start rule:
 Normal snapshot path:
 
 - full candidate snapshot is saved to `cache/latest_scan.json`
+- saved snapshots include `scoring_version`
+  `rs_gap70_similarity30_quality_no_similarity_v1`
 
 Runtime refresh behavior:
 
@@ -688,8 +717,17 @@ Runtime refresh behavior:
 Important safety rule:
 
 - explicit full refresh still rebuilds the canonical snapshot
+- explicit autotrade candidate refresh applies the selected recommendation
+  score basis before the candidate list is cached
+- autotrade candidate score-basis changes are rejected while the engine is in
+  an active state
 - default start-time partial refresh now append-merges targeted symbols into the canonical snapshot
 - preclose refresh still writes to the dedicated preclose snapshot path
+
+The score-basis refresh changes candidate ranking only. It does not change
+broker submission, live-order enablement, risk preflight, position sizing,
+pending-order reconciliation, stop/target logic, or CTX/live-group safety
+gates.
 
 Current hardening:
 
@@ -784,6 +822,10 @@ Main code paths:
 - `domains/risk/risk_service_application.py`
 - `platform/api/web_shell_service.py`
 - `storage/snapshot_store.py`
+- `platform/persistence/snapshot_store.py`
+- `KIWOMWEB/src/pages/operator/AutoTradePage.tsx`
+- `KIWOMWEB/src/api/autotradeApi.ts`
+- `KIWOMWEB/src/api/simulationApi.ts`
 
 Relevant tests:
 
@@ -798,6 +840,8 @@ Relevant tests:
 - `tests/test_gateway_execution_reconciliation.py`
 - `tests/test_real_order_cancel_workflow.py`
 - `tests/test_gateway_order_result_mapping.py`
+- `tests/test_rs_recommendation_alignment.py`
+- `tests/test_autotrade_recommendation_weights.py`
 
 ## 18. Current Bottom Line
 

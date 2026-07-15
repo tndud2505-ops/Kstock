@@ -2,6 +2,24 @@
 
 Newest entries first.
 
+## 2026-07-03
+
+### type: route-update
+
+summary: Updated the wiki entry maps and hub routing so the new simulation lane
+and the automation / long-term engine lane are discoverable before agents fall
+back to the older review or generic execution buckets.
+
+touched: `wiki/maps/docs-map.md`, `wiki/modules/index.md`,
+`wiki/flows/index.md`, `00_Hubs/10_Request_Routing.md`
+
+source: The repo-local wiki-seeded GraphRAG was expanded to cover recent
+simulation and pre-live / long-term engine changes, so the human-facing wiki
+entrypoints needed to reflect the same route truth.
+
+result: Wiki navigation and request routing now match the newer
+`docs/project-map.md` task lanes instead of relying on implicit discovery.
+
 ## 2026-06-19
 
 ### type: structure

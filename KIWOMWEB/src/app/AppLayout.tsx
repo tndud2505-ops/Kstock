@@ -12,9 +12,11 @@ export function AppLayout({ children }: PropsWithChildren) {
   const location = useLocation();
   const isAutotradeRoute = location.pathname.startsWith("/autotrade");
   const isLongtermRoute = location.pathname.startsWith("/longterm");
+  const isAnomalyRoute = location.pathname.startsWith("/anomaly");
   const isSimulationRoute = location.pathname.startsWith("/simulation");
   const isPublicSafeRoute =
     location.pathname.startsWith("/scanner") ||
+    isAnomalyRoute ||
     isSimulationRoute ||
     location.pathname.startsWith("/rs") ||
     location.pathname.startsWith("/stocks") ||
@@ -55,8 +57,9 @@ export function AppLayout({ children }: PropsWithChildren) {
         <nav className="public-nav public-nav-local" aria-label="상단 메뉴">
           <NavLink to="/scanner">종목검색</NavLink>
           <NavLink to="/simulation">시뮬레이션</NavLink>
-          <NavLink to="/rs">RS 리더보드</NavLink>
-          <NavLink to="/longterm">업종연구</NavLink>
+          <NavLink to="/rs">RS</NavLink>
+          <NavLink to="/longterm">산업군</NavLink>
+          <NavLink to="/anomaly">공매도</NavLink>
           <NavLink to="/autotrade">자동매매</NavLink>
         </nav>
       </header>
@@ -75,11 +78,11 @@ export function AppLayout({ children }: PropsWithChildren) {
                 isOperatorOnlyRoute ? " is-operator" : ""
               }`}
             >
-              <strong>{isOperatorOnlyRoute ? "공개 구조 기반 자동매매 전용 화면" : "공개 구조 기반 읽기 화면"}</strong>
+              <strong>{isOperatorOnlyRoute ? "공개 웹 쉘 기반 · 자동매매 전용 화면" : "공개 웹 쉘 기반 · 읽기 화면"}</strong>
               <span>
                 {isOperatorOnlyRoute
-                  ? "공개 UI와 같은 탐색 구조를 유지하되 계좌, 주문, Gateway 상태와 실행 제어만 이 화면에서 다룹니다."
-                  : "검색과 업종연구 화면은 공개 웹 UI와 같은 읽기 전용 기준선을 따릅니다."}
+                  ? "공개 웹 쉘과 같은 바깥 구조를 쓰되 계좌, 주문, Gateway 상태와 실행 제어는 이 화면에만 둡니다."
+                  : "종목검색, 시뮬레이션, RS, 산업군, 공매도는 공개 웹과 같은 읽기 흐름을 따릅니다."}
               </span>
             </div>
           ) : null}

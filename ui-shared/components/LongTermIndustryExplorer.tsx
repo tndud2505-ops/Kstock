@@ -8,6 +8,7 @@ import {
   LONG_TERM_INDUSTRY_STATE_PROFILES,
   type LongTermIndustryStateLabel,
 } from "../utils/longTermIndustryStates";
+import { buildWeightedHorizonXPositions } from "../utils/industryReturnSpacing";
 import { formatPublicIndustryLabel } from "../utils/publicLabels";
 import { Panel } from "./Panel";
 
@@ -153,6 +154,33 @@ function selectedIndustryFlowTone(value: number | null | undefined) {
   return "flat";
 }
 
+function buildSelectedIndustryFlowScale(values: Array<number | null>) {
+  const chartTop = 18;
+  const chartBottom = 62;
+  const numericValues = values.filter((value): value is number => value !== null);
+
+  if (!numericValues.length) {
+    const middle = (chartTop + chartBottom) / 2;
+    return {
+      zeroY: middle,
+      valueToY: () => middle,
+    };
+  }
+
+  const maxValue = Math.max(0, ...numericValues);
+  const minValue = Math.min(0, ...numericValues);
+  const range = maxValue - minValue || 1;
+  const valueToY = (value: number | null) => {
+    if (value === null) return chartBottom;
+    return chartBottom - (((value - minValue) / range) * (chartBottom - chartTop));
+  };
+
+  return {
+    zeroY: valueToY(0),
+    valueToY,
+  };
+}
+
 function selectedIndustryFlowSummary(trendLabel: string) {
   const summaryByTrend: Record<string, string> = {
     "상승 추세": "중장기 우위, 최근 둔화 없음",
@@ -179,14 +207,26 @@ export function renderSelectedIndustryFlow(
     label: horizon.label,
     value: numberValue(row[horizon.key]),
   }));
-  const domain = Math.max(8, ...values.map((item) => Math.abs(item.value ?? 0)));
-  const points = values.map((item, index) => ({
+  const scale = buildSelectedIndustryFlowScale(values.map((item) => item.value));
+  const points = buildWeightedHorizonXPositions(values, { left: 24, right: 276 }).map((item) => ({
     ...item,
-    x: 24 + index * 63,
-    y: 58 - (((item.value ?? 0) / domain) * 34),
+    y: scale.valueToY(item.value),
   }));
+  const axisPoints = points.map((point, index) => {
+    const previousGap = index > 0 ? point.x - points[index - 1].x : null;
+    const nextGap = index < points.length - 1 ? points[index + 1].x - point.x : null;
+
+    if (nextGap !== null && nextGap < 30) {
+      return { ...point, labelX: point.x - 4, textAnchor: "end" as const };
+    }
+    if (previousGap !== null && previousGap < 30) {
+      return { ...point, labelX: point.x + 4, textAnchor: "start" as const };
+    }
+    return { ...point, labelX: point.x, textAnchor: "middle" as const };
+  });
   const path = points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x} ${point.y}`).join(" ");
-  const areaPath = `${path} L${points[points.length - 1]?.x ?? 24} 58 L${points[0]?.x ?? 24} 58 Z`;
+  const zeroY = scale.zeroY;
+  const areaPath = `${path} L${points[points.length - 1]?.x ?? 24} ${zeroY} L${points[0]?.x ?? 24} ${zeroY} Z`;
 
   return (
     <div
@@ -205,8 +245,8 @@ export function renderSelectedIndustryFlow(
         </div>
       ) : null}
       <div className="longterm-selected-flow-body">
-        <svg className="longterm-selected-flow-chart" viewBox="0 0 300 88" role="img" aria-label={row.industry}>
-          <line className="longterm-selected-flow-zero" x1="18" y1="58" x2="286" y2="58" />
+        <svg className="longterm-selected-flow-chart" viewBox="0 0 300 122" role="img" aria-label={row.industry}>
+          <line className="longterm-selected-flow-zero" x1="18" y1={zeroY} x2="286" y2={zeroY} />
           <path className="longterm-selected-flow-area" d={areaPath} />
           <path className="longterm-selected-flow-line" d={path} />
           {points.map((point) => (
@@ -214,15 +254,18 @@ export function renderSelectedIndustryFlow(
               <circle cx={point.x} cy={point.y} r="4.8" />
             </g>
           ))}
-        </svg>
-        <div className="longterm-selected-flow-values">
-          {values.map((item) => (
-            <span key={item.label} className={`is-${selectedIndustryFlowTone(item.value)}`}>
-              <b>{item.label}</b>
-              <strong>{formatSignedIndustryReturn(item.value)}</strong>
-            </span>
+          {axisPoints.map((point) => (
+            <g key={`${point.label}-axis`} className={`is-${selectedIndustryFlowTone(point.value)}`}>
+              <line className="longterm-selected-flow-tick" x1={point.x} y1="70" x2={point.x} y2="77" />
+              <text className="longterm-selected-flow-axis-label" x={point.labelX} y="94" textAnchor={point.textAnchor}>
+                {point.label}
+              </text>
+              <text className="longterm-selected-flow-axis-value" x={point.labelX} y="109" textAnchor={point.textAnchor}>
+                {formatSignedIndustryReturn(point.value)}
+              </text>
+            </g>
           ))}
-        </div>
+        </svg>
       </div>
     </div>
   );
@@ -270,10 +313,7 @@ function IndustryReturnFlowChart({
   metrics: ReturnType<typeof buildHorizonPerformance>;
   title: string;
 }) {
-  const points = metrics.map((metric, index) => ({
-    ...metric,
-    x: 24 + index * 46,
-  }));
+  const points = buildWeightedHorizonXPositions(metrics, { left: 24, right: 228 });
   const industryPath = points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x} ${point.industryY}`).join(" ");
   const baselinePath = points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x} ${point.baselineY}`).join(" ");
   const sortedByGap = [...points].sort((left, right) => (numberValue(right.value) ?? Number.NEGATIVE_INFINITY) - (numberValue(left.value) ?? Number.NEGATIVE_INFINITY));

@@ -3,6 +3,8 @@ import { Link, useSearchParams } from "react-router-dom";
 import { PageMeta } from "../../app/PageMeta";
 import { Panel } from "@shared/components/Panel";
 import { StatusBadge } from "@shared/components/StatusBadge";
+import { SCREEN_GUIDES, type ManualScreenGuide } from "@shared/components/ManualOverview";
+import { buildWeightedHorizonXPositions } from "@shared/utils/industryReturnSpacing";
 import {
   LONG_TERM_INDUSTRY_STATE_ORDER,
   LONG_TERM_INDUSTRY_STATE_PROFILES,
@@ -30,6 +32,34 @@ type FilterManualGroup = {
   title: string;
   subtitle: string;
   items: FilterManualItem[];
+};
+
+type MethodologyView = "scanner" | "simulation" | "rs" | "anomaly" | "industry";
+
+type MethodologyWalkthroughView = Exclude<MethodologyView, "industry">;
+
+type MethodologyWalkthrough = {
+  title: string;
+  previewSrc: string;
+  previewAlt: string;
+  flowSteps: string[];
+  rows: Array<{
+    label: string;
+    signal: string;
+    read: string;
+  }>;
+  caution: string;
+};
+
+type ScreenGuideStepDetail = {
+  idSuffix: string;
+  label: string;
+  headline: string;
+  setting: string;
+  chartExample: string;
+  startValues: string[];
+  combine: string[];
+  avoid: string[];
 };
 
 type IndustryTabExample = {
@@ -801,15 +831,245 @@ const filterGroups: FilterManualGroup[] = [
 ];
 
 const filterGuideGroups = filterGroups.filter((group) => group.id !== "industry");
-const filterGuideItems = filterGuideGroups.flatMap((group) => group.items);
 
-function initialItemId(view: "filters" | "industry") {
+const screenGuideById = new Map(SCREEN_GUIDES.map((guide) => [guide.id, guide]));
+
+const screenWalkthroughByView: Record<MethodologyWalkthroughView, MethodologyWalkthrough> = {
+  scanner: {
+    title: "종목검색 사용 흐름",
+    previewSrc: "/manual-previews/scanner.png",
+    previewAlt: "종목검색 화면 예시",
+    flowSteps: ["검색/산업군 선택", "정렬 기준 확인", "상세/RS 확인"],
+    rows: [
+      { label: "종합 72 · RS 64", signal: "우선 확인 후보", read: "상세 차트와 산업군 흐름을 같이 봅니다." },
+      { label: "거래량 1.8배", signal: "관심 증가", read: "뉴스성 급등인지 한 번 더 확인합니다." },
+      { label: "20일선 거리 +12%", signal: "과열 가능", read: "매수 확정 근거가 아닙니다." },
+    ],
+    caution: "종목검색은 후보를 줄이는 화면입니다. 점수와 필터는 매수 확정 근거가 아닙니다.",
+  },
+  simulation: {
+    title: "시뮬레이션 사용 흐름",
+    previewSrc: "/manual-previews/simulation.png",
+    previewAlt: "시뮬레이션 화면 예시",
+    flowSteps: ["조건 변경", "수익/낙폭 비교", "최근 구간 확인", "현재 근거 재확인"],
+    rows: [
+      { label: "누적 수익", signal: "전체 기간 결과", read: "좋아도 단독 확정 근거는 아닙니다." },
+      { label: "최대 낙폭", signal: "가장 깊은 흔들림", read: "감당하기 어려우면 기준을 낮춥니다." },
+      { label: "최근 구간", signal: "요즘도 유지되는지", read: "약하면 과거 결과는 참고값으로 낮춥니다." },
+    ],
+    caution: "과거 결과가 좋아도 현재 종목검색, RS, 차트 근거를 다시 확인합니다.",
+  },
+  rs: {
+    title: "RS 사용 흐름",
+    previewSrc: "/manual-previews/rs.png",
+    previewAlt: "RS 화면 예시",
+    flowSteps: ["업종 선택", "리더 확인", "리더 대비 갭 확인", "후발 후보 비교"],
+    rows: [
+      { label: "리더", signal: "업종의 기준선", read: "리더만 강하면 후발 후보는 주의합니다." },
+      { label: "후발 후보", signal: "따라붙는 종목", read: "격차 축소와 유사도를 같이 봅니다." },
+      { label: "유사도", signal: "움직임 방향", read: "같은 방향인지 먼저 확인합니다." },
+    ],
+    caution: "RS는 같은 업종 안의 상대 비교입니다. 추천이나 수익 보장이 아닙니다.",
+  },
+  anomaly: {
+    title: "공매도 사용 흐름",
+    previewSrc: "/manual-previews/anomaly.png",
+    previewAlt: "공매도 화면 예시",
+    flowSteps: ["대차 증가", "공매도 압력", "뉴스 반복", "종목검색 재확인"],
+    rows: [
+      { label: "A종목", signal: "대차 증가 · 공매도 압력 · 뉴스 반복", read: "여러 신호가 겹쳐 재확인합니다." },
+      { label: "B종목", signal: "뉴스만 반복", read: "수급 근거가 약하면 단독 판단하지 않습니다." },
+      { label: "C종목", signal: "수급만 증가", read: "차트 위치와 뉴스 원문을 다시 봅니다." },
+    ],
+    caution: "공매도와 대차 신호는 위험과 관심을 함께 보여줍니다. 방향 예측으로 쓰지 않습니다.",
+  },
+};
+
+const screenGuideStepDetails: Record<"simulation" | "rs" | "anomaly", ScreenGuideStepDetail[]> = {
+  simulation: [
+    {
+      idSuffix: "when",
+      label: "언제 보는지",
+      headline: "점수 기준이나 TOP N을 바꾸기 전에 과거 결과의 흔들림을 봅니다.",
+      setting: "기간, TOP N, 목표손절형 같은 조건을 바꿀 때 먼저 엽니다.",
+      chartExample: "조건을 바꾼 뒤 누적 수익만 보지 말고 최대 낙폭과 최근 구간을 함께 봅니다.",
+      startValues: ["TOP 5와 TOP 10 비교", "기본형과 목표손절형 비교", "전체 기간과 최근 구간 비교"],
+      combine: ["누적 수익", "최대 낙폭", "최근 구간", "거래 목록"],
+      avoid: ["수익률이 높아도 최대 낙폭이 크면 실전 후보로 보지 않습니다.", "시뮬레이션은 과거 비교 화면입니다."],
+    },
+    {
+      idSuffix: "first",
+      label: "먼저 볼 것",
+      headline: "수익보다 낙폭과 최근 유지 여부를 먼저 확인합니다.",
+      setting: "상단 요약에서 누적 수익, 최대 낙폭, 최근 구간을 순서대로 봅니다.",
+      chartExample: "누적 수익이 좋아도 최근 구간이 약하면 과거 결과의 비중을 낮춰 봅니다.",
+      startValues: ["최대 낙폭: 감당 가능한 흔들림인지 확인", "최근 구간: 최근에도 유지되는지 확인", "거래 목록: 손실이 몰린 구간 확인"],
+      combine: ["수익/낙폭 비교", "최근 구간", "손실 거래"],
+      avoid: ["좋았던 거래만 골라 보지 않습니다.", "한 번의 좋은 결과를 검증 완료로 읽지 않습니다."],
+    },
+    {
+      idSuffix: "action",
+      label: "바로 할 일",
+      headline: "좋은 조건을 찾기보다 나쁜 흔들림을 먼저 걸러냅니다.",
+      setting: "조건 변경 뒤 결과가 개선되어도 최대 낙폭과 손실 거래를 같이 확인합니다.",
+      chartExample: "TOP 10이 수익은 높지만 낙폭이 크면 TOP 5와 같이 비교합니다.",
+      startValues: ["조건 변경", "수익/낙폭 비교", "최근 구간 확인", "현재 근거 재확인"],
+      combine: ["기본형", "목표손절형", "TOP N"],
+      avoid: ["결과가 좋다는 이유만으로 현재 후보를 확정하지 않습니다.", "현재 시장과 종목 상태는 종목검색에서 다시 봅니다."],
+    },
+    {
+      idSuffix: "next",
+      label: "다음 화면",
+      headline: "시뮬레이션 뒤에는 현재 후보의 근거를 다시 확인합니다.",
+      setting: "RS와 종목검색으로 이동해 현재 강도, 산업군, 차트 위치를 봅니다.",
+      chartExample: "과거 조건이 괜찮아도 현재 RS가 약하거나 차트 위치가 과열이면 낮게 봅니다.",
+      startValues: ["RS: 업종 안 상대 비교", "종목검색: 현재 후보 압축", "상세 차트: 가격 위치 확인"],
+      combine: ["RS", "종목검색", "상세 차트"],
+      avoid: ["시뮬레이션만으로 매수/매도를 결정하지 않습니다.", "과거 결과는 현재 근거 확인 전 참고값입니다."],
+    },
+  ],
+  rs: [
+    {
+      idSuffix: "when",
+      label: "언제 보는지",
+      headline: "같은 업종에서 리더와 따라붙는 후발 후보를 나눠 볼 때 씁니다.",
+      setting: "업종을 고르고 리더, 2등, 후발 후보의 차이를 봅니다.",
+      chartExample: "리더 대비 갭이 줄고 유사도가 높으면 같은 방향으로 따라붙는 후보인지 확인합니다.",
+      startValues: ["리더", "2등", "후발 후보", "리더 대비 갭"],
+      combine: ["리더 대비 갭", "유사도", "추세 상태"],
+      avoid: ["리더만 강하면 후발 후보는 약할 수 있습니다.", "RS는 같은 업종 안 상대 비교입니다."],
+    },
+    {
+      idSuffix: "first",
+      label: "먼저 볼 것",
+      headline: "리더를 기준으로 후발 후보가 같은 방향인지 봅니다.",
+      setting: "리더, 리더 대비 갭, 유사도, 추세 상태를 먼저 확인합니다.",
+      chartExample: "후발 후보가 리더와 비슷하게 움직이고 격차가 줄 때만 이어서 봅니다.",
+      startValues: ["갭 축소: 따라붙는지 확인", "유사도 높음: 방향이 비슷한지 확인", "추세 상태: 약화 여부 확인"],
+      combine: ["업종 평균선", "리더", "후발 후보"],
+      avoid: ["유사도가 낮으면 같은 업종이어도 움직임이 다를 수 있습니다.", "높은 RS가 매수 확정 근거가 아닙니다."],
+    },
+    {
+      idSuffix: "action",
+      label: "바로 할 일",
+      headline: "리더와 후발 후보를 한 줄 표로 비교합니다.",
+      setting: "리더, 2등, 후발 후보의 RS와 갭을 같이 봅니다.",
+      chartExample: "후발 후보가 리더보다 약하지만 격차가 줄고 있으면 종목검색에서 차트 위치를 확인합니다.",
+      startValues: ["리더: 업종 기준", "2등: 바로 뒤 후보", "후발 후보: 따라붙는지 확인"],
+      combine: ["RS", "리더 대비 갭", "유사도", "추세 상태"],
+      avoid: ["후발 후보는 뒤처진 종목일 수도 있습니다.", "격차 축소와 차트 근거가 함께 있어야 합니다."],
+    },
+    {
+      idSuffix: "next",
+      label: "다음 화면",
+      headline: "RS 뒤에는 산업군 배경과 종목검색 기준을 이어서 봅니다.",
+      setting: "산업군에서 업종 자체가 강한지 보고, 종목검색에서 현재 차트와 거래량을 확인합니다.",
+      chartExample: "업종은 약한데 한 종목만 강하면 리더 단독 움직임인지 구분합니다.",
+      startValues: ["산업군: 업종 흐름", "종목검색: 현재 후보", "상세 차트: 가격 위치"],
+      combine: ["산업군", "종목검색", "상세 차트"],
+      avoid: ["RS만으로 수익을 기대하지 않습니다.", "업종 배경이 약하면 더 보수적으로 봅니다."],
+    },
+  ],
+  anomaly: [
+    {
+      idSuffix: "when",
+      label: "언제 보는지",
+      headline: "급등 뒤 수급 부담과 뉴스 반복이 겹치는지 확인할 때 봅니다.",
+      setting: "대차 증가, 공매도 압력, 뉴스 반복이 같은 종목에 겹치는지 봅니다.",
+      chartExample: "대차 증가와 공매도 압력이 같이 나오면 종목검색에서 차트 위치를 다시 확인합니다.",
+      startValues: ["대차 증가", "공매도 압력", "뉴스 반복", "기준일"],
+      combine: ["수급", "뉴스", "차트 재확인"],
+      avoid: ["공매도 신호는 방향 예측이 아닙니다.", "수급만으로 매수/매도를 판단하지 않습니다."],
+    },
+    {
+      idSuffix: "first",
+      label: "먼저 볼 것",
+      headline: "같은 종목이 여러 구역에 동시에 나오는지 봅니다.",
+      setting: "기준일, 증가 배지, 압력 수치, 뉴스 촉매를 함께 봅니다.",
+      chartExample: "뉴스만 반복되는 종목과 수급 압력까지 같이 나오는 종목을 구분합니다.",
+      startValues: ["A종목: 대차 증가 + 공매도 압력 + 뉴스 반복", "B종목: 뉴스만 반복", "C종목: 수급만 증가"],
+      combine: ["대차 증가", "공매도 압력", "뉴스 반복"],
+      avoid: ["하나의 신호만으로 강하게 해석하지 않습니다.", "뉴스 원문과 날짜를 다시 봅니다."],
+    },
+    {
+      idSuffix: "action",
+      label: "바로 할 일",
+      headline: "2개 이상 신호가 겹친 종목만 다시 확인합니다.",
+      setting: "겹친 신호가 있는 종목을 종목검색으로 보내 차트, RS, 뉴스 원문을 확인합니다.",
+      chartExample: "대차 증가 → 공매도 압력 → 뉴스 반복 → 종목검색 재확인 순서로 봅니다.",
+      startValues: ["2개 이상 겹침: 재확인", "뉴스만 있음: 단독 판단 금지", "수급만 있음: 차트 위치 확인"],
+      combine: ["대차 증가", "공매도 압력", "뉴스 반복", "종목검색 재확인"],
+      avoid: ["겹침은 관심 신호이지 결론이 아닙니다.", "급등 뒤에는 과열과 변동성을 함께 봅니다."],
+    },
+    {
+      idSuffix: "next",
+      label: "다음 화면",
+      headline: "공매도 뒤에는 종목검색에서 차트 위치와 현재 점수를 봅니다.",
+      setting: "종목검색으로 이동해 거래량, RS, 차트 유형, 뉴스 원문을 다시 확인합니다.",
+      chartExample: "수급 부담이 커도 차트가 무너졌는지, 단기 과열인지, 뉴스가 반복되는지 나눠 봅니다.",
+      startValues: ["종목검색: 차트/RS 확인", "뉴스: 원문과 날짜 확인", "상세 차트: 가격 위치 확인"],
+      combine: ["종목검색", "뉴스", "상세 차트"],
+      avoid: ["공매도 탭만 보고 방향을 단정하지 않습니다.", "공매도는 위험 확인 화면으로 봅니다."],
+    },
+  ],
+};
+
+function screenGuideItem(guide: ManualScreenGuide, index: number, detail: ScreenGuideStepDetail): FilterManualItem {
+  return {
+    id: `${guide.id}-${detail.idSuffix}`,
+    group: guide.label,
+    label: detail.label,
+    badge: `${guide.label} ${index}/4`,
+    headline: detail.headline,
+    setting: detail.setting,
+    chartExample: detail.chartExample,
+    startValues: detail.startValues,
+    combine: detail.combine,
+    avoid: detail.avoid,
+    chartVariant: "score",
+  };
+}
+
+function buildScreenGuideGroups(guideId: "simulation" | "rs" | "anomaly"): FilterManualGroup[] {
+  const guide = screenGuideById.get(guideId);
+  if (!guide) return [];
+  return [
+    {
+      id: `${guideId}-guide`,
+      title: `${guide.label} 안내`,
+      subtitle: guide.summary,
+      items: screenGuideStepDetails[guideId].map((detail, index) => screenGuideItem(guide, index + 1, detail)),
+    },
+  ];
+}
+
+const methodologyGuideGroupsByView: Record<Exclude<MethodologyView, "industry">, FilterManualGroup[]> = {
+  scanner: filterGuideGroups,
+  simulation: buildScreenGuideGroups("simulation"),
+  rs: buildScreenGuideGroups("rs"),
+  anomaly: buildScreenGuideGroups("anomaly"),
+};
+
+function methodologyViewFromUrl(value: string | null): MethodologyView {
+  if (value === "industry" || value === "simulation" || value === "rs" || value === "anomaly") return value;
+  return "scanner";
+}
+
+function methodologyViewTitle(view: MethodologyView) {
+  if (view === "scanner") return "이용안내";
+  if (view === "industry") return "산업군 분석";
+  const guide = screenGuideById.get(view);
+  return guide?.label ?? "이용안내";
+}
+
+function initialItemId(view: MethodologyView) {
   if (view === "industry") return "industry-uptrend";
+  if (view !== "scanner") return methodologyGuideGroupsByView[view][0]?.items[0]?.id ?? "resistance";
   return "resistance";
 }
 
-function filterItemIdFromUrl(value: string | null, view: "filters" | "industry") {
-  const availableItems = view === "industry" ? industryTabManualItems : filterGuideItems;
+function filterItemIdFromUrl(value: string | null, view: MethodologyView) {
+  const availableItems = view === "industry" ? industryTabManualItems : (methodologyGuideGroupsByView[view] ?? filterGuideGroups).flatMap((group) => group.items);
   if (value && availableItems.some((item) => item.id === value)) return value;
   return initialItemId(view);
 }
@@ -861,16 +1121,65 @@ function MiniChart({ variant, label }: { variant: ChartVariant; label: string })
   );
 }
 
-function MethodologyTabs({ active }: { active: "filters" | "industry" }) {
+const methodologyTabs: Array<{ view: MethodologyView; label: string; to: string }> = [
+  { view: "scanner", label: "종목검색", to: "/methodology" },
+  { view: "simulation", label: "시뮬레이션", to: "/methodology?view=simulation" },
+  { view: "rs", label: "RS", to: "/methodology?view=rs" },
+  { view: "anomaly", label: "공매도", to: "/methodology?view=anomaly" },
+  { view: "industry", label: "산업군", to: "/methodology?view=industry" },
+];
+
+function MethodologyTabs({ active }: { active: MethodologyView }) {
   return (
     <nav className="methodology-page-tabs" aria-label="이용안내 페이지">
-      <Link className={active === "filters" ? "is-active" : ""} to="/methodology">
-        1. 검색 필터
-      </Link>
-      <Link className={active === "industry" ? "is-active" : ""} to="/methodology?view=industry">
-        2. 산업군
-      </Link>
+      {methodologyTabs.map((tab, index) => (
+        <Link key={tab.view} className={active === tab.view ? "is-active" : ""} to={tab.to}>
+          {`${index + 1}. ${tab.label}`}
+        </Link>
+      ))}
     </nav>
+  );
+}
+
+function MethodologyScreenWalkthrough({ guide }: { guide: MethodologyWalkthrough }) {
+  return (
+    <section className="methodology-screen-walkthrough" aria-label={guide.title}>
+      <figure className="methodology-screen-preview">
+        <img src={guide.previewSrc} alt={guide.previewAlt} loading="lazy" />
+        <figcaption>{guide.title}</figcaption>
+      </figure>
+      <div className="methodology-screen-guide">
+        <div className="methodology-screen-flow" aria-label={`${guide.title} 단계`}>
+          {guide.flowSteps.map((step, index) => (
+            <div key={step}>
+              <span>{index + 1}</span>
+              <strong>{step}</strong>
+            </div>
+          ))}
+        </div>
+        <div className="methodology-screen-table-shell">
+          <table className="methodology-screen-table">
+            <thead>
+              <tr>
+                <th>예시</th>
+                <th>신호</th>
+                <th>읽는 법</th>
+              </tr>
+            </thead>
+            <tbody>
+              {guide.rows.map((row) => (
+                <tr key={`${row.label}-${row.signal}`}>
+                  <td>{row.label}</td>
+                  <td>{row.signal}</td>
+                  <td>{row.read}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p>{guide.caution}</p>
+      </div>
+    </section>
   );
 }
 
@@ -893,10 +1202,7 @@ function IndustryReturnFlowChart({
   metrics: Array<IndustryDecisionFlowStep["metrics"][number] & { tone: string; group: string; industryY: number; baselineY: number }>;
   title: string;
 }) {
-  const points = metrics.map((metric, index) => ({
-    ...metric,
-    x: 24 + index * 46,
-  }));
+  const points = buildWeightedHorizonXPositions(metrics, { left: 24, right: 228 });
   const industryPath = points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x} ${point.industryY}`).join(" ");
 
   return (
@@ -907,6 +1213,9 @@ function IndustryReturnFlowChart({
         {points.map((point) => (
           <g key={point.label} className={`industry-return-flow-point is-${point.tone}`}>
             <circle className="industry-return-industry-dot" cx={point.x} cy={point.industryY} r="5" />
+            <text className="industry-return-horizon-label" x={point.x} y="122" textAnchor="middle">
+              {point.label}
+            </text>
             <text className="industry-return-gap-label" x={point.x} y={Math.min(point.baselineY, point.industryY) - 7} textAnchor="middle">
               {point.value}
             </text>
@@ -1276,13 +1585,16 @@ function IndustryMethodologyGuide({
 
 export function MethodologyPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const isIndustryGuide = searchParams.get("view") === "industry";
+  const activeView = methodologyViewFromUrl(searchParams.get("view"));
+  const isIndustryGuide = activeView === "industry";
   const selectedFilterParam = searchParams.get("filter");
-  const activeView = isIndustryGuide ? "industry" : "filters";
   const [selectedItemId, setSelectedItemId] = useState(() => filterItemIdFromUrl(selectedFilterParam, activeView));
-  const activeFilterItems = isIndustryGuide ? industryTabManualItems : filterGuideItems;
+  const activeGuideGroups = isIndustryGuide ? [] : methodologyGuideGroupsByView[activeView];
+  const activeFilterItems = isIndustryGuide ? industryTabManualItems : activeGuideGroups.flatMap((group) => group.items);
   const selectedItem = activeFilterItems.find((item) => item.id === selectedItemId) ?? activeFilterItems[0];
-  const selectedFilterGroup = filterGuideGroups.find((group) => group.items.some((item) => item.id === selectedItem.id)) ?? null;
+  const selectedFilterGroup = activeGuideGroups.find((group) => group.items.some((item) => item.id === selectedItem.id)) ?? null;
+  const activeTitle = methodologyViewTitle(activeView);
+  const activeWalkthrough = isIndustryGuide ? null : screenWalkthroughByView[activeView as MethodologyWalkthroughView];
 
   useEffect(() => {
     setSelectedItemId(filterItemIdFromUrl(selectedFilterParam, activeView));
@@ -1291,7 +1603,8 @@ export function MethodologyPage() {
   const selectManualItem = (itemId: string) => {
     setSelectedItemId(itemId);
     const nextParams = new URLSearchParams();
-    if (isIndustryGuide) nextParams.set("view", "industry");
+    if (activeView === "industry") nextParams.set("view", "industry");
+    else if (activeView !== "scanner") nextParams.set("view", activeView);
     nextParams.set("filter", itemId);
     setSearchParams(nextParams, { replace: false });
   };
@@ -1300,26 +1613,27 @@ export function MethodologyPage() {
     <div className="page-grid">
       <PageMeta
         title="이용안내 | K Stock"
-        description="K Stock 필터 안내, 산업군 안내, 비교 기준."
+        description="K Stock 종목검색, 시뮬레이션, RS, 공매도, 산업군 이용안내."
       />
 
       <section className="page-intro methodology-intro">
         <div>
-          {isIndustryGuide ? <p className="eyebrow">이용안내</p> : null}
-          <h2>{isIndustryGuide ? "산업군 분석" : "이용안내"}</h2>
+          {activeView !== "scanner" ? <p className="eyebrow">이용안내</p> : null}
+          <h2>{activeTitle}</h2>
         </div>
       </section>
 
-      <MethodologyTabs active={isIndustryGuide ? "industry" : "filters"} />
+      <MethodologyTabs active={activeView} />
 
       {isIndustryGuide ? (
         <IndustryMethodologyGuide selectedItem={selectedItem} onSelectItem={selectManualItem} />
       ) : (
         <>
-      <Panel title="필터 설정" actions={<StatusBadge tone="info">검색 기준</StatusBadge>}>
+      <Panel title={activeView === "scanner" ? "필터 설정" : `${activeTitle} 안내`} actions={<StatusBadge tone="info">{activeView === "scanner" ? "검색 기준" : "안내 기준"}</StatusBadge>}>
+        {activeWalkthrough ? <MethodologyScreenWalkthrough guide={activeWalkthrough} /> : null}
         <div className="filter-manual-grid">
           <div className="filter-manual-list" aria-label="필터 항목">
-            {filterGuideGroups.map((group) => (
+            {activeGuideGroups.map((group) => (
               <section key={group.id} className="filter-manual-group">
                 <strong>{group.title}</strong>
                 <div className="filter-manual-buttons">

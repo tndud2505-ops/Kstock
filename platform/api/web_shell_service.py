@@ -36,6 +36,7 @@ from domains.recommendation.query_service_application import (
     get_top_recommendations,
 )
 from domains.recommendation.recommendation_service_application import RecommendationService
+from domains.recommendation.scoring_logic_domain import compute_total_score
 from domains.recommendation.strategy_runtime_version import next_runtime_generation, runtime_metadata
 from domains.risk.risk_service_application import RiskService
 from domains.rs.rs_service_application import RSService
@@ -44,6 +45,7 @@ from domains.scan.scan_service_application import ScanService
 from domains.watchlist.watchlist_store_infra import WatchlistStore
 from kiwoom_client import KiwoomClient
 from shared.config.presets import FILTER_PRESETS, WEIGHT_PRESETS
+from shared.models import RecommendationWeights
 from storage.snapshot_store import DEFAULT_SNAPSHOT_PATH, load_snapshot_json, merge_snapshots
 
 _KST = timezone(timedelta(hours=9))
@@ -227,6 +229,106 @@ def _safe_number(value: Any, digits: int = 4) -> float | None:
     except (TypeError, ValueError):
         return None
     return round(number, digits)
+
+
+def _default_candidate_score_weights() -> dict[str, float]:
+    return {"rs": 50.0, "pattern": 35.0, "quality": 15.0}
+
+
+def _normalize_candidate_score_weights(value: Any | None) -> dict[str, float]:
+    if value is None:
+        return _default_candidate_score_weights()
+    if isinstance(value, RecommendationWeights):
+        raw = {"rs": value.rs, "pattern": value.pattern, "quality": value.quality}
+    elif isinstance(value, dict):
+        raw = {
+            "rs": value.get("rs"),
+            "pattern": value.get("pattern", value.get("chart")),
+            "quality": value.get("quality"),
+        }
+    else:
+        raise ValueError("score_weights must be an object with rs, pattern, and quality.")
+
+    normalized: dict[str, float] = {}
+    for key in ("rs", "pattern", "quality"):
+        try:
+            parsed = float(raw.get(key))
+        except (TypeError, ValueError):
+            raise ValueError(f"score_weights.{key} must be a number.")
+        if parsed < 0.0 or parsed > 100.0:
+            raise ValueError(f"score_weights.{key} must be between 0 and 100.")
+        normalized[key] = round(parsed, 4)
+
+    total = sum(normalized.values())
+    if abs(total - 100.0) > 0.001:
+        raise ValueError("score_weights must sum to 100.")
+    return normalized
+
+
+def _candidate_score_weights_from_state(state: dict[str, Any] | None) -> dict[str, float]:
+    if not isinstance(state, dict):
+        return _default_candidate_score_weights()
+    try:
+        return _normalize_candidate_score_weights(state.get("candidate_score_weights"))
+    except ValueError:
+        return _default_candidate_score_weights()
+
+
+def _candidate_score_weights_model(weights: dict[str, float]) -> RecommendationWeights:
+    safe = _normalize_candidate_score_weights(weights)
+    return RecommendationWeights(rs=safe["rs"], pattern=safe["pattern"], quality=safe["quality"])
+
+
+def _candidate_weight_optimization_grid() -> list[dict[str, float]]:
+    weights: list[dict[str, float]] = []
+    seen: set[tuple[float, float, float]] = set()
+
+    def add(rs: float, pattern: float, quality: float) -> None:
+        candidate = _normalize_candidate_score_weights({"rs": rs, "pattern": pattern, "quality": quality})
+        key = (candidate["rs"], candidate["pattern"], candidate["quality"])
+        if key not in seen:
+            seen.add(key)
+            weights.append(candidate)
+
+    add(50.0, 35.0, 15.0)
+    for quality in (10.0, 15.0, 20.0):
+        for rs in range(30, 75, 5):
+            pattern = 100.0 - float(rs) - quality
+            if 15.0 <= pattern <= 60.0:
+                add(float(rs), pattern, quality)
+    return weights
+
+
+def _simulation_plan_guard_metrics(payload: dict[str, Any] | None) -> dict[str, float] | None:
+    if not isinstance(payload, dict):
+        return None
+    models = payload.get("models") if isinstance(payload.get("models"), dict) else {}
+    plan_guard = models.get("recommendation_plan_guard") if isinstance(models.get("recommendation_plan_guard"), dict) else {}
+    cumulative = _safe_number(plan_guard.get("cumulative_return_pct"), 6)
+    if cumulative is None:
+        return None
+    return {
+        "cumulative_return_pct": cumulative,
+        "max_drawdown_pct": _safe_number(plan_guard.get("max_drawdown_pct"), 6) or 0.0,
+        "win_rate_pct": _safe_number(plan_guard.get("win_rate_pct"), 6) or 0.0,
+        "average_trade_return_pct": (
+            _safe_number(plan_guard.get("average_trade_return_pct"), 6)
+            or _safe_number(plan_guard.get("avg_trade_return_pct"), 6)
+            or 0.0
+        ),
+        "trade_count": _safe_number(plan_guard.get("trade_count"), 0) or 0.0,
+    }
+
+
+def _candidate_preclose_entry_score(*, row: Any, total_score: float) -> float:
+    score = float(total_score)
+    plan = getattr(row, "trade_plan", None)
+    trade_setup = str(getattr(plan, "trade_setup", "") or "").lower()
+    if trade_setup != "pullback":
+        score -= 6.0
+    weakening_penalty = max(0.0, float(getattr(row, "context_weakening_score", 0.0) or 0.0) - 35.0) * 0.35
+    market_penalty = max(0.0, float(getattr(row, "market_risk_off_score", 0.0) or 0.0) - 45.0) * 0.15
+    return round(max(0.0, min(100.0, score - weakening_penalty - market_penalty)), 2)
 
 
 def _safe_int(value: Any, default: int = 0) -> int:
@@ -2820,6 +2922,7 @@ class WebShellService:
 
     def _load_candidate_snapshot(self, *, limit: int = 50, force: bool = False) -> dict[str, Any]:
         state = self.state_store.load()
+        candidate_score_weights = _candidate_score_weights_from_state(state)
         cached = state.get("candidate_snapshot")
         snapshot_path = self._active_runtime_snapshot_path()
         meta = get_snapshot_meta(path=snapshot_path)
@@ -2850,6 +2953,7 @@ class WebShellService:
             or cached_age >= float(_SNAPSHOT_REFRESH_MINUTES)
             or cached.get("scanned_at") != scanned_at
             or str(cached.get("source_path") or "") != str(snapshot_path)
+            or cached.get("candidate_score_weights") != candidate_score_weights
             or legacy_warning_block_cache
             or missing_context_contract_cache
         )
@@ -2858,6 +2962,18 @@ class WebShellService:
 
         candidate_limit = max(int(limit or 0), bullish_available, 100)
         rows = get_top_recommendations(n=candidate_limit, signal_filter="bullish", path=snapshot_path)
+        weights_model = _candidate_score_weights_model(candidate_score_weights)
+        for row in rows:
+            row.total_score = compute_total_score(
+                rs_score=getattr(row, "rs_score", None),
+                pattern_score=getattr(row, "pattern_score", None),
+                quality_score=getattr(row, "quality_score", None),
+                weights=weights_model,
+            )
+            row.preclose_entry_score = _candidate_preclose_entry_score(row=row, total_score=float(row.total_score or 0.0))
+        rows.sort(key=lambda row: float(getattr(row, "total_score", 0.0) or 0.0), reverse=True)
+        for rank, row in enumerate(rows, start=1):
+            row.rank = rank
         built_at = _now_iso()
         source_age_minutes = _age_minutes(scanned_at)
         candidates = [
@@ -2876,6 +2992,9 @@ class WebShellService:
             "source_age_minutes": _safe_number(source_age_minutes, 3),
             "source_stale": bool(source_age_minutes is None or source_age_minutes >= float(self.risk_service.config.snapshot_refresh_minutes)),
             "refresh_minutes": _SNAPSHOT_REFRESH_MINUTES,
+            "candidate_score_weights": candidate_score_weights,
+            "candidate_score_weights_applied_at": state.get("candidate_score_weights_applied_at"),
+            "candidate_score_source": state.get("candidate_score_source") or "default",
             "candidate_count": len(candidates),
             "candidates": candidates,
         }
@@ -3637,7 +3756,12 @@ class WebShellService:
             result["preclose_refresh_max_age_minutes"] = _safe_number(preclose_refresh_minutes, 3)
         return result
 
-    def refresh_candidate_scan(self) -> dict[str, Any]:
+    def refresh_candidate_scan(
+        self,
+        *,
+        score_weights: dict[str, Any] | RecommendationWeights | None = None,
+        source: str = "api",
+    ) -> dict[str, Any]:
         current_state = self.state_store.load()
         engine_state = str(current_state.get("engine_state", "STOPPED")).upper()
         if self._is_engine_active_state(engine_state):
@@ -3660,7 +3784,29 @@ class WebShellService:
                 "state": state,
             }
 
+        applied_weights = (
+            _normalize_candidate_score_weights(score_weights)
+            if score_weights is not None
+            else _candidate_score_weights_from_state(current_state)
+        )
+        applied_at = _now_iso()
+        source_text = str(source or "api").strip()[:80] or "api"
+        self._save_state_patch(
+            candidate_score_weights=applied_weights,
+            candidate_score_weights_applied_at=applied_at,
+            candidate_score_source=source_text,
+            candidate_snapshot=None,
+        )
         scan_result = self._refresh_scan_before_real_start_if_needed(ignore_cooldown=True)
+        candidate_snapshot = self._load_candidate_snapshot(limit=100, force=True)
+        candidate_snapshot_scanned_at = candidate_snapshot.get("scanned_at")
+        self._save_state_patch(
+            candidate_score_weights=applied_weights,
+            candidate_score_weights_applied_at=applied_at,
+            candidate_score_source=source_text,
+            candidate_snapshot_scanned_at=candidate_snapshot_scanned_at,
+            candidate_snapshot_count=int(candidate_snapshot.get("candidate_count", 0) or 0),
+        )
         state = self.get_autotrade_state()
         reason = str(scan_result.get("error") or scan_result.get("scan_blocker") or scan_result.get("reason") or "").strip()
         return {
@@ -3671,8 +3817,155 @@ class WebShellService:
                 else reason or "후보 스캔 갱신을 완료하지 못했습니다."
             ),
             "scan_refresh": scan_result,
+            "candidate_score_weights": applied_weights,
+            "candidate_score_weights_applied_at": applied_at,
+            "candidate_score_source": source_text,
+            "candidate_snapshot_scanned_at": candidate_snapshot_scanned_at,
+            "candidate_snapshot_count": int(candidate_snapshot.get("candidate_count", 0) or 0),
             "state": state,
         }
+
+    def _run_shortterm_simulation_for_candidate_weights(self, weights: dict[str, float]) -> dict[str, Any]:
+        from api import public_api
+
+        return public_api._public_shortterm_simulation_payload(
+            window="1y",
+            industry="all",
+            top_n=5,
+            score_preset="custom",
+            score_weights={
+                "rs": weights["rs"],
+                "chart": weights["pattern"],
+                "quality": weights["quality"],
+            },
+            quality_weights=None,
+        )
+
+    def _select_candidate_score_weights_from_simulation(self) -> dict[str, Any]:
+        evaluated: list[dict[str, Any]] = []
+        failures: list[dict[str, Any]] = []
+        for weights in _candidate_weight_optimization_grid():
+            try:
+                payload = self._run_shortterm_simulation_for_candidate_weights(weights)
+                metrics = _simulation_plan_guard_metrics(payload)
+                if metrics is None:
+                    failures.append({"weights": weights, "error": "missing recommendation_plan_guard metrics"})
+                    continue
+                evaluated.append(
+                    {
+                        "weights": weights,
+                        "metrics": metrics,
+                        "filters": payload.get("filters") if isinstance(payload.get("filters"), dict) else {},
+                    }
+                )
+            except Exception as exc:
+                failures.append({"weights": weights, "error": str(exc)})
+
+        if not evaluated:
+            first_error = str((failures[0] or {}).get("error") or "").strip() if failures else ""
+            error = "No candidate score weight simulation completed successfully."
+            if first_error:
+                error = f"{error} First failure: {first_error}"
+            return {
+                "ok": False,
+                "reason": "simulation_weight_optimization_failed",
+                "error": error,
+                "evaluated_count": 0,
+                "failed_count": len(failures),
+                "failures": failures[:5],
+            }
+
+        evaluated.sort(
+            key=lambda item: (
+                item["metrics"]["cumulative_return_pct"],
+                item["metrics"]["max_drawdown_pct"],
+                item["metrics"]["average_trade_return_pct"],
+                item["metrics"]["win_rate_pct"],
+                item["metrics"]["trade_count"],
+            ),
+            reverse=True,
+        )
+        selected = evaluated[0]
+        best_return = float(selected["metrics"]["cumulative_return_pct"])
+        tie_count = sum(
+            1
+            for item in evaluated
+            if abs(float(item["metrics"]["cumulative_return_pct"]) - best_return) <= 0.0001
+        )
+        return {
+            "ok": True,
+            "selected_weights": selected["weights"],
+            "selected_metrics": selected["metrics"],
+            "objective": "max_recommendation_plan_guard_cumulative_return_pct",
+            "evaluated_count": len(evaluated),
+            "failed_count": len(failures),
+            "tie_count": tie_count,
+            "top_results": evaluated[:5],
+            "failures": failures[:5],
+        }
+
+    def _auto_optimize_candidate_weights_before_start(self) -> dict[str, Any]:
+        started_at = _now_iso()
+        self._save_state_patch(
+            last_candidate_weight_optimization_at=started_at,
+            last_candidate_weight_optimization_status="running",
+            last_candidate_weight_optimization_error=None,
+        )
+        try:
+            result = self._select_candidate_score_weights_from_simulation()
+            if not bool(result.get("ok")):
+                raise RuntimeError(str(result.get("error") or result.get("reason") or "simulation weight optimization failed"))
+            selected_weights = _normalize_candidate_score_weights(result.get("selected_weights"))
+            scan_result = self.refresh_candidate_scan(
+                score_weights=selected_weights,
+                source="auto_simulation_best",
+            )
+            if not bool(scan_result.get("ok")):
+                raise RuntimeError(
+                    str(
+                        scan_result.get("message")
+                        or (scan_result.get("scan_refresh") or {}).get("error")
+                        or (scan_result.get("scan_refresh") or {}).get("reason")
+                        or "candidate scan refresh failed after simulation weight optimization"
+                    )
+                )
+            completed_at = _now_iso()
+            result = {
+                **result,
+                "ok": True,
+                "started_at": started_at,
+                "completed_at": completed_at,
+                "candidate_score_source": "auto_simulation_best",
+                "scan_refresh": {
+                    "ok": scan_result.get("ok"),
+                    "reason": (scan_result.get("scan_refresh") or {}).get("reason"),
+                    "snapshot_scanned_at": scan_result.get("candidate_snapshot_scanned_at"),
+                    "candidate_snapshot_count": scan_result.get("candidate_snapshot_count"),
+                },
+            }
+            self._save_state_patch(
+                last_candidate_weight_optimization_at=completed_at,
+                last_candidate_weight_optimization_status="ok",
+                last_candidate_weight_optimization_error=None,
+                last_candidate_weight_optimization_result=result,
+            )
+            return result
+        except Exception as exc:
+            failed_at = _now_iso()
+            failure = {
+                "ok": False,
+                "started_at": started_at,
+                "completed_at": failed_at,
+                "reason": "simulation_weight_optimization_failed",
+                "error": str(exc),
+            }
+            self._save_state_patch(
+                last_candidate_weight_optimization_at=failed_at,
+                last_candidate_weight_optimization_status="failed",
+                last_candidate_weight_optimization_error=str(exc),
+                last_candidate_weight_optimization_result=failure,
+            )
+            raise RuntimeError(f"Unable to auto-optimize candidate weights before real start: {exc}") from exc
 
     def _buy_window_status(self) -> tuple[bool, str | None]:
         return self.risk_service.buy_window_status(now=_now_kst())
@@ -5793,6 +6086,9 @@ class WebShellService:
             "last_live_order_history_sync_at": state.get("last_live_order_history_sync_at"),
             "live_open_orders_count": int(state.get("live_open_orders_count", 0) or 0),
             "live_positions_count": int(state.get("live_positions_count", 0) or 0),
+            "live_orders_enabled": bool(backend_status.get("live_orders_enabled", False)),
+            "max_order_qty": _safe_int(backend_status.get("max_order_qty"), 0) or None,
+            "max_order_value": _safe_number(backend_status.get("max_order_value"), 4),
             "capabilities": {
                 "quotes": bool(gateway_capabilities.get("quotes", connected)),
                 "daily_bars": bool(gateway_capabilities.get("daily_bars", False)),
@@ -6989,6 +7285,13 @@ class WebShellService:
         context_brake_enabled = self._context_brake_enabled_from_state(state)
         capital_deployment_profile = _capital_deployment_profile_from_state(state)
         minimum_order_notional_krw = _minimum_order_notional_from_state(state)
+        gateway_max_order_qty: int | None = None
+        gateway_max_order_value: float | None = None
+        if mode == "real" and bool(getattr(getattr(self, "client", None), "external_session_gateway", False)):
+            with contextlib.suppress(Exception):
+                gateway_status_for_cycle = self.get_gateway_status()
+                gateway_max_order_qty = _safe_int(gateway_status_for_cycle.get("max_order_qty"), 0) or None
+                gateway_max_order_value = _safe_number(gateway_status_for_cycle.get("max_order_value"), 4)
         state_new_buys_paused, state_new_buy_block_reason = self._new_buys_paused_context(state)
         cycle_started_at = _now_iso()
         self._set_engine_state("INIT_DATA_LOADING", cycle_started_at=cycle_started_at)
@@ -7001,10 +7304,18 @@ class WebShellService:
         live_sync_ok_for_trading = mode != "real"
         if mode == "real":
             account_snapshot = self._refresh_account_for_loop(force=bool(self.order_store.list_pending(100)) or account_snapshot is None)
-            sync_status = "account_only" if account_snapshot is not None else "account_sync_failed"
+            account_cash_ready = isinstance(account_snapshot, dict) and account_snapshot.get("orderable_cash") is not None
+            sync_status = (
+                "account_only"
+                if account_cash_ready
+                else ("account_cash_snapshot_missing" if account_snapshot is not None else "account_sync_failed")
+            )
+            if not account_cash_ready:
+                sync_error = "Live account cash snapshot is incomplete: orderable_cash."
+                live_sync_ok_for_trading = False
             if isinstance(account_snapshot, dict):
-                sync_error = str(account_snapshot.get("last_error") or "") or None
-                if str(account_snapshot.get("auth_status") or "") == "ready":
+                sync_error = sync_error or str(account_snapshot.get("last_error") or "") or None
+                if str(account_snapshot.get("auth_status") or "") == "ready" and account_cash_ready:
                     holdings_sync = self._maybe_sync_positions_from_live_account(force=True)
                     sync_resolution = _resolve_cycle_live_sync_result(
                         self.state_store.load(),
@@ -7101,7 +7412,11 @@ class WebShellService:
         cash_balance = paper_cash + sum(float(item.get("cash_delta") or 0.0) for item in sell_actions)
 
         if mode == "real":
-            cash_balance = self._available_cash_from_account(account_snapshot)
+            if isinstance(account_snapshot, dict) and account_snapshot.get("orderable_cash") is not None:
+                cash_balance = self._available_cash_from_account(account_snapshot)
+            else:
+                cash_balance = 0.0
+                live_sync_ok_for_trading = False
             if live_sync_ok_for_trading and isinstance(account_snapshot, dict) and str(account_snapshot.get("auth_status") or "") == "ready":
                 holdings_sync = self._maybe_sync_positions_from_live_account(
                     force=bool(pending_orders_for_cycle),
@@ -7313,6 +7628,8 @@ class WebShellService:
                 now=_now_kst(),
                 capital_deployment_profile=capital_deployment_profile,
                 minimum_order_notional=minimum_order_notional_krw,
+                max_order_qty=gateway_max_order_qty,
+                max_order_value=gateway_max_order_value,
             )
             if result.get("ok"):
                 buy_actions.append(result)
@@ -7331,10 +7648,18 @@ class WebShellService:
         pending_orders = self.order_store.list_pending(200)
         if mode == "real" and (buy_actions or sell_actions or pending_orders):
             account_snapshot = self._refresh_account_for_loop(force=True)
-            sync_status = "account_only" if account_snapshot is not None else "account_sync_failed"
+            account_cash_ready = isinstance(account_snapshot, dict) and account_snapshot.get("orderable_cash") is not None
+            sync_status = (
+                "account_only"
+                if account_cash_ready
+                else ("account_cash_snapshot_missing" if account_snapshot is not None else "account_sync_failed")
+            )
             if isinstance(account_snapshot, dict):
                 sync_error = str(account_snapshot.get("last_error") or "") or None
-                if str(account_snapshot.get("auth_status") or "") == "ready":
+                if not account_cash_ready:
+                    sync_error = sync_error or "Live account cash snapshot is incomplete: orderable_cash."
+                    live_sync_ok_for_trading = False
+                if str(account_snapshot.get("auth_status") or "") == "ready" and account_cash_ready:
                     holdings_sync = self._maybe_sync_positions_from_live_account(force=True)
                     sync_resolution = _resolve_cycle_live_sync_result(
                         self.state_store.load(),
@@ -7797,6 +8122,8 @@ class WebShellService:
             positions = self.position_service.list_positions()
             pending_orders = self.order_store.list_pending(200)
             has_active_work = bool(positions or pending_orders)
+            self._auto_optimize_candidate_weights_before_start()
+            current_candidate_snapshot = self._load_candidate_snapshot(limit=100, force=False)
             defer_scan_refresh_until_buy_window = (not buy_window_open) and has_active_work
             if not defer_scan_refresh_until_buy_window and not ((not buy_window_open) and premarket_start_window_ready):
                 scan_refresh = self._refresh_scan_before_real_start_if_needed()
@@ -8420,6 +8747,18 @@ class WebShellService:
             "snapshot_scanned_at": snapshot_scanned_at,
             "snapshot_source_path": candidate_snapshot.get("source_path"),
             "snapshot_source_kind": candidate_snapshot.get("source_kind") or self._snapshot_source_kind(candidate_snapshot.get("source_path")),
+            "candidate_score_weights": candidate_snapshot.get("candidate_score_weights") or _candidate_score_weights_from_state(state),
+            "candidate_score_weights_applied_at": (
+                candidate_snapshot.get("candidate_score_weights_applied_at")
+                or state.get("candidate_score_weights_applied_at")
+            ),
+            "candidate_score_source": candidate_snapshot.get("candidate_score_source") or state.get("candidate_score_source") or "default",
+            "last_candidate_weight_optimization_at": state.get("last_candidate_weight_optimization_at"),
+            "last_candidate_weight_optimization_status": state.get("last_candidate_weight_optimization_status"),
+            "last_candidate_weight_optimization_error": state.get("last_candidate_weight_optimization_error"),
+            "last_candidate_weight_optimization_result": state.get("last_candidate_weight_optimization_result"),
+            "candidate_snapshot_scanned_at": state.get("candidate_snapshot_scanned_at") or snapshot_scanned_at,
+            "candidate_snapshot_count": int(state.get("candidate_snapshot_count") or candidate_snapshot.get("candidate_count", 0) or 0),
             "snapshot_age_minutes": _safe_number(snapshot_age_minutes, 3),
             "snapshot_refresh_due": candidate_snapshot_cache_refresh_due,
             "candidate_snapshot_cache_refresh_due": candidate_snapshot_cache_refresh_due,

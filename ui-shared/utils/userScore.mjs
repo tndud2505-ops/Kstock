@@ -1,0 +1,137 @@
+export const SHARED_USER_SCORE_STORAGE_KEY = "kiwom.userScoreSettings.v1";
+
+export const DEFAULT_MAIN_WEIGHTS = {
+  rs: 50,
+  chart: 35,
+  quality: 15,
+};
+
+export const DEFAULT_QUALITY_WEIGHTS = {
+  atr: 25,
+  gap20: 25,
+  gap60: 25,
+  vol_ratio: 25,
+};
+
+export const USER_SCORE_PRESETS = [
+  { value: "default", label: "기본", description: "저장된 기본 점수 순서를 그대로 봅니다." },
+  { value: "rs_focus", label: "RS 우선", description: "상대강도 비중을 더 크게 둡니다.", weights: { rs: 65, chart: 25, quality: 10 } },
+  { value: "chart_focus", label: "차트 우선", description: "차트 유형 점수 비중을 더 크게 둡니다.", weights: { rs: 35, chart: 50, quality: 15 } },
+  { value: "stability", label: "안정형", description: "품질과 과열 회피 쪽을 더 봅니다.", weights: { rs: 40, chart: 30, quality: 30 } },
+  { value: "custom", label: "직접 조정", description: "RS, 차트, 품질 비중을 직접 맞춥니다." },
+];
+
+export function clampScore(value, min = 0, max = 100) {
+  return Math.min(max, Math.max(min, value));
+}
+
+export function normalizeWeightMap(weights) {
+  const entries = Object.entries(weights);
+  const total = entries.reduce((sum, [, value]) => sum + Math.max(0, value), 0);
+  if (total <= 0) {
+    const even = 100 / entries.length;
+    return Object.fromEntries(entries.map(([key]) => [key, even]));
+  }
+  return Object.fromEntries(entries.map(([key, value]) => [key, (Math.max(0, value) / total) * 100]));
+}
+
+export function normalizedWeightFractions(weights) {
+  const normalized = normalizeWeightMap(weights);
+  return Object.fromEntries(Object.entries(normalized).map(([key, value]) => [key, value / 100]));
+}
+
+export function qualityComponentScore(row, key) {
+  if (key === "atr") {
+    const atr = row.atr;
+    if (typeof atr !== "number" || !Number.isFinite(atr) || atr <= 0 || atr >= 3) return 0;
+    return clampScore((1 - atr / 3) * 100);
+  }
+  if (key === "gap20") {
+    const gap20 = row.gap20;
+    if (typeof gap20 !== "number" || !Number.isFinite(gap20)) return 0;
+    const distance = Math.abs(gap20 - 1.5);
+    if (distance >= 8) return 0;
+    return clampScore((1 - distance / 8) * 100);
+  }
+  if (key === "gap60") {
+    const gap60 = row.gap60;
+    if (typeof gap60 !== "number" || !Number.isFinite(gap60) || gap60 < -3 || gap60 > 10) return 0;
+    const distance = Math.abs(gap60 - 2);
+    return clampScore((1 - distance / 10) * 100);
+  }
+  const volRatio = row.vol_ratio;
+  if (typeof volRatio !== "number" || !Number.isFinite(volRatio) || volRatio < 0.5 || volRatio > 3) return 0;
+  const distance = Math.abs(volRatio - 1.2);
+  return clampScore((1 - distance / 1.2) * 100);
+}
+
+export function computeUserQualityScore(row, weights) {
+  const fractions = normalizedWeightFractions(weights);
+  const total =
+    qualityComponentScore(row, "atr") * fractions.atr +
+    qualityComponentScore(row, "gap20") * fractions.gap20 +
+    qualityComponentScore(row, "gap60") * fractions.gap60 +
+    qualityComponentScore(row, "vol_ratio") * fractions.vol_ratio;
+  return Math.round(total * 100) / 100;
+}
+
+export function computeUserScore(row, scoring) {
+  const fractions = normalizedWeightFractions(scoring.mainWeights);
+  const qualityScore = computeUserQualityScore(row, scoring.qualityWeights);
+  const total =
+    (row.rs_score ?? 0) * fractions.rs +
+    (row.pattern_score ?? 0) * fractions.chart +
+    qualityScore * fractions.quality;
+  return Math.round(total * 100) / 100;
+}
+
+export function createDefaultUserScoreState(mainWeights = DEFAULT_MAIN_WEIGHTS) {
+  return {
+    preset: "default",
+    panelOpen: false,
+    qualityDetailOpen: false,
+    customActive: false,
+    mainWeights,
+    qualityWeights: DEFAULT_QUALITY_WEIGHTS,
+  };
+}
+
+function isWeightMap(value, keys) {
+  if (!value || typeof value !== "object") return false;
+  return keys.every((key) => typeof value[key] === "number" && Number.isFinite(value[key]));
+}
+
+export function readSharedUserScoreState(fallbackMainWeights = DEFAULT_MAIN_WEIGHTS) {
+  if (typeof window === "undefined") return createDefaultUserScoreState(fallbackMainWeights);
+  try {
+    const raw = window.localStorage.getItem(SHARED_USER_SCORE_STORAGE_KEY);
+    if (!raw) return createDefaultUserScoreState(fallbackMainWeights);
+    const parsed = JSON.parse(raw);
+    const mainWeights = isWeightMap(parsed.mainWeights, ["rs", "chart", "quality"]) ? parsed.mainWeights : fallbackMainWeights;
+    const qualityWeights = isWeightMap(parsed.qualityWeights, ["atr", "gap20", "gap60", "vol_ratio"]) ? parsed.qualityWeights : DEFAULT_QUALITY_WEIGHTS;
+    const preset = USER_SCORE_PRESETS.some((item) => item.value === parsed.preset) ? parsed.preset : "default";
+    return {
+      preset,
+      panelOpen: Boolean(parsed.panelOpen),
+      qualityDetailOpen: Boolean(parsed.qualityDetailOpen),
+      customActive: Boolean(parsed.customActive) && preset !== "default",
+      mainWeights,
+      qualityWeights,
+    };
+  } catch {
+    return createDefaultUserScoreState(fallbackMainWeights);
+  }
+}
+
+export function writeSharedUserScoreState(state) {
+  if (typeof window === "undefined") return;
+  const payload = {
+    preset: state.preset,
+    panelOpen: state.panelOpen,
+    qualityDetailOpen: state.qualityDetailOpen,
+    customActive: state.customActive,
+    mainWeights: normalizeWeightMap(state.mainWeights),
+    qualityWeights: normalizeWeightMap(state.qualityWeights),
+  };
+  window.localStorage.setItem(SHARED_USER_SCORE_STORAGE_KEY, JSON.stringify(payload));
+}

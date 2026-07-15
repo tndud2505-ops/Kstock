@@ -1,4 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
+import { PageGuidePanel } from "@shared/components/PageGuidePanel";
+import { Link, useSearchParams } from "react-router-dom";
 import { fetchSnapshotMeta } from "../../api/kiwoomApi";
 import { fetchAllSignals } from "../../api/scanApi";
 import type { SignalRow } from "../../types/scan";
@@ -20,6 +22,11 @@ function toPublicSignalRow(row: SignalRow): PublicSignalRow {
     quality_score: row.quality_score ?? null,
     total_score: row.total_score ?? null,
     similarity: row.similarity ?? null,
+    rs_gap: row.rs_gap ?? null,
+    rs_value: row.rs_value ?? null,
+    leader_code: row.leader_code ?? null,
+    leader_name: row.leader_name ?? null,
+    is_laggard_candidate: row.is_laggard_candidate ?? null,
     gap20: row.gap20 ?? null,
     gap60: row.gap60 ?? null,
     ma120: row.ma120 ?? null,
@@ -36,6 +43,8 @@ function toPublicSignalRow(row: SignalRow): PublicSignalRow {
 }
 
 export function RsLeaderboardPage() {
+  const [searchParams] = useSearchParams();
+  const initialSearch = String(searchParams.get("q") || "").trim();
   const snapshotQuery = useQuery({
     queryKey: ["scan", "snapshot"],
     queryFn: fetchSnapshotMeta,
@@ -47,10 +56,19 @@ export function RsLeaderboardPage() {
 
   return (
     <div className="page-grid">
+      <PageGuidePanel
+        guideId="rs"
+        renderLink={({ to, className, children }) => (
+          <Link to={to} className={className}>
+            {children}
+          </Link>
+        )}
+      />
       <RsLeaderboardWorkspace
         rows={(signalsQuery.data ?? []).map(toPublicSignalRow)}
         snapshotMeta={snapshotQuery.data ?? null}
         isLoading={snapshotQuery.isLoading || signalsQuery.isLoading}
+        initialSearch={initialSearch}
         detailHrefBuilder={(row) => `/stocks/${row.code}`}
       />
     </div>

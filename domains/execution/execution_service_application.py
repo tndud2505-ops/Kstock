@@ -870,6 +870,8 @@ class ExecutionService:
         now: datetime | None = None,
         capital_deployment_profile: str = "current_safe",
         minimum_order_notional: float | None = None,
+        max_order_qty: int | None = None,
+        max_order_value: float | None = None,
     ) -> dict[str, Any]:
         is_preclose_entry = self._is_pullback_preclose_candidate(candidate=candidate, current_price=float(current_price), now=now)
         if self._engine_state not in _ACTIVE_ENGINE_STATES:
@@ -981,6 +983,8 @@ class ExecutionService:
             target_position_count=regime_info.get("target_position_count"),
             current_open_positions=preflight_open_positions,
             minimum_order_notional=None if existing_top_up_allowed else minimum_order_notional,
+            max_order_qty=max_order_qty,
+            max_order_value=max_order_value,
         )
         if (
             str(order_plan.get("capped_by") or "") == "minimum_notional_uplift"
@@ -1055,6 +1059,8 @@ class ExecutionService:
                 "minimum_position_notional_cash": "Minimum position top-up requires more spendable cash than available.",
                 "minimum_position_notional_risk": "Minimum position top-up would exceed the per-trade risk budget.",
                 "minimum_notional_uplift_loss_reassessment": "Minimum order notional uplift is blocked during loss reassessment.",
+                "gateway_max_quantity_below_minimum_notional": "Gateway max order quantity is below the minimum order notional.",
+                "gateway_max_value_below_minimum_notional": "Gateway max order value is below the minimum order notional.",
             }
             capped_by = str(order_plan.get("capped_by") or "")
             if capped_by in minimum_block_reasons:

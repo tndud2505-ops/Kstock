@@ -377,6 +377,9 @@ class KiwoomSessionGateway:
             financial_snapshot_ready=bool(cached_snapshot.get("financial_snapshot_ready")),
             password_configured=bool(cached_snapshot.get("password_configured")) or bool(self._account_password),
             last_account_snapshot_at=cached_payload.get("generated_at") or cached_snapshot.get("generated_at"),
+            live_orders_enabled=bool(self.live_orders_enabled),
+            max_order_qty=self.max_order_qty,
+            max_order_value=self.max_order_value,
             accounts=accounts,
             capabilities={
                 "quotes": connected,

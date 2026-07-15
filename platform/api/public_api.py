@@ -14,18 +14,13 @@ from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from domains.longterm.taxonomy_audit import classify_listing_type
-from domains.recommendation.simulation_service import (
-    build_shortterm_simulation_base,
-    summarize_shortterm_simulation_base,
-)
-
 _API_SERVER_PATH = Path(__file__).with_name("api_server.py")
 _PUBLIC_SCAN_SNAPSHOT_PATH = Path(__file__).resolve().parents[2] / "cache" / "public_scan_snapshot.json"
 _PUBLIC_STOCK_DATA_DIR = Path(__file__).resolve().parents[2] / "public-web" / "public" / "data" / "stocks"
 _PUBLIC_SHORTTERM_SIMULATION_SUMMARY_PATH = (
     Path(__file__).resolve().parents[2] / "public-web" / "public" / "data" / "shortterm-simulation-summary.json"
 )
+_PUBLIC_ANOMALY_SUMMARY_PATH = Path(__file__).resolve().parents[2] / "public-web" / "public" / "data" / "anomaly-summary.json"
 _PUBLIC_SHORTTERM_SIMULATION_BASE_PATH = Path(__file__).resolve().parents[2] / "cache" / "public_shortterm_simulation_base.json"
 _PUBLIC_SHORTTERM_SIMULATION_FILTER_VERSION = 3
 _API_SERVER_MODULE: Any | None = None
@@ -61,6 +56,21 @@ def _load_operator_api() -> Any:
     spec.loader.exec_module(module)
     _API_SERVER_MODULE = module
     return module
+
+
+def _classify_listing_type(code: str, name: str) -> str:
+    from domains.longterm.taxonomy_audit import classify_listing_type
+
+    return classify_listing_type(code, name)
+
+
+def _load_public_simulation_helpers() -> tuple[Any, Any]:
+    from domains.recommendation.simulation_service import (
+        build_shortterm_simulation_base,
+        summarize_shortterm_simulation_base,
+    )
+
+    return build_shortterm_simulation_base, summarize_shortterm_simulation_base
 
 
 def _delegate(handler_name: str, /, *args: Any, **kwargs: Any) -> Any:
@@ -106,6 +116,19 @@ def _repair_public_payload(value: Any) -> Any:
     if isinstance(value, dict):
         return {key: _repair_public_payload(item) for key, item in value.items()}
     return value
+
+
+def _load_public_json_file(path: Path) -> Any:
+    if not path.is_file():
+        raise ApiError(404, "not_found", f"public payload not found: {path.name}")
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def _public_anomaly_summary_payload() -> dict[str, Any]:
+    payload = _load_public_json_file(_PUBLIC_ANOMALY_SUMMARY_PATH)
+    if not isinstance(payload, dict):
+        raise ApiError(500, "invalid_payload", "public anomaly payload must be an object")
+    return _repair_public_payload(payload)
 
 
 def _snapshot_codes(snapshot: Any) -> set[str]:
@@ -159,6 +182,11 @@ _PUBLIC_SIGNAL_ROW_FIELDS = (
     "quality_score",
     "total_score",
     "similarity",
+    "rs_gap",
+    "rs_value",
+    "leader_code",
+    "leader_name",
+    "is_laggard_candidate",
     "gap20",
     "gap60",
     "ma120",
@@ -585,7 +613,7 @@ def _is_public_simulation_common_equity(row: dict[str, Any]) -> bool:
     listing_type = str(row.get("listing_type") or "").strip()
     if listing_type:
         return listing_type == "common_equity"
-    return classify_listing_type(code, name) == "common_equity"
+    return _classify_listing_type(code, name) == "common_equity"
 
 
 def _filter_public_simulation_rows(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, int]]:
@@ -758,6 +786,8 @@ def _public_shortterm_simulation_payload(
         _PUBLIC_SHORTTERM_SIMULATION_CACHE.clear()
         _PUBLIC_SHORTTERM_SIMULATION_CACHE[cache_key] = static_payload
         return static_payload
+
+    build_shortterm_simulation_base, summarize_shortterm_simulation_base = _load_public_simulation_helpers()
 
     if base_payload is not None:
         payload = summarize_shortterm_simulation_base(
@@ -1295,6 +1325,11 @@ def shortterm_simulation_summary(
             },
         ),
     }
+
+
+@app.get("/api/anomaly/summary", summary="Get anomaly summary")
+def anomaly_summary() -> Any:
+    return {"ok": True, "data": _public_anomaly_summary_payload()}
 
 
 @app.get("/api/stocks/{code}", summary="Get stock detail")

@@ -12,6 +12,7 @@ def compute_quality_score(
     vol_ratio: float | None,
     similarity: float | None = None,
 ) -> float:
+    del similarity
     score = 0.0
     count = 0
 
@@ -37,10 +38,6 @@ def compute_quality_score(
         if 0.5 <= vol_ratio <= 3.0:
             dist = abs(vol_ratio - 1.2)
             score += max(0.0, 1.0 - dist / 1.2) * 100.0
-
-    if similarity is not None and not is_nan(similarity):
-        count += 1
-        score += max(0.0, min(1.0, similarity)) * 100.0
 
     if count == 0:
         return 0.0

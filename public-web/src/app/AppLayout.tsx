@@ -1,27 +1,28 @@
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 
-const sideNavItems = [
-  { to: "/", label: "종목검색", short: "S" },
-  { to: "/rs", label: "RS 리더보드", short: "R" },
-  { to: "/simulation", label: "시뮬레이션", short: "Y" },
-  { to: "/longterm", label: "업종연구", short: "I" },
-  { to: "/methodology", label: "이용안내", short: "M" },
+const primaryNavItems = [
+  { to: "/", label: "\uC885\uBAA9\uAC80\uC0C9", short: "S" },
+  { to: "/simulation", label: "\uC2DC\uBBAC\uB808\uC774\uC158", short: "Y" },
+  { to: "/rs", label: "RS", short: "R" },
+  { to: "/longterm", label: "\uC0B0\uC5C5\uAD70", short: "I" },
+  { to: "/anomaly", label: "\uACF5\uB9E4\uB3C4", short: "A" },
+  { to: "/methodology", label: "\uC774\uC6A9\uC548\uB0B4", short: "M" },
 ];
 
 const footerLinks = [
   {
-    title: "서비스",
+    title: "\uC815\uBCF4",
     items: [
-      { to: "/about", label: "소개" },
-      { to: "/contact", label: "문의" },
+      { to: "/about", label: "\uC18C\uAC1C" },
+      { to: "/contact", label: "\uBB38\uC758" },
     ],
   },
   {
-    title: "정책",
+    title: "\uC815\uCC45",
     items: [
-      { to: "/privacy", label: "개인정보처리방침" },
-      { to: "/terms", label: "이용약관" },
-      { to: "/disclaimer", label: "투자 유의사항" },
+      { to: "/privacy", label: "\uAC1C\uC778\uC815\uBCF4" },
+      { to: "/terms", label: "\uC57D\uAD00" },
+      { to: "/disclaimer", label: "\uC720\uC758" },
     ],
   },
 ];
@@ -29,43 +30,46 @@ const footerLinks = [
 export function AppLayout() {
   const location = useLocation();
   const isScannerRoute = location.pathname === "/" || location.pathname === "/scanner";
-  const isSimulationRoute = location.pathname === "/simulation";
-  const bodyClassName = [
-    "public-body",
-    isScannerRoute ? "is-scanner-route" : "",
-    isSimulationRoute ? "is-simulation-route" : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
+  const activeNavItems = primaryNavItems;
+  const bodyClassName = ["public-body", isScannerRoute ? "is-scanner-route" : ""].filter(Boolean).join(" ");
+  const isGuideAliasActive = (to: string) => to === "/methodology" && location.pathname === "/manual";
 
   return (
     <div className="public-shell">
       <a className="skip-link" href="#main-content">
-        본문으로 이동
+        Skip to content
       </a>
       <header className="public-header">
         <div className="brand-block">
-          <Link className="brand-mark" to="/" aria-label="K Stock 홈">
+          <Link className="brand-mark" to="/" aria-label="K Stock">
             <span className="brand-symbol" aria-hidden="true">
               K
             </span>
             <span>Stock</span>
           </Link>
         </div>
-        <nav className="public-nav" aria-label="상단 메뉴">
-          <NavLink to="/" end>
-            종목검색
-          </NavLink>
-          <NavLink to="/rs">RS 리더보드</NavLink>
-          <NavLink to="/simulation">시뮬레이션</NavLink>
-          <NavLink to="/longterm">업종연구</NavLink>
-          <NavLink to="/methodology">이용안내</NavLink>
+        <nav className="public-nav" aria-label="Top menu">
+          {activeNavItems.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.to === "/"}
+              className={({ isActive }) => (isActive || isGuideAliasActive(item.to) ? "is-active" : undefined)}
+            >
+              {item.label}
+            </NavLink>
+          ))}
         </nav>
       </header>
       <div className={bodyClassName}>
-        <aside className="public-side-rail" aria-label="빠른 이동">
-          {sideNavItems.map((item) => (
-            <NavLink key={item.to} to={item.to} title={item.label}>
+        <aside className="public-side-rail" aria-label="Quick navigation">
+          {activeNavItems.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              title={item.label}
+              className={({ isActive }) => (isActive || isGuideAliasActive(item.to) ? "is-active" : undefined)}
+            >
               <span aria-hidden="true">{item.short}</span>
               <strong>{item.label}</strong>
             </NavLink>
@@ -79,7 +83,7 @@ export function AppLayout() {
         <div className="public-footer-brand">
           <strong>K Stock</strong>
         </div>
-        <div className="public-footer-links" aria-label="서비스 링크">
+        <div className="public-footer-links" aria-label="Footer links">
           {footerLinks.map((group) => (
             <div key={group.title} className="public-footer-group">
               <span>{group.title}</span>

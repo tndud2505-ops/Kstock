@@ -86,6 +86,9 @@ need post-market review evidence.
   - Long-term rebalance planning now skips BUY actions when the same symbol is
     already held by another strategy scope in the shared account, so engine
     ownership stays separate instead of double-stacking the same name.
+  - Long-term rebalance planning defaults to an engine budget of `35%` of
+    account equity when the selected scenario does not set
+    `engine_budget_pct`.
   - Existing long-term holdings that fall out of target allocations now branch
     by state instead of forcing one blanket sell:
     - `watch_only` -> hold
@@ -166,6 +169,47 @@ need post-market review evidence.
   - Do not merge long-term and short-term execution ownership.
   - Do not remove `strategy_scope` filtering or next-session-only execution
     gating without explicit approval, rollback notes, and new regression tests.
+
+## Strategy: Short-Term Seed Fast Exposure Overlay
+
+- Status: `active`
+- Purpose: Let the short-term engine scale with market quality while treating
+  long-term plus short-term holdings as one combined account exposure budget.
+- Confirmed from code:
+  - `capital_deployment_profile=seed_15m_fast` applies to both
+    `small_seed_10m` and `seed_15m` capital profiles.
+  - Combined exposure targets are:
+    - `defensive`: `30%`
+    - `neutral`: `50%`
+    - `good`: `100%`
+  - `build_order_plan(...)` caps the next BUY by the remaining value under the
+    active combined exposure target. When the current investment ratio already
+    fills the target, the next BUY quantity is `0` with
+    `capped_by=target_investment_ratio`.
+  - Gateway hard caps are now available to the order plan through
+    `max_order_qty` and `max_order_value`, so live order sizing is reduced
+    before Gateway preview/submit instead of repeatedly producing oversized
+    preview-blocked orders.
+- Not confirmed:
+  - Whether the `100%` good-market target improves realized returns after tax,
+    slippage, failed fills, and intraday reversal risk.
+  - Whether the current market-regime thresholds are robust enough for larger
+    capital without post-trade review.
+- Evidence level: unit and contract tests for regime targets, combined
+  exposure cap, order-value cap, and Gateway cap status exposure.
+- Main code paths:
+  - `domains/risk/risk_service_application.py`
+  - `domains/execution/order_logic_domain.py`
+  - `domains/execution/execution_service_application.py`
+  - `platform/api/web_shell_service.py`
+  - `platform/api/kiwoom_session_gateway.py`
+- Safe next action:
+  - Review actual fills and skipped-buy reasons after the next live session
+    before increasing regime thresholds or removing the cash reserve.
+- Escalation boundary:
+  - Do not treat the target ratio as guaranteed invested capital. It is an
+    upper target that can still be reduced by account cash, risk, order limits,
+    stale data, and Gateway safety checks.
 
 ## Strategy: Context Weakening / Sector Weakness Brake
 

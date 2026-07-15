@@ -1577,6 +1577,7 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
             "scanned_at": (web_shell_service._now_kst() - web_shell_service.timedelta(minutes=181)).isoformat(timespec="seconds")
         }
         service._maybe_sync_positions_from_live_account = lambda force=False: {"ok": True}
+        service._auto_optimize_candidate_weights_before_start = lambda: {"ok": True}
         service._refresh_scan_before_real_start_if_needed = lambda: self.fail("premarket position-management start should defer scan refresh")
         service._build_autotrade_readiness = lambda **kwargs: {
             "live_ready": False,
@@ -1606,6 +1607,7 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
             "scanned_at": "2026-05-26T18:10:00+09:00"
         }
         service._maybe_sync_positions_from_live_account = lambda force=False: {"ok": True}
+        service._auto_optimize_candidate_weights_before_start = lambda: {"ok": True}
         service._refresh_scan_before_real_start_if_needed = lambda: self.fail("premarket reference start should not force scan refresh")
         service._build_autotrade_readiness = lambda **kwargs: {
             "live_ready": False,
@@ -1625,6 +1627,33 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
             payload = web_shell_service.WebShellService._start_autotrade_locked(service, mode="real", confirm_live=True)
 
         self.assertEqual(start_calls, ["real"])
+        self.assertEqual(payload["last_cycle_status"], "STARTING")
+
+    def test_real_start_auto_optimizes_candidate_weights_before_engine_start(self) -> None:
+        service = object.__new__(web_shell_service.WebShellService)
+        service.state_store = _MemoryStateStore({"engine_state": "STOPPED", "mode": "real"})
+        service.client = type("Client", (), {"external_session_gateway": True})()
+        events: list[str] = []
+        service.execution_service = type("Execution", (), {"start": lambda _self, mode: events.append(f"start:{mode}")})()
+        service.position_service = type("PositionService", (), {"list_positions": lambda _self: []})()
+        service.order_store = type("OrderStore", (), {"list_pending": lambda _self, limit=200: []})()
+        service._save_state_patch = lambda **updates: service.state_store.save({**service.state_store.load(), **updates})
+        service.get_gateway_status = lambda: {"connected": True, "capabilities": {"order_submit": True}}
+        service.prepare_account_session = lambda: {"auth_status": "ready"}
+        service._maybe_sync_positions_from_live_account = lambda force=False: {"ok": True}
+        service._load_candidate_snapshot = lambda limit=100, force=False: {
+            "scanned_at": web_shell_service._now_iso(),
+            "candidate_count": 3,
+        }
+        service._auto_optimize_candidate_weights_before_start = lambda: events.append("auto_optimize") or {"ok": True}
+        service._refresh_scan_before_real_start_if_needed = lambda: {"ok": True, "reason": "scan_already_fresh"}
+        service._build_autotrade_readiness = lambda **kwargs: {"live_ready": True, "live_blockers": [], "can_start": True}
+        service._buy_window_status = lambda: (True, "")
+        service.get_autotrade_state = lambda: service.state_store.load()
+
+        payload = web_shell_service.WebShellService._start_autotrade_locked(service, mode="real", confirm_live=True)
+
+        self.assertEqual(events, ["auto_optimize", "start:real"])
         self.assertEqual(payload["last_cycle_status"], "STARTING")
 
     def test_run_autotrade_cycle_uses_reference_snapshot_before_buy_window(self) -> None:

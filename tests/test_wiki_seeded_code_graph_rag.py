@@ -66,6 +66,44 @@ class WikiSeededCodeGraphRAGTest(unittest.TestCase):
         )
         self.assertIn("tests/test_research_shared_contract.py", result.related_tests)
 
+    def test_simulation_query_routes_to_simulation_docs_code_and_tests(self) -> None:
+        result = self.retriever.retrieve("shortterm simulation summary api route", top_k=10)
+
+        self.assertEqual(result.route_key, "short-term-simulation-replay-public-summary")
+        self.assertIn("docs/strategy_memory/shortterm-autotrade-runtime-guide.md", result.docs_to_read)
+        self.assertIn(
+            "docs/process/modules/public-web-service/implementation.md",
+            result.docs_to_read,
+        )
+        self.assertIn(
+            "domains/recommendation/simulation_service.py",
+            result.primary_code_files,
+        )
+        self.assertIn(
+            "public-web/src/pages/public/SimulationPage.tsx",
+            result.primary_code_files,
+        )
+        self.assertIn("tests/test_shortterm_simulation_service.py", result.related_tests)
+
+    def test_longterm_engine_and_readiness_query_routes_to_new_automation_lane(self) -> None:
+        result = self.retriever.retrieve("pre live full verification longterm engine rebalance", top_k=10)
+
+        self.assertEqual(result.route_key, "automation-readiness-long-term-engine")
+        self.assertIn("docs/strategy_memory/strategy-catalog.md", result.docs_to_read)
+        self.assertIn(
+            "docs/process/autotrade-premarket-readiness-and-autostart.md",
+            result.docs_to_read,
+        )
+        self.assertIn(
+            "domains/longterm/engine_service_application.py",
+            result.primary_code_files,
+        )
+        self.assertIn(
+            "scripts/run_pre_live_full_verification.py",
+            result.related_scripts,
+        )
+        self.assertIn("tests/test_longterm_engine_contract.py", result.related_tests)
+
     def test_retriever_uses_saved_graph_index_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
             graph_path = Path(tmp_dir) / "graph.json"

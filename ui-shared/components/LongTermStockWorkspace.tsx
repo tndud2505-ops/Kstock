@@ -771,6 +771,8 @@ export function LongTermStockWorkspace({
     ? buildIndustryRows(normalizedBoard, normalizedTaxonomy).find((row) => row.groupKey === selectedIndustry)
     : null;
   const selectedIndustryTrend = buildSelectedIndustryTrend(selectedIndustryRow);
+  const selectedIndustryLabel = selectedIndustry ? formatPublicIndustryLabel(selectedIndustry) : "";
+  const rsIndustryHref = selectedIndustry ? `/rs?q=${encodeURIComponent(selectedIndustryLabel || selectedIndustry)}` : null;
   const sortedFilteredCandidates = useMemo(
     () =>
       [...filteredCandidates].sort((left, right) =>
@@ -846,9 +848,16 @@ export function LongTermStockWorkspace({
             <section className="longterm-stock-comparison-panel">
               <header className="longterm-stock-comparison-header">
                 <div className="longterm-stock-comparison-title-row">
-                  <h2>{`${formatPublicIndustryLabel(selectedIndustry)} 종목 비교`}</h2>
+                  <h2>{`${selectedIndustryLabel} 종목 비교`}</h2>
                   <p>{`${formatInteger(sortedFilteredCandidates.length)}개 종목`}</p>
                 </div>
+                {rsIndustryHref ? (
+                  <div className="longterm-stock-comparison-actions">
+                    <a className="longterm-row-action longterm-stock-comparison-link" href={rsIndustryHref}>
+                      RS 보기
+                    </a>
+                  </div>
+                ) : null}
               </header>
               <div className="longterm-filtered-list longterm-industry-stocks longterm-stock-comparison-shell" id="longterm-industry-stocks">
                 {renderSelectedIndustryFlow(selectedIndustryFlowRow, { showLabel: false, showSummary: true })}

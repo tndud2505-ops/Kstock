@@ -28,9 +28,11 @@ merge_snapshot_rows = _m.merge_snapshot_rows
 merge_snapshots = _m.merge_snapshots
 save_snapshot_json = _m.save_snapshot_json
 snapshot_to_dict = _m.snapshot_to_dict
+SCORING_VERSION = _m.SCORING_VERSION
 
 __all__ = [
 	"DEFAULT_SNAPSHOT_PATH",
+	"SCORING_VERSION",
 	"dict_to_snapshot",
 	"load_snapshot_json",
 	"merge_snapshot_rows",

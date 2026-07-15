@@ -1,0 +1,100 @@
+{
+  "snapshot": {
+    "as_of_date": "2026-07-02",
+    "collected_at": "2026-07-03T07:40:00+09:00",
+    "source_note": "\uC804\uC77C \uAE30\uC900"
+  },
+  "loan_pressure": [
+    {
+      "code": "042000",
+      "name": "\uCE74\uD39824",
+      "loan_balance": 1284000,
+      "loan_change_5d_pct": 38.5,
+      "loan_repay_change_5d_pct": -4.2,
+      "price_change_5d_pct": 11.8,
+      "status": "\uC99D\uAC00",
+      "summary_line": "\uB300\uCC28\uAC00 \uBE60\uB974\uAC8C \uB298\uACE0 \uC8FC\uAC00\uB3C4 \uBC84\uD2F0 \uCD94\uAC00 \uC555\uBC15 \uAC00\uB2A5\uC131 \uAD00\uCC30"
+    },
+    {
+      "code": "214150",
+      "name": "\uD074\uB798\uC2DC\uC2A4",
+      "loan_balance": 942000,
+      "loan_change_5d_pct": 22.1,
+      "loan_repay_change_5d_pct": -8.4,
+      "price_change_5d_pct": 6.3,
+      "status": "\uC99D\uAC00",
+      "summary_line": "\uB300\uCC28 \uB204\uC801\uC774 \uC774\uC5B4\uC9C0\uB294\uB370 \uAC00\uACA9\uC774 \uBC00\uB9AC\uC9C0 \uC54A\uC544 \uC218\uAE09 \uCDA9\uB3CC \uAD6C\uAC04"
+    },
+    {
+      "code": "058470",
+      "name": "\uB9AC\uB178\uACF5\uC5C5",
+      "loan_balance": 311000,
+      "loan_change_5d_pct": -9.6,
+      "loan_repay_change_5d_pct": 17.9,
+      "price_change_5d_pct": 4.1,
+      "status": "\uC0C1\uD658",
+      "summary_line": "\uB300\uCC28 \uC0C1\uD658\uC774 \uC7A1\uD788\uBA70 \uB9E4\uB3C4 \uC555\uB825 \uC644\uD654 \uD750\uB984 \uAD00\uCC30"
+    }
+  ],
+  "short_pressure": [
+    {
+      "code": "095660",
+      "name": "\uB124\uC624\uC704\uC988",
+      "short_balance_ratio": 6.8,
+      "short_trade_ratio": 14.2,
+      "volume_ratio": 2.7,
+      "price_change_5d_pct": 9.4,
+      "status": "\uC555\uBC15",
+      "summary_line": "\uC794\uACE0\uC728\uC774 \uB192\uC740\uB370 \uAC70\uB798\uC640 \uC8FC\uAC00\uAC00 \uAC19\uC774 \uC0B4\uC544\uB098 \uC20F\uCEE4\uBC84 \uAC00\uB2A5\uC131 \uAD00\uCC30"
+    },
+    {
+      "code": "253450",
+      "name": "\uC2A4\uD29C\uB514\uC624\uB4DC\uB798\uACE4",
+      "short_balance_ratio": 5.9,
+      "short_trade_ratio": 11.6,
+      "volume_ratio": 1.9,
+      "price_change_5d_pct": 7.1,
+      "status": "\uAD00\uCC30",
+      "summary_line": "\uACF5\uB9E4\uB3C4 \uBE44\uC911\uC740 \uB192\uC9C0\uB9CC \uC544\uC9C1 \uAC70\uB798 \uD655\uC0B0\uC774 \uC81C\uD55C\uC801\uC774\uB77C \uCD94\uAC00 \uD655\uC778 \uD544\uC694"
+    },
+    {
+      "code": "064350",
+      "name": "\uD604\uB300\uB85C\uD15C",
+      "short_balance_ratio": 4.7,
+      "short_trade_ratio": 10.8,
+      "volume_ratio": 3.2,
+      "price_change_5d_pct": 12.6,
+      "status": "\uC555\uBC15",
+      "summary_line": "\uC0C1\uC2B9 \uD0C4\uB825\uC774 \uAC15\uD574 \uACF5\uB9E4\uB3C4 \uC794\uACE0 \uCE21 \uBD80\uB2F4 \uD655\uB300 \uAD6C\uAC04"
+    }
+  ],
+  "news": [
+    {
+      "code": "095660",
+      "name": "\uB124\uC624\uC704\uC988",
+      "headline": "\uC2E0\uC791 \uCD9C\uC2DC \uC77C\uC815 \uACF5\uAC1C \uC774\uD6C4 \uAC70\uB798\uB300\uAE08 \uAE09\uC99D",
+      "published_at": "2026-07-02T08:14:00+09:00",
+      "source": "\uB274\uC2A4",
+      "source_url": "https://example.com/anomaly/neowiz",
+      "catalyst_tag": "\uC2E0\uC791"
+    },
+    {
+      "code": "042000",
+      "name": "\uCE74\uD39824",
+      "headline": "\uC2E4\uC801 \uAC00\uC774\uB358\uC2A4 \uC0C1\uD5A5 \uACF5\uC2DC \uD6C4 \uC2DC\uAC04\uC678 \uBC18\uC751 \uD655\uB300",
+      "published_at": "2026-07-02T18:22:00+09:00",
+      "source": "\uACF5\uC2DC",
+      "source_url": "https://example.com/anomaly/cafe24",
+      "catalyst_tag": "\uC2E4\uC801"
+    },
+    {
+      "code": "064350",
+      "name": "\uD604\uB300\uB85C\uD15C",
+      "headline": "\uD574\uC678 \uC218\uC8FC \uAE30\uB300 \uAE30\uC0AC\uC640 \uD568\uAED8 \uAC00\uACA9 \uAC15\uC138 \uC9C0\uC18D",
+      "published_at": "2026-07-02T09:41:00+09:00",
+      "source": "\uB274\uC2A4",
+      "source_url": "https://example.com/anomaly/rotem",
+      "catalyst_tag": "\uC218\uC8FC"
+    }
+  ]
+}

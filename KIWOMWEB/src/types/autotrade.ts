@@ -1,5 +1,32 @@
 export type AutoTradeMode = "real" | "readonly";
 
+export type AutoTradeScoreWeights = {
+  rs: number;
+  pattern: number;
+  quality: number;
+};
+
+export type AutoTradeWeightOptimizationResult = {
+  ok?: boolean;
+  started_at?: string | null;
+  completed_at?: string | null;
+  selected_weights?: AutoTradeScoreWeights | null;
+  selected_metrics?: {
+    cumulative_return_pct?: number | null;
+    max_drawdown_pct?: number | null;
+    win_rate_pct?: number | null;
+    average_trade_return_pct?: number | null;
+    trade_count?: number | null;
+  } | null;
+  objective?: string | null;
+  evaluated_count?: number | null;
+  failed_count?: number | null;
+  tie_count?: number | null;
+  candidate_score_source?: string | null;
+  reason?: string | null;
+  error?: string | null;
+};
+
 export type AutoTradeControlAvailability = {
   available?: boolean;
   enabled?: boolean;
@@ -215,6 +242,15 @@ export type AutoTradeState = {
   new_buys_paused_updated_by?: string | null;
   snapshot_built_at?: string | null;
   snapshot_scanned_at?: string | null;
+  candidate_score_weights?: AutoTradeScoreWeights | null;
+  candidate_score_weights_applied_at?: string | null;
+  candidate_score_source?: string | null;
+  last_candidate_weight_optimization_at?: string | null;
+  last_candidate_weight_optimization_status?: string | null;
+  last_candidate_weight_optimization_error?: string | null;
+  last_candidate_weight_optimization_result?: AutoTradeWeightOptimizationResult | null;
+  candidate_snapshot_scanned_at?: string | null;
+  candidate_snapshot_count?: number | null;
   snapshot_age_minutes?: number | null;
   snapshot_refresh_due?: boolean;
   real_scan_fresh?: boolean;
@@ -416,5 +452,10 @@ export type AutoTradeScanRefreshResult = {
   ok?: boolean;
   message?: string;
   scan_refresh?: AutoTradeScanRefreshDetail;
+  candidate_score_weights?: AutoTradeScoreWeights;
+  candidate_score_weights_applied_at?: string | null;
+  candidate_score_source?: string | null;
+  candidate_snapshot_scanned_at?: string | null;
+  candidate_snapshot_count?: number | null;
   state?: AutoTradeState;
 };

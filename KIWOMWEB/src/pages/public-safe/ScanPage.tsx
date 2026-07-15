@@ -27,8 +27,17 @@ import {
   SCANNER_FILTER_HELP_TOPICS,
   type ScannerFilterHelpTopicId,
 } from "@shared/utils/scannerFilterHelp";
+import {
+  buildRsDisplayScoreMap,
+  readSharedRsScoreSettings,
+  writeSharedRsScoreSettings,
+  RS_SCORE_STORAGE_KEY,
+  normalizeRsScoreSettings,
+} from "@shared/utils/rsScoreSettings";
+import type { PublicRsScoreSettings } from "@shared/utils/rsScoreSettings";
 import { useSelectedStockStore } from "../../stores/selectedStockStore";
 import type { FilterMeta, SignalRow, WatchlistSignalItem } from "../../types/scan";
+import type { PublicSignalRow } from "@shared/types/publicSignals";
 
 const PAGE_SIZE = 20;
 
@@ -155,14 +164,39 @@ function formatInteger(value: number | null | undefined) {
   return new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 0 }).format(value);
 }
 
-function rowValue(row: SignalRow | WatchlistSignalItem, field: NumericField) {
+function weightedCompositeScore(row: SignalRow | WatchlistSignalItem, rsScore: number | null | undefined, weights?: { rs: number; pattern: number; quality: number }) {
+  const rsWeight = Math.max(0, weights?.rs ?? 50);
+  const patternWeight = Math.max(0, weights?.pattern ?? 35);
+  const qualityWeight = Math.max(0, weights?.quality ?? 15);
+  const totalWeight = rsWeight + patternWeight + qualityWeight;
+  if (totalWeight <= 0) return row.total_score ?? 0;
+  return Math.round((((rsScore ?? 0) * rsWeight + (row.pattern_score ?? 0) * patternWeight + (row.quality_score ?? 0) * qualityWeight) / totalWeight) * 10) / 10;
+}
+
+function rowValue(
+  row: SignalRow | WatchlistSignalItem,
+  field: NumericField,
+  displayScores?: { rsScoreByCode?: Map<string, number>; totalScoreByCode?: Map<string, number> },
+) {
+  if (field === "rs_score") {
+    const value = displayScores?.rsScoreByCode?.get(row.code) ?? row.rs_score;
+    return typeof value === "number" ? value : null;
+  }
+  if (field === "total_score") {
+    const value = displayScores?.totalScoreByCode?.get(row.code) ?? row.total_score;
+    return typeof value === "number" ? value : null;
+  }
   const value = (row as Record<string, unknown>)[field];
   return typeof value === "number" ? value : null;
 }
 
-function evaluateNumericRule(row: SignalRow | WatchlistSignalItem, rule: NumericRule | null) {
+function evaluateNumericRule(
+  row: SignalRow | WatchlistSignalItem,
+  rule: NumericRule | null,
+  displayScores?: { rsScoreByCode?: Map<string, number>; totalScoreByCode?: Map<string, number> },
+) {
   if (!rule) return true;
-  const left = rowValue(row, rule.field);
+  const left = rowValue(row, rule.field, displayScores);
   if (left === null) return false;
   switch (rule.operator) {
     case ">=":
@@ -178,8 +212,18 @@ function evaluateNumericRule(row: SignalRow | WatchlistSignalItem, rule: Numeric
   }
 }
 
-function sortRows(rows: Array<SignalRow | WatchlistSignalItem>, sortBy: string) {
+function sortRows(
+  rows: Array<SignalRow | WatchlistSignalItem>,
+  sortBy: string,
+  displayScores?: { rsScoreByCode?: Map<string, number>; totalScoreByCode?: Map<string, number> },
+) {
   return [...rows].sort((a, b) => {
+    if (sortBy === "rs_score" || sortBy === "total_score") {
+      const left = rowValue(a, sortBy, displayScores);
+      const right = rowValue(b, sortBy, displayScores);
+      if (typeof left === "number" && typeof right === "number") return right - left;
+      return a.code.localeCompare(b.code);
+    }
     const left = (a as Record<string, unknown>)[sortBy];
     const right = (b as Record<string, unknown>)[sortBy];
     if (typeof left === "number" && typeof right === "number") {
@@ -228,6 +272,7 @@ export function ScanPage() {
   const [helpMenu, setHelpMenu] = useState<ScannerHelpContextMenuState | null>(null);
   const [activeHelpTopic, setActiveHelpTopic] = useState<ScannerFilterHelpTopicId | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
+  const [rsSettings, setRsSettings] = useState<PublicRsScoreSettings>(() => readSharedRsScoreSettings());
   const userId = "default";
 
   const snapshotQuery = useQuery({ queryKey: ["scan", "snapshot"], queryFn: fetchSnapshotMeta });
@@ -249,6 +294,37 @@ export function ScanPage() {
   const resultsUnavailable = signalsQuery.isError;
   const hasSnapshot = Boolean(snapshotMeta?.scanned_at);
   const [bootstrapScanAttempted, setBootstrapScanAttempted] = useState(false);
+  const rsDisplayScoreByCode = useMemo(
+    () => buildRsDisplayScoreMap(allRows as PublicSignalRow[], rsSettings),
+    [allRows, rsSettings],
+  );
+  const displayTotalScoreByCode = useMemo(
+    () =>
+      new Map(
+        allRows.map((row) => [
+          row.code,
+          weightedCompositeScore(row, rsDisplayScoreByCode.get(row.code) ?? row.rs_score, snapshotMeta?.weights),
+        ]),
+      ),
+    [allRows, rsDisplayScoreByCode, snapshotMeta?.weights],
+  );
+
+  useEffect(() => {
+    writeSharedRsScoreSettings(rsSettings);
+  }, [rsSettings]);
+
+  useEffect(() => {
+    const syncRsSettings = (event: StorageEvent) => {
+      if (event.key !== RS_SCORE_STORAGE_KEY || !event.newValue) return;
+      try {
+        setRsSettings(normalizeRsScoreSettings(JSON.parse(event.newValue)));
+      } catch {
+        setRsSettings(readSharedRsScoreSettings());
+      }
+    };
+    window.addEventListener("storage", syncRsSettings);
+    return () => window.removeEventListener("storage", syncRsSettings);
+  }, []);
 
   const watchlistMutation = useMutation({
     mutationFn: async (row: SignalRow | WatchlistSignalItem) => {
@@ -286,7 +362,7 @@ export function ScanPage() {
   useEffect(() => {
     if (!shouldBootstrapSnapshot || bootstrapScanAttempted || bootstrapScanMutation.isPending) return;
     setBootstrapScanAttempted(true);
-    bootstrapScanMutation.mutate();
+    bootstrapScanMutation.mutate({});
   }, [bootstrapScanAttempted, bootstrapScanMutation, shouldBootstrapSnapshot]);
 
   useEffect(() => {
@@ -333,14 +409,14 @@ export function ScanPage() {
       if (maState && row.ma_status !== maState) return false;
       if (tradeSetup && row.trade_plan?.trade_setup !== tradeSetup) return false;
       if (executionStatus && row.trade_plan?.execution_status !== executionStatus) return false;
-      if (!evaluateNumericRule(row, metricRule)) return false;
+      if (!evaluateNumericRule(row, metricRule, { rsScoreByCode: rsDisplayScoreByCode, totalScoreByCode: displayTotalScoreByCode })) return false;
       return true;
     });
-  }, [allRows, deferredSearch, executionStatus, maState, metricRule, pattern, tab, tradeSetup, watchlistRows]);
+  }, [allRows, deferredSearch, displayTotalScoreByCode, executionStatus, maState, metricRule, pattern, rsDisplayScoreByCode, tab, tradeSetup, watchlistRows]);
 
   const visibleRows = useMemo(
-    () => (metaUnavailable || screenLoading ? [] : sortRows(baseRows, sortBy)),
-    [baseRows, metaUnavailable, screenLoading, sortBy],
+    () => (metaUnavailable || screenLoading ? [] : sortRows(baseRows, sortBy, { rsScoreByCode: rsDisplayScoreByCode, totalScoreByCode: displayTotalScoreByCode })),
+    [baseRows, displayTotalScoreByCode, metaUnavailable, rsDisplayScoreByCode, screenLoading, sortBy],
   );
   const totalPages = Math.max(1, Math.ceil(visibleRows.length / PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
@@ -389,7 +465,7 @@ export function ScanPage() {
 
   return (
     <div className="page-grid">
-      <Panel title="종목 스캔 · 결과" className="page-main page-main-wide scan-workspace">
+      <Panel title="스캔 결과" className="page-main page-main-wide scan-workspace">
         {screenLoading ? (
           <div className="scan-loading-workspace" role="status" aria-live="polite">
             <strong>스캔 결과를 여는 중입니다.</strong>
@@ -706,8 +782,8 @@ export function ScanPage() {
                   )}
                   renderTotalCell={(row) => (
                     <div className="cell-stack">
-                      <strong className="table-emphasis">총점 {formatNumber(row.total_score, 1)}</strong>
-                      <span className="cell-subtle">RS {formatNumber(row.rs_score, 1)} / 패턴 {formatNumber(row.pattern_score, 1)}</span>
+                      <strong className="table-emphasis">화면 종합 {formatNumber(displayTotalScoreByCode.get(row.code), 1)}</strong>
+                      <span className="cell-subtle">RS {formatNumber(rsDisplayScoreByCode.get(row.code), 1)} / 패턴 {formatNumber(row.pattern_score, 1)}</span>
                     </div>
                   )}
                   renderPatternCell={(row) => patternDisplayName(getRowPattern(row))}

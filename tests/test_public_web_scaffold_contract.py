@@ -42,6 +42,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "LongTermPage.tsx",
+            PUBLIC_WEB / "src" / "pages" / "public" / "ManualPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "DisclaimerPage.tsx",
             PUBLIC_WEB / "public" / "data" / "scan-snapshot.json",
@@ -65,13 +66,17 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertNotIn(forbidden_route, app_content)
 
         layout_content = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
-        self.assertIn('<NavLink to="/" end>', layout_content)
-        self.assertIn("종목검색", layout_content)
+        self.assertIn("primaryNavItems", layout_content)
+        self.assertIn("guideNavItems", layout_content)
+        self.assertIn("isGuideRoute", layout_content)
+        self.assertIn("\\uC885\\uBAA9\\uAC80\\uC0C9", layout_content)
         self.assertNotIn("메인", layout_content)
-        top_nav = layout_content[layout_content.index('<nav className="public-nav"') : layout_content.index("</nav>")]
-        self.assertLess(top_nav.index("종목검색"), top_nav.index("산업군"))
-        self.assertLess(top_nav.index("산업군"), top_nav.index("이용안내"))
-        self.assertNotIn("뉴스", top_nav)
+        self.assertLess(layout_content.index('{ to: "/", label: "\\uC885\\uBAA9\\uAC80\\uC0C9"'), layout_content.index('{ to: "/simulation", label: "\\uC2DC\\uBBAC\\uB808\\uC774\\uC158"'))
+        self.assertLess(layout_content.index('{ to: "/simulation", label: "\\uC2DC\\uBBAC\\uB808\\uC774\\uC158"'), layout_content.index('{ to: "/rs", label: "RS"'))
+        self.assertLess(layout_content.index('{ to: "/rs", label: "RS"'), layout_content.index('{ to: "/longterm", label: "\\uC0B0\\uC5C5\\uAD70"'))
+        self.assertLess(layout_content.index('{ to: "/longterm", label: "\\uC0B0\\uC5C5\\uAD70"'), layout_content.index('{ to: "/anomaly", label: "\\uACF5\\uB9E4\\uB3C4"'))
+        self.assertLess(layout_content.index('{ to: "/anomaly", label: "\\uACF5\\uB9E4\\uB3C4"'), layout_content.index('{ to: "/methodology", label: "\\uC774\\uC6A9\\uC548\\uB0B4"'))
+        self.assertNotIn('"/news"', layout_content[layout_content.index("const primaryNavItems") : layout_content.index("const footerLinks")])
         self.assertLess(layout_content.index('short: "S"'), layout_content.index('short: "I"'))
         self.assertLess(layout_content.index('short: "I"'), layout_content.index('short: "M"'))
         self.assertNotIn('short: "N"', layout_content)
@@ -95,6 +100,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, not_found_page)
         self.assertNotIn("EmptyState", not_found_page)
         self.assertNotIn('to="/news"', not_found_page)
+        self.assertIn('to="/methodology"', not_found_page)
 
         contact_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ContactPage.tsx").read_text(encoding="utf-8")
         self.assertIn("support@allrightsoftware.com", contact_page)
@@ -108,7 +114,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn("Cache-Control:", headers)
 
         sitemap = (PUBLIC_WEB / "public" / "sitemap.xml").read_text(encoding="utf-8")
-        for route in ("/scanner", "/simulation", "/longterm", "/methodology", "/about", "/contact", "/privacy", "/terms", "/disclaimer"):
+        for route in ("/scanner", "/simulation", "/longterm", "/manual", "/methodology", "/about", "/contact", "/privacy", "/terms", "/disclaimer"):
             self.assertIn(f"https://kstockclock.com{route}", sitemap)
         self.assertNotIn("https://kstockclock.com/news", sitemap)
         self.assertNotIn("https://kiwom-public-web-17i.pages.dev", sitemap)
@@ -250,14 +256,25 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
 
     def test_public_web_simulation_route_and_nav_contract(self) -> None:
         app_content = (PUBLIC_WEB / "src" / "app" / "App.tsx").read_text(encoding="utf-8")
-        self.assertIn('path="/simulation"', app_content)
-        self.assertIn("SimulationPage", app_content)
-
         layout_content = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
+        global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
+
+        self.assertIn('path="/simulation"', app_content)
+        self.assertIn('path="/manual"', app_content)
+        self.assertIn('path="/methodology"', app_content)
+        self.assertIn("SimulationPage", app_content)
+        self.assertIn("ManualPage", app_content)
+        self.assertIn("MethodologyPage", app_content)
         self.assertIn('to: "/simulation"', layout_content)
+        self.assertIn('to: "/methodology"', layout_content)
         self.assertIn('short: "Y"', layout_content)
-        self.assertIn('<NavLink to="/simulation">', layout_content)
-        self.assertIn("시뮬레이션", layout_content)
+        self.assertIn("\\uC2DC\\uBBAC\\uB808\\uC774\\uC158", layout_content)
+        self.assertIn("\\uACF5\\uB9E4\\uB3C4", layout_content)
+        self.assertIn("\\uC774\\uC6A9\\uC548\\uB0B4", layout_content)
+        self.assertIn('location.pathname === "/manual" || location.pathname === "/methodology"', layout_content)
+        self.assertNotIn("isSimulationRoute", layout_content)
+        self.assertNotIn("is-simulation-route", layout_content)
+        self.assertNotIn(".public-body.is-simulation-route", global_css)
 
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
         self.assertIn("fetchScannerSnapshot", scanner_page)
@@ -310,6 +327,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             UI_SHARED / "components" / "ScoreBar.tsx",
             UI_SHARED / "components" / "FreshnessHint.tsx",
             UI_SHARED / "components" / "LongTermIndustryExplorer.tsx",
+            UI_SHARED / "components" / "ManualOverview.tsx",
             UI_SHARED / "components" / "StockPriceChart.tsx",
             UI_SHARED / "types" / "apiEnvelope.ts",
             UI_SHARED / "types" / "publicSignals.ts",

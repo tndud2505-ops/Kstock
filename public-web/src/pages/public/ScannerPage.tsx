@@ -20,6 +20,23 @@ import {
   SCANNER_FILTER_HELP_TOPICS,
   type ScannerFilterHelpTopicId,
 } from "@shared/utils/scannerFilterHelp";
+import {
+  DEFAULT_QUALITY_WEIGHTS,
+  USER_SCORE_PRESETS,
+  clampScore,
+  computeUserScore,
+  createDefaultUserScoreState,
+  readSharedUserScoreState,
+  writeSharedUserScoreState,
+} from "@shared/utils/userScore";
+import {
+  DEFAULT_RS_SCORE_SETTINGS,
+  buildRsDisplayScoreMap,
+  clampRsWeight,
+  readSharedRsScoreSettings,
+  writeSharedRsScoreSettings,
+} from "@shared/utils/rsScoreSettings";
+import type { PublicRsScoreSettings } from "@shared/utils/rsScoreSettings";
 
 const SCANNER_PAGE_SIZE = 20;
 const PAGE_NUMBER_WINDOW = 5;
@@ -198,92 +215,6 @@ const OPERATOR_LABELS: Record<RuleOperator, string> = {
   "<": "<",
 };
 
-const DEFAULT_QUALITY_WEIGHTS: PublicQualityDetailWeights = {
-  atr: 25,
-  gap20: 25,
-  gap60: 25,
-  vol_ratio: 25,
-};
-
-const USER_SCORE_PRESETS: Array<{
-  value: PublicUserScorePreset;
-  label: string;
-  description: string;
-  weights?: PublicUserScoreWeights;
-}> = [
-  { value: "default", label: "기본", description: "저장된 기본 점수 순서를 그대로 봅니다." },
-  { value: "rs_focus", label: "RS 우선", description: "상대강도 비중을 더 크게 둡니다.", weights: { rs: 65, chart: 25, quality: 10 } },
-  { value: "chart_focus", label: "차트 우선", description: "차트 유형 점수 비중을 더 크게 둡니다.", weights: { rs: 35, chart: 50, quality: 15 } },
-  { value: "stability", label: "안정형", description: "품질과 과열 회피 쪽을 더 봅니다.", weights: { rs: 40, chart: 30, quality: 30 } },
-  { value: "custom", label: "직접 조정", description: "RS, 차트, 품질 비중을 직접 맞춥니다." },
-];
-
-function clampScore(value: number, min = 0, max = 100) {
-  return Math.min(max, Math.max(min, value));
-}
-
-function normalizeWeightMap<T extends Record<string, number>>(weights: T): T {
-  const entries = Object.entries(weights) as Array<[keyof T, number]>;
-  const total = entries.reduce((sum, [, value]) => sum + Math.max(0, value), 0);
-  if (total <= 0) {
-    const even = 100 / entries.length;
-    return Object.fromEntries(entries.map(([key]) => [key, even])) as T;
-  }
-  return Object.fromEntries(entries.map(([key, value]) => [key, (Math.max(0, value) / total) * 100])) as T;
-}
-
-function normalizedWeightFractions<T extends Record<string, number>>(weights: T): Record<keyof T, number> {
-  const normalized = normalizeWeightMap(weights);
-  return Object.fromEntries(
-    (Object.entries(normalized) as Array<[keyof T, number]>).map(([key, value]) => [key, value / 100]),
-  ) as Record<keyof T, number>;
-}
-
-function qualityComponentScore(row: PublicSignalRow, key: keyof PublicQualityDetailWeights) {
-  if (key === "atr") {
-    const atr = row.atr;
-    if (typeof atr !== "number" || !Number.isFinite(atr) || atr <= 0 || atr >= 3) return 0;
-    return clampScore((1 - atr / 3) * 100);
-  }
-  if (key === "gap20") {
-    const gap20 = row.gap20;
-    if (typeof gap20 !== "number" || !Number.isFinite(gap20)) return 0;
-    const distance = Math.abs(gap20 - 1.5);
-    if (distance >= 8) return 0;
-    return clampScore((1 - distance / 8) * 100);
-  }
-  if (key === "gap60") {
-    const gap60 = row.gap60;
-    if (typeof gap60 !== "number" || !Number.isFinite(gap60) || gap60 < -3 || gap60 > 10) return 0;
-    const distance = Math.abs(gap60 - 2);
-    return clampScore((1 - distance / 10) * 100);
-  }
-  const volRatio = row.vol_ratio;
-  if (typeof volRatio !== "number" || !Number.isFinite(volRatio) || volRatio < 0.5 || volRatio > 3) return 0;
-  const distance = Math.abs(volRatio - 1.2);
-  return clampScore((1 - distance / 1.2) * 100);
-}
-
-function computeUserQualityScore(row: PublicSignalRow, weights: PublicQualityDetailWeights) {
-  const fractions = normalizedWeightFractions(weights);
-  const total =
-    qualityComponentScore(row, "atr") * fractions.atr +
-    qualityComponentScore(row, "gap20") * fractions.gap20 +
-    qualityComponentScore(row, "gap60") * fractions.gap60 +
-    qualityComponentScore(row, "vol_ratio") * fractions.vol_ratio;
-  return Math.round(total * 100) / 100;
-}
-
-function computeUserScore(row: PublicSignalRow, scoring: PublicUserScoreState) {
-  const fractions = normalizedWeightFractions(scoring.mainWeights);
-  const qualityScore = computeUserQualityScore(row, scoring.qualityWeights);
-  const total =
-    (row.rs_score ?? 0) * fractions.rs +
-    (row.pattern_score ?? 0) * fractions.chart +
-    qualityScore * fractions.quality;
-  return Math.round(total * 100) / 100;
-}
-
 function normalizeSearchToken(value: string | null | undefined) {
   return String(value || "")
     .trim()
@@ -343,14 +274,40 @@ function numericFieldLabel(value: NumericField) {
   return NUMERIC_FIELD_OPTIONS.find((item) => item.value === value)?.label || value;
 }
 
-function numericValue(row: PublicSignalRow, field: NumericField) {
+type DisplayScoreContext = {
+  rsScoreByCode?: Map<string, number>;
+  totalScoreByCode?: Map<string, number>;
+};
+
+function weightedCompositeScore(row: PublicSignalRow, rsScore: number | null | undefined, weights: PublicUserScoreWeights) {
+  const rsWeight = Math.max(0, weights.rs);
+  const chartWeight = Math.max(0, weights.chart);
+  const qualityWeight = Math.max(0, weights.quality);
+  const totalWeight = rsWeight + chartWeight + qualityWeight;
+  if (totalWeight <= 0) return row.total_score ?? 0;
+  const score =
+    (rsScore ?? 0) * rsWeight +
+    (row.pattern_score ?? 0) * chartWeight +
+    (row.quality_score ?? 0) * qualityWeight;
+  return Math.round((score / totalWeight) * 10) / 10;
+}
+
+function numericValue(row: PublicSignalRow, field: NumericField, displayScores?: DisplayScoreContext) {
+  if (field === "rs_score") {
+    const value = displayScores?.rsScoreByCode?.get(row.code) ?? row.rs_score;
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  }
+  if (field === "total_score") {
+    const value = displayScores?.totalScoreByCode?.get(row.code) ?? row.total_score;
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  }
   const value = row[field];
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-function evaluateNumericRule(row: PublicSignalRow, rule: NumericRule | null) {
+function evaluateNumericRule(row: PublicSignalRow, rule: NumericRule | null, displayScores?: DisplayScoreContext) {
   if (!rule) return true;
-  const left = numericValue(row, rule.field);
+  const left = numericValue(row, rule.field, displayScores);
   if (left === null) return false;
   if (rule.operator === ">=") return left >= rule.value;
   if (rule.operator === ">") return left > rule.value;
@@ -360,6 +317,10 @@ function evaluateNumericRule(row: PublicSignalRow, rule: NumericRule | null) {
 
 function metricChipLabel(rule: NumericRule) {
   return `${numericFieldLabel(rule.field)} ${rule.operator} ${formatNumber(rule.value, 2)}`;
+}
+
+function formatSimilarityPercent(value: number) {
+  return `${formatNumber(value * 100, 0)}%`;
 }
 
 function buildRowSearchText(row: PublicSignalRow) {
@@ -421,14 +382,8 @@ export function ScannerPage() {
   const [metricRules, setMetricRules] = useState<NumericRule[]>([]);
   const [helpMenu, setHelpMenu] = useState<ScannerHelpContextMenuState | null>(null);
   const [activeHelpTopic, setActiveHelpTopic] = useState<ScannerFilterHelpTopicId | null>(null);
-  const [userScore, setUserScore] = useState<PublicUserScoreState>({
-    preset: "default",
-    panelOpen: false,
-    qualityDetailOpen: false,
-    customActive: false,
-    mainWeights: { rs: 50, chart: 35, quality: 15 },
-    qualityWeights: DEFAULT_QUALITY_WEIGHTS,
-  });
+  const [userScore, setUserScore] = useState<PublicUserScoreState>(() => readSharedUserScoreState());
+  const [rsSettings, setRsSettings] = useState<PublicRsScoreSettings>(() => readSharedRsScoreSettings());
   const deferredQuery = useDeferredValue(query.trim().toLowerCase());
   const compactQuery = useMemo(() => normalizeSearchToken(deferredQuery), [deferredQuery]);
   const queryVariants = useMemo(() => buildSearchQueries(deferredQuery), [deferredQuery]);
@@ -450,16 +405,46 @@ export function ScannerPage() {
     }),
     [snapshotMeta?.weights?.pattern, snapshotMeta?.weights?.quality, snapshotMeta?.weights?.rs],
   );
+  const rsDisplayScoreByCode = useMemo(() => buildRsDisplayScoreMap(rows, rsSettings), [rows, rsSettings]);
+  const displayTotalScoreByCode = useMemo(
+    () =>
+      new Map(
+        rows.map((row) => [
+          row.code,
+          weightedCompositeScore(row, rsDisplayScoreByCode.get(row.code) ?? row.rs_score, baselineWeights),
+        ]),
+      ),
+    [baselineWeights, rows, rsDisplayScoreByCode],
+  );
   const derivedScoreByCode = useMemo(() => {
     if (!userScore.customActive) return new Map<string, number>();
-    return new Map(rows.map((row) => [row.code, computeUserScore(row, userScore)]));
-  }, [rows, userScore]);
-  const currentPrimaryScoreLabel = userScore.customActive ? "사용자 기준 점수" : "기본 점수";
+    return new Map(
+      rows.map((row) => [
+        row.code,
+        computeUserScore(
+          {
+            ...row,
+            rs_score: rsDisplayScoreByCode.get(row.code) ?? row.rs_score,
+          },
+          userScore,
+        ),
+      ]),
+    );
+  }, [rows, rsDisplayScoreByCode, userScore]);
+  const currentPrimaryScoreLabel = userScore.customActive ? "사용자 기준 점수" : "화면 종합";
   const currentSortDisplayLabel = sortBy === "user_score" ? "사용자 기준 점수" : formatSortLabel(sortBy);
   const activeMainWeights = userScore.customActive ? userScore.mainWeights : baselineWeights;
   const activeQualityWeights = userScore.customActive ? userScore.qualityWeights : DEFAULT_QUALITY_WEIGHTS;
   const includeUserScore = userScore.customActive;
   const sortKeyOptions = useMemo(() => [...PRIMARY_SORT_KEYS, ...(includeUserScore ? ["user_score"] : [])] as SortKey[], [includeUserScore]);
+
+  useEffect(() => {
+    writeSharedUserScoreState(userScore);
+  }, [userScore]);
+
+  useEffect(() => {
+    writeSharedRsScoreSettings(rsSettings);
+  }, [rsSettings]);
 
   useEffect(() => {
     if (!sortKeyOptions.includes(sortBy)) {
@@ -477,7 +462,7 @@ export function ScannerPage() {
           if (!selectedChartConditions.every((condition) => rowConditions.includes(condition))) return false;
         }
         if (!rowMatchesSearch(row, deferredQuery, compactQuery, queryVariants)) return false;
-        if (!metricRules.every((rule) => evaluateNumericRule(row, rule))) return false;
+        if (!metricRules.every((rule) => evaluateNumericRule(row, rule, { rsScoreByCode: rsDisplayScoreByCode, totalScoreByCode: displayTotalScoreByCode }))) return false;
         return true;
       })
       .sort((left, right) => {
@@ -490,12 +475,23 @@ export function ScannerPage() {
           if (Number.isFinite(delta) && delta !== 0) return delta;
           return left.code.localeCompare(right.code);
         }
-        const sortAccessor = SORT_ACCESSORS[sortBy] ?? SORT_ACCESSORS.total_score;
-        const delta = sortAccessor(right) - sortAccessor(left);
+        const rightValue =
+          sortBy === "rs_score"
+            ? rsDisplayScoreByCode.get(right.code) ?? SORT_ACCESSORS.rs_score(right)
+            : sortBy === "total_score"
+              ? displayTotalScoreByCode.get(right.code) ?? SORT_ACCESSORS.total_score(right)
+              : (SORT_ACCESSORS[sortBy] ?? SORT_ACCESSORS.total_score)(right);
+        const leftValue =
+          sortBy === "rs_score"
+            ? rsDisplayScoreByCode.get(left.code) ?? SORT_ACCESSORS.rs_score(left)
+            : sortBy === "total_score"
+              ? displayTotalScoreByCode.get(left.code) ?? SORT_ACCESSORS.total_score(left)
+              : (SORT_ACCESSORS[sortBy] ?? SORT_ACCESSORS.total_score)(left);
+        const delta = rightValue - leftValue;
         if (Number.isFinite(delta) && delta !== 0) return delta;
         return left.code.localeCompare(right.code);
       });
-  }, [compactQuery, deferredQuery, derivedScoreByCode, groupKey, metricRules, patternName, queryVariants, rows, selectedChartConditions, sortBy]);
+  }, [compactQuery, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKey, metricRules, patternName, queryVariants, rows, rsDisplayScoreByCode, selectedChartConditions, sortBy]);
 
   const paginationResetKey = useMemo(
     () =>
@@ -506,6 +502,7 @@ export function ScannerPage() {
         selectedChartConditions,
         metricRules,
         sortBy,
+        rsSettings,
         userScore: userScore.customActive
           ? {
               preset: userScore.preset,
@@ -514,7 +511,7 @@ export function ScannerPage() {
             }
           : "default",
       }),
-    [deferredQuery, groupKey, metricRules, patternName, selectedChartConditions, sortBy, userScore.customActive, userScore.mainWeights, userScore.preset, userScore.qualityWeights],
+    [deferredQuery, groupKey, metricRules, patternName, rsSettings, selectedChartConditions, sortBy, userScore.customActive, userScore.mainWeights, userScore.preset, userScore.qualityWeights],
   );
 
   useEffect(() => {
@@ -569,14 +566,7 @@ export function ScannerPage() {
           key: "user-score",
           label: `사용자 기준 점수: ${USER_SCORE_PRESETS.find((item) => item.value === userScore.preset)?.label || "직접 조정"}`,
           clear: () => {
-            setUserScore((prev) => ({
-              ...prev,
-              preset: "default",
-              customActive: false,
-              qualityDetailOpen: false,
-              mainWeights: baselineWeights,
-              qualityWeights: DEFAULT_QUALITY_WEIGHTS,
-            }));
+            setUserScore((prev) => ({ ...createDefaultUserScoreState(baselineWeights), panelOpen: prev.panelOpen }));
             setSortBy("total_score");
           },
         }
@@ -620,13 +610,19 @@ export function ScannerPage() {
   };
 
   const resetUserScore = () => {
-    setUserScore((prev) => ({
+    setUserScore((prev) => ({ ...createDefaultUserScoreState(baselineWeights), panelOpen: prev.panelOpen }));
+    setSortBy("total_score");
+  };
+
+  const resetRsSettings = () => {
+    setRsSettings((prev) => ({ ...DEFAULT_RS_SCORE_SETTINGS, panelOpen: prev.panelOpen }));
+    setSortBy("total_score");
+  };
+
+  const updateRsSetting = (key: "gapWeight" | "similarityWeight", value: number) => {
+    setRsSettings((prev) => ({
       ...prev,
-      preset: "default",
-      customActive: false,
-      qualityDetailOpen: false,
-      mainWeights: baselineWeights,
-      qualityWeights: DEFAULT_QUALITY_WEIGHTS,
+      [key]: clampRsWeight(value),
     }));
     setSortBy("total_score");
   };
@@ -731,7 +727,7 @@ export function ScannerPage() {
         title="종목검색 | K Stock"
         description="한국 주식 종목을 코드, 이름, 산업군, 차트 유형, 변동성 필터로 검색하고 공개 스냅샷 기준으로 비교합니다."
       />
-      <Panel title="종목 검색">
+      <Panel title="검색 결과">
         <section className="scanner-command" aria-label="종목 빠른 검색">
           <div className="scanner-command-main">
             <label className="field-block scanner-search-field">
@@ -914,6 +910,38 @@ export function ScannerPage() {
             <div className="scanner-workbench-panel scanner-score-panel">
               <section className="scanner-user-score-panel">
                 <div className="scanner-user-score-body">
+                  <div className="scanner-score-header">
+                    <strong>RS 산식</strong>
+                    <span>{`갭 ${Math.round(rsSettings.gapWeight)} / 유사도 ${Math.round(rsSettings.similarityWeight)}`}</span>
+                  </div>
+                  <div className="scanner-user-score-copy">
+                    <p>RS 컬럼과 화면 종합 점수는 갭과 유사도만으로 다시 계산한 RS를 사용합니다.</p>
+                    <span>이 설정은 /rs 화면과 공유됩니다.</span>
+                  </div>
+                  <div className="scanner-slider-group">
+                    {([
+                      ["gapWeight", "갭", rsSettings.gapWeight, 0, 100, 1],
+                      ["similarityWeight", "유사도", rsSettings.similarityWeight, 0, 100, 1],
+                    ] as Array<["gapWeight" | "similarityWeight", string, number, number, number, number]>).map(([key, label, value, min, max, step]) => (
+                      <label key={key} className="scanner-slider-row">
+                        <div>
+                          <strong>{label}</strong>
+                          <span>{`${Math.round(value)}%`}</span>
+                        </div>
+                        <input type="range" min={min} max={max} step={step} value={value} onChange={(event) => updateRsSetting(key, Number(event.target.value || 0))} />
+                      </label>
+                    ))}
+                  </div>
+                  <div className="scanner-user-score-actions">
+                    <button type="button" className="scanner-user-score-reset" onClick={resetRsSettings}>
+                      초기화
+                    </button>
+                    <span>기본값은 갭 70%, 유사도 30%입니다.</span>
+                  </div>
+                </div>
+              </section>
+              <section className="scanner-user-score-panel">
+                <div className="scanner-user-score-body">
                   <div className="scanner-help-target scanner-score-header" onContextMenu={(event) => openHelpContextMenu(event, "score")}>
                     <strong>점수 기준</strong>
                     <span>{userScore.customActive ? `${currentSortDisplayLabel} 기준 적용 중` : `${currentSortDisplayLabel} 기준`}</span>
@@ -970,7 +998,7 @@ export function ScannerPage() {
                     <button type="button" className="scanner-user-score-reset" onClick={resetUserScore}>
                       초기화
                     </button>
-                    <span>현재 화면에서만 유지됩니다.</span>
+                    <span>이 비중은 종목검색 화면의 사용자 기준 점수에만 적용됩니다.</span>
                   </div>
                 </div>
               </section>
@@ -1023,7 +1051,7 @@ export function ScannerPage() {
               </div>
               <div className="scanner-help-dialog-foot">
                 <Link to={`/methodology?filter=${activeHelpEntry.methodologyFilter}`} onClick={() => setActiveHelpTopic(null)}>
-                  이용안내에서 이어보기
+                  매뉴얼에서 이어보기
                 </Link>
               </div>
             </div>
@@ -1066,12 +1094,12 @@ export function ScannerPage() {
               <strong className="table-emphasis">
                 {userScore.customActive
                   ? `사용자 기준 ${formatNumber(derivedScoreByCode.get(row.code), 1)}`
-                  : `${currentPrimaryScoreLabel} ${formatNumber(row.total_score, 1)}`}
+                  : `${currentPrimaryScoreLabel} ${formatNumber(displayTotalScoreByCode.get(row.code), 1)}`}
               </strong>
               {userScore.customActive ? (
-                <span className="cell-subtle">{`기본 점수 ${formatNumber(row.total_score, 1)} · RS ${formatNumber(row.rs_score, 1)}`}</span>
+                <span className="cell-subtle">{`화면 종합 ${formatNumber(displayTotalScoreByCode.get(row.code), 1)} · RS ${formatNumber(rsDisplayScoreByCode.get(row.code), 1)}`}</span>
               ) : (
-                <span className="cell-subtle">{`RS ${formatNumber(row.rs_score, 1)} · 안정성 ${formatNumber(row.quality_score, 1)}`}</span>
+                <span className="cell-subtle">{`RS ${formatNumber(rsDisplayScoreByCode.get(row.code), 1)} · 안정성 ${formatNumber(row.quality_score, 1)}`}</span>
               )}
             </div>
           )}
@@ -1093,9 +1121,9 @@ export function ScannerPage() {
           renderMobilePrimaryMetric={(row) =>
             userScore.customActive
               ? `사용자 ${formatNumber(derivedScoreByCode.get(row.code), 1)}`
-              : `종합 ${formatNumber(row.total_score, 1)}`
+              : `종합 ${formatNumber(displayTotalScoreByCode.get(row.code), 1)}`
           }
-          renderMobileSecondaryMetric={(row) => `RS ${formatNumber(row.rs_score, 1)} · 안정성 ${formatNumber(row.quality_score, 1)}`}
+          renderMobileSecondaryMetric={(row) => `RS ${formatNumber(rsDisplayScoreByCode.get(row.code), 1)} · 안정성 ${formatNumber(row.quality_score, 1)}`}
           mobilePrimaryLabel={userScore.customActive ? "사용자 점수" : "종합"}
           renderMobileDetailHref={(row) => `/stocks/${row.code}`}
           trailingColumns={[
@@ -1104,8 +1132,8 @@ export function ScannerPage() {
               dataLabel: "RS",
               renderCell: (row) => (
                 <div className="cell-stack">
-                  <strong>{formatNumber(row.rs_score, 1)}</strong>
-                  <span className="cell-subtle">상대강도(RS)</span>
+                  <strong>{formatNumber(rsDisplayScoreByCode.get(row.code), 1)}</strong>
+                  <span className="cell-subtle">갭+유사도</span>
                 </div>
               ),
             },

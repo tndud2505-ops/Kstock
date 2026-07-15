@@ -31,13 +31,13 @@ export function SideNav() {
   const backendLabel = backendState === "reachable" ? "온라인" : backendState === "checking" ? "확인 중" : "오프라인";
   const sessionLabel = kiwoomConnected ? "연결됨" : effectiveBackendReachable ? "로그인 필요" : "사용 불가";
 
-  const navItems: NavItem[] = [
+  const primaryNavItems: NavItem[] = [
     {
       key: "scan",
       to: "/scanner",
       label: "종목검색",
       short: "S",
-      detail: "공개 웹과 같은 검색 흐름",
+      detail: "후보를 먼저 좁히는 시작 화면",
       tone: "public",
     },
     {
@@ -51,11 +51,30 @@ export function SideNav() {
     {
       key: "rs",
       to: "/rs",
-      label: "RS 리더보드",
+      label: "RS",
       short: "R",
-      detail: "상대강도 리더와 후발 강세 흐름",
+      detail: "업종 리더와 후발 후보 구조",
       tone: "public",
     },
+    {
+      key: "longterm",
+      to: "/longterm",
+      label: "산업군",
+      short: "I",
+      detail: "업종연구 흐름을 먼저 읽는 화면",
+      tone: "public",
+    },
+    {
+      key: "anomaly",
+      to: "/anomaly",
+      label: "공매도",
+      short: "A",
+      detail: "공매도·대차·뉴스 이상징후",
+      tone: "public",
+    },
+  ];
+
+  const secondaryNavItems: NavItem[] = [
     showSelected && selectedCode
       ? {
           key: "stock-detail",
@@ -72,22 +91,32 @@ export function SideNav() {
           disabled: true,
         },
     {
-      key: "longterm",
-      to: "/longterm",
-      label: "업종연구",
-      short: "I",
-      detail: "공개 웹과 같은 장기 읽기 흐름",
-      tone: "public",
-    },
-    {
       key: "autotrade",
       to: "/autotrade",
       label: "자동매매",
-      short: "A",
+      short: "T",
       detail: "계좌, 주문, 실행 제어",
       tone: "operator",
     },
   ];
+
+  const renderNavItem = (item: NavItem) =>
+    item.disabled ? (
+      <div key={item.key} className="public-side-rail-link disabled" aria-disabled="true" title={item.detail}>
+        <span aria-hidden="true">{item.short}</span>
+        <strong>{item.label}</strong>
+      </div>
+    ) : (
+      <NavLink
+        key={item.key}
+        to={item.to || "/"}
+        className={({ isActive }) => joinClassNames("public-side-rail-link", isActive && "active")}
+        title={item.detail}
+      >
+        <span aria-hidden="true">{item.short}</span>
+        <strong>{item.label}</strong>
+      </NavLink>
+    );
 
   return (
     <aside
@@ -103,24 +132,10 @@ export function SideNav() {
         </Link>
       ) : null}
 
-      {navItems.map((item) =>
-        item.disabled ? (
-          <div key={item.key} className="public-side-rail-link disabled" aria-disabled="true" title={item.detail}>
-            <span aria-hidden="true">{item.short}</span>
-            <strong>{item.label}</strong>
-          </div>
-        ) : (
-          <NavLink
-            key={item.key}
-            to={item.to || "/"}
-            className={({ isActive }) => joinClassNames("public-side-rail-link", isActive && "active")}
-            title={item.detail}
-          >
-            <span aria-hidden="true">{item.short}</span>
-            <strong>{item.label}</strong>
-          </NavLink>
-        ),
-      )}
+      {primaryNavItems.map(renderNavItem)}
+
+      <div className="public-side-rail-divider" aria-hidden="true" />
+      {secondaryNavItems.map(renderNavItem)}
 
       {isAutotradeRoute ? null : (
         <div className="public-side-summary">
@@ -128,9 +143,9 @@ export function SideNav() {
             <>
               <div className="public-side-summary-head">
                 <span>READ</span>
-                <strong>업종 연구</strong>
+                <strong>산업군</strong>
               </div>
-              <p className="public-side-summary-copy">공개 웹과 같은 장기 읽기 리듬으로 구성했습니다.</p>
+              <p className="public-side-summary-copy">강한 산업군을 먼저 읽고 종목으로 내려가는 흐름을 유지했습니다.</p>
             </>
           ) : (
             <>

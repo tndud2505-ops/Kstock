@@ -13,6 +13,11 @@ export type PublicSignalRow = {
   quality_score: number | null;
   total_score: number | null;
   similarity?: number | null;
+  rs_gap?: number | null;
+  rs_value?: number | null;
+  leader_code?: string | null;
+  leader_name?: string | null;
+  is_laggard_candidate?: boolean | null;
   gap20?: number | null;
   gap60?: number | null;
   ma120?: number | null;
