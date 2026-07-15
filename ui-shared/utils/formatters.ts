@@ -1,5 +1,5 @@
 export function formatNumber(value?: number | null, digits = 1) {
-  if (value === null || value === undefined || Number.isNaN(value)) return "--";
+  if (value === null || value === undefined || Number.isNaN(value)) return "";
   return new Intl.NumberFormat("en-US", {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
@@ -11,7 +11,7 @@ export function formatInteger(value?: number | null) {
 }
 
 export function formatDateTime(value?: string | null) {
-  if (!value) return "--";
+  if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return new Intl.DateTimeFormat("en-US", {

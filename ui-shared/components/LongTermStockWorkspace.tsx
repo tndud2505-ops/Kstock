@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { normalizePublicLongTermBoard, normalizePublicLongTermTaxonomy } from "../adapters/publicReadModels";
 import type { PublicLongTermBoard, PublicLongTermCandidate, PublicLongTermTaxonomy } from "../types/publicLongterm";
-import { formatInteger, formatNumber } from "../utils/formatters";
+import { formatDateTime, formatInteger, formatNumber } from "../utils/formatters";
 import { formatPublicIndustryLabel } from "../utils/publicLabels";
 import { EmptyState } from "./EmptyState";
 import { buildIndustryRows, buildTrendState, LongTermIndustryExplorer, renderSelectedIndustryFlow } from "./LongTermIndustryExplorer";
+import { StatusBadge } from "./StatusBadge";
 
 const DEFAULT_WEIGHTS = {
   stockRecovery: 45,
@@ -14,6 +15,7 @@ const DEFAULT_WEIGHTS = {
 
 const INDUSTRY_STOCK_PAGE_SIZE = 6;
 const MAX_INDUSTRY_STOCK_PAGES = 4;
+const LONG_TERM_DELAY_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 const COMPARISON_HORIZONS = [
   { label: "12M", excessKey: "industry_excess_return_12m_pct" },
   { label: "6M", excessKey: "industry_excess_return_6m_pct" },
@@ -43,6 +45,12 @@ const DATA_BLOCK_FLAGS = new Set([
 
 function numberValue(value: number | null | undefined) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function isOlderThan(value: string | null | undefined, maxAgeMs: number) {
+  if (!value) return false;
+  const timestamp = new Date(value).getTime();
+  return Number.isFinite(timestamp) && Date.now() - timestamp > maxAgeMs;
 }
 
 function normalizeIndustrySelectionKey(value: string | null | undefined) {
@@ -119,8 +127,16 @@ function compareMainCandidates(left: PublicLongTermCandidate, right: PublicLongT
 
 function formatSignedPercentPoint(value: number | null | undefined) {
   const numeric = numberValue(value);
-  if (numeric === null) return "--";
+  if (numeric === null) return null;
   return `${numeric > 0 ? "+" : ""}${formatNumber(numeric, 1)}%p`;
+}
+
+function formatPeriodValues(values: Array<[string, number | null | undefined]>) {
+  const parts = values.flatMap(([label, value]) => {
+    const formatted = formatSignedPercentPoint(value);
+    return formatted ? [`${label} ${formatted}`] : [];
+  });
+  return parts.length ? parts.join(" · ") : null;
 }
 
 function countPositive(values: Array<number | null | undefined>) {
@@ -175,7 +191,7 @@ function scoreTone(value: number | null | undefined) {
 
 function stabilityLabel(value: number | null | undefined) {
   const numeric = numberValue(value);
-  if (numeric === null) return "판단 보류";
+  if (numeric === null) return null;
   if (numeric >= 75) return "안정";
   if (numeric >= 55) return "보통";
   return "변동 큼";
@@ -183,7 +199,7 @@ function stabilityLabel(value: number | null | undefined) {
 
 function formatMoneyKrw(value: number | null | undefined) {
   const numeric = numberValue(value);
-  if (numeric === null || numeric <= 0) return "--";
+  if (numeric === null || numeric <= 0) return null;
   if (numeric >= 100000000) return `${formatNumber(numeric / 100000000, 0)}억`;
   if (numeric >= 10000000) return `${formatNumber(numeric / 10000000, 0)}천만`;
   return `${formatNumber(numeric, 0)}`;
@@ -191,7 +207,7 @@ function formatMoneyKrw(value: number | null | undefined) {
 
 function atrKeyword(value: number | null | undefined) {
   const numeric = numberValue(value);
-  if (numeric === null) return "ATR 확인중";
+  if (numeric === null) return null;
   if (numeric <= 3) return "ATR 낮음";
   if (numeric <= 6) return "ATR 보통";
   return "ATR 높음";
@@ -208,12 +224,12 @@ function volumeKeyword(candidate: PublicLongTermCandidate) {
   if (averageVolume !== null && averageVolume >= 1000000) return "거래량 풍부";
   if (averageVolume !== null && averageVolume >= 200000) return "거래량 보통";
   if (averageVolume !== null) return "거래량 얕음";
-  return "거래량 확인중";
+  return null;
 }
 
 function tradingValueKeyword(value: number | null | undefined) {
   const numeric = numberValue(value);
-  if (numeric === null) return "거래대금 확인중";
+  if (numeric === null) return null;
   if (numeric >= 30000000000) return "거래대금 충분";
   if (numeric >= 10000000000) return "거래대금 보통";
   return "거래대금 얕음";
@@ -239,7 +255,7 @@ function stabilityScore(candidate: PublicLongTermCandidate) {
 }
 
 function relativeFlowKeyword(label: string, excess: number | null, previous: number | null) {
-  if (excess === null) return `${label} 확인중`;
+  if (excess === null) return null;
   if ((label === "1M" || label === "5D") && previous !== null) {
     if (excess > previous + 1) return `${label} 개선`;
     if (excess < previous - 1) return `${label} 둔화`;
@@ -269,7 +285,7 @@ function buildRelativeFlowProfile(candidate: PublicLongTermCandidate) {
     const excess = numberValue(candidate[horizon.excessKey as ComparisonExcessKey]);
     const previous = "compareKey" in horizon ? numberValue(candidate[horizon.compareKey as ComparisonExcessKey]) : null;
     return relativeFlowKeyword(horizon.label, excess, previous);
-  });
+  }).filter((keyword): keyword is string => Boolean(keyword));
 
   if (positives >= 4 && score > 12) {
     return {
@@ -277,7 +293,7 @@ function buildRelativeFlowProfile(candidate: PublicLongTermCandidate) {
       tone: "positive" as const,
       score,
       keywords,
-      detail: `3M ${formatSignedPercentPoint(candidate.industry_excess_return_3m_pct)} · 1M ${formatSignedPercentPoint(candidate.industry_excess_return_1m_pct)}`,
+      detail: formatPeriodValues([["3M", candidate.industry_excess_return_3m_pct], ["1M", candidate.industry_excess_return_1m_pct]]),
     };
   }
   if ((numberValue(candidate.industry_excess_return_1m_pct) ?? -99) > 0 && (numberValue(candidate.industry_excess_return_5d_pct) ?? -99) > 0) {
@@ -286,7 +302,7 @@ function buildRelativeFlowProfile(candidate: PublicLongTermCandidate) {
       tone: "watch" as const,
       score,
       keywords,
-      detail: `1M ${formatSignedPercentPoint(candidate.industry_excess_return_1m_pct)} · 5D ${formatSignedPercentPoint(candidate.industry_excess_return_5d_pct)}`,
+      detail: formatPeriodValues([["1M", candidate.industry_excess_return_1m_pct], ["5D", candidate.industry_excess_return_5d_pct]]),
     };
   }
   if (negatives >= 4 || score < -12) {
@@ -295,7 +311,7 @@ function buildRelativeFlowProfile(candidate: PublicLongTermCandidate) {
       tone: "weak" as const,
       score,
       keywords,
-      detail: `3M ${formatSignedPercentPoint(candidate.industry_excess_return_3m_pct)} · 1M ${formatSignedPercentPoint(candidate.industry_excess_return_1m_pct)}`,
+      detail: formatPeriodValues([["3M", candidate.industry_excess_return_3m_pct], ["1M", candidate.industry_excess_return_1m_pct]]),
     };
   }
   return {
@@ -303,18 +319,23 @@ function buildRelativeFlowProfile(candidate: PublicLongTermCandidate) {
     tone: "mixed" as const,
     score,
     keywords,
-    detail: `6M ${formatSignedPercentPoint(candidate.industry_excess_return_6m_pct)} · 3M ${formatSignedPercentPoint(candidate.industry_excess_return_3m_pct)}`,
+    detail: formatPeriodValues([["6M", candidate.industry_excess_return_6m_pct], ["3M", candidate.industry_excess_return_3m_pct]]),
   };
 }
 
 function buildStabilityProfile(candidate: PublicLongTermCandidate) {
   const liquidity = stabilityLabel(candidate.liquidity_risk_score);
+  const tradingValue = formatMoneyKrw(candidate.avg_trading_value_20);
+  const detailParts = [
+    numberValue(candidate.atr) === null ? null : `ATR ${formatNumber(candidate.atr, 1)}`,
+    tradingValue ? `거래대금 ${tradingValue}` : null,
+  ].filter((item): item is string => Boolean(item));
   return {
     label: liquidity,
     tone: scoreTone(candidate.liquidity_risk_score),
     score: stabilityScore(candidate),
-    keywords: [atrKeyword(candidate.atr), volumeKeyword(candidate), tradingValueKeyword(candidate.avg_trading_value_20)],
-    detail: `ATR ${numberValue(candidate.atr) === null ? "--" : formatNumber(candidate.atr, 1)} · 거래대금 ${formatMoneyKrw(candidate.avg_trading_value_20)}`,
+    keywords: [atrKeyword(candidate.atr), volumeKeyword(candidate), tradingValueKeyword(candidate.avg_trading_value_20)].filter((item): item is string => Boolean(item)),
+    detail: detailParts.length ? detailParts.join(" · ") : null,
   };
 }
 
@@ -515,10 +536,11 @@ function applySortDirection(result: number, direction: StockSortDirection) {
   return direction === "asc" ? -result : result;
 }
 
-function renderEvidenceCell(primary: string, secondary?: string, tertiary?: string) {
+function renderEvidenceCell(primary?: string | null, secondary?: string | null, tertiary?: string | null) {
+  if (!primary && !secondary && !tertiary) return null;
   return (
     <div className="longterm-evidence-cell">
-      <strong>{primary}</strong>
+      {primary ? <strong>{primary}</strong> : null}
       {secondary ? <small>{secondary}</small> : null}
       {tertiary ? <small>{tertiary}</small> : null}
     </div>
@@ -534,19 +556,22 @@ function relativeValueTone(value: number | null | undefined) {
 }
 
 function renderComparisonCell(candidate: PublicLongTermCandidate) {
+  const availableHorizons = COMPARISON_HORIZONS.flatMap((horizon) => {
+    const excess = numberValue(candidate[horizon.excessKey as ComparisonExcessKey]);
+    return excess === null ? [] : [{ horizon, excess }];
+  });
+  if (!availableHorizons.length) return null;
+
   return (
     <div className="longterm-comparison-cell" aria-label={`${candidate.name || candidate.code} 상대 흐름`}>
       <span className="longterm-flow-caption">산업 평균 대비 수익률 차이</span>
       <span className="longterm-flow-values">
-        {COMPARISON_HORIZONS.map((horizon) => {
-          const excess = numberValue(candidate[horizon.excessKey as ComparisonExcessKey]);
-          return (
-            <span key={horizon.label} className={`longterm-flow-value is-${relativeValueTone(excess)}`}>
-              <b>{horizon.label}</b>
-              <strong>{formatSignedPercentPoint(excess)}</strong>
-            </span>
-          );
-        })}
+        {availableHorizons.map(({ horizon, excess }) => (
+          <span key={horizon.label} className={`longterm-flow-value is-${relativeValueTone(excess)}`}>
+            <b>{horizon.label}</b>
+            <strong>{formatSignedPercentPoint(excess)}</strong>
+          </span>
+        ))}
       </span>
     </div>
   );
@@ -566,7 +591,7 @@ function renderMockCandidateRow(
       </div>
       <div className="longterm-ranking-relative">{renderComparisonCell(candidate)}</div>
       <div className="longterm-ranking-stability">
-        {renderEvidenceCell(`안정성 ${stability.label}`, stability.keywords.join(" · "), stability.detail)}
+        {renderEvidenceCell(stability.label ? `안정성 ${stability.label}` : null, stability.keywords.length ? stability.keywords.join(" · ") : null, stability.detail)}
       </div>
       <div className="longterm-ranking-judgment">{renderJudgmentCell(candidate, trendLabel)}</div>
       <div className="longterm-ranking-action">{renderActionCell(candidate, candidateHrefBuilder)}</div>
@@ -590,9 +615,7 @@ function renderActionCell(candidate: PublicLongTermCandidate, candidateHrefBuild
     <a className="longterm-row-action" href={href}>
       상세
     </a>
-  ) : (
-    "--"
-  );
+  ) : null;
 }
 
 function renderStockName(candidate: PublicLongTermCandidate, candidateHrefBuilder?: (candidate: PublicLongTermCandidate) => string) {
@@ -623,10 +646,12 @@ function renderMobileCandidateRow(
         <span className={`longterm-decision-badge is-${judgment.tone}`}>{judgment.label}</span>
       </div>
       {renderComparisonCell(candidate)}
-      <div className="longterm-mobile-risk-line">
-        <span>{`안정성 ${stability.label}`}</span>
-        <small>{stability.keywords.join(" · ")}</small>
-      </div>
+      {stability.label || stability.keywords.length ? (
+        <div className="longterm-mobile-risk-line">
+          {stability.label ? <span>{`안정성 ${stability.label}`}</span> : null}
+          {stability.keywords.length ? <small>{stability.keywords.join(" · ")}</small> : null}
+        </div>
+      ) : null}
       <small className="longterm-mobile-judge-line">{judgment.description}</small>
       {href ? (
         <a className="longterm-mobile-candidate-action" href={href}>
@@ -751,6 +776,11 @@ export function LongTermStockWorkspace({
 
   const normalizedBoard = normalizePublicLongTermBoard(board);
   const normalizedTaxonomy = normalizePublicLongTermTaxonomy(taxonomy);
+  const longTermUpdatedAt = normalizedBoard.updated_at || null;
+  const longTermDataAsOf = normalizedBoard.snapshot_scanned_at || longTermUpdatedAt;
+  const longTermIsDelayed =
+    Boolean(normalizedBoard.freshness_status && normalizedBoard.freshness_status !== "fresh") ||
+    isOlderThan(longTermDataAsOf, LONG_TERM_DELAY_AFTER_MS);
   const hasCandidates = Boolean(normalizedBoard.candidates?.length);
   const appliedWeights = normalizeWeights(DEFAULT_WEIGHTS);
   const candidates = normalizedBoard.candidates || [];
@@ -795,15 +825,18 @@ export function LongTermStockWorkspace({
     if (!showIndustryExplorer) return;
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
-    if (url.pathname.startsWith("/longterm/")) {
-      url.pathname = "/longterm";
-    }
     if (selectedIndustry) {
-      url.searchParams.set("industry", selectedIndustry);
+      url.pathname = `/longterm/${encodeURIComponent(selectedIndustry)}`;
+      url.searchParams.delete("industry");
     } else {
+      url.pathname = "/longterm";
       url.searchParams.delete("industry");
     }
-    window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+    const nextLocation = `${url.pathname}${url.search}${url.hash}`;
+    const currentLocation = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (nextLocation === currentLocation) return;
+    window.history.replaceState({}, "", nextLocation);
+    window.dispatchEvent(new PopStateEvent("popstate"));
   }, [selectedIndustry, showIndustryExplorer]);
 
   useEffect(() => {
@@ -834,6 +867,15 @@ export function LongTermStockWorkspace({
   return (
     <section className="longterm-stock-workspace">
       <div className="longterm-workspace-shell">
+        <section className="shared-summary-strip" aria-label="장기 리서치 자료 상태">
+          <div className="shared-summary-line">
+            <StatusBadge tone="info">장기 리서치</StatusBadge>
+            {longTermDataAsOf ? <span>{`자료 기준 ${formatDateTime(longTermDataAsOf)}`}</span> : null}
+            {longTermIsDelayed ? <StatusBadge tone="warning">지연 데이터</StatusBadge> : null}
+            <span>갱신 기준 7일</span>
+            <span>연구용 · 주문 없음</span>
+          </div>
+        </section>
         <div className="longterm-industry-helper">
           {showIndustryExplorer ? (
             <LongTermIndustryExplorer

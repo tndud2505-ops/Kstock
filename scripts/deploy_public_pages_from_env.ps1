@@ -54,6 +54,7 @@ $apiBase = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_API_BASE"
 $runtimeApiBase = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_RUNTIME_API_BASE"
 $projectName = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_PROJECT_NAME" -DefaultValue "kiwom-public-web"
 $pagesOrigin = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_ORIGIN"
+$deploymentMode = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_DEPLOYMENT_MODE" -DefaultValue "production"
 $productionBranch = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_PRODUCTION_BRANCH" -DefaultValue "main"
 $branch = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_BRANCH"
 $compatibilityDate = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_COMPATIBILITY_DATE"
@@ -62,7 +63,7 @@ $createIfMissing = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_CREATE_IF_M
 $skipApiChecks = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_SKIP_API_CHECKS" -DefaultValue "0"
 $staticOnly = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_STATIC_ONLY" -DefaultValue "0"
 $refreshStaticSnapshots = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_REFRESH_STATIC_SNAPSHOTS" -DefaultValue "0"
-$stockDetailLimit = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_STOCK_DETAIL_LIMIT" -DefaultValue "24"
+$stockDetailLimit = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_STOCK_DETAIL_LIMIT" -DefaultValue "2000"
 $chartPeriod = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_CHART_PERIOD" -DefaultValue "120"
 $minScanRows = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS" -DefaultValue "900"
 $allowSmallStaticSnapshots = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_ALLOW_SMALL_STATIC_SNAPSHOTS" -DefaultValue "0"
@@ -71,15 +72,43 @@ $allowPartialStockDetails = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_AL
 if (-not $apiBase) {
     throw "KIWOM_PUBLIC_API_BASE is required in the deploy env file."
 }
+if ($deploymentMode -notin @("preview", "production")) {
+    throw "KIWOM_PUBLIC_PAGES_DEPLOYMENT_MODE must be preview or production."
+}
+if ($deploymentMode -eq "production") {
+    if ($branch -cne "main") {
+        throw "Production deploy requires KIWOM_PUBLIC_PAGES_BRANCH=main."
+    }
+    if ($productionBranch -cne "main") {
+        throw "Production deploy requires KIWOM_PUBLIC_PAGES_PRODUCTION_BRANCH=main."
+    }
+    if ([int]$minScanRows -lt 900) {
+        throw "Production deploy requires KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS >= 900."
+    }
+    if ([int]$stockDetailLimit -ne 2000) {
+        throw "Production deploy requires KIWOM_PUBLIC_PAGES_STOCK_DETAIL_LIMIT=2000."
+    }
+    if ($allowPartialStockDetails -in @("1", "true", "TRUE", "yes", "YES")) {
+        throw "Production deploy requires KIWOM_PUBLIC_PAGES_ALLOW_PARTIAL_STOCK_DETAILS=0."
+    }
+} elseif (-not $branch -or $branch -eq "main") {
+    throw "Preview deploy requires KIWOM_PUBLIC_PAGES_BRANCH to be a non-main branch."
+}
+if ($allowSmallStaticSnapshots -in @("1", "true", "TRUE", "yes", "YES")) {
+    throw "KIWOM_PUBLIC_PAGES_ALLOW_SMALL_STATIC_SNAPSHOTS is not supported."
+}
 
 $args = @{
     ProjectRoot = $ProjectRoot
     PublicApiBase = $apiBase
     ProjectName = $projectName
     PagesOrigin = $pagesOrigin
+    DeploymentMode = $deploymentMode
     ProductionBranch = $productionBranch
     CloudflareApiToken = $apiToken
     MinScanRows = [int]$minScanRows
+    StockDetailLimit = [int]$stockDetailLimit
+    ChartPeriod = [int]$chartPeriod
 }
 if ($branch) {
     $args.Branch = $branch
@@ -101,16 +130,10 @@ if ($staticOnly -in @("1", "true", "TRUE", "yes", "YES")) {
 }
 if ($refreshStaticSnapshots -in @("1", "true", "TRUE", "yes", "YES")) {
     $args.RefreshStaticSnapshots = $true
-    $args.StockDetailLimit = [int]$stockDetailLimit
-    $args.ChartPeriod = [int]$chartPeriod
 }
 if ($allowPartialStockDetails -in @("1", "true", "TRUE", "yes", "YES")) {
     $args.AllowPartialStockDetails = $true
 }
-if ($allowSmallStaticSnapshots -in @("1", "true", "TRUE", "yes", "YES")) {
-    $args.AllowSmallStaticSnapshots = $true
-}
-
 & $deployScript @args
 $exitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
 exit $exitCode

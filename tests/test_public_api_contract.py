@@ -1217,6 +1217,45 @@ class PublicApiContractTest(unittest.TestCase):
         self.assertEqual(data["event_payload"]["direct_events"][0]["source"], "disclosure")
         self.assertEqual(data["event_payload"]["total_events"], 1)
 
+    def test_public_stock_detail_removes_only_generic_event_summary_copy(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_generic_event_copy", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        module._delegate = lambda handler_name, *args, **kwargs: {
+            "ok": True,
+            "data": {
+                "code": "005930",
+                "name": "Samsung Electronics",
+                "last_event_summary": "관련 이벤트 확인. 추가 확인 필요.",
+                "event_payload": {
+                    "direct_events": [
+                        {
+                            "source": "disclosure",
+                            "title": "buyback filing",
+                            "summary": "관련 이벤트 확인. 추가 확인 필요.",
+                            "published_at": "2026-07-15T09:00:00+09:00",
+                        }
+                    ],
+                    "total_events": 1,
+                },
+            },
+        }
+
+        response = module.get_stock("005930")
+
+        data = response["data"]
+        self.assertNotIn("last_event_summary", data)
+        event = data["event_payload"]["direct_events"][0]
+        self.assertNotIn("summary", event)
+        self.assertEqual(event["title"], "buyback filing")
+        self.assertEqual(event["source"], "disclosure")
+        self.assertEqual(event["published_at"], "2026-07-15T09:00:00+09:00")
+
 
 if __name__ == "__main__":
     unittest.main()

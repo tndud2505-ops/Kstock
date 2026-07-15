@@ -41,7 +41,8 @@ function Start-PublicApiProcess() {
         "setlocal",
         ("cd /d {0}" -f (Quote-CmdArg $projectRoot)),
         ("set KIWOM_PUBLIC_API_HOST={0}" -f $HostAddress),
-        ("set KIWOM_PUBLIC_API_PORT={0}" -f $Port)
+        ("set KIWOM_PUBLIC_API_PORT={0}" -f $Port),
+        "set KIWOM_RESEARCH_ONLY_API=1"
     )
     if (-not [string]::IsNullOrWhiteSpace($AllowedOrigins)) {
         $cmdLines += ("set KIWOM_PUBLIC_API_ALLOWED_ORIGINS={0}" -f $AllowedOrigins)
@@ -199,6 +200,12 @@ function Get-PublicApiCompatibilityIssue() {
         return [pscustomobject]@{
             code = "python_runtime_mismatch"
             message = ("public api python executable did not match workspace python expected={0} current={1}" -f $pythonPath, [string]$signature.python_executable)
+        }
+    }
+    if ($signature.research_only -ne $true) {
+        return [pscustomobject]@{
+            code = "research_only_mode_required"
+            message = "public api runtime must run with KIWOM_RESEARCH_ONLY_API=1"
         }
     }
     return $null

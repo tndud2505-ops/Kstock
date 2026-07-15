@@ -27,7 +27,7 @@ type RsGroupSummary = {
 };
 
 function formatScannedAt(value: string | null | undefined) {
-  if (!value) return "스캔 시각 없음";
+  if (!value) return null;
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return value;
   return parsed.toLocaleString("ko-KR");
@@ -38,13 +38,13 @@ function normalizeSearch(value: string) {
 }
 
 function formatSimilarity(value: number | null | undefined) {
-  if (value === null || value === undefined || Number.isNaN(value)) return "--";
+  if (value === null || value === undefined || Number.isNaN(value)) return null;
   if (Math.abs(value) <= 1) return `${formatNumber(value * 100, 0)}%`;
   return `${formatNumber(value, 0)}%`;
 }
 
 function formatGap(value: number | null | undefined) {
-  if (value === null || value === undefined || Number.isNaN(value)) return "--";
+  if (value === null || value === undefined || Number.isNaN(value)) return null;
   return `${formatNumber(value, 1)}p`;
 }
 
@@ -170,7 +170,7 @@ export function RsLeaderboardWorkspace({
           <div className="rs-toolbar-meta">
             <span>{settingSummary(rsSettings)}</span>
             <span>{`업종 ${formatInteger(filteredGroups.length)}개`}</span>
-            <span>{formatScannedAt(scannedAt)}</span>
+            {formatScannedAt(scannedAt) ? <span>{formatScannedAt(scannedAt)}</span> : null}
           </div>
         </div>
 

@@ -1,6 +1,6 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-07-09
+Last updated: 2026-07-15
 
 Use this index before reading individual daily files.
 
@@ -178,6 +178,10 @@ Use this index before reading individual daily files.
   similarity from recommendation quality scoring, and dropped the extra
   follower-strength preset similarity gate; added an autotrade candidate score
   basis so the operator can explicitly apply `RS / pattern / quality` weights
+- 2026-07-15: Hardened the public Pages/AdSense review boundary with explicit
+  route shells, real 404 responses, canonical and robots rules, an atomic
+  948-stock export, and a research-only 2,000-stock long-term refresh while
+  preserving anomaly code only on the local operator surface.
   before refreshing candidates while live execution/risk gates remain unchanged;
   added a reusable autotrade score-basis browser harness.
 
@@ -279,3 +283,4 @@ Use this index before reading individual daily files.
 - `docs/daily_history/2026-07-06.md`
 - `docs/daily_history/2026-07-07.md`
 - `docs/daily_history/2026-07-09.md`
+- `docs/daily_history/2026-07-15.md`

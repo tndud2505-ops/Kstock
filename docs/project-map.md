@@ -1,6 +1,6 @@
 # KIWOM Project Map
 
-Last updated: 2026-07-07
+Last updated: 2026-07-15
 
 Use this map to avoid blind repository-wide exploration. Start with the task
 type, read the listed docs, then inspect only the relevant code paths.
@@ -56,7 +56,7 @@ type, read the listed docs, then inspect only the relevant code paths.
   `scripts/launch_public_web_app.ps1`: public-service startup path. They ensure
   the read-only public API on `127.0.0.1:8100`, reuse `KIWOMWEB/node_modules`
   for `public-web` when needed, and open the public web app on
-  `127.0.0.1:5174/scanner`.
+  `127.0.0.1:5174/`.
 - `start_gateway_login_server.bat`: root split-server BAT for the Gateway
   login/session console.
 - `start_kiwoom_web_app.bat`: root BAT for the local operator web UI.
@@ -89,15 +89,27 @@ type, read the listed docs, then inspect only the relevant code paths.
   `src/pages/public-safe/`, operator-only screens under `src/pages/operator/`,
   and reuses `ui-shared` for scanner, anomaly, RS leaderboard, simulation,
   long-term, manual, and stock-detail read surfaces.
-- `public-web/`: public read-only React web frontend for scanner, anomaly, RS
-  leaderboard, simulation, long-term, manual, news, methodology, and
-  stock-detail product surfaces. Default dev runtime is
+- `public-web/`: public read-only React web frontend for scanner, RS
+  leaderboard, simulation, long-term, methodology, policy, and stock-detail
+  product surfaces. Anomaly code is retained but its public route is disabled;
+  news is also hidden until complete. Default dev runtime is
   `127.0.0.1:5174`, and it should talk only to the public API runtime on
-  `127.0.0.1:8100`. It is now prepared for static Pages deployment through
-  `public-web/public/_redirects`, and hosted environments should wire the API through
-  `public-web/.env.example` / `VITE_API_BASE`. Long-term public routes should
+  `127.0.0.1:8100`. Cloudflare Pages receives only explicitly valid route
+  shells plus a top-level `404.html`; `_redirects` owns permanent aliases but
+  must not contain a catch-all `200`. Hosted environments should wire the API
+  through `public-web/.env.example` / `VITE_API_BASE`. Long-term public routes
   consume only the reduced research-only projection exposed by
-  `platform/api/public_api.py`.
+  `platform/api/public_api.py`. Missing scanner inputs are refreshed through
+  `scripts/refresh_public_scan_via_gateway.py`, whose Gateway facade exposes
+  market-data methods only and validates the exact 948-code result before
+  replacing `cache/latest_scan.json`. Long-term daily gaps use
+  `scripts/refresh_public_longterm_daily_via_gateway.py`, limited to Gateway
+  status and daily-bar reads, followed by
+  `scripts/refresh_public_longterm_research.py` to rebuild the research-only
+  board from local caches. Insufficient source history is not synthesized.
+  Public API launchers force
+  `KIWOM_RESEARCH_ONLY_API=1`; account, order, and autotrade paths remain on the
+  separate operator runtime.
 - `docs/process/modules/public-web-service/`: Cloudflare Pages public-service
   module docs for product boundary, implementation, reality checks, and tasks.
 - `.workbench/sites/kiwom-public-web/`: site-specific validation and review
@@ -105,7 +117,8 @@ type, read the listed docs, then inspect only the relevant code paths.
 - `ui-shared/`: shared read-only UI components, formatters, and public data
   contracts used by `public-web` and the local `KIWOMWEB`
   scanner/anomaly/rs/simulation/long-term/stock-detail views, plus public-only
-  manual guidance. It must not import
+  methodology guidance. Shared anomaly code is preserved even while the public
+  route is disabled. It must not import
   account, order, Gateway, broker, risk, or autotrade modules. The shared UI
   core owns scanner/recommendation display, anomaly summary, RS leaderboard,
   short-term simulation replay, manual guidance, long-term industry
@@ -319,9 +332,12 @@ Likely code:
 
 Current frontend boundary:
 
-- public routes: `/`, `/scanner`, `/anomaly`, `/rs`, `/simulation`,
-  `/longterm`, `/longterm/:industry`, `/manual`, `/methodology`, `/news`,
-  `/about`, `/contact`, `/privacy`, `/terms`, `/disclaimer`, `/stocks/:code`
+- public `200` routes: `/`, `/rs`, `/simulation`, `/longterm`,
+  `/longterm/:industry`, `/methodology`, `/about`, `/contact`, `/privacy`,
+  `/terms`, `/disclaimer`, and the generated `/stocks/:code` set
+- public aliases: `/scanner -> /`, `/manual -> /methodology` with `301`
+- public `404` routes while incomplete: `/anomaly`, `/news`, unknown paths, and
+  unknown stock codes
 - local routes: `/scanner`, `/anomaly`, `/rs`, `/simulation`, `/longterm`,
   `/longterm/:industry`, `/stocks/:code`, `/autotrade`
 - current long-term route truth:

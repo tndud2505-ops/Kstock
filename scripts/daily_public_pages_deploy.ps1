@@ -2,7 +2,7 @@ param(
     [string]$ProjectRoot = "",
     [string]$PublicApiBase = "http://127.0.0.1:8100",
     [string]$Branch = "main",
-    [int]$StockDetailLimit = 24,
+    [int]$StockDetailLimit = 2000,
     [int]$ChartPeriod = 120,
     [int]$MinScanRows = 900,
     [switch]$AllowPartialStockDetails
@@ -50,6 +50,7 @@ try {
         ProjectRoot = $ProjectRoot
         PublicApiBase = $PublicApiBase
         Branch = $Branch
+        DeploymentMode = "production"
         StaticOnly = $true
         RefreshStaticSnapshots = $true
         StockDetailLimit = $StockDetailLimit

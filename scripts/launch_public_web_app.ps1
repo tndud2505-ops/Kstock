@@ -1,7 +1,7 @@
 param(
     [string]$ProjectRoot = "",
     [string]$PublicApiUrl = "http://127.0.0.1:8100",
-    [string]$AppUrl = "http://127.0.0.1:5174/scanner",
+    [string]$AppUrl = "http://127.0.0.1:5174/",
     [switch]$NoBrowser,
     [switch]$ShowErrorDialog
 )

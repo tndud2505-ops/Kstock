@@ -1,6 +1,6 @@
 # KIWOM AI Context
 
-Last updated: 2026-07-07
+Last updated: 2026-07-15
 
 ## What This Project Is
 
@@ -175,7 +175,8 @@ The frontend split direction is now also locked:
 - `public-web` is the public read-only product surface
 - `ui-shared` holds shared read-only UI primitives and public-facing data
   contracts for scanner, anomaly, RS leaderboard, simulation, long-term,
-  manual, and stock detail surfaces
+  manual, and stock detail surfaces; shared code presence does not imply a
+  public route is enabled
 - local public-safe read screens should reuse the public-safe `ui-shared`
   experience as much as possible
 - search/recommendation tables, short-term simulation replay, long-term
@@ -183,8 +184,10 @@ The frontend split direction is now also locked:
   anomaly summary, RS leaderboard, and manual guidance are now part of that
   shared read-only surface family too; app containers decide route, copy, and
   data-window policy
-- the shared manual guidance UI currently ships on `public-web`; local
-  `KIWOMWEB` does not currently expose a `/manual` route
+- public methodology is canonical at `/methodology`; `/manual` is only a
+  permanent redirect and is excluded from the sitemap
+- public anomaly and news routes are disabled until their content is complete;
+  anomaly code and the local operator surface remain available
 - local stock detail fetches enough chart history for context but displays a
   120-day operator window, while the public site may expose a 240-day window
 - local autotrade stays in `KIWOMWEB` only under the operator route
@@ -203,11 +206,33 @@ surface; former mapping/audit work belongs under Long-Term diagnostics.
 
 The public web runtime now also has a clearer delivery path:
 
-- `public-web` is Pages-ready as a static SPA with
-  `public-web/public/_redirects`
+- `public-web` is Pages-ready with generated HTML shells for explicitly valid
+  routes, permanent alias redirects, and a real top-level `404.html`; it must
+  not restore a catch-all `200` SPA rewrite
 - `public-web/.env.example` documents `VITE_API_BASE` for hosted public API wiring
 - `public-web/wrangler.toml` now pins the Pages static output directory for
   direct `wrangler pages deploy` usage
+- AdSense review scope is intentionally narrow: core product pages are
+  indexable, stock details remain accessible with `noindex,follow`, and
+  error/policy/detail surfaces do not receive ads
+- Pages production exports must be all-or-nothing across the current scanner
+  universe. Scan rows, stock-detail exports, chart exports, and manifest counts
+  must match; scanner data older than 72 hours or long-term data older than
+  seven days blocks deployment
+- missing public scanner data is refreshed with
+  `scripts/refresh_public_scan_via_gateway.py`, which exposes only market-data
+  methods from the external Gateway and atomically promotes the result after
+  the exact 948-code/cache contract passes; it has no account or order methods
+- missing long-term daily inputs are refreshed with
+  `scripts/refresh_public_longterm_daily_via_gateway.py`, whose Gateway facade
+  exposes only status and daily-bar reads. The research board is then rebuilt
+  from local market-data caches by
+  `scripts/refresh_public_longterm_research.py` with execution eligibility
+  forced off; insufficient source history remains missing instead of being
+  fabricated
+- both public API launch paths force `KIWOM_RESEARCH_ONLY_API=1`, so the public
+  runtime cannot fall back to direct broker cache collection or operator web
+  shell services
 - the public scanner now prefers `/api/scan/snapshot`
 - `/api/scan/snapshot` is public-service optimized to serialize the cached
   recommendation snapshot directly instead of rebuilding the heavier

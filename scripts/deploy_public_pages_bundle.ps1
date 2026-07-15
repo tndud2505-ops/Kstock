@@ -5,6 +5,8 @@ param(
     [string]$PagesOrigin = "",
     [string]$Branch = "",
     [string]$ProductionBranch = "main",
+    [ValidateSet("preview", "production")]
+    [string]$DeploymentMode = "production",
     [string]$CompatibilityDate = "",
     [string]$CommitHash = "",
     [string]$CommitMessage = "",
@@ -14,7 +16,7 @@ param(
     [switch]$SkipApiChecks,
     [switch]$StaticOnly,
     [switch]$RefreshStaticSnapshots,
-    [int]$StockDetailLimit = 24,
+    [int]$StockDetailLimit = 2000,
     [int]$ChartPeriod = 120,
     [int]$MinScanRows = 900,
     [switch]$AllowSmallStaticSnapshots,
@@ -36,6 +38,25 @@ if (-not $ProjectRoot) {
 
 if (-not $PublicApiBase) {
     throw "PublicApiBase is required. Example: -PublicApiBase https://api.example.com"
+}
+
+$expectedStockCount = 948
+if ($DeploymentMode -eq "production") {
+    if ($MinScanRows -lt 900) {
+        throw "Production deploys require MinScanRows >= 900."
+    }
+    if ($StockDetailLimit -ne 2000) {
+        throw "Production deploys require StockDetailLimit=2000."
+    }
+    if ($AllowPartialStockDetails.IsPresent) {
+        throw "Production deploys require AllowPartialStockDetails=0."
+    }
+}
+if ($AllowSmallStaticSnapshots.IsPresent) {
+    throw "AllowSmallStaticSnapshots is not supported. Full static data is a hard deploy gate."
+}
+if ($AllowStaleScanSnapshot.IsPresent) {
+    throw "AllowStaleScanSnapshot is not supported. Freshness is a hard deploy gate."
 }
 
 $publicWebRoot = Join-Path $ProjectRoot "public-web"
@@ -63,6 +84,12 @@ if (-not (Test-Path -LiteralPath $publicWebValidatorScript)) {
 }
 
 function Get-GitText([string[]]$Arguments) {
+    $output = & git -C $ProjectRoot @Arguments 2>$null
+    $exitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+    if ($exitCode -eq 0) {
+        return [string](($output | Out-String).Trim())
+    }
+
     $adminRoot = Join-Path $ProjectRoot ".git\worktrees"
     if (Test-Path -LiteralPath $adminRoot) {
         foreach ($candidate in (Get-ChildItem -LiteralPath $adminRoot -Directory -ErrorAction SilentlyContinue)) {
@@ -77,8 +104,28 @@ function Get-GitText([string[]]$Arguments) {
     return ""
 }
 
+$currentBranch = Get-GitText @("rev-parse", "--abbrev-ref", "HEAD")
+if (-not $currentBranch -or $currentBranch -eq "HEAD") {
+    throw "Public Pages deploy requires a named current Git branch."
+}
 if (-not $Branch) {
-    $Branch = Get-GitText @("rev-parse", "--abbrev-ref", "HEAD")
+    $Branch = $currentBranch
+} elseif ($Branch -cne $currentBranch) {
+    throw "Requested deploy branch must match the current Git branch. requested=$Branch current=$currentBranch"
+}
+$dirtyState = Get-GitText @("status", "--porcelain")
+if ($dirtyState -and -not $CommitDirty.IsPresent) {
+    throw "Public Pages deploy requires a clean worktree unless -CommitDirty is explicitly supplied."
+}
+if ($DeploymentMode -eq "production") {
+    if ($Branch -cne "main") {
+        throw "Production deploys require Branch=main."
+    }
+    if ($ProductionBranch -cne "main") {
+        throw "Production deploys require ProductionBranch=main."
+    }
+} elseif (-not $Branch -or $Branch -eq "main") {
+    throw "Preview deploys require a non-main branch."
 }
 if (-not $CommitHash) {
     $CommitHash = Get-GitText @("rev-parse", "HEAD")
@@ -93,12 +140,13 @@ if (-not $PagesOrigin) {
 $buildArgs = @{
     ProjectRoot = $ProjectRoot
     PublicApiBase = $PublicApiBase
+    DeploymentMode = $DeploymentMode
+    StockDetailLimit = $StockDetailLimit
+    ChartPeriod = $ChartPeriod
+    MinScanRows = $MinScanRows
 }
 if ($RefreshStaticSnapshots.IsPresent) {
     $buildArgs.RefreshStaticSnapshots = $true
-    $buildArgs.StockDetailLimit = $StockDetailLimit
-    $buildArgs.ChartPeriod = $ChartPeriod
-    $buildArgs.MinScanRows = $MinScanRows
 }
 if ($StaticOnly.IsPresent) {
     $buildArgs.StaticOnly = $true
@@ -108,31 +156,19 @@ if ($StaticOnly.IsPresent) {
 if ($AllowPartialStockDetails.IsPresent) {
     $buildArgs.AllowPartialStockDetails = $true
 }
-if ($AllowStaleScanSnapshot.IsPresent) {
-    $buildArgs.AllowStaleScanSnapshot = $true
-}
-
 & $buildScript @buildArgs
 $buildExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
 if ($buildExitCode -ne 0) {
     throw "Public Pages bundle build failed. exit_code=$buildExitCode"
 }
 
-$previousMinScanRows = [Environment]::GetEnvironmentVariable("KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS", "Process")
-$minScanRowsWasSet = $false
-try {
-    [Environment]::SetEnvironmentVariable("KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS", [string]$MinScanRows, "Process")
-    $minScanRowsWasSet = $true
-
-    & $publicWebValidatorScript
-    $publicWebValidatorExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
-    if ($publicWebValidatorExitCode -ne 0) {
-        throw "Public web validator failed. exit_code=$publicWebValidatorExitCode"
-    }
-} finally {
-    if ($minScanRowsWasSet) {
-        [Environment]::SetEnvironmentVariable("KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS", $previousMinScanRows, "Process")
-    }
+& powershell -NoProfile -ExecutionPolicy Bypass -File $publicWebValidatorScript `
+    -ProjectRoot $ProjectRoot `
+    -MinScanRows $MinScanRows `
+    -ExpectedStockCount $expectedStockCount
+$publicWebValidatorExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+if ($publicWebValidatorExitCode -ne 0) {
+    throw "Public web validator failed. exit_code=$publicWebValidatorExitCode"
 }
 
 if (-not (Test-Path -LiteralPath $distPath)) {
@@ -149,8 +185,8 @@ try {
 } catch {
     throw "static scanner snapshot is not valid JSON: $($_.Exception.Message)"
 }
-if (-not $AllowSmallStaticSnapshots.IsPresent -and $MinScanRows -gt 0 -and $scanRows.Count -lt $MinScanRows) {
-    throw ("Static scanner snapshot is too small for deploy. rows={0} min={1}. Use -RefreshStaticSnapshots or explicitly pass -AllowSmallStaticSnapshots for preview-only deploys." -f $scanRows.Count, $MinScanRows)
+if ($scanRows.Count -lt $MinScanRows -or $scanRows.Count -ne $expectedStockCount) {
+    throw ("Static scanner snapshot is incomplete for deploy. rows={0} min={1} expected={2}." -f $scanRows.Count, $MinScanRows, $expectedStockCount)
 }
 
 $deployArgs = @(
@@ -222,6 +258,7 @@ try {
         Write-Host ("Pages origin for CORS check: {0}" -f $PagesOrigin)
         Write-Host ("Refresh static snapshots: {0}" -f [bool]$RefreshStaticSnapshots.IsPresent)
         Write-Host ("Static-only runtime: {0}" -f [bool]$StaticOnly.IsPresent)
+        Write-Host ("Deployment mode: {0}" -f $DeploymentMode)
         return
     }
 

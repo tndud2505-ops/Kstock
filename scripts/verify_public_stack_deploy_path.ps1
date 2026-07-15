@@ -67,6 +67,36 @@ function Invoke-JsonWithRetry([string]$Url, [int]$TimeoutSec = 10, [int]$Attempt
     throw "Request failed: $Url"
 }
 
+function Invoke-HttpWithoutRedirect([string]$Url, [int]$TimeoutSec = 10) {
+    Add-Type -AssemblyName System.Net.Http
+    $handler = New-Object System.Net.Http.HttpClientHandler
+    $handler.AllowAutoRedirect = $false
+    $client = New-Object System.Net.Http.HttpClient($handler)
+    $client.Timeout = [TimeSpan]::FromSeconds($TimeoutSec)
+    try {
+        $response = $client.GetAsync($Url).GetAwaiter().GetResult()
+        return [pscustomobject]@{
+            status = [int]$response.StatusCode
+            location = if ($null -ne $response.Headers.Location) { [string]$response.Headers.Location } else { "" }
+            body = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+        }
+    } finally {
+        $client.Dispose()
+        $handler.Dispose()
+    }
+}
+
+function Assert-HttpStatus([string]$BaseUrl, [string]$Path, [int]$ExpectedStatus, [string]$ExpectedLocation = "") {
+    $response = Invoke-HttpWithoutRedirect -Url ($BaseUrl.TrimEnd("/") + $Path)
+    if ($response.status -ne $ExpectedStatus) {
+        throw ("Unexpected route status. path={0} expected={1} actual={2}" -f $Path, $ExpectedStatus, $response.status)
+    }
+    if ($ExpectedLocation -and $response.location -ne $ExpectedLocation) {
+        throw ("Unexpected redirect location. path={0} expected={1} actual={2}" -f $Path, $ExpectedLocation, $response.location)
+    }
+    return $response
+}
+
 $resolvedPort = Resolve-FreePort -PreferredPort $ApiPort
 $apiBase = "http://{0}:{1}" -f $ApiHost, $resolvedPort
 $previewPort = Resolve-FreePort -PreferredPort 4174
@@ -129,15 +159,15 @@ try {
     }
 
     $previewProc = Start-Process `
-        -FilePath "powershell.exe" `
-        -ArgumentList @("-NoProfile", "-Command", "npm run preview -- --host 127.0.0.1 --port $previewPort") `
+        -FilePath "npx.cmd" `
+        -ArgumentList @("--yes", "wrangler", "pages", "dev", "dist", "--ip", "127.0.0.1", "--port", [string]$previewPort) `
         -WorkingDirectory $publicWebRoot `
         -WindowStyle Hidden `
         -RedirectStandardOutput $previewStdoutLog `
         -RedirectStandardError $previewStderrLog `
         -PassThru
 
-    $previewDeadline = (Get-Date).AddSeconds(25)
+    $previewDeadline = (Get-Date).AddSeconds(90)
     $previewReady = $false
     while ((Get-Date) -lt $previewDeadline) {
         try {
@@ -163,10 +193,31 @@ try {
         }
     }
 
-    $previewRoot = Invoke-WebRequest -Uri "$previewUrl/" -UseBasicParsing -TimeoutSec 10
-    $previewLongterm = Invoke-WebRequest -Uri "$previewUrl/longterm" -UseBasicParsing -TimeoutSec 10
-    $previewRootReady = ($previewRoot.StatusCode -eq 200) -and ($previewRoot.Content -like '*id="root"*')
-    $previewLongtermServed = ($previewLongterm.StatusCode -eq 200) -and ($previewLongterm.Content -like '*id="root"*')
+    $scanRows = @($scan.data.rows)
+    if ($scanRows.Count -eq 0) {
+        throw "public scanner returned no rows for route-shell verification"
+    }
+    $sampleStockCode = [string]$scanRows[0].code
+    if ($sampleStockCode -notmatch '^\d{6}$') {
+        throw "public scanner returned an invalid sample stock code: $sampleStockCode"
+    }
+
+    $previewRoot = Assert-HttpStatus -BaseUrl $previewUrl -Path "/" -ExpectedStatus 200
+    $previewLongterm = Assert-HttpStatus -BaseUrl $previewUrl -Path "/longterm" -ExpectedStatus 200
+    Assert-HttpStatus -BaseUrl $previewUrl -Path "/simulation" -ExpectedStatus 200 | Out-Null
+    Assert-HttpStatus -BaseUrl $previewUrl -Path "/rs" -ExpectedStatus 200 | Out-Null
+    Assert-HttpStatus -BaseUrl $previewUrl -Path "/methodology" -ExpectedStatus 200 | Out-Null
+    Assert-HttpStatus -BaseUrl $previewUrl -Path ("/stocks/{0}" -f $sampleStockCode) -ExpectedStatus 200 | Out-Null
+    Assert-HttpStatus -BaseUrl $previewUrl -Path "/scanner" -ExpectedStatus 301 -ExpectedLocation "/" | Out-Null
+    Assert-HttpStatus -BaseUrl $previewUrl -Path "/manual" -ExpectedStatus 301 -ExpectedLocation "/methodology" | Out-Null
+    foreach ($missingPath in @("/anomaly", "/news", "/not-a-public-route", "/stocks/999999")) {
+        Assert-HttpStatus -BaseUrl $previewUrl -Path $missingPath -ExpectedStatus 404 | Out-Null
+    }
+    $previewRootReady = $previewRoot.body -like '*id="root"*'
+    $previewLongtermServed = $previewLongterm.body -like '*id="root"*'
+    if (-not $previewRootReady -or -not $previewLongtermServed) {
+        throw "Cloudflare Pages route shells did not return the React root markup"
+    }
 
     [pscustomobject]@{
         api_base = $apiBase
@@ -176,13 +227,16 @@ try {
         requested_port = $ApiPort
         resolved_port = $resolvedPort
         cors_origin_matched = [bool]$cors.OriginMatched
-        scan_rows = @($scan.data.rows).Count
+        scan_rows = $scanRows.Count
         longterm_candidates = @($longterm.data.candidates).Count
         dist_index_exists = Test-Path -LiteralPath (Join-Path $publicWebRoot "dist\index.html")
         dist_api_base_embedded = $apiBaseEmbedded
         preview_url = $previewUrl
         preview_root_ready = $previewRootReady
         preview_longterm_served = $previewLongtermServed
+        preview_alias_statuses = "verified"
+        preview_missing_route_statuses = "verified"
+        sample_stock_code = $sampleStockCode
     } | ConvertTo-Json -Depth 5
 } finally {
     if ($proc -and -not $proc.HasExited) {

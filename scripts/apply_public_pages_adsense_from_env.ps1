@@ -59,6 +59,8 @@ $DeployEnvFile = (Resolve-Path -LiteralPath $DeployEnvFile).Path
 $publicWebRoot = Join-Path $ProjectRoot "public-web"
 $applyScript = Join-Path $publicWebRoot "scripts\apply-adsense-artifacts.mjs"
 $publicWebValidatorScript = Join-Path $ProjectRoot ".workbench\sites\kiwom-public-web\validators\validate_public_web_service.ps1"
+$indexPath = Join-Path $publicWebRoot "index.html"
+$adsTxtPath = Join-Path $publicWebRoot "public\ads.txt"
 
 if (-not (Test-Path -LiteralPath $applyScript)) {
     throw "apply-adsense-artifacts.mjs was not found: $applyScript"
@@ -98,6 +100,9 @@ if ($client) {
 }
 
 Push-Location $publicWebRoot
+$indexBefore = [System.IO.File]::ReadAllText($indexPath, [System.Text.Encoding]::UTF8)
+$adsTxtExisted = Test-Path -LiteralPath $adsTxtPath -PathType Leaf
+$adsTxtBefore = if ($adsTxtExisted) { [System.IO.File]::ReadAllText($adsTxtPath, [System.Text.Encoding]::UTF8) } else { $null }
 try {
     & node @applyArgs
     $applyExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
@@ -116,6 +121,15 @@ try {
     if ($publicWebValidatorExitCode -ne 0) {
         throw "Public web validator failed after AdSense apply. exit_code=$publicWebValidatorExitCode"
     }
+} catch {
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($indexPath, $indexBefore, $utf8NoBom)
+    if ($adsTxtExisted) {
+        [System.IO.File]::WriteAllText($adsTxtPath, $adsTxtBefore, $utf8NoBom)
+    } elseif (Test-Path -LiteralPath $adsTxtPath -PathType Leaf) {
+        Remove-Item -LiteralPath $adsTxtPath -Force
+    }
+    throw
 } finally {
     Pop-Location
 }

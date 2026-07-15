@@ -4,6 +4,14 @@ import { formatDateTime, formatInteger, formatNumber } from "../utils/formatters
 import { formatPublicChartCondition } from "../utils/publicLabels";
 import { StatusBadge } from "./StatusBadge";
 
+const SCANNER_DELAY_AFTER_MS = 72 * 60 * 60 * 1000;
+
+function isOlderThan(value: string | null | undefined, maxAgeMs: number) {
+  if (!value) return false;
+  const timestamp = new Date(value).getTime();
+  return Number.isFinite(timestamp) && Date.now() - timestamp > maxAgeMs;
+}
+
 function countByState(rows: PublicSignalRow[], state: string) {
   return rows.filter((row) => row.signal_state === state).length;
 }
@@ -24,7 +32,7 @@ function labelForState(state: string) {
 }
 
 function labelForPattern(pattern: string | null | undefined) {
-  return pattern ? formatPublicChartCondition(pattern) || pattern.replace(/_/g, " ") : "차트 상태 미분류";
+  return pattern ? formatPublicChartCondition(pattern) || pattern.replace(/_/g, " ") : null;
 }
 
 export function SignalSnapshotStrip({
@@ -47,15 +55,17 @@ export function SignalSnapshotStrip({
     })[0] || null;
   const scannedAt = snapshotMeta?.scanned_at ?? normalizedRows.find((row) => row.scanned_at)?.scanned_at ?? null;
   const snapshotUpdatedAt = snapshotMeta?.snapshot_updated_at ?? null;
-  const scanIsStale = snapshotMeta?.snapshot_is_stale ?? false;
+  const scanIsStale = Boolean(snapshotMeta?.snapshot_is_stale) || isOlderThan(scannedAt, SCANNER_DELAY_AFTER_MS);
+  const topPattern = labelForPattern(topRow?.primary_chart_state || topRow?.pattern_name);
 
   return (
     <section className="shared-summary-strip">
       <div className="shared-summary-line">
         <StatusBadge tone="info">{contextLabel}</StatusBadge>
-        <span>{`스캔 기준 ${formatDateTime(scannedAt)}`}</span>
+        {scannedAt ? <span>{`스캔 기준 ${formatDateTime(scannedAt)}`}</span> : null}
         {snapshotUpdatedAt ? <span>{`사이트 반영 ${formatDateTime(snapshotUpdatedAt)}`}</span> : null}
         {scanIsStale ? <StatusBadge tone="warning">지연 데이터</StatusBadge> : null}
+        <span>갱신 기준 72시간</span>
         <span>{`종목 ${formatInteger(normalizedRows.length)}`}</span>
         <span>{`상승 후보 ${formatInteger(countByState(normalizedRows, "BULLISH_CANDIDATE"))}`}</span>
         <span>{`중립 ${formatInteger(countByState(normalizedRows, "NEUTRAL"))}`}</span>
@@ -71,8 +81,8 @@ export function SignalSnapshotStrip({
             ) : (
               <strong>{`${topRow.code} ${topRow.name}`}</strong>
             )}
-            <span>{`기본 점수 ${formatNumber(topRow.total_score, 1)}`}</span>
-            <span>{`차트 상태 ${labelForPattern(topRow.primary_chart_state || topRow.pattern_name)}`}</span>
+            {typeof topRow.total_score === "number" && Number.isFinite(topRow.total_score) ? <span>{`기본 점수 ${formatNumber(topRow.total_score, 1)}`}</span> : null}
+            {topPattern ? <span>{`차트 상태 ${topPattern}`}</span> : null}
           </>
         ) : (
           <>

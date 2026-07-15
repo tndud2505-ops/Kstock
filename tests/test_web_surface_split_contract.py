@@ -46,9 +46,11 @@ class WebSurfaceSplitContractTest(unittest.TestCase):
         self.assertIn("../pages/public/ScannerPage", app_content)
         self.assertIn("../pages/public/LongTermPage", app_content)
         self.assertIn("../pages/public/StockDetailPage", app_content)
-        self.assertIn("../pages/public/NewsPage", app_content)
         self.assertIn("../pages/public/MethodologyPage", app_content)
         self.assertIn('path="/longterm/:industry"', app_content)
+        self.assertNotIn("../pages/public/NewsPage", app_content)
+        self.assertNotIn('path="/news"', app_content)
+        self.assertNotIn('path="/anomaly"', app_content)
 
     def test_harness_exposes_local_public_and_split_validators(self) -> None:
         expected_files = [
@@ -90,10 +92,9 @@ class WebSurfaceSplitContractTest(unittest.TestCase):
             "ca-pub-",
             "pub-",
             "AdSense meta tag is missing",
-            "AdSense script is missing",
+            "AdSense global script must be absent during review",
             "ads.txt must contain exactly one Google AdSense publisher line",
-            "AdSense client id does not match ads.txt publisher id",
-            "AdSense meta tag does not match script client id",
+            "AdSense meta client id does not match ads.txt publisher id",
         ):
             self.assertIn(token, content)
 

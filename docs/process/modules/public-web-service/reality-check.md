@@ -19,17 +19,21 @@
 - No imports from operator API clients into public API clients.
 - No public route for `/autotrade`, `/account`, `/order`, `/gateway`, or
   `/research-lab`.
+- No public route for incomplete anomaly or news content.
 - No Cloudflare Pages build that depends on local operator-only runtime state.
+- No catch-all `200` rewrite that turns unknown URLs into soft 404 pages.
+- No production deploy with stale, partial, or mismatched static data.
 
 ## Review Checklist
 
 - Public pages render from a clean static build.
-- Main routes work through Pages SPA fallback.
+- Explicit route shells return `200`; aliases return `301`; unknown routes and
+  stock codes return `404` under `wrangler pages dev`.
 - Scanner search has a clear next action.
 - Long-term page is explicitly research-only.
 - Stock detail chart is readable on desktop and mobile.
 - Console has no relevant errors.
 - Mobile viewport has no horizontal overflow.
 - Boundary validator passes.
+- Scanner rows, detail files, chart files, and manifest counts match.
 - User-facing wording explains the service without defensive/internal notes.
-

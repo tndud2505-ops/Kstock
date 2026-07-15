@@ -305,6 +305,13 @@ function numericValue(row: PublicSignalRow, field: NumericField, displayScores?:
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+function formatMetricParts(parts: Array<{ label: string; value: number | null | undefined; digits?: number }>) {
+  const visibleParts = parts.flatMap(({ label, value, digits = 1 }) =>
+    typeof value === "number" && Number.isFinite(value) ? [`${label} ${formatNumber(value, digits)}`] : [],
+  );
+  return visibleParts.length ? visibleParts.join(" · ") : null;
+}
+
 function evaluateNumericRule(row: PublicSignalRow, rule: NumericRule | null, displayScores?: DisplayScoreContext) {
   if (!rule) return true;
   const left = numericValue(row, rule.field, displayScores);
@@ -1089,41 +1096,63 @@ export function ScannerPage() {
               <span className="cell-subtle">{formatRowCategoryLabel(row)}</span>
             </div>
           )}
-          renderTotalCell={(row) => (
-            <div className="cell-stack">
-              <strong className="table-emphasis">
-                {userScore.customActive
-                  ? `사용자 기준 ${formatNumber(derivedScoreByCode.get(row.code), 1)}`
-                  : `${currentPrimaryScoreLabel} ${formatNumber(displayTotalScoreByCode.get(row.code), 1)}`}
-              </strong>
-              {userScore.customActive ? (
-                <span className="cell-subtle">{`화면 종합 ${formatNumber(displayTotalScoreByCode.get(row.code), 1)} · RS ${formatNumber(rsDisplayScoreByCode.get(row.code), 1)}`}</span>
-              ) : (
-                <span className="cell-subtle">{`RS ${formatNumber(rsDisplayScoreByCode.get(row.code), 1)} · 안정성 ${formatNumber(row.quality_score, 1)}`}</span>
-              )}
-            </div>
-          )}
-          renderPatternCell={(row) => (
-            <div className="cell-stack">
-              <strong>{formatPatternLabel(primaryChartState(row))}</strong>
-              <span className="cell-subtle">{`유형점수 ${formatNumber(row.pattern_score, 1)} · 20일선 ${formatNumber(row.gap20, 2)}`}</span>
-              <span className="cell-subtle">{chartConditionsForRow(row).slice(0, 3).map(formatPublicChartCondition).join(" · ") || "보조 조건 없음"}</span>
-            </div>
-          )}
-          renderMobileSummary={(row) => (
-            <>
-              <span>{formatRowCategoryLabel(row)}</span>
-              <strong>{formatPatternLabel(primaryChartState(row))}</strong>
-              <small>{(row.signal_reasons || []).map(formatPublicSignalReason).filter(Boolean)[0] || "핵심 사유 준비 중"}</small>
-            </>
-          )}
+          renderTotalCell={(row) => {
+            const secondaryMetrics = userScore.customActive
+              ? formatMetricParts([
+                  { label: "화면 종합", value: displayTotalScoreByCode.get(row.code) },
+                  { label: "RS", value: rsDisplayScoreByCode.get(row.code) },
+                ])
+              : formatMetricParts([
+                  { label: "RS", value: rsDisplayScoreByCode.get(row.code) },
+                  { label: "안정성", value: row.quality_score },
+                ]);
+            return (
+              <div className="cell-stack">
+                <strong className="table-emphasis">
+                  {userScore.customActive
+                    ? `사용자 기준 ${formatNumber(derivedScoreByCode.get(row.code), 1)}`
+                    : `${currentPrimaryScoreLabel} ${formatNumber(displayTotalScoreByCode.get(row.code), 1)}`}
+                </strong>
+                {secondaryMetrics ? <span className="cell-subtle">{secondaryMetrics}</span> : null}
+              </div>
+            );
+          }}
+          renderPatternCell={(row) => {
+            const patternMetrics = formatMetricParts([
+              { label: "유형점수", value: row.pattern_score },
+              { label: "20일선", value: row.gap20, digits: 2 },
+            ]);
+            const chartConditions = chartConditionsForRow(row).slice(0, 3).map(formatPublicChartCondition).filter(Boolean).join(" · ");
+            return (
+              <div className="cell-stack">
+                <strong>{formatPatternLabel(primaryChartState(row))}</strong>
+                {patternMetrics ? <span className="cell-subtle">{patternMetrics}</span> : null}
+                {chartConditions ? <span className="cell-subtle">{chartConditions}</span> : null}
+              </div>
+            );
+          }}
+          renderMobileSummary={(row) => {
+            const primaryReason = (row.signal_reasons || []).map(formatPublicSignalReason).filter(Boolean)[0];
+            return (
+              <>
+                <span>{formatRowCategoryLabel(row)}</span>
+                <strong>{formatPatternLabel(primaryChartState(row))}</strong>
+                {primaryReason ? <small>{primaryReason}</small> : null}
+              </>
+            );
+          }}
           renderMobileBadge={(row) => <StatusBadge tone="info">{mobileSignalLabel(row.signal_state)}</StatusBadge>}
           renderMobilePrimaryMetric={(row) =>
             userScore.customActive
               ? `사용자 ${formatNumber(derivedScoreByCode.get(row.code), 1)}`
               : `종합 ${formatNumber(displayTotalScoreByCode.get(row.code), 1)}`
           }
-          renderMobileSecondaryMetric={(row) => `RS ${formatNumber(rsDisplayScoreByCode.get(row.code), 1)} · 안정성 ${formatNumber(row.quality_score, 1)}`}
+          renderMobileSecondaryMetric={(row) =>
+            formatMetricParts([
+              { label: "RS", value: rsDisplayScoreByCode.get(row.code) },
+              { label: "안정성", value: row.quality_score },
+            ])
+          }
           mobilePrimaryLabel={userScore.customActive ? "사용자 점수" : "종합"}
           renderMobileDetailHref={(row) => `/stocks/${row.code}`}
           trailingColumns={[
@@ -1140,13 +1169,20 @@ export function ScannerPage() {
             {
               header: renderSortHeader("quality_score", "안정성/과열"),
               dataLabel: "안정성/과열",
-              renderCell: (row) => (
-                <div className="cell-stack">
-                  <strong>{formatNumber(row.quality_score, 1)}</strong>
-                  <span className="cell-subtle">{`흔들림 ATR ${formatNumber(row.atr, 2)} · 거래량 ${formatNumber(row.vol_ratio, 2)}`}</span>
-                  <span className="cell-subtle">{`60일선과 거리 ${formatNumber(row.gap60, 2)} · 멀수록 과열/이탈`}</span>
-                </div>
-              ),
+              renderCell: (row) => {
+                const stabilityMetrics = formatMetricParts([
+                  { label: "흔들림 ATR", value: row.atr, digits: 2 },
+                  { label: "거래량", value: row.vol_ratio, digits: 2 },
+                ]);
+                const gap60 = typeof row.gap60 === "number" && Number.isFinite(row.gap60) ? `60일선과 거리 ${formatNumber(row.gap60, 2)} · 멀수록 과열/이탈` : null;
+                return (
+                  <div className="cell-stack">
+                    {typeof row.quality_score === "number" && Number.isFinite(row.quality_score) ? <strong>{formatNumber(row.quality_score, 1)}</strong> : null}
+                    {stabilityMetrics ? <span className="cell-subtle">{stabilityMetrics}</span> : null}
+                    {gap60 ? <span className="cell-subtle">{gap60}</span> : null}
+                  </div>
+                );
+              },
             },
             {
               header: "다음",

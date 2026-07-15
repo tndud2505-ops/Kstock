@@ -1125,7 +1125,6 @@ const methodologyTabs: Array<{ view: MethodologyView; label: string; to: string 
   { view: "scanner", label: "종목검색", to: "/methodology" },
   { view: "simulation", label: "시뮬레이션", to: "/methodology?view=simulation" },
   { view: "rs", label: "RS", to: "/methodology?view=rs" },
-  { view: "anomaly", label: "공매도", to: "/methodology?view=anomaly" },
   { view: "industry", label: "산업군", to: "/methodology?view=industry" },
 ];
 
@@ -1238,7 +1237,7 @@ function buildIndustryGuideSummary(label: LongTermIndustryStateLabel) {
   const summaries: Record<LongTermIndustryStateLabel, string> = {
     "상승 추세": "선도 유지와 최근 둔화를 같이 봅니다.",
     "전환 초입": "먼저 움직이는 종목과 아직 미약한 종목을 가릅니다.",
-    "회복 진행": "회복 동참과 확인중인 종목을 나눠 봅니다.",
+    "회복 진행": "회복 동참과 확인 단계 종목을 나눠 봅니다.",
     "혼조 구간": "뚜렷한 결론보다 상대 강약을 먼저 봅니다.",
     "과열 후 둔화": "추격보다 버티는 종목과 꺾이는 종목을 나눕니다.",
     "약세 지속": "회복 신호만 선별하고 약한 종목은 뒤로 둡니다.",
@@ -1326,7 +1325,7 @@ function buildIndustryGuideStockTypes(label: LongTermIndustryStateLabel): Indust
         type: "회복 확인형",
         relativeFlow: "단기 개선, 장기 미확인",
         stability: "안정성 보통",
-        judgment: "회복 신호 확인중",
+        judgment: "회복 신호 초기",
         note: "조금 더 붙는지 봐야 하는 유형",
       },
       {
@@ -1348,7 +1347,7 @@ function buildIndustryGuideStockTypes(label: LongTermIndustryStateLabel): Indust
       {
         type: "단기 반등형",
         relativeFlow: "1M·5D만 개선",
-        stability: "ATR 확인중",
+        stability: "ATR 보통",
         judgment: "짧게 반등 중",
         note: "방향 확정보다 지속성 확인",
       },
@@ -1387,7 +1386,7 @@ function buildIndustryGuideStockTypes(label: LongTermIndustryStateLabel): Indust
       {
         type: "회복 감시형",
         relativeFlow: "장기 열세, 1M·5D만 개선",
-        stability: "거래량 확인중",
+        stability: "거래량 보통",
         judgment: "회복 시도 감시",
         note: "약세 산업 안 예외적 반응 유형",
       },
@@ -1613,13 +1612,32 @@ export function MethodologyPage() {
     <div className="page-grid">
       <PageMeta
         title="이용안내 | K Stock"
-        description="K Stock 종목검색, 시뮬레이션, RS, 공매도, 산업군 이용안내."
+        description="K Stock 종목검색, 시뮬레이션, RS, 산업군 이용안내."
       />
 
       <section className="page-intro methodology-intro">
         <div>
           {activeView !== "scanner" ? <p className="eyebrow">이용안내</p> : null}
           <h2>{activeTitle}</h2>
+        </div>
+      </section>
+
+      <section className="shared-summary-strip" aria-label="공개 데이터 기준">
+        <div className="shared-summary-line">
+          <strong>데이터 범위</strong>
+          <span>공개 스캔 스냅샷의 한국 주식과 공개 장기 리서치 자료</span>
+        </div>
+        <div className="shared-summary-line">
+          <strong>갱신</strong>
+          <span>종목검색 72시간 · 장기 리서치 7일 경과 시 지연 표시</span>
+        </div>
+        <div className="shared-summary-line">
+          <strong>결측 처리</strong>
+          <span>없는 값은 추정·0 대체 없이 항목 숨김</span>
+        </div>
+        <div className="shared-summary-line">
+          <strong>점수 해석</strong>
+          <span>스냅샷 내 비교·정렬값이며 매수·매도 판단이나 수익 확률이 아님</span>
         </div>
       </section>
 

@@ -90,9 +90,13 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
         for token in (
             'Resolve-FreePort',
             'No free port was found starting from $PreferredPort.',
-            'npm run preview -- --host 127.0.0.1 --port $previewPort',
+            '"wrangler", "pages", "dev", "dist"',
             'preview_root_ready',
             'preview_longterm_served',
+            'preview_alias_statuses',
+            'preview_missing_route_statuses',
+            '"/scanner" -ExpectedStatus 301',
+            '"/anomaly", "/news", "/not-a-public-route", "/stocks/999999"',
             '/__workspace_signature',
             '/api/scan/snapshot',
             '/api/longterm/summary',
@@ -240,14 +244,14 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
         ):
             self.assertIn(token, pages_deploy_launch)
 
-    def test_public_web_launcher_targets_public_api_and_scanner_route(self) -> None:
+    def test_public_web_launcher_targets_public_api_and_canonical_root(self) -> None:
         content = self._read(ROOT / "scripts" / "launch_public_web_app.ps1")
 
         for token in (
             'ensure_public_api_server.ps1',
             'ensure_public_web_dependencies.ps1',
             'http://127.0.0.1:8100',
-            'http://127.0.0.1:5174/scanner',
+            'http://127.0.0.1:5174/',
             "VITE_API_BASE",
             "npm run dev -- --host 127.0.0.1 --port 5174",
             "Public web dependencies are not ready. exit_code=",

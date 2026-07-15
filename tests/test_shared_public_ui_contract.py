@@ -97,6 +97,10 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn("@shared/components/LongTermStockWorkspace", public_longterm_page)
         self.assertIn("useParams", public_longterm_page)
         self.assertIn("selectedIndustry={requestedIndustry || null}", public_longterm_page)
+        shared_longterm_workspace = (UI_SHARED / "components" / "LongTermStockWorkspace.tsx").read_text(encoding="utf-8")
+        self.assertIn('url.pathname = `/longterm/${encodeURIComponent(selectedIndustry)}`', shared_longterm_workspace)
+        self.assertIn('new PopStateEvent("popstate")', shared_longterm_workspace)
+        self.assertNotIn('url.searchParams.set("industry"', shared_longterm_workspace)
 
         public_stock_page = (PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx").read_text(encoding="utf-8")
         self.assertIn("@shared/components/PublicStockDetailWorkspace", public_stock_page)
@@ -519,8 +523,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn("baseline_return_12m_pct: industry.baseline_return_12m_pct ?? null", shared_read_model_adapter)
         self.assertIn("group_key: candidate.group_key ?? null", shared_read_model_adapter)
         self.assertIn("raw_industries: stringList(industry.raw_industries)", shared_read_model_adapter)
-        self.assertIn("5D ${formatPercent(row.excessReturn5d)}", shared_industry_component)
-        self.assertIn("1M ${formatPercent(row.excessReturn1m)}", shared_industry_component)
+        self.assertIn('formatLabeledPercent("5D", row.excessReturn5d)', shared_industry_component)
+        self.assertIn('formatLabeledPercent("1M", row.excessReturn1m)', shared_industry_component)
         self.assertIn("buildPersistenceProfile(row.excessReturn3m, row.excessReturn6m, row.excessReturn12m)", shared_industry_component)
         self.assertIn("return5d: row.excessReturn5d", shared_industry_component)
         self.assertIn("return1m: row.excessReturn1m", shared_industry_component)
@@ -854,8 +858,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
         for token in (
             "종목검색",
             "시뮬레이션",
-            "RS 리더보드",
-            "업종연구",
+            'label: "RS"',
+            'label: "산업군"',
             "자동매매",
             'to: "/scanner"',
             'to: "/simulation"',
@@ -1132,14 +1136,110 @@ class SharedPublicUiContractTest(unittest.TestCase):
         for token in (
             'header: renderSortHeader("quality_score", "안정성/과열")',
             'dataLabel: "안정성/과열"',
-            '<strong>{formatNumber(row.quality_score, 1)}</strong>',
-            '<span className="cell-subtle">{`흔들림 ATR ${formatNumber(row.atr, 2)} · 거래량 ${formatNumber(row.vol_ratio, 2)}`}</span>',
-            '<span className="cell-subtle">{`60일선과 거리 ${formatNumber(row.gap60, 2)} · 멀수록 과열/이탈`}</span>',
+            'function formatMetricParts(',
+            '{ label: "흔들림 ATR", value: row.atr, digits: 2 }',
+            '{ label: "거래량", value: row.vol_ratio, digits: 2 }',
+            'stabilityMetrics ? <span className="cell-subtle">{stabilityMetrics}</span> : null',
+            'typeof row.gap60 === "number" && Number.isFinite(row.gap60)',
         ):
             self.assertIn(token, scanner_page)
 
         self.assertNotIn('header: "변동성"', scanner_page)
         self.assertNotIn('dataLabel: "변동성"', scanner_page)
+        self.assertNotIn("formatNumber(row.atr, 2)", scanner_page)
+        self.assertNotIn("formatNumber(row.vol_ratio, 2)", scanner_page)
+
+    def test_public_ui_hides_untrusted_or_missing_display_values(self) -> None:
+        stock_workspace = (UI_SHARED / "components" / "PublicStockDetailWorkspace.tsx").read_text(encoding="utf-8")
+        longterm_workspace = (UI_SHARED / "components" / "LongTermStockWorkspace.tsx").read_text(encoding="utf-8")
+        scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
+
+        for token in (
+            'const TRUSTED_FOREIGN_AVG_SOURCES = new Set(["scan_snapshot"])',
+            "TRUSTED_FOREIGN_AVG_SOURCES.has(foreignAvgSource)",
+            "if (hasTrustedForeignAvg) subrailItems.push",
+            "eventHeadline(item)",
+            "meaningfulEventText",
+            '"관련 이벤트 확인. 추가 확인 필요."',
+            "publicReasons.length ? <StockDetailReasonList",
+        ):
+            self.assertIn(token, stock_workspace)
+
+        for forbidden in (
+            "외국인 평균가 준비 안됨",
+            "최근 이벤트 요약이 아직 없습니다.",
+            "분류된 이벤트 요약이 아직 없습니다.",
+            "핵심 사유 준비 중",
+            "ATR 확인중",
+            "거래량 확인중",
+            "거래대금 확인중",
+        ):
+            self.assertNotIn(forbidden, stock_workspace + longterm_workspace + scanner_page)
+
+        self.assertNotIn('return "--"', longterm_workspace)
+        self.assertIn("availableHorizons", longterm_workspace)
+        self.assertIn("stability.keywords.length ?", longterm_workspace)
+
+    def test_public_freshness_is_recomputed_against_client_time(self) -> None:
+        signal_strip = (UI_SHARED / "components" / "SignalSnapshotStrip.tsx").read_text(encoding="utf-8")
+        longterm_workspace = (UI_SHARED / "components" / "LongTermStockWorkspace.tsx").read_text(encoding="utf-8")
+
+        for token in (
+            "const SCANNER_DELAY_AFTER_MS = 72 * 60 * 60 * 1000",
+            "Date.now() - timestamp > maxAgeMs",
+            "Boolean(snapshotMeta?.snapshot_is_stale)",
+            "isOlderThan(scannedAt, SCANNER_DELAY_AFTER_MS)",
+            "갱신 기준 72시간",
+        ):
+            self.assertIn(token, signal_strip)
+        self.assertNotIn("snapshotMeta?.snapshot_is_stale ?? false", signal_strip)
+
+        for token in (
+            "const LONG_TERM_DELAY_AFTER_MS = 7 * 24 * 60 * 60 * 1000",
+            "const longTermUpdatedAt = normalizedBoard.updated_at || null",
+            "const longTermDataAsOf = normalizedBoard.snapshot_scanned_at || longTermUpdatedAt",
+            'normalizedBoard.freshness_status !== "fresh"',
+            "isOlderThan(longTermDataAsOf, LONG_TERM_DELAY_AFTER_MS)",
+            "갱신 기준 7일",
+            "연구용 · 주문 없음",
+        ):
+            self.assertIn(token, longterm_workspace)
+
+    def test_public_policy_copy_and_adsense_recheck_contract(self) -> None:
+        about_page = (PUBLIC_WEB / "src" / "pages" / "public" / "AboutPage.tsx").read_text(encoding="utf-8")
+        methodology_page = (PUBLIC_WEB / "src" / "pages" / "public" / "MethodologyPage.tsx").read_text(encoding="utf-8")
+        privacy_page = (PUBLIC_WEB / "src" / "pages" / "public" / "PrivacyPage.tsx").read_text(encoding="utf-8")
+        index_html = (PUBLIC_WEB / "index.html").read_text(encoding="utf-8")
+        verifier = (PUBLIC_WEB / "scripts" / "verify-adsense-readiness.mjs").read_text(encoding="utf-8")
+
+        for token in ("데이터 범위", "72시간", "7일", "결측", "점수"):
+            self.assertIn(token, about_page + methodology_page)
+        self.assertNotIn('to: "/methodology?view=anomaly"', methodology_page)
+        self.assertIn("anomaly:", methodology_page)
+        self.assertIn('buildScreenGuideGroups("anomaly")', methodology_page)
+
+        for token in (
+            "Google 및 제3자 광고 사업자",
+            "개인 맞춤 광고",
+            "쿠키",
+            "IP 주소",
+            "브라우저·기기 식별자",
+            "https://adssettings.google.com/",
+        ):
+            self.assertIn(token, privacy_page)
+
+        self.assertIn('name="google-adsense-account"', index_html)
+        self.assertNotIn("pagead2.googlesyndication.com/pagead/js/adsbygoogle.js", index_html)
+        for token in (
+            "forbiddenSourceCopy",
+            "forbiddenBuildCopy",
+            "publicCopySourceFiles",
+            'forbidText("index.html", adsenseScriptHost)',
+            'requireFile("dist/index.html")',
+            'requireFile("dist/ads.txt")',
+            "adsenseClientFromHtml",
+        ):
+            self.assertIn(token, verifier)
 
 
 if __name__ == "__main__":

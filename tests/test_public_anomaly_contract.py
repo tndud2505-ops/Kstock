@@ -40,14 +40,14 @@ class PublicAnomalyContractTest(unittest.TestCase):
         for path in expected_files:
             self.assertTrue(path.is_file(), f"missing anomaly scaffold file: {path}")
 
-    def test_public_anomaly_route_is_wired_in_app(self) -> None:
+    def test_public_anomaly_api_and_source_remain_without_public_route(self) -> None:
         app_content = (PUBLIC_WEB / "src" / "app" / "App.tsx").read_text(encoding="utf-8")
         layout_content = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
         static_fallback = (PUBLIC_WEB / "src" / "api" / "staticFallback.ts").read_text(encoding="utf-8")
 
-        self.assertIn('path="/anomaly"', app_content)
-        self.assertIn("AnomalyPage", app_content)
-        self.assertIn('to: "/anomaly"', layout_content)
+        self.assertNotIn('path="/anomaly"', app_content)
+        self.assertNotIn("AnomalyPage", app_content)
+        self.assertNotIn('to: "/anomaly"', layout_content)
         self.assertIn("/api/anomaly/summary", static_fallback)
         self.assertIn("/data/anomaly-summary.json", static_fallback)
 

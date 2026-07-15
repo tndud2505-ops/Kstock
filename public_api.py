@@ -79,6 +79,7 @@ def _build_workspace_signature_payload(*, host: str, port: int, pid: int | None 
         "host": host,
         "port": port,
         "pid": os.getpid() if pid is None else pid,
+        "research_only": os.environ.get("KIWOM_RESEARCH_ONLY_API") == "1",
     }
 
 

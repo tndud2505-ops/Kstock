@@ -355,7 +355,7 @@ export function StockPriceChart({
       <div className="chart-toolbar">
         <div className="chart-summary">
           <strong>{chart?.name || chart?.code || "가격 흐름"}</strong>
-          {chartView ? <span>{`${dateLabel(chartView.firstDate)} - ${dateLabel(chartView.lastDate)}`}</span> : <span>상세 차트 준비 안됨</span>}
+          {chartView ? <span>{`${dateLabel(chartView.firstDate)} - ${dateLabel(chartView.lastDate)}`}</span> : null}
           {latestClose !== null ? <span>{`종가 ${formatNumber(latestClose, 0)}`}</span> : null}
           {latestMovePct !== null ? <span>{`당일 ${formatNumber(latestMovePct, 2)}%`}</span> : null}
           {chartView ? <span>{`${formatNumber(chartView.shownCount, 0)} / ${formatNumber(chartView.totalCount, 0)}봉`}</span> : null}
@@ -467,16 +467,7 @@ export function StockPriceChart({
               {dateLabel(chartView.lastDate)}
             </text>
           </svg>
-        ) : (
-          <div className="chart-empty">
-            <strong>{totalCandles > 0 ? "데이터 없음" : "상세 차트 준비 안됨"}</strong>
-            <span>
-              {totalCandles > 0
-                ? `완전한 캔들 ${MIN_RENDERABLE_CANDLES}개 미만이라 차트 대신 데이터 없음으로 처리합니다.`
-                : "현재는 종목 요약과 분류 정보만 볼 수 있습니다."}
-            </span>
-          </div>
-        )}
+        ) : null}
       </div>
 
       {chartView ? (
@@ -489,34 +480,48 @@ export function StockPriceChart({
             <span>저가</span>
             <strong>{formatNumber(chartView.minPrice, 0)}</strong>
           </div>
-          <div>
-            <span>거래량</span>
-            <strong>{formatNumber(latestCandle?.volume, 0)}</strong>
-          </div>
-          <div>
-            <span>MA20</span>
-            <strong>{formatNumber(latestCandle?.ma20, 0)}</strong>
-          </div>
-          <div>
-            <span>MA60</span>
-            <strong>{formatNumber(latestCandle?.ma60, 0)}</strong>
-          </div>
-          <div>
-            <span>MA120</span>
-            <strong>{formatNumber(latestCandle?.ma120, 0)}</strong>
-          </div>
-          <div>
-            <span>{foreignAvgLabel(primaryForeignAvg?.key)}</span>
-            <strong>{primaryForeignAvg ? formatNumber(primaryForeignAvg.value, 0) : "--"}</strong>
-          </div>
-          <div>
-            <span>박스 상단</span>
-            <strong>{formatNumber(chart?.box_upper ?? null, 0)}</strong>
-          </div>
-          <div>
-            <span>박스 하단</span>
-            <strong>{formatNumber(chart?.box_lower ?? null, 0)}</strong>
-          </div>
+          {numberOrNull(latestCandle?.volume) !== null ? (
+            <div>
+              <span>거래량</span>
+              <strong>{formatNumber(latestCandle?.volume, 0)}</strong>
+            </div>
+          ) : null}
+          {numberOrNull(latestCandle?.ma20) !== null ? (
+            <div>
+              <span>MA20</span>
+              <strong>{formatNumber(latestCandle?.ma20, 0)}</strong>
+            </div>
+          ) : null}
+          {numberOrNull(latestCandle?.ma60) !== null ? (
+            <div>
+              <span>MA60</span>
+              <strong>{formatNumber(latestCandle?.ma60, 0)}</strong>
+            </div>
+          ) : null}
+          {numberOrNull(latestCandle?.ma120) !== null ? (
+            <div>
+              <span>MA120</span>
+              <strong>{formatNumber(latestCandle?.ma120, 0)}</strong>
+            </div>
+          ) : null}
+          {primaryForeignAvg ? (
+            <div>
+              <span>{foreignAvgLabel(primaryForeignAvg.key)}</span>
+              <strong>{formatNumber(primaryForeignAvg.value, 0)}</strong>
+            </div>
+          ) : null}
+          {numberOrNull(chart?.box_upper) !== null ? (
+            <div>
+              <span>박스 상단</span>
+              <strong>{formatNumber(chart?.box_upper, 0)}</strong>
+            </div>
+          ) : null}
+          {numberOrNull(chart?.box_lower) !== null ? (
+            <div>
+              <span>박스 하단</span>
+              <strong>{formatNumber(chart?.box_lower, 0)}</strong>
+            </div>
+          ) : null}
         </div>
       ) : null}
     </section>

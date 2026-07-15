@@ -214,6 +214,10 @@ _PUBLIC_PRIVATE_ROW_KEYS = {
     "pattern",
 }
 
+_PUBLIC_PLACEHOLDER_COPY = {
+    "관련 이벤트 확인. 추가 확인 필요.",
+}
+
 _PUBLIC_CHART_CONDITION_VALUES = {
     "EXTENDED",
     "VOLUME_EXPANSION",
@@ -294,6 +298,25 @@ def _strip_private_public_keys(value: Any) -> Any:
             for key, item in value.items()
             if str(key) not in _PUBLIC_PRIVATE_ROW_KEYS
         }
+    return value
+
+
+def _strip_public_placeholder_copy(value: Any) -> Any:
+    if isinstance(value, str):
+        return None if value.strip() in _PUBLIC_PLACEHOLDER_COPY else value
+    if isinstance(value, list):
+        cleaned = [_strip_public_placeholder_copy(item) for item in value]
+        return [item for item in cleaned if item is not None]
+    if isinstance(value, tuple):
+        cleaned = tuple(_strip_public_placeholder_copy(item) for item in value)
+        return tuple(item for item in cleaned if item is not None)
+    if isinstance(value, dict):
+        cleaned: dict[Any, Any] = {}
+        for key, item in value.items():
+            sanitized = _strip_public_placeholder_copy(item)
+            if sanitized is not None:
+                cleaned[key] = sanitized
+        return cleaned
     return value
 
 
@@ -1334,7 +1357,8 @@ def anomaly_summary() -> Any:
 
 @app.get("/api/stocks/{code}", summary="Get stock detail")
 def get_stock(code: str) -> Any:
-    return _strip_private_public_keys(_repair_public_payload(_delegate("get_stock", code=code)))
+    repaired = _strip_private_public_keys(_repair_public_payload(_delegate("get_stock", code=code)))
+    return _strip_public_placeholder_copy(repaired)
 
 
 @app.get("/api/stocks/{code}/chart", summary="Get stock chart")

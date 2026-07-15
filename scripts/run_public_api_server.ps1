@@ -48,6 +48,7 @@ if ($EnvFile) {
 
 $env:KIWOM_PUBLIC_API_HOST = $HostAddress
 $env:KIWOM_PUBLIC_API_PORT = [string]$Port
+$env:KIWOM_RESEARCH_ONLY_API = "1"
 if ($AllowedOrigins) {
     $env:KIWOM_PUBLIC_API_ALLOWED_ORIGINS = $AllowedOrigins
 }

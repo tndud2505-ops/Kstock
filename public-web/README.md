@@ -31,6 +31,10 @@ Recommended settings:
 - Build output directory: `dist`
 - `wrangler.toml` is already included for the static Pages output directory
 
+`npm run build` validates the 948-stock contract, freshness, route shells, and
+AdSense review artifacts. It fails when the checked-in static snapshot is
+partial or stale.
+
 Environment variable for live API mode:
 
 ```text
@@ -44,7 +48,8 @@ snapshot.
 
 Notes:
 
-- SPA fallback is already included through `public/_redirects`
+- `public/_redirects` contains permanent aliases only; build-generated route
+  shells and `public/404.html` provide valid-page and real-404 behavior
 - cache headers are included through `public/_headers`
 - the public API must stay read-only and separate from operator endpoints
 - on the backend machine, set `KIWOM_PUBLIC_API_ALLOWED_ORIGINS` to your
@@ -87,21 +92,45 @@ powershell -ExecutionPolicy Bypass -File scripts/test_public_api_cors.ps1 `
 Static Pages fallback export:
 
 ```powershell
+.venv\Scripts\python.exe scripts\refresh_public_scan_via_gateway.py `
+  --gateway-url http://127.0.0.1:18765 `
+  --expected-count 948
+
+.venv\Scripts\python.exe scripts\refresh_public_longterm_daily_via_gateway.py `
+  --gateway-url http://127.0.0.1:18765 `
+  --expected-count 2000 `
+  --max-insufficient-history 10
+
+.venv\Scripts\python.exe scripts\refresh_public_longterm_research.py `
+  --expected-count 2000 `
+  --min-return-coverage 1990
+
 powershell -ExecutionPolicy Bypass -File scripts/export_public_pages_static_snapshots.ps1 `
   -ApiBase http://127.0.0.1:8100 `
-  -StockDetailLimit 24 `
+  -DeploymentMode production `
+  -StockDetailLimit 2000 `
   -ChartPeriod 120 `
-  -MinScanRows 900
+  -MinScanRows 900 `
+  -ExpectedStockCount 948
 ```
 
-That writes the read-only scanner, long-term research, and representative stock
-detail/chart JSON files into `public-web/public/data/`. Cloudflare Pages can
-then render useful search and research screens even when the backend machine or
-tunnel is unavailable.
+The refresh command uses the running external Gateway for market data only.
+It requires the exact 948-code universe and matching daily caches before it
+atomically replaces `cache/latest_scan.json`; account and order methods are not
+part of this adapter. The long-term refresh follows the same boundary: its
+Gateway facade exposes only status and daily-bar reads, then the research board
+is rebuilt from local caches with execution eligibility disabled. Source
+histories that are too short remain missing rather than receiving generated
+values. Public API launch scripts also force research-only mode.
 
-The exporter fails when the scanner snapshot has fewer than `-MinScanRows`
-rows. This keeps a static Pages deploy from accidentally shipping a tiny review
-fixture while the page claims the manual-universe scanner.
+That writes the read-only scanner, long-term research, and all 948 stock
+detail/chart JSON pairs into a staging directory. It replaces
+`public-web/public/data/` only after every count, required field, chart, and
+freshness check passes.
+
+The exporter fails when the scanner snapshot has fewer than `-MinScanRows`, the
+948 stock set is incomplete, a chart has fewer than 20 valid candles, scanner
+data is 72 hours old, or long-term data is seven days old.
 
 End-to-end local rehearsal:
 
@@ -112,8 +141,8 @@ powershell -ExecutionPolicy Bypass -File scripts/verify_public_stack_deploy_path
 
 That spins up a temporary public API on an alternate port, checks CORS and
 core public endpoints, builds the Pages bundle against that API base, then
-previews the built bundle and verifies the SPA routes respond from the built
-static server.
+serves the built bundle and verifies the explicit public routes respond from
+the built static server.
 If `8111` is already occupied, the script automatically walks upward to the
 next free local port.
 
@@ -137,9 +166,10 @@ To refresh the static fallback data during the same build:
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/build_public_pages_bundle.ps1 `
   -PublicApiBase http://127.0.0.1:8100 `
+  -DeploymentMode production `
   -StaticOnly `
   -RefreshStaticSnapshots `
-  -StockDetailLimit 24 `
+  -StockDetailLimit 2000 `
   -ChartPeriod 120 `
   -MinScanRows 900
 ```
@@ -170,17 +200,18 @@ command. When `-RefreshStaticSnapshots` is present, it refreshes
 derives the current git branch/commit metadata and runs public API health plus
 CORS checks unless `-SkipApiChecks` is used. It now also runs the workbench
 validator `.workbench\sites\kiwom-public-web\validators\validate_public_web_service.ps1`
-as a hard gate before deploy, including the AdSense ownership contract for:
+and `npm run verify:adsense:google` as hard gates before deploy, including the
+AdSense ownership contract for:
 
 - `index.html` meta tag
-- `index.html` AdSense script
+- absence of the global AdSense script during review
 - `public/ads.txt`
 
 Remove
 `-DryRun` when Wrangler auth is already configured locally or
 `CLOUDFLARE_API_TOKEN` is supplied through `-CloudflareApiToken`.
-Deploys refuse static scanner snapshots smaller than `-MinScanRows` unless
-`-AllowSmallStaticSnapshots` is explicitly supplied for preview-only testing.
+Deploys refuse small, partial, stale, or count-mismatched static snapshots in
+both preview and production modes.
 
 Optional Cloudflare preflight on its own:
 
@@ -265,7 +296,8 @@ If you use the script-file path, also set
 
 The wrapper will:
 
-- apply the Google-issued AdSense snippet to `public-web/index.html`
+- use the Google-issued client id to update the verification meta tag
+- remove any global `adsbygoogle.js` script while the site is under review
 - write `public-web/public/ads.txt`
 - run `npm run verify:adsense:google`
 - redeploy through `scripts/deploy_public_pages_from_env.ps1`
@@ -316,7 +348,8 @@ powershell -ExecutionPolicy Bypass -File scripts/deploy_public_pages_quick_tunne
   -InstallCloudflared
 ```
 
-The quick-tunnel deploy wrapper currently targets the branch alias origin:
+The quick-tunnel deploy wrapper uses Preview mode and targets the branch alias
+origin:
 
 ```text
 https://web-service.kiwom-public-web.pages.dev
@@ -325,12 +358,15 @@ https://web-service.kiwom-public-web.pages.dev
 Switch that to the production Pages origin after moving the branch to `main` or
 after replacing the Quick Tunnel with a stable hosted public API.
 
-## Example deploy command
+## Deploy command
 
-```bash
-npx wrangler pages deploy dist --project-name kiwom-public-web
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/deploy_public_pages_bundle.ps1 `
+  -PublicApiBase http://127.0.0.1:8100 `
+  -DeploymentMode preview `
+  -StaticOnly
 ```
 
-Use that only after the Cloudflare Pages project already exists and
-`VITE_API_BASE` points at the hosted public API. The backend machine should
-allow the Pages domain through `KIWOM_PUBLIC_API_ALLOWED_ORIGINS`.
+Use the wrapper rather than calling Wrangler directly. It requires the
+requested Pages branch to match the current Git branch and runs the static
+data, route, AdSense, and worktree gates before upload.

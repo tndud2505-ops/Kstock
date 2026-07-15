@@ -7,11 +7,25 @@ import { formatPublicChartCondition, formatPublicIndustryLabel, formatPublicSign
 import { EmptyState } from "./EmptyState";
 import { Panel } from "./Panel";
 import { StatusBadge } from "./StatusBadge";
-import { StockDetailMetricsGrid } from "./StockDetailMetricsGrid";
+import { StockDetailMetricsGrid, type StockDetailMetricItem } from "./StockDetailMetricsGrid";
 import { StockDetailReasonList } from "./StockDetailReasonList";
 import { StockPriceChart } from "./StockPriceChart";
 
 const MIN_RENDERABLE_CANDLES = 20;
+const TRUSTED_FOREIGN_AVG_SOURCES = new Set(["scan_snapshot"]);
+const GENERIC_EVENT_TEXT = new Set([
+  "event",
+  "이벤트",
+  "일반 이벤트",
+  "일반적인 이벤트",
+  "관련 이벤트 확인. 추가 확인 필요.",
+  "없음",
+  "-",
+]);
+
+function numberValue(value: unknown) {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
 
 function labelForSignalState(state: string | null | undefined) {
   const labels: Record<string, string> = {
@@ -21,17 +35,18 @@ function labelForSignalState(state: string | null | undefined) {
     BREAKDOWN: "지지 이탈",
     READ_ONLY: "읽기 전용",
   };
-  return state ? labels[state] || state.replace(/_/g, " ") : "읽기 전용";
+  return state ? labels[state] || state.replace(/_/g, " ") : null;
 }
 
 function labelForPattern(pattern: string | null | undefined) {
-  return pattern ? formatPublicChartCondition(pattern) || pattern.replace(/_/g, " ") : "--";
+  return pattern ? formatPublicChartCondition(pattern) || pattern.replace(/_/g, " ") : null;
 }
 
 function pickForeignAvg(value: unknown) {
   if (value && typeof value === "object" && !Array.isArray(value)) {
     const levels = value as Record<string, number | null | undefined>;
-    return levels["20d"] ?? levels["40d"] ?? levels["5d"] ?? levels["60d"] ?? levels["120d"] ?? null;
+    const average = numberValue(levels["20d"] ?? levels["40d"] ?? levels["5d"] ?? levels["60d"] ?? levels["120d"]);
+    return average !== null && average > 0 ? average : null;
   }
   return null;
 }
@@ -51,11 +66,11 @@ function labelForEventDirection(direction: string | null | undefined) {
 function labelForEventSource(source: string | null | undefined) {
   if (source === "disclosure") return "공시";
   if (source === "news") return "뉴스";
-  return "이벤트";
+  return null;
 }
 
 function formatEventTimestamp(value: string | null | undefined) {
-  if (!value) return "시간 정보 없음";
+  if (!value) return null;
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return value;
   return parsed.toLocaleString("ko-KR");
@@ -67,10 +82,14 @@ function looksBrokenText(value: string | null | undefined) {
   return text.includes("�") || (text.length >= 4 && text.split("?").length - 1 >= Math.max(2, Math.floor(text.length / 4)));
 }
 
+function meaningfulEventText(value: string | null | undefined) {
+  const text = String(value || "").trim();
+  if (!text || text === "-".repeat(2) || looksBrokenText(text) || GENERIC_EVENT_TEXT.has(text.toLowerCase())) return null;
+  return text;
+}
+
 function eventHeadline(item: PublicStockEventItem) {
-  if (item.title && !looksBrokenText(item.title)) return item.title;
-  if (item.summary && !looksBrokenText(item.summary)) return item.summary;
-  return item.event_type || "이벤트";
+  return meaningfulEventText(item.title) || meaningfulEventText(item.summary);
 }
 
 function EventGroupSection({
@@ -80,27 +99,36 @@ function EventGroupSection({
   title: string;
   items: PublicStockEventItem[];
 }) {
-  if (!items.length) return null;
+  const visibleItems = items.flatMap((item) => {
+    const headline = eventHeadline(item);
+    return headline ? [{ item, headline }] : [];
+  });
+  if (!visibleItems.length) return null;
 
   return (
     <section className="stock-detail-event-group">
       <div className="stock-detail-event-group-head">
         <strong>{title}</strong>
-        <span>{`${formatInteger(items.length)}건`}</span>
+        <span>{`${formatInteger(visibleItems.length)}건`}</span>
       </div>
       <div className="stock-detail-event-list">
-        {items.slice(0, 4).map((item, index) => (
-          <article key={`${title}-${item.title || item.summary || item.event_type || index}`} className="stock-detail-event-card">
-            <div className="stock-detail-event-card-head">
-              <StatusBadge tone={toneForEventDirection(item.direction)}>{labelForEventDirection(item.direction)}</StatusBadge>
-              <StatusBadge tone={toneForEventSignalLevel(item.signal_level)}>{labelForEventSignalLevel(item.signal_level)}</StatusBadge>
-              <span>{labelForEventSource(item.source)}</span>
-              <span>{formatEventTimestamp(item.published_at)}</span>
-            </div>
-            <strong>{eventHeadline(item)}</strong>
-            <p>{item.summary || "분류된 이벤트 요약이 아직 없습니다."}</p>
-          </article>
-        ))}
+        {visibleItems.slice(0, 4).map(({ item, headline }, index) => {
+          const summary = meaningfulEventText(item.summary);
+          const source = labelForEventSource(item.source);
+          const publishedAt = formatEventTimestamp(item.published_at);
+          return (
+            <article key={`${title}-${headline}-${index}`} className="stock-detail-event-card">
+              <div className="stock-detail-event-card-head">
+                {item.direction ? <StatusBadge tone={toneForEventDirection(item.direction)}>{labelForEventDirection(item.direction)}</StatusBadge> : null}
+                {item.signal_level ? <StatusBadge tone={toneForEventSignalLevel(item.signal_level)}>{labelForEventSignalLevel(item.signal_level)}</StatusBadge> : null}
+                {source ? <span>{source}</span> : null}
+                {publishedAt ? <span>{publishedAt}</span> : null}
+              </div>
+              <strong>{headline}</strong>
+              {summary && summary !== headline ? <p>{summary}</p> : null}
+            </article>
+          );
+        })}
       </div>
     </section>
   );
@@ -132,19 +160,41 @@ export function PublicStockDetailWorkspace({
   const latestClose = chartDataReady ? completeCandles[completeCandles.length - 1]?.close ?? null : null;
   const publicReasons = (detail?.signal_reasons || []).map(formatPublicSignalReason).filter(Boolean);
   const foreignAvgSource = chart?.foreign_avg_source || null;
-  const foreignAvg = foreignAvgSource === "scan_snapshot" ? pickForeignAvg(chart?.foreign_avg) : null;
+  const foreignAvg = foreignAvgSource && TRUSTED_FOREIGN_AVG_SOURCES.has(foreignAvgSource) ? pickForeignAvg(chart?.foreign_avg) : null;
+  const hasTrustedForeignAvg = foreignAvg !== null;
   const eventPayload = detail?.event_payload || null;
   const eventGroups = [
     { key: "direct", label: "직접 이벤트", items: eventPayload?.direct_events || [] },
     { key: "sector", label: "섹터 이벤트", items: eventPayload?.sector_events || [] },
     { key: "macro", label: "거시 이벤트", items: eventPayload?.macro_events || [] },
-  ];
+  ].map((group) => ({ ...group, items: group.items.filter((item) => eventHeadline(item)) }));
+  const eventSummary = meaningfulEventText(detail?.last_event_summary);
+  const topCatalysts = (detail?.top_catalysts || []).map(meaningfulEventText).filter((item): item is string => Boolean(item));
+  const topRisks = (detail?.top_risks || []).map(meaningfulEventText).filter((item): item is string => Boolean(item));
+  const visibleEventCount = eventGroups.reduce((total, group) => total + group.items.length, 0);
   const hasEventPanel = Boolean(
-    detail?.last_event_summary ||
-      detail?.top_catalysts?.length ||
-      detail?.top_risks?.length ||
+    eventSummary ||
+      topCatalysts.length ||
+      topRisks.length ||
       eventGroups.some((group) => group.items.length),
   );
+  const metricItems: StockDetailMetricItem[] = [];
+  if (numberValue(detail?.total_score) !== null) metricItems.push({ key: "total-score", label: "종합 점수", value: formatNumber(detail?.total_score, 1), accent: true });
+  if (numberValue(detail?.rs_score) !== null) metricItems.push({ key: "rs-score", label: "상대 위치", value: formatNumber(detail?.rs_score, 1) });
+  if (detail?.group_key) metricItems.push({ key: "industry", label: "분류", value: formatPublicIndustryLabel(detail.group_key) });
+  if (detail?.pattern_name) metricItems.push({ key: "pattern", label: "차트 유형", value: labelForPattern(detail.pattern_name) });
+  if (numberValue(latestClose) !== null) metricItems.push({ key: "close", label: "최신 종가", value: formatNumber(latestClose, 0) });
+
+  const subrailItems: string[] = [];
+  if (detail) {
+    const signalState = labelForSignalState(detail.signal_state);
+    if (signalState) subrailItems.push(`구간 ${signalState}`);
+    if (numberValue(detail.gap20) !== null) subrailItems.push(`20일선 거리 ${formatNumber(detail.gap20, 2)}`);
+    if (numberValue(detail.gap60) !== null) subrailItems.push(`60일선 거리 ${formatNumber(detail.gap60, 2)}`);
+    if (hasTrustedForeignAvg) subrailItems.push(`외국인 평균가 ${formatNumber(foreignAvg, 0)}`);
+    if (numberValue(detail.atr) !== null) subrailItems.push(`변동성 ${formatNumber(detail.atr, 2)}`);
+    if (chartDataReady) subrailItems.push(`가격 자료 ${formatInteger(completeCandles.length)}개`);
+  }
 
   if (!code) {
     return (
@@ -172,51 +222,33 @@ export function PublicStockDetailWorkspace({
           <EmptyState title="종목 정보를 불러오는 중" description="검색 결과와 가격 요약을 준비하고 있습니다." />
         ) : (
           <>
-            <StockDetailMetricsGrid
-              items={[
-                { key: "total-score", label: "종합 점수", value: formatNumber(detail.total_score, 1), accent: true },
-                { key: "rs-score", label: "상대 위치", value: formatNumber(detail.rs_score, 1) },
-                { key: "industry", label: "분류", value: formatPublicIndustryLabel(detail.group_key) },
-                { key: "pattern", label: "차트 유형", value: labelForPattern(detail.pattern_name) },
-                {
-                  key: "close",
-                  label: chartDataReady ? "최신 종가" : "가격 자료",
-                  value: chartDataReady ? formatNumber(latestClose, 0) : "데이터 없음",
-                },
-              ]}
-            />
-            <StockPriceChart chart={chart} activePeriod={activePeriod} onPeriodChange={onPeriodChange} availableWindows={availableWindows} />
+            <StockDetailMetricsGrid items={metricItems} />
+            {chartDataReady ? <StockPriceChart chart={chart} activePeriod={activePeriod} onPeriodChange={onPeriodChange} availableWindows={availableWindows} /> : null}
             <div className="stock-detail-desktop-extra">
               <div className="stock-detail-subrail">
-                <span>{`구간 ${labelForSignalState(detail.signal_state)}`}</span>
-                <span>{`20일선 거리 ${formatNumber(detail.gap20, 2)}`}</span>
-                <span>{`60일선 거리 ${formatNumber(detail.gap60, 2)}`}</span>
-                <span>{`외국인 평균가 ${formatNumber(foreignAvg, 0)}`}</span>
-                <span>{foreignAvgSource === "scan_snapshot" && foreignAvg != null ? "외국인 평균가 기준 반영" : "외국인 평균가 준비 안됨"}</span>
-                <span>{`변동성 ${formatNumber(detail.atr, 2)}`}</span>
-                {chartDataReady ? <span>{`가격 자료 ${formatInteger(completeCandles.length)}개`}</span> : <span>상세 차트 준비 안됨</span>}
+                {subrailItems.map((item) => <span key={item}>{item}</span>)}
               </div>
               {hasEventPanel ? (
                 <section className="stock-detail-event-panel">
                   <div className="stock-detail-event-head">
                     <div className="cell-stack">
                       <strong>뉴스 / 공시 근거</strong>
-                      <p>{detail.last_event_summary || "최근 이벤트 요약이 아직 없습니다."}</p>
+                      {eventSummary ? <p>{eventSummary}</p> : null}
                     </div>
                     <div className="stock-detail-event-badges">
-                      <StatusBadge tone={toneForEventDirection(detail.event_direction)}>{labelForEventDirection(detail.event_direction)}</StatusBadge>
-                      <StatusBadge tone={toneForEventSignalLevel(detail.event_signal_level)}>{labelForEventSignalLevel(detail.event_signal_level)}</StatusBadge>
+                      {detail.event_direction ? <StatusBadge tone={toneForEventDirection(detail.event_direction)}>{labelForEventDirection(detail.event_direction)}</StatusBadge> : null}
+                      {detail.event_signal_level ? <StatusBadge tone={toneForEventSignalLevel(detail.event_signal_level)}>{labelForEventSignalLevel(detail.event_signal_level)}</StatusBadge> : null}
                       {detail.event_updated_at ? <span className="stock-detail-event-time">{formatEventTimestamp(detail.event_updated_at)}</span> : null}
-                      {typeof eventPayload?.total_events === "number" ? <span className="stock-detail-event-time">{`분류 ${formatInteger(eventPayload.total_events)}건`}</span> : null}
+                      {visibleEventCount ? <span className="stock-detail-event-time">{`분류 ${formatInteger(visibleEventCount)}건`}</span> : null}
                     </div>
                   </div>
-                  {detail.top_catalysts?.length || detail.top_risks?.length ? (
+                  {topCatalysts.length || topRisks.length ? (
                     <div className="stock-detail-event-chip-groups">
-                      {detail.top_catalysts?.length ? (
+                      {topCatalysts.length ? (
                         <div className="stock-detail-event-chip-group">
                           <strong>상승 촉매</strong>
                           <div className="stock-detail-event-chip-list">
-                            {detail.top_catalysts.map((item) => (
+                            {topCatalysts.map((item) => (
                               <span key={`catalyst-${item}`} className="stock-detail-event-chip is-positive">
                                 {item}
                               </span>
@@ -224,11 +256,11 @@ export function PublicStockDetailWorkspace({
                           </div>
                         </div>
                       ) : null}
-                      {detail.top_risks?.length ? (
+                      {topRisks.length ? (
                         <div className="stock-detail-event-chip-group">
                           <strong>리스크</strong>
                           <div className="stock-detail-event-chip-list">
-                            {detail.top_risks.map((item) => (
+                            {topRisks.map((item) => (
                               <span key={`risk-${item}`} className="stock-detail-event-chip is-warning">
                                 {item}
                               </span>
@@ -245,13 +277,7 @@ export function PublicStockDetailWorkspace({
                   </div>
                 </section>
               ) : null}
-              <StockDetailReasonList
-                title="필터 근거"
-                reasons={publicReasons}
-                limit={5}
-                emptyTitle="아직 표시할 근거가 없습니다"
-                emptyDescription="종목 자료가 있으면 필터값에 반영된 근거를 보여줍니다."
-              />
+              {publicReasons.length ? <StockDetailReasonList title="필터 근거" reasons={publicReasons} limit={5} /> : null}
             </div>
           </>
         )}

@@ -43,7 +43,7 @@ export type IndustryHelperRow = {
   samples: PublicLongTermCandidate[];
 };
 
-const EMPTY_PERSISTENCE = "데이터 부족";
+const EMPTY_PERSISTENCE = "";
 const INDUSTRY_TREND_FILTER_ORDER = LONG_TERM_INDUSTRY_STATE_ORDER;
 const industryStateProfiles = LONG_TERM_INDUSTRY_STATE_PROFILES;
 type IndustryTrendLabel = LongTermIndustryStateLabel;
@@ -56,6 +56,10 @@ const SELECTED_INDUSTRY_FLOW_HORIZONS = [
   { label: "1M", key: "excessReturn1m" },
   { label: "5D", key: "excessReturn5d" },
 ] as const;
+type SelectedIndustryFlowPoint = {
+  label: (typeof SELECTED_INDUSTRY_FLOW_HORIZONS)[number]["label"];
+  value: number;
+};
 
 function chunkItems<T>(items: T[], size: number, limitPages = MAX_INDUSTRY_ROW_PAGES) {
   if (size <= 0) return [items];
@@ -129,13 +133,18 @@ function buildPersistenceProfile(return3m: number | null | undefined, return6m: 
 
 function formatPercent(value: number | null | undefined) {
   const numeric = numberValue(value);
-  return numeric === null ? "--" : `${formatNumber(numeric, 1)}%`;
+  return numeric === null ? null : `${formatNumber(numeric, 1)}%`;
 }
 
 function formatSignedIndustryReturn(value: number | null | undefined) {
   const numeric = numberValue(value);
-  if (numeric === null) return "--";
+  if (numeric === null) return null;
   return `${numeric > 0 ? "+" : ""}${formatNumber(numeric, 1)}%`;
+}
+
+function formatLabeledPercent(label: string, value: number | null | undefined) {
+  const formatted = formatPercent(value);
+  return formatted ? `${label} ${formatted}` : null;
 }
 
 function signedTone(value: number | null | undefined) {
@@ -206,7 +215,8 @@ export function renderSelectedIndustryFlow(
   const values = SELECTED_INDUSTRY_FLOW_HORIZONS.map((horizon) => ({
     label: horizon.label,
     value: numberValue(row[horizon.key]),
-  }));
+  })).filter((item): item is SelectedIndustryFlowPoint => item.value !== null);
+  if (!values.length) return null;
   const scale = buildSelectedIndustryFlowScale(values.map((item) => item.value));
   const points = buildWeightedHorizonXPositions(values, { left: 24, right: 276 }).map((item) => ({
     ...item,
@@ -313,7 +323,11 @@ function IndustryReturnFlowChart({
   metrics: ReturnType<typeof buildHorizonPerformance>;
   title: string;
 }) {
-  const points = buildWeightedHorizonXPositions(metrics, { left: 24, right: 228 });
+  const availableMetrics = metrics.filter(
+    (item) => numberValue(item.value) !== null && numberValue(item.industryValue) !== null && numberValue(item.baselineValue) !== null,
+  );
+  if (!availableMetrics.length) return null;
+  const points = buildWeightedHorizonXPositions(availableMetrics, { left: 24, right: 228 });
   const industryPath = points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x} ${point.industryY}`).join(" ");
   const baselinePath = points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x} ${point.baselineY}`).join(" ");
   const sortedByGap = [...points].sort((left, right) => (numberValue(right.value) ?? Number.NEGATIVE_INFINITY) - (numberValue(left.value) ?? Number.NEGATIVE_INFINITY));
@@ -345,8 +359,8 @@ function IndustryReturnFlowChart({
       </svg>
       <div className="industry-return-delta-row">
         <div className="industry-return-summary-row">
-          <strong>{`강한 구간 ${strongest?.label || "--"} ${formatSignedIndustryReturn(strongest?.value)}`}</strong>
-          <span>{`약한 구간 ${weakest?.label || "--"} ${formatSignedIndustryReturn(weakest?.value)}`}</span>
+          <strong>{`강한 구간 ${strongest.label} ${formatSignedIndustryReturn(strongest.value)}`}</strong>
+          <span>{`약한 구간 ${weakest.label} ${formatSignedIndustryReturn(weakest.value)}`}</span>
         </div>
         {points.map((point) => (
           <div key={point.label} className={`is-${point.tone}`}>
@@ -723,23 +737,23 @@ export function LongTermIndustryExplorer({
           </span>
           <span className="industry-helper-row-meta">
             <span className="industry-mini-horizons">
-              <small>{`12M ${formatPercent(row.excessReturn12m)}`}</small>
-              <small>{`6M ${formatPercent(row.excessReturn6m)}`}</small>
-              <small>{`3M ${formatPercent(row.excessReturn3m)}`}</small>
-              <small>{`1M ${formatPercent(row.excessReturn1m)}`}</small>
-              <small>{`5D ${formatPercent(row.excessReturn5d)}`}</small>
+              {formatLabeledPercent("12M", row.excessReturn12m) ? <small>{formatLabeledPercent("12M", row.excessReturn12m)}</small> : null}
+              {formatLabeledPercent("6M", row.excessReturn6m) ? <small>{formatLabeledPercent("6M", row.excessReturn6m)}</small> : null}
+              {formatLabeledPercent("3M", row.excessReturn3m) ? <small>{formatLabeledPercent("3M", row.excessReturn3m)}</small> : null}
+              {formatLabeledPercent("1M", row.excessReturn1m) ? <small>{formatLabeledPercent("1M", row.excessReturn1m)}</small> : null}
+              {formatLabeledPercent("5D", row.excessReturn5d) ? <small>{formatLabeledPercent("5D", row.excessReturn5d)}</small> : null}
             </span>
             <span className="industry-helper-proof">
-              <small>{`최근 지속성 ${row.persistenceLabel}`}</small>
-              <small>{`선두 비율 ${formatPercent(row.leaderRatio)}`}</small>
-              <small>{`선두 종목 ${formatInteger(row.leaderCount)}`}</small>
+              {row.persistenceLabel ? <small>{`최근 지속성 ${row.persistenceLabel}`}</small> : null}
+              {formatLabeledPercent("선두 비율", row.leaderRatio) ? <small>{formatLabeledPercent("선두 비율", row.leaderRatio)}</small> : null}
+              {numberValue(row.leaderCount) !== null ? <small>{`선두 종목 ${formatInteger(row.leaderCount)}`}</small> : null}
             </span>
           </span>
           <span className="industry-helper-action">{isSelected ? "선택됨" : "이 산업 보기"}</span>
           <span className="industry-helper-row-compact">
-            <small>{`산업 전환 ${formatNumber(row.industryTurnaroundScore, 1)}`}</small>
-            <small>{`선두 비율 ${formatPercent(row.leaderRatio)}`}</small>
-            <small>{`지속성 ${row.persistenceLabel}`}</small>
+            {numberValue(row.industryTurnaroundScore) !== null ? <small>{`산업 전환 ${formatNumber(row.industryTurnaroundScore, 1)}`}</small> : null}
+            {formatLabeledPercent("선두 비율", row.leaderRatio) ? <small>{formatLabeledPercent("선두 비율", row.leaderRatio)}</small> : null}
+            {row.persistenceLabel ? <small>{`지속성 ${row.persistenceLabel}`}</small> : null}
           </span>
         </button>
       );
@@ -800,15 +814,15 @@ export function LongTermIndustryExplorer({
                         <td data-label="상태">
                           <span className={`industry-selection-state is-${row.trendTone}`}>{row.trendLabel}</span>
                         </td>
-                        <td data-label="산업 전환">{formatNumber(row.industryTurnaroundScore, 1)}</td>
+                        <td data-label="산업 전환">{numberValue(row.industryTurnaroundScore) !== null ? formatNumber(row.industryTurnaroundScore, 1) : null}</td>
                         <td data-label="12M">{formatPercent(row.excessReturn12m)}</td>
                         <td data-label="6M">{formatPercent(row.excessReturn6m)}</td>
                         <td data-label="3M">{formatPercent(row.excessReturn3m)}</td>
                         <td data-label="1M">{formatPercent(row.excessReturn1m)}</td>
                         <td data-label="5D">{formatPercent(row.excessReturn5d)}</td>
-                        <td data-label="최근 지속성">{row.persistenceLabel}</td>
+                        <td data-label="최근 지속성">{row.persistenceLabel || null}</td>
                         <td data-label="선두 비율">{formatPercent(row.leaderRatio)}</td>
-                        <td data-label="선두 종목 수">{formatInteger(row.leaderCount)}</td>
+                        <td data-label="선두 종목 수">{numberValue(row.leaderCount) !== null ? formatInteger(row.leaderCount) : null}</td>
                         <td data-label="보기">
                           <button
                             type="button"

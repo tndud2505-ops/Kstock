@@ -85,7 +85,7 @@ function exitReasonLabel(value: string) {
 }
 
 function signedPercent(value: number | null | undefined) {
-  if (value === null || value === undefined || Number.isNaN(value)) return "--";
+  if (value === null || value === undefined || Number.isNaN(value)) return null;
   const prefix = value > 0 ? "+" : "";
   return `${prefix}${formatNumber(value, 2)}%`;
 }
@@ -96,14 +96,32 @@ function metricTone(value: number | null | undefined) {
 }
 
 function formatDateLabel(value: string | null | undefined, withDots = true) {
-  if (!value || value.length !== 8) return "--";
+  if (!value || value.length !== 8) return null;
   if (!withDots) return `${value.slice(4, 6)}/${value.slice(6, 8)}`;
   return `${value.slice(0, 4)}.${value.slice(4, 6)}.${value.slice(6, 8)}`;
+}
+
+function formatTradeDateAndPrice(date: string | null | undefined, price: number | null | undefined) {
+  const parts = [
+    formatDateLabel(date),
+    typeof price === "number" && Number.isFinite(price) ? formatNumber(price, 2) : null,
+  ].filter((item): item is string => Boolean(item));
+  return parts.length ? parts.join(" · ") : null;
+}
+
+function formatPercent(value: number | null | undefined, digits = 1) {
+  return typeof value === "number" && Number.isFinite(value) ? `${formatNumber(value, digits)}%` : null;
 }
 
 function formatDateInputValue(value: string | null | undefined) {
   if (!value || value.length !== 8) return "";
   return `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}`;
+}
+
+function formatDateRange(start: string | null | undefined, end: string | null | undefined) {
+  const startLabel = formatDateLabel(start);
+  const endLabel = formatDateLabel(end);
+  return startLabel && endLabel ? `${startLabel} - ${endLabel}` : null;
 }
 
 function normalizeDateInputValue(value: string) {
@@ -171,6 +189,10 @@ function EquityCurve({
   const padding = 18;
   const { line, zeroY } = buildEquityPath(points, width, height, padding);
   const endPoint = points[points.length - 1];
+  const startLabel = formatDateLabel(startDate || points[0]?.date);
+  const endLabel = formatDateLabel(endDate || endPoint.date);
+  const lastTradingDay = formatDateLabel(endPoint.date);
+  const endingReturn = signedPercent(endPoint.cumulative_return_pct);
 
   return (
     <div className="simulation-v2-chart">
@@ -179,12 +201,12 @@ function EquityCurve({
         <polyline className="simulation-v2-chart-line" points={line} />
       </svg>
       <div className="simulation-v2-chart-axis" aria-hidden="true">
-        <span>{formatDateLabel(startDate || points[0]?.date)}</span>
-        <span>{formatDateLabel(endDate || endPoint.date)}</span>
+        {startLabel ? <span>{startLabel}</span> : null}
+        {endLabel ? <span>{endLabel}</span> : null}
       </div>
       <div className="simulation-v2-chart-meta">
-        <span>{`마지막 거래일 ${formatDateLabel(endPoint.date)}`}</span>
-        <strong className={metricTone(endPoint.cumulative_return_pct)}>{signedPercent(endPoint.cumulative_return_pct)}</strong>
+        {lastTradingDay ? <span>{`마지막 거래일 ${lastTradingDay}`}</span> : null}
+        {endingReturn ? <strong className={metricTone(endPoint.cumulative_return_pct)}>{endingReturn}</strong> : null}
       </div>
     </div>
   );
@@ -197,10 +219,11 @@ function MetricRail({
   note,
 }: {
   title: string;
-  value: string;
+  value: string | null;
   tone?: string;
   note?: string;
 }) {
+  if (!value) return null;
   return (
     <div className={`simulation-v2-metric${tone ? ` ${tone}` : ""}`}>
       <span>{title}</span>
@@ -235,20 +258,23 @@ function TradeTable({ rows }: { rows: PublicSimulationTradeRow[] }) {
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
-            <tr key={`${row.model}:${row.code}:${row.entry_date}:${row.exit_date}`}>
-              <td className="col-symbol">
-                <strong>{row.name}</strong>
-                <span>{row.code}</span>
-              </td>
-              <td className="col-setup">{setupLabel(row.setup)}</td>
-              <td className="col-entry">{`${formatDateLabel(row.entry_date)} · ${formatNumber(row.entry_price, 2)}`}</td>
-              <td className="col-exit">{`${formatDateLabel(row.exit_date)} · ${formatNumber(row.exit_price, 2)}`}</td>
-              <td className={`col-return ${metricTone(row.return_pct)}`.trim()}>{signedPercent(row.return_pct)}</td>
-              <td className="col-hold">{`${formatInteger(row.hold_days)}일`}</td>
-              <td className="col-reason">{exitReasonLabel(row.exit_reason)}</td>
-            </tr>
-          ))}
+          {rows.map((row) => {
+            const holdDays = typeof row.hold_days === "number" && Number.isFinite(row.hold_days) ? `${formatInteger(row.hold_days)}일` : null;
+            return (
+              <tr key={`${row.model}:${row.code}:${row.entry_date}:${row.exit_date}`}>
+                <td className="col-symbol">
+                  <strong>{row.name}</strong>
+                  <span>{row.code}</span>
+                </td>
+                <td className="col-setup">{setupLabel(row.setup)}</td>
+                <td className="col-entry">{formatTradeDateAndPrice(row.entry_date, row.entry_price)}</td>
+                <td className="col-exit">{formatTradeDateAndPrice(row.exit_date, row.exit_price)}</td>
+                <td className={`col-return ${metricTone(row.return_pct)}`.trim()}>{signedPercent(row.return_pct)}</td>
+                <td className="col-hold">{holdDays}</td>
+                <td className="col-reason">{exitReasonLabel(row.exit_reason)}</td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
@@ -371,12 +397,10 @@ export function SimulationPage() {
   const summaryWeights = scorePreset === "custom" ? normalizedMainWeights : mainWeights;
   const scoreSummaryText = `${activePresetLabel} · RS ${Math.round(summaryWeights.rs)} / 차트 ${Math.round(summaryWeights.chart)} / 품질 ${Math.round(summaryWeights.quality)}`;
   const isScoreRecomputing = draftScoreSignature !== committedScoreSignature || summaryQuery.isFetching;
-  const activeRangeLabel =
-    resolvedStartDate && resolvedEndDate ? `${formatDateLabel(resolvedStartDate)} - ${formatDateLabel(resolvedEndDate)}` : "--";
+  const activeRangeLabel = formatDateRange(resolvedStartDate, resolvedEndDate);
   const draftRangeStart = dateOptions[draftStartIndex] ?? resolvedStartDate ?? "";
   const draftRangeEnd = dateOptions[draftEndIndex] ?? resolvedEndDate ?? "";
-  const draftRangeLabel =
-    draftRangeStart && draftRangeEnd ? `${formatDateLabel(draftRangeStart)} - ${formatDateLabel(draftRangeEnd)}` : activeRangeLabel;
+  const draftRangeLabel = formatDateRange(draftRangeStart, draftRangeEnd) || activeRangeLabel;
 
   const selectedRows = useMemo(
     () =>
@@ -717,8 +741,8 @@ export function SimulationPage() {
                   </div>
 
                   <div className="simulation-v2-chart-tools">
-                    <span>{activeRangeDays ? formatInteger(activeRangeDays) : "--"}</span>
-                    <strong>{activeRangeLabel}</strong>
+                    {activeRangeDays ? <span>{formatInteger(activeRangeDays)}</span> : null}
+                    {activeRangeLabel ? <strong>{activeRangeLabel}</strong> : null}
                     <button
                       type="button"
                       className="simulation-v2-range-toggle"
@@ -745,7 +769,7 @@ export function SimulationPage() {
                     tone={metricTone(activeModelSummary.max_drawdown_pct)}
                     note="포트폴리오 곡선 기준"
                   />
-                  <MetricRail title="승률" value={`${formatNumber(activeModelSummary.win_rate_pct, 1)}%`} note="종료 거래 기준" />
+                  <MetricRail title="승률" value={formatPercent(activeModelSummary.win_rate_pct)} note="종료 거래 기준" />
                   <MetricRail
                     title="평균 거래 수익"
                     value={signedPercent(activeModelSummary.average_trade_return_pct)}
@@ -767,12 +791,14 @@ export function SimulationPage() {
                       <div className="simulation-v2-range-summary">
                         <div>
                           <span>백테스트 구간</span>
-                          <strong>{draftRangeLabel}</strong>
+                          {draftRangeLabel ? <strong>{draftRangeLabel}</strong> : null}
                         </div>
-                        <div className="simulation-v2-range-pill">
-                          <strong>{draftRangeDays ? formatInteger(draftRangeDays) : "--"}</strong>
-                          <span>거래일</span>
-                        </div>
+                        {draftRangeDays ? (
+                          <div className="simulation-v2-range-pill">
+                            <strong>{formatInteger(draftRangeDays)}</strong>
+                            <span>거래일</span>
+                          </div>
+                        ) : null}
                       </div>
                       <p className="simulation-v2-range-note">차트와 아래 거래 내역이 같은 기간으로 함께 바뀝니다.</p>
                       <div className="simulation-v2-range-presets" role="list" aria-label="기간 빠른 선택">

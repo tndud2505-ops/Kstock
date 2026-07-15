@@ -7,6 +7,8 @@ const indexPath = join(root, "index.html");
 const adsTxtPath = join(root, "public", "ads.txt");
 const START_MARKER = "    <!-- AdSense site verification -->";
 const END_MARKER = "    <!-- /AdSense site verification -->";
+const GLOBAL_SCRIPT_PATTERN = /\s*<script\b[^>]*pagead2\.googlesyndication\.com\/pagead\/js\/adsbygoogle\.js[^>]*><\/script>\s*/gi;
+const ACCOUNT_META_PATTERN = /\s*<meta\s+name=["']google-adsense-account["'][^>]*\/?>\s*/gi;
 
 function usage() {
   return [
@@ -17,7 +19,7 @@ function usage() {
     "",
     "Options:",
     "  --client        AdSense client id such as ca-pub-1234567890123456.",
-    "  --script-file   File containing Google's full AdSense script tag.",
+    "  --script-file   File containing Google's script; only its client id is used for the verification meta tag.",
     "  --publisher     Publisher id such as pub-1234567890123456.",
     "  --ads-txt       Write public/ads.txt using the publisher id.",
   ].join("\n");
@@ -61,11 +63,7 @@ function normalizePublisher(value) {
   return publisher;
 }
 
-function scriptFromClient(client) {
-  return `<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${client}" crossorigin="anonymous"></script>`;
-}
-
-function normalizeScript(rawScript) {
+function clientFromScript(rawScript) {
   const script = String(rawScript || "").trim();
   if (!script.includes("pagead2.googlesyndication.com/pagead/js/adsbygoogle.js")) {
     throw new Error("AdSense script must load pagead2.googlesyndication.com/pagead/js/adsbygoogle.js");
@@ -76,40 +74,37 @@ function normalizeScript(rawScript) {
   if (!/^<script[\s\S]*<\/script>$/.test(script)) {
     throw new Error("AdSense script file must contain one complete <script> tag");
   }
-  return script;
+  return normalizeClient(script.match(/client=(ca-pub-\d{12,24})/)?.[1]);
 }
 
-function readScript(args) {
+function readClient(args) {
   if (args.client && args.scriptFile) {
     throw new Error("Use either --client or --script-file, not both");
   }
   if (args.client) {
-    return scriptFromClient(normalizeClient(args.client));
+    return normalizeClient(args.client);
   }
   if (args.scriptFile) {
     const scriptPath = resolve(args.scriptFile);
     if (!existsSync(scriptPath)) {
       throw new Error(`script file not found: ${scriptPath}`);
     }
-    return normalizeScript(readFileSync(scriptPath, "utf8"));
+    return clientFromScript(readFileSync(scriptPath, "utf8"));
   }
   return "";
 }
 
-function upsertAdSenseScript(script) {
-  if (!script) return false;
+function upsertAdSenseMeta(client) {
+  if (!client) return false;
   const indexHtml = readFileSync(indexPath, "utf8");
-  const block = `${START_MARKER}\n    ${script}\n${END_MARKER}`;
+  const block = `${START_MARKER}\n    <meta name="google-adsense-account" content="${client}" />\n${END_MARKER}`;
   const markerPattern = new RegExp(`${START_MARKER}[\\s\\S]*?${END_MARKER}\\n?`);
-  let nextHtml;
-  if (markerPattern.test(indexHtml)) {
-    nextHtml = indexHtml.replace(markerPattern, `${block}\n`);
-  } else {
-    nextHtml = indexHtml.replace("  </head>", `${block}\n  </head>`);
+  const cleanHtml = indexHtml.replace(markerPattern, "").replace(GLOBAL_SCRIPT_PATTERN, "\n").replace(ACCOUNT_META_PATTERN, "\n");
+  const nextHtml = cleanHtml.replace("  </head>", `${block}\n  </head>`);
+  if (nextHtml === cleanHtml) {
+    throw new Error("Could not insert AdSense verification meta tag before </head>");
   }
-  if (nextHtml === indexHtml) {
-    throw new Error("Could not insert AdSense script before </head>");
-  }
+  if (nextHtml === indexHtml) return false;
   writeFileSync(indexPath, nextHtml, "utf8");
   return true;
 }
@@ -122,19 +117,20 @@ function writeAdsTxt(publisher) {
 }
 
 const args = parseArgs(process.argv.slice(2));
-const script = readScript(args);
-const scriptChanged = upsertAdSenseScript(script);
-const publisher = args.adsTxt ? normalizePublisher(args.publisher || args.client || "") : "";
+const client = readClient(args);
+const metaChanged = upsertAdSenseMeta(client);
+const publisher = args.adsTxt ? normalizePublisher(args.publisher || client || "") : "";
 const adsTxtChanged = writeAdsTxt(publisher);
 
-if (!scriptChanged && !adsTxtChanged) {
+if (!client && !adsTxtChanged) {
   throw new Error(`Nothing to apply.\n${usage()}`);
 }
 
 console.log(
   [
     "AdSense artifacts applied:",
-    `- index script: ${scriptChanged ? "updated" : "unchanged"}`,
+    `- verification meta: ${metaChanged ? "updated" : "unchanged"}`,
+    "- global script: absent",
     `- ads.txt: ${adsTxtChanged ? "updated" : "unchanged"}`,
   ].join("\n"),
 );

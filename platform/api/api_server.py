@@ -905,6 +905,8 @@ def _looks_like_stub_daily_cache(cache_path: Path, df: pd.DataFrame) -> bool:
 
 
 def _refresh_live_daily_cache(code: str) -> bool:
+    if _research_only_api_mode():
+        return False
     if not _REFRESH_DAILY_SCRIPT.is_file() or not _VENV_PYTHON.is_file():
         return False
     end_date = datetime.now(_KST).strftime("%Y%m%d")

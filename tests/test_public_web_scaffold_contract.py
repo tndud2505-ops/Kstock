@@ -3,6 +3,7 @@ from __future__ import annotations
 import unittest
 import json
 from pathlib import Path
+from xml.etree import ElementTree
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,10 +29,13 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             PUBLIC_WEB / ".env.example",
             PUBLIC_WEB / "public" / "_redirects",
             PUBLIC_WEB / "public" / "_headers",
+            PUBLIC_WEB / "public" / "404.html",
             PUBLIC_WEB / "public" / "sitemap.xml",
+            PUBLIC_WEB / "scripts" / "generate-route-shells.mjs",
             PUBLIC_WEB / "src" / "main.tsx",
             PUBLIC_WEB / "src" / "app" / "App.tsx",
             PUBLIC_WEB / "src" / "app" / "AppLayout.tsx",
+            PUBLIC_WEB / "src" / "app" / "PageMeta.tsx",
             PUBLIC_WEB / "src" / "api" / "client.ts",
             PUBLIC_WEB / "src" / "api" / "staticFallback.ts",
             PUBLIC_WEB / "src" / "api" / "signalsApi.ts",
@@ -60,26 +64,41 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         app_content = (PUBLIC_WEB / "src" / "app" / "App.tsx").read_text(encoding="utf-8")
         self.assertNotIn("HomePage", app_content)
         self.assertIn("<Route index element={<ScannerPage />} />", app_content)
-        for route in ('"/news"', '"/scanner"', '"/simulation"', '"/longterm"', '"/stocks/:code"', '"/disclaimer"'):
+        for route in ('"/simulation"', '"/rs"', '"/longterm"', '"/methodology"', '"/stocks/:code"', '"/disclaimer"'):
             self.assertIn(route, app_content)
-        for forbidden_route in ('"/autotrade"', '"/research-lab"'):
+        for forbidden_route in (
+            'path="/anomaly"',
+            'path="/news"',
+            'path="/scanner"',
+            'path="/manual"',
+            '"/autotrade"',
+            '"/research-lab"',
+        ):
             self.assertNotIn(forbidden_route, app_content)
+        for retired_page in ("AnomalyPage", "NewsPage", "ManualPage"):
+            self.assertNotIn(retired_page, app_content)
+        for token in (
+            "MethodologyRoute",
+            'searchParams.get("view") === "anomaly"',
+            '<Navigate to="/methodology" replace />',
+        ):
+            self.assertIn(token, app_content)
 
         layout_content = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
         self.assertIn("primaryNavItems", layout_content)
-        self.assertIn("guideNavItems", layout_content)
-        self.assertIn("isGuideRoute", layout_content)
         self.assertIn("\\uC885\\uBAA9\\uAC80\\uC0C9", layout_content)
         self.assertNotIn("메인", layout_content)
         self.assertLess(layout_content.index('{ to: "/", label: "\\uC885\\uBAA9\\uAC80\\uC0C9"'), layout_content.index('{ to: "/simulation", label: "\\uC2DC\\uBBAC\\uB808\\uC774\\uC158"'))
         self.assertLess(layout_content.index('{ to: "/simulation", label: "\\uC2DC\\uBBAC\\uB808\\uC774\\uC158"'), layout_content.index('{ to: "/rs", label: "RS"'))
         self.assertLess(layout_content.index('{ to: "/rs", label: "RS"'), layout_content.index('{ to: "/longterm", label: "\\uC0B0\\uC5C5\\uAD70"'))
-        self.assertLess(layout_content.index('{ to: "/longterm", label: "\\uC0B0\\uC5C5\\uAD70"'), layout_content.index('{ to: "/anomaly", label: "\\uACF5\\uB9E4\\uB3C4"'))
-        self.assertLess(layout_content.index('{ to: "/anomaly", label: "\\uACF5\\uB9E4\\uB3C4"'), layout_content.index('{ to: "/methodology", label: "\\uC774\\uC6A9\\uC548\\uB0B4"'))
-        self.assertNotIn('"/news"', layout_content[layout_content.index("const primaryNavItems") : layout_content.index("const footerLinks")])
+        self.assertLess(layout_content.index('{ to: "/longterm", label: "\\uC0B0\\uC5C5\\uAD70"'), layout_content.index('{ to: "/methodology", label: "\\uC774\\uC6A9\\uC548\\uB0B4"'))
+        primary_nav = layout_content[layout_content.index("const primaryNavItems") : layout_content.index("const footerLinks")]
+        for retired_path in ('"/anomaly"', '"/news"', '"/scanner"', '"/manual"'):
+            self.assertNotIn(retired_path, primary_nav)
         self.assertLess(layout_content.index('short: "S"'), layout_content.index('short: "I"'))
         self.assertLess(layout_content.index('short: "I"'), layout_content.index('short: "M"'))
-        self.assertNotIn('short: "N"', layout_content)
+        for retired_shortcut in ('short: "A"', 'short: "N"'):
+            self.assertNotIn(retired_shortcut, layout_content)
 
         news_page = (PUBLIC_WEB / "src" / "pages" / "public" / "NewsPage.tsx").read_text(encoding="utf-8")
         self.assertIn('title="뉴스 | K Stock"', news_page)
@@ -96,7 +115,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, disclaimer_page)
 
         not_found_page = (PUBLIC_WEB / "src" / "pages" / "public" / "NotFoundPage.tsx").read_text(encoding="utf-8")
-        for token in ("PageMeta", 'className="document-page"', "페이지를 찾을 수 없습니다 | K Stock"):
+        for token in ("PageMeta", 'className="document-page"', "페이지를 찾을 수 없습니다 | K Stock", 'robots="noindex,nofollow"'):
             self.assertIn(token, not_found_page)
         self.assertNotIn("EmptyState", not_found_page)
         self.assertNotIn('to="/news"', not_found_page)
@@ -107,17 +126,60 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn("mailto:support@allrightsoftware.com", contact_page)
 
         redirects = (PUBLIC_WEB / "public" / "_redirects").read_text(encoding="utf-8")
-        self.assertIn("/* /index.html 200", redirects)
+        redirect_rules = [line.strip() for line in redirects.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+        self.assertEqual(redirect_rules, ["/scanner / 301", "/manual /methodology 301"])
+        self.assertNotIn("200", redirects)
+        self.assertNotIn("/*", redirects)
 
         headers = (PUBLIC_WEB / "public" / "_headers").read_text(encoding="utf-8")
         self.assertIn("/assets/*", headers)
         self.assertIn("Cache-Control:", headers)
 
-        sitemap = (PUBLIC_WEB / "public" / "sitemap.xml").read_text(encoding="utf-8")
-        for route in ("/scanner", "/simulation", "/longterm", "/manual", "/methodology", "/about", "/contact", "/privacy", "/terms", "/disclaimer"):
-            self.assertIn(f"https://kstockclock.com{route}", sitemap)
-        self.assertNotIn("https://kstockclock.com/news", sitemap)
-        self.assertNotIn("https://kiwom-public-web-17i.pages.dev", sitemap)
+        sitemap_root = ElementTree.fromstring((PUBLIC_WEB / "public" / "sitemap.xml").read_text(encoding="utf-8"))
+        sitemap_urls = {
+            node.text
+            for node in sitemap_root.findall("{http://www.sitemaps.org/schemas/sitemap/0.9}url/{http://www.sitemaps.org/schemas/sitemap/0.9}loc")
+        }
+        self.assertEqual(
+            sitemap_urls,
+            {
+                "https://kstockclock.com/",
+                "https://kstockclock.com/simulation",
+                "https://kstockclock.com/rs",
+                "https://kstockclock.com/longterm",
+                "https://kstockclock.com/methodology",
+                "https://kstockclock.com/about",
+                "https://kstockclock.com/contact",
+                "https://kstockclock.com/privacy",
+                "https://kstockclock.com/terms",
+                "https://kstockclock.com/disclaimer",
+            },
+        )
+
+        page_meta = (PUBLIC_WEB / "src" / "app" / "PageMeta.tsx").read_text(encoding="utf-8")
+        for token in (
+            "canonicalPath?: string",
+            "robots?: RobotsDirective",
+            'robots = "index,follow"',
+            "useLocation",
+            'link[rel="canonical"]',
+            'meta[name="robots"]',
+            "node.remove()",
+            "https://kstockclock.com",
+        ):
+            self.assertIn(token, page_meta)
+
+        stock_detail_page = (PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx").read_text(encoding="utf-8")
+        self.assertIn('robots="noindex,follow"', stock_detail_page)
+        self.assertIn('robots="noindex,nofollow"', stock_detail_page)
+        self.assertIn("canonicalPath={`/stocks/${code}`}", stock_detail_page)
+
+        static_404 = (PUBLIC_WEB / "public" / "404.html").read_text(encoding="utf-8")
+        self.assertIn('<meta name="robots" content="noindex,nofollow"', static_404)
+        self.assertIn("페이지를 찾을 수 없습니다", static_404)
+
+        package = json.loads((PUBLIC_WEB / "package.json").read_text(encoding="utf-8"))
+        self.assertIn("node ./scripts/generate-route-shells.mjs", package["scripts"]["build"])
 
         env_example = (PUBLIC_WEB / ".env.example").read_text(encoding="utf-8")
         self.assertIn("VITE_API_BASE=", env_example)
@@ -260,18 +322,18 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
         self.assertIn('path="/simulation"', app_content)
-        self.assertIn('path="/manual"', app_content)
         self.assertIn('path="/methodology"', app_content)
         self.assertIn("SimulationPage", app_content)
-        self.assertIn("ManualPage", app_content)
         self.assertIn("MethodologyPage", app_content)
+        self.assertNotIn('path="/manual"', app_content)
+        self.assertNotIn("ManualPage", app_content)
         self.assertIn('to: "/simulation"', layout_content)
         self.assertIn('to: "/methodology"', layout_content)
         self.assertIn('short: "Y"', layout_content)
         self.assertIn("\\uC2DC\\uBBAC\\uB808\\uC774\\uC158", layout_content)
-        self.assertIn("\\uACF5\\uB9E4\\uB3C4", layout_content)
         self.assertIn("\\uC774\\uC6A9\\uC548\\uB0B4", layout_content)
-        self.assertIn('location.pathname === "/manual" || location.pathname === "/methodology"', layout_content)
+        self.assertNotIn("\\uACF5\\uB9E4\\uB3C4", layout_content)
+        self.assertNotIn('location.pathname === "/manual"', layout_content)
         self.assertNotIn("isSimulationRoute", layout_content)
         self.assertNotIn("is-simulation-route", layout_content)
         self.assertNotIn(".public-body.is-simulation-route", global_css)

@@ -92,7 +92,7 @@ Root launchers:
 - `start_public_api_server.bat`
   - starts the read-only public API app
 - `start_public_web_app.bat`
-  - starts the read-only public site on `127.0.0.1:5174/scanner`
+  - starts the read-only public site on `127.0.0.1:5174/`
 
 Bootstrap also writes Desktop `DEVELOP` BAT launchers for the same repo path so
 the next PC can feel closer to this workstation setup.

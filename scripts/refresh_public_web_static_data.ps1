@@ -1,9 +1,12 @@
 param(
     [string]$ProjectRoot = "",
     [string]$PublicApiBase = "http://127.0.0.1:8100",
-    [int]$StockDetailLimit = 24,
+    [ValidateSet("preview", "production")]
+    [string]$DeploymentMode = "production",
+    [int]$StockDetailLimit = 2000,
     [int]$ChartPeriod = 120,
     [int]$MinScanRows = 900,
+    [int]$ExpectedStockCount = 948,
     [switch]$AllowPartialStockDetails,
     [switch]$AllowStaleScanSnapshot
 )
@@ -14,6 +17,24 @@ if (-not $ProjectRoot) {
     $ProjectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
 } else {
     $ProjectRoot = (Resolve-Path -LiteralPath $ProjectRoot).Path
+}
+
+if ($DeploymentMode -eq "production") {
+    if ($MinScanRows -lt 900) {
+        throw "Production refreshes require MinScanRows >= 900."
+    }
+    if ($StockDetailLimit -ne 2000) {
+        throw "Production refreshes require StockDetailLimit=2000."
+    }
+    if ($ExpectedStockCount -ne 948) {
+        throw "Production refreshes require ExpectedStockCount=948."
+    }
+    if ($AllowPartialStockDetails.IsPresent) {
+        throw "Production refreshes require AllowPartialStockDetails=0."
+    }
+}
+if ($AllowStaleScanSnapshot.IsPresent) {
+    throw "AllowStaleScanSnapshot is not supported. Freshness is a hard refresh gate."
 }
 
 $exportScript = Join-Path $ProjectRoot "scripts\export_public_pages_static_snapshots.ps1"
@@ -33,6 +54,7 @@ $status = [ordered]@{
     started_at = $startedAt
     finished_at = $null
     api_base = $PublicApiBase
+    deployment_mode = $DeploymentMode
     project_root = $ProjectRoot
     script_path = $exportScript
     log_path = $logPath
@@ -49,17 +71,15 @@ try {
     $exportArgs = @{
         ProjectRoot = $ProjectRoot
         ApiBase = $PublicApiBase
+        DeploymentMode = $DeploymentMode
         StockDetailLimit = $StockDetailLimit
         ChartPeriod = $ChartPeriod
         MinScanRows = $MinScanRows
+        ExpectedStockCount = $ExpectedStockCount
     }
     if ($AllowPartialStockDetails.IsPresent) {
         $exportArgs.AllowPartialStockDetails = $true
     }
-    if ($AllowStaleScanSnapshot.IsPresent) {
-        $exportArgs.AllowStaleScanSnapshot = $true
-    }
-
     $output = & $exportScript @exportArgs 2>&1
     $exitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
     $outputText = ($output | Out-String).Trim()

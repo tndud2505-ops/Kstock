@@ -6,8 +6,8 @@
 deployed to Cloudflare Pages and reviewed as a standalone service.
 
 This module is separate from the operator console. Its job is to help a public
-user understand market news, stock search results, stock detail snapshots, and
-short-term replay validation, and long-term industry research without exposing
+user understand stock search results, stock detail snapshots, short-term replay
+validation, relative strength, and long-term industry research without exposing
 account, order, Gateway, risk, autotrade, or AI Lab controls.
 
 ## Owned Surface
@@ -21,13 +21,16 @@ account, order, Gateway, risk, autotrade, or AI Lab controls.
 
 ## Product Scope
 
-- Market/news entry points
 - Stock search and score explorer
+- Relative-strength comparison
 - Short-term simulation replay and recommendation validation
 - Stock detail/chart snapshot pages
 - Long-term industry research with industry list and industry detail pages as the primary user flow
 - User-facing explanation pages for how to read the service
 - Cloudflare Pages static bundle and public API handoff
+
+Anomaly and news implementation may remain in the repository, but those public
+routes stay disabled until they are complete enough for independent review.
 
 ## Explicitly Not Owned
 
@@ -44,3 +47,7 @@ The public site is a search, scoring, and research product. It must not present
 itself as an execution surface. A public user can inspect rows, compare scores,
 open details, and read methodology, but cannot operate the trading system from
 this service.
+
+For the first AdSense re-review, only the core product pages are indexable.
+Stock-detail pages remain accessible with `noindex,follow`; error, detail, and
+policy pages are advertising-excluded.

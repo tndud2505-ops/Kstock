@@ -25,7 +25,12 @@ export function StockDetailPage() {
   if (!code) {
     return (
       <>
-        <PageMeta title="종목 상세 | K Stock" description="선택한 종목의 공개 차트 요약과 필터값을 확인합니다." />
+        <PageMeta
+          title="종목 상세 | K Stock"
+          description="선택한 종목의 공개 차트 요약과 필터값을 확인합니다."
+          canonicalPath="/stocks"
+          robots="noindex,nofollow"
+        />
         <PublicStockDetailWorkspace
           code={code}
           detailData={detailQuery.data}
@@ -41,7 +46,12 @@ export function StockDetailPage() {
   if (detailQuery.isError) {
     return (
       <>
-        <PageMeta title={`${code} 종목 상세 | K Stock`} description="종목 상세를 불러오지 못했습니다." />
+        <PageMeta
+          title={`${code} 종목 상세 | K Stock`}
+          description="종목 상세를 불러오지 못했습니다."
+          canonicalPath={`/stocks/${code}`}
+          robots="noindex,nofollow"
+        />
         <PublicStockDetailWorkspace
           code={code}
           detailData={detailQuery.data}
@@ -56,7 +66,12 @@ export function StockDetailPage() {
 
   return (
     <>
-      <PageMeta title={`${detail?.name || code} 종목 상세 | K Stock`} description={`${detail?.name || code}의 공개 차트 요약과 필터 신호 근거를 확인합니다.`} />
+      <PageMeta
+        title={`${detail?.name || code} 종목 상세 | K Stock`}
+        description={`${detail?.name || code}의 공개 차트 요약과 필터 신호 근거를 확인합니다.`}
+        canonicalPath={`/stocks/${code}`}
+        robots="noindex,follow"
+      />
       <PublicStockDetailWorkspace
         code={code}
         detailData={detailQuery.data}

@@ -47,6 +47,7 @@ $deployArgs = @{
     ProjectName = $ProjectName
     PagesOrigin = $PagesOrigin
     ProductionBranch = $ProductionBranch
+    DeploymentMode = "preview"
 }
 if ($CompatibilityDate) {
     $deployArgs.CompatibilityDate = $CompatibilityDate
