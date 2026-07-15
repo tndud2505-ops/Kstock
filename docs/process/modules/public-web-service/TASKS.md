@@ -35,10 +35,24 @@ Move `public-web` from a technical scaffold into a usable public product:
 - Remote manifest remains 948 scanner rows, 948 details, 948 charts, and zero
   warnings. Desktop/mobile browser checks have no overflow or console errors.
 
+## 2026-07-15 Production Gate
+
+- Production deployment: `https://6dd21c1a.kiwom-public-web.pages.dev`, branch
+  `main`, source commit `8887cc9`.
+- `https://kstockclock.com` now serves the same 948/948/948 manifest with zero
+  warnings. Core routes return 200, aliases return 301, and anomaly, news,
+  arbitrary paths, and unknown stock codes return 404.
+- Live root SHA-256 changed from
+  `c1c072bb662012b035c472b125bb8dd96765ed65826e66fb47edd35886b11339`
+  to `066ae72f1f3dc3a8b1cc489c2030927336944124b906aaab781dd46f38262340`.
+  The custom-domain HTML differs from the Preview only by Cloudflare's injected
+  Web Analytics beacon; the AdSense runtime script remains absent.
+- Live desktop/mobile browser checks confirm canonical/robots metadata, event
+  evidence, no generic placeholder copy, no horizontal overflow, and no console
+  errors.
+
 ## Next Useful Tasks
 
-- Promote the same verified commit to the Cloudflare Pages `main` production
-  branch and confirm the live hash, aliases, real 404s, canonical, and robots.
 - Confirm canonical, robots, and real-404 behavior in Search Console before
   requesting core-page indexing and AdSense re-review.
 - Keep anomaly and news code available locally while their public routes remain
