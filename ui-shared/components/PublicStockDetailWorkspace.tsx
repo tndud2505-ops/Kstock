@@ -142,6 +142,7 @@ export function PublicStockDetailWorkspace({
   activePeriod,
   onPeriodChange,
   availableWindows = [60, 120, 240],
+  showEventEvidence = false,
   actions,
 }: {
   code: string;
@@ -151,6 +152,7 @@ export function PublicStockDetailWorkspace({
   activePeriod: number;
   onPeriodChange: (period: number) => void;
   availableWindows?: number[];
+  showEventEvidence?: boolean;
   actions?: ReactNode;
 }) {
   const detail = normalizePublicStockDetail(detailData);
@@ -172,7 +174,7 @@ export function PublicStockDetailWorkspace({
   const topCatalysts = (detail?.top_catalysts || []).map(meaningfulEventText).filter((item): item is string => Boolean(item));
   const topRisks = (detail?.top_risks || []).map(meaningfulEventText).filter((item): item is string => Boolean(item));
   const visibleEventCount = eventGroups.reduce((total, group) => total + group.items.length, 0);
-  const hasEventPanel = Boolean(
+  const hasEventPanel = showEventEvidence && Boolean(
     eventSummary ||
       topCatalysts.length ||
       topRisks.length ||

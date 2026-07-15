@@ -63,6 +63,7 @@ export function StockDetailPage() {
       chart={chartQuery.data}
       activePeriod={period}
       onPeriodChange={setPeriod}
+      showEventEvidence
       actions={
         <div className="inline-actions">
           <Link to="/scanner" className="soft-button">

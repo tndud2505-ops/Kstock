@@ -121,7 +121,13 @@ forbidText("public/sitemap.xml", "kiwom-public-web-17i.pages.dev");
 
 forbidText("src/pages/public/NewsPage.tsx", "준비 중");
 forbidText("src/pages/public/NewsPage.tsx", "EmptyState");
+forbidText("src/pages/public/StockDetailPage.tsx", "showEventEvidence");
 forbidTextInFiles(publicCopySourceFiles, forbiddenSourceCopy, "public source");
+
+const sharedStockWorkspace = readFileSync(join(workspaceRoot, "ui-shared/components/PublicStockDetailWorkspace.tsx"), "utf8");
+if (!sharedStockWorkspace.includes("showEventEvidence = false")) {
+  failures.push("public stock detail event evidence must remain disabled by default");
+}
 
 if (requireGoogleArtifacts) {
   const sourceIndex = read("index.html");

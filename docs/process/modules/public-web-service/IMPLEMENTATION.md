@@ -82,10 +82,10 @@ the public long-term product.
   `scripts/refresh_public_longterm_research.py`. It consumes local market-data
   caches under forced research-only mode and rejects execution-eligible output;
   it does not invent return values for insufficient histories.
-- Public stock detail removes exact generic event-summary placeholders while
-  preserving the underlying event title, source, publication time, type, and
-  any specific summary. Static validation rejects the placeholder copy in the
-  exported JSON as well as in rendered UI.
+- Public stock detail does not render the news/disclosure evidence panel. The
+  shared workspace defaults event evidence off, while the local operator page
+  opts in explicitly. The underlying read-model contract remains intact for
+  operator use, and static validation rejects generic placeholder copy.
 - `scripts/ensure_public_api_server.ps1` and
   `scripts/run_public_api_server.ps1` force `KIWOM_RESEARCH_ONLY_API=1`. The
   public API therefore cannot use the direct broker fallback or operator web

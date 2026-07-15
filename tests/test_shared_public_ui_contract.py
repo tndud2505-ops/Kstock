@@ -1014,6 +1014,16 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn("import.meta.env.DEV ? detectLocalPreviewApiBase() : \"\"", public_api_client)
         self.assertIn("SHOULD_USE_STATIC_FIRST", public_api_client)
 
+    def test_public_stock_detail_keeps_event_evidence_operator_only(self) -> None:
+        public_stock_page = (PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx").read_text(encoding="utf-8")
+        operator_stock_page = (OPERATOR_WEB / "src" / "pages" / "public-safe" / "StockDetailPage.tsx").read_text(encoding="utf-8")
+        shared_stock_workspace = (UI_SHARED / "components" / "PublicStockDetailWorkspace.tsx").read_text(encoding="utf-8")
+
+        self.assertIn("showEventEvidence = false", shared_stock_workspace)
+        self.assertIn("showEventEvidence && Boolean(", shared_stock_workspace)
+        self.assertNotIn("showEventEvidence", public_stock_page)
+        self.assertIn("showEventEvidence", operator_stock_page)
+
     def test_public_scanner_uses_numbered_pagination_for_large_result_sets(self) -> None:
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
         global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
