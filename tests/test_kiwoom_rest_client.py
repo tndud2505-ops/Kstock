@@ -255,7 +255,40 @@ class _FakeTransport:
         ]
 
 
+class _FakeQuoteTransport:
+    def __init__(self, prices: dict[str, Any]) -> None:
+        self.prices = dict(prices)
+        self.calls: list[tuple[str, str, dict]] = []
+
+    def request(self, api_id: str, path: str, body: dict):
+        self.calls.append((api_id, path, dict(body)))
+        code = str(body.get("stk_cd") or "")
+        return type("QuoteResponse", (), {"body": {"return_code": 0, "cur_prc": self.prices.get(code)}})()
+
+
 class KiwoomRestMarketDataClientTest(unittest.TestCase):
+    def test_current_prices_use_ka10001_and_normalize_signed_values(self) -> None:
+        transport = _FakeQuoteTransport({"005930": "-72,000", "000660": "+198500"})
+        client = KiwoomRestMarketDataClient(transport)
+
+        prices = client.get_current_prices(["A005930", "000660", "005930"])
+
+        self.assertEqual(prices, {"005930": 72000.0, "000660": 198500.0})
+        self.assertEqual(
+            transport.calls,
+            [
+                ("ka10001", "/api/dostk/stkinfo", {"stk_cd": "005930"}),
+                ("ka10001", "/api/dostk/stkinfo", {"stk_cd": "000660"}),
+            ],
+        )
+
+    def test_current_price_returns_none_for_missing_or_zero_price(self) -> None:
+        transport = _FakeQuoteTransport({"005930": "0", "000660": ""})
+        client = KiwoomRestMarketDataClient(transport)
+
+        self.assertIsNone(client.get_current_price("005930"))
+        self.assertIsNone(client.get_current_price("000660"))
+
     def test_daily_rows_are_normalized_and_cached_atomically(self) -> None:
         transport = _FakeTransport()
         with tempfile.TemporaryDirectory() as tmp:

@@ -27,6 +27,12 @@ class AccountService:
         self.password = password
         self.last_snapshot_error: str | None = None
 
+    def _strict_query_errors(self) -> bool:
+        return bool(
+            getattr(self.client, "external_session_gateway", False)
+            or getattr(self.client, "strict_account_query_errors", False)
+        )
+
     def _resolve_account_no(self) -> str | None:
         accounts = self.client.get_account_numbers()
         hint = str(self.account_no or "").strip()
@@ -141,6 +147,8 @@ class AccountService:
                         "error": last_error,
                     },
                 )
+                if self._strict_query_errors():
+                    raise
                 continue
             financial_values = (
                 info.get("deposit"),
@@ -215,7 +223,7 @@ class AccountService:
                     "holdings_attempt_failed",
                     {"account_no": account_no, "password_len": len(candidate_pw), "error": last_error},
                 )
-                if bool(getattr(self.client, "external_session_gateway", False)):
+                if self._strict_query_errors():
                     raise
                 continue
 
@@ -243,7 +251,7 @@ class AccountService:
                 rows = []
         except Exception as exc:
             append_jsonl_debug("account_service", "open_orders_failed", {"account_no": account_no, "error": str(exc)})
-            if bool(getattr(self.client, "external_session_gateway", False)):
+            if self._strict_query_errors():
                 raise
             return []
 
@@ -277,7 +285,7 @@ class AccountService:
                     "recent_order_history_attempt_failed",
                     {"account_no": account_no, "password_len": len(candidate_pw), "error": last_error},
                 )
-                if bool(getattr(self.client, "external_session_gateway", False)):
+                if self._strict_query_errors():
                     raise
                 continue
             append_jsonl_debug(

@@ -1,0 +1,938 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KIWOM REST 실전 1주 파일럿 운영 가이드</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@6.0.1/dist/reveal.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@6.0.1/dist/theme/white.css" />
+    <style>
+      :root {
+        --paper: #f3f0e8;
+        --surface: rgba(255, 255, 255, 0.82);
+        --ink: #14242d;
+        --muted: #607079;
+        --accent: #117468;
+        --accent-soft: rgba(17, 116, 104, 0.1);
+        --warn: #a76418;
+        --warn-soft: rgba(167, 100, 24, 0.1);
+        --danger: #a23e42;
+        --danger-soft: rgba(162, 62, 66, 0.09);
+        --line: rgba(20, 36, 45, 0.16);
+        --sidebar: 252px;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        overflow: hidden;
+        background: var(--paper);
+      }
+
+      .reveal {
+        width: calc(100% - var(--sidebar));
+        margin-right: var(--sidebar);
+        background:
+          radial-gradient(circle at 7% 5%, rgba(17, 116, 104, 0.11), transparent 31%),
+          linear-gradient(155deg, #fbfaf6 0%, var(--paper) 100%);
+        color: var(--ink);
+        font-family: "Segoe UI", "Malgun Gothic", sans-serif;
+        font-size: 30px;
+      }
+
+      .reveal .slides {
+        width: 100%;
+        margin-right: 0;
+        text-align: left;
+      }
+
+      .reveal h1,
+      .reveal h2,
+      .reveal h3,
+      .reveal p {
+        margin-top: 0;
+      }
+
+      .reveal h1,
+      .reveal h2,
+      .reveal h3 {
+        color: var(--ink);
+        text-transform: none;
+        letter-spacing: -0.035em;
+      }
+
+      .reveal h1 {
+        max-width: 900px;
+        font-size: 2.04em;
+        line-height: 1.06;
+      }
+
+      .reveal h2 {
+        margin-bottom: 0.45rem;
+        font-size: 1.36em;
+        line-height: 1.12;
+      }
+
+      .reveal h3 {
+        font-size: 0.72em;
+      }
+
+      .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.36rem;
+        margin-bottom: 0.66rem;
+        padding: 0.28rem 0.62rem;
+        border: 1px solid var(--line);
+        background: rgba(255, 255, 255, 0.68);
+        color: var(--muted);
+        font-size: 0.4em;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+      }
+
+      .eyebrow::before {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--accent);
+        content: "";
+      }
+
+      .lead {
+        max-width: 950px;
+        color: var(--muted);
+        font-size: 0.72em;
+        line-height: 1.45;
+      }
+
+      .micro {
+        color: var(--muted);
+        font-size: 0.4em;
+        line-height: 1.4;
+      }
+
+      .accent {
+        color: var(--accent);
+      }
+
+      .warn-text {
+        color: var(--warn);
+      }
+
+      .danger-text {
+        color: var(--danger);
+      }
+
+      .hero-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1.55fr) minmax(270px, 0.72fr);
+        gap: 1rem;
+        align-items: end;
+      }
+
+      .mode-plate {
+        padding: 0.86rem;
+        border-left: 3px solid var(--accent);
+        background: rgba(255, 255, 255, 0.62);
+      }
+
+      .mode-plate .state {
+        display: block;
+        margin-bottom: 0.28rem;
+        color: var(--accent);
+        font-size: 0.88em;
+        font-weight: 850;
+      }
+
+      .mode-plate p {
+        margin-bottom: 0;
+        color: var(--muted);
+        font-size: 0.47em;
+        line-height: 1.5;
+      }
+
+      .status-line {
+        display: grid;
+        grid-template-columns: 128px 1fr;
+        gap: 0.5rem;
+        margin-top: 0.86rem;
+        padding-top: 0.52rem;
+        border-top: 1px solid var(--line);
+        font-size: 0.45em;
+      }
+
+      .status-line strong {
+        color: var(--accent);
+      }
+
+      .pipeline {
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 0;
+        margin-top: 0.75rem;
+        border-top: 1px solid var(--line);
+        border-bottom: 1px solid var(--line);
+      }
+
+      .pipeline-step {
+        position: relative;
+        min-height: 190px;
+        padding: 0.62rem 0.42rem;
+        border-right: 1px solid var(--line);
+      }
+
+      .pipeline-step:last-child {
+        border-right: 0;
+      }
+
+      .pipeline-step .no {
+        color: var(--accent);
+        font-size: 0.42em;
+        font-weight: 850;
+      }
+
+      .pipeline-step strong {
+        display: block;
+        margin: 0.22rem 0 0.28rem;
+        font-size: 0.56em;
+        line-height: 1.25;
+      }
+
+      .pipeline-step p {
+        color: var(--muted);
+        font-size: 0.4em;
+        line-height: 1.44;
+      }
+
+      .pipeline-step .owner {
+        position: absolute;
+        right: 0.42rem;
+        bottom: 0.48rem;
+        left: 0.42rem;
+        padding-top: 0.28rem;
+        border-top: 1px dashed var(--line);
+        color: var(--accent);
+        font-size: 0.34em;
+        font-weight: 750;
+      }
+
+      .boundary-list {
+        margin-top: 0.64rem;
+        border-top: 1px solid var(--line);
+      }
+
+      .boundary-row {
+        display: grid;
+        grid-template-columns: 190px 1.12fr 1fr;
+        gap: 0.65rem;
+        align-items: start;
+        padding: 0.42rem 0.12rem;
+        border-bottom: 1px solid var(--line);
+        font-size: 0.43em;
+        line-height: 1.42;
+      }
+
+      .boundary-row .who {
+        font-weight: 800;
+      }
+
+      .boundary-row .source {
+        color: var(--muted);
+      }
+
+      .boundary-row .meaning strong {
+        color: var(--accent);
+      }
+
+      .boundary-block {
+        margin-top: 0.58rem;
+        padding: 0.48rem 0.62rem;
+        border-left: 3px solid var(--danger);
+        background: var(--danger-soft);
+        color: var(--danger);
+        font-size: 0.43em;
+        font-weight: 750;
+      }
+
+      .phase-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 1rem;
+        margin-top: 0.72rem;
+      }
+
+      .phase {
+        padding-top: 0.58rem;
+        border-top: 4px solid var(--accent);
+      }
+
+      .phase.locked {
+        border-top-color: var(--warn);
+      }
+
+      .phase-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 0.5rem;
+      }
+
+      .phase-head strong {
+        font-size: 0.7em;
+      }
+
+      .phase-head span {
+        color: var(--accent);
+        font-size: 0.37em;
+        font-weight: 800;
+      }
+
+      .phase.locked .phase-head span {
+        color: var(--warn);
+      }
+
+      .phase ul {
+        margin: 0.5rem 0 0;
+        padding-left: 0;
+        list-style: none;
+      }
+
+      .phase li {
+        padding: 0.28rem 0;
+        border-bottom: 1px solid var(--line);
+        color: var(--muted);
+        font-size: 0.46em;
+        line-height: 1.42;
+      }
+
+      .phase li::before {
+        margin-right: 0.32rem;
+        color: var(--accent);
+        content: "✓";
+        font-weight: 900;
+      }
+
+      .phase.locked li::before {
+        color: var(--warn);
+        content: "→";
+      }
+
+      .current-band {
+        display: flex;
+        justify-content: space-between;
+        gap: 0.8rem;
+        margin-top: 0.7rem;
+        padding: 0.5rem 0.62rem;
+        border: 1px solid rgba(167, 100, 24, 0.34);
+        background: var(--warn-soft);
+        color: var(--warn);
+        font-size: 0.42em;
+        font-weight: 750;
+      }
+
+      .metric-row {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        margin-top: 0.66rem;
+        border-top: 1px solid var(--line);
+        border-bottom: 1px solid var(--line);
+      }
+
+      .metric {
+        padding: 0.62rem 0.48rem;
+        border-right: 1px solid var(--line);
+      }
+
+      .metric:last-child {
+        border-right: 0;
+      }
+
+      .metric strong {
+        display: block;
+        color: var(--accent);
+        font-size: 0.92em;
+      }
+
+      .metric span {
+        color: var(--muted);
+        font-size: 0.38em;
+        line-height: 1.4;
+      }
+
+      .gate-columns {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0.9rem;
+        margin-top: 0.7rem;
+      }
+
+      .gate-column h3 {
+        margin: 0 0 0.32rem;
+        color: var(--accent);
+      }
+
+      .gate-column ul {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .gate-column li {
+        padding: 0.22rem 0;
+        border-bottom: 1px solid var(--line);
+        font-size: 0.43em;
+        line-height: 1.36;
+      }
+
+      .gate-column li::before {
+        margin-right: 0.3rem;
+        color: var(--accent);
+        content: "•";
+      }
+
+      .decision-route {
+        display: grid;
+        grid-template-columns: 1fr 38px 1fr 38px 1fr 38px 1fr;
+        align-items: stretch;
+        margin-top: 0.82rem;
+      }
+
+      .decision-node {
+        min-height: 188px;
+        padding: 0.62rem;
+        border-top: 3px solid var(--accent);
+        border-bottom: 1px solid var(--line);
+        background: rgba(255, 255, 255, 0.52);
+      }
+
+      .decision-node strong {
+        display: block;
+        margin-bottom: 0.34rem;
+        font-size: 0.56em;
+      }
+
+      .decision-node p {
+        color: var(--muted);
+        font-size: 0.4em;
+        line-height: 1.42;
+      }
+
+      .decision-node.warn {
+        border-top-color: var(--warn);
+      }
+
+      .decision-arrow {
+        display: grid;
+        place-items: center;
+        color: var(--accent);
+        font-size: 0.76em;
+        font-weight: 900;
+      }
+
+      .approval-line {
+        margin-top: 0.68rem;
+        padding-left: 0.58rem;
+        border-left: 3px solid var(--accent);
+        font-size: 0.43em;
+        line-height: 1.45;
+      }
+
+      .response-grid {
+        display: grid;
+        grid-template-columns: 0.85fr 1.15fr;
+        gap: 0.92rem;
+        margin-top: 0.72rem;
+      }
+
+      .response-path {
+        padding-top: 0.52rem;
+        border-top: 4px solid var(--accent);
+      }
+
+      .response-path.ambiguous {
+        border-top-color: var(--danger);
+      }
+
+      .response-path h3 {
+        margin-bottom: 0.42rem;
+      }
+
+      .response-step {
+        display: grid;
+        grid-template-columns: 28px 1fr;
+        gap: 0.38rem;
+        padding: 0.34rem 0;
+        border-bottom: 1px solid var(--line);
+        font-size: 0.43em;
+        line-height: 1.4;
+      }
+
+      .response-step .index {
+        color: var(--accent);
+        font-weight: 850;
+      }
+
+      .response-path.ambiguous .response-step .index {
+        color: var(--danger);
+      }
+
+      .state-stop {
+        margin-top: 0.55rem;
+        padding: 0.46rem 0.56rem;
+        background: var(--danger-soft);
+        color: var(--danger);
+        font-size: 0.43em;
+        font-weight: 850;
+      }
+
+      .rollback-grid {
+        display: grid;
+        grid-template-columns: 1.15fr 0.85fr;
+        gap: 1rem;
+        margin-top: 0.68rem;
+      }
+
+      .rollback-steps {
+        counter-reset: rollback;
+        border-top: 1px solid var(--line);
+      }
+
+      .rollback-step {
+        counter-increment: rollback;
+        display: grid;
+        grid-template-columns: 34px 1fr;
+        gap: 0.42rem;
+        padding: 0.36rem 0;
+        border-bottom: 1px solid var(--line);
+        font-size: 0.43em;
+        line-height: 1.38;
+      }
+
+      .rollback-step::before {
+        color: var(--accent);
+        content: counter(rollback, decimal-leading-zero);
+        font-weight: 850;
+      }
+
+      .truth-panel {
+        padding: 0.72rem;
+        border: 1px solid var(--line);
+        background: var(--surface);
+      }
+
+      .truth-panel h3 {
+        margin-bottom: 0.45rem;
+      }
+
+      .truth-item {
+        padding: 0.32rem 0;
+        border-bottom: 1px solid var(--line);
+        font-size: 0.43em;
+        line-height: 1.38;
+      }
+
+      .truth-item:last-child {
+        border-bottom: 0;
+      }
+
+      .truth-item strong {
+        display: block;
+        color: var(--accent);
+      }
+
+      .truth-item.pending strong {
+        color: var(--warn);
+      }
+
+      .truth-item.blocked strong {
+        color: var(--danger);
+      }
+
+      .slide-footer {
+        position: absolute;
+        right: 0.08rem;
+        bottom: -0.55rem;
+        color: rgba(96, 112, 121, 0.84);
+        font-size: 0.31em;
+      }
+
+      .slide-sidebar {
+        position: fixed;
+        top: 0;
+        right: 0;
+        z-index: 40;
+        width: var(--sidebar);
+        height: 100vh;
+        padding: 0.92rem 0.78rem;
+        border-left: 1px solid var(--line);
+        background: rgba(250, 248, 242, 0.97);
+        overflow-y: auto;
+      }
+
+      .sidebar-title {
+        margin-bottom: 0.72rem;
+        color: var(--muted);
+        font-size: 0.8rem;
+        font-weight: 850;
+        letter-spacing: 0.04em;
+      }
+
+      .slide-tabs {
+        display: grid;
+        gap: 0.3rem;
+      }
+
+      .slide-tab {
+        display: grid;
+        grid-template-columns: 28px 1fr;
+        gap: 0.38rem;
+        width: 100%;
+        padding: 0.46rem 0.5rem;
+        border: 1px solid var(--line);
+        background: rgba(255, 255, 255, 0.72);
+        color: var(--ink);
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .slide-tab:hover {
+        border-color: rgba(17, 116, 104, 0.4);
+      }
+
+      .slide-tab.active {
+        border-color: rgba(17, 116, 104, 0.48);
+        background: var(--accent-soft);
+      }
+
+      .slide-tab .index {
+        color: var(--accent);
+        font-size: 0.66rem;
+        font-weight: 850;
+      }
+
+      .slide-tab .label {
+        font-size: 0.76rem;
+        line-height: 1.28;
+      }
+
+      .reveal .controls {
+        right: 18px;
+      }
+
+      .reveal .progress {
+        width: 100%;
+      }
+
+      @media (max-width: 900px) {
+        .slide-sidebar {
+          display: none;
+        }
+
+        .reveal {
+          width: 100%;
+          margin-right: 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="reveal">
+      <div class="slides">
+        <section data-tab="목표와 현재 상태">
+          <div class="eyebrow">실전 연결 · 제한된 첫 단계</div>
+          <div class="hero-grid">
+            <div>
+              <h1>로그인 화면 없이,<br /><span class="accent">1주만 통제해서</span> 검증한다</h1>
+              <p class="lead">
+                고정 공인 IP 서버와 키움 REST 실전 키를 사용하면 OAuth 토큰을 자동 발급해
+                매일 HTS 로그인 화면을 사람이 누르지 않아도 된다.
+              </p>
+            </div>
+            <div class="mode-plate">
+              <span class="state">READ ONLY가 기본</span>
+              <p>
+                일반 자동매매 전환이 아니라 실전 계좌 연결을 확인하는 단일 종목 1주 파일럿이다.
+                별도 승인 전에는 주문 권한이 생기지 않는다.
+              </p>
+            </div>
+          </div>
+          <div class="status-line">
+            <strong>현재 기준</strong>
+            <span>실계좌 조회 preflight는 통과했다. arm과 실제 주문은 실행하지 않았다.</span>
+          </div>
+          <div class="slide-footer">운영 기준 · 2026-07-16</div>
+        </section>
+
+        <section data-tab="전체 운영 흐름">
+          <div class="eyebrow">운영 지도</div>
+          <h2>로그인은 자동화하되, 주문 권한은 자동 생성하지 않는다</h2>
+          <p class="lead">연결·판단·승인·주문을 분리해 어느 단계가 외부 사실이고 어느 단계가 내부 통제인지 보이게 한다.</p>
+          <div class="pipeline">
+            <div class="pipeline-step">
+              <span class="no">01</span>
+              <strong>고정 IP 서버</strong>
+              <p>키움에 등록된 공인 IP에서만 실전 REST를 호출한다.</p>
+              <span class="owner">운영 환경</span>
+            </div>
+            <div class="pipeline-step">
+              <span class="no">02</span>
+              <strong>OAuth 토큰</strong>
+              <p>App Key로 토큰을 자동 발급·갱신한다. GUI 로그인은 없다.</p>
+              <span class="owner">키움 REST</span>
+            </div>
+            <div class="pipeline-step">
+              <span class="no">03</span>
+              <strong>계좌 조회</strong>
+              <p>예수금·보유·미체결·당일 주문·체결을 모두 읽는다.</p>
+              <span class="owner">외부 사실</span>
+            </div>
+            <div class="pipeline-step">
+              <span class="no">04</span>
+              <strong>파일럿 정책</strong>
+              <p>후보와 계좌 상태가 1주 제한을 모두 통과하는지 검사한다.</p>
+              <span class="owner">내부 규칙</span>
+            </div>
+            <div class="pipeline-step">
+              <span class="no">05</span>
+              <strong>1회성 arm</strong>
+              <p>날짜·계좌·서버·종목·커밋을 묶어 운영자가 승인한다.</p>
+              <span class="owner">사람의 권한</span>
+            </div>
+            <div class="pipeline-step">
+              <span class="no">06</span>
+              <strong>주문·정합성</strong>
+              <p>한 번만 전송하고 보유·미체결·체결로 결과를 확인한다.</p>
+              <span class="owner">키움 REST + 운영자</span>
+            </div>
+          </div>
+        </section>
+
+        <section data-tab="정보 출처와 판단 주체">
+          <div class="eyebrow">신뢰 경계</div>
+          <h2>화면에 보이는 값과 주문을 허용하는 판단은 출처가 다르다</h2>
+          <p class="lead">외부 데이터는 사실을 제공하고, 내부 규칙은 차단 여부를 정하며, 사람만 마지막 1회 권한을 만든다.</p>
+          <div class="boundary-list">
+            <div class="boundary-row">
+              <div class="who">키움 REST API</div>
+              <div class="source">계좌·예수금·보유·미체결·체결·현재가</div>
+              <div class="meaning"><strong>외부 사실</strong><br />주문 직전 상태와 결과 확인의 기준</div>
+            </div>
+            <div class="boundary-row">
+              <div class="who">단기 자동매매 엔진</div>
+              <div class="source">후보·pullback·손절가·CTX</div>
+              <div class="meaning"><strong>전략 조건</strong><br />진입 후보를 만들지만 주문 권한은 아님</div>
+            </div>
+            <div class="boundary-row">
+              <div class="who">파일럿 정책</div>
+              <div class="source">수량·금액·손실·현금·시간·중복 제한</div>
+              <div class="meaning"><strong>내부 판정</strong><br />하나라도 어긋나면 네트워크 호출 차단</div>
+            </div>
+            <div class="boundary-row">
+              <div class="who">운영자</div>
+              <div class="source">날짜·계좌·서버·종목·커밋에 묶인 arm</div>
+              <div class="meaning"><strong>1회성 승인</strong><br />자동 생성되지 않는 실제 주문 권한</div>
+            </div>
+          </div>
+          <div class="boundary-block">AI 설명문과 공개 웹 데이터는 주문 판단의 원천도, 주문 권한도 아니다.</div>
+        </section>
+
+        <section data-tab="조회와 실주문 경계">
+          <div class="eyebrow">두 단계 운영</div>
+          <h2>조회 성공을 확인한 뒤에도, 실주문은 별도 승인 전까지 잠겨 있다</h2>
+          <div class="phase-grid">
+            <div class="phase">
+              <div class="phase-head">
+                <strong>1. 조회 전용 preflight</strong>
+                <span>기본 상태</span>
+              </div>
+              <ul>
+                <li>OAuth 토큰 발급과 계좌 범위 확인</li>
+                <li>예수금·보유·미체결·당일 주문·체결 모두 조회</li>
+                <li>한 조회라도 실패하면 빈 값으로 넘기지 않고 전체 실패</li>
+                <li>주문 API는 호출하지 않음</li>
+              </ul>
+            </div>
+            <div class="phase locked">
+              <div class="phase-head">
+                <strong>2. 승인된 1주 파일럿</strong>
+                <span>별도 승인 필요</span>
+              </div>
+              <ul>
+                <li>실전 주문 플래그를 명시적으로 켬</li>
+                <li>미사용·15분 이내 arm을 정확히 한 번 소비</li>
+                <li>모든 정책 조건이 일치할 때 BUY 한 번만 허용</li>
+                <li>주문 뒤 보유·미체결·체결을 다시 대조</li>
+              </ul>
+            </div>
+          </div>
+          <div class="current-band">
+            <span>구현 중 arm·주문 미실행</span>
+            <span>등록 IP에서 OAuth·계좌·예수금·보유·미체결·체결 조회 성공</span>
+          </div>
+        </section>
+
+        <section data-tab="1주 안전 범위">
+          <div class="eyebrow">파일럿 한계</div>
+          <h2>한도를 넓히는 자동매매가 아니라, 손실 범위를 고정한 연결 시험이다</h2>
+          <div class="metric-row">
+            <div class="metric"><strong>1주</strong><span>정확한 주문 수량</span></div>
+            <div class="metric"><strong>≤ 10만 원</strong><span>지정가 주문금액</span></div>
+            <div class="metric"><strong>≤ 5천 원</strong><span>계산된 계획 손실</span></div>
+            <div class="metric"><strong>≥ 1만 원</strong><span>주문 후 주문가능 현금</span></div>
+          </div>
+          <div class="gate-columns">
+            <div class="gate-column">
+              <h3>계좌·시장 조건</h3>
+              <ul>
+                <li>KRX 현금주식 지정가 BUY</li>
+                <li>보유·미체결·당일 신규매수 모두 0</li>
+                <li>완전한 계좌 상태가 30초 이내</li>
+                <li>평일 09:30~14:30 KST</li>
+              </ul>
+            </div>
+            <div class="gate-column">
+              <h3>전략·권한 조건</h3>
+              <ul>
+                <li>pullback 신규 진입만 허용</li>
+                <li>CTX가 켜져 있고 진입 허용 상태</li>
+                <li>장마감 진입·물타기·재진입 금지</li>
+                <li>계좌·서버·종목·커밋·날짜·arm 정확히 일치</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section data-tab="승인과 1회성 권한">
+          <div class="eyebrow">사람이 여는 마지막 문</div>
+          <h2>arm은 자동매매 설정이 아니라, 특정 주문 후보 하나에 주는 짧은 권한이다</h2>
+          <p class="lead">권한과 주문 예약은 내구성 있게 기록되어 같은 요청이 두 번 네트워크로 나가지 않는다.</p>
+          <div class="decision-route">
+            <div class="decision-node">
+              <strong>대상 고정</strong>
+              <p>의도한 계좌, 서버 이름, 단일 종목, 실행 커밋과 작업 상태를 대조한다.</p>
+            </div>
+            <div class="decision-arrow">→</div>
+            <div class="decision-node warn">
+              <strong>운영자 승인</strong>
+              <p>해당 날짜에만 유효하고 15분 안에 만료되는 미사용 arm을 만든다.</p>
+            </div>
+            <div class="decision-arrow">→</div>
+            <div class="decision-node">
+              <strong>원자적 예약</strong>
+              <p>arm 소비와 주문 지문·요청 키 예약을 하나의 기록 작업으로 묶는다.</p>
+            </div>
+            <div class="decision-arrow">→</div>
+            <div class="decision-node">
+              <strong>한 번 전송</strong>
+              <p>재시작 뒤 confirm_live를 다시 받고, 모든 조건이 맞을 때만 BUY 호출을 한 번 허용한다.</p>
+            </div>
+          </div>
+          <div class="approval-line"><strong>중요:</strong> arm을 만드는 도구 자체는 주문을 보내지 않는다. 재시작된 엔진도 STOPPED이며, 별도 실주문 승인과 confirm_live 시작 전에는 실행하지 않는다.</div>
+        </section>
+
+        <section data-tab="불확실 응답 처리">
+          <div class="eyebrow">중복 주문 방지</div>
+          <h2>응답이 애매하면 재시도하지 않고, 계좌 사실을 다시 확인한다</h2>
+          <p class="lead">주문 접수는 체결이 아니다. 주문번호·미체결·체결·보유 상태가 최종 정합성 판단의 근거다.</p>
+          <div class="response-grid">
+            <div class="response-path">
+              <h3>정상 응답</h3>
+              <div class="response-step"><span class="index">1</span><span>키움 주문번호 수신</span></div>
+              <div class="response-step"><span class="index">2</span><span>주문 예약과 주문번호 연결</span></div>
+              <div class="response-step"><span class="index">3</span><span>미체결·체결·보유 상태 재조회</span></div>
+            </div>
+            <div class="response-path ambiguous">
+              <h3>timeout · 깨진 응답 · 주문번호 없음</h3>
+              <div class="response-step"><span class="index">1</span><span>성공인지 실패인지 추측하지 않음</span></div>
+              <div class="response-step"><span class="index">2</span><span><code>RECONCILIATION_REQUIRED</code>로 기록</span></div>
+              <div class="response-step"><span class="index">3</span><span>자동 재시도와 새 주문을 차단</span></div>
+              <div class="response-step"><span class="index">4</span><span>운영자가 주문·미체결·체결을 대조한 뒤 해제 판단</span></div>
+              <div class="state-stop">같은 arm · 주문 지문 · 요청 키는 다시 보내지 않는다</div>
+            </div>
+          </div>
+        </section>
+
+        <section data-tab="중지·롤백·다음 확인">
+          <div class="eyebrow">운영 종료 조건</div>
+          <h2>이상이 있으면 REST 주문을 잠그고, 기록을 보존한 채 Gateway로 돌아간다</h2>
+          <div class="rollback-grid">
+            <div class="rollback-steps">
+              <div class="rollback-step">자동매매 엔진을 중지한다.</div>
+              <div class="rollback-step">실전 주문 플래그 값을 0으로 되돌린다.</div>
+              <div class="rollback-step">파일럿 arm nonce를 비운다.</div>
+              <div class="rollback-step">REST 실행 API 프로세스를 중지한다.</div>
+              <div class="rollback-step">필요하면 기존 Gateway 실행기로 복귀한다.</div>
+              <div class="rollback-step">arm·order SQLite 기록은 삭제하지 않는다.</div>
+            </div>
+            <div class="truth-panel">
+              <h3>현재 확인선</h3>
+              <div class="truth-item">
+                <strong>문서상 확인</strong>
+                기본 주문 차단, 1주 제한, 중복 방지, 조회 실패 전파, timeout 재시도 금지
+              </div>
+              <div class="truth-item">
+                <strong>실계좌 조회 확인</strong>
+                등록 IP에서 OAuth와 계좌·예수금·보유·미체결·체결 조회 성공, 주문 호출 0회
+              </div>
+              <div class="truth-item blocked">
+                <strong>별도 승인 전 실행하지 않음</strong>
+                arm 생성과 실제 주문, 주문·부분 체결·취소·청산 정합성 검증
+              </div>
+            </div>
+          </div>
+          <div class="slide-footer">상세 절차 · docs/process/kiwoom-rest-live-pilot-runbook.md</div>
+        </section>
+      </div>
+    </div>
+
+    <aside class="slide-sidebar" aria-label="슬라이드 바로가기">
+      <div class="sidebar-title">REST 1주 파일럿</div>
+      <div class="slide-tabs" id="slideTabs"></div>
+    </aside>
+
+    <script src="https://cdn.jsdelivr.net/npm/reveal.js@6.0.1/dist/reveal.js"></script>
+    <script>
+      const deck = new Reveal({
+        hash: true,
+        controls: true,
+        progress: true,
+        center: true,
+        transition: "slide",
+        width: 1280,
+        height: 720,
+        margin: 0.06,
+      });
+
+      const tabsRoot = document.getElementById("slideTabs");
+      const sections = Array.from(document.querySelectorAll(".slides > section"));
+
+      sections.forEach((section, index) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "slide-tab";
+        button.innerHTML =
+          `<span class="index">${String(index + 1).padStart(2, "0")}</span>` +
+          `<span class="label">${section.dataset.tab || `슬라이드 ${index + 1}`}</span>`;
+        button.addEventListener("click", () => deck.slide(index));
+        tabsRoot.appendChild(button);
+      });
+
+      const syncTabs = () => {
+        const current = deck.getIndices().h || 0;
+        tabsRoot.querySelectorAll(".slide-tab").forEach((tab, index) => {
+          tab.classList.toggle("active", index === current);
+          if (index === current) tab.setAttribute("aria-current", "page");
+          else tab.removeAttribute("aria-current");
+        });
+      };
+
+      deck.on("ready", syncTabs);
+      deck.on("slidechanged", syncTabs);
+      deck.initialize();
+    </script>
+  </body>
+</html>

@@ -39,6 +39,10 @@ Split only when one of these becomes true:
 
 These are the current operator-facing communication entrypoints:
 
+- `kiwom-rest-live-pilot-operator-guide.html`
+  - audience: operator / reviewer
+  - role: Kiwoom REST live-account one-share pilot guide covering the
+    read-only default, one-time approval, reconciliation, and Gateway rollback
 - `kiwom-trading-review-agent-guide.html`
   - audience: operator / reviewer
   - role: current trading-review workflow explainer

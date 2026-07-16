@@ -212,14 +212,43 @@ def _external_gateway_url() -> str:
     return str(os.getenv("KIWOM_SESSION_GATEWAY_URL") or "").strip()
 
 
+def _execution_provider_name() -> str:
+    return str(os.getenv("KIWOM_EXECUTION_PROVIDER") or "auto").strip().lower() or "auto"
+
+
 def _research_only_api_mode() -> bool:
     return str(os.getenv("KIWOM_RESEARCH_ONLY_API") or "").strip().lower() in {"1", "true", "yes", "y", "on"}
 
 
+def _build_kiwoom_rest_execution_client() -> Any:
+    from domains.execution.kiwoom_rest_execution_factory import build_kiwoom_rest_execution_client
+
+    return build_kiwoom_rest_execution_client()
+
+
 def _build_session_client_for_web_shell(loop: asyncio.AbstractEventLoop | None = None) -> Any:
+    provider = _execution_provider_name()
     gateway_url = _external_gateway_url()
-    if gateway_url:
+    if provider == "kiwoom_rest_live_pilot":
+        if gateway_url:
+            raise RuntimeError(
+                "KIWOM_EXECUTION_PROVIDER=kiwoom_rest_live_pilot cannot be combined with KIWOM_SESSION_GATEWAY_URL"
+            )
+        return _build_kiwoom_rest_execution_client()
+    if provider == "openapi_gateway":
+        if not gateway_url:
+            raise RuntimeError("KIWOM_EXECUTION_PROVIDER=openapi_gateway requires KIWOM_SESSION_GATEWAY_URL")
         return KiwoomGatewayClient(base_url=gateway_url)
+    if provider == "openapi_in_process":
+        if gateway_url:
+            raise RuntimeError(
+                "KIWOM_EXECUTION_PROVIDER=openapi_in_process cannot be combined with KIWOM_SESSION_GATEWAY_URL"
+            )
+    elif provider == "auto":
+        if gateway_url:
+            return KiwoomGatewayClient(base_url=gateway_url)
+    else:
+        raise RuntimeError(f"Unsupported KIWOM_EXECUTION_PROVIDER: {provider}")
     session_port = InProcessKiwoomSessionAdapter(KiwoomClient())
     if loop is None:
         return session_port
@@ -282,7 +311,8 @@ def _get_web_shell_service():
         )
     try:
         kwargs: dict[str, Any] = {"watchlist_store": _watchlist_store}
-        if _external_gateway_url():
+        provider = _execution_provider_name()
+        if provider in {"kiwoom_rest_live_pilot", "openapi_gateway", "openapi_in_process"} or _external_gateway_url():
             kwargs["client"] = _build_session_client_for_web_shell(loop=None)
         elif _main_thread_kiwoom_proxy is not None:
             kwargs["client"] = _main_thread_kiwoom_proxy

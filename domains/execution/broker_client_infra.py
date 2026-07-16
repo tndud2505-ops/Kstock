@@ -46,13 +46,54 @@ class BrokerClient:
     def set_mode(self, mode: str) -> None:
         self.mode = mode
 
-    def place_buy(self, *, code: str, qty: int, price: float) -> OrderResult:
-        return self._place_order(side="buy", code=code, qty=qty, price=price)
+    def place_buy(
+        self,
+        *,
+        code: str,
+        qty: int,
+        price: float,
+        idempotency_key: str | None = None,
+        pilot_context: Any | None = None,
+    ) -> OrderResult:
+        return self._place_order(
+            side="buy",
+            code=code,
+            qty=qty,
+            price=price,
+            idempotency_key=idempotency_key,
+            pilot_context=pilot_context,
+        )
 
-    def place_sell(self, *, code: str, qty: int, price: float, hoga: str | None = None) -> OrderResult:
-        return self._place_order(side="sell", code=code, qty=qty, price=price, hoga=hoga)
+    def place_sell(
+        self,
+        *,
+        code: str,
+        qty: int,
+        price: float,
+        hoga: str | None = None,
+        idempotency_key: str | None = None,
+        pilot_context: Any | None = None,
+    ) -> OrderResult:
+        return self._place_order(
+            side="sell",
+            code=code,
+            qty=qty,
+            price=price,
+            hoga=hoga,
+            idempotency_key=idempotency_key,
+            pilot_context=pilot_context,
+        )
 
-    def cancel_order(self, *, code: str, qty: int, side: str, order_no: str) -> OrderResult:
+    def cancel_order(
+        self,
+        *,
+        code: str,
+        qty: int,
+        side: str,
+        order_no: str,
+        idempotency_key: str | None = None,
+        pilot_context: Any | None = None,
+    ) -> OrderResult:
         cancel_side = self._normalize_cancel_side(side)
         if qty <= 0:
             return OrderResult(ok=False, order_id="", fill_price=0.0, filled_qty=0, reason="Cancel quantity must be positive.")
@@ -78,6 +119,8 @@ class BrokerClient:
             accepted_reason="real_cancel_submitted",
             accepted_status="CANCEL_SUBMITTED",
             fill_pending=False,
+            idempotency_key=idempotency_key,
+            pilot_context=pilot_context,
         )
 
     def _normalize_cancel_side(self, side: str) -> str:
@@ -88,7 +131,17 @@ class BrokerClient:
             return "cancel_sell"
         raise ValueError(f"Unsupported cancel side: {side}")
 
-    def _place_order(self, *, side: str, code: str, qty: int, price: float, hoga: str | None = None) -> OrderResult:
+    def _place_order(
+        self,
+        *,
+        side: str,
+        code: str,
+        qty: int,
+        price: float,
+        hoga: str | None = None,
+        idempotency_key: str | None = None,
+        pilot_context: Any | None = None,
+    ) -> OrderResult:
         if qty <= 0:
             return OrderResult(ok=False, order_id="", fill_price=price, filled_qty=0, reason="Order quantity must be positive.", status="REJECTED")
         if self.mode != "real":
@@ -114,6 +167,8 @@ class BrokerClient:
             accepted_status="SUBMITTED",
             fill_pending=True,
             hoga=normalized_hoga,
+            idempotency_key=idempotency_key,
+            pilot_context=pilot_context,
         )
 
     def _submit_real_order(
@@ -128,6 +183,8 @@ class BrokerClient:
         accepted_status: str,
         fill_pending: bool,
         hoga: str | None = None,
+        idempotency_key: str | None = None,
+        pilot_context: Any | None = None,
     ) -> OrderResult:
         if self.client is None or self.account_context_provider is None:
             return OrderResult(ok=False, order_id="", fill_price=0.0, filled_qty=0, reason="Real broker client is not configured.", status="REJECTED")
@@ -150,14 +207,28 @@ class BrokerClient:
             )
 
         try:
+            submit_kwargs = {
+                "account_no": account_no,
+                "code": code,
+                "side": side,
+                "qty": qty,
+                "price": price,
+                "hoga": str(hoga or self.default_hoga),
+                "order_no": order_no,
+            }
+            is_rest_execution = bool(getattr(self.client, "kiwoom_rest_execution_adapter", False))
+            effective_idempotency_key = str(idempotency_key or "").strip()
+            if is_rest_execution and not effective_idempotency_key:
+                if side == "sell":
+                    effective_idempotency_key = f"rest-pilot-sell-{code}"
+                elif side in {"cancel_buy", "cancel_sell"}:
+                    effective_idempotency_key = f"rest-pilot-cancel-{order_no}"
+            if effective_idempotency_key:
+                submit_kwargs["rqname"] = effective_idempotency_key
+            if is_rest_execution:
+                submit_kwargs["pilot_context"] = pilot_context
             result = self.client.submit_stock_order(
-                account_no=account_no,
-                code=code,
-                side=side,
-                qty=qty,
-                price=price,
-                hoga=str(hoga or self.default_hoga),
-                order_no=order_no,
+                **submit_kwargs,
             )
         except Exception as exc:
             return OrderResult(ok=False, order_id="", fill_price=0.0, filled_qty=0, reason=str(exc), status="REJECTED")
@@ -192,7 +263,7 @@ class BrokerClient:
             )
             return OrderResult(
                 ok=False,
-                order_id=str(result.get("request_name") or result.get("request_id") or ""),
+                order_id=str(result.get("ord_no") or result.get("order_no") or result.get("request_name") or result.get("request_id") or ""),
                 fill_price=0.0,
                 filled_qty=0,
                 reason=reason,
@@ -205,7 +276,7 @@ class BrokerClient:
 
         return OrderResult(
             ok=True,
-            order_id=str(result.get("request_name") or ""),
+            order_id=str(result.get("ord_no") or result.get("order_no") or result.get("request_name") or result.get("request_id") or ""),
             fill_price=0.0,
             filled_qty=0,
             reason=accepted_reason,

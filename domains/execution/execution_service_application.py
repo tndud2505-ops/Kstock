@@ -7,6 +7,7 @@ from typing import Any
 
 from domains.execution.autotrade_state_store_infra import AutoTradeStateStore
 from domains.execution.broker_client_infra import BrokerClient, OrderResult
+from domains.execution.kiwoom_rest_execution_adapter import KiwoomRestPilotOrderContext
 from domains.execution.order_logic_domain import build_order_plan, in_entry_range
 from domains.execution.order_store_infra import OrderStore
 from domains.longterm.execution_policy_domain import is_shortterm_owned
@@ -872,6 +873,9 @@ class ExecutionService:
         minimum_order_notional: float | None = None,
         max_order_qty: int | None = None,
         max_order_value: float | None = None,
+        pilot_arm_nonce: str | None = None,
+        ctx_enabled: bool | None = None,
+        ctx_entry_allowed: bool | None = None,
     ) -> dict[str, Any]:
         is_preclose_entry = self._is_pullback_preclose_candidate(candidate=candidate, current_price=float(current_price), now=now)
         if self._engine_state not in _ACTIVE_ENGINE_STATES:
@@ -1084,7 +1088,68 @@ class ExecutionService:
                 "negative_position_ratio": negative_position_ratio,
             }
 
-        order = self.broker.place_buy(code=candidate.code, qty=qty, price=current_price)
+        broker_submit_kwargs: dict[str, Any] = {}
+        broker_client = getattr(self.broker, "client", None)
+        if isinstance(self.broker, BrokerClient) and bool(
+            getattr(broker_client, "kiwoom_rest_execution_adapter", False)
+        ):
+            arm_nonce = str(pilot_arm_nonce or "").strip()
+            stop_loss_value = getattr(candidate, "stop_loss", None)
+            try:
+                normalized_stop_loss = float(stop_loss_value)
+            except (TypeError, ValueError):
+                normalized_stop_loss = 0.0
+            if not arm_nonce:
+                return {
+                    "ok": False,
+                    "reason": "REST live pilot arm nonce is missing.",
+                    "preflight": preflight,
+                    "order_plan": order_plan,
+                }
+            if not normalized_stop_loss.is_integer() or normalized_stop_loss <= 0:
+                return {
+                    "ok": False,
+                    "reason": "REST live pilot stop loss must be a positive whole-won price.",
+                    "preflight": preflight,
+                    "order_plan": order_plan,
+                }
+            planned_loss = (float(current_price) - normalized_stop_loss) * int(qty)
+            if not float(current_price).is_integer() or not float(planned_loss).is_integer() or planned_loss < 0:
+                return {
+                    "ok": False,
+                    "reason": "REST live pilot price and planned loss must be whole-won values.",
+                    "preflight": preflight,
+                    "order_plan": order_plan,
+                }
+            try:
+                pilot_context = KiwoomRestPilotOrderContext(
+                    arm_nonce=arm_nonce,
+                    strategy=str(getattr(candidate, "trade_setup", "") or ""),
+                    stop_loss=int(normalized_stop_loss),
+                    planned_loss=int(planned_loss),
+                    is_preclose=bool(is_preclose_entry),
+                    is_topup=bool(existing_top_up_allowed),
+                    is_reentry=self._buy_count_today(code=candidate.code) > 0,
+                    ctx_enabled=ctx_enabled is True,
+                    ctx_entry_allowed=ctx_entry_allowed is True,
+                )
+            except (TypeError, ValueError) as exc:
+                return {
+                    "ok": False,
+                    "reason": f"REST live pilot context is invalid: {exc}",
+                    "preflight": preflight,
+                    "order_plan": order_plan,
+                }
+            broker_submit_kwargs = {
+                "idempotency_key": f"rest-pilot-buy-{arm_nonce}",
+                "pilot_context": pilot_context,
+            }
+        order = self.broker.place_buy(
+            code=candidate.code,
+            qty=qty,
+            price=current_price,
+            **broker_submit_kwargs,
+        )
         strategy_context = {
             "group_key": getattr(candidate, "group_key", ""),
             "stop_loss": getattr(candidate, "stop_loss", None),

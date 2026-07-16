@@ -20,6 +20,7 @@ KST = timezone(timedelta(hours=9))
 AUTH_RETRY_RETURN_CODES = frozenset({8005, 8031, 8103})
 RATE_LIMIT_RETURN_CODES = frozenset({1700})
 READ_ONLY_API_TARGETS: dict[str, str] = {
+    "ka10001": "/api/dostk/stkinfo",
     "ka10099": "/api/dostk/stkinfo",
     "ka10081": "/api/dostk/chart",
     "ka10008": "/api/dostk/frgnistt",
@@ -469,6 +470,7 @@ class KiwoomRestMarketDataClient:
             "requests_per_second": self.transport.config.requests_per_second,
             "live_orders_enabled": False,
             "capabilities": {
+                "quotes": True,
                 "daily_bars": True,
                 "stock_list": True,
                 "short_sale": True,
@@ -477,6 +479,22 @@ class KiwoomRestMarketDataClient:
                 "order_cancel": False,
             },
         }
+
+    def get_current_price(self, code: str) -> float | None:
+        normalized_code = self._normalize_code(code)
+        response = self.transport.request(
+            "ka10001",
+            "/api/dostk/stkinfo",
+            {"stk_cd": normalized_code},
+        )
+        price = _numeric(response.body.get("cur_prc"), absolute=True)
+        if price is None or price <= 0:
+            return None
+        return float(price)
+
+    def get_current_prices(self, codes: list[str]) -> dict[str, float | None]:
+        normalized_codes = list(dict.fromkeys(self._normalize_code(code) for code in codes))
+        return {code: self.get_current_price(code) for code in normalized_codes}
 
     def get_daily(
         self,
@@ -605,6 +623,8 @@ class KiwoomRestMarketDataClient:
 
     def _normalize_code(self, code: Any) -> str:
         normalized = str(code or "").strip().upper()
+        if len(normalized) == 7 and normalized.startswith("A"):
+            normalized = normalized[1:]
         if len(normalized) != 6 or not normalized.isdigit():
             raise ValueError(f"invalid domestic stock code: {normalized!r}")
         return normalized

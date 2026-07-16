@@ -11,6 +11,7 @@ trust_level: confirmed_project
 owner: process
 source_paths:
   - project-communication/README.md
+  - project-communication/kiwom-rest-live-pilot-operator-guide.html
   - project-communication/kiwom-public-local-ui-boundary-reveal.html
   - project-communication/kiwom-shortterm-autotrade-strategy-operator-guide.html
   - project-communication/kiwom-trading-review-agent-guide.html
@@ -28,6 +29,7 @@ Start here:
 
 Current operator guides:
 
+- [project-communication/kiwom-rest-live-pilot-operator-guide.html](../project-communication/kiwom-rest-live-pilot-operator-guide.html)
 - [project-communication/kiwom-public-local-ui-boundary-reveal.html](../project-communication/kiwom-public-local-ui-boundary-reveal.html)
 - [project-communication/kiwom-shortterm-autotrade-strategy-operator-guide.html](../project-communication/kiwom-shortterm-autotrade-strategy-operator-guide.html)
 - [project-communication/kiwom-trading-review-agent-guide.html](../project-communication/kiwom-trading-review-agent-guide.html)

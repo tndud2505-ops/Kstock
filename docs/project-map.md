@@ -249,8 +249,11 @@ Likely code:
 
 Rules:
 
-- Kiwoom REST is the default only for read-only stock/list/daily/lending/
-  short-sale collection. Do not infer account or order migration from this.
+- Kiwoom REST remains the default only for read-only stock/list/daily/lending/
+  short-sale collection. Account/order use exists only through the isolated,
+  fail-closed `kiwoom_rest_live_pilot` execution provider documented in
+  `docs/process/kiwoom-rest-live-pilot-runbook.md`; do not infer general live
+  order enablement from the read-only provider.
 - The unattended server must use a registered fixed outbound IPv4 and must
   fail before collection or publication when the IP preflight does not match.
 - The exact flow is 2,000 fresh daily histories -> 948 public scanner rows ->
@@ -258,9 +261,11 @@ Rules:
 - Pipeline stage order is `rest_daily_2000` -> `rest_scan_948` ->
   `longterm_research` -> `rest_anomaly` -> `public_api_ready` ->
   `public_bundle` -> `public_deploy`.
-- Keep live-order flags off. The OpenAPI Gateway remains the operator/order
-  boundary and the explicit legacy read-path rollback. Legacy provider clients
-  must stay behind `ReadOnlyMarketDataAdapter` when used by scanner paths.
+- Keep live-order flags off by default. The REST execution pilot requires a
+  separate real key configuration, exact account/host/commit/symbol identity,
+  a dated single-use arm, and one-share policy acceptance. The OpenAPI Gateway
+  remains the explicit rollback path. Legacy provider clients must stay behind
+  `ReadOnlyMarketDataAdapter` when used by scanner paths.
 - The long-term research stage seeds from tracked
   `data/manual_universe_kr.json`; ignored `cache/universe_today.json` state is
   not a clean-server prerequisite.
@@ -270,6 +275,8 @@ Rules:
 Read first:
 
 - `docs/strategy_memory/shortterm-autotrade-runtime-guide.md`
+- `docs/process/kiwoom-rest-live-pilot-runbook.md` for the isolated REST live
+  execution pilot, approval boundary, and rollback procedure
 - `docs/process/modules/decisioning-trading/reality-check.md`
 - `docs/process/modules/broker-integration/ROLE.md`
 - `docs/process/operating-system.md`

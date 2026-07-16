@@ -1,0 +1,644 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
+import sqlite3
+
+import pytest
+
+from domains.execution.kiwoom_rest_execution_adapter import KiwoomRestPilotOrderContext
+from domains.execution.kiwoom_rest_execution_factory import (
+    KiwoomRestLivePilotClient,
+    RestLivePilotOrderJournal,
+    build_kiwoom_rest_execution_client,
+)
+from domains.execution.rest_live_pilot_policy import KST, RestLivePilotArm, RestLivePilotState
+
+
+ACCOUNT = "12345678"
+HOST = "pilot-host"
+SYMBOL = "005930"
+COMMIT = "abc123"
+NOW = datetime(2026, 7, 16, 10, 0, tzinfo=KST)
+
+
+class _Response:
+    def __init__(self, payload: dict[str, Any], *, status_code: int = 200) -> None:
+        self._payload = payload
+        self.status_code = status_code
+        self.headers: dict[str, str] = {}
+
+    def json(self) -> dict[str, Any]:
+        return dict(self._payload)
+
+
+class _QueueSession:
+    def __init__(self, *responses: Any) -> None:
+        self.responses = list(responses)
+        self.calls: list[dict[str, Any]] = []
+
+    def post(self, url: str, **kwargs: Any) -> Any:
+        self.calls.append({"url": url, **kwargs})
+        if not self.responses:
+            raise AssertionError("unexpected network call")
+        response = self.responses.pop(0)
+        if isinstance(response, BaseException):
+            raise response
+        if callable(response):
+            response = response()
+        return response
+
+
+def _env(tmp_path: Path, *, live: bool) -> dict[str, str]:
+    return {
+        "KIWOOM_REST_TRADING_APP_KEY": "fake-key",
+        "KIWOOM_REST_TRADING_APP_SECRET": "fake-secret",
+        "KIWOOM_REST_TRADING_BASE_URL": "https://api.kiwoom.com",
+        "KIWOOM_REST_TRADING_ACCOUNT_NO": ACCOUNT,
+        "KIWOOM_REST_TRADING_HOST_ID": HOST,
+        "KIWOOM_REST_TRADING_LIVE_ORDERS": "1" if live else "0",
+        "KIWOOM_REST_TRADING_MAX_BUY_NOTIONAL": "100000",
+        "KIWOOM_REST_PILOT_SYMBOL_ALLOWLIST": SYMBOL if live else "",
+        "KIWOOM_REST_PILOT_COMMIT_HASH": COMMIT if live else "",
+        "KIWOOM_REST_PILOT_ARM_STORE_PATH": str(tmp_path / "cache" / "rest_live_pilot_arm.sqlite3"),
+        "KIWOOM_REST_PILOT_ORDER_JOURNAL_PATH": str(tmp_path / "cache" / "rest_live_pilot_orders.sqlite3"),
+    }
+
+
+def _empty_state() -> RestLivePilotState:
+    return RestLivePilotState(
+        current_exposure=0,
+        working_buy_exposure=0,
+        working_order_count=0,
+        position_count=0,
+        new_buy_count_today=0,
+        working_order_symbols=frozenset(),
+        position_symbols=frozenset(),
+        bought_symbols_today=frozenset(),
+        orderable_cash=200_000,
+        observed_at=NOW,
+        pilot_authority_nonce="",
+        pilot_position_symbol="",
+        pilot_sellable_qty=0,
+        pilot_working_orders=(),
+        account_no=ACCOUNT,
+        query_complete=True,
+        reconciliation_required=False,
+    )
+
+
+def _live_client(
+    tmp_path: Path,
+    session: _QueueSession,
+    *,
+    now: Any = None,
+    expires_at: datetime | None = None,
+):
+    now_fn = now or (lambda: NOW)
+    client = build_kiwoom_rest_execution_client(
+        environ=_env(tmp_path, live=True),
+        session=session,
+        market_data_client=None,
+        root=tmp_path,
+        runtime_commit_hash=COMMIT,
+        host_id=HOST,
+        worktree_clean=True,
+        now=now_fn,
+    )
+    nonce = "nonce-123"
+    client.pilot_arm_store.save_arm(
+        RestLivePilotArm(
+            armed=True,
+            consumed=False,
+            arm_date=NOW.date(),
+            expires_at=expires_at or NOW + timedelta(minutes=10),
+            account_no=ACCOUNT,
+            host_id=HOST,
+            symbol=SYMBOL,
+            commit_hash=COMMIT,
+            nonce=nonce,
+        ),
+        created_at=NOW,
+    )
+    client._load_policy_state = _empty_state  # type: ignore[method-assign]
+    return client, nonce
+
+
+def _pilot_context(nonce: str) -> KiwoomRestPilotOrderContext:
+    return KiwoomRestPilotOrderContext(
+        arm_nonce=nonce,
+        strategy="pullback",
+        stop_loss=69_000,
+        planned_loss=1_000,
+        is_preclose=False,
+        is_topup=False,
+        is_reentry=False,
+        ctx_enabled=True,
+        ctx_entry_allowed=True,
+    )
+
+
+def _submitted_buy_client(tmp_path: Path):
+    session = _QueueSession(
+        _Response({"return_code": 0, "token": "token", "expires_dt": "20260716150000"}),
+        _Response({"return_code": 0, "acctNo": [ACCOUNT]}),
+        _Response({"return_code": 0, "return_msg": "ok", "ord_no": "700001"}),
+    )
+    client, nonce = _live_client(tmp_path, session)
+    result = client.submit_stock_order(
+        account_no=ACCOUNT,
+        code=SYMBOL,
+        side="buy",
+        qty=1,
+        price=70_000,
+        hoga="00",
+        rqname=f"rest-pilot-buy-{nonce}",
+        pilot_context=_pilot_context(nonce),
+    )
+    assert result["status"] == "SUBMITTED"
+    return client
+
+
+def test_builder_is_network_neutral_and_live_orders_default_off(tmp_path: Path) -> None:
+    session = _QueueSession()
+    client = build_kiwoom_rest_execution_client(
+        environ=_env(tmp_path, live=False),
+        session=session,
+        market_data_client=None,
+        root=tmp_path,
+        runtime_commit_hash=COMMIT,
+        host_id=HOST,
+        now=lambda: NOW,
+    )
+
+    status = client.backend_status()
+
+    assert session.calls == []
+    assert status["live_orders_enabled"] is False
+    assert status["capabilities"]["buy_submit"] is False
+    assert status["max_buy_qty"] == 1
+    assert status["max_buy_notional"] == 100_000
+
+
+def test_read_only_builder_does_not_require_a_git_checkout(tmp_path: Path) -> None:
+    client = build_kiwoom_rest_execution_client(
+        environ=_env(tmp_path, live=False),
+        session=_QueueSession(),
+        market_data_client=None,
+        root=tmp_path,
+        host_id=HOST,
+        now=lambda: NOW,
+    )
+
+    assert client.config.live_orders_enabled is False
+
+
+def test_readiness_cannot_reuse_successful_parts_from_an_older_cycle(tmp_path: Path) -> None:
+    client = build_kiwoom_rest_execution_client(
+        environ=_env(tmp_path, live=False),
+        session=_QueueSession(),
+        market_data_client=None,
+        root=tmp_path,
+        host_id=HOST,
+        now=lambda: NOW,
+    )
+    for part in ("accounts", "overview", "holdings", "open_orders", "history"):
+        client._record_readiness(part)
+    assert client._financial_snapshot_ready is True
+
+    client._record_read_failure(RuntimeError("holdings failed"))
+    client._record_readiness("accounts")
+
+    assert client._financial_snapshot_ready is False
+    assert "holdings failed" in client._last_preflight_error
+
+
+@pytest.mark.parametrize(
+    ("override", "message"),
+    [
+        ({"KIWOOM_REST_PILOT_SYMBOL_ALLOWLIST": ""}, "exactly one allowlisted symbol"),
+        ({"KIWOOM_REST_PILOT_COMMIT_HASH": "wrong"}, "commit does not match"),
+        ({"KIWOOM_REST_TRADING_HOST_ID": "other-host"}, "host identity"),
+    ],
+)
+def test_live_builder_rejects_identity_mismatch(
+    tmp_path: Path,
+    override: dict[str, str],
+    message: str,
+) -> None:
+    env = _env(tmp_path, live=True)
+    env.update(override)
+    with pytest.raises(RuntimeError, match=message):
+        build_kiwoom_rest_execution_client(
+            environ=env,
+            session=_QueueSession(),
+            market_data_client=None,
+            root=tmp_path,
+            runtime_commit_hash=COMMIT,
+            host_id=HOST,
+            worktree_clean=True,
+            now=lambda: NOW,
+        )
+
+
+def test_exact_armed_buy_submits_once_and_binds_broker_order(tmp_path: Path) -> None:
+    session = _QueueSession(
+        _Response({"return_code": 0, "token": "token", "expires_dt": "20260716150000"}),
+        _Response({"return_code": 0, "acctNo": [ACCOUNT]}),
+        _Response({"return_code": 0, "return_msg": "ok", "ord_no": "700001"}),
+    )
+    client, nonce = _live_client(tmp_path, session)
+
+    result = client.submit_stock_order(
+        account_no=ACCOUNT,
+        code=SYMBOL,
+        side="buy",
+        qty=1,
+        price=70_000,
+        hoga="00",
+        rqname=f"rest-pilot-buy-{nonce}",
+        pilot_context=_pilot_context(nonce),
+    )
+
+    assert result["status"] == "SUBMITTED"
+    assert result["ord_no"] == "700001"
+    assert len(session.calls) == 3
+    assert client.pilot_journal.has_unresolved() is False
+    authority = client.pilot_arm_store.load_authority(nonce)
+    assert authority is not None
+    assert authority.buy_order_no == "700001"
+
+    replay = client.submit_stock_order(
+        account_no=ACCOUNT,
+        code=SYMBOL,
+        side="buy",
+        qty=1,
+        price=70_000,
+        hoga="00",
+        rqname=f"rest-pilot-buy-{nonce}",
+        pilot_context=_pilot_context(nonce),
+    )
+    assert replay["accepted"] is False
+    assert replay["status"] == "ORDER_NOT_AUTHORIZED"
+    assert len(session.calls) == 3
+
+
+def test_ambiguous_buy_is_never_retried_and_requires_reconciliation(tmp_path: Path) -> None:
+    session = _QueueSession(
+        _Response({"return_code": 0, "token": "token", "expires_dt": "20260716150000"}),
+        _Response({"return_code": 0, "acctNo": [ACCOUNT]}),
+        TimeoutError("lost response"),
+    )
+    client, nonce = _live_client(tmp_path, session)
+
+    first = client.submit_stock_order(
+        account_no=ACCOUNT,
+        code=SYMBOL,
+        side="buy",
+        qty=1,
+        price=70_000,
+        hoga="00",
+        rqname=f"rest-pilot-buy-{nonce}",
+        pilot_context=_pilot_context(nonce),
+    )
+    second = client.submit_stock_order(
+        account_no=ACCOUNT,
+        code=SYMBOL,
+        side="buy",
+        qty=1,
+        price=70_000,
+        hoga="00",
+        rqname=f"rest-pilot-buy-{nonce}",
+        pilot_context=_pilot_context(nonce),
+    )
+
+    assert first["status"] == "RECONCILIATION_REQUIRED"
+    assert first["submitted"] is True
+    assert second["status"] == "ORDER_NOT_AUTHORIZED"
+    assert client.pilot_journal.has_unresolved() is True
+    assert client.backend_status()["reconciliation_required"] is True
+    assert len(session.calls) == 3
+
+
+def test_final_guard_blocks_when_snapshot_becomes_stale_before_order_post(tmp_path: Path) -> None:
+    clock = [NOW]
+
+    def account_response() -> _Response:
+        clock[0] = NOW + timedelta(seconds=31)
+        return _Response({"return_code": 0, "acctNo": [ACCOUNT]})
+
+    session = _QueueSession(
+        _Response({"return_code": 0, "token": "token", "expires_dt": "20260716150000"}),
+        account_response,
+    )
+    client, nonce = _live_client(tmp_path, session, now=lambda: clock[0])
+
+    result = client.submit_stock_order(
+        account_no=ACCOUNT,
+        code=SYMBOL,
+        side="buy",
+        qty=1,
+        price=70_000,
+        hoga="00",
+        rqname=f"rest-pilot-buy-{nonce}",
+        pilot_context=_pilot_context(nonce),
+    )
+
+    assert result["status"] == "PRE_SUBMIT_REVALIDATION_REQUIRED"
+    assert result["submitted"] is False
+    assert len(session.calls) == 2
+    assert client.pilot_journal.has_unresolved() is True
+
+
+def test_final_guard_blocks_when_arm_expires_during_account_scope_check(tmp_path: Path) -> None:
+    clock = [NOW]
+
+    def account_response() -> _Response:
+        clock[0] = NOW + timedelta(seconds=2)
+        return _Response({"return_code": 0, "acctNo": [ACCOUNT]})
+
+    session = _QueueSession(
+        _Response({"return_code": 0, "token": "token", "expires_dt": "20260716150000"}),
+        account_response,
+    )
+    client, nonce = _live_client(
+        tmp_path,
+        session,
+        now=lambda: clock[0],
+        expires_at=NOW + timedelta(seconds=1),
+    )
+
+    result = client.submit_stock_order(
+        account_no=ACCOUNT,
+        code=SYMBOL,
+        side="buy",
+        qty=1,
+        price=70_000,
+        hoga="00",
+        rqname=f"rest-pilot-buy-{nonce}",
+        pilot_context=_pilot_context(nonce),
+    )
+
+    assert result["status"] == "PRE_SUBMIT_REVALIDATION_REQUIRED"
+    assert len(session.calls) == 2
+
+
+def test_account_scope_mismatch_blocks_before_order_endpoint(tmp_path: Path) -> None:
+    session = _QueueSession(
+        _Response({"return_code": 0, "token": "token", "expires_dt": "20260716150000"}),
+        _Response({"return_code": 0, "acctNo": ["87654321"]}),
+    )
+    client, nonce = _live_client(tmp_path, session)
+
+    result = client.submit_stock_order(
+        account_no=ACCOUNT,
+        code=SYMBOL,
+        side="buy",
+        qty=1,
+        price=70_000,
+        hoga="00",
+        rqname=f"rest-pilot-buy-{nonce}",
+        pilot_context=_pilot_context(nonce),
+    )
+
+    assert result["status"] == "ACCOUNT_SCOPE_MISMATCH"
+    assert result["submitted"] is False
+    assert len(session.calls) == 2
+    assert client.pilot_journal.has_unresolved() is True
+
+
+def test_pilot_exit_ownership_requires_exact_journal_fill_and_holding(tmp_path: Path) -> None:
+    client = _submitted_buy_client(tmp_path)
+    client.get_account_numbers = lambda: [ACCOUNT]  # type: ignore[method-assign]
+    client.get_account_overview = lambda **_kwargs: {"orderable_cash": 100_000}  # type: ignore[method-assign]
+    client.get_account_holdings = lambda **_kwargs: [  # type: ignore[method-assign]
+        {
+            "account_no": ACCOUNT,
+            "code": SYMBOL,
+            "qty": 1,
+            "sellable_qty": 1,
+            "current_price": 70_000,
+        }
+    ]
+    client.get_open_orders = lambda **_kwargs: []  # type: ignore[method-assign]
+    client.get_recent_order_history = lambda **_kwargs: [  # type: ignore[method-assign]
+        {
+            "account_no": ACCOUNT,
+            "order_no": "700001",
+            "code": SYMBOL,
+            "action": "buy",
+            "order_qty": 1,
+            "remaining_qty": 0,
+            "filled_qty_total": 1,
+        }
+    ]
+    client._financial_snapshot_ready = True
+
+    state = KiwoomRestLivePilotClient._load_policy_state(client)
+
+    assert state.reconciliation_required is False
+    assert state.pilot_position_symbol == SYMBOL
+    assert state.pilot_sellable_qty == 1
+
+
+def test_unowned_same_symbol_open_order_blocks_pilot_exit_authority(tmp_path: Path) -> None:
+    client = _submitted_buy_client(tmp_path)
+    client.get_account_numbers = lambda: [ACCOUNT]  # type: ignore[method-assign]
+    client.get_account_overview = lambda **_kwargs: {"orderable_cash": 100_000}  # type: ignore[method-assign]
+    client.get_account_holdings = lambda **_kwargs: [  # type: ignore[method-assign]
+        {
+            "account_no": ACCOUNT,
+            "code": SYMBOL,
+            "qty": 1,
+            "sellable_qty": 1,
+            "current_price": 70_000,
+        }
+    ]
+    client.get_open_orders = lambda **_kwargs: [  # type: ignore[method-assign]
+        {
+            "account_no": ACCOUNT,
+            "order_no": "manual-900",
+            "code": SYMBOL,
+            "action": "sell",
+            "remaining_qty": 1,
+            "submitted_price": 70_000,
+        }
+    ]
+    client.get_recent_order_history = lambda **_kwargs: [  # type: ignore[method-assign]
+        {
+            "account_no": ACCOUNT,
+            "order_no": "700001",
+            "code": SYMBOL,
+            "action": "buy",
+            "order_qty": 1,
+            "remaining_qty": 0,
+            "filled_qty_total": 1,
+        }
+    ]
+    client._financial_snapshot_ready = True
+
+    state = KiwoomRestLivePilotClient._load_policy_state(client)
+
+    assert state.reconciliation_required is True
+    assert state.pilot_sellable_qty == 0
+
+
+def test_history_side_mismatch_blocks_pilot_exit_authority(tmp_path: Path) -> None:
+    client = _submitted_buy_client(tmp_path)
+    client.get_account_numbers = lambda: [ACCOUNT]  # type: ignore[method-assign]
+    client.get_account_overview = lambda **_kwargs: {"orderable_cash": 100_000}  # type: ignore[method-assign]
+    client.get_account_holdings = lambda **_kwargs: [  # type: ignore[method-assign]
+        {
+            "account_no": ACCOUNT,
+            "code": SYMBOL,
+            "qty": 1,
+            "sellable_qty": 1,
+            "current_price": 70_000,
+        }
+    ]
+    client.get_open_orders = lambda **_kwargs: []  # type: ignore[method-assign]
+    client.get_recent_order_history = lambda **_kwargs: [  # type: ignore[method-assign]
+        {
+            "account_no": ACCOUNT,
+            "order_no": "700001",
+            "code": SYMBOL,
+            "action": "sell",
+            "order_qty": 1,
+            "remaining_qty": 0,
+            "filled_qty_total": 1,
+        }
+    ]
+    client._financial_snapshot_ready = True
+
+    state = KiwoomRestLivePilotClient._load_policy_state(client)
+
+    assert state.reconciliation_required is True
+    assert state.pilot_position_symbol == ""
+    assert state.pilot_sellable_qty == 0
+
+
+@pytest.mark.parametrize("surface", ["open_orders", "history"])
+def test_oversized_owned_broker_row_blocks_pilot_exit_authority(
+    tmp_path: Path,
+    surface: str,
+) -> None:
+    client = _submitted_buy_client(tmp_path)
+    client.get_account_numbers = lambda: [ACCOUNT]  # type: ignore[method-assign]
+    client.get_account_overview = lambda **_kwargs: {"orderable_cash": 100_000}  # type: ignore[method-assign]
+    holdings = []
+    open_orders = []
+    history = []
+    oversized_row = {
+        "account_no": ACCOUNT,
+        "order_no": "700001",
+        "code": SYMBOL,
+        "action": "buy",
+        "order_qty": 100,
+        "remaining_qty": 99,
+        "filled_qty_total": 1,
+        "submitted_price": 70_000,
+    }
+    if surface == "open_orders":
+        open_orders = [oversized_row]
+    else:
+        holdings = [
+            {
+                "account_no": ACCOUNT,
+                "code": SYMBOL,
+                "qty": 1,
+                "sellable_qty": 1,
+                "current_price": 70_000,
+            }
+        ]
+        history = [oversized_row]
+    client.get_account_holdings = lambda **_kwargs: holdings  # type: ignore[method-assign]
+    client.get_open_orders = lambda **_kwargs: open_orders  # type: ignore[method-assign]
+    client.get_recent_order_history = lambda **_kwargs: history  # type: ignore[method-assign]
+    client._financial_snapshot_ready = True
+
+    state = KiwoomRestLivePilotClient._load_policy_state(client)
+
+    assert state.reconciliation_required is True
+    assert state.pilot_position_symbol == ""
+    assert state.pilot_sellable_qty == 0
+
+
+def test_order_journal_rejects_a_second_sell_authority(tmp_path: Path) -> None:
+    journal = RestLivePilotOrderJournal(tmp_path / "journal.sqlite3")
+    journal.initialize()
+    from domains.execution.kiwoom_rest_execution_factory import _PendingAuthorization
+
+    first = _PendingAuthorization("a1", "nonce", "f1", "sell", SYMBOL, "", NOW)
+    second = _PendingAuthorization("a2", "nonce", "f2", "sell", SYMBOL, "", NOW)
+
+    assert journal.reserve(
+        key="sell-1",
+        payload={"authorization_id": "a1"},
+        authorization=first,
+        now=NOW,
+    )
+    assert not journal.reserve(
+        key="sell-2",
+        payload={"authorization_id": "a2"},
+        authorization=second,
+        now=NOW,
+    )
+
+
+def test_order_journal_rejects_an_existing_unverified_schema(tmp_path: Path) -> None:
+    path = tmp_path / "bad.sqlite3"
+    connection = sqlite3.connect(path)
+    try:
+        connection.execute("CREATE TABLE rest_pilot_order_intents (idempotency_key TEXT PRIMARY KEY)")
+        connection.execute("PRAGMA user_version = 1")
+        connection.commit()
+    finally:
+        connection.close()
+
+    with pytest.raises(RuntimeError, match="schema objects are missing"):
+        RestLivePilotOrderJournal(path).initialize()
+
+
+def test_live_builder_rejects_noncanonical_journal_paths(tmp_path: Path) -> None:
+    env = _env(tmp_path, live=True)
+    env["KIWOOM_REST_PILOT_ORDER_JOURNAL_PATH"] = str(tmp_path / "other.sqlite3")
+
+    with pytest.raises(RuntimeError, match="canonical host-local SQLite paths"):
+        build_kiwoom_rest_execution_client(
+            environ=env,
+            session=_QueueSession(),
+            market_data_client=None,
+            root=tmp_path,
+            runtime_commit_hash=COMMIT,
+            host_id=HOST,
+            worktree_clean=True,
+            now=lambda: NOW,
+        )
+
+
+def test_live_builder_allows_only_one_runtime_lock_owner(tmp_path: Path) -> None:
+    first = build_kiwoom_rest_execution_client(
+        environ=_env(tmp_path, live=True),
+        session=_QueueSession(),
+        market_data_client=None,
+        root=tmp_path,
+        runtime_commit_hash=COMMIT,
+        host_id=HOST,
+        worktree_clean=True,
+        now=lambda: NOW,
+    )
+    try:
+        with pytest.raises(RuntimeError, match="already owns this host lock"):
+            build_kiwoom_rest_execution_client(
+                environ=_env(tmp_path, live=True),
+                session=_QueueSession(),
+                market_data_client=None,
+                root=tmp_path,
+                runtime_commit_hash=COMMIT,
+                host_id=HOST,
+                worktree_clean=True,
+                now=lambda: NOW,
+            )
+    finally:
+        first._runtime_lock.release()

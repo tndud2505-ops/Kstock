@@ -1858,6 +1858,7 @@ class WebShellService:
         self._runtime_account_password: str | None = None
         self._runtime_credentials_updated_at: str | None = None
         self._runtime_task: asyncio.Task[Any] | None = None
+        self._rest_live_start_confirmed_this_boot = False
         self._account_refresh_lock = threading.Lock()
         self._live_sync_lock = threading.Lock()
         self._account_bundle_service_lock = threading.Lock()
@@ -1968,8 +1969,27 @@ class WebShellService:
     def attach_runtime_loop(self) -> None:
         if self._runtime_task is not None and not self._runtime_task.done():
             return
+        self._block_unconfirmed_rest_runtime()
         loop = asyncio.get_running_loop()
         self._runtime_task = loop.create_task(self._runtime_loop(), name="kiwoom-autotrade-loop")
+
+    def _block_unconfirmed_rest_runtime(self) -> bool:
+        state = self.state_store.load()
+        engine_state = str(state.get("engine_state", "STOPPED")).upper()
+        if not self._is_engine_active_state(engine_state):
+            return False
+        if self._execution_provider_source() != "kiwoom_rest":
+            return False
+        if bool(getattr(self, "_rest_live_start_confirmed_this_boot", False)):
+            return False
+        self.execution_service.stop()
+        self._save_state_patch(
+            last_cycle_status="STOPPED",
+            last_cycle_error=None,
+            pause_reason="REST live runtime requires explicit confirm_live start after process boot.",
+            start_requested_at=None,
+        )
+        return True
 
     async def shutdown_runtime_loop(self) -> None:
         task = self._runtime_task
@@ -2014,7 +2034,10 @@ class WebShellService:
             try:
                 state = self.state_store.load()
                 engine_state = str(state.get("engine_state", "STOPPED")).upper()
-                if self._is_engine_active_state(engine_state):
+                if self._is_engine_active_state(engine_state) and self._block_unconfirmed_rest_runtime():
+                    latest_state = self.state_store.load()
+                    delay = self._runtime_loop_delay(latest_state)
+                elif self._is_engine_active_state(engine_state):
                     summary = await asyncio.to_thread(self.run_autotrade_cycle)
                     latest_state = self.state_store.load()
                     delay = self._runtime_loop_delay(latest_state, summary if isinstance(summary, dict) else None)
@@ -4837,6 +4860,9 @@ class WebShellService:
 
         snapshot_present = isinstance(snapshot_dict, dict) and bool(snapshot_dict.get("account_no"))
         password_present = len(str(password or "").strip()) == 4 and str(password or "").strip().isdigit()
+        server_mode = str(backend_status.get("server_mode") or "").strip()
+        if not server_mode:
+            server_mode = "simulation" if server_gubun == "1" else ("real" if connected else "unknown")
         return {
             "ok": True,
             "generated_at": _now_iso(),
@@ -4845,7 +4871,7 @@ class WebShellService:
             "connected": connected,
             "backend": str(backend_status.get("backend") or "real"),
             "server_gubun": server_gubun,
-            "server_mode": "simulation" if server_gubun == "1" else ("real" if connected else "unknown"),
+            "server_mode": server_mode,
             "accounts": accounts,
             "resolved_account_no": resolved_account_no,
             "snapshot": snapshot_dict,
@@ -4855,7 +4881,7 @@ class WebShellService:
             "errors": errors,
             "error": None,
             "credential_source": credential_source,
-            "password_configured": password_present or snapshot_present,
+            "password_configured": (not self._account_password_required()) or password_present or snapshot_present,
             "include_snapshot": bool(include_snapshot),
             "include_holdings": bool(include_holdings),
             "include_open_orders": bool(include_open_orders),
@@ -5139,7 +5165,7 @@ class WebShellService:
             bundle_dict.get("resolved_account_no") or (snapshot.account_no if snapshot is not None else "")
         ).strip() or None
         account_options = self._build_account_options(accounts, resolved_account_no)
-        password_configured = bool(bundle_dict.get("password_configured")) or (
+        password_configured = (not self._account_password_required()) or bool(bundle_dict.get("password_configured")) or (
             len(password) == 4 and password.isdigit()
         ) or snapshot is not None
         snapshot_data = self._snapshot_to_dict(snapshot)
@@ -5336,6 +5362,11 @@ class WebShellService:
     def _server_context(self) -> tuple[str, str]:
         if not self.client.is_connected():
             return "", "unknown"
+        with contextlib.suppress(Exception):
+            backend_status = self.client.backend_status() if hasattr(self.client, "backend_status") else {}
+            explicit_mode = str(backend_status.get("server_mode") or "").strip()
+            if explicit_mode:
+                return str(backend_status.get("server_gubun") or ""), explicit_mode
         try:
             server_gubun = self.client.get_server_gubun()
         except Exception:
@@ -5349,7 +5380,7 @@ class WebShellService:
     def _cached_runtime_account_context(self) -> dict[str, Any]:
         cached = self._cached_account_payload() or {}
         account_hint, password, credential_source = self._load_account_credentials()
-        password_configured = len(password) == 4 and password.isdigit()
+        password_configured = (not self._account_password_required()) or (len(password) == 4 and password.isdigit())
         resolved_account_no = str(cached.get("resolved_account_no") or "").strip() or None
         connected = bool(cached.get("connected"))
         accounts_total = int(cached.get("accounts_total", 0) or 0)
@@ -5480,7 +5511,7 @@ class WebShellService:
             server_gubun = str(cached_context.get("server_gubun") or "")
             server_mode = str(cached_context.get("server_mode") or ("real" if connected else "unknown"))
             primary_connected = bool(cached_context.get("primary_connected", connected))
-        password_configured = len(password) == 4 and password.isdigit()
+        password_configured = (not self._account_password_required()) or (len(password) == 4 and password.isdigit())
         effective_password_configured = password_configured or snapshot is not None
         snapshot_data = self._snapshot_to_dict(snapshot)
         financial_snapshot_ready = _financial_snapshot_ready(snapshot_data)
@@ -5626,6 +5657,52 @@ class WebShellService:
 
     def _uses_external_session_gateway(self) -> bool:
         return bool(getattr(getattr(self, "client", None), "external_session_gateway", False))
+
+    def _client_backend_status(self) -> dict[str, Any]:
+        try:
+            status = self.client.backend_status() if hasattr(self.client, "backend_status") else {}
+        except Exception:
+            return {}
+        return dict(status) if isinstance(status, dict) else {}
+
+    def _client_capabilities(self, backend_status: dict[str, Any] | None = None) -> dict[str, Any]:
+        status = dict(backend_status) if isinstance(backend_status, dict) else self._client_backend_status()
+        raw = status.get("capabilities")
+        capabilities = dict(raw) if isinstance(raw, dict) else {}
+        client = getattr(self, "client", None)
+        if hasattr(client, "interactive_login_required"):
+            capabilities.setdefault("interactive_login_required", bool(client.interactive_login_required))
+        if hasattr(client, "account_password_required"):
+            capabilities.setdefault("account_password_required", bool(client.account_password_required))
+        if hasattr(client, "strict_account_query_errors"):
+            capabilities.setdefault("strict_account_query_errors", bool(client.strict_account_query_errors))
+        return capabilities
+
+    def _interactive_login_required(self) -> bool:
+        capabilities = self._client_capabilities()
+        if "interactive_login_required" in capabilities:
+            return bool(capabilities["interactive_login_required"])
+        if "interactive_login" in capabilities:
+            return bool(capabilities["interactive_login"])
+        return True
+
+    def _account_password_required(self) -> bool:
+        capabilities = self._client_capabilities()
+        if "account_password_required" in capabilities:
+            return bool(capabilities["account_password_required"])
+        return True
+
+    def _execution_provider_source(self, backend_status: dict[str, Any] | None = None) -> str:
+        status = dict(backend_status) if isinstance(backend_status, dict) else self._client_backend_status()
+        provider = str(status.get("provider") or "").strip().lower()
+        backend = str(status.get("backend") or "").strip().lower()
+        if provider == "kiwoom_rest" or backend == "kiwoom_rest_execution" or bool(
+            getattr(getattr(self, "client", None), "kiwoom_rest_execution_adapter", False)
+        ):
+            return "kiwoom_rest"
+        if self._uses_external_session_gateway():
+            return "external_session_gateway"
+        return "in_process_session_port"
 
     def _external_gateway_snapshot_response(
         self,
@@ -6010,7 +6087,8 @@ class WebShellService:
         with contextlib.suppress(Exception):
             backend_status = self.client.backend_status() if hasattr(self.client, "backend_status") else {}
         gateway_capabilities = backend_status.get("capabilities") if isinstance(backend_status.get("capabilities"), dict) else {}
-        source = "external_session_gateway" if bool(getattr(self.client, "external_session_gateway", False)) else "in_process_session_port"
+        source = self._execution_provider_source(backend_status)
+        provider = str(backend_status.get("provider") or ("kiwoom_rest" if source == "kiwoom_rest" else source))
         connected = bool(backend_status.get("connected"))
         engine_state = str(state.get("engine_state") or "STOPPED").upper()
         engine_active = engine_state in _ACTIVE_ENGINE_STATES
@@ -6029,14 +6107,14 @@ class WebShellService:
         if not server_mode:
             server_mode = _infer_server_mode_from_backend_status(backend_status, connected=connected)
         cached_snapshot = self._cached_account_payload() or {}
-        if source == "external_session_gateway":
+        if source in {"external_session_gateway", "kiwoom_rest"}:
             accounts = [str(account).strip() for account in list(backend_status.get("accounts") or []) if str(account).strip()]
             resolved_account = str(
                 backend_status.get("resolved_account_no")
                 or (accounts[0] if len(accounts) == 1 else "")
             ).strip()
             account_resolved = bool(backend_status.get("account_resolved")) or bool(resolved_account)
-            password_configured = bool(backend_status.get("password_configured"))
+            password_configured = (not self._account_password_required()) or bool(backend_status.get("password_configured"))
             financial_snapshot_ready = bool(backend_status.get("financial_snapshot_ready"))
             account_snapshot_capability = bool(gateway_capabilities.get("account_snapshot", False))
         else:
@@ -6050,7 +6128,7 @@ class WebShellService:
             password_configured = bool(cached_snapshot.get("password_configured"))
             financial_snapshot_ready = bool(cached_snapshot.get("financial_snapshot_ready"))
             account_snapshot_capability = bool(gateway_capabilities.get("account_snapshot", connected or bool(cached_snapshot)))
-        if source == "external_session_gateway":
+        if source in {"external_session_gateway", "kiwoom_rest"}:
             last_error = backend_status.get("last_error") or backend_status.get("error")
             last_account_sync_at = (
                 backend_status.get("last_account_snapshot_at")
@@ -6075,6 +6153,7 @@ class WebShellService:
             "gateway_restart_safe": bool(not connected),
             "server_mode": server_mode or None,
             "backend": str(backend_status.get("backend") or "unknown"),
+            "provider": provider,
             "account_resolved": account_resolved,
             "resolved_account_no": resolved_account or None,
             "password_configured": password_configured,
@@ -6087,8 +6166,10 @@ class WebShellService:
             "live_open_orders_count": int(state.get("live_open_orders_count", 0) or 0),
             "live_positions_count": int(state.get("live_positions_count", 0) or 0),
             "live_orders_enabled": bool(backend_status.get("live_orders_enabled", False)),
-            "max_order_qty": _safe_int(backend_status.get("max_order_qty"), 0) or None,
-            "max_order_value": _safe_number(backend_status.get("max_order_value"), 4),
+            "max_order_qty": _safe_int(backend_status.get("max_order_qty") or backend_status.get("max_buy_qty"), 0) or None,
+            "max_order_value": _safe_number(backend_status.get("max_order_value") or backend_status.get("max_buy_notional"), 4),
+            "max_buy_qty": _safe_int(backend_status.get("max_buy_qty") or backend_status.get("max_order_qty"), 0) or None,
+            "max_buy_notional": _safe_number(backend_status.get("max_buy_notional") or backend_status.get("max_order_value"), 4),
             "capabilities": {
                 "quotes": bool(gateway_capabilities.get("quotes", connected)),
                 "daily_bars": bool(gateway_capabilities.get("daily_bars", False)),
@@ -6096,7 +6177,17 @@ class WebShellService:
                 "order_preview": bool(gateway_capabilities.get("order_preview", False)),
                 "order_preview_basic": bool(gateway_capabilities.get("order_preview_basic", True)),
                 "order_preview_hard_blockers": bool(gateway_capabilities.get("order_preview_hard_blockers", False)),
-                "order_submit": bool(gateway_capabilities.get("order_submit", False)),
+                "order_submit": bool(
+                    gateway_capabilities.get("order_submit", False)
+                    or gateway_capabilities.get("buy_submit", False)
+                    or gateway_capabilities.get("sell_submit", False)
+                ),
+                "buy_submit": bool(gateway_capabilities.get("buy_submit", gateway_capabilities.get("order_submit", False))),
+                "sell_submit": bool(gateway_capabilities.get("sell_submit", gateway_capabilities.get("order_submit", False))),
+                "order_cancel": bool(gateway_capabilities.get("order_cancel", False)),
+                "interactive_login_required": self._interactive_login_required(),
+                "account_password_required": self._account_password_required(),
+                "strict_account_query_errors": bool(gateway_capabilities.get("strict_account_query_errors", False)),
                 "account_snapshot": account_snapshot_capability,
             },
             "source": source,
@@ -6702,6 +6793,8 @@ class WebShellService:
         return dict(result) if isinstance(result, dict) else None
 
     def _needs_account_window(self, payload: dict[str, Any]) -> bool:
+        if not self._account_password_required():
+            return False
         return bool(payload.get("connected")) and str(payload.get("server_mode") or "") == "real" and (
             not bool(payload.get("password_configured"))
             or str(payload.get("auth_status") or "") in {"connected", "needs_password"}
@@ -6724,7 +6817,7 @@ class WebShellService:
             bool(payload.get("connected"))
             and str(payload.get("server_mode") or "") == "real"
             and auth_status not in {"disconnected", "simulation"}
-            and bool(payload.get("password_configured"))
+            and (not self._account_password_required() or bool(payload.get("password_configured")))
             and bool(str(payload.get("resolved_account_no") or "").strip())
         )
 
@@ -6802,6 +6895,15 @@ class WebShellService:
                 "deferred": True,
                 "error": "Primary Kiwoom session is not initialized yet.",
             }
+        if not self._interactive_login_required():
+            try:
+                if hasattr(self.client, "ensure_login"):
+                    self.client.ensure_login()
+                elif hasattr(self.client, "login"):
+                    self.client.login(timeout_sec=timeout_sec)
+                return {"attempted": True, "connected": bool(self.client.is_connected()), "interactive": False}
+            except Exception as exc:
+                return {"attempted": True, "connected": False, "interactive": False, "error": str(exc)}
         try:
             if not self._openapi_login_automation_enabled():
                 with contextlib.suppress(Exception):
@@ -6871,6 +6973,12 @@ class WebShellService:
         account_hint, password, _credential_source = self._load_account_credentials()
         self._invalidate_account_auth_cache()
         current_payload = self.get_account_auth_status()
+        if not self._account_password_required():
+            payload = dict(current_payload)
+            payload["account_window_opened"] = False
+            payload["account_window_required"] = False
+            payload["next_step"] = "This execution provider does not use an account password window."
+            return payload
         if self._uses_external_session_gateway():
             payload = dict(current_payload)
             payload["account_window_opened"] = False
@@ -6934,6 +7042,34 @@ class WebShellService:
             return self._connect_external_gateway_account(
                 request_login_if_manual=request_login_if_manual,
             )
+        if not self._interactive_login_required():
+            primary_login = self._ensure_primary_client_login(timeout_sec=90.0)
+            if not bool(primary_login.get("connected")):
+                payload = self._build_account_overview_payload(
+                    last_error=str(primary_login.get("error") or "OAuth connection failed."),
+                    allow_live_probe=False,
+                    persist=False,
+                )
+            else:
+                try:
+                    bundle = self._load_live_account_bundle(
+                        include_snapshot=True,
+                        include_holdings=True,
+                        include_open_orders=True,
+                        include_order_history=True,
+                    )
+                    payload = self._build_payload_from_bundle(bundle, last_error=None)
+                except Exception as exc:
+                    payload = self._build_account_overview_payload(last_error=str(exc), persist=False)
+            payload = dict(payload)
+            payload["login_requested"] = bool(primary_login.get("attempted"))
+            payload["login_completed"] = bool(primary_login.get("connected"))
+            payload["login_automation_enabled"] = True
+            payload["interactive_login_required"] = False
+            payload["account_window_opened"] = False
+            payload["account_window_required"] = False
+            payload["primary_login"] = primary_login
+            return payload
         login_requested = False
         automation_payload: dict[str, Any] | None = None
         login_automation_enabled = self._openapi_login_automation_enabled()
@@ -7122,6 +7258,41 @@ class WebShellService:
         self._invalidate_account_auth_cache()
         if self._uses_external_session_gateway():
             return self._prepare_external_gateway_account_session()
+        if not self._interactive_login_required():
+            payload = dict(
+                self.connect_account_api(
+                    open_account_window=False,
+                    request_login_if_manual=True,
+                )
+            )
+            sync_errors = payload.get("sync_errors")
+            queries_complete = (
+                isinstance(payload.get("holdings"), list)
+                and isinstance(payload.get("open_orders"), list)
+                and isinstance(payload.get("order_history"), list)
+                and not bool(sync_errors)
+            )
+            ready = (
+                bool(payload.get("connected"))
+                and bool(payload.get("primary_connected", payload.get("connected")))
+                and str(payload.get("server_mode") or "") == "real"
+                and str(payload.get("auth_status") or "") == "ready"
+                and bool(payload.get("financial_snapshot_ready"))
+                and bool(str(payload.get("resolved_account_no") or "").strip())
+                and queries_complete
+            )
+            payload["prepare_requested"] = True
+            payload["prepare_steps"] = ["oauth", "account_snapshot", "holdings", "open_orders", "order_history"]
+            payload["prepare_completed"] = ready
+            payload["account_queries_complete"] = queries_complete
+            payload["interactive_login_required"] = False
+            payload["account_window_opened"] = False
+            payload["account_window_required"] = False
+            if ready:
+                payload["next_step"] = "REST account session and read-only reconciliation data are ready."
+            elif not str(payload.get("next_step") or "").strip():
+                payload["next_step"] = "REST account readiness is incomplete; live orders remain blocked."
+            return payload
 
         payload = self.get_account_auth_status()
         steps: list[str] = []
@@ -7269,6 +7440,45 @@ class WebShellService:
         finally:
             self._live_sync_lock.release()
 
+    def _effective_execution_limits(self, state: dict[str, Any] | None = None) -> dict[str, Any]:
+        current_state = dict(state) if isinstance(state, dict) else self.state_store.load()
+        profile = _capital_deployment_profile_from_state(current_state)
+        minimum_notional = _minimum_order_notional_from_state(current_state)
+        result: dict[str, Any] = {
+            "source": "default",
+            "capital_deployment_profile": profile,
+            "minimum_order_notional_krw": float(minimum_notional),
+            "max_buy_qty": None,
+            "max_buy_notional": None,
+            "max_new_buys_per_cycle": None,
+        }
+        if self._normalize_autotrade_mode(current_state.get("mode", "real")) != "real":
+            return result
+        # Some lightweight callers construct the service without a broker
+        # client to inspect persisted state only. Preserve the legacy limits in
+        # that case; a real runtime always owns an execution client.
+        if not hasattr(self, "client"):
+            return result
+        status = self.get_gateway_status()
+        source = str(status.get("source") or "")
+        result["source"] = source or "default"
+        if source == "kiwoom_rest":
+            max_buy_qty = _safe_int(status.get("max_buy_qty"), 0)
+            max_buy_notional = _safe_number(status.get("max_buy_notional"), 4) or 0.0
+            result.update(
+                {
+                    "capital_deployment_profile": "current_safe",
+                    "minimum_order_notional_krw": 0.0,
+                    "max_buy_qty": max_buy_qty,
+                    "max_buy_notional": max_buy_notional,
+                    "max_new_buys_per_cycle": 1,
+                }
+            )
+        elif source == "external_session_gateway":
+            result["max_buy_qty"] = _safe_int(status.get("max_order_qty"), 0) or None
+            result["max_buy_notional"] = _safe_number(status.get("max_order_value"), 4)
+        return result
+
     def run_autotrade_cycle(self) -> dict[str, Any]:
         state = self.state_store.load()
         engine_state = str(state.get("engine_state", "STOPPED")).upper()
@@ -7283,15 +7493,11 @@ class WebShellService:
 
         mode = self._normalize_autotrade_mode(state.get("mode", "paper"))
         context_brake_enabled = self._context_brake_enabled_from_state(state)
-        capital_deployment_profile = _capital_deployment_profile_from_state(state)
-        minimum_order_notional_krw = _minimum_order_notional_from_state(state)
-        gateway_max_order_qty: int | None = None
-        gateway_max_order_value: float | None = None
-        if mode == "real" and bool(getattr(getattr(self, "client", None), "external_session_gateway", False)):
-            with contextlib.suppress(Exception):
-                gateway_status_for_cycle = self.get_gateway_status()
-                gateway_max_order_qty = _safe_int(gateway_status_for_cycle.get("max_order_qty"), 0) or None
-                gateway_max_order_value = _safe_number(gateway_status_for_cycle.get("max_order_value"), 4)
+        execution_limits = self._effective_execution_limits(state)
+        capital_deployment_profile = str(execution_limits["capital_deployment_profile"])
+        minimum_order_notional_krw = float(execution_limits["minimum_order_notional_krw"])
+        gateway_max_order_qty = execution_limits.get("max_buy_qty")
+        gateway_max_order_value = execution_limits.get("max_buy_notional")
         state_new_buys_paused, state_new_buy_block_reason = self._new_buys_paused_context(state)
         cycle_started_at = _now_iso()
         self._set_engine_state("INIT_DATA_LOADING", cycle_started_at=cycle_started_at)
@@ -7561,6 +7767,8 @@ class WebShellService:
             int(self.execution_service.config.max_new_buys_per_cycle),
             int(market_regime.max_new_buys_per_cycle),
         )
+        if execution_limits.get("max_new_buys_per_cycle") is not None:
+            cycle_buy_cap = min(cycle_buy_cap, int(execution_limits["max_new_buys_per_cycle"]))
         deployed_capital_for_trace = 0.0
         for pos in list(positions_before_cycle or []):
             qty = _safe_int(pos.get("qty"), 0)
@@ -7630,6 +7838,13 @@ class WebShellService:
                 minimum_order_notional=minimum_order_notional_krw,
                 max_order_qty=gateway_max_order_qty,
                 max_order_value=gateway_max_order_value,
+                pilot_arm_nonce=str(os.getenv("KIWOOM_REST_PILOT_ARM_NONCE") or "").strip() or None,
+                ctx_enabled=bool(context_brake_enabled),
+                ctx_entry_allowed=bool(
+                    context_brake_enabled
+                    and item.get("actionable")
+                    and str(item.get("runtime_execution_status") or "") == "now"
+                ),
             )
             if result.get("ok"):
                 buy_actions.append(result)
@@ -7911,7 +8126,12 @@ class WebShellService:
         reference_snapshot_ready = False
         reference_snapshot_reason = None
 
-        if str(overview.get("backend") or "") != "real":
+        execution_source = self._execution_provider_source()
+        allowed_backend_names = {"real"}
+        if execution_source == "kiwoom_rest":
+            allowed_backend_names.add("kiwoom_rest_execution")
+        backend_name = str(overview.get("backend") or "").strip().lower()
+        if backend_name not in allowed_backend_names:
             blockers.append("Kiwoom real backend is unavailable in this runtime.")
         if not bool(overview.get("connected")):
             blockers.append("Kiwoom login is required.")
@@ -7924,20 +8144,33 @@ class WebShellService:
             blockers.append("A live server session is required for real trading.")
         if not str(overview.get("resolved_account_no") or "").strip():
             blockers.append("A resolved Kiwoom account number is required.")
-        if not bool(overview.get("password_configured")):
+        if self._account_password_required() and not bool(overview.get("password_configured")):
             blockers.append("A 4-digit account password must be provided first.")
         if str(overview.get("auth_status") or "") != "ready":
             blockers.append("Account overview/authentication is not ready yet.")
         if not bool(overview.get("financial_snapshot_ready")):
             blockers.append("Account financial snapshot is incomplete.")
         if mode == "real":
-            if bool(getattr(getattr(self, "client", None), "external_session_gateway", False)):
+            if execution_source in {"external_session_gateway", "kiwoom_rest"}:
                 gateway_status = self.get_gateway_status()
                 gateway_capabilities = gateway_status.get("capabilities") if isinstance(gateway_status.get("capabilities"), dict) else {}
                 if not bool(gateway_status.get("connected")):
-                    blockers.append("External Kiwoom Gateway is not connected.")
-                if not bool(gateway_capabilities.get("order_submit")):
-                    blockers.append("External Kiwoom Gateway live order submission is not enabled.")
+                    blockers.append("Kiwoom execution provider is not connected.")
+                required_capability = {
+                    "buy": "buy_submit",
+                    "sell": "sell_submit",
+                    "cancel": "order_cancel",
+                    "cancel_buy": "order_cancel",
+                    "cancel_sell": "order_cancel",
+                }.get(side, "buy_submit")
+                capability_ready = bool(gateway_capabilities.get(required_capability))
+                if not capability_ready and required_capability in {"buy_submit", "sell_submit"}:
+                    capability_ready = bool(gateway_capabilities.get("order_submit"))
+                if not capability_ready:
+                    if execution_source == "external_session_gateway" and required_capability in {"buy_submit", "sell_submit"}:
+                        blockers.append("External Kiwoom Gateway live order submission is not enabled.")
+                    else:
+                        blockers.append(f"Kiwoom execution provider capability {required_capability} is not enabled.")
             if _auto_prepare_paused():
                 blockers.append("Real autotrade is paused by tmp/auto_prepare.paused.")
             if side == "buy":
@@ -8088,6 +8321,22 @@ class WebShellService:
             raise PermissionError("Real autotrade start requires confirm_live=true.")
         if requested_mode == "real" and _auto_prepare_paused():
             raise RuntimeError("Real autotrade start is paused by tmp/auto_prepare.paused.")
+        execution_source = self._execution_provider_source()
+        if requested_mode == "real" and execution_source in {"external_session_gateway", "kiwoom_rest"}:
+            provider_status = self.get_gateway_status()
+            provider_capabilities = (
+                provider_status.get("capabilities")
+                if isinstance(provider_status.get("capabilities"), dict)
+                else {}
+            )
+            if not bool(provider_status.get("connected")):
+                if execution_source == "external_session_gateway":
+                    raise RuntimeError("External Kiwoom Gateway is not connected. Run explicit Gateway connect before real autotrade start.")
+                raise RuntimeError("Kiwoom REST execution provider is not connected.")
+            if not bool(provider_capabilities.get("buy_submit") or provider_capabilities.get("order_submit")):
+                if execution_source == "external_session_gateway":
+                    raise RuntimeError("External Kiwoom Gateway live order submission is not enabled.")
+                raise RuntimeError("Kiwoom REST live BUY submission is not enabled.")
         buy_window_open, buy_gate_reason = self._buy_window_status()
         current_candidate_snapshot = self._load_candidate_snapshot(limit=100, force=False)
         reference_snapshot_ready, _reference_snapshot_reason = _reference_snapshot_start_ready(
@@ -8150,7 +8399,15 @@ class WebShellService:
         if (not buy_window_open) and (not has_active_work) and (not premarket_start_window_ready):
             raise RuntimeError(str(buy_gate_reason or "Autotrade start is blocked outside the buy window."))
 
-        self.execution_service.start(requested_mode)
+        rest_start_latch = requested_mode == "real" and execution_source == "kiwoom_rest"
+        if rest_start_latch:
+            self._rest_live_start_confirmed_this_boot = True
+        try:
+            self.execution_service.start(requested_mode)
+        except Exception:
+            if rest_start_latch:
+                self._rest_live_start_confirmed_this_boot = False
+            raise
         self._save_state_patch(
             start_requested_at=_now_iso(),
             stop_requested_at=None,
@@ -8195,6 +8452,8 @@ class WebShellService:
             stop_requested_reason=reason,
         )
         self.execution_service.stop()
+        if self._execution_provider_source() == "kiwoom_rest":
+            self._rest_live_start_confirmed_this_boot = False
         self._save_state_patch(
             stop_requested_at=stop_requested_at,
             stop_requested_source=source,
@@ -8308,8 +8567,9 @@ class WebShellService:
         state = self.state_store.load()
         mode = self._normalize_autotrade_mode(state.get("mode", "paper"))
         context_brake_enabled = self._context_brake_enabled_from_state(state)
-        capital_deployment_profile = _capital_deployment_profile_from_state(state)
-        minimum_order_notional_krw = _minimum_order_notional_from_state(state)
+        execution_limits = self._effective_execution_limits(state)
+        capital_deployment_profile = str(execution_limits["capital_deployment_profile"])
+        minimum_order_notional_krw = float(execution_limits["minimum_order_notional_krw"])
         candidate_snapshot = self._load_candidate_snapshot(limit=max(limit, 100), force=False)
         raw_candidates = list(candidate_snapshot.get("candidates") or [])
         snapshot_built_at = candidate_snapshot.get("built_at")
@@ -8455,6 +8715,17 @@ class WebShellService:
             )
             for item in raw_candidates
         ]
+        for candidate in candidates:
+            candidate["execution_limits"] = dict(execution_limits)
+            if execution_limits.get("source") == "kiwoom_rest":
+                current_price = _safe_number(candidate.get("effective_current_price"), 4) or 0.0
+                max_notional = float(execution_limits.get("max_buy_notional") or 0.0)
+                if int(execution_limits.get("max_buy_qty") or 0) != 1 or max_notional <= 0:
+                    candidate["actionable"] = False
+                    candidate.setdefault("preflight_blockers", []).append("REST pilot execution caps are unavailable.")
+                elif current_price > max_notional:
+                    candidate["actionable"] = False
+                    candidate.setdefault("preflight_blockers", []).append("Current price exceeds the REST pilot notional cap.")
         candidates.sort(
             key=lambda item: (
                 item.get("watch_rank", _WATCH_LEVEL_RANK["NONE"]),
@@ -8472,8 +8743,9 @@ class WebShellService:
         positions = self.position_service.list_positions()
         mode = self._normalize_autotrade_mode(state.get("mode", "paper"))
         context_brake_enabled = self._context_brake_enabled_from_state(state)
-        capital_deployment_profile = _capital_deployment_profile_from_state(state)
-        minimum_order_notional_krw = _minimum_order_notional_from_state(state)
+        execution_limits = self._effective_execution_limits(state)
+        capital_deployment_profile = str(execution_limits["capital_deployment_profile"])
+        minimum_order_notional_krw = float(execution_limits["minimum_order_notional_krw"])
         new_buys_paused, new_buy_block_reason = self._new_buys_paused_context(state)
         overview = self.get_account_auth_status()
         candidate_snapshot = self._load_candidate_snapshot(limit=100, force=False)
@@ -8666,6 +8938,7 @@ class WebShellService:
                 "minimum_order_notional_krw": round(float(minimum_order_notional_krw), 4),
                 "rollback_profile": "current_safe",
             },
+            "execution_limits": execution_limits,
             "operator_runtime_warning": operator_runtime_warning,
             "last_updated_at": state.get("last_updated_at"),
             "cycle_started_at": state.get("cycle_started_at"),

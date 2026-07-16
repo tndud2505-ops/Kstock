@@ -11,11 +11,50 @@ class _GatewayOrderResultClient:
         return dict(self.payload)
 
 
+class _RestOrderResultClient(_GatewayOrderResultClient):
+    kiwoom_rest_execution_adapter = True
+
+    def __init__(self, payload: dict) -> None:
+        super().__init__(payload)
+        self.request: dict = {}
+
+    def submit_stock_order(self, **payload):
+        self.request = dict(payload)
+        return dict(self.payload)
+
+
 def _ready_context(**_: object) -> dict:
     return {"account_no": "0000009999", "live_ready": True}
 
 
 class GatewayOrderResultMappingTests(unittest.TestCase):
+    def test_rest_order_receives_explicit_idempotency_and_pilot_context(self) -> None:
+        client = _RestOrderResultClient(
+            {
+                "accepted": True,
+                "submitted": True,
+                "status": "SUBMITTED",
+                "ord_no": "0000123",
+                "request_name": "0000123",
+                "request_id": "rest-pilot-buy-nonce-1",
+            }
+        )
+        broker = BrokerClient(mode="real", client=client, account_context_provider=_ready_context)
+        context = object()
+
+        result = broker.place_buy(
+            code="005930",
+            qty=1,
+            price=71_000,
+            idempotency_key="rest-pilot-buy-nonce-1",
+            pilot_context=context,
+        )
+
+        self.assertTrue(result.ok)
+        self.assertEqual(result.order_id, "0000123")
+        self.assertEqual(client.request["rqname"], "rest-pilot-buy-nonce-1")
+        self.assertIs(client.request["pilot_context"], context)
+
     def test_gateway_block_reason_is_preserved_in_broker_order_result(self) -> None:
         broker = BrokerClient(
             mode="real",
