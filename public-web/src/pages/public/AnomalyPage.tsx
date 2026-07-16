@@ -3,6 +3,7 @@ import { PublicAnomalyWorkspace } from "@shared/components/PublicAnomalyWorkspac
 import { Link } from "react-router-dom";
 import { PageMeta } from "../../app/PageMeta";
 import { fetchAnomalySummary } from "../../api/anomalyApi";
+import { fetchScannerSnapshot } from "../../api/signalsApi";
 
 const LABEL_PAGE_TITLE = "\uACF5\uB9E4\uB3C4 | K Stock";
 const LABEL_PAGE_DESCRIPTION = "\uC804\uC77C \uAE30\uC900 \uB300\uCC28\uC794\uACE0\uC640 \uACF5\uB9E4\uB3C4 \uAC70\uB798 \uD750\uB984\uC744 \uC815\uB9AC\uD55C \uC77D\uAE30 \uC804\uC6A9 \uD654\uBA74";
@@ -17,6 +18,11 @@ export function AnomalyPage() {
     queryKey: ["public", "anomaly", "summary"],
     queryFn: fetchAnomalySummary,
   });
+  const scannerQuery = useQuery({
+    queryKey: ["public", "scan", "snapshot"],
+    queryFn: fetchScannerSnapshot,
+  });
+  const detailCodes = new Set((scannerQuery.data?.rows || []).map((row) => row.code));
 
   return (
     <div className="page-grid">
@@ -28,11 +34,16 @@ export function AnomalyPage() {
         errorDescription={LABEL_ERROR_DESCRIPTION}
         deliveryLabel={LABEL_DELIVERY}
         deliveryDescription={LABEL_DELIVERY_DESCRIPTION}
-        renderStockLink={({ to, className, children }) => (
-          <Link to={to} className={className}>
-            {children}
-          </Link>
-        )}
+        renderStockLink={({ to, className, children }) => {
+          const code = to.split("/").filter(Boolean).slice(-1)[0] || "";
+          return detailCodes.has(code) ? (
+            <Link to={to} className={className}>
+              {children}
+            </Link>
+          ) : (
+            <div className={className}>{children}</div>
+          );
+        }}
       />
     </div>
   );

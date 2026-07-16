@@ -136,14 +136,19 @@ class PublicAnomalyContractTest(unittest.TestCase):
         self.assertIn("snapshot.universe_count !== 2000", static_fallback)
         self.assertIn("short_balance_ratio", static_fallback)
 
-    def test_repository_ships_only_a_non_data_marker_before_rest_collection(self) -> None:
-        marker_path = PUBLIC_WEB / "public" / "data" / "anomaly-summary.json"
-        marker = json.loads(marker_path.read_text(encoding="utf-8"))
+    def test_repository_ships_a_verified_rest_snapshot_after_collection(self) -> None:
+        snapshot_path = PUBLIC_WEB / "public" / "data" / "anomaly-summary.json"
+        payload = json.loads(snapshot_path.read_text(encoding="utf-8"))
 
-        self.assertEqual(marker, {"available": False, "reason": "kiwoom_rest_snapshot_not_collected"})
-        self.assertNotIn("snapshot", marker)
-        self.assertNotIn("loan_pressure", marker)
-        self.assertNotIn("short_pressure", marker)
+        snapshot = payload["snapshot"]
+        self.assertEqual(snapshot["source"], "kiwoom_rest")
+        self.assertEqual(snapshot["source_api_ids"], ["ka90012", "ka20068", "ka10014"])
+        self.assertEqual(snapshot["freshness_status"], "fresh")
+        self.assertEqual(snapshot["universe_count"], 2000)
+        self.assertGreaterEqual(snapshot["collected_count"], 1800)
+        self.assertEqual(snapshot["collected_count"] + snapshot["excluded_count"], 2000)
+        self.assertGreater(len(payload["loan_pressure"]), 0)
+        self.assertGreater(len(payload["short_pressure"]), 0)
 
     def test_static_production_does_not_retry_anomaly_against_a_relative_api(self) -> None:
         client_content = (PUBLIC_WEB / "src" / "api" / "client.ts").read_text(encoding="utf-8")
@@ -159,6 +164,8 @@ class PublicAnomalyContractTest(unittest.TestCase):
 
         self.assertIn("PublicAnomalyWorkspace", page_content)
         self.assertIn("@shared/components/PublicAnomalyWorkspace", page_content)
+        self.assertIn("fetchScannerSnapshot", page_content)
+        self.assertIn("detailCodes.has(code)", page_content)
         self.assertIn('{ view: "anomaly", label: "공매도", to: "/methodology?view=anomaly" }', methodology_content)
 
     def test_public_anomaly_types_match_the_rest_only_contract(self) -> None:

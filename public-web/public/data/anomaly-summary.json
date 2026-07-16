@@ -1,4 +1,422 @@
 {
-  "available": false,
-  "reason": "kiwoom_rest_snapshot_not_collected"
+  "snapshot": {
+    "as_of_date": "2026-07-15",
+    "collected_at": "2026-07-16T00:53:14.244106+09:00",
+    "source_note": "키움 REST 전일 기준",
+    "source": "kiwoom_rest",
+    "source_api_ids": [
+      "ka90012",
+      "ka20068",
+      "ka10014"
+    ],
+    "freshness_status": "fresh",
+    "universe_count": 2000,
+    "collected_count": 1889,
+    "excluded_count": 111,
+    "calculation_version": "kiwoom-rest-anomaly-v1"
+  },
+  "loan_pressure": [
+    {
+      "code": "007660",
+      "name": "이수페타시스",
+      "loan_balance": 5009819,
+      "loan_change_5d_pct": 36.91,
+      "loan_repayment_qty": 68425,
+      "price_change_5d_pct": 16.29,
+      "status": "대차 증가",
+      "summary_line": "대차잔고 5,009,819주 · 5일 +36.9% · 당일 상환 68,425주"
+    },
+    {
+      "code": "319660",
+      "name": "피에스케이",
+      "loan_balance": 3398568,
+      "loan_change_5d_pct": 36.0,
+      "loan_repayment_qty": 24683,
+      "price_change_5d_pct": 35.07,
+      "status": "대차 증가",
+      "summary_line": "대차잔고 3,398,568주 · 5일 +36.0% · 당일 상환 24,683주"
+    },
+    {
+      "code": "009830",
+      "name": "한화솔루션",
+      "loan_balance": 20202067,
+      "loan_change_5d_pct": 25.16,
+      "loan_repayment_qty": 1048146,
+      "price_change_5d_pct": 3.18,
+      "status": "대차 증가",
+      "summary_line": "대차잔고 20,202,067주 · 5일 +25.2% · 당일 상환 1,048,146주"
+    },
+    {
+      "code": "028300",
+      "name": "HLB",
+      "loan_balance": 22372783,
+      "loan_change_5d_pct": 20.97,
+      "loan_repayment_qty": 536945,
+      "price_change_5d_pct": -32.88,
+      "status": "대차 증가",
+      "summary_line": "대차잔고 22,372,783주 · 5일 +21.0% · 당일 상환 536,945주"
+    },
+    {
+      "code": "347850",
+      "name": "디앤디파마텍",
+      "loan_balance": 4472135,
+      "loan_change_5d_pct": 20.54,
+      "loan_repayment_qty": 6752,
+      "price_change_5d_pct": -7.54,
+      "status": "대차 증가",
+      "summary_line": "대차잔고 4,472,135주 · 5일 +20.5% · 당일 상환 6,752주"
+    },
+    {
+      "code": "073240",
+      "name": "금호타이어",
+      "loan_balance": 24054153,
+      "loan_change_5d_pct": 19.38,
+      "loan_repayment_qty": 73955,
+      "price_change_5d_pct": 4.37,
+      "status": "대차 증가",
+      "summary_line": "대차잔고 24,054,153주 · 5일 +19.4% · 당일 상환 73,955주"
+    },
+    {
+      "code": "214150",
+      "name": "클래시스",
+      "loan_balance": 3086375,
+      "loan_change_5d_pct": 18.79,
+      "loan_repayment_qty": 10130,
+      "price_change_5d_pct": -4.31,
+      "status": "대차 증가",
+      "summary_line": "대차잔고 3,086,375주 · 5일 +18.8% · 당일 상환 10,130주"
+    },
+    {
+      "code": "061970",
+      "name": "LB세미콘",
+      "loan_balance": 2916070,
+      "loan_change_5d_pct": 18.19,
+      "loan_repayment_qty": 18182,
+      "price_change_5d_pct": 13.42,
+      "status": "대차 증가",
+      "summary_line": "대차잔고 2,916,070주 · 5일 +18.2% · 당일 상환 18,182주"
+    },
+    {
+      "code": "066970",
+      "name": "엘앤에프",
+      "loan_balance": 4200457,
+      "loan_change_5d_pct": 14.85,
+      "loan_repayment_qty": 43484,
+      "price_change_5d_pct": 3.59,
+      "status": "대차 증가",
+      "summary_line": "대차잔고 4,200,457주 · 5일 +14.8% · 당일 상환 43,484주"
+    },
+    {
+      "code": "022100",
+      "name": "포스코DX",
+      "loan_balance": 7704273,
+      "loan_change_5d_pct": 14.72,
+      "loan_repayment_qty": 239056,
+      "price_change_5d_pct": 0.0,
+      "status": "대차 증가",
+      "summary_line": "대차잔고 7,704,273주 · 5일 +14.7% · 당일 상환 239,056주"
+    },
+    {
+      "code": "402340",
+      "name": "SK스퀘어",
+      "loan_balance": 2614059,
+      "loan_change_5d_pct": 14.72,
+      "loan_repayment_qty": 17458,
+      "price_change_5d_pct": 8.82,
+      "status": "대차 증가",
+      "summary_line": "대차잔고 2,614,059주 · 5일 +14.7% · 당일 상환 17,458주"
+    },
+    {
+      "code": "030200",
+      "name": "케이티",
+      "loan_balance": 4271826,
+      "loan_change_5d_pct": 12.39,
+      "loan_repayment_qty": 918,
+      "price_change_5d_pct": -6.14,
+      "status": "대차 증가",
+      "summary_line": "대차잔고 4,271,826주 · 5일 +12.4% · 당일 상환 918주"
+    },
+    {
+      "code": "097230",
+      "name": "HJ중공업",
+      "loan_balance": 3438608,
+      "loan_change_5d_pct": 11.41,
+      "loan_repayment_qty": 121314,
+      "price_change_5d_pct": -6.39,
+      "status": "대차 증가",
+      "summary_line": "대차잔고 3,438,608주 · 5일 +11.4% · 당일 상환 121,314주"
+    },
+    {
+      "code": "031330",
+      "name": "에스에이엠티",
+      "loan_balance": 2910386,
+      "loan_change_5d_pct": 11.26,
+      "loan_repayment_qty": 163811,
+      "price_change_5d_pct": 2.57,
+      "status": "대차 증가",
+      "summary_line": "대차잔고 2,910,386주 · 5일 +11.3% · 당일 상환 163,811주"
+    },
+    {
+      "code": "090430",
+      "name": "아모레퍼시픽",
+      "loan_balance": 4112101,
+      "loan_change_5d_pct": 11.25,
+      "loan_repayment_qty": 36265,
+      "price_change_5d_pct": -2.82,
+      "status": "대차 증가",
+      "summary_line": "대차잔고 4,112,101주 · 5일 +11.2% · 당일 상환 36,265주"
+    },
+    {
+      "code": "010170",
+      "name": "대한광통신",
+      "loan_balance": 6205866,
+      "loan_change_5d_pct": 10.82,
+      "loan_repayment_qty": 207310,
+      "price_change_5d_pct": 12.96,
+      "status": "대차 증가",
+      "summary_line": "대차잔고 6,205,866주 · 5일 +10.8% · 당일 상환 207,310주"
+    },
+    {
+      "code": "006340",
+      "name": "대원전선",
+      "loan_balance": 6256440,
+      "loan_change_5d_pct": 10.46,
+      "loan_repayment_qty": 52172,
+      "price_change_5d_pct": 35.08,
+      "status": "대차 증가",
+      "summary_line": "대차잔고 6,256,440주 · 5일 +10.5% · 당일 상환 52,172주"
+    },
+    {
+      "code": "069540",
+      "name": "빛과전자",
+      "loan_balance": 2671729,
+      "loan_change_5d_pct": 9.56,
+      "loan_repayment_qty": 9,
+      "price_change_5d_pct": 69.47,
+      "status": "대차 보합",
+      "summary_line": "대차잔고 2,671,729주 · 5일 +9.6% · 당일 상환 9주"
+    },
+    {
+      "code": "025320",
+      "name": "시노펙스",
+      "loan_balance": 8810442,
+      "loan_change_5d_pct": 9.2,
+      "loan_repayment_qty": 203233,
+      "price_change_5d_pct": 0.25,
+      "status": "대차 보합",
+      "summary_line": "대차잔고 8,810,442주 · 5일 +9.2% · 당일 상환 203,233주"
+    },
+    {
+      "code": "005490",
+      "name": "POSCO홀딩스",
+      "loan_balance": 2728336,
+      "loan_change_5d_pct": 8.38,
+      "loan_repayment_qty": 16316,
+      "price_change_5d_pct": 3.45,
+      "status": "대차 보합",
+      "summary_line": "대차잔고 2,728,336주 · 5일 +8.4% · 당일 상환 16,316주"
+    }
+  ],
+  "short_pressure": [
+    {
+      "code": "051500",
+      "name": "CJ프레시웨이",
+      "short_trade_qty": 3719,
+      "short_trade_ratio": 47.68,
+      "volume_ratio": 0.7,
+      "price_change_5d_pct": -2.82,
+      "status": "거래 비중 높음",
+      "summary_line": "공매도 3,719주 · 거래 비중 47.7% · 거래배수 0.7"
+    },
+    {
+      "code": "047810",
+      "name": "한국항공우주",
+      "short_trade_qty": 142935,
+      "short_trade_ratio": 44.97,
+      "volume_ratio": 0.6,
+      "price_change_5d_pct": 3.87,
+      "status": "거래 비중 높음",
+      "summary_line": "공매도 142,935주 · 거래 비중 45.0% · 거래배수 0.6"
+    },
+    {
+      "code": "007310",
+      "name": "오뚜기",
+      "short_trade_qty": 2494,
+      "short_trade_ratio": 44.56,
+      "volume_ratio": 0.94,
+      "price_change_5d_pct": -3.94,
+      "status": "거래 비중 높음",
+      "summary_line": "공매도 2,494주 · 거래 비중 44.6% · 거래배수 0.9"
+    },
+    {
+      "code": "053800",
+      "name": "안랩",
+      "short_trade_qty": 11923,
+      "short_trade_ratio": 43.01,
+      "volume_ratio": 0.75,
+      "price_change_5d_pct": 1.12,
+      "status": "거래 비중 높음",
+      "summary_line": "공매도 11,923주 · 거래 비중 43.0% · 거래배수 0.7"
+    },
+    {
+      "code": "214150",
+      "name": "클래시스",
+      "short_trade_qty": 77877,
+      "short_trade_ratio": 41.62,
+      "volume_ratio": 0.71,
+      "price_change_5d_pct": -4.31,
+      "status": "거래 비중 높음",
+      "summary_line": "공매도 77,877주 · 거래 비중 41.6% · 거래배수 0.7"
+    },
+    {
+      "code": "012630",
+      "name": "HDC",
+      "short_trade_qty": 16122,
+      "short_trade_ratio": 39.04,
+      "volume_ratio": 0.44,
+      "price_change_5d_pct": -4.12,
+      "status": "거래 비중 높음",
+      "summary_line": "공매도 16,122주 · 거래 비중 39.0% · 거래배수 0.4"
+    },
+    {
+      "code": "004370",
+      "name": "농심",
+      "short_trade_qty": 9894,
+      "short_trade_ratio": 38.42,
+      "volume_ratio": 1.19,
+      "price_change_5d_pct": -5.39,
+      "status": "거래 비중 높음",
+      "summary_line": "공매도 9,894주 · 거래 비중 38.4% · 거래배수 1.2"
+    },
+    {
+      "code": "373220",
+      "name": "LG에너지솔루션",
+      "short_trade_qty": 117806,
+      "short_trade_ratio": 36.44,
+      "volume_ratio": 0.89,
+      "price_change_5d_pct": 6.18,
+      "status": "거래 비중 높음",
+      "summary_line": "공매도 117,806주 · 거래 비중 36.4% · 거래배수 0.9"
+    },
+    {
+      "code": "140860",
+      "name": "파크시스템스",
+      "short_trade_qty": 8905,
+      "short_trade_ratio": 36.44,
+      "volume_ratio": 0.43,
+      "price_change_5d_pct": -1.48,
+      "status": "거래 비중 높음",
+      "summary_line": "공매도 8,905주 · 거래 비중 36.4% · 거래배수 0.4"
+    },
+    {
+      "code": "000080",
+      "name": "하이트진로",
+      "short_trade_qty": 56285,
+      "short_trade_ratio": 35.97,
+      "volume_ratio": 1.35,
+      "price_change_5d_pct": -3.96,
+      "status": "거래 비중 높음",
+      "summary_line": "공매도 56,285주 · 거래 비중 36.0% · 거래배수 1.3"
+    },
+    {
+      "code": "323410",
+      "name": "카카오뱅크",
+      "short_trade_qty": 371561,
+      "short_trade_ratio": 35.22,
+      "volume_ratio": 0.78,
+      "price_change_5d_pct": 2.73,
+      "status": "거래 비중 높음",
+      "summary_line": "공매도 371,561주 · 거래 비중 35.2% · 거래배수 0.8"
+    },
+    {
+      "code": "023590",
+      "name": "다우기술",
+      "short_trade_qty": 22042,
+      "short_trade_ratio": 34.68,
+      "volume_ratio": 1.09,
+      "price_change_5d_pct": -0.28,
+      "status": "거래 비중 높음",
+      "summary_line": "공매도 22,042주 · 거래 비중 34.7% · 거래배수 1.1"
+    },
+    {
+      "code": "300720",
+      "name": "한일시멘트",
+      "short_trade_qty": 29872,
+      "short_trade_ratio": 34.66,
+      "volume_ratio": 0.64,
+      "price_change_5d_pct": -4.01,
+      "status": "거래 비중 높음",
+      "summary_line": "공매도 29,872주 · 거래 비중 34.7% · 거래배수 0.6"
+    },
+    {
+      "code": "319660",
+      "name": "피에스케이",
+      "short_trade_qty": 280210,
+      "short_trade_ratio": 34.2,
+      "volume_ratio": 0.91,
+      "price_change_5d_pct": 35.07,
+      "status": "거래 비중 높음",
+      "summary_line": "공매도 280,210주 · 거래 비중 34.2% · 거래배수 0.9"
+    },
+    {
+      "code": "007660",
+      "name": "이수페타시스",
+      "short_trade_qty": 182025,
+      "short_trade_ratio": 34.0,
+      "volume_ratio": 0.47,
+      "price_change_5d_pct": 16.29,
+      "status": "거래 비중 높음",
+      "summary_line": "공매도 182,025주 · 거래 비중 34.0% · 거래배수 0.5"
+    },
+    {
+      "code": "006280",
+      "name": "녹십자",
+      "short_trade_qty": 16331,
+      "short_trade_ratio": 33.66,
+      "volume_ratio": 0.98,
+      "price_change_5d_pct": 0.25,
+      "status": "거래 비중 높음",
+      "summary_line": "공매도 16,331주 · 거래 비중 33.7% · 거래배수 1.0"
+    },
+    {
+      "code": "251270",
+      "name": "넷마블",
+      "short_trade_qty": 87843,
+      "short_trade_ratio": 33.49,
+      "volume_ratio": 1.46,
+      "price_change_5d_pct": -8.51,
+      "status": "거래 비중 높음",
+      "summary_line": "공매도 87,843주 · 거래 비중 33.5% · 거래배수 1.5"
+    },
+    {
+      "code": "253450",
+      "name": "스튜디오드래곤",
+      "short_trade_qty": 15820,
+      "short_trade_ratio": 32.74,
+      "volume_ratio": 0.52,
+      "price_change_5d_pct": -9.21,
+      "status": "거래 비중 높음",
+      "summary_line": "공매도 15,820주 · 거래 비중 32.7% · 거래배수 0.5"
+    },
+    {
+      "code": "290650",
+      "name": "엘앤씨바이오",
+      "short_trade_qty": 43815,
+      "short_trade_ratio": 32.56,
+      "volume_ratio": 0.64,
+      "price_change_5d_pct": -5.15,
+      "status": "거래 비중 높음",
+      "summary_line": "공매도 43,815주 · 거래 비중 32.6% · 거래배수 0.6"
+    },
+    {
+      "code": "051600",
+      "name": "한전KPS",
+      "short_trade_qty": 31765,
+      "short_trade_ratio": 32.47,
+      "volume_ratio": 0.75,
+      "price_change_5d_pct": -0.11,
+      "status": "거래 비중 높음",
+      "summary_line": "공매도 31,765주 · 거래 비중 32.5% · 거래배수 0.7"
+    }
+  ]
 }

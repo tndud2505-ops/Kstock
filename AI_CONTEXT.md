@@ -198,9 +198,9 @@ The frontend split direction is now also locked:
   permanent redirect and is excluded from the sitemap
 - public anomaly is enabled at `/anomaly` as the read-only `공매도` surface;
   `/news` remains disabled and returns a real 404
-- `/anomaly` accepts only a fresh Kiwoom REST snapshot. Until a real snapshot
-  is collected and exported, its committed static marker is treated as
-  unavailable and the page fails closed instead of showing fabricated rows
+- `/anomaly` accepts only a fresh Kiwoom REST snapshot. The committed static
+  payload is now a live verified snapshot; stale, non-REST, or malformed data
+  still fails closed instead of showing fabricated rows
 - local stock detail fetches enough chart history for context but displays a
   120-day operator window, while the public site may expose a 240-day window
 - local autotrade stays in `KIWOMWEB` only under the operator route
@@ -254,8 +254,9 @@ The public web runtime now also has a clearer delivery path:
   `public_bundle` -> `public_deploy`
 - the REST App Key's registered fixed outbound IPv4 must match the server.
   Error code `8050` means designated-device/IP authentication failed, not a
-  network port. Until the registered IP matches, no unattended 2,000-stock
-  collection or production deploy should be claimed
+  network port. The current registered IP passed live OAuth and read-only
+  collection on 2026-07-16; any later IP change must pass the same preflight
+  before unattended collection or deployment
 - the research board is rebuilt from local market-data caches by
   `scripts/refresh_public_longterm_research.py` with execution eligibility
   forced off. It seeds from tracked `data/manual_universe_kr.json` through a

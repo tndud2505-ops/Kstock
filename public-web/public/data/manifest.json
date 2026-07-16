@@ -1,9 +1,10 @@
 {
     "schema_version":  2,
-    "generated_at":  "2026-07-15T18:39:40.2286484+09:00",
+    "generated_at":  "2026-07-16T09:06:01.6819584+09:00",
     "data_as_of":  {
                        "scanner":  "2026-07-15T16:48:27+09:00",
-                       "longterm":  "2026-07-15T17:45:13+09:00"
+                       "longterm":  "2026-07-15T17:45:13+09:00",
+                       "anomaly":  "2026-07-16T00:53:14.244106+09:00"
                    },
     "total_stock_count":  948,
     "successful_detail_count":  948,
@@ -49,6 +50,11 @@
                         "path":  "/api/longterm/evidence",
                         "output":  "data/longterm-evidence.json",
                         "bytes":  803
+                    },
+                    {
+                        "path":  "/api/anomaly/summary",
+                        "output":  "data/anomaly-summary.json",
+                        "bytes":  14003
                     }
                 ],
     "simulation_base_warmup":  {
@@ -6704,7 +6710,7 @@
 
                  ],
     "preserved_files":  [
-                            "data/anomaly-summary.json"
+
                         ],
     "deployment_contract":  {
                                 "version":  1,
@@ -6717,11 +6723,14 @@
                                 "total_stock_count":  948,
                                 "successful_detail_count":  948,
                                 "chart_count":  948,
-                                "generated_at":  "2026-07-15T18:39:40.2286484+09:00",
+                                "generated_at":  "2026-07-16T09:06:01.6819584+09:00",
                                 "data_as_of":  {
                                                    "scanner":  "2026-07-15T16:48:27+09:00",
-                                                   "longterm":  "2026-07-15T17:45:13+09:00"
+                                                   "longterm":  "2026-07-15T17:45:13+09:00",
+                                                   "anomaly":  "2026-07-16T00:53:14.244106+09:00"
                                                },
-                                "warning_count":  0
+                                "warning_count":  0,
+                                "anomaly_max_age_hours":  96,
+                                "anomaly_max_as_of_age_days":  10
                             }
 }

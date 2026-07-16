@@ -8,17 +8,21 @@ ROOT = Path(__file__).resolve().parents[1]
 API_SERVER_PATH = ROOT / "platform" / "api" / "api_server.py"
 PRESETS_PATH = ROOT / "shared" / "config" / "presets.py"
 
-
-def _slice_lines(path: Path, start: int, end: int) -> str:
-    lines = path.read_text(encoding="utf-8").splitlines()
-    return "\n".join(lines[start - 1 : end])
-
-
 class EncodingGuardTest(unittest.TestCase):
     def test_api_server_user_facing_label_blocks_use_ascii_unicode_escapes(self) -> None:
-        option_block = _slice_lines(API_SERVER_PATH, 127, 179)
-        alias_block = _slice_lines(API_SERVER_PATH, 442, 449)
-        sort_block = _slice_lines(API_SERVER_PATH, 7807, 7816)
+        content = API_SERVER_PATH.read_text(encoding="utf-8")
+        option_start = content.index("_MA_STATE_OPTIONS = [")
+        option_end = content.index("_WEB_ROOT =", option_start)
+        option_block = content[option_start:option_end]
+
+        alias_start = content.index("def _normalize_daily_df")
+        alias_end = content.index("\n\ndef ", alias_start + 1)
+        alias_block = content[alias_start:alias_end]
+
+        sort_start = content.index('"sort_options": [')
+        sort_end = content.index('"ma_state_options":', sort_start)
+        sort_block = content[sort_start:sort_end]
+        guarded_blocks = "\n".join((option_block, alias_block, sort_block))
 
         for token in (
             r'{"value": "", "label": "\uC804\uCCB4"}',
@@ -30,7 +34,7 @@ class EncodingGuardTest(unittest.TestCase):
             r'{"value": "total_score", "label": "\uC885\uD569 \uC810\uC218"}',
             r'{"value": "gap20", "label": "20\uC77C\uC120 \uC774\uACA9"}',
         ):
-            self.assertIn(token, option_block + "\n" + alias_block + "\n" + sort_block)
+            self.assertIn(token, guarded_blocks)
 
         for bad in ("\ufffd", "??"):
             self.assertNotIn(bad, option_block)
