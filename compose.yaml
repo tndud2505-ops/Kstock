@@ -1,0 +1,67 @@
+services:
+  public-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      KIWOM_RESEARCH_ONLY_API: "1"
+      KIWOM_ALLOW_NON_WORKSPACE_PYTHON: "1"
+      KIWOM_PUBLIC_API_HOST: "0.0.0.0"
+      KIWOM_PUBLIC_API_PORT: "8100"
+      KIWOM_PUBLIC_API_ALLOWED_ORIGINS: "https://kstockclock.com"
+    volumes:
+      - ./cache:/app/cache
+      - ./tmp:/app/tmp
+      - ./public-web/public/data:/app/public-web/public/data
+    expose:
+      - "8100"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import urllib.request;
+          response = urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=10);
+          raise SystemExit(0 if response.status == 200 else 1)
+      interval: 30s
+      timeout: 15s
+      retries: 5
+      start_period: 30s
+
+  morning-pipeline:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      public-api:
+        condition: service_healthy
+    network_mode: "service:public-api"
+    # Only the collector receives the host-mounted secret files.  public-api
+    # is intentionally kept free of broker/deploy credentials.
+    env_file:
+      - path: ./kiwoom.rest.env
+        required: false
+      - path: ./public_pipeline.env
+        required: false
+    environment:
+      KIWOM_RESEARCH_ONLY_API: "1"
+      KIWOM_ALLOW_NON_WORKSPACE_PYTHON: "1"
+      KIWOM_PUBLIC_API_BASE: "http://127.0.0.1:8100"
+      KIWOM_PIPELINE_RUN_ON_START: "0"
+      TZ: Asia/Seoul
+    volumes:
+      - ./cache:/app/cache
+      - ./tmp:/app/tmp
+      - ./public-web/public/data:/app/public-web/public/data
+      - ./kiwoom.rest.env:/app/kiwoom.rest.env:ro
+      - ./public_pipeline.env:/app/public_pipeline.env:ro
+    command:
+      - python
+      - scripts/run_linux_morning_scheduler.py
+      - --project-root
+      - /app
+      - --at
+      - "06:20"

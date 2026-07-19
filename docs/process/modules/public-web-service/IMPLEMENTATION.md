@@ -185,8 +185,8 @@ Copy `kiwoom.rest.env.example` and `public_pipeline.env.example` to ignored,
 machine-local env files. Protect them with Windows ACLs and make Python, Node,
 Wrangler, and PowerShell available to the scheduled-task runtime account.
 Install the server Python environment from `requirements-server.txt`. The
-current end-to-end deploy chain is Windows-specific; a Linux timer is not an
-approved equivalent in this implementation.
+PowerShell chain below remains Windows-specific; the approved Linux equivalent
+is the Docker path described in the next section.
 
 Task registration fails unless the server timezone is `Korea Standard Time`,
 Node/npm/npx/Git/PowerShell are on the machine-wide PATH, and both env files
@@ -202,7 +202,36 @@ fails. Live account, order, cancel, risk, position, and autotrade behavior stay
 on the separate OpenAPI Gateway/operator runtime and require separate explicit
 approval to change.
 
+## Linux Docker Runtime
+
+The Linux path is intentionally limited to the read-only REST collector, the
+research-only public API, static JSON export, and the Pages build. `Dockerfile`
+contains no PyQt/COM/Windows broker gateway dependencies. `compose.yaml` keeps
+the API internal and runs `morning-pipeline` as a KST scheduler; mount ignored
+`kiwoom.rest.env` and `public_pipeline.env` files on the server and never copy
+them into the image.
+
+Run the deployable path on an AWS Linux host with:
+
+```bash
+python3 scripts/verify_docker_stack.py --project-root /app/Stock_Trading
+docker compose up -d
+```
+
+The smoke command must pass `compose config`, image build, and the public API
+health check before the scheduler is left running. Add `--run-pipeline` only
+after the REST App Key/Secret and registered fixed outbound IPv4 are present.
+`scripts/verify_public_data_quality.py` is the production gate: stale data,
+synthetic chart values, malformed text, incomplete inventories, mismatched
+detail/chart rows, non-reconciled anomaly/simulation data, and actionable
+no-trade rows fail publication. `scripts/run_linux_morning_pipeline.py` never
+enables live orders and can be run with `--skip-deploy` for a collection-only
+rehearsal.
+
 ## Validation Entry
+
+The combined existing and Linux-specific acceptance list is maintained in
+`docs/process/modules/public-web-service/VALIDATION-CHECKLIST.md`.
 
 Run the site-specific workbench validator before treating the public site as
 launchable:

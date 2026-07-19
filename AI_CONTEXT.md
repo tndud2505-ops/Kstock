@@ -303,6 +303,15 @@ The public web runtime now also has a clearer delivery path:
 - `scripts/deploy_public_pages_bundle.ps1` now also derives current git
   branch/commit metadata and can precheck public API health/CORS against the
   target Pages origin before a real deploy
+- `Dockerfile`, `compose.yaml`, and `scripts/run_linux_morning_pipeline.py`
+  define the Linux/Docker read-only collection and static Pages build path;
+  `scripts/verify_docker_stack.py` fails closed when Docker is unavailable and
+  verifies compose configuration, image build, and public API health when run
+  on an AWS Linux host
+- `scripts/verify_public_data_quality.py` is the cross-platform publication
+  gate for scanner/detail/chart parity, candle arithmetic, REST anomaly
+  provenance, simulation reconciliation, long-term research-only flags,
+  manifest inventory, encoding, freshness, and no-trade/actionability risks
 - `public_pages.deploy.env.example`,
   `scripts/deploy_public_pages_from_env.ps1`, and
   `scripts/start_public_pages_login.ps1` now reduce the last manual steps for

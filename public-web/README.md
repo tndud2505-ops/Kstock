@@ -70,6 +70,22 @@ Notes:
 - on the backend machine, set `KIWOM_PUBLIC_API_ALLOWED_ORIGINS` to your
   public domain such as `https://kstockclock.com`
 
+### Linux/Docker backend
+
+For an AWS Linux server, build and smoke-test the read-only API and scheduler
+with `Dockerfile`, `compose.yaml`, and `scripts/verify_docker_stack.py`:
+
+```bash
+python3 scripts/verify_docker_stack.py --project-root /app/Stock_Trading
+docker compose up -d
+```
+
+Keep `kiwoom.rest.env` and `public_pipeline.env` on the host as ignored files.
+The API container is research-only and has no public host port; Cloudflare
+Pages serves the generated static bundle. Use
+`python3 scripts/verify_public_data_quality.py` after each collection before
+allowing a Pages deployment.
+
 ## Backend machine
 
 The repo now includes:
