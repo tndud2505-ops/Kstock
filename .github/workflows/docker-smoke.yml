@@ -6,6 +6,8 @@ on:
       - Dockerfile
       - compose.yaml
       - requirements-server.txt
+      - public-web/package.json
+      - public-web/package-lock.json
       - scripts/export_public_pages_static_snapshots.py
       - scripts/run_linux_morning_pipeline.py
       - scripts/run_linux_morning_scheduler.py
