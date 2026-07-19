@@ -21,10 +21,11 @@ read-only: it does not authorize account access, orders, cancels, or autotrade.
 | Gate | What it proves | Current run |
 | --- | --- | --- |
 | Docker availability | The host can build and run the image | BLOCKED: Docker is not installed on this workstation (the smoke verifier returns exit 2) |
-| Compose configuration | Service, volume, healthcheck, and optional secret-file shape are valid | PASS on Ubuntu GitHub runner: run `29671239505` |
-| Image build | Linux dependencies compile without Windows OpenAPI/COM/PyQt | PASS on Ubuntu GitHub runner: run `29671239505` |
-| Public API health | `public-api` starts with research-only mode and no host port exposure | PASS on Ubuntu GitHub runner: run `29671239505` |
-| Container pipeline dry-run | Linux scheduler can load env files and plan all read-only stages | PASS on Ubuntu GitHub runner: run `29671239505` |
+| Compose configuration | Service, volume, healthcheck, and optional secret-file shape are valid | PASS on Ubuntu GitHub runner: run `29671360869` |
+| Image build | Linux dependencies compile without Windows OpenAPI/COM/PyQt | PASS on Ubuntu GitHub runner: run `29671360869` |
+| Public API health | `public-api` starts with research-only mode and no host port exposure | PASS on Ubuntu GitHub runner: run `29671360869` |
+| Morning scheduler service | Scheduler stays alive and emits the next KST run time | PASS on Ubuntu GitHub runner: run `29671360869` |
+| Container pipeline dry-run | Linux scheduler can load env files and plan all read-only stages | PASS on Ubuntu GitHub runner: run `29671360869` |
 | REST fixed-IP preflight | Kiwoom App Key is used only from the registered outbound IPv4 | PENDING: requires real AWS env and network |
 | Fresh 2,000 daily histories | Every expected universe item is collected before scan | PENDING: requires real REST credentials |
 | Scanner/detail/chart parity | 948 rows, 948 details, 948 charts, scores, timestamps, OHLC, and 120-candle period agree | Structural checked-in data passed before stricter gates; fresh run required |
