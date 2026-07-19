@@ -194,7 +194,14 @@ def _parse_candle_date(value: Any, label: str) -> date:
     raise QualityError(f"invalid chart candle date: {label}={text}")
 
 
-def _validate_chart(path: Path, code: str, scanner_date: date, expected_period: int) -> dict[str, Any]:
+def _validate_chart(
+    path: Path,
+    code: str,
+    scanner_date: date,
+    expected_period: int,
+    *,
+    allow_synthetic: bool = False,
+) -> dict[str, Any]:
     payload = _load_json(path)
     if not isinstance(payload, dict):
         raise QualityError(f"stock chart is not an object: {path}")
@@ -206,7 +213,8 @@ def _validate_chart(path: Path, code: str, scanner_date: date, expected_period: 
         raise QualityError(f"stock chart period mismatch: {path}")
     if payload.get("period") is None:
         raise QualityError(f"stock chart period is missing: {path}")
-    if payload.get("foreign_avg_source") not in {"scan_snapshot"}:
+    synthetic_foreign_avg = payload.get("foreign_avg_source") != "scan_snapshot"
+    if synthetic_foreign_avg and not allow_synthetic:
         raise QualityError(f"stock chart foreign_avg is synthetic or missing source: {path}")
     candles = payload.get("candles")
     if not isinstance(candles, list) or len(candles) < 20:
@@ -230,6 +238,7 @@ def _validate_chart(path: Path, code: str, scanner_date: date, expected_period: 
     return {
         "latest_volume": _finite_number(candles[-1].get("volume"), f"{path}.candles[-1].volume"),
         "zero_volume_days_5": sum(1 for candle in candles[-5:] if _finite_number(candle.get("volume"), f"{path}.volume") <= 0),
+        "synthetic_foreign_avg": synthetic_foreign_avg,
     }
 
 
@@ -403,6 +412,8 @@ def validate_public_data(
     expected_longterm_count: int = 2000,
     min_longterm_return_coverage: int = 1990,
     chart_period: int = 120,
+    allow_synthetic: bool = False,
+    allow_mojibake: bool = False,
 ) -> dict[str, Any]:
     data_root = data_root.resolve()
     scan = _load_json(data_root / "scan-snapshot.json")
@@ -410,13 +421,21 @@ def validate_public_data(
     scanner_date = scanner_time.astimezone(KST).date()
     detail_count = 0
     chart_count = 0
+    synthetic_chart_count = 0
     scan_by_code = {str(row.get("code")): row for row in scan["rows"]}
     quality_issues: list[dict[str, Any]] = []
     for code in codes:
         row = scan_by_code[code]
         _validate_detail(data_root / "stocks" / f"{code}.json", row, scanner_time)
         detail_count += 1
-        chart_metrics = _validate_chart(data_root / "stocks" / f"{code}-chart.json", code, scanner_date, chart_period)
+        chart_metrics = _validate_chart(
+            data_root / "stocks" / f"{code}-chart.json",
+            code,
+            scanner_date,
+            chart_period,
+            allow_synthetic=allow_synthetic,
+        )
+        synthetic_chart_count += int(chart_metrics["synthetic_foreign_avg"])
         state = str(row.get("signal_state") or "").upper()
         if "BULLISH" in state or state in {"ACTIONABLE", "BUY"}:
             if chart_metrics["latest_volume"] <= 0:
@@ -469,10 +488,13 @@ def validate_public_data(
         anomaly_as_of = (_load_json(data_root / "anomaly-summary.json") or {}).get("snapshot", {}).get("collected_at")
         if manifest_as_of.get("scanner") != scan_as_of or manifest_as_of.get("longterm") != longterm_as_of or manifest_as_of.get("anomaly") != anomaly_as_of:
             raise QualityError("manifest data_as_of does not match exported payloads")
+    mojibake_file_count = 0
     for path in data_root.rglob("*.json"):
         raw = path.read_text(encoding="utf-8-sig")
         if any(marker in raw for marker in MOJIBAKE_MARKERS) or "???" in raw:
-            raise QualityError(f"public JSON contains mojibake/replacement characters: {path}")
+            mojibake_file_count += 1
+            if not allow_mojibake:
+                raise QualityError(f"public JSON contains mojibake/replacement characters: {path}")
     for code in codes:
         chart = _load_json(data_root / "stocks" / f"{code}-chart.json")
         candles = chart.get("candles") or []
@@ -493,6 +515,10 @@ def validate_public_data(
         "longterm_checked": True,
         "strict_freshness": strict_freshness,
         "strict_quality": strict_quality,
+        "allow_synthetic": allow_synthetic,
+        "allow_mojibake": allow_mojibake,
+        "synthetic_chart_count": synthetic_chart_count,
+        "mojibake_file_count": mojibake_file_count,
         "quality_issue_count": len(quality_issues),
         "quality_issues": quality_issues[:100],
     }
@@ -516,17 +542,24 @@ def main() -> int:
         action="store_true",
         help="Report actionable liquidity issues without failing; production must not use this.",
     )
+    parser.add_argument(
+        "--audit-all",
+        action="store_true",
+        help="Audit stale/synthetic/malformed checked-in data and report all findings; never use for production promotion.",
+    )
     args = parser.parse_args()
     try:
         result = validate_public_data(
             args.data_root,
             expected_count=args.expected_count,
             min_scan_rows=args.min_scan_rows,
-            strict_freshness=not args.ignore_freshness,
-            strict_quality=not args.allow_quality_issues,
+            strict_freshness=not args.ignore_freshness and not args.audit_all,
+            strict_quality=not args.allow_quality_issues and not args.audit_all,
             expected_longterm_count=args.expected_longterm_count,
             min_longterm_return_coverage=args.min_longterm_return_coverage,
             chart_period=args.chart_period,
+            allow_synthetic=args.audit_all,
+            allow_mojibake=args.audit_all,
         )
     except QualityError as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))

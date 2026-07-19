@@ -311,7 +311,9 @@ The public web runtime now also has a clearer delivery path:
 - `scripts/verify_public_data_quality.py` is the cross-platform publication
   gate for scanner/detail/chart parity, candle arithmetic, REST anomaly
   provenance, simulation reconciliation, long-term research-only flags,
-  manifest inventory, encoding, freshness, and no-trade/actionability risks
+  manifest inventory, encoding, freshness, and no-trade/actionability risks;
+  `--audit-all` reports all checked-in snapshot findings instead of stopping at
+  the first stale/synthetic/malformed record
 - `.github/workflows/docker-smoke.yml` runs the same Compose configuration on an
   Ubuntu runner and proves Linux image build, public API health, and pipeline
   dry-run without broker secrets

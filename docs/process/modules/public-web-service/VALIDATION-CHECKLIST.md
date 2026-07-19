@@ -31,6 +31,7 @@ read-only: it does not authorize account access, orders, cancels, or autotrade.
 | Scanner/detail/chart parity | 948 rows, 948 details, 948 charts, scores, timestamps, OHLC, and 120-candle period agree | Structural checked-in data passed before stricter gates; fresh run required |
 | Chart provenance | `foreign_avg_source` is real `scan_snapshot`, not a close-price placeholder | FAIL on checked-in data: 22 synthetic charts reported in the audit |
 | Liquidity/actionability | Bullish/actionable rows have positive ATR, volume ratio, and latest volume; no-trade recent candles are surfaced | FAIL on checked-in data: zero-volume/zero-ATR candidates reported |
+| Full checked-in snapshot audit | `python3 scripts/verify_public_data_quality.py --audit-all` traverses all 948 details/charts without hiding later findings | PASS structurally; reports 22 synthetic charts, 27 mojibake files, and 43 quality issues |
 | Anomaly provenance/reconciliation | REST source IDs, freshness, 2,000 universe, coverage, and numeric bounds agree | PASS on checked-in payload when freshness is ignored |
 | Simulation reconciliation | Filters, 411 trade rows, two models, equity curves, date ordering, prices, and fee disclosure agree | PASS on checked-in payload when freshness is ignored |
 | Long-term trust boundary | 2,000 candidates, return coverage, `research_only=true`, `autotrade_eligible=false`, and no order flag | PASS on checked-in payload when freshness is ignored |
