@@ -21,9 +21,10 @@ read-only: it does not authorize account access, orders, cancels, or autotrade.
 | Gate | What it proves | Current run |
 | --- | --- | --- |
 | Docker availability | The host can build and run the image | BLOCKED: Docker is not installed on this workstation (the smoke verifier returns exit 2) |
-| Compose configuration | Service, volume, healthcheck, and optional secret-file shape are valid | PENDING on AWS Linux with Docker Compose v2 |
-| Image build | Linux dependencies compile without Windows OpenAPI/COM/PyQt | PENDING on AWS Linux |
-| Public API health | `public-api` starts with research-only mode and no host port exposure | PENDING on AWS Linux |
+| Compose configuration | Service, volume, healthcheck, and optional secret-file shape are valid | PASS on Ubuntu GitHub runner: run `29671164835` |
+| Image build | Linux dependencies compile without Windows OpenAPI/COM/PyQt | PASS on Ubuntu GitHub runner: run `29671164835` |
+| Public API health | `public-api` starts with research-only mode and no host port exposure | PASS on Ubuntu GitHub runner: run `29671164835` |
+| Container pipeline dry-run | Linux scheduler can load env files and plan all read-only stages | PASS on Ubuntu GitHub runner: run `29671164835` |
 | REST fixed-IP preflight | Kiwoom App Key is used only from the registered outbound IPv4 | PENDING: requires real AWS env and network |
 | Fresh 2,000 daily histories | Every expected universe item is collected before scan | PENDING: requires real REST credentials |
 | Scanner/detail/chart parity | 948 rows, 948 details, 948 charts, scores, timestamps, OHLC, and 120-candle period agree | Structural checked-in data passed before stricter gates; fresh run required |

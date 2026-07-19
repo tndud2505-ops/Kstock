@@ -312,6 +312,9 @@ The public web runtime now also has a clearer delivery path:
   gate for scanner/detail/chart parity, candle arithmetic, REST anomaly
   provenance, simulation reconciliation, long-term research-only flags,
   manifest inventory, encoding, freshness, and no-trade/actionability risks
+- `.github/workflows/docker-smoke.yml` runs the same Compose configuration on an
+  Ubuntu runner and proves Linux image build, public API health, and pipeline
+  dry-run without broker secrets
 - `public_pages.deploy.env.example`,
   `scripts/deploy_public_pages_from_env.ps1`, and
   `scripts/start_public_pages_login.ps1` now reduce the last manual steps for
