@@ -83,6 +83,11 @@ Important:
 
 Root launchers:
 
+- `start_kstock_site_harness.bat`
+  - canonical **배포 전 KSTOCK 사이트** entrypoint
+  - rebuilds the current `public-web` workspace as a deployable static bundle,
+    validates it, and opens
+    `http://127.0.0.1:4175/methodology?view=loan` without deploying
 - `start_gateway_login_server.bat`
   - starts or reuses the external Kiwoom Gateway login/session app
 - `start_trading_server.bat`
@@ -92,7 +97,8 @@ Root launchers:
 - `start_public_api_server.bat`
   - starts the read-only public API app
 - `start_public_web_app.bat`
-  - starts the read-only public site on `127.0.0.1:5174/`
+  - starts the source-development server on `127.0.0.1:5174/`; this is not
+    the canonical user meaning of `사이트`
 
 Bootstrap also writes Desktop `DEVELOP` BAT launchers for the same repo path so
 the next PC can feel closer to this workstation setup.
@@ -112,7 +118,7 @@ The thin workbench support layer lives under `.workbench`. It is support-only,
 but it is part of the repo and should be cloned with everything else so docs,
 validators, and review flows work immediately on the new PC.
 
-## Real Trading Boundary
+## Real Trading Boundary (실거래 경계)
 
 `scripts/bootstrap_dev_env.ps1` gets the repo and workbench support ready, but
 real trading still needs machine-local broker preparation.

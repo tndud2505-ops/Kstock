@@ -149,6 +149,32 @@ class SharedPublicUiContractTest(unittest.TestCase):
             ):
                 self.assertIn(token, css_content)
 
+    def test_simulation_score_weights_are_direct_only_and_use_the_rs_panel_rhythm(self) -> None:
+        public_simulation_page = (PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").read_text(encoding="utf-8")
+        operator_simulation_page = (OPERATOR_WEB / "src" / "pages" / "public-safe" / "SimulationPage.tsx").read_text(encoding="utf-8")
+        public_global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
+        operator_global_css = (OPERATOR_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
+
+        for page_content in (public_simulation_page, operator_simulation_page):
+            self.assertIn('const DIRECT_SCORE_PRESET: PublicUserScorePreset = "custom";', page_content)
+            self.assertIn("score_preset: DIRECT_SCORE_PRESET", page_content)
+            self.assertIn("simulation-v2-score-sliders", page_content)
+            for removed_token in (
+                "USER_SCORE_PRESETS",
+                "activatePreset",
+                "scanner-preset-row",
+                "simulation-v2-score-presets",
+            ):
+                self.assertNotIn(removed_token, page_content)
+
+        for css_content in (public_global_css, operator_global_css):
+            self.assertNotIn('content: "가중치 열기";', css_content)
+            self.assertNotIn('content: "가중치 닫기";', css_content)
+            self.assertIn(".scanner-user-score-panel > summary::after", css_content)
+            self.assertIn(".scanner-user-score-panel[open] > summary::after", css_content)
+            self.assertNotIn(".scanner-user-score-panel summary::after", css_content)
+            self.assertNotIn(".scanner-user-score-panel[open] summary::after", css_content)
+
     def test_public_longterm_industry_flow_keeps_summary_and_detail_separate(self) -> None:
         public_longterm_page = (PUBLIC_WEB / "src" / "pages" / "public" / "LongTermPage.tsx").read_text(encoding="utf-8")
         shared_industry_component = (UI_SHARED / "components" / "LongTermIndustryExplorer.tsx").read_text(encoding="utf-8")
@@ -351,17 +377,20 @@ class SharedPublicUiContractTest(unittest.TestCase):
             methodology_page,
         )
         for token in (
-            "industry-analysis-table-shell",
             "industry-analysis-selected",
             "industry-analysis-reading-strip",
-            "industry-stock-preview-panel",
-            "industry-stock-type-table",
+            "industry-analysis-next-steps",
             "산업군 분석",
             "개별 종목 비교",
-            "개별 종목 유형",
+            "먼저 확인",
+            "다음 확인",
         ):
             self.assertIn(token, methodology_page)
         for removed_token in (
+            "industry-analysis-table-shell",
+            "industry-stock-preview-panel",
+            "industry-stock-type-table",
+            "개별 종목 유형",
             "설명용 예시",
             "상태 기준 예시 그래프",
             "시장 평균",
@@ -550,16 +579,12 @@ class SharedPublicUiContractTest(unittest.TestCase):
             self.assertNotIn(removed_token, shared_industry_component)
 
         for token in (
-            "IndustryStateSummaryTable",
             "IndustrySelectedStateGuide",
-            "buildIndustryGuideSummary",
             "buildIndustryGuideDescriptor",
-            "buildIndustryGuideStockTypes",
-            "industry-analysis-table-shell",
+            "buildIndustryGuideReading",
             "industry-analysis-selected",
             "industry-analysis-reading-strip",
-            "industry-stock-preview-panel",
-            "industry-stock-type-table",
+            "industry-analysis-next-steps",
             "상승 추세",
             "전환 초입",
             "회복 진행",
@@ -569,12 +594,10 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "상대 흐름",
             "안정성",
             "판단",
-            "유형",
-            "읽는 법",
-            "12M · 6M · 3M · 1M · 5D %p",
-            "ATR · 거래량 · 거래대금",
-            "상태를 고른 뒤 같은 흐름 안에서 종목을 이어서 비교합니다.",
-            "개별 종목 유형",
+            "상태 · 12M · 6M · 3M · 1M · 5D",
+            "상대 흐름 · 안정성 · 판단 · 상세/RS",
+            "먼저 확인",
+            "다음 확인",
         ):
             self.assertIn(token, methodology_industry_contract)
         for token in (
@@ -683,14 +706,12 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "MethodologyTabs",
             "IndustryMethodologyGuide",
             "industryDecisionFlowSteps",
-            "IndustryStateSummaryTable",
             "IndustrySelectedStateGuide",
+            "buildIndustryGuideReading",
             "industry-analysis-panel",
-            "industry-analysis-table-shell",
             "industry-analysis-selected",
             "industry-analysis-reading-strip",
-            "industry-stock-preview-panel",
-            "industry-stock-type-table",
+            "industry-analysis-next-steps",
             "industry-guide-picker",
             "산업군 분석",
             "3M",
@@ -705,16 +726,19 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "상대 흐름",
             "안정성",
             "판단",
-            "유형",
-            "읽는 법",
-            "산업군 선택 후 개별 종목 유형",
-            "12M · 6M · 3M · 1M · 5D %p",
-            "ATR · 거래량 · 거래대금",
-            "상태를 고른 뒤 같은 흐름 안에서 종목을 이어서 비교합니다.",
-            "개별 종목 유형",
+            "상태 · 12M · 6M · 3M · 1M · 5D",
+            "상대 흐름 · 안정성 · 판단 · 상세/RS",
+            "먼저 확인",
+            "다음 확인",
         ):
             self.assertIn(token, methodology_industry_contract)
         for removed_token in (
+            "IndustryStateSummaryTable",
+            "industry-analysis-table-shell",
+            "industry-stock-preview-panel",
+            "industry-stock-type-table",
+            "산업군 선택 후 개별 종목 유형",
+            "개별 종목 유형",
             "industryManualStockTabs",
             "selectedStockManualId",
             "setSelectedStockManualId",
@@ -725,6 +749,12 @@ class SharedPublicUiContractTest(unittest.TestCase):
         ):
             self.assertNotIn(removed_token, methodology_page)
         for removed_token in (
+            "IndustryStateSummaryTable",
+            "buildIndustryGuideStockTypes",
+            "industry-analysis-table-shell",
+            "industry-stock-preview-panel",
+            "industry-stock-type-table",
+            "개별 종목 유형",
             "점수 탭",
             "산업군 탭 구조",
             "산업군 탭은",
@@ -759,17 +789,14 @@ class SharedPublicUiContractTest(unittest.TestCase):
 
         for token in (
             ".methodology-page-tabs",
-            ".industry-analysis-table-shell",
-            ".industry-analysis-table",
-            ".industry-analysis-row-button",
+            ".methodology-industry-guide",
             ".industry-analysis-selected",
             ".industry-analysis-reading-strip",
+            ".industry-analysis-next-steps",
             ".industry-return-flow",
             ".industry-return-flow-svg",
             ".industry-return-industry-line",
             ".industry-analysis-panel",
-            ".industry-stock-preview-panel",
-            ".industry-stock-type-table",
             ".longterm-comparison-cell",
             ".longterm-flow-values",
             ".longterm-flow-value",
@@ -1222,12 +1249,18 @@ class SharedPublicUiContractTest(unittest.TestCase):
         index_html = (PUBLIC_WEB / "index.html").read_text(encoding="utf-8")
         verifier = (PUBLIC_WEB / "scripts" / "verify-adsense-readiness.mjs").read_text(encoding="utf-8")
 
-        for token in ("데이터 범위", "72시간", "7일", "결측", "점수"):
+        for token in ("범위", "72시간", "7일", "결측", "점수"):
             self.assertIn(token, about_page + methodology_page)
         self.assertNotIn('to: "/methodology?view=anomaly"', methodology_page)
-        self.assertIn("anomaly:", methodology_page)
-        self.assertIn('buildScreenGuideGroups("anomaly")', methodology_page)
+        for token in (
+            'buildScreenGuideGroups("loan")',
+            'buildScreenGuideGroups("short-sale")',
+            'to: "/methodology?view=short-sale"',
+            'label: "공매도"',
+            "ShortSaleGuidePanel",
+        ):
 
+            self.assertIn(token, methodology_page)
         for token in (
             "Google 및 제3자 광고 사업자",
             "개인 맞춤 광고",

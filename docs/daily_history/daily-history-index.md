@@ -1,6 +1,6 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-07-15
+Last updated: 2026-07-18
 
 Use this index before reading individual daily files.
 
@@ -184,6 +184,23 @@ Use this index before reading individual daily files.
   preserving anomaly code only on the local operator surface.
   before refreshing candidates while live execution/risk gates remain unchanged;
   added a reusable autotrade score-basis browser harness.
+- 2026-07-16: Enabled the public `/anomaly` route with a verified Kiwoom REST
+  snapshot from `ka90012`, `ka20068`, and `ka10014`, while keeping unsupported
+  short-position balance and news claims out of the public contract.
+- 2026-07-17: Reworked the shared public/local anomaly screen into a compact
+  provenance rail plus two sticky-header tables, clarified lending versus
+  executed short-sale meaning, and documented the exact collector formulas and
+  limits without changing trading behavior; split the public methodology into
+  separate `대차잔고` and `공매도 거래` guide tabs with legacy-link
+  compatibility; also unified the shared simulation weight editor into one
+  RS-style direct-adjustment disclosure, removed score presets and duplicate
+  toggle text, and kept trading behavior unchanged; locked `사이트` to the
+  current undeployed `public-web` bundle and added the canonical `4175` KSTOCK
+  pre-deploy harness.
+- 2026-07-18: Replaced the public methodology's generic diagrams for
+  simulation, RS, and short-sale with screenshot-free virtual workspaces,
+  compact example tables, and numbered reading steps while preserving the
+  replay-only, comparison-only, and no-order safety boundaries.
 
 ## Recent Strategy / Policy Changes
 
@@ -284,3 +301,6 @@ Use this index before reading individual daily files.
 - `docs/daily_history/2026-07-07.md`
 - `docs/daily_history/2026-07-09.md`
 - `docs/daily_history/2026-07-15.md`
+- `docs/daily_history/2026-07-16.md`
+- `docs/daily_history/2026-07-17.md`
+- `docs/daily_history/2026-07-18.md`

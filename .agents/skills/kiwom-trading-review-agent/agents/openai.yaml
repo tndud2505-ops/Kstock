@@ -1,0 +1,4 @@
+interface:
+  display_name: "KIWOM Trading Review Agent"
+  short_description: "Review KIWOM trading outcomes and strategy evidence."
+  default_prompt: "Use $kiwom-trading-review-agent to review today's KIWOM trading results and strategy evidence."

@@ -597,8 +597,8 @@ Inputs that can reduce size:
 - same-group penalty
 - strategy multiplier
   - `pullback = 1.0`
-  - `breakout = 0.85`
-  - `rebound = 0.6`
+  - `breakout = 0.9`
+  - `rebound = 0.45`
 - volume heat penalty
 - drawdown penalty
 - capital profile

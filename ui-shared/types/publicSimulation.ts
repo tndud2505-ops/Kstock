@@ -81,6 +81,8 @@ export type PublicShorttermSimulationSummary = {
   };
   meta?: {
     snapshot_scanned_at?: string | null;
+    static_fallback?: boolean;
+    static_fallback_limited?: boolean;
     raw_row_count?: number;
     raw_bullish_count?: number;
     included_row_count?: number;

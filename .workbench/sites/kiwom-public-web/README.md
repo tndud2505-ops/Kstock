@@ -3,6 +3,26 @@
 This folder holds validation and review artifacts for the Cloudflare Pages
 public site.
 
+## Canonical User Entry
+
+사용자가 `사이트`라고 말하면 이 작업공간에서는 배포된 Cloudflare Pages나
+`KIWOMWEB`가 아니라, 현재 `public-web` 코드로 다시 빌드한 **배포 전 KSTOCK**을
+뜻한다.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\run_kstock_site_harness.ps1
+```
+
+- 기본 검토 URL:
+  `http://127.0.0.1:4175/methodology?view=loan`
+- 루트 원클릭 실행기: `start_kstock_site_harness.bat`
+- 하네스 상태 파일: `tmp/kstock_site_harness.json`
+- 하네스는 현재 작업공간을 배포 가능한 정적 번들로 빌드하고 검증하지만
+  Cloudflare 배포는 수행하지 않는다.
+
+`start_public_web_app.bat`의 `5174` 개발 서버는 소스 개발용이며, 사용자가
+말하는 기본 `사이트` 진입점이 아니다.
+
 It is intentionally separate from the general workbench layer because this site
 has its own launch boundary:
 

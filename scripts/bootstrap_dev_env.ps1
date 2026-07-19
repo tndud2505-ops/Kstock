@@ -164,7 +164,7 @@ if (-not $SkipDesktopLaunchers) {
     Write-DesktopLauncher -TargetBatPath (Join-Path $desktopRoot "Stock_Trading_Gateway_Login.bat") -RootStartBatName "start_gateway_login_server.bat"
     Write-DesktopLauncher -TargetBatPath (Join-Path $desktopRoot "Stock_Trading_Trading_Server.bat") -RootStartBatName "start_trading_server.bat"
     Write-DesktopLauncher -TargetBatPath (Join-Path $desktopRoot "Stock_Trading_Public_API.bat") -RootStartBatName "start_public_api_server.bat"
-    Write-DesktopLauncher -TargetBatPath (Join-Path $desktopRoot "Stock_Trading_Public_Web.bat") -RootStartBatName "start_public_web_app.bat"
+    Write-DesktopLauncher -TargetBatPath (Join-Path $desktopRoot "Stock_Trading_KSTOCK_Site.bat") -RootStartBatName "start_kstock_site_harness.bat"
 }
 
 Write-Host ""

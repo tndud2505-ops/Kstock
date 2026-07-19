@@ -211,7 +211,10 @@ The frontend split direction is now also locked:
   - local operator web launcher path -> `scripts/launch_kiwoom_web_app.ps1`, `start_kiwoom_web_app.bat`, `127.0.0.1:8000`
   - operator API/UI launcher path -> `api_server.py`, `scripts/ensure_api_server.ps1`, `start_trading_server.bat`, `127.0.0.1:8000`
   - public API launcher path -> `public_api.py`, `scripts/ensure_public_api_server.ps1`, `start_public_api_server.bat`, `127.0.0.1:8100`
-  - public web launcher path -> `scripts/ensure_public_web_dependencies.ps1`, `scripts/launch_public_web_app.ps1`, `start_public_web_app.bat`, `127.0.0.1:5174`
+  - public web source-development launcher path -> `scripts/ensure_public_web_dependencies.ps1`, `scripts/launch_public_web_app.ps1`, `start_public_web_app.bat`, `127.0.0.1:5174`
+  - canonical user term `사이트` -> current undeployed `public-web` bundle via
+    `scripts/run_kstock_site_harness.ps1` or
+    `start_kstock_site_harness.bat`, `127.0.0.1:4175`
 
 Public UI work must not import or expose autotrade, account, order, gateway,
 or AI Lab / research-lab controls. AI Lab is no longer an active local UI/API

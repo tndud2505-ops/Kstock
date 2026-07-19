@@ -10,6 +10,21 @@ research surface.
 - no account, order, gateway, or autotrade controls
 - expects a separate hosted public API
 
+## Canonical pre-deploy site harness
+
+In this workspace, the user term `사이트` means the current undeployed KSTOCK
+public site. Use the harness instead of choosing an arbitrary dev or preview
+port:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\run_kstock_site_harness.ps1
+```
+
+It validates and rebuilds the deployable static bundle, serves it on `4175`,
+opens `/methodology?view=loan` (the legacy alias for the combined `공매도`
+guide), records its source/commit/dirty state in
+tmp/kstock_site_harness.json`, and does not deploy.
+
 ## Local build
 
 ```bash

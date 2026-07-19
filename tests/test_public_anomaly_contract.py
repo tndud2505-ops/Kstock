@@ -158,15 +158,19 @@ class PublicAnomalyContractTest(unittest.TestCase):
 
     def test_public_anomaly_page_uses_shared_workspace(self) -> None:
         page_content = (PUBLIC_WEB / "src" / "pages" / "public" / "AnomalyPage.tsx").read_text(encoding="utf-8")
-        methodology_content = (PUBLIC_WEB / "src" / "pages" / "public" / "MethodologyPage.tsx").read_text(
-            encoding="utf-8"
-        )
+        methodology_content = (PUBLIC_WEB / "src" / "pages" / "public" / "MethodologyPage.tsx").read_text(encoding="utf-8")
+        shared_content = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
 
         self.assertIn("PublicAnomalyWorkspace", page_content)
         self.assertIn("@shared/components/PublicAnomalyWorkspace", page_content)
         self.assertIn("fetchScannerSnapshot", page_content)
         self.assertIn("detailCodes.has(code)", page_content)
-        self.assertIn('{ view: "anomaly", label: "공매도", to: "/methodology?view=anomaly" }', methodology_content)
+        self.assertIn('{ view: "short-sale", label: "공매도", to: "/methodology?view=short-sale" }', methodology_content)
+        self.assertNotIn('{ view: "loan", label: "대차잔고", to: "/methodology?view=loan" }', methodology_content)
+        self.assertIn('if (value === "anomaly" || value === "loan") return "short-sale";', methodology_content)
+        self.assertIn("ShortSaleGuidePanel", methodology_content)
+        self.assertIn("대차잔고 상위 200종목 중", methodology_content)
+        self.assertIn("\\uC0C1\\uC704 200\\uC885\\uBAA9 \\uC911", shared_content)
 
     def test_public_anomaly_types_match_the_rest_only_contract(self) -> None:
         type_content = (UI_SHARED / "types" / "publicAnomaly.ts").read_text(encoding="utf-8")
@@ -212,13 +216,38 @@ class PublicAnomalyContractTest(unittest.TestCase):
         self.assertIn("loan_repayment_qty", workspace)
         self.assertIn("short_trade_qty", workspace)
         self.assertIn("hasNumber", workspace)
-        self.assertIn("safeSummaryLine", workspace)
-        self.assertIn("UNSUPPORTED_SUMMARY_TOKENS", workspace)
-        self.assertIn('snapshot.source === "kiwoom_rest" ? "Kiwoom REST"', workspace)
+        self.assertIn("formatOptional", workspace)
+        self.assertIn("LoanTable", workspace)
+        self.assertIn("ShortTable", workspace)
+        self.assertIn("anomaly-hub-table", workspace)
+        self.assertIn("anomaly-hub-meta-rail", workspace)
+        self.assertNotIn("LABEL_META_FRESHNESS", workspace)
+        self.assertNotIn("LABEL_READING_BODY", workspace)
+        self.assertNotIn("anomaly-hub-source-line", workspace)
+        self.assertNotIn("anomaly-hub-reading-rule", workspace)
+        self.assertNotIn('snapshot.source === "kiwoom_rest" ? "Kiwoom REST"', workspace)
+        self.assertNotIn("summary_line", workspace)
+        self.assertNotIn("row.status", workspace)
         self.assertNotIn("short_balance_ratio", workspace)
         self.assertNotIn("PublicAnomalyNewsRow", workspace)
         self.assertNotIn("LABEL_NEWS", workspace)
         self.assertNotIn('return "--"', workspace)
+
+    def test_public_anomaly_workspace_is_table_first_in_both_apps(self) -> None:
+        workspace = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
+        public_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
+        local_css = (ROOT / "KIWOMWEB" / "src" / "styles" / "global.css").read_text(encoding="utf-8")
+        methodology = (PUBLIC_WEB / "src" / "pages" / "public" / "MethodologyPage.tsx").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("<table", workspace)
+        self.assertIn("anomaly-hub-meta-rail", public_css)
+        self.assertIn("anomaly-hub-meta-rail", local_css)
+        self.assertIn("anomaly-hub-table-shell", public_css)
+        self.assertIn("anomaly-hub-table-shell", local_css)
+        self.assertIn('"ka20068"', methodology)
+        self.assertIn("공매도 대기수량과 같은 값이 아닙니다.", methodology)
 
 
 if __name__ == "__main__":

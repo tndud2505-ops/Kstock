@@ -8,37 +8,28 @@ import { formatDateTime, formatInteger, formatNumber } from "../utils/formatters
 
 const LABEL_META_AS_OF = "\uAE30\uC900\uC77C";
 const LABEL_META_COLLECTED = "\uC218\uC9D1 \uC2DC\uAC01";
-const LABEL_META_FRESHNESS = "\uB370\uC774\uD130 \uC0C1\uD0DC";
-const LABEL_META_SCOPE = "\uC218\uC9D1 \uBC94\uC704";
+const LABEL_META_SCOPE = "\uACF5\uB9E4\uB3C4 \uC218\uC9D1";
 const LABEL_SCOPE_FORMAT = "{collected}/{universe} \u00B7 \uC81C\uC678 {excluded}";
-const LABEL_POLICY_READ_ONLY = "\uC77D\uAE30 \uC804\uC6A9";
-const LABEL_LOADING_TITLE = "\uACF5\uB9E4\uB3C4 \uC694\uC57D\uC744 \uBD88\uB7EC\uC624\uB294 \uC911\uC785\uB2C8\uB2E4.";
-const LABEL_LOADING_BODY = "\uB300\uCC28\uC794\uACE0\uC640 \uACF5\uB9E4\uB3C4 \uAC70\uB798 \uD750\uB984\uC744 \uC815\uB9AC\uD558\uACE0 \uC788\uC2B5\uB2C8\uB2E4.";
+const LABEL_LOADING_TITLE = "\uACF5\uB9E4\uB3C4 \uB370\uC774\uD130\uB97C \uBD88\uB7EC\uC624\uB294 \uC911\uC785\uB2C8\uB2E4.";
+const LABEL_LOADING_BODY = "\uC218\uC9D1 \uC790\uB8CC\uB97C \uC900\uBE44\uD558\uACE0 \uC788\uC2B5\uB2C8\uB2E4.";
 const LABEL_EMPTY_TITLE = "\uC774 \uAE30\uC900\uC77C\uC5D0\uB294 \uD45C\uC2DC\uD560 \uACF5\uB9E4\uB3C4 \uD56D\uBAA9\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.";
 const LABEL_EMPTY_BODY = "\uB300\uCC28\uC794\uACE0\uC640 \uACF5\uB9E4\uB3C4 \uAC70\uB798 \uAE30\uC900\uC744 \uCDA9\uC871\uD55C \uD56D\uBAA9\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.";
-const LABEL_ERROR_TITLE = "\uACF5\uB9E4\uB3C4 \uC694\uC57D\uC744 \uBD88\uB7EC\uC624\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.";
+const LABEL_ERROR_TITLE = "\uACF5\uB9E4\uB3C4 \uB370\uC774\uD130\uB97C \uBD88\uB7EC\uC624\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.";
 const LABEL_LOAN_TITLE = "\uB300\uCC28\uC794\uACE0";
-const LABEL_LOAN_COPY = "\uC794\uACE0\uC640 5\uC77C \uBCC0\uD654, \uC0C1\uD658 \uC218\uB7C9\uC744 \uD45C\uC2DC\uD569\uB2C8\uB2E4.";
+const LABEL_LOAN_COPY = "\uB300\uCC28\uC794\uACE0 \uC0C1\uC704 200\uC885\uBAA9 \uC911 5\uC77C \uC99D\uAC00\uC728 \uC21C";
 const LABEL_SHORT_TITLE = "\uACF5\uB9E4\uB3C4 \uAC70\uB798";
-const LABEL_SHORT_COPY = "\uAC70\uB798\uB7C9\uACFC \uAC70\uB798\uBE44\uC911\uC744 \uD45C\uC2DC\uD569\uB2C8\uB2E4.";
+const LABEL_SHORT_COPY = "\uB2F9\uC77C \uACF5\uB9E4\uB3C4 \uAC70\uB798\uBE44\uC911 \uC21C";
 const LABEL_SECTION_EMPTY = "\uD45C\uC2DC\uD560 \uD56D\uBAA9\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.";
-const LABEL_LOAN_BALANCE = "\uB300\uCC28\uC794\uACE0";
-const LABEL_LOAN_5D = "\uC794\uACE0 5D";
-const LABEL_LOAN_REPAY = "\uC0C1\uD658 \uC218\uB7C9";
-const LABEL_PRICE_5D = "\uC8FC\uAC00 5D";
-const LABEL_SHORT_QTY = "\uACF5\uB9E4\uB3C4 \uAC70\uB798\uB7C9";
-const LABEL_SHORT_TRADE = "\uACF5\uB9E4\uB3C4 \uBE44\uC911";
-const LABEL_VOLUME = "\uAC70\uB798\uBC30\uC218";
-const TOKEN_PRESSURE = "\uC555\uBC15";
-const TOKEN_INCREASE = "\uC99D\uAC00";
-const TOKEN_BUILD = "\uC313";
-const TOKEN_REPAY = "\uC0C1\uD658";
-const UNSUPPORTED_SUMMARY_TOKENS = [
-  "\uC20F\uCEE4\uBC84",
-  "\uC794\uACE0\uC728",
-  "\uACF5\uB9E4\uB3C4 \uC794\uACE0",
-  "\uB274\uC2A4",
-];
+const LABEL_RANK = "\uC21C\uC704";
+const LABEL_STOCK = "\uC885\uBAA9";
+const LABEL_LOAN_BALANCE = "\uB300\uCC28\uC794\uACE0(\uC8FC)";
+const LABEL_LOAN_5D = "5\uC77C \uBCC0\uD654";
+const LABEL_LOAN_REPAY = "\uB2F9\uC77C \uC0C1\uD658(\uC8FC)";
+const LABEL_PRICE_5D = "\uC8FC\uAC00 5\uC77C";
+const LABEL_SHORT_QTY = "\uACF5\uB9E4\uB3C4\uB7C9(\uC8FC)";
+const LABEL_SHORT_TRADE = "\uAC70\uB798\uBE44\uC911";
+const LABEL_VOLUME = "\uC804\uCCB4 \uAC70\uB798\uB7C9 / \uC9C1\uC804 5\uC77C";
+const LABEL_NOT_COLLECTED = "\uBBF8\uC9D1\uACC4";
 
 function hasNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
@@ -53,11 +44,8 @@ function formatPercent(value: number) {
   return `${formatNumber(value)}%`;
 }
 
-function toneClass(status: string) {
-  if (status.includes(TOKEN_PRESSURE)) return "is-danger";
-  if (status.includes(TOKEN_INCREASE) || status.includes(TOKEN_BUILD)) return "is-warning";
-  if (status.includes(TOKEN_REPAY)) return "is-positive";
-  return "is-neutral";
+function formatOptional(value: number | null | undefined, formatter: (value: number) => string) {
+  return hasNumber(value) ? formatter(value) : LABEL_NOT_COLLECTED;
 }
 
 function formatAsOfDate(value?: string | null) {
@@ -82,47 +70,6 @@ function buildScopeLabel(summary?: PublicAnomalySummary | null) {
     .replace("{collected}", formatInteger(snapshot.collected_count))
     .replace("{universe}", formatInteger(snapshot.universe_count))
     .replace("{excluded}", formatInteger(snapshot.excluded_count));
-}
-
-function buildSourceLabel(summary?: PublicAnomalySummary | null) {
-  const snapshot = summary?.snapshot;
-  if (!snapshot) return null;
-  const apiIds = Array.isArray(snapshot.source_api_ids) ? snapshot.source_api_ids.filter(Boolean) : [];
-  const source = snapshot.source === "kiwoom_rest" ? "Kiwoom REST" : snapshot.source;
-  return [source, ...apiIds].filter(Boolean).join(" \u00B7 ") || null;
-}
-
-function freshnessLabel(value?: string | null) {
-  if (!value) return null;
-  if (value === "fresh") return "\uCD5C\uC2E0";
-  if (value === "partial") return "\uBD80\uBD84 \uC218\uC9D1";
-  if (value === "stale") return "\uC9C0\uC5F0";
-  if (value === "empty") return "\uB370\uC774\uD130 \uC5C6\uC74C";
-  return value;
-}
-
-function safeSummaryLine(value?: string | null) {
-  const text = value?.trim();
-  if (!text || UNSUPPORTED_SUMMARY_TOKENS.some((token) => text.includes(token))) return null;
-  return text;
-}
-
-function Metric({
-  label,
-  value,
-  formatter,
-}: {
-  label: string;
-  value?: number | null;
-  formatter: (value: number) => string;
-}) {
-  if (!hasNumber(value)) return null;
-  return (
-    <div>
-      <dt>{label}</dt>
-      <dd>{formatter(value)}</dd>
-    </div>
-  );
 }
 
 function SectionEmpty() {
@@ -183,63 +130,100 @@ function StockLink({
   return <>{renderLink({ to, className, children })}</>;
 }
 
-function LoanRow({
-  row,
+function StockIdentity({
+  code,
+  name,
   renderLink,
 }: {
-  row: PublicLoanPressureRow;
+  code: string;
+  name: string;
   renderLink: (props: { to: string; className: string; children: ReactNode }) => ReactNode;
 }) {
-  const summaryLine = safeSummaryLine(row.summary_line);
   return (
-    <StockLink className="anomaly-hub-row" to={`/stocks/${row.code}`} renderLink={renderLink}>
-      <div className="anomaly-hub-main">
-        <div className="anomaly-hub-title">
-          <strong>{row.name}</strong>
-          <span>{row.code}</span>
-        </div>
-        {summaryLine ? <p>{summaryLine}</p> : null}
-      </div>
-      <div className="anomaly-hub-side">
-        <span className={`anomaly-hub-status ${toneClass(row.status)}`}>{row.status}</span>
-        <dl className="anomaly-hub-metrics">
-          <Metric label={LABEL_LOAN_BALANCE} value={row.loan_balance} formatter={formatInteger} />
-          <Metric label={LABEL_LOAN_5D} value={row.loan_change_5d_pct} formatter={formatSignedPercent} />
-          <Metric label={LABEL_LOAN_REPAY} value={row.loan_repayment_qty} formatter={formatInteger} />
-          <Metric label={LABEL_PRICE_5D} value={row.price_change_5d_pct} formatter={formatSignedPercent} />
-        </dl>
-      </div>
+    <StockLink className="anomaly-hub-stock-link" to={`/stocks/${code}`} renderLink={renderLink}>
+      <strong>{name}</strong>
+      <span>{code}</span>
     </StockLink>
   );
 }
 
-function ShortRow({
-  row,
+function LoanTable({
+  rows,
   renderLink,
 }: {
-  row: PublicShortPressureRow;
+  rows: PublicLoanPressureRow[];
   renderLink: (props: { to: string; className: string; children: ReactNode }) => ReactNode;
 }) {
-  const summaryLine = safeSummaryLine(row.summary_line);
   return (
-    <StockLink className="anomaly-hub-row" to={`/stocks/${row.code}`} renderLink={renderLink}>
-      <div className="anomaly-hub-main">
-        <div className="anomaly-hub-title">
-          <strong>{row.name}</strong>
-          <span>{row.code}</span>
-        </div>
-        {summaryLine ? <p>{summaryLine}</p> : null}
-      </div>
-      <div className="anomaly-hub-side">
-        <span className={`anomaly-hub-status ${toneClass(row.status)}`}>{row.status}</span>
-        <dl className="anomaly-hub-metrics">
-          <Metric label={LABEL_SHORT_QTY} value={row.short_trade_qty} formatter={formatInteger} />
-          <Metric label={LABEL_SHORT_TRADE} value={row.short_trade_ratio} formatter={formatPercent} />
-          <Metric label={LABEL_VOLUME} value={row.volume_ratio} formatter={(value) => `${formatNumber(value)}x`} />
-          <Metric label={LABEL_PRICE_5D} value={row.price_change_5d_pct} formatter={formatSignedPercent} />
-        </dl>
-      </div>
-    </StockLink>
+    <div className="anomaly-hub-table-shell" tabIndex={0} role="region" aria-label={LABEL_LOAN_TITLE}>
+      <table className="anomaly-hub-table">
+        <thead>
+          <tr>
+            <th scope="col" className="is-rank">{LABEL_RANK}</th>
+            <th scope="col">{LABEL_STOCK}</th>
+            <th scope="col" className="is-numeric">{LABEL_LOAN_BALANCE}</th>
+            <th scope="col" className="is-numeric">{LABEL_LOAN_5D}</th>
+            <th scope="col" className="is-numeric is-secondary">{LABEL_LOAN_REPAY}</th>
+            <th scope="col" className="is-numeric">{LABEL_PRICE_5D}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, index) => (
+            <tr key={row.code}>
+              <td className="is-rank">{index + 1}</td>
+              <td>
+                <StockIdentity code={row.code} name={row.name} renderLink={renderLink} />
+              </td>
+              <td className="is-numeric">{formatOptional(row.loan_balance, formatInteger)}</td>
+              <td className="is-numeric is-emphasis">{formatOptional(row.loan_change_5d_pct, formatSignedPercent)}</td>
+              <td className="is-numeric is-secondary">{formatOptional(row.loan_repayment_qty, formatInteger)}</td>
+              <td className="is-numeric">{formatOptional(row.price_change_5d_pct, formatSignedPercent)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function ShortTable({
+  rows,
+  renderLink,
+}: {
+  rows: PublicShortPressureRow[];
+  renderLink: (props: { to: string; className: string; children: ReactNode }) => ReactNode;
+}) {
+  return (
+    <div className="anomaly-hub-table-shell" tabIndex={0} role="region" aria-label={LABEL_SHORT_TITLE}>
+      <table className="anomaly-hub-table">
+        <thead>
+          <tr>
+            <th scope="col" className="is-rank">{LABEL_RANK}</th>
+            <th scope="col">{LABEL_STOCK}</th>
+            <th scope="col" className="is-numeric">{LABEL_SHORT_QTY}</th>
+            <th scope="col" className="is-numeric">{LABEL_SHORT_TRADE}</th>
+            <th scope="col" className="is-numeric is-secondary">{LABEL_VOLUME}</th>
+            <th scope="col" className="is-numeric">{LABEL_PRICE_5D}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, index) => (
+            <tr key={row.code}>
+              <td className="is-rank">{index + 1}</td>
+              <td>
+                <StockIdentity code={row.code} name={row.name} renderLink={renderLink} />
+              </td>
+              <td className="is-numeric">{formatOptional(row.short_trade_qty, formatInteger)}</td>
+              <td className="is-numeric is-emphasis">{formatOptional(row.short_trade_ratio, formatPercent)}</td>
+              <td className="is-numeric is-secondary">
+                {formatOptional(row.volume_ratio, (value) => `${formatNumber(value)}\uBC30`)}
+              </td>
+              <td className="is-numeric">{formatOptional(row.price_change_5d_pct, formatSignedPercent)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -261,7 +245,7 @@ function SectionBlock({
           <h2>{title}</h2>
           <p>{description}</p>
         </div>
-        <span>{count}</span>
+        <span>{`${formatInteger(count)}\uC885\uBAA9`}</span>
       </div>
       {children}
     </section>
@@ -273,63 +257,41 @@ export function PublicAnomalyWorkspace({
   isLoading = false,
   isError = false,
   errorDescription,
-  deliveryLabel,
-  deliveryDescription,
   renderStockLink,
 }: {
   summary?: PublicAnomalySummary | null;
   isLoading?: boolean;
   isError?: boolean;
   errorDescription: string;
-  deliveryLabel: string;
-  deliveryDescription: string;
   renderStockLink: (props: { to: string; className: string; children: ReactNode }) => ReactNode;
 }) {
   const snapshot = summary?.snapshot;
   const loanRows = summary?.loan_pressure || [];
   const shortRows = summary?.short_pressure || [];
   const hasRows = loanRows.length > 0 || shortRows.length > 0;
-  const sourceLabel = buildSourceLabel(summary) || deliveryLabel;
-  const calculationLabel = snapshot?.calculation_version
-    ? `\uACC4\uC0B0 ${snapshot.calculation_version}`
-    : LABEL_POLICY_READ_ONLY;
 
   return (
     <section className="anomaly-hub">
-      <div className="anomaly-hub-meta-stack">
-        <dl className="anomaly-hub-meta-grid">
-          {formatAsOfDate(snapshot?.as_of_date) ? (
-            <div>
-              <dt>{LABEL_META_AS_OF}</dt>
-              <dd>{formatAsOfDate(snapshot?.as_of_date)}</dd>
-            </div>
-          ) : null}
-          {snapshot?.collected_at ? (
-            <div>
-              <dt>{LABEL_META_COLLECTED}</dt>
-              <dd>{formatDateTime(snapshot.collected_at)}</dd>
-            </div>
-          ) : null}
-          {freshnessLabel(snapshot?.freshness_status) ? (
-            <div>
-              <dt>{LABEL_META_FRESHNESS}</dt>
-              <dd>{freshnessLabel(snapshot?.freshness_status)}</dd>
-            </div>
-          ) : null}
-          {buildScopeLabel(summary) ? (
-            <div>
-              <dt>{LABEL_META_SCOPE}</dt>
-              <dd>{buildScopeLabel(summary)}</dd>
-            </div>
-          ) : null}
-        </dl>
-
-        <div className="anomaly-hub-policy-strip">
-          <span className="anomaly-hub-policy-badge">{sourceLabel}</span>
-          <span className="anomaly-hub-policy-badge is-muted">{calculationLabel}</span>
-          <p>{snapshot?.source_note || `${LABEL_POLICY_READ_ONLY} \u00B7 ${deliveryDescription}`}</p>
-        </div>
-      </div>
+      <dl className="anomaly-hub-meta-rail">
+        {formatAsOfDate(snapshot?.as_of_date) ? (
+          <div>
+            <dt>{LABEL_META_AS_OF}</dt>
+            <dd>{formatAsOfDate(snapshot?.as_of_date)}</dd>
+          </div>
+        ) : null}
+        {snapshot?.collected_at ? (
+          <div>
+            <dt>{LABEL_META_COLLECTED}</dt>
+            <dd>{formatDateTime(snapshot.collected_at)}</dd>
+          </div>
+        ) : null}
+        {buildScopeLabel(summary) ? (
+          <div>
+            <dt>{LABEL_META_SCOPE}</dt>
+            <dd>{buildScopeLabel(summary)}</dd>
+          </div>
+        ) : null}
+      </dl>
 
       {isLoading ? (
         <>
@@ -347,27 +309,11 @@ export function PublicAnomalyWorkspace({
       {!isLoading && !isError && hasRows ? (
         <div className="anomaly-hub-grid">
           <SectionBlock title={LABEL_LOAN_TITLE} description={LABEL_LOAN_COPY} count={loanRows.length}>
-            {loanRows.length ? (
-              <div className="anomaly-hub-list">
-                {loanRows.map((row) => (
-                  <LoanRow key={row.code} row={row} renderLink={renderStockLink} />
-                ))}
-              </div>
-            ) : (
-              <SectionEmpty />
-            )}
+            {loanRows.length ? <LoanTable rows={loanRows} renderLink={renderStockLink} /> : <SectionEmpty />}
           </SectionBlock>
 
           <SectionBlock title={LABEL_SHORT_TITLE} description={LABEL_SHORT_COPY} count={shortRows.length}>
-            {shortRows.length ? (
-              <div className="anomaly-hub-list">
-                {shortRows.map((row) => (
-                  <ShortRow key={row.code} row={row} renderLink={renderStockLink} />
-                ))}
-              </div>
-            ) : (
-              <SectionEmpty />
-            )}
+            {shortRows.length ? <ShortTable rows={shortRows} renderLink={renderStockLink} /> : <SectionEmpty />}
           </SectionBlock>
         </div>
       ) : null}

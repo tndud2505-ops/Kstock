@@ -18,19 +18,7 @@ const DEFAULT_INDUSTRY = "all";
 const DEFAULT_TOP_N = 5;
 const DEFAULT_MAIN_WEIGHTS: PublicUserScoreWeights = { rs: 50, chart: 35, quality: 15 };
 const DEFAULT_QUALITY_WEIGHTS: PublicQualityDetailWeights = { atr: 25, gap20: 25, gap60: 25, vol_ratio: 25 };
-
-const USER_SCORE_PRESETS: Array<{
-  value: PublicUserScorePreset;
-  label: string;
-  description: string;
-  weights?: PublicUserScoreWeights;
-}> = [
-  { value: "default", label: "기본", description: "현재 추천 기준 점수 순서를 그대로 사용합니다." },
-  { value: "rs_focus", label: "RS 우선", description: "상대강도 비중을 더 크게 둡니다.", weights: { rs: 65, chart: 25, quality: 10 } },
-  { value: "chart_focus", label: "차트 우선", description: "차트 모양 비중을 더 크게 둡니다.", weights: { rs: 35, chart: 50, quality: 15 } },
-  { value: "stability", label: "안정형", description: "변동성과 과열 회피를 더 봅니다.", weights: { rs: 40, chart: 30, quality: 30 } },
-  { value: "custom", label: "직접 조정", description: "가중치를 직접 조정합니다." },
-];
+const DIRECT_SCORE_PRESET: PublicUserScorePreset = "custom";
 
 type SimulationModelKey = "recommendation_lifecycle" | "recommendation_plan_guard";
 
@@ -272,10 +260,8 @@ export function SimulationPage() {
   const [selectedModel, setSelectedModel] = useState<SimulationModelKey>("recommendation_lifecycle");
   const [isRangePanelOpen, setIsRangePanelOpen] = useState(false);
   const [isScorePanelOpen, setIsScorePanelOpen] = useState(false);
-  const [scorePreset, setScorePreset] = useState<PublicUserScorePreset>("default");
   const [mainWeights, setMainWeights] = useState<PublicUserScoreWeights>(DEFAULT_MAIN_WEIGHTS);
   const [qualityWeights, setQualityWeights] = useState<PublicQualityDetailWeights>(DEFAULT_QUALITY_WEIGHTS);
-  const [committedScorePreset, setCommittedScorePreset] = useState<PublicUserScorePreset>("default");
   const [committedMainWeights, setCommittedMainWeights] = useState<PublicUserScoreWeights>(DEFAULT_MAIN_WEIGHTS);
   const [committedQualityWeights, setCommittedQualityWeights] = useState<PublicQualityDetailWeights>(DEFAULT_QUALITY_WEIGHTS);
   const [scoreRevision, setScoreRevision] = useState(0);
@@ -289,48 +275,26 @@ export function SimulationPage() {
     [qualityWeights.atr, qualityWeights.gap20, qualityWeights.gap60, qualityWeights.vol_ratio],
   );
   const draftScoreSignature = useMemo(
-    () =>
-      [
-        scorePreset,
-        weightSignature(normalizedMainWeights),
-        weightSignature(normalizedQualityWeights),
-      ].join("|"),
-    [normalizedMainWeights, normalizedQualityWeights, scorePreset],
+    () => [weightSignature(normalizedMainWeights), weightSignature(normalizedQualityWeights)].join("|"),
+    [normalizedMainWeights, normalizedQualityWeights],
   );
   const committedScoreSignature = useMemo(
-    () =>
-      [
-        committedScorePreset,
-        weightSignature(committedMainWeights),
-        weightSignature(committedQualityWeights),
-      ].join("|"),
-    [committedMainWeights, committedQualityWeights, committedScorePreset],
+    () => [weightSignature(committedMainWeights), weightSignature(committedQualityWeights)].join("|"),
+    [committedMainWeights, committedQualityWeights],
   );
 
   useEffect(() => {
     if (draftScoreSignature === committedScoreSignature) return undefined;
 
     const commitWeights = () => {
-      setCommittedScorePreset(scorePreset);
       setCommittedMainWeights(normalizedMainWeights);
       setCommittedQualityWeights(normalizedQualityWeights);
       setScoreRevision((previous) => previous + 1);
     };
 
-    if (scorePreset !== "custom") {
-      commitWeights();
-      return undefined;
-    }
-
     const timeoutId = globalThis.setTimeout(commitWeights, 220);
     return () => globalThis.clearTimeout(timeoutId);
-  }, [
-    committedScoreSignature,
-    draftScoreSignature,
-    normalizedMainWeights,
-    normalizedQualityWeights,
-    scorePreset,
-  ]);
+  }, [committedScoreSignature, draftScoreSignature, normalizedMainWeights, normalizedQualityWeights]);
 
   const summaryQuery = useQuery({
     queryKey: [
@@ -343,9 +307,9 @@ export function SimulationPage() {
       startDate || "auto",
       endDate || "auto",
       scoreRevision,
-      committedScorePreset,
-      JSON.stringify(committedScorePreset === "custom" ? committedMainWeights : {}),
-      JSON.stringify(committedScorePreset === "custom" ? committedQualityWeights : {}),
+      DIRECT_SCORE_PRESET,
+      JSON.stringify(committedMainWeights),
+      JSON.stringify(committedQualityWeights),
     ],
     queryFn: () =>
       fetchShorttermSimulationSummary({
@@ -354,9 +318,9 @@ export function SimulationPage() {
         top_n: topN,
         start_date: startDate,
         end_date: endDate,
-        score_preset: committedScorePreset,
-        score_weights: committedScorePreset === "custom" ? committedMainWeights : undefined,
-        quality_weights: committedScorePreset === "custom" ? committedQualityWeights : undefined,
+        score_preset: DIRECT_SCORE_PRESET,
+        score_weights: committedMainWeights,
+        quality_weights: committedQualityWeights,
       }),
     placeholderData: (previousData) => previousData,
   });
@@ -369,9 +333,7 @@ export function SimulationPage() {
   const resolvedStartDate = data?.filters.start_date ?? startDate ?? "";
   const resolvedEndDate = data?.filters.end_date ?? endDate ?? "";
   const activeModelSummary = (data?.models[selectedModel] ?? null) as PublicSimulationModelSummary | null;
-  const activePresetLabel = USER_SCORE_PRESETS.find((preset) => preset.value === scorePreset)?.label ?? "기본";
-  const summaryWeights = scorePreset === "custom" ? normalizedMainWeights : mainWeights;
-  const scoreSummaryText = `${activePresetLabel} · RS ${Math.round(summaryWeights.rs)} / 차트 ${Math.round(summaryWeights.chart)} / 안정 ${Math.round(summaryWeights.quality)}`;
+  const scoreSummaryText = `RS ${Math.round(normalizedMainWeights.rs)} / 차트 ${Math.round(normalizedMainWeights.chart)} / 품질 ${Math.round(normalizedMainWeights.quality)}`;
   const isScoreRecomputing = draftScoreSignature !== committedScoreSignature || summaryQuery.isFetching;
   const activeRangeLabel =
     resolvedStartDate && resolvedEndDate ? `${formatDateLabel(resolvedStartDate)} - ${formatDateLabel(resolvedEndDate)}` : "--";
@@ -527,26 +489,15 @@ export function SimulationPage() {
     commitDateRangeImmediately(startIndex, endIndex);
   }
 
-  function activatePreset(preset: PublicUserScorePreset) {
-    setScorePreset(preset);
-    if (preset === "custom") return;
-    const presetWeights = USER_SCORE_PRESETS.find((item) => item.value === preset)?.weights ?? DEFAULT_MAIN_WEIGHTS;
-    setMainWeights(presetWeights);
-    setQualityWeights(DEFAULT_QUALITY_WEIGHTS);
-  }
-
   function updateMainWeight(key: keyof PublicUserScoreWeights, value: number) {
-    setScorePreset("custom");
     setMainWeights((prev) => ({ ...prev, [key]: clampWeight(value) }));
   }
 
   function updateQualityWeight(key: keyof PublicQualityDetailWeights, value: number) {
-    setScorePreset("custom");
     setQualityWeights((prev) => ({ ...prev, [key]: clampWeight(value) }));
   }
 
   function resetWeights() {
-    setScorePreset("default");
     setMainWeights(DEFAULT_MAIN_WEIGHTS);
     setQualityWeights(DEFAULT_QUALITY_WEIGHTS);
   }
@@ -614,33 +565,12 @@ export function SimulationPage() {
                 </summary>
 
                 <div className="scanner-user-score-body simulation-v2-score-body">
-                  <div className="simulation-v2-score-presets">
-                    <div className="scanner-preset-row" aria-label="점수 프리셋">
-                      {USER_SCORE_PRESETS.map((preset) => (
-                        <button
-                          key={preset.value}
-                          type="button"
-                          className={scorePreset === preset.value ? "is-active" : ""}
-                          onClick={() => activatePreset(preset.value)}
-                        >
-                          {preset.label}
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="scanner-user-score-actions">
-                      <button type="button" className="scanner-user-score-reset" onClick={resetWeights}>
-                        초기화
-                      </button>
-                    </div>
-                  </div>
-
                   <div className="simulation-v2-score-sliders">
                     <div className="simulation-v2-slider-group">
                       {([
                         ["rs", "RS", mainWeights.rs],
                         ["chart", "차트", mainWeights.chart],
-                        ["quality", "안정", mainWeights.quality],
+                        ["quality", "품질", mainWeights.quality],
                       ] as Array<[keyof PublicUserScoreWeights, string, number]>).map(([key, label, value]) => (
                         <label key={key} className="scanner-slider-row">
                           <div>
@@ -653,7 +583,7 @@ export function SimulationPage() {
                     </div>
 
                     <details className="scanner-quality-detail">
-                      <summary>안정 세부 기준</summary>
+                      <summary>품질 세부 기준</summary>
                       <div className="simulation-v2-slider-group is-compact">
                         {([
                           ["atr", "변동성(ATR)", qualityWeights.atr],
@@ -671,6 +601,12 @@ export function SimulationPage() {
                         ))}
                       </div>
                     </details>
+                  </div>
+
+                  <div className="scanner-user-score-actions">
+                    <button type="button" className="scanner-user-score-reset" onClick={resetWeights}>
+                      초기화
+                    </button>
                   </div>
                 </div>
               </details>

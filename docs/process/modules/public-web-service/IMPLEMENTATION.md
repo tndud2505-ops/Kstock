@@ -103,6 +103,24 @@ the public long-term product.
   at least 90% short-sale coverage, at least 200 lending candidates, and source
   rows within the bounded as-of window. Limited smoke runs must use an explicit
   non-production output path.
+- The anomaly calculation contract is deliberately narrow:
+  - `ka90012` resolves the latest complete KOSPI/KOSDAQ lending snapshot and
+    selects up to 200 symbols by lending balance as the detail-query candidate
+    set.
+  - `ka20068` supplies each candidate's daily lending trend. `loan_change_5d_pct`
+    compares the latest row with the sixth most recent row, and
+    `loan_repayment_qty` uses the latest repayment quantity.
+  - `ka10014` supplies each universe symbol's daily short-sale trend.
+    `short_trade_qty` and `short_trade_ratio` use the latest response row;
+    `volume_ratio` is the latest total trading volume divided by the mean of the
+    previous five rows, and `price_change_5d_pct` compares the latest close with
+    the sixth most recent close.
+  - The published lending table is the top 20 by five-day lending-balance
+    change; the short-sale table is the top 20 by latest short-sale trading
+    ratio. These are descriptive rankings, not forecasts or trade signals.
+  - Lending balance is not short-sale waiting volume. Lending can support uses
+    other than short selling, and the public payload intentionally excludes
+    short-position balance because this collector does not provide it.
 - The older `refresh_public_scan_via_gateway.py` and
   `refresh_public_longterm_daily_via_gateway.py` scripts remain explicit
   legacy rollback paths. Provider construction narrows both the Gateway and

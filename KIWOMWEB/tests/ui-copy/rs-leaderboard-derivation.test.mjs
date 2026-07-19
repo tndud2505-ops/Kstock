@@ -23,6 +23,14 @@ const localScannerSource = readFileSync(
   new URL("../../src/pages/public-safe/ScanPage.tsx", import.meta.url),
   "utf8",
 );
+const localStylesSource = readFileSync(
+  new URL("../../src/styles/global.css", import.meta.url),
+  "utf8",
+);
+const publicStylesSource = readFileSync(
+  new URL("../../../public-web/src/styles/global.css", import.meta.url),
+  "utf8",
+);
 
 const rows = [
   {
@@ -234,5 +242,14 @@ test("visible RS screens keep settings and upper/lower tables without follower v
   for (const forbidden of ["저장 RS", "기본 RS"]) {
     assert.equal(publicScannerSource.includes(forbidden), false, `${forbidden} should not be visible in public scanner`);
     assert.equal(localScannerSource.includes(forbidden), false, `${forbidden} should not be visible in local scanner`);
+  }
+});
+
+test("RS score cells preserve native table-cell layout", () => {
+  for (const stylesSource of [localStylesSource, publicStylesSource]) {
+    const strengthRule = stylesSource.match(/\.rs-table-strength\s*\{([^}]*)\}/)?.[1] ?? "";
+    assert.notEqual(strengthRule, "", "RS strength rule should exist");
+    assert.doesNotMatch(strengthRule, /display\s*:\s*(?:grid|flex|block)/);
+    assert.match(stylesSource, /\.rs-table-shell\s*\{[^}]*scrollbar-gutter\s*:\s*stable/s);
   }
 });

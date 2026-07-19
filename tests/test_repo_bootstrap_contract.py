@@ -21,6 +21,7 @@ class RepoBootstrapContractTest(unittest.TestCase):
             ROOT / "kiwoom.runtime.env.example",
             ROOT / "public_api.env.example",
             ROOT / "public_pages.deploy.env.example",
+            ROOT / "start_kstock_site_harness.bat",
             ROOT / ".workbench" / "README.md",
         ]
 
@@ -41,6 +42,7 @@ class RepoBootstrapContractTest(unittest.TestCase):
             "start_trading_server.bat",
             "start_public_api_server.bat",
             "start_public_web_app.bat",
+            "start_kstock_site_harness.bat",
             "Kiwoom OpenAPI+",
             "public_api.env.example",
             "kiwoom.gateway.env.example",
@@ -67,6 +69,8 @@ class RepoBootstrapContractTest(unittest.TestCase):
             "npm ci",
             "playwright install chromium",
             "CopyExampleEnvFiles",
+            "Stock_Trading_KSTOCK_Site.bat",
+            "start_kstock_site_harness.bat",
             "public_api.env.example",
             "kiwoom.gateway.env.example",
             "kiwoom.runtime.env.example",

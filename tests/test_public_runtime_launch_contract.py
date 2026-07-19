@@ -264,6 +264,33 @@ class PublicRuntimeLaunchContractTest(unittest.TestCase):
         ):
             self.assertIn(token, content)
 
+    def test_kstock_site_harness_is_the_canonical_predeploy_public_web_entrypoint(self) -> None:
+        harness = self._read(ROOT / "scripts" / "run_kstock_site_harness.ps1")
+        launcher = self._read(ROOT / "start_kstock_site_harness.bat")
+        agents = self._read(ROOT / "AGENTS.md")
+        workbench = self._read(ROOT / ".workbench" / "sites" / "kiwom-public-web" / "README.md")
+
+        for token in (
+            '[int]$Port = 4175',
+            '[string]$Route = "/methodology?view=loan"',
+            'build_public_pages_bundle.ps1',
+            '-DeploymentMode preview',
+            '-StaticOnly',
+            'preview_public_pages_bundle.ps1',
+            '<title>K Stock</title>',
+            'KSTOCK_PREDEPLOY_SITE',
+            'public-web',
+            'deployed = $false',
+            'tmp\\kstock_site_harness.json',
+            'open_kiwoom_app_window.ps1',
+        ):
+            self.assertIn(token, harness)
+
+        self.assertIn("run_kstock_site_harness.ps1", launcher)
+        self.assertIn("KSTOCK pre-deploy site harness", agents)
+        self.assertIn("run_kstock_site_harness.ps1", workbench)
+        self.assertIn("http://127.0.0.1:4175/methodology?view=loan", workbench)
+
     def test_public_web_dependency_ensure_script_can_reuse_operator_install(self) -> None:
         content = self._read(ROOT / "scripts" / "ensure_public_web_dependencies.ps1")
 

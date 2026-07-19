@@ -533,8 +533,8 @@ need post-market review evidence.
     drawdown blocker for new buys.
   - A 15m KRW seed capital profile now exists as `seed_15m`. When
     `capital_deployment_profile=seed_15m_fast`, the market-regime targets are
-    an aggressive trial overlay: defensive 28% / 6 positions / 1 new buy per
-    cycle, neutral 50% / 9 positions / 2 new buys, and good 75% / 12 positions /
+    an aggressive trial overlay: defensive 30% / 6 positions / 1 new buy per
+    cycle, neutral 50% / 9 positions / 2 new buys, and good 100% / 12 positions /
     3 new buys. The rollback profile is `current_safe`, which preserves the
     existing defensive 18% / 3-position behavior.
   - New buy sizing now treats `minimum_order_notional_krw=300000` as a minimum

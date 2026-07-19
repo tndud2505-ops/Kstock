@@ -5678,16 +5678,16 @@ class WebShellService:
             capabilities.setdefault("strict_account_query_errors", bool(client.strict_account_query_errors))
         return capabilities
 
-    def _interactive_login_required(self) -> bool:
-        capabilities = self._client_capabilities()
+    def _interactive_login_required(self, backend_status: dict[str, Any] | None = None) -> bool:
+        capabilities = self._client_capabilities(backend_status)
         if "interactive_login_required" in capabilities:
             return bool(capabilities["interactive_login_required"])
         if "interactive_login" in capabilities:
             return bool(capabilities["interactive_login"])
         return True
 
-    def _account_password_required(self) -> bool:
-        capabilities = self._client_capabilities()
+    def _account_password_required(self, backend_status: dict[str, Any] | None = None) -> bool:
+        capabilities = self._client_capabilities(backend_status)
         if "account_password_required" in capabilities:
             return bool(capabilities["account_password_required"])
         return True
@@ -6114,7 +6114,9 @@ class WebShellService:
                 or (accounts[0] if len(accounts) == 1 else "")
             ).strip()
             account_resolved = bool(backend_status.get("account_resolved")) or bool(resolved_account)
-            password_configured = (not self._account_password_required()) or bool(backend_status.get("password_configured"))
+            password_configured = (not self._account_password_required(backend_status)) or bool(
+                backend_status.get("password_configured")
+            )
             financial_snapshot_ready = bool(backend_status.get("financial_snapshot_ready"))
             account_snapshot_capability = bool(gateway_capabilities.get("account_snapshot", False))
         else:
@@ -6185,8 +6187,8 @@ class WebShellService:
                 "buy_submit": bool(gateway_capabilities.get("buy_submit", gateway_capabilities.get("order_submit", False))),
                 "sell_submit": bool(gateway_capabilities.get("sell_submit", gateway_capabilities.get("order_submit", False))),
                 "order_cancel": bool(gateway_capabilities.get("order_cancel", False)),
-                "interactive_login_required": self._interactive_login_required(),
-                "account_password_required": self._account_password_required(),
+                "interactive_login_required": self._interactive_login_required(backend_status),
+                "account_password_required": self._account_password_required(backend_status),
                 "strict_account_query_errors": bool(gateway_capabilities.get("strict_account_query_errors", False)),
                 "account_snapshot": account_snapshot_capability,
             },

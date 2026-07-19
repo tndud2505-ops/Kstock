@@ -29,8 +29,11 @@ account, order, Gateway, risk, autotrade, or AI Lab controls.
 - User-facing explanation pages for how to read the service
 - Cloudflare Pages static bundle and public API handoff
 
-Anomaly and news implementation may remain in the repository, but those public
-routes stay disabled until they are complete enough for independent review.
+The anomaly route is enabled only for a fresh, validated Kiwoom REST snapshot
+from `ka90012`, `ka20068`, and `ka10014`. It shows lending and executed
+short-sale activity without claiming short-position balance or price direction.
+The news route remains disabled until it is complete enough for independent
+review.
 
 ## Explicitly Not Owned
 

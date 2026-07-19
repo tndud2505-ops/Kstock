@@ -54,6 +54,21 @@ function canUseStaticSimulationSummary(path: string) {
   return true;
 }
 
+function markStaticSimulationSummary(
+  payload: PublicShorttermSimulationSummary | null,
+  path: string,
+): PublicShorttermSimulationSummary | null {
+  if (!payload) return null;
+  return {
+    ...payload,
+    meta: {
+      ...(payload.meta || {}),
+      static_fallback: true,
+      static_fallback_limited: !canUseStaticSimulationSummary(path),
+    },
+  };
+}
+
 const LONGTERM_GROUP_ALIASES: Record<string, string> = {
   "ai infrastructure": "ai_infrastructure",
   "ai 인프라": "ai_infrastructure",
@@ -282,8 +297,9 @@ export async function loadStaticFallback<T>(path: string): Promise<T | null> {
   if (normalized === "/api/scan/snapshot") {
     return (await loadStaticScannerSnapshot()) as T | null;
   }
-  if (normalized === "/api/simulation/shortterm/summary" && !canUseStaticSimulationSummary(path)) {
-    return null;
+  if (normalized === "/api/simulation/shortterm/summary") {
+    const payload = await fetchStaticJson<PublicShorttermSimulationSummary>(STATIC_ENDPOINTS[normalized]);
+    return markStaticSimulationSummary(payload, path) as T | null;
   }
   const directPath = STATIC_ENDPOINTS[normalized];
   if (directPath) return fetchStaticJson<T>(directPath);

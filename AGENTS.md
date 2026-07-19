@@ -33,6 +33,17 @@ useful code and document set.
 - Ask only when there are multiple plausible communication targets or the user
   explicitly wants to defer the operator-facing explanation work.
 
+## Canonical Site Vocabulary
+
+- When the user says `사이트`, `site`, or `KSTOCK`, interpret it as the current
+  undeployed KSTOCK public site built from `public-web`, unless the user
+  explicitly says production, deployed site, live site, or local operator app.
+- Use the `KSTOCK pre-deploy site harness` at
+  `scripts/run_kstock_site_harness.ps1` as the canonical review entrypoint.
+- The default review URL is
+  `http://127.0.0.1:4175/methodology?view=loan`. Port-only dev servers and the
+  deployed Cloudflare site are not the default meaning of `사이트`.
+
 ## Knowledge Architecture
 
 - `C:\DeVelop\Stock_Trading` is the Internal Vault for project truth.
