@@ -37,7 +37,7 @@ jobs:
 
       - name: Start and health-check public API
         run: |
-          docker compose up -d public-api
+          docker compose up -d
           for attempt in $(seq 1 36); do
             health="$(docker compose ps --format json public-api || true)"
             echo "$health"
