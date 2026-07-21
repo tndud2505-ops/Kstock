@@ -64,10 +64,15 @@ def validate_snapshot(path: Path, expected_codes: list[str], *, cache_root: Path
     if not isinstance(items, list):
         raise RuntimeError("REST scan snapshot must contain an items list")
     item_codes = [str(item.get("code") or "").strip() for item in items if isinstance(item, dict)]
+    existing_excluded = {
+        str(code).strip()
+        for code in (payload.get("excluded_missing_data_codes") or [])
+        if str(code).strip()
+    }
+    allowed_codes = set(expected_codes) - existing_excluded
     if (
-        len(item_codes) != len(expected_codes)
-        or len(set(item_codes)) != len(expected_codes)
-        or set(item_codes) != set(expected_codes)
+        len(item_codes) != len(set(item_codes))
+        or not (set(item_codes) == set(expected_codes) or set(item_codes) == allowed_codes)
     ):
         raise RuntimeError(
             "REST scan snapshot code mismatch. "
@@ -77,7 +82,22 @@ def validate_snapshot(path: Path, expected_codes: list[str], *, cache_root: Path
         raise RuntimeError("REST scan snapshot is missing scanned_at")
     missing_caches = [code for code in expected_codes if not (Path(cache_root) / f"{code}.pkl").is_file()]
     if missing_caches:
-        raise RuntimeError(f"REST scan is missing {len(missing_caches)} daily cache files")
+        # A symbol with no usable daily history is not a valid public
+        # candidate. Remove it from the published scanner universe instead
+        # of aborting the whole run. Transport/auth/provider failures still
+        # fail in run_real_scan before this validation step.
+        missing_set = set(missing_caches)
+        retained_items = [
+            item
+            for item in items
+            if isinstance(item, dict) and str(item.get("code") or "").strip() not in missing_set
+        ]
+        payload["items"] = retained_items
+        snapshot = payload.get("snapshot")
+        if isinstance(snapshot, dict):
+            snapshot["total_scanned"] = len(retained_items)
+        payload["excluded_missing_data_codes"] = sorted(missing_caches)
+        payload["excluded_missing_data_count"] = len(missing_caches)
     return payload
 
 
@@ -161,7 +181,7 @@ def main() -> int:
         exit_code = int(run_real_scan.main())
         if exit_code != 0:
             return exit_code
-        payload = json.loads(temporary_snapshot.read_text(encoding="utf-8-sig"))
+        payload = validate_snapshot(temporary_snapshot, codes, cache_root=ROOT / "cache" / "daily")
         downgraded = apply_actionability_quality_gate(payload, cache_root=ROOT / "cache" / "daily")
         temporary_snapshot.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         payload = validate_snapshot(temporary_snapshot, codes, cache_root=ROOT / "cache" / "daily")
@@ -175,6 +195,8 @@ def main() -> int:
                     "stock_count": len(payload.get("items") or []),
                     "source_stock_count": len(source_codes),
                     "excluded_count": len(excluded_codes),
+                    "excluded_missing_data_count": int(payload.get("excluded_missing_data_count") or 0),
+                    "excluded_missing_data_codes": payload.get("excluded_missing_data_codes") or [],
                     "excluded_codes": excluded_codes,
                     "required_success_ratio": args.min_success_ratio,
                     "actionability_downgraded_count": len(downgraded),

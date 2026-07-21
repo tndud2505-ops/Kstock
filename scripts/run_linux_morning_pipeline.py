@@ -495,10 +495,10 @@ def run_pipeline(args: argparse.Namespace) -> int:
     rest_env = str(args.rest_env_file.resolve())
     commands = [
         ("rest_daily_2000", [python, script("refresh_public_longterm_daily_via_rest.py"), "--env-file", rest_env, "--progress-every", "100"]),
-        # Keep the requested 948-row universe intact and fail closed on
-        # transport/auth/provider failures. The REST scanner may retain a
-        # bounded explicit insufficient-history row only when it has a
-        # validated cache; silently dropping a symbol is not allowed.
+        # Keep transport/auth/provider failures fail-closed. Symbols with no
+        # usable daily cache are removed from the public scanner snapshot by
+        # the REST refresh step; the remaining universe must still meet the
+        # 900-row minimum at export/quality validation.
         ("rest_scan_948", [python, script("refresh_public_scan_via_rest.py"), "--env-file", rest_env, "--expected-count", str(source_scan_count), "--min-success-ratio", "1.0", "--progress-every", "100"]),
         ("longterm_research", [python, script("refresh_public_longterm_research.py"), "--expected-count", "2000", "--min-return-coverage", "1990"]),
         ("rest_anomaly", [python, script("refresh_public_anomaly_via_rest.py"), "--env-file", rest_env, "--expected-count", "2000", "--min-coverage-ratio", "0.90", "--progress-every", "100", "--output", str(project_root / "cache" / "public_anomaly_summary.json")]),
