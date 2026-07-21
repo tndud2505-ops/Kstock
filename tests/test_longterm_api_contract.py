@@ -253,6 +253,44 @@ class LongTermApiContractTest(unittest.TestCase):
         self.assertNotIn("expansion_count", payload)
         self.assertNotIn("current_universe_count", payload)
 
+    def test_longterm_snapshot_falls_back_when_runtime_universe_cache_is_absent(self) -> None:
+        with TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            (tmp_path / "data").mkdir()
+            (tmp_path / "data" / "manual_universe_kr.json").write_text(
+                json.dumps(
+                    [
+                        {
+                            "code": "000020",
+                            "name": "?숉솕?쏀뭹",
+                            "group_key": "pharma",
+                            "industry": "?쒖빟",
+                            "sub_industry": None,
+                            "market": "KOSPI",
+                            "is_etf": False,
+                        }
+                    ],
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            taxonomy_path = tmp_path / "taxonomy.json"
+            taxonomy_path.write_text(json.dumps({"sector_aliases": {}}, ensure_ascii=False), encoding="utf-8")
+            snapshot_path = tmp_path / "longterm_universe_snapshot.json"
+
+            with (
+                mock.patch.object(api_server, "_ROOT", tmp_path),
+                mock.patch.object(api_server, "_UNIVERSE_CACHE_PATH", tmp_path / "missing-universe.json"),
+                mock.patch.object(api_server, "_LONGTERM_UNIVERSE_SNAPSHOT_PATH", snapshot_path),
+                mock.patch.object(api_server, "_LONGTERM_TAXONOMY_PATH", taxonomy_path),
+                mock.patch.object(api_server, "_DAILY_CACHE_DIR", tmp_path / "daily"),
+            ):
+                payload = api_server._load_or_build_longterm_universe_snapshot_payload(force_refresh=False)
+
+        self.assertEqual(payload["manual_universe_count"], 1)
+        self.assertEqual(payload["item_count"], 1)
+        self.assertEqual(payload["items"][0]["code"], "000020")
+
 
 if __name__ == "__main__":
     unittest.main()
