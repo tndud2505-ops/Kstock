@@ -11,6 +11,8 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
+import urllib.request
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -3854,6 +3856,33 @@ class WebShellService:
         }
 
     def _run_shortterm_simulation_for_candidate_weights(self, weights: dict[str, float]) -> dict[str, Any]:
+        public_simulation_base = str(os.getenv("KIWOM_PUBLIC_SIMULATION_API_BASE") or "").strip().rstrip("/")
+        if public_simulation_base:
+            query = urllib.parse.urlencode(
+                {
+                    "window": "1y",
+                    "industry": "all",
+                    "top_n": 5,
+                    "score_preset": "custom",
+                    "rs_weight": weights["rs"],
+                    "chart_weight": weights["pattern"],
+                    "quality_weight": weights["quality"],
+                }
+            )
+            request = urllib.request.Request(
+                f"{public_simulation_base}/api/simulation/shortterm/summary?{query}",
+                headers={"Accept": "application/json"},
+                method="GET",
+            )
+            with urllib.request.urlopen(request, timeout=120.0) as response:
+                payload = json.loads(response.read().decode("utf-8", errors="replace"))
+            if not isinstance(payload, dict) or payload.get("ok") is False:
+                raise RuntimeError("public simulation API returned an invalid response")
+            data = payload.get("data", payload)
+            if not isinstance(data, dict):
+                raise RuntimeError("public simulation API returned no simulation payload")
+            return data
+
         from api import public_api
 
         return public_api._public_shortterm_simulation_payload(

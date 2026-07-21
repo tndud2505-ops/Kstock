@@ -1,5 +1,6 @@
 import sys
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -138,6 +139,38 @@ class AutotradeRecommendationWeightTests(unittest.TestCase):
         state = service.state_store.load()
         self.assertEqual(state["last_candidate_weight_optimization_status"], "ok")
         self.assertEqual(state["candidate_score_source"], "auto_simulation_best")
+
+    def test_candidate_weight_simulation_uses_public_api_http_in_docker(self) -> None:
+        service = self._service()
+        response_payload = {
+            "ok": True,
+            "data": {
+                "filters": {"score_weights": {"rs": 30.0, "chart": 60.0, "quality": 10.0}},
+                "models": {"recommendation_plan_guard": {"cumulative_return_pct": 1.5}},
+            },
+        }
+
+        class _Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc_value, traceback):
+                return False
+
+            def read(self):
+                import json
+
+                return json.dumps(response_payload).encode("utf-8")
+
+        with patch.dict("os.environ", {"KIWOM_PUBLIC_SIMULATION_API_BASE": "http://public-api:8100"}, clear=False):
+            with patch.object(web_shell_service.urllib.request, "urlopen", return_value=_Response()) as open_mock:
+                result = web_shell_service.WebShellService._run_shortterm_simulation_for_candidate_weights(
+                    service,
+                    {"rs": 30.0, "pattern": 60.0, "quality": 10.0},
+                )
+
+        self.assertEqual(result["models"]["recommendation_plan_guard"]["cumulative_return_pct"], 1.5)
+        self.assertIn("/api/simulation/shortterm/summary?", open_mock.call_args.args[0].full_url)
 
     def test_auto_optimize_weights_blocks_start_when_all_simulations_fail(self) -> None:
         service = self._service()

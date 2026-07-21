@@ -37,6 +37,9 @@ services:
   trading-api:
     profiles:
       - private-execution
+    depends_on:
+      public-api:
+        condition: service_healthy
     hostname: kstock-trading-api
     build:
       context: .
@@ -50,6 +53,7 @@ services:
       KIWOM_ALLOW_NON_WORKSPACE_PYTHON: "1"
       KIWOM_PUBLIC_API_HOST: "0.0.0.0"
       KIWOM_PUBLIC_API_PORT: "8200"
+      KIWOM_PUBLIC_SIMULATION_API_BASE: "http://public-api:8100"
       KIWOM_EXECUTION_PROVIDER: "kiwoom_rest_live_general"
       KIWOM_AUTOSTART_PAUSE_PATH: "/app/tmp/linux_autotrade.paused"
       TZ: Asia/Seoul
