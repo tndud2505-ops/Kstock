@@ -1,0 +1,269 @@
+import asyncio
+import unittest
+from datetime import datetime, timedelta, timezone
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
+
+
+_MODULE_PATH = Path(__file__).resolve().parents[1] / "platform" / "api" / "web_shell_service.py"
+_SPEC = spec_from_file_location("rest_web_shell_account_contract", _MODULE_PATH)
+if _SPEC is None or _SPEC.loader is None:
+    raise RuntimeError(f"Unable to load WebShellService from {_MODULE_PATH}")
+_MODULE = module_from_spec(_SPEC)
+_SPEC.loader.exec_module(_MODULE)
+WebShellService = _MODULE.WebShellService
+
+
+class _StateStore:
+    def __init__(self, state: dict | None = None) -> None:
+        self.state = dict(state or {})
+
+    def load(self) -> dict:
+        return dict(self.state)
+
+    def save(self, state: dict) -> None:
+        self.state = dict(state)
+
+
+class _ExecutionService:
+    def __init__(self, state_store: _StateStore) -> None:
+        self.state_store = state_store
+
+    def set_engine_state(self, state: str) -> None:
+        payload = self.state_store.load()
+        payload["engine_state"] = str(state or "").upper()
+        self.state_store.save(payload)
+
+    def stop(self) -> None:
+        self.set_engine_state("STOPPED")
+
+
+class _RestClient:
+    kiwoom_rest_execution_adapter = True
+    interactive_login_required = False
+    account_password_required = False
+    strict_account_query_errors = True
+
+    def __init__(self, *, connected: bool = True) -> None:
+        self.connected = connected
+        self.ensure_login_calls = 0
+
+    def ensure_login(self) -> None:
+        self.ensure_login_calls += 1
+        self.connected = True
+
+    def is_connected(self) -> bool:
+        return self.connected
+
+    def backend_status(self) -> dict:
+        return {
+            "provider": "kiwoom_rest",
+            "backend": "kiwoom_rest_execution",
+            "connected": self.connected,
+            "server_mode": "real",
+            "accounts": ["1234567890"],
+            "resolved_account_no": "1234567890",
+            "financial_snapshot_ready": True,
+            "live_orders_enabled": True,
+            "max_buy_qty": 1,
+            "max_buy_notional": 100_000,
+            "capabilities": {
+                "account_snapshot": True,
+                "interactive_login": False,
+                "account_password_required": False,
+                "buy_submit": True,
+                "sell_submit": True,
+                "order_cancel": True,
+            },
+        }
+
+
+class RestWebShellAccountContractTests(unittest.TestCase):
+    def _service(self, client: _RestClient | None = None):
+        service = object.__new__(WebShellService)
+        service.client = client or _RestClient()
+        service.state_store = _StateStore(
+            {
+                "mode": "real",
+                "last_live_sync_status": "OK",
+                "last_live_sync_at": datetime.now(timezone(timedelta(hours=9))).isoformat(),
+            }
+        )
+        service._last_account_overview = None
+        service._last_account_error = None
+        service._runtime_account_hint = None
+        service._runtime_account_password = None
+        service._runtime_credentials_updated_at = None
+        return service
+
+    def test_rest_provider_never_requires_password_window(self) -> None:
+        service = self._service()
+
+        self.assertFalse(service._interactive_login_required())
+        self.assertFalse(service._account_password_required())
+        self.assertFalse(
+            service._needs_account_window(
+                {
+                    "connected": True,
+                    "server_mode": "real",
+                    "auth_status": "needs_password",
+                    "password_configured": False,
+                }
+            )
+        )
+
+    def test_rest_login_uses_oauth_without_helper_probe(self) -> None:
+        client = _RestClient(connected=False)
+        service = self._service(client)
+        service._get_account_bundle_status = lambda: (_ for _ in ()).throw(
+            AssertionError("legacy helper must not be used")
+        )
+
+        result = service._ensure_primary_client_login(timeout_sec=1)
+
+        self.assertTrue(result["connected"])
+        self.assertEqual(client.ensure_login_calls, 1)
+
+    def test_rest_prepare_reads_all_account_surfaces_without_gui_helper(self) -> None:
+        client = _RestClient(connected=False)
+        service = self._service(client)
+        service._load_account_credentials = lambda: ("1234567890", "", "runtime")
+        service._invalidate_account_auth_cache = lambda: None
+        service._request_account_bundle_action = lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            AssertionError("legacy GUI helper must not be used")
+        )
+        service._load_live_account_bundle = lambda **_kwargs: {"ok": True}
+        service._build_payload_from_bundle = lambda *_args, **_kwargs: {
+            "connected": True,
+            "primary_connected": True,
+            "server_mode": "real",
+            "auth_status": "ready",
+            "financial_snapshot_ready": True,
+            "resolved_account_no": "1234567890",
+            "holdings": [],
+            "open_orders": [],
+            "order_history": [],
+            "sync_errors": {},
+        }
+        service._build_account_overview_payload = lambda **_kwargs: {
+            "connected": client.connected,
+            "server_mode": "real" if client.connected else "unknown",
+        }
+
+        payload = service.prepare_account_session()
+
+        self.assertTrue(payload["prepare_completed"])
+        self.assertTrue(payload["account_queries_complete"])
+        self.assertFalse(payload["interactive_login_required"])
+        self.assertFalse(payload["account_window_required"])
+        self.assertEqual(client.ensure_login_calls, 1)
+
+    def test_rest_backend_name_does_not_block_real_readiness(self) -> None:
+        service = self._service()
+        service._buy_window_status = lambda: (True, None)
+        now = datetime.now(timezone(timedelta(hours=9))).isoformat()
+        overview = {
+            "backend": "kiwoom_rest_execution",
+            "connected": True,
+            "primary_connected": True,
+            "server_mode": "real",
+            "resolved_account_no": "1234567890",
+            "password_configured": False,
+            "auth_status": "ready",
+            "financial_snapshot_ready": True,
+        }
+
+        readiness = service._build_autotrade_readiness(
+            target_mode="real",
+            account_payload=overview,
+            order_side="buy",
+            candidate_snapshot={"scanned_at": now},
+            buy_window_open=True,
+        )
+
+        self.assertTrue(readiness["live_ready"], readiness["live_blockers"])
+
+    def test_unknown_backend_name_blocks_real_readiness(self) -> None:
+        service = self._service()
+        service._buy_window_status = lambda: (True, None)
+        now = datetime.now(timezone(timedelta(hours=9))).isoformat()
+        overview = {
+            "backend": "mock",
+            "connected": True,
+            "primary_connected": True,
+            "server_mode": "real",
+            "resolved_account_no": "1234567890",
+            "password_configured": False,
+            "auth_status": "ready",
+            "financial_snapshot_ready": True,
+        }
+
+        readiness = service._build_autotrade_readiness(
+            target_mode="real",
+            account_payload=overview,
+            order_side="buy",
+            candidate_snapshot={"scanned_at": now},
+            buy_window_open=True,
+        )
+
+        self.assertFalse(readiness["live_ready"])
+        self.assertIn("Kiwoom real backend is unavailable in this runtime.", readiness["live_blockers"])
+
+    def test_rest_startup_disarms_persisted_active_engine_before_runtime_loop(self) -> None:
+        service = self._service()
+        service.state_store.state["engine_state"] = "RUNNING"
+        service.execution_service = _ExecutionService(service.state_store)
+        service._runtime_task = None
+        service._stop_account_bundle_service = lambda: None
+        service.run_autotrade_cycle = lambda: (_ for _ in ()).throw(
+            AssertionError("REST runtime must not resume a persisted active engine before explicit start")
+        )
+
+        async def scenario() -> None:
+            service.attach_runtime_loop()
+            await asyncio.sleep(0)
+            await service.shutdown_runtime_loop()
+
+        asyncio.run(scenario())
+
+        self.assertEqual(service.state_store.load().get("engine_state"), "STOPPED")
+        self.assertEqual(service.state_store.load().get("last_cycle_status"), "STOPPED")
+
+    def test_gateway_compat_status_exposes_rest_provider_and_side_caps(self) -> None:
+        service = self._service()
+        service._cached_account_payload = lambda: {
+            "resolved_account_no": "1234567890",
+            "financial_snapshot_ready": True,
+        }
+
+        status = service.get_gateway_status()
+
+        self.assertEqual(status["source"], "kiwoom_rest")
+        self.assertEqual(status["provider"], "kiwoom_rest")
+        self.assertEqual(status["max_buy_qty"], 1)
+        self.assertEqual(status["max_buy_notional"], 100_000)
+        self.assertTrue(status["capabilities"]["buy_submit"])
+        self.assertTrue(status["capabilities"]["sell_submit"])
+        self.assertTrue(status["capabilities"]["order_cancel"])
+
+    def test_rest_execution_limits_override_large_legacy_minimum(self) -> None:
+        service = self._service()
+        service.state_store.state.update(
+            {
+                "capital_deployment_profile": "seed_15m_fast",
+                "minimum_order_notional_krw": 300_000,
+            }
+        )
+
+        limits = service._effective_execution_limits(service.state_store.load())
+
+        self.assertEqual(limits["source"], "kiwoom_rest")
+        self.assertEqual(limits["capital_deployment_profile"], "current_safe")
+        self.assertEqual(limits["minimum_order_notional_krw"], 0.0)
+        self.assertEqual(limits["max_buy_qty"], 1)
+        self.assertEqual(limits["max_buy_notional"], 100_000)
+        self.assertEqual(limits["max_new_buys_per_cycle"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

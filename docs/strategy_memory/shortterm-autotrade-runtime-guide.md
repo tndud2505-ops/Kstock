@@ -1,0 +1,865 @@
+# Short-Term Autotrade Runtime Guide
+
+Last updated: 2026-07-10
+
+## Scope
+
+This document explains the current short-term autotrade lane only.
+
+- Included:
+  - scan -> recommendation -> candidate -> runtime -> buy/sell execution
+  - pullback / breakout / rebound / preclose pullback entry
+  - CTX brake, live-group overlay, risk preflight, position management
+  - real trading readiness, stale-scan refresh, API-only restart safety
+- Excluded:
+  - `domains/longterm`
+  - AI research/news/politics boards
+  - long-term paper validation
+  - research-only or watch-only boards that do not submit orders
+
+## One-Page Summary
+
+The current short-term engine is a long-only autotrade pipeline.
+
+- The scan layer builds `MainRowData`.
+- The recommendation layer ranks names with `RS + pattern + quality`.
+- The trade-plan layer converts a bullish row into one of:
+  - `pullback`
+  - `breakout`
+  - `rebound`
+  - `none`
+- The runtime layer adds:
+  - live price
+  - stale-scan freshness
+  - buy-window check
+  - live account sync check
+  - CTX brake
+  - live-group overlay
+  - risk preflight
+- Only a candidate with `actionable=true` can become a normal BUY candidate in the current cycle.
+- SELL is driven from existing positions, not from recommendation score.
+
+Broad "buy tomorrow risers near the close" logic does not exist.
+The only close-time exception is a constrained `preclose pullback` entry.
+
+## End-to-End Flow
+
+```text
+scan universe
+-> MainRowData
+-> RecommendationService.build_recommendations()
+-> TradePlan(build_trade_plan)
+-> RecommendationSnapshot(cache/latest_scan.json)
+-> WebShellService.list_autotrade_candidates()
+-> runtime candidate decoration
+-> actionable candidates only
+-> ExecutionService.evaluate_and_buy()
+-> BrokerClient.place_buy()
+-> OrderStore / PositionService / live reconciliation
+
+existing positions
+-> live price collection
+-> ExecutionService.monitor_and_sell()
+-> BrokerClient.place_sell()
+-> OrderStore / PositionService / live reconciliation
+```
+
+## Core Inputs And What They Mean
+
+### Scan/Main Row Inputs
+
+Main short-term candidates are built from `shared/models/scan.py:MainRowData`.
+Important fields:
+
+| Field | Meaning in current code |
+| --- | --- |
+| `signal_state` | Broad lane such as `BULLISH_CANDIDATE`, `BEARISH_WATCH`, `BREAKDOWN` |
+| `pattern_name` | Pattern label such as `UP_CHANNEL`, `TIGHT_BASE`, `BREAKOUT_READY`, `EARLY_TURN` |
+| `pattern_score` | Pattern quality score from the scan domain |
+| `rs_score` | Industry leader-follow score: leader gap plus leader similarity. Trend is not part of this score. |
+| `bullish_score` / `breakdown_score` | Long strength and damage context |
+| `ma20`, `gap20`, `gap60` | Reference price/trend distance inputs |
+| `pullback20`, `rebound20` | Pullback and rebound features |
+| `atr` | Volatility input used for setup, stop, and size |
+| `vol_ratio` | Volume heat / confirmation |
+| `box_upper`, `box_lower`, `breakout_proximity_pct` | Breakout box logic |
+| `group_leader_weakness_score`, `group_breadth_weakness_score`, `market_risk_off_score`, `context_weakening_score` | Defensive context brake inputs |
+
+### Recommendation Scores
+
+`RecommendationService` builds:
+
+- `quality_score`
+  - derived from `atr`, `gap20`, `gap60`, `vol_ratio`
+  - does not include `similarity`; similarity belongs to `rs_score`
+- `total_score`
+  - weighted average of `rs_score`, `pattern_score`, `quality_score`
+- default weight dataclass:
+  - `RS 50`
+  - `pattern 35`
+  - `quality 15`
+
+The autotrade page can apply a candidate-specific score basis before a manual
+candidate refresh:
+
+- accepted keys: `rs`, `pattern`, `quality`
+- the three values must be numeric percentages and sum to `100`
+- the backend also accepts `chart` as a compatibility alias for `pattern`
+- the applied basis is saved with `candidate_score_weights`,
+  `candidate_score_weights_applied_at`, and `candidate_score_source`
+- candidate rows are resorted with this basis before runtime decoration
+
+This score is ranking input.
+It is not enough by itself to create a live order.
+
+## Recommendation And Trade-Plan Logic
+
+### Candidate Ranking
+
+`domains/recommendation/recommendation_service_application.py`
+
+For every `MainRowData` row:
+
+1. Build a `TradePlan`
+2. Compute `quality_score`
+3. Compute `total_score`
+4. Compute `preclose_entry_score`
+5. Build a `RecommendationRowData`
+6. Sort descending by `total_score`
+
+### `preclose_entry_score`
+
+Current formula:
+
+- start from `total_score`
+- if setup is not `pullback`, subtract `6`
+- if `context_weakening_score > 35`, subtract `(score - 35) * 0.35`
+- if `market_risk_off_score > 45`, subtract `(score - 45) * 0.15`
+- clamp to `0..100`
+
+This means `preclose_entry_score` is not an independent strategy.
+It is a penalty-adjusted score layered on top of the normal recommendation row.
+
+## Strategy Details
+
+## 1. Pullback
+
+Code:
+
+- `domains/recommendation/trade_plan_logic_domain.py`
+- `domains/execution/execution_service_application.py`
+
+Detected when all of these are true:
+
+- `signal_state == BULLISH_CANDIDATE`
+- `pattern_name in {"TIGHT_BASE", "UP_CHANNEL"}`
+- `-2.5 <= gap20 <= 4.5`
+- `2.0 <= pullback20 <= 12.0`
+- `atr <= 3.0` when ATR exists
+
+Trade-plan output:
+
+- `trade_setup = "pullback"`
+- entry zone:
+  - around `ma20 +/- 0.45 * ATR price width`
+  - fallback to derived `close` if `ma20` is missing
+- stop:
+  - `min(box_lower or ma20, close - 1.1 * ATR price width)`
+- targets:
+  - `target_1 = entry_max + 1.5R`
+  - `target_2 = entry_max + 2.5R`
+- size base:
+  - `_position_pct(base=10)` and then clamped to `5..15%`
+
+Execution state:
+
+- `chase_forbidden` if derived `close > entry_ref * 1.01`
+- `wait` if derived `close < entry_min * 0.995`
+- otherwise `now`
+
+Extra brakes:
+
+- if `gap20 >= 9.0` -> `chase_forbidden`
+- if `context_weakening_score >= 70` -> `wait`, size cap `<= 6%`
+- if `context_weakening_score >= 50` -> warning, size cap `<= 8%`
+- if `market_risk_off_score >= 70` -> size cap `<= 8%`
+
+Order connection:
+
+- Yes, this is fully BUY-connected.
+- This is also the only setup eligible for the special preclose entry exception.
+
+## 2. Breakout
+
+Detected when either branch is true:
+
+- box breakout branch:
+  - `box_upper` exists
+  - `breakout_proximity_pct <= 1.4`
+  - `vol_ratio >= 1.05` when present
+  - `bullish_score >= 60`
+  - `gap20 <= 6.0` when present
+  - `atr <= 2.8` when present
+- explicit pattern branch:
+  - `pattern_name == "BREAKOUT_READY"`
+  - `bullish_score >= 63`
+  - `vol_ratio >= 1.1` when present
+  - `gap20 <= 5.5`
+  - `atr <= 2.8`
+
+Trade-plan output:
+
+- `trade_setup = "breakout"`
+- entry zone:
+  - `box_upper * 0.998` to `box_upper * 1.003`
+  - fallback to derived `close`
+- stop:
+  - `min(ma20 or box_lower, close - 1.0 * ATR price width)`
+- targets:
+  - same `1.5R / 2.5R` model
+- size:
+  - same `_position_pct(base=10)` base as bullish long setups
+
+Runtime brakes:
+
+- if `context_weakening_score >= 50`, breakout is forced to `wait`
+- live-group breakdown can block new breakout entries completely
+- order sizing also reduces breakout with strategy multiplier `0.9`
+
+Order connection:
+
+- Yes, BUY-connected.
+- Runtime sorting prefers `pullback` first, then `breakout`, then `rebound`.
+
+## 3. Rebound
+
+Detected when either is true:
+
+- `pattern_name == "EARLY_TURN"` and:
+  - `pattern_score >= 50`
+  - `bullish_score >= 60`
+- or:
+  - `rebound20 >= 6.5`
+  - `pattern_score >= 52`
+  - `bullish_score >= 60`
+  - `vol_ratio >= 1.0` when present
+
+Trade-plan output:
+
+- `trade_setup = "rebound"`
+- base price:
+  - derived `close`, fallback `ma20`
+- entry zone:
+  - `base +/- 0.5 * ATR price width`
+- stop:
+  - `base - max(1.2 * width, 1.0 * ATR price width)`
+- targets:
+  - same `1.5R / 2.5R`
+- size:
+  - `_position_pct(base=10)`
+  - then capped to `<= 8%` before the harder runtime brakes
+
+Hard brakes:
+
+- if `atr >= 4.0` or `gap20 >= 7.0`
+  - `execution_status = chase_forbidden`
+  - size cap `<= 6%`
+- if `context_weakening_score >= 52`
+  - `wait`
+- if `context_weakening_score >= 52`
+  - size cap `<= 7%`
+- live-group breakdown can block new rebound entries completely
+- order sizing also reduces rebound with strategy multiplier `0.45`
+
+Order connection:
+
+- Yes, BUY-connected.
+- The weakest and most defensive of the three long setups, and the first one to be scaled down when context quality fades.
+
+## Runtime posture: market regime
+
+The runtime uses a small market-regime gate before sizing and cycle buy count.
+
+For the default `current_safe` profile:
+
+- `good`
+  - requires strong breadth and top-candidate quality
+  - target investment ratio `0.78`
+  - target position count `9`
+  - cycle new-buy cap `4`
+- `neutral`
+  - stays deliberately more conservative than `good`
+  - target investment ratio `0.36`
+  - target position count `5`
+  - cycle new-buy cap `1`
+- `defensive`
+  - target investment ratio `0.18`
+  - target position count `3`
+  - cycle new-buy cap `1`
+- `risk_off`
+  - new buys disabled
+
+For `seed_15m_fast`, the target investment ratio is interpreted as combined
+account exposure, not short-term-only exposure:
+
+- `defensive`: `0.30`
+- `neutral`: `0.50`
+- `good`: `1.00`
+
+Order planning caps the next BUY by the remaining value under that combined
+exposure target. If long-term holdings or existing short-term holdings already
+fill the target, the next short-term BUY quantity is `0`.
+
+This means the engine adds aggression mainly in `good`, while `neutral` and
+`defensive` preserve capital and wait for better breadth. Even in `good`,
+available cash, cash reserve, per-trade risk, position count, and Gateway hard
+caps can keep actual exposure below the target.
+
+## 4. Preclose Pullback Entry
+
+This is not a separate broad "tomorrow riser" engine.
+It is a late-day exception for an already valid pullback candidate.
+
+Time window:
+
+- `14:40 ~ 15:20 KST`
+
+Required conditions at runtime:
+
+- `preflight_ready == true`
+- `trade_setup == "pullback"`
+- no live-group block
+- `preclose_entry_score >= 60`
+- `context_weakening_score < 50` when CTX brake is enabled
+- `market_risk_off_score < 65`
+- live/effective current price exists
+- still inside preclose window
+- `entry_min` exists
+- `stop_loss` exists
+- `effective_current_price <= entry_min * 1.01`
+- `effective_current_price > stop_loss * 1.02`
+
+What changes versus normal buy:
+
+- the candidate can be promoted from runtime `wait` to runtime `now`
+- execution still uses live/effective current price, not a stale prior close
+- order quantity is scaled by `preclose_entry_position_scale = 0.5`
+
+What it is not:
+
+- not a broad recommendation-top-rank close buy
+- not a news/AI tomorrow-riser lane
+- not a breakout/rebound close-entry lane
+
+## 5. Breakdown Follow
+
+Detected from bearish lanes:
+
+- `signal_state in {"BEARISH_WATCH", "BREAKDOWN"}`
+- `signal_state == "BREAKDOWN"` or `breakdown_score >= 45`
+
+Trade-plan output exists:
+
+- `trade_setup = "breakdown_follow"`
+- short-like entry/stop/targets are computed
+
+But current execution meaning is:
+
+- long-only engine keeps this defensive
+- `execution_status = wait`
+- this is not connected to long BUY orders
+
+Practical meaning:
+
+- visible as caution/watch context
+- not a current live short-selling engine
+
+## 6. CTX Brake And Live-Group Overlay
+
+These are defensive layers, not standalone alpha strategies.
+
+### CTX Brake
+
+Primary inputs:
+
+- `group_leader_weakness_score`
+- `group_breadth_weakness_score`
+- `market_risk_off_score`
+- merged `context_weakening_score`
+
+Effects:
+
+- `>= 70`
+  - force `wait`
+  - `WATCH_EXIT`
+  - size cap tighter
+- `>= 50`
+  - breakout/rebound forced to `wait`
+  - `WATCH_TIGHT`
+  - size cap tighter
+
+### Live-Group Overlay
+
+The runtime builds a live watch set, pulls live prices, then computes per-group live signals:
+
+- `GROUP_SURGE`
+- `GROUP_BUILDING`
+- `GROUP_WEAKENING`
+- `GROUP_BREAKDOWN`
+
+Positive alignment:
+
+- can add `+2 .. +4` to runtime score
+
+Negative alignment:
+
+- can subtract `-8 .. -12`
+- can cap `suggested_position_pct <= 4`
+- can block:
+  - breakout/rebound entries immediately
+  - severe pullback entries when breakdown is strong enough
+
+### Watch Levels
+
+Current watch levels are runtime operator hints:
+
+| Watch level | Meaning |
+| --- | --- |
+| `FAST` | preflight-ready and entry live now |
+| `MEDIUM` | structurally eligible but not in live entry window yet |
+| `SLOW` | watch-only or preflight blocked |
+| `WATCH_TIGHT` | risk is elevated, tighten monitoring |
+| `WATCH_EXIT` | group/context damage is severe, defensive attention |
+| `NONE` | blocked or no active watch meaning |
+
+`watch_level` itself does not place orders.
+It is an operator/runtime monitoring signal.
+
+## 7. Sell Logic
+
+SELL is position-driven.
+The recommendation rank does not directly trigger SELL.
+
+Main function:
+
+- `ExecutionService.monitor_and_sell()`
+
+Required inputs:
+
+- current price per held symbol
+- in real mode, live quote is required when `require_live_prices=True`
+
+Per-position flow:
+
+1. Skip if no current price
+2. Skip if real mode requires live quote and source is not live
+3. Update mark price on the stored position
+4. Skip if qty `<= 0`
+5. Skip if a SELL order is already pending
+6. Compute `dynamic_stop`
+7. Evaluate stop first
+8. Evaluate `target_2`
+9. Evaluate `target_1` partial sell
+
+### Dynamic Stop
+
+Dynamic stop is the maximum of available stop candidates:
+
+- original `stop_loss`
+- if `partial_taken = true`
+  - break-even at `avg_price`
+  - trailing stop from `highest_price`
+
+Trailing stop width:
+
+- base from `ATR * 0.8`
+- clamped between `1.2%` and `2.2%`
+- widened in the opening phase before `10:00`
+- tightened after `14:30`
+
+### Sell Priority
+
+Current priority is:
+
+1. stop / break-even / trailing stop
+2. `target_2` full exit
+3. `target_1` partial exit
+
+This is the current practical priority order when multiple sell concepts overlap.
+
+### Partial Exit
+
+When `target_1` is reached and `partial_taken` is false:
+
+- sell `max(1, qty // 2)`
+- later remaining shares are managed by break-even/trailing stop and `target_2`
+
+## 8. Candidate Runtime Contract
+
+Runtime candidate decoration adds the fields that actually matter for autotrade.
+
+Important fields:
+
+| Field | Meaning |
+| --- | --- |
+| `execution_status` | setup-time status from `TradePlan` |
+| `runtime_execution_status` | live-price-aware status after runtime overlay |
+| `preflight_ready` | risk preflight passed and no extra blockers |
+| `preclose_entry_ready` | special late-day pullback exception is allowed |
+| `actionable` | `preflight_ready && runtime_execution_status == "now"` |
+| `block_reason` | early candidate rejection such as unsupported setup |
+| `preflight_blockers` | explicit list of why BUY is blocked now |
+| `effective_current_price` | runtime price used for decisioning |
+| `price_source` | `live`, `snapshot`, or position/cache-derived fallback |
+| `runtime_total_score` | score after live-group overlay adjustment |
+
+Important detail:
+
+- `runtime_execution_status == "now"` alone does not mean the engine can buy
+- the engine should treat `actionable=true` as the final normal BUY gate
+
+## 9. Why A Recommendation May Not Trade
+
+There are several layers where a row can stop.
+
+### Candidate-level block reasons
+
+Current hard candidate block reasons include:
+
+- `signal_state != BULLISH_CANDIDATE`
+- unsupported `trade_setup`
+- `execution_status` already blocked
+- `total_score < 55`
+- `risk_reward_1 < 1.5`
+- `pattern_name == "EXTENDED"`
+
+### Runtime extra blockers
+
+Real mode runtime can add:
+
+- stale scan blocker
+- live quote required blocker
+- group live block
+- CTX brake wait
+- buy window closed
+
+### Risk preflight blockers
+
+Risk preflight can block new buys for:
+
+- daily realized loss limit reached
+- daily total trade limit reached
+- daily new-buy limit reached
+- per-symbol daily buy limit reached
+- max open positions reached
+- group exposure limit reached
+- consecutive stop-loss limit reached
+- open-position drawdown too large
+- buy window closed
+- stale snapshot
+- existing position
+- pending buy already exists
+- current price unavailable
+- not enough cash for one share
+- missing position size
+- `risk_reward_1 < 1.5`
+- stop width too tight or too wide
+- stop loss above current price
+- target below current price
+
+## 10. BUY Execution Path
+
+Normal BUY loop:
+
+1. Engine must be active
+2. No existing position in the symbol
+3. No pending BUY in the symbol
+4. Symbol day-buy limit not exceeded
+5. Current price must be inside `entry_min ~ entry_max`
+   - unless preclose pullback exception is active
+6. Price must not already be too close to `target_1`
+7. Risk preflight must pass
+8. Order size is computed
+9. `BrokerClient.place_buy()` is called
+
+### Order Size Calculation
+
+Order size is the min of:
+
+- cash/allocation budget
+- risk budget
+
+Inputs that can reduce size:
+
+- `suggested_position_pct`
+- ATR high
+- `risk_reward_1 < 2.0`
+- same-group penalty
+- strategy multiplier
+  - `pullback = 1.0`
+  - `breakout = 0.9`
+  - `rebound = 0.45`
+- volume heat penalty
+- drawdown penalty
+- capital profile
+- regime target exposure / target position count
+
+If computed `qty <= 0`, the engine does not buy.
+
+### Broker Result Handling For BUY
+
+The engine distinguishes:
+
+- rejected before submit
+- submitted / reconciliation pending
+- fully filled
+
+Important safety behavior:
+
+- If BUY is not filled and only `fill_pending=true`, the order is recorded but a local position is not created yet.
+- A local position is created only on actual fill.
+
+This avoids fake local holdings after a timeout or broker-ack delay.
+
+## 11. SELL Execution Path
+
+Broker result handling for SELL is symmetrical:
+
+- rejected before fill
+- submitted / reconciliation pending
+- fully filled
+
+Important safety behavior:
+
+- If SELL is only `fill_pending=true`, the engine records the order but does not close the local position yet.
+- A local position is reduced or closed only on actual fill.
+
+This avoids false local flat-state after a timeout or reconciliation delay.
+
+## 12. Real Trading Readiness
+
+Real autotrade start requires more than "server open and login done".
+
+Current readiness checks include:
+
+- backend is real
+- Kiwoom connected
+- primary order/API session connected
+- server mode is not simulation
+- resolved account number exists
+- 4-digit account password configured
+- `auth_status == ready`
+- `financial_snapshot_ready == true`
+- external Gateway connected when split mode is active
+- Gateway `order_submit == true`
+- `tmp/auto_prepare.paused` is not active
+- candidate scan is buy-fresh, or a previous-close reference snapshot is
+  available for premarket engine start
+- successful fresh live holdings/open-orders sync exists
+
+Automation ownership:
+
+- On this workstation, Windows Task Scheduler registration can still fail with
+  `Access is denied.`
+- As of 2026-07-01, Kiwoom auto-prepare autostart is disabled by default on
+  this workstation. The Startup-folder launcher is a no-op, the
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\KIWOMAutoPrepareForever`
+  fallback is removed, and `tmp/auto_prepare.paused` is present.
+- Re-enabling unattended auto-prepare requires an explicit operator action:
+  run `scripts/register_kiwoom_auto_prepare_task.ps1 -EnableAutoPrepare`, and
+  add `-EnableLoginFallbacks` only if Startup/HKCU fallback launchers are
+  intentionally wanted.
+- When intentionally enabled, the forever loop owns the weekday
+  `08:40 -> 09:05 -> 09:08 -> 09:12 -> 09:15` morning chain. Treat that as an
+  opt-in live automation path, not the default workstation state.
+
+Current freshness windows:
+
+- normal real scan freshness: `180` minutes
+- preclose refresh freshness: `60` minutes
+- live sync freshness requirement: roughly `4` minutes max age
+- if a live-sync call returns `sync_in_progress` while a cached live-sync
+  timestamp is still inside that freshness window, the engine should preserve
+  the fresh sync state instead of downgrading runtime readiness to a hard
+  failure
+
+Buy window:
+
+- opens: `09:15 KST`
+- closes: `15:20 KST`
+
+Start rule:
+
+- `08:30 ~ 09:14 KST` premarket start is allowed when either:
+  - today's candidate scan is already fresh
+  - or the latest successful snapshot came from the previous trading session
+    after the close
+- this premarket exception allows engine start and monitoring only
+- new buys still stay blocked until today's first buy-fresh refresh succeeds
+- outside that premarket window, start is still blocked unless there is already
+  active work such as positions or pending orders
+
+## 13. Scan Refresh, Partial Refresh, And Snapshot Safety
+
+Normal snapshot path:
+
+- full candidate snapshot is saved to `cache/latest_scan.json`
+- saved snapshots include `scoring_version`
+  `rs_gap70_similarity30_quality_no_similarity_v1`
+
+Runtime refresh behavior:
+
+- before real start, stale scan can still trigger a refresh when no valid
+  premarket reference snapshot exists
+- during a real cycle, stale scan can trigger a refresh
+- preclose window uses a stricter `60-minute` threshold
+
+Important safety rule:
+
+- explicit full refresh still rebuilds the canonical snapshot
+- explicit autotrade candidate refresh applies the selected recommendation
+  score basis before the candidate list is cached
+- autotrade candidate score-basis changes are rejected while the engine is in
+  an active state
+- default start-time partial refresh now append-merges targeted symbols into the canonical snapshot
+- preclose refresh still writes to the dedicated preclose snapshot path
+
+The score-basis refresh changes candidate ranking only. It does not change
+broker submission, live-order enablement, risk preflight, position sizing,
+pending-order reconciliation, stop/target logic, or CTX/live-group safety
+gates.
+
+Current hardening:
+
+- full runtime refresh saves to `cache/latest_scan.json`
+- targeted partial runtime refresh also saves to `cache/latest_scan.json` using append/merge semantics
+- default start-time refresh should prefer targeted append mode over a broad full-universe rebuild
+- explicit full refresh should keep a slower request interval than append refresh
+- successful canonical snapshot refresh can trigger public static web-data
+  export through `scripts/refresh_public_web_static_data.ps1`
+- append-style publish now uses the canonical snapshot as the single source of
+  truth for both local autotrade and public-site export
+- append publish can defer public-site export for a cooldown window, while full
+  replace publish can bypass that cooldown
+
+This keeps the live operator snapshot path stable while avoiding a broad full scan for every stale-start recovery.
+
+## 14. Holdings Sync And Missing Strategy Context
+
+After real-account sync, the system tries to restore strategy context for live holdings from:
+
+1. existing local position context
+2. latest engine BUY order
+3. candidate snapshot seed
+
+Fields restored when available:
+
+- `group_key`
+- `stop_loss`
+- `target_1`
+- `target_2`
+- `partial_taken`
+
+This matters because:
+
+- synced live holdings without stop/target should not automatically become strategy-managed by mistake
+- the API state now separates:
+  - `auto_managed_positions_missing_risk_levels`
+  - `manual_watch_positions_missing_risk_levels`
+- keepalive or manual refresh callers must inspect the returned
+  `live_sync_result`; a transport-level `200 OK` alone is not enough to claim
+  the runtime live-sync contract was refreshed
+
+## 15. What Is Not Connected To Live Orders
+
+These are visible or computed, but not current direct live BUY strategies:
+
+- `breakdown_follow`
+- `BEARISH_WATCH`
+- `BREAKDOWN`
+- `watch_level` itself
+- broad "tomorrow riser" idea
+- long-term research board
+- AI/news/politics research board
+- paper validation boards
+
+Also note:
+
+- free-form display text such as `reason` or UI labels does not place orders
+- structured fields like `trade_setup`, `entry_min/max`, `stop_loss`, `target_1`, `risk_reward_1`, live price, and preflight state are what the engine actually uses
+
+## 16. Operator Checklist
+
+When asking "why did it not trade?" inspect in this order:
+
+1. `mode`
+2. `engine_state`
+3. `readiness.live_ready`
+4. `start_available`
+5. `snapshot_scanned_at` and `real_scan_fresh`
+6. `last_live_sync_status` and `last_live_sync_at`
+7. candidate `block_reason`
+8. candidate `runtime_execution_status`
+9. candidate `preflight_ready`
+10. candidate `actionable`
+11. candidate `preflight_blockers`
+12. pending order existence
+13. existing position existence
+14. price source being `live` in real mode
+
+## 17. File Map
+
+Main code paths:
+
+- `shared/models/scan.py`
+- `shared/models/recommendation.py`
+- `domains/recommendation/scoring_logic_domain.py`
+- `domains/recommendation/trade_plan_logic_domain.py`
+- `domains/recommendation/recommendation_service_application.py`
+- `domains/execution/order_logic_domain.py`
+- `domains/execution/execution_service_application.py`
+- `domains/risk/risk_logic_domain.py`
+- `domains/risk/risk_service_application.py`
+- `platform/api/web_shell_service.py`
+- `storage/snapshot_store.py`
+- `platform/persistence/snapshot_store.py`
+- `KIWOMWEB/src/pages/operator/AutoTradePage.tsx`
+- `KIWOMWEB/src/api/autotradeApi.ts`
+- `KIWOMWEB/src/api/simulationApi.ts`
+
+Relevant tests:
+
+- `tests/test_trade_plan_logic.py`
+- `tests/test_intraday_execution_strategy.py`
+- `tests/test_autotrade_context_contract.py`
+- `tests/test_autotrade_start_scan_refresh.py`
+- `tests/test_today_real_trade_check.py`
+- `tests/test_real_sell_safety.py`
+- `tests/test_live_group_runtime_overlay.py`
+- `tests/test_live_holdings_sync.py`
+- `tests/test_gateway_execution_reconciliation.py`
+- `tests/test_real_order_cancel_workflow.py`
+- `tests/test_gateway_order_result_mapping.py`
+- `tests/test_rs_recommendation_alignment.py`
+- `tests/test_autotrade_recommendation_weights.py`
+
+## 18. Current Bottom Line
+
+What the engine currently buys:
+
+- pullback
+- breakout
+- rebound
+- preclose pullback exception
+
+What the engine currently sells:
+
+- stop-loss / break-even / trailing-stop
+- target 1 partial
+- target 2 full
+
+What still does not exist:
+
+- broad close-time "tomorrow riser" engine
+- live short-selling breakdown engine
+- broker-native bracket/OCO protective order engine

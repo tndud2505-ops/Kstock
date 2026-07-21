@@ -1,0 +1,592 @@
+# KIWOM Project Map
+
+Last updated: 2026-07-15
+
+Use this map to avoid blind repository-wide exploration. Start with the task
+type, read the listed docs, then inspect only the relevant code paths.
+
+## Root Entry Points
+
+- `README.md`: human bootstrap and new-machine setup entrypoint. Use it for
+  Windows workstation reproduction, launcher map, env-template handoff, and
+  docs/workbench onboarding after clone.
+- `AGENTS.md`: required AI operating rules.
+- `AI_CONTEXT.md`: compact current context and risk notes.
+- `00_Hubs/00_Internal_Vault_Home.md`: Internal Vault entry lane for Obsidian
+  and AI reading.
+- `00_Hubs/10_Request_Routing.md`: default request-to-doc routing rules.
+- `00_Hubs/20_Knowledge_Layers.md`: Internal Vault, physical wiki, workbench
+  support layer, Common Vault, and raw-data boundary.
+- `wiki/index.md`: project-understanding navigation entry. Use it to choose
+  `wiki/maps/docs-map.md` or `wiki/maps/record-layers.md`, then open only the
+  1-2 leaf pages needed for the task.
+- `project-communication/README.md`: operator-facing communication artifact
+  index. Use it to distinguish current guides from historical change decks or
+  UX concept boards before trusting an HTML asset as current truth.
+- `docs/process/task-validation-matrix.md`: scenario-to-verification matrix.
+- `scripts/run_wiki_code_rag.py`: wiki-seeded code GraphRAG MVP. It reads the
+  current docs route, classifies the task, and returns likely code/tests/scripts
+  for the next inspection step. When a static graph index exists, it also uses
+  import, call, and symbol neighbors to refine the ranking.
+- `scripts/build_wiki_code_graph_index.py`: builds the static code graph index
+  JSON used by the wiki-seeded GraphRAG for deeper import/call/symbol-aware
+  matching.
+- `scripts/run_wiki_code_rag_scenarios.py`: scenario harness for checking
+  whether wiki-seeded routing still maps representative project tasks to the
+  right docs, code, tests, and scripts.
+- `.workbench/content-map.md`: workbench-only routing for validators, review
+  artifacts, result artifacts, site checks, candidates, and promotion counters.
+- `docs/process/operating-system.md`: review board, document cleanup, memory,
+  critical thinking, and verification structure.
+- `docs/process/kiwoom-session-gateway-plan.md`: target architecture and
+  migration gates for separating the long-lived Kiwoom OpenAPI session from the
+  restartable API/strategy runtime.
+- `api_server.py`: compatibility entry point for the web API.
+- `public_api.py`: compatibility entry point for the public read-only API.
+- `kiwoom_client.py`: broker/OpenAPI integration; high risk.
+- `platform/api/kiwoom_session_gateway.py`: external Kiwoom Session Gateway
+  scaffold. Owns the long-lived Kiwoom client in external mode; read/display
+  account snapshots are cached unless explicitly refreshed, hard order preview
+  is available, and live order submit remains gated.
+- `scripts/launch_kiwoom_web_app.ps1` and `scripts/ensure_api_server.ps1`:
+  operational startup path. They start/reuse the external Gateway before API
+  and keep `KIWOM_SESSION_GATEWAY_URL` on the API child process in split mode.
+- `scripts/ensure_public_api_server.ps1`, `scripts/launch_public_api_app.ps1`,
+  `scripts/ensure_public_web_dependencies.ps1`, and
+  `scripts/launch_public_web_app.ps1`: public-service startup path. They ensure
+  the read-only public API on `127.0.0.1:8100`, reuse `KIWOMWEB/node_modules`
+  for `public-web` when needed, and open the public web app on
+  `127.0.0.1:5174/`.
+- `scripts/run_rest_morning_pipeline.py` and
+  `scripts/register_rest_morning_task.ps1`: Windows fixed-IPv4 server path for
+  the weekday read-only REST collection, research/anomaly refresh, static
+  export/build, and guarded Cloudflare Pages deployment.
+- `scripts/run_linux_morning_pipeline.py`,
+  `scripts/run_linux_morning_scheduler.py`,
+  `scripts/run_linux_autotrade_scheduler.py`,
+  `scripts/check_linux_pipeline_health.py`, and
+  `scripts/prepare_linux_server.sh`: Linux Docker path for collection/build/
+  deploy plus the optional private REST autotrade runtime. The orchestrator
+  runs morning and post-close KST windows, requires a fresh successful morning
+  scan before starting the private engine, refreshes private account/order/
+  position caches after close when explicitly enabled, and keeps that state
+  out of public JSON. The bootstrap creates owner-only public,
+  execution, and scheduler env files. Failed or stale runs make the scheduler
+  unhealthy without replacing the last good deployment.
+- `start_gateway_login_server.bat`: root split-server BAT for the Gateway
+  login/session console.
+- `start_kiwoom_web_app.bat`: root BAT for the local operator web UI.
+- `start_trading_server.bat`: root split-server BAT for the Trading Center/API
+  app, using the external Gateway URL.
+- `start_public_api_server.bat`: root BAT for the public read-only API app.
+- `start_public_web_app.bat`: root BAT for the public read-only source
+  development server on `127.0.0.1:5174/`.
+- `scripts/run_kstock_site_harness.ps1` and
+  `start_kstock_site_harness.bat`: canonical user-facing `사이트` entrypoint.
+  They rebuild the current `public-web` workspace as a deployable static
+  bundle, validate it, and serve the undeployed preview at
+  `127.0.0.1:4175/` without publishing to Cloudflare.
+- `start_public_pages_login.bat`: root BAT for the Cloudflare Wrangler login
+  flow used by the public Pages deploy path.
+- `start_public_pages_deploy.bat`: root BAT for the env-driven public Pages
+  deploy path.
+- Desktop operator copies:
+  `C:\Users\local-user\OneDrive\Desktop\DEVELOP\Stock_Trading_Gateway_Login.bat`
+  and
+  `C:\Users\local-user\OneDrive\Desktop\DEVELOP\Stock_Trading_Trading_Server.bat`.
+
+## Core Folders
+
+- `domains/scan/`: scan results, main rows, pattern/risk/context scoring.
+- `domains/recommendation/`: ranking, trade plan, preclose entry logic.
+- `domains/analysis_gateway/`: autotrade-facing candidate view models.
+- `domains/execution/`: order execution and intraday execution decisions.
+- `domains/risk/`: exposure/risk decisions.
+- `domains/events/`: news/disclosure/event summaries.
+- `domains/market_data/`: read-only market-data provider boundary. Kiwoom REST
+  is the default for stock lists, daily bars, lending, and short-sale reads;
+  provider selection keeps explicit legacy rollback options.
+- `domains/anomaly/`: public short-sale/lending snapshot calculation and strict
+  REST-only snapshot validation.
+- `domains/rs/`: relative strength and group leader calculations.
+- `shared/models/`: dataclasses shared across domains and API layers.
+- `platform/api/`: FastAPI endpoints and web shell service.
+- `KIWOMWEB/`: local operator React web frontend. It owns local-only
+  autotrade under `/autotrade`, keeps public-safe read screens under
+  `src/pages/public-safe/`, operator-only screens under `src/pages/operator/`,
+  and reuses `ui-shared` for scanner, anomaly, RS leaderboard, simulation,
+  long-term, manual, and stock-detail read surfaces.
+- `public-web/`: public read-only React web frontend for scanner, RS
+  leaderboard, simulation, long-term, anomaly/short-selling, methodology,
+  policy, and stock-detail product surfaces. `/anomaly` is enabled and accepts
+  only a validated fresh Kiwoom REST snapshot; `/news` remains hidden and
+  returns a real 404. Default dev runtime is
+  `127.0.0.1:5174`, and it should talk only to the public API runtime on
+  `127.0.0.1:8100`. Cloudflare Pages receives only explicitly valid route
+  shells plus a top-level `404.html`; `_redirects` owns permanent aliases but
+  must not contain a catch-all `200`. Hosted environments should wire the API
+  through `public-web/.env.example` / `VITE_API_BASE`. Long-term public routes
+  consume only the reduced research-only projection exposed by
+  `platform/api/public_api.py`. Scheduled collection refreshes the exact
+  2,000-stock daily-cache universe through
+  `scripts/refresh_public_longterm_daily_via_rest.py`, then projects the exact
+  948-code scanner result with `scripts/refresh_public_scan_via_rest.py` before
+  replacing `cache/latest_scan.json`. It then runs
+  `scripts/refresh_public_longterm_research.py` to rebuild the research-only
+  board from local caches and `scripts/refresh_public_anomaly_via_rest.py` to
+  build the REST-only short-sale/lending snapshot. The older Gateway refresh
+  scripts remain manual rollback paths. Insufficient source history is not
+  synthesized. Public API launchers force
+  `KIWOM_RESEARCH_ONLY_API=1`; account, order, and autotrade paths remain on the
+  separate operator runtime.
+- `docs/process/modules/public-web-service/`: Cloudflare Pages public-service
+  module docs for product boundary, implementation, reality checks, and tasks.
+- `.workbench/sites/kiwom-public-web/`: site-specific validation and review
+  artifacts for the public Pages product.
+- `ui-shared/`: shared read-only UI components, formatters, and public data
+  contracts used by `public-web` and the local `KIWOMWEB`
+  scanner/anomaly/rs/simulation/long-term/stock-detail views, plus public-only
+  methodology guidance. Shared anomaly code backs the enabled public
+  `/anomaly` route and the local read-only screen. It must not import
+  account, order, Gateway, broker, risk, or autotrade modules. The shared UI
+  core owns scanner/recommendation display, anomaly summary, RS leaderboard,
+  short-term simulation replay, manual guidance, long-term industry
+  exploration, and the public-safe stock chart; app containers own route
+  policy and chart-window limits.
+- `tests/`: unit and strategy regression tests.
+- `scripts/`: operational, readiness, scan, and fixture scripts.
+- `cache/`: generated runtime state and snapshots; not durable docs.
+- `output/`: generated run outputs; not a knowledge base.
+- `docs/`: durable documentation and process memory.
+- `wiki/`: physical project-understanding wiki. `wiki/index.md` is the map;
+  leaf pages under `modules/`, `flows/`, `concepts/`, and `maps/` explain only
+  the needed structure, flows, terms, and relationships.
+- `00_Hubs/`: Internal Vault navigation and compatibility routing notes layered
+  over the repo without moving existing durable docs.
+- `10_Project_Truth/` through `70_Communication/`: compatibility and vault-entry
+  lanes retained while stable understanding is promoted into `wiki/` over time.
+- `90_Templates/`: frontmatter and note templates for the Internal Vault.
+- `.workbench/`: thin development support for validators, results, reviews, and
+  unpromoted workflow or routing candidates; not durable project memory.
+- `.agents/skills/`: promoted project-local skills for repeated workflows after
+  explicit approval.
+- `docs/daily_history/`: daily project feature/change history and reasons.
+- `docs/decision_history/`: durable rationale for project-level decisions.
+- External sibling knowledge vault:
+  `C:\DeVelop\Common_Knowledge_Vault`
+  for reusable stock-market and UI/UX knowledge that should not become
+  project truth by default.
+- External sibling raw data layer:
+  `C:\DeVelop\KIWOM_Data`
+  for trade logs, screenshots, CSV/JSON, and large review artifacts that
+  should be linked from notes rather than copied into durable docs.
+
+## Task Routing
+
+### Scan / Sector / Context Weakening
+
+Read first:
+
+- `AI_CONTEXT.md`
+- `docs/process/modules/scan-analysis/role.md`
+- `docs/process/modules/scan-analysis/implementation.md`
+
+Likely code:
+
+- `domains/scan/`
+- `domains/rs/`
+- `shared/models/scan.py`
+- `tests/test_contextual_weakening_filter.py`
+
+### Recommendation / Trade Plan / Preclose Entry
+
+Read first:
+
+- `docs/strategy_memory/shortterm-autotrade-runtime-guide.md`
+- `docs/process/modules/decisioning-trading/role.md`
+- `docs/process/operating-system.md`
+
+Likely code:
+
+- `domains/recommendation/`
+- `domains/analysis_gateway/`
+- `shared/models/recommendation.py`
+- `tests/test_trade_plan_logic.py`
+- `tests/test_intraday_execution_strategy.py`
+
+### Short-Term Simulation / Replay / Public Summary
+
+Read first:
+
+- `docs/strategy_memory/shortterm-autotrade-runtime-guide.md`
+- `docs/strategy_memory/strategy-catalog.md`
+- `docs/process/modules/web-frontend/role.md`
+- `docs/process/modules/public-web-service/IMPLEMENTATION.md`
+
+Likely code:
+
+- `domains/recommendation/simulation_service.py`
+- `platform/api/public_api.py`
+- `public-web/src/pages/public/SimulationPage.tsx`
+- `KIWOMWEB/src/pages/public-safe/SimulationPage.tsx`
+- `ui-shared/api/publicSimulationApi.ts`
+- `ui-shared/types/publicSimulation.ts`
+- `tests/test_shortterm_simulation_service.py`
+- `tests/test_public_api_contract.py`
+
+Useful review tools:
+
+- `scripts/build_public_pages_bundle.ps1`
+- `scripts/export_public_pages_static_snapshots.ps1`
+
+Rules:
+
+- Keep the public simulation surface explicitly replay-only and read-only.
+- Do not let simulation UI work imply live-trading readiness or predictive claims.
+
+### Read-Only Market Data / Public Morning Pipeline
+
+Read first:
+
+- `docs/process/modules/public-web-service/IMPLEMENTATION.md`
+- `docs/process/modules/broker-integration/ROLE.md`
+- `docs/process/operating-system.md`
+
+Likely code:
+
+- `domains/market_data/kiwoom_rest_client.py`
+- `domains/market_data/provider_factory.py`
+- `domains/anomaly/rest_snapshot_application.py`
+- `scripts/refresh_public_longterm_daily_via_rest.py`
+- `scripts/refresh_public_scan_via_rest.py`
+- `scripts/refresh_public_longterm_research.py`
+- `scripts/refresh_public_anomaly_via_rest.py`
+- `scripts/run_rest_morning_pipeline.py`
+- `scripts/register_rest_morning_task.ps1`
+- `platform/api/public_api.py`
+
+Rules:
+
+- Kiwoom REST remains the default only for read-only stock/list/daily/lending/
+  short-sale collection. Account/order use is isolated in the private
+  `trading-api`: `kiwoom_rest_live_general` runs the existing multi-symbol
+  engine, while `kiwoom_rest_live_pilot` remains the one-symbol/one-share
+  rollback provider. Neither path is enabled by the read-only provider or by
+  default.
+- The unattended server must use a registered fixed outbound IPv4 and must
+  fail before collection or publication when the IP preflight does not match.
+- The exact flow is 2,000 fresh daily histories -> 948 public scanner rows ->
+  research/anomaly outputs -> public API/static export/build/deploy.
+- Pipeline stage order is `rest_daily_2000` -> `rest_scan_948` ->
+  `longterm_research` -> `rest_anomaly` -> `public_api_ready` ->
+  `public_bundle` -> `public_deploy`.
+- Keep live-order flags off by default. The REST general path requires a
+  separate real key configuration, exact account/host/commit identity, a
+  durable journal, explicit symbol scope, fresh account reconciliation, and a
+  final pre-submit gate. The pilot additionally requires its dated single-use
+  arm and one-share policy. The OpenAPI Gateway remains the explicit rollback
+  path. Legacy provider clients must stay behind `ReadOnlyMarketDataAdapter`
+  when used by scanner paths.
+- The long-term research stage seeds from tracked
+  `data/manual_universe_kr.json`; ignored `cache/universe_today.json` state is
+  not a clean-server prerequisite.
+
+### Autotrade / Execution / Broker / Risk
+
+Read first:
+
+- `docs/strategy_memory/shortterm-autotrade-runtime-guide.md`
+- `docs/process/kiwoom-rest-live-general-runbook.md` for the Linux
+  multi-symbol REST execution path and its approval/rollback boundary
+- `docs/process/kiwoom-rest-live-pilot-runbook.md` for the isolated REST live
+  execution pilot, approval boundary, and rollback procedure
+- `docs/process/modules/decisioning-trading/reality-check.md`
+- `docs/process/modules/broker-integration/ROLE.md`
+- `docs/process/operating-system.md`
+- `docs/process/kiwoom-session-gateway-plan.md` when the task involves API
+  restart safety, Kiwoom session ownership, broker/account split, or live order
+  routing.
+
+Likely code:
+
+- `domains/execution/`
+- `domains/risk/`
+- `kiwoom_client.py`
+- `platform/api/kiwoom_session_gateway.py`
+- `domains/execution/kiwoom_gateway_client.py`
+- `domains/execution/gateway_order_safety.py`
+- `domains/execution/order_intent_journal.py`
+- `scripts/launch_kiwoom_web_app.ps1`
+- `scripts/ensure_api_server.ps1`
+- `scripts/start_kiwoom_session_gateway.ps1`
+- `scripts/session_guard.ps1`
+- `cache/debug/*.jsonl`
+
+Rules:
+
+- Do not change live order behavior without explicit user approval.
+- Prefer tests, dry-run, and block-reason visibility before live changes.
+
+### Automation / Readiness / Long-Term Engine
+
+Read first:
+
+- `docs/strategy_memory/strategy-catalog.md`
+- `docs/strategy_memory/shortterm-autotrade-runtime-guide.md`
+- `docs/process/autotrade-premarket-readiness-and-autostart.md`
+- `docs/process/discord-remote-autotrade-runbook.md`
+- `docs/process/operating-system.md`
+
+Likely code:
+
+- `domains/longterm/engine_service_application.py`
+- `domains/longterm/rebalance_logic_domain.py`
+- `domains/longterm/execution_policy_domain.py`
+- `scripts/run_pre_live_full_verification.py`
+- `scripts/tomorrow_automation_go_no_go.py`
+- `scripts/run_longterm_next_session_orders.py`
+- `scripts/run_longterm_close_refresh.py`
+- `scripts/run_kiwoom_auto_prepare_forever.ps1`
+- `tests/test_longterm_engine_contract.py`
+- `tests/test_longterm_close_refresh_script.py`
+- `tests/test_pre_live_full_verification.py`
+- `tests/test_tomorrow_automation_go_no_go.py`
+
+Rules:
+
+- Treat this lane as operational readiness and scheduled automation truth, not as a generic UI route.
+- Do not turn readiness summaries into live-order changes without explicit approval.
+
+### Web UI
+
+Read first:
+
+- `docs/process/modules/web-frontend/role.md`
+- `docs/process/modules/web-frontend/implementation.md`
+- For Cloudflare Pages/public-service work, also read
+  `docs/process/modules/public-web-service/ROLE.md` and
+  `docs/process/modules/public-web-service/IMPLEMENTATION.md`.
+
+Likely code:
+
+- `KIWOMWEB/src/pages/public-safe/` for local scanner, anomaly, RS, simulation,
+  long-term, manual, and stock-detail screens
+- `KIWOMWEB/src/pages/operator/` for local-only autotrade
+- `ui-shared/components/` for shared scanner, simulation, long-term, and
+  stock-detail read-only UI truth
+- `public-web/src/pages/public/`
+- `ui-shared/`
+- `KIWOMWEB/src/types/`
+- `platform/api/`
+- `platform/api/public_api.py` `/api/scan/snapshot` for the snapshot-first
+  public scanner path, `/api/simulation/shortterm/summary` for the shared
+  replay surface, `/api/anomaly/summary` for the validated REST-only anomaly
+  snapshot, the public-safe long-term projection routes, and the
+  `KIWOM_PUBLIC_API_ALLOWED_ORIGINS` CORS allowlist path
+- `public-web/wrangler.toml` and `scripts/build_public_pages_bundle.ps1` for
+  the Cloudflare Pages static deployment handoff
+- `scripts/deploy_public_pages_bundle.ps1` for the build-plus-deploy wrapper
+  around `wrangler pages deploy`, including a `-DryRun` verification path
+- `scripts/deploy_static_pages.ps1` for the offline/static-only one-command
+  path: rebuild `public-web/dist` from existing validated public JSON and deploy
+  Pages without starting the AWS/Linux factory or runtime API
+- `scripts/check_public_pages_preflight.ps1` for Wrangler-auth and Pages-project
+  visibility checks before a real deploy
+- `scripts/ensure_public_pages_project.ps1` for Pages-project ensure/create
+  flow after Wrangler auth is ready
+- `scripts/deploy_public_pages_bundle.ps1` also derives current git metadata
+  and can precheck public API health/CORS before `wrangler pages deploy`
+- `public_pages.deploy.env.example`,
+  `scripts/deploy_public_pages_from_env.ps1`, and
+  `scripts/start_public_pages_login.ps1` for the final login + env-driven Pages
+  deploy handoff
+- `scripts/ensure_cloudflared.ps1`,
+  `scripts/start_public_api_quick_tunnel.ps1`, and
+  `scripts/deploy_public_pages_quick_tunnel.ps1` for a review-only external
+  public API handoff through Cloudflare Quick Tunnel when the backend is still
+  running on this PC
+- `scripts/launch_public_pages_login_app.ps1` and
+  `scripts/launch_public_pages_deploy_app.ps1` for Windows-friendly dialog/BAT
+  wrappers around the final Pages login/deploy steps
+- `public_api.env.example`, `scripts/run_public_api_server.ps1`, and
+  `scripts/test_public_api_cors.ps1` for the backend-machine public API
+  runtime/CORS handoff
+- `scripts/verify_public_stack_deploy_path.ps1` for a local end-to-end
+  rehearsal of the public API, Pages bundle path, and built SPA route serving
+
+Current frontend boundary:
+
+- public `200` routes: `/`, `/rs`, `/simulation`, `/longterm`, `/anomaly`,
+  `/longterm/:industry`, `/methodology`, `/about`, `/contact`, `/privacy`,
+  `/terms`, `/disclaimer`, and the generated `/stocks/:code` set
+- public aliases: `/scanner -> /`, `/manual -> /methodology` with `301`
+- public `404` routes while incomplete: `/news`, unknown paths, and unknown
+  stock codes
+- local routes: `/scanner`, `/anomaly`, `/rs`, `/simulation`, `/longterm`,
+  `/longterm/:industry`, `/stocks/:code`, `/autotrade`
+- current long-term route truth:
+  - `/longterm` = industry list
+  - `/longterm/:industry` = industry detail plus stock comparison table
+  - shared long-term UI truth =
+    `ui-shared/components/LongTermIndustryExplorer.tsx`,
+    `ui-shared/components/LongTermStockWorkspace.tsx`
+- local page folders:
+  - `public-safe/*` = shared read-only surface inside the local app
+  - `operator/*` = operator-only execution surface
+- AI Lab / `/research-lab` is removed from active UI/API contracts; former
+  mapping/audit entry points should live inside Long-Term diagnostics such as
+  `/longterm?diag=1&diag_section=universe-audit`
+- live order, broker, Gateway, risk, and autotrade runtime behavior must not
+  be changed during UI boundary refactors
+
+### Research / News / Disclosures
+
+Read first:
+
+- `docs/research/source-registry.md`
+- `docs/process/operating-system.md`
+
+Likely code:
+
+- `domains/events/`
+- `domains/longterm/` for the research-only long-term industry cycle service,
+  manual-universe audit, evidence policy, and supporting diagnostics.
+- `docs/strategy_reviews/`
+- `docs/strategy_memory/`
+
+For long-term industry turnaround UI/API work, inspect:
+
+- `domains/longterm/research_service_application.py`
+- `domains/longterm/taxonomy_audit.py`
+- `config/longterm_industry_taxonomy.json`
+- `config/longterm_research_evidence.json`
+- `cache/longterm_universe_snapshot.json`
+- `scripts/audit_longterm_universe.py`
+- `platform/api/api_server.py` `/api/longterm/*`
+- `KIWOMWEB/src/pages/public-safe/LongTermPage.tsx`
+- `public-web/src/pages/public/LongTermPage.tsx`
+- `ui-shared/components/LongTermIndustryExplorer.tsx`
+- `ui-shared/components/LongTermStockWorkspace.tsx`
+- `KIWOMWEB/src/types/longterm.ts`
+
+### Documentation / Memory / Cleanup
+
+Read first:
+
+- `00_Hubs/00_Internal_Vault_Home.md`
+- `00_Hubs/10_Request_Routing.md`
+- `docs/process/operating-system.md`
+- `docs/strategy_memory/strategy-catalog.md` only when strategy-memory
+  documentation is involved
+- `docs/strategy_memory/agent_state.json` only when strategy-memory,
+  trading-review, or next-session state is involved
+
+Likely docs:
+
+- `docs/strategy_memory/`
+- `docs/strategy_reviews/`
+- `docs/daily_history/`
+- `docs/decision_history/`
+- `docs/process/`
+- `project-communication/README.md` for active versus historical communication
+  assets before opening individual HTML files
+- `wiki/`
+- `00_Hubs/`
+- `10_Project_Truth/`
+- `20_Strategy_Current/`
+- `30_Project_UX/`
+- `40_Trading_Reviews/`
+- `50_Decisions_History/`
+- `60_Operations/`
+- `70_Communication/`
+- `.workbench/content-map.md` only when the task is about validators, review
+  artifacts, result artifacts, site checks, candidates, or promotion counters
+- `docs/process/task-validation-matrix.md` when choosing minimum verification
+  for a docs, wiki, workbench, or governance change
+
+Rules:
+
+- Before adding a new document, check whether the content belongs in the
+  project map, operating system, strategy catalog, daily history, decision
+  history, or strategy review evidence.
+- Do not keep a document just because it is factually correct. If it no longer
+  helps an active code path, operator workflow, or repeated review scenario,
+  merge the useful part and retire the extra file.
+- Treat the repo root as the Internal Vault. New routing or hub notes belong in
+  `00_Hubs/` or the relevant `10_*` through `70_*` lane before creating a new
+  durable docs subtree.
+- Treat `wiki/` as the physical project-understanding navigation layer. Start
+  from `wiki/index.md`, then use `wiki/maps/docs-map.md` for active truth or
+  `wiki/maps/record-layers.md` for raw history and review evidence.
+- Treat `00_Hubs/` and `10_Project_Truth/` through `70_Communication/` as
+  compatibility and vault-entry lanes, not the primary wiki.
+- Treat `.workbench/` as validation, review, capture, and promotion support. It
+  is not durable project truth and should be read through `.workbench/content-map.md`.
+- Use `C:\DeVelop\Common_Knowledge_Vault` for reusable cross-project stock or
+  UI knowledge. Do not treat it as active KIWOM truth until a project note,
+  review, or decision promotes the lesson internally.
+- Use `C:\DeVelop\KIWOM_Data` for raw evidence. Durable notes should link to
+  it instead of copying raw logs into repo-tracked memory.
+- Keep completed planning artifacts out of the main reading path. Preserve any
+  durable lesson in core docs or daily history, then delete the standalone
+  plan/spec artifact instead of keeping a second source of truth.
+- Keep `docs/daily_history/daily-history-index.md` updated so daily history
+  remains navigable as the file count grows.
+
+### Trading / Strategy Review Agent
+
+Trigger phrases:
+
+- `거래 리뷰`
+- `전략 리뷰`
+- `매매 결과`
+- `손실 검토`
+- `큰손해`
+- `장기 추천`
+- `단기 추천`
+- `추천 전략`
+- `시뮬레이션`
+- `리플레이`
+- `postmarket`
+
+Read first:
+
+- project-local `kiwom-trading-review-agent` skill when present
+- `docs/process/autonomous-review-agent-protocol.md`
+- `docs/strategy_memory/strategy-catalog.md`
+- `docs/strategy_memory/shortterm-autotrade-runtime-guide.md` for short-term
+  autotrade/execution review
+- `docs/strategy_memory/agent_state.json`
+- `docs/research/source-registry.md` for long-term, news, disclosure, or
+  official evidence claims
+
+Useful review tools:
+
+- `scripts/run_strategy_replay_report.py`: fixture replay report.
+- `scripts/review_market_context_alignment.py`: snapshot versus market context
+  alignment review.
+- `scripts/today_real_trade_check.py`: current live readiness check; this calls
+  API/account preparation paths, so do not run it for ordinary loss review
+  unless current readiness is the user's goal.
+
+Likely evidence:
+
+- `cache/orders.json`
+- `cache/positions.json`
+- `cache/latest_scan.json`
+- `cache/debug/*.jsonl`
+- `docs/strategy_reviews/`
+
+Operator communication:
+
+- `project-communication/kiwom-trading-review-agent-guide.html`
+
+## Search Rules
+
+- Prefer `rg --files` and targeted `rg` queries.
+- Do not search `KIWOMWEB/node_modules`, `.venv`, `.git`, `cache`, or `output`
+  unless the task specifically needs generated/runtime state.
+- Do not search `docs/archive/` unless the task is explicitly about old
+  planning history or archive cleanup.
+- Treat `cache/latest_scan.json`, debug JSONL, and orders as evidence, not
+  permanent documentation.

@@ -1,0 +1,551 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KIWOM 거래 리뷰 에이전트 가이드</title>
+    <style>
+      :root {
+        --bg: #f4f6f3;
+        --panel: #ffffff;
+        --ink: #18212a;
+        --muted: #68727c;
+        --line: #d7ded8;
+        --green: #1f7a54;
+        --blue: #315f96;
+        --red: #a63b3b;
+        --gold: #8a6a17;
+        --rail: 256px;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        overflow: hidden;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: "Segoe UI", "Malgun Gothic", Arial, sans-serif;
+      }
+
+      main {
+        width: calc(100vw - var(--rail));
+        height: 100vh;
+        padding: 38px 42px 34px;
+      }
+
+      nav {
+        position: fixed;
+        inset: 0 0 0 auto;
+        width: var(--rail);
+        padding: 28px 18px;
+        border-left: 1px solid var(--line);
+        background: #202a33;
+        color: #eef3f4;
+      }
+
+      nav h2 {
+        margin: 0 0 18px;
+        font-size: 18px;
+        font-weight: 700;
+      }
+
+      .tab {
+        display: block;
+        width: 100%;
+        margin: 0 0 8px;
+        padding: 10px 12px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: transparent;
+        color: #dfe7e9;
+        text-align: left;
+        font: inherit;
+        font-size: 14px;
+        cursor: pointer;
+      }
+
+      .tab.active {
+        border-color: #81c7a1;
+        background: rgba(129, 199, 161, 0.16);
+        color: #ffffff;
+      }
+
+      .slide {
+        display: none;
+        height: 100%;
+      }
+
+      .slide.active {
+        display: grid;
+        align-content: start;
+        gap: 22px;
+      }
+
+      .eyebrow {
+        color: var(--green);
+        font-size: 14px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      h1,
+      h2 {
+        margin: 0;
+        max-width: 1020px;
+        line-height: 1.05;
+        letter-spacing: 0;
+        overflow-wrap: anywhere;
+        word-break: keep-all;
+      }
+
+      h1 {
+        font-size: 58px;
+      }
+
+      h2 {
+        font-size: 46px;
+      }
+
+      p {
+        margin: 0;
+        max-width: 980px;
+        color: var(--muted);
+        font-size: 22px;
+        line-height: 1.55;
+        overflow-wrap: anywhere;
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 14px;
+      }
+
+      .grid.two {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .card,
+      .flow,
+      .table-wrap {
+        border: 1px solid var(--line);
+        background: var(--panel);
+      }
+
+      .card {
+        min-height: 142px;
+        padding: 18px;
+      }
+
+      .card h3 {
+        margin: 0 0 10px;
+        font-size: 22px;
+      }
+
+      .card p,
+      .card li {
+        font-size: 17px;
+        line-height: 1.45;
+      }
+
+      ul {
+        margin: 0;
+        padding-left: 19px;
+      }
+
+      li {
+        margin: 5px 0;
+      }
+
+      .flow {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 0;
+      }
+
+      .step {
+        min-height: 150px;
+        padding: 16px;
+        border-right: 1px solid var(--line);
+      }
+
+      .step:last-child {
+        border-right: 0;
+      }
+
+      .step b {
+        display: block;
+        margin-bottom: 10px;
+        color: var(--blue);
+        font-size: 18px;
+      }
+
+      .step span {
+        color: var(--muted);
+        font-size: 16px;
+        line-height: 1.45;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 16px;
+      }
+
+      th,
+      td {
+        padding: 11px 12px;
+        border-bottom: 1px solid var(--line);
+        vertical-align: top;
+      }
+
+      th {
+        color: #2a3743;
+        text-align: left;
+        background: #eef2ef;
+      }
+
+      code {
+        padding: 1px 5px;
+        background: #edf1f4;
+        color: #16212c;
+        font-family: Consolas, "Courier New", monospace;
+        font-size: 0.9em;
+      }
+
+      .tag {
+        display: inline-block;
+        margin: 0 5px 6px 0;
+        padding: 4px 8px;
+        border: 1px solid var(--line);
+        background: #f8faf9;
+        font-size: 14px;
+      }
+
+      .warn {
+        border-left: 5px solid var(--red);
+      }
+
+      .ok {
+        border-left: 5px solid var(--green);
+      }
+
+      .watch {
+        border-left: 5px solid var(--gold);
+      }
+
+      .footer {
+        position: fixed;
+        left: 42px;
+        bottom: 22px;
+        color: #77818b;
+        font-size: 13px;
+      }
+
+      @media (max-width: 980px) {
+        html {
+          overflow-x: hidden;
+        }
+
+        body {
+          width: 100vw;
+          overflow-y: auto;
+          overflow-x: hidden;
+        }
+
+        main {
+          width: 100vw;
+          max-width: 100vw;
+          height: auto;
+          overflow-x: hidden;
+          padding: 26px 18px 96px;
+        }
+
+        nav {
+          inset: auto 0 0 0;
+          width: 100%;
+          max-width: 100vw;
+          height: 78px;
+          display: flex;
+          gap: 8px;
+          overflow-x: auto;
+          padding: 12px;
+          border-left: 0;
+          border-top: 1px solid var(--line);
+        }
+
+        nav h2 {
+          display: none;
+        }
+
+        .tab {
+          min-width: 132px;
+          margin: 0;
+          white-space: nowrap;
+        }
+
+        h1 {
+          font-size: 31px;
+        }
+
+        h2 {
+          font-size: 28px;
+        }
+
+        p {
+          font-size: 18px;
+          max-width: 100%;
+          width: 100%;
+          word-break: break-all;
+        }
+
+        .grid,
+        .grid.two,
+        .flow {
+          grid-template-columns: 1fr;
+          width: 100%;
+        }
+
+        .card,
+        .table-wrap {
+          max-width: 100%;
+          overflow: hidden;
+        }
+
+        .card p,
+        .card li,
+        td,
+        th {
+          overflow-wrap: anywhere;
+          word-break: break-all;
+        }
+
+        .step {
+          border-right: 0;
+          border-bottom: 1px solid var(--line);
+        }
+
+        .footer {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <section class="slide active" id="s1">
+        <div class="eyebrow">Trading Review Agent</div>
+        <h1>거래 리뷰는 감상이 아니라 증거 정리다</h1>
+        <p>
+          큰 손실, 전략 리뷰,<br />
+          장기/단기 추천 결과,<br />
+          리플레이 검토 요청은 이 흐름으로 전환한다.<br />
+          목표: 증거 / 전략 / 실행 / 추천을 분리.
+        </p>
+        <div class="grid">
+          <div class="card ok">
+            <h3>먼저 보는 것</h3>
+            <p>주문 / 포지션 / 체결<br />미체결 / 스냅샷 / 로그</p>
+          </div>
+          <div class="card watch">
+            <h3>그 다음 보는 것</h3>
+            <p>추천 전략 / 후보 품질<br />리플레이 / 시장 맥락</p>
+          </div>
+          <div class="card warn">
+            <h3>하지 않는 것</h3>
+            <p>증거 없이 단정하지 않고<br />바로 실거래 로직을 바꾸지 않는다.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide" id="s2">
+        <div class="eyebrow">Trigger</div>
+        <h2>이 말이 나오면 리뷰 에이전트로 전환</h2>
+        <p>
+          다음 표현은 일반 코드 리뷰가 아니라 거래/전략 리뷰다. 오타가 섞여도
+          의미가 같으면 이 흐름으로 들어간다.
+        </p>
+        <div>
+          <span class="tag">거래 리뷰</span>
+          <span class="tag">전략 리뷰</span>
+          <span class="tag">매매 결과</span>
+          <span class="tag">손실 검토</span>
+          <span class="tag">큰손해</span>
+          <span class="tag">장기 추천</span>
+          <span class="tag">단기 추천</span>
+          <span class="tag">추천 전략</span>
+          <span class="tag">시뮬레이션</span>
+          <span class="tag">리플레이</span>
+          <span class="tag">postmarket</span>
+        </div>
+        <div class="flow">
+          <div class="step"><b>1. 범위</b><span>어느 날짜, 종목, 전략, 계좌/주문 범위인지 정한다.</span></div>
+          <div class="step"><b>2. 증거</b><span>주문/포지션/로그/스냅샷을 먼저 본다.</span></div>
+          <div class="step"><b>3. 전략</b><span>추천, 실행, 장기 연구를 분리해서 평가한다.</span></div>
+          <div class="step"><b>4. 검증</b><span>테스트, 리플레이, 시장 맥락으로 재확인한다.</span></div>
+          <div class="step"><b>5. 기록</b><span>하루 리뷰와 durable memory를 나눠 저장한다.</span></div>
+        </div>
+      </section>
+
+      <section class="slide" id="s3">
+        <div class="eyebrow">Sources</div>
+        <h2>진짜 먼저 보는 파일</h2>
+        <p>
+          에이전트는 모든 문서를 열지 않는다. 아래 파일만 기본 진입점이고,
+          나머지는 필요할 때만 따라간다.
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>용도</th><th>파일</th><th>의미</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>운영 규칙</td><td><code>AGENTS.md</code></td><td>거래 시스템 안전 경계와 트리거.</td></tr>
+              <tr><td>현재 맥락</td><td><code>AI_CONTEXT.md</code></td><td>지금 프로젝트가 어디까지 와 있는지.</td></tr>
+              <tr><td>길찾기</td><td><code>docs/project-map.md</code></td><td>작업별 읽을 문서, 코드, 테스트.</td></tr>
+              <tr><td>리뷰 체계</td><td><code>docs/process/operating-system.md</code></td><td>리뷰 보드, 문서 정리, 메모리 규칙.</td></tr>
+              <tr><td>리뷰 에이전트</td><td><code>docs/process/autonomous-review-agent-protocol.md</code></td><td>거래 결과와 전략 리뷰 절차.</td></tr>
+              <tr><td>전략 메뉴</td><td><code>docs/strategy_memory/strategy-catalog.md</code></td><td>무엇이 구현됐고 무엇이 가설인지.</td></tr>
+              <tr><td>단기 실행</td><td><code>docs/strategy_memory/shortterm-autotrade-runtime-guide.md</code></td><td>자동매매 런타임과 실행 조건.</td></tr>
+              <tr><td>이어보기</td><td><code>docs/strategy_memory/agent_state.json</code></td><td>최근 리뷰, 열린 가설, 다음 확인거리.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="slide" id="s4">
+        <div class="eyebrow">Review Board</div>
+        <h2>리뷰는 역할을 나눠서 한다</h2>
+        <div class="grid two">
+          <div class="card">
+            <h3>전략 엣지 비평</h3>
+            <p>이 신호가 진짜 우위인지, 위험 회피 장치인지, 화면 힌트인지 분리한다.</p>
+          </div>
+          <div class="card">
+            <h3>추천 품질 검토</h3>
+            <p>랭킹, 셋업, 대기/즉시 상태, 장단기 후보 품질을 본다.</p>
+          </div>
+          <div class="card">
+            <h3>실행 안전 검토</h3>
+            <p>주문 중복, 미체결, 계좌 동기화, 손절/익절, 정지 버튼 경계를 본다.</p>
+          </div>
+          <div class="card">
+            <h3>검증 증거 검토</h3>
+            <p>테스트, 리플레이, 당시 로그가 결론을 뒷받침하는지 확인한다.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide" id="s5">
+        <div class="eyebrow">Safe Tools</div>
+        <h2>실행 가능한 검토 도구와 주의점</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>도구</th><th>용도</th><th>주의</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>scripts/run_strategy_replay_report.py</code></td><td>fixture 기반 전략 리플레이.</td><td>실거래 수익성 증명은 아니다.</td></tr>
+              <tr><td><code>scripts/review_market_context_alignment.py</code></td><td>추천 스냅샷과 시장 맥락 정렬 검토.</td><td>스냅샷 날짜가 맞아야 한다.</td></tr>
+              <tr><td><code>scripts/today_real_trade_check.py</code></td><td>현재 실거래 준비 상태 점검.</td><td>API와 계좌 준비 경로를 호출하므로 손실 리뷰 때 함부로 돌리지 않는다.</td></tr>
+              <tr><td><code>docs/strategy_reviews/</code></td><td>일별 시장/거래 증거.</td><td>교훈은 strategy memory로 승격해야 오래 남는다.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="slide" id="s6">
+        <div class="eyebrow">Cleanup Map</div>
+        <h2>문서 정리 기준</h2>
+        <p>
+          모든 전략 MD를 같은 무게로 읽으면 에이전트가 느려지고 판단이 흐려진다.
+          앞으로는 아래 기준으로 읽기 경로를 줄인다.
+        </p>
+        <div class="grid">
+          <div class="card ok">
+            <h3>계속 기본으로 읽음</h3>
+            <ul>
+              <li><code>operating-system.md</code></li>
+              <li><code>strategy-catalog.md</code></li>
+              <li><code>shortterm-autotrade-runtime-guide.md</code></li>
+              <li><code>agent_state.json</code></li>
+            </ul>
+          </div>
+          <div class="card watch">
+            <h3>필요할 때만 읽음</h3>
+            <ul>
+              <li><code>docs/strategy_reviews/</code> 일별 증거</li>
+              <li><code>docs/research/source-registry.md</code></li>
+              <li>old process/runbook 문서</li>
+            </ul>
+          </div>
+          <div class="card warn">
+            <h3>기본 탐색에서 제외</h3>
+            <ul>
+              <li>과거 handoff 체크리스트</li>
+              <li>구 전략 설명서</li>
+              <li>완료된 Superpowers 계획</li>
+              <li>HTML 검증용 보조 파일</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide" id="s7">
+        <div class="eyebrow">Output</div>
+        <h2>최종 리뷰 답변 형식</h2>
+        <div class="table-wrap">
+          <table>
+            <tbody>
+              <tr><th>verdict</th><td><code>useful_now</code>, <code>needs_evidence</code>, <code>risky</code>, <code>defer</code></td></tr>
+              <tr><th>evidence_checked</th><td>주문, 포지션, 로그, 스냅샷, 리플레이, 문서.</td></tr>
+              <tr><th>strategy_findings</th><td>전략 자체 문제인지, 시장/타이밍/추천 품질 문제인지.</td></tr>
+              <tr><th>execution_findings</th><td>주문/계좌/정지/미체결/손절 로직 문제인지.</td></tr>
+              <tr><th>not_confirmed</th><td>아직 증거가 없어 단정하지 않는 항목.</td></tr>
+              <tr><th>recommended_next_action</th><td>다음 장 전 방어, 리플레이, 테스트, 문서 승격 중 하나.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <nav aria-label="슬라이드 이동">
+      <h2>거래 리뷰 가이드</h2>
+      <button class="tab active" data-target="s1">목적</button>
+      <button class="tab" data-target="s2">트리거</button>
+      <button class="tab" data-target="s3">읽는 파일</button>
+      <button class="tab" data-target="s4">리뷰 역할</button>
+      <button class="tab" data-target="s5">검토 도구</button>
+      <button class="tab" data-target="s6">문서 정리</button>
+      <button class="tab" data-target="s7">답변 형식</button>
+    </nav>
+
+    <div class="footer">
+      KIWOM trading review guide · source-of-truth: AGENTS.md,
+      docs/project-map.md, docs/process/operating-system.md,
+      docs/strategy_memory/strategy-catalog.md
+    </div>
+
+    <script>
+      const tabs = Array.from(document.querySelectorAll(".tab"));
+      const slides = Array.from(document.querySelectorAll(".slide"));
+      function show(target) {
+        tabs.forEach((tab) => tab.classList.toggle("active", tab.dataset.target === target));
+        slides.forEach((slide) => slide.classList.toggle("active", slide.id === target));
+      }
+      tabs.forEach((tab) => tab.addEventListener("click", () => show(tab.dataset.target)));
+      document.addEventListener("keydown", (event) => {
+        const current = tabs.findIndex((tab) => tab.classList.contains("active"));
+        if (event.key === "ArrowRight") {
+          show(tabs[Math.min(tabs.length - 1, current + 1)].dataset.target);
+        }
+        if (event.key === "ArrowLeft") {
+          show(tabs[Math.max(0, current - 1)].dataset.target);
+        }
+      });
+    </script>
+  </body>
+</html>

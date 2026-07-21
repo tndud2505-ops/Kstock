@@ -1,0 +1,28 @@
+{
+  "fixtures": [
+    {
+      "code": "033780",
+      "name": "fixture_033780",
+      "group_key": "consumer",
+      "start_date": "2024-10-01",
+      "end_date": "2026-05-18",
+      "rs_score": 58.0
+    },
+    {
+      "code": "024720",
+      "name": "fixture_024720",
+      "group_key": "holding",
+      "start_date": "2024-10-01",
+      "end_date": "2026-05-18",
+      "rs_score": 63.0
+    },
+    {
+      "code": "015360",
+      "name": "fixture_015360",
+      "group_key": "industrial",
+      "start_date": "2024-10-01",
+      "end_date": "2026-05-18",
+      "rs_score": 60.0
+    }
+  ]
+}

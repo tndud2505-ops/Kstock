@@ -1,0 +1,702 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>KIWOM Public Web UX Comparison Board</title>
+    <style>
+      :root {
+        --bg: #f2f4f7;
+        --surface: #ffffff;
+        --soft: #f8fafc;
+        --text: #18212b;
+        --muted: #657184;
+        --line: #dde3eb;
+        --accent: #ef4b5f;
+        --accent-soft: #fff0f2;
+        --good: #1d7a55;
+        --warn: #b56a18;
+        font-family: Pretendard, "Segoe UI", system-ui, sans-serif;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+      }
+
+      .board {
+        max-width: 1480px;
+        margin: 0 auto;
+        padding: 26px;
+      }
+
+      .board-header {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 18px;
+        align-items: end;
+        margin-bottom: 18px;
+      }
+
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+
+      h1 {
+        font-size: 32px;
+        letter-spacing: 0;
+      }
+
+      .board-header p,
+      .note,
+      .muted {
+        color: var(--muted);
+      }
+
+      .legend {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+      }
+
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        min-height: 30px;
+        padding: 6px 10px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--surface);
+        color: var(--muted);
+        font-size: 13px;
+        font-weight: 700;
+      }
+
+      .frames {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 18px;
+      }
+
+      .frame {
+        overflow: hidden;
+        min-height: 500px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--surface);
+        box-shadow: 0 18px 42px rgba(24, 33, 43, 0.06);
+      }
+
+      .shot {
+        display: grid;
+        grid-template-rows: 54px 1fr;
+        min-height: 500px;
+      }
+
+      .topbar {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        gap: 22px;
+        align-items: center;
+        padding: 0 18px;
+        border-bottom: 1px solid var(--line);
+        background: #fff;
+      }
+
+      .brand {
+        display: inline-flex;
+        gap: 9px;
+        align-items: center;
+        font-weight: 900;
+      }
+
+      .mark {
+        display: grid;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        border-radius: 7px;
+        background: var(--accent);
+        color: #fff;
+      }
+
+      .nav {
+        display: flex;
+        gap: 22px;
+        color: var(--muted);
+        font-size: 14px;
+        font-weight: 700;
+      }
+
+      .bell {
+        width: 11px;
+        height: 11px;
+        border-radius: 999px;
+        background: var(--accent);
+        box-shadow: -8px 4px 0 #cfd8e3;
+      }
+
+      .screen {
+        display: grid;
+        grid-template-columns: 56px 1fr;
+        min-height: 446px;
+        background: var(--bg);
+      }
+
+      .rail {
+        display: grid;
+        align-content: start;
+        gap: 16px;
+        padding-top: 18px;
+        border-right: 1px solid var(--line);
+        background: #fff;
+      }
+
+      .rail span {
+        display: grid;
+        place-items: center;
+        width: 38px;
+        height: 38px;
+        margin: 0 auto;
+        border-radius: 8px;
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-weight: 900;
+      }
+
+      .rail span.active {
+        background: var(--accent);
+        color: #fff;
+      }
+
+      .content {
+        padding: 28px 32px;
+      }
+
+      .page-title {
+        display: grid;
+        gap: 8px;
+        margin-bottom: 22px;
+      }
+
+      .page-title h2 {
+        font-size: 25px;
+      }
+
+      .tool-row,
+      .stat-row,
+      .split,
+      .news-list,
+      .table,
+      .sector-grid,
+      .industry-bars,
+      .industry-summary,
+      .industry-flow {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--surface);
+      }
+
+      .tool-row {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        overflow: hidden;
+      }
+
+      .tool {
+        min-height: 142px;
+        padding: 18px;
+        border-left: 1px solid var(--line);
+      }
+
+      .tool:first-child {
+        border-left: 0;
+      }
+
+      .tool strong {
+        display: block;
+        margin-bottom: 8px;
+        font-size: 18px;
+      }
+
+      .tool p {
+        color: var(--muted);
+        line-height: 1.45;
+      }
+
+      .stat-row {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        overflow: hidden;
+        margin-top: 16px;
+      }
+
+      .stat {
+        padding: 15px 16px;
+        border-left: 1px solid var(--line);
+      }
+
+      .stat:first-child {
+        border-left: 0;
+      }
+
+      .stat span {
+        display: block;
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      .stat strong {
+        font-size: 18px;
+      }
+
+      .filters {
+        display: grid;
+        grid-template-columns: 140px 1fr 120px;
+        gap: 10px;
+        margin-bottom: 16px;
+      }
+
+      .input {
+        min-height: 42px;
+        padding: 11px 13px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: #fff;
+        color: var(--muted);
+      }
+
+      .news-list {
+        overflow: hidden;
+      }
+
+      .news-item {
+        display: grid;
+        grid-template-columns: 74px 1fr auto;
+        gap: 16px;
+        align-items: center;
+        padding: 18px 20px;
+        border-top: 1px solid var(--line);
+      }
+
+      .news-item:first-child {
+        border-top: 0;
+      }
+
+      .logo {
+        display: grid;
+        place-items: center;
+        width: 72px;
+        height: 72px;
+        border-radius: 10px;
+        background: #111c59;
+        color: #fff;
+        font-weight: 900;
+      }
+
+      .tag {
+        display: inline-flex;
+        width: fit-content;
+        padding: 5px 8px;
+        border-radius: 6px;
+        background: var(--accent);
+        color: #fff;
+        font-size: 12px;
+        font-weight: 800;
+      }
+
+      .score {
+        min-width: 86px;
+        padding: 8px 10px;
+        border: 1px solid #ffd0d8;
+        border-radius: 8px;
+        background: #fff8f9;
+        color: var(--accent);
+        text-align: center;
+        font-weight: 900;
+      }
+
+      .table {
+        overflow: hidden;
+      }
+
+      .thead,
+      .trow {
+        display: grid;
+        grid-template-columns: 1.1fr 0.8fr 0.7fr 0.8fr 1fr 0.55fr;
+        gap: 0;
+        align-items: center;
+      }
+
+      .thead {
+        background: var(--soft);
+        color: var(--muted);
+        font-size: 13px;
+        font-weight: 800;
+      }
+
+      .thead span,
+      .trow span {
+        padding: 12px 13px;
+      }
+
+      .trow {
+        border-top: 1px solid var(--line);
+      }
+
+      .bar {
+        height: 8px;
+        border-radius: 999px;
+        background: #e9eef5;
+      }
+
+      .bar i {
+        display: block;
+        height: 100%;
+        border-radius: inherit;
+        background: var(--accent);
+      }
+
+      .sector-grid {
+        display: grid;
+        grid-template-columns: 1.1fr 0.9fr;
+        gap: 0;
+        overflow: hidden;
+      }
+
+      .sector-list {
+        border-right: 1px solid var(--line);
+      }
+
+      .sector {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 10px;
+        padding: 15px 16px;
+        border-top: 1px solid var(--line);
+      }
+
+      .sector:first-child {
+        border-top: 0;
+      }
+
+      .chart {
+        display: grid;
+        align-content: end;
+        gap: 12px;
+        min-height: 248px;
+        padding: 22px;
+      }
+
+      .industry-bars {
+        display: grid;
+        gap: 9px;
+        max-height: 202px;
+        overflow-y: auto;
+        padding: 12px;
+      }
+
+      .industry-bar {
+        display: grid;
+        grid-template-columns: 112px 1fr 52px;
+        gap: 10px;
+        align-items: center;
+        font-size: 13px;
+        font-weight: 800;
+      }
+
+      .industry-bar-track {
+        height: 12px;
+        overflow: hidden;
+        border-radius: 999px;
+        background: #e6ebf1;
+      }
+
+      .industry-bar-track i {
+        display: block;
+        height: 100%;
+        border-radius: inherit;
+        background: linear-gradient(90deg, #ef4b5f, #1d7a55);
+      }
+
+      .industry-summary {
+        display: grid;
+        gap: 8px;
+        margin-top: 10px;
+        padding: 12px;
+      }
+
+      .industry-summary strong {
+        font-size: 15px;
+      }
+
+      .industry-summary-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+
+      .industry-summary-grid span {
+        padding: 8px;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        background: var(--soft);
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 800;
+      }
+
+      .industry-flow {
+        display: grid;
+        max-height: 170px;
+        overflow-y: auto;
+        font-size: 12px;
+      }
+
+      .industry-table {
+        display: grid;
+        gap: 0;
+        border-top: 1px solid var(--line);
+      }
+
+      .industry-row {
+        display: grid;
+        grid-template-columns: 1.2fr 0.65fr 0.65fr 0.8fr;
+        gap: 8px;
+        align-items: center;
+        padding: 11px 14px;
+        border-bottom: 1px solid var(--line);
+        font-size: 13px;
+      }
+
+      .industry-row.head {
+        background: var(--soft);
+        color: var(--muted);
+        font-weight: 900;
+      }
+
+      .industry-row span {
+        min-width: 0;
+      }
+
+      .chart-line {
+        height: 140px;
+        border-left: 1px solid var(--line);
+        border-bottom: 1px solid var(--line);
+        background:
+          linear-gradient(145deg, transparent 45%, rgba(239, 75, 95, 0.2) 45%, rgba(239, 75, 95, 0.2) 47%, transparent 47%),
+          linear-gradient(165deg, transparent 58%, rgba(239, 75, 95, 0.75) 58%, rgba(239, 75, 95, 0.75) 60%, transparent 60%);
+      }
+
+      .compare {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 18px;
+        margin-top: 18px;
+      }
+
+      .compare > section {
+        padding: 18px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--surface);
+      }
+
+      .compare ul {
+        margin: 12px 0 0;
+        padding-left: 18px;
+        color: var(--muted);
+        line-height: 1.65;
+      }
+
+      @media (max-width: 980px) {
+        .frames,
+        .compare,
+        .board-header {
+          grid-template-columns: 1fr;
+        }
+
+        .legend {
+          justify-content: flex-start;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="board">
+      <header class="board-header">
+        <div>
+          <h1>Public Web 화면 구성 비교판</h1>
+          <p>이 파일은 current truth 문서가 아니라 public-web 방향 비교용 concept board다. Cloudflare Pages 읽기 전용 서비스 아이디어를 비교하며, 자동매매·계좌·주문 기능은 제외한다.</p>
+        </div>
+        <div class="legend">
+          <span class="chip">RabbitStock식 얇은 레이아웃</span>
+          <span class="chip">KIWOM 검색/리서치 중심</span>
+          <span class="chip">추천 표현 최소화</span>
+        </div>
+      </header>
+
+      <section class="frames" aria-label="page concept frames">
+        <article class="frame">
+          <div class="shot">
+            <div class="topbar">
+              <div class="brand"><span class="mark">K</span>KIWOM Signal Lab</div>
+              <nav class="nav"><span>메인</span><span>뉴스</span><span>종목검색</span><span>산업군</span></nav>
+              <span class="bell"></span>
+            </div>
+            <div class="screen">
+              <aside class="rail"><span>N</span><span>S</span><span>I</span></aside>
+              <section class="content">
+                <div class="page-title">
+                  <h2>시장 신호를 한 화면에서</h2>
+                  <p class="muted">종목 흐름과 산업군 변화를 먼저 읽고, 뉴스 탭은 준비 상태를 명확히 안내합니다.</p>
+                </div>
+                <div class="tool-row">
+                  <div class="tool"><strong>뉴스</strong><p>현재는 준비중 안내만 보여주고, 실제 피드는 아직 열지 않습니다.</p></div>
+                  <div class="tool"><strong>종목검색</strong><p>종목명, 코드, 산업군으로 검색하고 점수 비교</p></div>
+                  <div class="tool"><strong>산업군</strong><p>뉴스와 분리된 가격 흐름, 위험 비율, 분류 상태를 확인</p></div>
+                </div>
+                <div class="stat-row">
+                  <div class="stat"><span>검색 종목</span><strong>2,000+</strong></div>
+                  <div class="stat"><span>뉴스 상태</span><strong>준비중</strong></div>
+                  <div class="stat"><span>산업군</span><strong>42</strong></div>
+                  <div class="stat"><span>제공 방식</span><strong>읽기 전용</strong></div>
+                </div>
+              </section>
+            </div>
+          </div>
+        </article>
+
+        <article class="frame">
+          <div class="shot">
+            <div class="topbar">
+              <div class="brand"><span class="mark">K</span>KIWOM Signal Lab</div>
+              <nav class="nav"><span>메인</span><span>뉴스</span><span>종목검색</span><span>산업군</span></nav>
+              <span class="bell"></span>
+            </div>
+            <div class="screen">
+              <aside class="rail"><span class="active">N</span><span>S</span><span>I</span></aside>
+              <section class="content">
+                <div class="page-title">
+                  <h2>뉴스</h2>
+                  <p class="muted">준비중입니다.</p>
+                </div>
+                <div class="news-empty-feed"><span>준비중입니다.</span></div>
+              </section>
+            </div>
+          </div>
+        </article>
+
+        <article class="frame">
+          <div class="shot">
+            <div class="topbar">
+              <div class="brand"><span class="mark">K</span>KIWOM Signal Lab</div>
+              <nav class="nav"><span>메인</span><span>뉴스</span><span>종목검색</span><span>산업군</span></nav>
+              <span class="bell"></span>
+            </div>
+            <div class="screen">
+              <aside class="rail"><span>N</span><span class="active">S</span><span>I</span></aside>
+              <section class="content">
+                <div class="page-title">
+                  <h2>종목검색</h2>
+                  <p class="muted">추천이 아니라 검색 결과입니다. 점수와 신호를 비교해 직접 판단합니다.</p>
+                </div>
+                <div class="filters"><div class="input">삼성전자</div><div class="input">산업군 전체</div><div class="input">점수순</div></div>
+                <div class="table">
+                  <div class="thead"><span>종목</span><span>산업군</span><span>신호</span><span>점수</span><span>흐름</span><span>상세</span></div>
+                  <div class="trow"><span><strong>SK하이닉스</strong><br /><small class="muted">000660</small></span><span>반도체</span><span>관심</span><span>82</span><span><b class="bar"><i style="width:82%"></i></b></span><span>보기</span></div>
+                  <div class="trow"><span><strong>한미반도체</strong><br /><small class="muted">042700</small></span><span>장비</span><span>관찰</span><span>78</span><span><b class="bar"><i style="width:78%"></i></b></span><span>보기</span></div>
+                  <div class="trow"><span><strong>삼성전자</strong><br /><small class="muted">005930</small></span><span>반도체</span><span>중립</span><span>71</span><span><b class="bar"><i style="width:71%"></i></b></span><span>보기</span></div>
+                </div>
+              </section>
+            </div>
+          </div>
+        </article>
+
+        <article class="frame">
+          <div class="shot">
+            <div class="topbar">
+              <div class="brand"><span class="mark">K</span>KIWOM Signal Lab</div>
+              <nav class="nav"><span>메인</span><span>뉴스</span><span>종목검색</span><span>산업군</span></nav>
+              <span class="bell"></span>
+            </div>
+            <div class="screen">
+              <aside class="rail"><span>N</span><span>S</span><span class="active">I</span></aside>
+              <section class="content">
+                <div class="page-title">
+                  <h2>산업군 전환 흐름</h2>
+                  <p class="muted">5D·1M 조기 회복 신호와 3M·6M·12M 국면, 그 안의 주도 종목을 보는 관찰 화면입니다.</p>
+                </div>
+                <div class="sector-grid">
+                  <div class="sector-list">
+                    <div class="industry-bars" aria-label="recent industry recovery chart example">
+                      <div class="industry-bar"><span>기술 하드웨어</span><b class="industry-bar-track"><i style="width:88%"></i></b><span>+12%</span></div>
+                      <div class="industry-bar"><span>헬스케어</span><b class="industry-bar-track"><i style="width:68%"></i></b><span>+8%</span></div>
+                      <div class="industry-bar"><span>소재</span><b class="industry-bar-track"><i style="width:46%"></i></b><span>+3%</span></div>
+                      <div class="industry-bar"><span>모빌리티</span><b class="industry-bar-track"><i style="width:33%"></i></b><span>+1%</span></div>
+                    </div>
+                    <div class="industry-summary">
+                      <strong>선택 산업군: 기술 하드웨어</strong>
+                      <div class="industry-summary-grid">
+                        <span>후보 18개</span>
+                        <span>5D·1M 회복</span>
+                        <span>플러스 67%</span>
+                        <span>위험 31%</span>
+                      </div>
+                      <p class="muted">대표 종목: SK하이닉스, 한미반도체, 삼성전자</p>
+                    </div>
+                  </div>
+                  <div class="chart">
+                    <strong>산업군별 흐름표</strong>
+                    <div class="industry-flow" aria-label="industry flow table example">
+                      <div class="industry-row head"><span>산업군</span><span>초입</span><span>국면</span><span>신뢰도</span></div>
+                      <div class="industry-row"><span>기술 하드웨어</span><span>5D·1M</span><span>회복 진행</span><span>보통</span></div>
+                      <div class="industry-row"><span>헬스케어</span><span>3M</span><span>전환 초입</span><span>높음</span></div>
+                      <div class="industry-row"><span>소재</span><span>약함</span><span>혼조 구간</span><span>확인 필요</span></div>
+                    </div>
+                    <strong>산업군 기준은 Long-Term industry</strong>
+                    <p class="muted">group_key는 내부 세부 분류로만 보조 표시하고, other는 세부 분류 확인으로 처리합니다.</p>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <section class="compare" aria-label="comparison notes">
+        <section>
+          <h2>현재 코드에 반영할 방향</h2>
+          <ul>
+            <li>상단은 얇게, 왼쪽 레일은 3개 핵심 도구만 유지</li>
+            <li>메인은 커뮤니티 확장 가능한 허브로 두고 과한 설명 제거</li>
+            <li>종목검색을 첫 유료 가치 화면으로 강화</li>
+            <li>뉴스는 별도 탭으로 남기되 현재는 준비중 안내만 보여주고, 산업군은 5D·1M 조기 회복 신호와 3M·6M·12M 국면, 내부 주도 종목을 보는 관찰 화면으로 유지</li>
+            <li>산업군 탭은 전환 흐름 그래프, 선택 산업군 요약, 산업군별 흐름표 순서로 단순화</li>
+            <li>산업군 표는 Long-Term industry를 기준으로 묶고 group_key는 내부 세부 분류로만 보조 표시</li>
+          </ul>
+        </section>
+        <section>
+          <h2>출시 전 판단 기준</h2>
+          <ul>
+            <li>Cloudflare Pages에서 백엔드가 없어도 기본 화면이 비지 않아야 함</li>
+            <li>추천, 매수, 자동매매처럼 오해될 단어는 피함</li>
+            <li>산업군 탭에서 뉴스, 공시, 테마, 근거 상태 패널이나 단일 추천 점수를 앞세우지 않음</li>
+            <li>데이터 신뢰도는 추천 강도가 아니라 분류/일봉/자료 준비 상태로 설명</li>
+            <li>2,000개 이상 종목은 프론트가 전부 계산하지 않고 백엔드/스냅샷이 제공</li>
+            <li>차트 확대, 필터, 상세 페이지는 종목검색의 체감 가치를 만든 뒤 붙임</li>
+          </ul>
+        </section>
+      </section>
+    </main>
+  </body>
+</html>

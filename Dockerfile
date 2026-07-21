@@ -1,0 +1,47 @@
+# Linux public-data collector/build image.
+# This image intentionally excludes the Windows-only Kiwoom OpenAPI/COM stack.
+FROM node:22-bookworm-slim
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    MPLBACKEND=Agg \
+    TZ=Asia/Seoul
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        curl \
+        git \
+        python3 \
+        python3-dev \
+        python3-pip \
+        python3-venv \
+        build-essential \
+        tzdata \
+    && rm -rf /var/lib/apt/lists/* \
+    && python3 -m venv /opt/kiwom-venv
+
+ENV PATH="/opt/kiwom-venv/bin:${PATH}"
+WORKDIR /app
+
+COPY requirements-server.txt ./requirements-server.txt
+RUN python -m pip install --upgrade pip setuptools wheel \
+    && python -m pip install --no-cache-dir -r requirements-server.txt
+
+COPY public-web/package.json public-web/package-lock.json ./public-web/
+RUN cd public-web && npm ci --no-audit --no-fund
+
+COPY . .
+
+RUN python -m compileall -q public_api.py platform domains scripts \
+    && node --version \
+    && python --version
+
+ENV KIWOM_RESEARCH_ONLY_API=1 \
+    KIWOM_ALLOW_NON_WORKSPACE_PYTHON=1 \
+    KIWOM_PUBLIC_API_HOST=0.0.0.0 \
+    KIWOM_PUBLIC_API_PORT=8100
+
+CMD ["python", "public_api.py"]

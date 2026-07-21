@@ -1,0 +1,524 @@
+[
+  {
+    "code": "000060",
+    "name": "메리츠화재",
+    "group_key": "insurance",
+    "industry": "보험",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "008110",
+    "name": "대동전자",
+    "group_key": "software",
+    "industry": "소프트웨어",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "008560",
+    "name": "메리츠증권",
+    "group_key": "securities",
+    "industry": "증권",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "010620",
+    "name": "HD현대미포",
+    "group_key": "shipbuilding",
+    "industry": "조선",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "042670",
+    "name": "HD현대인프라코어",
+    "group_key": "shipbuilding",
+    "industry": "조선",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "048260",
+    "name": "오스템임플란트",
+    "group_key": "medical_device",
+    "industry": "의료기기",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "069660",
+    "name": "KIWOOM 200",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "100910",
+    "name": "KIWOOM KRX100",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "104520",
+    "name": "KIWOOM 블루칩",
+    "group_key": "semiconductor",
+    "industry": "반도체",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "104530",
+    "name": "KIWOOM 고배당",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "114470",
+    "name": "KIWOOM 국고채3년",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "115390",
+    "name": "락앤락",
+    "group_key": "retail",
+    "industry": "유통",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "122260",
+    "name": "KIWOOM 통안채1년",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "130730",
+    "name": "KIWOOM 단기자금",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "138490",
+    "name": "코오롱ENP",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "140950",
+    "name": "파워 코스피100",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "148070",
+    "name": "KIWOOM 국고채10년",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "152870",
+    "name": "파워 200",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "153270",
+    "name": "KIWOOM 코스피100",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "159800",
+    "name": "마이티 코스피100",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "192720",
+    "name": "파워 고배당저변동성",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "200250",
+    "name": "KIWOOM 인도Nifty50(합성)",
+    "group_key": "chemical",
+    "industry": "화학",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "215620",
+    "name": "HK S&P코리아로우볼",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "287410",
+    "name": "제이시스메디칼",
+    "group_key": "medical_device",
+    "industry": "의료기기",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "294400",
+    "name": "KIWOOM 200TR",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "316670",
+    "name": "KIWOOM 코스닥150",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "373790",
+    "name": "KIWOOM 미국방어배당성장나스닥",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "394350",
+    "name": "KIWOOM 글로벌퓨처모빌리티",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "411860",
+    "name": "KIWOOM 독일DAX",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "430500",
+    "name": "KIWOOM 물가채KIS",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "434960",
+    "name": "DAISHIN343 K200",
+    "group_key": "software",
+    "industry": "소프트웨어",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "440910",
+    "name": "WON 미국우주항공방산",
+    "group_key": "defense",
+    "industry": "방산",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "441330",
+    "name": "KIWOOM 차이나A50커넥트MSCI",
+    "group_key": "auto",
+    "industry": "자동차",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "444490",
+    "name": "WON 미국S&P500",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "448100",
+    "name": "WON 200",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "449770",
+    "name": "KIWOOM 미국S&P500",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "449780",
+    "name": "KIWOOM 미국S&P500(H)",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "453080",
+    "name": "KIWOOM 미국나스닥100(H)",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "454180",
+    "name": "KIWOOM 차이나내수소비TOP CSI",
+    "group_key": "energy",
+    "industry": "에너지",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "460280",
+    "name": "KIWOOM Fn유전자혁신기술",
+    "group_key": "bio",
+    "industry": "바이오",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "466810",
+    "name": "BNK 2차전지양극재",
+    "group_key": "battery",
+    "industry": "이차전지",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "469790",
+    "name": "KIWOOM K-테크TOP10",
+    "group_key": "software",
+    "industry": "소프트웨어",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "472840",
+    "name": "ITF 200",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "473490",
+    "name": "KIWOOM 글로벌AI반도체",
+    "group_key": "semiconductor",
+    "industry": "반도체",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "474800",
+    "name": "KIWOOM 미국원유에너지기업",
+    "group_key": "energy",
+    "industry": "에너지",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "480460",
+    "name": "WON 한국부동산TOP3플러스",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "483020",
+    "name": "KIWOOM 의료AI",
+    "group_key": "software",
+    "industry": "소프트웨어",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "483030",
+    "name": "KIWOOM 미국블록버스터바이오테크의약품+",
+    "group_key": "pharma",
+    "industry": "제약",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "483570",
+    "name": "KCGI 미국S&P500 TOP10",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "487750",
+    "name": "BNK 온디바이스AI",
+    "group_key": "software",
+    "industry": "소프트웨어",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "488200",
+    "name": "KIWOOM K-2차전지북미공급망",
+    "group_key": "battery",
+    "industry": "이차전지",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "488210",
+    "name": "KIWOOM K-반도체북미공급망",
+    "group_key": "semiconductor",
+    "industry": "반도체",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "489290",
+    "name": "WON 미국빌리어네어",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "489860",
+    "name": "KIWOOM 글로벌전력GRID인프라",
+    "group_key": "utility",
+    "industry": "유틸리티",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "491700",
+    "name": "HK 200",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "495330",
+    "name": "1Q 코리아밸류업",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "496090",
+    "name": "KIWOOM 코리아밸류업",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  },
+  {
+    "code": "498270",
+    "name": "KIWOOM 미국양자컴퓨팅",
+    "group_key": "other",
+    "industry": "기타",
+    "sub_industry": null,
+    "market": null,
+    "is_etf": false
+  }
+]

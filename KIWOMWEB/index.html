@@ -1,0 +1,52 @@
+﻿<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#14202d" />
+    <link rel="icon" href="/favicon.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <title>KIWOM 트레이딩 센터</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script>
+      (function () {
+        const marker = "kiwom-local-cache-reset";
+        const isLocalhost =
+          location.hostname === "localhost" ||
+          location.hostname === "127.0.0.1" ||
+          location.hostname === "::1";
+        if (!isLocalhost || !("serviceWorker" in navigator) || !("caches" in window)) {
+          return;
+        }
+
+        const url = new URL(location.href);
+        const alreadyReset = url.searchParams.get(marker) === "done";
+
+        Promise.all([
+          navigator.serviceWorker.getRegistrations().then((registrations) =>
+            Promise.all(registrations.map((registration) => registration.unregister())).then(
+              () => registrations.length,
+            ),
+          ),
+          caches.keys().then((keys) => Promise.all(keys.map((key) => caches.delete(key))).then(() => keys.length)),
+        ])
+          .then(([registrationCount, cacheCount]) => {
+            if (!alreadyReset && (registrationCount > 0 || cacheCount > 0)) {
+              url.searchParams.set(marker, "done");
+              location.replace(url.toString());
+              return;
+            }
+
+            if (alreadyReset) {
+              url.searchParams.delete(marker);
+              history.replaceState(null, "", url.toString());
+            }
+          })
+          .catch(() => {});
+      })();
+    </script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

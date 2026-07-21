@@ -1,0 +1,389 @@
+import type { PublicSignalRow } from "../types/publicSignals";
+import {
+  DEFAULT_RS_SCORE_SETTINGS,
+  computeRsScoreFromComponents,
+  normalizeRsScoreSettings,
+} from "../utils/rsScoreSettings";
+import type { PublicRsScoreSettings } from "../utils/rsScoreSettings";
+
+type RsRowLike = Pick<
+  PublicSignalRow,
+  | "code"
+  | "name"
+  | "group_key"
+  | "rs_score"
+  | "rs_gap"
+  | "rs_value"
+  | "leader_code"
+  | "leader_name"
+  | "total_score"
+  | "pattern_score"
+  | "quality_score"
+  | "signal_state"
+  | "primary_chart_state"
+  | "pattern_name"
+  | "similarity"
+  | "is_laggard_candidate"
+  | "signal_reasons"
+  | "action_hint"
+  | "scanned_at"
+>;
+
+export type RsFollowerVerdict = "leader" | "late_strength" | "follow_possible" | "weak_follower" | "watch";
+
+export type RsLeaderboardEntry = {
+  code: string;
+  name: string;
+  groupKey: string;
+  groupLabel: string;
+  rsScore: number;
+  storedRsScore: number | null;
+  rsValue: number | null;
+  rsGap: number | null;
+  totalScore: number;
+  patternScore: number;
+  qualityScore: number;
+  signalState: string;
+  chartState: string;
+  similarityToLeader: number | null;
+  explicitLeaderCode: string | null;
+  explicitLeaderName: string | null;
+  leaderStrength: number;
+  leaderStrengthLabel: string;
+  followerVerdict: RsFollowerVerdict;
+  followerVerdictLabel: string;
+  reasons: string[];
+  actionHint: string | null;
+  scannedAt: string | null;
+};
+
+export type RsGroupLeaderEntry = RsLeaderboardEntry & {
+  followerCode: string | null;
+  followerName: string | null;
+  followerRsScore: number | null;
+  followerStoredRsScore: number | null;
+  rsGapToFollower: number | null;
+  followerLeaderGap: number | null;
+  followerSimilarity: number | null;
+  followerVerdictLabel: string;
+  memberCount: number;
+  members: RsFollowerEntry[];
+};
+
+export type RsFollowerEntry = RsLeaderboardEntry & {
+  leaderCode: string;
+  leaderName: string;
+  leaderRsScore: number;
+  rsGapToLeader: number;
+  leaderGap: number;
+};
+
+export type RsLeaderboardModel = {
+  heroLeaders: RsLeaderboardEntry[];
+  groupLeaders: RsGroupLeaderEntry[];
+  followerCandidates: RsFollowerEntry[];
+  laggards: RsFollowerEntry[];
+  summary: {
+    scannedAt: string | null;
+    totalRows: number;
+    scoredRows: number;
+    groups: number;
+    averageRsScore: number | null;
+  };
+};
+
+type BuildOptions = {
+  heroLimit?: number;
+  groupLimit?: number;
+  followerLimit?: number;
+  laggardLimit?: number;
+  rsSettings?: PublicRsScoreSettings | null;
+};
+
+type BaseEntry = Omit<RsLeaderboardEntry, "rsScore" | "leaderStrength" | "leaderStrengthLabel" | "followerVerdict" | "followerVerdictLabel">;
+
+function numeric(value: number | null | undefined, fallback = 0) {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function nullableNumber(value: number | null | undefined) {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function normalizeGroupKey(value: string | null | undefined) {
+  return String(value || "other").trim() || "other";
+}
+
+function toGroupLabel(groupKey: string) {
+  return groupKey.replace(/[_-]+/g, " ");
+}
+
+function compareStoredStrength(left: RsLeaderboardEntry, right: RsLeaderboardEntry) {
+  return (
+    numeric(right.storedRsScore) - numeric(left.storedRsScore) ||
+    right.leaderStrength - left.leaderStrength ||
+    right.totalScore - left.totalScore ||
+    left.code.localeCompare(right.code, "ko")
+  );
+}
+
+function compareFollowerScore(left: RsFollowerEntry, right: RsFollowerEntry) {
+  return (
+    right.rsScore - left.rsScore ||
+    numeric(right.similarityToLeader) - numeric(left.similarityToLeader) ||
+    left.leaderGap - right.leaderGap ||
+    left.code.localeCompare(right.code, "ko")
+  );
+}
+
+function compareGroupLeaders(left: RsGroupLeaderEntry, right: RsGroupLeaderEntry) {
+  return (
+    right.leaderStrength - left.leaderStrength ||
+    numeric(right.followerRsScore) - numeric(left.followerRsScore) ||
+    right.memberCount - left.memberCount ||
+    left.groupKey.localeCompare(right.groupKey, "ko")
+  );
+}
+
+function compareLaggardGap(left: RsFollowerEntry, right: RsFollowerEntry) {
+  return (
+    right.leaderGap - left.leaderGap ||
+    numeric(left.similarityToLeader) - numeric(right.similarityToLeader) ||
+    left.code.localeCompare(right.code, "ko")
+  );
+}
+
+function normalizeSimilarity(value: number | null | undefined) {
+  const numericValue = nullableNumber(value);
+  if (numericValue === null) return null;
+  return Math.abs(numericValue) > 1 ? numericValue / 100 : numericValue;
+}
+
+function classifyFollowerVerdict(
+  leaderGap: number,
+  similarity: number | null,
+  rsScore: number,
+): { verdict: RsFollowerVerdict; label: string } {
+  if (leaderGap <= 0) return { verdict: "leader", label: "리더" };
+  const safeSimilarity = normalizeSimilarity(similarity) ?? 0;
+  if (safeSimilarity < 0.3) return { verdict: "weak_follower", label: "약세 후발" };
+  if (rsScore >= 60 && safeSimilarity >= 0.5) return { verdict: "late_strength", label: "후발 후보" };
+  if (rsScore >= 40) return { verdict: "follow_possible", label: "추종 가능" };
+  return { verdict: "watch", label: "관찰" };
+}
+
+function withLeaderContext<T extends RsLeaderboardEntry>(
+  member: T,
+  leader: RsLeaderboardEntry,
+  leaderGap: number,
+): T & {
+  leaderCode: string;
+  leaderName: string;
+  leaderRsScore: number;
+  rsGapToLeader: number;
+  leaderGap: number;
+} {
+  const verdict = classifyFollowerVerdict(leaderGap, member.similarityToLeader, member.rsScore);
+  return {
+    ...member,
+    followerVerdict: verdict.verdict,
+    followerVerdictLabel: verdict.label,
+    leaderCode: leader.code,
+    leaderName: leader.name,
+    leaderRsScore: leader.leaderStrength,
+    rsGapToLeader: leaderGap,
+    leaderGap,
+  };
+}
+
+function toBaseEntry(row: RsRowLike): BaseEntry | null {
+  if (!row.code) return null;
+  const groupKey = normalizeGroupKey(row.group_key);
+  const storedRsScore = nullableNumber(row.rs_score);
+  const rsValue = nullableNumber(row.rs_value);
+  return {
+    code: row.code,
+    name: row.name || row.code,
+    groupKey,
+    groupLabel: toGroupLabel(groupKey),
+    storedRsScore,
+    rsValue,
+    rsGap: nullableNumber(row.rs_gap),
+    totalScore: numeric(row.total_score),
+    patternScore: numeric(row.pattern_score),
+    qualityScore: numeric(row.quality_score),
+    signalState: row.signal_state || "NEUTRAL",
+    chartState: row.primary_chart_state || row.pattern_name || "NONE",
+    similarityToLeader: normalizeSimilarity(row.similarity),
+    explicitLeaderCode: row.leader_code || null,
+    explicitLeaderName: row.leader_name || null,
+    reasons: Array.isArray(row.signal_reasons) ? row.signal_reasons.filter(Boolean) : [],
+    actionHint: row.action_hint || null,
+    scannedAt: row.scanned_at || null,
+  };
+}
+
+function resolveLeader(members: BaseEntry[]) {
+  const explicitLeaderCode = members.find((member) => member.explicitLeaderCode)?.explicitLeaderCode;
+  if (explicitLeaderCode) {
+    const explicitLeader = members.find((member) => member.code === explicitLeaderCode);
+    if (explicitLeader) return explicitLeader;
+  }
+  return [...members].sort((left, right) => numeric(right.storedRsScore) - numeric(left.storedRsScore) || left.code.localeCompare(right.code, "ko"))[0];
+}
+
+function buildGlobalScoreContext(groups: Map<string, BaseEntry[]>) {
+  const gaps: number[] = [];
+
+  for (const members of groups.values()) {
+    if (!members.length) continue;
+    const leaderBase = resolveLeader(members);
+    const leaderStoredScore = numeric(leaderBase.storedRsScore);
+    for (const member of members) {
+      const fallbackGap = Math.max(0, leaderStoredScore - numeric(member.storedRsScore));
+      const explicitGap = member.code === leaderBase.code ? 0 : member.rsGap;
+      gaps.push(Math.max(0, explicitGap ?? fallbackGap));
+    }
+  }
+
+  return {
+    maxRsGap: Math.max(0, ...gaps),
+  };
+}
+
+function buildGroupEntries(baseMembers: BaseEntry[], settings: PublicRsScoreSettings, scoreContext: { maxRsGap: number }) {
+  const leaderBase = resolveLeader(baseMembers);
+  const fallbackGaps = new Map<string, number>();
+  const leaderStoredScore = numeric(leaderBase.storedRsScore);
+
+  for (const member of baseMembers) {
+    const fallbackGap = Math.max(0, leaderStoredScore - numeric(member.storedRsScore));
+    fallbackGaps.set(member.code, fallbackGap);
+  }
+
+  const entries = baseMembers.map((member) => {
+    const explicitGap = member.code === leaderBase.code ? 0 : member.rsGap;
+    const leaderGap = explicitGap ?? fallbackGaps.get(member.code) ?? 0;
+    const rsScore = computeRsScoreFromComponents(
+      {
+        rsGap: leaderGap,
+        maxRsGap: scoreContext.maxRsGap,
+        similarity: member.similarityToLeader,
+      },
+      settings,
+    );
+    const leaderStrength = member.rsValue !== null ? member.rsValue : numeric(member.storedRsScore);
+    const leaderStrengthLabel = member.rsValue !== null ? "최근 20일 성격" : "저장 RS";
+    return {
+      ...member,
+      rsScore,
+      leaderStrength,
+      leaderStrengthLabel,
+      followerVerdict: "watch" as RsFollowerVerdict,
+      followerVerdictLabel: "관찰",
+      _leaderGap: leaderGap,
+    };
+  });
+
+  const leader = entries.find((member) => member.code === leaderBase.code) || entries[0];
+  const contextMembers = entries
+    .map((member) => withLeaderContext(member, leader, member._leaderGap))
+    .sort((left, right) => {
+      if (left.code === leader.code) return -1;
+      if (right.code === leader.code) return 1;
+      return compareFollowerScore(left, right);
+    });
+
+  return { leader: contextMembers[0], members: contextMembers };
+}
+
+function buildBaseGroups(rows: RsRowLike[]) {
+  const baseRows = rows.map((row) => toBaseEntry(row)).filter((row): row is BaseEntry => Boolean(row));
+  const groups = new Map<string, BaseEntry[]>();
+
+  for (const row of baseRows) {
+    const bucket = groups.get(row.groupKey);
+    if (bucket) bucket.push(row);
+    else groups.set(row.groupKey, [row]);
+  }
+
+  return groups;
+}
+
+export function buildRsGroupMembers(rows: RsRowLike[], rsSettings?: PublicRsScoreSettings | null) {
+  const settings = normalizeRsScoreSettings(rsSettings || DEFAULT_RS_SCORE_SETTINGS);
+  const groups = buildBaseGroups(rows);
+  const scoreContext = buildGlobalScoreContext(groups);
+  const membersByGroup = new Map<string, RsFollowerEntry[]>();
+
+  for (const [groupKey, members] of groups.entries()) {
+    if (!members.length) continue;
+    membersByGroup.set(groupKey, buildGroupEntries(members, settings, scoreContext).members);
+  }
+
+  return membersByGroup;
+}
+
+export function buildRsLeaderboardModel(rows: RsRowLike[], options: BuildOptions = {}): RsLeaderboardModel {
+  const config = {
+    heroLimit: 10,
+    groupLimit: 8,
+    followerLimit: 10,
+    laggardLimit: 10,
+    ...options,
+  };
+  const settings = normalizeRsScoreSettings(config.rsSettings || DEFAULT_RS_SCORE_SETTINGS);
+  const groups = buildBaseGroups(rows);
+  const scoreContext = buildGlobalScoreContext(groups);
+
+  const groupLeaders: RsGroupLeaderEntry[] = [];
+  const followerCandidates: RsFollowerEntry[] = [];
+  const laggards: RsFollowerEntry[] = [];
+  const allEntries: RsFollowerEntry[] = [];
+
+  for (const members of groups.values()) {
+    if (!members.length) continue;
+    const { leader, members: contextualMembers } = buildGroupEntries(members, settings, scoreContext);
+    allEntries.push(...contextualMembers);
+    const followerPool = contextualMembers.filter((member) => member.code !== leader.code);
+    const follower = [...followerPool].sort(compareFollowerScore)[0] ?? null;
+
+    groupLeaders.push({
+      ...leader,
+      followerCode: follower?.code ?? null,
+      followerName: follower?.name ?? null,
+      followerRsScore: follower?.rsScore ?? null,
+      followerStoredRsScore: follower?.storedRsScore ?? null,
+      rsGapToFollower: follower?.leaderGap ?? null,
+      followerLeaderGap: follower?.leaderGap ?? null,
+      followerSimilarity: follower?.similarityToLeader ?? null,
+      followerVerdictLabel: follower?.followerVerdictLabel ?? "없음",
+      memberCount: contextualMembers.length,
+      members: contextualMembers,
+    });
+
+    for (const member of followerPool) {
+      if (member.followerVerdict === "late_strength") followerCandidates.push(member);
+      if (member.followerVerdict === "weak_follower") laggards.push(member);
+    }
+  }
+
+  const scannedAt = allEntries[0]?.scannedAt || rows[0]?.scanned_at || null;
+  const averageRsScore = allEntries.length
+    ? Math.round((allEntries.reduce((sum, row) => sum + row.rsScore, 0) / allEntries.length) * 10) / 10
+    : null;
+
+  return {
+    heroLeaders: [...allEntries].sort(compareStoredStrength).slice(0, config.heroLimit),
+    groupLeaders: groupLeaders.sort(compareGroupLeaders).slice(0, config.groupLimit),
+    followerCandidates: followerCandidates.sort(compareFollowerScore).slice(0, config.followerLimit),
+    laggards: laggards.sort(compareLaggardGap).slice(0, config.laggardLimit),
+    summary: {
+      scannedAt,
+      totalRows: rows.length,
+      scoredRows: allEntries.length,
+      groups: groups.size,
+      averageRsScore,
+    },
+  };
+}

@@ -1,0 +1,306 @@
+# KIWOM Daily History Index
+
+Last updated: 2026-07-18
+
+Use this index before reading individual daily files.
+
+## Recent Feature Timeline
+
+- 2026-05-19: Added global KIWOM project operator skill, entry context docs,
+  critical thinking protocol, multi-agent orchestration, daily project history,
+  strategy catalog, agent introduction guide, decision history, UI verification
+  guide, CTX UI/contract hardening, and then consolidated overlapping
+  governance docs into `docs/process/operating-system.md`.
+- 2026-05-20 to 2026-05-23: Hardened short-term autotrade readiness, CTX
+  contracts, premarket checks, and Kiwoom session preservation/gateway split
+  planning.
+- 2026-05-24 to 2026-05-28: Added long-term research-only board work, gateway
+  safety hardening, market/research shared-layer planning, and post-market
+  review evidence.
+- 2026-05-29 to 2026-06-01: Expanded ResearchLab / Long-Term official bridge
+  workflows, issuer-clear evidence contracts, operator surfaces, and short-term
+  autotrade pullback/sell-block visibility.
+- 2026-06-02: Removed completed Superpowers plans from the active reading path,
+  tightened post-review capture defaults, kept the support-layer workbench from
+  turning into a second knowledge base, and recovered the Trading Center API
+  before re-arming capped live orders and re-entering real autotrade.
+- 2026-06-03: Added root quality-gate tool config and dependency metadata,
+  excluded third-party/runtime noise from project-owned audits, and cleaned up
+  the remaining workspace lint/dead-code/dependency findings surfaced by the
+  raw report.
+- 2026-06-04: Continued `/autotrade` operator copy cleanup by removing raw
+  watch codes and English watch reasons, deduplicating watch-row notes,
+  replacing `RR` with `손익비`, and shifting visible `API` / `CTX` / `RS`
+  wording toward operator-facing action language.
+- 2026-06-05: Improved stock-detail chart usability by making candles visible
+  earlier, compacting the legend, moving the trade-plan summary below the
+  chart, and scaling the chart around decision levels instead of distant
+  targets; updated the operator onboarding HTML deck with the same chart-reading
+  rule.
+- 2026-06-06: Continued `/autotrade` operator cleanup by fixing stale blocked-tab
+  drift, then added dedicated trading review agent routing, an operator-facing
+  review-agent HTML guide, and a first-pass archive cleanup for stale early
+  strategy/process notes.
+- 2026-06-07 to 2026-06-09: Continued `/autotrade` operator/state cleanup,
+  repaired Trading Center API/chart regressions, and added a weekday opening
+  automation fallback path so the guarded real-autotrade start chain can run
+  from the current workspace even when Windows Task Scheduler registration is
+  denied.
+- 2026-06-11: Cleaned up duplicate morning schedule owners by disabling stale
+  `C:\DeVelop\KIWOM` Windows tasks, pausing duplicate Codex cron automations,
+  keeping the repo-local Startup/forever-loop owner active, and re-arming
+  Gateway live order submit ahead of the guarded `09:15` real-start window.
+- 2026-06-13: Reviewed current real-trading readiness after the public/deploy
+  split discussion, confirmed the local Trading Center API was initially down,
+  verified Gateway/API startup still left Kiwoom disconnected and live trading
+  blocked, and fixed the readiness checker so terminal `EXPIRED` partial orders
+  do not appear as live working-order blockers.
+- 2026-06-14: Kept the current public-web concept while expanding the stock
+  search page into a read-only market explorer with incremental numeric and
+  comparison filters, then simplified card-heavy areas and added a long-term
+  industry flow table with verified stock/industry/theme search matching.
+- 2026-06-15: Updated the public communication HTML board and operator
+  onboarding deck so the public `/longterm` industry tab is described as a
+  graph-first industry flow screen, then neutralized public-web scanner/detail
+  wording so it reads as a search and filter engine rather than a
+  recommendation or trading-signal surface, and added a second methodology page
+  that explains concrete 산업군 탭 usage while leaving scanner-side help menu
+  entry points for separate UI work.
+- 2026-06-16: Added session-only `사용자 기준 점수` controls to the public
+  scanner so users can re-rank search results with presets, `RS / 차트 / 품질`
+  weights, and shallow quality-detail controls while preserving the saved
+  snapshot score as the default baseline and keeping the public surface framed
+  as search/comparison rather than recommendation.
+
+- 2026-06-17: Removed the legacy desktop screener runtime and desktop-only
+  PyQt UI layer, narrowed durable docs to the two active web UIs
+  (`KIWOMWEB` and `public-web`), simplified stub validation so it no longer
+  emits desktop runtime reports, and added the Obsidian knowledge overlay with
+  repo-root Internal Vault lanes, a sibling Common Vault, and a sibling raw
+  data layer.
+- 2026-06-18: Fixed the Gateway account-hint path so `계좌번호 또는 뒤 4자리`
+  no longer passes an unresolved suffix into Kiwoom account snapshot TR calls,
+  which was triggering the `계좌번호 10자리` KHOpenAPI popup in some operator
+  flows.
+- 2026-06-18: Created and first-deployed the Cloudflare Pages
+  `kiwom-public-web` public static site under the `user@example.invalid`
+  account, using refreshed local read-only snapshots so the hosted site can
+  update by daily redeploy without a live local API dependency.
+- 2026-06-19: Recovered the logged-in morning real-autotrade path by refreshing
+  Gateway/account state, arming capped Gateway live-order submit, waiting for a
+  fresh full scan, and verifying the 09:15 engine start plus a reconciled
+  partial target sell. Windows Scheduled Task registration still needs OS-level
+  follow-up because the repo-local forever-loop fallback, not the scheduled
+  tasks, owned the successful morning chain.
+- 2026-06-19: Completed the public-web AdSense readiness pass by restoring the
+  investment disclaimer route, replacing the news placeholder with market-memo
+  copy, adding sitemap coverage, deploying the Pages production bundle, and
+  verifying the live `/disclaimer`, `/news`, and `/sitemap.xml` routes.
+- 2026-06-19: Consolidated the public `/methodology/industry` guide from
+  repeated tab explanations into a single industry decision flow with distinct
+  visuals for trend, turnaround, persistence, breadth, and stock selection.
+- 2026-06-19: Clarified the KIWOM wiki/workbench separation by adding a
+  physical `wiki/` project-understanding root, keeping `00_Hubs/` and
+  `10_Project_Truth/` through `70_Communication/` as compatibility lanes,
+  adding `.workbench/content-map.md` for support-layer routing, and adding
+  `docs/process/task-validation-matrix.md` for scenario-based checks.
+- 2026-06-19: Improved the local `KIWOMWEB` stock-detail chart labels so
+  pullback entry bands read as `눌림 진입대` and rebound entry bands read as
+  `반등 확인대` without changing recommendation or execution behavior.
+- 2026-06-19: Cleaned up public methodology industry wording so it no longer
+  reads like user-directed trading guidance, removed the old stock-review
+  mini-guide labels, and consolidated the page around one `산업 흐름 구간`
+  table including `과열 후 둔화`.
+- 2026-06-20: Restructured the long-term industry workspace and public
+  methodology page around two left modes, `산업군` and `개별종목`; `산업군`
+  now has six fixed flow tabs with `3M/6M/12M` state-flow visuals and
+  per-state 판단/확인/제외 copy, while `개별종목` has four score-axis tabs for
+  selected-industry stock comparison.
+- 2026-06-25: Audited the `docs/` tree by truth role, split the wiki into an
+  active-docs map plus a record-layers guide, normalized active doc filenames,
+  and removed empty dead doc buckets so future work starts from wiki navigation
+  and core docs instead of folder crawling.
+- 2026-06-26: Moved the local `/autotrade` summary strip onto shared local
+  presentation primitives, tightened the operator route-boundary copy, and
+  updated the local web docs/workbench so future UI cleanup can share public
+  language without leaking execution controls into `ui-shared`.
+- 2026-06-26: Recovered the real `09:15` opening chain for the current
+  workstation by re-arming capped Gateway live-order submit, confirming the
+  repo-local `run_kiwoom_auto_prepare_forever.ps1` fallback loop was already
+  active, and documenting that Windows Scheduled Task registration is still
+  blocked by local `0x80070005` access-denied permissions on this PC.
+- 2026-06-26: Fixed the real autotrade daily buy/trade counters so
+  non-submitted Gateway preview failures such as `PREVIEW_BLOCKED` no longer
+  consume same-day buy slots, then applied the fix with an API-only restart and
+  verified the live engine recovered with `003650` now blocked only by the
+  Gateway max-order-value cap instead of a stale per-symbol buy-limit lockout.
+- 2026-06-29: Disabled the active Windows Startup
+  `KIWOM_Auto_Prepare_Forever.cmd` launcher again and wrote the repo-local
+  `tmp/auto_prepare.paused` marker so Kiwoom auto-prepare no longer starts at
+  PC logon by default.
+- 2026-06-30: Fixed the public-web stock-detail/chart mismatch so the public
+  scanner only exposes codes with real chart coverage or matching static stock
+  assets, and direct unsupported stock routes now fail with an explicit detail
+  error instead of a broken partial chart page.
+- 2026-07-01: Disabled Kiwoom auto-prepare autostart by default, moved the
+  pause-marker check before API/Gateway bootstrap, removed the current
+  Startup/HKCU Run fallback triggers on the workstation, and stopped the
+  running owner loop so Kiwoom API/login automation cannot recur unless
+  explicitly re-enabled.
+- 2026-07-02: Reviewed all public/local tab roles for practical news usage,
+  confirmed the existing event pipeline already supports operator-grade
+  summaries, inspected external Korean-market news/disclosure GitHub projects,
+  and locked an operator-first news integration plan that starts with local
+  watchlist and stock-detail evidence before any standalone public news page.
+- 2026-07-03: Tightened the wiki-seeded Code GraphRAG so recent short-term
+  simulation, pre-live verification, tomorrow go/no-go, and long-term engine
+  changes route into dedicated task lanes instead of falling back to the older
+  trading-review or generic execution buckets.
+- 2026-07-04: Added a root workspace bootstrap path with `README.md`,
+  `scripts/bootstrap_dev_env.ps1`, tracked Gateway/runtime env templates, and
+  launcher-side env loading so a new Windows PC can clone the repo and recover
+  docs, workbench, public-web, and local runtime entrypoints much faster.
+- 2026-07-05: Restored the public manual/page guide shape, refreshed manual
+  route previews, and reframed `/rs` from an `RS 점수` leaderboard into an
+  industry leader/follower structure board with leader gap, similarity, trend
+  state, and follower-candidate verdicts.
+- 2026-07-06: Tried linking `/rs` to scanner-style `RS / chart / quality`
+  weighting, then marked that approach superseded after the RS formula was
+  narrowed on 2026-07-07.
+- 2026-07-07: Simplified the visible RS formula to `leader gap + similarity`
+  with trend fixed at zero, shared that RS formula between `/rs` and
+  `종목검색`, and kept live recommendation/autotrade ranking untouched; also
+  expanded the short-term autotrade operator communication deck with
+  engine-state and `cycle_stalled` explanations.
+- 2026-07-09: Aligned the backend short-term recommendation RS score with the
+  visible `leader gap + similarity` RS formula, gave leaders the default
+  similarity-only score, removed trend from backend RS scoring, removed
+  similarity from recommendation quality scoring, and dropped the extra
+  follower-strength preset similarity gate; added an autotrade candidate score
+  basis so the operator can explicitly apply `RS / pattern / quality` weights
+- 2026-07-15: Hardened the public Pages/AdSense review boundary with explicit
+  route shells, real 404 responses, canonical and robots rules, an atomic
+  948-stock export, and a research-only 2,000-stock long-term refresh while
+  preserving anomaly code only on the local operator surface.
+  before refreshing candidates while live execution/risk gates remain unchanged;
+  added a reusable autotrade score-basis browser harness.
+- 2026-07-16: Enabled the public `/anomaly` route with a verified Kiwoom REST
+  snapshot from `ka90012`, `ka20068`, and `ka10014`, while keeping unsupported
+  short-position balance and news claims out of the public contract.
+- 2026-07-17: Reworked the shared public/local anomaly screen into a compact
+  provenance rail plus two sticky-header tables, clarified lending versus
+  executed short-sale meaning, and documented the exact collector formulas and
+  limits without changing trading behavior; split the public methodology into
+  separate `대차잔고` and `공매도 거래` guide tabs with legacy-link
+  compatibility; also unified the shared simulation weight editor into one
+  RS-style direct-adjustment disclosure, removed score presets and duplicate
+  toggle text, and kept trading behavior unchanged; locked `사이트` to the
+  current undeployed `public-web` bundle and added the canonical `4175` KSTOCK
+  pre-deploy harness.
+- 2026-07-18: Replaced the public methodology's generic diagrams for
+  simulation, RS, and short-sale with screenshot-free virtual workspaces,
+  compact example tables, and numbered reading steps while preserving the
+  replay-only, comparison-only, and no-order safety boundaries.
+
+## Recent Strategy / Policy Changes
+
+- CTX context weakening is classified as an active defensive brake, not a
+  proven price prediction engine.
+- Preclose entry is classified as constrained pullback heuristic, not a broad
+  next-day-riser engine.
+- Pending-order continuity is classified as active execution safety behavior.
+- Daily history must capture meaningful feature changes and rationale.
+- `.workbench/` remains a thin development support layer, not a second memory
+  system.
+- The repo root is now the Internal Vault, `wiki/` is the physical
+  project-understanding layer, `00_Hubs/` plus `10_Project_Truth/` through
+  `70_Communication/` are compatibility lanes, `C:\DeVelop\Common_Knowledge_Vault`
+  holds reusable external stock/UI knowledge, and `C:\DeVelop\KIWOM_Data`
+  holds raw evidence outside durable docs.
+- Completed Superpowers plans/specs should be deleted after their durable
+  lessons are absorbed into core docs.
+- Before adding a new document, first check whether the content belongs in
+  `docs/project-map.md`, `docs/process/operating-system.md`,
+  `docs/strategy_memory/strategy-catalog.md`, daily history, decision history,
+  or strategy review evidence.
+
+## Open Follow-Ups
+
+- Verify CTX value after snapshot save/load and API reload paths.
+- Keep trimming remaining `/autotrade` jargon if newly visible browser states
+  surface internal/debug wording again.
+- Review preclose entry next-session outcomes.
+- Confirm future agents introduce strategy and agent catalogs proactively.
+- Try the review-board structure on the next UI, strategy, recommendation, or
+  execution request and prune any role that adds noise.
+- Verify the first live weekday fallback run produces the expected `08:40 ->
+  09:05 -> 09:08 -> 09:12 -> 09:15` chain evidence without reopening the old
+  stale Windows task path.
+- Confirm the 2026-06-11 owner cleanup leaves only the repo-local Startup +
+  forever-loop chain active at the next weekday open.
+- Before the next live session, intentionally arm Gateway live-submit only if
+  real orders are wanted, refresh candidate scan/live quotes, and rerun
+  `scripts\today_real_trade_check.py`; current 2026-06-13 readiness is blocked
+  by disabled live-submit and stale scan, not by a live working order.
+- Investigate the 2026-06-19 scheduled-task mismatch: registration logs say the
+  daily tasks were registered, but `Get-ScheduledTask` reports them as
+  `MISSING` after access-denied output.
+- Decide whether the Gateway `max_order_value=1500000` cap should stay as the
+  current live hard stop for high-priced pullback names like `003650`, now that
+  preview-blocked attempts no longer hide behind the per-symbol daily buy
+  limiter.
+- Keep this index current with weekly summaries so agents do not need to read
+  every daily file.
+
+## Links By Date
+
+- `docs/daily_history/2026-05-19.md`
+- `docs/daily_history/2026-05-20.md`
+- `docs/daily_history/2026-05-21.md`
+- `docs/daily_history/2026-05-22.md`
+- `docs/daily_history/2026-05-23.md`
+- `docs/daily_history/2026-05-24.md`
+- `docs/daily_history/2026-05-25.md`
+- `docs/daily_history/2026-05-26.md`
+- `docs/daily_history/2026-05-27.md`
+- `docs/daily_history/2026-05-28.md`
+- `docs/daily_history/2026-05-29.md`
+- `docs/daily_history/2026-05-30.md`
+- `docs/daily_history/2026-05-31.md`
+- `docs/daily_history/2026-06-01.md`
+- `docs/daily_history/2026-06-02.md`
+- `docs/daily_history/2026-06-03.md`
+- `docs/daily_history/2026-06-04.md`
+- `docs/daily_history/2026-06-05.md`
+- `docs/daily_history/2026-06-06.md`
+- `docs/daily_history/2026-06-07.md`
+- `docs/daily_history/2026-06-09.md`
+- `docs/daily_history/2026-06-11.md`
+- `docs/daily_history/2026-06-12.md`
+- `docs/daily_history/2026-06-13.md`
+- `docs/daily_history/2026-06-14.md`
+- `docs/daily_history/2026-06-15.md`
+- `docs/daily_history/2026-06-16.md`
+- `docs/daily_history/2026-06-17.md`
+- `docs/daily_history/2026-06-18.md`
+- `docs/daily_history/2026-06-19.md`
+- `docs/daily_history/2026-06-20.md`
+- `docs/daily_history/2026-06-22.md`
+- `docs/daily_history/2026-06-23.md`
+- `docs/daily_history/2026-06-24.md`
+- `docs/daily_history/2026-06-25.md`
+- `docs/daily_history/2026-06-26.md`
+- `docs/daily_history/2026-06-29.md`
+- `docs/daily_history/2026-06-30.md`
+- `docs/daily_history/2026-07-01.md`
+- `docs/daily_history/2026-07-02.md`
+- `docs/daily_history/2026-07-03.md`
+- `docs/daily_history/2026-07-04.md`
+- `docs/daily_history/2026-07-05.md`
+- `docs/daily_history/2026-07-06.md`
+- `docs/daily_history/2026-07-07.md`
+- `docs/daily_history/2026-07-09.md`
+- `docs/daily_history/2026-07-15.md`
+- `docs/daily_history/2026-07-16.md`
+- `docs/daily_history/2026-07-17.md`
+- `docs/daily_history/2026-07-18.md`

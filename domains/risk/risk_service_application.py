@@ -1,0 +1,636 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from domains.execution.order_logic_domain import compute_stop_width_pct
+from domains.risk.risk_logic_domain import (
+    can_open_new_position,
+    daily_buy_limit_blocked,
+    group_exposure_blocked,
+    snapshot_is_fresh,
+    stop_loss_streak_blocked,
+    stop_width_is_valid,
+    symbol_buy_limit_blocked,
+    total_positions_blocked,
+    targets_are_valid,
+    within_buy_window,
+)
+
+_KST = timezone(timedelta(hours=9))
+
+
+@dataclass
+class RiskConfig:
+    daily_loss_limit: float = 300000.0
+    max_daily_trade_actions: int = 20
+    max_group_positions: int = 2
+    max_open_positions: int = 12
+    max_daily_new_positions: int = 8
+    max_consecutive_stop_losses: int = 3
+    per_trade_risk_pct: float = 0.006
+    min_stop_width_pct: float = 0.8
+    max_stop_width_pct: float = 12.0
+    max_unrealized_drawdown_loss_ratio: float = 0.5
+    snapshot_refresh_minutes: int = 180
+    buy_start_hour: int = 9
+    buy_start_minute: int = 15
+    buy_end_hour: int = 15
+    buy_end_minute: int = 20
+
+
+@dataclass(frozen=True)
+class CapitalProfile:
+    name: str
+    capital_base: float
+    daily_loss_limit: float
+    max_group_positions: int
+    max_open_positions: int
+    max_daily_new_positions: int
+    per_trade_risk_pct: float
+    cash_reserve_pct: float
+    position_pct_multiplier: float
+    position_pct_cap: float
+
+
+@dataclass(frozen=True)
+class MarketRegimeProfile:
+    name: str
+    target_investment_ratio: float
+    target_position_count: int
+    max_new_buys_per_cycle: int
+    allow_new_buys: bool
+    reason: str
+
+
+@dataclass(frozen=True)
+class LossReassessmentProfile:
+    state: str
+    classification: str
+    allow_new_buys: bool
+    position_scale: float
+    reason: str
+    reasons: tuple[str, ...] = ()
+    next_unlock_conditions: tuple[str, ...] = ()
+
+
+class RiskService:
+    def __init__(self, config: RiskConfig | None = None) -> None:
+        self.config = config or RiskConfig()
+
+    def build_capital_profile(
+        self,
+        *,
+        account_equity: float | None = None,
+        available_cash: float | None = None,
+        current_price: float | None = None,
+    ) -> CapitalProfile:
+        capital_base = max(
+            float(account_equity or 0.0),
+            float(available_cash or 0.0),
+            float(current_price or 0.0),
+        )
+        if capital_base <= 12_000_000:
+            return CapitalProfile(
+                name="small_seed_10m",
+                capital_base=capital_base,
+                daily_loss_limit=min(float(self.config.daily_loss_limit), max(80_000.0, capital_base * 0.012)),
+                max_group_positions=min(int(self.config.max_group_positions), 2),
+                max_open_positions=min(int(self.config.max_open_positions), 12),
+                max_daily_new_positions=min(int(self.config.max_daily_new_positions), 8),
+                per_trade_risk_pct=min(float(self.config.per_trade_risk_pct), 0.004),
+                cash_reserve_pct=0.04,
+                position_pct_multiplier=1.0,
+                position_pct_cap=0.12,
+            )
+        if capital_base <= 20_000_000:
+            return CapitalProfile(
+                name="seed_15m",
+                capital_base=capital_base,
+                daily_loss_limit=max(float(self.config.daily_loss_limit), capital_base * 0.012),
+                max_group_positions=max(int(self.config.max_group_positions), 2),
+                max_open_positions=max(int(self.config.max_open_positions), 12),
+                max_daily_new_positions=max(int(self.config.max_daily_new_positions), 8),
+                per_trade_risk_pct=min(float(self.config.per_trade_risk_pct), 0.0045),
+                cash_reserve_pct=0.04,
+                position_pct_multiplier=1.0,
+                position_pct_cap=0.14,
+            )
+        if capital_base <= 40_000_000:
+            return CapitalProfile(
+                name="seed_30m",
+                capital_base=capital_base,
+                daily_loss_limit=max(float(self.config.daily_loss_limit), capital_base * 0.015),
+                max_group_positions=max(int(self.config.max_group_positions), 3),
+                max_open_positions=max(int(self.config.max_open_positions), 14),
+                max_daily_new_positions=max(int(self.config.max_daily_new_positions), 10),
+                per_trade_risk_pct=min(float(self.config.per_trade_risk_pct), 0.005),
+                cash_reserve_pct=0.03,
+                position_pct_multiplier=1.05,
+                position_pct_cap=0.16,
+            )
+        if capital_base <= 70_000_000:
+            return CapitalProfile(
+                name="seed_50m",
+                capital_base=capital_base,
+                daily_loss_limit=max(float(self.config.daily_loss_limit), capital_base * 0.012),
+                max_group_positions=max(int(self.config.max_group_positions), 3),
+                max_open_positions=max(int(self.config.max_open_positions), 16),
+                max_daily_new_positions=max(int(self.config.max_daily_new_positions), 10),
+                per_trade_risk_pct=min(float(self.config.per_trade_risk_pct), 0.0045),
+                cash_reserve_pct=0.03,
+                position_pct_multiplier=1.0,
+                position_pct_cap=0.14,
+            )
+        return CapitalProfile(
+            name="default",
+            capital_base=capital_base,
+            daily_loss_limit=float(self.config.daily_loss_limit),
+            max_group_positions=int(self.config.max_group_positions),
+            max_open_positions=int(self.config.max_open_positions),
+            max_daily_new_positions=int(self.config.max_daily_new_positions),
+            per_trade_risk_pct=float(self.config.per_trade_risk_pct),
+            cash_reserve_pct=0.03,
+            position_pct_multiplier=1.0,
+            position_pct_cap=0.12,
+        )
+
+    def assess_market_regime(
+        self,
+        *,
+        actionable_candidates_count: int,
+        top_candidate_score: float | None,
+        consecutive_stop_losses: int = 0,
+        daily_realized_pnl: float = 0.0,
+        daily_loss_limit: float | None = None,
+        capital_deployment_profile: str = "current_safe",
+        capital_profile_name: str | None = None,
+    ) -> MarketRegimeProfile:
+        score = float(top_candidate_score or 0.0)
+        actionables = max(0, int(actionable_candidates_count or 0))
+        effective_daily_loss_limit = abs(float(daily_loss_limit if daily_loss_limit is not None else self.config.daily_loss_limit))
+        fast_seed_profile = (
+            str(capital_deployment_profile or "current_safe").strip() == "seed_15m_fast"
+            and str(capital_profile_name or "").strip() in {"small_seed_10m", "seed_15m"}
+        )
+
+        if consecutive_stop_losses >= 2:
+            return MarketRegimeProfile(
+                name="risk_off",
+                target_investment_ratio=0.0,
+                target_position_count=0,
+                max_new_buys_per_cycle=0,
+                allow_new_buys=False,
+                reason="Consecutive stop-loss limit tightened the engine into risk-off mode.",
+            )
+        if daily_realized_pnl <= -(effective_daily_loss_limit * 0.4):
+            return MarketRegimeProfile(
+                name="risk_off",
+                target_investment_ratio=0.0,
+                target_position_count=0,
+                max_new_buys_per_cycle=0,
+                allow_new_buys=False,
+                reason="Daily loss drawdown exceeded the defensive threshold.",
+            )
+        if actionables >= 5 and score >= 67.0 and daily_realized_pnl >= -(effective_daily_loss_limit * 0.2):
+            if fast_seed_profile:
+                return MarketRegimeProfile(
+                    name="good",
+                    target_investment_ratio=1.00,
+                    target_position_count=12,
+                    max_new_buys_per_cycle=3,
+                    allow_new_buys=True,
+                    reason="Seed fast profile allows stronger combined exposure when candidate breadth and quality are good.",
+                )
+            return MarketRegimeProfile(
+                name="good",
+                target_investment_ratio=0.78,
+                target_position_count=9,
+                max_new_buys_per_cycle=4,
+                allow_new_buys=True,
+                reason="Candidate breadth and quality are strong enough to expand deployed capital and press the best intraday setups.",
+            )
+        if actionables >= 2 and score >= 63.0 and daily_realized_pnl > -(effective_daily_loss_limit * 0.45):
+            if fast_seed_profile:
+                return MarketRegimeProfile(
+                    name="neutral",
+                    target_investment_ratio=0.50,
+                    target_position_count=9,
+                    max_new_buys_per_cycle=2,
+                    allow_new_buys=True,
+                    reason="Seed fast profile deploys toward nine positions when breadth is acceptable.",
+                )
+            return MarketRegimeProfile(
+                name="neutral",
+                target_investment_ratio=0.36,
+                target_position_count=5,
+                max_new_buys_per_cycle=1,
+                allow_new_buys=True,
+                reason="Candidate breadth is acceptable, but deployed capital stays moderate until the session proves stronger.",
+            )
+        if fast_seed_profile:
+            return MarketRegimeProfile(
+                name="defensive",
+                target_investment_ratio=0.30,
+                target_position_count=6,
+                max_new_buys_per_cycle=1,
+                allow_new_buys=True,
+                reason="Seed fast profile targets about 30 percent combined exposure in defensive mode.",
+            )
+        return MarketRegimeProfile(
+            name="defensive",
+            target_investment_ratio=0.18,
+            target_position_count=3,
+            max_new_buys_per_cycle=1,
+            allow_new_buys=True,
+            reason="Candidate breadth or score quality is weaker, so only a small controlled rotation should stay active.",
+        )
+
+    def buy_window_status(self, *, now: datetime | None = None) -> tuple[bool, str | None]:
+        current = now or datetime.now(_KST)
+        return within_buy_window(
+            now=current,
+            start_hour=self.config.buy_start_hour,
+            start_minute=self.config.buy_start_minute,
+            end_hour=self.config.buy_end_hour,
+            end_minute=self.config.buy_end_minute,
+        )
+
+    def assess_loss_reassessment(
+        self,
+        *,
+        consecutive_stop_losses: int = 0,
+        daily_stop_loss_count: int = 0,
+        recent_stop_loss_count: int = 0,
+        stop_loss_symbol_count: int = 0,
+        stop_loss_group_count: int = 0,
+        daily_realized_pnl: float = 0.0,
+        daily_unrealized_pnl: float = 0.0,
+        daily_loss_limit: float | None = None,
+        market_risk_off_score: float | None = None,
+        group_breadth_weakness_score: float | None = None,
+        context_weakening_score: float | None = None,
+        top_candidate_score: float | None = None,
+        actionable_candidates_count: int = 0,
+        trade_setup: str | None = None,
+    ) -> LossReassessmentProfile:
+        effective_daily_loss_limit = abs(float(daily_loss_limit if daily_loss_limit is not None else self.config.daily_loss_limit))
+        realized_drawdown = min(0.0, float(daily_realized_pnl or 0.0))
+        unrealized_drawdown = min(0.0, float(daily_unrealized_pnl or 0.0))
+        total_drawdown = realized_drawdown + unrealized_drawdown
+        market_risk = float(market_risk_off_score or 0.0)
+        breadth_risk = float(group_breadth_weakness_score or 0.0)
+        context_risk = float(context_weakening_score or 0.0)
+        setup = str(trade_setup or "").strip().lower()
+        score = float(top_candidate_score or 0.0)
+        actionables = max(0, int(actionable_candidates_count or 0))
+        stop_count = max(int(consecutive_stop_losses or 0), int(daily_stop_loss_count or 0), int(recent_stop_loss_count or 0))
+        loss_pressure = (
+            stop_count >= 2
+            or total_drawdown <= -(effective_daily_loss_limit * 0.35)
+            or realized_drawdown <= -(effective_daily_loss_limit * 0.40)
+        )
+        if not loss_pressure:
+            return LossReassessmentProfile(
+                state="normal",
+                classification="normal",
+                allow_new_buys=True,
+                position_scale=1.0,
+                reason="No loss reassessment trigger is active.",
+                reasons=("loss_pressure=false",),
+                next_unlock_conditions=(),
+            )
+
+        reasons: list[str] = []
+        if stop_count >= 2:
+            reasons.append("same-day stop-loss pressure")
+        if total_drawdown <= -(effective_daily_loss_limit * 0.35):
+            reasons.append("account drawdown pressure")
+        if market_risk >= 70.0:
+            reasons.append("broad market risk-off")
+        if breadth_risk >= 70.0:
+            reasons.append("group breadth weakness")
+        if context_risk >= 70.0:
+            reasons.append("context weakening")
+        if int(stop_loss_group_count or 0) >= 2:
+            reasons.append("stop losses are not isolated to one group")
+
+        if (
+            market_risk >= 70.0
+            and breadth_risk >= 70.0
+            and (stop_count >= 2 or total_drawdown <= -(effective_daily_loss_limit * 0.35))
+        ) or (int(stop_loss_group_count or 0) >= 2 and stop_count >= 2 and context_risk >= 60.0):
+            return LossReassessmentProfile(
+                state="blocked",
+                classification="market_or_sector_breakdown",
+                allow_new_buys=False,
+                position_scale=0.0,
+                reason="Loss reassessment classified the session as market or sector breakdown.",
+                reasons=tuple(reasons),
+                next_unlock_conditions=(
+                    "market risk-off score below 55",
+                    "group breadth weakness below 55",
+                    "fresh candidate rerank after loss pressure",
+                ),
+            )
+
+        if setup == "rebound":
+            return LossReassessmentProfile(
+                state="watch",
+                classification="reversal_candidate_needs_confirmation",
+                allow_new_buys=False,
+                position_scale=0.0,
+                reason="Rebound setups stay watch-only after loss pressure until recovery evidence is explicit.",
+                reasons=tuple(reasons + ["rebound setup after loss pressure"]),
+                next_unlock_conditions=(
+                    "market or sector VWAP recovery evidence",
+                    "candidate holds above recovery level",
+                    "fresh breadth improvement",
+                ),
+            )
+
+        isolated = int(stop_loss_symbol_count or 0) <= 2 and int(stop_loss_group_count or 0) <= 1
+        if (
+            isolated
+            and market_risk < 55.0
+            and breadth_risk < 60.0
+            and context_risk < 60.0
+            and setup in {"pullback", "breakout"}
+            and score >= 63.0
+            and actionables >= 1
+        ):
+            return LossReassessmentProfile(
+                state="actionable",
+                classification="idiosyncratic_failure_rerank",
+                allow_new_buys=True,
+                position_scale=0.5,
+                reason="Loss reassessment allows reduced-size rotation because damage looks isolated and the candidate remains high quality.",
+                reasons=tuple(reasons + ["isolated stop-loss profile", f"{setup} setup"]),
+                next_unlock_conditions=(),
+            )
+
+        return LossReassessmentProfile(
+            state="cooldown",
+            classification="unknown_wait",
+            allow_new_buys=False,
+            position_scale=0.0,
+            reason="Loss reassessment needs cleaner market, sector, or chart evidence before new buys resume.",
+            reasons=tuple(reasons or ["loss pressure is active"]),
+            next_unlock_conditions=(
+                "fresh market and sector recovery evidence",
+                "candidate rerank after cooldown",
+                "non-rebound setup with valid risk/reward",
+            ),
+        )
+
+    def compute_risk_budget(self, *, account_equity: float, per_trade_risk_pct: float | None = None) -> float:
+        risk_pct = float(self.config.per_trade_risk_pct if per_trade_risk_pct is None else per_trade_risk_pct)
+        return max(0.0, float(account_equity) * risk_pct)
+
+    def validate_open(
+        self,
+        *,
+        daily_realized_pnl: float,
+        current_group_count: int,
+        current_open_positions: int = 0,
+        today_buy_count_total: int = 0,
+        today_trade_count_total: int = 0,
+        today_symbol_buy_count: int = 0,
+        max_buys_per_symbol_per_day: int = 1,
+        consecutive_stop_losses: int = 0,
+        loss_reassessment: LossReassessmentProfile | None = None,
+        market_regime: MarketRegimeProfile | None = None,
+        profile: CapitalProfile | None = None,
+    ) -> tuple[bool, str | None]:
+        effective_profile = profile or self.build_capital_profile()
+        effective_regime = market_regime or self.assess_market_regime(
+            actionable_candidates_count=0,
+            top_candidate_score=None,
+            consecutive_stop_losses=consecutive_stop_losses,
+            daily_realized_pnl=daily_realized_pnl,
+        )
+        if loss_reassessment is not None and not loss_reassessment.allow_new_buys:
+            return False, loss_reassessment.reason
+        if not effective_regime.allow_new_buys:
+            return False, effective_regime.reason
+        if today_trade_count_total >= int(self.config.max_daily_trade_actions):
+            return False, "Daily total trade limit has been reached."
+        ok, reason = can_open_new_position(
+            daily_realized_pnl=daily_realized_pnl,
+            daily_loss_limit=effective_profile.daily_loss_limit,
+        )
+        if not ok:
+            return False, reason
+        blocked, reason = daily_buy_limit_blocked(
+            today_buy_count_total=today_buy_count_total,
+            max_daily_new_positions=effective_profile.max_daily_new_positions,
+        )
+        if blocked:
+            return False, reason
+        blocked, reason = symbol_buy_limit_blocked(
+            today_symbol_buy_count=today_symbol_buy_count,
+            max_buys_per_symbol_per_day=max_buys_per_symbol_per_day,
+        )
+        if blocked:
+            return False, reason
+        blocked, reason = total_positions_blocked(
+            current_open_positions=current_open_positions,
+            max_open_positions=effective_profile.max_open_positions,
+        )
+        if blocked:
+            return False, reason
+        blocked, reason = stop_loss_streak_blocked(
+            consecutive_stop_losses=consecutive_stop_losses,
+            max_consecutive_stop_losses=self.config.max_consecutive_stop_losses,
+        )
+        if blocked:
+            return False, reason
+        blocked, reason = group_exposure_blocked(
+            current_group_count=current_group_count,
+            max_group_positions=effective_profile.max_group_positions,
+        )
+        if blocked:
+            return False, reason
+        return True, None
+
+    def build_buy_preflight(
+        self,
+        *,
+        daily_realized_pnl: float,
+        current_group_count: int,
+        current_open_positions: int = 0,
+        today_buy_count_total: int = 0,
+        today_trade_count_total: int = 0,
+        today_symbol_buy_count: int = 0,
+        max_buys_per_symbol_per_day: int = 1,
+        consecutive_stop_losses: int = 0,
+        daily_stop_loss_count: int = 0,
+        recent_stop_loss_count: int = 0,
+        stop_loss_symbol_count: int = 0,
+        stop_loss_group_count: int = 0,
+        daily_unrealized_pnl: float = 0.0,
+        actionable_candidates_count: int = 0,
+        top_candidate_score: float | None = None,
+        current_price: float,
+        available_cash: float,
+        account_equity: float | None = None,
+        stop_loss: float | None,
+        target_1: float | None,
+        risk_reward_1: float | None,
+        suggested_position_pct: float | None,
+        snapshot_age_minutes: float | None,
+        has_position: bool,
+        has_pending_buy: bool,
+        trade_setup: str | None = None,
+        market_risk_off_score: float | None = None,
+        group_breadth_weakness_score: float | None = None,
+        context_weakening_score: float | None = None,
+        now: datetime | None = None,
+        capital_deployment_profile: str = "current_safe",
+    ) -> dict[str, Any]:
+        profile = self.build_capital_profile(
+            account_equity=account_equity,
+            available_cash=available_cash,
+            current_price=current_price,
+        )
+        market_regime = self.assess_market_regime(
+            actionable_candidates_count=actionable_candidates_count,
+            top_candidate_score=top_candidate_score,
+            consecutive_stop_losses=consecutive_stop_losses,
+            daily_realized_pnl=daily_realized_pnl,
+            daily_loss_limit=profile.daily_loss_limit,
+            capital_deployment_profile=capital_deployment_profile,
+            capital_profile_name=profile.name,
+        )
+        loss_reassessment = self.assess_loss_reassessment(
+            consecutive_stop_losses=consecutive_stop_losses,
+            daily_stop_loss_count=daily_stop_loss_count,
+            recent_stop_loss_count=recent_stop_loss_count,
+            stop_loss_symbol_count=stop_loss_symbol_count,
+            stop_loss_group_count=stop_loss_group_count,
+            daily_realized_pnl=daily_realized_pnl,
+            daily_unrealized_pnl=daily_unrealized_pnl,
+            daily_loss_limit=profile.daily_loss_limit,
+            market_risk_off_score=market_risk_off_score,
+            group_breadth_weakness_score=group_breadth_weakness_score,
+            context_weakening_score=context_weakening_score,
+            top_candidate_score=top_candidate_score,
+            actionable_candidates_count=actionable_candidates_count,
+            trade_setup=trade_setup,
+        )
+        blockers: list[str] = []
+        ok, reason = self.validate_open(
+            daily_realized_pnl=daily_realized_pnl,
+            current_group_count=current_group_count,
+            current_open_positions=current_open_positions,
+            today_buy_count_total=today_buy_count_total,
+            today_trade_count_total=today_trade_count_total,
+            today_symbol_buy_count=today_symbol_buy_count,
+            max_buys_per_symbol_per_day=max_buys_per_symbol_per_day,
+            consecutive_stop_losses=consecutive_stop_losses,
+            loss_reassessment=loss_reassessment,
+            market_regime=market_regime,
+            profile=profile,
+        )
+        if not ok and reason:
+            blockers.append(reason)
+
+        unrealized_drawdown = min(0.0, float(daily_unrealized_pnl or 0.0))
+        unrealized_limit = abs(float(profile.daily_loss_limit)) * float(self.config.max_unrealized_drawdown_loss_ratio)
+        if unrealized_drawdown <= -unrealized_limit:
+            blockers.append("Open-position drawdown is too high for new buys.")
+
+        window_open, window_reason = self.buy_window_status(now=now)
+        if not window_open and window_reason:
+            blockers.append(window_reason)
+
+        fresh, fresh_reason = snapshot_is_fresh(
+            snapshot_age_minutes=snapshot_age_minutes,
+            max_age_minutes=self.config.snapshot_refresh_minutes,
+        )
+        if not fresh and fresh_reason:
+            blockers.append(fresh_reason)
+
+        if has_position:
+            blockers.append("Position already exists for this symbol.")
+        if has_pending_buy:
+            blockers.append("A buy order is already pending for this symbol.")
+        if float(current_price or 0.0) <= 0:
+            blockers.append("Current price is unavailable.")
+        if float(available_cash or 0.0) < float(current_price or 0.0):
+            blockers.append("Available cash is too low for one share.")
+        if float(suggested_position_pct or 0.0) <= 0:
+            blockers.append("Suggested position size is not available.")
+        if risk_reward_1 is None or float(risk_reward_1) < 1.5:
+            blockers.append("Risk/reward is below the minimum threshold.")
+
+        stop_width_pct = compute_stop_width_pct(current_price=float(current_price or 0.0), stop_loss=stop_loss)
+        stop_ok, stop_reason = stop_width_is_valid(
+            stop_width_pct=stop_width_pct,
+            min_stop_width_pct=self.config.min_stop_width_pct,
+            max_stop_width_pct=self.config.max_stop_width_pct,
+        )
+        if not stop_ok and stop_reason:
+            blockers.append(stop_reason)
+
+        target_ok, target_reason = targets_are_valid(
+            current_price=float(current_price or 0.0),
+            stop_loss=stop_loss,
+            target_1=target_1,
+        )
+        if not target_ok and target_reason:
+            blockers.append(target_reason)
+
+        return {
+            "ok": len(blockers) == 0,
+            "blockers": blockers,
+            "buy_window_open": window_open,
+            "buy_window_reason": window_reason,
+            "snapshot_fresh": fresh,
+            "snapshot_reason": fresh_reason,
+            "stop_width_pct": stop_width_pct,
+            "portfolio_unrealized_pnl": round(float(daily_unrealized_pnl or 0.0), 4),
+            "unrealized_drawdown_limit": round(unrealized_limit, 4),
+            "risk_budget": round(
+                self.compute_risk_budget(
+                    account_equity=max(
+                        float(account_equity or 0.0),
+                        float(available_cash or 0.0),
+                        float(current_price or 0.0),
+                    ),
+                    per_trade_risk_pct=profile.per_trade_risk_pct,
+                ),
+                4,
+            ),
+            "capital_profile": {
+                "name": profile.name,
+                "capital_base": round(profile.capital_base, 4),
+                "daily_loss_limit": round(profile.daily_loss_limit, 4),
+                "max_group_positions": int(profile.max_group_positions),
+                "max_open_positions": int(profile.max_open_positions),
+                "max_daily_new_positions": int(profile.max_daily_new_positions),
+                "per_trade_risk_pct": round(profile.per_trade_risk_pct, 6),
+                "cash_reserve_pct": round(profile.cash_reserve_pct, 4),
+                "position_pct_multiplier": round(profile.position_pct_multiplier, 4),
+                "position_pct_cap": round(profile.position_pct_cap, 4),
+            },
+            "market_regime": {
+                "name": market_regime.name,
+                "target_investment_ratio": round(market_regime.target_investment_ratio, 4),
+                "target_position_count": int(market_regime.target_position_count),
+                "max_new_buys_per_cycle": int(market_regime.max_new_buys_per_cycle),
+                "allow_new_buys": bool(market_regime.allow_new_buys),
+                "reason": market_regime.reason,
+            },
+            "loss_reassessment": {
+                "state": loss_reassessment.state,
+                "classification": loss_reassessment.classification,
+                "allow_new_buys": bool(loss_reassessment.allow_new_buys),
+                "position_scale": round(float(loss_reassessment.position_scale), 4),
+                "reason": loss_reassessment.reason,
+                "reasons": list(loss_reassessment.reasons),
+                "next_unlock_conditions": list(loss_reassessment.next_unlock_conditions),
+            },
+            "capital_deployment_profile": str(capital_deployment_profile or "current_safe").strip() or "current_safe",
+        }

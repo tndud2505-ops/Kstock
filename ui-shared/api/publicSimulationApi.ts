@@ -1,0 +1,42 @@
+import type { PublicShorttermSimulationSummary, PublicSimulationQuery } from "../types/publicSimulation";
+import type { ApiRequestFn } from "./request";
+
+export function createPublicSimulationApi(apiRequest: ApiRequestFn) {
+  return {
+    fetchShorttermSimulationSummary(query: PublicSimulationQuery = {}) {
+      const params = new URLSearchParams();
+      if (query.window) params.set("window", query.window);
+      if (query.industry) params.set("industry", query.industry);
+      if (typeof query.top_n === "number" && Number.isFinite(query.top_n)) {
+        params.set("top_n", String(Math.trunc(query.top_n)));
+      }
+      if (query.start_date) params.set("start_date", query.start_date);
+      if (query.end_date) params.set("end_date", query.end_date);
+      if (query.score_preset) params.set("score_preset", query.score_preset);
+      if (typeof query.score_weights?.rs === "number" && Number.isFinite(query.score_weights.rs)) {
+        params.set("rs_weight", String(Math.round(query.score_weights.rs)));
+      }
+      if (typeof query.score_weights?.chart === "number" && Number.isFinite(query.score_weights.chart)) {
+        params.set("chart_weight", String(Math.round(query.score_weights.chart)));
+      }
+      if (typeof query.score_weights?.quality === "number" && Number.isFinite(query.score_weights.quality)) {
+        params.set("quality_weight", String(Math.round(query.score_weights.quality)));
+      }
+      if (typeof query.quality_weights?.atr === "number" && Number.isFinite(query.quality_weights.atr)) {
+        params.set("quality_atr_weight", String(Math.round(query.quality_weights.atr)));
+      }
+      if (typeof query.quality_weights?.gap20 === "number" && Number.isFinite(query.quality_weights.gap20)) {
+        params.set("quality_gap20_weight", String(Math.round(query.quality_weights.gap20)));
+      }
+      if (typeof query.quality_weights?.gap60 === "number" && Number.isFinite(query.quality_weights.gap60)) {
+        params.set("quality_gap60_weight", String(Math.round(query.quality_weights.gap60)));
+      }
+      if (typeof query.quality_weights?.vol_ratio === "number" && Number.isFinite(query.quality_weights.vol_ratio)) {
+        params.set("quality_vol_ratio_weight", String(Math.round(query.quality_weights.vol_ratio)));
+      }
+      const suffix = params.toString();
+      const path = suffix ? `/api/simulation/shortterm/summary?${suffix}` : "/api/simulation/shortterm/summary";
+      return apiRequest<PublicShorttermSimulationSummary>(path);
+    },
+  };
+}

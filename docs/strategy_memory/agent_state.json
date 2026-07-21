@@ -1,0 +1,163 @@
+{
+  "agent_name": "KIWOM Autonomous Strategy Review Agent",
+  "last_completed_review_date": "2026-07-17",
+  "last_run_status": "system_integration_review_completed_live_expansion_blocked",
+  "review_run_count": 7,
+  "recent_focus_topics": [
+    "2026-07-17 system integration readiness audit",
+    "long-term research-to-execution boundary",
+    "REST and Gateway cross-provider idempotency",
+    "simulation evidence integrity",
+    "AI context map",
+    "document lifecycle",
+    "critical thinking protocol",
+    "multi-agent orchestration",
+    "global local skill registration",
+    "strategy and agent catalog",
+    "CTX UI and contract hardening",
+    "review board operating system",
+    "2026-05-20 readiness review",
+    "50m seed risk profile gap",
+    "50m risk blocker implementation",
+    "explicit live order cancel workflow",
+    "premarket readiness hard blockers",
+    "2026-05-22 no-manual-login autostart setup",
+    "runtime stale-scan refresh before real buy evaluation",
+    "primary prepare/auth-status consistency",
+    "OpenAPI auto-login flag persistence",
+    "preclose scan freshness hardening",
+    "2026-05-21 postmarket review",
+    "runtime stop-request provenance",
+    "cache evidence contract corruption",
+    "account_bundle_cli timeout loop",
+    "Kiwoom session-preserving API restart guard",
+    "CTX brake runtime toggle",
+    "Kiwoom session gateway split target",
+    "external Gateway runtime smoke test",
+    "multi-review Gateway safety hardening",
+    "external Gateway account action split",
+    "Gateway-first launcher and API ensure path",
+    "Gateway duplicate cancel intent blocker",
+    "2026-05-27 gateway freshness buy blocks",
+    "discord stop provenance resolved",
+    "position percent contract corruption",
+    "2026-05-28 real trade timeline",
+    "snapshot selection mismatch",
+    "cache parse corruption",
+    "stale external prepare path",
+    "intraday no-new-buy safety patch",
+    "trading review agent routing and docs cleanup",
+    "automated loss reassessment execution gating"
+  ],
+  "active_review_task": "Obtain explicit approval before changing live execution. First proposed package: keep long-term execution fail-closed, enforce research-only and stale-plan rejection, stable plan/action idempotency, reconciled account/order state, and priced market-BUY protection.",
+  "completed_review_tasks": [
+    "Completed the 2026-07-17 cross-rebutted system integration review covering REST/Gateway execution, short-term CTX/preclose, long-term boundaries, RS, anomaly semantics, simulation evidence, snapshots, and unattended deployment.",
+    "Implemented automated loss reassessment for new buys after same-day stop-loss or drawdown pressure: market_or_sector_breakdown blocks, rebound becomes watch-only, isolated pullback/breakout can buy at 50% size, unclear cases cooldown, and minimum-notional uplift is blocked during reassessment.",
+    "Reviewed 2026-06-05 Friday loss; found realized loss was mostly stop-loss exits, but the highest-risk issue was Bluecom same-price partial-fill cleanup round trips while the parent buy was still working. Also flagged too-easy risk_off-to-defensive reset and weak rebound eligibility after loss.",
+    "Implemented the 2026-06-04 intraday no-new-buy safety patch: pre-submit stop recheck, same-cycle real-sell buy skip, manual new_buys_paused/sell_only API and Discord commands, and Kiwoom cancel-confirm normalization.",
+    "Reviewed 2026-06-04 live short-term autotrade runtime; confirmed risk-exit sells were mostly strategy-consistent, but new buys during/near risk reduction require engine restart to stay blocked until safety behavior is approved.",
+    "Reviewed 2026-05-28 real-trading runtime; confirmed this was not another same-day Gateway preview-block day because morning real buys and later stop-loss sells executed through the external Gateway path.",
+    "Reviewed stale scan damage across buys and sells for 2026-05-21; no direct same-day stale-scan blocker was confirmed.",
+    "Reviewed 2026-05-27 stop-request provenance; the end-of-day stop was a documented Discord stop command rather than an unexplained runtime halt."
+  ],
+  "failed_review_tasks": [
+    "Live expansion remains blocked: long-term research/execution gates, durable plan/action idempotency, market-BUY value protection, cross-provider journal fencing, and one-month host evidence are incomplete.",
+    "Partial: the old cache-corruption review target is still unresolved in current evidence; cache artifacts are now parse-invalid, percent fields still disagree by scale, and the old Gateway freshness question is only partly answered because the broader review-surface contract remains broken."
+  ],
+  "open_hypotheses": [
+    "Context weakening should remain defensive until post-market evidence proves execution value.",
+    "Preclose entry dampening needs next-session outcome review before promotion to durable strategy memory.",
+    "Repeated account_bundle_cli timeouts after the 2026-05-21 morning restart window may reflect session handoff or orchestration failure rather than missing credentials.",
+    "The 2026-05-28 stale review surface may now be driven more by snapshot-selection mismatch than by Gateway preview freshness itself.",
+    "The invalid JSON and impossible/scaled `unrealized_pct` values may come from one serializer/escaping contract bug rather than separate broker-data issues.",
+    "The forever-prepare loop that references `C:\\DeVelop\\Stock_Trading` may be running against a stale sibling workspace instead of the active KIWOM repo."
+  ],
+  "reusable_review_skills_used": [],
+  "qa_cache_topics": [
+    "Use the review board operating system for future UI, strategy, recommendation, execution, contract, research, and docs-memory requests.",
+    "When the user says 거래 리뷰, 전략 리뷰, 매매 결과, 손실 검토, 큰손해, 장기 추천, 단기 추천, 시뮬레이션, or 리플레이, route through the trading review protocol first, and load the project-local kiwom-trading-review-agent skill when it actually exists."
+  ],
+  "watch_items_for_next_session": [
+    "Verify the next real buy/block result includes loss_reassessment.state, classification, reasons, next_unlock_conditions, stop_loss_summary, and order_plan.capped_by in operator-visible logs.",
+    "Verify 08:30-09:14 KST premarket engine start can use the previous-close snapshot without forcing a pre-open scan, while 09:15+ new buys still wait for the first same-day refresh.",
+    "Verify append-style scan publish updates the canonical snapshot immediately and defers KSTOCK/public static export during the configured cooldown instead of re-exporting on every append.",
+    "Before the next normal live buy, prove the running API includes the Bluecom partial-fill cleanup guard and does not sell under-minimum intermediate fills while a same-symbol BUY is still working.",
+    "Verify same-day stop-loss pressure is classified by automated loss_reassessment: market/sector breakdown blocks, isolated failures can reduce-size, rebound remains watch-only until recovery evidence.",
+    "Check whether future agents start from AGENTS.md and AI_CONTEXT.md instead of crawling the whole repo.",
+    "Check whether user strategy ideas are challenged with evidence and rollback conditions.",
+    "After the next real start scan, confirm autotrade candidates contain non-null CTX/preclose fields from the refreshed snapshot.",
+    "Verify non-empty autotrade candidate rows show watch reason, raw watch code, CTX components, and preclose score after reload.",
+    "Before 2026-05-22 live trading, require scheduled 09:05 post-open scan freshness and live holdings/open-order sync.",
+    "Review whether the new seed_50m profile is too conservative or too loose after paper/small-live evidence.",
+    "Before 2026-05-22 live trading, cancel or reconcile any remaining live working orders, then wait for live sync confirmation.",
+    "Research broker-native conditional/OCO protection separately; current stop/target safety remains loop-based.",
+    "After 2026-05-22 open, confirm Windows tasks ran at 08:40, 09:05, 09:12, and 09:15 KST.",
+    "Confirm runtime cycle_scan_refresh shows runtime_preclose_scan_due if the preclose window sees a candidate scan older than the preclose freshness limit.",
+    "Confirm the active auto-prepare loop stays on exit_code=0 after PID 10492 or its successor rotates.",
+    "Confirm future stop requests include stop_requested_source and stop_requested_reason before trusting unattended starts.",
+    "Confirm session_guard blocks restart-server while a real Kiwoom session or real autotrade engine is active, and only allows forced restart as a local relogin-risk action.",
+    "After the next safe API restart, verify the CTX brake toggle endpoint is live, the UI enables the toggle, and raw CTX remains visible while effective CTX is ignored for trade decisions when disabled.",
+    "Before claiming Gateway live order routing is complete, add cancel/fill reconciliation coverage on top of the existing idempotency, pending exposure, sellable quantity, duplicate-intent, and max order value/quantity tests.",
+    "Before claiming the Gateway split is fully operational, run a maintenance-window logged-in Gateway preservation test with explicit confirm_connect approval.",
+    "Current 127.0.0.1:8000 API restart was intentionally not performed because session_guard reported live_positions_count=5; reconcile/confirm live positions before applying backend code to the running API process.",
+    "After the next safe API reload, verify 127.0.0.1:8000 is running the latest external Gateway account connect/prepare/refresh path and no longer uses legacy account-bundle login in external mode.",
+    "After the next safe API/Gateway reload, verify the operator UI/runtime on 127.0.0.1:8000 reflects the latest external live-cancel and real-start blockers.",
+    "Verify API startup stays session-neutral in external Gateway mode before moving any more broker reads or order paths.",
+    "Verify cache evidence files are parse-safe and that synthetic fill history matches live positions before relying on autonomous reviews.",
+    "Before trusting actionable-count dashboards, verify external Gateway snapshot freshness is surfaced and aligned with broker preview eligibility.",
+    "Audit why `positions.json` can emit impossible `unrealized_pct` values and treat that field as untrusted until fixed.",
+    "After the next safe Gateway/API recovery, verify the 15:27-style Gateway connection-refused prepare failure does not recur.",
+    "Verify the next post-market candidate snapshot uses the latest successful preclose refresh result instead of falling back to an older default scan file.",
+    "Verify cache review artifacts remain valid JSON after the next real-trading session before trusting autonomous summaries."
+  ],
+  "pending_cleanup_paths": [],
+  "recent_preset_adjustments": [],
+  "recent_run_ledger": [
+    {
+      "date": "2026-07-17",
+      "summary": "Cross-rebutted integration audit blocked live expansion, found latent long-term execution and journal hazards, narrowed short-term preclose risk, and separated descriptive simulation replay from unbiased performance evidence.",
+      "review_path": "docs/strategy_reviews/2026-07-17-system-integration-readiness-review.md"
+    },
+    {
+      "date": "2026-05-21",
+      "summary": "Post-market review found no same-day stale-scan damage, but flagged unexplained stop_requested, repeated prepare timeouts, and malformed cache evidence.",
+      "review_path": "docs/strategy_reviews/2026-05-21-postmarket-review.md"
+    },
+    {
+      "date": "2026-05-27",
+      "summary": "Post-market review found eight same-minute buy previews blocked by stale Gateway snapshot, one real stop-loss sell, a documented Discord stop, and persistent position-contract corruption.",
+      "review_path": "docs/strategy_reviews/2026-05-27-postmarket-review.md"
+    },
+    {
+      "date": "2026-05-28",
+      "summary": "Post-market review found a real-trading morning with five buys and four sells, late-session risk-off contraction, a preclose snapshot-selection mismatch, and parse-invalid cache evidence.",
+      "review_path": "docs/strategy_reviews/2026-05-28-postmarket-review.md"
+    },
+    {
+      "date": "2026-06-05",
+      "summary": "Friday loss review and autopsy found -33,104 KRW realized PnL, -11,485 KRW current open PnL, likely account-level drawdown near -100,000 KRW from realized plus open-PnL deterioration, a Bluecom partial-fill cleanup round-trip bug, minimum-notional uplift risk, extreme market-risk snapshot fields, and too-easy risk_off-to-defensive recovery after early stop-losses.",
+      "review_path": "docs/strategy_reviews/2026-06-05-loss-autopsy.md"
+    },
+    {
+      "date": "2026-06-06",
+      "summary": "Refactored loss-after-stop trading logic into automated loss_reassessment states with no operator approval path and documented the full trading pipeline in an operator HTML deck.",
+      "review_path": "project-communication/kiwom-loss-reassessment-trading-logic-guide.html"
+    },
+    {
+      "date": "2026-06-04",
+      "summary": "Intraday runtime review found strategy-consistent risk-exit sells but unsafe/suspicious new buys during risk reduction; follow-up patch added pre-submit stop checks, same-cycle no-new-buy behavior after real sells, manual new_buys_paused/sell_only controls, and cancel-confirm normalization.",
+      "review_path": "docs/strategy_reviews/2026-06-04-shortterm-autotrade-strategy-runtime-review.md"
+    }
+  ],
+  "daily_project_history": {
+    "path": "docs/daily_history/2026-07-17.md",
+    "last_entry": "Recorded the system integration readiness review, safe Gateway status fix, and strategy-document corrections without changing live trading behavior."
+  },
+  "critic_verification": {
+    "last_task_answered": "Review end-to-end execution, strategy, data, simulation, and unattended deployment readiness.",
+    "last_critique": "Do not call the system one-month or live-expansion ready: current long-term rejection is accidental missing account/session wiring, not an approved execution boundary."
+  },
+  "last_review_path": "docs/strategy_reviews/2026-07-17-system-integration-readiness-review.md",
+  "last_memory_update_date": "2026-07-17",
+  "notes": "Keep this file compact. Use it to preserve cross-day continuity, not to store raw logs."
+}

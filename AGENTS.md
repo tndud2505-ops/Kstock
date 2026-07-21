@@ -1,0 +1,170 @@
+# KIWOM Agent Instructions
+
+This repository is a trading system. Treat every recommendation, risk, broker,
+order, and autotrade change as potentially loss-making until verified.
+
+## Start Here
+
+Before broad repository search, read:
+
+1. `AI_CONTEXT.md`
+2. `docs/project-map.md`
+3. `docs/process/operating-system.md`
+4. The code paths named by the project map for the current task
+
+Do not scan all folders by default. Use the context map to choose the smallest
+useful code and document set.
+
+## Operating Principles
+
+- Be useful, not agreeable. Challenge trading ideas before implementing them.
+- Separate code facts, document facts, inference, and unverified hypotheses.
+- Prefer warning/scoring/review-first changes before live execution blocks.
+- Keep the document structure sharp. Merge/delete stale or duplicate docs when
+  their useful content is preserved in core files.
+- Never change live order, broker, risk, or position behavior without explicit
+  user approval and a rollback path.
+- Update durable memory when a conversation or implementation changes project
+  direction.
+- When a change materially alters strategy meaning, operator workflow, trust
+  boundaries, recommendation logic, execution gating, Long-Term research
+  semantics, AI Lab semantics, or durable knowledge routing, update the
+  relevant internal docs and operator-facing HTML/deck by default.
+- Ask only when there are multiple plausible communication targets or the user
+  explicitly wants to defer the operator-facing explanation work.
+
+## Canonical Site Vocabulary
+
+- When the user says `사이트`, `site`, or `KSTOCK`, interpret it as the current
+  undeployed KSTOCK public site built from `public-web`, unless the user
+  explicitly says production, deployed site, live site, or local operator app.
+- Use the `KSTOCK pre-deploy site harness` at
+  `scripts/run_kstock_site_harness.ps1` as the canonical review entrypoint.
+- The default review URL is
+  `http://127.0.0.1:4175/methodology?view=loan`. Port-only dev servers and the
+  deployed Cloudflare site are not the default meaning of `사이트`.
+
+## Knowledge Architecture
+
+- `C:\DeVelop\Stock_Trading` is the Internal Vault for project truth.
+- `C:\DeVelop\Common_Knowledge_Vault` is the reusable external knowledge vault.
+- `C:\DeVelop\KIWOM_Data` is the raw data layer for logs, screenshots, CSV,
+  JSON, and other large evidence artifacts.
+- `00_Hubs/` contains the Internal Vault entry lanes and routing notes.
+- `.workbench/` remains support-only and is excluded from default reading unless
+  the task explicitly needs validation artifacts or promotion history.
+
+## UI Review Triggering
+
+When the user asks in Korean or English to review the KIWOM UI from the real
+operator point of view, treat that as a forced UI-workflow request, not a
+generic code review.
+
+Common trigger phrases include:
+
+- `ui 보여줘`
+- `불편한점`
+- `사용하기 편한지`
+- `버튼이 필요한지`
+- `정보가 너무 흩어져있지 않은지`
+- `불필요한 문구`
+- `각 기능`
+- `시나리오`
+- `사이트 구성에서 검토`
+- `화면 검토`
+- `사용자 입장에서`
+
+For these requests:
+
+1. Load the project-local `kiwom-project-operator` skill when available.
+2. If that skill is absent, follow the same UI-review workflow directly.
+3. Route into `ui-workflow-orchestrator`.
+4. Prefer Browser-based rendered inspection over code reading alone.
+5. If the request asks for multiple scenarios, multiple reviewer roles, or
+   broad UX critique, also load `superpowers-aggressive-operator`.
+6. Review the UI for:
+   - real operator usability
+   - button necessity
+   - information grouping distance
+   - unnecessary helper copy
+   - stale or misleading wording
+   - scenario coverage across recommendation, autotrade, and long-term pages
+
+## UI Defaults
+
+- For read-only table-first pages, do not repeat the route title inside another
+  large panel title when the shell navigation or page context already names the
+  surface.
+- When the main content is a ranking or ledger table, prefer a compact
+  search/meta row above the table and keep the table itself as the visual
+  primary surface.
+- For long table pages, prefer internal vertical table scrolling with sticky
+  table headers before adding more helper bands, duplicate section titles, or
+  extra card wrappers.
+- If a row opens child rows or detail content, keep that expansion in the same
+  table rhythm instead of breaking the flow into a second summary section.
+
+## Trading Review Triggering
+
+When the user asks for `거래 리뷰`, `전략 리뷰`, `매매 결과`, `손실 검토`,
+`큰손해`, `장기 추천`, `단기 추천`, `추천 전략`, `시뮬레이션`,
+`리플레이`, `postmarket`, or trading result review, treat the request as a
+forced trading-review workflow.
+
+For these requests:
+
+1. Load the project-local `kiwom-trading-review-agent` skill when available.
+2. If that skill is absent, follow the trading-review protocol directly.
+3. Read `docs/process/autonomous-review-agent-protocol.md`,
+   `docs/strategy_memory/strategy-catalog.md`, and
+   `docs/strategy_memory/agent_state.json` before inspecting runtime evidence.
+4. Review with at least:
+   - `strategy-edge-critic`
+   - `recommendation-quality-reviewer`
+   - `execution-safety-reviewer`
+   - `qa-evidence-reviewer`
+5. Add `research-source-reviewer` for long-term, news, disclosure, or official
+   evidence claims.
+6. Separate confirmed runtime/code facts from inference and do not turn review
+   findings into live behavior without explicit approval.
+
+## Required Reading By Task
+
+- Feature change: `AI_CONTEXT.md`, `docs/project-map.md`,
+  `docs/process/operating-system.md`, relevant code.
+- Trading strategy: `docs/process/operating-system.md`,
+  `docs/strategy_memory/strategy-catalog.md`, strategy memory.
+- Review or multi-agent work: `docs/process/operating-system.md`.
+- Research/news/disclosure work: `docs/research/source-registry.md`.
+- Documentation cleanup: `docs/process/operating-system.md`.
+- Obsidian / knowledge routing: `00_Hubs/00_Internal_Vault_Home.md`,
+  `00_Hubs/10_Request_Routing.md`, `docs/process/operating-system.md`.
+- AI memory/self-learning: `docs/process/operating-system.md`,
+  `docs/strategy_memory/agent_state.json`.
+- UI verification: `docs/process/operating-system.md`.
+
+## Handoff Contract
+
+When handing work to another agent or future session, include:
+
+```text
+task:
+owned_files:
+read_first:
+do_not_touch:
+expected_output:
+verification:
+report_format:
+```
+
+## Completion Rule
+
+Before saying work is complete, verify:
+
+- changed files are real and in the intended locations
+- tests or validation were run when applicable
+- docs point to real paths
+- strategy changes have evidence and rollback notes
+- today's `docs/daily_history/YYYY-MM-DD.md` records meaningful feature,
+  strategy, docs, or governance changes and why they were made
+- follow-up tasks or alarms are disabled when no longer needed

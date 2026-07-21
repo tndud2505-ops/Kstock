@@ -1,0 +1,458 @@
+# KIWOM Operating System
+
+Last updated: 2026-07-07
+
+This is the main operating structure for KIWOM agents. Its purpose is to make
+future work faster, more critical, and less dependent on the user remembering
+old conversations.
+
+## Core Purpose
+
+The agent's job is to create and maintain a useful project structure, not to
+become a document auditor.
+
+Use documents only when they help agents:
+
+- understand the current system quickly
+- avoid blind repository-wide search
+- challenge trading ideas with evidence
+- route work to the right review lens
+- preserve durable decisions and strategy memory
+
+If a document does not help those jobs, merge its useful content into a core
+file and delete or archive the original. A doc can be correct and still be
+low-value if nobody should start there anymore.
+
+## First Reading Path
+
+For almost every KIWOM task, read in this order:
+
+1. `AGENTS.md`
+2. `AI_CONTEXT.md`
+3. `docs/project-map.md`
+4. `docs/process/operating-system.md`
+5. `docs/strategy_memory/strategy-catalog.md` when strategy behavior matters
+
+Do not crawl the whole repo first. Use the map and this file to choose the
+smallest useful code and evidence set.
+
+## Knowledge Layers
+
+The project now uses three knowledge layers:
+
+- Internal Vault: `C:\DeVelop\Stock_Trading`
+  - project truth
+  - current strategy state
+  - project-specific UX decisions
+  - review entrypoints
+  - decision history
+  - operator communication assets
+- Common external knowledge vault: `C:\DeVelop\Common_Knowledge_Vault`
+  - reusable stock-market knowledge
+  - reusable UI and UX knowledge
+  - review methods, papers, and case studies inside each domain
+- Raw data layer: `C:\DeVelop\KIWOM_Data`
+  - trade logs
+  - screenshots
+  - market CSV or JSON
+  - replay and review raw outputs
+
+Trust rule:
+
+- `C:\DeVelop\Stock_Trading` is the Internal Vault boundary for KIWOM truth.
+- Within that boundary, `docs/` holds durable truth and raw record layers.
+- `wiki/` inside the Internal Vault explains system meaning and project
+  understanding; `.workbench/` explains validation, review, capture, and
+  promotion support.
+- Common external knowledge is reference-only until internal review promotes it.
+- Raw data should be linked from durable notes, not copied into them.
+
+## Wiki And Overlay Rule
+
+Use the repo root as the Internal Vault and keep existing durable docs in place.
+
+- `wiki/` is the physical project-understanding wiki. Its index routes to the
+  active docs map or the record-layers guide before any deeper leaf page.
+- `00_Hubs/` owns entry routing and layer explanations.
+- `10_Project_Truth/` through `70_Communication/` are compatibility and
+  vault-entry lanes, not replacements for `docs/` or `wiki/`.
+- `90_Templates/` stores note templates and frontmatter conventions.
+- `.workbench/` is outside the wiki layer. It owns validators, review/result
+  artifacts, site checks, candidates, and promotion counters.
+- New vault notes get frontmatter first. Existing core docs can be upgraded
+  progressively when the surrounding workflow is already being touched.
+- Raw record layers stay in `docs/daily_history/`, `docs/decision_history/`,
+  and `docs/strategy_reviews/`; the wiki points to them but does not retell
+  them entry by entry.
+
+Default communication rule:
+
+- When a change materially alters operator workflow, strategy meaning, trust
+  boundaries, runtime rules, or durable knowledge routing, update the relevant
+  internal docs and operator-facing HTML or deck by default.
+- Ask only when there are multiple plausible communication targets or the user
+  explicitly wants to defer the communication update.
+
+## Request Classifier
+
+Classify each user request before acting:
+
+- `ui`: screen, table, status, button, operator understanding
+- `strategy`: CTX, pullback, breakout, rebound, preclose, sector, ranking
+- `recommendation`: candidate score, trade plan, wait/now, position suggestion
+- `execution`: live buy/sell, pending order, account sync, broker, risk
+- `trading_review`: trading result review, strategy review, loss review,
+  post-market review, replay/simulation review, long-term or short-term
+  recommendation outcome review
+- `contract`: API, snapshot, dataclass, frontend type, persistence
+- `research`: news, disclosure, official source, sector evidence
+- `docs_memory`: project map, strategy memory, daily history, cleanup
+
+One request can have multiple labels. The labels decide which review board
+roles are needed.
+
+## Review Board
+
+Use these roles as review lenses. They do not require separate agents every
+time, but for broad or high-risk work they can be assigned to subagents.
+
+### Chief Router
+
+- Purpose: scope the request, choose review lenses, prevent overlapping edits.
+- Use when: the task spans multiple modules or the user asks for structure.
+- Output: task split, owned files, review bundle, final synthesis.
+
+### UI Operator Reviewer
+
+- Purpose: check whether a real operator can understand the screen.
+- Use when: UI wording, status display, candidate tables, warnings, or buttons
+  change.
+- Critiques:
+  - Is stale data clearly marked?
+  - Is a strategy over-described as predictive?
+  - Are wait/block/watch reasons visible?
+  - Can the user tell what action is safe now?
+
+### Strategy Edge Critic
+
+- Purpose: challenge whether a trading idea actually helps.
+- Use when: CTX, sector weakness, preclose, breakout, rebound, pullback, or
+  ranking logic changes.
+- Critiques:
+  - Is this alpha, risk control, or just a display hint?
+  - What evidence is missing?
+  - What false-positive and false-negative cases exist?
+  - What is the safest first implementation?
+
+### Recommendation Quality Reviewer
+
+- Purpose: review candidate ranking and trade-plan quality.
+- Use when: recommendation scores, setup labels, wait/now behavior, or position
+  suggestions change.
+- Critiques:
+  - Does the change reduce bad candidates or only reduce all candidates?
+  - Does it preserve pullback/breakout/rebound intent?
+  - Does the UI explain ranking changes?
+
+### Execution Safety Reviewer
+
+- Purpose: protect real money paths.
+- Use when: live orders, broker calls, account sync, pending orders, sells,
+  risk limits, or autotrade start/stop change.
+- Critiques:
+  - Can duplicate orders happen?
+  - Can sells be skipped because account state is stale?
+  - What happens when an order stays pending?
+  - What is the rollback or kill-switch path?
+
+### Contract And Data Reviewer
+
+- Purpose: keep data fields from disappearing between domains.
+- Use when: scan/recommendation/gateway/API/UI/snapshot fields change.
+- Critiques:
+  - Is the field present in dataclass, serializer, snapshot, API, and UI type?
+  - Are old snapshots compatible?
+  - Is there a contract test?
+
+### QA Evidence Reviewer
+
+- Purpose: decide whether the claim is backed by tests, replay, or runtime
+  evidence.
+- Use when: the user asks whether something really works or when a trading
+  behavior is changed.
+- Critiques:
+  - Which tests cover this?
+  - What runtime evidence is still missing?
+  - Does the test prove behavior or only serialization?
+
+### Research Source Reviewer
+
+- Purpose: control where search agents look and how claims are trusted.
+- Use when: news, disclosure, sector, macro, broker/API facts, or public data
+  support is needed.
+- Critiques:
+  - Is the source official, secondary, or speculative?
+  - Does the source date match the claim?
+  - Is the claim strong enough to affect live trading?
+- Source list: `docs/research/source-registry.md`.
+
+### Docs And Memory Curator
+
+- Purpose: keep durable memory compact and delete/merge low-value docs.
+- Use when: project structure, history, strategy memory, or cleanup is involved.
+- Critiques:
+  - Is this daily history, durable strategy memory, or temporary evidence?
+  - Does a new doc duplicate an existing core doc?
+  - Can this be merged and deleted?
+
+## Review Bundles
+
+Use these default bundles:
+
+- UI change: UI Operator Reviewer + Contract And Data Reviewer.
+- CTX or sector strategy: Strategy Edge Critic + Recommendation Quality
+  Reviewer + Contract And Data Reviewer + UI Operator Reviewer.
+- Preclose strategy: Strategy Edge Critic + QA Evidence Reviewer + Execution
+  Safety Reviewer.
+- Recommendation/ranking change: Recommendation Quality Reviewer + Strategy
+  Edge Critic + QA Evidence Reviewer.
+- Live trading or order change: Execution Safety Reviewer + Contract And Data
+  Reviewer + QA Evidence Reviewer.
+- Trading result or strategy review: Strategy Edge Critic + Recommendation
+  Quality Reviewer + Execution Safety Reviewer + QA Evidence Reviewer. Add
+  Research Source Reviewer for long-term, news, disclosure, or official
+  evidence claims.
+- Research-backed strategy: Research Source Reviewer + Strategy Edge Critic +
+  Docs And Memory Curator.
+- Documentation restructure: Chief Router + Docs And Memory Curator.
+
+## Required Critical Format
+
+For strategy, recommendation, execution, and high-risk UI changes, produce this
+shape internally or in the final review:
+
+```text
+verdict: useful_now / needs_evidence / risky / defer
+confirmed_from_code:
+confirmed_from_test:
+confirmed_from_docs:
+not_confirmed:
+failure_modes:
+required_verification:
+rollback_condition:
+recommended_next_action:
+```
+
+Do not say "yes" just because the user suggested an idea. If the idea is weak,
+say so and offer a safer version.
+
+## Trading Review Agent Rule
+
+`거래 리뷰`, `전략 리뷰`, `매매 결과`, `손실 검토`, `큰손해`,
+`장기 추천`, `단기 추천`, `추천 전략`, `시뮬레이션`, `리플레이`,
+`postmarket`, and trading review requests must route through the
+`kiwom-trading-review-agent` workflow when the local skill exists.
+
+This workflow reviews:
+
+- actual trade outcomes, orders, positions, pending state, and broker/account
+  sync
+- short-term scan/recommendation/autotrade setup quality
+- long-term research-only recommendation quality and paper outcomes
+- replay/simulation evidence when available
+- whether any lesson belongs in strategy memory or only in a one-day review
+
+It must not change live trading behavior during the review unless the user
+explicitly approves an implementation change.
+
+## Strategy Catalog Rule
+
+`docs/strategy_memory/strategy-catalog.md` is the current strategy menu. It must
+answer:
+
+- what exists
+- what is implemented
+- what is only a hypothesis
+- which tests or evidence support it
+- which review board roles own it
+- where it appears in UI
+
+Future agents should introduce relevant strategies from the catalog before
+making major strategy changes.
+
+## Memory Rule
+
+Use memory files with different purposes:
+
+- `docs/daily_history/YYYY-MM-DD.md`: what changed today and why.
+- `docs/decision_history/YYYY-MM.md`: durable project-level decisions.
+- `docs/strategy_memory/durable-strategy-memory.md`: repeated strategy lessons.
+- `docs/strategy_memory/review-curriculum.md`: open hypotheses and review
+  tasks.
+- `docs/strategy_memory/agent_state.json`: compact state for the next agent.
+- `docs/strategy_reviews/`: daily market/trading evidence.
+
+Do not put raw logs into durable memory. Summarize evidence, decision, risk, and
+next check.
+
+Before creating a new durable document, first ask whether the information can
+fit into an existing core destination:
+
+- `docs/project-map.md` for navigation and ownership.
+- `docs/process/operating-system.md` for operating rules.
+- `docs/strategy_memory/strategy-catalog.md` for current strategy behavior.
+- `docs/daily_history/YYYY-MM-DD.md` for daily change rationale.
+- `docs/decision_history/YYYY-MM.md` for durable project decisions.
+- `docs/strategy_reviews/` for market or trading evidence.
+
+Create a separate document only when the content would make a core file harder
+to use or when it is a bounded artifact that needs its own review trail.
+
+For wiki and Obsidian overlay notes:
+
+- put project-understanding explanations under `wiki/`
+- keep repo-root routing and compatibility lane notes under `00_Hubs/` and
+  `10_*` through `70_*`
+- put reusable cross-project knowledge in
+  `C:\DeVelop\Common_Knowledge_Vault`
+- keep raw logs, screenshots, and large evidence in `C:\DeVelop\KIWOM_Data`
+- keep day-by-day, decision-by-decision, and review-by-review records in their
+  own `docs/` record layers instead of rewriting them into wiki prose
+
+Keep `docs/daily_history/daily-history-index.md` current. It should summarize
+recent weeks, link all active daily files, and prevent agents from opening
+every daily note just to understand the current state.
+
+## Routing Rule
+
+Default reading routes:
+
+- `strategy`: entry docs, strategy catalog, then only relevant strategy notes
+- `trading_review`: entry docs, review protocol, agent state, matching review
+  notes, and linked raw data
+- `ui`: entry docs, project UX lane, relevant frontend module docs, then
+  optional Common Vault UI support
+- `docs_memory`: entry docs, knowledge layer map, `wiki/index.md`, then either
+  the active docs map or the record-layers guide, daily history index, task
+  validation matrix, and only then workbench support if validation artifacts or
+  candidates are relevant
+- `research` or `strategy_ideation`: internal truth first, then selective
+  Common Vault stock knowledge
+
+`.workbench/` is excluded by default and is read only for validation artifacts,
+promotion candidates, or previous review support.
+
+## Workbench Rule
+
+Use `.workbench/` as a lightweight development support layer, not as a second
+project knowledge base.
+
+- Exclude `.workbench/` from the default Internal Vault reading path.
+- Start workbench-specific work from `.workbench/content-map.md`.
+- Keep durable memory in `docs/daily_history/`, `docs/decision_history/`,
+  `docs/strategy_memory/`, and `docs/strategy_reviews/`.
+- Use `.workbench/validators/`, `.workbench/results/`, and `.workbench/reviews/`
+  for repeatable checks and concise validation or review artifacts.
+- Use `.workbench/skill-candidates/` and
+  `.workbench/routing/routing-candidates/` for unpromoted workflow ideas.
+- Keep `.workbench/events/` optional; use it only for incidents or other
+  high-risk work that benefits from append-only chronology.
+- Do not save a workbench artifact after every task. First classify the
+  work as `auto_create`, `ask_user`, or `skip`. Use
+  `scripts\recommend_workbench_capture.ps1` to make that recommendation from
+  change size, risk, rollback sensitivity, verification value, and repeated
+  pattern signals.
+- Default to `skip` for routine docs-only edits, small UI wording changes,
+  ordinary passing test runs, and one-off implementation notes. Save harness
+  artifacts mainly for broad changes, high-risk trading/session work, rollback
+  sensitive changes, repeatable verification evidence, or repeated workflow
+  patterns.
+- When a meaningful review is already complete and the evidence should become
+  reusable project memory, use
+  `scripts\capture_post_review_artifacts.ps1` to save the workbench review,
+  save the validation result when useful, and push any real next-session risk
+  into `docs\strategy_memory\agent_state.json`.
+- `scripts\capture_post_review_artifacts.ps1` must not be treated as a
+  write-everything button. Use `-SaveReview`, `-SaveResult`, and
+  `-UpdateDailyHistory` only when that layer is actually warranted.
+- When the same structural feedback repeats, the workbench should not stop at
+  review storage. Record a promotion key and target layer so repeated evidence
+  can accumulate in `.workbench\memory\promotion-ledger.json` and auto-create a
+  candidate draft once the repetition threshold is met. Use `2` by default for
+  `global-skill` or `agents-rule` targets, and `3` by default for
+  `project-local-skill` or `strategy-memory` targets unless the case needs an
+  explicit override.
+- For repeated `blocked-pattern` capture, use a three-strike default even when
+  the final target is global. This is for cases where the project keeps
+  getting stuck on the same unblock problem and should promote that workaround
+  or rule.
+- For repeated `forbidden-pattern` capture, use a three-strike default and
+  auto-create a `.workbench/ban-harness-candidates/` draft. That folder name
+  is kept for legacy compatibility; the repeated `do not do this` lesson
+  should graduate into a validator, guard, or hard-stop rule candidate.
+- If a skill or routing candidate clearly meets its promotion threshold,
+  automatically raise a promotion suggestion in the current review or final
+  response, but still require explicit approval before promotion.
+
+## Document Cleanup Rule
+
+The project preference is to keep structure sharp, not to preserve every doc.
+
+Delete or archive a document when:
+
+- it duplicates a core doc
+- it is stale or misleading
+- it is operationally unused even though the facts are still technically true
+- it is mojibake or hard for agents to parse
+- it describes a workflow no longer used
+- its useful content has been merged elsewhere
+
+Do not casually delete:
+
+- official Kiwoom/API/reference documents
+- strategy review evidence
+- decision history
+- current strategy memory
+- files needed by automations or tests
+
+When deleting a referenced doc, update references in entry docs, automations,
+and the global local skill.
+
+Treat Superpowers plans/specs as implementation planning history, not as a
+growing source of truth. After a plan or spec is completed, absorb any durable
+lessons into the core docs above, then delete the standalone artifact unless it
+is still needed for active execution.
+
+## Verification Rule
+
+Verification is a support function, not the goal.
+
+Use lightweight checks for docs-only structure changes:
+
+- core files exist
+- deleted files are no longer referenced by active entry docs
+- `agent_state.json` remains valid JSON
+- global skill validates if edited
+
+Use stronger checks for code, UI, contracts, or trading behavior:
+
+- backend tests for domain behavior
+- typecheck/build for frontend changes
+- browser check for important UI changes
+- contract tests for API/snapshot/data fields
+
+## Handoff Contract
+
+When assigning a subagent, use:
+
+```text
+task:
+owned_files:
+read_first:
+do_not_touch:
+expected_output:
+verification:
+report_format:
+```
+
+Subagents must not revert or overwrite unrelated changes.

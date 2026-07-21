@@ -1,0 +1,76 @@
+[tool.ruff]
+extend-exclude = [
+  ".venv",
+  ".venv.old.64bit",
+  "third_party",
+  ".tmp-edge-longterm-focus",
+  ".tmp-edge-researchlab-focus",
+  "tmp",
+  "tmp_browser_profile",
+  "__pycache__",
+  "output",
+  "outputs",
+  "cache",
+  ".playwright-cli",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"api_server.py" = ["E402"]
+"kiwoom_client.py" = ["E402", "F811"]
+"platform/api/*.py" = ["E402"]
+"scripts/*.py" = ["E402"]
+"tests/*.py" = ["E402"]
+"tests/**/*.py" = ["E402"]
+
+[tool.vulture]
+exclude = [
+  ".venv/",
+  ".venv.old.64bit/",
+  "third_party/",
+  ".tmp-edge-longterm-focus/",
+  ".tmp-edge-researchlab-focus/",
+  "tmp/",
+  "tmp_browser_profile/",
+  "__pycache__/",
+  "output/",
+  "outputs/",
+  "cache/",
+  ".playwright-cli/",
+]
+
+[tool.deptry]
+exclude = [
+  "venv",
+  "\\.venv",
+  "\\.direnv",
+  "tests",
+  "\\.git",
+  "setup\\.py",
+  "third_party",
+  "cache",
+  "output",
+  "outputs",
+  "tmp",
+  "tmp_browser_profile",
+  "\\.tmp-edge-longterm-focus",
+  "\\.tmp-edge-researchlab-focus",
+  "\\.playwright-cli",
+]
+ignore_notebooks = true
+known_first_party = [
+  "api",
+  "common",
+  "config",
+  "domains",
+  "persistence",
+  "platform",
+  "scripts",
+  "services",
+  "shared",
+  "storage",
+]
+
+[tool.deptry.package_module_name_map]
+PyQt5 = ["PyQt5"]
+pywin32 = ["win32api", "win32con", "win32gui", "pythoncom"]
+"finance-datareader" = ["FinanceDataReader"]

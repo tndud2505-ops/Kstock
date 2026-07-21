@@ -1,0 +1,88 @@
+# Project Communication
+
+This folder holds human-facing communication artifacts for KIWOM.
+
+Use this folder for:
+
+- operator-facing HTML guides
+- dated change decks that explain a specific refactor or policy shift
+- UX concept boards that help compare directions before implementation
+
+Do not treat these files as the primary source of truth. Confirm current meaning
+from:
+
+1. `AGENTS.md`
+2. `AI_CONTEXT.md`
+3. `docs/project-map.md`
+4. `docs/process/operating-system.md`
+
+## Current Structure Decision
+
+Keep this folder flat for now.
+
+- current file count is still small enough to scan from one README
+- active hub docs and route docs already point at these names
+- existing daily-history and record-layer links already point at these names
+- scenario routing config also hard-codes at least one current guide path
+- splitting into subfolders now would add link churn without reducing much
+  reading cost
+
+Split only when one of these becomes true:
+
+- active guides grow beyond a small handful and need their own sub-index
+- historical change decks start to dominate the folder
+- concept boards become a repeated workflow instead of occasional references
+- a deliberate link-update pass is approved for hubs, route docs, config, and
+  historical records
+
+## Active Guides
+
+These are the current operator-facing communication entrypoints:
+
+- `kiwom-rest-live-pilot-operator-guide.html`
+  - audience: operator / reviewer
+  - role: Kiwoom REST live-account one-share pilot guide covering the
+    read-only default, one-time approval, reconciliation, and Gateway rollback
+- `kiwom-trading-review-agent-guide.html`
+  - audience: operator / reviewer
+  - role: current trading-review workflow explainer
+- `kiwom-shortterm-autotrade-strategy-operator-guide.html`
+  - audience: operator
+  - role: current short-term autotrade operating guide
+- `kiwom-public-local-ui-boundary-reveal.html`
+  - audience: operator / reviewer
+  - role: current local-vs-public UI and read-only REST operating-boundary
+    explainer, including the fixed-IP morning pipeline and the separate
+    OpenAPI order/session boundary
+
+## Historical Change Decks
+
+These are still useful, but they are not the main current truth:
+
+- `kiwom-loss-reassessment-trading-logic-guide.html`
+  - status: historical change deck
+  - role: explains the 2026-06-06 loss-reassessment refactor
+
+## UX Concept Boards
+
+These are proposal or comparison artifacts, not evergreen operator guides:
+
+- `kiwom-public-web-ux-comparison-board.html`
+  - status: concept board
+  - role: public-web layout comparison and direction material
+
+## Maintenance Rules
+
+- Prefer keeping existing filenames when a record-layer file already links to
+  them.
+- If a historical deck becomes mojibake or no longer carries unique value,
+  preserve the history note in daily history and retire the file instead of
+  keeping a misleading artifact in the active communication folder.
+- If an HTML file becomes historical, mark that clearly here and in the file
+  itself before considering deletion.
+- Keep the current flat filenames unless a later reclassification justifies a
+  full link-update pass.
+- If a new operator guide is created, add it here and update
+  `70_Communication/00_Hub.md`.
+- Keep volatile runtime snapshots and one-day outcomes in `docs/daily_history/`
+  or `docs/strategy_reviews/`, not as evergreen claims inside these decks.

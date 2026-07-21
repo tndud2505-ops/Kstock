@@ -1,0 +1,81 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Literal
+
+
+@dataclass
+class TradePlan:
+    trade_side: Literal["long", "short_like", "avoid"] = "avoid"
+    trade_setup: Literal["breakout", "pullback", "rebound", "breakdown_follow", "none"] = "none"
+    entry_min: float | None = None
+    entry_max: float | None = None
+    stop_loss: float | None = None
+    target_1: float | None = None
+    target_2: float | None = None
+    risk_reward_1: float | None = None
+    risk_reward_2: float | None = None
+    suggested_position_pct: float = 5.0
+    execution_status: Literal["now", "wait", "chase_forbidden"] = "wait"
+    execution_reason: str = "조건 확인 후 대기"
+    warning_text: str = "관망"
+
+
+@dataclass
+class RecommendationWeights:
+    rs: float = 50.0
+    pattern: float = 35.0
+    quality: float = 15.0
+
+    def normalized(self) -> tuple[float, float, float]:
+        total = self.rs + self.pattern + self.quality
+        if total <= 0:
+            return (1.0 / 3, 1.0 / 3, 1.0 / 3)
+        return (self.rs / total, self.pattern / total, self.quality / total)
+
+
+@dataclass
+class RecommendationRowData:
+    rank: int
+    total_score: float
+    signal_state: str
+    code: str
+    name: str
+    group_key: str
+    pattern_name: str
+    pattern_score: float
+    rs_score: float
+    quality_score: float
+    reason: str
+    primary_chart_state: str = "NONE"
+    chart_conditions: list[str] = field(default_factory=list)
+    is_watchlist: bool = False
+    bullish_score: float = 0.0
+    bearish_score: float = 0.0
+    breakdown_score: float = 0.0
+    similarity: float | None = None
+    gap20: float | None = None
+    gap60: float | None = None
+    ma120: float | None = None
+    atr: float | None = None
+    pullback20: float | None = None
+    rebound20: float | None = None
+    vol_ratio: float | None = None
+    foreign_avg_5: float | None = None
+    foreign_avg_20: float | None = None
+    foreign_avg_40: float | None = None
+    group_leader_weakness_score: float = 0.0
+    group_breadth_weakness_score: float = 0.0
+    market_risk_off_score: float = 0.0
+    context_weakening_score: float = 0.0
+    preclose_entry_score: float = 0.0
+    trade_plan: TradePlan | None = None
+    scanned_at: str | None = None
+
+
+@dataclass
+class RecommendationSnapshot:
+    scanned_at: str
+    weights: RecommendationWeights
+    items: list[RecommendationRowData] = field(default_factory=list)
+    schema_version: int = 3

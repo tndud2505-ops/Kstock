@@ -1,0 +1,583 @@
+
+
+
+
+<!DOCTYPE html>
+<html>
+
+
+
+
+
+
+
+<head>
+	<meta charset="UTF-8">
+	<meta http-equiv="Content-Type" content="text/html;charset=utf-8">
+
+    <meta name="format-detection" content="telephone=no">
+	
+    <meta property="og:type" content="website" />
+	<meta property="og:title" content=" 키움증권 | 대한민국 주식시장 점유율 1위 "/>
+	<meta property="og:description" content="대한민국 주식시장 점유율 1위, 키움증권에서 국내주식,해외주식, 금융상품 등 폭넓은 투자를 함께 하세요."/>
+	<meta property="og:image" content="https://www.kiwoom.com/h/kws/assets/images/common/header-logo.png"/>
+	<meta property="og:url" content="https://www.kiwoom.com/"/>
+	<meta name="description" content="대한민국 주식시장 점유율 1위, 키움증권에서 국내주식,해외주식, 금융상품 등 폭넓은 투자를 함께 하세요.">
+	<link rel="canonical" href="https://www.kiwoom.com/">
+	<title>키움 REST API</title>
+
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-status-bar-style" content="default">
+    <meta name="description" content="KIWOOM REST API">
+    <meta name="keywords" content="KIWOOM REST API">
+    <meta name="author" content="KIWOOM REST API">
+
+	
+	<link rel="shortcut icon" href="/resources/portal/images/common/favicon.ico?20250515" type="image/x-icon" />
+	<link rel="icon" href="/resources/portal/images/common/favicon.ico?20250515" type="image/x-icon" />
+	
+	<link rel="stylesheet" type="text/css" href="/resources/portal/js/lib/jquery-ui.min.css?20250515">
+	<link rel="stylesheet" type="text/css" href="/resources/portal/js/lib/swiper.min.css?20250515">
+	<link rel="stylesheet" type="text/css" href="/resources/portal/css/lib/jquery.timepicker.min.css?20250515">
+    <link rel="stylesheet" type="text/css" href="/resources/portal/css/openAPI_common.css?20260122">
+    <!-- 퍼블 이 외 css수정분 -->
+    <link rel="stylesheet" type="text/css" href="/resources/portal/css/common_custom.css?20251023">
+	<link rel="stylesheet" type="text/css" href="/resources/portal/css/calendar.css?20250515">
+
+	<script>var z3uOg = {"YsWH9":"bTwDbT4DbT6X4IbKIyoapJCSgEuzbT6XbTo8bT6XbTweYnB1oLP1oLPt9Nlz9DLzCnj1oLP1oLo59dL5MyozcXL5M58tHXL5My17pXL5M5C0HnL5M54aHFW1o0o5pyHFPnL5My4lHnL5M5SKcXL5M58i4DL5MyS5cDL5MywkHdL5MyliHEc1o0oscNc1o0oiHNW1o0oZgIx1o0P5rnL5MybAcDQt9nLXoDLXPnL5CDLVCx==","JRbGP":"/","Iia0X":"evfw","BiItH":"","kSFRN":0,"DIsBa":"bT4DbT6XMI8JCEP1P761P0j1oL61o061P7bVbT6XbTo8bT6XPzPiPfP0oTxVodLXPnLXMXLXPJx1P761P0jubTbfbT6XWnLXPnLzMTj1PQP1P7btcnLXPnLzMTj1PQP1P7b2pDLXPnLzMdLVMnLVCDLXMXLXPJb7bT6XbTo8bTwDbT6XWI8ipN17WIClpyk1PQHscyUtbT6XbTwjbT4jbTbfbT4DbT6X4dLXPnLzMdLXP18mLVM1PQW1oLLt9nLXoDLXPnLXMXLXPJx1P761P0j2PDLXMXLXPF61P761P0j2bTbfbT6XpJ61P761P0j2bTbfbT6XcEi1P761P0j1oL61oLM1PQP1P7bXWXLXPnLzMdLVMnLXPFeicN2lWye0gEUtbTbNgJoapnLXPnLVCDL5CDLVCDLXMXLXPQobMzb0bT6XbTo8bTwDbT4DbT6X4IbKIyoapJCSgEuzbT6XbTo8bT6XbTbNWIozgIo0bTbNc5CXHEeAwNUfpN11pJM1P761o0M1oLM1PQP1P7bME1oP4XLXPnLzMdLXPFeKHIb09D40gOb1WIM1P78QHIC1W5C1HDjS6dclbToDbT6i4y1tHNU5YF2aWye0gEUtYJb1pNUSHDS0cJw19dLzMnLXPnLXMXLXPJb3TyulbT6XbTo8bT6XCIWAT5HXbT6XbTbfbT6XHfwbWVc1P761P0j1P7be4nVdHIoibT6XbT4j","pRMHb":{},"PE9pO":"bT4DbT6XCFo7M0W1P761P0j1P7byWI61P78qHEW1P7x1P0M1P78QpyoVpEwt4Du7cFwS4NwepNwAHEu09DLVMXLXPFHacF01oLP1P76lbToDIywFYFV14NSaHDLXPDLzCDLXPDLVMXLXPJ8ac5M1oLP1P761P0bqHEWtWEo0gEUtbT6ibTojbT6ibTwfbT6XbTbNWyUApEUtbTbNHIbXp561oLP1P761P061P78yWI61P78qgEW1P7x1P0M1P78QpyoVpEwt4Du7cFwS4NwepNwAHEu09D4lpJ8V4DclbToDIy1FYJo14je04OblWJw0HdhJpFeAHdc1PQP1P7xJHIH1cJoSHFwLgOb1WICoHIozWE41bXQ1P0bqgEWtcyw0MIC0cF1n4IC19D4yWE2VHdc1PQP1P7xJM0MAPTMiPfLJ9dLzM1UlHnuzHIC84OCXgEbV4NLBb5CucNLJbTbfbT6ibySlHNC1pnclbToDIywFYFeicNwtHjoBgE2Q9eUlHnQ1P0blHnSQpyoVpEwt4DunpyCu9dL5MFCaW5wAHEu0YFbaHOQtWI8iHEuQMySlpNMBIywF9dLzMnL5CNwKcyL1o0bQpyoVpEwt4DuBHEeQYFeicNwtHjoBgE2Q9eU1HnQ1o0CqHEWtc5wnpE109DQ1P061P761o0M=","DvCWP":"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","yx9Td":{"XUX7m":"l"},"GCZOu":{"tKFwk":[],"l7opi":"","jEZVN":"","JngY4":[],"CuCtz":""},"Iu7CS":{"iCfS1":[],"Qp6rn":"alert('threat detected!!!'); window.location.reload(true);"},"YA5s3":{"K3YAs":[],"W4vYm":[],"aCttv":"du/","GRXIG":[],"XnMuo":{},"TCjW8":"dq/"},"fEmGH":{"nVLsV":"","tyrZd":0,"tZKG1":"","iHSE4":[]},"Y3FjR":{"WwimF":"","RtB6m":[],"KcBud":[],"juW1C":""}};
+</script><script src="/intro/serviceInfo?evfw=sXPCfkrxcbw1uK18" charset="utf-8"></script><script type="text/javascript" src="/resources/portal/js/lib/jquery-3.3.1.min.js?20250515"></script>
+	<script type="text/javascript" src="/resources/portal/js/lib/jquery/jquery-extends-custom.js?20250515"></script>
+	<script type="text/javascript" src="/resources/portal/js/lib/iframe.js?20250515"></script>
+	<script type="text/javascript" src="/resources/portal/js/lib/jquery-ui.min.js?20250515"></script>
+	<script type="text/javascript" src="/resources/portal/js/lib/swiper.min.js?20250515"></script>
+	<script type="text/javascript" src="/resources/portal/js/common/portalCommon.js?20250515"></script>
+	<script type="text/javascript" src="/resources/portal/js/interation.js?20250717" defer></script>
+	<script type="text/javascript" src="/resources/portal/js/lib/jdate.js?20250515"></script>
+	<script type="text/javascript" src="/resources/portal/js/lib/jquery/jquery.timepicker.min.js?20250515"></script>
+
+
+	<!-- 공동인증 Koscom 모듈 js -->
+	<script type="text/javascript" src="/resources/portal/js/koscom/app/library/json3.min.js?20250612"></script>
+	<script type="text/javascript" src="/resources/portal/js/koscom/app/library/iecompatibility.js?20250612"></script>
+	<script type="text/javascript" src="/resources/portal/js/koscom/app/vestsign.js?20250612"></script>
+	<script type="text/javascript" src="/resources/portal/js/koscom/app/js/koscom.js?20250612"></script>
+	<script type="text/javascript" src="/resources/portal/js/koscom/app/activexAdp.js?20250612"></script>
+	
+	<script type="text/javascript" src="/resources/portal/js/koscom_cert.js?20250612"></script>
+	<script type="text/javascript" src="/resources/portal/js/koscom_cloud.js?20250916"></script>
+	<script type="text/javascript" src="/resources/portal/js/addCert.js?20250612"></script>
+	<!-- 공동인증 Koscom 모듈 js -->
+	
+	<!-- astx 모듈 js -->
+	<script type="text/javascript" src="/resources/portal/js/astx/astx2.min.js?20250515"></script>
+	<script type="text/javascript" src="/resources/portal/js/astx/astx2_custom.js?20250515"></script>
+	<script type="text/javascript" src="/resources/portal/js/astx/astx2_ml.min.js?r=15158&ver=20250515"></script>
+	
+	<script type="text/javascript" src="/resources/portal/js/XecureObject/xecureweb_kws.js?20250515"></script>
+	<!-- astx 모듈 js -->
+	
+	<!-- 안랩 키패드 관련 모듈 js -->
+    <script type="text/javascript" src="/resources/portal/anlab/js/astx/astx2_custom.js?20250515"></script>
+    <script type="text/javascript" src="/resources/portal/anlab/js/astx/astx2.min.js?r=19117&ver=20250515"></script>
+    <script type="text/javascript" src="/resources/portal/anlab/js/astx/astx2_jq.min.js?r=16926&ver=20250515"></script>
+    <script type="text/javascript" src="/resources/portal/anlab/js/askd/askd2_custom.js?20250515"></script>
+    <script type="text/javascript" src="/resources/portal/anlab/js/askd/askd2.min.js?r=23561&ver=20250515"></script>
+    <script type="text/javascript" src="/resources/portal/anlab/js/ahnLab.js?20250515"></script>
+    <!-- 안랩 키패드 관련 모듈 js -->
+	<script type="text/javascript" src="/script-menu"></script>
+	<script type="text/javascript" src="/resources/portal/js/lib/string-prototype.js?20250515"></script>
+	<script type="text/javascript" src="/resources/portal/js/lib/message-popup.js?20250515"></script>
+	
+	<!-- 간편인증 -->
+	<script type="text/javascript" src="/resources/portal/js/simpleAuth/simpleAuth.js?20250515"></script>
+	<script type="text/javascript" src="/resources/portal/js/simpleAuth/qrcode.js"></script>
+	<script type="text/javascript" src="/resources/portal/js/simpleAuth/webnpki/webnpki.js?20250515"></script>
+	
+	<!-- screen initialize -->
+	<script type="text/javascript" src="/resources/portal/js/initialize.js?20250918"></script>
+		
+	
+    <title>키움 REST API</title>
+
+	<!-- 아이패드, 아이폰, 아이팟일 경우 html, body에 스크롤 속성 추가 -->
+	<script type="text/javascript">
+		(function (){
+			const ua = (navigator.userAgent || '').toLowerCase();
+			const platform = (navigator.platform || '').toLowerCase();
+			const isIPhone = ua.includes('iphone');
+			const isIPod = ua.includes('ipod');
+			const isIPadUa = ua.includes('ipad');
+			const isRealIPad = platform === 'macintel' && navigator.maxTouchPoints > 1;
+			const isiOS = isIPhone || isIPod || isIPadUa || isRealIPad;
+
+			if(isiOS){
+				$('html, body').css('scroll-behavior', 'smooth');
+			}
+		})();
+	</script>
+    
+    <script type="text/javascript">
+		// 모바일 터치 설정 여부
+		window.GLOBAL_deviceType = portalCommon.getClientType() ;
+
+		// document 클릭 이벤트
+		$(document).on('click', function(e){
+			// 태블릿이면서 메뉴가 열려있을 경우 자동 닫기
+			if(window.GLOBAL_deviceType === '01' && $(e.target).closest('#header').length === 0 && $('#header').hasClass('on')){
+				$('#header').removeClass('on');
+				// $('.gnb-menu-list').removeClass('on');
+			}
+		});
+
+		// 즉시 실행
+		$(function(){
+
+			document.addEventListener('keydown',function(e){
+				if (e.target != $('#qstnText')[0] && e.keyCode == 13) {
+					e.preventDefault();
+				}
+			});
+			
+			var certType = "";
+			if(certType == "SIMPLE_AUTH" && SimpleAuth && SimpleAuth.override instanceof Function)
+				SimpleAuth.override();
+			if(certType == "CLOUD" && CloudAuth && CloudAuth.override instanceof Function)
+				CloudAuth.override();
+
+			$("#gnbArea , .sub-nav-bar").find("a:not(.icon-top-login , .open-api-logo)").on('click',function(){
+				var curMid = $(this).data("mid");
+				var cMenu = $currentMenus.filter(function(n){
+					return n.mid == curMid;
+				});
+				var url = cMenu[0].path;
+				if(navigator.platform.indexOf("Win") <= -1){
+					if(url == "/mgmt/VOpenApiRegView" || url == "/assist/index" || url == "/assist/sample"){
+						localStorage.setItem("r","1");
+					}else{
+						localStorage.setItem("r","0");
+					}
+				}
+
+				// 태블릿일 경우
+				if(window.GLOBAL_deviceType === '01'){
+					// 대분류가 아닐 경우에만
+					if(cMenu[0].group != 'o'){
+						$.xmit(""+url);
+					}
+				}else{
+					// PC일 경우
+					$.xmit(""+url);
+				}
+		    });
+			
+			$("#v3chk , #floatingArea .btn_v3").off("click").on("click",function(){
+				$.xmit("/etc/VSecInstallDownView");
+			})
+		});
+	</script>
+</head>	
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<header id="header" class="fixed">
+            
+    <div class="top-area">
+        <div id="gnbArea" class="header-inner">
+
+            <h1 class="header-title">
+                <a href="/main/home" class="open-api-logo" title="Go To 키움 REST API">
+                    <span class="text-blind">REST API</span>
+                </a>
+            </h1>
+            <nav class="gnb-menu-area">
+                <h2 class="text-blind">메뉴</h2>
+                <ul class="gnb-menu-list">
+                    <li class="link-area">
+                        <a href="javascript:void(0);" class="first-menu" data-mid="01000000">서비스 소개</a>
+                        <ul class="sub-menu-list">
+                            <li><a href="javascript:void(0);" class='btn-menu-link' data-mid="01010000">키움 REST API 소개</a></li>
+                            <li><a href="javascript:void(0);" class='btn-menu-link' data-mid="01020000">서비스 이용안내</a></li>
+                            <li><a href="javascript:void(0);" class='btn-menu-link' data-mid="01030000">모의투자 이용안내</a></li>
+                        </ul>
+                    </li>
+                    <li class="link-area">
+                        <a href="javascript:void(0);" class="first-menu" data-mid="02000000">API 가이드</a>
+                        <ul class="sub-menu-list">
+                            <li><a href="javascript:void(0);" class='btn-menu-link' data-mid="02020000">API 가이드</a></li>
+                            <li><a href="javascript:void(0);"   class='btn-menu-link' data-mid="02010000">시작하기</a></li>
+                            <li><a href="javascript:void(0);"   class='btn-menu-link' data-mid="02030000">오류코드</a></li>
+
+                        </ul>
+                    </li>
+                    <li class="link-area">
+                        <a href="javascript:void(0);" class="first-menu" data-mid="03000000">AI 코딩 어시스턴트</a>
+                        <ul class="sub-menu-list">
+                            <li><a href="javascript:void(0);"  class='btn-menu-link' data-mid="03020000">AI 코딩 어시스턴트</a></li>
+                            <li><a href="javascript:void(0);"  class='btn-menu-link' data-mid="03010000">서비스 소개</a></li>
+                        </ul>
+                    </li>
+                    <li class="link-area">
+                        <a href="javascript:void(0);" class="first-menu" data-mid="04000000">게시판</a>
+                        <ul class="sub-menu-list">
+                            <li><a href="javascript:void(0);"  class='btn-menu-link' data-mid="04010000">공지사항</a></li>
+                            <li><a href="javascript:void(0);"  class='btn-menu-link' data-mid="04020000">Q&amp;A</a></li>
+                            <li><a href="javascript:void(0);"  class='btn-menu-link' data-mid="04030000">자주묻는질문</a></li>
+                        </ul>
+                    </li>
+                    <li class="link-area">
+                        <a href="javascript:void(0);" class="first-menu" data-mid="07000000">제휴</a>
+                        <ul class="sub-menu-list">
+                            <li><a href="javascript:void(0);"  class='btn-menu-link' data-mid="07010000">제휴현황</a></li>
+                        </ul>
+                    </li>
+                </ul>
+            </nav>
+            <nav class="user-menu-area">
+                <ul class="user-menu-list">
+                    <li><a href="javascript:void(0);" id="topApplication" class="icon-top-application btn-menu-link" data-mid="05000000">API 사용신청</a></li>
+                    
+                    
+                    
+                    <li><a href="javascript:void(0);" id="topLogin" class="icon-top-login">로그인</a></li>
+                    	<script>
+	                    	$("#topLogin").on("click",function(){
+	                        	$.xmit("/loginView");
+	                    	});
+                    	</script>
+                    
+                    
+                     
+                    <li>
+                    
+                    
+                    
+                    	<span id="v3chk" class="icon-top-security">
+                            <em class="blind">V3 미동작</em>
+                        </span>
+                    
+                        
+                        
+						
+                        
+                    </li>
+                </ul>
+            </nav>
+
+        </div>
+        <div class="sub-menu-bg"></div>
+    </div>
+
+    <script type="text/javascript">
+        // 대메뉴 매핑
+        $('.first-menu').each((idx, tag) => {
+            if(
+                $(tag).attr('data-mid') === '01020000'
+                || $(tag).attr('data-mid') === '01000000'
+            ){
+                $(tag).addClass('active');
+            }
+        });
+
+        // 서브메뉴 매핑
+        $('.btn-menu-link').each((idx, tag) => {
+            if($(tag).attr('data-mid') === '01020000'){
+                $(tag).css('font-weight', 'bold');
+            }
+        });
+
+
+    </script>
+
+
+    <!--  컨펌 팝업  -->
+	
+
+
+
+<div class="modal-container modal-alert " data-modal="common-confirm-modal">
+    <section class="modal"  role="dialog">
+        <div class="modal-head">
+            <h1 class="head-title" id="confirmTitle"></h1>
+        </div>
+        <div class="modal-body" >
+            <div class="modal-body-container">
+                <p id="confirmContents"></p>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <ul class="btn-group">
+                <li><button type="button" class="btn secondary modal-close btn-round" id="confirmCencelBtn">취소</button></li>
+                <li><button type="button" class="btn secondary modal-close btn-navy btn-round" id="confirmOkBtn">확인</button></li>
+            </ul>
+        </div>
+    </section>
+</div>
+<button type="button" class="btn-modal" data-src="common-confirm-modal" id="confirmCallBtn"></button>
+
+<script type="text/javascript">
+
+let currentOkEventHandler = null;
+let currentCencelEventHandler = null;
+
+function commonConfirmInit(title, content, okEvent, cencelEvent) { 
+	$("#confirmTitle").html(title);
+	$("#confirmContents").html(content);
+
+	if(okEvent == '') {
+		okEvent = function defaultOk() {return true;}
+	}
+	
+	if(cencelEvent == '') {
+		cencelEvent = function defaultCencel() {return false;}
+    }
+	
+	
+    //확인버튼  event 변경
+    if(currentOkEventHandler) {
+        $("#confirmOkBtn").off("click");
+    }
+    currentOkEventHandler = okEvent;
+    $("#confirmOkBtn").on("click",currentOkEventHandler);
+    
+    //취소버튼  event 변경
+    if(currentOkEventHandler) {
+        $("#confirmCencelBtn").off("click",currentCencelEventHandler);
+    }
+    currentCencelEventHandler = cencelEvent;
+    $("#confirmCencelBtn").on("click",currentCencelEventHandler);
+    
+    $("#confirmCallBtn").click();
+}
+</script>
+
+
+</header>
+
+
+<body onsubmit="return false;">
+	
+	<div id="wrap" class="">
+		
+
+
+
+
+<main id="contents">
+	<div class="section-inner service-intro">
+
+		<div class="section-header-area">
+			<h2 class="header-page-title">키움 REST API 이용안내</h2>
+		</div>
+
+
+		<h2 class="title-round-type-02">01. 계좌 개설하기</h2>
+		<div class="gray-contents-type-01">
+			<div class="left">
+				키움 REST API 서비스는 당사 계좌를 보유한 고객에게 제공되는 서비스로, <br>
+				키움 REST API 사용을 위해서는 키움증권 계좌개설이 필요합니다.
+			</div>
+			<div class="right">
+				<a class="btn btn-linear icon gray-arrow" href="https://www.kiwoom.com/h/customer/acctopen/VAcctOpenInfoView" target="_blank">계좌개설하러 가기</a>
+			</div>
+		</div>
+
+
+		<h2 class="title-round-type-02">02. 서비스 신청하기</h2>
+		<div class="img-box">
+			<img src="/resources/portal/images/temp/temp_Intro0201_01.png?20250515" alt="">
+			<p>그림 1. 키움 REST API 홈페이지</p>
+		</div>
+		<p class="txt-type-01">
+			포털사이트 우측 상단 'API 사용신청' 버튼을 누르면 로그인 화면이 뜹니다.
+		</p>
+		<div class="img-box">
+			<img src="/resources/portal/images/temp/temp_Intro0201_02.png?20250515" alt="">
+			<p>그림 2. 키움 REST API 로그인</p>
+		</div>
+		<p class="txt-type-01">
+			로그인을 완료하시면 OPEN API 서비스 신청하기 화면으로 이동합니다.
+		</p>
+
+
+		<h2 class="title-round-type-02">03. 약관 및 유의사항 확인</h2>
+		<div class="img-box">
+			<img src="/resources/portal/images/temp/temp_Intro0201_03.png?20250515" alt="">
+			<p>그림 3. API 사용신청</p>
+		</div>
+		<p class="txt-type-01">
+			고객 이용약관, 필수 개인(신용)정보 수집/이용/제공 동의서 및 하단 안내사항 정독 후 '신청하기' 버튼을 눌러주세요.
+		</p>
+		<div class="img-box">
+			<img src="/resources/portal/images/temp/temp_Intro0201_04.png?20250515" alt="">
+			<p>그림 4. API 신청 카카오톡 알림 메시지 수신</p>
+		</div>
+		<p class="txt-type-01">
+			신청이 완료되면 카카오톡 알림톡으로 메시지가 발송됩니다.
+		</p>
+
+
+		<h2 class="title-round-type-02">04. 계좌 APP KEY 관리 이동</h2>
+		<div class="img-box">
+			<img src="/resources/portal/images/temp/temp_Intro0201_05.png?20250515" alt="">
+			<p>그림 5. 계좌 APP KEY 관리 탭</p>
+		</div>
+		<p class="txt-type-01">
+			키움증권은 실제 투자와 모의투자 App Key를 별도로 관리합니다. 실제 투자의 경우 '계좌 App Key 관리' / 모의 투자의 경우 '모의투자 App Key 관리' 탭을 통해 확인해주시기 바랍니다.
+		</p>
+		<p class="txt-type-01">
+			App Key 발급을 위해 IP 등록이 필요합니다. 키움증권은 사용자 인증정보 탈취 방지를 위해 IP를 수집하며, 허용된 IP에서만 API 인증이 가능합니다.<br>
+			이용하시려는 IP 주소를 입력하여 등록해주시기 바랍니다. (고객님의 현재 IP는 '현재 나의 IP'로 확인하실 수 있습니다.)
+		</p>
+		<div class="img-box">
+			<img src="/resources/portal/images/temp/temp_Intro0201_06.png?20250515" alt="">
+			<p>그림 6. IP 추가화면</p>
+		</div>
+		<p class="txt-type-01">
+			IP 등록 현황에서 등록된 IP를 확인할 수 있습니다. IP 등록은 10개까지 가능하며, 사용하지 않는 IP는 삭제하여 관리해주시기 바랍니다.
+		</p>
+
+
+		<h2 class="title-round-type-02">05. 계좌 등록하기</h2>
+		<div class="img-box">
+			<img src="/resources/portal/images/temp/temp_Intro0201_07.png?20250515" alt="">
+			<p>그림 7. 계좌 등록하기 팝업 1</p>
+		</div>
+		<p class="txt-type-01">
+			IP 등록 후 하단의 '계좌 등록하기 버튼'을 누르면 '계좌 등록하기' 팝업이 뜹니다.
+		</p>
+		<div class="img-box">
+			<img src="/resources/portal/images/temp/temp_Intro0201_08.png?20250515" alt="">
+			<p>그림 8. 계좌 등록하기 팝업 2</p>
+		</div>
+		<p class="txt-type-01">
+			비밀번호 입력 후 '확인' 버튼을 눌러주세요.
+		</p>
+		<div class="img-box">
+			<img src="/resources/portal/images/temp/temp_Intro0201_09.png?20250515" alt="">
+			<p>그림 9. 계좌 등록하기 팝업 3</p>
+		</div>
+		<p class="txt-type-01">
+			비밀번호 인증이 완료되면 '성공' 버튼을 통해 확인할 수 있습니다. 계좌 선택을 통해 실전투자, 모의투자 각각 20개까지 추가 계좌 등록이 가능합니다.
+		</p>
+		<div class="img-box">
+			<img src="/resources/portal/images/temp/temp_Intro0201_10.png?20250515" alt="">
+			<p>그림 10. SMS 인증</p>
+		</div>
+		<p class="txt-type-01">
+			SMS 인증을 통해 계좌 등록을 진행해주세요. 인증번호를 발송하시고, 핸드폰으로 수신한 인증번호를 입력해주세요.
+		</p>
+		<div class="img-box">
+			<img src="/resources/portal/images/temp/temp_Intro0201_11.png?20250515" alt="">
+			<p>그림 11. 계좌 등록하기 팝업 4</p>
+		</div>
+		<p class="txt-type-01">
+			계좌 추가 확인 팝업 화면의 '확인' 버튼을 눌러주세요.
+		</p>
+		<div class="img-box">
+			<img src="/resources/portal/images/temp/temp_Intro0201_12.png?20250515" alt="">
+			<p>그림 12. 계좌 등록 카카오톡 알림메세지 수신</p>
+		</div>
+		<p class="txt-type-01">
+			계좌 등록이 완료되면 카카오톡 알림톡으로 메시지가 발송됩니다.
+		</p>
+
+
+
+		<h2 class="title-round-type-02">06. App Key, App Secret</h2>
+		<div class="img-box">
+			<img src="/resources/portal/images/temp/temp_Intro0201_13.png?20250515" alt="">
+			<p>그림 13. 신청현황 표</p>
+		</div>
+		<p class="txt-type-01">
+			우측의 App Key, App Secret 옆 다운로드 하기를 통해 App Key와 App Secret를 다운로드 받으세요. 다운로드는 1회만 가능하며 이후 비활성화 됩니다. 다운로드 폴더에 계좌번호_appkey.txt, 계좌번호_appsecret.txt 파일에서 값을 확인해주세요.
+		</p>
+
+
+		<h2 class="title-round-type-02">07. 접근 토큰 발급</h2>
+		<div class="img-box">
+			<img src="/resources/portal/images/temp/temp_Intro0201_14.png?20250515" alt="">
+			<p>그림 14. API 가이드 > 접근토큰발급</p>
+		</div>
+		<p class="txt-type-01">
+			API 가이드 내 OAuth인증 카테고리에서 접근토큰발급 TR을 확인해주세요. API 인증은 OAuth 2.0 방식을 따르며 클라이언트 자격 증명(Client Credentials Grant) 방식을 사용하여 App Key와 App Secret을 통해 인증을 수행하며 이를 통해 접근 토큰을 발급할 수 있습니다. 접근토큰의 유효기간은 24시간이며, 매 24시간마다 재발급이 필요합니다. 개발 시 참고하시기 바랍니다.
+		</p>
+
+	</div>
+</main>
+<script type="text/javascript">
+	$(document).ready(function () {
+		document.title = '서비스 이용안내 | 키움 REST API';
+	});
+</script>
+		
+
+
+<footer id="footer">
+    <div class="footer-inner">
+        <div class="footer-copyright-area">
+            <h1 class="footer-title">
+                <a href="/" class="open-api-footer-logo" title="REST API">
+                    <span class="text-blind">REST API</span>
+                </a>
+            </h1>
+
+        </div>
+        <nav class="openApi-footer-gnb">
+            <h2 class="blind">하단 메뉴</h2>
+            <ul class="footer-gnb-list">
+                <li><a href="https://www.kiwoom.com/h/ir/main" target="_blank">회사소개</a></li>
+                <li><a href="https://www.kiwoom.com/h/customer/financeguide/VClauseListView" target="_blank">서비스약관</a></li>
+                <li><a href="https://www.kiwoom.com/h/customer/financeguide/VPersonalDataPolicyView" target="_blank">개인정보 처리방침</a></li>
+            </ul>
+        </nav>
+    </div>
+</footer>
+<div id="floatingArea">
+	 
+      
+
+
+
+
+
+
+     
+    <button type="button" class="btn_top"><span class="text-blind">TOP</span></button>
+</div>
+
+<script type="text/javascript">
+    const cMenu = $currentMenus.filter(function(n){
+        return (n.mid == '01020000' && n.mpath != '');
+    });
+
+    // 모바일일 경우 (태블릿 X)
+    if(window.GLOBAL_deviceType === '02' && cMenu.length){
+        $.xmit(cMenu[0].mpath);
+    }
+
+    $(document).ready(() => {
+        if('01020000' === '06000000' && window.GLOBAL_deviceType === '01'){
+            setTimeout(() => {
+                $.alert({content: "태블릿 환경에선 로그인하실 수 없습니다. PC 환경에서 접속해주시길 바랍니다.", onclose: () => {$.xmit("/main/home")}});
+            }, 100);
+        }
+    });
+
+</script>
+
+
+
+	</div>
+</body>
+</html>

@@ -1,0 +1,580 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KIWOM 공개·로컬·REST 운영 경계</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@6.0.1/dist/reveal.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@6.0.1/dist/theme/white.css" />
+    <style>
+      :root {
+        --paper: #f5f1e9;
+        --ink: #15202b;
+        --muted: #5e6873;
+        --accent: #1f7a68;
+        --warn: #b76b15;
+        --danger: #a33b3b;
+        --line: rgba(21, 32, 43, 0.16);
+        --sidebar: 250px;
+      }
+
+      body {
+        overflow: hidden;
+        background: #f8f6f1;
+      }
+
+      .reveal {
+        width: calc(100% - var(--sidebar));
+        margin-right: var(--sidebar);
+        color: var(--ink);
+        font-family: "Segoe UI", "Malgun Gothic", sans-serif;
+        font-size: 31px;
+        background:
+          linear-gradient(90deg, rgba(31, 122, 104, 0.08), transparent 42%),
+          linear-gradient(160deg, #fbfaf7 0%, var(--paper) 100%);
+      }
+
+      .reveal .slides {
+        width: 100%;
+        margin-right: 0;
+        text-align: left;
+      }
+
+      .reveal h1,
+      .reveal h2,
+      .reveal h3 {
+        text-transform: none;
+        letter-spacing: 0;
+      }
+
+      .eyebrow {
+        display: inline-block;
+        margin-bottom: 0.7rem;
+        padding: 0.28rem 0.66rem;
+        border: 1px solid var(--line);
+        background: rgba(255, 255, 255, 0.72);
+        color: var(--muted);
+        font-size: 0.42em;
+        font-weight: 700;
+      }
+
+      .lead {
+        max-width: 920px;
+        color: var(--muted);
+        font-size: 0.78em;
+        line-height: 1.42;
+      }
+
+      .grid-2,
+      .grid-3 {
+        display: grid;
+        gap: 0.62rem;
+      }
+
+      .grid-2 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .grid-3 {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+
+      .panel,
+      .fact,
+      .flow-step {
+        border: 1px solid var(--line);
+        background: rgba(255, 255, 255, 0.78);
+      }
+
+      .panel,
+      .flow-step {
+        padding: 0.72rem 0.84rem;
+      }
+
+      .fact {
+        padding: 0.58rem 0.68rem;
+      }
+
+      .panel p,
+      .panel li,
+      .flow-step,
+      .fact p {
+        font-size: 0.5em;
+        line-height: 1.45;
+      }
+
+      .fact span {
+        display: block;
+        color: var(--muted);
+        font-size: 0.38em;
+        font-weight: 700;
+      }
+
+      .fact strong {
+        display: block;
+        margin-top: 0.14rem;
+        color: var(--accent);
+        font-size: 0.76em;
+      }
+
+      .flow {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.48rem;
+        margin-top: 0.7rem;
+      }
+
+      .flow-step {
+        min-width: 150px;
+        flex: 1;
+      }
+
+      .flow-step strong {
+        display: block;
+        color: var(--accent);
+      }
+
+      .warn {
+        border-color: rgba(183, 107, 21, 0.34);
+        background: rgba(183, 107, 21, 0.09);
+      }
+
+      .danger {
+        border-color: rgba(163, 59, 59, 0.34);
+        background: rgba(163, 59, 59, 0.08);
+      }
+
+      .note {
+        margin-top: 0.52rem;
+        padding: 0.46rem 0.56rem;
+        border: 1px dashed var(--line);
+        background: rgba(255, 255, 255, 0.64);
+        color: var(--muted);
+        font-size: 0.42em;
+      }
+
+      table {
+        width: 100%;
+        margin-top: 0.56rem;
+        border-collapse: collapse;
+        font-size: 0.42em;
+      }
+
+      th,
+      td {
+        padding: 0.34rem 0.42rem;
+        border: 1px solid var(--line);
+        vertical-align: top;
+        text-align: left;
+      }
+
+      th {
+        background: rgba(21, 32, 43, 0.05);
+      }
+
+      code {
+        font-family: "Cascadia Mono", Consolas, monospace;
+        font-size: 0.92em;
+      }
+
+      .slide-sidebar {
+        position: fixed;
+        top: 0;
+        right: 0;
+        z-index: 40;
+        width: var(--sidebar);
+        height: 100vh;
+        box-sizing: border-box;
+        padding: 0.9rem 0.78rem;
+        border-left: 1px solid var(--line);
+        background: rgba(251, 250, 247, 0.96);
+        overflow-y: auto;
+      }
+
+      .sidebar-title {
+        margin-bottom: 0.7rem;
+        color: var(--muted);
+        font-size: 0.82rem;
+        font-weight: 800;
+      }
+
+      .slide-tabs {
+        display: grid;
+        gap: 0.3rem;
+      }
+
+      .slide-tab {
+        display: grid;
+        grid-template-columns: 28px 1fr;
+        gap: 0.38rem;
+        padding: 0.44rem 0.5rem;
+        border: 1px solid var(--line);
+        background: rgba(255, 255, 255, 0.78);
+        color: var(--ink);
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .slide-tab.active {
+        border-color: rgba(31, 122, 104, 0.42);
+        background: rgba(31, 122, 104, 0.12);
+      }
+
+      .slide-tab .index {
+        color: var(--accent);
+        font-size: 0.66rem;
+        font-weight: 800;
+      }
+
+      .slide-tab .label {
+        font-size: 0.76rem;
+        line-height: 1.25;
+      }
+
+      @media (max-width: 900px) {
+        :root {
+          --sidebar: 0px;
+        }
+
+        .reveal .slides {
+          width: 100%;
+          margin-right: 0;
+        }
+
+        .slide-sidebar {
+          display: none;
+        }
+
+        .grid-2,
+        .grid-3 {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="reveal">
+      <div class="slides">
+        <section data-tab="결론">
+          <div class="eyebrow">Decision</div>
+          <h1>웹과 로컬은 분리하고, 읽기 전용 데이터는 REST로 자동 공급한다</h1>
+          <p class="lead">
+            공개 사이트와 키움 실행 런타임은 책임이 다르다. 사용자가 보는 검색과
+            산업군·공매도 경험은 같은 기준으로 맞춘다. Linux는 공개 데이터 수집과
+            Pages 배포를 맡고, 별도 private trading-api가 선택적으로 자동매매를 맡는다.
+          </p>
+          <div class="grid-3">
+            <div class="fact"><span>공개 웹</span><strong>검색 · 공매도 · 시뮬레이션 · 롱텀 · 종목상세</strong></div>
+            <div class="fact"><span>로컬 앱</span><strong>검색 · 시뮬레이션 · 롱텀 · 종목상세 · 자동매매</strong></div>
+            <div class="fact"><span>공유 코어</span><strong>read-only public-safe UI</strong></div>
+          </div>
+        </section>
+
+        <section data-tab="앱 경계">
+          <div class="eyebrow">Application Boundary</div>
+          <h2>두 앱의 목적은 다르다</h2>
+          <div class="grid-2">
+            <div class="panel">
+              <h3>공개 웹</h3>
+              <p>방문자가 종목과 산업군을 비교하는 읽기 전용 제품이다.</p>
+              <ul>
+                <li><code>/scanner</code>: 종목 검색</li>
+                <li><code>/anomaly</code>: REST 대차잔고·공매도 거래 요약</li>
+                <li><code>/rs</code>: RS 리더보드</li>
+                <li><code>/simulation</code>: 리플레이 전용 단기 시뮬레이션</li>
+                <li><code>/longterm</code>: 산업군 목록</li>
+                <li><code>/longterm/:industry</code>: 산업군 상세와 종목 비교</li>
+                <li><code>/stocks/:code</code>: 공개 안전 종목 상세</li>
+                <li><code>/methodology</code>: 설명과 기준</li>
+                <li><code>/manual</code>: <code>/methodology</code>로 영구 이동</li>
+                <li><code>/about</code>, <code>/contact</code>, <code>/privacy</code>, <code>/terms</code>, <code>/disclaimer</code>: 공개 안내/정책 페이지</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>로컬 앱</h3>
+              <p>운영자가 키움 세션과 실행 상태를 보는 로컬 콘솔이다.</p>
+              <ul>
+                <li><code>/scanner</code>: 공개 웹과 같은 검색 경험</li>
+                <li><code>/anomaly</code>: 공개 웹과 같은 이상징후 읽기 경험</li>
+                <li><code>/rs</code>: 공개 웹과 같은 RS 리더보드 경험</li>
+                <li><code>/simulation</code>: 공개 웹과 같은 리플레이 경험</li>
+                <li><code>/longterm</code>: 공개 웹과 같은 산업군 시작점</li>
+                <li><code>/longterm/:industry</code>: 공개 웹과 같은 산업군 상세 흐름</li>
+                <li>공유 manual guidance UI는 현재 공개 웹에서만 노출한다.</li>
+                <li><code>/stocks/:code</code>: 공개 웹과 같은 종목 상세 읽기 경험</li>
+                <li><code>/autotrade</code>: 로컬 자동매매 운영</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section data-tab="공유 UI">
+          <div class="eyebrow">Shared UI</div>
+          <h2><code>ui-shared</code>는 읽기 전용 화면만 담는다</h2>
+          <div class="flow">
+            <div class="flow-step"><strong>검색</strong>종목명, 코드, 산업군, 점수, 상세 진입</div>
+            <div class="flow-step"><strong>공매도</strong>대차잔고와 공매도 거래량·비중</div>
+            <div class="flow-step"><strong>시뮬레이션</strong>리플레이 요약과 후보 비교</div>
+            <div class="flow-step"><strong>롱텀</strong>산업군 목록, 산업군 상세, 종목 비교</div>
+            <div class="flow-step"><strong>종목 상세</strong>차트, 지표, 이유 목록, 공개 안전 설명</div>
+          </div>
+          <p class="note">
+            여기에 계좌, 주문, Gateway, broker, risk, autotrade import가 들어오면
+            공개 웹과 로컬 실행 경계가 무너진다.
+          </p>
+        </section>
+
+        <section data-tab="API 구조">
+          <div class="eyebrow">API Boundary</div>
+          <h2>API는 읽기와 운영을 분리한다</h2>
+          <table>
+            <thead>
+              <tr><th>층</th><th>역할</th><th>허용</th><th>금지</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>public_api.py</code> → <code>platform/api/public_api.py</code></td>
+                <td>공개 사이트용 read-only API</td>
+                 <td>scan snapshot, anomaly summary, simulation summary, long-term projection, stock detail</td>
+                <td>account, order, gateway, autotrade</td>
+              </tr>
+              <tr>
+                <td><code>api_server.py</code></td>
+                <td>로컬 운영 API</td>
+                 <td>검색/시뮬레이션/롱텀/종목상세 읽기 + 자동매매 운영 상태</td>
+                <td>AI Lab route 복구, 공개 웹 노출</td>
+              </tr>
+              <tr>
+                <td><code>ui-shared</code></td>
+                <td>양쪽 앱의 읽기 UI/API factory</td>
+                <td>public-safe read model</td>
+                <td>실행/계좌/주문 의존성</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section data-tab="자동매매">
+          <div class="eyebrow">Autotrade Boundary</div>
+          <h2>자동매매 화면은 로컬에, 실행 런타임은 private Linux에 둔다</h2>
+          <div class="grid-2">
+            <div class="panel">
+              <h3>로컬에서 보는 것</h3>
+              <p>로컬 콘솔과 private Linux API의 로그인, 계좌, 주문, 후보, 엔진 상태, 시작/정지 가능 여부.</p>
+            </div>
+            <div class="panel danger">
+              <h3>공개 웹에 없는 것</h3>
+              <p>자동매매 버튼, 계좌 API, 주문 API, Gateway 제어, 실행 상태.</p>
+            </div>
+          </div>
+          <p class="note">
+            Linux 자동매매는 별도 private trading-api와 scheduler를 사용한다.
+            기본값은 꺼져 있고, 같은 날의 신선한 수집 성공·명시적 live 확인·
+            REST 파일럿의 계좌/arm/주문 안전 게이트를 모두 통과해야 시작된다.
+            계좌·주문·포지션·journal은 공개 JSON과 Cloudflare에 가지 않는다.
+          </p>
+        </section>
+
+        <section data-tab="아침 자동화">
+          <div class="eyebrow">Morning · Post-close Pipeline</div>
+          <h2>Linux 서버가 수집·배포와 실행 준비를 시간 순서대로 처리한다</h2>
+          <p class="lead">
+            한 단계라도 실패하면 뒤 단계를 실행하지 않는다. 실패한 수집에는 이전 정상 사이트가 그대로 남고,
+            신선한 아침 scan이 없으면 private 자동매매 엔진도 시작하지 않는다.
+          </p>
+          <div class="flow">
+            <div class="flow-step"><strong>06:20 · 아침 수집</strong>고정 IP에서 REST 토큰 발급, 2,000종목·948종목 데이터 갱신</div>
+            <div class="flow-step"><strong>수집</strong>2,000종목 목록·일봉과 대차·공매도 원천값 수집</div>
+            <div class="flow-step"><strong>내부 규칙</strong>스캐너·RS·롱텀·공매도 요약 계산</div>
+            <div class="flow-step"><strong>검증</strong>수량·신선도·허용 필드·성공률 검사</div>
+            <div class="flow-step"><strong>배포·실행 준비</strong>검증된 JSON만 Pages에 배포하고, 신선한 결과일 때만 private 엔진 시작을 허용</div>
+          </div>
+          <p class="note">
+            분류와 요약 문구는 서버의 고정 규칙이 만든다. 직접 LLM 판단이나 사람의 수동 승격은 이 파이프라인에 없다.
+          </p>
+        </section>
+
+        <section data-tab="Linux · Pages">
+          <div class="eyebrow">Linux Factory · Cloudflare Store</div>
+          <h2>Linux 서버에서 만들고, Cloudflare에는 완성본만 올린다</h2>
+          <p class="lead">
+            Linux 서버에는 수집·계산 백엔드와 React 소스가 함께 있다. 공개용 JSON과
+            React 빌드 결과는 하나의 <code>public-web/dist</code>로 묶어 Cloudflare Pages에 배포하고,
+            매매 계좌·주문 상태는 private <code>trading-api</code>와 <code>cache/tmp</code>에만 둔다.
+          </p>
+          <div class="flow">
+            <div class="flow-step"><strong>1 · 원본 수집</strong>키움 REST로 2,000종목 일봉과 공개 스캐너 948종목을 읽는다.</div>
+            <div class="flow-step"><strong>2 · 서버 계산</strong>추천점수·차트·산업분류·대차/공매도·장기 연구를 계산한다.</div>
+            <div class="flow-step"><strong>3 · 공개 JSON</strong><code>public-web/public/data</code>에 검증된 read-only 결과만 쓴다.</div>
+            <div class="flow-step"><strong>4 · 정적 번들</strong>React 화면과 공개 스캐너 948종목 상세/차트 JSON을 <code>dist</code>에 함께 넣는다.</div>
+            <div class="flow-step"><strong>5 · Pages 배포</strong>검증을 통과한 <code>dist</code>만 Cloudflare Pages로 보낸다.</div>
+            <div class="flow-step"><strong>6 · private 실행</strong>명시적으로 켠 경우에만 신선한 아침 데이터 뒤 REST 자동매매 엔진을 유지한다.</div>
+          </div>
+          <div class="grid-2" style="margin-top:0.7rem">
+            <div class="panel danger">
+              <h3>Cloudflare에 가지 않는 것</h3>
+              <p>Kiwoom App Key/Secret, 계좌·주문·포지션, 자동매매, 원본 내부 캐시, private 운영 API.</p>
+            </div>
+            <div class="panel warn">
+              <h3>데이터가 부족하면</h3>
+              <p>새 배포를 중단하고 기존 정상 배포본을 유지한다. 사이트는 열리지만 새 갱신은 멈춘다. 운영 배포는 <code>main</code>에서만 허용한다.</p>
+            </div>
+          </div>
+        </section>
+
+        <section data-tab="AI Lab">
+          <div class="eyebrow">AI Lab Removal</div>
+          <h2>AI Lab은 활성 UI/API 계약에서 제거한다</h2>
+          <div class="grid-2">
+            <div class="panel warn">
+              <h3>왜 제거했나</h3>
+              <p>
+                공개/로컬 분리 기준에서 AI Lab은 제품 경계를 흐린다. 사용자가
+                설명 화면을 실행 판단 엔진으로 오해할 수 있다.
+              </p>
+            </div>
+            <div class="panel">
+              <h3>남는 위치</h3>
+              <p>
+                기존 매핑 감사, fast-path, taxonomy 점검 성격의 작업은
+                Long-Term diagnostics 안에서 다룬다.
+              </p>
+            </div>
+          </div>
+          <p class="note">
+            새 진입점 예: <code>/longterm?diag=1&amp;diag_section=universe-audit</code>
+          </p>
+        </section>
+
+        <section data-tab="데이터 출처">
+          <div class="eyebrow">Where Data Comes From</div>
+          <h2>화면은 데이터를 새로 판단하지 않고 읽는다</h2>
+          <table>
+            <thead>
+              <tr><th>화면</th><th>주요 입력</th><th>분류 주체</th><th>운영 의미</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>검색</td>
+                <td>키움 REST 일봉 → scan snapshot</td>
+                <td>내부 스캔·RS·추천 규칙</td>
+                <td>후보 비교, 상세 진입</td>
+              </tr>
+              <tr>
+                <td>공매도</td>
+                <td>키움 REST <code>ka90012</code>, <code>ka20068</code>, <code>ka10014</code></td>
+                <td>고정 계산 규칙과 사실형 문구</td>
+                <td>대차잔고·공매도 거래 관찰</td>
+              </tr>
+              <tr>
+                <td>시뮬레이션</td>
+                <td>short-term simulation summary, replay read model</td>
+                <td>서버 계산/저장된 리플레이 요약</td>
+                <td>후보 흐름과 결과 복기</td>
+              </tr>
+              <tr>
+                <td>롱텀</td>
+                <td>long-term summary, taxonomy, theme/evidence projection</td>
+                <td>롱텀 도메인 규칙과 저장된 근거</td>
+                <td>산업군 흐름과 종목 비교</td>
+              </tr>
+              <tr>
+                <td>종목 상세</td>
+                <td>stock detail read model, public-safe chart payload</td>
+                <td>서버 projection과 정적 자산</td>
+                <td>종목 단위 맥락 읽기</td>
+              </tr>
+              <tr>
+                <td>자동매매</td>
+                <td>로컬 API의 계좌/엔진/주문 상태</td>
+                <td>로컬 실행 계층</td>
+                <td>실행 가능 여부 확인</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section data-tab="검증">
+          <div class="eyebrow">Verification</div>
+          <h2>완료 기준은 경계가 깨지지 않는 것이다</h2>
+          <div class="grid-2">
+            <div class="panel">
+              <h3>테스트 계약</h3>
+              <ul>
+                <li>공개 웹에는 <code>/autotrade</code>, 계좌, Gateway, AI Lab이 없다.</li>
+                <li>로컬에는 검색, 공매도, 시뮬레이션, 롱텀, 종목상세, 자동매매가 있다.</li>
+                <li>검색/공매도/시뮬레이션/롱텀/종목상세는 <code>ui-shared</code> 읽기 코어를 재사용한다.</li>
+                <li>REST 스냅샷이 오래됐거나 불완전하면 새 배포를 막는다.</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>브라우저 확인</h3>
+              <ul>
+                <li>공개: <code>/scanner</code>, <code>/anomaly</code>, <code>/rs</code>, <code>/simulation</code>, <code>/longterm</code>, <code>/longterm/:industry</code>, <code>/stocks/:code</code>, <code>/methodology</code>, 정책 페이지</li>
+                <li><code>/manual</code>은 영구 이동, <code>/news</code>는 404여야 한다.</li>
+                <li>로컬: <code>/scanner</code>, <code>/anomaly</code>, <code>/rs</code>, <code>/simulation</code>, <code>/longterm</code>, <code>/longterm/:industry</code>, <code>/stocks/:code</code>, <code>/autotrade</code></li>
+                <li>AI Lab 문구와 route가 보이지 않아야 한다.</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section data-tab="앞으로">
+          <div class="eyebrow">Maintenance Rule</div>
+          <h2>앞으로의 판단 기준</h2>
+          <div class="grid-3">
+            <div class="fact"><span>공개 가능한가?</span><strong>ui-shared</strong><p>읽기 전용이면 공유한다.</p></div>
+            <div class="fact"><span>운영자인가?</span><strong>KIWOMWEB</strong><p>로컬 상태와 실행 제어는 여기 둔다.</p></div>
+            <div class="fact"><span>주문과 연결되나?</span><strong>autotrade boundary</strong><p>공개 웹에 절대 넣지 않는다.</p></div>
+          </div>
+          <p class="note">
+            새 기능이 검색/공매도/롱텀을 바꾸면 public/local 양쪽 화면과 계약 테스트를 같이 본다.
+            자동매매를 바꾸면 실행 안전 리뷰와 rollback 경로가 먼저다.
+          </p>
+        </section>
+      </div>
+    </div>
+
+    <aside class="slide-sidebar">
+      <div class="sidebar-title">UI · REST Boundary</div>
+      <div class="slide-tabs" id="slideTabs"></div>
+    </aside>
+
+    <script src="https://cdn.jsdelivr.net/npm/reveal.js@6.0.1/dist/reveal.js"></script>
+    <script>
+      const deck = new Reveal({
+        hash: true,
+        controls: true,
+        progress: true,
+        center: true,
+        width: 1280,
+        height: 720,
+        margin: 0.06,
+      });
+
+      const sections = Array.from(document.querySelectorAll(".slides > section"));
+      const tabs = document.getElementById("slideTabs");
+
+      sections.forEach((section, index) => {
+        const button = document.createElement("button");
+        button.className = "slide-tab";
+        button.type = "button";
+        button.innerHTML = `<span class="index">${String(index + 1).padStart(2, "0")}</span><span class="label">${section.dataset.tab || section.querySelector("h1,h2")?.textContent || `Slide ${index + 1}`}</span>`;
+        button.addEventListener("click", () => deck.slide(index));
+        tabs.appendChild(button);
+      });
+
+      function syncTabs(event) {
+        const activeIndex = event?.indexh ?? deck.getIndices().h;
+        document.querySelectorAll(".slide-tab").forEach((tab, index) => {
+          tab.classList.toggle("active", index === activeIndex);
+        });
+      }
+
+      deck.on("ready", syncTabs);
+      deck.on("slidechanged", syncTabs);
+      deck.initialize();
+    </script>
+  </body>
+</html>

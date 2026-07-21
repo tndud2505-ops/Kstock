@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "purpose": "External news/disclosure-friendly topic layer that bridges raw market wording into the internal long-term investment taxonomy.",
+  "news_topics": [
+    {
+      "news_topic_id": "power_grid_expansion",
+      "news_topic_name": "전력망 확장",
+      "aliases_ko": ["전력망", "송배전", "초고압", "HVDC"],
+      "aliases_en": ["power grid", "transmission", "distribution", "hvdc"],
+      "keywords_ko": ["변압기", "전선", "데이터센터 전력", "냉각"],
+      "keywords_en": ["transformer", "wire", "cable", "data center power", "cooling"],
+      "mapped_theme_ids": ["ai_power_grid"],
+      "mapped_industries": ["AI 인프라"],
+      "mapped_sub_industries": ["전력 인프라"],
+      "mapped_value_chains": ["변압기", "전선/케이블"]
+    },
+    {
+      "news_topic_id": "rocket_launch",
+      "news_topic_name": "발사체 / 로켓",
+      "aliases_ko": ["발사체", "로켓", "우주 발사", "누리호"],
+      "aliases_en": ["launch vehicle", "rocket", "space launch"],
+      "keywords_ko": ["로켓 엔진", "우주 발사 서비스"],
+      "keywords_en": ["rocket engine", "launch service"],
+      "mapped_theme_ids": ["space_rocket"],
+      "mapped_industries": ["우주항공"],
+      "mapped_sub_industries": ["발사체/로켓"],
+      "mapped_value_chains": ["로켓 엔진", "위성 발사 서비스"]
+    },
+    {
+      "news_topic_id": "satellite_network_rollout",
+      "news_topic_name": "위성 네트워크",
+      "aliases_ko": ["저궤도", "위성통신", "지상국", "안테나"],
+      "aliases_en": ["leo satellite", "satellite communication", "ground station", "antenna"],
+      "keywords_ko": ["RF", "위성망", "궤도"],
+      "keywords_en": ["rf", "satellite network", "orbit"],
+      "mapped_theme_ids": ["satellite_network"],
+      "mapped_industries": ["우주항공"],
+      "mapped_sub_industries": ["위성"],
+      "mapped_value_chains": ["위성통신", "지상국"]
+    },
+    {
+      "news_topic_id": "defense_export_order",
+      "news_topic_name": "방산 수출 / 수주",
+      "aliases_ko": ["방산 수출", "방산 수주", "정밀체계", "유도무기"],
+      "aliases_en": ["defense export", "defense order", "precision system", "munition"],
+      "keywords_ko": ["국방", "계약", "수주"],
+      "keywords_en": ["defense", "contract", "order"],
+      "mapped_theme_ids": ["defense_export"],
+      "mapped_industries": ["방산"],
+      "mapped_sub_industries": ["정밀체계"],
+      "mapped_value_chains": ["유도무기"]
+    },
+    {
+      "news_topic_id": "value_up_shareholder_return",
+      "news_topic_name": "밸류업 / 주주환원",
+      "aliases_ko": ["밸류업", "주주환원", "자사주", "배당"],
+      "aliases_en": ["value-up", "shareholder return", "buyback", "dividend"],
+      "keywords_ko": ["기업가치 제고", "자본시장 정책"],
+      "keywords_en": ["corporate value-up", "capital market policy"],
+      "mapped_theme_ids": ["value_up_policy"],
+      "mapped_industries": ["금융"],
+      "mapped_sub_industries": ["은행", "증권", "보험"],
+      "mapped_value_chains": ["배당", "자사주", "지배구조"]
+    },
+    {
+      "news_topic_id": "market_breadth_official",
+      "news_topic_name": "Market breadth / trading value",
+      "aliases_ko": ["시장폭", "거래대금", "업종지수", "시장 데이터"],
+      "aliases_en": ["market breadth", "trading value", "sector index", "exchange market data"],
+      "keywords_ko": ["상승 종목", "하락 종목", "거래대금", "업종 지수"],
+      "keywords_en": ["advancers", "decliners", "trading value", "sector index"],
+      "mapped_theme_ids": [],
+      "mapped_industries": ["Exchange"],
+      "mapped_sub_industries": ["Market breadth"],
+      "mapped_value_chains": ["Trading value"]
+    },
+    {
+      "news_topic_id": "issuer_notice_official",
+      "news_topic_name": "Issuer notice / exchange disclosure",
+      "aliases_ko": ["거래소 공시", "상장사 공지", "거래소 공지", "KIND 공시"],
+      "aliases_en": ["issuer notice", "exchange disclosure", "listed-company notice", "kind disclosure"],
+      "keywords_ko": ["단일 회사", "조회공시", "거래정지", "불성실공시"],
+      "keywords_en": ["single company", "exchange notice", "trading halt", "disclosure notice"],
+      "mapped_theme_ids": [],
+      "mapped_industries": ["Disclosure"],
+      "mapped_sub_industries": ["Issuer notice"],
+      "mapped_value_chains": ["Single-company exchange notice"]
+    },
+    {
+      "news_topic_id": "issuer_filing_official",
+      "news_topic_name": "Issuer filing / disclosure",
+      "aliases_ko": ["전자공시", "공시 제출", "사업보고서", "주요사항보고"],
+      "aliases_en": ["issuer filing", "regulatory filing", "business report", "material filing"],
+      "keywords_ko": ["사업보고서", "분기보고서", "정정공시", "주요사항보고"],
+      "keywords_en": ["business report", "quarterly report", "amended filing", "material filing"],
+      "mapped_theme_ids": [],
+      "mapped_industries": ["Disclosure"],
+      "mapped_sub_industries": ["Filing"],
+      "mapped_value_chains": ["Issuer filing document"]
+    }
+  ]
+}

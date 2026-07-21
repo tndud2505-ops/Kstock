@@ -1,0 +1,461 @@
+{
+  "version": 1,
+  "scenarios": [
+    {
+      "id": "strategy-pullback-edit",
+      "query": "pullback trade plan strategy update",
+      "expected_route": "recommendation-trade-plan-preclose-entry",
+      "expected_docs_any": [
+        "docs/strategy_memory/shortterm-autotrade-runtime-guide.md"
+      ],
+      "expected_code_any": [
+        "domains/recommendation/trade_plan_logic_domain.py"
+      ],
+      "expected_tests_any": [
+        "tests/test_trade_plan_logic.py"
+      ]
+    },
+    {
+      "id": "strategy-preclose-entry",
+      "query": "preclose entry rule adjustment",
+      "expected_route": "recommendation-trade-plan-preclose-entry",
+      "expected_docs_any": [
+        "docs/strategy_memory/shortterm-autotrade-runtime-guide.md"
+      ],
+      "expected_code_any": [
+        "domains/recommendation/trade_plan_logic_domain.py",
+        "domains/recommendation/recommendation_service_application.py"
+      ],
+      "expected_tests_any": [
+        "tests/test_trade_plan_logic.py"
+      ]
+    },
+    {
+      "id": "strategy-breakout-ranking",
+      "query": "breakout recommendation score adjustment",
+      "expected_route": "recommendation-trade-plan-preclose-entry",
+      "expected_docs_any": [
+        "docs/process/modules/decisioning-trading/role.md"
+      ],
+      "expected_code_any": [
+        "domains/recommendation/scoring_logic_domain.py",
+        "domains/recommendation/recommendation_service_application.py"
+      ],
+      "expected_tests_any": [
+        "tests/test_trade_plan_logic.py"
+      ]
+    },
+    {
+      "id": "strategy-rebound-review",
+      "query": "rebound trade plan review",
+      "expected_route": "recommendation-trade-plan-preclose-entry",
+      "expected_docs_any": [
+        "docs/process/modules/decisioning-trading/role.md"
+      ],
+      "expected_code_any": [
+        "shared/models/recommendation.py",
+        "domains/recommendation/trade_plan_logic_domain.py"
+      ],
+      "expected_tests_any": [
+        "tests/test_trade_plan_logic.py"
+      ]
+    },
+    {
+      "id": "scan-context-filter",
+      "query": "scan sector context weakening filter update",
+      "expected_route": "scan-sector-context-weakening",
+      "expected_docs_any": [
+        "docs/process/modules/scan-analysis/role.md"
+      ],
+      "expected_code_any": [
+        "domains/scan/context_risk_logic_domain.py",
+        "domains/scan/filter_logic_domain.py"
+      ],
+      "expected_tests_any": [
+        "tests/test_contextual_weakening_filter.py"
+      ],
+      "expected_scripts_any": [
+        "scripts/run_real_scan.py"
+      ]
+    },
+    {
+      "id": "scan-rs-sector",
+      "query": "scan rs sector logic review",
+      "expected_route": "scan-sector-context-weakening",
+      "expected_docs_any": [
+        "docs/process/modules/scan-analysis/implementation.md"
+      ],
+      "expected_code_any": [
+        "domains/rs/rs_logic_domain.py",
+        "domains/scan/context_risk_logic_domain.py"
+      ],
+      "expected_tests_any": [
+        "tests/test_contextual_weakening_filter.py"
+      ]
+    },
+    {
+      "id": "scan-service-contract",
+      "query": "scan service contract review",
+      "expected_route": "scan-sector-context-weakening",
+      "expected_docs_any": [
+        "docs/process/modules/scan-analysis/role.md"
+      ],
+      "expected_code_any": [
+        "domains/scan/scan_service_application.py"
+      ],
+      "expected_tests_any": [
+        "tests/test_contextual_weakening_filter.py"
+      ]
+    },
+    {
+      "id": "scan-market-data",
+      "query": "scanner market data collector update",
+      "expected_route": "scan-sector-context-weakening",
+      "expected_docs_any": [
+        "docs/process/modules/scan-analysis/implementation.md"
+      ],
+      "expected_code_any": [
+        "domains/scan/market_data_collector_infra.py"
+      ],
+      "expected_tests_any": [
+        "tests/test_scan_service_foreign_avg_bridge.py",
+        "tests/test_contextual_weakening_filter.py"
+      ],
+      "expected_scripts_any": [
+        "scripts/run_real_scan.py"
+      ]
+    },
+    {
+      "id": "autotrade-cancel-workflow",
+      "query": "autotrade broker risk order cancel workflow",
+      "expected_route": "autotrade-execution-broker-risk",
+      "expected_docs_any": [
+        "docs/process/modules/broker-integration/role.md"
+      ],
+      "expected_code_any": [
+        "domains/execution/order_intent_journal.py",
+        "domains/execution/gateway_order_safety.py"
+      ],
+      "expected_tests_any": [
+        "tests/test_real_order_cancel_workflow.py"
+      ],
+      "expected_scripts_any": [
+        "scripts/start_kiwoom_session_gateway.ps1"
+      ]
+    },
+    {
+      "id": "autotrade-gateway-safety",
+      "query": "gateway order safety review",
+      "expected_route": "autotrade-execution-broker-risk",
+      "expected_docs_any": [
+        "docs/process/kiwoom-session-gateway-plan.md"
+      ],
+      "expected_code_any": [
+        "domains/execution/gateway_order_safety.py"
+      ],
+      "expected_tests_any": [
+        "tests/test_gateway_order_safety.py"
+      ],
+      "expected_scripts_any": [
+        "scripts/ensure_api_server.ps1"
+      ]
+    },
+    {
+      "id": "autotrade-session-restart",
+      "query": "gateway session restart safety",
+      "expected_route": "autotrade-execution-broker-risk",
+      "expected_docs_any": [
+        "docs/process/kiwoom-session-gateway-plan.md"
+      ],
+      "expected_code_any": [
+        "platform/api/kiwoom_session_gateway.py",
+        "domains/execution/kiwoom_gateway_client.py"
+      ],
+      "expected_tests_any": [
+        "tests/test_kiwoom_session_gateway_process.py",
+        "tests/test_kiwoom_gateway_client.py"
+      ],
+      "expected_scripts_any": [
+        "scripts/session_guard.ps1"
+      ]
+    },
+    {
+      "id": "autotrade-risk-block",
+      "query": "broker risk exposure block review",
+      "expected_route": "autotrade-execution-broker-risk",
+      "expected_docs_any": [
+        "docs/process/modules/decisioning-trading/reality-check.md"
+      ],
+      "expected_code_any": [
+        "domains/risk/risk_service_application.py",
+        "domains/risk/risk_logic_domain.py",
+        "domains/execution/broker_client_infra.py"
+      ],
+      "expected_tests_any": [
+        "tests/test_adaptive_risk_and_execution.py",
+        "tests/test_gateway_order_safety.py"
+      ]
+    },
+    {
+      "id": "simulation-public-summary",
+      "query": "shortterm simulation summary api route",
+      "expected_route": "short-term-simulation-replay-public-summary",
+      "expected_docs_any": [
+        "docs/process/modules/public-web-service/implementation.md",
+        "docs/strategy_memory/shortterm-autotrade-runtime-guide.md"
+      ],
+      "expected_code_any": [
+        "domains/recommendation/simulation_service.py",
+        "public-web/src/pages/public/SimulationPage.tsx",
+        "ui-shared/api/publicSimulationApi.ts"
+      ],
+      "expected_tests_any": [
+        "tests/test_shortterm_simulation_service.py",
+        "tests/test_public_api_contract.py"
+      ],
+      "expected_scripts_any": [
+        "scripts/build_public_pages_bundle.ps1"
+      ]
+    },
+    {
+      "id": "automation-prelive-longterm-engine",
+      "query": "pre live full verification longterm engine rebalance",
+      "expected_route": "automation-readiness-long-term-engine",
+      "expected_docs_any": [
+        "docs/strategy_memory/strategy-catalog.md",
+        "docs/process/autotrade-premarket-readiness-and-autostart.md"
+      ],
+      "expected_code_any": [
+        "domains/longterm/engine_service_application.py",
+        "domains/longterm/rebalance_logic_domain.py",
+        "scripts/run_pre_live_full_verification.py"
+      ],
+      "expected_tests_any": [
+        "tests/test_longterm_engine_contract.py",
+        "tests/test_pre_live_full_verification.py",
+        "tests/test_tomorrow_automation_go_no_go.py"
+      ],
+      "expected_scripts_any": [
+        "scripts/run_pre_live_full_verification.py",
+        "scripts/tomorrow_automation_go_no_go.py",
+        "scripts/run_longterm_next_session_orders.py"
+      ]
+    },
+    {
+      "id": "web-operator-copy",
+      "query": "operator autotrade page copy cleanup",
+      "expected_route": "web-ui",
+      "expected_docs_any": [
+        "docs/process/modules/web-frontend/role.md"
+      ],
+      "expected_code_any": [
+        "KIWOMWEB/src/pages/operator/AutoTradePage.tsx"
+      ],
+      "expected_tests_any": [
+        "tests/test_operator_ui_copy_contract.py"
+      ]
+    },
+    {
+      "id": "web-public-longterm",
+      "query": "public longterm industry explorer ui update",
+      "expected_route": "web-ui",
+      "expected_docs_any": [
+        "docs/process/modules/public-web-service/role.md"
+      ],
+      "expected_code_any": [
+        "ui-shared/components/LongTermIndustryExplorer.tsx",
+        "ui-shared/components/LongTermIndustryDetailPage.tsx"
+      ],
+      "expected_tests_any": [
+        "tests/test_shared_public_ui_contract.py"
+      ]
+    },
+    {
+      "id": "web-methodology-layout",
+      "query": "methodology industry page layout update",
+      "expected_route": "web-ui",
+      "expected_docs_any": [
+        "docs/process/modules/public-web-service/implementation.md"
+      ],
+      "expected_code_any": [
+        "public-web/src/pages/public/MethodologyPage.tsx",
+        "ui-shared/components/LongTermIndustryDetailPage.tsx"
+      ],
+      "expected_tests_any": [
+        "tests/test_shared_public_ui_contract.py"
+      ],
+      "expected_scripts_any": [
+        "scripts/build_public_pages_bundle.ps1"
+      ]
+    },
+    {
+      "id": "web-scanner-pagination",
+      "query": "public scanner pagination ui improvement",
+      "expected_route": "web-ui",
+      "expected_docs_any": [
+        "docs/process/modules/public-web-service/role.md"
+      ],
+      "expected_code_any": [
+        "public-web/src/pages/public/ScannerPage.tsx",
+        "ui-shared/components/ScannerPublicOverview.tsx"
+      ],
+      "expected_tests_any": [
+        "tests/test_shared_public_ui_contract.py"
+      ],
+      "expected_scripts_any": [
+        "scripts/build_public_pages_bundle.ps1"
+      ]
+    },
+    {
+      "id": "web-stock-detail-mobile",
+      "query": "stock detail mobile ui update",
+      "expected_route": "web-ui",
+      "expected_docs_any": [
+        "docs/process/modules/web-frontend/implementation.md"
+      ],
+      "expected_code_any": [
+        "ui-shared/components/StockDetailMetricsGrid.tsx",
+        "public-web/src/pages/public/StockDetailPage.tsx"
+      ],
+      "expected_tests_any": [
+        "tests/test_shared_public_ui_contract.py"
+      ]
+    },
+    {
+      "id": "web-public-api-binding",
+      "query": "public scanner snapshot page api binding",
+      "expected_route": "web-ui",
+      "expected_docs_any": [
+        "docs/process/modules/public-web-service/implementation.md"
+      ],
+      "expected_code_any": [
+        "public-web/src/pages/public/ScannerPage.tsx",
+        "ui-shared/api/publicLongtermApi.ts"
+      ],
+      "expected_tests_any": [
+        "tests/test_public_api_contract.py",
+        "tests/test_shared_public_ui_contract.py"
+      ]
+    },
+    {
+      "id": "research-news-summary",
+      "query": "news disclosure event summary feature",
+      "expected_route": "research-news-disclosures",
+      "expected_docs_any": [
+        "docs/research/source-registry.md"
+      ],
+      "expected_code_any": [
+        "domains/events/event_summary_domain.py"
+      ],
+      "expected_tests_any": [
+        "tests/test_research_shared_contract.py"
+      ],
+      "expected_scripts_any": [
+        "scripts/audit_longterm_universe.py"
+      ]
+    },
+    {
+      "id": "research-disclosure-workflow",
+      "query": "disclosure watchlist event workflow",
+      "expected_route": "research-news-disclosures",
+      "expected_docs_any": [
+        "docs/research/source-registry.md"
+      ],
+      "expected_code_any": [
+        "domains/events/watchlist_event_service_application.py"
+      ],
+      "expected_tests_any": [
+        "tests/test_research_shared_contract.py",
+        "tests/test_longterm_issue_collector.py",
+        "tests/test_longterm_issue_classifier.py"
+      ]
+    },
+    {
+      "id": "research-taxonomy-audit",
+      "query": "longterm taxonomy evidence audit",
+      "expected_route": "research-news-disclosures",
+      "expected_docs_any": [
+        "docs/research/source-registry.md"
+      ],
+      "expected_code_any": [
+        "domains/longterm/taxonomy_audit.py",
+        "config/longterm_industry_taxonomy.json"
+      ],
+      "expected_tests_any": [
+        "tests/test_longterm_api_contract.py",
+        "tests/test_longterm_research_strategy.py"
+      ]
+    },
+    {
+      "id": "research-policy-review",
+      "query": "research source registry policy review",
+      "expected_route": "research-news-disclosures",
+      "expected_docs_any": [
+        "docs/research/source-registry.md"
+      ],
+      "expected_code_any": [
+        "domains/longterm/research_policy_domain.py",
+        "config/longterm_research_evidence.json"
+      ],
+      "expected_tests_any": [
+        "tests/test_research_shared_contract.py",
+        "tests/test_longterm_research_strategy.py"
+      ]
+    },
+    {
+      "id": "review-postmarket-replay",
+      "query": "postmarket trading review replay",
+      "expected_route": "trading-strategy-review-agent",
+      "expected_docs_any": [
+        "docs/process/autonomous-review-agent-protocol.md"
+      ],
+      "expected_code_any": [
+        "project-communication/kiwom-trading-review-agent-guide.html"
+      ],
+      "expected_scripts_any": [
+        "scripts/run_strategy_replay_report.py"
+      ]
+    },
+    {
+      "id": "review-loss-audit",
+      "query": "loss replay trading review",
+      "expected_route": "trading-strategy-review-agent",
+      "expected_docs_any": [
+        "docs/strategy_memory/strategy-catalog.md"
+      ],
+      "expected_code_any": [
+        "project-communication/kiwom-trading-review-agent-guide.html"
+      ],
+      "expected_scripts_any": [
+        "scripts/review_market_context_alignment.py",
+        "scripts/run_strategy_replay_report.py"
+      ]
+    },
+    {
+      "id": "docs-cleanup-routing",
+      "query": "docs cleanup wiki routing review",
+      "expected_route": "documentation-memory-cleanup",
+      "expected_docs_any": [
+        "docs/process/operating-system.md",
+        "docs/strategy_memory/strategy-catalog.md"
+      ],
+      "expected_scripts_any": [
+        "scripts/run_wiki_code_rag.py",
+        "scripts/validate_workbench.ps1"
+      ]
+    },
+    {
+      "id": "docs-record-structure",
+      "query": "decision history daily history structure",
+      "expected_route": "documentation-memory-cleanup",
+      "expected_docs_any": [
+        "docs/process/operating-system.md",
+        "docs/strategy_memory/agent_state.json"
+      ],
+      "expected_scripts_any": [
+        "scripts/capture_post_review_artifacts.ps1",
+        "scripts/refresh_daily_cache.py"
+      ]
+    }
+  ]
+}

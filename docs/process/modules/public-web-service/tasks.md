@@ -1,0 +1,60 @@
+# Public Web Service Task Queue
+
+## Current Direction
+
+Move `public-web` from a technical scaffold into a usable public product:
+
+1. Standalone site structure and validation checks.
+2. Scanner/search UX that is useful without operator knowledge.
+3. Long-term industry research that reads as public research, not internal
+   strategy state.
+4. Methodology/help page that explains scores and fields in plain Korean.
+5. Cloudflare Pages review path with clear backend/fallback expectations.
+6. Public page files stay under `public-web/src/pages/public/*`, with route
+   imports and validators following that split.
+
+## 2026-07-15 Local Gate
+
+- Scanner, stock detail, and chart counts are all 948 with zero export warnings.
+- Long-term research contains 2,000 candidates; 3-month and 6-month return
+  coverage is 1,992 and 1,991. Insufficient source history is not fabricated.
+- Public contract tests pass 99/99, the production build generates 989 explicit
+  route shells, and the standalone public validator passes.
+- Local Pages checks confirm the required 200, 301, and 404 responses. Desktop
+  and 390px mobile checks have no horizontal overflow or console errors.
+- Anomaly and news code remains available locally while the public routes stay
+  disabled.
+
+## 2026-07-15 Preview Gate
+
+- Preview deployment: `https://37dcd936.kiwom-public-web.pages.dev`.
+- Preview root SHA-256:
+  `0c61229438db552b43ad17a6035926524c983522babde9159471f8c6ebcceb4c`.
+- Core, stock, and industry routes return 200; `/scanner` and `/manual` return
+  301; anomaly, news, arbitrary paths, and unknown stock codes return 404.
+- Remote manifest remains 948 scanner rows, 948 details, 948 charts, and zero
+  warnings. Desktop/mobile browser checks have no overflow or console errors.
+
+## 2026-07-15 Production Gate
+
+- Production deployment: `https://6dd21c1a.kiwom-public-web.pages.dev`, branch
+  `main`, source commit `8887cc9`.
+- `https://kstockclock.com` now serves the same 948/948/948 manifest with zero
+  warnings. Core routes return 200, aliases return 301, and anomaly, news,
+  arbitrary paths, and unknown stock codes return 404.
+- Live root SHA-256 changed from
+  `c1c072bb662012b035c472b125bb8dd96765ed65826e66fb47edd35886b11339`
+  to `066ae72f1f3dc3a8b1cc489c2030927336944124b906aaab781dd46f38262340`.
+  The custom-domain HTML differs from the Preview only by Cloudflare's injected
+  Web Analytics beacon; the AdSense runtime script remains absent.
+- Live desktop/mobile browser checks confirm canonical/robots metadata, event
+  evidence, no generic placeholder copy, no horizontal overflow, and no console
+  errors.
+
+## Next Useful Tasks
+
+- Confirm canonical, robots, and real-404 behavior in Search Console before
+  requesting core-page indexing and AdSense re-review.
+- Keep anomaly and news code available locally while their public routes remain
+  disabled; re-enable each only after its content and route contracts pass an
+  independent review.

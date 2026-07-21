@@ -1,0 +1,69 @@
+import os
+import sys
+import unittest
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
+from unittest import mock
+
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+_API_SERVER_PATH = ROOT / "platform" / "api" / "api_server.py"
+_SPEC = spec_from_file_location("kiwom_api_server_rest_execution_startup", _API_SERVER_PATH)
+if _SPEC is None or _SPEC.loader is None:
+    raise RuntimeError(f"Unable to load api_server from {_API_SERVER_PATH}")
+api_server = module_from_spec(_SPEC)
+_SPEC.loader.exec_module(api_server)
+
+
+class ApiRestExecutionStartupTests(unittest.TestCase):
+    def test_explicit_rest_provider_uses_only_rest_factory(self) -> None:
+        sentinel = object()
+        with mock.patch.dict(
+            os.environ,
+            {"KIWOM_EXECUTION_PROVIDER": "kiwoom_rest_live_pilot"},
+            clear=True,
+        ):
+            with (
+                mock.patch.object(api_server, "_build_kiwoom_rest_execution_client", return_value=sentinel) as builder,
+                mock.patch.object(api_server, "KiwoomClient", side_effect=AssertionError("OpenAPI must not start")),
+                mock.patch.object(api_server, "KiwoomGatewayClient", side_effect=AssertionError("Gateway must not start")),
+            ):
+                result = api_server._build_session_client_for_web_shell(loop=None)
+
+        self.assertIs(result, sentinel)
+        builder.assert_called_once_with()
+
+    def test_rest_provider_rejects_ambiguous_gateway_url(self) -> None:
+        with mock.patch.dict(
+            os.environ,
+            {
+                "KIWOM_EXECUTION_PROVIDER": "kiwoom_rest_live_pilot",
+                "KIWOM_SESSION_GATEWAY_URL": "http://127.0.0.1:18765",
+            },
+            clear=True,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "cannot be combined"):
+                api_server._build_session_client_for_web_shell(loop=None)
+
+    def test_explicit_gateway_requires_url_and_unknown_provider_fails(self) -> None:
+        with mock.patch.dict(os.environ, {"KIWOM_EXECUTION_PROVIDER": "openapi_gateway"}, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "requires KIWOM_SESSION_GATEWAY_URL"):
+                api_server._build_session_client_for_web_shell(loop=None)
+        with mock.patch.dict(os.environ, {"KIWOM_EXECUTION_PROVIDER": "mystery"}, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "Unsupported KIWOM_EXECUTION_PROVIDER"):
+                api_server._build_session_client_for_web_shell(loop=None)
+
+    def test_auto_mode_preserves_existing_gateway_selection(self) -> None:
+        with mock.patch.dict(
+            os.environ,
+            {"KIWOM_SESSION_GATEWAY_URL": "http://127.0.0.1:18765"},
+            clear=True,
+        ):
+            client = api_server._build_session_client_for_web_shell(loop=None)
+
+        self.assertTrue(client.external_session_gateway)
+
+
+if __name__ == "__main__":
+    unittest.main()

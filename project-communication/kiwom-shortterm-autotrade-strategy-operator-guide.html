@@ -1,0 +1,871 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KIWOM Short-Term Autotrade Strategy Guide</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@6.0.1/dist/reveal.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@6.0.1/dist/theme/white.css" id="theme" />
+    <style>
+      :root {
+        --paper: #f5f1e8;
+        --ink: #18222d;
+        --muted: #63707b;
+        --accent: #b75d2b;
+        --accent-soft: rgba(183, 93, 43, 0.13);
+        --line: rgba(24, 34, 45, 0.14);
+        --ok: #247455;
+        --warn: #a05f12;
+        --stop: #9a3d3d;
+        --info: #24688b;
+        --sidebar: 250px;
+      }
+
+      body {
+        overflow: hidden;
+        background: linear-gradient(160deg, #fffdf8 0%, var(--paper) 100%);
+      }
+
+      .reveal {
+        background:
+          radial-gradient(circle at top left, rgba(183, 93, 43, 0.14), transparent 27%),
+          linear-gradient(160deg, #fffdf8 0%, var(--paper) 100%);
+        color: var(--ink);
+        font-family: "Segoe UI", "Malgun Gothic", sans-serif;
+        font-size: 31px;
+      }
+
+      .reveal .slides {
+        text-align: left;
+        margin-right: var(--sidebar);
+        width: calc(100% - var(--sidebar));
+      }
+
+      .reveal h1,
+      .reveal h2,
+      .reveal h3 {
+        margin: 0 0 0.34em;
+        color: var(--ink);
+        letter-spacing: 0;
+        text-transform: none;
+      }
+
+      .reveal h1 {
+        font-size: 1.82em;
+      }
+
+      .reveal h2 {
+        font-size: 1.22em;
+      }
+
+      .reveal p,
+      .reveal li,
+      .reveal td,
+      .reveal th {
+        line-height: 1.42;
+        color: var(--ink);
+      }
+
+      .eyebrow {
+        display: inline-block;
+        margin-bottom: 0.72rem;
+        padding: 0.28rem 0.66rem;
+        border: 1px solid var(--line);
+        background: rgba(255, 255, 255, 0.7);
+        font-size: 0.42em;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+      }
+
+      .lead {
+        max-width: 910px;
+        font-size: 0.78em;
+        color: var(--muted);
+      }
+
+      .grid-2,
+      .grid-3,
+      .strip-grid,
+      .compare-grid {
+        display: grid;
+        gap: 0.62rem;
+      }
+
+      .grid-2,
+      .compare-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .grid-3,
+      .strip-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+
+      .panel,
+      .fact-card,
+      .flow-step,
+      .trust-card,
+      .compare-card,
+      .rule-card {
+        border: 1px solid var(--line);
+        background: rgba(255, 255, 255, 0.77);
+        box-sizing: border-box;
+      }
+
+      .panel,
+      .flow-step,
+      .trust-card,
+      .compare-card,
+      .rule-card {
+        padding: 0.68rem 0.78rem;
+      }
+
+      .fact-card {
+        padding: 0.55rem 0.64rem;
+      }
+
+      .panel p,
+      .panel li,
+      .flow-step,
+      .trust-card p,
+      .trust-card li,
+      .compare-card p,
+      .compare-card li,
+      .rule-card p,
+      .rule-card li {
+        font-size: 0.48em;
+      }
+
+      .fact-card span {
+        display: block;
+        font-size: 0.36em;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+      }
+
+      .fact-card strong {
+        display: block;
+        margin-top: 0.14rem;
+        font-size: 0.72em;
+        color: var(--accent);
+      }
+
+      .fact-card p {
+        margin: 0.18rem 0 0;
+        font-size: 0.43em;
+      }
+
+      .flow {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin-top: 0.72rem;
+      }
+
+      .flow-step {
+        flex: 1 1 178px;
+        min-height: 88px;
+      }
+
+      .flow-step strong {
+        display: block;
+        color: var(--accent);
+      }
+
+      .note {
+        margin-top: 0.48rem;
+        padding: 0.46rem 0.56rem;
+        border: 1px dashed var(--line);
+        background: rgba(255, 255, 255, 0.58);
+        font-size: 0.41em;
+      }
+
+      .ok h3,
+      .ok strong {
+        color: var(--ok);
+      }
+
+      .warn h3,
+      .warn strong {
+        color: var(--warn);
+      }
+
+      .stop h3,
+      .stop strong {
+        color: var(--stop);
+      }
+
+      .info h3,
+      .info strong {
+        color: var(--info);
+      }
+
+      table {
+        width: 100%;
+        margin-top: 0.52rem;
+        border-collapse: collapse;
+        font-size: 0.42em;
+      }
+
+      th,
+      td {
+        padding: 0.34rem 0.4rem;
+        border: 1px solid var(--line);
+        text-align: left;
+        vertical-align: top;
+      }
+
+      th {
+        background: rgba(24, 34, 45, 0.05);
+      }
+
+      code {
+        padding: 0.04rem 0.16rem;
+        background: rgba(24, 34, 45, 0.06);
+        border: 1px solid rgba(24, 34, 45, 0.08);
+        font-family: "Consolas", "SFMono-Regular", monospace;
+        font-size: 0.9em;
+      }
+
+      .slide-sidebar {
+        position: fixed;
+        top: 0;
+        right: 0;
+        z-index: 40;
+        width: var(--sidebar);
+        height: 100vh;
+        padding: 1rem 0.82rem;
+        border-left: 1px solid var(--line);
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(245, 241, 232, 0.96) 100%);
+        overflow-y: auto;
+        box-sizing: border-box;
+      }
+
+      .sidebar-title {
+        margin-bottom: 0.78rem;
+        font-size: 0.84rem;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+
+      .slide-tabs {
+        display: grid;
+        gap: 0.32rem;
+      }
+
+      .tab-group-title {
+        margin: 0.58rem 0 0.18rem;
+        font-size: 0.68rem;
+        font-weight: 700;
+        color: var(--muted);
+      }
+
+      .slide-tab {
+        display: grid;
+        grid-template-columns: 30px 1fr;
+        gap: 0.4rem;
+        width: 100%;
+        padding: 0.46rem 0.52rem;
+        border: 1px solid var(--line);
+        background: rgba(255, 255, 255, 0.74);
+        color: var(--ink);
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .slide-tab.active {
+        border-color: rgba(183, 93, 43, 0.36);
+        background: var(--accent-soft);
+      }
+
+      .slide-tab .index {
+        font-size: 0.66rem;
+        font-weight: 700;
+        color: var(--accent);
+      }
+
+      .slide-tab .label {
+        font-size: 0.78rem;
+        line-height: 1.28;
+      }
+
+      .controls {
+        right: calc(var(--sidebar) + 14px) !important;
+      }
+
+      .progress {
+        width: calc(100% - var(--sidebar) - 18px) !important;
+      }
+
+      @media (max-width: 860px) {
+        .slide-sidebar {
+          display: none;
+        }
+
+        .reveal {
+          font-size: 18px;
+        }
+
+        .reveal .slides {
+          margin-right: 0 !important;
+          width: min(320px, calc(100vw - 32px)) !important;
+          max-width: min(320px, calc(100vw - 32px)) !important;
+          left: 12px !important;
+          top: 96px !important;
+          transform: none !important;
+        }
+
+        .reveal .slides section {
+          width: min(320px, calc(100vw - 32px)) !important;
+          max-width: min(320px, calc(100vw - 32px)) !important;
+          left: 0 !important;
+          top: 0 !important;
+          transform: none !important;
+        }
+
+        .reveal h1 {
+          font-size: 1.08em;
+        }
+
+        .reveal h2 {
+          font-size: 1.02em;
+        }
+
+        .reveal h1,
+        .reveal h2,
+        .reveal h3,
+        .lead,
+        .panel,
+        .fact-card,
+        .flow-step,
+        .trust-card,
+        .compare-card,
+        .rule-card,
+        .note {
+          max-width: 100%;
+          overflow-wrap: anywhere;
+          word-break: break-all;
+        }
+
+        .lead {
+          font-size: 0.56em;
+        }
+
+        .controls {
+          right: 14px !important;
+        }
+
+        .progress {
+          width: 100% !important;
+        }
+
+        .grid-2,
+        .grid-3,
+        .strip-grid,
+        .compare-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <aside class="slide-sidebar">
+      <div class="sidebar-title">Autotrade Guide</div>
+      <div id="slide-tabs" class="slide-tabs"></div>
+    </aside>
+
+    <div class="reveal">
+      <div class="slides">
+        <section data-group="개요" data-tab="핵심 결론">
+          <div class="eyebrow">Short-Term Autotrade</div>
+          <h1>자동매매는 조건이 맞을 때 30만 원 이상으로 진입한다</h1>
+          <p class="lead">
+            이 자료는 최근 대화와 실제 수정 내용을 운영자가 이해하기 쉬운 말로 정리한다.
+            목표는 “왜 안 사는지”, “사면 얼마로 사는지”, “매도가 안 맞으면 어떻게 하는지”, “부분체결 왕복매매를 어떻게 막는지”를 한눈에 보는 것이다.
+          </p>
+          <div class="strip-grid">
+            <div class="fact-card">
+              <span>현재 프로필</span>
+              <strong>seed_15m_fast</strong>
+              <p>1500만 원 전후 계좌를 더 빠르게 투입하되 안전장치는 유지한다.</p>
+            </div>
+            <div class="fact-card">
+              <span>최소 포지션</span>
+              <strong>300,000원</strong>
+              <p>작은 조각 매수를 막되, 가능하면 30만 원까지 수량을 올려 산다.</p>
+            </div>
+            <div class="fact-card">
+              <span>현재 목표 종목 수</span>
+              <strong>6 / 9 / 12</strong>
+              <p>defensive / neutral / good 상태별 목표 종목 수다.</p>
+            </div>
+          </div>
+        </section>
+
+        <section data-group="개요" data-tab="큰 흐름">
+          <div class="eyebrow">Operating Flow</div>
+          <h2>후보가 바로 주문이 되는 게 아니다. 주문 직전까지 여러 번 막힌다</h2>
+          <div class="flow">
+            <div class="flow-step"><strong>1. 후보 발견</strong>스캔과 추천이 pullback, rebound, breakout 같은 후보를 만든다.</div>
+            <div class="flow-step"><strong>2. 실시간 확인</strong>실거래는 live quote가 있어야 한다. snapshot 가격만으로는 사지 않는다.</div>
+            <div class="flow-step"><strong>3. 위험 점검</strong>손절가, 손익비, 그룹 노출, 일일 재매수 제한을 다시 본다.</div>
+            <div class="flow-step"><strong>4. 주문 계획</strong>수량, 금액, 손절 리스크를 계산하고 30만 원 기준을 적용한다.</div>
+            <div class="flow-step"><strong>5. Gateway 제출</strong>미체결/중복 intent/계좌 sync를 확인한 뒤 실제 주문을 보낸다.</div>
+          </div>
+          <div class="note">
+            화면에서 “추천 후보가 있다”는 말은 “주문해도 된다”가 아니다. 자동매매 엔진은 추천 후보를 다시 걸러서 live 조건이 맞을 때만 주문한다.
+          </div>
+        </section>
+
+        <section data-group="투입" data-tab="6 / 9 / 12">
+          <div class="eyebrow">Deployment Profile</div>
+          <h2>6 / 9 / 12는 목표 종목 수다. 투입률은 그대로 두고 종목 수만 늘렸다</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>시장 상태</th>
+                <th>목표 투입률</th>
+                <th>목표 종목 수</th>
+                <th>사이클당 신규매수</th>
+                <th>운영 의미</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>defensive</td>
+                <td>28%</td>
+                <td>6종목</td>
+                <td>1개</td>
+                <td>보수 상태지만 3종목보다 넓게 분산한다.</td>
+              </tr>
+              <tr>
+                <td>neutral</td>
+                <td>50%</td>
+                <td>9종목</td>
+                <td>2개</td>
+                <td>조건이 풀리면 계좌 절반 정도까지 점진 투입한다.</td>
+              </tr>
+              <tr>
+                <td>good</td>
+                <td>75%</td>
+                <td>12종목</td>
+                <td>3개</td>
+                <td>좋은 장에서도 한 사이클에 몰빵하지 않는다.</td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="note">
+            종목 수를 늘렸지만 사이클당 신규매수 cap은 유지했다. 즉 “빨리 다 사라”가 아니라 “며칠, 여러 사이클에 나눠 들어가라”는 구조다.
+          </div>
+        </section>
+
+        <section data-group="투입" data-tab="30만 원 룰">
+          <div class="eyebrow">Minimum Position Rule</div>
+          <h2>30만 원 룰은 “30만 원 미만이면 포기”가 아니라 “가능하면 30만 원으로 키워서 진입”이다</h2>
+          <div class="compare-grid">
+            <div class="compare-card stop">
+              <h3>잘못된 해석</h3>
+              <ul>
+                <li>계산 주문금액이 28만 원이면 무조건 매수 포기</li>
+                <li>작은 포지션을 막으려다 매매 자체가 줄어듦</li>
+                <li>보유금액을 키우려던 취지와 어긋남</li>
+              </ul>
+            </div>
+            <div class="compare-card ok">
+              <h3>현재 해석</h3>
+              <ul>
+                <li>28만 원으로 계산돼도 현금과 손절 리스크가 맞으면 30만 원까지 수량을 올림</li>
+                <li>고가주 1주가 30만 원 이상이면 1주 진입 허용</li>
+                <li>30만 원 매수 시 손절위험이 너무 크면 차단</li>
+              </ul>
+            </div>
+          </div>
+          <div class="note">
+            핵심은 “작게 쪼개 사지 말자”다. 그래서 30만 원은 하한선이지, 매수를 줄이는 벽이 아니다.
+          </div>
+        </section>
+
+        <section data-group="투입" data-tab="기존 보유 보정">
+          <div class="eyebrow">Top-Up Rule</div>
+          <h2>이미 보유한 종목이 30만 원 미만이면, 추가매수 후 총액이 30만 원 이상일 때만 보정한다</h2>
+          <div class="grid-3">
+            <div class="rule-card ok">
+              <h3>허용</h3>
+              <p>기존 보유가 18만 원이고 조건이 다시 맞으면, 필요한 수량만 더 사서 총 보유금액을 30만 원 이상으로 만든다.</p>
+            </div>
+            <div class="rule-card warn">
+              <h3>여전히 확인</h3>
+              <p>현금, 손절 리스크, 일일 재매수 제한, 그룹 노출 제한은 그대로 본다.</p>
+            </div>
+            <div class="rule-card stop">
+              <h3>금지</h3>
+              <p>부분체결 cleanup 대상은 추가매수하지 않는다. 먼저 정리 또는 주문 완료 확인이 우선이다.</p>
+            </div>
+          </div>
+          <div class="note">
+            “보유금액 보정”과 “부분체결 정리”는 다르다. 정상 보유가 작으면 키울 수 있지만, 브로커 체결이 아직 끝나지 않은 상태는 기다려야 한다.
+          </div>
+        </section>
+
+        <section data-group="매수/차단" data-tab="왜 안 살 수 있나">
+          <div class="eyebrow">Buy Blockers</div>
+          <h2>매수가 안 나오는 대표 이유는 30만 원 룰보다 live quote, 손절가, 손익비, 그룹 노출일 때가 많다</h2>
+          <div class="grid-2">
+            <div class="panel">
+              <h3>주문 직전 필수 조건</h3>
+              <ul>
+                <li>실시간 가격이 있어야 한다.</li>
+                <li>손절가가 있어야 하고 현재가보다 아래여야 한다.</li>
+                <li>손익비가 최소 기준 이상이어야 한다.</li>
+                <li>같은 그룹에 너무 몰리면 막힌다.</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>운영자가 화면에서 볼 것</h3>
+              <ul>
+                <li>엔진이 RUNNING인지</li>
+                <li>scan/live sync가 stale인지</li>
+                <li>actionable 후보가 0인지</li>
+                <li>후보 차단 사유 TOP이 무엇인지</li>
+              </ul>
+            </div>
+          </div>
+          <div class="note">
+            “매매가 안 나온다”는 결론만 보면 답답하다. 이제는 화면에서 엔진 정지, stale scan, live sync stale, 후보 차단 사유를 먼저 봐야 한다.
+          </div>
+        </section>
+
+        <section data-group="매도" data-tab="매도 미체결 대응">
+          <div class="eyebrow">Sell Reprice Rule</div>
+          <h2>손절/위험 매도가 오래 안 맞으면 취소 후 시장가성 재주문으로 넘어간다</h2>
+          <div class="flow">
+            <div class="flow-step"><strong>1. 지정가 매도 제출</strong>stop_loss, trailing_stop, break_even_stop, cleanup 같은 위험 매도가 먼저 나간다.</div>
+            <div class="flow-step"><strong>2. 180초 대기</strong>3분 이상 미체결이고 현재가가 매도 지정가보다 아래면 위험 신호로 본다.</div>
+            <div class="flow-step"><strong>3. 기존 주문 취소</strong>중복 시장가 매도를 바로 내지 않고 먼저 취소를 요청한다.</div>
+            <div class="flow-step"><strong>4. 취소 확인 후 재주문</strong>다음 사이클에서 시장가성 매도 호가로 다시 제출한다.</div>
+          </div>
+          <div class="grid-2" style="margin-top: 0.72rem;">
+            <div class="compare-card ok">
+              <h3>전체 매매를 멈추지 않는 경우</h3>
+              <p>30만 원 미만 부분체결 cleanup 매도는 그 종목 중심 문제로 본다. 다른 종목 신규매수를 전부 막지 않는다.</p>
+            </div>
+            <div class="compare-card stop">
+              <h3>신규매수를 막는 경우</h3>
+              <p>손절, 트레일링스탑, 본전스탑 같은 핵심 위험 매도가 stale reprice 중이면 신규매수는 잠시 멈춘다.</p>
+            </div>
+          </div>
+          <div class="note">
+            중요한 원칙은 “위험 매도는 오래 방치하지 않는다”와 “중복 매도는 만들지 않는다”를 동시에 지키는 것이다.
+          </div>
+        </section>
+
+        <section data-group="부분체결" data-tab="부분체결 원칙">
+          <div class="eyebrow">Partial Fill</div>
+          <h2>부분체결은 주문이 아직 살아 있는 상태와 주문이 끝난 상태를 반드시 나눠야 한다</h2>
+          <div class="compare-grid">
+            <div class="compare-card warn">
+              <h3>주문이 아직 살아 있음</h3>
+              <ul>
+                <li><code>remaining_qty &gt; 0</code></li>
+                <li>매수 주문이 완성 중인 상태</li>
+                <li>30만 원 미만 중간 체결분을 팔면 안 됨</li>
+                <li>블루콤 왕복매매가 이 오판에서 발생</li>
+              </ul>
+            </div>
+            <div class="compare-card stop">
+              <h3>주문이 끝났는데 30만 원 미만</h3>
+              <ul>
+                <li>남은 매수 주문이 없음</li>
+                <li>최종 보유금액이 30만 원 미만</li>
+                <li>cleanup 후보가 될 수 있음</li>
+                <li>그래도 sellable 수량과 live sync 확인 필요</li>
+              </ul>
+            </div>
+          </div>
+          <div class="note">
+            이번 수정의 핵심은 이것이다. 진행 중인 매수 주문이 있으면 cleanup 매도를 절대 내지 않는다.
+          </div>
+        </section>
+
+        <section data-group="부분체결" data-tab="블루콤 사례">
+          <div class="eyebrow">033560 Incident</div>
+          <h2>블루콤은 전략 실패라기보다 부분체결 상태 해석 버그였다</h2>
+          <div class="flow">
+            <div class="flow-step"><strong>매수</strong>88주 x 3,440원 = 약 302,720원 주문</div>
+            <div class="flow-step"><strong>중간 체결</strong>26주, 21주, 41주로 나뉘어 체결</div>
+            <div class="flow-step"><strong>오판</strong>각 중간 체결분을 30만 원 미만 cleanup 대상으로 봄</div>
+            <div class="flow-step"><strong>결과</strong>같은 가격대에서 바로 팔아 수수료만 쓰는 왕복매매 발생</div>
+            <div class="flow-step"><strong>수정</strong>작업 중 BUY가 있으면 cleanup SELL 금지</div>
+          </div>
+          <div class="grid-2" style="margin-top: 0.72rem;">
+            <div class="trust-card ok">
+              <h3>1차 방어</h3>
+              <p>live holdings sync가 <code>remaining_qty &gt; 0</code>인 BUY를 cleanup 대상으로 표시하지 않는다.</p>
+            </div>
+            <div class="trust-card ok">
+              <h3>2차 방어</h3>
+              <p>실행 루프도 같은 종목에 working BUY가 있으면 cleanup SELL을 스킵한다.</p>
+            </div>
+          </div>
+          <div class="note">
+            이중 가드가 필요한 이유는 간단하다. 상태 플래그가 한 번 잘못 저장돼도 실행 루프가 마지막에 한 번 더 막아야 실거래 왕복을 피할 수 있다.
+          </div>
+        </section>
+
+        <section data-group="운영" data-tab="엔진 상태와 stalled">
+          <div class="eyebrow">Engine State</div>
+          <h2>cycle_stalled는 멈춤 상태명이 아니라, 시작 중 사이클이 너무 오래 걸린다는 경고다</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>상태</th>
+                <th>무슨 단계인가</th>
+                <th>운영자 해석</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>STOPPED</code></td>
+                <td>엔진이 꺼진 상태</td>
+                <td>실행 전이다. readiness와 start 가능 여부를 본다.</td>
+              </tr>
+              <tr>
+                <td><code>INIT_DATA_LOADING</code></td>
+                <td>새 cycle을 열고 기본 상태를 읽는 단계</td>
+                <td>시작은 됐지만 아직 계좌/후보 판단 전이다.</td>
+              </tr>
+              <tr>
+                <td><code>ACCOUNT_SYNCING</code></td>
+                <td>실계좌, 보유, 미체결 동기화 단계</td>
+                <td>실거래라면 이 단계가 특히 중요하다. 오래 걸리면 live sync 쪽을 본다.</td>
+              </tr>
+              <tr>
+                <td><code>BUILDING_SNAPSHOT</code></td>
+                <td>후보 snapshot 로드, 복구, refresh 반영 단계</td>
+                <td>후보가 없거나 stale인지 볼 때 같이 보는 상태다.</td>
+              </tr>
+              <tr>
+                <td><code>PRICE_WARMUP</code></td>
+                <td>live price와 문맥 가격을 채우는 단계</td>
+                <td>실시간 시세, context feed, 매도 모니터링 직전 구간이다.</td>
+              </tr>
+              <tr>
+                <td><code>READY</code></td>
+                <td>입력값은 모였고 후보 판정/주문 직전인 단계</td>
+                <td>이름과 달리 최종 안정 상태가 아니다. stalled 판정 대상이다.</td>
+              </tr>
+              <tr>
+                <td><code>RUNNING</code></td>
+                <td>한 cycle이 정상 종료되고 다음 loop를 기다리는 상태</td>
+                <td>엔진은 살아 있다. stalled보다 후보 수, 차단 사유, 미체결을 본다.</td>
+              </tr>
+              <tr>
+                <td><code>PAUSED</code></td>
+                <td>엔진은 살아 있지만 신규 진행을 잠시 멈춘 상태</td>
+                <td>대개 buy window 밖이거나 live sync 문제가 있다. <code>pause_reason</code>를 본다.</td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="grid-2" style="margin-top: 0.72rem;">
+            <div class="panel">
+              <h3>cycle_stalled=true가 붙는 경우</h3>
+              <ul>
+                <li><code>INIT_DATA_LOADING</code>, <code>ACCOUNT_SYNCING</code>, <code>BUILDING_SNAPSHOT</code>, <code>PRICE_WARMUP</code>, <code>READY</code> 중 하나일 때만 본다.</li>
+                <li>같은 cycle이 threshold를 넘길 만큼 오래 이어지면 stalled로 본다.</li>
+                <li>즉 “시작은 했는데 다음 단계로 못 넘어간다”는 뜻이다.</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>같이 볼 필드</h3>
+              <ul>
+                <li><code>cycle_started_at</code>과 경과 초</li>
+                <li><code>pause_reason</code>, live sync 상태, snapshot freshness</li>
+                <li>working orders나 live positions가 있으면 Gateway 재시작보다 stop/recovery 경로를 먼저 본다.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="note">
+            요약하면 <code>cycle_stalled</code>는 “엔진이 꺼졌다”가 아니라 “시작 중인 루프가 비정상적으로 길다”는 경고다. 반대로 <code>STOPPED</code>, <code>RUNNING</code>, <code>PAUSED</code>는 stalled 판정 대상이 아니다.
+          </div>
+        </section>
+
+        <section data-group="운영" data-tab="실전 체크 순서">
+          <div class="eyebrow">Operator Checklist</div>
+          <h2>매매가 이상해 보이면 이 순서로 본다</h2>
+          <div class="grid-2">
+            <div class="panel">
+              <h3>매수가 안 나올 때</h3>
+              <ul>
+                <li>엔진 상태가 RUNNING인지 본다.</li>
+                <li>live sync와 scan freshness를 본다.</li>
+                <li>actionable 후보가 몇 개인지 본다.</li>
+                <li>TOP 차단 사유가 live quote, stop loss, RR, group 중 무엇인지 본다.</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>매도/왕복이 이상할 때</h3>
+              <ul>
+                <li>같은 종목 working BUY/SELL이 있는지 본다.</li>
+                <li>매도 사유가 stop인지 cleanup인지 구분한다.</li>
+                <li>cleanup이면 부분체결이 끝난 상태인지 확인한다.</li>
+                <li>stale sell reprice가 진행 중이면 신규매수 pause 여부를 본다.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="note">
+            Gateway 재시작은 마지막 수단이다. live positions나 working orders가 있으면 Gateway는 건드리지 말고 API/전략만 분리해서 확인한다.
+          </div>
+        </section>
+
+        <section data-group="경계" data-tab="오해 금지">
+          <div class="eyebrow">Trust Boundary</div>
+          <h2>이 전략이 하는 것과 하지 않는 것을 분리해서 봐야 한다</h2>
+          <div class="grid-3">
+            <div class="trust-card ok">
+              <h3>하는 것</h3>
+              <ul>
+                <li>후보를 고르고 live 조건을 재검증한다.</li>
+                <li>계좌 규모에 맞춰 30만 원 이상 진입을 시도한다.</li>
+                <li>손절/목표가/부분체결 상태를 루프에서 관리한다.</li>
+              </ul>
+            </div>
+            <div class="trust-card warn">
+              <h3>아직 증거가 필요한 것</h3>
+              <ul>
+                <li>6/9/12가 수익률을 실제로 개선하는지</li>
+                <li>pullback/rebound/breakout 후보 품질이 충분한지</li>
+                <li>defensive 상태에서 28% 투입이 적절한지</li>
+              </ul>
+            </div>
+            <div class="trust-card stop">
+              <h3>하지 않는 것</h3>
+              <ul>
+                <li>뉴스나 리서치/설명 자료만 보고 바로 주문하지 않는다.</li>
+                <li>추천 점수만 보고 주문하지 않는다.</li>
+                <li>Gateway를 마음대로 재시작하지 않는다.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="note">
+            현재 변경은 운영성과 안전성 개선이다. 전략 edge 자체는 앞으로 거래 로그와 후보 차단 사유를 보고 검증해야 한다.
+          </div>
+        </section>
+
+        <section data-group="검증" data-tab="검증과 롤백">
+          <div class="eyebrow">Verification</div>
+          <h2>이번 변경은 테스트와 런타임 상태로 확인했고, 롤백 경로도 남아 있다</h2>
+          <div class="grid-2">
+            <div class="panel">
+              <h3>확인한 것</h3>
+              <ul>
+                <li>30만 원 미만 계산 주문을 30만 원 이상으로 끌어올리는 테스트</li>
+                <li>손절 리스크가 너무 크면 30만 원 매수도 차단하는 테스트</li>
+                <li>부분체결 진행 중 cleanup 매도 금지 테스트</li>
+                <li>stale sell 취소 후 재주문 테스트</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>롤백</h3>
+              <ul>
+                <li><code>capital_deployment_profile=current_safe</code>로 되돌리면 기존 보수 프로필로 복귀한다.</li>
+                <li>Gateway hard cap은 계속 유지한다.</li>
+                <li>위험하면 신규매수 pause로 매도 관리만 남길 수 있다.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="note">
+            런타임 상태 예시는 날짜와 세션에 따라 달라진다. 이 슬라이드는
+            상태 필드 해석과 롤백 경로를 설명하는 용도이며, 당일 실제 상태는
+            `/autotrade` 화면과 최신 검증 결과를 같이 봐야 한다.
+          </div>
+        </section>
+        <section data-group="Operator Update" data-tab="premarket start and KSTOCK sync">
+          <div class="eyebrow">Operator Update</div>
+          <h2>장전 시작은 엔진 기동과 신규매수 해제를 분리해서 본다</h2>
+          <div class="grid-2">
+            <div class="panel">
+              <h3>장전 시작</h3>
+              <ul>
+                <li>08:30~09:14 KST 구간에는 전일 종가 snapshot을 기준으로 엔진이 먼저 기동할 수 있다.</li>
+                <li>전날 저녁 snapshot이 이미 실전 기준점이면, 장전 전 전체 refresh를 강제하지 않기 위한 구조다.</li>
+                <li>유효한 전일 종가 snapshot이 없으면 예전처럼 refresh 후 시작 경로를 탄다.</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>신규매수 해제와 사이트 동기화</h3>
+              <ul>
+                <li>신규매수는 여전히 09:15 KST 게이트 이후 첫 same-day buy-fresh refresh가 성공해야 열린다.</li>
+                <li>로컬 autotrade와 KSTOCK/public 정적 export는 이제 같은 canonical snapshot 기준을 공유한다.</li>
+                <li>append 업데이트는 작은 변화마다 바로 export하지 않고 cooldown 구간 동안 public-site 반영을 지연할 수 있다.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="note">
+            운영 해석: 장전 엔진 기동은 모니터링/준비 상태 진입이지, 당일 첫 refresh 전에 곧바로 신규매수를 허용한다는 뜻이 아니다.
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/reveal.js@6.0.1/dist/reveal.js"></script>
+    <script>
+      const compactViewport = window.matchMedia("(max-width: 860px)").matches;
+
+      Reveal.initialize({
+        hash: true,
+        controls: true,
+        progress: true,
+        center: true,
+        transition: "slide",
+        width: compactViewport ? Math.min(320, Math.max(300, window.innerWidth - 32)) : 1060,
+        height: 760,
+        maxScale: 1.0,
+        margin: compactViewport ? 0.02 : 0.05,
+      }).then(() => {
+        const sections = Array.from(document.querySelectorAll(".slides > section"));
+        const tabsRoot = document.getElementById("slide-tabs");
+
+        const makeTabs = () => {
+          tabsRoot.innerHTML = "";
+          let lastGroup = "";
+          sections.forEach((section, index) => {
+            const label =
+              section.getAttribute("data-tab") ||
+              section.querySelector("h2, h1")?.textContent?.trim() ||
+              `Slide ${index + 1}`;
+            const group = section.getAttribute("data-group") || "기타";
+            if (group !== lastGroup) {
+              const groupTitle = document.createElement("div");
+              groupTitle.className = "tab-group-title";
+              groupTitle.textContent = group;
+              tabsRoot.appendChild(groupTitle);
+              lastGroup = group;
+            }
+            const button = document.createElement("button");
+            button.className = "slide-tab";
+            button.type = "button";
+            button.innerHTML =
+              `<span class="index">${String(index + 1).padStart(2, "0")}</span>` +
+              `<span class="label">${label}</span>`;
+            button.addEventListener("click", () => Reveal.slide(index));
+            tabsRoot.appendChild(button);
+          });
+        };
+
+        const updateActive = () => {
+          const current = Reveal.getIndices().h || 0;
+          Array.from(tabsRoot.querySelectorAll(".slide-tab")).forEach((button, index) => {
+            button.classList.toggle("active", index === current);
+          });
+        };
+
+        makeTabs();
+        updateActive();
+        Reveal.on("slidechanged", updateActive);
+      });
+    </script>
+  </body>
+</html>

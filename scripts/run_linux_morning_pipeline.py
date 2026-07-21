@@ -1,0 +1,697 @@
+"""Run the read-only REST -> static Pages pipeline on Linux.
+
+This is deliberately separate from the Windows Scheduled Task pipeline.  It
+does not import or start Kiwoom OpenAPI, account, order, cancel, or autotrade
+code.  Its only broker interaction is the explicit Kiwoom REST market-data
+allowlist used by the four refresh scripts.
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections import deque
+import ipaddress
+try:
+    import fcntl
+except ImportError:  # Windows-side dry-run and unit-test fallback.
+    fcntl = None  # type: ignore[assignment]
+import json
+import os
+from queue import Empty, Queue
+import subprocess
+import sys
+from threading import Thread
+import time
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from domains.universe.symbol_exclusion_policy import filter_public_codes, public_data_exclusion_codes
+KST = ZoneInfo("Asia/Seoul")
+REST_CREDENTIAL_ALIASES = (
+    ("KIWOOM_REST_APP_KEY", "KIWOM_REST_APP_KEY"),
+    ("KIWOOM_REST_APP_SECRET", "KIWOM_REST_APP_SECRET"),
+    ("KIWOOM_REST_ACCESS_TOKEN", "KIWOM_REST_ACCESS_TOKEN"),
+)
+
+
+def _truthy(value: str | None) -> bool:
+    return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _load_env(path: Path, target: dict[str, str]) -> None:
+    if not path.is_file():
+        raise RuntimeError(f"environment file not found: {path}")
+    for raw_line in path.read_text(encoding="utf-8-sig").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        key, separator, value = line.partition("=")
+        if separator and key.strip() and key.strip() not in target:
+            target[key.strip()] = value.strip().strip('"').strip("'")
+
+
+def _normalize_rest_credential_aliases(environment: dict[str, str]) -> None:
+    """Accept the canonical KIWOOM spelling and the legacy KIWOM spelling."""
+    for canonical, legacy in REST_CREDENTIAL_ALIASES:
+        if not str(environment.get(canonical) or "").strip() and str(environment.get(legacy) or "").strip():
+            environment[canonical] = environment[legacy]
+
+
+def _rest_credential(environment: dict[str, str], canonical: str, legacy: str) -> str:
+    return str(environment.get(canonical) or environment.get(legacy) or "").strip()
+
+
+def _write_status(path: Path, payload: dict[str, object]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    temporary.replace(path)
+
+
+def _append_stage_log(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(text)
+
+
+def _progress_from_line(line: str, stage: str) -> dict[str, object] | None:
+    """Normalize a child progress JSON line for the live status file."""
+    try:
+        payload = json.loads(line)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(payload, dict) or "processed" not in payload or "total" not in payload:
+        return None
+    try:
+        processed = int(payload["processed"])
+        total = int(payload["total"])
+    except (TypeError, ValueError):
+        return None
+    if processed < 0 or total < 0:
+        return None
+    progress = dict(payload)
+    progress.update(
+        {
+            "progress": True,
+            "stage": str(payload.get("stage") or stage),
+            "processed": processed,
+            "total": total,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+    )
+    if "completed" not in progress:
+        progress["completed"] = int(progress.get("success") or 0) + int(progress.get("refreshed") or 0) + int(progress.get("reused") or 0)
+    if "failed" not in progress:
+        progress["failed"] = int(progress.get("failures") or 0)
+    return progress
+
+
+def _progress_display(progress: dict[str, object]) -> str:
+    processed = int(progress.get("processed") or 0)
+    total = int(progress.get("total") or 0)
+    completed = progress.get("completed")
+    failed = progress.get("failed")
+    text = f"[progress] {progress.get('stage')}: {processed}/{total}"
+    if completed is not None:
+        text += f" completed={completed}"
+    if failed is not None:
+        text += f" failed={failed}"
+    last_code = str(progress.get("last_code") or "").strip()
+    if last_code:
+        text += f" last={last_code}"
+    return text
+
+
+def _redact(value: object, environment: dict[str, str]) -> str:
+    text = str(value or "")
+    for name in (
+        "KIWOOM_REST_APP_KEY",
+        "KIWOOM_REST_APP_SECRET",
+        "KIWOOM_REST_ACCESS_TOKEN",
+        "KIWOM_REST_APP_KEY",
+        "KIWOM_REST_APP_SECRET",
+        "KIWOM_REST_ACCESS_TOKEN",
+        "CLOUDFLARE_API_TOKEN",
+    ):
+        secret = str(environment.get(name) or "")
+        if len(secret) >= 4:
+            text = text.replace(secret, "[redacted]")
+    return text
+
+
+def _without_secrets(environment: dict[str, str], *, include_cloudflare: bool = False) -> dict[str, str]:
+    blocked = {
+        "KIWOOM_REST_APP_KEY",
+        "KIWOOM_REST_APP_SECRET",
+        "KIWOOM_REST_ACCESS_TOKEN",
+        "KIWOM_REST_APP_KEY",
+        "KIWOM_REST_APP_SECRET",
+        "KIWOM_REST_ACCESS_TOKEN",
+    }
+    if not include_cloudflare:
+        blocked.add("CLOUDFLARE_API_TOKEN")
+    return {key: value for key, value in environment.items() if key not in blocked}
+
+
+def _validate_secret_file(path: Path) -> None:
+    if os.name != "posix":
+        return
+    # Windows bind mounts appear as 0777 inside a Linux Docker container.
+    # The local Windows harness opts into this narrow exception explicitly;
+    # the AWS Linux service must keep the normal chmod 600 requirement.
+    if _truthy(os.environ.get("KIWOM_ALLOW_DOCKER_SECRET_FILE_MODE")):
+        return
+    mode = path.stat().st_mode & 0o777
+    if mode & 0o077:
+        raise RuntimeError(f"secret environment file must be owner-readable only (chmod 600): {path} mode={mode:04o}")
+
+
+def _public_effective_counts(project_root: Path) -> tuple[int, int, int]:
+    manual_path = project_root / "data" / "manual_universe_kr.json"
+    scan_path = project_root / "public-web" / "public" / "data" / "scan-snapshot.json"
+    if not manual_path.is_file() or not scan_path.is_file():
+        excluded_count = len(public_data_exclusion_codes())
+        return 2000 - excluded_count, 948, 948 - excluded_count
+    manual_payload = json.loads(manual_path.read_text(encoding="utf-8-sig"))
+    scan_payload = json.loads(scan_path.read_text(encoding="utf-8-sig"))
+    manual_codes = [str(item.get("code") or "").strip() for item in manual_payload if isinstance(item, dict)]
+    scan_codes = [
+        str(item.get("code") or "").strip()
+        for item in (scan_payload.get("rows") or [])
+        if isinstance(item, dict)
+    ]
+    return len(filter_public_codes(manual_codes)), len(scan_codes), len(filter_public_codes(scan_codes))
+
+
+def _validate_runtime_environment(environment: dict[str, str], *, public_api_base: str, skip_deploy: bool) -> int:
+    if str(environment.get("KIWOM_MARKET_DATA_PROVIDER") or "rest").strip().lower() != "rest":
+        raise RuntimeError("Linux public pipeline requires KIWOM_MARKET_DATA_PROVIDER=rest")
+    if _truthy(environment.get("KIWOM_REST_LIVE_ORDERS")) or _truthy(environment.get("KIWOM_GATEWAY_ENABLE_LIVE_ORDERS")):
+        raise RuntimeError("Linux public pipeline refuses live-order environment flags")
+    for canonical, legacy in REST_CREDENTIAL_ALIASES[:2]:
+        value = _rest_credential(environment, canonical, legacy)
+        if not value or value.startswith("replace_with_"):
+            raise RuntimeError(f"{canonical} is not configured")
+
+    base_url = str(environment.get("KIWOM_REST_BASE_URL") or "https://api.kiwoom.com").strip()
+    parsed_base = urlsplit(base_url)
+    if (
+        parsed_base.scheme != "https"
+        or parsed_base.hostname not in {"api.kiwoom.com", "mockapi.kiwoom.com"}
+        or parsed_base.port not in (None, 443)
+        or parsed_base.username is not None
+        or parsed_base.password is not None
+        or parsed_base.path not in {"", "/"}
+        or parsed_base.query
+        or parsed_base.fragment
+    ):
+        raise RuntimeError("KIWOM_REST_BASE_URL must be an official Kiwoom HTTPS origin")
+
+    parsed_api = urlsplit(str(public_api_base or "").strip())
+    if (
+        parsed_api.scheme != "http"
+        or parsed_api.hostname not in {"127.0.0.1", "localhost", "::1"}
+        or parsed_api.port not in (None, 80, 8100)
+        or parsed_api.username is not None
+        or parsed_api.password is not None
+        or parsed_api.path not in {"", "/"}
+        or parsed_api.query
+        or parsed_api.fragment
+    ):
+        raise RuntimeError("KIWOM_PUBLIC_API_BASE must be a loopback HTTP origin")
+    if not skip_deploy and not str(environment.get("CLOUDFLARE_API_TOKEN") or "").strip():
+        raise RuntimeError("Unattended public deploy requires CLOUDFLARE_API_TOKEN")
+    try:
+        stage_timeout = int(str(environment.get("KIWOM_PIPELINE_STAGE_TIMEOUT_SECONDS") or "10800"))
+    except ValueError as exc:
+        raise RuntimeError("KIWOM_PIPELINE_STAGE_TIMEOUT_SECONDS must be an integer") from exc
+    if stage_timeout < 60:
+        raise RuntimeError("KIWOM_PIPELINE_STAGE_TIMEOUT_SECONDS must be at least 60")
+    return stage_timeout
+
+
+def _assert_production_source_ready(project_root: Path, environment: dict[str, str]) -> None:
+    expected_branch = str(environment.get("KIWOM_PUBLIC_PAGES_BRANCH") or "main").strip()
+    branch_result = subprocess.run(
+        ["git", "symbolic-ref", "--quiet", "--short", "HEAD"],
+        cwd=project_root,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    branch = branch_result.stdout.strip() if branch_result.returncode == 0 else ""
+    if branch != expected_branch:
+        raise RuntimeError(
+            f"production Pages deploy requires the checked-out branch to be {expected_branch!r}; observed={branch or 'detached/unknown'}"
+        )
+
+    status_result = subprocess.run(
+        [
+            "git",
+            "status",
+            "--porcelain=v1",
+            "--untracked-files=all",
+            "--",
+            ".",
+            ":(exclude).gitignore",
+            ":(exclude)docs",
+            ":(exclude).workbench",
+            ":(exclude).obsidian",
+            ":(exclude)KIWOMWEB",
+        ],
+        cwd=project_root,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    if status_result.returncode:
+        raise RuntimeError("production Pages deploy could not inspect the Git worktree")
+    # Docs, review artifacts, editor state, local KIWOMWEB logs, and the
+    # Windows checkout's .gitignore are not part of the Pages image or
+    # execution runtime. Generated public data is the only remaining mutable
+    # source accepted for production deploy.
+    allowed_prefix = "public-web/public/data/"
+    violations: list[str] = []
+    for raw_line in status_result.stdout.splitlines():
+        if len(raw_line) < 4:
+            continue
+        path = raw_line[3:].strip()
+        if " -> " in path:
+            path = path.rsplit(" -> ", 1)[-1]
+        if not path.replace("\\", "/").startswith(allowed_prefix):
+            violations.append(path)
+    if violations:
+        sample = ", ".join(violations[:10])
+        raise RuntimeError(
+            "production Pages deploy found source changes outside generated public data: "
+            f"{sample}"
+        )
+
+
+def _fixed_ip_preflight(environment: dict[str, str]) -> str:
+    expected = str(environment.get("KIWOM_REST_EXPECTED_OUTBOUND_IP") or "").strip()
+    if not expected:
+        raise RuntimeError("KIWOM_REST_EXPECTED_OUTBOUND_IP is required")
+    try:
+        expected_ip = ipaddress.ip_address(expected)
+    except ValueError as exc:
+        raise RuntimeError("KIWOM_REST_EXPECTED_OUTBOUND_IP is invalid") from exc
+    if expected_ip.version != 4:
+        raise RuntimeError("KIWOM_REST_EXPECTED_OUTBOUND_IP must be an IPv4 address")
+    check_url = str(environment.get("KIWOM_REST_OUTBOUND_IP_CHECK_URL") or "https://api.ipify.org").strip()
+    with urllib.request.urlopen(check_url, timeout=15) as response:
+        observed = response.read().decode("utf-8").strip()
+    try:
+        observed_ip = ipaddress.ip_address(observed)
+    except ValueError as exc:
+        raise RuntimeError(f"outbound IP check returned an invalid address: {observed!r}") from exc
+    if observed_ip != expected_ip:
+        raise RuntimeError(f"fixed outbound IP mismatch: expected={expected} observed={observed}")
+    return str(observed_ip)
+
+
+def _run_stage(
+    name: str,
+    command: list[str],
+    *,
+    cwd: Path,
+    environment: dict[str, str],
+    status: dict[str, object],
+    status_path: Path,
+    timeout_seconds: int,
+    log_path: Path,
+) -> None:
+    print(json.dumps({"stage": name, "command": command}, ensure_ascii=False), flush=True)
+    started = datetime.now(timezone.utc).isoformat()
+    _append_stage_log(log_path, f"\n[{started}] START {name}\nCOMMAND {json.dumps(command, ensure_ascii=False)}\n")
+    status["progress"] = {
+        "progress": True,
+        "stage": name,
+        "processed": 0,
+        "total": None,
+        "completed": 0,
+        "failed": 0,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    _write_status(status_path, status)
+    process: subprocess.Popen[str] | None = None
+    output_tail: deque[str] = deque(maxlen=200)
+    output_queue: Queue[str | None] = Queue()
+    reader: Thread | None = None
+    try:
+        process = subprocess.Popen(
+            command,
+            cwd=cwd,
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+        )
+        assert process.stdout is not None
+
+        def read_output() -> None:
+            assert process is not None and process.stdout is not None
+            for raw_line in process.stdout:
+                output_queue.put(raw_line)
+            output_queue.put(None)
+
+        reader = Thread(target=read_output, name=f"pipeline-{name}-output", daemon=True)
+        reader.start()
+        stream_closed = False
+        deadline = time.monotonic() + timeout_seconds
+        while not stream_closed or process.poll() is None:
+            if time.monotonic() >= deadline:
+                process.kill()
+                process.wait()
+                raise subprocess.TimeoutExpired(command, timeout_seconds)
+            try:
+                raw_line = output_queue.get(timeout=0.25)
+            except Empty:
+                continue
+            if raw_line is None:
+                stream_closed = True
+                continue
+            line = _redact(raw_line.rstrip("\r\n"), environment)
+            if not line:
+                continue
+            output_tail.append(line)
+            with log_path.open("a", encoding="utf-8") as handle:
+                handle.write(line + "\n")
+            progress = _progress_from_line(line, name)
+            if progress is not None:
+                status["progress"] = progress
+                print(_progress_display(progress), flush=True)
+                _write_status(status_path, status)
+            else:
+                print(line, flush=True)
+
+        return_code = int(process.wait())
+        combined_output = "\n".join(output_tail)[-4000:].strip()
+        _append_stage_log(
+            log_path,
+            f"[{datetime.now(timezone.utc).isoformat()}] END {name} exit_code={return_code}\n"
+            f"OUTPUT_TAIL\n{combined_output}\n",
+        )
+        stage_payload = {"started_at": started, "finished_at": datetime.now(timezone.utc).isoformat(), "exit_code": return_code}
+        if combined_output:
+            stage_payload["stdout_tail"] = combined_output
+        status.setdefault("stages", {})[name] = stage_payload
+        if return_code:
+            status["failed_stage"] = name
+            status["error"] = f"stage failed: {name} exit_code={return_code}"
+            raise subprocess.CalledProcessError(return_code, command, output=combined_output, stderr="")
+        progress = status.get("progress")
+        if isinstance(progress, dict):
+            progress = dict(progress)
+            progress["status"] = "completed"
+            progress["finished_at"] = datetime.now(timezone.utc).isoformat()
+            status["progress"] = progress
+    except subprocess.CalledProcessError as exc:
+        status["failed_stage"] = name
+        status["error"] = _redact(f"stage failed: {name} exit_code={exc.returncode}", environment)
+        raise
+    except subprocess.TimeoutExpired as exc:
+        status["failed_stage"] = name
+        status["error"] = f"stage timed out: {name} timeout_seconds={timeout_seconds}"
+        raise RuntimeError(status["error"]) from exc
+    finally:
+        if reader is not None:
+            reader.join(timeout=2)
+        if process is not None and process.stdout is not None:
+            process.stdout.close()
+        status.setdefault("stages", {}).setdefault(
+            name,
+            {"started_at": started, "finished_at": datetime.now(timezone.utc).isoformat()},
+        )
+        _write_status(status_path, status)
+
+
+def run_pipeline(args: argparse.Namespace) -> int:
+    project_root = args.project_root.resolve()
+    environment = dict(os.environ)
+    rest_env_path = args.rest_env_file.resolve()
+    pipeline_env_path = args.pipeline_env_file.resolve()
+    _load_env(rest_env_path, environment)
+    _load_env(pipeline_env_path, environment)
+    _normalize_rest_credential_aliases(environment)
+    args.public_api_base = str(args.public_api_base or environment.get("KIWOM_PUBLIC_API_BASE") or "http://127.0.0.1:8100")
+    skip_deploy = bool(args.skip_deploy or _truthy(environment.get("KIWOM_PIPELINE_SKIP_DEPLOY")))
+    stage_timeout_seconds = _validate_runtime_environment(
+        environment,
+        public_api_base=args.public_api_base,
+        skip_deploy=skip_deploy,
+    ) if not args.dry_run else max(60, int(str(environment.get("KIWOM_PIPELINE_STAGE_TIMEOUT_SECONDS") or "10800")))
+    environment.update(
+        {
+            "KIWOM_RESEARCH_ONLY_API": "1",
+            "KIWOM_REST_LIVE_ORDERS": "0",
+            "KIWOM_GATEWAY_ENABLE_LIVE_ORDERS": "0",
+            "KIWOM_PUBLIC_API_BASE": args.public_api_base,
+            "MPLBACKEND": "Agg",
+            "TZ": "Asia/Seoul",
+        }
+    )
+    expected_longterm_count, source_scan_count, expected_scan_count = _public_effective_counts(project_root)
+
+    status_path = args.status_path.resolve()
+    log_path = status_path.with_suffix(".log")
+    log_path.write_text(
+        f"[{datetime.now(KST).isoformat()}] PIPELINE START deployment_mode={args.deployment_mode}\n",
+        encoding="utf-8",
+    )
+    status: dict[str, object] = {
+        "ok": False,
+        "status": "running",
+        "started_at": datetime.now(KST).isoformat(),
+        "project_root": str(project_root),
+        "deployment_mode": args.deployment_mode,
+        "skip_deploy": skip_deploy,
+        "stage_timeout_seconds": stage_timeout_seconds,
+        "log_path": str(log_path),
+        "stages": {},
+    }
+    _write_status(status_path, status)
+    if not args.dry_run:
+        _validate_secret_file(rest_env_path)
+        _validate_secret_file(pipeline_env_path)
+        status["fixed_outbound_ip"] = _fixed_ip_preflight(environment)
+
+    python = sys.executable
+    script = lambda name: str(project_root / "scripts" / name)
+    rest_env = str(args.rest_env_file.resolve())
+    commands = [
+        ("rest_daily_2000", [python, script("refresh_public_longterm_daily_via_rest.py"), "--env-file", rest_env, "--progress-every", "100"]),
+        # Keep the requested 948-row universe intact and fail closed on
+        # transport/auth/provider failures. The REST scanner may retain a
+        # bounded explicit insufficient-history row only when it has a
+        # validated cache; silently dropping a symbol is not allowed.
+        ("rest_scan_948", [python, script("refresh_public_scan_via_rest.py"), "--env-file", rest_env, "--expected-count", str(source_scan_count), "--min-success-ratio", "1.0", "--progress-every", "100"]),
+        ("longterm_research", [python, script("refresh_public_longterm_research.py"), "--expected-count", "2000", "--min-return-coverage", "1990"]),
+        ("rest_anomaly", [python, script("refresh_public_anomaly_via_rest.py"), "--env-file", rest_env, "--expected-count", "2000", "--min-coverage-ratio", "0.90", "--progress-every", "100", "--output", str(project_root / "cache" / "public_anomaly_summary.json")]),
+        ("public_static_export", [python, script("export_public_pages_static_snapshots.py"), "--project-root", str(project_root), "--api-base", args.public_api_base, "--deployment-mode", args.deployment_mode, "--stock-detail-limit", "2000", "--chart-period", "120", "--min-scan-rows", "900", "--expected-stock-count", str(expected_scan_count), "--progress-every", "100", "--allow-in-place-fallback"]),
+    ]
+    if args.dry_run:
+        status["planned_stages"] = [name for name, _ in commands] + ["public_web_build", "public_bundle_quality"]
+        if not skip_deploy:
+            status["planned_stages"].append("public_deploy")
+        status["ok"] = True
+        status["status"] = "dry_run"
+        status["finished_at"] = datetime.now(KST).isoformat()
+        _write_status(status_path, status)
+        print(json.dumps(status, ensure_ascii=False, indent=2))
+        return 0
+
+    for name, command in commands:
+        if args.reuse_current_cache and name == "rest_daily_2000":
+            command.append("--reuse-current-cache")
+        stage_environment = environment if name in {"rest_daily_2000", "rest_scan_948", "rest_anomaly"} else _without_secrets(environment)
+        status["current_stage"] = name
+        status["current_stage_started_at"] = datetime.now(KST).isoformat()
+        _write_status(status_path, status)
+        _run_stage(
+            name,
+            command,
+            cwd=project_root,
+            environment=stage_environment,
+            status=status,
+            status_path=status_path,
+            timeout_seconds=stage_timeout_seconds,
+            log_path=log_path,
+        )
+        status.pop("current_stage", None)
+        status.pop("current_stage_started_at", None)
+        _write_status(status_path, status)
+
+    frontend_root = project_root / "public-web"
+    build_environment = _without_secrets(environment)
+    build_environment["VITE_API_BASE"] = ""
+    status["current_stage"] = "public_web_build"
+    status["current_stage_started_at"] = datetime.now(KST).isoformat()
+    _write_status(status_path, status)
+    _run_stage(
+        "public_web_build",
+        ["npm", "run", "build"],
+        cwd=frontend_root,
+        environment=build_environment,
+        status=status,
+        status_path=status_path,
+        timeout_seconds=stage_timeout_seconds,
+        log_path=log_path,
+    )
+    status.pop("current_stage", None)
+    status.pop("current_stage_started_at", None)
+    _write_status(status_path, status)
+
+    status["current_stage"] = "public_bundle_quality"
+    status["current_stage_started_at"] = datetime.now(KST).isoformat()
+    _write_status(status_path, status)
+    _run_stage(
+        "public_bundle_quality",
+        [
+            python,
+            script("verify_public_data_quality.py"),
+            "--data-root",
+            str(frontend_root / "dist" / "data"),
+            "--expected-count",
+            str(expected_scan_count),
+            "--min-scan-rows",
+            "900",
+            "--chart-period",
+            "120",
+            "--expected-longterm-count",
+            str(expected_longterm_count),
+        ],
+        cwd=project_root,
+        environment=build_environment,
+        status=status,
+        status_path=status_path,
+        timeout_seconds=stage_timeout_seconds,
+        log_path=log_path,
+    )
+    status.pop("current_stage", None)
+    status.pop("current_stage_started_at", None)
+    _write_status(status_path, status)
+
+    if not skip_deploy:
+        project_name = str(environment.get("KIWOM_PUBLIC_PAGES_PROJECT_NAME") or "kiwom-public-web")
+        branch = str(environment.get("KIWOM_PUBLIC_PAGES_BRANCH") or "main")
+        if args.deployment_mode == "production" and branch != "main":
+            raise RuntimeError("production Pages deploy requires KIWOM_PUBLIC_PAGES_BRANCH=main")
+        if args.deployment_mode == "production":
+            _assert_production_source_ready(project_root, environment)
+        deploy_command = ["npx", "--yes", "wrangler@4", "pages", "deploy", "dist", "--project-name", project_name, "--branch", branch]
+        status["current_stage"] = "public_deploy"
+        status["current_stage_started_at"] = datetime.now(KST).isoformat()
+        _write_status(status_path, status)
+        _run_stage(
+            "public_deploy",
+            deploy_command,
+            cwd=frontend_root,
+            environment=_without_secrets(environment, include_cloudflare=True),
+            status=status,
+            status_path=status_path,
+            timeout_seconds=stage_timeout_seconds,
+            log_path=log_path,
+        )
+        status.pop("current_stage", None)
+        status.pop("current_stage_started_at", None)
+        _write_status(status_path, status)
+
+    status["ok"] = True
+    status["status"] = "ok"
+    status["finished_at"] = datetime.now(KST).isoformat()
+    _write_status(status_path, status)
+    print(json.dumps(status, ensure_ascii=False, indent=2))
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--project-root", type=Path, default=ROOT)
+    parser.add_argument("--rest-env-file", type=Path, default=ROOT / "kiwoom.rest.env")
+    parser.add_argument("--pipeline-env-file", type=Path, default=ROOT / "public_pipeline.env")
+    parser.add_argument("--public-api-base", default="")
+    parser.add_argument("--deployment-mode", choices=("preview", "production"), default="production")
+    parser.add_argument("--status-path", type=Path, default=ROOT / "tmp" / "linux_morning_pipeline.last.json")
+    parser.add_argument("--reuse-current-cache", action="store_true")
+    parser.add_argument("--skip-deploy", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args()
+    lock_path = args.project_root.resolve() / "tmp" / "linux_morning_pipeline.lock"
+    if fcntl is None:
+        # Windows and Docker Linux have different PID namespaces and cannot
+        # safely share a PID-based fallback lock file.
+        lock_path = lock_path.with_name(f"{lock_path.name}.windows")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_handle = None
+    fallback_lock = False
+    try:
+        if fcntl is not None:
+            lock_handle = lock_path.open("w", encoding="utf-8")
+            try:
+                fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                print(json.dumps({"ok": False, "error": "another Linux morning pipeline is already running"}, ensure_ascii=False))
+                return 2
+            lock_handle.write(f"{os.getpid()}\n")
+            lock_handle.flush()
+        else:
+            try:
+                lock_handle = lock_path.open("x", encoding="utf-8")
+            except FileExistsError:
+                stale = True
+                try:
+                    pid = int(lock_path.read_text(encoding="utf-8").strip())
+                    os.kill(pid, 0)
+                    stale = False
+                except PermissionError:
+                    stale = False
+                except (OSError, ValueError):
+                    pass
+                if not stale:
+                    print(json.dumps({"ok": False, "error": "another Linux morning pipeline is already running"}, ensure_ascii=False))
+                    return 2
+                lock_path.unlink(missing_ok=True)
+                lock_handle = lock_path.open("x", encoding="utf-8")
+            fallback_lock = True
+            lock_handle.write(f"{os.getpid()}\n")
+            lock_handle.flush()
+        try:
+            return run_pipeline(args)
+        except Exception as exc:
+            status: dict[str, object] = {}
+            try:
+                loaded = json.loads(args.status_path.resolve().read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    status.update(loaded)
+            except (OSError, json.JSONDecodeError):
+                pass
+            status.update({"ok": False, "status": "failed", "finished_at": datetime.now(KST).isoformat(), "error": str(exc)})
+            _write_status(args.status_path.resolve(), status)
+            print(json.dumps(status, ensure_ascii=False))
+            return 1
+    finally:
+        if lock_handle is not None:
+            if fcntl is not None and not fallback_lock:
+                fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
+            lock_handle.close()
+        if fallback_lock:
+            lock_path.unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

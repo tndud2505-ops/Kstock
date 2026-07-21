@@ -1,0 +1,110 @@
+{
+  "reports": [
+    {
+      "code": "033780",
+      "name": "fixture_033780",
+      "total_signals": 99,
+      "total_trades": 55,
+      "win_count": 16,
+      "loss_count": 39,
+      "scratch_count": 0,
+      "win_rate_pct": 29.09,
+      "average_r": -0.0019,
+      "max_loss_r": -1.0,
+      "setup_breakdown": {
+        "rebound": {
+          "trades": 47,
+          "wins": 12,
+          "losses": 35,
+          "scratch": 0,
+          "average_r": -0.0429,
+          "max_loss_r": -1.0
+        },
+        "breakout": {
+          "trades": 6,
+          "wins": 4,
+          "losses": 2,
+          "scratch": 0,
+          "average_r": 0.5172,
+          "max_loss_r": -1.0
+        },
+        "pullback": {
+          "trades": 2,
+          "wins": 0,
+          "losses": 2,
+          "scratch": 0,
+          "average_r": -0.5961,
+          "max_loss_r": -1.0
+        }
+      }
+    },
+    {
+      "code": "024720",
+      "name": "fixture_024720",
+      "total_signals": 50,
+      "total_trades": 29,
+      "win_count": 9,
+      "loss_count": 19,
+      "scratch_count": 1,
+      "win_rate_pct": 31.03,
+      "average_r": 0.1602,
+      "max_loss_r": -1.0,
+      "setup_breakdown": {
+        "pullback": {
+          "trades": 4,
+          "wins": 2,
+          "losses": 1,
+          "scratch": 1,
+          "average_r": 0.8475,
+          "max_loss_r": -1.0
+        },
+        "rebound": {
+          "trades": 25,
+          "wins": 7,
+          "losses": 18,
+          "scratch": 0,
+          "average_r": 0.0502,
+          "max_loss_r": -1.0
+        }
+      }
+    },
+    {
+      "code": "015360",
+      "name": "fixture_015360",
+      "total_signals": 102,
+      "total_trades": 56,
+      "win_count": 17,
+      "loss_count": 39,
+      "scratch_count": 0,
+      "win_rate_pct": 30.36,
+      "average_r": 0.0409,
+      "max_loss_r": -1.0,
+      "setup_breakdown": {
+        "rebound": {
+          "trades": 49,
+          "wins": 13,
+          "losses": 36,
+          "scratch": 0,
+          "average_r": -0.0052,
+          "max_loss_r": -1.0
+        },
+        "breakout": {
+          "trades": 3,
+          "wins": 2,
+          "losses": 1,
+          "scratch": 0,
+          "average_r": 0.808,
+          "max_loss_r": -1.0
+        },
+        "pullback": {
+          "trades": 4,
+          "wins": 2,
+          "losses": 2,
+          "scratch": 0,
+          "average_r": 0.0301,
+          "max_loss_r": -0.3812
+        }
+      }
+    }
+  ]
+}

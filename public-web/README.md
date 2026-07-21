@@ -1,0 +1,403 @@
+# KIWOM Public Web
+
+Static public website for the read-only scanner, stock detail, and long-term
+research surface.
+
+## What this is
+
+- frontend only
+- safe for public hosting
+- no account, order, gateway, or autotrade controls
+- expects a separate hosted public API
+
+## Canonical pre-deploy site harness
+
+In this workspace, the user term `사이트` means the current undeployed KSTOCK
+public site. Use the harness instead of choosing an arbitrary dev or preview
+port:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\run_kstock_site_harness.ps1
+```
+
+It validates and rebuilds the deployable static bundle, serves it on `4175`,
+opens `/methodology?view=loan` (the legacy alias for the combined `공매도`
+guide), records its source/commit/dirty state in
+tmp/kstock_site_harness.json`, and does not deploy.
+
+## Local build
+
+```bash
+npm run build
+```
+
+Build output:
+
+```text
+dist/
+```
+
+## Cloudflare Pages
+
+Recommended settings:
+
+- Framework preset: `Vite`
+- Build command: `npm run build`
+- Build output directory: `dist`
+- `wrangler.toml` is already included for the static Pages output directory
+
+`npm run build` validates the 948-stock contract, freshness, route shells, and
+AdSense review artifacts. It fails when the checked-in static snapshot is
+partial or stale.
+
+Environment variable for live API mode:
+
+```text
+VITE_API_BASE=https://your-public-api.example.com
+```
+
+If `VITE_API_BASE` is empty in a production Pages bundle, the app reads the
+static JSON files in `public/data/` first. That mode is only launch-safe after
+`scripts/export_public_pages_static_snapshots.ps1` has written a full scanner
+snapshot.
+
+Notes:
+
+- `public/_redirects` contains permanent aliases only; build-generated route
+  shells and `public/404.html` provide valid-page and real-404 behavior
+- cache headers are included through `public/_headers`
+- the public API must stay read-only and separate from operator endpoints
+- on the backend machine, set `KIWOM_PUBLIC_API_ALLOWED_ORIGINS` to your
+  public domain such as `https://kstockclock.com`
+
+### Linux/Docker backend
+
+For an AWS Linux server, build and smoke-test the read-only API and scheduler
+with `Dockerfile`, `compose.yaml`, and `scripts/verify_docker_stack.py`:
+
+```bash
+python3 scripts/verify_docker_stack.py --project-root /app/Stock_Trading
+docker compose up -d
+```
+
+Keep `kiwoom.rest.env` and `public_pipeline.env` on the host as ignored files.
+The API container is research-only and has no public host port; Cloudflare
+Pages serves the generated static bundle. Use
+`python3 scripts/verify_public_data_quality.py` after each collection before
+allowing a Pages deployment.
+
+## Backend machine
+
+The repo now includes:
+
+- `public_api.env.example`
+- `public_pages.deploy.env.example`
+- `scripts/export_public_pages_static_snapshots.ps1`
+- `scripts/ensure_cloudflared.ps1`
+- `scripts/run_public_api_server.ps1`
+- `scripts/test_public_api_cors.ps1`
+- `scripts/preview_public_pages_bundle.ps1`
+- `scripts/check_public_pages_preflight.ps1`
+- `scripts/ensure_public_pages_project.ps1`
+- `scripts/deploy_public_pages_from_env.ps1`
+- `scripts/start_public_api_quick_tunnel.ps1`
+- `scripts/deploy_public_pages_quick_tunnel.ps1`
+- `scripts/start_public_pages_login.ps1`
+
+Example foreground run on the backend machine:
+
+```powershell
+Copy-Item public_api.env.example public_api.env
+powershell -ExecutionPolicy Bypass -File scripts/run_public_api_server.ps1 `
+  -EnvFile public_api.env
+```
+
+Example CORS verification after startup:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/test_public_api_cors.ps1 `
+  -ApiBase http://127.0.0.1:8100 `
+  -Origin https://kstockclock.com
+```
+
+Static Pages fallback export:
+
+```powershell
+.venv\Scripts\python.exe scripts\refresh_public_scan_via_gateway.py `
+  --gateway-url http://127.0.0.1:18765 `
+  --expected-count 948
+
+.venv\Scripts\python.exe scripts\refresh_public_longterm_daily_via_gateway.py `
+  --gateway-url http://127.0.0.1:18765 `
+  --expected-count 2000 `
+  --max-insufficient-history 10
+
+.venv\Scripts\python.exe scripts\refresh_public_longterm_research.py `
+  --expected-count 2000 `
+  --min-return-coverage 1990
+
+powershell -ExecutionPolicy Bypass -File scripts/export_public_pages_static_snapshots.ps1 `
+  -ApiBase http://127.0.0.1:8100 `
+  -DeploymentMode production `
+  -StockDetailLimit 2000 `
+  -ChartPeriod 120 `
+  -MinScanRows 900 `
+  -ExpectedStockCount 948
+```
+
+The refresh command uses the running external Gateway for market data only.
+It requires the exact 948-code universe and matching daily caches before it
+atomically replaces `cache/latest_scan.json`; account and order methods are not
+part of this adapter. The long-term refresh follows the same boundary: its
+Gateway facade exposes only status and daily-bar reads, then the research board
+is rebuilt from local caches with execution eligibility disabled. Source
+histories that are too short remain missing rather than receiving generated
+values. Public API launch scripts also force research-only mode.
+
+That writes the read-only scanner, long-term research, and all 948 stock
+detail/chart JSON pairs into a staging directory. It replaces
+`public-web/public/data/` only after every count, required field, chart, and
+freshness check passes.
+
+The exporter fails when the scanner snapshot has fewer than `-MinScanRows`, the
+948 stock set is incomplete, a chart has fewer than 20 valid candles, scanner
+data is 72 hours old, or long-term data is seven days old.
+
+End-to-end local rehearsal:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/verify_public_stack_deploy_path.ps1 `
+  -PagesOrigin https://kstockclock.com
+```
+
+That spins up a temporary public API on an alternate port, checks CORS and
+core public endpoints, builds the Pages bundle against that API base, then
+serves the built bundle and verifies the explicit public routes respond from
+the built static server.
+If `8111` is already occupied, the script automatically walks upward to the
+next free local port.
+
+## One-command production build
+
+From the repository root:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/build_public_pages_bundle.ps1 `
+  -PublicApiBase https://your-public-api.example.com
+```
+
+That writes the Pages-ready static output to:
+
+```text
+public-web/dist/
+```
+
+To refresh the static fallback data during the same build:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/build_public_pages_bundle.ps1 `
+  -PublicApiBase http://127.0.0.1:8100 `
+  -DeploymentMode production `
+  -StaticOnly `
+  -RefreshStaticSnapshots `
+  -StockDetailLimit 2000 `
+  -ChartPeriod 120 `
+  -MinScanRows 900
+```
+
+Use `-StaticOnly` when `-PublicApiBase` points at a local machine or temporary
+tunnel that should not be embedded into the public Pages bundle. In that mode
+`PublicApiBase` is only the snapshot export source; the deployed app reads
+`public/data/*.json` first.
+
+## One-command deploy wrapper
+
+From the repository root:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/deploy_public_pages_bundle.ps1 `
+  -PublicApiBase http://127.0.0.1:8100 `
+  -ProjectName kiwom-public-web `
+  -PagesOrigin https://kstockclock.com `
+  -StaticOnly `
+  -RefreshStaticSnapshots `
+  -MinScanRows 900 `
+  -DryRun
+```
+
+That first rebuilds `public-web/dist/`, then prints the exact Wrangler deploy
+command. When `-RefreshStaticSnapshots` is present, it refreshes
+`public-web/public/data/` from the read-only public API before building. It also
+derives the current git branch/commit metadata and runs public API health plus
+CORS checks unless `-SkipApiChecks` is used. It now also runs the workbench
+validator `.workbench\sites\kiwom-public-web\validators\validate_public_web_service.ps1`
+and `npm run verify:adsense:google` as hard gates before deploy, including the
+AdSense ownership contract for:
+
+- `index.html` meta tag
+- absence of the global AdSense script during review
+- `public/ads.txt`
+
+Remove
+`-DryRun` when Wrangler auth is already configured locally or
+`CLOUDFLARE_API_TOKEN` is supplied through `-CloudflareApiToken`.
+Deploys refuse small, partial, stale, or count-mismatched static snapshots in
+both preview and production modes.
+
+Optional Cloudflare preflight on its own:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/check_public_pages_preflight.ps1 `
+  -ProjectName kiwom-public-web
+```
+
+That verifies Wrangler authentication and confirms the named Pages project is
+visible before a real deploy is attempted.
+
+If Wrangler login is not ready yet, open the interactive login flow through:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/start_public_pages_login.ps1
+```
+
+Root BAT launcher:
+
+```text
+start_public_pages_login.bat
+```
+
+If the Pages project does not exist yet, create or confirm it through:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/ensure_public_pages_project.ps1 `
+  -ProjectName kiwom-public-web `
+  -ProductionBranch main `
+  -CreateIfMissing
+```
+
+The deploy wrapper can also do that automatically when real Wrangler auth is
+already available:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/deploy_public_pages_bundle.ps1 `
+  -PublicApiBase https://your-public-api.example.com `
+  -ProjectName kiwom-public-web `
+  -ProductionBranch main `
+  -PagesOrigin https://kstockclock.com `
+  -CreateProjectIfMissing
+```
+
+## Env-driven deploy
+
+From the repository root:
+
+```powershell
+Copy-Item public_pages.deploy.env.example public_pages.deploy.env
+powershell -ExecutionPolicy Bypass -File scripts/deploy_public_pages_from_env.ps1 `
+  -EnvFile public_pages.deploy.env
+```
+
+That lets the final deploy path live in a single env file instead of repeating
+the same project/API/origin values on every command.
+
+Root BAT launcher:
+
+```text
+start_public_pages_deploy.bat
+```
+
+## AdSense apply and deploy
+
+From the repository root:
+
+```powershell
+Copy-Item public_pages.adsense.env.example public_pages.adsense.env
+powershell -ExecutionPolicy Bypass -File scripts/apply_public_pages_adsense_from_env.ps1 `
+  -AdSenseEnvFile public_pages.adsense.env `
+  -DeployEnvFile public_pages.deploy.env
+```
+
+Fill `public_pages.adsense.env` with either:
+
+- `KIWOM_PUBLIC_ADSENSE_CLIENT=ca-pub-...`
+- or `KIWOM_PUBLIC_ADSENSE_SCRIPT_FILE=C:\path\from\google\adsense-script.html`
+
+If you use the script-file path, also set
+`KIWOM_PUBLIC_ADSENSE_PUBLISHER=pub-...`.
+
+The wrapper will:
+
+- use the Google-issued client id to update the verification meta tag
+- remove any global `adsbygoogle.js` script while the site is under review
+- write `public-web/public/ads.txt`
+- run `npm run verify:adsense:google`
+- redeploy through `scripts/deploy_public_pages_from_env.ps1`
+
+If you only want to update files and verify without redeploying yet, add:
+
+```powershell
+-SkipDeploy
+```
+
+Root BAT launcher:
+
+```text
+start_public_pages_adsense_deploy.bat
+```
+
+## Quick tunnel review path
+
+If you do not have a stable hosted public API yet and just need an external
+review URL from this PC, you can use a Cloudflare Quick Tunnel.
+
+Important limitation:
+
+- this is for testing and review, not stable production hosting
+- the tunnel URL changes when the tunnel process restarts
+- the PC and the local public API process must stay on
+
+Cloudflare documents Quick Tunnels as a testing/development feature and
+recommends a named tunnel for production use.
+
+Start or reuse the local public API plus a Quick Tunnel:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/start_public_api_quick_tunnel.ps1 `
+  -InstallCloudflared
+```
+
+That writes tunnel state to:
+
+```text
+tmp/public_api_quick_tunnel.json
+```
+
+Then redeploy the Pages site against the current tunnel URL:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/deploy_public_pages_quick_tunnel.ps1 `
+  -InstallCloudflared
+```
+
+The quick-tunnel deploy wrapper uses Preview mode and targets the branch alias
+origin:
+
+```text
+https://web-service.kiwom-public-web.pages.dev
+```
+
+Switch that to the production Pages origin after moving the branch to `main` or
+after replacing the Quick Tunnel with a stable hosted public API.
+
+## Deploy command
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/deploy_public_pages_bundle.ps1 `
+  -PublicApiBase http://127.0.0.1:8100 `
+  -DeploymentMode preview `
+  -StaticOnly
+```
+
+Use the wrapper rather than calling Wrangler directly. It requires the
+requested Pages branch to match the current Git branch and runs the static
+data, route, AdSense, and worktree gates before upload.

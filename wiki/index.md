@@ -1,0 +1,50 @@
+# KIWOM Wiki
+
+This wiki is the navigation layer for humans and agents.
+
+Use it to choose the right active doc or record entrypoint. Do not treat it as
+the place that owns raw history, operator rules, validation commands, or
+scratch artifacts.
+
+## First Read Path
+
+1. Read this page.
+2. Open [Active Docs Map](maps/docs-map.md) for current working truth or
+   [Record Layers](maps/record-layers.md) for raw history and review evidence.
+3. Read the smallest relevant core doc in `docs/`.
+4. Read code, tests, and runtime evidence only after the doc route is clear.
+
+## Wiki Pages
+
+| Page | Summary | Status |
+| --- | --- | --- |
+| [Active Docs Map](maps/docs-map.md) | Current docs that should drive normal work, grouped by task type | active |
+| [Record Layers](maps/record-layers.md) | How to use daily history, decision history, and strategy reviews without duplicating them in wiki prose | active |
+| [Knowledge Layers](maps/knowledge-layers.md) | Internal Vault, Common Vault, raw data, and workbench boundaries | active |
+| [Modules](modules/index.md) | Project module understanding map | active |
+| [Flows](flows/index.md) | Runtime, review, and knowledge-routing flow map | active |
+| [Linux Docker · Pages · Autotrade Flow](flows/linux-docker-pages-autotrade.md) | AWS Ubuntu 자동 수집·정적 배포·자동매매 점검의 실행 진입점 | active |
+| [Concepts](concepts/index.md) | Reusable distinctions and vocabulary | active |
+| [Wiki Guidelines](wiki-guidelines.md) | How wiki pages are shaped and maintained | active |
+| [Wiki Log](log.md) | Reverse chronological wiki change record | active |
+| [Inbox Observations](inbox/observations.md) | Unconfirmed project-understanding notes before promotion | active |
+
+## Category Purpose
+
+| Category | Purpose |
+| --- | --- |
+| `maps/` | Entry maps for active docs, record layers, and knowledge boundaries |
+| `modules/` | Stable module roles and ownership |
+| `flows/` | How data, decisions, reviews, and knowledge move |
+| `concepts/` | Terms and distinctions that prevent repeated confusion |
+| `inbox/` | Useful but not-yet-promoted understanding |
+
+## Authority Boundary
+
+- `C:\DeVelop\Stock_Trading` is the Internal Vault boundary for project truth.
+- Wiki pages route.
+- Within that boundary, `docs/` owns durable project truth.
+- Record layers stay in their own `docs/` folders as raw ongoing evidence.
+- Skills and process docs tell agents what to do.
+- `.workbench/` validates, captures, reviews, and proposes promotion.
+- `C:\DeVelop\KIWOM_Data` remains raw evidence storage.

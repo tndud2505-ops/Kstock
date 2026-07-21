@@ -1,0 +1,149 @@
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from domains.anomaly.rest_snapshot_application import (
+    AnomalyCollectionPolicy,
+    EXPECTED_PRODUCTION_UNIVERSE_COUNT,
+    MIN_PRODUCTION_LOAN_CANDIDATE_COUNT,
+    build_rest_anomaly_summary,
+    write_anomaly_summary_atomic,
+)
+from domains.market_data.provider_factory import create_market_data_client
+from domains.universe.symbol_exclusion_policy import filter_public_rows
+from universe_kr_template import build_default_universe
+
+
+KST = timezone(timedelta(hours=9))
+PRODUCTION_OUTPUT_PATH = ROOT / "cache" / "public_anomaly_summary.json"
+PUBLIC_STATIC_OUTPUT_PATH = ROOT / "public-web" / "public" / "data" / "anomaly-summary.json"
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Build the public short-selling summary from verified Kiwoom REST TRs.")
+    parser.add_argument("--env-file", type=Path, default=ROOT / "kiwoom.rest.env")
+    parser.add_argument("--end-date", default=datetime.now(KST).strftime("%Y%m%d"))
+    parser.add_argument("--expected-count", type=int, default=EXPECTED_PRODUCTION_UNIVERSE_COUNT)
+    parser.add_argument("--limit", type=int, default=0, help="Read-only smoke-test limit; zero uses the complete universe")
+    parser.add_argument("--top-n", type=int, default=20)
+    parser.add_argument("--loan-candidate-limit", type=int, default=200)
+    parser.add_argument("--min-coverage-ratio", type=float, default=0.90)
+    parser.add_argument("--min-loan-coverage-ratio", type=float, default=0.90)
+    parser.add_argument("--progress-every", type=int, default=100)
+    parser.add_argument("--output", type=Path, default=None)
+    return parser.parse_args()
+
+
+def _validate_universe(symbols, expected_count: int) -> None:
+    codes = [str(symbol.code or "").strip() for symbol in symbols]
+    if len(codes) != expected_count or len(set(codes)) != expected_count:
+        raise RuntimeError(f"Expected {expected_count} unique anomaly universe codes, got {len(codes)}")
+    if any(len(code) != 6 or not code.isdigit() for code in codes):
+        raise RuntimeError("Anomaly universe contains an invalid domestic stock code")
+
+
+def _resolve_output_path(output: Path | None, *, limit: int) -> Path:
+    if output is None:
+        if limit > 0:
+            raise RuntimeError("--limit requires an explicit non-production --output path")
+        return PRODUCTION_OUTPUT_PATH.resolve()
+    resolved = Path(output).resolve()
+    if limit > 0 and resolved == PRODUCTION_OUTPUT_PATH.resolve():
+        raise RuntimeError("--limit must not target the production anomaly cache")
+    if limit > 0 and resolved == PUBLIC_STATIC_OUTPUT_PATH.resolve():
+        raise RuntimeError("--limit must not target the deployed public anomaly snapshot")
+    return resolved
+
+
+def main() -> int:
+    args = parse_args()
+    output_path = _resolve_output_path(args.output, limit=args.limit)
+    is_production_output = output_path == PRODUCTION_OUTPUT_PATH.resolve()
+    if is_production_output and args.expected_count != EXPECTED_PRODUCTION_UNIVERSE_COUNT:
+        raise RuntimeError(
+            "Production anomaly collection requires "
+            f"expected_count={EXPECTED_PRODUCTION_UNIVERSE_COUNT}"
+        )
+    symbols = list(build_default_universe())
+    _validate_universe(symbols, args.expected_count)
+    if args.limit > 0:
+        symbols = symbols[: args.limit]
+
+    client = create_market_data_client("rest", env_file=args.env_file.resolve())
+    client.ensure_login()
+
+    progress_every = max(1, int(args.progress_every))
+
+    def report_progress(stage: str, processed: int, total: int, failures: int) -> None:
+        if processed % progress_every == 0 or processed == total:
+            print(
+                json.dumps(
+                    {
+                        "progress": True,
+                        "stage": stage,
+                        "processed": processed,
+                        "total": total,
+                        "failures": failures,
+                        "last_code": None,
+                    },
+                    ensure_ascii=False,
+                ),
+                flush=True,
+            )
+
+    loan_candidate_limit = min(args.loan_candidate_limit, len(symbols))
+    minimum_loan_candidate_count = min(MIN_PRODUCTION_LOAN_CANDIDATE_COUNT, len(symbols))
+    summary = build_rest_anomaly_summary(
+        client,
+        symbols,
+        end_date=args.end_date,
+        policy=AnomalyCollectionPolicy(
+            top_n=args.top_n,
+            loan_candidate_limit=loan_candidate_limit,
+            minimum_loan_candidate_count=minimum_loan_candidate_count,
+            expected_universe_count=(
+                EXPECTED_PRODUCTION_UNIVERSE_COUNT if is_production_output else len(symbols)
+            ),
+            min_short_coverage_ratio=args.min_coverage_ratio,
+            min_loan_coverage_ratio=args.min_loan_coverage_ratio,
+        ),
+        progress_callback=report_progress,
+    )
+    for section in ("loan_pressure", "short_pressure"):
+        rows = summary.get(section)
+        if isinstance(rows, list):
+            summary[section] = filter_public_rows(rows)
+    output_path = write_anomaly_summary_atomic(output_path, summary)
+    snapshot = summary["snapshot"]
+    print(
+        json.dumps(
+            {
+                "ok": True,
+                "source": snapshot["source"],
+                "source_api_ids": snapshot["source_api_ids"],
+                "as_of_date": snapshot["as_of_date"],
+                "universe_count": snapshot["universe_count"],
+                "collected_count": snapshot["collected_count"],
+                "excluded_count": snapshot["excluded_count"],
+                "loan_rows": len(summary["loan_pressure"]),
+                "short_rows": len(summary["short_pressure"]),
+                "output": str(output_path),
+            },
+            ensure_ascii=False,
+        ),
+        flush=True,
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

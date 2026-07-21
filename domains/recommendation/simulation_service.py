@@ -1,0 +1,1031 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from statistics import median
+from typing import Any, Callable
+
+import pandas as pd
+
+from shared.testing.strategy_replay import ReplayResult, ReplayRow, replay_dataframe
+
+
+WINDOW_BARS: dict[str, int] = {
+    "3m": 63,
+    "6m": 126,
+    "1y": 252,
+}
+
+WINDOW_LABELS: dict[str, str] = {
+    "3m": "3개월",
+    "6m": "6개월",
+    "1y": "1년",
+}
+
+SCORE_PRESET_WEIGHTS: dict[str, dict[str, float]] = {
+    "default": {"rs": 50.0, "chart": 35.0, "quality": 15.0},
+    "rs_focus": {"rs": 65.0, "chart": 25.0, "quality": 10.0},
+    "chart_focus": {"rs": 35.0, "chart": 50.0, "quality": 15.0},
+    "stability": {"rs": 40.0, "chart": 30.0, "quality": 30.0},
+}
+DEFAULT_QUALITY_WEIGHTS: dict[str, float] = {
+    "atr": 25.0,
+    "gap20": 25.0,
+    "gap60": 25.0,
+    "vol_ratio": 25.0,
+}
+DEFAULT_SCORE_PRESET = "default"
+ACTIONABLE_MIN_TOTAL_SCORE = 55.0
+
+_ACTIONABLE_SETUPS = {"pullback", "breakout", "rebound"}
+_TOP_N_MIN = 1
+_TOP_N_MAX = 30
+_DEFAULT_TOP_N = 5
+_BASE_SCHEMA_VERSION = 2
+
+
+@dataclass(frozen=True)
+class _SymbolMeta:
+    code: str
+    name: str
+    group_key: str
+    rs_score: float
+
+
+@dataclass(frozen=True)
+class _SignalCandidate:
+    code: str
+    name: str
+    group_key: str
+    date: str
+    entry_score: float
+    trade_setup: str
+    close: float
+    high: float
+    low: float
+    stop_loss: float | None
+    target_1: float | None
+
+
+@dataclass(frozen=True)
+class _OpenTrade:
+    code: str
+    name: str
+    group_key: str
+    setup: str
+    entry_date: str
+    entry_index: int
+    entry_price: float
+    entry_score: float
+    stop_loss: float | None
+    target_1: float | None
+
+
+@dataclass(frozen=True)
+class _Trade:
+    model: str
+    code: str
+    name: str
+    group_key: str
+    setup: str
+    entry_date: str
+    exit_date: str
+    entry_price: float
+    exit_price: float
+    return_pct: float
+    hold_days: int
+    exit_reason: str
+    entry_score: float
+    entry_index: int
+    exit_index: int
+
+
+@dataclass(frozen=True)
+class _ScoreConfig:
+    preset: str
+    main_weights: dict[str, float]
+    quality_weights: dict[str, float]
+
+
+def _safe_float(value: Any) -> float | None:
+    try:
+        numeric = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not pd.notna(numeric):
+        return None
+    return float(numeric)
+
+
+def _bar_high(row: ReplayRow) -> float:
+    return float(row.high if row.high is not None else row.close)
+
+
+def _bar_low(row: ReplayRow) -> float:
+    return float(row.low if row.low is not None else row.close)
+
+
+def _normalize_top_n(value: int | None) -> int:
+    try:
+        parsed = int(value or _DEFAULT_TOP_N)
+    except (TypeError, ValueError):
+        parsed = _DEFAULT_TOP_N
+    return max(_TOP_N_MIN, min(_TOP_N_MAX, parsed))
+
+
+def _normalize_window(value: str | None) -> str:
+    text = str(value or "1y").strip().lower()
+    return text if text in WINDOW_BARS else "1y"
+
+
+def _normalize_industry(value: str | None) -> str:
+    text = str(value or "all").strip()
+    return text or "all"
+
+
+def _normalize_date_token(value: str | None) -> str:
+    text = str(value or "").strip()
+    return text if len(text) == 8 and text.isdigit() else ""
+
+
+def _clamp_score(value: Any, *, min_value: float = 0.0, max_value: float = 100.0) -> float:
+    try:
+        numeric = float(value)
+    except (TypeError, ValueError):
+        numeric = min_value
+    return max(min_value, min(max_value, numeric))
+
+
+def _normalize_weight_map(weights: dict[str, float]) -> dict[str, float]:
+    cleaned = {key: max(0.0, float(value)) for key, value in weights.items()}
+    total = sum(cleaned.values())
+    if total <= 0.0:
+        even = 100.0 / max(len(cleaned), 1)
+        return {key: even for key in cleaned}
+    return {key: (value / total) * 100.0 for key, value in cleaned.items()}
+
+
+def _normalize_weight_fractions(weights: dict[str, float]) -> dict[str, float]:
+    normalized = _normalize_weight_map(weights)
+    return {key: value / 100.0 for key, value in normalized.items()}
+
+
+def _normalize_score_preset(value: str | None) -> str:
+    text = str(value or DEFAULT_SCORE_PRESET).strip().lower()
+    return text if text in (set(SCORE_PRESET_WEIGHTS) | {"custom"}) else DEFAULT_SCORE_PRESET
+
+
+def _resolve_score_config(
+    *,
+    score_preset: str | None,
+    main_weights: dict[str, Any] | None = None,
+    quality_weights: dict[str, Any] | None = None,
+) -> _ScoreConfig:
+    safe_preset = _normalize_score_preset(score_preset)
+    preset_weights = SCORE_PRESET_WEIGHTS.get(safe_preset, SCORE_PRESET_WEIGHTS[DEFAULT_SCORE_PRESET])
+    resolved_main = {
+        "rs": _clamp_score((main_weights or {}).get("rs", preset_weights["rs"])),
+        "chart": _clamp_score((main_weights or {}).get("chart", preset_weights["chart"])),
+        "quality": _clamp_score((main_weights or {}).get("quality", preset_weights["quality"])),
+    }
+    resolved_quality = {
+        "atr": _clamp_score((quality_weights or {}).get("atr", DEFAULT_QUALITY_WEIGHTS["atr"])),
+        "gap20": _clamp_score((quality_weights or {}).get("gap20", DEFAULT_QUALITY_WEIGHTS["gap20"])),
+        "gap60": _clamp_score((quality_weights or {}).get("gap60", DEFAULT_QUALITY_WEIGHTS["gap60"])),
+        "vol_ratio": _clamp_score((quality_weights or {}).get("vol_ratio", DEFAULT_QUALITY_WEIGHTS["vol_ratio"])),
+    }
+    return _ScoreConfig(
+        preset=safe_preset,
+        main_weights=_normalize_weight_map(resolved_main),
+        quality_weights=_normalize_weight_map(resolved_quality),
+    )
+
+
+def _is_recommendation_signal(row: ReplayRow, *, min_total_score: float) -> bool:
+    if row.trade_side != "long":
+        return False
+    if row.trade_setup not in _ACTIONABLE_SETUPS:
+        return False
+    return float(row.total_score or 0.0) >= float(min_total_score)
+
+
+def _build_symbol_meta(snapshot_rows: list[dict[str, Any]]) -> dict[str, _SymbolMeta]:
+    by_code: dict[str, _SymbolMeta] = {}
+    for raw in snapshot_rows:
+        code = str(raw.get("code") or "").strip()
+        if not code:
+            continue
+        if str(raw.get("signal_state") or "").strip() != "BULLISH_CANDIDATE":
+            continue
+        by_code[code] = _SymbolMeta(
+            code=code,
+            name=str(raw.get("name") or code),
+            group_key=str(raw.get("group_key") or "other"),
+            rs_score=float(raw.get("rs_score") or 60.0),
+        )
+    return by_code
+
+
+def _slice_window_rows(rows: list[ReplayRow], *, bars: int) -> list[ReplayRow]:
+    if len(rows) <= bars:
+        return list(rows)
+    return list(rows[-bars:])
+
+
+def _slice_daily_history(df: pd.DataFrame, *, bars: int, warmup_bars: int = 60, buffer_bars: int = 16) -> pd.DataFrame:
+    if df is None or len(df) == 0:
+        return df
+    needed = max(int(bars) + int(warmup_bars) + int(buffer_bars), int(warmup_bars) + 20)
+    if len(df) <= needed:
+        return df.copy()
+    return df.iloc[-needed:].copy()
+
+
+def _load_replays(
+    *,
+    snapshot_rows: list[dict[str, Any]],
+    load_daily_df: Callable[[str], pd.DataFrame],
+    bars: int,
+) -> tuple[dict[str, _SymbolMeta], dict[str, ReplayResult]]:
+    symbol_meta = _build_symbol_meta(snapshot_rows)
+    replays: dict[str, ReplayResult] = {}
+    for code, meta in symbol_meta.items():
+        df = load_daily_df(code)
+        if df is None or len(df) == 0:
+            continue
+        sliced_df = _slice_daily_history(df, bars=bars)
+        replay = replay_dataframe(
+            df=sliced_df,
+            code=code,
+            name=meta.name,
+            group_key=meta.group_key,
+            rs_score=meta.rs_score,
+        )
+        window_rows = _slice_window_rows(list(replay.rows), bars=bars)
+        if not window_rows:
+            continue
+        replays[code] = ReplayResult(code=replay.code, name=replay.name, rows=window_rows)
+    return symbol_meta, replays
+
+
+def _iter_dates(replays: dict[str, ReplayResult]) -> list[str]:
+    dates = sorted({row.date for replay in replays.values() for row in replay.rows})
+    return dates
+
+
+def _build_row_maps(replays: dict[str, ReplayResult]) -> dict[str, dict[str, ReplayRow]]:
+    return {
+        code: {row.date: row for row in replay.rows}
+        for code, replay in replays.items()
+    }
+
+
+def _quality_component_score(row: ReplayRow, key: str) -> float:
+    if key == "atr":
+        atr = _safe_float(row.atr)
+        if atr is None or atr <= 0.0 or atr >= 3.0:
+            return 0.0
+        return _clamp_score((1.0 - atr / 3.0) * 100.0)
+    if key == "gap20":
+        gap20 = _safe_float(row.gap20)
+        if gap20 is None:
+            return 0.0
+        distance = abs(gap20 - 1.5)
+        if distance >= 8.0:
+            return 0.0
+        return _clamp_score((1.0 - distance / 8.0) * 100.0)
+    if key == "gap60":
+        gap60 = _safe_float(row.gap60)
+        if gap60 is None or gap60 < -3.0 or gap60 > 10.0:
+            return 0.0
+        distance = abs(gap60 - 2.0)
+        return _clamp_score((1.0 - distance / 10.0) * 100.0)
+    vol_ratio = _safe_float(row.vol_ratio)
+    if vol_ratio is None or vol_ratio < 0.5 or vol_ratio > 3.0:
+        return 0.0
+    distance = abs(vol_ratio - 1.2)
+    return _clamp_score((1.0 - distance / 1.2) * 100.0)
+
+
+def _custom_quality_score(row: ReplayRow, weights: dict[str, float]) -> float:
+    fractions = _normalize_weight_fractions(weights)
+    return round(
+        _quality_component_score(row, "atr") * fractions["atr"]
+        + _quality_component_score(row, "gap20") * fractions["gap20"]
+        + _quality_component_score(row, "gap60") * fractions["gap60"]
+        + _quality_component_score(row, "vol_ratio") * fractions["vol_ratio"],
+        4,
+    )
+
+
+def _simulation_entry_score(row: ReplayRow, meta: _SymbolMeta, score_config: _ScoreConfig) -> float:
+    fractions = _normalize_weight_fractions(score_config.main_weights)
+    rs_score = _safe_float(row.rs_score)
+    quality_score = _safe_float(row.quality_score)
+    resolved_quality_score = (
+        quality_score
+        if quality_score is not None and score_config.preset == DEFAULT_SCORE_PRESET
+        else _custom_quality_score(row, score_config.quality_weights)
+    )
+    return round(
+        float(rs_score if rs_score is not None else meta.rs_score) * fractions["rs"]
+        + float(row.pattern_score or 0.0) * fractions["chart"]
+        + float(resolved_quality_score or 0.0) * fractions["quality"],
+        4,
+    )
+
+
+def _resolve_date_range(
+    dates: list[str],
+    *,
+    window: str,
+    start_date: str | None,
+    end_date: str | None,
+) -> tuple[str, str]:
+    if not dates:
+        return "", ""
+    safe_window = _normalize_window(window)
+    default_start = dates[max(0, len(dates) - WINDOW_BARS[safe_window])]
+    default_end = dates[-1]
+    requested_start = _normalize_date_token(start_date) or default_start
+    requested_end = _normalize_date_token(end_date) or default_end
+    if requested_start > requested_end:
+        requested_start, requested_end = requested_end, requested_start
+
+    start_index = next((index for index, date in enumerate(dates) if date >= requested_start), 0)
+    end_index = next((index for index in range(len(dates) - 1, -1, -1) if dates[index] <= requested_end), len(dates) - 1)
+    if start_index > end_index:
+        start_index, end_index = end_index, start_index
+    return dates[start_index], dates[end_index]
+
+
+def _slice_replays_by_date_range(
+    replays: dict[str, ReplayResult],
+    *,
+    start_date: str,
+    end_date: str,
+) -> dict[str, ReplayResult]:
+    sliced: dict[str, ReplayResult] = {}
+    for code, replay in replays.items():
+        rows = [row for row in replay.rows if start_date <= row.date <= end_date]
+        if not rows:
+            continue
+        sliced[code] = ReplayResult(code=replay.code, name=replay.name, rows=rows)
+    return sliced
+
+
+def _build_selected_candidates(
+    *,
+    replays: dict[str, ReplayResult],
+    symbol_meta: dict[str, _SymbolMeta],
+    top_n: int,
+    industry: str,
+    score_config: _ScoreConfig,
+) -> dict[str, dict[str, _SignalCandidate]]:
+    selected_by_date: dict[str, dict[str, _SignalCandidate]] = {}
+    for code, replay in replays.items():
+        meta = symbol_meta.get(code)
+        if meta is None:
+            continue
+        if industry != "all" and meta.group_key != industry:
+            continue
+        for row in replay.rows:
+            if not _is_recommendation_signal(row, min_total_score=ACTIONABLE_MIN_TOTAL_SCORE):
+                continue
+            day_candidates = selected_by_date.setdefault(row.date, {})
+            entry_score = _simulation_entry_score(row, meta, score_config)
+            day_candidates[code] = _SignalCandidate(
+                code=code,
+                name=meta.name,
+                group_key=meta.group_key,
+                date=row.date,
+                entry_score=entry_score,
+                trade_setup=str(row.trade_setup or "none"),
+                close=float(row.close),
+                high=_bar_high(row),
+                low=_bar_low(row),
+                stop_loss=_safe_float(row.stop_loss),
+                target_1=_safe_float(row.target_1),
+            )
+
+    trimmed: dict[str, dict[str, _SignalCandidate]] = {}
+    for date, candidates in selected_by_date.items():
+        ranked = sorted(
+            candidates.values(),
+            key=lambda item: (-item.entry_score, item.code),
+        )[:top_n]
+        trimmed[date] = {item.code: item for item in ranked}
+    return trimmed
+
+
+def _close_trade(
+    *,
+    model: str,
+    open_trade: _OpenTrade,
+    exit_date: str,
+    exit_index: int,
+    exit_price: float,
+    exit_reason: str,
+) -> _Trade:
+    hold_days = max(1, exit_index - open_trade.entry_index)
+    return_pct = ((float(exit_price) / float(open_trade.entry_price)) - 1.0) * 100.0 if open_trade.entry_price else 0.0
+    return _Trade(
+        model=model,
+        code=open_trade.code,
+        name=open_trade.name,
+        group_key=open_trade.group_key,
+        setup=open_trade.setup,
+        entry_date=open_trade.entry_date,
+        exit_date=exit_date,
+        entry_price=round(float(open_trade.entry_price), 4),
+        exit_price=round(float(exit_price), 4),
+        return_pct=round(return_pct, 4),
+        hold_days=hold_days,
+        exit_reason=exit_reason,
+        entry_score=round(float(open_trade.entry_score), 4),
+        entry_index=open_trade.entry_index,
+        exit_index=exit_index,
+    )
+
+
+def _simulate_lifecycle_trades(
+    *,
+    dates: list[str],
+    row_maps: dict[str, dict[str, ReplayRow]],
+    selected_by_date: dict[str, dict[str, _SignalCandidate]],
+) -> list[_Trade]:
+    trades: list[_Trade] = []
+    active: dict[str, _OpenTrade] = {}
+    for date_index, date in enumerate(dates):
+        selected = selected_by_date.get(date, {})
+        selected_codes = set(selected)
+
+        for code in sorted(list(active)):
+            if code in selected_codes:
+                continue
+            row = row_maps.get(code, {}).get(date)
+            if row is None:
+                continue
+            trades.append(
+                _close_trade(
+                    model="recommendation_lifecycle",
+                    open_trade=active.pop(code),
+                    exit_date=date,
+                    exit_index=date_index,
+                    exit_price=float(row.close),
+                    exit_reason="signal_clear",
+                )
+            )
+
+        for code, candidate in selected.items():
+            if code in active:
+                continue
+            active[code] = _OpenTrade(
+                code=candidate.code,
+                name=candidate.name,
+                group_key=candidate.group_key,
+                setup=candidate.trade_setup,
+                entry_date=date,
+                entry_index=date_index,
+                entry_price=float(candidate.close),
+                entry_score=float(candidate.entry_score),
+                stop_loss=candidate.stop_loss,
+                target_1=candidate.target_1,
+            )
+
+    if dates:
+        last_date = dates[-1]
+        last_index = len(dates) - 1
+        for code in sorted(list(active)):
+            row = row_maps.get(code, {}).get(last_date)
+            if row is None:
+                continue
+            trades.append(
+                _close_trade(
+                    model="recommendation_lifecycle",
+                    open_trade=active.pop(code),
+                    exit_date=last_date,
+                    exit_index=last_index,
+                    exit_price=float(row.close),
+                    exit_reason="window_end",
+                )
+            )
+    return trades
+
+
+def _simulate_plan_guard_trades(
+    *,
+    dates: list[str],
+    row_maps: dict[str, dict[str, ReplayRow]],
+    selected_by_date: dict[str, dict[str, _SignalCandidate]],
+) -> list[_Trade]:
+    trades: list[_Trade] = []
+    active: dict[str, _OpenTrade] = {}
+    awaiting_reset: set[str] = set()
+
+    for date_index, date in enumerate(dates):
+        selected = selected_by_date.get(date, {})
+        selected_codes = set(selected)
+
+        for code in sorted(list(active)):
+            row = row_maps.get(code, {}).get(date)
+            if row is None:
+                continue
+            open_trade = active.get(code)
+            if open_trade is None:
+                continue
+            if open_trade.stop_loss is not None and _bar_low(row) <= float(open_trade.stop_loss):
+                trades.append(
+                    _close_trade(
+                        model="recommendation_plan_guard",
+                        open_trade=active.pop(code),
+                        exit_date=date,
+                        exit_index=date_index,
+                        exit_price=float(open_trade.stop_loss),
+                        exit_reason="stop_loss",
+                    )
+                )
+                awaiting_reset.add(code)
+                continue
+            if open_trade.target_1 is not None and _bar_high(row) >= float(open_trade.target_1):
+                trades.append(
+                    _close_trade(
+                        model="recommendation_plan_guard",
+                        open_trade=active.pop(code),
+                        exit_date=date,
+                        exit_index=date_index,
+                        exit_price=float(open_trade.target_1),
+                        exit_reason="target_1",
+                    )
+                )
+                awaiting_reset.add(code)
+
+        for code in list(awaiting_reset):
+            if code not in selected_codes:
+                awaiting_reset.remove(code)
+
+        for code in sorted(list(active)):
+            if code in selected_codes:
+                continue
+            row = row_maps.get(code, {}).get(date)
+            if row is None:
+                continue
+            trades.append(
+                _close_trade(
+                    model="recommendation_plan_guard",
+                    open_trade=active.pop(code),
+                    exit_date=date,
+                    exit_index=date_index,
+                    exit_price=float(row.close),
+                    exit_reason="signal_clear",
+                )
+            )
+
+        for code, candidate in selected.items():
+            if code in active or code in awaiting_reset:
+                continue
+            active[code] = _OpenTrade(
+                code=candidate.code,
+                name=candidate.name,
+                group_key=candidate.group_key,
+                setup=candidate.trade_setup,
+                entry_date=date,
+                entry_index=date_index,
+                entry_price=float(candidate.close),
+                entry_score=float(candidate.entry_score),
+                stop_loss=candidate.stop_loss,
+                target_1=candidate.target_1,
+            )
+
+    if dates:
+        last_date = dates[-1]
+        last_index = len(dates) - 1
+        for code in sorted(list(active)):
+            row = row_maps.get(code, {}).get(last_date)
+            if row is None:
+                continue
+            trades.append(
+                _close_trade(
+                    model="recommendation_plan_guard",
+                    open_trade=active.pop(code),
+                    exit_date=last_date,
+                    exit_index=last_index,
+                    exit_price=float(row.close),
+                    exit_reason="window_end",
+                )
+            )
+    return trades
+
+
+def _build_equity_curve(
+    *,
+    trades: list[_Trade],
+    dates: list[str],
+    row_maps: dict[str, dict[str, ReplayRow]],
+) -> tuple[list[dict[str, Any]], float]:
+    if not trades or not dates:
+        return [], 0.0
+
+    equity = 1.0
+    peak = 1.0
+    max_drawdown_pct = 0.0
+    curve: list[dict[str, Any]] = []
+
+    for date_index, date in enumerate(dates):
+        if date_index == 0:
+            curve.append(
+                {
+                    "date": date,
+                    "daily_return_pct": 0.0,
+                    "cumulative_return_pct": 0.0,
+                    "open_position_count": 0,
+                }
+            )
+            continue
+
+        previous_date = dates[date_index - 1]
+        active_returns: list[float] = []
+        active_count = 0
+        for trade in trades:
+            if not (trade.entry_index < date_index <= trade.exit_index):
+                continue
+            current_row = row_maps.get(trade.code, {}).get(date)
+            previous_row = row_maps.get(trade.code, {}).get(previous_date)
+            if current_row is None or previous_row is None:
+                continue
+            previous_close = float(previous_row.close)
+            current_close = float(current_row.close)
+            if previous_close == 0:
+                continue
+            active_returns.append((current_close / previous_close) - 1.0)
+            active_count += 1
+
+        daily_return = (sum(active_returns) / len(active_returns)) if active_returns else 0.0
+        equity *= 1.0 + daily_return
+        peak = max(peak, equity)
+        drawdown_pct = ((equity / peak) - 1.0) * 100.0 if peak else 0.0
+        max_drawdown_pct = min(max_drawdown_pct, drawdown_pct)
+        curve.append(
+            {
+                "date": date,
+                "daily_return_pct": round(daily_return * 100.0, 4),
+                "cumulative_return_pct": round((equity - 1.0) * 100.0, 4),
+                "open_position_count": active_count,
+            }
+        )
+
+    return curve, round(max_drawdown_pct, 4)
+
+
+def _summarize_model(
+    *,
+    trades: list[_Trade],
+    dates: list[str],
+    row_maps: dict[str, dict[str, ReplayRow]],
+) -> dict[str, Any]:
+    trade_rows = [_trade_payload(trade) for trade in trades]
+    if not trades:
+        return {
+            "cumulative_return_pct": 0.0,
+            "max_drawdown_pct": 0.0,
+            "win_rate_pct": 0.0,
+            "average_trade_return_pct": 0.0,
+            "median_hold_days": 0,
+            "trade_count": 0,
+            "equity_curve": [],
+            "trade_rows": trade_rows,
+        }
+
+    returns = [trade.return_pct for trade in trades]
+    hold_days = [trade.hold_days for trade in trades]
+    wins = sum(1 for trade in trades if trade.return_pct > 0.0)
+    curve, max_drawdown_pct = _build_equity_curve(trades=trades, dates=dates, row_maps=row_maps)
+    cumulative_return_pct = curve[-1]["cumulative_return_pct"] if curve else round(sum(returns), 4)
+    return {
+        "cumulative_return_pct": round(float(cumulative_return_pct), 4),
+        "max_drawdown_pct": round(max_drawdown_pct, 4),
+        "win_rate_pct": round((wins / len(trades)) * 100.0, 2),
+        "average_trade_return_pct": round(sum(returns) / len(returns), 4),
+        "median_hold_days": int(median(hold_days)),
+        "trade_count": len(trades),
+        "equity_curve": curve,
+        "trade_rows": trade_rows,
+    }
+
+
+def _trade_payload(trade: _Trade) -> dict[str, Any]:
+    return {
+        "model": trade.model,
+        "code": trade.code,
+        "name": trade.name,
+        "group_key": trade.group_key,
+        "setup": trade.setup,
+        "entry_date": trade.entry_date,
+        "exit_date": trade.exit_date,
+        "entry_price": trade.entry_price,
+        "exit_price": trade.exit_price,
+        "return_pct": trade.return_pct,
+        "hold_days": trade.hold_days,
+        "exit_reason": trade.exit_reason,
+        "entry_score": trade.entry_score,
+    }
+
+
+def _industry_options(symbol_meta: dict[str, _SymbolMeta]) -> list[dict[str, str]]:
+    options = [{"key": "all", "label": "전체 산업군"}]
+    seen = set()
+    for item in sorted(symbol_meta.values(), key=lambda meta: (meta.group_key, meta.code)):
+        group_key = str(item.group_key or "").strip()
+        if not group_key or group_key in seen:
+            continue
+        seen.add(group_key)
+        options.append({"key": group_key, "label": group_key})
+    return options
+
+
+def _methodology_payload(*, window: str) -> dict[str, Any]:
+    return {
+        "entry_rule": "추천 조건을 다시 계산했을 때 bullish 추천이 새로 생긴 날 종가에 진입합니다.",
+        "exit_rule": "메인 모델은 추천이 풀린 날 종가에 청산합니다. 비교 모델은 stop_loss, target_1, 추천 해제 중 먼저 오는 조건으로 청산합니다.",
+        "reentry_rule": "new_trade_after_signal_returns",
+        "portfolio_rule": "top_n_per_day_equal_weight",
+        "price_basis": "same_day_close",
+        "fees_slippage_included": False,
+        "window_label": WINDOW_LABELS[window],
+        "research_note": "과거 실제 공개 추천 기록이 아니라, 과거 일봉에 현재 추천 로직을 다시 계산한 재생 결과입니다.",
+    }
+
+
+def _replay_row_payload(row: ReplayRow) -> dict[str, Any]:
+    close = float(row.close)
+    return {
+        "date": str(row.date),
+        "close": round(close, 4),
+        "open": round(float(row.open if row.open is not None else close), 4),
+        "high": round(float(row.high if row.high is not None else close), 4),
+        "low": round(float(row.low if row.low is not None else close), 4),
+        "trade_setup": str(row.trade_setup or "none"),
+        "trade_side": str(row.trade_side or ""),
+        "total_score": round(float(row.total_score or 0.0), 4),
+        "pattern_score": round(float(row.pattern_score or 0.0), 4),
+        "rs_score": _safe_float(row.rs_score),
+        "quality_score": _safe_float(row.quality_score),
+        "gap20": _safe_float(row.gap20),
+        "gap60": _safe_float(row.gap60),
+        "atr": _safe_float(row.atr),
+        "vol_ratio": _safe_float(row.vol_ratio),
+        "stop_loss": _safe_float(row.stop_loss),
+        "target_1": _safe_float(row.target_1),
+    }
+
+
+def _replay_row_from_payload(payload: dict[str, Any]) -> ReplayRow:
+    close = float(payload.get("close") or 0.0)
+    return ReplayRow(
+        date=str(payload.get("date") or ""),
+        close=close,
+        open=_safe_float(payload.get("open")) or close,
+        high=_safe_float(payload.get("high")) or close,
+        low=_safe_float(payload.get("low")) or close,
+        signal_state="",
+        pattern_name="",
+        trade_setup=str(payload.get("trade_setup") or "none"),
+        trade_side=str(payload.get("trade_side") or ""),
+        execution_status="",
+        total_score=float(payload.get("total_score") or 0.0),
+        pattern_score=float(payload.get("pattern_score") or 0.0),
+        bullish_score=0.0,
+        bearish_score=0.0,
+        breakdown_score=0.0,
+        rs_score=_safe_float(payload.get("rs_score")),
+        quality_score=_safe_float(payload.get("quality_score")),
+        gap20=_safe_float(payload.get("gap20")),
+        gap60=_safe_float(payload.get("gap60")),
+        atr=_safe_float(payload.get("atr")),
+        vol_ratio=_safe_float(payload.get("vol_ratio")),
+        stop_loss=_safe_float(payload.get("stop_loss")),
+        target_1=_safe_float(payload.get("target_1")),
+    )
+
+
+def build_shortterm_simulation_base(
+    *,
+    snapshot_rows: list[dict[str, Any]],
+    load_daily_df: Callable[[str], pd.DataFrame],
+    max_window: str = "1y",
+) -> dict[str, Any]:
+    safe_window = _normalize_window(max_window)
+    symbol_meta, replays = _load_replays(
+        snapshot_rows=snapshot_rows,
+        load_daily_df=load_daily_df,
+        bars=WINDOW_BARS[safe_window],
+    )
+    return {
+        "schema_version": _BASE_SCHEMA_VERSION,
+        "max_window": safe_window,
+        "symbol_meta": [
+            {
+                "code": meta.code,
+                "name": meta.name,
+                "group_key": meta.group_key,
+                "rs_score": round(float(meta.rs_score), 4),
+            }
+            for meta in sorted(symbol_meta.values(), key=lambda item: item.code)
+        ],
+        "replays": [
+            {
+                "code": code,
+                "name": replay.name,
+                "rows": [_replay_row_payload(row) for row in replay.rows],
+            }
+            for code, replay in sorted(replays.items())
+        ],
+    }
+
+
+def _load_replays_from_base(
+    base_payload: dict[str, Any],
+    *,
+    window: str,
+) -> tuple[dict[str, _SymbolMeta], dict[str, ReplayResult]]:
+    safe_window = _normalize_window(window)
+    bars = WINDOW_BARS[safe_window]
+    symbol_meta: dict[str, _SymbolMeta] = {}
+    for raw in base_payload.get("symbol_meta") or []:
+        if not isinstance(raw, dict):
+            continue
+        code = str(raw.get("code") or "").strip()
+        if not code:
+            continue
+        symbol_meta[code] = _SymbolMeta(
+            code=code,
+            name=str(raw.get("name") or code),
+            group_key=str(raw.get("group_key") or "other"),
+            rs_score=float(raw.get("rs_score") or 60.0),
+        )
+
+    replays: dict[str, ReplayResult] = {}
+    for raw in base_payload.get("replays") or []:
+        if not isinstance(raw, dict):
+            continue
+        code = str(raw.get("code") or "").strip()
+        if not code:
+            continue
+        row_payloads = raw.get("rows") or []
+        rows = [_replay_row_from_payload(item) for item in row_payloads if isinstance(item, dict)]
+        window_rows = _slice_window_rows(rows, bars=bars)
+        if not window_rows:
+            continue
+        replays[code] = ReplayResult(
+            code=code,
+            name=str(raw.get("name") or symbol_meta.get(code, _SymbolMeta(code, code, "other", 60.0)).name),
+            rows=window_rows,
+        )
+    return symbol_meta, replays
+
+
+def _build_shortterm_simulation_summary_from_replays(
+    *,
+    symbol_meta: dict[str, _SymbolMeta],
+    replays: dict[str, ReplayResult],
+    window: str,
+    industry: str,
+    top_n: int,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    score_preset: str = DEFAULT_SCORE_PRESET,
+    score_weights: dict[str, Any] | None = None,
+    quality_weights: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    safe_window = _normalize_window(window)
+    safe_industry = _normalize_industry(industry)
+    safe_top_n = _normalize_top_n(top_n)
+    score_config = _resolve_score_config(
+        score_preset=score_preset,
+        main_weights=score_weights,
+        quality_weights=quality_weights,
+    )
+    all_dates = _iter_dates(replays)
+    resolved_start_date, resolved_end_date = _resolve_date_range(
+        all_dates,
+        window=safe_window,
+        start_date=start_date,
+        end_date=end_date,
+    )
+    scoped_replays = _slice_replays_by_date_range(
+        replays,
+        start_date=resolved_start_date,
+        end_date=resolved_end_date,
+    )
+    dates = _iter_dates(scoped_replays)
+    row_maps = _build_row_maps(scoped_replays)
+    selected_by_date = _build_selected_candidates(
+        replays=scoped_replays,
+        symbol_meta=symbol_meta,
+        top_n=safe_top_n,
+        industry=safe_industry,
+        score_config=score_config,
+    )
+
+    lifecycle_trades = _simulate_lifecycle_trades(
+        dates=dates,
+        row_maps=row_maps,
+        selected_by_date=selected_by_date,
+    )
+    plan_guard_trades = _simulate_plan_guard_trades(
+        dates=dates,
+        row_maps=row_maps,
+        selected_by_date=selected_by_date,
+    )
+
+    lifecycle_summary = _summarize_model(trades=lifecycle_trades, dates=dates, row_maps=row_maps)
+    plan_guard_summary = _summarize_model(trades=plan_guard_trades, dates=dates, row_maps=row_maps)
+
+    return {
+        "filters": {
+            "window": safe_window,
+            "industry": safe_industry,
+            "top_n": safe_top_n,
+            "start_date": resolved_start_date,
+            "end_date": resolved_end_date,
+            "available_start_date": all_dates[0] if all_dates else "",
+            "available_end_date": all_dates[-1] if all_dates else "",
+            "date_options": all_dates,
+            "score_preset": score_config.preset,
+            "score_weights": {key: round(value, 4) for key, value in score_config.main_weights.items()},
+            "quality_weights": {key: round(value, 4) for key, value in score_config.quality_weights.items()},
+            "window_options": [{"key": key, "label": WINDOW_LABELS[key]} for key in WINDOW_BARS],
+            "industry_options": _industry_options(symbol_meta),
+            "top_n_min": _TOP_N_MIN,
+            "top_n_max": _TOP_N_MAX,
+        },
+        "coverage": {
+            "source_symbols": len(symbol_meta),
+            "simulated_symbols": len(replays),
+            "recommendation_episodes": len(lifecycle_trades),
+            "completed_trades": len(lifecycle_trades),
+        },
+        "models": {
+            "recommendation_lifecycle": lifecycle_summary,
+            "recommendation_plan_guard": plan_guard_summary,
+        },
+        "trade_rows": lifecycle_summary["trade_rows"],
+        "methodology": _methodology_payload(window=safe_window),
+    }
+
+
+def summarize_shortterm_simulation_base(
+    base_payload: dict[str, Any],
+    *,
+    window: str = "1y",
+    industry: str = "all",
+    top_n: int = _DEFAULT_TOP_N,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    score_preset: str = DEFAULT_SCORE_PRESET,
+    score_weights: dict[str, Any] | None = None,
+    quality_weights: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    symbol_meta, replays = _load_replays_from_base(base_payload, window=window)
+    return _build_shortterm_simulation_summary_from_replays(
+        symbol_meta=symbol_meta,
+        replays=replays,
+        window=window,
+        industry=industry,
+        top_n=top_n,
+        start_date=start_date,
+        end_date=end_date,
+        score_preset=score_preset,
+        score_weights=score_weights,
+        quality_weights=quality_weights,
+    )
+
+
+def build_shortterm_simulation_summary(
+    *,
+    snapshot_rows: list[dict[str, Any]],
+    load_daily_df: Callable[[str], pd.DataFrame],
+    window: str = "1y",
+    industry: str = "all",
+    top_n: int = _DEFAULT_TOP_N,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    score_preset: str = DEFAULT_SCORE_PRESET,
+    score_weights: dict[str, Any] | None = None,
+    quality_weights: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    base_payload = build_shortterm_simulation_base(
+        snapshot_rows=snapshot_rows,
+        load_daily_df=load_daily_df,
+        max_window=window,
+    )
+    return summarize_shortterm_simulation_base(
+        base_payload,
+        window=window,
+        industry=industry,
+        top_n=top_n,
+        start_date=start_date,
+        end_date=end_date,
+        score_preset=score_preset,
+        score_weights=score_weights,
+        quality_weights=quality_weights,
+    )

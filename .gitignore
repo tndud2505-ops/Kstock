@@ -1,0 +1,58 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg
+*.egg-info/
+dist/
+build/
+*.so
+
+# Virtual environment
+.venv/
+venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+.obsidian/
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Cache / debug logs
+cache/
+*.jsonl
+tmp/
+tmp_*.html
+tmp_*.png
+tmp_*.log
+tmp-*.log
+.tmp_*.html
+.tmp_*.png
+.tmp_*.log
+.tmp-public*.log
+.codex-*.log
+KIWOMWEB/preview*.log
+public-web/*.log
+public-web/*.err.log
+tmp_browser_profile/
+.tmp-edge-*/
+%SystemDrive%/
+output/
+.playwright-cli/
+.wrangler/
+.venv.old.64bit/
+.codex-screenshots/
+KIWOMWEB/node_modules/
+
+# Sensitive / credentials
+*.env
+.env*
+secrets.*
