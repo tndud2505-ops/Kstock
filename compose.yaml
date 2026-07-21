@@ -65,6 +65,7 @@ services:
       # worktree before it can submit an order. Git metadata stays private to
       # this service and is never mounted into public-api.
       - ./.git:/app/.git:ro
+      - ./.gitignore:/app/.gitignore:ro
     expose:
       - "8200"
     healthcheck:
