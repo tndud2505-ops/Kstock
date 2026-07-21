@@ -166,6 +166,7 @@ class PublicRestScanRefreshContractTest(unittest.TestCase):
             self.assertIn("--env-file", captured_argv)
             self.assertIn("--include-foreign-metrics", captured_argv)
             self.assertIn("--allow-insufficient-history", captured_argv)
+            self.assertEqual(captured_argv[captured_argv.index("--progress-every") + 1], "100")
             self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["items"][0]["code"], "005930")
             self.assertFalse(any((root / "tmp").glob("public-rest-scan-*.json")))
 

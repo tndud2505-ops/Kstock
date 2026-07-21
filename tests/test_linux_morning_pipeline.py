@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,6 +13,54 @@ from scripts import run_linux_morning_pipeline as pipeline
 
 
 class LinuxMorningPipelineContractTest(unittest.TestCase):
+    def test_progress_lines_are_normalized_for_live_status(self) -> None:
+        progress = pipeline._progress_from_line(
+            json.dumps(
+                {
+                    "progress": True,
+                    "stage": "daily_bars",
+                    "processed": 100,
+                    "total": 2000,
+                    "refreshed": 98,
+                    "failed": 0,
+                    "last_code": "005930",
+                }
+            ),
+            "rest_daily_2000",
+        )
+        self.assertIsNotNone(progress)
+        assert progress is not None
+        self.assertEqual(progress["processed"], 100)
+        self.assertEqual(progress["total"], 2000)
+        self.assertEqual(progress["completed"], 98)
+        self.assertEqual(pipeline._progress_display(progress), "[progress] daily_bars: 100/2000 completed=98 failed=0 last=005930")
+
+    def test_run_stage_streams_and_persists_progress_before_completion(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            status_path = root / "status.json"
+            log_path = root / "stage.log"
+            status = {"ok": False, "status": "running", "stages": {}}
+            command = [
+                sys.executable,
+                "-c",
+                "import json; print(json.dumps({'progress': True, 'stage': 'scan', 'processed': 100, 'total': 200, 'completed': 99, 'failed': 1, 'last_code': '005930'}), flush=True); print(json.dumps({'progress': True, 'stage': 'scan', 'processed': 200, 'total': 200, 'completed': 198, 'failed': 2, 'last_code': '000660'}), flush=True)",
+            ]
+            pipeline._run_stage(
+                "test_stage",
+                command,
+                cwd=root,
+                environment=dict(os.environ),
+                status=status,
+                status_path=status_path,
+                timeout_seconds=30,
+                log_path=log_path,
+            )
+            payload = json.loads(status_path.read_text(encoding="utf-8"))
+            self.assertEqual(payload["progress"]["processed"], 200)
+            self.assertEqual(payload["progress"]["status"], "completed")
+            self.assertIn('"processed": 100', log_path.read_text(encoding="utf-8"))
+
     def test_runtime_validation_requires_official_rest_origin_and_deploy_token(self) -> None:
         environment = {
             "KIWOM_MARKET_DATA_PROVIDER": "rest",

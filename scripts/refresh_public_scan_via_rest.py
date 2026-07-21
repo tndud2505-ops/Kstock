@@ -24,6 +24,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--env-file", type=Path, default=ROOT / "kiwoom.rest.env")
     parser.add_argument("--expected-count", type=int, default=948)
     parser.add_argument("--min-success-ratio", type=float, default=1.0)
+    parser.add_argument("--progress-every", type=int, default=100)
     parser.add_argument(
         "--source-snapshot",
         type=Path,
@@ -35,6 +36,8 @@ def parse_args() -> argparse.Namespace:
         parser.error("--expected-count must be positive")
     if not 0 < args.min_success_ratio <= 1:
         parser.error("--min-success-ratio must be in (0, 1]")
+    if args.progress_every <= 0:
+        parser.error("--progress-every must be positive")
     return args
 
 
@@ -149,6 +152,8 @@ def main() -> int:
             str(temporary_snapshot),
             "--min-success-ratio",
             str(args.min_success_ratio),
+            "--progress-every",
+            str(args.progress_every),
             "--allow-insufficient-history",
             "--include-foreign-metrics",
             "--keep-stale-cache",

@@ -38,7 +38,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--loan-candidate-limit", type=int, default=200)
     parser.add_argument("--min-coverage-ratio", type=float, default=0.90)
     parser.add_argument("--min-loan-coverage-ratio", type=float, default=0.90)
-    parser.add_argument("--progress-every", type=int, default=25)
+    parser.add_argument("--progress-every", type=int, default=100)
     parser.add_argument("--output", type=Path, default=None)
     return parser.parse_args()
 
@@ -88,10 +88,12 @@ def main() -> int:
             print(
                 json.dumps(
                     {
+                        "progress": True,
                         "stage": stage,
                         "processed": processed,
                         "total": total,
                         "failures": failures,
+                        "last_code": None,
                     },
                     ensure_ascii=False,
                 ),

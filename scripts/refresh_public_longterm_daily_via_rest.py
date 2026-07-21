@@ -37,7 +37,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max-age-days", type=int, default=7)
     parser.add_argument("--max-failures", type=int, default=0)
     parser.add_argument("--max-insufficient-history", type=int, default=10)
-    parser.add_argument("--progress-every", type=int, default=25)
+    parser.add_argument("--progress-every", type=int, default=100)
     parser.add_argument(
         "--reuse-current-cache",
         action="store_true",
@@ -206,12 +206,15 @@ def main() -> int:
             print(
                 json.dumps(
                     {
+                        "progress": True,
+                        "stage": "daily_bars",
                         "processed": index,
                         "total": len(codes),
                         "refreshed": refreshed,
                         "reused": reused,
                         "failed": len(failures),
                         "insufficient_history": len(insufficient_history),
+                        "last_code": code,
                     },
                     ensure_ascii=False,
                 ),

@@ -101,6 +101,7 @@ def export_bundle(
     expected_stock_count: int,
     timeout: int,
     max_workers: int,
+    progress_every: int,
     allow_in_place_fallback: bool,
 ) -> dict[str, Any]:
     data_root = project_root / "public-web" / "public" / "data"
@@ -150,11 +151,35 @@ def export_bundle(
 
         stock_exports: list[dict[str, Any] | None] = [None] * len(rows)
         worker_count = max(1, min(int(max_workers), len(rows)))
+        progress_interval = max(1, int(progress_every))
+        completed_count = 0
+        failed_count = 0
         with ThreadPoolExecutor(max_workers=worker_count, thread_name_prefix="static-export") as executor:
             futures = [executor.submit(export_stock, index, row) for index, row in enumerate(rows, start=1)]
             for future in as_completed(futures):
-                index, export = future.result()
+                try:
+                    index, export = future.result()
+                except Exception:
+                    failed_count += 1
+                    raise
                 stock_exports[index - 1] = export
+                completed_count += 1
+                if completed_count % progress_interval == 0 or completed_count == len(rows):
+                    print(
+                        json.dumps(
+                            {
+                                "progress": True,
+                                "stage": "stock_static_export",
+                                "processed": completed_count,
+                                "total": len(rows),
+                                "completed": completed_count,
+                                "failed": failed_count,
+                                "last_code": export["code"],
+                            },
+                            ensure_ascii=False,
+                        ),
+                        flush=True,
+                    )
         if any(export is None for export in stock_exports):
             raise RuntimeError("static stock export completed with missing results")
         stock_exports = [export for export in stock_exports if export is not None]
@@ -306,6 +331,7 @@ def main() -> int:
     parser.add_argument("--expected-stock-count", type=int, default=948)
     parser.add_argument("--timeout", type=int, default=600)
     parser.add_argument("--max-workers", type=int, default=8)
+    parser.add_argument("--progress-every", type=int, default=100)
     parser.add_argument(
         "--allow-in-place-fallback",
         action="store_true",
@@ -323,6 +349,7 @@ def main() -> int:
             expected_stock_count=args.expected_stock_count,
             timeout=args.timeout,
             max_workers=args.max_workers,
+            progress_every=args.progress_every,
             allow_in_place_fallback=args.allow_in_place_fallback,
         )
     except (QualityError, RuntimeError, OSError) as exc:

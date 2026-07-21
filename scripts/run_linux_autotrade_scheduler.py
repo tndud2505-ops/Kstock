@@ -238,19 +238,14 @@ def _run_pipeline(
     ]
     if skip_deploy:
         command.append("--skip-deploy")
+    # Keep the child pipeline attached to the scheduler's stdout/stderr so
+    # Docker logs show live stage progress instead of one large buffer at the
+    # end of a 30-minute collection.
     result = subprocess.run(
         command,
         cwd=project_root,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
         check=False,
     )
-    if result.stdout:
-        print(result.stdout.rstrip(), flush=True)
-    if result.stderr:
-        print(result.stderr.rstrip(), file=sys.stderr, flush=True)
     status = _json_load(status_path) or {
         "ok": False,
         "status": "failed",

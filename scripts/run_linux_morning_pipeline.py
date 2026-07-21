@@ -9,6 +9,7 @@ allowlist used by the four refresh scripts.
 from __future__ import annotations
 
 import argparse
+from collections import deque
 import ipaddress
 try:
     import fcntl
@@ -16,8 +17,11 @@ except ImportError:  # Windows-side dry-run and unit-test fallback.
     fcntl = None  # type: ignore[assignment]
 import json
 import os
+from queue import Empty, Queue
 import subprocess
 import sys
+from threading import Thread
+import time
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -75,6 +79,54 @@ def _append_stage_log(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as handle:
         handle.write(text)
+
+
+def _progress_from_line(line: str, stage: str) -> dict[str, object] | None:
+    """Normalize a child progress JSON line for the live status file."""
+    try:
+        payload = json.loads(line)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(payload, dict) or "processed" not in payload or "total" not in payload:
+        return None
+    try:
+        processed = int(payload["processed"])
+        total = int(payload["total"])
+    except (TypeError, ValueError):
+        return None
+    if processed < 0 or total < 0:
+        return None
+    progress = dict(payload)
+    progress.update(
+        {
+            "progress": True,
+            "stage": str(payload.get("stage") or stage),
+            "processed": processed,
+            "total": total,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+    )
+    if "completed" not in progress:
+        progress["completed"] = int(progress.get("success") or 0) + int(progress.get("refreshed") or 0) + int(progress.get("reused") or 0)
+    if "failed" not in progress:
+        progress["failed"] = int(progress.get("failures") or 0)
+    return progress
+
+
+def _progress_display(progress: dict[str, object]) -> str:
+    processed = int(progress.get("processed") or 0)
+    total = int(progress.get("total") or 0)
+    completed = progress.get("completed")
+    failed = progress.get("failed")
+    text = f"[progress] {progress.get('stage')}: {processed}/{total}"
+    if completed is not None:
+        text += f" completed={completed}"
+    if failed is not None:
+        text += f" failed={failed}"
+    last_code = str(progress.get("last_code") or "").strip()
+    if last_code:
+        text += f" last={last_code}"
+    return text
 
 
 def _redact(value: object, environment: dict[str, str]) -> str:
@@ -276,45 +328,98 @@ def _run_stage(
     cwd: Path,
     environment: dict[str, str],
     status: dict[str, object],
+    status_path: Path,
     timeout_seconds: int,
     log_path: Path,
 ) -> None:
     print(json.dumps({"stage": name, "command": command}, ensure_ascii=False), flush=True)
     started = datetime.now(timezone.utc).isoformat()
     _append_stage_log(log_path, f"\n[{started}] START {name}\nCOMMAND {json.dumps(command, ensure_ascii=False)}\n")
+    status["progress"] = {
+        "progress": True,
+        "stage": name,
+        "processed": 0,
+        "total": None,
+        "completed": 0,
+        "failed": 0,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    _write_status(status_path, status)
+    process: subprocess.Popen[str] | None = None
+    output_tail: deque[str] = deque(maxlen=200)
+    output_queue: Queue[str | None] = Queue()
+    reader: Thread | None = None
     try:
-        completed = subprocess.run(
+        process = subprocess.Popen(
             command,
             cwd=cwd,
             env=environment,
-            check=False,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=timeout_seconds,
+            bufsize=1,
         )
-        stdout_tail = _redact(completed.stdout, environment)[-4000:].strip()
-        stderr_tail = _redact(completed.stderr, environment)[-4000:].strip()
-        if stdout_tail:
-            print(stdout_tail, flush=True)
-        if stderr_tail:
-            print(stderr_tail, file=sys.stderr, flush=True)
+        assert process.stdout is not None
+
+        def read_output() -> None:
+            assert process is not None and process.stdout is not None
+            for raw_line in process.stdout:
+                output_queue.put(raw_line)
+            output_queue.put(None)
+
+        reader = Thread(target=read_output, name=f"pipeline-{name}-output", daemon=True)
+        reader.start()
+        stream_closed = False
+        deadline = time.monotonic() + timeout_seconds
+        while not stream_closed or process.poll() is None:
+            if time.monotonic() >= deadline:
+                process.kill()
+                process.wait()
+                raise subprocess.TimeoutExpired(command, timeout_seconds)
+            try:
+                raw_line = output_queue.get(timeout=0.25)
+            except Empty:
+                continue
+            if raw_line is None:
+                stream_closed = True
+                continue
+            line = _redact(raw_line.rstrip("\r\n"), environment)
+            if not line:
+                continue
+            output_tail.append(line)
+            with log_path.open("a", encoding="utf-8") as handle:
+                handle.write(line + "\n")
+            progress = _progress_from_line(line, name)
+            if progress is not None:
+                status["progress"] = progress
+                print(_progress_display(progress), flush=True)
+                _write_status(status_path, status)
+            else:
+                print(line, flush=True)
+
+        return_code = int(process.wait())
+        combined_output = "\n".join(output_tail)[-4000:].strip()
         _append_stage_log(
             log_path,
-            f"[{datetime.now(timezone.utc).isoformat()}] END {name} exit_code={completed.returncode}\n"
-            f"STDOUT_TAIL\n{stdout_tail}\nSTDERR_TAIL\n{stderr_tail}\n",
+            f"[{datetime.now(timezone.utc).isoformat()}] END {name} exit_code={return_code}\n"
+            f"OUTPUT_TAIL\n{combined_output}\n",
         )
-        stage_payload = {"started_at": started, "finished_at": datetime.now(timezone.utc).isoformat(), "exit_code": completed.returncode}
-        if stdout_tail:
-            stage_payload["stdout_tail"] = stdout_tail
-        if stderr_tail:
-            stage_payload["stderr_tail"] = stderr_tail
+        stage_payload = {"started_at": started, "finished_at": datetime.now(timezone.utc).isoformat(), "exit_code": return_code}
+        if combined_output:
+            stage_payload["stdout_tail"] = combined_output
         status.setdefault("stages", {})[name] = stage_payload
-        if completed.returncode:
+        if return_code:
             status["failed_stage"] = name
-            status["error"] = f"stage failed: {name} exit_code={completed.returncode}"
-            raise subprocess.CalledProcessError(completed.returncode, command, output=completed.stdout, stderr=completed.stderr)
+            status["error"] = f"stage failed: {name} exit_code={return_code}"
+            raise subprocess.CalledProcessError(return_code, command, output=combined_output, stderr="")
+        progress = status.get("progress")
+        if isinstance(progress, dict):
+            progress = dict(progress)
+            progress["status"] = "completed"
+            progress["finished_at"] = datetime.now(timezone.utc).isoformat()
+            status["progress"] = progress
     except subprocess.CalledProcessError as exc:
         status["failed_stage"] = name
         status["error"] = _redact(f"stage failed: {name} exit_code={exc.returncode}", environment)
@@ -324,10 +429,15 @@ def _run_stage(
         status["error"] = f"stage timed out: {name} timeout_seconds={timeout_seconds}"
         raise RuntimeError(status["error"]) from exc
     finally:
+        if reader is not None:
+            reader.join(timeout=2)
+        if process is not None and process.stdout is not None:
+            process.stdout.close()
         status.setdefault("stages", {}).setdefault(
             name,
             {"started_at": started, "finished_at": datetime.now(timezone.utc).isoformat()},
         )
+        _write_status(status_path, status)
 
 
 def run_pipeline(args: argparse.Namespace) -> int:
@@ -384,15 +494,15 @@ def run_pipeline(args: argparse.Namespace) -> int:
     script = lambda name: str(project_root / "scripts" / name)
     rest_env = str(args.rest_env_file.resolve())
     commands = [
-        ("rest_daily_2000", [python, script("refresh_public_longterm_daily_via_rest.py"), "--env-file", rest_env]),
+        ("rest_daily_2000", [python, script("refresh_public_longterm_daily_via_rest.py"), "--env-file", rest_env, "--progress-every", "100"]),
         # Keep the requested 948-row universe intact and fail closed on
         # transport/auth/provider failures. The REST scanner may retain a
         # bounded explicit insufficient-history row only when it has a
         # validated cache; silently dropping a symbol is not allowed.
-        ("rest_scan_948", [python, script("refresh_public_scan_via_rest.py"), "--env-file", rest_env, "--expected-count", str(source_scan_count), "--min-success-ratio", "1.0"]),
+        ("rest_scan_948", [python, script("refresh_public_scan_via_rest.py"), "--env-file", rest_env, "--expected-count", str(source_scan_count), "--min-success-ratio", "1.0", "--progress-every", "100"]),
         ("longterm_research", [python, script("refresh_public_longterm_research.py"), "--expected-count", "2000", "--min-return-coverage", "1990"]),
-        ("rest_anomaly", [python, script("refresh_public_anomaly_via_rest.py"), "--env-file", rest_env, "--expected-count", "2000", "--min-coverage-ratio", "0.90", "--output", str(project_root / "cache" / "public_anomaly_summary.json")]),
-        ("public_static_export", [python, script("export_public_pages_static_snapshots.py"), "--project-root", str(project_root), "--api-base", args.public_api_base, "--deployment-mode", args.deployment_mode, "--stock-detail-limit", "2000", "--chart-period", "120", "--min-scan-rows", "900", "--expected-stock-count", str(expected_scan_count), "--allow-in-place-fallback"]),
+        ("rest_anomaly", [python, script("refresh_public_anomaly_via_rest.py"), "--env-file", rest_env, "--expected-count", "2000", "--min-coverage-ratio", "0.90", "--progress-every", "100", "--output", str(project_root / "cache" / "public_anomaly_summary.json")]),
+        ("public_static_export", [python, script("export_public_pages_static_snapshots.py"), "--project-root", str(project_root), "--api-base", args.public_api_base, "--deployment-mode", args.deployment_mode, "--stock-detail-limit", "2000", "--chart-period", "120", "--min-scan-rows", "900", "--expected-stock-count", str(expected_scan_count), "--progress-every", "100", "--allow-in-place-fallback"]),
     ]
     if args.dry_run:
         status["planned_stages"] = [name for name, _ in commands] + ["public_web_build", "public_bundle_quality"]
@@ -418,6 +528,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
             cwd=project_root,
             environment=stage_environment,
             status=status,
+            status_path=status_path,
             timeout_seconds=stage_timeout_seconds,
             log_path=log_path,
         )
@@ -437,6 +548,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
         cwd=frontend_root,
         environment=build_environment,
         status=status,
+        status_path=status_path,
         timeout_seconds=stage_timeout_seconds,
         log_path=log_path,
     )
@@ -466,6 +578,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
         cwd=project_root,
         environment=build_environment,
         status=status,
+        status_path=status_path,
         timeout_seconds=stage_timeout_seconds,
         log_path=log_path,
     )
@@ -490,6 +603,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
             cwd=frontend_root,
             environment=_without_secrets(environment, include_cloudflare=True),
             status=status,
+            status_path=status_path,
             timeout_seconds=stage_timeout_seconds,
             log_path=log_path,
         )

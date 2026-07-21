@@ -199,6 +199,12 @@ def main() -> int:
     parser.add_argument("--output-path", default=None, help="Optional snapshot output path")
     parser.add_argument("--keep-stale-cache", action="store_true", help="Keep stale cache/daily/*.pkl files instead of deleting them first")
     parser.add_argument(
+        "--progress-every",
+        type=int,
+        default=1,
+        help="Print scan progress every N symbols (default: 1 for interactive scans).",
+    )
+    parser.add_argument(
         "--provider",
         choices=("rest", "openapi_gateway", "openapi_inprocess"),
         default=os.environ.get("KIWOOM_MARKET_DATA_PROVIDER", "rest"),
@@ -220,6 +226,8 @@ def main() -> int:
 
     if not 0 < float(args.min_success_ratio) <= 1:
         parser.error("--min-success-ratio must be in (0, 1]")
+    if args.progress_every <= 0:
+        parser.error("--progress-every must be positive")
     client = create_market_data_client(args.provider, env_file=args.env_file.resolve())
     collector = MarketDataCollector(client)
     rs_service = RSService()
@@ -288,11 +296,35 @@ def main() -> int:
     scan_service._timer = None
 
     scan_items_by_code = {}
+    scan_success_count = 0
+    scan_failure_count = 0
 
     def on_item_done(item) -> None:
+        nonlocal scan_success_count, scan_failure_count
         scan_items_by_code[item.code] = item
-        status = "PASS" if item.ok else "SKIP"
-        print(f"[{len(scan_items_by_code):>4}/{len(universe)}] {status} {item.code} {item.name} {item.pattern_name} {item.ma_status}")
+        if item.ok:
+            scan_success_count += 1
+        else:
+            scan_failure_count += 1
+        processed = len(scan_items_by_code)
+        if processed % args.progress_every != 0 and processed != len(universe):
+            return
+        print(
+            json.dumps(
+                {
+                    "progress": True,
+                    "stage": "scan",
+                    "processed": processed,
+                    "total": len(universe),
+                    "completed": scan_success_count,
+                    "failed": scan_failure_count,
+                    "last_code": str(item.code),
+                    "last_name": str(item.name or item.code),
+                },
+                ensure_ascii=False,
+            ),
+            flush=True,
+        )
 
     scan_service.on_item_done = on_item_done
 
