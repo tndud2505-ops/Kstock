@@ -26,6 +26,12 @@ RUN apt-get update \
 ENV PATH="/opt/kiwom-venv/bin:${PATH}"
 WORKDIR /app
 
+# Compose mounts the host checkout's read-only .git directory for the
+# production branch/clean-worktree guards. Docker runs the app as node, while
+# the bind-mounted checkout is owned by the host user; explicitly trust this
+# fixed application path so Git does not reject it as dubious ownership.
+RUN git config --system --add safe.directory /app
+
 COPY requirements-server.txt ./requirements-server.txt
 RUN python -m pip install --upgrade pip setuptools wheel \
     && python -m pip install --no-cache-dir -r requirements-server.txt
