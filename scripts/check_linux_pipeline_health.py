@@ -56,6 +56,36 @@ def evaluate_health(
         age_hours = (current.astimezone(timezone.utc) - started.astimezone(timezone.utc)).total_seconds() / 3600
         if age_hours > max(1.0, max_age_hours):
             return 1, {"ok": False, "status": "stuck", "age_hours": round(age_hours, 2)}
+        active_event = str(payload.get("active_event") or "").strip()
+        active_started_raw = payload.get("active_pipeline_started_at")
+        active_recovery = bool(active_event and active_started_raw)
+        if active_recovery and last_failure:
+            try:
+                active_started = _parse_iso(active_started_raw, field="active_pipeline_started_at")
+                last_finished_raw = last_pipeline.get("finished_at") if isinstance(last_pipeline, dict) else None
+                if last_finished_raw:
+                    last_finished = _parse_iso(last_finished_raw, field="last_pipeline.finished_at")
+                    if last_finished <= active_started:
+                        last_failure = None
+                else:
+                    # No completed result can belong to the active attempt.
+                    last_failure = None
+            except ValueError:
+                active_recovery = False
+        if active_recovery:
+            if account_failure:
+                return 1, {
+                    "ok": False,
+                    "status": "account_refresh_failed",
+                    "age_hours": round(age_hours, 2),
+                    "last_account_refresh": account_failure,
+                }
+            return 0, {
+                "ok": True,
+                "status": "pipeline_running",
+                "event": active_event,
+                "age_hours": round(age_hours, 2),
+            }
         if payload.get("ok") is False:
             return 1, {
                 "ok": False,
