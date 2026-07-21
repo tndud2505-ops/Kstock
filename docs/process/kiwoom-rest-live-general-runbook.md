@@ -11,6 +11,8 @@ Cloudflare Pages site and is disabled by default.
   submission when explicitly enabled.
 - The private execution container receives read-only `.git` metadata so its
   commit/worktree gate can verify the exact deployment before live submit.
+- The worktree gate excludes only `docs/` and `.workbench/`, which are not part
+  of the execution image; code, config, Docker, and policy paths remain gated.
 - `morning-pipeline`: collects, computes, validates, deploys public JSON/UI,
   and asks the private API to refresh account state after close.
 - `scripts/run_linux_autotrade_scheduler.py`: starts the engine only after the

@@ -126,7 +126,16 @@ def _runtime_commit(root: Path) -> str:
 
 def _worktree_is_clean(root: Path) -> bool:
     result = subprocess.run(
-        ["git", "status", "--porcelain", "--untracked-files=normal"],
+        [
+            "git",
+            "status",
+            "--porcelain",
+            "--untracked-files=normal",
+            "--",
+            ".",
+            ":(exclude)docs",
+            ":(exclude).workbench",
+        ],
         cwd=root,
         capture_output=True,
         text=True,
@@ -137,6 +146,10 @@ def _worktree_is_clean(root: Path) -> bool:
     )
     if result.returncode != 0:
         raise RuntimeError("unable to verify the REST pilot worktree")
+    # Documentation and rendered-review assets are not part of the runtime
+    # image. Excluding those paths keeps the commit/worktree gate portable
+    # across Windows case-insensitive checkouts and Linux containers while
+    # still requiring all code, config, and deployment paths to be clean.
     return not bool(result.stdout.strip())
 
 
