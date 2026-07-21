@@ -36,17 +36,27 @@ function resolveDistDir() {
   return resolve(process.cwd(), value);
 }
 
-function resolveExpectedStockCount() {
+function resolveExpectedStockCount(manifest = null) {
   const flagIndex = process.argv.indexOf("--test-stock-count");
-  if (flagIndex === -1) return PRODUCTION_EXPECTED_STOCK_COUNT;
-  if (process.env.NODE_ENV !== "test") {
-    throw new Error("--test-stock-count is only available when NODE_ENV=test");
+  if (flagIndex !== -1) {
+    if (process.env.NODE_ENV !== "test") {
+      throw new Error("--test-stock-count is only available when NODE_ENV=test");
+    }
+    const value = Number(process.argv[flagIndex + 1]);
+    if (!Number.isInteger(value) || value <= 0) {
+      throw new Error("--test-stock-count requires a positive integer");
+    }
+    return value;
   }
-  const value = Number(process.argv[flagIndex + 1]);
-  if (!Number.isInteger(value) || value <= 0) {
-    throw new Error("--test-stock-count requires a positive integer");
+
+  // Production exports can intentionally remove public-data exclusions from
+  // the 948-code source universe. Use the generated manifest's contract so
+  // route-shell validation matches the exact bundle being deployed.
+  const manifestCount = Number(manifest?.deployment_contract?.expected_stock_count);
+  if (Number.isInteger(manifestCount) && manifestCount > 0) {
+    return manifestCount;
   }
-  return value;
+  return PRODUCTION_EXPECTED_STOCK_COUNT;
 }
 
 async function readJson(path) {
@@ -202,8 +212,6 @@ async function main() {
   const scanPath = join(distDir, "data", "scan-snapshot.json");
   const longtermPath = join(distDir, "data", "longterm-summary.json");
   const taxonomyPath = join(distDir, "data", "longterm-taxonomy.json");
-  const expectedStockCount = resolveExpectedStockCount();
-
   const [baseShell, manifest, scanSnapshot, longtermSummary, taxonomy] = await Promise.all([
     readFile(indexPath, "utf8"),
     readJson(manifestPath),
@@ -211,6 +219,7 @@ async function main() {
     readJson(longtermPath),
     readJson(taxonomyPath),
   ]);
+  const expectedStockCount = resolveExpectedStockCount(manifest);
 
   if (!Array.isArray(scanSnapshot.rows)) {
     throw new Error("scan-snapshot.json must contain a rows array");
