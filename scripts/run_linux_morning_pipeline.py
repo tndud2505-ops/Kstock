@@ -203,7 +203,17 @@ def _assert_production_source_ready(project_root: Path, environment: dict[str, s
         )
 
     status_result = subprocess.run(
-        ["git", "status", "--porcelain=v1", "--untracked-files=all"],
+        [
+            "git",
+            "status",
+            "--porcelain=v1",
+            "--untracked-files=all",
+            "--",
+            ".",
+            ":(exclude).gitignore",
+            ":(exclude)docs",
+            ":(exclude).workbench",
+        ],
         cwd=project_root,
         capture_output=True,
         text=True,
@@ -213,6 +223,9 @@ def _assert_production_source_ready(project_root: Path, environment: dict[str, s
     )
     if status_result.returncode:
         raise RuntimeError("production Pages deploy could not inspect the Git worktree")
+    # Docs, review artifacts, and the Windows checkout's .gitignore are not
+    # part of the Pages image or execution runtime. Generated public data is
+    # the only remaining mutable source accepted for production deploy.
     allowed_prefix = "public-web/public/data/"
     violations: list[str] = []
     for raw_line in status_result.stdout.splitlines():

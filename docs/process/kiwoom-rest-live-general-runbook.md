@@ -13,6 +13,9 @@ Cloudflare Pages site and is disabled by default.
   commit/worktree gate can verify the exact deployment before live submit.
 - The worktree gate excludes only `docs/` and `.workbench/`, which are not part
   of the execution image; code, config, Docker, and policy paths remain gated.
+- The production Pages source gate applies the same exclusions plus the
+  checkout-only `.gitignore`; only `public-web/public/data/` may be dirty for
+  generated snapshots.
 - `morning-pipeline`: collects, computes, validates, deploys public JSON/UI,
   and asks the private API to refresh account state after close.
 - `scripts/run_linux_autotrade_scheduler.py`: starts the engine only after the
