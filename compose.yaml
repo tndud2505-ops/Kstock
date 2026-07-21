@@ -130,6 +130,7 @@ services:
       - ./kiwoom.rest.env:/app/kiwoom.rest.env:ro
       - ./public_pipeline.env:/app/public_pipeline.env:ro
       - ./linux_autotrade.env:/app/linux_autotrade.env:ro
+      - ./.gitignore:/app/.gitignore:ro
     healthcheck:
       test:
         - CMD
