@@ -79,6 +79,10 @@ def _scan_interval_ms(*, universe_size: int, full_universe_size: int, provider: 
         return int(default_value)
 
 
+def _is_insufficient_history_error(value: object) -> bool:
+    return "ka10081 returned insufficient daily rows" in str(value or "").lower()
+
+
 def _parse_iso_datetime(value) -> datetime | None:
     text = str(value or "").strip()
     if not text:
@@ -202,6 +206,11 @@ def main() -> int:
     parser.add_argument("--env-file", type=Path, default=ROOT / "kiwoom.rest.env")
     parser.add_argument("--min-success-ratio", type=float, default=0.99)
     parser.add_argument(
+        "--allow-insufficient-history",
+        action="store_true",
+        help="Allow explicit Kiwoom insufficient-history rows when the symbol still has a validated cache.",
+    )
+    parser.add_argument(
         "--include-foreign-metrics",
         action=argparse.BooleanOptionalAction,
         default=None,
@@ -294,13 +303,24 @@ def main() -> int:
 
     collected_by_code = dict(scan_service.collected_cache_all)
     successful_collection_count = sum(1 for collected in collected_by_code.values() if bool(getattr(collected, "ok", False)))
-    success_ratio = successful_collection_count / len(universe)
+    tolerated_insufficient_history = sum(
+        1
+        for collected in collected_by_code.values()
+        if not bool(getattr(collected, "ok", False))
+        and args.allow_insufficient_history
+        and _is_insufficient_history_error(getattr(collected, "error", None))
+    )
+    hard_failure_count = max(
+        0,
+        len(universe) - successful_collection_count - tolerated_insufficient_history,
+    )
+    success_ratio = (successful_collection_count + tolerated_insufficient_history) / len(universe)
     print(f"\n[3] Scan finished in {elapsed:.1f}s")
     print(
         f"    collected={len(collected_by_code)} success={successful_collection_count} "
         f"ratio={success_ratio:.4f} pass={len(scan_service.collected_cache_pass)}"
     )
-    if scan_service.abort_reason or success_ratio < float(args.min_success_ratio):
+    if scan_service.abort_reason or hard_failure_count or success_ratio < float(args.min_success_ratio):
         print(
             json.dumps(
                 {
@@ -309,6 +329,8 @@ def main() -> int:
                     "abort_reason": scan_service.abort_reason,
                     "success_ratio": round(success_ratio, 6),
                     "required_success_ratio": float(args.min_success_ratio),
+                    "tolerated_insufficient_history": tolerated_insufficient_history,
+                    "hard_failure_count": hard_failure_count,
                     "snapshot_published": False,
                 },
                 ensure_ascii=False,

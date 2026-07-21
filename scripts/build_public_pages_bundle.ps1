@@ -81,6 +81,7 @@ if ($RefreshStaticSnapshots.IsPresent) {
 
 & powershell -NoProfile -ExecutionPolicy Bypass -File $publicWebValidatorScript `
     -ProjectRoot $ProjectRoot `
+    -FastFreshnessGate `
     -MinScanRows $MinScanRows `
     -ExpectedStockCount $expectedStockCount
 $validatorExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }

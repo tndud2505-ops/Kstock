@@ -164,7 +164,8 @@ class PublicRestScanRefreshContractTest(unittest.TestCase):
             self.assertIn("--provider", captured_argv)
             self.assertEqual(captured_argv[captured_argv.index("--provider") + 1], "rest")
             self.assertIn("--env-file", captured_argv)
-            self.assertIn("--no-include-foreign-metrics", captured_argv)
+            self.assertIn("--include-foreign-metrics", captured_argv)
+            self.assertIn("--allow-insufficient-history", captured_argv)
             self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["items"][0]["code"], "005930")
             self.assertFalse(any((root / "tmp").glob("public-rest-scan-*.json")))
 
@@ -428,6 +429,14 @@ class PublicRestLongTermRefreshContractTest(unittest.TestCase):
             self.assertNotIn("secret-value", report_text)
             self.assertNotIn("key-value", report_text)
             self.assertNotIn("access-token-value", report_text)
+
+    def test_insufficient_daily_rows_are_reported_separately_from_transport_failures(self) -> None:
+        self.assertTrue(
+            longterm_refresh._is_insufficient_history_error(
+                "Kiwoom REST error (-1): ka10081 returned insufficient daily rows for 012510"
+            )
+        )
+        self.assertFalse(longterm_refresh._is_insufficient_history_error("HTTP 500 from Kiwoom REST"))
 
 
 if __name__ == "__main__":

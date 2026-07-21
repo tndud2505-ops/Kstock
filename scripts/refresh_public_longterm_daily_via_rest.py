@@ -17,6 +17,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from domains.market_data.provider_factory import create_market_data_client
+from domains.universe.symbol_exclusion_policy import (
+    filter_public_codes,
+    public_data_exclusion_codes,
+)
 
 
 KST = timezone(timedelta(hours=9))
@@ -138,12 +142,22 @@ def _redacted_error(exc: Exception, client: Any) -> str:
     return message
 
 
+def _is_insufficient_history_error(message: str) -> bool:
+    """Classify a valid REST response with no usable candle rows separately from transport/API failures."""
+    normalized = str(message or "").lower()
+    return "ka10081 returned insufficient daily rows" in normalized
+
+
 def main() -> int:
     args = parse_args()
     env_file = args.env_file.resolve()
     if not env_file.is_file():
         raise FileNotFoundError(f"Kiwoom REST env file was not found: {env_file}")
-    codes = load_manual_codes(args.universe_path.resolve(), REQUIRED_MANUAL_UNIVERSE_COUNT)
+    source_codes = load_manual_codes(args.universe_path.resolve(), REQUIRED_MANUAL_UNIVERSE_COUNT)
+    codes = filter_public_codes(source_codes)
+    excluded_codes = sorted(set(source_codes).intersection(public_data_exclusion_codes()))
+    if not codes:
+        raise RuntimeError("Public long-term universe is empty after applying symbol exclusions")
     cache_root = args.cache_root.resolve()
     cache_root.mkdir(parents=True, exist_ok=True)
     client = create_market_data_client("rest", env_file=env_file, cache_dir=cache_root)
@@ -182,7 +196,11 @@ def main() -> int:
                 else:
                     refreshed += 1
             except Exception as exc:
-                failures.append({"code": code, "error": _redacted_error(exc, client)})
+                error = _redacted_error(exc, client)
+                if _is_insufficient_history_error(error):
+                    insufficient_history.append({"code": code, "rows": 0, "error": error})
+                else:
+                    failures.append({"code": code, "error": error})
 
         if index % max(1, args.progress_every) == 0 or index == len(codes):
             print(
@@ -212,8 +230,11 @@ def main() -> int:
         "started_at": started_at,
         "finished_at": datetime.now(KST).isoformat(),
         "end_date": args.end_date,
-        "expected_count": REQUIRED_MANUAL_UNIVERSE_COUNT,
+        "source_count": len(source_codes),
+        "expected_count": len(codes),
         "candidate_count": len(codes),
+        "excluded_count": len(excluded_codes),
+        "excluded_codes": excluded_codes,
         "accounted_count": accounted_count,
         "refreshed_count": refreshed,
         "reused_count": reused,

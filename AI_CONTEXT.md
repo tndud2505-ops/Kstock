@@ -1,6 +1,6 @@
 # KIWOM AI Context
 
-Last updated: 2026-07-15
+Last updated: 2026-07-19
 
 ## What This Project Is
 
@@ -51,10 +51,16 @@ Read-only market-data collection now has a separate default path through
 `domains/market_data/provider_factory.py`. The Kiwoom REST adapter is limited
 to an explicit stock-list, daily-bar, lending, and short-sale API allowlist and
 is the default provider for scheduled public-data refreshes. The external
-OpenAPI Gateway remains available as the legacy read-path rollback and remains
-the operator/account/order session boundary. Account reads, order submission,
-cancel, risk, position, and live-autotrade behavior were not migrated to REST
-or enabled by this change.
+OpenAPI Gateway remains available as the Windows operator/session rollback. A
+private Linux `trading-api` and `scripts/run_linux_autotrade_scheduler.py` now
+provide the migration seam for REST account/order reads and the existing
+engine. The default Linux execution mode is the new multi-symbol `general`
+composition, while the live-order flag remains off by default; the isolated
+single-symbol/one-share REST pilot remains available as the rollback lane.
+When explicitly enabled, the post-close scheduler refreshes private
+account/order/position state without placing orders in that refresh step. The
+public API and Pages export never receive account, order, position, or
+execution payloads.
 
 ## Current AI Operating Model
 
@@ -304,10 +310,15 @@ The public web runtime now also has a clearer delivery path:
   branch/commit metadata and can precheck public API health/CORS against the
   target Pages origin before a real deploy
 - `Dockerfile`, `compose.yaml`, and `scripts/run_linux_morning_pipeline.py`
-  define the Linux/Docker read-only collection and static Pages build path;
+  define the Linux/Docker collection and static Pages build path. The separate
+  `trading-api` service and `scripts/run_linux_autotrade_scheduler.py` own the
+  optional private REST execution lane;
   `scripts/verify_docker_stack.py` fails closed when Docker is unavailable and
   verifies compose configuration, image build, and public API health when run
-  on an AWS Linux host
+  on an AWS Linux host. `scripts/prepare_linux_server.sh` creates owner-only
+  environment files from the examples; the Linux pipeline validates their
+  permissions, strips broker secrets before export/build, and verifies
+  `public-web/dist/data` after the React build.
 - `scripts/verify_public_data_quality.py` is the cross-platform publication
   gate for scanner/detail/chart parity, candle arithmetic, REST anomaly
   provenance, simulation reconciliation, long-term research-only flags,
@@ -317,6 +328,13 @@ The public web runtime now also has a clearer delivery path:
 - `.github/workflows/docker-smoke.yml` runs the same Compose configuration on an
   Ubuntu runner and proves Linux image build, public API health, and pipeline
   dry-run without broker secrets
+- `scripts/check_linux_pipeline_health.py` backs the scheduler healthcheck;
+  a failed or stale collection is visible as an unhealthy container while the
+  last successful Cloudflare Pages deployment remains in place. Linux live
+  autotrade needs `KIWOM_LINUX_AUTOTRADE_ENABLED=1` and
+  `KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE=1`, plus the REST execution adapter's
+  own clean-commit, arm, account, hard-cap, idempotency, and reconciliation
+  gates.
 - `public_pages.deploy.env.example`,
   `scripts/deploy_public_pages_from_env.ps1`, and
   `scripts/start_public_pages_login.ps1` now reduce the last manual steps for

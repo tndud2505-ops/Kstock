@@ -9,6 +9,7 @@ import pytest
 
 from domains.execution.kiwoom_rest_execution_adapter import KiwoomRestPilotOrderContext
 from domains.execution.kiwoom_rest_execution_factory import (
+    KiwoomRestLiveGeneralClient,
     KiwoomRestLivePilotClient,
     RestLivePilotOrderJournal,
     build_kiwoom_rest_execution_client,
@@ -64,6 +65,23 @@ def _env(tmp_path: Path, *, live: bool) -> dict[str, str]:
         "KIWOOM_REST_PILOT_ARM_STORE_PATH": str(tmp_path / "cache" / "rest_live_pilot_arm.sqlite3"),
         "KIWOOM_REST_PILOT_ORDER_JOURNAL_PATH": str(tmp_path / "cache" / "rest_live_pilot_orders.sqlite3"),
     }
+
+
+def _general_env(tmp_path: Path, *, live: bool) -> dict[str, str]:
+    env = _env(tmp_path, live=live)
+    env.update(
+        {
+            "KIWOOM_REST_TRADING_MODE": "general",
+            "KIWOOM_REST_TRADING_MAX_BUY_NOTIONAL": "1000000",
+            "KIWOOM_REST_TRADING_MAX_ORDER_QTY": "10",
+            "KIWOOM_REST_TRADING_MAX_NEW_BUYS_PER_CYCLE": "4",
+            "KIWOOM_REST_TRADING_SYMBOL_ALLOWLIST": SYMBOL,
+            "KIWOOM_REST_TRADING_ALLOW_ALL_SYMBOLS": "0",
+            "KIWOOM_REST_TRADING_COMMIT_HASH": COMMIT if live else "",
+            "KIWOOM_REST_TRADING_ORDER_JOURNAL_PATH": str(tmp_path / "cache" / "rest_live_orders.sqlite3"),
+        }
+    )
+    return env
 
 
 def _empty_state() -> RestLivePilotState:
@@ -192,6 +210,70 @@ def test_read_only_builder_does_not_require_a_git_checkout(tmp_path: Path) -> No
     )
 
     assert client.config.live_orders_enabled is False
+
+
+def test_general_builder_keeps_live_orders_off_but_exposes_multi_symbol_limits(tmp_path: Path) -> None:
+    client = build_kiwoom_rest_execution_client(
+        environ=_general_env(tmp_path, live=False),
+        session=_QueueSession(),
+        market_data_client=None,
+        root=tmp_path,
+        runtime_commit_hash=COMMIT,
+        host_id=HOST,
+        now=lambda: NOW,
+    )
+
+    assert isinstance(client, KiwoomRestLiveGeneralClient)
+    status = client.backend_status()
+    assert status["execution_mode"] == "general"
+    assert status["max_buy_qty"] == 10
+    assert status["max_buy_notional"] == 1_000_000
+    assert status["max_new_buys_per_cycle"] == 4
+    assert status["live_orders_enabled"] is False
+    assert status["capabilities"]["buy_submit"] is False
+
+
+def test_general_live_path_accepts_engine_sized_buy_after_final_account_recheck(tmp_path: Path) -> None:
+    session = _QueueSession(
+        _Response({"return_code": 0, "token": "token", "expires_dt": "20260716150000"}),
+        _Response({"return_code": 0, "acctNo": [ACCOUNT]}),
+        _Response({"return_code": 0, "return_msg": "ok", "ord_no": "700002"}),
+    )
+    client = build_kiwoom_rest_execution_client(
+        environ={**_general_env(tmp_path, live=True), "KIWOOM_REST_TRADING_LIVE_ORDERS": "1"},
+        session=session,
+        market_data_client=None,
+        root=tmp_path,
+        runtime_commit_hash=COMMIT,
+        host_id=HOST,
+        worktree_clean=True,
+        now=lambda: NOW,
+    )
+    state = {
+        "accounts": [ACCOUNT],
+        "overview": {"orderable_cash": 1_000_000},
+        "holdings": [],
+        "open_orders": [],
+        "history": [],
+    }
+    client._capture_account_state = lambda include_history: state  # type: ignore[method-assign]
+    client._journal_unresolved = lambda: False  # type: ignore[method-assign]
+
+    result = client.submit_stock_order(
+        account_no=ACCOUNT,
+        code=SYMBOL,
+        side="buy",
+        qty=2,
+        price=50_000,
+        hoga="00",
+        rqname="rest-general-buy-test",
+    )
+
+    assert result["status"] == "SUBMITTED"
+    assert result["ord_no"] == "700002"
+    assert client.config.execution_mode == "general"
+    assert client._runtime_lock is not None
+    client._runtime_lock.release()
 
 
 def test_readiness_cannot_reuse_successful_parts_from_an_older_cycle(tmp_path: Path) -> None:

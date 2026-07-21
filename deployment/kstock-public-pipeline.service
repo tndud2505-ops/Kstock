@@ -1,0 +1,16 @@
+[Unit]
+Description=KSTOCK public data pipeline
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/app/Kstock
+ExecStart=/usr/bin/docker compose --profile private-execution --profile data-pipeline up -d
+ExecStop=/usr/bin/docker compose --profile private-execution --profile data-pipeline down --remove-orphans
+RemainAfterExit=yes
+TimeoutStartSec=0
+
+[Install]
+WantedBy=multi-user.target

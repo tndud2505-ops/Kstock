@@ -13,13 +13,18 @@ from typing import Any, Optional
 from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from domains.universe.symbol_exclusion_policy import public_data_exclusion_codes
 
 _API_SERVER_PATH = Path(__file__).with_name("api_server.py")
 _PUBLIC_SCAN_SNAPSHOT_PATH = Path(__file__).resolve().parents[2] / "cache" / "public_scan_snapshot.json"
-_PUBLIC_STOCK_DATA_DIR = Path(__file__).resolve().parents[2] / "public-web" / "public" / "data" / "stocks"
-_PUBLIC_SHORTTERM_SIMULATION_SUMMARY_PATH = (
-    Path(__file__).resolve().parents[2] / "public-web" / "public" / "data" / "shortterm-simulation-summary.json"
-)
+_PUBLIC_DATA_ROOT = Path(
+    os.environ.get(
+        "KIWOM_PUBLIC_DATA_ROOT",
+        str(Path(__file__).resolve().parents[2] / "public-web" / "public" / "data"),
+    )
+).expanduser().resolve()
+_PUBLIC_STOCK_DATA_DIR = _PUBLIC_DATA_ROOT / "stocks"
+_PUBLIC_SHORTTERM_SIMULATION_SUMMARY_PATH = _PUBLIC_DATA_ROOT / "shortterm-simulation-summary.json"
 _PUBLIC_ANOMALY_SUMMARY_PATH = Path(__file__).resolve().parents[2] / "cache" / "public_anomaly_summary.json"
 _PUBLIC_SHORTTERM_SIMULATION_BASE_PATH = Path(__file__).resolve().parents[2] / "cache" / "public_shortterm_simulation_base.json"
 _PUBLIC_SHORTTERM_SIMULATION_FILTER_VERSION = 3
@@ -158,6 +163,14 @@ def _public_anomaly_summary_payload() -> dict[str, Any]:
         raise ApiError(503, "stale_anomaly_snapshot", "public anomaly snapshot is stale")
     if market_age_days < -1 or market_age_days > max_market_age_days:
         raise ApiError(503, "stale_anomaly_snapshot", "public anomaly market date is stale")
+    excluded_codes = public_data_exclusion_codes()
+    for section in ("loan_pressure", "short_pressure"):
+        rows = payload.get(section)
+        if isinstance(rows, list):
+            payload[section] = [
+                row for row in rows
+                if isinstance(row, dict) and str(row.get("code") or "").strip() not in excluded_codes
+            ]
     return _repair_public_payload(payload)
 
 
@@ -380,6 +393,7 @@ def _public_scan_rows_from_snapshot(board: dict[str, Any] | None = None) -> list
         public_snapshot is not None and any(getattr(item, "ma120", None) is not None for item in public_snapshot.items)
     )
     available_codes = _operator_chart_cache_codes(operator_api) | _public_stock_static_codes()
+    excluded_codes = public_data_exclusion_codes()
     default_scanned_at = _snapshot_scanned_at(default_snapshot)
     public_scanned_at = _snapshot_scanned_at(public_snapshot)
     public_not_older_than_default = bool(
@@ -406,6 +420,8 @@ def _public_scan_rows_from_snapshot(board: dict[str, Any] | None = None) -> list
         if not code or not name:
             continue
         if available_codes and code.upper() not in available_codes:
+            continue
+        if code.upper() in excluded_codes:
             continue
         row["code"] = code
         row["name"] = name
@@ -494,12 +510,15 @@ def _public_longterm_theme(item: Any) -> dict[str, Any] | None:
     theme_id = str(item.get("theme_id") or "").strip()
     if not theme_id:
         return None
+    reason = str(item.get("reason") or "").strip()
+    if "\ufffd" in reason or "???" in reason or "\x80" in reason:
+        reason = "watch-only: evidence text unavailable"
     return {
         "theme_id": theme_id,
         "theme_name": item.get("theme_name"),
         "candidate_count": item.get("candidate_count"),
         "status": item.get("status"),
-        "reason": item.get("reason"),
+        "reason": reason,
         "watch_only": item.get("watch_only"),
         "last_updated_at": item.get("last_updated_at"),
     }
@@ -507,9 +526,10 @@ def _public_longterm_theme(item: Any) -> dict[str, Any] | None:
 
 def _public_longterm_candidates(board: dict[str, Any] | None) -> list[dict[str, Any]]:
     candidates: list[dict[str, Any]] = []
+    excluded_codes = public_data_exclusion_codes()
     for item in (board or {}).get("candidates") or []:
         candidate = _public_longterm_candidate(item)
-        if candidate is not None:
+        if candidate is not None and candidate["code"] not in excluded_codes:
             candidates.append(candidate)
     return candidates
 

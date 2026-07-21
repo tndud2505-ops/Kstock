@@ -3,6 +3,7 @@ param(
     [string]$ProjectRoot = "",
     [string]$DataRoot = "",
     [switch]$StaticDataOnly,
+    [switch]$FastFreshnessGate,
     [int]$MinScanRows = 900,
     [int]$ExpectedStockCount = 948
 )
@@ -28,6 +29,32 @@ function Add-Failure([string]$Message) {
 
 function Add-Warning([string]$Message) {
     $script:warnings.Add($Message) | Out-Null
+}
+
+function Complete-Validation([int]$ExitCode) {
+    $result = [ordered]@{
+        ok = ($failures.Count -eq 0)
+        failures = @($failures)
+        warnings = @($warnings)
+        checked_at = (Get-Date).ToString("s")
+        scope = "kiwom-public-web"
+    }
+
+    if ($Json) {
+        $result | ConvertTo-Json -Depth 5
+    } else {
+        if ($failures.Count -eq 0) {
+            Write-Host "kiwom-public-web validator passed"
+        } else {
+            Write-Host "kiwom-public-web validator failed"
+            $failures | ForEach-Object { Write-Host "FAIL: $_" }
+        }
+        if ($warnings.Count -gt 0) {
+            $warnings | ForEach-Object { Write-Host "WARN: $_" }
+        }
+    }
+
+    exit $ExitCode
 }
 
 function Test-RequiredFile([string]$RelativePath) {
@@ -727,11 +754,13 @@ if ($null -ne $longtermSummary) {
 $scannerAsOf = ConvertTo-ContractTimestamp -Value $scannerAsOfText -Label "scanner data_as_of"
 $longtermAsOf = ConvertTo-ContractTimestamp -Value $longtermAsOfText -Label "longterm data_as_of"
 $now = [DateTimeOffset]::Now
+$freshnessGateFailed = $false
 if ($null -ne $scannerAsOf) {
     if ($scannerAsOf -gt $now.AddMinutes(5)) {
         Add-Failure "scanner data_as_of is unexpectedly in the future"
     } elseif (($now - $scannerAsOf).TotalHours -ge $scannerMaxAgeHours) {
         Add-Failure "scanner data is stale. age_hours=$([Math]::Round(($now - $scannerAsOf).TotalHours, 2)) max_exclusive=$scannerMaxAgeHours"
+        $freshnessGateFailed = $true
     }
 }
 if ($null -ne $longtermAsOf) {
@@ -739,7 +768,12 @@ if ($null -ne $longtermAsOf) {
         Add-Failure "longterm data_as_of is unexpectedly in the future"
     } elseif (($now - $longtermAsOf).TotalDays -ge $longtermMaxAgeDays) {
         Add-Failure "longterm data is stale. age_days=$([Math]::Round(($now - $longtermAsOf).TotalDays, 2)) max_exclusive=$longtermMaxAgeDays"
+        $freshnessGateFailed = $true
     }
+}
+
+if ($FastFreshnessGate.IsPresent -and $freshnessGateFailed) {
+    Complete-Validation -ExitCode 1
 }
 
 if ($null -ne $manifest) {
@@ -1037,28 +1071,8 @@ if (Test-Path -LiteralPath $dataDir -PathType Container) {
     }
 }
 
-$result = [ordered]@{
-    ok = ($failures.Count -eq 0)
-    failures = @($failures)
-    warnings = @($warnings)
-    checked_at = (Get-Date).ToString("s")
-    scope = "kiwom-public-web"
-}
-
-if ($Json) {
-    $result | ConvertTo-Json -Depth 5
-} else {
-    if ($failures.Count -eq 0) {
-        Write-Host "kiwom-public-web validator passed"
-    } else {
-        Write-Host "kiwom-public-web validator failed"
-        $failures | ForEach-Object { Write-Host "FAIL: $_" }
-    }
-    if ($warnings.Count -gt 0) {
-        $warnings | ForEach-Object { Write-Host "WARN: $_" }
-    }
-}
-
 if ($failures.Count -gt 0) {
-    exit 1
+    Complete-Validation -ExitCode 1
 }
+
+Complete-Validation -ExitCode 0

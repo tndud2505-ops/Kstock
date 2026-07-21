@@ -7,6 +7,8 @@ JSON is validated one stock at a time before replacing ``public-web/public/data`
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import errno
 import json
 import shutil
 import sys
@@ -98,6 +100,8 @@ def export_bundle(
     min_scan_rows: int,
     expected_stock_count: int,
     timeout: int,
+    max_workers: int,
+    allow_in_place_fallback: bool,
 ) -> dict[str, Any]:
     data_root = project_root / "public-web" / "public" / "data"
     staging = data_root.parent / f".data-staging-{uuid.uuid4().hex}"
@@ -134,8 +138,7 @@ def export_bundle(
             _json_write(staging / filename, payload)
             exported.append({"path": endpoint, "output": f"data/{filename}", "bytes": (staging / filename).stat().st_size})
 
-        stock_exports: list[dict[str, Any]] = []
-        for index, row in enumerate(rows, start=1):
+        def export_stock(index: int, row: Any) -> tuple[int, dict[str, Any]]:
             code = str(row.get("code") or "").strip() if isinstance(row, dict) else ""
             if not code.isdigit() or len(code) != 6:
                 raise RuntimeError(f"invalid scanner code at row {index}: {code!r}")
@@ -143,7 +146,18 @@ def export_bundle(
             chart = _fetch_json(api_base, f"/api/stocks/{code}/chart?period={chart_period}", timeout)
             _json_write(staging / "stocks" / f"{code}.json", detail)
             _json_write(staging / "stocks" / f"{code}-chart.json", chart)
-            stock_exports.append({"code": code, "detail": f"data/stocks/{code}.json", "chart": f"data/stocks/{code}-chart.json"})
+            return index, {"code": code, "detail": f"data/stocks/{code}.json", "chart": f"data/stocks/{code}-chart.json"}
+
+        stock_exports: list[dict[str, Any] | None] = [None] * len(rows)
+        worker_count = max(1, min(int(max_workers), len(rows)))
+        with ThreadPoolExecutor(max_workers=worker_count, thread_name_prefix="static-export") as executor:
+            futures = [executor.submit(export_stock, index, row) for index, row in enumerate(rows, start=1)]
+            for future in as_completed(futures):
+                index, export = future.result()
+                stock_exports[index - 1] = export
+        if any(export is None for export in stock_exports):
+            raise RuntimeError("static stock export completed with missing results")
+        stock_exports = [export for export in stock_exports if export is not None]
 
         generated_at = datetime.now(timezone.utc).isoformat()
         scan_meta = scan.get("snapshot") if isinstance(scan.get("snapshot"), dict) else {}
@@ -195,19 +209,76 @@ def export_bundle(
             },
         }
         _json_write(staging / "manifest.json", manifest)
-        quality = validate_public_data(staging, expected_count=expected_stock_count, min_scan_rows=min_scan_rows, strict_freshness=True)
+        expected_longterm_count = len(longterm.get("candidates") or [])
+        if expected_longterm_count <= 0:
+            raise RuntimeError("public long-term summary contains no candidates")
+        quality = validate_public_data(
+            staging,
+            expected_count=expected_stock_count,
+            min_scan_rows=min_scan_rows,
+            strict_freshness=True,
+            expected_longterm_count=expected_longterm_count,
+            min_longterm_return_coverage=min(1990, expected_longterm_count),
+        )
 
-        if data_root.exists():
-            data_root.rename(backup)
-        staging.rename(data_root)
-        swapped = True
+        swap_mode = "atomic_directory_rename"
+        try:
+            if data_root.exists():
+                data_root.rename(backup)
+            staging.rename(data_root)
+            swapped = True
+        except OSError as exc:
+            if not allow_in_place_fallback or not data_root.exists() or exc.errno not in {
+                errno.EACCES,
+                errno.EBUSY,
+                errno.EXDEV,
+                errno.EPERM,
+            }:
+                raise
+            # Windows desktop processes can keep a directory handle open while
+            # still allowing individual file writes.  Keep this explicit and
+            # opt-in; Linux/Docker and production continue to use the atomic
+            # directory rename above.
+            source_files = {path.relative_to(staging) for path in staging.rglob("*") if path.is_file()}
+            for source in sorted(source_files):
+                destination = data_root / source
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                # Docker Desktop bind mounts can reject copy/metadata syscalls
+                # with EINVAL even when a direct file write works. The
+                # generated JSON only needs its contents promoted.
+                temporary = destination.with_name(f".{destination.name}.{uuid.uuid4().hex}.tmp")
+                try:
+                    temporary.write_bytes((staging / source).read_bytes())
+                    temporary.replace(destination)
+                except OSError as exc:
+                    raise OSError(
+                        exc.errno,
+                        f"in-place promotion copy failed: source={source} destination={destination}: {exc}",
+                    ) from exc
+                finally:
+                    temporary.unlink(missing_ok=True)
+            for destination in sorted(
+                (path for path in data_root.rglob("*") if path.is_file()),
+                key=lambda path: len(path.parts),
+                reverse=True,
+            ):
+                if destination.relative_to(data_root) not in source_files:
+                    try:
+                        destination.unlink()
+                    except OSError as exc:
+                        raise OSError(
+                            exc.errno,
+                            f"in-place promotion delete failed: destination={destination}: {exc}",
+                        ) from exc
+            swap_mode = "in_place_windows_fallback"
+            swapped = True
         if backup.exists():
             try:
                 shutil.rmtree(backup)
             except OSError:
                 # Keep the backup for manual recovery if cleanup is blocked.
                 pass
-        return {"ok": True, "quality": quality, "manifest": manifest}
+        return {"ok": True, "quality": quality, "manifest": manifest, "swap_mode": swap_mode}
     except Exception:
         if swapped and backup.exists() and data_root.exists():
             failed_new = data_root.parent / f".data-failed-{uuid.uuid4().hex}"
@@ -234,6 +305,12 @@ def main() -> int:
     parser.add_argument("--min-scan-rows", type=int, default=900)
     parser.add_argument("--expected-stock-count", type=int, default=948)
     parser.add_argument("--timeout", type=int, default=600)
+    parser.add_argument("--max-workers", type=int, default=8)
+    parser.add_argument(
+        "--allow-in-place-fallback",
+        action="store_true",
+        help="Allow a Windows-only file-by-file promotion when directory rename is locked.",
+    )
     args = parser.parse_args()
     try:
         result = export_bundle(
@@ -245,6 +322,8 @@ def main() -> int:
             min_scan_rows=args.min_scan_rows,
             expected_stock_count=args.expected_stock_count,
             timeout=args.timeout,
+            max_workers=args.max_workers,
+            allow_in_place_fallback=args.allow_in_place_fallback,
         )
     except (QualityError, RuntimeError, OSError) as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))

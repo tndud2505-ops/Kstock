@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Mapping
 
+from domains.universe.symbol_exclusion_policy import is_autotrade_entry_blocked
 
 KST = timezone(timedelta(hours=9))
 LIVE_REST_BASE_URL = "https://api.kiwoom.com"
@@ -164,6 +165,9 @@ class KiwoomRestExecutionConfig:
     timeout_seconds: float = 15.0
     live_orders_enabled: bool = False
     max_buy_notional: int = 100_000
+    max_order_qty: int = 1
+    max_new_buys_per_cycle: int = 1
+    execution_mode: str = "pilot"
 
     def __post_init__(self) -> None:
         base_url = _text(self.base_url).rstrip("/")
@@ -182,13 +186,27 @@ class KiwoomRestExecutionConfig:
             raise ValueError("timeout_seconds must be positive")
         if isinstance(self.max_buy_notional, bool) or not float(self.max_buy_notional).is_integer():
             raise ValueError("max_buy_notional must be a whole-won integer")
-        if not 1 <= int(self.max_buy_notional) <= 100_000:
-            raise ValueError("max_buy_notional must be between 1 and 100000")
+        if not 1 <= int(self.max_buy_notional) <= 100_000_000:
+            raise ValueError("max_buy_notional must be between 1 and 100000000")
+        execution_mode = _text(self.execution_mode).lower() or "pilot"
+        if execution_mode not in {"pilot", "general"}:
+            raise ValueError("execution_mode must be pilot or general")
+        if isinstance(self.max_order_qty, bool) or not float(self.max_order_qty).is_integer():
+            raise ValueError("max_order_qty must be a whole integer")
+        if not 1 <= int(self.max_order_qty) <= 100_000:
+            raise ValueError("max_order_qty must be between 1 and 100000")
+        if isinstance(self.max_new_buys_per_cycle, bool) or not float(self.max_new_buys_per_cycle).is_integer():
+            raise ValueError("max_new_buys_per_cycle must be a whole integer")
+        if not 1 <= int(self.max_new_buys_per_cycle) <= 100:
+            raise ValueError("max_new_buys_per_cycle must be between 1 and 100")
         object.__setattr__(self, "base_url", base_url)
         object.__setattr__(self, "app_key", app_key)
         object.__setattr__(self, "app_secret", app_secret)
         object.__setattr__(self, "timeout_seconds", timeout_seconds)
         object.__setattr__(self, "max_buy_notional", int(self.max_buy_notional))
+        object.__setattr__(self, "max_order_qty", int(self.max_order_qty))
+        object.__setattr__(self, "max_new_buys_per_cycle", int(self.max_new_buys_per_cycle))
+        object.__setattr__(self, "execution_mode", execution_mode)
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> "KiwoomRestExecutionConfig":
@@ -200,6 +218,9 @@ class KiwoomRestExecutionConfig:
             timeout_seconds=float(_text(env.get("KIWOOM_REST_TRADING_TIMEOUT_SECONDS")) or "15"),
             live_orders_enabled=_truthy(env.get("KIWOOM_REST_TRADING_LIVE_ORDERS")),
             max_buy_notional=int(_text(env.get("KIWOOM_REST_TRADING_MAX_BUY_NOTIONAL")) or "100000"),
+            max_order_qty=int(_text(env.get("KIWOOM_REST_TRADING_MAX_ORDER_QTY")) or "1"),
+            max_new_buys_per_cycle=int(_text(env.get("KIWOOM_REST_TRADING_MAX_NEW_BUYS_PER_CYCLE")) or "1"),
+            execution_mode=_text(env.get("KIWOOM_REST_TRADING_MODE")) or "pilot",
         )
 
 
@@ -273,6 +294,7 @@ class KiwoomRestExecutionAdapter:
 
     kiwoom_session_port = True
     kiwoom_rest_execution_adapter = True
+    kiwoom_rest_pilot = True
     interactive_login_required = False
     account_password_required = False
     strict_account_query_errors = True
@@ -350,8 +372,10 @@ class KiwoomRestExecutionAdapter:
             "live_orders_enabled": bool(self.config.live_orders_enabled),
             "cash_only": True,
             "market": "KRX",
-            "max_buy_qty": 1,
+            "max_buy_qty": self.config.max_order_qty,
             "max_buy_notional": self.config.max_buy_notional,
+            "max_new_buys_per_cycle": self.config.max_new_buys_per_cycle,
+            "execution_mode": self.config.execution_mode,
             "idempotency_guard_configured": self._idempotency_guard is not None,
             "order_authorizer_configured": self._order_authorizer is not None,
             "order_result_recorder_configured": self._order_result_recorder is not None,
@@ -583,6 +607,12 @@ class KiwoomRestExecutionAdapter:
         except ValueError as exc:
             return self._blocked_order("REJECTED", str(exc))
 
+        if normalized_side == "buy" and is_autotrade_entry_blocked(normalized_code):
+            return self._blocked_order(
+                "SYMBOL_AUTOTRADE_BLOCKED",
+                "New autotrade entry is blocked by the explicit symbol exclusion policy.",
+            )
+
         normalized_qty = _positive_int(qty)
         if normalized_qty is None:
             return self._blocked_order("REJECTED", "Order quantity must be a positive integer.")
@@ -593,17 +623,25 @@ class KiwoomRestExecutionAdapter:
             return self._blocked_order("REJECTED", "Order price must be numeric.")
 
         if normalized_side == "buy":
-            if normalized_qty != 1:
+            if self.config.execution_mode == "pilot" and normalized_qty != 1:
                 return self._blocked_order("REJECTED", "Pilot BUY quantity must be exactly 1 share.")
-            if normalized_hoga != "00":
-                return self._blocked_order("REJECTED", "Pilot BUY must be a limit order (hoga=00).")
-            if order_price <= 0 or not order_price.is_integer():
-                return self._blocked_order("REJECTED", "Limit BUY price must be a positive whole-won amount.")
-            if normalized_qty * int(order_price) > self.config.max_buy_notional:
+            if normalized_qty > self.config.max_order_qty:
                 return self._blocked_order(
                     "REJECTED",
-                    f"BUY notional exceeds {self.config.max_buy_notional} KRW pilot cap.",
+                    f"BUY quantity exceeds {self.config.max_order_qty} shares.",
                 )
+            if normalized_hoga not in {"00", "03"}:
+                return self._blocked_order("REJECTED", "BUY hoga must be 00 (limit) or 03 (market).")
+            if normalized_hoga == "00":
+                if order_price <= 0 or not order_price.is_integer():
+                    return self._blocked_order("REJECTED", "Limit BUY price must be a positive whole-won amount.")
+                if normalized_qty * int(order_price) > self.config.max_buy_notional:
+                    return self._blocked_order(
+                        "REJECTED",
+                        f"BUY notional exceeds {self.config.max_buy_notional} KRW cap.",
+                    )
+            elif order_price != 0:
+                return self._blocked_order("REJECTED", "Market BUY price must be zero.")
             if _text(order_no):
                 return self._blocked_order("REJECTED", "A new BUY must not include an original order number.")
         elif normalized_side == "sell":
@@ -765,7 +803,7 @@ class KiwoomRestExecutionAdapter:
         if final_guard_passed is not True:
             return self._blocked_order(
                 "PRE_SUBMIT_REVALIDATION_REQUIRED",
-                "Pilot state or approval expired before network submit; no order was sent.",
+                "Live account state or approval expired before network submit; no order was sent.",
                 request_name=idempotency_key,
             )
 
@@ -1157,7 +1195,8 @@ class KiwoomRestExecutionAdapter:
         intent: KiwoomRestOrderIntent,
     ) -> tuple[str, dict[str, str]]:
         if intent.side == "buy":
-            return "kt10000", self._regular_order_body(intent.code, intent.qty, intent.price, "0")
+            trade_type = "3" if intent.hoga == "03" else "0"
+            return "kt10000", self._regular_order_body(intent.code, intent.qty, intent.price, trade_type)
         if intent.side == "sell":
             trade_type = "0" if intent.hoga == "00" else "3"
             return "kt10001", self._regular_order_body(intent.code, intent.qty, intent.price, trade_type)

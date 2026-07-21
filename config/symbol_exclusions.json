@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "symbols": [
+    {
+      "code": "012510",
+      "name": "더존비즈온",
+      "public_data_excluded": false,
+      "autotrade_blocked": true,
+      "reason": "Kiwoom REST ka10081 returned insufficient daily rows."
+    }
+  ]
+}

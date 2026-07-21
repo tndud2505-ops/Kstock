@@ -450,6 +450,7 @@ class KiwoomRestMarketDataClient:
         self.cache_dir = Path(cache_dir or Path(__file__).resolve().parents[2] / "cache" / "daily")
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self._stock_by_code: dict[str, dict[str, Any]] = {}
+        self._foreign_source_cache: dict[tuple[str, str, int], list[dict[str, Any]]] = {}
 
     @classmethod
     def from_env(cls, *, cache_dir: Path | None = None) -> "KiwoomRestMarketDataClient":
@@ -471,9 +472,11 @@ class KiwoomRestMarketDataClient:
             "live_orders_enabled": False,
             "capabilities": {
                 "quotes": True,
-                "daily_bars": True,
-                "stock_list": True,
-                "short_sale": True,
+            "daily_bars": True,
+            "stock_list": True,
+            "foreign_avg_prices": True,
+            "foreign_avg_price_source": True,
+            "short_sale": True,
                 "stock_lending": True,
                 "order_submit": False,
                 "order_cancel": False,
@@ -529,6 +532,76 @@ class KiwoomRestMarketDataClient:
             frame = self._merge_daily_frames(cached, frame)
         self._write_daily_cache_atomic(cache_path, frame)
         return frame
+
+    def get_foreign_avg_price_source(
+        self,
+        code: str,
+        end_yyyymmdd: str,
+        count: int = 200,
+    ) -> list[dict[str, Any]]:
+        """Return verified foreign holding-change rows from REST ka10008.
+
+        ka10008 exposes daily foreign holding changes and closing prices, not a
+        pre-computed average cost.  The normalized rows retain those source
+        fields and derive ``foreign_net_amt`` as close * holding change so the
+        shared weighted-average calculation can be applied without inventing a
+        close-price placeholder.
+        """
+        normalized_code = self._normalize_code(code)
+        requested_count = max(1, min(int(count), 200))
+        cache_key = (normalized_code, str(end_yyyymmdd or "").strip(), requested_count)
+        cached = self._foreign_source_cache.get(cache_key)
+        if cached is not None:
+            return [dict(row) for row in cached]
+        raw_rows = self.transport.collect_list(
+            "ka10008",
+            "/api/dostk/frgnistt",
+            {"stk_cd": normalized_code},
+            "stk_frgnr",
+            max_pages=10,
+            stop_after_rows=requested_count,
+        )
+        end_date = str(end_yyyymmdd or "").strip()
+        rows: list[dict[str, Any]] = []
+        for raw in raw_rows:
+            date = str(raw.get("dt") or "").strip()
+            close = _numeric(raw.get("close_pric"), absolute=True)
+            net_qty = _numeric(raw.get("chg_qty"), absolute=False)
+            if len(date) != 8 or not date.isdigit() or (end_date and date > end_date):
+                continue
+            if close is None or net_qty is None:
+                continue
+            rows.append(
+                {
+                    "date": date,
+                    "close": close,
+                    "foreign_net_qty": net_qty,
+                    "foreign_net_amt": close * net_qty,
+                    "source_api_id": "ka10008",
+                }
+            )
+            if len(rows) >= requested_count:
+                break
+        self._foreign_source_cache[cache_key] = [dict(row) for row in rows]
+        return rows
+
+    def get_foreign_avg_prices(
+        self,
+        code: str,
+        end_yyyymmdd: str,
+        windows: tuple[int, int, int] = (5, 20, 40),
+    ) -> dict[str, float | None]:
+        from shared.analysis.price_features import compute_foreign_avg_prices
+
+        source_rows = self.get_foreign_avg_price_source(code, end_yyyymmdd, count=max(windows))
+        if not source_rows:
+            return {str(window): None for window in windows}
+        averages = compute_foreign_avg_prices(
+            pd.DataFrame(source_rows),
+            self.get_daily(code, end_yyyymmdd),
+            windows=windows,
+        )[: len(windows)]
+        return {str(window): value for window, value in zip(windows, averages)}
 
     def list_stocks(self, market_types: tuple[str, ...] = ("0", "10")) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []

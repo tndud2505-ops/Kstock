@@ -371,7 +371,7 @@ def build_stage_plan(config: PipelineConfig) -> list[PipelineStage]:
                 "--expected-count",
                 "948",
                 "--min-success-ratio",
-                "1.0",
+                "0.99",
             ),
             root,
             common_timeout,

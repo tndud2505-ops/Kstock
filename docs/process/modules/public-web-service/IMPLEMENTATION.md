@@ -72,6 +72,11 @@ the public long-term product.
 - Public web may filter, sort, and render already-prepared data in the browser.
 - Backend owns collection, scan calculation, score generation, long-term
   research projection, cache generation, and public read-only API responses.
+- The 2,000-stock daily cache and research universe remain server-side inputs;
+  the Pages bundle publishes the 948-stock public scanner detail/chart set plus
+  the aggregate anomaly, simulation, and long-term JSON projections. The
+  `stock_detail_limit=2000` setting is a capacity/contract guard, not a claim
+  that 2,000 detail/chart pairs are published.
 - Read-only collection defaults to the provider returned by
   `domains/market_data/provider_factory.py`, which defaults to Kiwoom REST.
   `domains/market_data/kiwoom_rest_client.py` allows only the stock-list,
@@ -85,8 +90,8 @@ the public long-term product.
   failures or insufficient-history cases instead of synthetic data.
 - After the 2,000-cache refresh, project the exact 948-stock public scanner set
   with `scripts/refresh_public_scan_via_rest.py`. It validates code/cache counts
-  and atomically replaces `cache/latest_scan.json` only after the contract
-  passes.
+  and requires a 1.0 scan success ratio in the unattended Linux path. It
+  atomically replaces `cache/latest_scan.json` only after the contract passes.
 - Rebuild `cache/longterm_research.json` with
   `scripts/refresh_public_longterm_research.py`. It consumes local market-data
   caches under forced research-only mode and rejects execution-eligible output.
@@ -198,24 +203,48 @@ and refuses to terminate a non-workspace process that already owns its port.
 The pipeline rejects `KIWOOM_REST_LIVE_ORDERS=1` and
 `KIWOOM_GATEWAY_ENABLE_LIVE_ORDERS=1`, forces research-only public API mode,
 uses a single-run lock, and stops before publication when any required stage
-fails. Live account, order, cancel, risk, position, and autotrade behavior stay
-on the separate OpenAPI Gateway/operator runtime and require separate explicit
-approval to change.
+fails. The public pipeline never reads or writes live account/order state. The
+optional private `trading-api` lane owns that state and still requires
+separate explicit live confirmation plus the REST execution mode's account,
+hard-cap, idempotency, freshness, and reconciliation gates. The default Linux
+mode is the existing engine's multi-symbol `general` composition; the isolated
+pilot remains a rollback option.
 
 ## Linux Docker Runtime
 
-The Linux path is intentionally limited to the read-only REST collector, the
-research-only public API, static JSON export, and the Pages build. `Dockerfile`
-contains no PyQt/COM/Windows broker gateway dependencies. `compose.yaml` keeps
-the API internal and runs `morning-pipeline` as a KST scheduler; mount ignored
-`kiwoom.rest.env` and `public_pipeline.env` files on the server and never copy
-them into the image.
+The Linux public path remains limited to the read-only REST collector, the
+research-only public API, static JSON export, and the Pages build. The optional
+private Linux execution path is a separate `trading-api` service using the
+dedicated REST execution adapter; it has no published host port and is not
+reachable from the public API. `Dockerfile` contains no PyQt/COM/Windows
+broker gateway dependencies. `compose.yaml` runs
+`scripts/run_linux_autotrade_scheduler.py` for the morning and post-close KST
+windows. The scheduler starts private autotrade only after a same-day fresh
+pipeline and explicit live confirmation. When autotrade is explicitly enabled,
+the post-close event also requests a private account/holdings/open-orders/order-
+history refresh; the response payload is not copied into public status or
+Cloudflare data.
+
+The image still contains the backend, collection scripts, research code, and
+`public-web` React source because the server is the build factory. Cloudflare
+receives only the generated `public-web/dist` directory, which contains the
+static UI and the validated public JSON. The public API container has no REST
+App Key/Secret, execution credentials, or Cloudflare token. The collector gets
+only the read-only REST/pipeline env files; `trading-api` gets only the
+dedicated execution env; the build stage receives no broker secret; and the
+Cloudflare token is passed only to the final Pages deploy command. Account,
+order, position, journal, and arm SQLite files stay in the private host
+`cache/` mount and are never exported.
 
 Run the deployable path on an AWS Linux host with:
 
 ```bash
+bash scripts/prepare_linux_server.sh
+# Fill the public files. Keep execution disabled until the REST general path is verified.
 python3 scripts/verify_docker_stack.py --project-root /app/Stock_Trading
-docker compose up -d
+sudo cp deployment/kstock-public-pipeline.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now kstock-public-pipeline
 ```
 
 The smoke command must pass `compose config`, image build, and the public API
@@ -226,7 +255,16 @@ synthetic chart values, malformed text, incomplete inventories, mismatched
 detail/chart rows, non-reconciled anomaly/simulation data, and actionable
 no-trade rows fail publication. `scripts/run_linux_morning_pipeline.py` never
 enables live orders and can be run with `--skip-deploy` for a collection-only
-rehearsal.
+rehearsal. It also checks the post-build `dist/data` copy, so a successful
+source export cannot be deployed if the screen and JSON are not bundled
+together. `KIWOM_PIPELINE_SKIP_DEPLOY=1` is a safe collection/build-only mode;
+the default scheduled mode requires `CLOUDFLARE_API_TOKEN` and keeps the
+production branch on `main`. `scripts/check_linux_pipeline_health.py` marks
+the scheduler unhealthy after a failed or stale run while leaving the last
+successful Cloudflare deployment untouched. The Linux REST execution path now
+has a multi-symbol `general` composition for the existing engine and keeps the
+single-symbol/one-share pilot as rollback. Neither path is evidence of a real
+account go-live until the AWS/Docker/real-account smoke is completed.
 
 ## Validation Entry
 

@@ -1,8 +1,9 @@
 # Public Linux/Docker validation checklist
 
 This is the execution checklist for the existing public-web gates plus the
-additional data-quality gates introduced for the Linux deployment path. It is
-read-only: it does not authorize account access, orders, cancels, or autotrade.
+additional data-quality gates introduced for the Linux deployment path. The
+public-web lane is read-only. The optional private execution lane remains
+disabled by default and requires its own explicit gates.
 
 ## Existing gates
 
@@ -14,18 +15,22 @@ read-only: it does not authorize account access, orders, cancels, or autotrade.
 | Production static build | `npm run build` in `public-web` | BLOCKED: checked-in scanner snapshot is stale; the fail-closed route-shell step stops the build |
 | Read-only pipeline dry-run | `python3 scripts/run_linux_morning_pipeline.py --dry-run ...` | PASS |
 | Freshness and complete 948-stock public bundle | `python3 scripts/verify_public_data_quality.py` | FAIL: scanner age is about 91 hours; maximum is 72 hours |
-| Live broker/order safety boundary | live-order flags forced off; no account/order/cancel path imported | PASS by code inspection; no live operation performed |
+| Public broker/order safety boundary | public export contains no account/order/position data or execution capability | PASS by code inspection; no live operation performed |
 
 ## Additional Linux/Docker gates
 
 | Gate | What it proves | Current run |
 | --- | --- | --- |
 | Docker availability | The host can build and run the image | BLOCKED: Docker is not installed on this workstation (the smoke verifier returns exit 2) |
-| Compose configuration | Service, volume, healthcheck, and optional secret-file shape are valid | PASS on Ubuntu GitHub runner: run `29671360869` |
-| Image build | Linux dependencies compile without Windows OpenAPI/COM/PyQt | PASS on Ubuntu GitHub runner: run `29671360869` |
-| Public API health | `public-api` starts with research-only mode and no host port exposure | PASS on Ubuntu GitHub runner: run `29671360869` |
-| Morning scheduler service | Scheduler stays alive and emits the next KST run time | PASS on Ubuntu GitHub runner: run `29671360869` |
-| Container pipeline dry-run | Linux scheduler can load env files and plan all read-only stages | PASS on Ubuntu GitHub runner: run `29671360869` |
+| Compose configuration | Service, volume, healthcheck, and optional secret-file shape are valid | PENDING: rerun Docker smoke after the private service change |
+| Image build | Linux dependencies compile without Windows OpenAPI/COM/PyQt | PENDING: rerun Docker smoke after the private service change |
+| Public API health | `public-api` starts with research-only mode and no host port exposure | PENDING: rerun Docker smoke after the private service change |
+| Private trading API health | `trading-api` is internal-only, uses the REST execution provider, and has no host port exposure | PENDING: rerun Docker smoke after the private service change |
+| Morning scheduler service | Scheduler stays alive and emits the next KST run time | PENDING: rerun Docker smoke after the scheduler change |
+| Container pipeline dry-run | Linux scheduler can load env files and plan collection, export, build, and deploy stages | PENDING: rerun Docker smoke after the scheduler change |
+| Autotrade start gate | Same-day fresh scan/export plus `KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE=1`, live capability, and account refresh are required before start | PASS by unit tests; no live operation performed |
+| Autotrade pause boundary | `KIWOM_LINUX_AUTOTRADE_ENABLED=0` by default and the private pause file blocks start | PASS by code inspection and unit tests |
+| Execution scope | Linux private API now has a multi-symbol `general` composition for the existing engine and retains the single-symbol/one-share pilot rollback; real-account execution is not certified on this workstation | PASS as an explicit boundary; AWS/Docker/real-account smoke remains pending |
 | REST fixed-IP preflight | Kiwoom App Key is used only from the registered outbound IPv4 | PENDING: requires real AWS env and network |
 | Fresh 2,000 daily histories | Every expected universe item is collected before scan | PENDING: requires real REST credentials |
 | Scanner/detail/chart parity | 948 rows, 948 details, 948 charts, scores, timestamps, OHLC, and 120-candle period agree | Structural checked-in data passed before stricter gates; fresh run required |
@@ -44,10 +49,12 @@ Run these from the project root after installing Docker Engine and Compose v2:
 
 ```bash
 python3 scripts/verify_docker_stack.py --project-root /app/Stock_Trading --build-no-cache
-docker compose up -d
+sudo cp deployment/kstock-public-pipeline.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now kstock-public-pipeline
 python3 scripts/verify_docker_stack.py --project-root /app/Stock_Trading --run-pipeline
 python3 scripts/verify_public_data_quality.py
-docker compose logs --no-color --tail=200 public-api morning-pipeline
+docker compose logs --no-color --tail=200 public-api trading-api morning-pipeline
 ```
 
 Do not promote the Pages bundle until every `FAIL`, `BLOCKED`, and `PENDING`

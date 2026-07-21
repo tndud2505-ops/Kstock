@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 import time
@@ -31,7 +32,10 @@ def main() -> int:
     parser.add_argument("--at", default="06:20")
     parser.add_argument("--run-on-start", action="store_true")
     args = parser.parse_args()
-    if args.run_on_start:
+    run_on_start = args.run_on_start or str(
+        os.environ.get("KIWOM_PIPELINE_RUN_ON_START") or ""
+    ).strip().lower() in {"1", "true", "yes", "on"}
+    if run_on_start:
         subprocess.run([sys.executable, str(args.project_root / "scripts" / "run_linux_morning_pipeline.py"), "--project-root", str(args.project_root)], check=False)
     while True:
         target = _next_run(args.at)

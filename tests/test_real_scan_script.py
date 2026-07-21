@@ -8,6 +8,11 @@ from scripts import run_real_scan
 
 
 class RealScanScriptTests(unittest.TestCase):
+    def test_insufficient_history_error_is_tolerated_only_when_explicitly_enabled(self) -> None:
+        error = "get_daily_failed:Kiwoom REST error (-1): ka10081 returned insufficient daily rows for 012510"
+        self.assertTrue(run_real_scan._is_insufficient_history_error(error))
+        self.assertFalse(run_real_scan._is_insufficient_history_error("status=429"))
+
     def test_rest_scan_uses_transport_limiter_not_openapi_delay(self) -> None:
         with patch.dict(run_real_scan.os.environ, {"KIWOOM_REST_SCAN_INTERVAL_MS": "50"}, clear=False):
             interval = run_real_scan._scan_interval_ms(

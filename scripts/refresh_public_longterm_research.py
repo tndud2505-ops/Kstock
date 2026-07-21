@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from domains.universe.symbol_exclusion_policy import filter_public_rows
+
 os.environ["KIWOM_RESEARCH_ONLY_API"] = "1"
 
 
@@ -49,7 +51,10 @@ def load_tracked_manual_universe(path: Path, expected_count: int) -> list[dict[s
         raise RuntimeError(
             f"Tracked manual universe mismatch. expected={expected_count} actual={len(items)} unique={len(set(codes))}"
         )
-    return items
+    filtered = filter_public_rows(items)
+    if not filtered:
+        raise RuntimeError("Public long-term universe is empty after applying symbol exclusions")
+    return filtered
 
 
 def materialize_temporary_universe(items: list[dict[str, Any]]) -> Path:
@@ -71,7 +76,16 @@ def materialize_temporary_universe(items: list[dict[str, Any]]) -> Path:
 
 def main() -> int:
     args = parse_args()
+    source_items = json.loads(args.universe_path.resolve().read_text(encoding="utf-8-sig"))
+    source_count = len(source_items) if isinstance(source_items, list) else 0
+    source_codes = {
+        str(item.get("code") or "").strip()
+        for item in source_items
+        if isinstance(item, dict)
+    }
     universe_items = load_tracked_manual_universe(args.universe_path.resolve(), args.expected_count)
+    expected_count = len(universe_items)
+    excluded_codes = sorted(source_codes.difference(str(item.get("code") or "").strip() for item in universe_items))
     api_server = _load_api_server()
     temporary_universe_path = materialize_temporary_universe(universe_items)
     previous_universe_path = api_server._UNIVERSE_CACHE_PATH
@@ -79,8 +93,8 @@ def main() -> int:
         api_server._UNIVERSE_CACHE_PATH = temporary_universe_path
         service = api_server._build_longterm_service()
         rows, scanned_at = api_server._longterm_rows_from_latest_snapshot(force_refresh=True)
-        if len(rows) != args.expected_count:
-            raise RuntimeError(f"Long-term universe mismatch. expected={args.expected_count} actual={len(rows)}")
+        if len(rows) != expected_count:
+            raise RuntimeError(f"Long-term universe mismatch. expected={expected_count} actual={len(rows)}")
 
         evidence_items = api_server._longterm_evidence_from_config_file() or api_server._default_longterm_evidence_items()
         board = service.refresh_board(rows=rows, evidence_items=evidence_items, snapshot_scanned_at=scanned_at)
@@ -88,8 +102,8 @@ def main() -> int:
         api_server._UNIVERSE_CACHE_PATH = previous_universe_path
         temporary_universe_path.unlink(missing_ok=True)
     candidates = [item for item in board.get("candidates") or [] if isinstance(item, dict)]
-    if len(candidates) != args.expected_count:
-        raise RuntimeError(f"Long-term board mismatch. expected={args.expected_count} actual={len(candidates)}")
+    if len(candidates) != expected_count:
+        raise RuntimeError(f"Long-term board mismatch. expected={expected_count} actual={len(candidates)}")
 
     return_coverage = {
         field: sum(1 for item in candidates if item.get(field) is not None)
@@ -117,6 +131,9 @@ def main() -> int:
                 "ok": True,
                 "source": "local_daily_cache_research_only",
                 "candidate_count": len(candidates),
+                "source_count": source_count,
+                "excluded_count": source_count - expected_count,
+                "excluded_codes": excluded_codes,
                 "snapshot_scanned_at": board.get("snapshot_scanned_at"),
                 "research_updated_at": board.get("research_updated_at"),
                 "freshness_status": board.get("freshness_status"),

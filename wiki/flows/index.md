@@ -12,6 +12,7 @@ Use this page when a task needs a mental model of how work moves through KIWOM.
 | Review routing | Choose review-board lenses for UI, strategy, recommendation, execution, or docs work | `docs/process/operating-system.md` |
 | Validation routing | Choose minimum and escalation checks by scenario | `docs/process/task-validation-matrix.md` |
 | Workbench capture | Decide whether review/result/candidate artifacts are worth saving | `.workbench/content-map.md` |
+| Linux Docker / Pages / autotrade | AWS 부팅, REST 수집, 정적 Pages 배포, 자동매매 게이트의 실제 운영 흐름 | `wiki/flows/linux-docker-pages-autotrade.md` |
 
 ## Boundary
 

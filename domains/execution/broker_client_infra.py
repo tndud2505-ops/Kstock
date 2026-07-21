@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import time
 from typing import Any, Callable
 
 from domains.execution.kiwoom_session_port import KiwoomSessionPort
@@ -219,10 +220,15 @@ class BrokerClient:
             is_rest_execution = bool(getattr(self.client, "kiwoom_rest_execution_adapter", False))
             effective_idempotency_key = str(idempotency_key or "").strip()
             if is_rest_execution and not effective_idempotency_key:
+                is_rest_pilot = bool(getattr(self.client, "kiwoom_rest_pilot", True))
                 if side == "sell":
-                    effective_idempotency_key = f"rest-pilot-sell-{code}"
+                    if is_rest_pilot:
+                        effective_idempotency_key = f"rest-pilot-sell-{code}"
+                    else:
+                        effective_idempotency_key = f"rest-general-sell-{code}-{time.time_ns()}"
                 elif side in {"cancel_buy", "cancel_sell"}:
-                    effective_idempotency_key = f"rest-pilot-cancel-{order_no}"
+                    prefix = "rest-pilot" if is_rest_pilot else "rest-general"
+                    effective_idempotency_key = f"{prefix}-cancel-{order_no}"
             if effective_idempotency_key:
                 submit_kwargs["rqname"] = effective_idempotency_key
             if is_rest_execution:

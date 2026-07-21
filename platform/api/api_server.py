@@ -229,10 +229,10 @@ def _build_kiwoom_rest_execution_client() -> Any:
 def _build_session_client_for_web_shell(loop: asyncio.AbstractEventLoop | None = None) -> Any:
     provider = _execution_provider_name()
     gateway_url = _external_gateway_url()
-    if provider == "kiwoom_rest_live_pilot":
+    if provider in {"kiwoom_rest_live_pilot", "kiwoom_rest_live_general", "kiwoom_rest_live"}:
         if gateway_url:
             raise RuntimeError(
-                "KIWOM_EXECUTION_PROVIDER=kiwoom_rest_live_pilot cannot be combined with KIWOM_SESSION_GATEWAY_URL"
+                f"KIWOM_EXECUTION_PROVIDER={provider} cannot be combined with KIWOM_SESSION_GATEWAY_URL"
             )
         return _build_kiwoom_rest_execution_client()
     if provider == "openapi_gateway":
@@ -312,7 +312,7 @@ def _get_web_shell_service():
     try:
         kwargs: dict[str, Any] = {"watchlist_store": _watchlist_store}
         provider = _execution_provider_name()
-        if provider in {"kiwoom_rest_live_pilot", "openapi_gateway", "openapi_in_process"} or _external_gateway_url():
+        if provider in {"kiwoom_rest_live_pilot", "kiwoom_rest_live_general", "kiwoom_rest_live", "openapi_gateway", "openapi_in_process"} or _external_gateway_url():
             kwargs["client"] = _build_session_client_for_web_shell(loop=None)
         elif _main_thread_kiwoom_proxy is not None:
             kwargs["client"] = _main_thread_kiwoom_proxy
@@ -1012,7 +1012,10 @@ def _resolve_chart_foreign_avg(row: Any, df: pd.DataFrame) -> tuple[dict[str, fl
     }
     if any(value is not None for value in snapshot_levels.values()):
         return snapshot_levels, "scan_snapshot"
-    return _to_foreign_avg_placeholder(df), "close_placeholder"
+    # A close-price mean is not foreign-flow data. Keep the chart explicit
+    # about unavailable REST coverage instead of publishing a misleading
+    # placeholder that looks like an investor average price.
+    return {"5d": None, "20d": None, "40d": None}, "unavailable"
 
 
 def _coalesce_metric(*values: Any) -> float | int | None:
@@ -7171,7 +7174,8 @@ def get_stock_chart(
         "foreign_avg": foreign_avg,
         "foreign_avg_source": foreign_avg_source,
     }
-    if foreign_avg_source == "close_placeholder":
+    if False:
+        payload["_note"] = "foreign average is unavailable from the verified REST source for this symbol"
         payload["_note"] = "foreign_avg???熬곣뫗??close ?リ옇?↑?placeholder ????㎪뤆??????덈펲."
     return _ok(payload)
 

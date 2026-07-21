@@ -196,8 +196,13 @@ def _now_iso() -> str:
     return datetime.now(_KST).isoformat(timespec="seconds")
 
 
+def _auto_prepare_pause_path() -> Path:
+    configured_path = str(os.getenv("KIWOM_AUTOSTART_PAUSE_PATH") or "").strip()
+    return Path(configured_path) if configured_path else _AUTO_PREPARE_PAUSE_PATH
+
+
 def _auto_prepare_paused() -> bool:
-    return _AUTO_PREPARE_PAUSE_PATH.exists()
+    return _auto_prepare_pause_path().exists()
 
 
 def _is_auto_prepare_pause_error(value: Any) -> bool:
@@ -7453,6 +7458,7 @@ class WebShellService:
             "max_buy_qty": None,
             "max_buy_notional": None,
             "max_new_buys_per_cycle": None,
+            "execution_mode": None,
         }
         if self._normalize_autotrade_mode(current_state.get("mode", "real")) != "real":
             return result
@@ -7467,13 +7473,16 @@ class WebShellService:
         if source == "kiwoom_rest":
             max_buy_qty = _safe_int(status.get("max_buy_qty"), 0)
             max_buy_notional = _safe_number(status.get("max_buy_notional"), 4) or 0.0
+            execution_mode = str(status.get("execution_mode") or "pilot").strip().lower()
+            max_new_buys = _safe_int(status.get("max_new_buys_per_cycle"), 0)
             result.update(
                 {
                     "capital_deployment_profile": "current_safe",
                     "minimum_order_notional_krw": 0.0,
                     "max_buy_qty": max_buy_qty,
                     "max_buy_notional": max_buy_notional,
-                    "max_new_buys_per_cycle": 1,
+                    "max_new_buys_per_cycle": max_new_buys if execution_mode == "general" and max_new_buys > 0 else 1,
+                    "execution_mode": execution_mode,
                 }
             )
         elif source == "external_session_gateway":
@@ -8174,7 +8183,7 @@ class WebShellService:
                     else:
                         blockers.append(f"Kiwoom execution provider capability {required_capability} is not enabled.")
             if _auto_prepare_paused():
-                blockers.append("Real autotrade is paused by tmp/auto_prepare.paused.")
+                blockers.append(f"Real autotrade is paused by {_auto_prepare_pause_path()}.")
             if side == "buy":
                 if current_candidate_snapshot is None:
                     current_candidate_snapshot = self._load_candidate_snapshot(limit=100, force=False)
@@ -8322,7 +8331,7 @@ class WebShellService:
         if requested_mode == "real" and not confirm_live:
             raise PermissionError("Real autotrade start requires confirm_live=true.")
         if requested_mode == "real" and _auto_prepare_paused():
-            raise RuntimeError("Real autotrade start is paused by tmp/auto_prepare.paused.")
+            raise RuntimeError(f"Real autotrade start is paused by {_auto_prepare_pause_path()}.")
         execution_source = self._execution_provider_source()
         if requested_mode == "real" and execution_source in {"external_session_gateway", "kiwoom_rest"}:
             provider_status = self.get_gateway_status()
@@ -8722,12 +8731,18 @@ class WebShellService:
             if execution_limits.get("source") == "kiwoom_rest":
                 current_price = _safe_number(candidate.get("effective_current_price"), 4) or 0.0
                 max_notional = float(execution_limits.get("max_buy_notional") or 0.0)
-                if int(execution_limits.get("max_buy_qty") or 0) != 1 or max_notional <= 0:
+                max_qty = int(execution_limits.get("max_buy_qty") or 0)
+                execution_mode = str(execution_limits.get("execution_mode") or "pilot").strip().lower()
+                if max_qty <= 0 or max_notional <= 0:
                     candidate["actionable"] = False
-                    candidate.setdefault("preflight_blockers", []).append("REST pilot execution caps are unavailable.")
+                    candidate.setdefault("preflight_blockers", []).append(
+                        f"REST {execution_mode} execution caps are unavailable."
+                    )
                 elif current_price > max_notional:
                     candidate["actionable"] = False
-                    candidate.setdefault("preflight_blockers", []).append("Current price exceeds the REST pilot notional cap.")
+                    candidate.setdefault("preflight_blockers", []).append(
+                        f"Current price exceeds the REST {execution_mode} notional cap."
+                    )
         candidates.sort(
             key=lambda item: (
                 item.get("watch_rank", _WATCH_LEVEL_RANK["NONE"]),

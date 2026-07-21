@@ -1,0 +1,92 @@
+param(
+    [Parameter(Mandatory = $true)]
+    [ValidateSet("morning", "post_close", "open_check")]
+    [string]$Event,
+    [switch]$Deploy
+)
+
+$ErrorActionPreference = "Stop"
+$projectRoot = Split-Path -Parent $PSScriptRoot
+Push-Location $projectRoot
+try {
+    $restEnv = Join-Path $projectRoot "kiwoom.rest.env"
+    $pipelineEnv = Join-Path $projectRoot "public_pipeline.env"
+    if (-not (Test-Path -LiteralPath $restEnv)) { throw "Missing $restEnv" }
+    if (-not (Test-Path -LiteralPath $pipelineEnv)) { throw "Missing $pipelineEnv. Copy public_pipeline.env.example and fill the server values." }
+
+    function Get-EnvValue([string]$Path, [string]$Name) {
+        $line = Get-Content -LiteralPath $Path | Where-Object { $_ -match "^$([regex]::Escape($Name))=" } | Select-Object -First 1
+        if (-not $line) { return "" }
+        return ($line -split "=", 2)[1].Trim()
+    }
+
+    foreach ($names in @(@("KIWOOM_REST_APP_KEY", "KIWOM_REST_APP_KEY"), @("KIWOOM_REST_APP_SECRET", "KIWOM_REST_APP_SECRET"))) {
+        $keyValue = Get-EnvValue $restEnv $names[0]
+        if (-not $keyValue) { $keyValue = Get-EnvValue $restEnv $names[1] }
+        if (-not $keyValue) { throw "$($names[0]) is missing in $restEnv" }
+    }
+    if (-not (Get-EnvValue $pipelineEnv "KIWOM_REST_EXPECTED_OUTBOUND_IP")) {
+        throw "KIWOM_REST_EXPECTED_OUTBOUND_IP is missing in $pipelineEnv"
+    }
+    if ($Deploy -and -not (Get-EnvValue $pipelineEnv "CLOUDFLARE_API_TOKEN")) {
+        throw "CLOUDFLARE_API_TOKEN is missing in $pipelineEnv; actual Pages deployment is refused."
+    }
+
+    $statusPath = "/app/tmp/real_kstock_harness.$Event.last.json"
+    $logPath = Join-Path $projectRoot "tmp\real_kstock_harness.$Event.log"
+    New-Item -ItemType Directory -Force (Split-Path -Parent $logPath) | Out-Null
+
+    if ($Event -eq "open_check") {
+        $previousErrorActionPreference = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        try {
+            docker compose run --rm --no-deps public-api python scripts/check_linux_pipeline_health.py --status-path $statusPath --max-age-hours 4 2>&1 | Tee-Object -FilePath $logPath
+            $dockerExit = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $previousErrorActionPreference
+        }
+        if ($dockerExit -ne 0) { throw "Real KSTOCK open check failed." }
+        exit 0
+    }
+
+    $previousErrorActionPreference = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        docker compose up -d --wait public-api 2>&1 | Tee-Object -FilePath $logPath
+        $dockerExit = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
+    if ($dockerExit -ne 0) { throw "Public API container did not become healthy." }
+
+    $pipelineArgs = @(
+        "run", "--build", "--rm", "--no-deps",
+        "-e", "KIWOM_REST_LIVE_ORDERS=0",
+        "-e", "KIWOM_GATEWAY_ENABLE_LIVE_ORDERS=0",
+        "-e", "KIWOOM_REST_TRADING_LIVE_ORDERS=0",
+        "-e", "KIWOM_ALLOW_DOCKER_SECRET_FILE_MODE=1",
+        "-e", "KIWOM_LINUX_AUTOTRADE_ENABLED=0",
+        "-e", "KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE=0",
+        "morning-pipeline",
+        "python", "scripts/run_linux_morning_pipeline.py",
+        "--project-root", "/app",
+        "--rest-env-file", "/app/kiwoom.rest.env",
+        "--pipeline-env-file", "/app/public_pipeline.env",
+        "--public-api-base", "http://127.0.0.1:8100",
+        "--deployment-mode", "production",
+        "--status-path", $statusPath
+    )
+    if (-not $Deploy) { $pipelineArgs += "--skip-deploy" }
+    $previousErrorActionPreference = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        docker compose --profile data-pipeline @pipelineArgs 2>&1 | Tee-Object -FilePath $logPath -Append
+        $dockerExit = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
+    if ($dockerExit -ne 0) { throw "Real KSTOCK $Event pipeline failed. See $logPath" }
+    Write-Output "Real KSTOCK $Event pipeline completed. Live orders were forced off."
+} finally {
+    Pop-Location
+}

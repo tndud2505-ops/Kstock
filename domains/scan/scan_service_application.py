@@ -405,12 +405,13 @@ class ScanService:
         *,
         current_price_by_code: dict[str, float] | None = None,
     ) -> list[MainRowData]:
-        # The "all rows" view should cover the full scanned universe that produced
-        # usable market data, not only the subset that passed the scan filter.
+        # The "all rows" view must preserve the full requested universe.  A
+        # provider-unavailable/insufficient symbol is represented as a neutral
+        # row with its warning state instead of silently disappearing and
+        # breaking the 948-row public contract.
         rows = [
             self._build_row(item, rs_data, current_price=(current_price_by_code or {}).get(item.code))
             for item in scan_items_by_code.values()
-            if getattr(item.collected, "ok", False)
         ]
         self._apply_contextual_risk_overlay(rows)
         rows.sort(key=lambda r: (r.bullish_score, r.pattern_score), reverse=True)

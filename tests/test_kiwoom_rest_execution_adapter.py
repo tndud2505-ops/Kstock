@@ -797,6 +797,37 @@ class KiwoomRestExecutionOrderTest(unittest.TestCase):
         self.assertEqual(session.calls[2]["json"]["trde_tp"], "3")
         self.assertEqual(session.calls[2]["json"]["ord_uv"], "")
 
+    def test_market_buy_uses_domestic_market_trade_type_and_zero_price(self) -> None:
+        adapter, session = _adapter(
+            [_token_response(), _account_response(), _FakeResponse({"return_code": 0, "ord_no": "0000125"})],
+            live_orders_enabled=True,
+            idempotency_guard=lambda _key, _record: True,
+        )
+
+        result = adapter.submit_stock_order(
+            account_no="1234567890",
+            code="012860",
+            side="buy",
+            qty=1,
+            price=0,
+            hoga="03",
+            rqname="buy-market-012860-1",
+        )
+
+        self.assertTrue(result["accepted"])
+        self.assertEqual(session.calls[2]["headers"]["api-id"], "kt10000")
+        self.assertEqual(
+            session.calls[2]["json"],
+            {
+                "dmst_stex_tp": "KRX",
+                "stk_cd": "012860",
+                "ord_qty": "1",
+                "ord_uv": "",
+                "trde_tp": "3",
+                "cond_uv": "",
+            },
+        )
+
     def test_cancel_uses_cancel_api_and_original_order_number(self) -> None:
         adapter, session = _adapter(
             [_token_response(), _account_response(), _FakeResponse({"return_code": 0, "ord_no": "0000200"})],

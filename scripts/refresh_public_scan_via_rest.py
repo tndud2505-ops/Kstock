@@ -8,12 +8,15 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
+
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts import run_real_scan
+from domains.universe.symbol_exclusion_policy import filter_public_codes, public_data_exclusion_codes
 
 
 def parse_args() -> argparse.Namespace:
@@ -75,15 +78,61 @@ def validate_snapshot(path: Path, expected_codes: list[str], *, cache_root: Path
     return payload
 
 
+def apply_actionability_quality_gate(payload: dict[str, Any], *, cache_root: Path) -> list[str]:
+    """Downgrade bullish rows whose current cache cannot support a trade.
+
+    A score is still useful for research, but a zero-volume/zero-ATR row must
+    not be exposed as an actionable public candidate.  Keep the row in the
+    948-symbol universe and record a deterministic data-quality reason.
+    """
+    downgraded: list[str] = []
+    for item in payload.get("items") or []:
+        if not isinstance(item, dict) or "BULLISH" not in str(item.get("signal_state") or "").upper():
+            continue
+        code = str(item.get("code") or "").strip()
+        try:
+            frame = pd.read_pickle(cache_root / f"{code}.pkl")
+            volumes = pd.to_numeric(frame.get("volume"), errors="coerce").fillna(0.0)
+            traded = frame.loc[volumes > 0]
+            latest_volume = float(traded.iloc[-1].get("volume") or 0.0) if len(traded) else 0.0
+            zero_volume_days_5 = int((volumes.tail(5) <= 0).sum())
+        except Exception:
+            latest_volume = 0.0
+            zero_volume_days_5 = 5
+        try:
+            atr = float(item.get("atr") or 0.0)
+        except (TypeError, ValueError):
+            atr = 0.0
+        try:
+            volume_ratio = float(item.get("vol_ratio"))
+        except (TypeError, ValueError):
+            volume_ratio = 0.0
+        if latest_volume > 0 and zero_volume_days_5 < 5 and atr > 0 and volume_ratio > 0:
+            continue
+        item["signal_state"] = "NEUTRAL"
+        reason = str(item.get("reason") or "").strip()
+        blocker = "data_quality_blocker:no_recent_trade"
+        item["reason"] = f"{reason}; {blocker}" if reason else blocker
+        item["trade_plan"] = None
+        downgraded.append(code)
+    return downgraded
+
+
 def main() -> int:
     args = parse_args()
     env_file = args.env_file.resolve()
     if not env_file.is_file():
         raise FileNotFoundError(f"Kiwoom REST env file was not found: {env_file}")
-    codes = load_public_codes(args.source_snapshot.resolve(), args.expected_count)
-    temporary_dir = ROOT / "tmp"
-    temporary_dir.mkdir(parents=True, exist_ok=True)
-    temporary_snapshot = temporary_dir / f"public-rest-scan-{uuid.uuid4().hex}.json"
+    source_codes = load_public_codes(args.source_snapshot.resolve(), args.expected_count)
+    codes = filter_public_codes(source_codes)
+    excluded_codes = sorted(set(source_codes).intersection(public_data_exclusion_codes()))
+    if not codes:
+        raise RuntimeError("Public scan universe is empty after applying symbol exclusions")
+    output_path = args.output_snapshot.resolve()
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    # Keep the temporary snapshot beside the destination so os.replace remains
+    # atomic when /app/tmp and /app/cache are separate Docker mounts.
+    temporary_snapshot = output_path.parent / f".{output_path.name}.{uuid.uuid4().hex}.tmp"
     original_argv = list(sys.argv)
     previous_auto_refresh = os.environ.get("KIWOOM_SCAN_AUTO_REFRESH_PUBLIC_WEB")
     try:
@@ -100,15 +149,17 @@ def main() -> int:
             str(temporary_snapshot),
             "--min-success-ratio",
             str(args.min_success_ratio),
-            "--no-include-foreign-metrics",
+            "--allow-insufficient-history",
+            "--include-foreign-metrics",
             "--keep-stale-cache",
         ]
         exit_code = int(run_real_scan.main())
         if exit_code != 0:
             return exit_code
+        payload = json.loads(temporary_snapshot.read_text(encoding="utf-8-sig"))
+        downgraded = apply_actionability_quality_gate(payload, cache_root=ROOT / "cache" / "daily")
+        temporary_snapshot.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         payload = validate_snapshot(temporary_snapshot, codes, cache_root=ROOT / "cache" / "daily")
-        output_path = args.output_snapshot.resolve()
-        output_path.parent.mkdir(parents=True, exist_ok=True)
         os.replace(temporary_snapshot, output_path)
         print(
             json.dumps(
@@ -117,7 +168,12 @@ def main() -> int:
                     "source": "kiwoom_rest_scan_read_only",
                     "scanned_at": payload.get("scanned_at"),
                     "stock_count": len(payload.get("items") or []),
+                    "source_stock_count": len(source_codes),
+                    "excluded_count": len(excluded_codes),
+                    "excluded_codes": excluded_codes,
                     "required_success_ratio": args.min_success_ratio,
+                    "actionability_downgraded_count": len(downgraded),
+                    "actionability_downgraded_codes": downgraded,
                     "output": str(output_path),
                 },
                 ensure_ascii=False,

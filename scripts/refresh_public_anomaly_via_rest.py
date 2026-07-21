@@ -19,6 +19,7 @@ from domains.anomaly.rest_snapshot_application import (
     write_anomaly_summary_atomic,
 )
 from domains.market_data.provider_factory import create_market_data_client
+from domains.universe.symbol_exclusion_policy import filter_public_rows
 from universe_kr_template import build_default_universe
 
 
@@ -115,6 +116,10 @@ def main() -> int:
         ),
         progress_callback=report_progress,
     )
+    for section in ("loan_pressure", "short_pressure"):
+        rows = summary.get(section)
+        if isinstance(rows, list):
+            summary[section] = filter_public_rows(rows)
     output_path = write_anomaly_summary_atomic(output_path, summary)
     snapshot = summary["snapshot"]
     print(

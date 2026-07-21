@@ -23,6 +23,7 @@ scratch artifacts.
 | [Knowledge Layers](maps/knowledge-layers.md) | Internal Vault, Common Vault, raw data, and workbench boundaries | active |
 | [Modules](modules/index.md) | Project module understanding map | active |
 | [Flows](flows/index.md) | Runtime, review, and knowledge-routing flow map | active |
+| [Linux Docker · Pages · Autotrade Flow](flows/linux-docker-pages-autotrade.md) | AWS Ubuntu 자동 수집·정적 배포·자동매매 점검의 실행 진입점 | active |
 | [Concepts](concepts/index.md) | Reusable distinctions and vocabulary | active |
 | [Wiki Guidelines](wiki-guidelines.md) | How wiki pages are shaped and maintained | active |
 | [Wiki Log](log.md) | Reverse chronological wiki change record | active |

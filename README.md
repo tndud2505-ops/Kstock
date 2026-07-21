@@ -164,6 +164,54 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\run_public_api_ser
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\deploy_public_pages_from_env.ps1 -EnvFile .\public_pages.deploy.env
 ```
 
+For a static-only Pages release while the AWS/Linux server is stopped, use the
+single-command wrapper below. It rebuilds `public-web/dist` from the existing
+validated public JSON and then runs the existing Cloudflare Pages gates. It does
+not refresh broker data or start an API, and it refuses stale/incomplete data.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\deploy_static_pages.ps1 -EnvFile .\public_pages.deploy.env
+```
+
+## Linux Docker Public Site
+
+The Linux host is the private collection/build factory. It contains the
+backend, REST collection and calculation code, and `public-web` source. Only
+the validated `public-web/dist` bundle is uploaded to Cloudflare Pages.
+
+```bash
+bash scripts/prepare_linux_server.sh
+# Fill kiwoom.rest.env and public_pipeline.env; both must remain chmod 600.
+# Register the all-profile service for unattended collection/build/execution:
+sudo cp deployment/kstock-public-pipeline.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now kstock-public-pipeline
+
+# Equivalent troubleshooting command; plain `docker compose up -d` starts
+# only the research-only public-api service.
+docker compose --profile private-execution --profile data-pipeline up -d
+```
+
+`public-api` is internal to Compose and is research-only. The systemd-started
+`morning-pipeline` scheduler
+`morning-pipeline` now runs the KST morning and post-close collection windows:
+it refreshes the 2,000 daily histories, 948 scanner rows, anomaly/research
+summaries, static JSON, and React bundle before an optional Pages deploy.
+`trading-api` is a separate private REST execution service with no published
+host port. `linux_autotrade.env` keeps its supervisor disabled by default;
+when explicitly enabled it uses the existing multi-symbol engine through the
+REST `general` composition, with account/host/commit, durable journal,
+fresh-account, and final pre-submit gates. The single-symbol live-pilot remains
+available as a rollback lane. Stale or incomplete data stops the new Pages
+deployment, leaving the last successful site intact.
+
+When Linux autotrade is intentionally enabled, the scheduler starts the
+private engine only after the same-day morning pipeline and fresh scan pass.
+After the post-close collection, it also refreshes the private account,
+holdings, open-orders, and order-history cache; the response is not exported.
+Account, order, position, and execution state stay under `cache/` and `tmp/`;
+they are never copied into `public-web/dist` or Cloudflare Pages.
+
 ## Git Hygiene
 
 The repo is meant to carry code, docs, and the workbench support layer together.
@@ -171,3 +219,42 @@ The repo is meant to carry code, docs, and the workbench support layer together.
 - push `docs/`, `wiki/`, `00_Hubs/`, `.workbench/`, scripts, tests, and app code
 - keep real filled env files untracked
 - if you add a new durable workflow rule, update daily history too
+
+### Docker autotrade rehearsal
+
+Before installing the Linux service or enabling any live-order flag, run the
+two-trading-day rehearsal. It uses virtual KST times, fake pipeline output, and
+a fake private API; it does not call Kiwoom or submit orders.
+
+```powershell
+./scripts/run_docker_autotrade_rehearsal.ps1
+```
+
+On Linux:
+
+```bash
+bash ./scripts/run_docker_autotrade_rehearsal.sh
+```
+
+The rehearsal must pass before AWS deployment. Keep
+`KIWOOM_REST_TRADING_LIVE_ORDERS=0`, `KIWOM_LINUX_AUTOTRADE_ENABLED=0`, and
+`KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE=0` until the separate AWS read-only and
+account-sync checks are approved.
+
+### Real Kiwoom read-only harness
+
+For an actual collection and Pages release, fill the ignored
+`public_pipeline.env` from `public_pipeline.env.example`. It must contain the
+registered fixed outbound IPv4 and, for a real Pages release,
+`CLOUDFLARE_API_TOKEN`. The harness refuses to run when either is missing and
+always forces live order flags off.
+
+```powershell
+./scripts/run_real_kstock_harness.ps1 -Event morning -Deploy
+./scripts/run_real_kstock_harness.ps1 -Event open_check
+./scripts/run_real_kstock_harness.ps1 -Event post_close -Deploy
+```
+
+These commands perform actual Kiwoom read-only collection, actual public JSON
+generation, React build/quality gates, and actual Cloudflare Pages deployment.
+They do not submit, cancel, or modify broker orders.

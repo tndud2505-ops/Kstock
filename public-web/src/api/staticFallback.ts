@@ -222,15 +222,16 @@ async function loadStaticScannerSnapshot() {
 }
 
 async function enrichStockChartWithScannerSnapshot(code: string, chart: PublicStockChart) {
-  if (chart.foreign_avg_source === "scan_snapshot") return chart;
+  if (chart.foreign_avg_source === "scan_snapshot" || chart.foreign_avg_source === "unavailable") return chart;
   const snapshot = await loadStaticScannerSnapshot();
   const row = (snapshot?.rows || []).find((item) => item.code === code);
   const levels = foreignAvgLevelsFromSignalRow(row);
   if (!levels) return chart;
+  const hasLevels = Object.values(levels).some((value) => value !== null);
   return {
     ...chart,
     foreign_avg: levels,
-    foreign_avg_source: "scan_snapshot",
+    foreign_avg_source: hasLevels ? "scan_snapshot" : "unavailable",
   };
 }
 

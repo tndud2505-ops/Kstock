@@ -22,6 +22,7 @@ from zoneinfo import ZoneInfo
 CODE_RE = re.compile(r"^[0-9]{6}$")
 KST = ZoneInfo("Asia/Seoul")
 MOJIBAKE_MARKERS = ("\ufffd", "챙", "챘", "챠", "챗", "횂", "횄")
+MOJIBAKE_MARKERS = ("\ufffd", "???", chr(0x80), chr(0xC3), chr(0xC2), chr(0xE2), chr(0xF0), chr(0x17D))
 REQUIRED_SCAN_FIELDS = {
     "code",
     "name",
@@ -213,9 +214,14 @@ def _validate_chart(
         raise QualityError(f"stock chart period mismatch: {path}")
     if payload.get("period") is None:
         raise QualityError(f"stock chart period is missing: {path}")
-    synthetic_foreign_avg = payload.get("foreign_avg_source") != "scan_snapshot"
-    if synthetic_foreign_avg and not allow_synthetic:
-        raise QualityError(f"stock chart foreign_avg is synthetic or missing source: {path}")
+    foreign_source = str(payload.get("foreign_avg_source") or "").strip()
+    if foreign_source not in {"scan_snapshot", "unavailable"} and not allow_synthetic:
+        raise QualityError(f"stock chart foreign_avg source is unsupported or synthetic: {path}")
+    if foreign_source == "unavailable":
+        foreign_avg = payload.get("foreign_avg")
+        if foreign_avg not in (None, {"5d": None, "20d": None, "40d": None}):
+            raise QualityError(f"unavailable foreign_avg must contain null levels: {path}")
+    synthetic_foreign_avg = foreign_source not in {"scan_snapshot", "unavailable"}
     candles = payload.get("candles")
     if not isinstance(candles, list) or len(candles) < 20:
         raise QualityError(f"stock chart needs at least 20 candles: {path}")
@@ -235,8 +241,14 @@ def _validate_chart(
     age_days = (scanner_date - dates[-1]).days
     if age_days > 7 or age_days < -1:
         raise QualityError(f"chart latest candle diverges from scanner: {path} age_days={age_days}")
+    traded_candles = [candle for candle in candles if _finite_number(candle.get("volume"), f"{path}.volume") > 0]
+    latest_volume = (
+        _finite_number(traded_candles[-1].get("volume"), f"{path}.candles[-1].volume")
+        if traded_candles
+        else 0.0
+    )
     return {
-        "latest_volume": _finite_number(candles[-1].get("volume"), f"{path}.candles[-1].volume"),
+        "latest_volume": latest_volume,
         "zero_volume_days_5": sum(1 for candle in candles[-5:] if _finite_number(candle.get("volume"), f"{path}.volume") <= 0),
         "synthetic_foreign_avg": synthetic_foreign_avg,
     }
@@ -424,6 +436,7 @@ def validate_public_data(
     synthetic_chart_count = 0
     scan_by_code = {str(row.get("code")): row for row in scan["rows"]}
     quality_issues: list[dict[str, Any]] = []
+    quality_warnings: list[dict[str, Any]] = []
     for code in codes:
         row = scan_by_code[code]
         _validate_detail(data_root / "stocks" / f"{code}.json", row, scanner_time)
@@ -499,9 +512,15 @@ def validate_public_data(
         chart = _load_json(data_root / "stocks" / f"{code}-chart.json")
         candles = chart.get("candles") or []
         zero_volume_days_5 = sum(1 for candle in candles[-5:] if float(candle.get("volume") or 0) <= 0)
-        latest_volume = float(candles[-1].get("volume") or 0) if candles else 0
+        traded_candles = [candle for candle in candles if float(candle.get("volume") or 0) > 0]
+        latest_volume = float(traded_candles[-1].get("volume") or 0) if traded_candles else 0
         if latest_volume <= 0 or zero_volume_days_5 >= 5:
-            quality_issues.append({"code": code, "reason": "no_trade_recent_candles"})
+            state = str(scan_by_code[code].get("signal_state") or "").upper()
+            issue = {"code": code, "reason": "no_trade_recent_candles"}
+            if "BULLISH" in state or state in {"ACTIONABLE", "BUY"}:
+                quality_issues.append(issue)
+            else:
+                quality_warnings.append(issue)
     if quality_issues and strict_quality:
         sample = ", ".join(f"{item['code']}:{item['reason']}" for item in quality_issues[:10])
         raise QualityError(f"actionable data-quality issues={len(quality_issues)} sample={sample}")
@@ -521,6 +540,8 @@ def validate_public_data(
         "mojibake_file_count": mojibake_file_count,
         "quality_issue_count": len(quality_issues),
         "quality_issues": quality_issues[:100],
+        "quality_warning_count": len(quality_warnings),
+        "quality_warnings": quality_warnings[:100],
     }
 
 

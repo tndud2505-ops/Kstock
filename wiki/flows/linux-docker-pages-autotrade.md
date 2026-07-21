@@ -1,0 +1,63 @@
+# Linux Docker · Pages · Autotrade Flow
+
+이 페이지는 AWS Ubuntu에서 KSTOCK을 운영할 때 읽는 진입점이다. 실제 운영
+스케줄은 Codex나 Windows 작업이 아니라 AWS의 Docker scheduler가 소유한다.
+
+## Runtime flow
+
+```text
+Ubuntu boot
+  -> kstock-public-pipeline.service
+  -> public-api + private trading-api + morning-pipeline
+  -> freshness check
+  -> Kiwoom REST read-only collection
+  -> public JSON -> React dist -> Cloudflare Pages
+  -> 08:40 fresh-data and execution-gate check
+```
+
+정상 운영 시 기준 시각은 KST 06:20(수집), 08:40(자동매매 준비),
+16:20(장 마감 후 갱신)이다. 데이터가 없거나 오래되면 수집을 재시도하고,
+수집·검증·dist 생성·배포 중 하나라도 실패하면 기존 Pages 배포본을 유지한다.
+
+## Source of truth
+
+| 목적 | 경로 |
+| --- | --- |
+| AWS 부팅 서비스 | `deployment/kstock-public-pipeline.service` |
+| 스케줄러 | `scripts/run_linux_autotrade_scheduler.py` |
+| REST → JSON → dist pipeline | `scripts/run_linux_morning_pipeline.py` |
+| Docker stack smoke check | `scripts/verify_docker_stack.py` |
+| 실제 read-only harness | `scripts/run_real_kstock_harness.ps1`, `.sh` |
+| 안전한 Docker rehearsal | `scripts/run_docker_autotrade_rehearsal.ps1`, `.sh` |
+| 운영 설명 HTML | `deployment/index.html` |
+| 실행·롤백 규칙 | `docs/process/kiwoom-rest-live-general-runbook.md` |
+
+## AWS first install
+
+```bash
+bash scripts/prepare_linux_server.sh
+sudo cp deployment/kstock-public-pipeline.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now kstock-public-pipeline
+docker compose --profile private-execution --profile data-pipeline ps
+docker compose logs -f --tail=200 public-api trading-api morning-pipeline
+```
+
+일반 `docker compose up -d`는 `public-api`만 시작한다. 전체 자동화는 위
+systemd 서비스 또는 두 profile을 명시한 Compose 명령을 사용한다.
+
+## Safety boundary
+
+- Cloudflare에는 HTML·JavaScript·CSS·공개 JSON만 올라간다.
+- App Key/Secret, 계좌·주문·포지션·원본 캐시는 private 컨테이너와 서버에만 있다.
+- `KIWOM_LINUX_AUTOTRADE_ENABLED=0`과
+  `KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE=0`이 기본값이다.
+- 실주문을 켜려면 REST 실행 환경의 계좌·호스트·커밋·종목범위·저널·리스크
+  게이트를 별도로 검증해야 한다.
+
+## Current verification meaning
+
+로컬 Docker healthy는 AWS 배포 완료를 뜻하지 않는다. AWS 실제 배포 여부는
+서버의 systemd 상태, Docker 로그, pipeline status JSON, Cloudflare Pages
+배포 결과로 확인한다. 원격 서버에서 직접 확인하지 않은 상태는 완료로
+기록하지 않는다.

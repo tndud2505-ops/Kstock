@@ -2,6 +2,22 @@
 
 Newest entries first.
 
+## 2026-07-20
+
+### type: route-update
+
+summary: Added a single wiki entrypoint for the AWS Linux Docker factory,
+Cloudflare Pages publication, and private autotrade gate flow.
+
+touched: `wiki/index.md`, `wiki/flows/index.md`,
+`wiki/flows/linux-docker-pages-autotrade.md`
+
+source: The deployment HTML, systemd unit, scheduler, and read-only harnesses
+were already present but were not discoverable from the wiki flow map.
+
+result: Future operators can start from one route while the code, runbook, and
+runtime logs remain the authoritative verification surfaces.
+
 ## 2026-07-03
 
 ### type: route-update

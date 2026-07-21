@@ -39,7 +39,8 @@ def main() -> int:
         print(json.dumps({"ok": False, "status": "blocked", "reason": "docker_not_installed", "project_root": str(root)}))
         return 2
 
-    config = _run([docker, "compose", "config", "--quiet"], root, timeout=60)
+    compose = [docker, "compose", "--profile", "private-execution", "--profile", "data-pipeline"]
+    config = _run([*compose, "config", "--quiet"], root, timeout=60)
     if config.returncode:
         print(json.dumps({"ok": False, "status": "failed", "stage": "compose_config", "stderr": _tail(config.stderr)}))
         return 1
@@ -52,37 +53,44 @@ def main() -> int:
         print(json.dumps({"ok": False, "status": "failed", "stage": "docker_build", "stderr": _tail(build.stderr), "stdout": _tail(build.stdout)}))
         return 1
 
-    up = _run([docker, "compose", "up", "-d", "public-api"], root, timeout=180)
+    up = _run([*compose, "up", "-d", "public-api", "trading-api"], root, timeout=180)
     if up.returncode:
         print(json.dumps({"ok": False, "status": "failed", "stage": "compose_up", "stderr": _tail(up.stderr)}))
         return 1
     try:
         deadline = time.monotonic() + 180
         health = None
+        healthy_services: set[str] = set()
         while time.monotonic() < deadline:
-            health = _run([docker, "compose", "ps", "--format", "json", "public-api"], root, timeout=30)
-            if health.returncode == 0 and '"Health":"healthy"' in health.stdout:
+            for service in ("public-api", "trading-api"):
+                if service in healthy_services:
+                    continue
+                probe = _run([*compose, "ps", "--format", "json", service], root, timeout=30)
+                if probe.returncode == 0 and '"Health":"healthy"' in probe.stdout:
+                    healthy_services.add(service)
+                    health = probe
+            if healthy_services == {"public-api", "trading-api"}:
                 break
             time.sleep(5)
         else:
-            print(json.dumps({"ok": False, "status": "failed", "stage": "public_api_health", "ps": _tail(health.stdout if health else "")}))
+            print(json.dumps({"ok": False, "status": "failed", "stage": "docker_service_health", "healthy_services": sorted(healthy_services), "ps": _tail(health.stdout if health else "")}))
             return 1
 
         pipeline_result = None
         if args.run_pipeline:
             pipeline_result = _run(
-                [docker, "compose", "run", "--rm", "morning-pipeline", "python", "scripts/run_linux_morning_pipeline.py", "--project-root", "/app", "--skip-deploy"],
+                [*compose, "run", "--rm", "--no-deps", "morning-pipeline", "python", "-m", "scripts.run_linux_morning_pipeline", "--project-root", "/app", "--skip-deploy"],
                 root,
                 timeout=1800,
             )
             if pipeline_result.returncode:
                 print(json.dumps({"ok": False, "status": "failed", "stage": "morning_pipeline", "stderr": _tail(pipeline_result.stderr), "stdout": _tail(pipeline_result.stdout)}))
                 return 1
-        print(json.dumps({"ok": True, "status": "passed", "stages": ["compose_config", "docker_build", "public_api_health"] + (["morning_pipeline"] if args.run_pipeline else [])}))
+        print(json.dumps({"ok": True, "status": "passed", "stages": ["compose_config", "docker_build", "public_api_health", "trading_api_health"] + (["morning_pipeline"] if args.run_pipeline else [])}))
         return 0
     finally:
         if not args.keep_up:
-            down = _run([docker, "compose", "down", "--remove-orphans"], root, timeout=120)
+            down = _run([*compose, "down", "--remove-orphans"], root, timeout=120)
             if down.returncode:
                 print("warning: compose down failed:", _tail(down.stderr), file=sys.stderr)
 

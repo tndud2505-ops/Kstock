@@ -33,6 +33,11 @@ from domains.execution.rest_live_pilot_policy import (
 )
 from domains.market_data.kiwoom_rest_client import _UrllibSession
 from domains.market_data.provider_factory import load_key_value_env
+from domains.universe.symbol_exclusion_policy import (
+    DEFAULT_SYMBOL_EXCLUSION_PATH,
+    autotrade_blocked_codes,
+    is_autotrade_entry_blocked,
+)
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -539,6 +544,8 @@ class KiwoomRestLivePilotClient(KiwoomRestExecutionAdapter):
                 "financial_snapshot_ready": bool(self._financial_snapshot_ready),
                 "last_error": self._last_preflight_error or None,
                 "reconciliation_required": self._journal_unresolved(),
+                "autotrade_blocked_symbols": sorted(autotrade_blocked_codes()),
+                "autotrade_blocklist_path": str(DEFAULT_SYMBOL_EXCLUSION_PATH),
             }
         )
         return payload
@@ -863,6 +870,8 @@ class KiwoomRestLivePilotClient(KiwoomRestExecutionAdapter):
     def _authorize_order(self, intent: KiwoomRestOrderIntent) -> KiwoomRestAuthorizedOrderIntent | None:
         state = self._load_policy_state()
         side = intent.side.lower()
+        if side == "buy" and is_autotrade_entry_blocked(intent.code):
+            return None
         context = intent.pilot_context
         if side == "buy":
             if context is None:
@@ -1021,6 +1030,363 @@ class KiwoomRestLivePilotClient(KiwoomRestExecutionAdapter):
             self._pending_authorizations.pop(authorization_id, None)
 
 
+class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
+    """REST execution composition for the existing multi-symbol engine.
+
+    This path deliberately keeps the same account, host, commit, durable
+    journal, and final pre-submit gates as the pilot. It removes only the
+    pilot's one-symbol/one-share/arm-nonce restriction. Live orders remain
+    disabled unless the dedicated execution env explicitly enables them.
+    """
+
+    kiwoom_rest_pilot = False
+
+    def __init__(
+        self,
+        config: KiwoomRestExecutionConfig,
+        *,
+        session: Any,
+        account_no: str,
+        host_id: str,
+        symbol_allowlist: frozenset[str],
+        allow_all_symbols: bool,
+        runtime_commit_hash: str,
+        order_journal: RestLivePilotOrderJournal,
+        authority_nonce: str,
+        market_data_client: Any | None = None,
+        now: Callable[[], datetime] | None = None,
+        runtime_lock: _ProcessFileLock | None = None,
+    ) -> None:
+        self.intended_account_no = _normalize_account(account_no)
+        self.host_id = _text(host_id)
+        self.symbol_allowlist = frozenset(symbol_allowlist)
+        self.allow_all_symbols = bool(allow_all_symbols)
+        self.runtime_commit_hash = _text(runtime_commit_hash)
+        self.order_journal = order_journal
+        self.authority_nonce = _text(authority_nonce)
+        self._general_now = now or (lambda: datetime.now(KST))
+        self._general_lock = threading.Lock()
+        self._pending_authorizations: dict[str, _PendingAuthorization] = {}
+        self._readiness_parts: set[str] = set()
+        self._financial_snapshot_ready = False
+        self._last_preflight_error = ""
+        self._runtime_lock = runtime_lock
+        super().__init__(
+            config,
+            session=session,
+            idempotency_guard=self._reserve_order,
+            order_authorizer=self._authorize_order,
+            order_result_recorder=self._record_order_result,
+            pre_submit_guard=self._pre_submit_order,
+            market_data_client=market_data_client,
+            now=self._general_now,
+        )
+
+    def backend_status(self) -> dict[str, Any]:
+        payload = super().backend_status()
+        payload.update(
+            {
+                "execution_mode": "general",
+                "accounts": [self.intended_account_no] if "accounts" in self._readiness_parts else [],
+                "resolved_account_no": self.intended_account_no if "accounts" in self._readiness_parts else "",
+                "account_resolved": "accounts" in self._readiness_parts,
+                "financial_snapshot_ready": bool(self._financial_snapshot_ready),
+                "last_error": self._last_preflight_error or None,
+                "reconciliation_required": self._journal_unresolved(),
+                "symbol_allowlist_mode": "all_six_digit_krx" if self.allow_all_symbols else "explicit",
+                "symbol_allowlist_count": len(self.symbol_allowlist),
+                "autotrade_blocked_symbols": sorted(autotrade_blocked_codes()),
+                "autotrade_blocklist_path": str(DEFAULT_SYMBOL_EXCLUSION_PATH),
+            }
+        )
+        return payload
+
+    def _record_readiness(self, part: str, *, ready: bool = True) -> None:
+        with self._general_lock:
+            self._readiness_parts.add(part)
+            required = {"accounts", "overview", "holdings", "open_orders", "history"}
+            self._financial_snapshot_ready = ready and required.issubset(self._readiness_parts)
+            if self._financial_snapshot_ready:
+                self._last_preflight_error = ""
+
+    def _begin_readiness_cycle(self) -> None:
+        with self._general_lock:
+            self._readiness_parts.clear()
+            self._financial_snapshot_ready = False
+
+    def _record_read_failure(self, exc: BaseException) -> None:
+        with self._general_lock:
+            self._readiness_parts.clear()
+            self._financial_snapshot_ready = False
+            self._last_preflight_error = str(exc)[:500]
+
+    def _require_intended_account(self, account_no: str) -> str:
+        normalized = _normalize_account(account_no)
+        if normalized != self.intended_account_no:
+            raise RuntimeError("requested account does not match the intended REST trading account")
+        return normalized
+
+    def get_account_numbers(self) -> list[str]:
+        self._begin_readiness_cycle()
+        try:
+            accounts = super().get_account_numbers()
+            if accounts != [self.intended_account_no]:
+                raise RuntimeError("the REST token must resolve to exactly the intended trading account")
+            self._record_readiness("accounts")
+            return accounts
+        except Exception as exc:
+            self._record_read_failure(exc)
+            raise
+
+    def get_account_overview(self, *, account_no: str, password: str = "") -> dict[str, Any]:
+        self._require_intended_account(account_no)
+        try:
+            payload = super().get_account_overview(account_no=account_no, password=password)
+            if payload.get("orderable_cash") is None:
+                raise RuntimeError("REST account overview is missing orderable cash")
+            self._record_readiness("overview")
+            return payload
+        except Exception as exc:
+            self._record_read_failure(exc)
+            raise
+
+    def get_account_holdings(self, *, account_no: str, password: str = "") -> list[dict[str, Any]]:
+        self._require_intended_account(account_no)
+        try:
+            rows = super().get_account_holdings(account_no=account_no, password=password)
+            self._record_readiness("holdings")
+            return rows
+        except Exception as exc:
+            self._record_read_failure(exc)
+            raise
+
+    def get_open_orders(self, *, account_no: str) -> list[dict[str, Any]]:
+        self._require_intended_account(account_no)
+        try:
+            rows = super().get_open_orders(account_no=account_no)
+            self._record_readiness("open_orders")
+            return rows
+        except Exception as exc:
+            self._record_read_failure(exc)
+            raise
+
+    def get_recent_order_history(
+        self,
+        *,
+        account_no: str,
+        password: str = "",
+        order_date: str | None = None,
+    ) -> list[dict[str, Any]]:
+        self._require_intended_account(account_no)
+        try:
+            rows = super().get_recent_order_history(
+                account_no=account_no,
+                password=password,
+                order_date=order_date,
+            )
+            self._record_readiness("history")
+            return rows
+        except Exception as exc:
+            self._record_read_failure(exc)
+            raise
+
+    def _capture_account_state(self, *, include_history: bool) -> dict[str, Any]:
+        accounts = self.get_account_numbers()
+        overview = self.get_account_overview(account_no=self.intended_account_no)
+        holdings = self.get_account_holdings(account_no=self.intended_account_no)
+        open_orders = self.get_open_orders(account_no=self.intended_account_no)
+        history = (
+            self.get_recent_order_history(account_no=self.intended_account_no)
+            if include_history
+            else []
+        )
+        for row in (*holdings, *open_orders, *history):
+            if _normalize_account(row.get("account_no")) != self.intended_account_no:
+                raise RuntimeError("REST account data contains a different account number")
+        return {
+            "accounts": accounts,
+            "overview": overview,
+            "holdings": holdings,
+            "open_orders": open_orders,
+            "history": history,
+        }
+
+    def _journal_unresolved(self) -> bool:
+        try:
+            if self.order_journal.has_unresolved():
+                return True
+            submitted = self.order_journal.submitted_trade_orders(authority_nonce=self.authority_nonce)
+            if not submitted:
+                return False
+            observed = {
+                _text(row.get("order_no"))
+                for row in (
+                    self.get_open_orders(account_no=self.intended_account_no)
+                    + self.get_recent_order_history(account_no=self.intended_account_no)
+                )
+                if _text(row.get("order_no"))
+            }
+            return any(_text(row.get("broker_order_no")) not in observed for row in submitted)
+        except Exception:
+            return True
+
+    def preflight_account(self) -> dict[str, Any]:
+        try:
+            state = self._capture_account_state(include_history=True)
+            reconciliation_required = self._journal_unresolved()
+            ready = bool(self._financial_snapshot_ready and not reconciliation_required)
+            return {
+                "ok": ready,
+                "provider": "kiwoom_rest",
+                "execution_mode": "general",
+                "server_mode": "real",
+                "account_match": state["accounts"] == [self.intended_account_no],
+                "financial_snapshot_ready": bool(self._financial_snapshot_ready),
+                "orderable_cash_ready": state["overview"].get("orderable_cash") is not None,
+                "holdings_count": len(state["holdings"]),
+                "open_orders_count": len(state["open_orders"]),
+                "history_count": len(state["history"]),
+                "reconciliation_required": reconciliation_required,
+                "live_orders_enabled": bool(self.config.live_orders_enabled),
+            }
+        except Exception as exc:
+            self._record_read_failure(exc)
+            return {
+                "ok": False,
+                "provider": "kiwoom_rest",
+                "execution_mode": "general",
+                "server_mode": "real",
+                "account_match": False,
+                "financial_snapshot_ready": False,
+                "reconciliation_required": True,
+                "live_orders_enabled": bool(self.config.live_orders_enabled),
+                "error": str(exc)[:500],
+            }
+
+    def _symbol_allowed(self, code: str) -> bool:
+        return self.allow_all_symbols or code in self.symbol_allowlist
+
+    def _validate_intent_against_state(
+        self,
+        intent: KiwoomRestOrderIntent,
+        state: Mapping[str, Any],
+    ) -> bool:
+        if _normalize_account(intent.account_no) != self.intended_account_no:
+            return False
+        if intent.side.lower() == "buy" and is_autotrade_entry_blocked(intent.code):
+            return False
+        if not self._symbol_allowed(intent.code):
+            return False
+        side = intent.side.lower()
+        if side == "buy":
+            notional = int(intent.qty) * int(intent.price)
+            cash = state["overview"].get("orderable_cash")
+            return cash is not None and notional <= float(cash)
+        if side == "sell":
+            return any(
+                _text(row.get("code")) == intent.code
+                and int(row.get("sellable_qty") or 0) >= int(intent.qty)
+                for row in state["holdings"]
+            )
+        if side in {"cancel_buy", "cancel_sell"}:
+            return any(
+                _text(row.get("order_no")) == intent.order_no
+                and _text(row.get("code")) == intent.code
+                and int(row.get("remaining_qty") or 0) >= int(intent.qty)
+                for row in state["open_orders"]
+            )
+        return False
+
+    def _authorize_order(self, intent: KiwoomRestOrderIntent) -> KiwoomRestAuthorizedOrderIntent | None:
+        try:
+            state = self._capture_account_state(include_history=True)
+            if self._journal_unresolved() or not self._validate_intent_against_state(intent, state):
+                return None
+            fingerprint = hashlib.sha256(
+                json.dumps(
+                    {
+                        "account_no": intent.account_no,
+                        "code": intent.code,
+                        "side": intent.side,
+                        "qty": intent.qty,
+                        "price": intent.price,
+                        "hoga": intent.hoga,
+                        "order_no": intent.order_no,
+                        "idempotency_key": intent.idempotency_key,
+                    },
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+            ).hexdigest()
+            authorization_id = f"general-{fingerprint}"
+            pending = _PendingAuthorization(
+                authorization_id=authorization_id,
+                authority_nonce=self.authority_nonce,
+                fingerprint=fingerprint,
+                side=intent.side.lower(),
+                code=intent.code,
+                original_order_no=intent.order_no or intent.idempotency_key,
+                observed_at=self._general_now(),
+            )
+            with self._general_lock:
+                self._pending_authorizations[authorization_id] = pending
+            return KiwoomRestAuthorizedOrderIntent(intent=intent, authorization_id=authorization_id)
+        except Exception as exc:
+            self._record_read_failure(exc)
+            return None
+
+    def _reserve_order(self, key: str, payload: dict[str, Any]) -> bool:
+        authorization_id = _text(payload.get("authorization_id"))
+        with self._general_lock:
+            pending = self._pending_authorizations.get(authorization_id)
+        if pending is None:
+            return False
+        return self.order_journal.reserve(
+            key=key,
+            payload=payload,
+            authorization=pending,
+            now=self._general_now(),
+        )
+
+    def _pre_submit_order(self, authorized: KiwoomRestAuthorizedOrderIntent) -> bool:
+        with self._general_lock:
+            pending = self._pending_authorizations.get(authorized.authorization_id)
+        if pending is None:
+            return False
+        current = self._general_now()
+        observed = pending.observed_at
+        if current.tzinfo is None or observed.tzinfo is None:
+            return False
+        if (current.astimezone(KST) - observed.astimezone(KST)).total_seconds() > max(30.0, float(MAX_STATE_AGE_SECONDS)):
+            return False
+        try:
+            state = self._capture_account_state(include_history=False)
+            return self._validate_intent_against_state(authorized.intent, state)
+        except Exception as exc:
+            self._record_read_failure(exc)
+            return False
+
+    def _record_order_result(
+        self,
+        authorized: KiwoomRestAuthorizedOrderIntent,
+        result: dict[str, Any],
+    ) -> None:
+        authorization_id = authorized.authorization_id
+        with self._general_lock:
+            pending = self._pending_authorizations.get(authorization_id)
+        if pending is None:
+            raise RuntimeError("general REST authorization metadata is unavailable")
+        order_no = _text(result.get("ord_no") or result.get("order_no"))
+        self.order_journal.mark_submitted(
+            key=authorized.intent.idempotency_key,
+            authorization_id=authorization_id,
+            broker_order_no=order_no,
+            now=self._general_now(),
+        )
+        with self._general_lock:
+            self._pending_authorizations.pop(authorization_id, None)
+
+
 def build_kiwoom_rest_execution_client(
     *,
     environ: Mapping[str, str] | None = None,
@@ -1031,7 +1397,7 @@ def build_kiwoom_rest_execution_client(
     host_id: str | None = None,
     worktree_clean: bool | None = None,
     now: Callable[[], datetime] | None = None,
-) -> KiwoomRestLivePilotClient:
+) -> KiwoomRestLivePilotClient | KiwoomRestLiveGeneralClient:
     """Build the production REST execution client without making a network call."""
 
     project_root = Path(root or ROOT).resolve()
@@ -1050,30 +1416,51 @@ def build_kiwoom_rest_execution_client(
             env["KIWOOM_REST_TRADING_APP_SECRET"] = _text(env.get("KIWOOM_REST_APP_SECRET"))
 
     config = KiwoomRestExecutionConfig.from_env(env)
+    execution_mode = config.execution_mode
     account_no = _normalize_account(env.get("KIWOOM_REST_TRADING_ACCOUNT_NO"))
     configured_host = _text(env.get("KIWOOM_REST_TRADING_HOST_ID"))
     actual_host = _text(host_id or socket.gethostname())
-    if not configured_host or configured_host != actual_host:
-        raise RuntimeError("configured REST pilot host identity does not match this machine")
+    if config.live_orders_enabled and (not configured_host or configured_host != actual_host):
+        raise RuntimeError("configured REST execution host identity does not match this machine")
+    if not configured_host:
+        configured_host = actual_host
 
-    symbols = frozenset(
+    pilot_symbols = frozenset(
         _normalize_symbol(item)
         for item in _text(env.get("KIWOOM_REST_PILOT_SYMBOL_ALLOWLIST")).split(",")
         if _text(item)
     )
-    expected_commit = _text(env.get("KIWOOM_REST_PILOT_COMMIT_HASH"))
+    general_symbols = frozenset(
+        _normalize_symbol(item)
+        for item in _text(env.get("KIWOOM_REST_TRADING_SYMBOL_ALLOWLIST")).split(",")
+        if _text(item)
+    )
+    allow_all_symbols = _truthy(env.get("KIWOOM_REST_TRADING_ALLOW_ALL_SYMBOLS"))
+    expected_commit = _text(
+        env.get(
+            "KIWOOM_REST_PILOT_COMMIT_HASH"
+            if execution_mode == "pilot"
+            else "KIWOOM_REST_TRADING_COMMIT_HASH"
+        )
+    )
     commit = _text(runtime_commit_hash) or expected_commit
     if config.live_orders_enabled:
         if not commit:
             commit = _runtime_commit(project_root)
-        if len(symbols) != 1:
+        if execution_mode == "pilot" and len(pilot_symbols) != 1:
             raise RuntimeError("live REST pilot requires exactly one allowlisted symbol")
+        if execution_mode == "general" and not general_symbols and not allow_all_symbols:
+            raise RuntimeError(
+                "live REST general mode requires KIWOOM_REST_TRADING_SYMBOL_ALLOWLIST "
+                "or KIWOOM_REST_TRADING_ALLOW_ALL_SYMBOLS=1"
+            )
         if not expected_commit or expected_commit != commit:
-            raise RuntimeError("live REST pilot commit does not match the runtime commit")
+            raise RuntimeError(f"live REST {execution_mode} commit does not match the runtime commit")
         clean = _worktree_is_clean(project_root) if worktree_clean is None else bool(worktree_clean)
         if not clean:
-            raise RuntimeError("live REST pilot requires a clean worktree")
+            raise RuntimeError(f"live REST {execution_mode} requires a clean worktree")
 
+    symbols = pilot_symbols
     policy = RestLivePilotPolicy(
         account_allowlist=frozenset({account_no}),
         host_allowlist=frozenset({actual_host}),
@@ -1087,31 +1474,58 @@ def build_kiwoom_rest_execution_client(
     ).resolve()
     order_journal_path = _resolve_path(
         project_root,
-        env.get("KIWOOM_REST_PILOT_ORDER_JOURNAL_PATH"),
-        "cache/rest_live_pilot_orders.sqlite3",
+        env.get(
+            "KIWOOM_REST_PILOT_ORDER_JOURNAL_PATH"
+            if execution_mode == "pilot"
+            else "KIWOOM_REST_TRADING_ORDER_JOURNAL_PATH"
+        ),
+        "cache/rest_live_pilot_orders.sqlite3"
+        if execution_mode == "pilot"
+        else "cache/rest_live_orders.sqlite3",
     ).resolve()
     runtime_lock: _ProcessFileLock | None = None
     if config.live_orders_enabled:
-        canonical_arm = (project_root / "cache/rest_live_pilot_arm.sqlite3").resolve()
-        canonical_journal = (project_root / "cache/rest_live_pilot_orders.sqlite3").resolve()
-        if arm_store_path != canonical_arm or order_journal_path != canonical_journal:
-            raise RuntimeError("live REST pilot requires canonical host-local SQLite paths")
-        runtime_lock = _ProcessFileLock(project_root / "cache/rest_live_pilot_runtime.lock")
+        if execution_mode == "pilot":
+            canonical_arm = (project_root / "cache/rest_live_pilot_arm.sqlite3").resolve()
+            canonical_journal = (project_root / "cache/rest_live_pilot_orders.sqlite3").resolve()
+            if arm_store_path != canonical_arm or order_journal_path != canonical_journal:
+                raise RuntimeError("live REST pilot requires canonical host-local SQLite paths")
+            runtime_lock = _ProcessFileLock(project_root / "cache/rest_live_pilot_runtime.lock")
+        else:
+            canonical_journal = (project_root / "cache/rest_live_orders.sqlite3").resolve()
+            if order_journal_path != canonical_journal:
+                raise RuntimeError("live REST general mode requires the canonical host-local SQLite path")
+            runtime_lock = _ProcessFileLock(project_root / "cache/rest_live_runtime.lock")
     try:
-        arm_store = RestLivePilotArmStore(arm_store_path)
         order_journal = RestLivePilotOrderJournal(order_journal_path)
-        arm_store.initialize()
         order_journal.initialize()
         http_session = session or _NoRetryRateLimitedSession()
-        return KiwoomRestLivePilotClient(
+        if execution_mode == "pilot":
+            arm_store = RestLivePilotArmStore(arm_store_path)
+            arm_store.initialize()
+            return KiwoomRestLivePilotClient(
+                config,
+                session=http_session,
+                account_no=account_no,
+                host_id=actual_host,
+                policy=policy,
+                runtime_commit_hash=commit,
+                arm_store=arm_store,
+                order_journal=order_journal,
+                market_data_client=market_data_client,
+                now=now,
+                runtime_lock=runtime_lock,
+            )
+        return KiwoomRestLiveGeneralClient(
             config,
             session=http_session,
             account_no=account_no,
             host_id=actual_host,
-            policy=policy,
+            symbol_allowlist=general_symbols,
+            allow_all_symbols=allow_all_symbols,
             runtime_commit_hash=commit,
-            arm_store=arm_store,
             order_journal=order_journal,
+            authority_nonce=f"general:{actual_host}:{account_no}",
             market_data_client=market_data_client,
             now=now,
             runtime_lock=runtime_lock,
@@ -1124,6 +1538,7 @@ def build_kiwoom_rest_execution_client(
 
 __all__ = [
     "KiwoomRestLivePilotClient",
+    "KiwoomRestLiveGeneralClient",
     "RestLivePilotOrderJournal",
     "build_kiwoom_rest_execution_client",
 ]

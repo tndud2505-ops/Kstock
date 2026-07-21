@@ -1092,6 +1092,7 @@ class ExecutionService:
         broker_client = getattr(self.broker, "client", None)
         if isinstance(self.broker, BrokerClient) and bool(
             getattr(broker_client, "kiwoom_rest_execution_adapter", False)
+            and getattr(broker_client, "kiwoom_rest_pilot", True)
         ):
             arm_nonce = str(pilot_arm_nonce or "").strip()
             stop_loss_value = getattr(candidate, "stop_loss", None)
@@ -1143,6 +1144,15 @@ class ExecutionService:
             broker_submit_kwargs = {
                 "idempotency_key": f"rest-pilot-buy-{arm_nonce}",
                 "pilot_context": pilot_context,
+            }
+        elif isinstance(self.broker, BrokerClient) and bool(
+            getattr(broker_client, "kiwoom_rest_execution_adapter", False)
+        ):
+            broker_submit_kwargs = {
+                "idempotency_key": (
+                    f"rest-general-buy-{candidate.code}-"
+                    f"{int((now or datetime.now(_KST)).timestamp() * 1000000)}"
+                ),
             }
         order = self.broker.place_buy(
             code=candidate.code,

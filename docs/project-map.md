@@ -61,6 +61,18 @@ type, read the listed docs, then inspect only the relevant code paths.
   `scripts/register_rest_morning_task.ps1`: Windows fixed-IPv4 server path for
   the weekday read-only REST collection, research/anomaly refresh, static
   export/build, and guarded Cloudflare Pages deployment.
+- `scripts/run_linux_morning_pipeline.py`,
+  `scripts/run_linux_morning_scheduler.py`,
+  `scripts/run_linux_autotrade_scheduler.py`,
+  `scripts/check_linux_pipeline_health.py`, and
+  `scripts/prepare_linux_server.sh`: Linux Docker path for collection/build/
+  deploy plus the optional private REST autotrade runtime. The orchestrator
+  runs morning and post-close KST windows, requires a fresh successful morning
+  scan before starting the private engine, refreshes private account/order/
+  position caches after close when explicitly enabled, and keeps that state
+  out of public JSON. The bootstrap creates owner-only public,
+  execution, and scheduler env files. Failed or stale runs make the scheduler
+  unhealthy without replacing the last good deployment.
 - `start_gateway_login_server.bat`: root split-server BAT for the Gateway
   login/session console.
 - `start_kiwoom_web_app.bat`: root BAT for the local operator web UI.
@@ -256,10 +268,11 @@ Likely code:
 Rules:
 
 - Kiwoom REST remains the default only for read-only stock/list/daily/lending/
-  short-sale collection. Account/order use exists only through the isolated,
-  fail-closed `kiwoom_rest_live_pilot` execution provider documented in
-  `docs/process/kiwoom-rest-live-pilot-runbook.md`; do not infer general live
-  order enablement from the read-only provider.
+  short-sale collection. Account/order use is isolated in the private
+  `trading-api`: `kiwoom_rest_live_general` runs the existing multi-symbol
+  engine, while `kiwoom_rest_live_pilot` remains the one-symbol/one-share
+  rollback provider. Neither path is enabled by the read-only provider or by
+  default.
 - The unattended server must use a registered fixed outbound IPv4 and must
   fail before collection or publication when the IP preflight does not match.
 - The exact flow is 2,000 fresh daily histories -> 948 public scanner rows ->
@@ -267,11 +280,13 @@ Rules:
 - Pipeline stage order is `rest_daily_2000` -> `rest_scan_948` ->
   `longterm_research` -> `rest_anomaly` -> `public_api_ready` ->
   `public_bundle` -> `public_deploy`.
-- Keep live-order flags off by default. The REST execution pilot requires a
-  separate real key configuration, exact account/host/commit/symbol identity,
-  a dated single-use arm, and one-share policy acceptance. The OpenAPI Gateway
-  remains the explicit rollback path. Legacy provider clients must stay behind
-  `ReadOnlyMarketDataAdapter` when used by scanner paths.
+- Keep live-order flags off by default. The REST general path requires a
+  separate real key configuration, exact account/host/commit identity, a
+  durable journal, explicit symbol scope, fresh account reconciliation, and a
+  final pre-submit gate. The pilot additionally requires its dated single-use
+  arm and one-share policy. The OpenAPI Gateway remains the explicit rollback
+  path. Legacy provider clients must stay behind `ReadOnlyMarketDataAdapter`
+  when used by scanner paths.
 - The long-term research stage seeds from tracked
   `data/manual_universe_kr.json`; ignored `cache/universe_today.json` state is
   not a clean-server prerequisite.
@@ -281,6 +296,8 @@ Rules:
 Read first:
 
 - `docs/strategy_memory/shortterm-autotrade-runtime-guide.md`
+- `docs/process/kiwoom-rest-live-general-runbook.md` for the Linux
+  multi-symbol REST execution path and its approval/rollback boundary
 - `docs/process/kiwoom-rest-live-pilot-runbook.md` for the isolated REST live
   execution pilot, approval boundary, and rollback procedure
 - `docs/process/modules/decisioning-trading/reality-check.md`
@@ -370,6 +387,9 @@ Likely code:
   the Cloudflare Pages static deployment handoff
 - `scripts/deploy_public_pages_bundle.ps1` for the build-plus-deploy wrapper
   around `wrangler pages deploy`, including a `-DryRun` verification path
+- `scripts/deploy_static_pages.ps1` for the offline/static-only one-command
+  path: rebuild `public-web/dist` from existing validated public JSON and deploy
+  Pages without starting the AWS/Linux factory or runtime API
 - `scripts/check_public_pages_preflight.ps1` for Wrangler-auth and Pages-project
   visibility checks before a real deploy
 - `scripts/ensure_public_pages_project.ps1` for Pages-project ensure/create
