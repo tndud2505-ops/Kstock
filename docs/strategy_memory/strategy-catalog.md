@@ -356,7 +356,8 @@ need post-market review evidence.
   the market open as an unrestricted chase signal.
 - Confirmed from code:
   - New buys are time-gated through risk preflight.
-  - Default buy window is 09:15-15:20 KST.
+  - Default buy window is 09:15 KST through just before the 15:20 KST boundary;
+    exactly 15:20 is closed.
   - Real autotrade start can use a previous-close reference snapshot during the
     08:30-09:14 KST premarket window instead of forcing a fresh scan first.
   - If no valid previous-close reference snapshot exists, real autotrade start

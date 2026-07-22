@@ -92,7 +92,7 @@ class _ConnectedClient:
 
 class _BlockingRiskService:
     def build_buy_preflight(self, **_kwargs) -> dict:
-        return {"ok": False, "blockers": ["New buys stop after 15:20 KST."]}
+        return {"ok": False, "blockers": ["New buys stop at 15:20 KST."]}
 
 
 class AutoTradeContextContractTests(unittest.TestCase):

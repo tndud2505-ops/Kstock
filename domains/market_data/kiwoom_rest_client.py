@@ -209,7 +209,10 @@ class KiwoomRestTransport:
         self._token_expires_at: datetime | None = None
         self._auth_lock = threading.Lock()
         self._rate_lock = threading.Lock()
+        self._retry_lock = threading.Lock()
         self._last_request_at = 0.0
+        self._retry_total = 0
+        self._retry_by_api: dict[str, int] = {}
 
     def __repr__(self) -> str:
         return (
@@ -249,6 +252,7 @@ class KiwoomRestTransport:
                         raise KiwoomRestAuthenticationError(
                             "Kiwoom REST token network request failed after retries"
                         ) from exc
+                    self._record_retry("oauth2")
                     self._sleeper(self._retry_delay({}, attempt))
                     continue
                 payload = self._safe_json(response)
@@ -257,6 +261,7 @@ class KiwoomRestTransport:
                     break
                 if attempt >= self.config.max_retries:
                     break
+                self._record_retry("oauth2")
                 self._sleeper(self._retry_delay(response.headers, attempt))
             assert response is not None
             code = _normalize_return_code(payload.get("return_code"))
@@ -315,6 +320,7 @@ class KiwoomRestTransport:
             except KiwoomRestNetworkError:
                 if retry_count >= self.config.max_retries:
                     raise
+                self._record_retry(api_id)
                 self._sleeper(self._retry_delay({}, retry_count))
                 retry_count += 1
                 continue
@@ -323,9 +329,11 @@ class KiwoomRestTransport:
             if (response.status_code == 401 or return_code in AUTH_RETRY_RETURN_CODES) and not auth_retried:
                 auth_retried = True
                 force_token_refresh = True
+                self._record_retry(api_id)
                 continue
             retryable = response.status_code == 429 or response.status_code >= 500 or return_code in RATE_LIMIT_RETURN_CODES
             if retryable and retry_count < self.config.max_retries:
+                self._record_retry(api_id)
                 self._sleeper(self._retry_delay(response.headers, retry_count))
                 retry_count += 1
                 continue
@@ -343,6 +351,16 @@ class KiwoomRestTransport:
                 cont_yn=_header(response_headers, "cont-yn"),
                 next_key=_header(response_headers, "next-key"),
             )
+
+    def _record_retry(self, api_id: str) -> None:
+        key = str(api_id or "unknown")
+        with self._retry_lock:
+            self._retry_total += 1
+            self._retry_by_api[key] = self._retry_by_api.get(key, 0) + 1
+
+    def retry_metrics(self) -> dict[str, Any]:
+        with self._retry_lock:
+            return {"total": self._retry_total, "by_api": dict(self._retry_by_api)}
 
     def iter_pages(
         self,
@@ -483,6 +501,9 @@ class KiwoomRestMarketDataClient:
             },
         }
 
+    def retry_metrics(self) -> dict[str, Any]:
+        return self.transport.retry_metrics()
+
     def get_current_price(self, code: str) -> float | None:
         normalized_code = self._normalize_code(code)
         response = self.transport.request(
@@ -513,7 +534,6 @@ class KiwoomRestMarketDataClient:
         if (
             not force_refresh
             and cached is not None
-            and self._cache_written_today(cache_path)
             and self._cache_covers_end_date(cached, end_date)
         ):
             return cached

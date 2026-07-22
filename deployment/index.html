@@ -183,22 +183,21 @@ npx wrangler login</code></pre>
       <div class="panel-grid">
         <article class="panel">
           <h3>Ubuntu에서 한 번만 등록</h3>
-          <pre><code>cd /app/Kstock
-sudo cp deployment/kstock-public-pipeline.service \
-  /etc/systemd/system/kstock-public-pipeline.service
-sudo systemctl daemon-reload
-sudo systemctl enable --now kstock-public-pipeline
+           <pre><code>cd /app/Kstock
+ bash deployment/install_kstock_service.sh
 
 # 실시간 로그
 sudo journalctl -u kstock-public-pipeline -f
 docker compose logs -f --tail=200 public-api trading-api morning-pipeline</code></pre>
-          <p>프로젝트 경로가 <code>/app/Kstock</code>와 다르면 service 파일의 <code>WorkingDirectory</code>를 실제 경로로 바꿉니다.</p>
+          <p>설치 스크립트가 현재 checkout 경로를 systemd <code>WorkingDirectory</code>에 자동 반영합니다.</p>
         </article>
         <article class="panel">
           <h3>부팅 뒤의 판단</h3>
           <ul class="checklist">
             <li>오늘 정상 pipeline 결과가 있고 scan이 신선하면 대기</li>
             <li>결과가 없거나 실패했거나 오래됐으면 수집 재시도</li>
+            <li>정상 캐시는 재사용하고 결측·손상 종목만 재수집</li>
+            <li>임시 휴장일은 16:20 이후 대표 종목 2개 이상이 같은 직전 장을 확인할 때 자동 보정</li>
             <li>수집·계산·dist·Pages 검증을 순서대로 실행</li>
             <li>실패하면 기존 Cloudflare 배포본 유지</li>
           </ul>
@@ -211,6 +210,24 @@ KIWOM_LINUX_PIPELINE_RUN_ON_START=1
 KIWOM_LINUX_AUTOTRADE_RUN_ON_START=1
 KIWOOM_REST_TRADING_LIVE_ORDERS=0</code></pre>
           <div class="notice safe">부팅 자동화는 데이터 생성과 정적 배포를 뜻합니다. 위 설정만으로는 계좌·주문·자동매매가 시작되지 않습니다.</div>
+        </article>
+        <article class="panel full">
+          <h3>중간 배포·실패 복구 시나리오</h3>
+          <table>
+            <thead><tr><th>상황</th><th>동작</th><th>재시도</th></tr></thead>
+            <tbody>
+              <tr><td>06:20 이전 또는 장중 부팅</td><td>성공한 startup 결과를 같은 날 morning 데이터로 재사용</td><td>동일 수집 중복 방지</td></tr>
+              <tr><td>startup 수집 실패</td><td>실패 상태로 기록하고 자동매매를 시작하지 않음</td><td>retry cooldown 후 startup 재시도</td></tr>
+              <tr><td>16:20 이후 부팅</td><td>startup·morning catch-up을 건너뛰고 post-close만 실행</td><td>post-close marker로 중복 방지</td></tr>
+              <tr><td>Cloudflare deploy만 실패</td><td>검증된 <code>dist</code>가 있으면 데이터 수집 없이 Pages만 재시도</td><td>cooldown 후 deploy-only 재시도</td></tr>
+              <tr><td>일봉 결측·손상 종목 발생</td><td>해당 종목만 복구하고 실패 종목은 스캐너·신규매수 후보에서 제외</td><td>다음 실행에서 해당 종목만 재시도</td></tr>
+              <tr><td>대차·공매도 일부 수집 실패</td><td>전체 종목을 삭제하지 않고 이상징후 순위에서만 제외하며 내부 사유 로그 기록</td><td>REST 재시도 후 수집률 90% 미만이면 배포 차단</td></tr>
+              <tr><td>격리·임시 백업 누적</td><td>격리 30일/500개/512MiB, 스캔 잔재 7일/20개 정책으로 정리</td><td>정리 결과를 실행 보고서에 기록</td></tr>
+              <tr><td>컨테이너 재생성으로 dist 없음</td><td>저장된 공개 데이터를 이용해 전체 파이프라인 재실행</td><td>수집·빌드·검증부터 재시도</td></tr>
+              <tr><td>계좌 갱신 또는 private API 실패</td><td>스케줄러를 unhealthy로 기록하고 자동매매를 시작하지 않음</td><td>계정 갱신 retry cooldown 후 재시도</td></tr>
+            </tbody>
+          </table>
+          <div class="notice warn">Mock 테스트가 통과해도 AWS systemd 상태, Cloudflare 토큰 권한, Kiwoom 계좌·주문 결과까지 검증된 것은 아닙니다. AWS에서는 먼저 실주문 플래그를 끄고 로그를 확인합니다.</div>
         </article>
       </div>
     </section>
@@ -284,10 +301,10 @@ KIWOOM_REST_TRADING_LIVE_ORDERS=0</code></pre>
           <thead><tr><th>대상</th><th>기본 상태</th><th>의미</th></tr></thead>
           <tbody>
             <tr><td>Cloudflare Pages</td><td><span class="tag safe">배포 가능</span></td><td>HTML·JS·CSS·공개 JSON만 제공</td></tr>
-            <tr><td>public-api</td><td><span class="tag safe">연구 전용</span></td><td>기본 Compose에서만 올라올 수 있음</td></tr>
-            <tr><td>trading-api</td><td><span class="tag">systemd 함께 기동</span></td><td><code>private-execution</code> profile로 시작하며 호스트 포트는 공개하지 않음</td></tr>
-            <tr><td>morning-pipeline</td><td><span class="tag">systemd 함께 기동</span></td><td><code>data-pipeline</code> profile로 06:20·16:20·부팅 시점을 관리</td></tr>
-            <tr><td>실주문</td><td><span class="tag safe">꺼짐</span></td><td>정적 Pages 배포와 무관하며 자동으로 켜지지 않음</td></tr>
+            <tr><td>public-api</td><td><span class="tag safe">연구 전용</span></td><td><code>docker compose up -d</code>로 기본 기동하며 공개 포트는 사용하지 않음</td></tr>
+            <tr><td>trading-api</td><td><span class="tag">기본 Compose 기동</span></td><td>호스트 포트는 공개하지 않으며 실행 env의 주문 게이트를 따름</td></tr>
+            <tr><td>morning-pipeline</td><td><span class="tag">기본 Compose 기동</span></td><td>06:20·16:20·부팅 시점을 관리하고 실패 시 재시도함</td></tr>
+            <tr><td>실주문</td><td><span class="tag safe">env 게이트</span></td><td>Compose 기동만으로 결정하지 않으며 live-order·계정·커밋 검증을 모두 통과해야 함</td></tr>
           </tbody>
         </table>
         <div class="notice stop">AWS가 꺼져 있으면 새 데이터는 만들 수 없습니다. 대신 마지막 정상 Cloudflare 사이트는 계속 열립니다. 서버를 켜면 systemd가 freshness를 확인하고 필요한 경우에만 새 배포를 시도합니다.</div>

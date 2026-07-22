@@ -222,8 +222,13 @@ def _research_only_api_mode() -> bool:
 
 def _build_kiwoom_rest_execution_client() -> Any:
     from domains.execution.kiwoom_rest_execution_factory import build_kiwoom_rest_execution_client
+    from domains.market_data.provider_factory import create_market_data_client
 
-    return build_kiwoom_rest_execution_client()
+    # The execution adapter deliberately does not expose daily bars unless a
+    # separate read-only delegate is supplied. Linux autotrade start-time
+    # scans need that delegate to reuse the REST daily cache safely.
+    market_data_client = create_market_data_client()
+    return build_kiwoom_rest_execution_client(market_data_client=market_data_client)
 
 
 def _build_session_client_for_web_shell(loop: asyncio.AbstractEventLoop | None = None) -> Any:
@@ -6601,8 +6606,9 @@ def _longterm_issue_queue_response(
 
 
 def _build_longterm_universe_snapshot_payload() -> dict[str, Any]:
+    universe_payload = _load_longterm_universe_source_payload()
     payload = build_longterm_universe_snapshot(
-        current_universe=_load_json_file_or_default(_UNIVERSE_CACHE_PATH, {"items": []}),
+        current_universe=universe_payload,
         taxonomy=_load_json_file_or_default(_LONGTERM_TAXONOMY_PATH, {}),
         daily_cache_dir=_DAILY_CACHE_DIR,
         generated_at=datetime.now(_KST).isoformat(timespec="seconds"),
@@ -6611,13 +6617,33 @@ def _build_longterm_universe_snapshot_payload() -> dict[str, Any]:
     return payload
 
 
+def _load_longterm_universe_source_payload() -> Any:
+    """Load the runtime universe, falling back to the tracked manual universe.
+
+    The Linux public stack does not need the Windows-only ``universe_today``
+    cache.  Without this fallback, the public API could rebuild a valid
+    long-term board as an empty board when that optional runtime cache is not
+    mounted in Docker.
+    """
+    payload = _load_json_file_or_default(_UNIVERSE_CACHE_PATH, {"items": []})
+    if isinstance(payload, dict) and isinstance(payload.get("items"), list) and payload.get("items"):
+        return payload
+    if isinstance(payload, list) and payload:
+        return payload
+    manual_path = _ROOT / "data" / "manual_universe_kr.json"
+    manual_payload = _load_json_file_or_default(manual_path, [])
+    if isinstance(manual_payload, list) and manual_payload:
+        return {"items": manual_payload, "source": "manual_universe_kr.json"}
+    return {"items": []}
+
+
 def _cached_longterm_universe_snapshot_is_current_manual_only(payload: Any) -> bool:
     if not isinstance(payload, dict):
         return False
     items = payload.get("items")
     if not isinstance(items, list):
         return False
-    universe_payload = _load_json_file_or_default(_UNIVERSE_CACHE_PATH, {"items": []})
+    universe_payload = _load_longterm_universe_source_payload()
     universe_items = universe_payload.get("items") if isinstance(universe_payload, dict) else []
     if not isinstance(universe_items, list) or not universe_items:
         return False

@@ -19,7 +19,8 @@ try {
         public-api `
         python -m unittest -v `
         tests.test_linux_autotrade_day_cycle `
-        tests.test_linux_autotrade_scheduler
+        tests.test_linux_autotrade_scheduler `
+        tests.test_linux_pipeline_health
     if ($LASTEXITCODE -ne 0) { throw "Docker autotrade rehearsal failed." }
 } finally {
     Pop-Location

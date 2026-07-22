@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from argparse import Namespace
@@ -35,12 +36,12 @@ def _args(root: Path) -> Namespace:
     )
 
 
-def _write_ready_pipeline(root: Path, now: datetime) -> None:
+def _write_ready_pipeline(root: Path, now: datetime, *, event: str = "morning") -> None:
     stages = {
         name: {"exit_code": 0}
         for name in ("rest_scan_948", "public_static_export", "public_web_build", "public_bundle_quality")
     }
-    status_path = root / "tmp" / "linux_pipeline_morning.last.json"
+    status_path = root / "tmp" / f"linux_pipeline_{event}.last.json"
     status_path.parent.mkdir(parents=True, exist_ok=True)
     status_path.write_text(
         json.dumps(
@@ -59,6 +60,329 @@ def _write_ready_pipeline(root: Path, now: datetime) -> None:
 
 
 class LinuxAutotradeSchedulerTests(unittest.TestCase):
+    def test_startup_success_is_reused_by_morning_without_duplicate_collection(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 7, 20, 9, 0, tzinfo=KST)
+            args = _args(root)
+            scheduler = scheduler_module.LinuxAutotradeScheduler(args)
+            events: list[str] = []
+
+            def fake_pipeline(**kwargs):
+                status_path = Path(kwargs["status_path"])
+                event = status_path.name.removeprefix("linux_pipeline_").removesuffix(".last.json")
+                events.append(event)
+                _write_ready_pipeline(root, now, event=event)
+                return True, json.loads(status_path.read_text(encoding="utf-8"))
+
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "KIWOM_LINUX_PIPELINE_RUN_ON_START": "1",
+                    "KIWOM_LINUX_AUTOTRADE_RUN_ON_START": "0",
+                    "KIWOM_LINUX_SCHEDULER_CATCH_UP": "1",
+                    "KIWOM_LINUX_AUTOTRADE_ENABLED": "0",
+                },
+                clear=False,
+            ), mock.patch.object(scheduler_module, "_run_pipeline", side_effect=fake_pipeline):
+                scheduler.run_once(now)
+
+            self.assertEqual(events, ["startup"])
+
+    def test_midday_boot_can_start_mock_engine_from_fresh_startup_pipeline(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 7, 20, 9, 0, tzinfo=KST)
+            args = _args(root)
+            scheduler = scheduler_module.LinuxAutotradeScheduler(args)
+            events: list[str] = []
+
+            def fake_pipeline(**kwargs):
+                status_path = Path(kwargs["status_path"])
+                event = status_path.name.removeprefix("linux_pipeline_").removesuffix(".last.json")
+                events.append(event)
+                _write_ready_pipeline(root, now, event=event)
+                return True, json.loads(status_path.read_text(encoding="utf-8"))
+
+            def fake_http(method: str, url: str, *, payload=None, timeout_seconds=30.0):
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/autotrade/state"):
+                    return {
+                        "data": {
+                            "is_engine_active": False,
+                            "gateway": {
+                                "live_orders_enabled": True,
+                                "capabilities": {"buy_submit": True},
+                            },
+                        }
+                    }
+                if url.endswith("/api/account/refresh"):
+                    return {"ok": True}
+                if url.endswith("/api/autotrade/start"):
+                    return {"data": {"engine_state": "STARTING"}}
+                raise AssertionError(url)
+
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "KIWOM_LINUX_PIPELINE_RUN_ON_START": "1",
+                    "KIWOM_LINUX_AUTOTRADE_RUN_ON_START": "1",
+                    "KIWOM_LINUX_SCHEDULER_CATCH_UP": "1",
+                    "KIWOM_LINUX_AUTOTRADE_ENABLED": "1",
+                    "KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE": "1",
+                },
+                clear=False,
+            ), mock.patch.object(scheduler_module, "_run_pipeline", side_effect=fake_pipeline), mock.patch.object(
+                scheduler_module, "_http_json", side_effect=fake_http
+            ):
+                payload = scheduler.run_once(now)
+
+            self.assertEqual(events, ["startup"])
+            self.assertEqual(payload["last_autotrade"]["action"], "started")
+            self.assertEqual(payload["last_autotrade"]["pipeline_finished_at"], now.isoformat())
+
+    def test_failed_startup_is_retried_after_pipeline_cooldown(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            args = _args(root)
+            scheduler = scheduler_module.LinuxAutotradeScheduler(args)
+            first = datetime(2026, 7, 20, 9, 0, tzinfo=KST)
+            second = first + timedelta(minutes=16)
+            calls: list[str] = []
+
+            def fake_pipeline(**kwargs):
+                status_path = Path(kwargs["status_path"])
+                event = status_path.name.removeprefix("linux_pipeline_").removesuffix(".last.json")
+                calls.append(event)
+                success = len(calls) > 1
+                status = {
+                    "ok": success,
+                    "status": "ok" if success else "failed",
+                    "finished_at": (second if success else first).isoformat(),
+                    "stages": {},
+                }
+                if not success:
+                    status.update({"failed_stage": "rest_scan_948", "error": "stage failed: rest_scan_948"})
+                else:
+                    status["stages"] = {
+                        name: {"exit_code": 0}
+                        for name in ("rest_scan_948", "public_static_export", "public_web_build", "public_bundle_quality")
+                    }
+                    (root / "cache").mkdir(parents=True, exist_ok=True)
+                    (root / "cache" / "latest_scan.json").write_text(
+                        json.dumps({"scanned_at": second.isoformat()}),
+                        encoding="utf-8",
+                    )
+                status_path.parent.mkdir(parents=True, exist_ok=True)
+                status_path.write_text(json.dumps(status), encoding="utf-8")
+                return success, status
+
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "KIWOM_LINUX_PIPELINE_RUN_ON_START": "1",
+                    "KIWOM_LINUX_AUTOTRADE_RUN_ON_START": "0",
+                    "KIWOM_LINUX_SCHEDULER_CATCH_UP": "1",
+                    "KIWOM_LINUX_AUTOTRADE_ENABLED": "0",
+                },
+                clear=False,
+            ), mock.patch.object(scheduler_module, "_run_pipeline", side_effect=fake_pipeline):
+                scheduler.run_once(first)
+                scheduler.run_once(second)
+
+            self.assertEqual(calls, ["startup", "startup"])
+
+    def test_failed_startup_does_not_fall_through_to_morning_on_next_poll(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            args = _args(root)
+            scheduler = scheduler_module.LinuxAutotradeScheduler(args)
+            first = datetime(2026, 7, 20, 9, 0, tzinfo=KST)
+            second = first + timedelta(seconds=30)
+            calls: list[str] = []
+
+            def failing_pipeline(**kwargs):
+                status_path = Path(kwargs["status_path"])
+                event = status_path.name.removeprefix("linux_pipeline_").removesuffix(".last.json")
+                calls.append(event)
+                status = {
+                    "ok": False,
+                    "status": "failed",
+                    "finished_at": first.isoformat(),
+                    "failed_stage": "rest_scan_948",
+                    "error": "temporary REST failure",
+                    "stages": {},
+                }
+                status_path.parent.mkdir(parents=True, exist_ok=True)
+                status_path.write_text(json.dumps(status), encoding="utf-8")
+                return False, status
+
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "KIWOM_LINUX_PIPELINE_RUN_ON_START": "1",
+                    "KIWOM_LINUX_AUTOTRADE_RUN_ON_START": "0",
+                    "KIWOM_LINUX_SCHEDULER_CATCH_UP": "1",
+                    "KIWOM_LINUX_AUTOTRADE_ENABLED": "0",
+                },
+                clear=False,
+            ), mock.patch.object(scheduler_module, "_run_pipeline", side_effect=failing_pipeline):
+                scheduler.run_once(first)
+                scheduler.run_once(second)
+
+            self.assertEqual(calls, ["startup"])
+
+    def test_terminal_production_failure_retries_after_preflight_recovers(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            args = _args(root)
+            args.skip_deploy = False
+            first = datetime(2026, 7, 20, 16, 20, tzinfo=KST)
+            retry = first + timedelta(minutes=16)
+            status_path = root / "tmp" / "linux_pipeline_post_close.last.json"
+            status_path.parent.mkdir(parents=True, exist_ok=True)
+            status_path.write_text(
+                json.dumps(
+                    {
+                        "ok": False,
+                        "status": "failed",
+                        "finished_at": first.isoformat(),
+                        "failed_stage": "production_preflight",
+                        "error": "production Pages deploy found source changes outside generated public data",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            scheduler = scheduler_module.LinuxAutotradeScheduler(args)
+            calls: list[str] = []
+
+            def fake_pipeline(**kwargs):
+                calls.append("pipeline")
+                status = {
+                    "ok": True,
+                    "status": "ok",
+                    "finished_at": retry.isoformat(),
+                    "stages": {
+                        name: {"exit_code": 0}
+                        for name in ("rest_scan_948", "public_static_export", "public_web_build", "public_bundle_quality")
+                    },
+                }
+                status_path.write_text(json.dumps(status), encoding="utf-8")
+                (root / "cache").mkdir(parents=True, exist_ok=True)
+                (root / "cache" / "latest_scan.json").write_text(
+                    json.dumps({"scanned_at": retry.isoformat()}),
+                    encoding="utf-8",
+                )
+                return True, status
+
+            with mock.patch.object(scheduler_module, "_production_preflight_error", return_value=None), mock.patch.object(
+                scheduler_module, "_run_pipeline", side_effect=fake_pipeline
+            ):
+                result = scheduler._run_scheduled_pipeline("post_close", retry, allow_terminal_recovery=True)
+
+            self.assertTrue(result)
+            self.assertEqual(calls, ["pipeline"])
+
+    def test_boot_after_post_close_runs_post_close_without_startup_or_morning_duplicate(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 7, 20, 17, 0, tzinfo=KST)
+            args = _args(root)
+            scheduler = scheduler_module.LinuxAutotradeScheduler(args)
+            events: list[str] = []
+
+            def fake_pipeline(**kwargs):
+                status_path = Path(kwargs["status_path"])
+                event = status_path.name.removeprefix("linux_pipeline_").removesuffix(".last.json")
+                events.append(event)
+                _write_ready_pipeline(root, now, event=event)
+                return True, json.loads(status_path.read_text(encoding="utf-8"))
+
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "KIWOM_LINUX_PIPELINE_RUN_ON_START": "1",
+                    "KIWOM_LINUX_AUTOTRADE_RUN_ON_START": "1",
+                    "KIWOM_LINUX_SCHEDULER_CATCH_UP": "1",
+                    "KIWOM_LINUX_AUTOTRADE_ENABLED": "0",
+                },
+                clear=False,
+            ), mock.patch.object(scheduler_module, "_run_pipeline", side_effect=fake_pipeline):
+                scheduler.run_once(now)
+                scheduler.run_once(now + timedelta(minutes=1))
+
+            self.assertEqual(events, ["post_close"])
+
+    def test_late_successful_startup_is_reused_as_post_close_without_duplicate_collection(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            started = datetime(2026, 7, 20, 15, 59, tzinfo=KST)
+            finished = datetime(2026, 7, 20, 16, 25, tzinfo=KST)
+            _write_ready_pipeline(root, finished, event="startup")
+            startup_path = root / "tmp" / "linux_pipeline_startup.last.json"
+            startup_status = json.loads(startup_path.read_text(encoding="utf-8"))
+            startup_status["started_at"] = started.isoformat()
+            startup_path.write_text(json.dumps(startup_status), encoding="utf-8")
+            scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+
+            with mock.patch.object(
+                scheduler_module,
+                "_run_pipeline",
+                side_effect=AssertionError("late startup must prevent duplicate post-close collection"),
+            ):
+                result = scheduler._run_scheduled_pipeline("post_close", finished + timedelta(minutes=1))
+
+            self.assertTrue(result)
+            promoted = json.loads((root / "tmp" / "linux_pipeline_post_close.last.json").read_text(encoding="utf-8"))
+            self.assertEqual(promoted["source_event"], "startup")
+            self.assertEqual(promoted["reused_as_event"], "post_close")
+            self.assertTrue(
+                scheduler_module._marker_path(root, "post_close", finished + timedelta(minutes=1)).is_file()
+            )
+
+    def test_failed_public_deploy_retries_deploy_only_when_bundle_is_available(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            args = _args(root)
+            args.skip_deploy = False
+            first = datetime(2026, 7, 20, 16, 20, tzinfo=KST)
+            retry = first + timedelta(minutes=16)
+            status_path = root / "tmp" / "linux_pipeline_post_close.last.json"
+            status_path.parent.mkdir(parents=True, exist_ok=True)
+            (root / "public-web" / "dist").mkdir(parents=True, exist_ok=True)
+            args.pipeline_env_file.write_text(
+                "KIWOM_PUBLIC_PAGES_PROJECT_NAME=kiwom-public-web\nKIWOM_PUBLIC_PAGES_BRANCH=main\n",
+                encoding="utf-8",
+            )
+            status_path.write_text(
+                json.dumps(
+                    {
+                        "ok": False,
+                        "status": "failed",
+                        "finished_at": first.isoformat(),
+                        "failed_stage": "public_deploy",
+                        "error": "stage failed: public_deploy exit_code=1",
+                        "stages": {
+                            name: {"exit_code": 0}
+                            for name in ("public_static_export", "public_web_build", "public_bundle_quality")
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            scheduler = scheduler_module.LinuxAutotradeScheduler(args)
+            completed = subprocess.CompletedProcess(args=["npx"], returncode=0)
+            with mock.patch.object(scheduler_module, "_production_preflight_error", return_value=None), mock.patch.object(
+                scheduler_module.subprocess, "run", return_value=completed
+            ) as run_mock:
+                result = scheduler._run_scheduled_pipeline("post_close", retry, allow_terminal_recovery=True)
+
+            self.assertTrue(result)
+            command = run_mock.call_args.args[0]
+            self.assertEqual(command[0:5], ["npx", "--yes", "wrangler@4", "pages", "deploy"])
+            self.assertEqual(json.loads(status_path.read_text(encoding="utf-8"))["status"], "ok")
+
     def test_pipeline_subprocess_runs_as_project_module(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -190,10 +514,10 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             _write_ready_pipeline(root, now)
             args = _args(root)
             scheduler = scheduler_module.LinuxAutotradeScheduler(args)
-            calls: list[tuple[str, str, dict | None]] = []
+            calls: list[tuple[str, str, dict | None, float]] = []
 
             def fake_http(method: str, url: str, *, payload=None, timeout_seconds=30.0):
-                calls.append((method, url, payload))
+                calls.append((method, url, payload, timeout_seconds))
                 if url.endswith("/health"):
                     return {"ok": True}
                 if url.endswith("/api/autotrade/state"):
@@ -223,6 +547,106 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             self.assertEqual(scheduler.runtime_status["last_autotrade"]["action"], "started")
             self.assertEqual([item[0] for item in calls], ["GET", "GET", "POST", "POST"])
             self.assertTrue(calls[-1][2]["confirm_live"])
+            self.assertEqual(calls[-1][3], scheduler_module.DEFAULT_AUTOTRADE_START_TIMEOUT_SECONDS)
+
+    def test_autotrade_start_timeout_can_cover_a_slow_full_scan(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 7, 20, 9, 0, tzinfo=KST)
+            _write_ready_pipeline(root, now)
+            scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+            observed_timeout = None
+
+            def fake_http(method: str, url: str, *, payload=None, timeout_seconds=30.0):
+                nonlocal observed_timeout
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/autotrade/state"):
+                    return {
+                        "data": {
+                            "is_engine_active": False,
+                            "gateway": {
+                                "live_orders_enabled": True,
+                                "capabilities": {"buy_submit": True},
+                            },
+                        }
+                    }
+                if url.endswith("/api/account/refresh"):
+                    return {"ok": True}
+                if url.endswith("/api/autotrade/start"):
+                    observed_timeout = timeout_seconds
+                    return {"data": {"engine_state": "STARTING"}}
+                raise AssertionError(url)
+
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "KIWOM_LINUX_AUTOTRADE_ENABLED": "1",
+                    "KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE": "1",
+                    "KIWOM_LINUX_AUTOTRADE_START_TIMEOUT_SECONDS": "4200",
+                },
+                clear=False,
+            ), mock.patch.object(scheduler_module, "_http_json", side_effect=fake_http):
+                scheduler._autotrade_tick(now)
+
+            self.assertEqual(observed_timeout, 4200.0)
+
+    def test_autotrade_reads_separate_gateway_status_when_state_omits_gateway(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 7, 20, 9, 0, tzinfo=KST)
+            _write_ready_pipeline(root, now)
+            scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+            calls: list[tuple[str, str]] = []
+            gateway_checks = 0
+
+            def fake_http(method: str, url: str, *, payload=None, timeout_seconds=30.0):
+                nonlocal gateway_checks
+                calls.append((method, url))
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/autotrade/state"):
+                    return {"data": {"is_engine_active": False}}
+                if url.endswith("/api/gateway/status"):
+                    gateway_checks += 1
+                    return {
+                        "data": {
+                            "connected": gateway_checks > 1,
+                            "live_orders_enabled": True,
+                            "capabilities": {"buy_submit": True},
+                        }
+                    }
+                if url.endswith("/api/account/connect"):
+                    return {"data": {"connected": True}}
+                if url.endswith("/api/account/refresh"):
+                    return {"ok": True}
+                if url.endswith("/api/autotrade/start"):
+                    return {"data": {"engine_state": "STARTING"}}
+                raise AssertionError(url)
+
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "KIWOM_LINUX_AUTOTRADE_ENABLED": "1",
+                    "KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE": "1",
+                },
+                clear=False,
+            ), mock.patch.object(scheduler_module, "_http_json", side_effect=fake_http):
+                scheduler._autotrade_tick(now)
+
+            self.assertEqual(scheduler.runtime_status["last_autotrade"]["action"], "started")
+            self.assertEqual(
+                [url.removeprefix("http://trading-api:8200/") for _, url in calls],
+                [
+                    "health",
+                    "api/autotrade/state",
+                    "api/gateway/status",
+                    "api/account/connect",
+                    "api/gateway/status",
+                    "api/account/refresh",
+                    "api/autotrade/start",
+                ],
+            )
 
     def test_after_hours_restart_recovers_engine_when_positions_need_monitoring(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -241,6 +665,46 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                             "is_engine_active": False,
                             "positions": [{"code": "005930", "qty": 2}],
                             "pending_orders": [],
+                            "gateway": {
+                                "live_orders_enabled": True,
+                                "capabilities": {"buy_submit": True},
+                            },
+                        }
+                    }
+                if url.endswith("/api/account/refresh"):
+                    return {"ok": True}
+                if url.endswith("/api/autotrade/start"):
+                    return {"data": {"engine_state": "STARTING"}}
+                raise AssertionError(url)
+
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "KIWOM_LINUX_AUTOTRADE_ENABLED": "1",
+                    "KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE": "1",
+                },
+                clear=False,
+            ), mock.patch.object(scheduler_module, "_http_json", side_effect=fake_http):
+                scheduler._autotrade_tick(now)
+
+            self.assertEqual(scheduler.runtime_status["last_autotrade"]["action"], "started")
+
+    def test_after_hours_restart_uses_private_position_count_when_rows_are_omitted(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 7, 20, 16, 0, tzinfo=KST)
+            _write_ready_pipeline(root, now, event="post_close")
+            scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+
+            def fake_http(method: str, url: str, *, payload=None, timeout_seconds=30.0):
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/autotrade/state"):
+                    return {
+                        "data": {
+                            "is_engine_active": False,
+                            "live_positions_count": 3,
+                            "working_live_orders_count": 0,
                             "gateway": {
                                 "live_orders_enabled": True,
                                 "capabilities": {"buy_submit": True},
@@ -401,6 +865,28 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             with mock.patch.dict(os.environ, {"KIWOM_LINUX_AUTOTRADE_ENABLED": "1"}, clear=False):
                 scheduler._refresh_private_account(now, pipeline_ok=True)
             self.assertEqual(scheduler.runtime_status["last_account_refresh"]["action"], "already_done")
+
+    def test_failed_private_account_refresh_marks_scheduler_unhealthy_and_retries_after_cooldown(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+            first = datetime(2026, 7, 20, 16, 30, tzinfo=KST)
+            second = first + timedelta(seconds=30)
+            calls: list[str] = []
+
+            def failing_http(method: str, url: str, *, payload=None, timeout_seconds=30.0):
+                calls.append(f"{method} {url}")
+                raise RuntimeError("trading api unavailable")
+
+            with mock.patch.dict(os.environ, {"KIWOM_LINUX_AUTOTRADE_ENABLED": "1"}, clear=False), mock.patch.object(
+                scheduler_module, "_http_json", side_effect=failing_http
+            ):
+                scheduler._refresh_private_account(first, pipeline_ok=True)
+                scheduler._refresh_private_account(second, pipeline_ok=True)
+
+            self.assertFalse(scheduler.runtime_status["ok"])
+            self.assertEqual(scheduler.runtime_status["last_account_refresh"]["action"], "retry_wait")
+            self.assertEqual(len(calls), 1)
 
 
 if __name__ == "__main__":

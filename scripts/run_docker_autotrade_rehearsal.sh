@@ -16,4 +16,5 @@ docker compose run --rm --no-deps \
   public-api \
   python -m unittest -v \
   tests.test_linux_autotrade_day_cycle \
-  tests.test_linux_autotrade_scheduler
+  tests.test_linux_autotrade_scheduler \
+  tests.test_linux_pipeline_health

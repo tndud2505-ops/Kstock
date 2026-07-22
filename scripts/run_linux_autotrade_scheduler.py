@@ -35,6 +35,7 @@ UTC = timezone.utc
 DEFAULT_STATUS_PATH = ROOT / "tmp" / "linux_orchestrator.last.json"
 DEFAULT_PIPELINE_RETRY_SECONDS = 900
 DEFAULT_AUTOTRADE_RETRY_SECONDS = 120
+DEFAULT_AUTOTRADE_START_TIMEOUT_SECONDS = 3600.0
 
 
 def _truthy(value: Any) -> bool:
@@ -43,6 +44,14 @@ def _truthy(value: Any) -> bool:
 
 def _text(value: Any) -> str:
     return str(value or "").strip()
+
+
+def _positive_env_seconds(name: str, default: float) -> float:
+    try:
+        value = float(_text(os.environ.get(name)) or default)
+    except (TypeError, ValueError):
+        return float(default)
+    return value if value > 0 else float(default)
 
 
 def _parse_clock(value: str) -> tuple[int, int]:
@@ -180,6 +189,30 @@ def _pipeline_success(status_path: Path, scan_path: Path, *, now: datetime, max_
     return True, "fresh pipeline and scan are ready", status
 
 
+def _pipeline_success_from_events(
+    event_paths: tuple[tuple[str, Path], ...],
+    scan_path: Path,
+    *,
+    now: datetime,
+    max_age_minutes: float,
+) -> tuple[bool, str, dict[str, Any]]:
+    """Return the first fresh successful pipeline from an ordered event list."""
+    reasons: list[str] = []
+    for event, status_path in event_paths:
+        ready, reason, status = _pipeline_success(
+            status_path,
+            scan_path,
+            now=now,
+            max_age_minutes=max_age_minutes,
+        )
+        if ready:
+            selected = dict(status)
+            selected["source_event"] = event
+            return True, f"{event}: {reason}", selected
+        reasons.append(f"{event}: {reason}")
+    return False, "; ".join(reasons), {}
+
+
 def _marker_path(root: Path, event: str, now: datetime) -> Path:
     return root / "tmp" / f"linux_orchestrator_{event}_{now.astimezone(KST):%Y-%m-%d}.done"
 
@@ -270,16 +303,34 @@ def _run_pipeline(
     return bool(result.returncode == 0 and status.get("status") == "ok"), status
 
 
-def _production_preflight_error(project_root: Path, pipeline_env_file: Path) -> str | None:
+def _production_preflight_error(
+    project_root: Path,
+    pipeline_env_file: Path,
+    rest_env_file: Path | None = None,
+) -> str | None:
     """Run the canonical production source guard before spending REST calls."""
     try:
         resolved_root = project_root.resolve()
         if str(resolved_root) not in sys.path:
             sys.path.insert(0, str(resolved_root))
-        from scripts.run_linux_morning_pipeline import _assert_production_source_ready, _load_env
+        from scripts.run_linux_morning_pipeline import (
+            _assert_production_source_ready,
+            _load_env,
+            _normalize_rest_credential_aliases,
+            _validate_runtime_environment,
+        )
 
         environment = dict(os.environ)
+        if rest_env_file is not None:
+            _load_env(rest_env_file.resolve(), environment)
         _load_env(pipeline_env_file.resolve(), environment)
+        _normalize_rest_credential_aliases(environment)
+        public_api_base = str(environment.get("KIWOM_PUBLIC_API_BASE") or "http://127.0.0.1:8100")
+        _validate_runtime_environment(
+            environment,
+            public_api_base=public_api_base,
+            skip_deploy=False,
+        )
         _assert_production_source_ready(project_root, environment)
     except Exception as exc:
         return str(exc)
@@ -316,7 +367,7 @@ class LinuxAutotradeScheduler:
     def _event_status_path(self, event: str) -> Path:
         return self.root / "tmp" / f"linux_pipeline_{event}.last.json"
 
-    def _pipeline_due(self, event: str, now: datetime) -> bool:
+    def _pipeline_due(self, event: str, now: datetime, *, allow_terminal_recovery: bool = False) -> bool:
         if now.astimezone(KST).weekday() >= 5:
             return False
         marker = _marker_path(self.root, event, now)
@@ -332,14 +383,35 @@ class LinuxAutotradeScheduler:
             )
             if ready:
                 return False
-        if event != "startup" and _is_terminal_production_failure(
-            _json_load(self._event_status_path(event)) or {},
-            now=now,
-        ):
-            return False
+        event_status = _json_load(self._event_status_path(event)) or {}
+        if _is_terminal_production_failure(event_status, now=now):
+            if not allow_terminal_recovery:
+                return False
+            finished_at = event_status.get("finished_at") or event_status.get("scheduler_finished_at")
+            failure_age = _age_minutes(finished_at, now=now)
+            if failure_age is None or failure_age < float(self.args.pipeline_retry_seconds) / 60.0:
+                return False
+            # A source/branch/config failure is terminal only while the
+            # production preflight still reports it. Once the operator fixes
+            # the deployment configuration, retry without a container restart.
+            if _production_preflight_error(self.root, self.args.pipeline_env_file, self.args.rest_env_file) is not None:
+                return False
+        if event == "morning":
+            startup_ready, _, _ = _pipeline_success(
+                self._event_status_path("startup"),
+                self.root / "cache" / "latest_scan.json",
+                now=now,
+                max_age_minutes=float(self.args.pipeline_max_age_minutes),
+            )
+            if startup_ready:
+                # Startup already produced a fresh, complete public bundle for
+                # today's KST session. Reuse it as the morning gate instead of
+                # running the same 2,000/948 collection a second time.
+                return False
         previous_pipeline = self.runtime_status.get("last_pipeline")
         if (
             event != "startup"
+            and not allow_terminal_recovery
             and isinstance(previous_pipeline, dict)
             and str(previous_pipeline.get("event") or "") == event
             and not bool(previous_pipeline.get("ok"))
@@ -351,9 +423,30 @@ class LinuxAutotradeScheduler:
         age = _age_minutes(previous, now=now)
         return age is None or age >= float(self.args.pipeline_retry_seconds) / 60.0
 
-    def _run_scheduled_pipeline(self, event: str, now: datetime) -> None:
-        if not self._pipeline_due(event, now):
-            return
+    def _run_scheduled_pipeline(self, event: str, now: datetime, *, allow_terminal_recovery: bool = False) -> bool | None:
+        reused_startup = self._reuse_startup_as_post_close(event, now)
+        if reused_startup is not None:
+            return reused_startup
+        deploy_retry = self._run_public_deploy_retry(event, now)
+        if deploy_retry is not None:
+            status = _json_load(self._event_status_path(event)) or {}
+            self.runtime_status["last_pipeline"] = {
+                "event": event,
+                "ok": bool(deploy_retry),
+                "status": status.get("status"),
+                "finished_at": status.get("finished_at"),
+                "status_path": str(self._event_status_path(event)),
+                "error": status.get("error"),
+                "terminal_production_failure": _is_terminal_production_failure(status, now=now),
+            }
+            self.runtime_status["ok"] = bool(deploy_retry)
+            if deploy_retry:
+                marker = _marker_path(self.root, event, now)
+                marker.parent.mkdir(parents=True, exist_ok=True)
+                marker.write_text(f"{now.isoformat(timespec='seconds')}\n", encoding="utf-8")
+            return bool(deploy_retry)
+        if not self._pipeline_due(event, now, allow_terminal_recovery=allow_terminal_recovery):
+            return None
         attempts = self.runtime_status.setdefault("pipeline_attempts", {})
         if isinstance(attempts, dict):
             attempts[event] = now.isoformat(timespec="seconds")
@@ -364,7 +457,11 @@ class LinuxAutotradeScheduler:
         try:
             preflight_error = None
             if self.args.deployment_mode == "production" and not bool(self.args.skip_deploy):
-                preflight_error = _production_preflight_error(self.root, self.args.pipeline_env_file)
+                preflight_error = _production_preflight_error(
+                    self.root,
+                    self.args.pipeline_env_file,
+                    self.args.rest_env_file,
+                )
             if preflight_error:
                 success = False
                 status = {
@@ -402,6 +499,150 @@ class LinuxAutotradeScheduler:
             marker = _marker_path(self.root, event, now)
             marker.parent.mkdir(parents=True, exist_ok=True)
             marker.write_text(f"{now.isoformat(timespec='seconds')}\n", encoding="utf-8")
+        return bool(success)
+
+    def _reuse_startup_as_post_close(self, event: str, now: datetime) -> bool | None:
+        """Promote a late startup run instead of collecting the same close twice."""
+        if event != "post_close" or now < _kst_clock(now, self.args.post_close_at):
+            return None
+        startup_path = self._event_status_path("startup")
+        ready, _, startup_status = _pipeline_success(
+            startup_path,
+            self.root / "cache" / "latest_scan.json",
+            now=now,
+            max_age_minutes=float(self.args.pipeline_max_age_minutes),
+        )
+        if not ready:
+            return None
+        started_at = _parse_timestamp(startup_status.get("started_at"))
+        finished_at = _parse_timestamp(startup_status.get("finished_at"))
+        regular_close_at = _kst_clock(now, os.environ.get("KIWOM_LINUX_REGULAR_CLOSE_AT", "15:30"))
+        post_close_at = _kst_clock(now, self.args.post_close_at)
+        if (
+            started_at is None
+            or finished_at is None
+            or started_at.astimezone(KST) < regular_close_at
+            or finished_at.astimezone(KST) < post_close_at
+        ):
+            return None
+
+        promoted = dict(startup_status)
+        promoted["source_event"] = "startup"
+        promoted["reused_as_event"] = "post_close"
+        promoted["reused_at"] = now.isoformat(timespec="seconds")
+        post_close_path = self._event_status_path("post_close")
+        _write_json_atomic(post_close_path, promoted)
+        marker = _marker_path(self.root, "post_close", now)
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text(f"{now.isoformat(timespec='seconds')}\n", encoding="utf-8")
+        self.runtime_status["last_pipeline"] = {
+            "event": "post_close",
+            "source_event": "startup",
+            "ok": True,
+            "status": promoted.get("status"),
+            "finished_at": promoted.get("finished_at"),
+            "status_path": str(post_close_path),
+            "error": None,
+            "terminal_production_failure": False,
+        }
+        self.runtime_status["ok"] = True
+        return True
+
+    def _run_public_deploy_retry(self, event: str, now: datetime) -> bool | None:
+        """Retry only a failed Pages deploy when the validated bundle remains available."""
+        status_path = self._event_status_path(event)
+        status = _json_load(status_path) or {}
+        if str(status.get("status") or "") != "failed" or str(status.get("failed_stage") or "") != "public_deploy":
+            return None
+        if not _same_kst_date(status.get("finished_at"), now):
+            return None
+        stages = status.get("stages") if isinstance(status.get("stages"), dict) else {}
+        for required in ("public_static_export", "public_web_build", "public_bundle_quality"):
+            stage = stages.get(required) if isinstance(stages, dict) else None
+            if not isinstance(stage, dict) or int(stage.get("exit_code", 1)) != 0:
+                return None
+        dist_path = self.root / "public-web" / "dist"
+        if not dist_path.is_dir():
+            # A recreated container may not retain dist. The normal pipeline
+            # will rebuild it from the persisted public data instead.
+            return None
+        attempted_at = status.get("deploy_retry_attempted_at")
+        attempted_age = _age_minutes(attempted_at, now=now)
+        if attempted_age is not None and attempted_age < float(self.args.pipeline_retry_seconds) / 60.0:
+            return False
+
+        preflight_error = _production_preflight_error(
+            self.root,
+            self.args.pipeline_env_file,
+            self.args.rest_env_file,
+        )
+        if preflight_error:
+            return None
+        try:
+            from scripts.run_linux_morning_pipeline import _load_env, _normalize_rest_credential_aliases, _without_secrets
+
+            environment = dict(os.environ)
+            if self.args.rest_env_file.is_file():
+                _load_env(self.args.rest_env_file.resolve(), environment)
+            _load_env(self.args.pipeline_env_file.resolve(), environment)
+            _normalize_rest_credential_aliases(environment)
+            project_name = str(environment.get("KIWOM_PUBLIC_PAGES_PROJECT_NAME") or "kiwom-public-web")
+            branch = str(environment.get("KIWOM_PUBLIC_PAGES_BRANCH") or "main")
+            command = [
+                "npx",
+                "--yes",
+                "wrangler@4",
+                "pages",
+                "deploy",
+                "dist",
+                "--project-name",
+                project_name,
+                "--branch",
+                branch,
+            ]
+            status["deploy_retry_attempted_at"] = now.isoformat(timespec="seconds")
+            status["current_stage"] = "public_deploy_retry"
+            status["current_stage_started_at"] = now.isoformat(timespec="seconds")
+            _write_json_atomic(status_path, status)
+            result = subprocess.run(
+                command,
+                cwd=dist_path.parent,
+                env=_without_secrets(environment, include_cloudflare=True),
+                check=False,
+            )
+            finished_at = datetime.now(KST).isoformat()
+            status.setdefault("stages", {})["public_deploy"] = {
+                "started_at": status.get("current_stage_started_at"),
+                "finished_at": finished_at,
+                "exit_code": int(result.returncode),
+                "retry": True,
+            }
+            status.pop("current_stage", None)
+            status.pop("current_stage_started_at", None)
+            status["finished_at"] = finished_at
+            status["scheduler_finished_at"] = finished_at
+            if result.returncode == 0:
+                status["ok"] = True
+                status["status"] = "ok"
+                status.pop("failed_stage", None)
+                status.pop("error", None)
+            else:
+                status["ok"] = False
+                status["status"] = "failed"
+                status["failed_stage"] = "public_deploy"
+                status["error"] = f"public deploy retry failed exit_code={result.returncode}"
+            _write_json_atomic(status_path, status)
+            return result.returncode == 0
+        except Exception as exc:
+            status["ok"] = False
+            status["status"] = "failed"
+            status["failed_stage"] = "public_deploy"
+            status["error"] = f"public deploy retry failed: {str(exc)[:500]}"
+            status["finished_at"] = datetime.now(KST).isoformat()
+            _write_json_atomic(status_path, status)
+            return False
+
+
     def _refresh_private_account(self, now: datetime, *, pipeline_ok: bool) -> None:
         """Refresh private account/order/position caches without persisting payloads here."""
         if not _truthy(os.environ.get("KIWOM_LINUX_AUTOTRADE_ENABLED")):
@@ -410,12 +651,26 @@ class LinuxAutotradeScheduler:
                 "at": now.isoformat(timespec="seconds"),
             }
             return
+        previous = self.runtime_status.get("last_account_refresh")
+        if isinstance(previous, dict) and previous.get("action") in {"failed", "retry_wait"}:
+            previous_age = _age_minutes(previous.get("at"), now=now)
+            if previous_age is not None and previous_age < float(self.args.autotrade_retry_seconds) / 60.0:
+                self.runtime_status["last_account_refresh"] = {
+                    "action": "retry_wait",
+                    "at": previous.get("at"),
+                    "retry_at": (now + timedelta(seconds=self.args.autotrade_retry_seconds)).isoformat(timespec="seconds"),
+                    "pipeline_ok": bool(pipeline_ok),
+                    "reason": previous.get("reason") or "private account refresh retry is cooling down",
+                }
+                self.runtime_status["ok"] = False
+                return
         marker = _account_refresh_marker_path(self.root, now)
         if marker.is_file():
             self.runtime_status["last_account_refresh"] = {
                 "action": "already_done",
                 "at": now.isoformat(timespec="seconds"),
             }
+            self.runtime_status["ok"] = bool(pipeline_ok)
             return
         try:
             health = _response_data(_http_json("GET", self._trading_api_url("health"), timeout_seconds=15))
@@ -433,8 +688,13 @@ class LinuxAutotradeScheduler:
                 "pipeline_ok": bool(pipeline_ok),
                 "response_ok": bool(refreshed.get("ok", True)),
             }
+            if refreshed.get("ok") is False:
+                raise RuntimeError("private account refresh returned ok=false")
             marker.parent.mkdir(parents=True, exist_ok=True)
             marker.write_text(f"{now.isoformat(timespec='seconds')}\n", encoding="utf-8")
+            self.runtime_status["ok"] = bool(pipeline_ok)
+            if pipeline_ok:
+                self.runtime_status.pop("last_error", None)
         except Exception as exc:
             self.runtime_status["last_account_refresh"] = {
                 "action": "failed",
@@ -442,6 +702,8 @@ class LinuxAutotradeScheduler:
                 "pipeline_ok": bool(pipeline_ok),
                 "reason": str(exc)[:500],
             }
+            self.runtime_status["ok"] = False
+            self.runtime_status["last_error"] = str(exc)[:500]
 
     def _event_reached(self, clock: str, now: datetime) -> bool:
         target = _kst_clock(now, clock)
@@ -481,8 +743,17 @@ class LinuxAutotradeScheduler:
                 "end_at": end_at.isoformat(timespec="seconds"),
             }
             return
-        ready, reason, pipeline_status = _pipeline_success(
-            self._event_status_path("morning"),
+        pipeline_events = [
+            ("morning", self._event_status_path("morning")),
+            ("startup", self._event_status_path("startup")),
+        ]
+        if now > end_at:
+            # After the buy window, a successful post-close collection is also
+            # sufficient for position monitoring and engine recovery. It is
+            # never used to authorize a new morning buy window.
+            pipeline_events.append(("post_close", self._event_status_path("post_close")))
+        ready, reason, pipeline_status = _pipeline_success_from_events(
+            tuple(pipeline_events),
             self.root / "cache" / "latest_scan.json",
             now=now,
             max_age_minutes=float(self.args.pipeline_max_age_minutes),
@@ -523,7 +794,17 @@ class LinuxAutotradeScheduler:
             if now > end_at:
                 positions = state.get("positions") if isinstance(state.get("positions"), list) else []
                 pending_orders = state.get("pending_orders") if isinstance(state.get("pending_orders"), list) else []
-                if not positions and not pending_orders and not int(state.get("working_live_orders_count") or 0):
+                position_count = max(
+                    len(positions),
+                    int(state.get("live_positions_count") or 0),
+                    int(state.get("positions_open") or 0),
+                )
+                pending_count = max(
+                    len(pending_orders),
+                    int(state.get("pending_orders_count") or 0),
+                    int(state.get("working_live_orders_count") or 0),
+                )
+                if position_count <= 0 and pending_count <= 0:
                     self.runtime_status["last_autotrade"] = {
                         "action": "outside_start_window",
                         "at": now.isoformat(timespec="seconds"),
@@ -533,6 +814,28 @@ class LinuxAutotradeScheduler:
                     }
                     return
             gateway = state.get("gateway") if isinstance(state.get("gateway"), dict) else {}
+            if not gateway:
+                gateway = _response_data(
+                    _http_json(
+                        "GET",
+                        self._trading_api_url("api/gateway/status"),
+                        timeout_seconds=30,
+                    )
+                )
+            if gateway.get("connected") is False:
+                _http_json(
+                    "POST",
+                    self._trading_api_url("api/account/connect"),
+                    payload={},
+                    timeout_seconds=180,
+                )
+                gateway = _response_data(
+                    _http_json(
+                        "GET",
+                        self._trading_api_url("api/gateway/status"),
+                        timeout_seconds=30,
+                    )
+                )
             capabilities = gateway.get("capabilities") if isinstance(gateway.get("capabilities"), dict) else {}
             live_orders_enabled = bool(gateway.get("live_orders_enabled") or state.get("live_orders_enabled"))
             buy_submit = bool(capabilities.get("buy_submit") or capabilities.get("order_submit"))
@@ -543,7 +846,13 @@ class LinuxAutotradeScheduler:
                 "POST",
                 self._trading_api_url("api/autotrade/start"),
                 payload={"mode": "real", "confirm_live": True},
-                timeout_seconds=1200,
+                # A full 2,000-symbol Kiwoom refresh takes roughly 40 minutes
+                # at the production 1.2-second request interval. Keep the
+                # scheduler attached long enough to receive the real result.
+                timeout_seconds=_positive_env_seconds(
+                    "KIWOM_LINUX_AUTOTRADE_START_TIMEOUT_SECONDS",
+                    DEFAULT_AUTOTRADE_START_TIMEOUT_SECONDS,
+                ),
             )
             self.runtime_status["last_autotrade"] = {
                 "action": "started",
@@ -581,14 +890,25 @@ class LinuxAutotradeScheduler:
         startup_pipeline_enabled = _truthy(os.environ.get("KIWOM_LINUX_PIPELINE_RUN_ON_START")) or _truthy(
             os.environ.get("KIWOM_LINUX_AUTOTRADE_RUN_ON_START")
         )
-        if startup_pipeline_enabled and not self.runtime_status.get("startup_pipeline_done"):
-            self.runtime_status["startup_pipeline_done"] = True
-            self._run_scheduled_pipeline("startup", current)
-        if self._event_reached(self.args.pipeline_at, current):
-            self._run_scheduled_pipeline("morning", current)
         post_close_reached = self._event_reached(self.args.post_close_at, current)
+        startup_result: bool | None = None
+        if startup_pipeline_enabled and not post_close_reached:
+            # The per-day marker and retry cooldown live in _pipeline_due. Do
+            # not permanently mark startup complete before the child pipeline
+            # succeeds; otherwise one failed bootstrap would never retry.
+            startup_result = self._run_scheduled_pipeline("startup", current, allow_terminal_recovery=True)
+        if (
+            self._event_reached(self.args.pipeline_at, current)
+            and not post_close_reached
+            # When startup recovery is enabled it owns the same-day pipeline
+            # decision. Do not let a failed/cooling-down startup fall through
+            # to a second morning collection on the next poll. A successful
+            # startup is already reused by _pipeline_due("morning").
+            and (not startup_pipeline_enabled or startup_result is True)
+        ):
+            self._run_scheduled_pipeline("morning", current, allow_terminal_recovery=True)
         if post_close_reached:
-            self._run_scheduled_pipeline("post_close", current)
+            self._run_scheduled_pipeline("post_close", current, allow_terminal_recovery=True)
             post_close_status = _json_load(self._event_status_path("post_close")) or {}
             self._refresh_private_account(current, pipeline_ok=bool(post_close_status.get("ok")))
         self._autotrade_tick(current)

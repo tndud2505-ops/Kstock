@@ -125,8 +125,18 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 self.assertEqual(pipeline.run_pipeline(args), 0)
             payload = pipeline.json.loads((root / "status.json").read_text(encoding="utf-8"))
             self.assertEqual(payload["status"], "dry_run")
-            self.assertIn("public_web_build", payload["planned_stages"])
-            self.assertIn("public_bundle_quality", payload["planned_stages"])
+            self.assertEqual(
+                payload["planned_stages"],
+                [
+                    "rest_daily_2000",
+                    "rest_scan_948",
+                    "longterm_research",
+                    "rest_anomaly",
+                    "public_static_export",
+                    "public_web_build",
+                    "public_bundle_quality",
+                ],
+            )
             self.assertNotIn("public_deploy", payload["planned_stages"])
 
 

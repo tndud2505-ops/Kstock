@@ -1,8 +1,9 @@
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet("morning", "post_close", "open_check")]
+    [ValidateSet("morning", "post_close", "open_check", "audit")]
     [string]$Event,
-    [switch]$Deploy
+    [switch]$Deploy,
+    [switch]$RequireLiveOrders
 )
 
 $ErrorActionPreference = "Stop"
@@ -32,7 +33,7 @@ try {
         throw "CLOUDFLARE_API_TOKEN is missing in $pipelineEnv; actual Pages deployment is refused."
     }
 
-    $statusPath = "/app/tmp/real_kstock_harness.$Event.last.json"
+    $statusPath = if ($Event -eq "open_check") { "/app/tmp/linux_orchestrator.last.json" } else { "/app/tmp/real_kstock_harness.$Event.last.json" }
     $logPath = Join-Path $projectRoot "tmp\real_kstock_harness.$Event.log"
     New-Item -ItemType Directory -Force (Split-Path -Parent $logPath) | Out-Null
 
@@ -46,6 +47,25 @@ try {
             $ErrorActionPreference = $previousErrorActionPreference
         }
         if ($dockerExit -ne 0) { throw "Real KSTOCK open check failed." }
+        exit 0
+    }
+
+    if ($Event -eq "audit") {
+        $previousErrorActionPreference = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        try {
+            docker compose up -d --wait 2>&1 | Tee-Object -FilePath $logPath
+            $dockerExit = $LASTEXITCODE
+            if ($dockerExit -eq 0) {
+                $auditArgs = @("exec", "-T", "morning-pipeline", "python", "scripts/audit_linux_kstock_runtime.py", "--project-root", "/app", "--output", $statusPath)
+                if ($RequireLiveOrders) { $auditArgs += "--require-live-orders" }
+                docker compose @auditArgs 2>&1 | Tee-Object -FilePath $logPath -Append
+                $dockerExit = $LASTEXITCODE
+            }
+        } finally {
+            $ErrorActionPreference = $previousErrorActionPreference
+        }
+        if ($dockerExit -ne 0) { throw "AWS KSTOCK runtime audit failed. See $logPath" }
         exit 0
     }
 
@@ -80,7 +100,7 @@ try {
     $previousErrorActionPreference = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     try {
-        docker compose --profile data-pipeline @pipelineArgs 2>&1 | Tee-Object -FilePath $logPath -Append
+        docker compose @pipelineArgs 2>&1 | Tee-Object -FilePath $logPath -Append
         $dockerExit = $LASTEXITCODE
     } finally {
         $ErrorActionPreference = $previousErrorActionPreference

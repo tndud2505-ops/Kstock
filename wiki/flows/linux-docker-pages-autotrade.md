@@ -24,11 +24,13 @@ Ubuntu boot
 | 목적 | 경로 |
 | --- | --- |
 | AWS 부팅 서비스 | `deployment/kstock-public-pipeline.service` |
+| AWS 서비스 설치 | `deployment/install_kstock_service.sh` |
 | 스케줄러 | `scripts/run_linux_autotrade_scheduler.py` |
 | REST → JSON → dist pipeline | `scripts/run_linux_morning_pipeline.py` |
 | Docker stack smoke check | `scripts/verify_docker_stack.py` |
 | 실제 read-only harness | `scripts/run_real_kstock_harness.ps1`, `.sh` |
 | 안전한 Docker rehearsal | `scripts/run_docker_autotrade_rehearsal.ps1`, `.sh` |
+| 3개 컨테이너 Mock rehearsal | `compose.mock.yaml`, `scripts/run_kstock_docker_mock.ps1`, `.sh` |
 | 운영 설명 HTML | `deployment/index.html` |
 | 실행·롤백 규칙 | `docs/process/kiwoom-rest-live-general-runbook.md` |
 
@@ -36,15 +38,16 @@ Ubuntu boot
 
 ```bash
 bash scripts/prepare_linux_server.sh
-sudo cp deployment/kstock-public-pipeline.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now kstock-public-pipeline
-docker compose --profile private-execution --profile data-pipeline ps
+bash deployment/install_kstock_service.sh
+docker compose ps
 docker compose logs -f --tail=200 public-api trading-api morning-pipeline
 ```
 
-일반 `docker compose up -d`는 `public-api`만 시작한다. 전체 자동화는 위
-systemd 서비스 또는 두 profile을 명시한 Compose 명령을 사용한다.
+현재 `compose.yaml`에는 profile 제한이 없으므로 일반
+`docker compose up -d`도 `public-api`, `trading-api`,
+`morning-pipeline` 전체를 시작한다. systemd 등록은 Ubuntu 재부팅 뒤에도
+같은 stack을 복구하기 위한 1회 설정이다. 실주문이 켜진 실제 env에서는
+운영 명령을 실행하기 전에 로그와 live-order 플래그를 확인한다.
 
 ## Safety boundary
 
@@ -61,3 +64,39 @@ systemd 서비스 또는 두 profile을 명시한 Compose 명령을 사용한다
 서버의 systemd 상태, Docker 로그, pipeline status JSON, Cloudflare Pages
 배포 결과로 확인한다. 원격 서버에서 직접 확인하지 않은 상태는 완료로
 기록하지 않는다.
+
+## Unified AWS audit harness
+
+AWS 서버에서 아래 명령으로 현재 운영 상태를 한 번에 점검한다.
+
+```bash
+./scripts/run_real_kstock_harness.sh audit
+./scripts/run_real_kstock_harness.sh audit --require-live-orders
+```
+
+첫 번째 명령은 systemd, 세 컨테이너, scheduler, 최근 pipeline, 자동매매 상태,
+배포된 `scan-snapshot.json` 최신성을 읽기 전용으로 검사한다. 두 번째 명령은
+실주문 승인까지 필수 조건으로 판정한다. 결과는
+`/app/tmp/real_kstock_harness.audit.last.json`에 저장되며 비밀키, 계좌번호,
+주문·포지션 내용은 포함하지 않는다.
+
+판정 의미는 다음과 같다.
+
+- `ok`: 공개 데이터·서비스·scheduler·요청한 주문 승인 조건이 모두 충족됨
+- `degraded`: 사이트와 서비스는 동작하지만 실주문 미승인 또는 경고가 있음
+- `failed`: scheduler, API, pipeline, 자동매매 상태 또는 공개 사이트 확인 실패
+
+누락 종목은 공개 스캔의 최소 행 수를 유지하는 범위에서 후보와 사이트에서
+제외한다. Cloudflare 배포 실패 시 기존 사이트는 유지되지만, 현재 scheduler는
+pipeline 전체 성공을 자동매매 시작 게이트로 사용하므로 배포 실패도 자동매매를
+막을 수 있다.
+
+## Daily-cache lifecycle
+
+Docker 재기동이 2,000종목 원격 재수집으로 바뀌지 않도록 `cache/`, `tmp/`,
+`public-web/public/data/`의 공유 마운트를 유지한다. 정상 캐시는 직전 완료 장
+기준으로 재사용하고, 누락·오래됨·손상 종목만 append/repair 한다. 손상 캐시는
+삭제하지 않고 quarantine으로 옮기며, 새 공개 배포는 실패 시 이전 정상본을
+유지한다. 상태 정의와 휴장일·강제 bootstrap 규칙은
+`docs/process/modules/public-web-service/IMPLEMENTATION.md`의
+`Market-data lifecycle policy`만 기준으로 한다.

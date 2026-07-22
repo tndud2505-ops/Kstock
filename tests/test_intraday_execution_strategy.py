@@ -124,11 +124,14 @@ class IntradayExecutionStrategyTests(unittest.TestCase):
             self.assertLess(preclose["qty"], regular["qty"])
             self.assertTrue(preclose.get("preclose_entry"))
 
-    def test_buy_window_stays_open_until_closing_auction_buffer(self) -> None:
+    def test_buy_window_closes_at_1520_boundary(self) -> None:
         service = RiskService()
 
         open_at_1510, reason_at_1510 = service.buy_window_status(
             now=datetime(2026, 5, 15, 15, 10, tzinfo=_KST),
+        )
+        closed_at_1520, reason_at_1520 = service.buy_window_status(
+            now=datetime(2026, 5, 15, 15, 20, tzinfo=_KST),
         )
         closed_at_1521, reason_at_1521 = service.buy_window_status(
             now=datetime(2026, 5, 15, 15, 21, tzinfo=_KST),
@@ -136,8 +139,10 @@ class IntradayExecutionStrategyTests(unittest.TestCase):
 
         self.assertTrue(open_at_1510)
         self.assertIsNone(reason_at_1510)
+        self.assertFalse(closed_at_1520)
+        self.assertEqual(reason_at_1520, "New buys stop at 15:20 KST.")
         self.assertFalse(closed_at_1521)
-        self.assertEqual(reason_at_1521, "New buys stop after 15:20 KST.")
+        self.assertEqual(reason_at_1521, "New buys stop at 15:20 KST.")
 
     def test_preview_blocked_buy_does_not_consume_daily_buy_limits(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

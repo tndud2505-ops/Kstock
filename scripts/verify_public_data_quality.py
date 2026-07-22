@@ -127,8 +127,8 @@ def _validate_scan(scan: Any, expected_count: int, min_rows: int, *, strict_fres
     rows = scan.get("rows")
     if not isinstance(rows, list):
         raise QualityError("scan snapshot rows must be a list")
-    if len(rows) != expected_count or len(rows) < min_rows:
-        raise QualityError(f"scan row count mismatch: actual={len(rows)} expected={expected_count} min={min_rows}")
+    if len(rows) > expected_count or len(rows) < min_rows:
+        raise QualityError(f"scan row count mismatch: actual={len(rows)} expected_max={expected_count} min={min_rows}")
     metadata = scan.get("snapshot")
     if not isinstance(metadata, dict):
         raise QualityError("scan snapshot metadata is missing")

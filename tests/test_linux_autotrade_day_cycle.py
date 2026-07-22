@@ -100,7 +100,7 @@ class LinuxAutotradeDayCycleTests(unittest.TestCase):
                 close_payload = scheduler.run_once(today_close)
                 self.assertEqual(close_payload["last_pipeline"]["event"], "post_close")
                 self.assertEqual(close_payload["last_account_refresh"]["action"], "refreshed")
-                self.assertEqual(close_payload["last_autotrade"]["action"], "blocked_by_pipeline")
+                self.assertEqual(close_payload["last_autotrade"]["action"], "blocked_by_confirmation")
 
                 morning_payload = scheduler.run_once(tomorrow_morning)
                 self.assertEqual(morning_payload["last_pipeline"]["event"], "morning")

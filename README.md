@@ -182,21 +182,22 @@ the validated `public-web/dist` bundle is uploaded to Cloudflare Pages.
 ```bash
 bash scripts/prepare_linux_server.sh
 # Fill kiwoom.rest.env and public_pipeline.env; both must remain chmod 600.
-# Register the all-profile service for unattended collection/build/execution:
-sudo cp deployment/kstock-public-pipeline.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now kstock-public-pipeline
+# Register the stack service for unattended collection/build/execution. The
+# service rebuilds images from the current checkout when Ubuntu starts it:
+bash deployment/install_kstock_service.sh
 
-# Equivalent troubleshooting command; plain `docker compose up -d` starts
-# only the research-only public-api service.
-docker compose --profile private-execution --profile data-pipeline up -d
+# Equivalent troubleshooting command; this starts all three services.
+docker compose up -d
 ```
 
 `public-api` is internal to Compose and is research-only. The systemd-started
 `morning-pipeline` scheduler
-`morning-pipeline` now runs the KST morning and post-close collection windows:
-it refreshes the 2,000 daily histories, 948 scanner rows, anomaly/research
-summaries, static JSON, and React bundle before an optional Pages deploy.
+`morning-pipeline` runs the KST morning and post-close collection windows. Its
+2,000 daily histories use persistent-cache append/repair by default: a Docker
+restart reuses a valid latest completed-session cache and only missing, stale,
+or corrupt symbols call REST. The full lifecycle, quarantine, holiday override,
+and bootstrap rule live in
+[`docs/process/modules/public-web-service/IMPLEMENTATION.md`](docs/process/modules/public-web-service/IMPLEMENTATION.md#market-data-lifecycle-policy-canonical).
 `trading-api` is a separate private REST execution service with no published
 host port. `linux_autotrade.env` keeps its supervisor disabled by default;
 when explicitly enabled it uses the existing multi-symbol engine through the
@@ -209,8 +210,10 @@ When Linux autotrade is intentionally enabled, the scheduler starts the
 private engine only after the same-day morning pipeline and fresh scan pass.
 After the post-close collection, it also refreshes the private account,
 holdings, open-orders, and order-history cache; the response is not exported.
-Account, order, position, and execution state stay under `cache/` and `tmp/`;
-they are never copied into `public-web/dist` or Cloudflare Pages.
+Account, order, position, execution state, and daily market-data cache stay in
+the persistent `cache/` and `tmp/` mounts; they are never copied into
+`public-web/dist` or Cloudflare Pages. Do not remove those mounts as routine
+Docker cleanup.
 
 ## Git Hygiene
 
@@ -235,6 +238,18 @@ On Linux:
 ```bash
 bash ./scripts/run_docker_autotrade_rehearsal.sh
 ```
+
+For a container-level rehearsal of all three services, use the safe Mock
+overlay. It forcibly disables live orders, automatic collection, and Pages
+deployment, then checks Compose health and private-service logs:
+
+```powershell
+./scripts/run_kstock_docker_mock.ps1
+```
+
+Production remains the separate command `docker compose up -d`; it reads the
+real owner-only env files and can start the real execution path when their
+live gates are enabled.
 
 The rehearsal must pass before AWS deployment. Keep
 `KIWOOM_REST_TRADING_LIVE_ORDERS=0`, `KIWOM_LINUX_AUTOTRADE_ENABLED=0`, and

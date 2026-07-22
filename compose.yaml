@@ -31,12 +31,12 @@ services:
       start_period: 30s
 
   # Private Linux REST execution API. It has no published host port and is
-  # never used by the public site. The execution env defaults to live-orders
-  # off; general mode is selected only for the private Linux engine and keeps
-  # all account, commit, journal, and final-order gates.
+  # never used by the public site. It starts with the default Compose stack so
+  # `docker compose up -d` also starts the private runtime; the execution env
+  # still controls whether live orders are allowed. The execution env defaults
+  # to live-orders off; general mode keeps all account, commit, journal, and
+  # final-order gates.
   trading-api:
-    profiles:
-      - private-execution
     depends_on:
       public-api:
         condition: service_healthy
@@ -54,6 +54,9 @@ services:
       KIWOM_PUBLIC_API_HOST: "0.0.0.0"
       KIWOM_PUBLIC_API_PORT: "8200"
       KIWOM_PUBLIC_SIMULATION_API_BASE: "http://public-api:8100"
+      # Public export/deploy belongs to morning-pipeline. The private trading
+      # API must not invoke the Windows PowerShell refresh helper on Linux.
+      KIWOM_SCAN_AUTO_REFRESH_PUBLIC_WEB: "0"
       KIWOM_EXECUTION_PROVIDER: "kiwoom_rest_live_general"
       KIWOM_AUTOSTART_PAUSE_PATH: "/app/tmp/linux_autotrade.paused"
       TZ: Asia/Seoul
@@ -98,8 +101,6 @@ services:
       - "8200"
 
   morning-pipeline:
-    profiles:
-      - data-pipeline
     build:
       context: .
       dockerfile: Dockerfile

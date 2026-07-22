@@ -52,8 +52,8 @@ def within_buy_window(
     end = time(hour=end_hour, minute=end_minute)
     if current < start:
         return False, f"New buys start at {start.strftime('%H:%M')} KST."
-    if current > end:
-        return False, f"New buys stop after {end.strftime('%H:%M')} KST."
+    if current >= end:
+        return False, f"New buys stop at {end.strftime('%H:%M')} KST."
     return True, None
 
 

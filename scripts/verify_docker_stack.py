@@ -39,7 +39,7 @@ def main() -> int:
         print(json.dumps({"ok": False, "status": "blocked", "reason": "docker_not_installed", "project_root": str(root)}))
         return 2
 
-    compose = [docker, "compose", "--profile", "private-execution", "--profile", "data-pipeline"]
+    compose = [docker, "compose"]
     config = _run([*compose, "config", "--quiet"], root, timeout=60)
     if config.returncode:
         print(json.dumps({"ok": False, "status": "failed", "stage": "compose_config", "stderr": _tail(config.stderr)}))

@@ -118,8 +118,10 @@ def export_bundle(
         if not isinstance(scan, dict) or not isinstance(scan.get("rows"), list):
             raise RuntimeError("scan snapshot has no rows list")
         rows = scan["rows"]
-        if len(rows) != expected_stock_count or len(rows) < min_scan_rows:
-            raise RuntimeError(f"scan row count mismatch: actual={len(rows)} expected={expected_stock_count}")
+        if len(rows) > expected_stock_count or len(rows) < min_scan_rows:
+            raise RuntimeError(
+                f"scan row count mismatch: actual={len(rows)} expected_max={expected_stock_count} min={min_scan_rows}"
+            )
         _json_write(staging / "scan-snapshot.json", scan)
 
         endpoint_files = {
@@ -204,6 +206,8 @@ def export_bundle(
             "mode": "public-api-export",
             "deployment_mode": deployment_mode,
             "scan_rows": len(rows),
+            "scan_excluded_missing_data_count": int(scan.get("excluded_missing_data_count") or 0),
+            "scan_excluded_missing_data_codes": scan.get("excluded_missing_data_codes") or [],
             "min_scan_rows": min_scan_rows,
             "stock_detail_limit": stock_detail_limit,
             "chart_period": chart_period,
@@ -218,6 +222,7 @@ def export_bundle(
             "deployment_contract": {
                 "version": 1,
                 "expected_stock_count": expected_stock_count,
+                "expected_stock_count_mode": "maximum",
                 "min_scan_rows": min_scan_rows,
                 "stock_detail_limit": stock_detail_limit,
                 "allow_partial_stock_details": False,

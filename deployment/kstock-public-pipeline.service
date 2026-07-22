@@ -7,8 +7,8 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 WorkingDirectory=/app/Kstock
-ExecStart=/usr/bin/docker compose --profile private-execution --profile data-pipeline up -d
-ExecStop=/usr/bin/docker compose --profile private-execution --profile data-pipeline down --remove-orphans
+ExecStart=/usr/bin/docker compose up -d --build --wait
+ExecStop=/usr/bin/docker compose down --remove-orphans
 RemainAfterExit=yes
 TimeoutStartSec=0
 
