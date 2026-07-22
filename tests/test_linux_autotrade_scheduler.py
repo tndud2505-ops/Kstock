@@ -314,6 +314,33 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
 
             self.assertEqual(events, ["post_close"])
 
+    def test_late_successful_startup_is_reused_as_post_close_without_duplicate_collection(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            started = datetime(2026, 7, 20, 15, 59, tzinfo=KST)
+            finished = datetime(2026, 7, 20, 16, 25, tzinfo=KST)
+            _write_ready_pipeline(root, finished, event="startup")
+            startup_path = root / "tmp" / "linux_pipeline_startup.last.json"
+            startup_status = json.loads(startup_path.read_text(encoding="utf-8"))
+            startup_status["started_at"] = started.isoformat()
+            startup_path.write_text(json.dumps(startup_status), encoding="utf-8")
+            scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+
+            with mock.patch.object(
+                scheduler_module,
+                "_run_pipeline",
+                side_effect=AssertionError("late startup must prevent duplicate post-close collection"),
+            ):
+                result = scheduler._run_scheduled_pipeline("post_close", finished + timedelta(minutes=1))
+
+            self.assertTrue(result)
+            promoted = json.loads((root / "tmp" / "linux_pipeline_post_close.last.json").read_text(encoding="utf-8"))
+            self.assertEqual(promoted["source_event"], "startup")
+            self.assertEqual(promoted["reused_as_event"], "post_close")
+            self.assertTrue(
+                scheduler_module._marker_path(root, "post_close", finished + timedelta(minutes=1)).is_file()
+            )
+
     def test_failed_public_deploy_retries_deploy_only_when_bundle_is_available(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

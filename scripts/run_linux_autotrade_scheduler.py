@@ -424,6 +424,9 @@ class LinuxAutotradeScheduler:
         return age is None or age >= float(self.args.pipeline_retry_seconds) / 60.0
 
     def _run_scheduled_pipeline(self, event: str, now: datetime, *, allow_terminal_recovery: bool = False) -> bool | None:
+        reused_startup = self._reuse_startup_as_post_close(event, now)
+        if reused_startup is not None:
+            return reused_startup
         deploy_retry = self._run_public_deploy_retry(event, now)
         if deploy_retry is not None:
             status = _json_load(self._event_status_path(event)) or {}
@@ -497,6 +500,53 @@ class LinuxAutotradeScheduler:
             marker.parent.mkdir(parents=True, exist_ok=True)
             marker.write_text(f"{now.isoformat(timespec='seconds')}\n", encoding="utf-8")
         return bool(success)
+
+    def _reuse_startup_as_post_close(self, event: str, now: datetime) -> bool | None:
+        """Promote a late startup run instead of collecting the same close twice."""
+        if event != "post_close" or now < _kst_clock(now, self.args.post_close_at):
+            return None
+        startup_path = self._event_status_path("startup")
+        ready, _, startup_status = _pipeline_success(
+            startup_path,
+            self.root / "cache" / "latest_scan.json",
+            now=now,
+            max_age_minutes=float(self.args.pipeline_max_age_minutes),
+        )
+        if not ready:
+            return None
+        started_at = _parse_timestamp(startup_status.get("started_at"))
+        finished_at = _parse_timestamp(startup_status.get("finished_at"))
+        regular_close_at = _kst_clock(now, os.environ.get("KIWOM_LINUX_REGULAR_CLOSE_AT", "15:30"))
+        post_close_at = _kst_clock(now, self.args.post_close_at)
+        if (
+            started_at is None
+            or finished_at is None
+            or started_at.astimezone(KST) < regular_close_at
+            or finished_at.astimezone(KST) < post_close_at
+        ):
+            return None
+
+        promoted = dict(startup_status)
+        promoted["source_event"] = "startup"
+        promoted["reused_as_event"] = "post_close"
+        promoted["reused_at"] = now.isoformat(timespec="seconds")
+        post_close_path = self._event_status_path("post_close")
+        _write_json_atomic(post_close_path, promoted)
+        marker = _marker_path(self.root, "post_close", now)
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text(f"{now.isoformat(timespec='seconds')}\n", encoding="utf-8")
+        self.runtime_status["last_pipeline"] = {
+            "event": "post_close",
+            "source_event": "startup",
+            "ok": True,
+            "status": promoted.get("status"),
+            "finished_at": promoted.get("finished_at"),
+            "status_path": str(post_close_path),
+            "error": None,
+            "terminal_production_failure": False,
+        }
+        self.runtime_status["ok"] = True
+        return True
 
     def _run_public_deploy_retry(self, event: str, now: datetime) -> bool | None:
         """Retry only a failed Pages deploy when the validated bundle remains available."""
