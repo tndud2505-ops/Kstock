@@ -150,6 +150,7 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
 
         self.assertEqual(exit_code, 1)
         self.assertIn("live_orders_not_confirmed", report["critical_failures"])
+        self.assertIn("autotrade_not_startable", report["critical_failures"])
 
 
 if __name__ == "__main__":

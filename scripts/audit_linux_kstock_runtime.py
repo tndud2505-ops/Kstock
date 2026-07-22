@@ -161,7 +161,11 @@ def build_report(
             critical_failures.append("live_orders_not_confirmed")
         else:
             warnings.append("live_orders_not_confirmed")
-    if autotrade and str(autotrade.get("engine_state") or "").upper() not in {"RUNNING", "STARTING", "STOPPED", "PAUSED"}:
+    engine_state = str(autotrade.get("engine_state") or "").upper()
+    engine_active = bool(autotrade.get("is_engine_active")) or engine_state in {"RUNNING", "STARTING"}
+    if require_live_orders and autotrade and not engine_active and autotrade.get("start_available") is not True:
+        critical_failures.append("autotrade_not_startable")
+    if autotrade and engine_state not in {"RUNNING", "STARTING", "STOPPED", "PAUSED"}:
         warnings.append("autotrade_engine_state_unknown")
 
     report = {
