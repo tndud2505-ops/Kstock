@@ -38,8 +38,8 @@ if [[ "$EVENT" == "open_check" ]]; then
 else
   STATUS_PATH="/app/tmp/real_kstock_harness.${EVENT}.last.json"
 fi
-LOG_PATH="$PROJECT_ROOT/tmp/real_kstock_harness.${EVENT}.log"
-mkdir -p "$PROJECT_ROOT/tmp"
+LOG_PATH="${KSTOCK_HARNESS_LOG_PATH:-/tmp/real_kstock_harness.${EVENT}.log}"
+mkdir -p "$(dirname "$LOG_PATH")"
 
 if [[ "$EVENT" == "open_check" ]]; then
   docker compose run --rm --no-deps public-api python scripts/check_linux_pipeline_health.py --status-path "$STATUS_PATH" --max-age-hours 4 | tee "$LOG_PATH"
