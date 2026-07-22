@@ -54,6 +54,9 @@ services:
       KIWOM_PUBLIC_API_HOST: "0.0.0.0"
       KIWOM_PUBLIC_API_PORT: "8200"
       KIWOM_PUBLIC_SIMULATION_API_BASE: "http://public-api:8100"
+      # Public export/deploy belongs to morning-pipeline. The private trading
+      # API must not invoke the Windows PowerShell refresh helper on Linux.
+      KIWOM_SCAN_AUTO_REFRESH_PUBLIC_WEB: "0"
       KIWOM_EXECUTION_PROVIDER: "kiwoom_rest_live_general"
       KIWOM_AUTOSTART_PAUSE_PATH: "/app/tmp/linux_autotrade.paused"
       TZ: Asia/Seoul

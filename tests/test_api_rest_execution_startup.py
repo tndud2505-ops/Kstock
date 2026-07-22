@@ -17,6 +17,11 @@ _SPEC.loader.exec_module(api_server)
 
 
 class ApiRestExecutionStartupTests(unittest.TestCase):
+    def test_linux_trading_api_does_not_run_windows_public_refresh_helper(self) -> None:
+        compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
+        trading_block = compose.split("  trading-api:", 1)[1].split("  morning-pipeline:", 1)[0]
+        self.assertIn('KIWOM_SCAN_AUTO_REFRESH_PUBLIC_WEB: "0"', trading_block)
+
     def test_rest_execution_factory_receives_read_only_market_data_delegate(self) -> None:
         market_data_client = object()
         execution_client = object()
