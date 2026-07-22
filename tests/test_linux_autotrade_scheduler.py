@@ -521,6 +521,49 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             self.assertEqual([item[0] for item in calls], ["GET", "GET", "POST", "POST"])
             self.assertTrue(calls[-1][2]["confirm_live"])
 
+    def test_autotrade_reads_separate_gateway_status_when_state_omits_gateway(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 7, 20, 9, 0, tzinfo=KST)
+            _write_ready_pipeline(root, now)
+            scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+            calls: list[tuple[str, str]] = []
+
+            def fake_http(method: str, url: str, *, payload=None, timeout_seconds=30.0):
+                calls.append((method, url))
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/autotrade/state"):
+                    return {"data": {"is_engine_active": False}}
+                if url.endswith("/api/gateway/status"):
+                    return {
+                        "data": {
+                            "live_orders_enabled": True,
+                            "capabilities": {"buy_submit": True},
+                        }
+                    }
+                if url.endswith("/api/account/refresh"):
+                    return {"ok": True}
+                if url.endswith("/api/autotrade/start"):
+                    return {"data": {"engine_state": "STARTING"}}
+                raise AssertionError(url)
+
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "KIWOM_LINUX_AUTOTRADE_ENABLED": "1",
+                    "KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE": "1",
+                },
+                clear=False,
+            ), mock.patch.object(scheduler_module, "_http_json", side_effect=fake_http):
+                scheduler._autotrade_tick(now)
+
+            self.assertEqual(scheduler.runtime_status["last_autotrade"]["action"], "started")
+            self.assertEqual(
+                [url.removeprefix("http://trading-api:8200/") for _, url in calls],
+                ["health", "api/autotrade/state", "api/gateway/status", "api/account/refresh", "api/autotrade/start"],
+            )
+
     def test_after_hours_restart_recovers_engine_when_positions_need_monitoring(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
