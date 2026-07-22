@@ -8411,9 +8411,13 @@ class WebShellService:
             positions = self.position_service.list_positions()
             pending_orders = self.order_store.list_pending(200)
             has_active_work = bool(positions or pending_orders)
-            self._auto_optimize_candidate_weights_before_start()
-            current_candidate_snapshot = self._load_candidate_snapshot(limit=100, force=False)
             defer_scan_refresh_until_buy_window = (not buy_window_open) and has_active_work
+            # Outside the buy window, an engine restart with existing exposure
+            # is for position/order management only. Candidate optimization
+            # triggers a scan refresh and must not delay that recovery path.
+            if not defer_scan_refresh_until_buy_window:
+                self._auto_optimize_candidate_weights_before_start()
+                current_candidate_snapshot = self._load_candidate_snapshot(limit=100, force=False)
             if not defer_scan_refresh_until_buy_window and not ((not buy_window_open) and premarket_start_window_ready):
                 scan_refresh = self._refresh_scan_before_real_start_if_needed()
                 if not scan_refresh.get("ok"):

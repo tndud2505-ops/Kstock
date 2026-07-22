@@ -1577,7 +1577,9 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
             "scanned_at": (web_shell_service._now_kst() - web_shell_service.timedelta(minutes=181)).isoformat(timespec="seconds")
         }
         service._maybe_sync_positions_from_live_account = lambda force=False: {"ok": True}
-        service._auto_optimize_candidate_weights_before_start = lambda: {"ok": True}
+        service._auto_optimize_candidate_weights_before_start = lambda: self.fail(
+            "after-hours position-management start should defer candidate optimization"
+        )
         service._refresh_scan_before_real_start_if_needed = lambda: self.fail("premarket position-management start should defer scan refresh")
         service._build_autotrade_readiness = lambda **kwargs: {
             "live_ready": False,
