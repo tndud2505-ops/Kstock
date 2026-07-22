@@ -753,6 +753,20 @@ class LinuxAutotradeScheduler:
                         timeout_seconds=30,
                     )
                 )
+            if gateway.get("connected") is False:
+                _http_json(
+                    "POST",
+                    self._trading_api_url("api/account/connect"),
+                    payload={},
+                    timeout_seconds=180,
+                )
+                gateway = _response_data(
+                    _http_json(
+                        "GET",
+                        self._trading_api_url("api/gateway/status"),
+                        timeout_seconds=30,
+                    )
+                )
             capabilities = gateway.get("capabilities") if isinstance(gateway.get("capabilities"), dict) else {}
             live_orders_enabled = bool(gateway.get("live_orders_enabled") or state.get("live_orders_enabled"))
             buy_submit = bool(capabilities.get("buy_submit") or capabilities.get("order_submit"))

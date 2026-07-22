@@ -528,20 +528,26 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             _write_ready_pipeline(root, now)
             scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
             calls: list[tuple[str, str]] = []
+            gateway_checks = 0
 
             def fake_http(method: str, url: str, *, payload=None, timeout_seconds=30.0):
+                nonlocal gateway_checks
                 calls.append((method, url))
                 if url.endswith("/health"):
                     return {"ok": True}
                 if url.endswith("/api/autotrade/state"):
                     return {"data": {"is_engine_active": False}}
                 if url.endswith("/api/gateway/status"):
+                    gateway_checks += 1
                     return {
                         "data": {
+                            "connected": gateway_checks > 1,
                             "live_orders_enabled": True,
                             "capabilities": {"buy_submit": True},
                         }
                     }
+                if url.endswith("/api/account/connect"):
+                    return {"data": {"connected": True}}
                 if url.endswith("/api/account/refresh"):
                     return {"ok": True}
                 if url.endswith("/api/autotrade/start"):
@@ -561,7 +567,15 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             self.assertEqual(scheduler.runtime_status["last_autotrade"]["action"], "started")
             self.assertEqual(
                 [url.removeprefix("http://trading-api:8200/") for _, url in calls],
-                ["health", "api/autotrade/state", "api/gateway/status", "api/account/refresh", "api/autotrade/start"],
+                [
+                    "health",
+                    "api/autotrade/state",
+                    "api/gateway/status",
+                    "api/account/connect",
+                    "api/gateway/status",
+                    "api/account/refresh",
+                    "api/autotrade/start",
+                ],
             )
 
     def test_after_hours_restart_recovers_engine_when_positions_need_monitoring(self) -> None:
