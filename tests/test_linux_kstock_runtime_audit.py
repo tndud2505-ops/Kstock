@@ -64,7 +64,7 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
             if url.endswith("/api/autotrade/state"):
                 return {"ok": True, "data": {"engine_state": "RUNNING", "mode": "real", "live_ready": True}}
             if url.endswith("/data/scan-snapshot.json"):
-                return {"scanned_at": "2026-07-22T00:30:00+09:00", "rows": [{"code": "005930"}]}
+                return {"snapshot": {"scanned_at": "2026-07-22T00:30:00+09:00"}, "rows": [{"code": "005930"}]}
             raise AssertionError(url)
 
         exit_code, report = build_report(

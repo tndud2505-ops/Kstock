@@ -116,7 +116,13 @@ def build_report(
     public_scan, public_scan_error = _safe_fetch(fetch, f"{public_origin.rstrip('/')}/data/scan-snapshot.json", 20)
     public_scan = public_scan if isinstance(public_scan, dict) else {}
     public_rows = public_scan.get("rows") if isinstance(public_scan.get("rows"), list) else []
-    public_scanned_at = public_scan.get("scanned_at") or public_scan.get("snapshot_scanned_at")
+    public_snapshot_meta = public_scan.get("snapshot") if isinstance(public_scan.get("snapshot"), dict) else {}
+    public_scanned_at = (
+        public_scan.get("scanned_at")
+        or public_scan.get("snapshot_scanned_at")
+        or public_snapshot_meta.get("scanned_at")
+        or public_snapshot_meta.get("snapshot_updated_at")
+    )
     public_age_hours = _age_hours(public_scanned_at, current)
 
     manifest = _read_json(project_root / "public-web" / "public" / "data" / "manifest.json") or {}
