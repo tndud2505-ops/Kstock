@@ -64,3 +64,29 @@ docker compose logs -f --tail=200 public-api trading-api morning-pipeline
 서버의 systemd 상태, Docker 로그, pipeline status JSON, Cloudflare Pages
 배포 결과로 확인한다. 원격 서버에서 직접 확인하지 않은 상태는 완료로
 기록하지 않는다.
+
+## Unified AWS audit harness
+
+AWS 서버에서 아래 명령으로 현재 운영 상태를 한 번에 점검한다.
+
+```bash
+./scripts/run_real_kstock_harness.sh audit
+./scripts/run_real_kstock_harness.sh audit --require-live-orders
+```
+
+첫 번째 명령은 systemd, 세 컨테이너, scheduler, 최근 pipeline, 자동매매 상태,
+배포된 `scan-snapshot.json` 최신성을 읽기 전용으로 검사한다. 두 번째 명령은
+실주문 승인까지 필수 조건으로 판정한다. 결과는
+`/app/tmp/real_kstock_harness.audit.last.json`에 저장되며 비밀키, 계좌번호,
+주문·포지션 내용은 포함하지 않는다.
+
+판정 의미는 다음과 같다.
+
+- `ok`: 공개 데이터·서비스·scheduler·요청한 주문 승인 조건이 모두 충족됨
+- `degraded`: 사이트와 서비스는 동작하지만 실주문 미승인 또는 경고가 있음
+- `failed`: scheduler, API, pipeline, 자동매매 상태 또는 공개 사이트 확인 실패
+
+누락 종목은 공개 스캔의 최소 행 수를 유지하는 범위에서 후보와 사이트에서
+제외한다. Cloudflare 배포 실패 시 기존 사이트는 유지되지만, 현재 scheduler는
+pipeline 전체 성공을 자동매매 시작 게이트로 사용하므로 배포 실패도 자동매매를
+막을 수 있다.
