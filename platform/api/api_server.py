@@ -222,8 +222,13 @@ def _research_only_api_mode() -> bool:
 
 def _build_kiwoom_rest_execution_client() -> Any:
     from domains.execution.kiwoom_rest_execution_factory import build_kiwoom_rest_execution_client
+    from domains.market_data.provider_factory import create_market_data_client
 
-    return build_kiwoom_rest_execution_client()
+    # The execution adapter deliberately does not expose daily bars unless a
+    # separate read-only delegate is supplied. Linux autotrade start-time
+    # scans need that delegate to reuse the REST daily cache safely.
+    market_data_client = create_market_data_client()
+    return build_kiwoom_rest_execution_client(market_data_client=market_data_client)
 
 
 def _build_session_client_for_web_shell(loop: asyncio.AbstractEventLoop | None = None) -> Any:

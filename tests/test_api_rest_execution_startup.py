@@ -17,6 +17,22 @@ _SPEC.loader.exec_module(api_server)
 
 
 class ApiRestExecutionStartupTests(unittest.TestCase):
+    def test_rest_execution_factory_receives_read_only_market_data_delegate(self) -> None:
+        market_data_client = object()
+        execution_client = object()
+        with mock.patch(
+            "domains.market_data.provider_factory.create_market_data_client",
+            return_value=market_data_client,
+        ) as market_builder, mock.patch(
+            "domains.execution.kiwoom_rest_execution_factory.build_kiwoom_rest_execution_client",
+            return_value=execution_client,
+        ) as execution_builder:
+            result = api_server._build_kiwoom_rest_execution_client()
+
+        self.assertIs(result, execution_client)
+        market_builder.assert_called_once_with()
+        execution_builder.assert_called_once_with(market_data_client=market_data_client)
+
     def test_explicit_rest_provider_uses_only_rest_factory(self) -> None:
         sentinel = object()
         with mock.patch.dict(

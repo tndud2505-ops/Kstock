@@ -35,6 +35,7 @@ UTC = timezone.utc
 DEFAULT_STATUS_PATH = ROOT / "tmp" / "linux_orchestrator.last.json"
 DEFAULT_PIPELINE_RETRY_SECONDS = 900
 DEFAULT_AUTOTRADE_RETRY_SECONDS = 120
+DEFAULT_AUTOTRADE_START_TIMEOUT_SECONDS = 3600.0
 
 
 def _truthy(value: Any) -> bool:
@@ -43,6 +44,14 @@ def _truthy(value: Any) -> bool:
 
 def _text(value: Any) -> str:
     return str(value or "").strip()
+
+
+def _positive_env_seconds(name: str, default: float) -> float:
+    try:
+        value = float(_text(os.environ.get(name)) or default)
+    except (TypeError, ValueError):
+        return float(default)
+    return value if value > 0 else float(default)
 
 
 def _parse_clock(value: str) -> tuple[int, int]:
@@ -777,7 +786,13 @@ class LinuxAutotradeScheduler:
                 "POST",
                 self._trading_api_url("api/autotrade/start"),
                 payload={"mode": "real", "confirm_live": True},
-                timeout_seconds=1200,
+                # A full 2,000-symbol Kiwoom refresh takes roughly 40 minutes
+                # at the production 1.2-second request interval. Keep the
+                # scheduler attached long enough to receive the real result.
+                timeout_seconds=_positive_env_seconds(
+                    "KIWOM_LINUX_AUTOTRADE_START_TIMEOUT_SECONDS",
+                    DEFAULT_AUTOTRADE_START_TIMEOUT_SECONDS,
+                ),
             )
             self.runtime_status["last_autotrade"] = {
                 "action": "started",

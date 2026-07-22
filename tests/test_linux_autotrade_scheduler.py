@@ -487,10 +487,10 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             _write_ready_pipeline(root, now)
             args = _args(root)
             scheduler = scheduler_module.LinuxAutotradeScheduler(args)
-            calls: list[tuple[str, str, dict | None]] = []
+            calls: list[tuple[str, str, dict | None, float]] = []
 
             def fake_http(method: str, url: str, *, payload=None, timeout_seconds=30.0):
-                calls.append((method, url, payload))
+                calls.append((method, url, payload, timeout_seconds))
                 if url.endswith("/health"):
                     return {"ok": True}
                 if url.endswith("/api/autotrade/state"):
@@ -520,6 +520,49 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             self.assertEqual(scheduler.runtime_status["last_autotrade"]["action"], "started")
             self.assertEqual([item[0] for item in calls], ["GET", "GET", "POST", "POST"])
             self.assertTrue(calls[-1][2]["confirm_live"])
+            self.assertEqual(calls[-1][3], scheduler_module.DEFAULT_AUTOTRADE_START_TIMEOUT_SECONDS)
+
+    def test_autotrade_start_timeout_can_cover_a_slow_full_scan(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 7, 20, 9, 0, tzinfo=KST)
+            _write_ready_pipeline(root, now)
+            scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+            observed_timeout = None
+
+            def fake_http(method: str, url: str, *, payload=None, timeout_seconds=30.0):
+                nonlocal observed_timeout
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/autotrade/state"):
+                    return {
+                        "data": {
+                            "is_engine_active": False,
+                            "gateway": {
+                                "live_orders_enabled": True,
+                                "capabilities": {"buy_submit": True},
+                            },
+                        }
+                    }
+                if url.endswith("/api/account/refresh"):
+                    return {"ok": True}
+                if url.endswith("/api/autotrade/start"):
+                    observed_timeout = timeout_seconds
+                    return {"data": {"engine_state": "STARTING"}}
+                raise AssertionError(url)
+
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "KIWOM_LINUX_AUTOTRADE_ENABLED": "1",
+                    "KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE": "1",
+                    "KIWOM_LINUX_AUTOTRADE_START_TIMEOUT_SECONDS": "4200",
+                },
+                clear=False,
+            ), mock.patch.object(scheduler_module, "_http_json", side_effect=fake_http):
+                scheduler._autotrade_tick(now)
+
+            self.assertEqual(observed_timeout, 4200.0)
 
     def test_autotrade_reads_separate_gateway_status_when_state_omits_gateway(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
