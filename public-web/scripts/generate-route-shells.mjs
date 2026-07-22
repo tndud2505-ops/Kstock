@@ -274,6 +274,28 @@ async function main() {
   if (Number(manifest.deployment_contract?.expected_stock_count) !== expectedStockCount) {
     throw new Error(`manifest deployment_contract.expected_stock_count must be ${expectedStockCount}`);
   }
+  const expectedStockCountMode = String(
+    manifest.deployment_contract?.expected_stock_count_mode || "exact",
+  ).toLowerCase();
+  const minimumStockCount = Number(manifest.deployment_contract?.min_scan_rows);
+  if (!["exact", "maximum"].includes(expectedStockCountMode)) {
+    throw new Error("manifest deployment_contract.expected_stock_count_mode must be exact or maximum");
+  }
+  if (expectedStockCountMode === "exact" && scanSnapshot.rows.length !== expectedStockCount) {
+    throw new Error(
+      `scan stock count mismatch; actual=${scanSnapshot.rows.length} expected=${expectedStockCount}`,
+    );
+  }
+  if (expectedStockCountMode === "maximum") {
+    if (!Number.isInteger(minimumStockCount) || minimumStockCount <= 0 || minimumStockCount > expectedStockCount) {
+      throw new Error("manifest deployment_contract.min_scan_rows must be a valid production minimum");
+    }
+    if (scanSnapshot.rows.length < minimumStockCount || scanSnapshot.rows.length > expectedStockCount) {
+      throw new Error(
+        `scan stock count outside allowed range; actual=${scanSnapshot.rows.length} minimum=${minimumStockCount} maximum=${expectedStockCount}`,
+      );
+    }
+  }
   if (manifest.deployment_contract?.allow_partial_stock_details !== false) {
     throw new Error("manifest must disable partial stock details");
   }
@@ -285,18 +307,18 @@ async function main() {
   }
   const countFields = [
     ["scan_rows", scanSnapshot.rows.length],
-    ["total_stock_count", expectedStockCount],
-    ["successful_detail_count", expectedStockCount],
-    ["chart_count", expectedStockCount],
+    ["total_stock_count", scanSnapshot.rows.length],
+    ["successful_detail_count", scanSnapshot.rows.length],
+    ["chart_count", scanSnapshot.rows.length],
   ];
   for (const [field, expected] of countFields) {
     if (Number(manifest[field]) !== expected) {
       throw new Error(`manifest ${field} mismatch; actual=${manifest[field]} expected=${expected}`);
     }
   }
-  if (manifest.stock_exports.length !== expectedStockCount) {
+  if (manifest.stock_exports.length !== scanSnapshot.rows.length) {
     throw new Error(
-      `manifest stock_exports mismatch; actual=${manifest.stock_exports.length} expected=${expectedStockCount}`,
+      `manifest stock_exports mismatch; actual=${manifest.stock_exports.length} expected=${scanSnapshot.rows.length}`,
     );
   }
 
