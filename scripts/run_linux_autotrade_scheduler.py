@@ -794,7 +794,17 @@ class LinuxAutotradeScheduler:
             if now > end_at:
                 positions = state.get("positions") if isinstance(state.get("positions"), list) else []
                 pending_orders = state.get("pending_orders") if isinstance(state.get("pending_orders"), list) else []
-                if not positions and not pending_orders and not int(state.get("working_live_orders_count") or 0):
+                position_count = max(
+                    len(positions),
+                    int(state.get("live_positions_count") or 0),
+                    int(state.get("positions_open") or 0),
+                )
+                pending_count = max(
+                    len(pending_orders),
+                    int(state.get("pending_orders_count") or 0),
+                    int(state.get("working_live_orders_count") or 0),
+                )
+                if position_count <= 0 and pending_count <= 0:
                     self.runtime_status["last_autotrade"] = {
                         "action": "outside_start_window",
                         "at": now.isoformat(timespec="seconds"),

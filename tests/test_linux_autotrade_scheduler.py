@@ -689,6 +689,46 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
 
             self.assertEqual(scheduler.runtime_status["last_autotrade"]["action"], "started")
 
+    def test_after_hours_restart_uses_private_position_count_when_rows_are_omitted(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 7, 20, 16, 0, tzinfo=KST)
+            _write_ready_pipeline(root, now, event="post_close")
+            scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+
+            def fake_http(method: str, url: str, *, payload=None, timeout_seconds=30.0):
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/autotrade/state"):
+                    return {
+                        "data": {
+                            "is_engine_active": False,
+                            "live_positions_count": 3,
+                            "working_live_orders_count": 0,
+                            "gateway": {
+                                "live_orders_enabled": True,
+                                "capabilities": {"buy_submit": True},
+                            },
+                        }
+                    }
+                if url.endswith("/api/account/refresh"):
+                    return {"ok": True}
+                if url.endswith("/api/autotrade/start"):
+                    return {"data": {"engine_state": "STARTING"}}
+                raise AssertionError(url)
+
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "KIWOM_LINUX_AUTOTRADE_ENABLED": "1",
+                    "KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE": "1",
+                },
+                clear=False,
+            ), mock.patch.object(scheduler_module, "_http_json", side_effect=fake_http):
+                scheduler._autotrade_tick(now)
+
+            self.assertEqual(scheduler.runtime_status["last_autotrade"]["action"], "started")
+
     def test_scheduler_does_not_catch_up_on_first_boot_without_flag(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
