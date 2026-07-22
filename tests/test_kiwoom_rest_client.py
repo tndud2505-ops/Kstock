@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -140,6 +141,7 @@ class KiwoomRestTransportTest(unittest.TestCase):
 
         self.assertEqual(response.body["return_code"], 0)
         self.assertIn(0.25, sleeps)
+        self.assertEqual(transport.retry_metrics()["by_api"]["ka10099"], 1)
 
     def test_transient_network_errors_retry_for_oauth_and_data_requests(self) -> None:
         sleeps: list[float] = []
@@ -165,6 +167,8 @@ class KiwoomRestTransportTest(unittest.TestCase):
         self.assertEqual(response.body["return_code"], 0)
         self.assertEqual(len(session.calls), 4)
         self.assertGreaterEqual(sleeps.count(0.5), 2)
+        self.assertEqual(transport.retry_metrics()["total"], 2)
+        self.assertEqual(transport.retry_metrics()["by_api"], {"ka10099": 1, "oauth2": 1})
 
     def test_base_url_rejects_non_official_hosts_before_credentials_can_be_sent(self) -> None:
         with self.assertRaisesRegex(ValueError, "official Kiwoom HTTPS origin"):
@@ -322,6 +326,19 @@ class KiwoomRestMarketDataClientTest(unittest.TestCase):
             self.assertEqual(frame.iloc[-1]["date"], "20260715")
             self.assertTrue((Path(tmp) / "005930.pkl").is_file())
             self.assertEqual(transport.calls[0][0], "ka10081")
+
+    def test_previous_day_mtime_reuses_cache_when_the_market_date_is_current(self) -> None:
+        transport = _FakeTransport()
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_dir = Path(tmp)
+            client = KiwoomRestMarketDataClient(transport, cache_dir=cache_dir)
+            expected = client.get_daily("005930", "20260715", force_refresh=True)
+            os.utime(cache_dir / "005930.pkl", (0, 0))
+
+            actual = client.get_daily("005930", "20260715")
+
+            self.assertEqual(len(transport.calls), 1)
+            pd.testing.assert_frame_equal(actual, expected)
 
     def test_failed_refresh_preserves_last_valid_cache(self) -> None:
         transport = _FakeTransport()

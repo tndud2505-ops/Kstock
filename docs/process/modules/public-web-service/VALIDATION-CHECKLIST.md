@@ -28,6 +28,7 @@ disabled by default and requires its own explicit gates.
 | Private trading API health | `trading-api` is internal-only, uses the REST execution provider, and has no host port exposure | PENDING: rerun Docker smoke after the private service change |
 | Morning scheduler service | Scheduler stays alive and emits the next KST run time | PENDING: rerun Docker smoke after the scheduler change |
 | Container pipeline dry-run | Linux scheduler can load env files and plan collection, export, build, and deploy stages | PENDING: rerun Docker smoke after the scheduler change |
+| Daily-cache lifecycle harness | Valid cache reuse, targeted append, corrupt-cache quarantine, and the shared cache/tmp/public-data mounts are enforced without REST or Docker | `python3 scripts/verify_market_data_lifecycle.py --project-root /app/Stock_Trading` |
 | Autotrade start gate | Same-day fresh scan/export plus `KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE=1`, live capability, and account refresh are required before start | PASS by unit tests; no live operation performed |
 | Autotrade pause boundary | `KIWOM_LINUX_AUTOTRADE_ENABLED=0` by default and the private pause file blocks start | PASS by code inspection and unit tests |
 | Execution scope | Linux private API now has a multi-symbol `general` composition for the existing engine and retains the single-symbol/one-share pilot rollback; real-account execution is not certified on this workstation | PASS as an explicit boundary; AWS/Docker/real-account smoke remains pending |

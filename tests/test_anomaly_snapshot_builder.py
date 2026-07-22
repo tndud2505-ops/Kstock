@@ -166,6 +166,7 @@ class RestAnomalySummaryTest(unittest.TestCase):
 
     def test_missing_core_short_metric_fails_closed(self) -> None:
         symbols = [SymbolMeta(code="000000", name="테스트0", market="KOSPI")]
+        diagnostics: list[dict] = []
 
         with self.assertRaisesRegex(RuntimeError, "ka10014 coverage below threshold"):
             build_rest_anomaly_summary(
@@ -173,7 +174,13 @@ class RestAnomalySummaryTest(unittest.TestCase):
                 symbols,
                 end_date="20260715",
                 policy=_policy(1, min_short_coverage_ratio=1.0),
+                diagnostic_callback=diagnostics.append,
             )
+
+        self.assertEqual(diagnostics[0]["code"], "000000")
+        self.assertEqual(diagnostics[0]["api_id"], "ka10014")
+        self.assertEqual(diagnostics[0]["reason"], "invalid_short_metrics")
+        self.assertEqual(diagnostics[0]["retry_count"], 0)
 
     def test_partial_lending_snapshot_fails_before_trend_collection(self) -> None:
         symbols = [

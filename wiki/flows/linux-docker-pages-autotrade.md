@@ -90,3 +90,13 @@ AWS 서버에서 아래 명령으로 현재 운영 상태를 한 번에 점검�
 제외한다. Cloudflare 배포 실패 시 기존 사이트는 유지되지만, 현재 scheduler는
 pipeline 전체 성공을 자동매매 시작 게이트로 사용하므로 배포 실패도 자동매매를
 막을 수 있다.
+
+## Daily-cache lifecycle
+
+Docker 재기동이 2,000종목 원격 재수집으로 바뀌지 않도록 `cache/`, `tmp/`,
+`public-web/public/data/`의 공유 마운트를 유지한다. 정상 캐시는 직전 완료 장
+기준으로 재사용하고, 누락·오래됨·손상 종목만 append/repair 한다. 손상 캐시는
+삭제하지 않고 quarantine으로 옮기며, 새 공개 배포는 실패 시 이전 정상본을
+유지한다. 상태 정의와 휴장일·강제 bootstrap 규칙은
+`docs/process/modules/public-web-service/IMPLEMENTATION.md`의
+`Market-data lifecycle policy`만 기준으로 한다.

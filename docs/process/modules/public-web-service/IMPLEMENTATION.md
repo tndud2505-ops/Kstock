@@ -84,7 +84,7 @@ the public long-term product.
   does not expose account or order methods. Credentials can be sent only to
   the official `api.kiwoom.com` or `mockapi.kiwoom.com` HTTPS origins;
   transient OAuth/data network failures use bounded retries.
-- Refresh the exact 2,000-stock daily-cache universe with
+- Maintain the exact 2,000-stock daily-cache universe with
   `scripts/refresh_public_longterm_daily_via_rest.py`. Each usable history must
   contain at least 20 current rows; incomplete source histories remain explicit
   failures or insufficient-history cases instead of synthetic data.
@@ -165,6 +165,74 @@ the public long-term product.
   build/deploy action.
 - Use `scripts/register_daily_public_pages_deploy_task.ps1` to register the
   legacy build/deploy-only task when collection is managed elsewhere.
+
+### Market-data lifecycle policy (canonical)
+
+This section is the single behavior contract for Docker/Windows daily caches.
+Shorter runtime documents link here instead of restating it.
+
+- The normal mode is `append`, not a full refresh. A cache is reused only when
+  its complete OHLCV schema, ordered unique dates, positive OHLC bounds,
+  non-negative volume, minimum row count, and exact latest completed KRX
+  session date are valid. Missing or stale symbols alone receive a REST
+  append/repair. `--force-full-refresh` is the explicit bootstrap/recovery
+  escape hatch.
+- KST session ownership is fixed: from 15:30 until 23:59, the just-closed
+  session is the requested target; from midnight until the next close, the
+  previous completed KRX session is requested. Weekend handling is built in.
+  `KIWOM_KRX_MARKET_CLOSED_DATES` remains an operator override, but an implicit
+  run also probes up to three liquid anchor symbols when no current cache can
+  confirm the requested date. It moves to a prior session only when at least
+  two provider results agree and the clock is at least 16:20 KST, so an omitted
+  temporary holiday does not trigger 2,000 futile requests, close-settlement
+  delay is not mistaken for a holiday, and one provider error cannot invent a
+  closure.
+- `cache/`, `tmp/`, and `public-web/public/data/` are shared host bind mounts
+  for all Docker services. They are runtime state, not image layers: recreating
+  containers or running `docker compose down` must retain them. Do not delete
+  those paths as routine Docker cleanup. A missing persistent cache is a
+  bootstrap case and may legitimately require the one-time full collection.
+- Unreadable pickle files, invalid/missing columns, duplicate or unordered
+  dates, malformed OHLCV, and impossible OHLC bounds are moved to
+  `cache/daily/quarantine/` before a targeted repair. They are retained for
+  diagnosis and are never served to the scanner. A provider failure keeps the
+  last known-good public deployment and blocks new publication; it does not
+  silently publish a partial replacement.
+- Quarantine evidence is retained for 30 days by default and bounded to 500
+  files or 512 MiB, newest first. Pruning is reported in the daily refresh
+  status. These limits are explicit CLI settings and never apply to healthy
+  `cache/daily/*.pkl` files.
+- Successful scan promotion removes its temporary snapshot and recovery-backup
+  files. A leftover `cache/.latest_scan.json.*.bak.tmp` is diagnostic residue,
+  not a reusable cache or publication input. Residue is retained for seven
+  days and capped at 20 files; unrelated backup files are never matched.
+- Keep statuses distinct: `reused`, `append_required`, `quarantined_corrupt`,
+  `insufficient_history`, `excluded_policy`, `provider_failed`, and
+  `blocked_no_publish`. A configured policy exclusion is durable; a missing or
+  quarantined cache is a runtime exclusion from the public scan; weak
+  liquidity/actionability is a neutral/no-trade downgrade, not a deletion.
+- A provider-confirmed `insufficient_history` code is excluded from the current
+  scanner and entry-candidate snapshot even if an older chart cache exists.
+  This runtime exclusion applies equally to `012510`, `057050`, or any future
+  code. `config/symbol_exclusions.json` remains a separate durable/manual block;
+  a transient provider result is not automatically promoted into that file.
+- Anomaly failures are scoped to anomaly ranking, not the whole stock universe.
+  The public payload exposes aggregate coverage only. The private
+  `tmp/public_anomaly_collection.last.json` records each excluded code, API ID,
+  sanitized reason, observed retry count, and aggregate retry metrics. Coverage
+  below the production threshold still blocks publication.
+- The scan may still be recalculated locally from a reused cache so its
+  same-day generation gate remains separate from the prior-close market-data
+  date. Reusing data must never bypass the existing same-day scan, account,
+  live-confirmation, or final order gates.
+- Do not prune healthy daily rows merely from file mtime. Retention applies
+  only to quarantined forensic copies and known temporary scan residue.
+
+Run the deterministic policy harness without REST, Docker, or broker access:
+
+```bash
+python3 scripts/verify_market_data_lifecycle.py --project-root /app/Stock_Trading
+```
 
 ## Unattended Windows Morning Pipeline
 

@@ -275,7 +275,8 @@ Rules:
   default.
 - The unattended server must use a registered fixed outbound IPv4 and must
   fail before collection or publication when the IP preflight does not match.
-- The exact flow is 2,000 fresh daily histories -> 948 public scanner rows ->
+- The exact flow is 2,000 maintained daily histories (append/repair by default;
+  see `docs/process/modules/public-web-service/IMPLEMENTATION.md`) -> 948 public scanner rows ->
   research/anomaly outputs -> public API/static export/build/deploy.
 - Pipeline stage order is `rest_daily_2000` -> `rest_scan_948` ->
   `longterm_research` -> `rest_anomaly` -> `public_api_ready` ->

@@ -118,6 +118,31 @@ def _source_row_is_recent(row: dict[str, Any], *, as_of_compact: str, max_age_da
     return 0 <= age_days <= max_age_days
 
 
+def _retry_total(client: Any) -> int:
+    getter = getattr(client, "retry_metrics", None)
+    if not callable(getter):
+        return 0
+    try:
+        return max(0, int((getter() or {}).get("total") or 0))
+    except (AttributeError, TypeError, ValueError):
+        return 0
+
+
+def _safe_failure_reason(exc: Exception, client: Any) -> str:
+    message = str(exc or exc.__class__.__name__)[:500]
+    transport = getattr(client, "transport", None)
+    config = getattr(transport, "config", None)
+    for value in (
+        getattr(config, "app_key", ""),
+        getattr(config, "app_secret", ""),
+        getattr(transport, "_token", ""),
+    ):
+        secret = str(value or "")
+        if secret:
+            message = message.replace(secret, "[redacted]")
+    return message or exc.__class__.__name__
+
+
 def _resolve_lending_snapshot(client: Any, end_date: str, max_days: int) -> tuple[str, list[dict[str, Any]]]:
     end = datetime.strptime(end_date, "%Y%m%d").date()
     for offset in range(max_days):
@@ -163,6 +188,7 @@ def build_rest_anomaly_summary(
     policy: AnomalyCollectionPolicy | None = None,
     collected_at: datetime | None = None,
     progress_callback: Callable[[str, int, int, int], None] | None = None,
+    diagnostic_callback: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     active_policy = policy or AnomalyCollectionPolicy()
     symbol_list = list(symbols)
@@ -210,6 +236,7 @@ def build_rest_anomaly_summary(
     short_failures = 0
     for index, symbol in enumerate(symbol_list, start=1):
         code = str(symbol.code).strip()
+        retries_before = _retry_total(client)
         try:
             history = client.get_short_sale_trend(code, start_date, as_of_compact)
             latest, fifth = _latest_and_fifth(history)
@@ -219,6 +246,15 @@ def build_rest_anomaly_summary(
                 max_age_days=active_policy.max_source_row_age_calendar_days,
             ):
                 short_failures += 1
+                if diagnostic_callback is not None:
+                    diagnostic_callback(
+                        {
+                            "code": code,
+                            "api_id": "ka10014",
+                            "reason": "missing_or_stale_short_history",
+                            "retry_count": max(0, _retry_total(client) - retries_before),
+                        }
+                    )
                 continue
             latest_volume = _number(latest.get("trde_qty"), absolute=True)
             prior_volumes = [
@@ -235,6 +271,15 @@ def build_rest_anomaly_summary(
             short_trade_qty = _integer(latest.get("shrts_qty"), absolute=True)
             if short_trade_qty is None or trade_ratio is None:
                 short_failures += 1
+                if diagnostic_callback is not None:
+                    diagnostic_callback(
+                        {
+                            "code": code,
+                            "api_id": "ka10014",
+                            "reason": "invalid_short_metrics",
+                            "retry_count": max(0, _retry_total(client) - retries_before),
+                        }
+                    )
                 continue
             metrics = {
                 "price_change_5d_pct": price_change,
@@ -262,8 +307,17 @@ def build_rest_anomaly_summary(
                     "summary_line": " · ".join(summary_parts) or "공매도 집계값 미집계",
                 }
             )
-        except Exception:
+        except Exception as exc:
             short_failures += 1
+            if diagnostic_callback is not None:
+                diagnostic_callback(
+                    {
+                        "code": code,
+                        "api_id": "ka10014",
+                        "reason": _safe_failure_reason(exc, client),
+                        "retry_count": max(0, _retry_total(client) - retries_before),
+                    }
+                )
         if progress_callback is not None:
             progress_callback("short_sale", index, len(symbol_list), short_failures)
 
@@ -278,6 +332,7 @@ def build_rest_anomaly_summary(
     loan_rows: list[dict[str, Any]] = []
     loan_failures = 0
     for index, (code, snapshot_row) in enumerate(loan_candidates, start=1):
+        retries_before = _retry_total(client)
         try:
             history = client.get_lending_trend(code, start_date, as_of_compact)
             latest, fifth = _latest_and_fifth(history)
@@ -315,8 +370,17 @@ def build_rest_anomaly_summary(
                     "summary_line": " · ".join(summary_parts) or "대차 집계값 미집계",
                 }
             )
-        except Exception:
+        except Exception as exc:
             loan_failures += 1
+            if diagnostic_callback is not None:
+                diagnostic_callback(
+                    {
+                        "code": code,
+                        "api_id": "ka20068",
+                        "reason": _safe_failure_reason(exc, client),
+                        "retry_count": max(0, _retry_total(client) - retries_before),
+                    }
+                )
         if progress_callback is not None:
             progress_callback("stock_lending", index, len(loan_candidates), loan_failures)
 

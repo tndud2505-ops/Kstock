@@ -42,6 +42,29 @@ class LinuxPipelineHealthTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(result["status"], "pipeline_failed")
 
+    def test_running_scheduler_recovery_ignores_previous_pipeline_failure(self) -> None:
+        active_started = self.now - timedelta(minutes=2)
+        code, result = evaluate_health(
+            {
+                "status": "running",
+                "ok": False,
+                "started_at": (self.now - timedelta(minutes=10)).isoformat(),
+                "active_event": "post_close",
+                "active_pipeline_started_at": active_started.isoformat(),
+                "last_pipeline": {
+                    "ok": False,
+                    "event": "post_close",
+                    "finished_at": (active_started - timedelta(minutes=15)).isoformat(),
+                    "error": "previous attempt failed",
+                },
+            },
+            max_age_hours=96,
+            now=self.now,
+        )
+
+        self.assertEqual(code, 0)
+        self.assertEqual(result["status"], "pipeline_running")
+
     def test_running_scheduler_with_failed_account_refresh_is_unhealthy(self) -> None:
         code, result = evaluate_health(
             {

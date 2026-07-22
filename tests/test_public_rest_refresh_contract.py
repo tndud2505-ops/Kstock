@@ -70,6 +70,12 @@ class _FakeRestClient:
         return _write_daily_cache(self.cache_root / f"{code}.pkl", end_date=end_yyyymmdd)
 
 
+class _ClosedSessionRestClient(_FakeRestClient):
+    def get_daily(self, code: str, end_yyyymmdd: str, *, force_refresh: bool = False) -> pd.DataFrame:
+        self.daily_calls.append((code, end_yyyymmdd, force_refresh))
+        return _write_daily_cache(self.cache_root / f"{code}.pkl", end_date="20260717")
+
+
 class PublicRestScanRefreshContractTest(unittest.TestCase):
     def test_public_projection_and_scan_snapshot_require_exact_code_coverage(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -101,8 +107,34 @@ class PublicRestScanRefreshContractTest(unittest.TestCase):
             self.assertEqual(len(payload["items"]), 2)
 
             (cache_root / "000660.pkl").unlink()
-            with self.assertRaisesRegex(RuntimeError, "missing 1 daily cache"):
-                scan_refresh.validate_snapshot(candidate, codes, cache_root=cache_root)
+            filtered = scan_refresh.validate_snapshot(candidate, codes, cache_root=cache_root)
+            self.assertEqual([item["code"] for item in filtered["items"]], ["005930"])
+            self.assertEqual(filtered["snapshot"]["total_scanned"], 1)
+            self.assertEqual(filtered["excluded_missing_data_codes"], ["000660"])
+
+            runtime_filtered = scan_refresh.validate_snapshot(
+                candidate,
+                codes,
+                cache_root=cache_root,
+                runtime_unavailable_codes={"005930"},
+            )
+            self.assertEqual(runtime_filtered["items"], [])
+            self.assertEqual(runtime_filtered["excluded_missing_data_codes"], ["000660", "005930"])
+
+            stale_self_exclusion = root / "stale-self-exclusion.json"
+            stale_self_exclusion.write_text(
+                json.dumps(
+                    {
+                        "scanned_at": "2026-07-15T08:00:00+09:00",
+                        "items": [{"code": "005930"}],
+                        "excluded_missing_data_codes": ["000660"],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            _write_daily_cache(cache_root / "000660.pkl", end_date="20260715")
+            with self.assertRaisesRegex(RuntimeError, "code mismatch"):
+                scan_refresh.validate_snapshot(stale_self_exclusion, codes, cache_root=cache_root)
 
     def test_scan_entry_runs_rest_provider_to_temporary_output_and_atomically_promotes(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -131,6 +163,10 @@ class PublicRestScanRefreshContractTest(unittest.TestCase):
                             "items": [{"code": "005930"}, {"code": "000660"}],
                         }
                     ),
+                    encoding="utf-8",
+                )
+                temporary.with_name(f"{temporary.stem}.bak{temporary.suffix}").write_text(
+                    "backup",
                     encoding="utf-8",
                 )
                 cache_root = root / "cache" / "daily"
@@ -169,9 +205,63 @@ class PublicRestScanRefreshContractTest(unittest.TestCase):
             self.assertEqual(captured_argv[captured_argv.index("--progress-every") + 1], "100")
             self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["items"][0]["code"], "005930")
             self.assertFalse(any((root / "tmp").glob("public-rest-scan-*.json")))
+            self.assertFalse(any(output.parent.glob(".latest_scan.json.*.bak.tmp")))
 
 
 class PublicRestLongTermRefreshContractTest(unittest.TestCase):
+    def test_provider_session_probe_falls_back_when_multiple_anchors_confirm_a_closure(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            cache_root = Path(temp_dir) / "daily"
+            client = _ClosedSessionRestClient(cache_root)
+
+            resolved, evidence = longterm_refresh.resolve_provider_session_date(
+                client,
+                ["005930", "000660", "035420"],
+                cache_root=cache_root,
+                requested_end_date="20260720",
+                min_rows=20,
+                probe_count=3,
+            )
+
+            self.assertEqual(resolved, "20260717")
+            self.assertEqual(evidence["resolution"], "provider_confirmed_prior_session")
+            self.assertEqual(evidence["successful_probes"], 3)
+
+    def test_provider_session_probe_does_not_invent_a_closure_during_close_settlement(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            cache_root = Path(temp_dir) / "daily"
+            client = _ClosedSessionRestClient(cache_root)
+
+            with self.assertRaisesRegex(RuntimeError, "prior-session fallback is not allowed yet"):
+                longterm_refresh.resolve_provider_session_date(
+                    client,
+                    ["005930", "000660", "035420"],
+                    cache_root=cache_root,
+                    requested_end_date="20260720",
+                    min_rows=20,
+                    probe_count=3,
+                    allow_prior_session=False,
+                )
+
+    def test_provider_session_probe_uses_current_cache_without_rest_calls(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            cache_root = Path(temp_dir) / "daily"
+            _write_daily_cache(cache_root / "005930.pkl", end_date="20260720")
+            client = _FakeRestClient(cache_root)
+
+            resolved, evidence = longterm_refresh.resolve_provider_session_date(
+                client,
+                ["005930", "000660"],
+                cache_root=cache_root,
+                requested_end_date="20260720",
+                min_rows=20,
+                probe_count=2,
+            )
+
+            self.assertEqual(resolved, "20260720")
+            self.assertEqual(evidence["resolution"], "current_cache_confirmed")
+            self.assertEqual(client.daily_calls, [])
+
     def test_longterm_research_main_runs_without_ignored_universe_cache(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -353,7 +443,7 @@ class PublicRestLongTermRefreshContractTest(unittest.TestCase):
             self.assertEqual(client.daily_calls, [("000660", "20260715", True)])
             self.assertFalse(list(report.parent.glob(f".{report.name}.*.tmp")))
 
-    def test_longterm_morning_default_refreshes_even_a_valid_existing_cache(self) -> None:
+    def test_longterm_default_reuses_a_valid_current_cache(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             universe = root / "manual.json"
@@ -386,8 +476,88 @@ class PublicRestLongTermRefreshContractTest(unittest.TestCase):
             ):
                 self.assertEqual(longterm_refresh.main(), 0)
 
+            payload = json.loads(report.read_text(encoding="utf-8"))
+            self.assertEqual(client.daily_calls, [])
+            self.assertEqual(payload["reused_count"], 1)
+            self.assertEqual(payload["refresh_mode"], "append")
+
+    def test_force_full_refresh_bypasses_a_valid_current_cache(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            universe = root / "manual.json"
+            cache_root = root / "cache" / "daily"
+            report = root / "report.json"
+            env_file = root / "kiwoom.rest.env"
+            universe.write_text(json.dumps([{"code": "005930", "name": "A"}]), encoding="utf-8")
+            env_file.write_text("KIWOOM_REST_APP_KEY=test\nKIWOOM_REST_APP_SECRET=test\n", encoding="utf-8")
+            _write_daily_cache(cache_root / "005930.pkl", end_date="20260715")
+            client = _FakeRestClient(cache_root)
+            argv = [
+                "refresh_public_longterm_daily_via_rest.py",
+                "--env-file",
+                str(env_file),
+                "--universe-path",
+                str(universe),
+                "--cache-root",
+                str(cache_root),
+                "--end-date",
+                "20260715",
+                "--report",
+                str(report),
+                "--max-insufficient-history",
+                "0",
+                "--force-full-refresh",
+            ]
+            with (
+                mock.patch.object(longterm_refresh, "REQUIRED_MANUAL_UNIVERSE_COUNT", 1),
+                mock.patch.object(longterm_refresh, "create_market_data_client", return_value=client),
+                mock.patch.object(sys, "argv", argv),
+            ):
+                self.assertEqual(longterm_refresh.main(), 0)
+
+            payload = json.loads(report.read_text(encoding="utf-8"))
             self.assertEqual(client.daily_calls, [("005930", "20260715", True)])
-            self.assertFalse(json.loads(report.read_text(encoding="utf-8"))["reuse_current_cache"])
+            self.assertEqual(payload["refresh_mode"], "full")
+
+    def test_corrupt_daily_cache_is_quarantined_then_repaired(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            universe = root / "manual.json"
+            cache_root = root / "cache" / "daily"
+            report = root / "report.json"
+            env_file = root / "kiwoom.rest.env"
+            universe.write_text(json.dumps([{"code": "005930", "name": "A"}]), encoding="utf-8")
+            env_file.write_text("KIWOOM_REST_APP_KEY=test\nKIWOOM_REST_APP_SECRET=test\n", encoding="utf-8")
+            corrupt = _write_daily_cache(cache_root / "005930.pkl", end_date="20260715")
+            corrupt.loc[1, "date"] = corrupt.loc[0, "date"]
+            corrupt.to_pickle(cache_root / "005930.pkl")
+            client = _FakeRestClient(cache_root)
+            argv = [
+                "refresh_public_longterm_daily_via_rest.py",
+                "--env-file",
+                str(env_file),
+                "--universe-path",
+                str(universe),
+                "--cache-root",
+                str(cache_root),
+                "--end-date",
+                "20260715",
+                "--report",
+                str(report),
+                "--max-insufficient-history",
+                "0",
+            ]
+            with (
+                mock.patch.object(longterm_refresh, "REQUIRED_MANUAL_UNIVERSE_COUNT", 1),
+                mock.patch.object(longterm_refresh, "create_market_data_client", return_value=client),
+                mock.patch.object(sys, "argv", argv),
+            ):
+                self.assertEqual(longterm_refresh.main(), 0)
+
+            payload = json.loads(report.read_text(encoding="utf-8"))
+            self.assertEqual(client.daily_calls, [("005930", "20260715", True)])
+            self.assertEqual(payload["quarantined_count"], 1)
+            self.assertTrue(list((cache_root / "quarantine").rglob("005930.duplicate_dates.*.pkl")))
 
     def test_longterm_failure_threshold_is_fail_closed_and_redacts_secrets(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -438,6 +608,35 @@ class PublicRestLongTermRefreshContractTest(unittest.TestCase):
             )
         )
         self.assertFalse(longterm_refresh._is_insufficient_history_error("HTTP 500 from Kiwoom REST"))
+
+    def test_insufficient_history_can_seed_a_tracked_public_chart_cache(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            chart_path = root / "public-web" / "public" / "data" / "stocks" / "057050-chart.json"
+            chart_path.parent.mkdir(parents=True, exist_ok=True)
+            chart_path.write_text(
+                json.dumps(
+                    {
+                        "code": "057050",
+                        "candles": [
+                            {
+                                "date": f"202607{index:02d}",
+                                "open": 100,
+                                "high": 101,
+                                "low": 99,
+                                "close": 100,
+                                "volume": 0,
+                            }
+                            for index in range(1, 21)
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            cache_path = root / "cache" / "daily" / "057050.pkl"
+            with mock.patch.object(longterm_refresh, "ROOT", root):
+                self.assertTrue(longterm_refresh._seed_cache_from_public_chart("057050", cache_path, min_rows=20))
+            self.assertEqual(len(pd.read_pickle(cache_path)), 20)
 
 
 if __name__ == "__main__":

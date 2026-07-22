@@ -192,9 +192,12 @@ docker compose up -d
 
 `public-api` is internal to Compose and is research-only. The systemd-started
 `morning-pipeline` scheduler
-`morning-pipeline` now runs the KST morning and post-close collection windows:
-it refreshes the 2,000 daily histories, 948 scanner rows, anomaly/research
-summaries, static JSON, and React bundle before an optional Pages deploy.
+`morning-pipeline` runs the KST morning and post-close collection windows. Its
+2,000 daily histories use persistent-cache append/repair by default: a Docker
+restart reuses a valid latest completed-session cache and only missing, stale,
+or corrupt symbols call REST. The full lifecycle, quarantine, holiday override,
+and bootstrap rule live in
+[`docs/process/modules/public-web-service/IMPLEMENTATION.md`](docs/process/modules/public-web-service/IMPLEMENTATION.md#market-data-lifecycle-policy-canonical).
 `trading-api` is a separate private REST execution service with no published
 host port. `linux_autotrade.env` keeps its supervisor disabled by default;
 when explicitly enabled it uses the existing multi-symbol engine through the
@@ -207,8 +210,10 @@ When Linux autotrade is intentionally enabled, the scheduler starts the
 private engine only after the same-day morning pipeline and fresh scan pass.
 After the post-close collection, it also refreshes the private account,
 holdings, open-orders, and order-history cache; the response is not exported.
-Account, order, position, and execution state stay under `cache/` and `tmp/`;
-they are never copied into `public-web/dist` or Cloudflare Pages.
+Account, order, position, execution state, and daily market-data cache stay in
+the persistent `cache/` and `tmp/` mounts; they are never copied into
+`public-web/dist` or Cloudflare Pages. Do not remove those mounts as routine
+Docker cleanup.
 
 ## Git Hygiene
 

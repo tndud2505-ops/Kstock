@@ -6,7 +6,7 @@
       "name": "더존비즈온",
       "public_data_excluded": false,
       "autotrade_blocked": true,
-      "reason": "Kiwoom REST ka10081 returned insufficient daily rows."
+      "reason": "Repeated Kiwoom REST ka10081 insufficient-history result; durable manual entry block pending operator review."
     }
   ]
 }

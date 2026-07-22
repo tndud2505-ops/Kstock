@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
+import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -40,6 +42,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--min-loan-coverage-ratio", type=float, default=0.90)
     parser.add_argument("--progress-every", type=int, default=100)
     parser.add_argument("--output", type=Path, default=None)
+    parser.add_argument(
+        "--diagnostics-report",
+        type=Path,
+        default=ROOT / "tmp" / "public_anomaly_collection.last.json",
+    )
     return parser.parse_args()
 
 
@@ -62,6 +69,43 @@ def _resolve_output_path(output: Path | None, *, limit: int) -> Path:
     if limit > 0 and resolved == PUBLIC_STATIC_OUTPUT_PATH.resolve():
         raise RuntimeError("--limit must not target the deployed public anomaly snapshot")
     return resolved
+
+
+def _write_json_atomic(path: Path, payload: dict) -> None:
+    target = Path(path).resolve()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name(f".{target.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _retry_metrics(client) -> dict:
+    getter = getattr(client, "retry_metrics", None)
+    if not callable(getter):
+        return {"total": 0, "by_api": {}}
+    try:
+        payload = dict(getter() or {})
+        return {"total": int(payload.get("total") or 0), "by_api": dict(payload.get("by_api") or {})}
+    except (TypeError, ValueError):
+        return {"total": 0, "by_api": {}}
+
+
+def _redacted_error(exc: Exception, client) -> str:
+    message = str(exc)[:500]
+    transport = getattr(client, "transport", None)
+    config = getattr(transport, "config", None)
+    for value in (
+        getattr(config, "app_key", ""),
+        getattr(config, "app_secret", ""),
+        getattr(transport, "_token", ""),
+    ):
+        secret = str(value or "")
+        if secret:
+            message = message.replace(secret, "[redacted]")
+    return message
 
 
 def main() -> int:
@@ -102,28 +146,63 @@ def main() -> int:
 
     loan_candidate_limit = min(args.loan_candidate_limit, len(symbols))
     minimum_loan_candidate_count = min(MIN_PRODUCTION_LOAN_CANDIDATE_COUNT, len(symbols))
-    summary = build_rest_anomaly_summary(
-        client,
-        symbols,
-        end_date=args.end_date,
-        policy=AnomalyCollectionPolicy(
-            top_n=args.top_n,
-            loan_candidate_limit=loan_candidate_limit,
-            minimum_loan_candidate_count=minimum_loan_candidate_count,
-            expected_universe_count=(
-                EXPECTED_PRODUCTION_UNIVERSE_COUNT if is_production_output else len(symbols)
+    diagnostics: list[dict] = []
+    started_at = datetime.now(KST).isoformat()
+    try:
+        summary = build_rest_anomaly_summary(
+            client,
+            symbols,
+            end_date=args.end_date,
+            policy=AnomalyCollectionPolicy(
+                top_n=args.top_n,
+                loan_candidate_limit=loan_candidate_limit,
+                minimum_loan_candidate_count=minimum_loan_candidate_count,
+                expected_universe_count=(
+                    EXPECTED_PRODUCTION_UNIVERSE_COUNT if is_production_output else len(symbols)
+                ),
+                min_short_coverage_ratio=args.min_coverage_ratio,
+                min_loan_coverage_ratio=args.min_loan_coverage_ratio,
             ),
-            min_short_coverage_ratio=args.min_coverage_ratio,
-            min_loan_coverage_ratio=args.min_loan_coverage_ratio,
-        ),
-        progress_callback=report_progress,
-    )
+            progress_callback=report_progress,
+            diagnostic_callback=diagnostics.append,
+        )
+    except Exception as exc:
+        _write_json_atomic(
+            args.diagnostics_report,
+            {
+                "ok": False,
+                "started_at": started_at,
+                "finished_at": datetime.now(KST).isoformat(),
+                "requested_end_date": args.end_date,
+                "universe_count": len(symbols),
+                "excluded_count": len(diagnostics),
+                "excluded": diagnostics,
+                "retry_metrics": _retry_metrics(client),
+                "error": _redacted_error(exc, client),
+            },
+        )
+        raise
     for section in ("loan_pressure", "short_pressure"):
         rows = summary.get(section)
         if isinstance(rows, list):
             summary[section] = filter_public_rows(rows)
     output_path = write_anomaly_summary_atomic(output_path, summary)
     snapshot = summary["snapshot"]
+    _write_json_atomic(
+        args.diagnostics_report,
+        {
+            "ok": True,
+            "started_at": started_at,
+            "finished_at": datetime.now(KST).isoformat(),
+            "requested_end_date": args.end_date,
+            "as_of_date": snapshot["as_of_date"],
+            "universe_count": snapshot["universe_count"],
+            "collected_count": snapshot["collected_count"],
+            "excluded_count": len(diagnostics),
+            "excluded": diagnostics,
+            "retry_metrics": _retry_metrics(client),
+        },
+    )
     print(
         json.dumps(
             {
