@@ -33,6 +33,9 @@ def _args(root: Path) -> Namespace:
         post_close_at="16:20",
         autotrade_start_at="08:40",
         autotrade_start_window_end="15:45",
+        preclose_prepare_at="13:50",
+        preclose_rerank_at="14:40",
+        preclose_submit_deadline="15:15",
         pipeline_max_age_minutes=240.0,
         pipeline_retry_seconds=900,
         autotrade_retry_seconds=120,
@@ -125,16 +128,16 @@ class LinuxAutotradeDayCycleTests(unittest.TestCase):
                 api_calls.append((method, url, payload))
                 if url.endswith("/health"):
                     return {"ok": True}
-                if url.endswith("/api/autotrade/state"):
+                if url.endswith("/api/gateway/status"):
                     return {
                         "data": {
-                            "is_engine_active": False,
-                            "gateway": {
-                                "live_orders_enabled": True,
-                                "capabilities": {"buy_submit": True},
-                            },
+                            "connected": True,
+                            "live_orders_enabled": True,
+                            "capabilities": {"buy_submit": True},
                         }
                     }
+                if url.endswith("/api/autotrade/state"):
+                    return {"data": {"is_engine_active": False}}
                 if url.endswith("/api/account/refresh"):
                     return {"ok": True}
                 if url.endswith("/api/autotrade/start"):
@@ -156,6 +159,7 @@ class LinuxAutotradeDayCycleTests(unittest.TestCase):
                 [url for _, url, _ in api_calls],
                 [
                     "http://trading-api:8200/health",
+                    "http://trading-api:8200/api/gateway/status",
                     "http://trading-api:8200/api/autotrade/state",
                     "http://trading-api:8200/api/account/refresh",
                     "http://trading-api:8200/api/autotrade/start",

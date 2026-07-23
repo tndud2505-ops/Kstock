@@ -1,6 +1,8 @@
 import sys
+import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import pandas as pd
 
@@ -60,6 +62,34 @@ class PrecloseIntradayScanTests(unittest.TestCase):
 
         self.assertEqual(codes, ["000002", "000003"])
 
+    def test_preclose_rerank_universe_includes_all_structured_live_and_shadow_setups(self) -> None:
+        def row(code: str, setup: str, score: float):
+            return {
+                "code": code,
+                "signal_state": "BULLISH_CANDIDATE",
+                "total_score": score,
+                "rs_score": score,
+                "preclose_entry_score": score,
+                "trade_plan": {
+                    "trade_setup": setup,
+                    "entry_min": 100,
+                    "entry_max": 102,
+                    "stop_loss": 95,
+                    "target_1": 110,
+                },
+            }
+
+        codes = web_shell_service._select_preclose_rerank_universe_codes(
+            [
+                row("000001", "breakout", 90),
+                row("000002", "pullback", 80),
+                row("000003", "rebound", 70),
+                row("000004", "none", 99),
+            ]
+        )
+
+        self.assertEqual(codes, ["000001", "000002", "000003"])
+
     def test_analyze_collected_recomputes_price_features_with_current_price_override(self) -> None:
         df = pd.DataFrame(
             {
@@ -84,6 +114,74 @@ class PrecloseIntradayScanTests(unittest.TestCase):
         self.assertEqual(base.feature_dict["gap_ma20_pct"], 0.0)
         self.assertEqual(intraday.feature_dict["cur"], 110.0)
         self.assertGreater(float(intraday.feature_dict["gap_ma20_pct"] or 0.0), 9.0)
+
+    def test_rerank_endpoint_blocks_before_scan_when_candidate_universe_exceeds_quote_cap(self) -> None:
+        service = object.__new__(web_shell_service.WebShellService)
+        service.state_store = _MemoryStateStore({"engine_state": "RUNNING"})
+        service.client = type("Client", (), {"is_connected": lambda self: True})()
+        service._start_scan_refresh_lock = threading.Lock()
+        service._save_state_patch = lambda **updates: service.state_store.save({**service.state_store.load(), **updates})
+        service._run_real_scan_with_existing_session = lambda **kwargs: self.fail("overflow must block before scan")
+        candidates = [
+            {
+                "code": f"{index:06d}",
+                "signal_state": "BULLISH_CANDIDATE",
+                "preclose_entry_score": 70,
+                "total_score": 70,
+                "rs_score": 70,
+                "trade_plan": {
+                    "trade_setup": "pullback",
+                    "entry_min": 100,
+                    "entry_max": 102,
+                    "stop_loss": 95,
+                    "target_1": 110,
+                },
+            }
+            for index in range(49)
+        ]
+        service._load_candidate_snapshot = lambda **kwargs: {
+            "scanned_at": "2026-07-23T14:35:00+09:00",
+            "candidates": candidates,
+        }
+        fixed_now = web_shell_service.datetime(2026, 7, 23, 14, 41, tzinfo=web_shell_service._KST)
+
+        with mock.patch.object(web_shell_service, "_now_kst", return_value=fixed_now), mock.patch.object(
+            web_shell_service,
+            "save_preclose_rerank_decision",
+        ):
+            result = web_shell_service.WebShellService.run_preclose_current_price_rerank(service)
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["status"], "blocked")
+        self.assertEqual(result["reason"], "eligible_universe_exceeds_live_quote_cap")
+
+    def test_preclose_prepare_does_not_start_before_1350(self) -> None:
+        service = object.__new__(web_shell_service.WebShellService)
+        service.state_store = _MemoryStateStore({})
+        service._save_state_patch = lambda **updates: service.state_store.save(
+            {**service.state_store.load(), **updates}
+        )
+        service.client = type("Client", (), {"is_connected": lambda self: True})()
+        service._start_scan_refresh_lock = threading.Lock()
+        service._run_real_scan_with_existing_session = lambda **kwargs: self.fail(
+            "13:49 must not start the preparation scan"
+        )
+        fixed_now = web_shell_service.datetime(
+            2026,
+            7,
+            23,
+            13,
+            49,
+            tzinfo=web_shell_service._KST,
+        )
+
+        with mock.patch.object(web_shell_service, "_now_kst", return_value=fixed_now):
+            result = web_shell_service.WebShellService.prepare_preclose_current_price_rerank(
+                service
+            )
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["reason"], "outside_preclose_prepare_window")
 
     def test_load_candidate_snapshot_prefers_fresh_preclose_snapshot_during_preclose_window(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)

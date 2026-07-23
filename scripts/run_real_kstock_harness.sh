@@ -11,6 +11,41 @@ fi
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PROJECT_ROOT"
+
+if [[ "$EVENT" == "open_check" ]]; then
+  STATUS_PATH="/app/tmp/linux_orchestrator.last.json"
+else
+  STATUS_PATH="/app/tmp/real_kstock_harness.${EVENT}.last.json"
+fi
+LOG_PATH="${KSTOCK_HARNESS_LOG_PATH:-/tmp/real_kstock_harness.${EVENT}.log}"
+mkdir -p "$(dirname "$LOG_PATH")"
+
+if [[ "$EVENT" == "audit" ]]; then
+  systemd_status="not_available"
+  if command -v systemctl >/dev/null 2>&1; then
+    if systemctl is-enabled --quiet kstock-public-pipeline.service \
+      && systemctl is-active --quiet kstock-public-pipeline.service; then
+      systemd_status="active"
+    else
+      systemd_status="inactive"
+    fi
+  fi
+  audit_args=(
+    -T trading-api python scripts/audit_linux_kstock_runtime.py
+    --project-root /app
+    --public-api-base http://public-api:8100
+    --trading-api-base http://trading-api:8200
+    --output "$STATUS_PATH"
+  )
+  if [[ "$DEPLOY" == "--require-live-orders" || "$LIVE_CHECK" == "--require-live-orders" ]]; then
+    audit_args+=(--require-live-orders)
+  fi
+  docker compose exec "${audit_args[@]}" 2>&1 | tee "$LOG_PATH"
+  test "${PIPESTATUS[0]}" -eq 0
+  echo "AWS KSTOCK runtime audit completed without starting or recreating services. systemd=${systemd_status}; report=$STATUS_PATH"
+  exit 0
+fi
+
 REST_ENV="$PROJECT_ROOT/kiwoom.rest.env"
 PIPELINE_ENV="$PROJECT_ROOT/public_pipeline.env"
 [[ -f "$REST_ENV" ]] || { echo "Missing $REST_ENV" >&2; exit 1; }
@@ -34,39 +69,8 @@ if [[ "$DEPLOY" == "--deploy" ]]; then
 fi
 
 if [[ "$EVENT" == "open_check" ]]; then
-  STATUS_PATH="/app/tmp/linux_orchestrator.last.json"
-else
-  STATUS_PATH="/app/tmp/real_kstock_harness.${EVENT}.last.json"
-fi
-LOG_PATH="${KSTOCK_HARNESS_LOG_PATH:-/tmp/real_kstock_harness.${EVENT}.log}"
-mkdir -p "$(dirname "$LOG_PATH")"
-
-if [[ "$EVENT" == "open_check" ]]; then
   docker compose run --rm --no-deps public-api python scripts/check_linux_pipeline_health.py --status-path "$STATUS_PATH" --max-age-hours 4 | tee "$LOG_PATH"
   exit "${PIPESTATUS[0]}"
-fi
-
-if [[ "$EVENT" == "audit" ]]; then
-  systemd_status="not_available"
-  if command -v systemctl >/dev/null 2>&1; then
-    systemctl is-enabled kstock-public-pipeline.service
-    systemctl is-active kstock-public-pipeline.service
-    systemd_status="active"
-  fi
-  docker compose up -d --wait | tee "$LOG_PATH"
-  audit_args=(
-    exec -T morning-pipeline python scripts/audit_linux_kstock_runtime.py
-    --project-root /app
-    --output "$STATUS_PATH"
-  )
-  if [[ "$DEPLOY" == "--require-live-orders" || "$LIVE_CHECK" == "--require-live-orders" ]]; then
-    audit_args+=(--require-live-orders)
-  fi
-  docker compose "${audit_args[@]}" \
-    2>&1 | tee -a "$LOG_PATH"
-  test "${PIPESTATUS[0]}" -eq 0
-  echo "AWS KSTOCK runtime audit completed. systemd=${systemd_status}; report=$STATUS_PATH"
-  exit 0
 fi
 
 docker compose up -d --wait public-api | tee "$LOG_PATH"

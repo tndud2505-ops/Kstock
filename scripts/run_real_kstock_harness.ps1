@@ -10,6 +10,32 @@ $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path -Parent $PSScriptRoot
 Push-Location $projectRoot
 try {
+    $statusPath = if ($Event -eq "open_check") { "/app/tmp/linux_orchestrator.last.json" } else { "/app/tmp/real_kstock_harness.$Event.last.json" }
+    $logPath = Join-Path $projectRoot "tmp\real_kstock_harness.$Event.log"
+    New-Item -ItemType Directory -Force (Split-Path -Parent $logPath) | Out-Null
+
+    if ($Event -eq "audit") {
+        $previousErrorActionPreference = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        try {
+            $auditArgs = @(
+                "-T", "trading-api",
+                "python", "scripts/audit_linux_kstock_runtime.py",
+                "--project-root", "/app",
+                "--public-api-base", "http://public-api:8100",
+                "--trading-api-base", "http://trading-api:8200",
+                "--output", $statusPath
+            )
+            if ($RequireLiveOrders) { $auditArgs += "--require-live-orders" }
+            docker compose exec @auditArgs 2>&1 | Tee-Object -FilePath $logPath
+            $dockerExit = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $previousErrorActionPreference
+        }
+        if ($dockerExit -ne 0) { throw "AWS KSTOCK runtime audit failed. Existing services were not started or recreated. See $logPath" }
+        exit 0
+    }
+
     $restEnv = Join-Path $projectRoot "kiwoom.rest.env"
     $pipelineEnv = Join-Path $projectRoot "public_pipeline.env"
     if (-not (Test-Path -LiteralPath $restEnv)) { throw "Missing $restEnv" }
@@ -33,10 +59,6 @@ try {
         throw "CLOUDFLARE_API_TOKEN is missing in $pipelineEnv; actual Pages deployment is refused."
     }
 
-    $statusPath = if ($Event -eq "open_check") { "/app/tmp/linux_orchestrator.last.json" } else { "/app/tmp/real_kstock_harness.$Event.last.json" }
-    $logPath = Join-Path $projectRoot "tmp\real_kstock_harness.$Event.log"
-    New-Item -ItemType Directory -Force (Split-Path -Parent $logPath) | Out-Null
-
     if ($Event -eq "open_check") {
         $previousErrorActionPreference = $ErrorActionPreference
         $ErrorActionPreference = "Continue"
@@ -47,25 +69,6 @@ try {
             $ErrorActionPreference = $previousErrorActionPreference
         }
         if ($dockerExit -ne 0) { throw "Real KSTOCK open check failed." }
-        exit 0
-    }
-
-    if ($Event -eq "audit") {
-        $previousErrorActionPreference = $ErrorActionPreference
-        $ErrorActionPreference = "Continue"
-        try {
-            docker compose up -d --wait 2>&1 | Tee-Object -FilePath $logPath
-            $dockerExit = $LASTEXITCODE
-            if ($dockerExit -eq 0) {
-                $auditArgs = @("exec", "-T", "morning-pipeline", "python", "scripts/audit_linux_kstock_runtime.py", "--project-root", "/app", "--output", $statusPath)
-                if ($RequireLiveOrders) { $auditArgs += "--require-live-orders" }
-                docker compose @auditArgs 2>&1 | Tee-Object -FilePath $logPath -Append
-                $dockerExit = $LASTEXITCODE
-            }
-        } finally {
-            $ErrorActionPreference = $previousErrorActionPreference
-        }
-        if ($dockerExit -ne 0) { throw "AWS KSTOCK runtime audit failed. See $logPath" }
         exit 0
     }
 

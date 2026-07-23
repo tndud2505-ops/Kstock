@@ -27,4 +27,4 @@ if [[ "$live_orders" != "0" ]]; then
 fi
 
 "${COMPOSE[@]}" ps
-"${COMPOSE[@]}" logs --no-color --tail=80 morning-pipeline trading-api
+"${COMPOSE[@]}" logs --no-color --tail=80 morning-pipeline trading-api trading-scheduler

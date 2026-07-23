@@ -75,6 +75,32 @@ class _ExecutionService:
     config = _ExecutionConfig()
 
 
+class _ExpiredRestExecutionClient:
+    kiwoom_rest_execution_adapter = True
+    strict_account_query_errors = True
+    account_password_required = False
+    interactive_login_required = False
+
+    def backend_status(self):
+        return {
+            "provider": "kiwoom_rest",
+            "backend": "kiwoom_rest_execution",
+            "connected": True,
+            "server_mode": "real",
+            "capabilities": {
+                "account_numbers": True,
+                "account_password_required": False,
+                "strict_account_query_errors": True,
+            },
+        }
+
+    def is_connected(self):
+        return True
+
+    def get_account_numbers(self):
+        raise RuntimeError("Kiwoom REST execution error (8005): Token is invalid")
+
+
 class _FailingCancelExecutionService(_ExecutionService):
     def cancel_working_live_orders(self, **payload):
         raise AssertionError("external Gateway cancel must not fall back to legacy execution service")
@@ -827,6 +853,56 @@ class GatewayStrategyContractTests(unittest.TestCase):
         self.assertFalse(payload["account_resolved"])
         self.assertFalse(payload["password_configured"])
         self.assertFalse(payload["financial_snapshot_ready"])
+
+    def test_rest_account_auth_probe_returns_fail_closed_payload_on_8005(self):
+        service = object.__new__(WebShellService)
+        service.state_store = _StateStore(
+            {
+                "account_snapshot": {
+                    "backend": "kiwoom_rest_execution",
+                    "connected": True,
+                    "primary_connected": True,
+                    "server_mode": "real",
+                    "resolved_account_no": "1234567890",
+                    "password_configured": True,
+                    "auth_status": "ready",
+                    "financial_snapshot_ready": True,
+                    **_complete_financial_snapshot(),
+                }
+            }
+        )
+        service.client = _ExpiredRestExecutionClient()
+        service._last_account_overview = None
+        service._last_account_error = None
+        service._account_auth_cache_payload = None
+        service._account_auth_cache_expires_at = 0
+        service._account_refresh_worker = None
+        service._account_refresh_result_payload = None
+        service._account_refresh_started_at = None
+        service._account_refresh_lock = threading.Lock()
+        service._live_sync_lock = threading.Lock()
+        service._runtime_account_hint = "1234567890"
+        service._runtime_account_password = ""
+        service._runtime_credentials_updated_at = None
+        service._load_account_credentials = lambda: ("1234567890", "", "runtime")
+
+        payload = WebShellService.get_account_auth_status(service)
+        readiness = WebShellService._build_autotrade_readiness(
+            service,
+            target_mode="real",
+            account_payload=payload,
+            candidate_snapshot={"scanned_at": _WEB_SHELL_SERVICE_MODULE._now_iso()},
+            buy_window_open=True,
+        )
+
+        self.assertEqual(payload["auth_status"], "error")
+        self.assertFalse(payload["connected"])
+        self.assertFalse(payload["primary_connected"])
+        self.assertFalse(payload["financial_snapshot_ready"])
+        self.assertEqual(payload["failure"]["stage"], "account_auth_probe")
+        self.assertIn("8005", payload["last_error"])
+        self.assertFalse(readiness["live_ready"])
+        self.assertIn("Account overview/authentication is not ready yet.", readiness["live_blockers"])
 
     def test_external_gateway_prepare_syncs_live_positions_when_account_ready(self):
         service = object.__new__(WebShellService)

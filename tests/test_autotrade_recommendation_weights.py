@@ -172,6 +172,28 @@ class AutotradeRecommendationWeightTests(unittest.TestCase):
         self.assertEqual(result["models"]["recommendation_plan_guard"]["cumulative_return_pct"], 1.5)
         self.assertIn("/api/simulation/shortterm/summary?", open_mock.call_args.args[0].full_url)
 
+    def test_premarket_weight_optimization_applies_to_reference_snapshot_without_full_scan(self) -> None:
+        service = self._service()
+        service._select_candidate_score_weights_from_simulation = lambda: {
+            "ok": True,
+            "selected_weights": {"rs": 30.0, "pattern": 60.0, "quality": 10.0},
+            "selected_metrics": {"cumulative_return_pct": 12.5},
+        }
+        service._load_candidate_snapshot = lambda limit=100, force=False: {
+            "scanned_at": "2026-07-22T15:30:00+09:00",
+            "candidate_count": 12,
+        }
+        service.refresh_candidate_scan = lambda **kwargs: self.fail("premarket weight event must not run a full scan")
+
+        result = web_shell_service.WebShellService.optimize_candidate_weights_before_market(service)
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["scan_refresh"]["reason"], "weights_applied_to_existing_reference_snapshot")
+        state = service.state_store.load()
+        self.assertEqual(state["candidate_score_weights"], {"rs": 30.0, "pattern": 60.0, "quality": 10.0})
+        self.assertEqual(state["candidate_score_source"], "auto_simulation_best")
+
     def test_auto_optimize_weights_blocks_start_when_all_simulations_fail(self) -> None:
         service = self._service()
         service._run_shortterm_simulation_for_candidate_weights = lambda weights: (_ for _ in ()).throw(RuntimeError("sim unavailable"))

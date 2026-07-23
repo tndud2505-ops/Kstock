@@ -249,7 +249,7 @@ class AnalysisGatewayService:
                 and item.trade_setup == "pullback"
                 and preclose_entry_score is not None
                 and preclose_entry_score >= 60.0
-                and float(context_weakening_score or 0.0) < 50.0
+                and float(context_weakening_score or 0.0) < 58.0
                 and float(market_risk_off_score or 0.0) < 65.0
             )
 

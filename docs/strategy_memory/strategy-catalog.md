@@ -400,48 +400,65 @@ need post-market review evidence.
   - If the user wants a true opening strategy, define it as a new hypothesis and
     collect separate opening-follow-through evidence before live use.
 
-## Strategy: Preclose Pullback Entry
+## Strategy: Preclose Current-Price Rerank Buy
 
 - Status: `active` plus `hypothesis`
-- Purpose: Allow constrained late-day pullback entries when a candidate may be
-  acceptable for next-session follow-through.
+- Strategy ID: `shortterm_preclose_current_price_rerank`
+- Purpose: Reprice and rerank the complete eligible late-day universe, then
+  allow only constrained pullback entries that may be acceptable for
+  next-session follow-through.
 - Confirmed from code:
-  - Time window is 14:40-15:20 KST.
+  - `13:50-14:40` is a read-only broad preparation scan.
+  - `14:40-15:15` is the live-price rerank and submit window.
+  - `16:20` is public data refresh/deploy only and never submits a close BUY.
+  - The complete structured bullish setup universe is required. A universe
+    larger than the live-quote cap of 48 blocks the decision instead of being
+    silently truncated.
+  - The decision requires a snapshot no older than 15 minutes, quotes no older
+    than 120 seconds, and 100% live-price coverage.
+  - Ranking uses preclose score, total score, RS, then code.
+  - At most two rows per session and at most one row per group are selected.
+  - Only pullback rows are live-eligible. Breakout and rebound rows remain
+    shadow outcomes.
   - Candidate must be pullback-like and `preclose_entry_ready`.
   - Price must not be too far above entry and not too close to stop.
   - Position size is scaled down.
-  - Context weakening and market risk-off dampen readiness.
+  - `CTX >= 58`, market risk-off, and live-group breakdown can block readiness.
   - Runtime also requires preflight readiness, live/effective current price,
     entry/stop fields, and the active preclose window.
-  - If the engine is already running and the scan has become stale, or the
-    14:40-15:20 KST preclose window sees a candidate scan older than the
-    preclose freshness limit, the runtime refresh path can rebuild candidates
-    before late-day buy evaluation.
+  - A stable decision ID, price timestamp/source, rank, attempts, accepted order
+    IDs, and blockers are persisted atomically.
+  - Selected and blocked/shadow rows are joined to next-session gap,
+    return, MFE, MAE, fill, slippage, and fee evidence.
 - Not confirmed:
-  - A broad, validated "buy likely tomorrow risers at close" engine.
-  - A safe preclose decision from an old morning snapshot without a near-close
-    scan refresh or live quote check.
+  - Guaranteed next-session appreciation.
+  - A validated edge for breakout or rebound close entries.
 - Evidence level: code + tests; next-session gap/follow-through review needed.
 - Related tests:
   - `tests/test_intraday_execution_strategy.py`
   - `tests/test_contextual_weakening_filter.py`
+  - `tests/test_preclose_current_price_rerank_contract.py`
+  - `tests/test_preclose_intraday_scan.py`
+  - `tests/test_preclose_outcome_service.py`
 - UI surface:
-  - Autotrade CTX card and candidate preclose line.
+  - Autotrade CTX card, candidate preclose line, and operator communication
+    guides.
 - Owner agents:
   - `strategy-edge-critic`
   - `qa-evidence-reviewer`
   - `execution-safety-reviewer`
 - Failure modes:
   - Late-day entries can become overnight gap risk.
-  - Strong context weakening may correctly disable entries but reduce
+  - Incomplete or stale quote coverage blocks the whole decision and can reduce
     opportunity count.
   - Treating the regular recommendation list as a "tomorrow riser" list can
-    overstate the strategy; only pullback candidates that pass the preclose
-    gate are eligible.
+    overstate the strategy; only decision-selected pullback rows that pass every
+    runtime gate are eligible.
 - Safe next action:
-  - Confirm the runtime `cycle_scan_refresh` result near the 14:40-15:20 KST
-    preclose window before trusting any late-day entry list.
-  - Track next-session gap and follow-through before promoting as durable edge.
+  - Confirm the 13:50 preparation result and 14:40 decision artifact before
+    trusting any late-day entry list.
+  - Review next-session outcomes before promoting shadow setups or loosening
+    coverage, CTX, or deadline gates.
 
 ## Strategy: Pending Order And Execution Continuity
 

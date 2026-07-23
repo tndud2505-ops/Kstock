@@ -590,6 +590,11 @@ class ExecutionService:
                 "trade_setup",
                 "highest_price",
                 "preclose_entry",
+                "entry_reason",
+                "preclose_decision_id",
+                "preclose_rank",
+                "snapshot_scanned_at",
+                "preclose_price_at",
                 "position_avg_price",
                 "cost_basis_price",
                 "existing_position_top_up",
@@ -1148,10 +1153,15 @@ class ExecutionService:
         elif isinstance(self.broker, BrokerClient) and bool(
             getattr(broker_client, "kiwoom_rest_execution_adapter", False)
         ):
+            preclose_decision_id = str(getattr(candidate, "preclose_decision_id", "") or "").strip()
             broker_submit_kwargs = {
                 "idempotency_key": (
-                    f"rest-general-buy-{candidate.code}-"
-                    f"{int((now or datetime.now(_KST)).timestamp() * 1000000)}"
+                    f"preclose-buy-{preclose_decision_id}-{candidate.code}"
+                    if is_preclose_entry and preclose_decision_id
+                    else (
+                        f"rest-general-buy-{candidate.code}-"
+                        f"{int((now or datetime.now(_KST)).timestamp() * 1000000)}"
+                    )
                 ),
             }
         order = self.broker.place_buy(
@@ -1171,6 +1181,16 @@ class ExecutionService:
             "highest_price": float(current_price),
             "preclose_entry": is_preclose_entry,
         }
+        if is_preclose_entry:
+            strategy_context.update(
+                {
+                    "entry_reason": "preclose_current_price_rerank",
+                    "preclose_decision_id": getattr(candidate, "preclose_decision_id", None),
+                    "preclose_rank": getattr(candidate, "preclose_rank", None),
+                    "snapshot_scanned_at": getattr(candidate, "snapshot_scanned_at", None),
+                    "preclose_price_at": getattr(candidate, "preclose_price_at", None),
+                }
+            )
         if existing_top_up_allowed:
             strategy_context["existing_position_top_up"] = True
             strategy_context["existing_position_notional"] = order_plan.get("existing_position_notional")

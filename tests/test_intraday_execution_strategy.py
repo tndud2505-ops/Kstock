@@ -107,6 +107,10 @@ class IntradayExecutionStrategyTests(unittest.TestCase):
             preclose_service = self._make_service(root / "preclose")
             preclose_service.start("paper")
             setattr(candidate, "preclose_entry_ready", True)
+            setattr(candidate, "preclose_decision_id", "pcr_test")
+            setattr(candidate, "preclose_rank", 1)
+            setattr(candidate, "snapshot_scanned_at", "2026-05-15T14:45:00+09:00")
+            setattr(candidate, "preclose_price_at", "2026-05-15T14:49:30+09:00")
             preclose = preclose_service.evaluate_and_buy(
                 candidate=candidate,
                 available_cash=2_000_000.0,
@@ -123,6 +127,10 @@ class IntradayExecutionStrategyTests(unittest.TestCase):
             self.assertTrue(preclose["ok"])
             self.assertLess(preclose["qty"], regular["qty"])
             self.assertTrue(preclose.get("preclose_entry"))
+            journal_row = preclose_service.order_store.list_recent(1)[0]
+            self.assertEqual(journal_row["entry_reason"], "preclose_current_price_rerank")
+            self.assertEqual(journal_row["preclose_decision_id"], "pcr_test")
+            self.assertEqual(journal_row["preclose_rank"], 1)
 
     def test_buy_window_closes_at_1520_boundary(self) -> None:
         service = RiskService()

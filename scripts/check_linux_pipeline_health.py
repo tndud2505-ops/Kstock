@@ -6,6 +6,44 @@ import argparse
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+
+def _fetch_json(url: str, *, timeout: int = 10) -> dict[str, Any]:
+    request = Request(
+        url,
+        headers={"Accept": "application/json", "User-Agent": "kstock-linux-health/1"},
+    )
+    with urlopen(request, timeout=timeout) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError("endpoint did not return a JSON object")
+    if payload.get("ok") is False:
+        raise RuntimeError("endpoint returned ok=false")
+    data = payload.get("data") if payload.get("ok") is True and "data" in payload else payload
+    if not isinstance(data, dict):
+        raise ValueError("endpoint data is not a JSON object")
+    return data
+
+
+def probe_private_runtime(trading_api_base: str) -> dict[str, Any]:
+    """Read passive private state without connecting, refreshing, or starting."""
+
+    result: dict[str, Any] = {}
+    endpoints = {
+        "strategy_state": "/api/strategy/health",
+        "gateway_status": "/api/gateway/status",
+    }
+    for name, path in endpoints.items():
+        try:
+            result[name] = _fetch_json(f"{trading_api_base.rstrip('/')}{path}")
+            result[f"{name}_error"] = None
+        except (HTTPError, URLError, OSError, RuntimeError, json.JSONDecodeError, ValueError) as exc:
+            result[name] = None
+            result[f"{name}_error"] = str(exc)[:500]
+    return result
 
 
 def _parse_iso(value: object, *, field: str) -> datetime:
@@ -23,7 +61,9 @@ def evaluate_health(
     payload: dict,
     *,
     max_age_hours: float,
+    max_heartbeat_age_minutes: float = 3.0,
     now: datetime | None = None,
+    private_runtime: dict[str, Any] | None = None,
 ) -> tuple[int, dict]:
     """Evaluate scheduler state for Docker healthcheck purposes.
 
@@ -32,6 +72,75 @@ def evaluate_health(
     container unhealthy so Compose/systemd can surface and recover them.
     """
     current = now or datetime.now(timezone.utc)
+
+    def authenticated_result(result: dict[str, Any]) -> tuple[int, dict]:
+        if payload.get("autotrade_enabled") is not True:
+            return 0, result
+        runtime = private_runtime if isinstance(private_runtime, dict) else {}
+        gateway_status = runtime.get("gateway_status")
+        strategy_state = runtime.get("strategy_state")
+        failures: list[str] = []
+        last_autotrade = payload.get("last_autotrade")
+        if (
+            isinstance(last_autotrade, dict)
+            and last_autotrade.get("action") == "start_blocked"
+        ):
+            failures.append("autotrade_start_failed")
+        if not isinstance(gateway_status, dict):
+            failures.append("account_auth_state_unavailable")
+        else:
+            account_resolved = bool(
+                gateway_status.get("account_resolved") is True
+                or str(gateway_status.get("resolved_account_no") or "").strip()
+            )
+            auth_ready = bool(
+                gateway_status.get("connected") is True
+                and account_resolved
+                and gateway_status.get("financial_snapshot_ready") is True
+                and not (
+                    gateway_status.get("last_gateway_error")
+                    or gateway_status.get("last_error")
+                    or gateway_status.get("error")
+                )
+            )
+            if not auth_ready:
+                failures.append("account_auth_not_ready")
+        if not isinstance(strategy_state, dict):
+            failures.append("autotrade_state_unavailable")
+        elif str(strategy_state.get("engine_state") or "").upper() == "ERROR":
+            failures.append("autotrade_engine_error")
+        broker_error = None
+        if isinstance(gateway_status, dict):
+            broker_error = (
+                gateway_status.get("last_gateway_error")
+                or gateway_status.get("last_error")
+                or gateway_status.get("error")
+            )
+        if failures:
+            return 1, {
+                "ok": False,
+                "status": "authenticated_autotrade_failed",
+                "failures": failures,
+                "account_auth_error": runtime.get("gateway_status_error"),
+                "autotrade_state_error": runtime.get("strategy_state_error"),
+                "last_autotrade": {
+                    "action": last_autotrade.get("action"),
+                    "at": last_autotrade.get("at"),
+                    "reason": str(last_autotrade.get("reason") or "")[:500],
+                }
+                if isinstance(last_autotrade, dict)
+                else None,
+                "broker_error": str(broker_error)[:500] if broker_error else None,
+            }
+        checked = dict(result)
+        checked["authenticated_autotrade"] = {
+            "ok": True,
+            "source": "passive_gateway_and_strategy_status",
+            "engine_state": strategy_state.get("engine_state"),
+            "mode": strategy_state.get("mode"),
+        }
+        return 0, checked
+
     status = str(payload.get("status") or "unknown")
     last_pipeline = payload.get("last_pipeline")
     last_failure = None
@@ -54,8 +163,31 @@ def evaluate_health(
         except ValueError as exc:
             return 1, {"ok": False, "status": "invalid", "error": str(exc)}
         age_hours = (current.astimezone(timezone.utc) - started.astimezone(timezone.utc)).total_seconds() / 3600
-        if age_hours > max(1.0, max_age_hours):
-            return 1, {"ok": False, "status": "stuck", "age_hours": round(age_hours, 2)}
+        try:
+            heartbeat = _parse_iso(
+                payload.get("heartbeat_at") or payload.get("now"),
+                field="heartbeat_at",
+            )
+        except ValueError as exc:
+            return 1, {
+                "ok": False,
+                "status": "scheduler_heartbeat_invalid",
+                "error": str(exc),
+            }
+        heartbeat_age_minutes = max(
+            0.0,
+            (
+                current.astimezone(timezone.utc)
+                - heartbeat.astimezone(timezone.utc)
+            ).total_seconds()
+            / 60.0,
+        )
+        if heartbeat_age_minutes > max(1.0, max_heartbeat_age_minutes):
+            return 1, {
+                "ok": False,
+                "status": "scheduler_heartbeat_stale",
+                "heartbeat_age_minutes": round(heartbeat_age_minutes, 2),
+            }
         active_event = str(payload.get("active_event") or "").strip()
         active_started_raw = payload.get("active_pipeline_started_at")
         active_recovery = bool(active_event and active_started_raw)
@@ -80,12 +212,14 @@ def evaluate_health(
                     "age_hours": round(age_hours, 2),
                     "last_account_refresh": account_failure,
                 }
-            return 0, {
-                "ok": True,
-                "status": "pipeline_running",
-                "event": active_event,
-                "age_hours": round(age_hours, 2),
-            }
+            return authenticated_result(
+                {
+                    "ok": True,
+                    "status": "pipeline_running",
+                    "event": active_event,
+                    "age_hours": round(age_hours, 2),
+                }
+            )
         if payload.get("ok") is False:
             return 1, {
                 "ok": False,
@@ -107,7 +241,7 @@ def evaluate_health(
                 "age_hours": round(age_hours, 2),
                 "last_account_refresh": account_failure,
             }
-        return 0, {"ok": True, "status": status, "age_hours": round(age_hours, 2)}
+        return authenticated_result({"ok": True, "status": status, "age_hours": round(age_hours, 2)})
 
     if last_failure:
         return 1, {
@@ -132,13 +266,15 @@ def evaluate_health(
     age_hours = (current.astimezone(timezone.utc) - finished.astimezone(timezone.utc)).total_seconds() / 3600
     if age_hours > max(1.0, max_age_hours):
         return 1, {"ok": False, "status": "stale", "age_hours": round(age_hours, 2)}
-    return 0, {"ok": True, "status": status, "age_hours": round(age_hours, 2)}
+    return authenticated_result({"ok": True, "status": status, "age_hours": round(age_hours, 2)})
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--status-path", type=Path, default=Path("tmp/linux_orchestrator.last.json"))
     parser.add_argument("--max-age-hours", type=float, default=96.0)
+    parser.add_argument("--max-heartbeat-age-minutes", type=float, default=3.0)
+    parser.add_argument("--trading-api-base", default="http://trading-api:8200")
     args = parser.parse_args()
     path = args.status_path.resolve()
     if not path.is_file():
@@ -150,7 +286,15 @@ def main() -> int:
     except (OSError, json.JSONDecodeError) as exc:
         print(json.dumps({"ok": False, "status": "invalid", "error": str(exc)}))
         return 1
-    exit_code, result = evaluate_health(payload, max_age_hours=args.max_age_hours)
+    private_runtime = None
+    if isinstance(payload, dict) and payload.get("autotrade_enabled") is True:
+        private_runtime = probe_private_runtime(args.trading_api_base)
+    exit_code, result = evaluate_health(
+        payload,
+        max_age_hours=args.max_age_hours,
+        max_heartbeat_age_minutes=args.max_heartbeat_age_minutes,
+        private_runtime=private_runtime,
+    )
     print(json.dumps(result))
     return exit_code
 

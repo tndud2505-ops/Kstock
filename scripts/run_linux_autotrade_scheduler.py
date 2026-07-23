@@ -20,6 +20,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -36,6 +37,9 @@ DEFAULT_STATUS_PATH = ROOT / "tmp" / "linux_orchestrator.last.json"
 DEFAULT_PIPELINE_RETRY_SECONDS = 900
 DEFAULT_AUTOTRADE_RETRY_SECONDS = 120
 DEFAULT_AUTOTRADE_START_TIMEOUT_SECONDS = 3600.0
+DEFAULT_PRECLOSE_PREPARE_TIMEOUT_SECONDS = 3600.0
+DEFAULT_PRECLOSE_RERANK_TIMEOUT_SECONDS = 900.0
+DEFAULT_SCHEDULER_HEARTBEAT_SECONDS = 30
 
 
 def _truthy(value: Any) -> bool:
@@ -358,6 +362,7 @@ class LinuxAutotradeScheduler:
             if isinstance(previous_pipeline, dict):
                 self.runtime_status["last_pipeline"] = dict(previous_pipeline)
         self.started_at = self.now()
+        self._status_lock = threading.Lock()
 
     @property
     def pause_path(self) -> Path:
@@ -366,6 +371,34 @@ class LinuxAutotradeScheduler:
 
     def _event_status_path(self, event: str) -> Path:
         return self.root / "tmp" / f"linux_pipeline_{event}.last.json"
+
+    def _preclose_status_path(self) -> Path:
+        return self.root / "tmp" / "linux_preclose_rerank.last.json"
+
+    def _write_scheduler_status(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        body = dict(payload)
+        body["heartbeat_at"] = self.now().isoformat(timespec="seconds")
+        with self._status_lock:
+            _write_json_atomic(self.args.status_path, body)
+        return body
+
+    def _refresh_scheduler_heartbeat(self, now: datetime | None = None) -> dict[str, Any]:
+        current = (now or self.now()).astimezone(KST)
+        with self._status_lock:
+            payload = _json_load(self.args.status_path)
+            if not isinstance(payload, dict):
+                payload = self._status_payload(current)
+            payload["heartbeat_at"] = current.isoformat(timespec="seconds")
+            _write_json_atomic(self.args.status_path, payload)
+        return payload
+
+    def _heartbeat_loop(self, stop_event: threading.Event) -> None:
+        interval = min(
+            DEFAULT_SCHEDULER_HEARTBEAT_SECONDS,
+            max(5, int(self.args.poll_seconds)),
+        )
+        while not stop_event.wait(interval):
+            self._refresh_scheduler_heartbeat()
 
     def _pipeline_due(self, event: str, now: datetime, *, allow_terminal_recovery: bool = False) -> bool:
         if now.astimezone(KST).weekday() >= 5:
@@ -452,7 +485,7 @@ class LinuxAutotradeScheduler:
             attempts[event] = now.isoformat(timespec="seconds")
         self.runtime_status["active_event"] = event
         self.runtime_status["active_pipeline_started_at"] = now.isoformat(timespec="seconds")
-        _write_json_atomic(self.args.status_path, self._status_payload(now))
+        self._write_scheduler_status(self._status_payload(now))
         status: dict[str, Any]
         try:
             preflight_error = None
@@ -484,7 +517,7 @@ class LinuxAutotradeScheduler:
         finally:
             self.runtime_status["active_event"] = None
             self.runtime_status["active_pipeline_started_at"] = None
-            _write_json_atomic(self.args.status_path, self._status_payload(self.now()))
+            self._write_scheduler_status(self._status_payload(self.now()))
         self.runtime_status["last_pipeline"] = {
             "event": event,
             "ok": success,
@@ -719,6 +752,90 @@ class LinuxAutotradeScheduler:
     def _trading_api_url(self, path: str) -> str:
         return self.args.trading_api_base.rstrip("/") + "/" + path.lstrip("/")
 
+    def _record_autotrade_pause(self, now: datetime) -> bool:
+        if not self.pause_path.exists():
+            return False
+        self.runtime_status["last_autotrade"] = {
+            "action": "paused",
+            "at": now.isoformat(timespec="seconds"),
+            "reason": f"pause file exists: {self.pause_path}",
+        }
+        return True
+
+    def _run_preclose_event(self, phase: str, now: datetime) -> None:
+        if phase not in {"prepare", "rerank"}:
+            raise ValueError(f"unsupported preclose phase: {phase}")
+        if not _truthy(os.environ.get("KIWOM_LINUX_AUTOTRADE_ENABLED")):
+            return
+        if now.astimezone(KST).weekday() >= 5 or self.pause_path.exists():
+            return
+        marker = _marker_path(self.root, f"preclose_{phase}", now)
+        if marker.is_file():
+            return
+        attempts = self.runtime_status.setdefault("preclose_attempts", {})
+        previous = attempts.get(phase) if isinstance(attempts, dict) else None
+        previous_age = _age_minutes(previous, now=now)
+        if previous_age is not None and previous_age < float(self.args.autotrade_retry_seconds) / 60.0:
+            return
+        if isinstance(attempts, dict):
+            attempts[phase] = now.isoformat(timespec="seconds")
+        endpoint = (
+            "api/autotrade/preclose/prepare"
+            if phase == "prepare"
+            else "api/autotrade/preclose/rerank"
+        )
+        timeout_seconds = (
+            _positive_env_seconds(
+                "KIWOM_LINUX_PRECLOSE_PREPARE_TIMEOUT_SECONDS",
+                DEFAULT_PRECLOSE_PREPARE_TIMEOUT_SECONDS,
+            )
+            if phase == "prepare"
+            else _positive_env_seconds(
+                "KIWOM_LINUX_PRECLOSE_RERANK_TIMEOUT_SECONDS",
+                DEFAULT_PRECLOSE_RERANK_TIMEOUT_SECONDS,
+            )
+        )
+        try:
+            health = _response_data(_http_json("GET", self._trading_api_url("health"), timeout_seconds=15))
+            if health.get("ok") is False:
+                raise RuntimeError("private trading API health is not ready")
+            payload = _response_data(
+                _http_json(
+                    "POST",
+                    self._trading_api_url(endpoint),
+                    payload={},
+                    timeout_seconds=timeout_seconds,
+                )
+            )
+            status = str(payload.get("status") or "").strip().lower()
+            terminal_ok = status in (
+                {"prepared"}
+                if phase == "prepare"
+                else {"snapshot_ready", "ready", "no_eligible"}
+            )
+            event_status = {
+                "ok": terminal_ok,
+                "phase": phase,
+                "status": status or "unknown",
+                "at": now.isoformat(timespec="seconds"),
+                "response": payload,
+            }
+            self.runtime_status["last_preclose"] = event_status
+            _write_json_atomic(self._preclose_status_path(), event_status)
+            if terminal_ok:
+                marker.parent.mkdir(parents=True, exist_ok=True)
+                marker.write_text(f"{now.isoformat(timespec='seconds')}\n", encoding="utf-8")
+        except Exception as exc:
+            event_status = {
+                "ok": False,
+                "phase": phase,
+                "status": "failed",
+                "at": now.isoformat(timespec="seconds"),
+                "reason": str(exc)[:500],
+            }
+            self.runtime_status["last_preclose"] = event_status
+            _write_json_atomic(self._preclose_status_path(), event_status)
+
     def _autotrade_tick(self, now: datetime) -> None:
         if not _truthy(os.environ.get("KIWOM_LINUX_AUTOTRADE_ENABLED")):
             self.runtime_status["last_autotrade"] = {"action": "disabled", "at": now.isoformat(timespec="seconds")}
@@ -726,12 +843,7 @@ class LinuxAutotradeScheduler:
         if now.astimezone(KST).weekday() >= 5:
             self.runtime_status["last_autotrade"] = {"action": "weekend_wait", "at": now.isoformat(timespec="seconds")}
             return
-        if self.pause_path.exists():
-            self.runtime_status["last_autotrade"] = {
-                "action": "paused",
-                "at": now.isoformat(timespec="seconds"),
-                "reason": f"pause file exists: {self.pause_path}",
-            }
+        if self._record_autotrade_pause(now):
             return
         start_at = _kst_clock(now, self.args.autotrade_start_at)
         end_at = _kst_clock(now, self.args.autotrade_start_window_end)
@@ -783,6 +895,31 @@ class LinuxAutotradeScheduler:
             health = _response_data(_http_json("GET", self._trading_api_url("health"), timeout_seconds=15))
             if health.get("ok") is False:
                 raise RuntimeError("private trading API health is not ready")
+            gateway = _response_data(
+                _http_json(
+                    "GET",
+                    self._trading_api_url("api/gateway/status"),
+                    timeout_seconds=30,
+                )
+            )
+            if gateway.get("connected") is False:
+                _http_json(
+                    "POST",
+                    self._trading_api_url("api/account/connect"),
+                    payload={},
+                    timeout_seconds=180,
+                )
+                if self._record_autotrade_pause(now):
+                    return
+                gateway = _response_data(
+                    _http_json(
+                        "GET",
+                        self._trading_api_url("api/gateway/status"),
+                        timeout_seconds=30,
+                    )
+                )
+            if self._record_autotrade_pause(now):
+                return
             state = _response_data(_http_json("GET", self._trading_api_url("api/autotrade/state"), timeout_seconds=30))
             if bool(state.get("is_engine_active")):
                 self.runtime_status["last_autotrade"] = {
@@ -813,35 +950,16 @@ class LinuxAutotradeScheduler:
                         "reason": "no active positions or working orders require after-hours recovery",
                     }
                     return
-            gateway = state.get("gateway") if isinstance(state.get("gateway"), dict) else {}
-            if not gateway:
-                gateway = _response_data(
-                    _http_json(
-                        "GET",
-                        self._trading_api_url("api/gateway/status"),
-                        timeout_seconds=30,
-                    )
-                )
-            if gateway.get("connected") is False:
-                _http_json(
-                    "POST",
-                    self._trading_api_url("api/account/connect"),
-                    payload={},
-                    timeout_seconds=180,
-                )
-                gateway = _response_data(
-                    _http_json(
-                        "GET",
-                        self._trading_api_url("api/gateway/status"),
-                        timeout_seconds=30,
-                    )
-                )
             capabilities = gateway.get("capabilities") if isinstance(gateway.get("capabilities"), dict) else {}
             live_orders_enabled = bool(gateway.get("live_orders_enabled") or state.get("live_orders_enabled"))
             buy_submit = bool(capabilities.get("buy_submit") or capabilities.get("order_submit"))
             if not live_orders_enabled or not buy_submit:
                 raise RuntimeError("Kiwoom REST live order capability is not enabled")
+            if self._record_autotrade_pause(now):
+                return
             _http_json("POST", self._trading_api_url("api/account/refresh"), payload={}, timeout_seconds=120)
+            if self._record_autotrade_pause(now):
+                return
             _http_json(
                 "POST",
                 self._trading_api_url("api/autotrade/start"),
@@ -872,11 +990,14 @@ class LinuxAutotradeScheduler:
             "morning_pipeline": _next_kst_clock(now, self.args.pipeline_at).isoformat(timespec="seconds"),
             "post_close_pipeline": _next_kst_clock(now, self.args.post_close_at).isoformat(timespec="seconds"),
             "autotrade_start": _next_kst_clock(now, self.args.autotrade_start_at).isoformat(timespec="seconds"),
+            "preclose_prepare": _next_kst_clock(now, self.args.preclose_prepare_at).isoformat(timespec="seconds"),
+            "preclose_rerank": _next_kst_clock(now, self.args.preclose_rerank_at).isoformat(timespec="seconds"),
         }
         payload = dict(self.runtime_status)
         payload.update(
             {
                 "now": now.isoformat(timespec="seconds"),
+                "heartbeat_at": now.isoformat(timespec="seconds"),
                 "autotrade_enabled": _truthy(os.environ.get("KIWOM_LINUX_AUTOTRADE_ENABLED")),
                 "live_confirmation_enabled": _truthy(os.environ.get("KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE")),
                 "pause_path": str(self.pause_path),
@@ -887,6 +1008,9 @@ class LinuxAutotradeScheduler:
 
     def run_once(self, now: datetime | None = None) -> dict[str, Any]:
         current = (now or self.now()).astimezone(KST)
+        embedded_trading_events = _truthy(
+            os.environ.get("KIWOM_LINUX_EMBEDDED_TRADING_EVENTS_ENABLED", "1")
+        )
         startup_pipeline_enabled = _truthy(os.environ.get("KIWOM_LINUX_PIPELINE_RUN_ON_START")) or _truthy(
             os.environ.get("KIWOM_LINUX_AUTOTRADE_RUN_ON_START")
         )
@@ -907,27 +1031,52 @@ class LinuxAutotradeScheduler:
             and (not startup_pipeline_enabled or startup_result is True)
         ):
             self._run_scheduled_pipeline("morning", current, allow_terminal_recovery=True)
+        preclose_deadline = _kst_clock(current, self.args.preclose_submit_deadline)
+        if embedded_trading_events and (
+            self._event_reached(self.args.preclose_prepare_at, current)
+            and current < _kst_clock(current, self.args.preclose_rerank_at)
+        ):
+            self._run_preclose_event("prepare", current)
+        if embedded_trading_events and (
+            self._event_reached(self.args.preclose_rerank_at, current)
+            and current < preclose_deadline
+        ):
+            self._run_preclose_event("rerank", current)
         if post_close_reached:
             self._run_scheduled_pipeline("post_close", current, allow_terminal_recovery=True)
             post_close_status = _json_load(self._event_status_path("post_close")) or {}
-            self._refresh_private_account(current, pipeline_ok=bool(post_close_status.get("ok")))
-        self._autotrade_tick(current)
+            if embedded_trading_events:
+                self._refresh_private_account(current, pipeline_ok=bool(post_close_status.get("ok")))
+        if embedded_trading_events:
+            self._autotrade_tick(current)
         payload = self._status_payload(current)
-        _write_json_atomic(self.args.status_path, payload)
+        self._write_scheduler_status(payload)
         return payload
 
     def run_forever(self) -> int:
         self.args.status_path.parent.mkdir(parents=True, exist_ok=True)
-        while True:
-            payload = self.run_once()
-            print(
-                "Next Linux REST pipeline run: "
-                f"morning={payload['next_events']['morning_pipeline']} "
-                f"post_close={payload['next_events']['post_close_pipeline']} "
-                f"autotrade_start={payload['next_events']['autotrade_start']}",
-                flush=True,
-            )
-            time.sleep(max(10, int(self.args.poll_seconds)))
+        stop_event = threading.Event()
+        heartbeat_thread = threading.Thread(
+            target=self._heartbeat_loop,
+            args=(stop_event,),
+            name="linux-scheduler-heartbeat",
+            daemon=True,
+        )
+        heartbeat_thread.start()
+        try:
+            while True:
+                payload = self.run_once()
+                print(
+                    "Next Linux REST pipeline run: "
+                    f"morning={payload['next_events']['morning_pipeline']} "
+                    f"post_close={payload['next_events']['post_close_pipeline']} "
+                    f"autotrade_start={payload['next_events']['autotrade_start']}",
+                    flush=True,
+                )
+                time.sleep(max(10, int(self.args.poll_seconds)))
+        finally:
+            stop_event.set()
+            heartbeat_thread.join(timeout=5)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -942,6 +1091,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--post-close-at", default=os.environ.get("KIWOM_LINUX_POST_CLOSE_PIPELINE_AT", "16:20"))
     parser.add_argument("--autotrade-start-at", default=os.environ.get("KIWOM_LINUX_AUTOTRADE_START_AT", "08:40"))
     parser.add_argument("--autotrade-start-window-end", default=os.environ.get("KIWOM_LINUX_AUTOTRADE_START_WINDOW_END", "15:45"))
+    parser.add_argument("--preclose-prepare-at", default=os.environ.get("KIWOM_LINUX_PRECLOSE_PREPARE_AT", "13:50"))
+    parser.add_argument("--preclose-rerank-at", default=os.environ.get("KIWOM_LINUX_PRECLOSE_RERANK_AT", "14:40"))
+    parser.add_argument("--preclose-submit-deadline", default=os.environ.get("KIWOM_LINUX_PRECLOSE_SUBMIT_DEADLINE", "15:15"))
     parser.add_argument("--pipeline-max-age-minutes", type=float, default=float(os.environ.get("KIWOM_LINUX_PIPELINE_MAX_AGE_MINUTES", "240")))
     parser.add_argument("--pipeline-retry-seconds", type=int, default=int(os.environ.get("KIWOM_LINUX_PIPELINE_RETRY_SECONDS", str(DEFAULT_PIPELINE_RETRY_SECONDS))))
     parser.add_argument("--autotrade-retry-seconds", type=int, default=int(os.environ.get("KIWOM_LINUX_AUTOTRADE_RETRY_SECONDS", str(DEFAULT_AUTOTRADE_RETRY_SECONDS))))
@@ -953,7 +1105,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    for clock in (args.pipeline_at, args.post_close_at, args.autotrade_start_at, args.autotrade_start_window_end):
+    for clock in (
+        args.pipeline_at,
+        args.post_close_at,
+        args.autotrade_start_at,
+        args.autotrade_start_window_end,
+        args.preclose_prepare_at,
+        args.preclose_rerank_at,
+        args.preclose_submit_deadline,
+    ):
         _parse_clock(clock)
     if args.pipeline_max_age_minutes <= 0 or args.pipeline_retry_seconds <= 0 or args.autotrade_retry_seconds <= 0:
         raise SystemExit("scheduler age and retry settings must be positive")

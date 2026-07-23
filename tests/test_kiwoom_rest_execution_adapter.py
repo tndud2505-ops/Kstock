@@ -198,6 +198,42 @@ class KiwoomRestExecutionReadTest(unittest.TestCase):
         self.assertNotIn("trading-app-secret", str(raised.exception))
         self.assertIsNone(raised.exception.__cause__)
 
+    def test_expired_token_read_invalidates_reauthenticates_and_retries_once(self) -> None:
+        adapter, session = _adapter(
+            [
+                _token_response("expired-token"),
+                _FakeResponse({"return_code": 8005, "return_msg": "Token is invalid"}),
+                _token_response("replacement-token"),
+                _account_response(),
+            ]
+        )
+
+        self.assertEqual(adapter.get_account_numbers(), ["1234567890"])
+        self.assertTrue(adapter.is_connected())
+        self.assertEqual(
+            [call["url"].endswith("/oauth2/token") for call in session.calls],
+            [True, False, True, False],
+        )
+        self.assertEqual(session.calls[1]["headers"]["authorization"], "Bearer expired-token")
+        self.assertEqual(session.calls[3]["headers"]["authorization"], "Bearer replacement-token")
+
+    def test_expired_token_read_retries_at_most_once_and_leaves_token_invalid(self) -> None:
+        adapter, session = _adapter(
+            [
+                _token_response("expired-token"),
+                _FakeResponse({"return_code": 8005, "return_msg": "Token is invalid"}),
+                _token_response("still-invalid-token"),
+                _FakeResponse({"return_code": 8005, "return_msg": "Token is invalid again"}),
+            ]
+        )
+
+        with self.assertRaisesRegex(Exception, "8005|invalid again"):
+            adapter.get_account_numbers()
+
+        self.assertFalse(adapter.is_connected())
+        self.assertEqual(len(session.calls), 4)
+        self.assertEqual(sum(call["url"].endswith("/oauth2/token") for call in session.calls), 2)
+
     def test_private_read_transport_rejects_order_targets_before_network(self) -> None:
         adapter, session = _adapter([])
 
@@ -707,6 +743,61 @@ class KiwoomRestExecutionOrderTest(unittest.TestCase):
         )
         self.assertEqual(multiple_result["status"], "ACCOUNT_SCOPE_MISMATCH")
         self.assertFalse(any(call.get("headers", {}).get("api-id") == "kt10000" for call in multiple_session.calls))
+
+    def test_live_order_8005_invalidates_token_without_resubmitting(self) -> None:
+        adapter, session = _adapter(
+            [
+                _token_response("order-token"),
+                _account_response(),
+                _FakeResponse({"return_code": 8005, "return_msg": "Token is invalid"}),
+            ],
+            live_orders_enabled=True,
+            idempotency_guard=lambda _key, _record: True,
+        )
+
+        result = adapter.submit_stock_order(
+            account_no="1234567890",
+            code="005930",
+            side="buy",
+            qty=1,
+            price=70_000,
+            hoga="00",
+            rqname="order-token-invalid",
+        )
+
+        self.assertFalse(result["submitted"])
+        self.assertEqual(result["status"], "REJECTED")
+        self.assertFalse(adapter.is_connected())
+        self.assertEqual(len(session.calls), 3)
+        self.assertEqual(sum(call["url"].endswith("/api/dostk/ordr") for call in session.calls), 1)
+        self.assertEqual(sum(call["url"].endswith("/oauth2/token") for call in session.calls), 1)
+
+    def test_pre_submit_account_read_reauth_uses_replacement_token_for_order(self) -> None:
+        adapter, session = _adapter(
+            [
+                _token_response("expired-token"),
+                _FakeResponse({"return_code": 8005, "return_msg": "Token is invalid"}),
+                _token_response("replacement-token"),
+                _account_response(),
+                _FakeResponse({"return_code": 0, "return_msg": "accepted", "ord_no": "0000123"}),
+            ],
+            live_orders_enabled=True,
+            idempotency_guard=lambda _key, _record: True,
+        )
+
+        result = adapter.submit_stock_order(
+            account_no="1234567890",
+            code="005930",
+            side="buy",
+            qty=1,
+            price=70_000,
+            hoga="00",
+            rqname="pre-submit-token-refresh",
+        )
+
+        self.assertTrue(result["submitted"])
+        self.assertEqual(session.calls[-1]["headers"]["authorization"], "Bearer replacement-token")
+        self.assertEqual(sum(call["url"].endswith("/api/dostk/ordr") for call in session.calls), 1)
 
     def test_limit_buy_reserves_idempotency_before_post_and_maps_order_number(self) -> None:
         timeline: list[str] = []

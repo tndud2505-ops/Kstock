@@ -28,6 +28,9 @@ def _args(root: Path) -> Namespace:
         post_close_at="16:20",
         autotrade_start_at="08:40",
         autotrade_start_window_end="15:45",
+        preclose_prepare_at="13:50",
+        preclose_rerank_at="14:40",
+        preclose_submit_deadline="15:15",
         pipeline_max_age_minutes=240.0,
         pipeline_retry_seconds=900,
         autotrade_retry_seconds=120,
@@ -60,6 +63,49 @@ def _write_ready_pipeline(root: Path, now: datetime, *, event: str = "morning") 
 
 
 class LinuxAutotradeSchedulerTests(unittest.TestCase):
+    def test_heartbeat_refresh_preserves_active_pipeline_status(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+            started = datetime(2026, 7, 20, 6, 20, tzinfo=KST)
+            later = started + timedelta(minutes=10)
+            initial = {
+                "scheduler": "linux_autotrade_scheduler",
+                "status": "running",
+                "ok": True,
+                "now": started.isoformat(),
+                "heartbeat_at": started.isoformat(),
+                "active_event": "morning",
+                "active_pipeline_started_at": started.isoformat(),
+                "last_pipeline": {"event": "startup", "ok": True},
+            }
+            scheduler.now = lambda: started
+            scheduler._write_scheduler_status(initial)
+
+            class _StopAfterOneBeat:
+                calls = 0
+
+                def wait(self, interval: int) -> bool:
+                    self.calls += 1
+                    self.interval = interval
+                    return self.calls > 1
+
+            stop_event = _StopAfterOneBeat()
+            scheduler.now = lambda: later
+            scheduler._heartbeat_loop(stop_event)
+            persisted = json.loads(
+                scheduler.args.status_path.read_text(encoding="utf-8")
+            )
+
+            self.assertEqual(stop_event.interval, 30)
+            self.assertEqual(persisted["heartbeat_at"], later.isoformat())
+            self.assertEqual(persisted["now"], started.isoformat())
+            self.assertEqual(persisted["active_event"], "morning")
+            self.assertEqual(
+                persisted["last_pipeline"],
+                {"event": "startup", "ok": True},
+            )
+
     def test_startup_success_is_reused_by_morning_without_duplicate_collection(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -107,16 +153,16 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             def fake_http(method: str, url: str, *, payload=None, timeout_seconds=30.0):
                 if url.endswith("/health"):
                     return {"ok": True}
-                if url.endswith("/api/autotrade/state"):
+                if url.endswith("/api/gateway/status"):
                     return {
                         "data": {
-                            "is_engine_active": False,
-                            "gateway": {
-                                "live_orders_enabled": True,
-                                "capabilities": {"buy_submit": True},
-                            },
+                            "connected": True,
+                            "live_orders_enabled": True,
+                            "capabilities": {"buy_submit": True},
                         }
                     }
+                if url.endswith("/api/autotrade/state"):
+                    return {"data": {"is_engine_active": False}}
                 if url.endswith("/api/account/refresh"):
                     return {"ok": True}
                 if url.endswith("/api/autotrade/start"):
@@ -507,6 +553,31 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 scheduler._autotrade_tick(now)
             self.assertEqual(scheduler.runtime_status["last_autotrade"]["action"], "blocked_by_confirmation")
 
+    def test_autotrade_pause_file_blocks_gateway_reconnect_and_state_reads(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 7, 20, 9, 0, tzinfo=KST)
+            _write_ready_pipeline(root, now)
+            scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+            scheduler.pause_path.parent.mkdir(parents=True, exist_ok=True)
+            scheduler.pause_path.write_text("maintenance\n", encoding="utf-8")
+
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "KIWOM_LINUX_AUTOTRADE_ENABLED": "1",
+                    "KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE": "1",
+                },
+                clear=False,
+            ), mock.patch.object(
+                scheduler_module,
+                "_http_json",
+                side_effect=AssertionError("paused scheduler must not call private API"),
+            ):
+                scheduler._autotrade_tick(now)
+
+            self.assertEqual(scheduler.runtime_status["last_autotrade"]["action"], "paused")
+
     def test_autotrade_starts_only_after_pipeline_and_live_capability_are_ready(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -520,16 +591,16 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 calls.append((method, url, payload, timeout_seconds))
                 if url.endswith("/health"):
                     return {"ok": True}
-                if url.endswith("/api/autotrade/state"):
+                if url.endswith("/api/gateway/status"):
                     return {
                         "data": {
-                            "is_engine_active": False,
-                            "gateway": {
-                                "live_orders_enabled": True,
-                                "capabilities": {"buy_submit": True},
-                            },
+                            "connected": True,
+                            "live_orders_enabled": True,
+                            "capabilities": {"buy_submit": True},
                         }
                     }
+                if url.endswith("/api/autotrade/state"):
+                    return {"data": {"is_engine_active": False}}
                 if url.endswith("/api/account/refresh"):
                     return {"ok": True}
                 if url.endswith("/api/autotrade/start"):
@@ -545,7 +616,9 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             ):
                 scheduler._autotrade_tick(now)
             self.assertEqual(scheduler.runtime_status["last_autotrade"]["action"], "started")
-            self.assertEqual([item[0] for item in calls], ["GET", "GET", "POST", "POST"])
+            self.assertEqual([item[0] for item in calls], ["GET", "GET", "GET", "POST", "POST"])
+            self.assertTrue(calls[1][1].endswith("/api/gateway/status"))
+            self.assertTrue(calls[2][1].endswith("/api/autotrade/state"))
             self.assertTrue(calls[-1][2]["confirm_live"])
             self.assertEqual(calls[-1][3], scheduler_module.DEFAULT_AUTOTRADE_START_TIMEOUT_SECONDS)
 
@@ -561,16 +634,16 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 nonlocal observed_timeout
                 if url.endswith("/health"):
                     return {"ok": True}
-                if url.endswith("/api/autotrade/state"):
+                if url.endswith("/api/gateway/status"):
                     return {
                         "data": {
-                            "is_engine_active": False,
-                            "gateway": {
-                                "live_orders_enabled": True,
-                                "capabilities": {"buy_submit": True},
-                            },
+                            "connected": True,
+                            "live_orders_enabled": True,
+                            "capabilities": {"buy_submit": True},
                         }
                     }
+                if url.endswith("/api/autotrade/state"):
+                    return {"data": {"is_engine_active": False}}
                 if url.endswith("/api/account/refresh"):
                     return {"ok": True}
                 if url.endswith("/api/autotrade/start"):
@@ -639,14 +712,49 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 [url.removeprefix("http://trading-api:8200/") for _, url in calls],
                 [
                     "health",
-                    "api/autotrade/state",
                     "api/gateway/status",
                     "api/account/connect",
                     "api/gateway/status",
+                    "api/autotrade/state",
                     "api/account/refresh",
                     "api/autotrade/start",
                 ],
             )
+
+    def test_autotrade_rechecks_pause_after_gateway_reconnect_before_state(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 7, 20, 9, 0, tzinfo=KST)
+            _write_ready_pipeline(root, now)
+            scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+            calls: list[str] = []
+
+            def fake_http(method: str, url: str, *, payload=None, timeout_seconds=30.0):
+                calls.append(url)
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/gateway/status"):
+                    return {"data": {"connected": False, "capabilities": {}}}
+                if url.endswith("/api/account/connect"):
+                    scheduler.pause_path.parent.mkdir(parents=True, exist_ok=True)
+                    scheduler.pause_path.write_text("maintenance\n", encoding="utf-8")
+                    return {"data": {"connected": True}}
+                if url.endswith("/api/autotrade/state"):
+                    raise AssertionError("state must not be read after maintenance pause")
+                raise AssertionError(url)
+
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "KIWOM_LINUX_AUTOTRADE_ENABLED": "1",
+                    "KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE": "1",
+                },
+                clear=False,
+            ), mock.patch.object(scheduler_module, "_http_json", side_effect=fake_http):
+                scheduler._autotrade_tick(now)
+
+            self.assertEqual(scheduler.runtime_status["last_autotrade"]["action"], "paused")
+            self.assertFalse(any(url.endswith("/api/autotrade/state") for url in calls))
 
     def test_after_hours_restart_recovers_engine_when_positions_need_monitoring(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -659,16 +767,20 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             def fake_http(method: str, url: str, *, payload=None, timeout_seconds=30.0):
                 if url.endswith("/health"):
                     return {"ok": True}
+                if url.endswith("/api/gateway/status"):
+                    return {
+                        "data": {
+                            "connected": True,
+                            "live_orders_enabled": True,
+                            "capabilities": {"buy_submit": True},
+                        }
+                    }
                 if url.endswith("/api/autotrade/state"):
                     return {
                         "data": {
                             "is_engine_active": False,
                             "positions": [{"code": "005930", "qty": 2}],
                             "pending_orders": [],
-                            "gateway": {
-                                "live_orders_enabled": True,
-                                "capabilities": {"buy_submit": True},
-                            },
                         }
                     }
                 if url.endswith("/api/account/refresh"):
@@ -699,16 +811,20 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             def fake_http(method: str, url: str, *, payload=None, timeout_seconds=30.0):
                 if url.endswith("/health"):
                     return {"ok": True}
+                if url.endswith("/api/gateway/status"):
+                    return {
+                        "data": {
+                            "connected": True,
+                            "live_orders_enabled": True,
+                            "capabilities": {"buy_submit": True},
+                        }
+                    }
                 if url.endswith("/api/autotrade/state"):
                     return {
                         "data": {
                             "is_engine_active": False,
                             "live_positions_count": 3,
                             "working_live_orders_count": 0,
-                            "gateway": {
-                                "live_orders_enabled": True,
-                                "capabilities": {"buy_submit": True},
-                            },
                         }
                     }
                 if url.endswith("/api/account/refresh"):
@@ -887,6 +1003,50 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             self.assertFalse(scheduler.runtime_status["ok"])
             self.assertEqual(scheduler.runtime_status["last_account_refresh"]["action"], "retry_wait")
             self.assertEqual(len(calls), 1)
+
+    def test_preclose_prepare_and_rerank_use_dedicated_private_endpoints(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+            calls: list[str] = []
+
+            def fake_http(method: str, url: str, **_kwargs):
+                calls.append(f"{method} {url}")
+                if url.endswith("/health"):
+                    return {"ok": True}
+                if url.endswith("/api/autotrade/preclose/prepare"):
+                    return {"data": {"ok": True, "status": "prepared"}}
+                if url.endswith("/api/autotrade/preclose/rerank"):
+                    return {"data": {"ok": True, "status": "snapshot_ready"}}
+                raise AssertionError(url)
+
+            with mock.patch.dict(
+                os.environ,
+                {"KIWOM_LINUX_AUTOTRADE_ENABLED": "1"},
+                clear=False,
+            ), mock.patch.object(scheduler_module, "_http_json", side_effect=fake_http):
+                scheduler._run_preclose_event("prepare", datetime(2026, 7, 20, 13, 50, tzinfo=KST))
+                scheduler._run_preclose_event("rerank", datetime(2026, 7, 20, 14, 40, tzinfo=KST))
+
+            self.assertIn("POST http://trading-api:8200/api/autotrade/preclose/prepare", calls)
+            self.assertIn("POST http://trading-api:8200/api/autotrade/preclose/rerank", calls)
+            self.assertNotIn("/api/order", "\n".join(calls))
+            self.assertTrue((root / "tmp" / "linux_orchestrator_preclose_prepare_2026-07-20.done").is_file())
+            self.assertTrue((root / "tmp" / "linux_orchestrator_preclose_rerank_2026-07-20.done").is_file())
+
+    def test_post_close_run_never_invokes_preclose_buy_event(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+            now = datetime(2026, 7, 20, 16, 20, tzinfo=KST)
+            scheduler.started_at = now.replace(hour=6, minute=0)
+
+            with mock.patch.object(scheduler, "_run_preclose_event") as preclose, mock.patch.object(
+                scheduler, "_run_scheduled_pipeline", return_value=True
+            ), mock.patch.object(scheduler, "_refresh_private_account"), mock.patch.object(scheduler, "_autotrade_tick"):
+                scheduler.run_once(now)
+
+            preclose.assert_not_called()
 
 
 if __name__ == "__main__":
