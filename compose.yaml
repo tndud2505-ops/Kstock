@@ -124,6 +124,9 @@ services:
       KIWOM_ALLOW_DOCKER_SECRET_FILE_MODE: "1"
       KIWOM_PUBLIC_API_BASE: "http://127.0.0.1:8100"
       KIWOM_PIPELINE_RUN_ON_START: "0"
+      # Trading clocks run in the independent trading-scheduler service so a
+      # multi-hour public collection cannot delay 08:20/09:01/14:40 events.
+      KIWOM_LINUX_EMBEDDED_TRADING_EVENTS_ENABLED: "0"
       TZ: Asia/Seoul
     volumes:
       - ./cache:/app/cache
@@ -163,3 +166,45 @@ services:
       - /app/public_pipeline.env
       - --status-path
       - /app/tmp/linux_orchestrator.last.json
+
+  trading-scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      trading-api:
+        condition: service_healthy
+    env_file:
+      - path: ./linux_autotrade.env
+        required: false
+    environment:
+      KIWOM_ALLOW_NON_WORKSPACE_PYTHON: "1"
+      TZ: Asia/Seoul
+    volumes:
+      - ./cache:/app/cache
+      - ./tmp:/app/tmp
+      - ./linux_autotrade.env:/app/linux_autotrade.env:ro
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import pathlib,time;
+          path=pathlib.Path('/app/tmp/linux_trading_orchestrator.last.json');
+          raise SystemExit(0 if path.is_file() and time.time()-path.stat().st_mtime < 180 else 1)
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    command:
+      - python
+      - -m
+      - scripts.run_linux_trading_scheduler
+      - --project-root
+      - /app
+      - --trading-api-base
+      - http://trading-api:8200
+      - --status-path
+      - /app/tmp/linux_trading_orchestrator.last.json

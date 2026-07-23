@@ -311,8 +311,10 @@ The public web runtime now also has a clearer delivery path:
   target Pages origin before a real deploy
 - `Dockerfile`, `compose.yaml`, and `scripts/run_linux_morning_pipeline.py`
   define the Linux/Docker collection and static Pages build path. The separate
-  `trading-api` service and `scripts/run_linux_autotrade_scheduler.py` own the
-  optional private REST execution lane;
+  `trading-api` service and `scripts/run_linux_trading_scheduler.py` own the
+  optional private REST execution clocks. The public
+  `scripts/run_linux_autotrade_scheduler.py` owns morning/post-close collection
+  and deployment with embedded trading events disabled;
   `scripts/verify_docker_stack.py` fails closed when Docker is unavailable and
   verifies compose configuration, image build, and public API health when run
   on an AWS Linux host. `scripts/prepare_linux_server.sh` creates owner-only
@@ -335,6 +337,22 @@ The public web runtime now also has a clearer delivery path:
   `KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE=1`, plus the REST execution adapter's
   own clean-commit, arm, account, hard-cap, idempotency, and reconciliation
   gates.
+- The canonical private trading clock is 08:20 premarket weights, 08:40
+  short-term start/recovery, 09:01 long-term next-session orders, 13:50
+  preclose preparation, 14:40 current-price rerank, 15:15 preclose submit
+  deadline, 18:05 long-term close plan, and 20:30 preclose outcome collection.
+  The 16:20 event is public data refresh/deploy only and never submits a BUY.
+- `shortterm_preclose_current_price_rerank` requires the complete eligible
+  universe within a 48-code cap, 100% live-price coverage, quotes no older than
+  120 seconds, a snapshot no older than 15 minutes, CTX/risk/setup gates, at
+  most two daily selections, and one selection per group. Pullback is the only
+  live preclose setup; breakout/rebound remain shadow evidence.
+- Kiwoom REST error `8005` invalidates the cached token. Read-only calls may
+  obtain a fresh OAuth token and retry exactly once; order submit/cancel calls
+  are never automatically replayed.
+- AWS and trading policy entrypoints are
+  `docs/process/aws-operations-strategy.md` and
+  `docs/strategy_memory/trading-operations-strategy.md`.
 - `public_pages.deploy.env.example`,
   `scripts/deploy_public_pages_from_env.ps1`, and
   `scripts/start_public_pages_login.ps1` now reduce the last manual steps for

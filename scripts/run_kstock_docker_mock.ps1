@@ -17,7 +17,7 @@ try {
     if ($liveOrders -ne "0") { throw "Mock stack live-order gate is not disabled." }
 
     & $compose[0] $compose[1..($compose.Length - 1)] ps
-    & $compose[0] $compose[1..($compose.Length - 1)] logs --no-color --tail=80 morning-pipeline trading-api
+    & $compose[0] $compose[1..($compose.Length - 1)] logs --no-color --tail=80 morning-pipeline trading-api trading-scheduler
     if ($LASTEXITCODE -ne 0) { throw "Could not read mock Docker logs." }
 }
 finally {

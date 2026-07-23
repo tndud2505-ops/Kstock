@@ -589,6 +589,20 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
             def __init__(self, code: str) -> None:
                 self.code = code
                 self.signal_state = "BULLISH_CANDIDATE"
+                self.preclose_entry_score = 70.0
+                self.total_score = 70.0
+                self.rs_score = 70.0
+                self.trade_plan = type(
+                    "Plan",
+                    (),
+                    {
+                        "trade_setup": "pullback",
+                        "entry_min": 10000.0,
+                        "entry_max": 10200.0,
+                        "stop_loss": 9500.0,
+                        "target_1": 11000.0,
+                    },
+                )()
 
         class _ScanService:
             def __init__(self, client, collector=None) -> None:

@@ -1,6 +1,6 @@
 # Short-Term Autotrade Runtime Guide
 
-Last updated: 2026-07-10
+Last updated: 2026-07-23
 
 ## Scope
 
@@ -8,7 +8,7 @@ This document explains the current short-term autotrade lane only.
 
 - Included:
   - scan -> recommendation -> candidate -> runtime -> buy/sell execution
-  - pullback / breakout / rebound / preclose pullback entry
+  - pullback / breakout / rebound / preclose current-price rerank entry
   - CTX brake, live-group overlay, risk preflight, position management
   - real trading readiness, stale-scan refresh, API-only restart safety
 - Excluded:
@@ -39,8 +39,11 @@ The current short-term engine is a long-only autotrade pipeline.
 - Only a candidate with `actionable=true` can become a normal BUY candidate in the current cycle.
 - SELL is driven from existing positions, not from recommendation score.
 
-Broad "buy tomorrow risers near the close" logic does not exist.
-The only close-time exception is a constrained `preclose pullback` entry.
+The concrete close-time lane is
+`shortterm_preclose_current_price_rerank`: prepare at 13:50, reprice and rerank
+the complete eligible universe at 14:40, and allow selected pullback rows
+through the normal execution gates until 15:15. It estimates next-session
+follow-through; it does not guarantee a rise. The 16:20 job is data-only.
 
 ## End-to-End Flow
 
@@ -315,14 +318,25 @@ This means the engine adds aggression mainly in `good`, while `neutral` and
 available cash, cash reserve, per-trade risk, position count, and Gateway hard
 caps can keep actual exposure below the target.
 
-## 4. Preclose Pullback Entry
+## 4. Preclose Current-Price Rerank Entry
 
-This is not a separate broad "tomorrow riser" engine.
-It is a late-day exception for an already valid pullback candidate.
+This is the concrete late-day implementation of “현재가로 다시 등급을 매겨
+다음 세션 상승 가능성이 있는 종목을 산다.” It is still a hypothesis, not a
+guaranteed tomorrow-riser engine.
 
-Time window:
+Clock and universe contract:
 
-- `14:40 ~ 15:20 KST`
+- `13:50 ~ 14:40 KST`: broad read-only preparation scan
+- `14:40 ~ 15:15 KST`: current-price rerank and submit window
+- complete structured bullish setup universe, capped at `48`
+- over-cap blocks the decision; candidates are not silently truncated
+- snapshot age `<= 15 minutes`
+- live quote age `<= 120 seconds`
+- live price coverage `100%`
+- rank by preclose score, total score, RS, then code
+- select at most two rows per session and one row per group
+- live order eligibility is pullback-only; breakout/rebound are shadow outcomes
+- `16:20 KST`: public data refresh/deploy only, no BUY
 
 Required conditions at runtime:
 
@@ -330,10 +344,10 @@ Required conditions at runtime:
 - `trade_setup == "pullback"`
 - no live-group block
 - `preclose_entry_score >= 60`
-- `context_weakening_score < 50` when CTX brake is enabled
+- `context_weakening_score < 58` when CTX brake is enabled
 - `market_risk_off_score < 65`
 - live/effective current price exists
-- still inside preclose window
+- still before the `15:15` preclose submit deadline
 - `entry_min` exists
 - `stop_loss` exists
 - `effective_current_price <= entry_min * 1.01`
@@ -341,15 +355,17 @@ Required conditions at runtime:
 
 What changes versus normal buy:
 
-- the candidate can be promoted from runtime `wait` to runtime `now`
+- only a row selected by the persisted daily decision can be promoted from
+  runtime `wait` to runtime `now`
 - execution still uses live/effective current price, not a stale prior close
 - order quantity is scaled by `preclose_entry_position_scale = 0.5`
+- order and decision rows share a stable preclose decision ID
 
 What it is not:
 
-- not a broad recommendation-top-rank close buy
 - not a news/AI tomorrow-riser lane
-- not a breakout/rebound close-entry lane
+- not a guaranteed next-session rise
+- not a live breakout/rebound close-entry lane until shadow evidence is reviewed
 
 ## 5. Breakdown Follow
 
@@ -676,7 +692,8 @@ Automation ownership:
 Current freshness windows:
 
 - normal real scan freshness: `180` minutes
-- preclose refresh freshness: `60` minutes
+- preclose decision snapshot freshness: `15` minutes
+- preclose live quote freshness: `120` seconds
 - live sync freshness requirement: roughly `4` minutes max age
 - if a live-sync call returns `sync_in_progress` while a cached live-sync
   timestamp is still inside that freshness window, the engine should preserve
@@ -687,6 +704,7 @@ Buy window:
 
 - opens: `09:15 KST`
 - closes: `15:20 KST`
+- the narrower preclose decision submit deadline is `15:15 KST`
 
 Start rule:
 
@@ -712,7 +730,8 @@ Runtime refresh behavior:
 - before real start, stale scan can still trigger a refresh when no valid
   premarket reference snapshot exists
 - during a real cycle, stale scan can trigger a refresh
-- preclose window uses a stricter `60-minute` threshold
+- the 13:50 preparation scan and 14:40 live-price rerank own a stricter
+  15-minute decision snapshot contract
 
 Important safety rule:
 
@@ -723,6 +742,8 @@ Important safety rule:
   an active state
 - default start-time partial refresh now append-merges targeted symbols into the canonical snapshot
 - preclose refresh still writes to the dedicated preclose snapshot path
+- the atomic daily decision is written under
+  `cache/preclose_rerank/YYYY-MM-DD.decision.json`
 
 The score-basis refresh changes candidate ranking only. It does not change
 broker submission, live-order enablement, risk preflight, position sizing,
@@ -779,6 +800,7 @@ These are visible or computed, but not current direct live BUY strategies:
 - `BREAKDOWN`
 - `watch_level` itself
 - broad "tomorrow riser" idea
+- breakout/rebound preclose live entry; these remain shadow outcomes
 - long-term research board
 - AI/news/politics research board
 - paper validation boards

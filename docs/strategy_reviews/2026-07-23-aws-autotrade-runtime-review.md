@@ -1,0 +1,196 @@
+# 2026-07-23 AWS Autotrade Runtime Review
+
+review_date: 2026-07-23 KST
+
+verdict: risky
+
+evidence_checked:
+
+- AWS Lightsail host clock, systemd state, Docker Compose service health
+- read-only `audit_linux_kstock_runtime.py --require-live-orders`
+- scheduler and pipeline status JSON
+- `trading-api` error logs
+- redacted runtime cache summaries and order-journal counts
+- short-term, CTX, long-term, close-cycle, and Linux scheduler code/tests
+
+confirmed_from_runtime_or_cache:
+
+- `kstock-public-pipeline.service` is enabled and active.
+- `public-api`, `trading-api`, and `morning-pipeline` containers are healthy.
+- The 2026-07-23 startup public-data pipeline completed all stages at
+  09:22:29 KST. The deployed scanner snapshot is from 09:01:03 KST with
+  946 rows.
+- Live-order confirmation flags are enabled, but the private autotrade audit
+  fails because `/api/autotrade/state` returns HTTP 500.
+- The immediate cause is Kiwoom error `8005`: the cached REST token is no
+  longer valid. `get_account_numbers()` propagates the broker error through
+  the state endpoint instead of returning a fail-closed readiness state.
+- The persisted short-term engine state is `ERROR`. Its last cycle was
+  2026-07-23 00:20:51 KST and the last live sync was 00:19:49 KST.
+- The last successful sync reported three positions and no pending/open
+  orders. This is stale evidence, not current broker truth.
+- The scheduler repeatedly records `start_blocked` because the private API
+  returns invalid JSON with status 500. No current engine monitoring cycle is
+  proven.
+- Today's private candidate weights were not newly applied. The persisted
+  weights remain `RS 60 / pattern 30 / quality 10`, applied on 2026-07-22.
+- The AWS long-term engine is `STOPPED`, `last_close_cycle_at` is null, and no
+  long-term engine-state file exists.
+- The REST order-intent journal contains zero rows. No AWS REST order
+  submission or fill is proven by this runtime.
+- The configured execution commit does not match the deployed repository
+  HEAD, so the clean-commit execution gate is another blocker even after
+  authentication recovery.
+
+confirmed_from_code:
+
+- A real short-term start normally runs candidate-weight optimization before
+  engine start. It selects the best in-sample one-year replay grid result; it
+  is not a same-day market-regime optimizer.
+- Pullback, breakout, rebound, constrained preclose pullback, risk sizing,
+  CTX, and live-group buy brakes are execution-connected.
+- `_post_api()` does not invalidate and retry the token when Kiwoom returns
+  `8005`. The scheduler asks for `/api/autotrade/state` before its conditional
+  `/api/account/connect`, so the HTTP 500 prevents recovery.
+- AWS Linux schedules 06:20 public collection, 16:20 post-close public/data
+  refresh, and 08:40 short-term start. It does not schedule the Windows-only
+  18:05 long-term close cycle or 09:01 next-session order path.
+- A broad close-time "buy tomorrow risers" strategy does not exist. The only
+  close-time short-term BUY is the constrained preclose pullback exception.
+
+confirmed_from_tests:
+
+- Short-term/CTX/weights/start/risk/REST tests: 154 passed, 23 subtests passed.
+- Long-term/API/scheduler tests: 46 passed.
+- These are code-path tests, not proof of current AWS execution or trading
+  edge.
+
+strategy_findings:
+
+- The short-term and CTX logic exists, but it is not currently operating on
+  AWS because the private engine is in `ERROR`.
+- The automatic weights are execution-connected but statistically risky:
+  current-universe in-sample optimization has no walk-forward, cost, turnover,
+  stability, or minimum-trade-count gate.
+- CTX remains a defensive new-entry brake, not a prediction or sell signal.
+- AWS long-term autotrade and next-session rebalance are not operating.
+
+execution_findings:
+
+- Existing-position protection is loop-based rather than broker-native OCO.
+  With the engine stopped on an expired token, current protective monitoring
+  is not proven.
+- Do not repair the token or call account-connect/refresh during this review:
+  live flags are enabled and scheduler retry could immediately reopen the
+  start path.
+- Long-term execution additionally lacks AWS scheduling, REST-general submit
+  wiring, stable plan/action idempotency, stale-plan rejection, working-order
+  reconciliation, and price-band protection.
+
+failure_modes:
+
+- Expired broker token appears connected until a broker read returns `8005`.
+- State endpoint failure prevents the scheduler from reaching its reconnect
+  branch.
+- Restart/reconnect can unexpectedly unblock live trading because all three
+  live flags are already enabled.
+- A deployed/configured commit mismatch blocks final execution identity.
+- Long-term repeated calls can resubmit the same plan if that path is later
+  enabled without stronger idempotency.
+
+required_verification:
+
+1. Approve a fail-closed repair package before touching the live runtime.
+2. Disable or fence new live starts during maintenance.
+3. Handle `8005` by invalidating the token and performing one controlled
+   re-authentication retry; make state/auth endpoints return structured
+   readiness failures instead of HTTP 500.
+4. Align the approved execution commit with the deployed image.
+5. Reconcile the three stale position records against the broker before
+   claiming monitoring safety.
+6. Run a read-only state/account smoke, then a no-order engine-monitoring
+   smoke, before re-enabling new buys.
+7. Keep AWS long-term execution disabled until scheduling, REST submission,
+   idempotency, plan date, reconciliation, and price protection are implemented
+   and separately approved.
+
+rollback_condition:
+
+- If authentication, account scope, current positions/open orders, commit
+  identity, or no-order monitoring cannot be proven, keep the engine stopped
+  and live starts fenced.
+
+recommended_next_action:
+
+- Obtain explicit approval for the short-term AWS recovery/fail-closed patch.
+  Treat long-term and broad close-buy work as a separate design and approval
+  package.
+
+memory_or_doc_update:
+
+- Recorded this review and updated compact agent continuity. No live broker,
+  order, account, risk, or runtime configuration was changed.
+
+## Approved Recovery Follow-up
+
+implementation_status: locally verified, AWS deployment/reconciliation pending
+
+runtime_safety_actions:
+
+- Created the AWS pause marker before recovery work.
+- Disabled short-term, REST live-order, and run-on-start flags in the owner-only
+  AWS environment files after making timestamped backups.
+- Moved secret-bearing rollback files out of the execution worktree so they no
+  longer create a false dirty-commit blocker.
+- Did not submit, cancel, or replay an order.
+
+implemented_code_facts:
+
+- Kiwoom `8005` invalidates the cached token. Read-only calls obtain a new OAuth
+  token and retry once; submit/cancel calls never replay.
+- Auth/state failures are structured and fail closed, and scheduler connect/
+  state transitions recheck the pause marker.
+- Public collection/deployment and private trading clocks are split. The new
+  private scheduler owns 08:20 weights, 08:40 short-term recovery, 09:01
+  long-term open, 13:50 preclose preparation, 14:40 current-price rerank,
+  18:05 long-term close plan, and 20:30 outcome collection.
+- The preclose strategy now requires the complete eligible universe within a
+  48-code cap, 100% fresh live-price coverage, CTX/risk/setup gates, stable
+  decision evidence, pullback-only live eligibility, and a 15:15 deadline.
+  The 16:20 event remains data-only.
+- Long-term execution now has default-off explicit authority, stable plan/action
+  IDs, source-session gating, processed/working-order fencing, ambiguity
+  reconciliation, live-current-price limits, and a 103% price guard.
+- The passive audit reads existing services without starting or recreating
+  them and fails closed on missing live authority, stale strategy heartbeat,
+  commit mismatch, stale reconciliation, or absent current evidence.
+
+review_lenses:
+
+- `strategy-edge-critic`: the preclose lane is implemented, but next-session
+  edge remains a hypothesis; breakout/rebound stay shadow-only.
+- `recommendation-quality-reviewer`: weights remain in-sample replay-selected;
+  they are not a same-day forecast and need stability evidence.
+- `execution-safety-reviewer`: pause, non-replay token recovery, stable IDs,
+  deadline, coverage, current-price, and reconciliation gates materially reduce
+  duplicate/ambiguous order risk.
+- `qa-evidence-reviewer`: local contract tests prove code behavior, not AWS
+  broker truth or a submitted/filled order.
+- `research-source-reviewer`: no news, AI explanation, or unofficial claim was
+  promoted into a long-term or preclose order signal.
+
+residual_blockers:
+
+- Deploy the exact implementation commit to AWS.
+- Run the passive audit and prove fresh token/auth/state responses.
+- Reconcile the three stale position records and all working orders against the
+  current broker account.
+- Prove durable journal continuity and scheduler heartbeats.
+- Deploy and verify the public site without exposing private state.
+- Keep long-term live authority off until its separate AWS evidence gate passes.
+
+local_verification:
+
+- Python syntax checks passed.
+- Combined token, weights, short-term, CTX, preclose, outcome, long-term,
+  scheduler, audit, and pipeline-health suite: `271 passed, 18 subtests passed`.

@@ -1,9 +1,15 @@
 {
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
-  "last_completed_review_date": "2026-07-17",
-  "last_run_status": "system_integration_review_completed_live_expansion_blocked",
-  "review_run_count": 7,
+  "last_completed_review_date": "2026-07-23",
+  "last_run_status": "aws_recovery_implementation_verified_locally_deployment_pending",
+  "review_run_count": 9,
   "recent_focus_topics": [
+    "2026-07-23 AWS autotrade runtime audit",
+    "preclose current-price rerank harness",
+    "independent AWS trading scheduler",
+    "read-only token 8005 one-retry recovery",
+    "Kiwoom REST token 8005 fail-closed recovery gap",
+    "AWS long-term scheduler absence",
     "2026-07-17 system integration readiness audit",
     "long-term research-to-execution boundary",
     "REST and Gateway cross-provider idempotency",
@@ -49,8 +55,13 @@
     "trading review agent routing and docs cleanup",
     "automated loss reassessment execution gating"
   ],
-  "active_review_task": "Obtain explicit approval before changing live execution. First proposed package: keep long-term execution fail-closed, enforce research-only and stale-plan rejection, stable plan/action idempotency, reconciled account/order state, and priced market-BUY protection.",
+  "active_review_task": "Deploy the locally verified recovery with live orders paused, run the passive AWS audit, prove token/auth/state and current broker position/order reconciliation, align the execution commit, deploy the public site, and only then consider gradual short-term reactivation. Keep long-term live execution disabled until AWS evidence passes its separate gate.",
   "completed_review_tasks": [
+    "Implemented and locally verified the canonical preclose current-price rerank harness: 13:50 read-only preparation, 14:40 complete-universe live repricing/rerank, CTX/risk/setup gates, 15:15 submit deadline, pullback-only live selection, stable decision evidence, and next-session outcome collection; 16:20 remains data-only.",
+    "Separated public collection/deployment clocks from private trading clocks with an independent Linux trading scheduler for premarket weights, short-term recovery, long-term close/open, preclose rerank, and outcome collection.",
+    "Implemented read-only-only token 8005 invalidation and one OAuth retry, structured fail-closed auth/state handling, pause rechecks, and no automatic submit/cancel replay.",
+    "Hardened long-term execution with explicit default-off live authority, source-session gating, stable plan/action IDs, working-order and ambiguity fencing, live-current-price BUY limits, and a 103% price guard.",
+    "Reviewed the 2026-07-23 AWS runtime read-only: public collection/deploy was healthy, but private autotrade was stopped in ERROR by expired-token error 8005; current position monitoring, today's automatic weights, AWS long-term scheduling, and any REST order submission were not proven.",
     "Completed the 2026-07-17 cross-rebutted system integration review covering REST/Gateway execution, short-term CTX/preclose, long-term boundaries, RS, anomaly semantics, simulation evidence, snapshots, and unattended deployment.",
     "Implemented automated loss reassessment for new buys after same-day stop-loss or drawdown pressure: market_or_sector_breakdown blocks, rebound becomes watch-only, isolated pullback/breakout can buy at 50% size, unclear cases cooldown, and minimum-notional uplift is blocked during reassessment.",
     "Reviewed 2026-06-05 Friday loss; found realized loss was mostly stop-loss exits, but the highest-risk issue was Bluecom same-price partial-fill cleanup round trips while the parent buy was still working. Also flagged too-easy risk_off-to-defensive reset and weak rebound eligibility after loss.",
@@ -61,12 +72,14 @@
     "Reviewed 2026-05-27 stop-request provenance; the end-of-day stop was a documented Discord stop command rather than an unexplained runtime halt."
   ],
   "failed_review_tasks": [
+    "Current AWS private autotrade is not operational: /api/autotrade/state returns HTTP 500 on Kiwoom token error 8005, the engine state is ERROR, three position records are stale, and the configured execution commit does not match deployed HEAD.",
+    "The new AWS trading scheduler, long-term REST-general submit path, and preclose current-price rerank are implemented and locally tested but are not yet proven in the deployed AWS runtime.",
     "Live expansion remains blocked: long-term research/execution gates, durable plan/action idempotency, market-BUY value protection, cross-provider journal fencing, and one-month host evidence are incomplete.",
     "Partial: the old cache-corruption review target is still unresolved in current evidence; cache artifacts are now parse-invalid, percent fields still disagree by scale, and the old Gateway freshness question is only partly answered because the broader review-surface contract remains broken."
   ],
   "open_hypotheses": [
     "Context weakening should remain defensive until post-market evidence proves execution value.",
-    "Preclose entry dampening needs next-session outcome review before promotion to durable strategy memory.",
+    "Preclose current-price rerank needs next-session outcome review before its predictive edge can be promoted from hypothesis.",
     "Repeated account_bundle_cli timeouts after the 2026-05-21 morning restart window may reflect session handoff or orchestration failure rather than missing credentials.",
     "The 2026-05-28 stale review surface may now be driven more by snapshot-selection mismatch than by Gateway preview freshness itself.",
     "The invalid JSON and impossible/scaled `unrealized_pct` values may come from one serializer/escaping contract bug rather than separate broker-data issues.",
@@ -78,6 +91,11 @@
     "When the user says 거래 리뷰, 전략 리뷰, 매매 결과, 손실 검토, 큰손해, 장기 추천, 단기 추천, 시뮬레이션, or 리플레이, route through the trading review protocol first, and load the project-local kiwom-trading-review-agent skill when it actually exists."
   ],
   "watch_items_for_next_session": [
+    "Before any AWS live restart, keep the pause marker and live flags off, deploy the token recovery and split scheduler, align the execution commit, and reconcile the three stale position records plus open orders against the broker.",
+    "Verify /api/autotrade/state and account auth surfaces return structured fail-closed readiness instead of HTTP 500 when a REST token is rejected.",
+    "Keep AWS long-term live execution disabled until the deployed Linux scheduler, REST-general submit wiring, stable idempotency, plan-date validation, working-order reconciliation, current-price limit, and 103% guard are proven by AWS read-only and bounded evidence.",
+    "Verify the 13:50 prepare and 14:40 decision artifacts have the same session, full eligible-universe coverage, fresh live prices, stable decision ID, at most two pullback selections, and no submit after 15:15.",
+    "Verify the 16:20 public pipeline never invokes preclose rerank or an order endpoint.",
     "Verify the next real buy/block result includes loss_reassessment.state, classification, reasons, next_unlock_conditions, stop_loss_summary, and order_plan.capped_by in operator-visible logs.",
     "Verify 08:30-09:14 KST premarket engine start can use the previous-close snapshot without forcing a pre-open scan, while 09:15+ new buys still wait for the first same-day refresh.",
     "Verify append-style scan publish updates the canonical snapshot immediately and defers KSTOCK/public static export during the configured cooldown instead of re-exporting on every append.",
@@ -113,6 +131,16 @@
   "pending_cleanup_paths": [],
   "recent_preset_adjustments": [],
   "recent_run_ledger": [
+    {
+      "date": "2026-07-23",
+      "summary": "Implemented the token 8005 recovery, independent private trading scheduler, premarket weight event, long-term execution fences, preclose current-price rerank/outcome harness, passive AWS audit hardening, and split AWS/trading operations documentation; AWS deployment evidence remains pending.",
+      "review_path": "docs/strategy_reviews/2026-07-23-aws-autotrade-runtime-review.md"
+    },
+    {
+      "date": "2026-07-23",
+      "summary": "Read-only AWS runtime review found healthy public collection/deploy but private autotrade failed closed on Kiwoom token error 8005, stale position monitoring, no current-day weight application, no AWS long-term scheduling, and no REST order intent.",
+      "review_path": "docs/strategy_reviews/2026-07-23-aws-autotrade-runtime-review.md"
+    },
     {
       "date": "2026-07-17",
       "summary": "Cross-rebutted integration audit blocked live expansion, found latent long-term execution and journal hazards, narrowed short-term preclose risk, and separated descriptive simulation replay from unbiased performance evidence.",
@@ -150,14 +178,14 @@
     }
   ],
   "daily_project_history": {
-    "path": "docs/daily_history/2026-07-17.md",
-    "last_entry": "Recorded the system integration readiness review, safe Gateway status fix, and strategy-document corrections without changing live trading behavior."
+    "path": "docs/daily_history/2026-07-23.md",
+    "last_entry": "Implemented and locally verified the AWS recovery and trading harness split; deployment remains paused pending passive AWS reconciliation."
   },
   "critic_verification": {
-    "last_task_answered": "Review end-to-end execution, strategy, data, simulation, and unattended deployment readiness.",
-    "last_critique": "Do not call the system one-month or live-expansion ready: current long-term rejection is accidental missing account/session wiring, not an approved execution boundary."
+    "last_task_answered": "Implement and harness automatic weights, short-term, long-term, CTX, and close-time current-price rerank while recovering AWS token/runtime safety.",
+    "last_critique": "Local code and contract tests are not AWS order evidence. Keep live authority paused until the deployed commit, token, state, broker positions/orders, journal, scheduler heartbeat, and site deployment are reconciled."
   },
-  "last_review_path": "docs/strategy_reviews/2026-07-17-system-integration-readiness-review.md",
-  "last_memory_update_date": "2026-07-17",
+  "last_review_path": "docs/strategy_reviews/2026-07-23-aws-autotrade-runtime-review.md",
+  "last_memory_update_date": "2026-07-23",
   "notes": "Keep this file compact. Use it to preserve cross-day continuity, not to store raw logs."
 }

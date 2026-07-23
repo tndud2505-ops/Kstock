@@ -15,6 +15,7 @@ LIVE_REST_BASE_URL = "https://api.kiwoom.com"
 ACCOUNT_PATH = "/api/dostk/acnt"
 ORDER_PATH = "/api/dostk/ordr"
 STOCK_INFO_PATH = "/api/dostk/stkinfo"
+TOKEN_INVALID_RETURN_CODE = 8005
 READ_API_TARGETS = frozenset(
     {
         ("ka00001", ACCOUNT_PATH),
@@ -287,9 +288,10 @@ PreSubmitGuard = Callable[[KiwoomRestAuthorizedOrderIntent], bool]
 class KiwoomRestExecutionAdapter:
     """KiwoomSessionPort-compatible REST adapter with fail-closed order gates.
 
-    The adapter performs no automatic HTTP retry. In particular, an order
-    request that loses its response is returned as RECONCILIATION_REQUIRED and
-    is never resent by this boundary.
+    The adapter performs no automatic transport retry. An allowlisted read
+    that explicitly returns broker code 8005 gets one token re-authentication
+    retry. Order and cancel requests are never resent by this boundary; an
+    ambiguous result remains RECONCILIATION_REQUIRED.
     """
 
     kiwoom_session_port = True
@@ -339,6 +341,14 @@ class KiwoomRestExecutionAdapter:
         if not self._token or self._token_expires_at is None:
             return False
         return self._now() + timedelta(minutes=10) < self._token_expires_at
+
+    def _invalidate_token(self, token: str | None = None) -> None:
+        expected = _text(token)
+        with self._auth_lock:
+            if expected and self._token != expected:
+                return
+            self._token = None
+            self._token_expires_at = None
 
     def is_connected(self) -> bool:
         return self.token_is_valid()
@@ -778,6 +788,7 @@ class KiwoomRestExecutionAdapter:
                 {},
                 access_token=verified_token,
             )
+            verified_token = self._ensure_token()
             token_accounts = self._account_numbers_from_payload(account_payload)
         except Exception as exc:
             return self._blocked_order(
@@ -838,6 +849,8 @@ class KiwoomRestExecutionAdapter:
             )
         status_code = int(getattr(response, "status_code", 0) or 0)
         return_code = _return_code(payload.get("return_code"))
+        if return_code == TOKEN_INVALID_RETURN_CODE:
+            self._invalidate_token(verified_token)
         response_message = _safe_error_text(
             payload.get("return_msg") or "request failed",
             self.config.app_key,
@@ -991,6 +1004,7 @@ class KiwoomRestExecutionAdapter:
         cont_yn: str | None = None,
         next_key: str | None = None,
         access_token: str | None = None,
+        _auth_retry_allowed: bool = True,
     ) -> tuple[dict[str, Any], dict[str, str]]:
         if (str(api_id), str(path)) not in READ_API_TARGETS:
             raise KiwoomRestExecutionError(
@@ -1020,6 +1034,25 @@ class KiwoomRestExecutionAdapter:
             for key, value in dict(getattr(response, "headers", {}) or {}).items()
         }
         return_code = _return_code(payload.get("return_code"))
+        if return_code == TOKEN_INVALID_RETURN_CODE:
+            self._invalidate_token(token)
+            if _auth_retry_allowed:
+                return self._post_api(
+                    api_id,
+                    path,
+                    body,
+                    cont_yn=cont_yn,
+                    next_key=next_key,
+                    access_token=None,
+                    _auth_retry_allowed=False,
+                )
+            message = _safe_error_text(
+                payload.get("return_msg") or "trading token is invalid",
+                self.config.app_key,
+                self.config.app_secret,
+                token,
+            )
+            raise KiwoomRestExecutionApiError(return_code, message)
         if status_code >= 400:
             message = _safe_error_text(
                 payload.get("return_msg") or "request failed",

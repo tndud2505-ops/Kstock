@@ -385,12 +385,13 @@
           <p class="lead">
             이 자료는 최근 대화와 실제 수정 내용을 운영자가 이해하기 쉬운 말로 정리한다.
             목표는 “왜 안 사는지”, “사면 얼마로 사는지”, “매도가 안 맞으면 어떻게 하는지”, “부분체결 왕복매매를 어떻게 막는지”를 한눈에 보는 것이다.
+            서버 전체 운영·데이터·장기 전략 경계는 <a href="kstock-operations-data-trading-handbook.html">종합 운영 핸드북</a>을 기준으로 한다.
           </p>
           <div class="strip-grid">
             <div class="fact-card">
-              <span>현재 프로필</span>
+              <span>코드 기본 프로필</span>
               <strong>seed_15m_fast</strong>
-              <p>1500만 원 전후 계좌를 더 빠르게 투입하되 안전장치는 유지한다.</p>
+              <p>코드 기본값이다. 실제 로컬·AWS 값은 각각의 runtime state와 환경설정으로 확인한다.</p>
             </div>
             <div class="fact-card">
               <span>최소 포지션</span>
@@ -398,11 +399,12 @@
               <p>작은 조각 매수를 막되, 가능하면 30만 원까지 수량을 올려 산다.</p>
             </div>
             <div class="fact-card">
-              <span>현재 목표 종목 수</span>
+              <span>seed_15m_fast 목표</span>
               <strong>6 / 9 / 12</strong>
               <p>defensive / neutral / good 상태별 목표 종목 수다.</p>
             </div>
           </div>
+          <div class="callout warn"><strong>런타임 값 우선</strong>최근 로컬 기록이나 AWS private 환경이 <code>seed_30m/current_safe</code> 등 다른 프로필을 선택할 수 있으므로 이 표를 현재 서버 상태로 단정하지 않는다.</div>
         </section>
 
         <section data-group="개요" data-tab="큰 흐름">
@@ -422,7 +424,7 @@
 
         <section data-group="투입" data-tab="6 / 9 / 12">
           <div class="eyebrow">Deployment Profile</div>
-          <h2>6 / 9 / 12는 목표 종목 수다. 투입률은 그대로 두고 종목 수만 늘렸다</h2>
+          <h2>6 / 9 / 12는 목표 종목 수이고, 빠른 투입 프로필은 상태별 총투입률도 조절한다</h2>
           <table>
             <thead>
               <tr>
@@ -436,7 +438,7 @@
             <tbody>
               <tr>
                 <td>defensive</td>
-                <td>28%</td>
+                <td>30%</td>
                 <td>6종목</td>
                 <td>1개</td>
                 <td>보수 상태지만 3종목보다 넓게 분산한다.</td>
@@ -450,7 +452,7 @@
               </tr>
               <tr>
                 <td>good</td>
-                <td>75%</td>
+                <td>100%</td>
                 <td>12종목</td>
                 <td>3개</td>
                 <td>좋은 장에서도 한 사이클에 몰빵하지 않는다.</td>
@@ -458,8 +460,34 @@
             </tbody>
           </table>
           <div class="note">
-            종목 수를 늘렸지만 사이클당 신규매수 cap은 유지했다. 즉 “빨리 다 사라”가 아니라 “며칠, 여러 사이클에 나눠 들어가라”는 구조다.
+            <code>seed_15m_fast</code>의 현재 코드값은 defensive 30%·6종목·1개, neutral 50%·9종목·2개,
+            good 100%·12종목·3개다. 목표 총투입률은 상한이지 즉시 전액 주문 지시가 아니며, 현금·손절위험·그룹 노출·실행 어댑터 hard cap을 다시 적용한다.
           </div>
+        </section>
+
+        <section data-group="점수" data-tab="시작 전 가중치 최적화">
+          <div class="eyebrow">Candidate Score Runtime</div>
+          <h2>50 / 35 / 15는 기본값이고, 실거래 시작 전 시뮬레이션 결과로 후보 가중치를 다시 선택할 수 있다</h2>
+          <div class="grid-2">
+            <div class="panel">
+              <h3>자동 선택</h3>
+              <ul>
+                <li>1년·전체 산업·상위 5종목 조건으로 가중치 격자를 비교한다.</li>
+                <li>RS 30~70, 품질 10·15·20 범위에서 패턴 가중치를 합계 100으로 맞춘다.</li>
+                <li><code>recommendation_plan_guard</code> 누적수익률을 우선 비교하고 MDD·평균수익·승률·거래수를 보조 정렬한다.</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>실행 경계</h3>
+              <ul>
+                <li>08:20 장전 작업은 전일 종가 기준 canonical 후보에 <code>auto_simulation_best</code> 가중치를 적용하며 주문하지 않는다.</li>
+                <li>모든 시뮬레이션이 실패하면 신규 실거래 시작도 실패한다.</li>
+                <li>같은 세션의 성공한 선택은 08:40 엔진 시작에서 재사용해 전체 스캔을 중복 실행하지 않는다.</li>
+                <li>장후 기존 포지션·미체결 복구 시작은 감시를 늦추지 않도록 최적화와 후보 갱신을 건너뛸 수 있다.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="note">현재 선택은 같은 1년 구간에서 누적수익률이 가장 높은 값을 고르는 in-sample 절차다. 학습/검증 분리, walk-forward, 시장 국면별 안정성 검사가 없으므로 미래 수익 보장이 아니며 실제 체결 결과로 별도 검증해야 한다.</div>
         </section>
 
         <section data-group="투입" data-tab="30만 원 룰">
@@ -559,6 +587,7 @@
           </div>
           <div class="note">
             중요한 원칙은 “위험 매도는 오래 방치하지 않는다”와 “중복 매도는 만들지 않는다”를 동시에 지키는 것이다.
+            또한 엔진 정지는 이미 제출된 live 주문을 자동 취소하지 않는다. 정지 뒤에도 working order 조회와 명시적 cancel·reconciliation이 필요하다.
           </div>
         </section>
 
@@ -737,7 +766,7 @@
               <ul>
                 <li>6/9/12가 수익률을 실제로 개선하는지</li>
                 <li>pullback/rebound/breakout 후보 품질이 충분한지</li>
-                <li>defensive 상태에서 28% 투입이 적절한지</li>
+                <li>defensive 30%·neutral 50%·good 100% 목표 상한이 실제 계좌 변동성에 적절한지</li>
               </ul>
             </div>
             <div class="trust-card stop">
@@ -771,7 +800,7 @@
               <h3>롤백</h3>
               <ul>
                 <li><code>capital_deployment_profile=current_safe</code>로 되돌리면 기존 보수 프로필로 복귀한다.</li>
-                <li>Gateway hard cap은 계속 유지한다.</li>
+                <li>Gateway 또는 REST provider의 실행 어댑터 hard cap은 계속 유지한다.</li>
                 <li>위험하면 신규매수 pause로 매도 관리만 남길 수 있다.</li>
               </ul>
             </div>
@@ -798,6 +827,7 @@
               <h3>신규매수 해제와 사이트 동기화</h3>
               <ul>
                 <li>신규매수는 여전히 09:15 KST 게이트 이후 첫 same-day buy-fresh refresh가 성공해야 열린다.</li>
+                <li>신규 BUY는 15:20 정각부터 닫힌다. 15:20은 허용 구간에 포함되지 않는다.</li>
                 <li>로컬 autotrade와 KSTOCK/public 정적 export는 이제 같은 canonical snapshot 기준을 공유한다.</li>
                 <li>append 업데이트는 작은 변화마다 바로 export하지 않고 cooldown 구간 동안 public-site 반영을 지연할 수 있다.</li>
               </ul>
@@ -806,6 +836,31 @@
           <div class="note">
             운영 해석: 장전 엔진 기동은 모니터링/준비 상태 진입이지, 당일 첫 refresh 전에 곧바로 신규매수를 허용한다는 뜻이 아니다.
           </div>
+        </section>
+        <section data-group="Operator Update" data-tab="preclose current-price rerank">
+          <div class="eyebrow">Operator Update · Preclose</div>
+          <h2>장마감 매수는 16:20이 아니라 14:40 현재가 재등급 뒤 15:15 전까지만 실행한다</h2>
+          <div class="grid-2">
+            <div class="panel">
+              <h3>하네스 시간 계약</h3>
+              <ul>
+                <li>13:50: 전체 후보 기반을 read-only로 준비한다.</li>
+                <li>14:40: 실행 후보 전부의 live 현재가를 다시 받아 점수와 순위를 갱신한다.</li>
+                <li>15:15: 장마감 재평가 신규 주문 마감이다.</li>
+                <li>16:20: 종가 데이터와 공개 사이트를 갱신할 뿐 매수하지 않는다.</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>선택·안전 계약</h3>
+              <ul>
+                <li>48종목을 넘으면 일부만 자르지 않고 전체 결정을 차단한다.</li>
+                <li>현재가 100%, 120초 이내 quote, 15분 이내 snapshot이 필요하다.</li>
+                <li>CTX 58 미만·risk·live-group·가격·계좌·미체결 게이트를 모두 통과한다.</li>
+                <li>하루 최대 2종목, 그룹당 1종목이며 pullback만 live다. breakout/rebound는 결과만 추적한다.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="note">“내일 오를 종목”은 운영자가 이해하기 위한 표현이다. 시스템은 다음 세션 상승을 보장하지 않으며, decision ID별 gap·수익률·MFE·MAE·실제 체결·슬리피지·수수료를 모아 가설을 검증한다.</div>
         </section>
       </div>
     </div>

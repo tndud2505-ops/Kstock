@@ -6,10 +6,6 @@ import type {
 } from "../types/publicAnomaly";
 import { formatDateTime, formatInteger, formatNumber } from "../utils/formatters";
 
-const LABEL_META_AS_OF = "\uAE30\uC900\uC77C";
-const LABEL_META_COLLECTED = "\uC218\uC9D1 \uC2DC\uAC01";
-const LABEL_META_SCOPE = "\uACF5\uB9E4\uB3C4 \uC218\uC9D1";
-const LABEL_SCOPE_FORMAT = "{collected}/{universe} \u00B7 \uC81C\uC678 {excluded}";
 const LABEL_LOADING_TITLE = "\uACF5\uB9E4\uB3C4 \uB370\uC774\uD130\uB97C \uBD88\uB7EC\uC624\uB294 \uC911\uC785\uB2C8\uB2E4.";
 const LABEL_LOADING_BODY = "\uC218\uC9D1 \uC790\uB8CC\uB97C \uC900\uBE44\uD558\uACE0 \uC788\uC2B5\uB2C8\uB2E4.";
 const LABEL_EMPTY_TITLE = "\uC774 \uAE30\uC900\uC77C\uC5D0\uB294 \uD45C\uC2DC\uD560 \uACF5\uB9E4\uB3C4 \uD56D\uBAA9\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.";
@@ -46,30 +42,6 @@ function formatPercent(value: number) {
 
 function formatOptional(value: number | null | undefined, formatter: (value: number) => string) {
   return hasNumber(value) ? formatter(value) : LABEL_NOT_COLLECTED;
-}
-
-function formatAsOfDate(value?: string | null) {
-  if (!value) return null;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    return value.replace(/-/g, ".");
-  }
-  return value;
-}
-
-function buildScopeLabel(summary?: PublicAnomalySummary | null) {
-  const snapshot = summary?.snapshot;
-  if (
-    !snapshot ||
-    !hasNumber(snapshot.collected_count) ||
-    !hasNumber(snapshot.universe_count) ||
-    !hasNumber(snapshot.excluded_count)
-  ) {
-    return null;
-  }
-  return LABEL_SCOPE_FORMAT
-    .replace("{collected}", formatInteger(snapshot.collected_count))
-    .replace("{universe}", formatInteger(snapshot.universe_count))
-    .replace("{excluded}", formatInteger(snapshot.excluded_count));
 }
 
 function SectionEmpty() {
@@ -272,26 +244,7 @@ export function PublicAnomalyWorkspace({
 
   return (
     <section className="anomaly-hub">
-      <dl className="anomaly-hub-meta-rail">
-        {formatAsOfDate(snapshot?.as_of_date) ? (
-          <div>
-            <dt>{LABEL_META_AS_OF}</dt>
-            <dd>{formatAsOfDate(snapshot?.as_of_date)}</dd>
-          </div>
-        ) : null}
-        {snapshot?.collected_at ? (
-          <div>
-            <dt>{LABEL_META_COLLECTED}</dt>
-            <dd>{formatDateTime(snapshot.collected_at)}</dd>
-          </div>
-        ) : null}
-        {buildScopeLabel(summary) ? (
-          <div>
-            <dt>{LABEL_META_SCOPE}</dt>
-            <dd>{buildScopeLabel(summary)}</dd>
-          </div>
-        ) : null}
-      </dl>
+      {snapshot?.collected_at ? <p className="workspace-context-stamp">{`${formatDateTime(snapshot.collected_at)} 수집`}</p> : null}
 
       {isLoading ? (
         <>

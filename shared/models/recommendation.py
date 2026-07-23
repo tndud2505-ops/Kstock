@@ -69,6 +69,10 @@ class RecommendationRowData:
     market_risk_off_score: float = 0.0
     context_weakening_score: float = 0.0
     preclose_entry_score: float = 0.0
+    preclose_rank: int | None = None
+    preclose_price: float | None = None
+    preclose_price_at: str | None = None
+    preclose_price_source: str | None = None
     trade_plan: TradePlan | None = None
     scanned_at: str | None = None
 

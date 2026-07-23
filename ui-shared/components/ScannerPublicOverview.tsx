@@ -11,7 +11,6 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
   snapshotMeta,
   contextLabel,
   showStateColumn = true,
-  topHrefBuilder,
   renderCodeCell,
   renderNameCell,
   renderStateCell,
@@ -40,7 +39,6 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
   snapshotMeta?: PublicSnapshotMeta | null;
   contextLabel: string;
   showStateColumn?: boolean;
-  topHrefBuilder?: (row: PublicSignalRow) => string;
   renderCodeCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
   renderNameCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
   renderStateCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
@@ -76,7 +74,7 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
   return (
     <section className="shared-overview-block">
       {showSnapshotStrip ? (
-        <SignalSnapshotStrip rows={rows} snapshotMeta={snapshotMeta} contextLabel={contextLabel} topHrefBuilder={topHrefBuilder} />
+        <SignalSnapshotStrip rows={rows} snapshotMeta={snapshotMeta} contextLabel={contextLabel} />
       ) : null}
       {!visibleRows.length ? (
         <EmptyState title={emptyTitle} description={emptyDescription} />

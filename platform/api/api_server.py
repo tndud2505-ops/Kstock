@@ -350,15 +350,31 @@ def _longterm_engine_account_context() -> dict[str, Any]:
     }
 
 
+def _longterm_engine_current_prices(codes: list[str]) -> dict[str, float]:
+    web_shell = _get_web_shell_service()
+    payload = web_shell.get_gateway_quotes(codes=list(codes), mode="live", require_live=True)
+    prices: dict[str, float] = {}
+    for row in list(payload.get("quotes") or []):
+        if not isinstance(row, dict) or str(row.get("source") or "").strip().lower() != "live":
+            continue
+        code = str(row.get("code") or "").strip().upper()
+        price = float(row.get("price") or 0.0)
+        if code and price > 0.0:
+            prices[code] = price
+    return prices
+
+
 def _submit_longterm_engine_order(action: dict[str, Any]) -> dict[str, Any]:
     web_shell = _get_web_shell_service()
     normalized_action = str(action.get("action") or "").strip().upper()
     code = str(action.get("code") or "").strip().upper()
     qty = max(0, int(float(action.get("qty") or 0)))
     reference_price = float(action.get("reference_price") or 0.0)
+    current_price = float(action.get("current_price") or 0.0)
     strategy_scope = "longterm"
     strategy_ref = f"longterm:{action.get('scenario_id') or 'default'}"
-    idempotency_key = f"longterm-{normalized_action.lower()}-{code}-{qty}-{datetime.now(_KST).strftime('%Y%m%d%H%M%S')}"
+    action_id = str(action.get("action_id") or "").strip()
+    idempotency_key = action_id or f"longterm-unidentified-{normalized_action.lower()}-{code}-{qty}"
     if normalized_action not in {"BUY", "SELL"} or not code or qty <= 0:
         return {
             "ok": False,
@@ -372,8 +388,8 @@ def _submit_longterm_engine_order(action: dict[str, Any]) -> dict[str, Any]:
         side=normalized_action,
         code=code,
         qty=qty,
-        price_type="market",
-        limit_price=None,
+        price_type="limit" if normalized_action == "BUY" else "market",
+        limit_price=int(current_price) if normalized_action == "BUY" and current_price > 0.0 else None,
         idempotency_key=idempotency_key,
         strategy_ref=strategy_ref,
         confirm_live=True,
@@ -385,8 +401,8 @@ def _submit_longterm_engine_order(action: dict[str, Any]) -> dict[str, Any]:
         "action": normalized_action,
         "qty": qty,
         "order_qty": qty,
-        "submitted_price": reference_price,
-        "fill_price": reference_price if bool(payload.get("accepted")) and not bool(payload.get("submitted", True)) else None,
+        "submitted_price": current_price or reference_price,
+        "fill_price": (current_price or reference_price) if bool(payload.get("accepted")) and not bool(payload.get("submitted", True)) else None,
         "status": str(payload.get("status") or ("FILLED" if bool(payload.get("accepted")) and not bool(payload.get("submitted", True)) else "REJECTED")).upper(),
         "reason": str(payload.get("reason") or f"longterm_{normalized_action.lower()}"),
         "broker_mode": "real",
@@ -404,6 +420,9 @@ def _submit_longterm_engine_order(action: dict[str, Any]) -> dict[str, Any]:
             "data_quality": action.get("data_quality"),
             "gateway_payload": payload,
             "idempotency_key": idempotency_key,
+            "reference_price": reference_price,
+            "current_price": current_price or None,
+            "max_buy_price": action.get("max_buy_price"),
         },
     }
     web_shell.order_store.add(order_row)
@@ -435,6 +454,11 @@ def _get_longterm_engine_service() -> LongTermEngineService:
         account_context_provider=_longterm_engine_account_context,
         order_submitter=_submit_longterm_engine_order,
         state_path=Path("cache/longterm_engine_state.json"),
+        current_price_provider=_longterm_engine_current_prices,
+        live_execution_enabled=(
+            str(os.getenv("KIWOM_LONGTERM_LIVE_EXECUTION_ENABLED") or "").strip().lower()
+            in {"1", "true", "yes", "on"}
+        ),
     )
     return _longterm_engine_service
 
@@ -8409,6 +8433,21 @@ def autotrade_refresh_scan(body: _AutotradeRefreshScanBody | None = None):
         )
     except ValueError as exc:
         raise _err(400, "INVALID_AUTOTRADE_RECOMMENDATION_WEIGHTS", str(exc))
+
+
+@app.post("/api/autotrade/preclose/prepare", summary="Prepare preclose current-price rerank data")
+def autotrade_preclose_prepare():
+    return _ok(_get_web_shell_service().prepare_preclose_current_price_rerank())
+
+
+@app.post("/api/autotrade/premarket/weights", summary="Optimize and apply premarket candidate weights")
+def autotrade_premarket_weights():
+    return _ok(_get_web_shell_service().optimize_candidate_weights_before_market())
+
+
+@app.post("/api/autotrade/preclose/rerank", summary="Build preclose current-price rerank decision")
+def autotrade_preclose_rerank():
+    return _ok(_get_web_shell_service().run_preclose_current_price_rerank())
 
 
 @app.post("/api/autotrade/context-brake", summary="CTX defensive brake toggle")

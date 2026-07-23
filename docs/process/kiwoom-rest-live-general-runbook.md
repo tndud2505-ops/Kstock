@@ -16,10 +16,12 @@ Cloudflare Pages site and is disabled by default.
 - The production Pages source gate applies the same exclusions plus the
   checkout-only `.gitignore`, `.obsidian/`, and `KIWOMWEB/`; only
   `public-web/public/data/` may be dirty for generated snapshots.
-- `morning-pipeline`: collects, computes, validates, deploys public JSON/UI,
-  and asks the private API to refresh account state after close.
-- `scripts/run_linux_autotrade_scheduler.py`: starts the engine only after the
-  same-day fresh morning pipeline and live confirmation gates pass.
+- `morning-pipeline` and `scripts/run_linux_autotrade_scheduler.py`: collect,
+  compute, validate, and deploy public JSON/UI at the morning and 16:20 clocks.
+  Embedded private trading events are disabled in Compose.
+- `trading-scheduler` and `scripts/run_linux_trading_scheduler.py`: own the
+  independent private trading clocks. They start/recover the short-term engine
+  only after the fresh pipeline and live confirmation gates pass.
 - `KIWOM_LINUX_AUTOTRADE_RUN_ON_START=1` is a legacy startup-pipeline alias; it
   does not bypass the scheduled engine start time or the live execution gates.
 
@@ -92,6 +94,17 @@ paper/read-only checks, and operator approval are complete. To roll back,
 disable the two flags, stop `trading-api`, and preserve the SQLite journal for
 reconciliation. The pilot provider remains available as a bounded fallback.
 
+Before and after a deployment, run the passive audit against existing services:
+
+```bash
+./scripts/run_real_kstock_harness.sh audit
+```
+
+It does not start or recreate containers. Add `--require-live-orders` only when
+live authority is intentionally expected. See
+`docs/process/aws-operations-strategy.md` for the full pause/deploy/rollback
+sequence.
+
 ## Mid-deployment recovery scenarios
 
 The scheduler treats a container start as a bootstrap event, not as an
@@ -133,6 +146,10 @@ The general client fails closed when the account scope, host/commit identity,
 symbol scope, order journal, account refresh, orderable cash/holdings, or final
 pre-submit freshness check is not valid. An ambiguous REST response leaves the
 intent in reconciliation-required state; it is never retried automatically.
+
+Kiwoom error `8005` invalidates the cached access token. Read-only calls may
+refresh OAuth and retry once. Submit and cancel requests are not replayed
+because their result may already have reached the broker.
 
 ## Symbol exclusions
 

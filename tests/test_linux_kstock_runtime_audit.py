@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import json
+import sqlite3
+import subprocess
 import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from scripts.audit_linux_kstock_runtime import build_report
+from scripts.audit_linux_kstock_runtime import _git_summary, _journal_summary, build_report
 
 
 class LinuxKstockRuntimeAuditTests(unittest.TestCase):
@@ -14,8 +16,58 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         root = Path(temporary.name)
         (root / "tmp").mkdir()
+        (root / "cache").mkdir()
+        (root / "cache" / "longterm_engine_state.json").write_text(
+            json.dumps(
+                {
+                    "engine_state": "STOPPED",
+                    "is_active": False,
+                    "last_close_cycle_at": None,
+                }
+            ),
+            encoding="utf-8",
+        )
         (root / "public-web" / "public" / "data").mkdir(parents=True)
         return temporary, root
+
+    def _write_trading_scheduler(
+        self,
+        root: Path,
+        *,
+        now: str,
+        autotrade_enabled: bool = True,
+        live_confirmation_enabled: bool = True,
+        next_events: dict[str, str] | None = None,
+        last_autotrade: dict | None = None,
+    ) -> None:
+        (root / "tmp" / "linux_trading_orchestrator.last.json").write_text(
+            json.dumps(
+                {
+                    "scheduler": "linux_trading_scheduler",
+                    "status": "running",
+                    "ok": True,
+                    "started_at": now,
+                    "now": now,
+                    "autotrade_enabled": autotrade_enabled,
+                    "live_confirmation_enabled": live_confirmation_enabled,
+                    "longterm_scheduler_enabled": True,
+                    "longterm_live_execution_enabled": False,
+                    "longterm_live_confirmation_enabled": False,
+                    "pause_path": str(root / "tmp" / "linux_autotrade.paused"),
+                    "last_autotrade": last_autotrade,
+                    "next_events": next_events
+                    or {
+                        "premarket_weights": now,
+                        "longterm_open": now,
+                        "preclose_prepare": now,
+                        "preclose_rerank": now,
+                        "longterm_close": now,
+                        "preclose_outcome": now,
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
 
     def test_report_combines_scheduler_pipeline_autotrade_and_site(self) -> None:
         temporary, root = self._root()
@@ -26,10 +78,23 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
                     "status": "running",
                     "ok": True,
                     "started_at": "2026-07-22T00:00:00+09:00",
+                    "now": "2026-07-22T06:20:00+09:00",
+                    "heartbeat_at": "2026-07-22T11:00:00+09:00",
                     "pipeline_attempts": {"startup": "2026-07-22T00:00:00+09:00"},
-                    "next_events": {"post_close_pipeline": "2026-07-22T16:20:00+09:00"},
-                    "autotrade_enabled": True,
-                    "live_confirmation_enabled": True,
+                    "next_events": {
+                        "post_close_pipeline": "2026-07-22T16:20:00+09:00",
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        self._write_trading_scheduler(root, now="2026-07-22T11:00:00+09:00")
+        (root / "cache" / "autotrade_state.json").write_text(
+            json.dumps(
+                {
+                    "candidate_score_weights_applied_at": "2026-07-22T08:39:00+09:00",
+                    "last_candidate_weight_optimization_status": "ok",
+                    "last_live_sync_status": "ok",
                 }
             ),
             encoding="utf-8",
@@ -41,7 +106,12 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
                     "ok": True,
                     "started_at": "2026-07-22T00:00:00+09:00",
                     "finished_at": "2026-07-22T01:00:00+09:00",
-                    "stages": {"public_deploy": {"exit_code": 0}},
+                    "stages": {
+                        "public_deploy": {
+                            "exit_code": 0,
+                            "finished_at": "2026-07-22T01:00:00+09:00",
+                        }
+                    },
                 }
             ),
             encoding="utf-8",
@@ -57,12 +127,59 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
             encoding="utf-8",
         )
 
+        fetched_urls: list[str] = []
+
         def fetch(url: str, timeout: int):
             del timeout
-            if url.endswith("/health"):
+            fetched_urls.append(url)
+            if url in {"http://public/health", "http://trading/health"}:
                 return {"ok": True}
-            if url.endswith("/api/autotrade/state"):
-                return {"ok": True, "data": {"engine_state": "RUNNING", "mode": "real", "live_ready": True}}
+            if url.endswith("/api/gateway/status"):
+                return {
+                    "ok": True,
+                    "data": {
+                        "connected": True,
+                        "primary_connected": True,
+                        "server_mode": "real",
+                        "resolved_account_no": "masked-test-account",
+                        "account_resolved": True,
+                        "password_configured": True,
+                        "financial_snapshot_ready": True,
+                        "live_orders_enabled": True,
+                        "last_live_sync_at": "2026-07-22T10:55:00+09:00",
+                        "capabilities": {"buy_submit": True, "order_submit": True},
+                        "last_gateway_error": None,
+                    },
+                }
+            if url.endswith("/api/strategy/health"):
+                return {
+                    "ok": True,
+                    "data": {
+                        "engine_state": "RUNNING",
+                        "mode": "real",
+                        "is_engine_active": True,
+                        "readiness": {
+                            "source": "strategy_state_only",
+                            "live_ready_not_evaluated": True,
+                        },
+                        "last_cycle_at": "2026-07-22T10:59:00+09:00",
+                        "context_brake_enabled": True,
+                        "context_feed_status": "LIVE",
+                        "candidate_snapshot": {
+                            "scanned_at": "2026-07-22T10:55:00+09:00",
+                            "source_kind": "default",
+                        },
+                    },
+                }
+            if url.endswith("/api/longterm/state"):
+                return {
+                    "ok": True,
+                    "data": {
+                        "engine_state": "STOPPED",
+                        "is_active": False,
+                        "last_close_cycle_at": "2026-07-21T18:05:00+09:00",
+                    },
+                }
             if url.endswith("/data/scan-snapshot.json"):
                 return {"snapshot": {"scanned_at": "2026-07-22T00:30:00+09:00"}, "rows": [{"code": "005930"}]}
             raise AssertionError(url)
@@ -73,8 +190,30 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
             trading_api_base="http://trading",
             public_origin="https://site",
             max_public_age_hours=96,
+            require_live_orders=True,
             fetch=fetch,
             now=datetime(2026, 7, 22, 2, 0, tzinfo=timezone.utc),
+            environment={
+                "KIWOOM_REST_TRADING_COMMIT_HASH": "abc123",
+                "KIWOOM_REST_TRADING_LIVE_ORDERS": "1",
+            },
+            git_probe=lambda _root: {
+                "available": True,
+                "head_commit": "abc123",
+                "generated_public_data": [],
+                "ignored_non_runtime": [],
+                "execution_critical": [],
+            },
+            journal_probe=lambda _root, _environment, _now: {
+                "available": True,
+                "intent_count": 1,
+                "submitted_count": 1,
+                "status_counts": {"SUBMITTED": 1},
+                "session_counts_available": True,
+                "session_intent_count": 1,
+                "session_submitted_count": 1,
+                "session_status_counts": {"SUBMITTED": 1},
+            },
         )
 
         self.assertEqual(exit_code, 0)
@@ -83,6 +222,27 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
         self.assertEqual(report["autotrade"]["engine_state"], "RUNNING")
         self.assertEqual(report["public_site"]["row_count"], 1)
         self.assertTrue(report["safety"]["audit_is_read_only"])
+        self.assertTrue(report["readiness"]["ready"])
+        self.assertTrue(report["readiness"]["live_order_ready"])
+        self.assertTrue(
+            report["scheduler"]["public_pipeline_scheduler"]["heartbeat_fresh"]
+        )
+        self.assertTrue(report["autotrade"]["passive_live_ready"])
+        self.assertTrue(
+            report["autotrade"]["strategy_health_contract"]["live_ready_not_evaluated"]
+        )
+        self.assertFalse(report["trade_evidence"]["broker_fill_proven"])
+        self.assertTrue(report["trade_evidence"]["order_submission_proven"])
+        self.assertEqual(
+            fetched_urls,
+            [
+                "http://public/health",
+                "http://trading/health",
+                "http://trading/api/strategy/health",
+                "http://trading/api/gateway/status",
+                "https://site/data/scan-snapshot.json",
+            ],
+        )
 
     def test_report_fails_when_services_and_site_are_unavailable(self) -> None:
         temporary, root = self._root()
@@ -116,13 +276,17 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
                     "status": "running",
                     "ok": True,
                     "started_at": "2026-07-22T00:00:00+09:00",
+                    "now": "2026-07-22T11:00:00+09:00",
                     "active_event": "startup",
                     "active_pipeline_started_at": "2026-07-22T00:00:00+09:00",
-                    "autotrade_enabled": True,
-                    "live_confirmation_enabled": False,
                 }
             ),
             encoding="utf-8",
+        )
+        self._write_trading_scheduler(
+            root,
+            now="2026-07-22T11:00:00+09:00",
+            live_confirmation_enabled=False,
         )
         (root / "tmp" / "linux_pipeline_startup.last.json").write_text(
             json.dumps({"status": "running", "ok": False, "started_at": "2026-07-22T00:00:00+09:00"}),
@@ -131,10 +295,21 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
 
         def fetch(url: str, timeout: int):
             del timeout
-            if url.endswith("/health"):
+            if url in {"http://public/health", "http://trading/health"}:
                 return {"ok": True}
-            if url.endswith("/api/autotrade/state"):
+            if url.endswith("/api/strategy/health"):
                 return {"ok": True, "data": {"engine_state": "STOPPED", "mode": "real"}}
+            if url.endswith("/api/gateway/status"):
+                return {
+                    "ok": True,
+                    "data": {
+                        "connected": True,
+                        "account_resolved": True,
+                        "financial_snapshot_ready": True,
+                    },
+                }
+            if url.endswith("/api/longterm/state"):
+                return {"ok": True, "data": {"engine_state": "STOPPED", "is_active": False}}
             return {"scanned_at": "2026-07-22T00:30:00+09:00", "rows": [{"code": "005930"}]}
 
         exit_code, report = build_report(
@@ -151,6 +326,465 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
         self.assertEqual(exit_code, 1)
         self.assertIn("live_orders_not_confirmed", report["critical_failures"])
         self.assertIn("autotrade_not_startable", report["critical_failures"])
+        self.assertIn("passive_live_readiness_not_confirmed", report["critical_failures"])
+
+    def test_green_service_health_does_not_hide_auth_or_state_endpoint_failure(self) -> None:
+        temporary, root = self._root()
+        self.addCleanup(temporary.cleanup)
+        (root / "tmp" / "linux_orchestrator.last.json").write_text(
+            json.dumps(
+                {
+                    "status": "running",
+                    "ok": True,
+                    "started_at": "2026-07-23T00:00:00+09:00",
+                    "now": "2026-07-23T10:00:00+09:00",
+                    "active_event": "startup",
+                    "active_pipeline_started_at": "2026-07-23T00:00:00+09:00",
+                }
+            ),
+            encoding="utf-8",
+        )
+        self._write_trading_scheduler(
+            root,
+            now="2026-07-23T10:00:00+09:00",
+            last_autotrade={
+                "action": "start_blocked",
+                "at": "2026-07-23T09:59:00+09:00",
+                "reason": "invalid JSON response from http://trading-api:8200/api/autotrade/state: HTTP Error 500",
+            },
+        )
+        (root / "tmp" / "linux_pipeline_startup.last.json").write_text(
+            json.dumps({"status": "running", "ok": True, "started_at": "2026-07-23T00:00:00+09:00"}),
+            encoding="utf-8",
+        )
+
+        def fetch(url: str, timeout: int):
+            del timeout
+            if url in {"http://public/health", "http://trading/health"}:
+                return {"ok": True}
+            if url.endswith("/api/gateway/status") or url.endswith("/api/strategy/health"):
+                raise OSError("HTTP 500: 8005 Token invalid")
+            if url.endswith("/api/longterm/state"):
+                return {"ok": True, "data": {"engine_state": "STOPPED", "is_active": False}}
+            return {"scanned_at": "2026-07-23T09:01:00+09:00", "rows": [{"code": "005930"}]}
+
+        exit_code, report = build_report(
+            project_root=root,
+            public_api_base="http://public",
+            trading_api_base="http://trading",
+            public_origin="https://site",
+            max_public_age_hours=96,
+            require_live_orders=True,
+            fetch=fetch,
+            now=datetime(2026, 7, 23, 1, 0, tzinfo=timezone.utc),
+            environment={"KIWOOM_REST_TRADING_COMMIT_HASH": "abc123"},
+            git_probe=lambda _root: {
+                "available": True,
+                "head_commit": "abc123",
+                "generated_public_data": [],
+                "ignored_non_runtime": [],
+                "execution_critical": [],
+            },
+            journal_probe=lambda _root, _environment, _now: {
+                "available": True,
+                "intent_count": 0,
+                "submitted_count": 0,
+                "status_counts": {},
+                "session_counts_available": True,
+                "session_intent_count": 0,
+                "session_submitted_count": 0,
+                "session_status_counts": {},
+            },
+        )
+
+        self.assertEqual(exit_code, 1)
+        self.assertTrue(report["services"]["public_api"]["ok"])
+        self.assertTrue(report["services"]["trading_api"]["ok"])
+        self.assertIn("account_auth_state_unavailable", report["critical_failures"])
+        self.assertIn("autotrade_state_unavailable", report["critical_failures"])
+        self.assertIn("live_retry_not_fenced_during_failure", report["critical_failures"])
+        self.assertFalse(report["pause"]["pause_file_exists"])
+        self.assertFalse(report["services"]["autotrade_state"]["direct_state_endpoint_probed"])
+        self.assertIn(
+            "HTTP Error 500",
+            report["services"]["autotrade_state"]["last_direct_endpoint_failure"]["reason"],
+        )
+
+    def test_current_strategy_health_failure_is_not_masked_by_persisted_state(self) -> None:
+        temporary, root = self._root()
+        self.addCleanup(temporary.cleanup)
+        (root / "cache" / "autotrade_state.json").write_text(
+            json.dumps(
+                {
+                    "engine_state": "RUNNING",
+                    "mode": "real",
+                    "last_live_sync_at": "2026-07-23T09:59:00+09:00",
+                }
+            ),
+            encoding="utf-8",
+        )
+        (root / "tmp" / "linux_orchestrator.last.json").write_text(
+            json.dumps(
+                {
+                    "status": "running",
+                    "ok": True,
+                    "now": "2026-07-23T10:00:00+09:00",
+                    "active_event": "startup",
+                    "active_pipeline_started_at": "2026-07-23T09:59:00+09:00",
+                }
+            ),
+            encoding="utf-8",
+        )
+        self._write_trading_scheduler(root, now="2026-07-23T10:00:00+09:00")
+        (root / "tmp" / "linux_pipeline_startup.last.json").write_text(
+            json.dumps(
+                {
+                    "status": "running",
+                    "ok": True,
+                    "started_at": "2026-07-23T09:59:00+09:00",
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        def fetch(url: str, timeout: int):
+            del timeout
+            if url in {"http://public/health", "http://trading/health"}:
+                return {"ok": True}
+            if url.endswith("/api/strategy/health"):
+                raise OSError("current strategy health failed")
+            if url.endswith("/api/gateway/status"):
+                return {
+                    "ok": True,
+                    "data": {
+                        "connected": True,
+                        "account_resolved": True,
+                        "financial_snapshot_ready": True,
+                    },
+                }
+            return {
+                "scanned_at": "2026-07-23T09:59:00+09:00",
+                "rows": [{"code": "005930"}],
+            }
+
+        exit_code, report = build_report(
+            project_root=root,
+            public_api_base="http://public",
+            trading_api_base="http://trading",
+            public_origin="https://site",
+            max_public_age_hours=96,
+            fetch=fetch,
+            now=datetime(2026, 7, 23, 1, 0, tzinfo=timezone.utc),
+        )
+
+        self.assertEqual(exit_code, 1)
+        self.assertIn("autotrade_state_unavailable", report["critical_failures"])
+        self.assertFalse(report["services"]["autotrade_state"]["ok"])
+        self.assertTrue(
+            report["services"]["autotrade_state"]["persisted_state_used_for_diagnostics"]
+        )
+        self.assertIn("current strategy health failed", report["services"]["autotrade_state"]["error"])
+
+    def test_stale_scheduler_heartbeat_is_not_reported_as_running(self) -> None:
+        temporary, root = self._root()
+        self.addCleanup(temporary.cleanup)
+        (root / "tmp" / "linux_orchestrator.last.json").write_text(
+            json.dumps(
+                {
+                    "status": "running",
+                    "ok": True,
+                    "now": "2026-07-23T09:00:00+09:00",
+                    "active_event": "startup",
+                    "active_pipeline_started_at": "2026-07-23T09:59:00+09:00",
+                }
+            ),
+            encoding="utf-8",
+        )
+        self._write_trading_scheduler(root, now="2026-07-23T10:00:00+09:00")
+        (root / "tmp" / "linux_pipeline_startup.last.json").write_text(
+            json.dumps(
+                {
+                    "status": "running",
+                    "ok": True,
+                    "started_at": "2026-07-23T09:59:00+09:00",
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        def fetch(url: str, timeout: int):
+            del timeout
+            if url in {"http://public/health", "http://trading/health"}:
+                return {"ok": True}
+            if url.endswith("/api/strategy/health"):
+                return {"ok": True, "data": {"engine_state": "STOPPED", "mode": "real"}}
+            if url.endswith("/api/gateway/status"):
+                return {
+                    "ok": True,
+                    "data": {
+                        "connected": True,
+                        "account_resolved": True,
+                        "financial_snapshot_ready": True,
+                    },
+                }
+            return {
+                "scanned_at": "2026-07-23T09:59:00+09:00",
+                "rows": [{"code": "005930"}],
+            }
+
+        exit_code, report = build_report(
+            project_root=root,
+            public_api_base="http://public",
+            trading_api_base="http://trading",
+            public_origin="https://site",
+            max_public_age_hours=96,
+            fetch=fetch,
+            now=datetime(2026, 7, 23, 1, 0, tzinfo=timezone.utc),
+        )
+
+        self.assertEqual(exit_code, 1)
+        self.assertIn("scheduler_heartbeat_stale", report["critical_failures"])
+        self.assertFalse(
+            report["scheduler"]["public_pipeline_scheduler"]["heartbeat_fresh"]
+        )
+
+    def test_report_exposes_stale_monitoring_commit_dirty_weights_ctx_and_scheduler_gaps(self) -> None:
+        temporary, root = self._root()
+        self.addCleanup(temporary.cleanup)
+        (root / "tmp" / "linux_orchestrator.last.json").write_text(
+            json.dumps(
+                {
+                    "status": "running",
+                    "ok": True,
+                    "started_at": "2026-07-23T00:00:00+09:00",
+                    "now": "2026-07-23T10:00:00+09:00",
+                    "active_event": "startup",
+                    "active_pipeline_started_at": "2026-07-23T00:00:00+09:00",
+                    "next_events": {"post_close_pipeline": "2026-07-23T16:20:00+09:00"},
+                }
+            ),
+            encoding="utf-8",
+        )
+        self._write_trading_scheduler(
+            root,
+            now="2026-07-23T10:00:00+09:00",
+            next_events={"preclose_prepare": "2026-07-23T13:50:00+09:00"},
+        )
+        (root / "tmp" / "linux_pipeline_startup.last.json").write_text(
+            json.dumps(
+                {
+                    "status": "running",
+                    "ok": True,
+                    "started_at": "2026-07-23T00:00:00+09:00",
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        def fetch(url: str, timeout: int):
+            del timeout
+            if url in {"http://public/health", "http://trading/health"}:
+                return {"ok": True}
+            if url.endswith("/api/gateway/status"):
+                return {
+                    "ok": True,
+                    "data": {
+                        "connected": True,
+                        "account_resolved": True,
+                        "financial_snapshot_ready": True,
+                    },
+                }
+            if url.endswith("/api/strategy/health"):
+                return {
+                    "ok": True,
+                    "data": {
+                        "engine_state": "STOPPED",
+                        "mode": "real",
+                        "live_ready": False,
+                        "last_live_sync_status": "ok",
+                        "last_live_sync_at": "2026-07-23T00:19:49+09:00",
+                        "last_cycle_at": "2026-07-23T00:20:51+09:00",
+                        "live_positions_count": 3,
+                        "context_brake_enabled": False,
+                        "context_feed_status": "OFF",
+                        "candidate_score_weights_applied_at": "2026-07-22T08:40:00+09:00",
+                        "last_candidate_weight_optimization_status": "ok",
+                        "candidate_snapshot_scanned_at": "2026-07-22T15:00:00+09:00",
+                        "snapshot_source_kind": "preclose_intraday",
+                    },
+                }
+            if url.endswith("/api/longterm/state"):
+                return {
+                    "ok": True,
+                    "data": {
+                        "engine_state": "STOPPED",
+                        "is_active": False,
+                        "last_close_cycle_at": None,
+                    },
+                }
+            return {"scanned_at": "2026-07-23T09:01:00+09:00", "rows": [{"code": "005930"}]}
+
+        exit_code, report = build_report(
+            project_root=root,
+            public_api_base="http://public",
+            trading_api_base="http://trading",
+            public_origin="https://site",
+            max_public_age_hours=96,
+            require_live_orders=True,
+            fetch=fetch,
+            now=datetime(2026, 7, 23, 1, 0, tzinfo=timezone.utc),
+            environment={"KIWOOM_REST_TRADING_COMMIT_HASH": "approved"},
+            git_probe=lambda _root: {
+                "available": True,
+                "head_commit": "deployed",
+                "generated_public_data": ["public-web/public/data/manifest.json"],
+                "ignored_non_runtime": ["docs/note.md"],
+                "execution_critical": ["domains/execution/runtime.py"],
+            },
+            journal_probe=lambda _root, _environment, _now: {
+                "available": True,
+                "intent_count": 0,
+                "submitted_count": 0,
+                "status_counts": {},
+                "session_counts_available": True,
+                "session_intent_count": 0,
+                "session_submitted_count": 0,
+                "session_status_counts": {},
+            },
+        )
+
+        self.assertEqual(exit_code, 1)
+        self.assertIn("execution_commit_mismatch", report["critical_failures"])
+        self.assertIn("execution_worktree_dirty", report["critical_failures"])
+        self.assertIn("live_sync_stale", report["critical_failures"])
+        self.assertIn("position_monitoring_not_active", report["critical_failures"])
+        self.assertIn("candidate_weights_not_fresh_today", report["critical_failures"])
+        self.assertIn("ctx_brake_disabled", report["critical_failures"])
+        self.assertEqual(
+            report["execution_identity"]["worktree"]["generated_public_data"],
+            ["public-web/public/data/manifest.json"],
+        )
+        self.assertEqual(report["position_monitoring"]["known_position_count"], 3)
+        self.assertFalse(report["longterm"]["close_cycle_scheduled"])
+        self.assertFalse(report["longterm"]["next_session_orders_scheduled"])
+        self.assertFalse(report["trade_evidence"]["order_submission_proven"])
+
+    def test_audit_harness_does_not_start_or_recreate_compose_services(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        powershell = (root / "scripts" / "run_real_kstock_harness.ps1").read_text(encoding="utf-8")
+        ps_audit = powershell.split('if ($Event -eq "audit")', 1)[1].split(
+            'if ($Event -eq "open_check")',
+            1,
+        )[0]
+        self.assertIn("docker compose exec", ps_audit)
+        self.assertNotIn("docker compose up", ps_audit)
+
+        shell = (root / "scripts" / "run_real_kstock_harness.sh").read_text(encoding="utf-8")
+        sh_audit = shell.split('if [[ "$EVENT" == "audit" ]]', 1)[1].split(
+            'if [[ "$EVENT" == "open_check" ]]',
+            1,
+        )[0]
+        self.assertIn("docker compose exec", sh_audit)
+        self.assertNotIn("docker compose up", sh_audit)
+
+    def test_git_probe_separates_generated_docs_and_execution_critical_changes(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        paths = [
+            root / "public-web" / "public" / "data" / "snapshot.json",
+            root / "docs" / "note.md",
+            root / "scripts" / "runtime.py",
+            root / "deployment" / "index.html",
+            root / "domains" / "execution" / "runtime.py",
+            root / "domains" / "market_data" / "provider.py",
+            root / "platform" / "persistence" / "snapshot.py",
+            root / "shared" / "models" / "order.py",
+        ]
+        for path in paths:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("original\n", encoding="utf-8")
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+        subprocess.run(["git", "add", "."], cwd=root, check=True)
+        subprocess.run(
+            [
+                "git",
+                "-c",
+                "user.name=KSTOCK Test",
+                "-c",
+                "user.email=kstock-test@example.invalid",
+                "commit",
+                "-qm",
+                "fixture",
+            ],
+            cwd=root,
+            check=True,
+        )
+        for path in paths:
+            path.write_text("changed\n", encoding="utf-8")
+
+        result = _git_summary(root)
+
+        self.assertTrue(result["available"])
+        self.assertEqual(result["generated_public_data"], ["public-web/public/data/snapshot.json"])
+        self.assertEqual(result["ignored_non_runtime"], ["docs/note.md"])
+        self.assertEqual(result["site_or_operator_surface"], ["deployment/index.html"])
+        self.assertEqual(
+            result["execution_critical"],
+            [
+                "domains/execution/runtime.py",
+                "domains/market_data/provider.py",
+                "platform/persistence/snapshot.py",
+                "shared/models/order.py",
+            ],
+        )
+        self.assertEqual(result["other_source_changes"], ["scripts/runtime.py"])
+
+    def test_journal_probe_reads_counts_without_order_details(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        journal_path = root / "cache" / "rest_live_orders.sqlite3"
+        journal_path.parent.mkdir(parents=True)
+        connection = sqlite3.connect(journal_path)
+        try:
+            connection.execute(
+                """
+                CREATE TABLE rest_pilot_order_intents (
+                    status TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            connection.executemany(
+                """
+                INSERT INTO rest_pilot_order_intents(status, created_at, updated_at)
+                VALUES (?, ?, ?)
+                """,
+                [
+                    ("SUBMITTED", "2026-07-22T09:00:00+09:00", "2026-07-22T09:00:01+09:00"),
+                    ("REJECTED", "2026-07-23T09:00:00+09:00", "2026-07-23T09:00:01+09:00"),
+                    ("SUBMITTED", "2026-07-23T09:01:00+09:00", "2026-07-23T09:01:01+09:00"),
+                ],
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
+        result = _journal_summary(
+            root,
+            {"KIWOOM_REST_TRADING_ORDER_JOURNAL_PATH": str(journal_path)},
+            datetime(2026, 7, 23, 10, 0, tzinfo=timezone.utc),
+        )
+
+        self.assertTrue(result["available"])
+        self.assertEqual(result["intent_count"], 3)
+        self.assertEqual(result["submitted_count"], 2)
+        self.assertEqual(result["status_counts"], {"REJECTED": 1, "SUBMITTED": 2})
+        self.assertEqual(result["session_intent_count"], 2)
+        self.assertEqual(result["session_submitted_count"], 1)
+        self.assertEqual(result["session_status_counts"], {"REJECTED": 1, "SUBMITTED": 1})
 
 
 if __name__ == "__main__":
