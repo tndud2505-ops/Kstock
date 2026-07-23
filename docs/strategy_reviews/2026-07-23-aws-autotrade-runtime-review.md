@@ -193,7 +193,8 @@ local_verification:
 
 - Python syntax checks passed.
 - Combined token, weights, short-term, CTX, preclose, outcome, long-term,
-  scheduler, audit, and pipeline-health suite: `292 passed, 18 subtests passed`.
+  sell-safety, scheduler, audit, and pipeline-health suite:
+  `312 passed, 18 subtests passed`.
 
 ## Paused AWS Recovery Evidence
 
@@ -228,3 +229,6 @@ implemented_correction:
   file proves the exact strategy ID, ready status, selected code, runtime
   commit, 14:40-15:15 window, and
   `preclose-buy-{decision_id}-{code}` idempotency key.
+- Keep after-hours reconciliation available, but prohibit real protective SELL
+  submission outside 09:00-15:20 KST so a recovery start cannot create a
+  market-close order attempt.

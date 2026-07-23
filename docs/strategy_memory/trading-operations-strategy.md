@@ -120,7 +120,9 @@ The static symbol allowlist restricts entries, not risk reduction. A SELL for
 an actually held and sellable position, or a cancel for an actually working
 order, may pass outside the entry allowlist after the same fresh account and
 final pre-submit checks. This prevents a pilot entry restriction from disabling
-protection for an existing holding.
+protection for an existing holding. Real SELL submission is additionally
+bounded to 09:00-15:20 KST; outside that window the engine may reconcile and
+monitor state but does not send a protective market order.
 
 ## Evidence And Review
 

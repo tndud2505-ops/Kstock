@@ -168,6 +168,42 @@ class _CancelThenMarketSellBroker:
 
 
 class RealSellSafetyTests(unittest.TestCase):
+    def test_real_sell_monitor_does_not_submit_outside_regular_safety_window(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            order_store = OrderStore(root / "orders.json")
+            position_service = PositionService(PositionStore(root / "positions.json"))
+            position_service.upsert_buy(
+                code="008060",
+                name="Daeduck",
+                group_key="semiconductor",
+                qty=2,
+                price=20_000.0,
+                stop_loss=19_000.0,
+                target_1=21_000.0,
+                target_2=22_000.0,
+            )
+            service = ExecutionService(
+                position_service=position_service,
+                risk_service=RiskService(),
+                broker_client=_SubmittedSellBroker(),
+                order_store=order_store,
+                state_store=AutoTradeStateStore(root / "autotrade_state.json"),
+            )
+            service.start("real")
+
+            actions = service.monitor_and_sell(
+                current_price_by_code={"008060": 18_500.0},
+                price_source_by_code={"008060": "live"},
+                require_live_prices=True,
+                enforce_live_sell_window=True,
+                now=datetime(2026, 7, 23, 16, 30, tzinfo=_KST),
+            )
+
+            self.assertEqual(actions, [])
+            self.assertEqual(order_store.list_all(), [])
+            self.assertIsNotNone(position_service.get_position("008060"))
+
     def test_stale_scan_blocks_real_buys_but_not_real_sells(self) -> None:
         old_scan = (datetime.now(_KST) - timedelta(hours=8)).isoformat(timespec="seconds")
         fresh_sync = datetime.now(_KST).isoformat(timespec="seconds")

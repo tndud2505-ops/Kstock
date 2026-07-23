@@ -62,6 +62,10 @@ class EngineConfig:
     opening_trailing_phase_end_minute: int = 0
     close_trailing_phase_start_hour: int = 14
     close_trailing_phase_start_minute: int = 30
+    live_sell_start_hour: int = 9
+    live_sell_start_minute: int = 0
+    live_sell_end_hour: int = 15
+    live_sell_end_minute: int = 20
     stale_sell_reprice_after_sec: int = 180
     stale_sell_reprice_max_attempts: int = 2
 
@@ -1336,10 +1340,23 @@ class ExecutionService:
         current_price_by_code: dict[str, float],
         price_source_by_code: dict[str, str] | None = None,
         require_live_prices: bool = False,
+        enforce_live_sell_window: bool = False,
         now: datetime | None = None,
     ) -> list[dict[str, Any]]:
         actions: list[dict[str, Any]] = []
         current_time = (now or datetime.now(_KST)).astimezone(_KST)
+        if enforce_live_sell_window and self.broker.mode == "real":
+            current_minute = current_time.hour * 60 + current_time.minute
+            start_minute = (
+                int(self.config.live_sell_start_hour) * 60
+                + int(self.config.live_sell_start_minute)
+            )
+            end_minute = (
+                int(self.config.live_sell_end_hour) * 60
+                + int(self.config.live_sell_end_minute)
+            )
+            if not (start_minute <= current_minute < end_minute):
+                return actions
         positions = self._shortterm_positions()
         for pos in positions:
             code = str(pos.get("code", "")).upper()
