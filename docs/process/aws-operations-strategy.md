@@ -145,6 +145,11 @@ order identifier, and reconciliation result from the same execution session.
 
 ## Verification
 
+- Interpret the audit against its reported KST phase. Premarket weights,
+  intraday CTX freshness, and preclose snapshot freshness are hard requirements
+  only in their actual order windows; outside those windows they remain visible
+  warnings with the next scheduler event. Configuration and authority failures
+  remain hard failures regardless of time.
 - `tests/test_linux_kstock_runtime_audit.py`
 - `tests/test_linux_pipeline_health.py`
 - `tests/test_linux_autotrade_scheduler.py`
