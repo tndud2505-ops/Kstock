@@ -140,6 +140,9 @@ order identifier, and reconciliation result from the same execution session.
 - an entry allowlist that also blocks a verified held-position SELL
 - a preclose entry outside the static allowlist without an exact same-session
   decision ID, selected code, runtime commit, and idempotency-key match
+- a long-term entry outside the static allowlist without the exact persisted
+  plan ID, action ID, source session, runtime commit, quantity, 103% price
+  guard, `SUBMITTING` ledger row, and 09:01-09:10 KST window
 - a real protective SELL attempt outside the 09:00-15:20 KST safety window
 - public bundle/data contract failure before deployment
 
@@ -156,3 +159,34 @@ order identifier, and reconciliation result from the same execution session.
 - `tests/test_linux_trading_scheduler.py`
 - `tests/test_kiwoom_rest_execution_adapter.py`
 - `docker compose config --quiet`
+
+## Long-Term Live Activation Evidence
+
+Activated with explicit operator approval on 2026-07-23.
+
+- Canonical source commit:
+  `b736a0d32cc6f803c830c06dcbe59efe3c197fcf`
+- AWS deployment commit:
+  `c05ea05feff2c9ab63bb10c5850d4016cc9e6952`
+- Shared source tree:
+  `ac3623674073aa08545c7b1c7fc385e85be628b4`
+- Rollback branch:
+  `backup/aws-pre-c05ea05f-20260723`
+- Owner-only rollback files:
+  `kiwoom.rest.execution.env.pre-c05ea05f`,
+  `linux_autotrade.env.pre-c05ea05f`, and
+  `public-data-pre-c05ea05f.tgz`
+- Both long-term flags are enabled in the private API and scheduler
+  environments. The ordinary static BUY allowlist remains closed; only an
+  exact long-term plan action receives a narrow dynamic exception.
+- The close cycle was regenerated at `2026-07-23T20:19:54+09:00` under the
+  deployed commit. Its source session is `2026-07-23`, readiness is clean, and
+  it contains zero actions. Therefore the correct next-session long-term
+  result is no order unless a later valid plan contains an action.
+- The strict passive harness passed with no critical failures. Account
+  authentication is ready, three holdings and zero working orders are
+  reconciled, short-term monitoring is active in expected after-hours
+  `PAUSED`, and the durable order journal remains zero.
+- The remaining after-hours warnings are stale same-day weights and CTX. They
+  were outside their required windows and must be verified at the next
+  08:20/08:40/09:01 sequence.

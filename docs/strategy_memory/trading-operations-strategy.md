@@ -79,13 +79,23 @@ The runtime audit separates current obligation from the next scheduled event.
   `KIWOM_LONGTERM_CONFIRM_LIVE=1`.
 - A BUY requires a live current price and is blocked above 103% of its plan
   reference price.
+- A non-allowlisted BUY is authorized only from 09:01 through 09:10 KST when
+  the persisted engine state is actively submitting and the runtime commit,
+  source session, stable plan/action IDs, code, quantity, reference-price
+  guard, and `SUBMITTING` ledger row all match exactly.
 - BUY uses a current-price limit order; SELL keeps the existing market-exit
   behavior.
 - Existing same-side working orders, cross-strategy holdings, processed action
   IDs, and ambiguous submissions block another attempt.
-- Long-term research quality is not live-order evidence. Keep live authority
-  disabled until the next-session plan, quote, submit, journal, and
-  reconciliation chain is proven on AWS.
+- Long-term research quality is not live-order evidence. Live authority may be
+  enabled only after the deployed plan, quote, submit, journal, and
+  reconciliation control chain passes its separate AWS gate.
+
+AWS long-term authority was explicitly approved and enabled on 2026-07-23.
+This changes permission, not strategy meaning: a zero-action 18:05 plan
+correctly produces zero next-session orders. The first future non-empty plan
+still requires broker quote, price, account, working-order, ownership,
+idempotency, and reconciliation gates before submission.
 
 ## 4. CTX And Live-Group Logic
 
