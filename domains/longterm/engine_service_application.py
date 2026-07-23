@@ -35,6 +35,7 @@ class LongTermEngineService:
         order_submitter: Callable[[dict[str, Any]], dict[str, Any]],
         state_path: str | Path = "cache/longterm_engine_state.json",
         live_execution_enabled: bool = False,
+        runtime_commit_hash: str = "",
         now_provider: Callable[[], datetime] | None = None,
         current_price_provider: Callable[[list[str]], dict[str, float]] | None = None,
     ) -> None:
@@ -45,6 +46,7 @@ class LongTermEngineService:
         self._order_submitter = order_submitter
         self._state_path = Path(state_path)
         self._live_execution_enabled = bool(live_execution_enabled)
+        self._runtime_commit_hash = str(runtime_commit_hash or "").strip()
         self._now_provider = now_provider or (lambda: datetime.now(_KST))
         self._current_price_provider = current_price_provider or (lambda codes: {})
 
@@ -136,6 +138,7 @@ class LongTermEngineService:
         identified = dict(plan)
         source_session_date = self._source_session_date(board)
         identity_payload = {
+            "runtime_commit": self._runtime_commit_hash or None,
             "source_session_date": source_session_date,
             "scenario_id": identified.get("scenario_id"),
             "actions": [
@@ -168,6 +171,7 @@ class LongTermEngineService:
                 prefix="lta",
             )
             actions.append(action)
+        identified["runtime_commit"] = self._runtime_commit_hash or None
         identified["source_session_date"] = source_session_date
         identified["plan_id"] = plan_id
         identified["actions"] = actions

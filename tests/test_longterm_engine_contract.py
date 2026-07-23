@@ -61,6 +61,7 @@ class LongTermEngineContractTests(unittest.TestCase):
             order_submitter=order_submitter,
             state_path=Path(temp_dir.name) / "longterm_engine_state.json",
             live_execution_enabled=live_execution_enabled,
+            runtime_commit_hash="test-runtime-commit",
             now_provider=lambda: now or datetime(2026, 7, 1, 9, 1, tzinfo=timezone(timedelta(hours=9))),
             current_price_provider=lambda codes: {
                 code: price_map[code]
@@ -130,6 +131,7 @@ class LongTermEngineContractTests(unittest.TestCase):
         self.assertEqual(result["rebalance_plan"]["actions"][0]["action"], "BUY")
         self.assertEqual(result["rebalance_plan"]["actions"][0]["strategy_scope"], "longterm")
         self.assertTrue(result["rebalance_plan"]["plan_id"])
+        self.assertEqual(result["rebalance_plan"]["runtime_commit"], "test-runtime-commit")
         self.assertEqual(result["rebalance_plan"]["source_session_date"], "2026-06-30")
 
     def test_close_cycle_skips_buy_when_symbol_is_owned_by_other_strategy_scope(self) -> None:

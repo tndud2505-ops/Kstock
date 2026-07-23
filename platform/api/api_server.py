@@ -459,6 +459,7 @@ def _get_longterm_engine_service() -> LongTermEngineService:
             str(os.getenv("KIWOM_LONGTERM_LIVE_EXECUTION_ENABLED") or "").strip().lower()
             in {"1", "true", "yes", "on"}
         ),
+        runtime_commit_hash=str(os.getenv("KIWOOM_REST_TRADING_COMMIT_HASH") or "").strip(),
     )
     return _longterm_engine_service
 

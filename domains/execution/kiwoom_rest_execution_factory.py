@@ -1117,6 +1117,7 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
                 "symbol_allowlist_mode": "all_six_digit_krx" if self.allow_all_symbols else "explicit",
                 "symbol_allowlist_count": len(self.symbol_allowlist),
                 "preclose_decision_authorization_enabled": True,
+                "longterm_plan_authorization_enabled": True,
                 "risk_reducing_exit_allowlist_bypass": True,
                 "autotrade_blocked_symbols": sorted(autotrade_blocked_codes()),
                 "autotrade_blocklist_path": str(DEFAULT_SYMBOL_EXCLUSION_PATH),
@@ -1330,6 +1331,118 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
             for row in list(decision.get("candidates") or [])
         )
 
+    @staticmethod
+    def _stable_longterm_id(payload: Mapping[str, Any], *, prefix: str) -> str:
+        canonical = json.dumps(
+            dict(payload),
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            default=str,
+        )
+        digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:24]
+        return f"{prefix}_{digest}"
+
+    def _longterm_plan_allows_buy(self, intent: KiwoomRestOrderIntent) -> bool:
+        current = self._general_now()
+        if current.tzinfo is None:
+            return False
+        current = current.astimezone(KST)
+        current_minute = current.hour * 60 + current.minute
+        if current.weekday() >= 5 or not (9 * 60 + 1 <= current_minute < 9 * 60 + 10):
+            return False
+        try:
+            state = json.loads(
+                (self.project_root / "cache" / "longterm_engine_state.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+        except (OSError, ValueError, TypeError):
+            return False
+        if not isinstance(state, dict):
+            return False
+        if (
+            _text(state.get("strategy_scope")).lower() != "longterm"
+            or _text(state.get("engine_state")).upper() != "SUBMITTING_REBALANCE"
+            or bool(state.get("paper_only"))
+            or not bool(state.get("order_enabled"))
+            or not bool(state.get("autotrade_eligible"))
+            or not bool(state.get("live_trading_approved"))
+        ):
+            return False
+        plan = state.get("last_rebalance_plan")
+        if not isinstance(plan, dict):
+            return False
+        source_session_date = _text(plan.get("source_session_date"))
+        try:
+            if not source_session_date or date.fromisoformat(source_session_date[:10]) >= current.date():
+                return False
+        except ValueError:
+            return False
+        if (
+            _text(plan.get("strategy_scope")).lower() != "longterm"
+            or _text(plan.get("runtime_commit")) != self.runtime_commit_hash
+        ):
+            return False
+        raw_actions = list(plan.get("actions") or [])
+        identity_payload = {
+            "runtime_commit": _text(plan.get("runtime_commit")) or None,
+            "source_session_date": source_session_date,
+            "scenario_id": plan.get("scenario_id"),
+            "actions": [
+                {
+                    "action": row.get("action"),
+                    "code": row.get("code"),
+                    "qty": row.get("qty"),
+                    "reference_price": row.get("reference_price"),
+                    "target_weight_pct": row.get("target_weight_pct"),
+                }
+                for row in raw_actions
+                if isinstance(row, dict)
+            ],
+        }
+        expected_plan_id = self._stable_longterm_id(identity_payload, prefix="ltp")
+        if _text(plan.get("plan_id")) != expected_plan_id:
+            return False
+        ledger = state.get("action_execution_ledger")
+        if not isinstance(ledger, dict):
+            return False
+        for raw_action in raw_actions:
+            if not isinstance(raw_action, dict):
+                continue
+            action = dict(raw_action)
+            action_id = _text(action.get("action_id"))
+            expected_action_id = self._stable_longterm_id(
+                {
+                    "plan_id": expected_plan_id,
+                    "action": action.get("action"),
+                    "code": action.get("code"),
+                    "qty": action.get("qty"),
+                },
+                prefix="lta",
+            )
+            reference_price = float(action.get("reference_price") or 0.0)
+            ledger_row = ledger.get(action_id)
+            if (
+                _text(action.get("action")).upper() == "BUY"
+                and _text(action.get("strategy_scope")).lower() == "longterm"
+                and _text(action.get("plan_id")) == expected_plan_id
+                and _text(action.get("source_session_date")) == source_session_date
+                and action_id == expected_action_id
+                and intent.idempotency_key == action_id
+                and _text(action.get("code")) == intent.code
+                and int(action.get("qty") or 0) == int(intent.qty)
+                and reference_price > 0.0
+                and 0 < int(intent.price) <= round(reference_price * 1.03)
+                and isinstance(ledger_row, dict)
+                and _text(ledger_row.get("status")).upper() == "SUBMITTING"
+                and _text(ledger_row.get("code")) == intent.code
+                and _text(ledger_row.get("action")).upper() == "BUY"
+                and int(ledger_row.get("qty") or 0) == int(intent.qty)
+            ):
+                return True
+        return False
+
     def _validate_intent_against_state(
         self,
         intent: KiwoomRestOrderIntent,
@@ -1344,6 +1457,7 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
             if not (
                 self._symbol_allowed(intent.code)
                 or self._preclose_decision_allows_buy(intent)
+                or self._longterm_plan_allows_buy(intent)
             ):
                 return False
             notional = int(intent.qty) * int(intent.price)

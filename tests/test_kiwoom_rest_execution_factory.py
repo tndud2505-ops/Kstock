@@ -358,6 +358,163 @@ def test_general_live_path_blocks_non_allowlisted_regular_buy(tmp_path: Path) ->
     client._runtime_lock.release()
 
 
+def _write_submitting_longterm_plan(
+    tmp_path: Path,
+    *,
+    code: str = OTHER_SYMBOL,
+    qty: int = 2,
+    reference_price: int = 50_000,
+    runtime_commit: str = COMMIT,
+) -> tuple[str, Path]:
+    identity_payload = {
+        "runtime_commit": runtime_commit,
+        "source_session_date": "2026-07-15",
+        "scenario_id": "quality_core_monthly",
+        "actions": [
+            {
+                "action": "BUY",
+                "code": code,
+                "qty": qty,
+                "reference_price": reference_price,
+                "target_weight_pct": 10.0,
+            }
+        ],
+    }
+    plan_id = KiwoomRestLiveGeneralClient._stable_longterm_id(
+        identity_payload,
+        prefix="ltp",
+    )
+    action_id = KiwoomRestLiveGeneralClient._stable_longterm_id(
+        {
+            "plan_id": plan_id,
+            "action": "BUY",
+            "code": code,
+            "qty": qty,
+        },
+        prefix="lta",
+    )
+    state_path = tmp_path / "cache" / "longterm_engine_state.json"
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    state_path.write_text(
+        json.dumps(
+            {
+                "strategy_scope": "longterm",
+                "engine_state": "SUBMITTING_REBALANCE",
+                "paper_only": False,
+                "order_enabled": True,
+                "autotrade_eligible": True,
+                "live_trading_approved": True,
+                "last_rebalance_plan": {
+                    **identity_payload,
+                    "strategy_scope": "longterm",
+                    "plan_id": plan_id,
+                    "actions": [
+                        {
+                            **identity_payload["actions"][0],
+                            "strategy_scope": "longterm",
+                            "plan_id": plan_id,
+                            "source_session_date": "2026-07-15",
+                            "action_id": action_id,
+                        }
+                    ],
+                },
+                "action_execution_ledger": {
+                    action_id: {
+                        "status": "SUBMITTING",
+                        "code": code,
+                        "action": "BUY",
+                        "qty": qty,
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    return action_id, state_path
+
+
+def test_general_live_path_accepts_exact_longterm_plan_buy_outside_static_allowlist(
+    tmp_path: Path,
+) -> None:
+    longterm_now = datetime(2026, 7, 16, 9, 5, tzinfo=KST)
+    action_id, _ = _write_submitting_longterm_plan(tmp_path)
+    session = _QueueSession(
+        _Response({"return_code": 0, "token": "token", "expires_dt": "20260716180000"}),
+        _Response({"return_code": 0, "acctNo": [ACCOUNT]}),
+        _Response({"return_code": 0, "return_msg": "ok", "ord_no": "700005"}),
+    )
+    client = build_kiwoom_rest_execution_client(
+        environ={**_general_env(tmp_path, live=True), "KIWOOM_REST_TRADING_LIVE_ORDERS": "1"},
+        session=session,
+        market_data_client=None,
+        root=tmp_path,
+        runtime_commit_hash=COMMIT,
+        host_id=HOST,
+        worktree_clean=True,
+        now=lambda: longterm_now,
+    )
+    state = {
+        "accounts": [ACCOUNT],
+        "overview": {"orderable_cash": 1_000_000},
+        "holdings": [],
+        "open_orders": [],
+        "history": [],
+    }
+    client._capture_account_state = lambda include_history: state  # type: ignore[method-assign]
+    client._journal_unresolved = lambda: False  # type: ignore[method-assign]
+
+    result = client.submit_stock_order(
+        account_no=ACCOUNT,
+        code=OTHER_SYMBOL,
+        side="buy",
+        qty=2,
+        price=51_500,
+        hoga="00",
+        rqname=action_id,
+    )
+
+    assert result["status"] == "SUBMITTED"
+    assert result["ord_no"] == "700005"
+    client._runtime_lock.release()
+
+
+def test_longterm_dynamic_symbol_authority_fails_closed_on_tampering_and_deadline(
+    tmp_path: Path,
+) -> None:
+    clock = [datetime(2026, 7, 16, 9, 5, tzinfo=KST)]
+    action_id, state_path = _write_submitting_longterm_plan(tmp_path)
+    client = build_kiwoom_rest_execution_client(
+        environ=_general_env(tmp_path, live=False),
+        session=_QueueSession(),
+        market_data_client=None,
+        root=tmp_path,
+        runtime_commit_hash=COMMIT,
+        host_id=HOST,
+        now=lambda: clock[0],
+    )
+    intent = KiwoomRestOrderIntent(
+        account_no=ACCOUNT,
+        code=OTHER_SYMBOL,
+        side="buy",
+        qty=2,
+        price=51_500,
+        hoga="00",
+        order_no="",
+        idempotency_key=action_id,
+    )
+
+    assert client._longterm_plan_allows_buy(intent) is True
+
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    state["last_rebalance_plan"]["actions"][0]["qty"] = 3
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    assert client._longterm_plan_allows_buy(intent) is False
+
+    _write_submitting_longterm_plan(tmp_path)
+    clock[0] = datetime(2026, 7, 16, 9, 10, tzinfo=KST)
+    assert client._longterm_plan_allows_buy(intent) is False
+
+
 def test_general_live_path_accepts_selected_preclose_buy_outside_static_allowlist(
     tmp_path: Path,
 ) -> None:
