@@ -196,6 +196,65 @@ local_verification:
   sell-safety, scheduler, audit, and pipeline-health suite:
   `312 passed, 18 subtests passed`.
 
+## Final AWS Recovery And Deployment Evidence
+
+final_runtime_verdict: short-term/live monitoring recovered; long-term schedule
+proven but long-term live-order authority intentionally remains off
+
+confirmed_runtime_facts:
+
+- Canonical source commit `ae19f8f8377210474c7a41b2841b67df6f390126`
+  was deployed through AWS commit
+  `0f39b55218defc5f2623ba02a043d9776787f3ec`; both resolve to tree
+  `71cf4f312bfc58d2a12f85096dfe72c228a57daa`.
+- The configured execution commit exactly matches the deployed AWS commit and
+  the execution-critical worktree is clean. Generated public-data changes are
+  classified separately.
+- `public-api`, `trading-api`, `morning-pipeline`, and
+  `trading-scheduler` are healthy.
+- Passive account status is connected, account-resolved, financially ready,
+  and free of token error `8005`.
+- Broker reconciliation returned three current holdings and zero current
+  working orders. The real short-term engine is active in expected after-hours
+  `PAUSED` state with a fresh successful monitoring cycle.
+- The durable order journal remains zero intents and zero submitted intents.
+  Recovery, deployment, account preparation, and audit did not prove an order,
+  fill, profit, or strategy edge.
+- The public post-close pipeline completed all eight stages and deployed the
+  scanner snapshot dated `2026-07-23T16:48:57+09:00` with 946 rows.
+
+harness_interpretation:
+
+- The normal passive audit has no critical failure. It remains `degraded`
+  because it preserves three warnings: today's missed 08:20 weight event,
+  expected after-hours CTX staleness, and long-term live authority off.
+- The strict `--require-live-orders` audit fails only
+  `longterm_live_execution_not_confirmed`.
+- The audit now reports the active KST phase. Weight freshness is required only
+  from 08:20 through 15:20, live CTX freshness only from 09:00 through 15:20,
+  and preclose freshness only in its trading window. Outside those windows the
+  values remain visible warnings rather than false immediate outages.
+
+next_verified_events:
+
+- 18:05 KST: long-term close-plan build, no same-day order.
+- 08:20 KST: premarket replay-weight selection.
+- 08:40 KST: short-term engine recovery.
+- 09:01 KST: long-term next-session path, still non-live until its separate
+  double opt-in is approved.
+- 13:50 KST: read-only preclose universe preparation.
+- 14:40-15:15 KST: full current-price rerank and constrained pullback-only BUY.
+- 16:20 KST: public data refresh/deploy only, never a BUY event.
+
+residual_risk:
+
+- Existing-position protection is application-loop based, not broker-native
+  OCO. The fresh loop is proven now, but an AWS or process outage still removes
+  that protection.
+- Tomorrow's scheduled events have not yet occurred under this deployment.
+  Their schedules and gates are proven; their future execution and trading
+  results are not.
+
 ## Paused AWS Recovery Evidence
 
 confirmed_runtime_facts:
