@@ -167,6 +167,22 @@ def _same_kst_date(value: Any, now: datetime) -> bool:
     return parsed is not None and parsed.date() == now.astimezone(KST).date()
 
 
+def _strategy_runtime_phase(now: datetime) -> dict[str, Any]:
+    current = now.astimezone(KST)
+    clock = current.timetz().replace(tzinfo=None)
+    market_day = current.weekday() < 5
+    return {
+        "market_day": market_day,
+        "kst_time": clock.isoformat(timespec="seconds"),
+        "candidate_weights_required_now": bool(
+            market_day and time(8, 20) <= clock <= time(15, 20)
+        ),
+        "ctx_feed_required_now": bool(
+            market_day and time(9, 0) <= clock <= time(15, 20)
+        ),
+    }
+
+
 def _truthy(value: Any) -> bool:
     return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
 
@@ -387,6 +403,7 @@ def build_report(
     journal_probe: Callable[[Path, Mapping[str, str], datetime], dict[str, Any]] = _journal_summary,
 ) -> tuple[int, dict[str, Any]]:
     current = (now or datetime.now(KST)).astimezone(KST)
+    strategy_runtime_phase = _strategy_runtime_phase(current)
     runtime_environment = dict(os.environ if environment is None else environment)
     tmp_root = project_root / "tmp"
     public_scheduler = _read_json(tmp_root / "linux_orchestrator.last.json") or {}
@@ -734,7 +751,9 @@ def build_report(
         autotrade.get("last_candidate_weight_optimization_status") or ""
     ).lower()
     if autotrade and scheduler_autotrade_enabled and not weights_fresh_today:
-        if engine_active or require_live_orders:
+        if strategy_runtime_phase["candidate_weights_required_now"] and (
+            engine_active or require_live_orders
+        ):
             critical_failures.append("candidate_weights_not_fresh_today")
         else:
             warnings.append("candidate_weights_not_fresh_today")
@@ -759,7 +778,7 @@ def build_report(
         else:
             warnings.append("ctx_brake_disabled")
     if engine_active and context_feed_status not in {"LIVE", "READY", "HEALTHY"}:
-        if require_live_orders:
+        if require_live_orders and strategy_runtime_phase["ctx_feed_required_now"]:
             critical_failures.append("ctx_feed_not_live")
         else:
             warnings.append("ctx_feed_not_live")
@@ -1049,9 +1068,13 @@ def build_report(
             },
         },
         "strategy_runtime": {
+            "phase": strategy_runtime_phase,
             "automatic_weights": {
                 "applied_at": weights_applied_at,
                 "fresh_for_kst_session": weights_fresh_today,
+                "required_now": strategy_runtime_phase[
+                    "candidate_weights_required_now"
+                ],
                 "optimization_at": autotrade.get("last_candidate_weight_optimization_at"),
                 "optimization_status": autotrade.get("last_candidate_weight_optimization_status"),
                 "optimization_error": autotrade.get("last_candidate_weight_optimization_error"),
@@ -1060,6 +1083,7 @@ def build_report(
                 "state_available": context_brake_state_available if autotrade else False,
                 "brake_enabled": context_brake_enabled if context_brake_state_available else None,
                 "feed_status": autotrade.get("context_feed_status"),
+                "feed_required_now": strategy_runtime_phase["ctx_feed_required_now"],
                 "feed_reason": autotrade.get("context_feed_reason"),
                 "watch_count": autotrade.get("context_watch_count"),
                 "live_count": autotrade.get("context_live_count"),

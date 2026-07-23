@@ -8,10 +8,29 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from scripts.audit_linux_kstock_runtime import _git_summary, _journal_summary, build_report
+from scripts.audit_linux_kstock_runtime import (
+    KST,
+    _git_summary,
+    _journal_summary,
+    _strategy_runtime_phase,
+    build_report,
+)
 
 
 class LinuxKstockRuntimeAuditTests(unittest.TestCase):
+    def test_strategy_runtime_phase_scopes_intraday_inputs_to_order_windows(self) -> None:
+        live_phase = _strategy_runtime_phase(
+            datetime(2026, 7, 23, 10, 0, tzinfo=KST)
+        )
+        afterhours_phase = _strategy_runtime_phase(
+            datetime(2026, 7, 23, 17, 30, tzinfo=KST)
+        )
+
+        self.assertTrue(live_phase["candidate_weights_required_now"])
+        self.assertTrue(live_phase["ctx_feed_required_now"])
+        self.assertFalse(afterhours_phase["candidate_weights_required_now"])
+        self.assertFalse(afterhours_phase["ctx_feed_required_now"])
+
     def _root(self) -> tuple[tempfile.TemporaryDirectory, Path]:
         temporary = tempfile.TemporaryDirectory()
         root = Path(temporary.name)

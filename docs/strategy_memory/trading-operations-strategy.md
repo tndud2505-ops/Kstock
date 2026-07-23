@@ -32,6 +32,24 @@ The private clocks are owned by `scripts/run_linux_trading_scheduler.py`.
 The public data clocks are owned separately by
 `scripts/run_linux_autotrade_scheduler.py`.
 
+## Harness Interpretation
+
+The runtime audit separates current obligation from the next scheduled event.
+
+- Premarket weights are required from 08:20 through the 15:20 new-entry
+  boundary. Before 08:20 or after 15:20, a prior-session weight is reported as
+  a warning plus the next 08:20 schedule, not as a current runtime outage.
+- A live CTX feed is required only during 09:00-15:20. `STALE` after the
+  market is expected while the engine remains active for account and position
+  reconciliation.
+- Preclose freshness is required only during 14:40-15:20. The immutable
+  decision deadline remains 15:15.
+- The 16:20 public refresh is always reported separately and never satisfies a
+  trading-clock requirement.
+- Long-term scheduling and long-term live-order authority are separate fields.
+  A complete 18:05/09:01 schedule does not imply that double opt-in live
+  execution has been approved.
+
 ## 1. Premarket Weights
 
 - Candidate weights are selected from replay evidence, not from a prediction of
