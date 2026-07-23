@@ -107,6 +107,9 @@ order identifier, and reconciliation result from the same execution session.
 - missing durable journal continuity
 - pause marker present
 - requested live authority absent
+- an entry allowlist that also blocks a verified held-position SELL
+- a preclose entry outside the static allowlist without an exact same-session
+  decision ID, selected code, runtime commit, and idempotency-key match
 - public bundle/data contract failure before deployment
 
 ## Verification

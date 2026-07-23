@@ -20,6 +20,11 @@ from domains.execution.kiwoom_rest_execution_adapter import (
     KiwoomRestExecutionConfig,
     KiwoomRestOrderIntent,
 )
+from domains.execution.preclose_rerank_contract import (
+    STRATEGY_ID as PRECLOSE_STRATEGY_ID,
+    SUBMIT_WINDOW_END as PRECLOSE_SUBMIT_WINDOW_END,
+    SUBMIT_WINDOW_START as PRECLOSE_SUBMIT_WINDOW_START,
+)
 from domains.execution.rest_live_pilot_arm_store import RestLivePilotArmStore
 from domains.execution.rest_live_pilot_policy import (
     BUY_WINDOW_END,
@@ -1067,6 +1072,7 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
         runtime_commit_hash: str,
         order_journal: RestLivePilotOrderJournal,
         authority_nonce: str,
+        project_root: Path,
         market_data_client: Any | None = None,
         now: Callable[[], datetime] | None = None,
         runtime_lock: _ProcessFileLock | None = None,
@@ -1078,6 +1084,7 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
         self.runtime_commit_hash = _text(runtime_commit_hash)
         self.order_journal = order_journal
         self.authority_nonce = _text(authority_nonce)
+        self.project_root = Path(project_root).resolve()
         self._general_now = now or (lambda: datetime.now(KST))
         self._general_lock = threading.Lock()
         self._pending_authorizations: dict[str, _PendingAuthorization] = {}
@@ -1109,6 +1116,8 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
                 "reconciliation_required": self._journal_unresolved(),
                 "symbol_allowlist_mode": "all_six_digit_krx" if self.allow_all_symbols else "explicit",
                 "symbol_allowlist_count": len(self.symbol_allowlist),
+                "preclose_decision_authorization_enabled": True,
+                "risk_reducing_exit_allowlist_bypass": True,
                 "autotrade_blocked_symbols": sorted(autotrade_blocked_codes()),
                 "autotrade_blocklist_path": str(DEFAULT_SYMBOL_EXCLUSION_PATH),
             }
@@ -1280,6 +1289,47 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
     def _symbol_allowed(self, code: str) -> bool:
         return self.allow_all_symbols or code in self.symbol_allowlist
 
+    def _preclose_decision_allows_buy(self, intent: KiwoomRestOrderIntent) -> bool:
+        current = self._general_now()
+        if current.tzinfo is None:
+            return False
+        current = current.astimezone(KST)
+        current_time = current.timetz().replace(tzinfo=None)
+        if not (PRECLOSE_SUBMIT_WINDOW_START <= current_time < PRECLOSE_SUBMIT_WINDOW_END):
+            return False
+        decision_path = (
+            self.project_root
+            / "cache"
+            / "preclose_rerank"
+            / f"{current.date().isoformat()}.decision.json"
+        )
+        try:
+            decision = json.loads(decision_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            return False
+        if not isinstance(decision, dict):
+            return False
+        decision_id = _text(decision.get("decision_id"))
+        expected_idempotency_key = f"preclose-buy-{decision_id}-{intent.code}"
+        if (
+            _text(decision.get("strategy_id")) != PRECLOSE_STRATEGY_ID
+            or _text(decision.get("session_date")) != current.date().isoformat()
+            or _text(decision.get("status")).lower() != "ready"
+            or not bool(decision.get("orders_allowed"))
+            or not decision_id
+            or _text(decision.get("runtime_commit")) != self.runtime_commit_hash
+            or intent.idempotency_key != expected_idempotency_key
+        ):
+            return False
+        return any(
+            isinstance(row, dict)
+            and _text(row.get("code")) == intent.code
+            and bool(row.get("preclose_selected"))
+            and bool(row.get("preclose_setup_eligible"))
+            and _text(row.get("preclose_gate_status")).lower() == "selected"
+            for row in list(decision.get("candidates") or [])
+        )
+
     def _validate_intent_against_state(
         self,
         intent: KiwoomRestOrderIntent,
@@ -1287,12 +1337,15 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
     ) -> bool:
         if _normalize_account(intent.account_no) != self.intended_account_no:
             return False
-        if intent.side.lower() == "buy" and is_autotrade_entry_blocked(intent.code):
-            return False
-        if not self._symbol_allowed(intent.code):
-            return False
         side = intent.side.lower()
         if side == "buy":
+            if is_autotrade_entry_blocked(intent.code):
+                return False
+            if not (
+                self._symbol_allowed(intent.code)
+                or self._preclose_decision_allows_buy(intent)
+            ):
+                return False
             notional = int(intent.qty) * int(intent.price)
             cash = state["overview"].get("orderable_cash")
             return cash is not None and notional <= float(cash)
@@ -1540,6 +1593,7 @@ def build_kiwoom_rest_execution_client(
             runtime_commit_hash=commit,
             order_journal=order_journal,
             authority_nonce=f"general:{actual_host}:{account_no}",
+            project_root=project_root,
             market_data_client=market_data_client,
             now=now,
             runtime_lock=runtime_lock,

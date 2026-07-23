@@ -3,11 +3,15 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+import json
 import sqlite3
 
 import pytest
 
-from domains.execution.kiwoom_rest_execution_adapter import KiwoomRestPilotOrderContext
+from domains.execution.kiwoom_rest_execution_adapter import (
+    KiwoomRestOrderIntent,
+    KiwoomRestPilotOrderContext,
+)
 from domains.execution.kiwoom_rest_execution_factory import (
     KiwoomRestLiveGeneralClient,
     KiwoomRestLivePilotClient,
@@ -20,6 +24,7 @@ from domains.execution.rest_live_pilot_policy import KST, RestLivePilotArm, Rest
 ACCOUNT = "12345678"
 HOST = "pilot-host"
 SYMBOL = "005930"
+OTHER_SYMBOL = "000660"
 COMMIT = "abc123"
 NOW = datetime(2026, 7, 16, 10, 0, tzinfo=KST)
 
@@ -274,6 +279,207 @@ def test_general_live_path_accepts_engine_sized_buy_after_final_account_recheck(
     assert client.config.execution_mode == "general"
     assert client._runtime_lock is not None
     client._runtime_lock.release()
+
+
+def test_general_live_path_allows_risk_reducing_sell_outside_entry_allowlist(tmp_path: Path) -> None:
+    session = _QueueSession(
+        _Response({"return_code": 0, "token": "token", "expires_dt": "20260716150000"}),
+        _Response({"return_code": 0, "acctNo": [ACCOUNT]}),
+        _Response({"return_code": 0, "return_msg": "ok", "ord_no": "700003"}),
+    )
+    client = build_kiwoom_rest_execution_client(
+        environ={**_general_env(tmp_path, live=True), "KIWOOM_REST_TRADING_LIVE_ORDERS": "1"},
+        session=session,
+        market_data_client=None,
+        root=tmp_path,
+        runtime_commit_hash=COMMIT,
+        host_id=HOST,
+        worktree_clean=True,
+        now=lambda: NOW,
+    )
+    state = {
+        "accounts": [ACCOUNT],
+        "overview": {"orderable_cash": 1_000_000},
+        "holdings": [{"code": OTHER_SYMBOL, "sellable_qty": 2}],
+        "open_orders": [],
+        "history": [],
+    }
+    client._capture_account_state = lambda include_history: state  # type: ignore[method-assign]
+    client._journal_unresolved = lambda: False  # type: ignore[method-assign]
+
+    result = client.submit_stock_order(
+        account_no=ACCOUNT,
+        code=OTHER_SYMBOL,
+        side="sell",
+        qty=2,
+        price=0,
+        hoga="03",
+        rqname="rest-general-risk-reducing-sell",
+    )
+
+    assert result["status"] == "SUBMITTED"
+    assert result["ord_no"] == "700003"
+    client._runtime_lock.release()
+
+
+def test_general_live_path_blocks_non_allowlisted_regular_buy(tmp_path: Path) -> None:
+    client = build_kiwoom_rest_execution_client(
+        environ={**_general_env(tmp_path, live=True), "KIWOOM_REST_TRADING_LIVE_ORDERS": "1"},
+        session=_QueueSession(),
+        market_data_client=None,
+        root=tmp_path,
+        runtime_commit_hash=COMMIT,
+        host_id=HOST,
+        worktree_clean=True,
+        now=lambda: NOW,
+    )
+    state = {
+        "accounts": [ACCOUNT],
+        "overview": {"orderable_cash": 1_000_000},
+        "holdings": [],
+        "open_orders": [],
+        "history": [],
+    }
+    client._capture_account_state = lambda include_history: state  # type: ignore[method-assign]
+    client._journal_unresolved = lambda: False  # type: ignore[method-assign]
+
+    result = client.submit_stock_order(
+        account_no=ACCOUNT,
+        code=OTHER_SYMBOL,
+        side="buy",
+        qty=1,
+        price=50_000,
+        hoga="00",
+        rqname="rest-general-buy-blocked",
+    )
+
+    assert result["status"] == "ORDER_NOT_AUTHORIZED"
+    assert client._runtime_lock is not None
+    client._runtime_lock.release()
+
+
+def test_general_live_path_accepts_selected_preclose_buy_outside_static_allowlist(
+    tmp_path: Path,
+) -> None:
+    preclose_now = datetime(2026, 7, 16, 14, 50, tzinfo=KST)
+    decision_id = "pcr_selected"
+    decision_path = tmp_path / "cache" / "preclose_rerank" / "2026-07-16.decision.json"
+    decision_path.parent.mkdir(parents=True)
+    decision_path.write_text(
+        json.dumps(
+            {
+                "strategy_id": "shortterm_preclose_current_price_rerank",
+                "decision_id": decision_id,
+                "session_date": "2026-07-16",
+                "status": "ready",
+                "orders_allowed": True,
+                "runtime_commit": COMMIT,
+                "candidates": [
+                    {
+                        "code": OTHER_SYMBOL,
+                        "preclose_selected": True,
+                        "preclose_setup_eligible": True,
+                        "preclose_gate_status": "selected",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    session = _QueueSession(
+        _Response({"return_code": 0, "token": "token", "expires_dt": "20260716180000"}),
+        _Response({"return_code": 0, "acctNo": [ACCOUNT]}),
+        _Response({"return_code": 0, "return_msg": "ok", "ord_no": "700004"}),
+    )
+    client = build_kiwoom_rest_execution_client(
+        environ={**_general_env(tmp_path, live=True), "KIWOOM_REST_TRADING_LIVE_ORDERS": "1"},
+        session=session,
+        market_data_client=None,
+        root=tmp_path,
+        runtime_commit_hash=COMMIT,
+        host_id=HOST,
+        worktree_clean=True,
+        now=lambda: preclose_now,
+    )
+    state = {
+        "accounts": [ACCOUNT],
+        "overview": {"orderable_cash": 1_000_000},
+        "holdings": [],
+        "open_orders": [],
+        "history": [],
+    }
+    client._capture_account_state = lambda include_history: state  # type: ignore[method-assign]
+    client._journal_unresolved = lambda: False  # type: ignore[method-assign]
+
+    result = client.submit_stock_order(
+        account_no=ACCOUNT,
+        code=OTHER_SYMBOL,
+        side="buy",
+        qty=1,
+        price=50_000,
+        hoga="00",
+        rqname=f"preclose-buy-{decision_id}-{OTHER_SYMBOL}",
+    )
+
+    assert result["status"] == "SUBMITTED"
+    assert result["ord_no"] == "700004"
+    client._runtime_lock.release()
+
+
+def test_preclose_dynamic_symbol_authority_fails_closed_on_tampering_and_deadline(
+    tmp_path: Path,
+) -> None:
+    clock = [datetime(2026, 7, 16, 14, 50, tzinfo=KST)]
+    decision_id = "pcr_selected"
+    decision_path = tmp_path / "cache" / "preclose_rerank" / "2026-07-16.decision.json"
+    decision_path.parent.mkdir(parents=True)
+    decision = {
+        "strategy_id": "shortterm_preclose_current_price_rerank",
+        "decision_id": decision_id,
+        "session_date": "2026-07-16",
+        "status": "ready",
+        "orders_allowed": True,
+        "runtime_commit": COMMIT,
+        "candidates": [
+            {
+                "code": OTHER_SYMBOL,
+                "preclose_selected": True,
+                "preclose_setup_eligible": True,
+                "preclose_gate_status": "selected",
+            }
+        ],
+    }
+    decision_path.write_text(json.dumps(decision), encoding="utf-8")
+    client = build_kiwoom_rest_execution_client(
+        environ=_general_env(tmp_path, live=False),
+        session=_QueueSession(),
+        market_data_client=None,
+        root=tmp_path,
+        runtime_commit_hash=COMMIT,
+        host_id=HOST,
+        now=lambda: clock[0],
+    )
+    intent = KiwoomRestOrderIntent(
+        account_no=ACCOUNT,
+        code=OTHER_SYMBOL,
+        side="buy",
+        qty=1,
+        price=50_000,
+        hoga="00",
+        order_no="",
+        idempotency_key=f"preclose-buy-{decision_id}-{OTHER_SYMBOL}",
+    )
+
+    assert client._preclose_decision_allows_buy(intent) is True
+
+    decision["runtime_commit"] = "tampered"
+    decision_path.write_text(json.dumps(decision), encoding="utf-8")
+    assert client._preclose_decision_allows_buy(intent) is False
+
+    decision["runtime_commit"] = COMMIT
+    decision_path.write_text(json.dumps(decision), encoding="utf-8")
+    clock[0] = datetime(2026, 7, 16, 15, 15, tzinfo=KST)
+    assert client._preclose_decision_allows_buy(intent) is False
 
 
 def test_readiness_cannot_reuse_successful_parts_from_an_older_cycle(tmp_path: Path) -> None:
