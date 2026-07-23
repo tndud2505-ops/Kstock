@@ -107,10 +107,22 @@ Contract:
 8. Live-submit only `pullback` rows through the existing short-term order path.
    `breakout` and `rebound` remain shadow outcomes until evidence supports a
    separate approval.
-9. Persist a stable decision ID, price timestamp/source, ranking, selection,
+9. A symbol outside the static entry allowlist is authorized only when the
+   current-session decision file names the exact selected code, decision ID,
+   runtime commit, and `preclose-buy-{decision_id}-{code}` idempotency key
+   during the 14:40-15:15 window.
+10. Persist a stable decision ID, price timestamp/source, ranking, selection,
    attempts, accepted order IDs, and blockers.
-10. Stop new preclose submissions at 15:15. The 16:20 job only refreshes public
+11. Stop new preclose submissions at 15:15. The 16:20 job only refreshes public
     data.
+
+The static symbol allowlist restricts entries, not risk reduction. A SELL for
+an actually held and sellable position, or a cancel for an actually working
+order, may pass outside the entry allowlist after the same fresh account and
+final pre-submit checks. This prevents a pilot entry restriction from disabling
+protection for an existing holding. Real SELL submission is additionally
+bounded to 09:00-15:20 KST; outside that window the engine may reconcile and
+monitor state but does not send a protective market order.
 
 ## Evidence And Review
 
@@ -133,7 +145,9 @@ evidence and explicit approval.
 - `domains/execution/preclose_outcome_service.py`
 - `platform/api/web_shell_service.py`
 - `domains/execution/execution_service_application.py`
+- `domains/execution/kiwoom_rest_execution_factory.py`
 - `scripts/run_linux_trading_scheduler.py`
+- `tests/test_kiwoom_rest_execution_factory.py`
 - `tests/test_preclose_current_price_rerank_contract.py`
 - `tests/test_preclose_intraday_scan.py`
 - `tests/test_preclose_outcome_service.py`

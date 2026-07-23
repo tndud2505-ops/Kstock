@@ -193,4 +193,42 @@ local_verification:
 
 - Python syntax checks passed.
 - Combined token, weights, short-term, CTX, preclose, outcome, long-term,
-  scheduler, audit, and pipeline-health suite: `271 passed, 18 subtests passed`.
+  sell-safety, scheduler, audit, and pipeline-health suite:
+  `312 passed, 18 subtests passed`.
+
+## Paused AWS Recovery Evidence
+
+confirmed_runtime_facts:
+
+- The deployed execution commit and configured commit now match.
+- `account/prepare`, `account/auth-status`, `gateway/status`,
+  `autotrade/state`, and `strategy/health` returned HTTP 200 after the new
+  read-only token recovery path was deployed; Kiwoom `8005` did not recur.
+- Current broker reconciliation returned three holdings and zero open orders.
+  No order submit, cancel, or replay endpoint was called.
+- The independent trading scheduler heartbeat is fresh and advertises 08:20
+  weights, 09:01 long-term open, 13:50 preparation, and 14:40 rerank.
+- All four Compose services became healthy while the pause marker and live
+  order switches remained off.
+
+additional_execution_safety_finding:
+
+- The configured one-symbol entry allowlist excluded two of the three current
+  holdings. Because the same check applied to every side, it could block a
+  protective SELL for a real held position.
+- The same static allowlist would also make a correctly selected preclose
+  candidate non-executable unless it happened to be that one symbol.
+
+implemented_correction:
+
+- Keep the static allowlist closed for ordinary BUY entries.
+- Permit a SELL outside that entry allowlist only when fresh broker state shows
+  enough sellable quantity in the intended account; permit cancel only for an
+  observed working order.
+- Permit a non-allowlisted preclose BUY only when the current-session decision
+  file proves the exact strategy ID, ready status, selected code, runtime
+  commit, 14:40-15:15 window, and
+  `preclose-buy-{decision_id}-{code}` idempotency key.
+- Keep after-hours reconciliation available, but prohibit real protective SELL
+  submission outside 09:00-15:20 KST so a recovery start cannot create a
+  market-close order attempt.

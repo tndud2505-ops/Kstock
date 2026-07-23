@@ -485,6 +485,13 @@ need post-market review evidence.
     unavailable.
   - Missing current prices now create an explicit `SELL_SKIPPED` action instead
     of silently skipping the position.
+  - The static symbol allowlist is an entry fence, not an exit fence. A SELL
+    outside that list still requires a fresh intended-account holding with
+    enough sellable quantity; a cancel still requires an observed working
+    order.
+  - Real protective SELL submission is limited to 09:00-15:20 KST. The engine
+    may reconcile and monitor after hours, but it does not create an after-close
+    market-order attempt.
   - Same-group pending buy orders are counted into projected group exposure
     before a new buy is evaluated.
 - Not confirmed:

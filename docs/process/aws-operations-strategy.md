@@ -72,6 +72,32 @@ Rollback is the reverse: restore the pause first, disable live flags, restore
 the prior environment backup and approved commit, recreate only affected
 services, then repeat read-only reconciliation.
 
+## Source-Lineage Recovery
+
+The current AWS checkout has no configured Git remote and its historical
+commits do not share a merge base with the canonical GitHub `main`. Do not
+paper over that state with `reset --hard`, an unrelated-history merge, or a
+source-directory copy over live generated data.
+
+Until a planned maintenance window establishes one canonical clone:
+
+1. Push and verify the intended source commit on canonical GitHub `main`.
+2. Build a Git bundle whose deployment commit has the current AWS `HEAD` as
+   its parent and the exact canonical source tree as its tree.
+3. Verify the bundle prerequisite and SHA-256 before transfer.
+4. Create an AWS backup branch. Preserve `public-web/public/data` in both an
+   owner-only archive and Git stash before the first tree transition.
+5. Fast-forward only. Restore generated public data after the transition and
+   verify that all remaining worktree changes are generated-data paths.
+6. Record both identities: canonical source commit and AWS deployment commit.
+   The live execution env must name the actual AWS deployment commit.
+7. Rebuild all Compose services after the public pipeline finishes so
+   container source, mounted Git metadata, and the execution commit agree.
+
+The durable fix is an authenticated canonical remote and a fresh AWS clone,
+performed while trading is paused and public generated data, caches, journals,
+environment files, and rollback artifacts have explicit backups.
+
 ## Canonical Harness
 
 Passive audit; it does not start or recreate services:
@@ -107,6 +133,10 @@ order identifier, and reconciliation result from the same execution session.
 - missing durable journal continuity
 - pause marker present
 - requested live authority absent
+- an entry allowlist that also blocks a verified held-position SELL
+- a preclose entry outside the static allowlist without an exact same-session
+  decision ID, selected code, runtime commit, and idempotency-key match
+- a real protective SELL attempt outside the 09:00-15:20 KST safety window
 - public bundle/data contract failure before deployment
 
 ## Verification

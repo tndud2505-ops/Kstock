@@ -8003,6 +8003,8 @@ class WebShellService:
                 current_price_by_code=price_map,
                 price_source_by_code=price_sources,
                 require_live_prices=mode == "real",
+                enforce_live_sell_window=mode == "real",
+                now=_now_kst(),
             )
         cycle_new_buys_paused = bool(state_new_buys_paused or (mode == "real" and bool(sell_actions)))
         new_buy_block_reason = state_new_buy_block_reason

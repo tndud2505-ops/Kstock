@@ -484,6 +484,7 @@
           </div>
           <div class="rule stop"><strong>Risk-off</strong><p>시장 상태가 <code>risk_off</code>이면 신규매수를 막습니다. 기존 포지션의 매도 감시는 계속합니다.</p></div>
           <div class="rule warn"><strong>장마감 기준 통일</strong><p>현재가 재평가의 최종 CTX 기준은 58 미만입니다. 58 이상이면 장마감 live 선택에서도 대기하며, watch용 50 표시는 관찰 우선순위일 뿐 주문 기준이 아닙니다.</p></div>
+          <div class="rule"><strong>종목 권한은 결정 ID로 봉인</strong><p>일반 신규매수 허용목록은 그대로 닫아 둡니다. 목록 밖 종목은 당일 14:40~15:15 결정 파일의 선택 종목·결정 ID·실행 커밋·멱등 키가 모두 일치할 때만 장마감 매수가 가능합니다. 실제 보유종목 매도와 확인된 미체결 취소는 진입 제한과 분리하되, 실계좌 보호 매도 제출은 09:00~15:20에만 허용합니다.</p></div>
           <div class="rule warn"><strong>watch_level의 의미</strong><p><code>FAST</code>·<code>MEDIUM</code>·<code>SLOW</code>·<code>WATCH_EXIT</code>은 관찰 우선순위이지 주문 신호가 아닙니다. 실제 주문은 setup·가격·계좌·risk·시간 게이트를 별도로 통과해야 합니다.</p></div>
         </section>
 
@@ -641,6 +642,7 @@
             <tr><td>22</td><td>Cloudflare token 오류</td><td>기존 사이트 유지, deploy 단계만 실패 기록</td><td>Wrangler error</td></tr>
             <tr><td>23</td><td>배포만 재시도 가능</td><td>검증된 dist가 있으면 데이터 수집 없이 Pages 재시도</td><td>deploy retry stage</td></tr>
             <tr><td>24</td><td>non-main 또는 소스 dirty</td><td>production source preflight에서 중단</td><td>branch·허용 변경 경로</td></tr>
+            <tr><td>25</td><td>AWS Git 이력 분리</td><td>hard reset·무관 이력 merge 금지. 기존 HEAD를 부모로 하고 검증된 GitHub source tree를 담은 bundle만 fast-forward하며 공개 데이터·저널·env를 별도 보존</td><td>source commit·AWS deploy commit·tree hash·bundle SHA-256</td></tr>
           </tbody></table>
         </section>
 
