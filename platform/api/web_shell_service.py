@@ -6518,8 +6518,25 @@ class WebShellService:
             password_configured = (not self._account_password_required(backend_status)) or bool(
                 backend_status.get("password_configured")
             )
-            financial_snapshot_ready = bool(backend_status.get("financial_snapshot_ready"))
-            account_snapshot_capability = bool(gateway_capabilities.get("account_snapshot", False))
+            cached_account = str(
+                cached_snapshot.get("resolved_account_no")
+                or cached_snapshot.get("account_no")
+                or ""
+            ).strip()
+            cached_snapshot_matches = bool(
+                connected
+                and resolved_account
+                and cached_account == resolved_account
+                and _financial_snapshot_ready(cached_snapshot)
+            )
+            financial_snapshot_ready = bool(
+                backend_status.get("financial_snapshot_ready")
+                or cached_snapshot_matches
+            )
+            account_snapshot_capability = bool(
+                gateway_capabilities.get("account_snapshot", False)
+                or cached_snapshot_matches
+            )
         else:
             resolved_account = str(
                 cached_snapshot.get("resolved_account_no")

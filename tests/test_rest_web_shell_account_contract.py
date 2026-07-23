@@ -246,6 +246,59 @@ class RestWebShellAccountContractTests(unittest.TestCase):
         self.assertTrue(status["capabilities"]["sell_submit"])
         self.assertTrue(status["capabilities"]["order_cancel"])
 
+    def test_gateway_status_uses_matching_cached_financial_snapshot(self) -> None:
+        service = self._service()
+        original_backend_status = service.client.backend_status
+
+        def backend_status_without_snapshot() -> dict:
+            payload = original_backend_status()
+            payload["financial_snapshot_ready"] = False
+            payload["capabilities"] = dict(payload["capabilities"])
+            payload["capabilities"]["account_snapshot"] = False
+            return payload
+
+        service.client.backend_status = backend_status_without_snapshot
+        service._cached_account_payload = lambda: {
+            "resolved_account_no": "1234567890",
+            "deposit": 1,
+            "orderable_cash": 1,
+            "withdrawable_cash": 1,
+            "d2_estimated_cash": 1,
+            "total_eval_amount": 1,
+            "total_buy_amount": 1,
+            "total_pnl_amount": 0,
+        }
+
+        status = service.get_gateway_status()
+
+        self.assertTrue(status["financial_snapshot_ready"])
+        self.assertTrue(status["capabilities"]["account_snapshot"])
+
+    def test_gateway_status_rejects_cached_snapshot_for_different_account(self) -> None:
+        service = self._service()
+        original_backend_status = service.client.backend_status
+
+        def backend_status_without_snapshot() -> dict:
+            payload = original_backend_status()
+            payload["financial_snapshot_ready"] = False
+            return payload
+
+        service.client.backend_status = backend_status_without_snapshot
+        service._cached_account_payload = lambda: {
+            "resolved_account_no": "9999999999",
+            "deposit": 1,
+            "orderable_cash": 1,
+            "withdrawable_cash": 1,
+            "d2_estimated_cash": 1,
+            "total_eval_amount": 1,
+            "total_buy_amount": 1,
+            "total_pnl_amount": 0,
+        }
+
+        status = service.get_gateway_status()
+
+        self.assertFalse(status["financial_snapshot_ready"])
+
     def test_rest_execution_limits_override_large_legacy_minimum(self) -> None:
         service = self._service()
         service.state_store.state.update(
