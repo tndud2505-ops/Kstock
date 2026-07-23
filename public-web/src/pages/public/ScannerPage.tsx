@@ -1088,7 +1088,6 @@ export function ScannerPage() {
           onNameColumnResizeStart={handleNameColumnResizeStart}
           renderTotalHeader={renderSortHeader(userScore.customActive ? "user_score" : "total_score", userScore.customActive ? "사용자" : "종합")}
           renderPatternHeader={renderSortHeader("pattern_score", "차트")}
-          topHrefBuilder={(row) => `/stocks/${row.code}`}
           renderCodeCell={(row) => <Link to={`/stocks/${row.code}`}>{row.code}</Link>}
           renderNameCell={(row) => (
             <div className="cell-stack">

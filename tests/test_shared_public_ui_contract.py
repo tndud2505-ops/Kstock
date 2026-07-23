@@ -58,6 +58,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             UI_SHARED / "api" / "publicLongtermApi.ts",
             UI_SHARED / "api" / "publicStocksApi.ts",
             UI_SHARED / "adapters" / "publicReadModels.ts",
+            UI_SHARED / "components" / "InformationRail.tsx",
             UI_SHARED / "components" / "SignalSnapshotStrip.tsx",
             UI_SHARED / "components" / "ScannerResultsTable.tsx",
             UI_SHARED / "components" / "ScannerPublicOverview.tsx",
@@ -118,8 +119,9 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn("선택한 종목이 없습니다", shared_stock_workspace)
 
         public_simulation_page = (PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").read_text(encoding="utf-8")
-        for token in ("fetchShorttermSimulationSummary", "추천 검증", "추천 후 실제 성과", "룰 기반 리플레이"):
-            self.assertIn(token, public_simulation_page)
+        self.assertIn("fetchShorttermSimulationSummary", public_simulation_page)
+        for removed_tagline in ("추천 검증", "추천 후 실제 성과", "룰 기반 리플레이"):
+            self.assertNotIn(removed_tagline, public_simulation_page)
 
     def test_simulation_pages_explain_metric_basis_and_use_stronger_range_editor(self) -> None:
         public_simulation_page = (PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").read_text(encoding="utf-8")
@@ -963,7 +965,10 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn("foreign_avg_20: row.foreign_avg_20 ?? null", shared_read_models)
         self.assertIn("enrichStockChartWithScannerSnapshot", static_fallback)
         self.assertIn("if (!chart) return null;", static_fallback)
-        self.assertIn('foreign_avg_source: "scan_snapshot"', static_fallback)
+        self.assertIn(
+            'foreign_avg_source: hasLevels ? "scan_snapshot" : "unavailable"',
+            static_fallback,
+        )
         self.assertIn("longterm-summary.json", static_fallback)
 
     def test_public_stock_detail_has_mobile_compact_contract(self) -> None:
@@ -1217,30 +1222,82 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn("availableHorizons", longterm_workspace)
         self.assertIn("stability.keywords.length ?", longterm_workspace)
 
-    def test_public_freshness_is_recomputed_against_client_time(self) -> None:
+    def test_public_context_timestamps_keep_only_conditional_stale_warnings(self) -> None:
         signal_strip = (UI_SHARED / "components" / "SignalSnapshotStrip.tsx").read_text(encoding="utf-8")
         longterm_workspace = (UI_SHARED / "components" / "LongTermStockWorkspace.tsx").read_text(encoding="utf-8")
 
         for token in (
-            "const SCANNER_DELAY_AFTER_MS = 72 * 60 * 60 * 1000",
-            "Date.now() - timestamp > maxAgeMs",
-            "Boolean(snapshotMeta?.snapshot_is_stale)",
-            "isOlderThan(scannedAt, SCANNER_DELAY_AFTER_MS)",
-            "갱신 기준 72시간",
+            "snapshotMeta?.scanned_at",
+            "formatDateTime(scannedAt)",
+            "snapshotMeta?.snapshot_is_stale",
+            "scanIsStale ?",
+            "지연 데이터",
+            'className="scanner-result-meta"',
         ):
             self.assertIn(token, signal_strip)
-        self.assertNotIn("snapshotMeta?.snapshot_is_stale ?? false", signal_strip)
+        for removed_claim in ("갱신 기준 72시간", "Date.now()"):
+            self.assertNotIn(removed_claim, signal_strip)
 
         for token in (
-            "const LONG_TERM_DELAY_AFTER_MS = 7 * 24 * 60 * 60 * 1000",
             "const longTermUpdatedAt = normalizedBoard.updated_at || null",
             "const longTermDataAsOf = normalizedBoard.snapshot_scanned_at || longTermUpdatedAt",
             'normalizedBoard.freshness_status !== "fresh"',
-            "isOlderThan(longTermDataAsOf, LONG_TERM_DELAY_AFTER_MS)",
-            "갱신 기준 7일",
-            "연구용 · 주문 없음",
+            "longTermIsStale ?",
+            "지연 데이터",
+            "formatDateTime(longTermDataAsOf)",
+            'className="workspace-context-stamp"',
         ):
             self.assertIn(token, longterm_workspace)
+        for removed_claim in ("갱신 기준 7일", "연구용 · 주문 없음", "Date.now()"):
+            self.assertNotIn(removed_claim, longterm_workspace)
+
+    def test_public_summary_surfaces_keep_metadata_unboxed(self) -> None:
+        information_rail = (UI_SHARED / "components" / "InformationRail.tsx").read_text(encoding="utf-8")
+        signal_strip = (UI_SHARED / "components" / "SignalSnapshotStrip.tsx").read_text(encoding="utf-8")
+        longterm_workspace = (UI_SHARED / "components" / "LongTermStockWorkspace.tsx").read_text(encoding="utf-8")
+        anomaly_workspace = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
+        rs_workspace = (UI_SHARED / "components" / "RsLeaderboardWorkspace.tsx").read_text(encoding="utf-8")
+        public_simulation = (PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").read_text(encoding="utf-8")
+        local_simulation = (OPERATOR_WEB / "src" / "pages" / "public-safe" / "SimulationPage.tsx").read_text(encoding="utf-8")
+        public_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
+        local_css = (OPERATOR_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
+
+        for token in ("<dl", "<dt>", "<dd>", "shared-info-rail"):
+            self.assertIn(token, information_rail)
+
+        for component in (signal_strip, longterm_workspace, anomaly_workspace):
+            self.assertNotIn("InformationRail", component)
+        self.assertIn('className="scanner-result-meta"', signal_strip)
+        self.assertIn("검색 결과", signal_strip)
+        self.assertIn("스캔", signal_strip)
+        self.assertIn('className="workspace-context-stamp"', longterm_workspace)
+        self.assertIn('className="workspace-context-stamp"', anomaly_workspace)
+        self.assertIn("formatDateTime(scannedAt)", rs_workspace)
+        self.assertIn('`스캔 ${scannedAtLabel}`', rs_workspace)
+        self.assertNotIn('toLocaleString("ko-KR")', rs_workspace)
+        for removed_label in ("대표 후보", "장기 리서치", "갱신 기준 7일", "연구용 · 주문 없음"):
+            self.assertNotIn(removed_label, signal_strip + longterm_workspace + anomaly_workspace)
+        self.assertNotIn("StatusBadge", signal_strip)
+        self.assertNotIn("StatusBadge", longterm_workspace)
+        self.assertNotIn("shared-summary-strip", signal_strip + longterm_workspace)
+
+        for simulation in (public_simulation, local_simulation):
+            self.assertIn('@shared/components/InformationRail', simulation)
+            self.assertIn('className="simulation-v2-kpi-rail"', simulation)
+            self.assertIn('className="simulation-v2-kpi-note"', simulation)
+            self.assertIn("simulation-v2-title-meta workspace-context-stamp", simulation)
+            self.assertNotIn('className="simulation-v2-board-caption"', simulation)
+            self.assertNotIn("<MetricRail", simulation)
+        self.assertIn("actions={", local_simulation)
+        self.assertNotIn('className="simulation-v2-header simulation-v2-inline-intro"', local_simulation)
+        self.assertNotIn("추천 검증 · 추천 후 실제 성과 · 룰 기반 리플레이", public_simulation)
+
+        for stylesheet in (public_css, local_css):
+            self.assertIn(".shared-info-rail", stylesheet)
+            self.assertIn(".workspace-context-stamp", stylesheet)
+            self.assertIn(".scanner-result-meta", stylesheet)
+            self.assertIn(".simulation-v2-kpi-rail", stylesheet)
+            self.assertNotIn(".anomaly-hub-meta-rail", stylesheet)
 
     def test_public_policy_copy_and_adsense_recheck_contract(self) -> None:
         about_page = (PUBLIC_WEB / "src" / "pages" / "public" / "AboutPage.tsx").read_text(encoding="utf-8")

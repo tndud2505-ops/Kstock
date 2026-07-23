@@ -5,7 +5,6 @@ import { formatDateTime, formatInteger, formatNumber } from "../utils/formatters
 import { formatPublicIndustryLabel } from "../utils/publicLabels";
 import { EmptyState } from "./EmptyState";
 import { buildIndustryRows, buildTrendState, LongTermIndustryExplorer, renderSelectedIndustryFlow } from "./LongTermIndustryExplorer";
-import { StatusBadge } from "./StatusBadge";
 
 const DEFAULT_WEIGHTS = {
   stockRecovery: 45,
@@ -15,7 +14,6 @@ const DEFAULT_WEIGHTS = {
 
 const INDUSTRY_STOCK_PAGE_SIZE = 6;
 const MAX_INDUSTRY_STOCK_PAGES = 4;
-const LONG_TERM_DELAY_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 const COMPARISON_HORIZONS = [
   { label: "12M", excessKey: "industry_excess_return_12m_pct" },
   { label: "6M", excessKey: "industry_excess_return_6m_pct" },
@@ -45,12 +43,6 @@ const DATA_BLOCK_FLAGS = new Set([
 
 function numberValue(value: number | null | undefined) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
-function isOlderThan(value: string | null | undefined, maxAgeMs: number) {
-  if (!value) return false;
-  const timestamp = new Date(value).getTime();
-  return Number.isFinite(timestamp) && Date.now() - timestamp > maxAgeMs;
 }
 
 function normalizeIndustrySelectionKey(value: string | null | undefined) {
@@ -778,9 +770,7 @@ export function LongTermStockWorkspace({
   const normalizedTaxonomy = normalizePublicLongTermTaxonomy(taxonomy);
   const longTermUpdatedAt = normalizedBoard.updated_at || null;
   const longTermDataAsOf = normalizedBoard.snapshot_scanned_at || longTermUpdatedAt;
-  const longTermIsDelayed =
-    Boolean(normalizedBoard.freshness_status && normalizedBoard.freshness_status !== "fresh") ||
-    isOlderThan(longTermDataAsOf, LONG_TERM_DELAY_AFTER_MS);
+  const longTermIsStale = Boolean(normalizedBoard.freshness_status && normalizedBoard.freshness_status !== "fresh");
   const hasCandidates = Boolean(normalizedBoard.candidates?.length);
   const appliedWeights = normalizeWeights(DEFAULT_WEIGHTS);
   const candidates = normalizedBoard.candidates || [];
@@ -867,15 +857,12 @@ export function LongTermStockWorkspace({
   return (
     <section className="longterm-stock-workspace">
       <div className="longterm-workspace-shell">
-        <section className="shared-summary-strip" aria-label="장기 리서치 자료 상태">
-          <div className="shared-summary-line">
-            <StatusBadge tone="info">장기 리서치</StatusBadge>
-            {longTermDataAsOf ? <span>{`자료 기준 ${formatDateTime(longTermDataAsOf)}`}</span> : null}
-            {longTermIsDelayed ? <StatusBadge tone="warning">지연 데이터</StatusBadge> : null}
-            <span>갱신 기준 7일</span>
-            <span>연구용 · 주문 없음</span>
-          </div>
-        </section>
+        {longTermDataAsOf ? (
+          <p className="workspace-context-stamp">
+            {`${formatDateTime(longTermDataAsOf)} 기준`}
+            {longTermIsStale ? <span> · 지연 데이터</span> : null}
+          </p>
+        ) : null}
         <div className="longterm-industry-helper">
           {showIndustryExplorer ? (
             <LongTermIndustryExplorer

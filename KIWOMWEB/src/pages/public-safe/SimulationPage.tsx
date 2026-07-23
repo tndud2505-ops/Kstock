@@ -1,6 +1,7 @@
 import { startTransition, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { EmptyState } from "@shared/components/EmptyState";
+import { InformationRail } from "@shared/components/InformationRail";
 import { PageGuidePanel } from "@shared/components/PageGuidePanel";
 import type { PublicQualityDetailWeights, PublicUserScorePreset, PublicUserScoreWeights } from "@shared/types/publicSignals";
 import type {
@@ -180,26 +181,6 @@ function EquityCurve({
   );
 }
 
-function MetricRail({
-  title,
-  value,
-  tone = "",
-  note,
-}: {
-  title: string;
-  value: string;
-  tone?: string;
-  note?: string;
-}) {
-  return (
-    <div className={`simulation-v2-metric${tone ? ` ${tone}` : ""}`}>
-      <span>{title}</span>
-      <strong>{value}</strong>
-      {note ? <small>{note}</small> : null}
-    </div>
-  );
-}
-
 function TradeTable({ rows }: { rows: PublicSimulationTradeRow[] }) {
   if (!rows.length) {
     return (
@@ -355,7 +336,7 @@ export function SimulationPage() {
     const parts = [
       formatSnapshotStamp(data.meta?.snapshot_scanned_at) || "최근 데이터 기준",
       `시뮬레이션 대상 ${formatInteger(data.coverage.simulated_symbols)}종목`,
-      `종료 거래 ${formatInteger(activeModelSummary.trade_count)}건`,
+      `완료 거래 ${formatInteger(activeModelSummary.trade_count)}건`,
     ];
     return parts.join(" · ");
   }, [activeModelSummary, data]);
@@ -515,12 +496,15 @@ export function SimulationPage() {
       <Panel
         title="시뮬레이션"
         className="page-main page-main-wide simulation-page simulation-v2-page simulation-route-workspace"
+        actions={
+          snapshotSummary ? (
+            <p className="simulation-v2-title-meta workspace-context-stamp">
+              {`${snapshotSummary} · ${industry === "all" ? "전체 산업군" : "선택 산업군"} · 상위 ${formatInteger(topN)}개 진입`}
+            </p>
+          ) : null
+        }
       >
         <section className="simulation-v2-workspace">
-          <section className="simulation-v2-header simulation-v2-inline-intro">
-            <p className="simulation-v2-subtitle">스캔에서 나온 후보를 같은 기준으로 다시 검증하는 읽기 화면입니다.</p>
-          </section>
-
           <section className="simulation-v2-controls">
             <div className="simulation-v2-control-layout">
               <div className="simulation-v2-inline-fields">
@@ -652,10 +636,6 @@ export function SimulationPage() {
                       </button>
                     </div>
 
-                    <div className="simulation-v2-board-caption">
-                      <strong>{snapshotSummary}</strong>
-                      <span>{`${industry === "all" ? "전체 산업군" : "선택 산업군"} · 상위 ${formatInteger(topN)}개 진입`}</span>
-                    </div>
                   </div>
 
                   <div className="simulation-v2-chart-tools">
@@ -674,27 +654,32 @@ export function SimulationPage() {
                   </div>
                 </div>
 
-                <section className="simulation-v2-metrics simulation-v2-kpi-band">
-                  <MetricRail
-                    title="누적 수익"
-                    value={signedPercent(activeModelSummary.cumulative_return_pct)}
-                    tone={metricTone(activeModelSummary.cumulative_return_pct)}
-                    note="동시 보유 포트폴리오"
-                  />
-                  <MetricRail
-                    title="최대 낙폭"
-                    value={signedPercent(activeModelSummary.max_drawdown_pct)}
-                    tone={metricTone(activeModelSummary.max_drawdown_pct)}
-                    note="포트폴리오 곡선 기준"
-                  />
-                  <MetricRail title="승률" value={`${formatNumber(activeModelSummary.win_rate_pct, 1)}%`} note="종료 거래 기준" />
-                  <MetricRail
-                    title="평균 거래 수익"
-                    value={signedPercent(activeModelSummary.average_trade_return_pct)}
-                    tone={metricTone(activeModelSummary.average_trade_return_pct)}
-                    note="종료 거래 단순 평균"
-                  />
-                </section>
+                <InformationRail
+                  className="simulation-v2-kpi-rail"
+                  ariaLabel="시뮬레이션 성과"
+                  items={[
+                    {
+                      key: "return",
+                      label: "누적 수익",
+                      value: signedPercent(activeModelSummary.cumulative_return_pct),
+                      tone: activeModelSummary.cumulative_return_pct > 0 ? "positive" : activeModelSummary.cumulative_return_pct < 0 ? "negative" : undefined,
+                    },
+                    {
+                      key: "drawdown",
+                      label: "최대 낙폭",
+                      value: signedPercent(activeModelSummary.max_drawdown_pct),
+                      tone: activeModelSummary.max_drawdown_pct > 0 ? "positive" : activeModelSummary.max_drawdown_pct < 0 ? "negative" : undefined,
+                    },
+                    { key: "win-rate", label: "승률", value: `${formatNumber(activeModelSummary.win_rate_pct, 1)}%` },
+                    {
+                      key: "average-return",
+                      label: "평균 거래 수익",
+                      value: signedPercent(activeModelSummary.average_trade_return_pct),
+                      tone: activeModelSummary.average_trade_return_pct > 0 ? "positive" : activeModelSummary.average_trade_return_pct < 0 ? "negative" : undefined,
+                    },
+                  ]}
+                />
+                <p className="simulation-v2-kpi-note">누적 수익·최대 낙폭은 동시 보유 포트폴리오 기준 · 승률·평균 거래 수익은 종료 거래 단순 평균</p>
 
                 <div className={`simulation-v2-chart-shell${isRangePanelOpen ? " is-range-open" : ""}`}>
                   <div className="simulation-v2-chart-frame">

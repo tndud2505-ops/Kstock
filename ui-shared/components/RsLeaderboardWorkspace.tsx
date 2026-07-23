@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { PublicSignalRow, PublicSnapshotMeta } from "../types/publicSignals";
 import { buildRsGroupMembers } from "../lib/rsLeaderboard";
 import type { RsFollowerEntry } from "../lib/rsLeaderboard";
-import { formatInteger, formatNumber } from "../utils/formatters";
+import { formatDateTime, formatInteger, formatNumber } from "../utils/formatters";
 import { formatPublicIndustryLabel } from "../utils/publicLabels";
 import {
   DEFAULT_RS_SCORE_SETTINGS,
@@ -25,13 +25,6 @@ type RsGroupSummary = {
   topRow: RsDisplayRow;
   members: RsDisplayRow[];
 };
-
-function formatScannedAt(value: string | null | undefined) {
-  if (!value) return null;
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleString("ko-KR");
-}
 
 function normalizeSearch(value: string) {
   return value.trim().toLowerCase().replace(/\s+/g, "");
@@ -118,6 +111,7 @@ export function RsLeaderboardWorkspace({
   });
   const selectedGroup = filteredGroups.find((item) => item.groupKey === selectedGroupKey) ?? filteredGroups[0] ?? null;
   const scannedAt = rows[0]?.scanned_at || snapshotMeta?.scanned_at || null;
+  const scannedAtLabel = scannedAt ? formatDateTime(scannedAt) : null;
 
   useEffect(() => {
     if (!filteredGroups.length) {
@@ -170,7 +164,7 @@ export function RsLeaderboardWorkspace({
           <div className="rs-toolbar-meta">
             <span>{settingSummary(rsSettings)}</span>
             <span>{`업종 ${formatInteger(filteredGroups.length)}개`}</span>
-            {formatScannedAt(scannedAt) ? <span>{formatScannedAt(scannedAt)}</span> : null}
+            {scannedAtLabel ? <span>{`스캔 ${scannedAtLabel}`}</span> : null}
           </div>
         </div>
 
