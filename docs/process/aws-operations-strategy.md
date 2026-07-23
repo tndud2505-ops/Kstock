@@ -62,6 +62,10 @@ expiry timestamp says otherwise.
 7. Verify public health, private health, scheduler heartbeat, token recovery,
    account reconciliation, live position count, working orders, and journal
    continuity using read-only requests.
+   A passive gateway health read may use a cached financial snapshot only when
+   the broker is currently connected and the cached account exactly matches the
+   currently resolved account. It must not probe, reconnect, or refresh merely
+   to make a container healthcheck pass.
 8. Remove the pause only after the audit is clean. Enable short-term and
    long-term authority independently; long-term remains off until its own
    evidence gate passes.
