@@ -27,8 +27,25 @@ Cloudflare Pages site and is disabled by default.
 
 ## Configuration
 
-Copy the examples with `bash scripts/prepare_linux_server.sh` and protect the
-real files with mode `600`.
+Create the non-broker runtime files with
+`bash scripts/prepare_linux_server.sh`. Install or migrate the Kiwoom REST
+credential env into the external owner-only store:
+
+```bash
+python3 scripts/manage_kiwoom_credentials.py install \
+  --source-env /secure/input/kiwoom.rest.env \
+  --project-root "$PWD"
+
+python3 scripts/manage_kiwoom_credentials.py verify \
+  --runtime-env-file "$HOME/.config/kstock/runtime.env" \
+  --project-root "$PWD"
+```
+
+The first command writes
+`$HOME/.config/kstock/secrets/kiwoom.rest.env`, a timestamped owner-only
+backup, and a non-secret `runtime.env` containing the absolute Compose path.
+It prints fingerprints and paths only. The source file can be removed from the
+checkout after external verification and a successful service restart.
 
 For the general path, set:
 
@@ -77,7 +94,15 @@ Cloudflare Pages deploy owner.
 
 ```bash
 python3 scripts/verify_docker_stack.py --project-root /app/Kstock
-# The default command starts the public API, private API, and scheduler.
+# Load only the managed external credential path for manual Compose commands.
+set -a
+. "$HOME/.config/kstock/runtime.env"
+set +a
+python3 scripts/manage_kiwoom_credentials.py verify \
+  --runtime-env-file "$HOME/.config/kstock/runtime.env" \
+  --project-root "$PWD"
+
+# The default command starts the public API, private API, and schedulers.
 docker compose up -d
 
 # For boot persistence, register the same stack with systemd. The unit rebuilds
@@ -104,6 +129,11 @@ It does not start or recreate containers. Add `--require-live-orders` only when
 live authority is intentionally expected. See
 `docs/process/aws-operations-strategy.md` for the full pause/deploy/rollback
 sequence.
+
+If the external key file is lost, restore the newest verified file from
+`$HOME/.config/kstock/backups/`, keep mode `600`, and run the verifier before
+recreating any service. Never paste App Key or App Secret values into a shell
+command, log, issue, or Git file.
 
 ## Mid-deployment recovery scenarios
 

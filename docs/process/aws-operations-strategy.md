@@ -1,6 +1,6 @@
 # AWS Operations Strategy
 
-Last updated: 2026-07-23
+Last updated: 2026-07-24
 
 ## Purpose
 
@@ -49,12 +49,38 @@ expiry timestamp says otherwise.
 - Authentication endpoints return a structured fail-closed response; token
   failure must not become an unclassified HTTP 500.
 
+## Credential Persistence Policy
+
+The production App Key and App Secret must not depend on a file inside the Git
+checkout.
+
+- The canonical host file is
+  `~/.config/kstock/secrets/kiwoom.rest.env`, mode `600`, inside an owner-only
+  directory.
+- `~/.config/kstock/runtime.env` contains only the absolute
+  `KSTOCK_KIWOOM_REST_ENV_FILE` path. systemd loads that file before Compose.
+- `scripts/manage_kiwoom_credentials.py install` performs an atomic install or
+  rotation and creates a timestamped owner-only backup before activation.
+- `scripts/manage_kiwoom_credentials.py verify` rejects missing, placeholder,
+  checkout-local, path-mismatched, symlinked, or group/world-readable
+  credentials without printing their values.
+- `compose.yaml` has no checkout-local fallback. `trading-api` and
+  `morning-pipeline` cannot be created unless the external path is configured.
+- `deployment/install_kstock_service.sh` and the real harness run the verifier
+  before service start or audit. A reboot therefore reuses the host store, and
+  a lost runtime path fails visibly while leaving the credential and backups
+  recoverable.
+
+This prevents accidental loss during source replacement or deployment. It does
+not prevent Kiwoom from revoking or expiring an App Key; an operator-provided
+replacement is still required in that case.
+
 ## Deployment Sequence
 
 1. Create `tmp/linux_autotrade.paused`.
 2. Set short-term and long-term live flags off.
-3. Back up owner-only environment files without copying secrets into logs or
-   Git.
+3. Run the external credential verifier and back up owner-only environment
+   files without copying secrets into logs or Git.
 4. Confirm the intended branch, commit, clean execution-critical paths, and
    rollback commit.
 5. Build and start the services with the new code.
@@ -130,6 +156,7 @@ order identifier, and reconciliation result from the same execution session.
 ## Fail-Closed Gates
 
 - stale or missing `trading-scheduler` heartbeat
+- missing or unsafe external Kiwoom credential store
 - execution-critical commit or dirty-worktree mismatch
 - broker token or gateway health failure
 - stale or failed live account reconciliation
@@ -140,6 +167,9 @@ order identifier, and reconciliation result from the same execution session.
 - an entry allowlist that also blocks a verified held-position SELL
 - a preclose entry outside the static allowlist without an exact same-session
   decision ID, selected code, runtime commit, and idempotency-key match
+- a long-term entry outside the static allowlist without the exact persisted
+  plan ID, action ID, source session, runtime commit, quantity, 103% price
+  guard, `SUBMITTING` ledger row, and 09:01-09:10 KST window
 - a real protective SELL attempt outside the 09:00-15:20 KST safety window
 - public bundle/data contract failure before deployment
 
@@ -151,8 +181,40 @@ order identifier, and reconciliation result from the same execution session.
   warnings with the next scheduler event. Configuration and authority failures
   remain hard failures regardless of time.
 - `tests/test_linux_kstock_runtime_audit.py`
+- `tests/test_manage_kiwoom_credentials.py`
 - `tests/test_linux_pipeline_health.py`
 - `tests/test_linux_autotrade_scheduler.py`
 - `tests/test_linux_trading_scheduler.py`
 - `tests/test_kiwoom_rest_execution_adapter.py`
 - `docker compose config --quiet`
+
+## Long-Term Live Activation Evidence
+
+Activated with explicit operator approval on 2026-07-23.
+
+- Canonical source commit:
+  `b736a0d32cc6f803c830c06dcbe59efe3c197fcf`
+- AWS deployment commit:
+  `c05ea05feff2c9ab63bb10c5850d4016cc9e6952`
+- Shared source tree:
+  `ac3623674073aa08545c7b1c7fc385e85be628b4`
+- Rollback branch:
+  `backup/aws-pre-c05ea05f-20260723`
+- Owner-only rollback files:
+  `kiwoom.rest.execution.env.pre-c05ea05f`,
+  `linux_autotrade.env.pre-c05ea05f`, and
+  `public-data-pre-c05ea05f.tgz`
+- Both long-term flags are enabled in the private API and scheduler
+  environments. The ordinary static BUY allowlist remains closed; only an
+  exact long-term plan action receives a narrow dynamic exception.
+- The close cycle was regenerated at `2026-07-23T20:19:54+09:00` under the
+  deployed commit. Its source session is `2026-07-23`, readiness is clean, and
+  it contains zero actions. Therefore the correct next-session long-term
+  result is no order unless a later valid plan contains an action.
+- The strict passive harness passed with no critical failures. Account
+  authentication is ready, three holdings and zero working orders are
+  reconciled, short-term monitoring is active in expected after-hours
+  `PAUSED`, and the durable order journal remains zero.
+- The remaining after-hours warnings are stale same-day weights and CTX. They
+  were outside their required windows and must be verified at the next
+  08:20/08:40/09:01 sequence.

@@ -10,6 +10,34 @@ $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path -Parent $PSScriptRoot
 Push-Location $projectRoot
 try {
+    $configHome = if ($env:KSTOCK_CONFIG_HOME) {
+        $env:KSTOCK_CONFIG_HOME
+    } else {
+        Join-Path ([Environment]::GetFolderPath("UserProfile")) ".config\kstock"
+    }
+    $runtimeEnvFile = if ($env:KSTOCK_RUNTIME_ENV_FILE) {
+        $env:KSTOCK_RUNTIME_ENV_FILE
+    } else {
+        Join-Path $configHome "runtime.env"
+    }
+    if (-not $env:KSTOCK_KIWOOM_REST_ENV_FILE) {
+        if (-not (Test-Path -LiteralPath $runtimeEnvFile)) {
+            throw "Missing $runtimeEnvFile; install external Kiwoom credentials first."
+        }
+        $runtimePathLine = Get-Content -LiteralPath $runtimeEnvFile |
+            Where-Object { $_ -match "^KSTOCK_KIWOOM_REST_ENV_FILE=" } |
+            Select-Object -First 1
+        if (-not $runtimePathLine) {
+            throw "KSTOCK_KIWOOM_REST_ENV_FILE is missing in $runtimeEnvFile"
+        }
+        $env:KSTOCK_KIWOOM_REST_ENV_FILE = ($runtimePathLine -split "=", 2)[1].Trim()
+    }
+    & python scripts/manage_kiwoom_credentials.py verify `
+        --secret-file $env:KSTOCK_KIWOOM_REST_ENV_FILE `
+        --runtime-env-file $runtimeEnvFile `
+        --project-root $projectRoot | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "External Kiwoom credential verification failed." }
+
     $statusPath = if ($Event -eq "open_check") { "/app/tmp/linux_orchestrator.last.json" } else { "/app/tmp/real_kstock_harness.$Event.last.json" }
     $logPath = Join-Path $projectRoot "tmp\real_kstock_harness.$Event.log"
     New-Item -ItemType Directory -Force (Split-Path -Parent $logPath) | Out-Null
@@ -36,7 +64,7 @@ try {
         exit 0
     }
 
-    $restEnv = Join-Path $projectRoot "kiwoom.rest.env"
+    $restEnv = $env:KSTOCK_KIWOOM_REST_ENV_FILE
     $pipelineEnv = Join-Path $projectRoot "public_pipeline.env"
     if (-not (Test-Path -LiteralPath $restEnv)) { throw "Missing $restEnv" }
     if (-not (Test-Path -LiteralPath $pipelineEnv)) { throw "Missing $pipelineEnv. Copy public_pipeline.env.example and fill the server values." }

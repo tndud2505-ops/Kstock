@@ -4,6 +4,13 @@ set -euo pipefail
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PROJECT_ROOT"
 
+# This public-api-only rehearsal does not consume broker credentials. Compose
+# still requires an explicit path while parsing the production model.
+if [[ -z "${KSTOCK_KIWOOM_REST_ENV_FILE:-}" ]]; then
+  KSTOCK_KIWOOM_REST_ENV_FILE="$PROJECT_ROOT/kiwoom.rest.env.example"
+  export KSTOCK_KIWOOM_REST_ENV_FILE
+fi
+
 if [[ "${1:-}" != "--no-build" ]]; then
   docker compose build public-api
 fi

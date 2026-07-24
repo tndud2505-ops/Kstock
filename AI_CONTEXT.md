@@ -317,8 +317,12 @@ The public web runtime now also has a clearer delivery path:
   and deployment with embedded trading events disabled;
   `scripts/verify_docker_stack.py` fails closed when Docker is unavailable and
   verifies compose configuration, image build, and public API health when run
-  on an AWS Linux host. `scripts/prepare_linux_server.sh` creates owner-only
-  environment files from the examples; the Linux pipeline validates their
+  on an AWS Linux host. `scripts/manage_kiwoom_credentials.py` atomically
+  installs the Kiwoom REST env outside the checkout, preserves owner-only
+  rotation backups, and writes the non-secret runtime path used by Compose.
+  systemd and the real harness verify that external store before touching the
+  private services. `scripts/prepare_linux_server.sh` creates only the
+  non-broker runtime env files from examples; the Linux pipeline validates
   permissions, strips broker secrets before export/build, and verifies
   `public-web/dist/data` after the React build.
 - `scripts/verify_public_data_quality.py` is the cross-platform publication

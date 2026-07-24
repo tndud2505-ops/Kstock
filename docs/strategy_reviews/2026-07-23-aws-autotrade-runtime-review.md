@@ -291,3 +291,59 @@ implemented_correction:
 - Keep after-hours reconciliation available, but prohibit real protective SELL
   submission outside 09:00-15:20 KST so a recovery start cannot create a
   market-close order attempt.
+
+## Long-Term Live Approval And Activation
+
+activation_verdict: live authority enabled and runtime-ready; no long-term
+order was submitted because the current plan contains zero actions
+
+confirmed_runtime_facts:
+
+- The operator explicitly approved long-term real orders.
+- Canonical commit `b736a0d32cc6f803c830c06dcbe59efe3c197fcf`
+  was deployed as AWS commit
+  `c05ea05feff2c9ab63bb10c5850d4016cc9e6952`; both use tree
+  `ac3623674073aa08545c7b1c7fc385e85be628b4`.
+- Deployment used a pause marker, live-off intermediate restart, owner-only
+  environment/public-data backups, a fast-forward deployment commit, and
+  rollback branch `backup/aws-pre-c05ea05f-20260723`.
+- The ordinary one-symbol BUY allowlist was not widened. A long-term BUY may
+  bypass it only for the exact persisted plan action during 09:01-09:10 KST,
+  with matching runtime commit, stable plan/action IDs, source session, code,
+  quantity, 103% price cap, and `SUBMITTING` ledger state.
+- Account preparation completed with a connected real broker session,
+  financially ready snapshot, three holdings, and zero open orders.
+- Short-term real monitoring restarted and reached expected after-hours
+  `PAUSED` with a fresh successful cycle.
+- Long-term state reports `paper_only=false`, `order_enabled=true`,
+  `autotrade_eligible=true`, and `live_trading_approved=true`.
+- The close plan was regenerated at `2026-07-23T20:19:54+09:00` under the
+  deployed commit. It is fresh and ready but contains zero actions.
+- Strict passive audit `--require-live-orders` returned no critical failures
+  and `live_order_ready=true`. The durable journal remains zero all-time and
+  for the current session, so this activation is not order or fill evidence.
+
+review_lenses:
+
+- `strategy-edge-critic`: enabling authority does not validate predictive
+  edge; the zero-action plan correctly refuses to manufacture a trade.
+- `recommendation-quality-reviewer`: the next non-empty plan must be reviewed
+  from its completed-session evidence, not from the fact that live authority
+  exists.
+- `execution-safety-reviewer`: exact-plan dynamic authorization avoids both
+  the nonfunctional one-symbol block and the excessive risk of global
+  all-symbol permission.
+- `qa-evidence-reviewer`: `72 passed`, `6 subtests passed`, exact-tree AWS
+  deployment, and strict runtime audit prove the control path, not a broker
+  fill.
+- `research-source-reviewer`: no news, disclosure, or AI narrative was added
+  as a long-term order signal.
+
+next_session_proof:
+
+- 08:20: verify same-session automatic weights.
+- 08:40: verify short-term real recovery and fresh account synchronization.
+- 09:01-09:10: verify the long-term scheduler consumes the zero-action plan
+  without creating an order intent.
+- 13:50 and 14:40-15:15: verify preclose preparation, current-price rerank,
+  exact decision authorization, and journal reconciliation.

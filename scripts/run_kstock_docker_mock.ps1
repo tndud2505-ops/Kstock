@@ -6,6 +6,13 @@ $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path -Parent $PSScriptRoot
 Push-Location $projectRoot
 try {
+    if (-not $env:KSTOCK_KIWOOM_REST_ENV_FILE) {
+        $env:KSTOCK_KIWOOM_REST_ENV_FILE = Join-Path $projectRoot "kiwoom.rest.env"
+    }
+    if (-not (Test-Path -LiteralPath $env:KSTOCK_KIWOOM_REST_ENV_FILE)) {
+        throw "Mock credential fixture is missing: $env:KSTOCK_KIWOOM_REST_ENV_FILE"
+    }
+
     $compose = @("docker", "compose", "-f", "compose.yaml", "-f", "compose.mock.yaml")
     & $compose[0] $compose[1..($compose.Length - 1)] config --quiet
     if ($LASTEXITCODE -ne 0) { throw "Mock Compose configuration failed." }

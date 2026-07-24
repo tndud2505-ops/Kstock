@@ -64,9 +64,9 @@ services:
       - ./cache:/app/cache
       - ./tmp:/app/tmp
       - ./public-web/public/data:/app/public-web/public/data:ro
-      # Reuse the already-configured read-only Kiwoom app credentials only
-      # when the execution env explicitly opts in; this remains private.
-      - ./kiwoom.rest.env:/app/kiwoom.rest.env:ro
+      # The host credential path is mandatory and lives outside the checkout.
+      # systemd and the real harness load it from ~/.config/kstock/runtime.env.
+      - "${KSTOCK_KIWOOM_REST_ENV_FILE:?Install external Kiwoom credentials first}:/app/kiwoom.rest.env:ro"
       - ./kiwoom.rest.execution.env:/app/kiwoom.rest.execution.env:ro
       # The live execution gate verifies the exact deployed commit and a clean
       # worktree before it can submit an order. Git metadata stays private to
@@ -112,8 +112,6 @@ services:
     # Only the collector receives the host-mounted secret files.  public-api
     # is intentionally kept free of broker/deploy credentials.
     env_file:
-      - path: ./kiwoom.rest.env
-        required: false
       - path: ./public_pipeline.env
         required: false
       - path: ./linux_autotrade.env
@@ -135,7 +133,7 @@ services:
       # Production Pages guard must inspect the host checkout branch and
       # worktree. Keep Git metadata read-only and never expose it to public-api.
       - ./.git:/app/.git:ro
-      - ./kiwoom.rest.env:/app/kiwoom.rest.env:ro
+      - "${KSTOCK_KIWOOM_REST_ENV_FILE:?Install external Kiwoom credentials first}:/app/kiwoom.rest.env:ro"
       - ./public_pipeline.env:/app/public_pipeline.env:ro
       - ./linux_autotrade.env:/app/linux_autotrade.env:ro
       - ./.gitignore:/app/.gitignore:ro
