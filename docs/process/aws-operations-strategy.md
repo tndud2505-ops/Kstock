@@ -1,6 +1,6 @@
 # AWS Operations Strategy
 
-Last updated: 2026-07-23
+Last updated: 2026-07-24
 
 ## Purpose
 
@@ -49,12 +49,38 @@ expiry timestamp says otherwise.
 - Authentication endpoints return a structured fail-closed response; token
   failure must not become an unclassified HTTP 500.
 
+## Credential Persistence Policy
+
+The production App Key and App Secret must not depend on a file inside the Git
+checkout.
+
+- The canonical host file is
+  `~/.config/kstock/secrets/kiwoom.rest.env`, mode `600`, inside an owner-only
+  directory.
+- `~/.config/kstock/runtime.env` contains only the absolute
+  `KSTOCK_KIWOOM_REST_ENV_FILE` path. systemd loads that file before Compose.
+- `scripts/manage_kiwoom_credentials.py install` performs an atomic install or
+  rotation and creates a timestamped owner-only backup before activation.
+- `scripts/manage_kiwoom_credentials.py verify` rejects missing, placeholder,
+  checkout-local, path-mismatched, symlinked, or group/world-readable
+  credentials without printing their values.
+- `compose.yaml` has no checkout-local fallback. `trading-api` and
+  `morning-pipeline` cannot be created unless the external path is configured.
+- `deployment/install_kstock_service.sh` and the real harness run the verifier
+  before service start or audit. A reboot therefore reuses the host store, and
+  a lost runtime path fails visibly while leaving the credential and backups
+  recoverable.
+
+This prevents accidental loss during source replacement or deployment. It does
+not prevent Kiwoom from revoking or expiring an App Key; an operator-provided
+replacement is still required in that case.
+
 ## Deployment Sequence
 
 1. Create `tmp/linux_autotrade.paused`.
 2. Set short-term and long-term live flags off.
-3. Back up owner-only environment files without copying secrets into logs or
-   Git.
+3. Run the external credential verifier and back up owner-only environment
+   files without copying secrets into logs or Git.
 4. Confirm the intended branch, commit, clean execution-critical paths, and
    rollback commit.
 5. Build and start the services with the new code.
@@ -130,6 +156,7 @@ order identifier, and reconciliation result from the same execution session.
 ## Fail-Closed Gates
 
 - stale or missing `trading-scheduler` heartbeat
+- missing or unsafe external Kiwoom credential store
 - execution-critical commit or dirty-worktree mismatch
 - broker token or gateway health failure
 - stale or failed live account reconciliation
@@ -154,6 +181,7 @@ order identifier, and reconciliation result from the same execution session.
   warnings with the next scheduler event. Configuration and authority failures
   remain hard failures regardless of time.
 - `tests/test_linux_kstock_runtime_audit.py`
+- `tests/test_manage_kiwoom_credentials.py`
 - `tests/test_linux_pipeline_health.py`
 - `tests/test_linux_autotrade_scheduler.py`
 - `tests/test_linux_trading_scheduler.py`

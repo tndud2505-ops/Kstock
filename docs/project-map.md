@@ -73,14 +73,17 @@ type, read the listed docs, then inspect only the relevant code paths.
   `scripts/run_linux_trading_scheduler.py`,
   `scripts/check_linux_pipeline_health.py`, and
   `scripts/prepare_linux_server.sh`: Linux Docker path for collection/build/
-  deploy plus the optional private REST autotrade runtime. Public collection and
-  deployment stay in the morning/post-close orchestrator. The independent
-  trading scheduler owns exact private clocks so a multi-hour collection cannot
-  delay 08:20 weights, 09:01 long-term, 13:50 preparation, or 14:40 rerank.
-  Private account/order/position state stays out of public JSON. The bootstrap
-  creates owner-only public, execution, and scheduler env files. Failed or stale
-  runs make the relevant scheduler unhealthy without replacing the last good
-  deployment.
+  deploy plus the optional private REST autotrade runtime.
+- `scripts/manage_kiwoom_credentials.py`: production credential install,
+  rotation backup, permission validation, fingerprint reporting, and external
+  runtime-path ownership. The actual Kiwoom App Key/Secret stays outside the
+  Git checkout; Compose and systemd fail closed when the managed path is absent.
+  Public collection and deployment stay in the morning/post-close orchestrator.
+  The independent trading scheduler owns exact private clocks so a multi-hour
+  collection cannot delay 08:20 weights, 09:01 long-term, 13:50 preparation,
+  or 14:40 rerank. Private account/order/position state stays out of public
+  JSON. Failed or stale runs make the relevant scheduler unhealthy without
+  replacing the last good deployment.
 - `start_gateway_login_server.bat`: root split-server BAT for the Gateway
   login/session console.
 - `start_kiwoom_web_app.bat`: root BAT for the local operator web UI.

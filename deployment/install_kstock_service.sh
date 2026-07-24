@@ -8,11 +8,22 @@ ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 TEMPLATE="$ROOT_DIR/deployment/kstock-public-pipeline.service"
 UNIT_PATH="/etc/systemd/system/kstock-public-pipeline.service"
 DOCKER_BIN="$(command -v docker || true)"
+PYTHON_BIN="$(command -v python3 || true)"
+CONFIG_HOME="${KSTOCK_CONFIG_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/kstock}"
+RUNTIME_ENV="${KSTOCK_RUNTIME_ENV_FILE:-$CONFIG_HOME/runtime.env}"
 
 if [[ -z "$DOCKER_BIN" ]]; then
   echo "docker is not installed or not on PATH." >&2
   exit 1
 fi
+if [[ -z "$PYTHON_BIN" ]]; then
+  echo "python3 is not installed or not on PATH." >&2
+  exit 1
+fi
+
+"$PYTHON_BIN" "$ROOT_DIR/scripts/manage_kiwoom_credentials.py" verify \
+  --runtime-env-file "$RUNTIME_ENV" \
+  --project-root "$ROOT_DIR"
 
 TEMP_UNIT="$(mktemp)"
 cleanup() { rm -f -- "$TEMP_UNIT"; }
@@ -20,6 +31,8 @@ trap cleanup EXIT
 
 sed \
   -e "s|^WorkingDirectory=.*|WorkingDirectory=$ROOT_DIR|" \
+  -e "s|^EnvironmentFile=.*|EnvironmentFile=$RUNTIME_ENV|" \
+  -e "s|^ExecStartPre=.*|ExecStartPre=$PYTHON_BIN $ROOT_DIR/scripts/manage_kiwoom_credentials.py verify --runtime-env-file $RUNTIME_ENV --project-root $ROOT_DIR|" \
   -e "s|^ExecStart=.*|ExecStart=$DOCKER_BIN compose up -d --build --wait|" \
   -e "s|^ExecStop=.*|ExecStop=$DOCKER_BIN compose down --remove-orphans|" \
   "$TEMPLATE" > "$TEMP_UNIT"

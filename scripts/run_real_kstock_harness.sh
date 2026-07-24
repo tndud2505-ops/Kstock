@@ -12,6 +12,23 @@ fi
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PROJECT_ROOT"
 
+CONFIG_HOME="${KSTOCK_CONFIG_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/kstock}"
+RUNTIME_ENV_FILE="${KSTOCK_RUNTIME_ENV_FILE:-$CONFIG_HOME/runtime.env}"
+if [[ -z "${KSTOCK_KIWOOM_REST_ENV_FILE:-}" ]]; then
+  [[ -f "$RUNTIME_ENV_FILE" ]] || {
+    echo "Missing $RUNTIME_ENV_FILE; install external Kiwoom credentials first." >&2
+    exit 1
+  }
+  KSTOCK_KIWOOM_REST_ENV_FILE="$(
+    awk -F= '$1 == "KSTOCK_KIWOOM_REST_ENV_FILE" {sub(/^[^=]*=/, ""); print; exit}' "$RUNTIME_ENV_FILE"
+  )"
+  export KSTOCK_KIWOOM_REST_ENV_FILE
+fi
+python3 scripts/manage_kiwoom_credentials.py verify \
+  --secret-file "$KSTOCK_KIWOOM_REST_ENV_FILE" \
+  --runtime-env-file "$RUNTIME_ENV_FILE" \
+  --project-root "$PROJECT_ROOT" >/dev/null
+
 if [[ "$EVENT" == "open_check" ]]; then
   STATUS_PATH="/app/tmp/linux_orchestrator.last.json"
 else
@@ -46,7 +63,7 @@ if [[ "$EVENT" == "audit" ]]; then
   exit 0
 fi
 
-REST_ENV="$PROJECT_ROOT/kiwoom.rest.env"
+REST_ENV="$KSTOCK_KIWOOM_REST_ENV_FILE"
 PIPELINE_ENV="$PROJECT_ROOT/public_pipeline.env"
 [[ -f "$REST_ENV" ]] || { echo "Missing $REST_ENV" >&2; exit 1; }
 [[ -f "$PIPELINE_ENV" ]] || { echo "Missing $PIPELINE_ENV" >&2; exit 1; }

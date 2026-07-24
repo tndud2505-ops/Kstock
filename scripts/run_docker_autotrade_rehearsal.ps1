@@ -6,6 +6,11 @@ $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path -Parent $PSScriptRoot
 Push-Location $projectRoot
 try {
+    # The public-api-only rehearsal does not consume broker credentials.
+    if (-not $env:KSTOCK_KIWOOM_REST_ENV_FILE) {
+        $env:KSTOCK_KIWOOM_REST_ENV_FILE = Join-Path $projectRoot "kiwoom.rest.env.example"
+    }
+
     if (-not $NoBuild) {
         docker compose build public-api
         if ($LASTEXITCODE -ne 0) { throw "Docker image build failed." }

@@ -22,6 +22,16 @@ class ApiRestExecutionStartupTests(unittest.TestCase):
         trading_block = compose.split("  trading-api:", 1)[1].split("  morning-pipeline:", 1)[0]
         self.assertIn('KIWOM_SCAN_AUTO_REFRESH_PUBLIC_WEB: "0"', trading_block)
 
+    def test_private_services_require_external_host_credential_path(self) -> None:
+        compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
+        trading_block = compose.split("  trading-api:", 1)[1].split("  morning-pipeline:", 1)[0]
+        morning_block = compose.split("  morning-pipeline:", 1)[1].split("  trading-scheduler:", 1)[0]
+        required_path = "${KSTOCK_KIWOOM_REST_ENV_FILE:?Install external Kiwoom credentials first}"
+        self.assertIn(required_path, trading_block)
+        self.assertIn(required_path, morning_block)
+        self.assertNotIn("./kiwoom.rest.env:/app/kiwoom.rest.env", trading_block)
+        self.assertNotIn("path: ./kiwoom.rest.env", morning_block)
+
     def test_rest_execution_factory_receives_read_only_market_data_delegate(self) -> None:
         market_data_client = object()
         execution_client = object()

@@ -4,6 +4,15 @@ set -euo pipefail
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
+if [[ -z "${KSTOCK_KIWOOM_REST_ENV_FILE:-}" ]]; then
+  KSTOCK_KIWOOM_REST_ENV_FILE="$ROOT_DIR/kiwoom.rest.env"
+  export KSTOCK_KIWOOM_REST_ENV_FILE
+fi
+[[ -f "$KSTOCK_KIWOOM_REST_ENV_FILE" ]] || {
+  echo "Mock credential fixture is missing: $KSTOCK_KIWOOM_REST_ENV_FILE" >&2
+  exit 1
+}
+
 KEEP_UP=0
 if [[ "${1:-}" == "--keep-up" ]]; then
   KEEP_UP=1
