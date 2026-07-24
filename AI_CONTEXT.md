@@ -321,10 +321,14 @@ The public web runtime now also has a clearer delivery path:
   installs the Kiwoom REST env outside the checkout, preserves owner-only
   rotation backups, and writes the non-secret runtime path used by Compose.
   systemd and the real harness verify that external store before touching the
-  private services. `scripts/prepare_linux_server.sh` creates only the
-  non-broker runtime env files from examples; the Linux pipeline validates
-  permissions, strips broker secrets before export/build, and verifies
-  `public-web/dist/data` after the React build.
+  private services. `scripts/run_aws_deploy_harness.sh` separates full
+  all-service deployments from bounded quick public/private deployments while
+  preserving pause, reconciliation, and audit gates. Runtime audit output is
+  compact by default; full JSON stays in the reported log/artifact paths.
+  `scripts/prepare_linux_server.sh` creates only the non-broker runtime env
+  files from examples; the Linux pipeline validates permissions, strips broker
+  secrets before export/build, and verifies `public-web/dist/data` after the
+  React build.
 - `scripts/verify_public_data_quality.py` is the cross-platform publication
   gate for scanner/detail/chart parity, candle arithmetic, REST anomaly
   provenance, simulation reconciliation, long-term research-only flags,

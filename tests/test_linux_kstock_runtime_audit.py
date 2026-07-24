@@ -696,6 +696,8 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
             1,
         )[0]
         self.assertIn("docker compose exec", ps_audit)
+        self.assertIn("summarize_linux_kstock_audit.py", ps_audit)
+        self.assertIn("Out-Null", ps_audit)
         self.assertNotIn("docker compose up", ps_audit)
 
         shell = (root / "scripts" / "run_real_kstock_harness.sh").read_text(encoding="utf-8")
@@ -704,6 +706,8 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
             1,
         )[0]
         self.assertIn("docker compose exec", sh_audit)
+        self.assertIn("summarize_linux_kstock_audit.py", sh_audit)
+        self.assertIn('>"$LOG_PATH" 2>&1', sh_audit)
         self.assertNotIn("docker compose up", sh_audit)
 
     def test_git_probe_separates_generated_docs_and_execution_critical_changes(self) -> None:

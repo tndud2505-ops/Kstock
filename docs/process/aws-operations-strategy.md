@@ -128,6 +128,30 @@ The durable fix is an authenticated canonical remote and a fresh AWS clone,
 performed while trading is paused and public generated data, caches, journals,
 environment files, and rollback artifacts have explicit backups.
 
+## External Credential Store Deployment Evidence
+
+Applied on 2026-07-24 after the market order windows had closed.
+
+- Canonical source commit:
+  `5855c7867df531c1cb9ce8e515ca679e3b0d4047`
+- AWS deployment commit:
+  `43b2d55b80c43fa01989d4c7e04289e577262015`
+- Shared source tree:
+  `c72023bbac9d70c7ca34e401fca76edbb763098d`
+- Rollback branch:
+  `backup/aws-pre-43b2d55b8-20260724`
+- Owner-only deployment backup:
+  `/home/ubuntu/kstock-deploy-backups/credential-hardening-20260724-1630`
+- External host store:
+  `/home/ubuntu/.config/kstock/secrets/kiwoom.rest.env`
+- systemd restart completed with the credential preflight guard enabled and all
+  four containers healthy. Both private containers mounted the external file
+  read-only, and the checkout-local credential file was moved into the
+  owner-only rollback directory.
+- The strict passive audit at `2026-07-24T16:37:02+09:00` had zero critical
+  failures with `ready=true` and `live_order_ready=true`. The only warnings
+  were candidate-weight and CTX freshness outside their required order windows.
+
 ## Canonical Harness
 
 Passive audit; it does not start or recreate services:
@@ -152,6 +176,27 @@ Windows equivalent:
 The audit is a readiness and consistency report. It is not proof that an order
 was submitted or filled. Order proof requires a current journal row, broker
 order identifier, and reconciliation result from the same execution session.
+The harness prints only a compact secret-free operator summary by default.
+The complete JSON remains at the reported container path and the full command
+output remains at the reported host log path.
+
+Deployment uses one of two explicit harness modes:
+
+```bash
+# Full: tests, all four images/services, systemd registration, reconciliation,
+# and final audit.
+./scripts/run_aws_deploy_harness.sh full --require-live-orders
+
+# Quick: only one bounded service group, reconciliation when private, and
+# final audit.
+./scripts/run_aws_deploy_harness.sh quick public
+./scripts/run_aws_deploy_harness.sh quick private --require-live-orders
+```
+
+`quick` is not a weaker safety mode. It skips unrelated service rebuilds and
+the full regression suite, but keeps credential, Compose, exact-commit, pause,
+health, reconciliation, and final-audit gates. A failed private deployment
+leaves the pause marker in place.
 
 ## Fail-Closed Gates
 

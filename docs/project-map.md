@@ -78,6 +78,12 @@ type, read the listed docs, then inspect only the relevant code paths.
   rotation backup, permission validation, fingerprint reporting, and external
   runtime-path ownership. The actual Kiwoom App Key/Secret stays outside the
   Git checkout; Compose and systemd fail closed when the managed path is absent.
+- `scripts/run_aws_deploy_harness.sh` and
+  `scripts/summarize_linux_kstock_audit.py`: explicit full versus bounded quick
+  AWS deployment modes and compact operator output. Detailed build and audit
+  evidence remains in logs; quick private deployment retains the same
+  credential, exact-commit, pause, account-reconciliation, and final-audit
+  safety gates.
   Public collection and deployment stay in the morning/post-close orchestrator.
   The independent trading scheduler owns exact private clocks so a multi-hour
   collection cannot delay 08:20 weights, 09:01 long-term, 13:50 preparation,
