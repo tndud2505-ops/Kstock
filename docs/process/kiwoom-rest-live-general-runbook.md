@@ -128,7 +128,24 @@ Before and after a deployment, run the passive audit against existing services:
 It does not start or recreate containers. Add `--require-live-orders` only when
 live authority is intentionally expected. See
 `docs/process/aws-operations-strategy.md` for the full pause/deploy/rollback
-sequence.
+sequence. Default output is a two-line operational summary plus critical or
+warning codes; the complete JSON and command output remain in the reported
+report/log paths for incident review.
+
+Use the deployment harness instead of assembling Compose commands manually:
+
+```bash
+./scripts/run_aws_deploy_harness.sh full --require-live-orders
+./scripts/run_aws_deploy_harness.sh quick public
+./scripts/run_aws_deploy_harness.sh quick private --require-live-orders
+```
+
+Full mode runs the bounded AWS regression set, rebuilds all four services,
+refreshes the systemd unit, reconciles the account, and performs the final
+audit. Quick mode rebuilds only the public or private pair. Private quick mode
+still creates the pause marker before activation, validates the exact execution
+commit, performs read-only account reconciliation, and retains the pause if
+anything fails.
 
 If the external key file is lost, restore the newest verified file from
 `$HOME/.config/kstock/backups/`, keep mode `600`, and run the verifier before

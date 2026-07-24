@@ -57,10 +57,15 @@ if [[ "$EVENT" == "audit" ]]; then
   if [[ "$DEPLOY" == "--require-live-orders" || "$LIVE_CHECK" == "--require-live-orders" ]]; then
     audit_args+=(--require-live-orders)
   fi
-  docker compose exec "${audit_args[@]}" 2>&1 | tee "$LOG_PATH"
-  test "${PIPESTATUS[0]}" -eq 0
-  echo "AWS KSTOCK runtime audit completed without starting or recreating services. systemd=${systemd_status}; report=$STATUS_PATH"
-  exit 0
+  set +e
+  docker compose exec "${audit_args[@]}" >"$LOG_PATH" 2>&1
+  audit_exit=$?
+  set -e
+  docker compose exec -T trading-api \
+    python scripts/summarize_linux_kstock_audit.py --report "$STATUS_PATH" \
+    || echo "KSTOCK audit summary unavailable; inspect the full log."
+  echo "systemd=${systemd_status} report=${STATUS_PATH} log=${LOG_PATH}"
+  exit "$audit_exit"
 fi
 
 REST_ENV="$KSTOCK_KIWOOM_REST_ENV_FILE"

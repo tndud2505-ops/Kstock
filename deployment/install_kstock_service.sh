@@ -23,7 +23,8 @@ fi
 
 "$PYTHON_BIN" "$ROOT_DIR/scripts/manage_kiwoom_credentials.py" verify \
   --runtime-env-file "$RUNTIME_ENV" \
-  --project-root "$ROOT_DIR"
+  --project-root "$ROOT_DIR" >/dev/null
+echo "credential_guard=ready"
 
 TEMP_UNIT="$(mktemp)"
 cleanup() { rm -f -- "$TEMP_UNIT"; }
@@ -40,4 +41,4 @@ sed \
 sudo install -m 0644 "$TEMP_UNIT" "$UNIT_PATH"
 sudo systemctl daemon-reload
 sudo systemctl enable --now kstock-public-pipeline
-sudo systemctl --no-pager --full status kstock-public-pipeline
+echo "systemd=$(sudo systemctl is-active kstock-public-pipeline)"

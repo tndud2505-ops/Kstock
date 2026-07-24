@@ -55,11 +55,13 @@ try {
                 "--output", $statusPath
             )
             if ($RequireLiveOrders) { $auditArgs += "--require-live-orders" }
-            docker compose exec @auditArgs 2>&1 | Tee-Object -FilePath $logPath
+            docker compose exec @auditArgs 2>&1 | Tee-Object -FilePath $logPath | Out-Null
             $dockerExit = $LASTEXITCODE
         } finally {
             $ErrorActionPreference = $previousErrorActionPreference
         }
+        docker compose exec -T trading-api python scripts/summarize_linux_kstock_audit.py --report $statusPath
+        Write-Output "report=$statusPath log=$logPath"
         if ($dockerExit -ne 0) { throw "AWS KSTOCK runtime audit failed. Existing services were not started or recreated. See $logPath" }
         exit 0
     }
