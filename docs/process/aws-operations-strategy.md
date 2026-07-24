@@ -198,6 +198,23 @@ the full regression suite, but keeps credential, Compose, exact-commit, pause,
 health, reconciliation, and final-audit gates. A failed private deployment
 leaves the pause marker in place.
 
+The first production `quick private --require-live-orders` run completed on
+2026-07-24:
+
+- Canonical source commit:
+  `4458d6cad3eeb07c83d9f56c2bdebd52bbc9aa43`
+- AWS deployment commit:
+  `7b1b3bad0cc7f5ec453e2da01f402028b774f9ec`
+- Shared source tree:
+  `1a8a6cf9cdc3333668ef75c438d13bdb0dbd18a1`
+- Rollback branch:
+  `backup/aws-pre-7b1b3bad0-20260724`
+- Owner-only backup:
+  `/home/ubuntu/kstock-deploy-backups/deploy-harness-20260724-1645`
+- Result: four healthy containers, no pause marker, credential guard ready,
+  strict audit with zero critical failures, three holdings, zero pending
+  orders, and zero current-session submitted intents.
+
 ## Fail-Closed Gates
 
 - stale or missing `trading-scheduler` heartbeat
