@@ -1,9 +1,12 @@
 {
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
-  "last_completed_review_date": "2026-07-23",
-  "last_run_status": "aws_longterm_live_authority_enabled_strict_audit_passed",
-  "review_run_count": 10,
+  "last_completed_review_date": "2026-07-27",
+  "last_run_status": "local_preclose_verified_stale_gateway_error_patch_pending_live_deploy",
+  "review_run_count": 14,
   "recent_focus_topics": [
+    "2026-07-27 local preclose runtime verification and stale gateway error recovery",
+    "2026-07-27 AWS short-term and long-term runtime review",
+    "2026-07-24 AWS scheduled event verification",
     "2026-07-23 AWS long-term live activation",
     "2026-07-23 AWS autotrade runtime audit",
     "preclose current-price rerank harness",
@@ -56,8 +59,10 @@
     "trading review agent routing and docs cleanup",
     "automated loss reassessment execution gating"
   ],
-  "active_review_task": "Verify the next AWS session in sequence: 08:20 weights, 08:40 short-term real recovery, 09:01-09:10 zero-action long-term plan consumption and CTX, then 13:50/14:40-15:15 preclose current-price rerank and order-journal reconciliation.",
+  "active_review_task": "Finish the local startup public pipeline and verify its deploy evidence; preserve the static short-term symbol fence until separate live-scope approval.",
   "completed_review_tasks": [
+    "Moved bounded live ownership from AWS to the local Docker runtime, restored real account readiness, reconciled three holdings and zero open orders, deployed exact commit fa3329c6, passed a zero-critical strict live audit, fixed cycle-boundary 08:20 weights, and retained the existing static short-term symbol fence.",
+    "Reviewed the 2026-07-24 AWS schedule read-only: long-term zero-action consumption, preclose preparation, 25/25 current-price rerank, live CTX, exact execution commit, and zero order journal were proven; no order, fill, profit, or edge was inferred.",
     "With explicit operator approval, deployed exact-plan long-term BUY authorization, enabled both AWS long-term live flags, reconciled three holdings and zero open orders, restored short-term after-hours monitoring, regenerated a zero-action close plan under the deployed commit, and passed the strict live-authority audit with a zero order journal.",
     "Implemented and locally verified the canonical preclose current-price rerank harness: 13:50 read-only preparation, 14:40 complete-universe live repricing/rerank, CTX/risk/setup gates, 15:15 submit deadline, pullback-only live selection, stable decision evidence, and next-session outcome collection; 16:20 remains data-only.",
     "Separated public collection/deployment clocks from private trading clocks with an independent Linux trading scheduler for premarket weights, short-term recovery, long-term close/open, preclose rerank, and outcome collection.",
@@ -74,6 +79,9 @@
     "Reviewed 2026-05-27 stop-request provenance; the end-of-day stop was a documented Discord stop command rather than an unexplained runtime halt."
   ],
   "failed_review_tasks": [
+    "General short-term candidate buying is still intentionally unavailable: the fresh runtime produced two actionable candidates but both were rejected because the sealed live allowlist contains only 012860; one manual/legacy 012860 holding also lacks a persisted application stop/target plan.",
+    "The 2026-07-27 AWS runtime is not live-ready: token error 8005, stale account sync, stale candidate scan and weights, cross-session PAUSED blocking 08:20 optimization, no explicit live-retry fence, and an unhealthy public pipeline remain while the short-term engine displays RUNNING.",
+    "The 2026-07-24 AWS session failed verification: the 08:20 weights were not same-session fresh, account cash readiness was missing through the order window, morning CTX was not durably recorded, and the current public pipeline is unhealthy after its deploy stage overlapped a private deployment.",
     "Historical 2026-07-23 pre-recovery state: AWS private autotrade returned HTTP 500 on Kiwoom token error 8005 with stale position monitoring and a commit mismatch; this was subsequently recovered and deployed.",
     "The deployed scheduler and long-term exact-plan authority are runtime-ready, but tomorrow's 08:20/08:40/09:01 and 13:50/14:40 events have not yet occurred under the activated configuration.",
     "Broader live expansion beyond the exact long-term and preclose contracts remains blocked: predictive edge, cross-provider journal fencing, and one-month host evidence are incomplete.",
@@ -87,15 +95,18 @@
     "The invalid JSON and impossible/scaled `unrealized_pct` values may come from one serializer/escaping contract bug rather than separate broker-data issues.",
     "The forever-prepare loop that references `C:\\DeVelop\\Stock_Trading` may be running against a stale sibling workspace instead of the active KIWOM repo."
   ],
-  "reusable_review_skills_used": [],
+  "reusable_review_skills_used": [
+    "kiwom-trading-review-agent"
+  ],
   "qa_cache_topics": [
     "Use the review board operating system for future UI, strategy, recommendation, execution, contract, research, and docs-memory requests.",
     "When the user says 거래 리뷰, 전략 리뷰, 매매 결과, 손실 검토, 큰손해, 장기 추천, 단기 추천, 시뮬레이션, or 리플레이, route through the trading review protocol first, and load the project-local kiwom-trading-review-agent skill when it actually exists."
   ],
   "watch_items_for_next_session": [
-    "At 08:45, verify the 08:20 weight result is same-session fresh, the 08:40 short-term engine is real and active, account reconciliation remains current, and the order journal contains no unexplained intent.",
-    "At 09:12, verify CTX required-window status and the 09:01-09:10 long-term scheduler consumed the current zero-action plan without submitting or rejecting an order.",
-    "At 15:16, verify 13:50 preparation, full-universe 14:40 live-price rerank, 15:15 deadline, exact decision authorization, and broker/journal reconciliation.",
+    "On 2026-07-28 at 08:45, verify a successful 08:20 staged/applied weight marker, same-session freshness, real-mode 08:40 monitoring, account cash/holdings/open-order readiness, and no unexplained journal intent.",
+    "On 2026-07-28 at 09:12, verify CTX required-window status and 09:01-09:10 exact long-term plan consumption without inferring an order or fill.",
+    "Before deploying the stale gateway-error fix, obtain explicit live-deployment approval; rebuild under the new-BUY pause, complete a full account refresh, and require a zero-critical strict audit before lifting the pause.",
+    "Reduce or isolate the 13:50 full-universe preparation time without weakening the 14:40 live-price coverage, exact-decision authorization, or 15:15 deadline.",
     "Verify the 13:50 prepare and 14:40 decision artifacts have the same session, full eligible-universe coverage, fresh live prices, stable decision ID, at most two pullback selections, and no submit after 15:15.",
     "Verify the 16:20 public pipeline never invokes preclose rerank or an order endpoint.",
     "Verify the next real buy/block result includes loss_reassessment.state, classification, reasons, next_unlock_conditions, stop_loss_summary, and order_plan.capped_by in operator-visible logs.",
@@ -133,6 +144,26 @@
   "pending_cleanup_paths": [],
   "recent_preset_adjustments": [],
   "recent_run_ledger": [
+    {
+      "date": "2026-07-27",
+      "summary": "Proved the local full pipeline, 2,000-symbol 13:50 preparation, and 17/17 live-price 14:40 rerank with zero selected rows and zero order attempts; diagnosed a stale last_gateway_error merge after transient timeouts and prepared a tested but non-deployed fix.",
+      "review_path": "docs/strategy_reviews/2026-07-27-aws-autotrade-runtime-review.md"
+    },
+    {
+      "date": "2026-07-27",
+      "summary": "Transferred bounded live ownership from AWS to local Docker, restored account/CTX/short-term/long-term readiness at exact commit fa3329c6, fixed 08:20 cycle-boundary weight application and static-export scan rotation, retained the one-symbol short-term live fence, and observed zero current-session order intents.",
+      "review_path": "docs/strategy_reviews/2026-07-27-aws-autotrade-runtime-review.md"
+    },
+    {
+      "date": "2026-07-27",
+      "summary": "Read-only AWS review found both engines displayed RUNNING, but live readiness failed on token 8005, stale account sync, stale weights and scan, the cross-session PAUSED weight-optimizer collision, missing failure fencing, and an unhealthy public pipeline; long-term consumed a zero-action plan and the order journal stayed empty.",
+      "review_path": "docs/strategy_reviews/2026-07-27-aws-autotrade-runtime-review.md"
+    },
+    {
+      "date": "2026-07-24",
+      "summary": "Read-only AWS event review proved zero-action long-term consumption and a 25/25 live-price preclose rerank with live CTX and zero journal intents, but failed the session on stale weights, missing account cash readiness during the order window, absent morning CTX evidence, and an unhealthy post-close pipeline.",
+      "review_path": "docs/strategy_reviews/2026-07-24-aws-scheduled-event-review.md"
+    },
     {
       "date": "2026-07-23",
       "summary": "Activated AWS long-term real-order authority after explicit approval using exact plan/action/commit/time/price authorization, retained the ordinary static allowlist, regenerated a zero-action close plan, restored short-term monitoring, and passed the strict live-authority audit with zero journal intents.",
@@ -185,14 +216,14 @@
     }
   ],
   "daily_project_history": {
-    "path": "docs/daily_history/2026-07-23.md",
-    "last_entry": "Enabled exact-plan AWS long-term authority after explicit approval; strict live audit passed, current plan and order journal remain zero, and next-session event proof is scheduled."
+    "path": "docs/daily_history/2026-07-27.md",
+    "last_entry": "Local pipeline and preclose preparation/rerank were proven with zero order attempts; transient broker timeouts recovered, but a stale gateway-error merge still blocks strict readiness until the tested non-deployed fix receives live-deployment approval."
   },
   "critic_verification": {
-    "last_task_answered": "Implement and harness automatic weights, short-term, long-term, CTX, and close-time current-price rerank while recovering AWS token/runtime safety.",
-    "last_critique": "Authority and readiness are now proven, but the current long-term plan has zero actions. Do not describe activation as a buy or predictive-edge result; verify tomorrow's scheduled events and any future non-empty action against broker and journal evidence."
+    "last_task_answered": "Move the live Docker owner from AWS to the local machine, restore broker readiness, and verify the automatic trading runtime.",
+    "last_critique": "The bounded runtime is operational, but do not call ordinary short-term buying fully enabled: the static fence still authorizes only 012860, and one legacy holding lacks a persisted application stop/target plan."
   },
-  "last_review_path": "docs/strategy_reviews/2026-07-23-aws-autotrade-runtime-review.md",
-  "last_memory_update_date": "2026-07-23",
+  "last_review_path": "docs/strategy_reviews/2026-07-27-aws-autotrade-runtime-review.md",
+  "last_memory_update_date": "2026-07-27",
   "notes": "Keep this file compact. Use it to preserve cross-day continuity, not to store raw logs."
 }

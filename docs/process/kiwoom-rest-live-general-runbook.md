@@ -36,6 +36,15 @@ python3 scripts/manage_kiwoom_credentials.py install \
   --source-env /secure/input/kiwoom.rest.env \
   --project-root "$PWD"
 
+# When Kiwoom provides the App Key and App Secret as separate downloads, keep
+# the existing env as the non-secret/runtime template and replace only the two
+# credential values without putting either value on the command line.
+python3 scripts/manage_kiwoom_credentials.py install \
+  --source-env /secure/input/kiwoom.rest.env \
+  --app-key-file /secure/input/00000000_appkey.txt \
+  --app-secret-file /secure/input/00000000_secretkey.txt \
+  --project-root "$PWD"
+
 python3 scripts/manage_kiwoom_credentials.py verify \
   --runtime-env-file "$HOME/.config/kstock/runtime.env" \
   --project-root "$PWD"

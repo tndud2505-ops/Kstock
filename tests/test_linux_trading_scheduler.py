@@ -99,6 +99,33 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 ["POST http://trading-api:8200/api/autotrade/premarket/weights"],
             )
 
+    def test_premarket_weights_retry_until_staged_weights_are_applied(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            responses = iter(
+                [
+                    {"data": {"ok": True, "status": "staged"}},
+                    {"data": {"ok": True, "status": "ready"}},
+                ]
+            )
+
+            with mock.patch.dict(
+                os.environ,
+                {"KIWOM_LINUX_AUTOTRADE_ENABLED": "1"},
+                clear=False,
+            ), mock.patch.object(
+                scheduler_module.base,
+                "_http_json",
+                side_effect=lambda *_args, **_kwargs: next(responses),
+            ):
+                staged = scheduler.run_once(datetime(2026, 7, 20, 8, 20, tzinfo=KST))
+                applied = scheduler.run_once(datetime(2026, 7, 20, 8, 22, tzinfo=KST))
+
+            self.assertFalse(staged["last_premarket_weights"]["ok"])
+            self.assertEqual(staged["last_premarket_weights"]["status"], "staged")
+            self.assertTrue(applied["last_premarket_weights"]["ok"])
+            self.assertEqual(applied["last_premarket_weights"]["status"], "ready")
+
     def test_longterm_open_requires_both_flags_and_uses_only_longterm_endpoint(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             scheduler = _scheduler(Path(temp_dir))

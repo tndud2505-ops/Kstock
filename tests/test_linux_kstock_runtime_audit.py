@@ -263,6 +263,57 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
             ],
         )
 
+    def test_strict_report_fails_on_stalled_transient_engine_state(self) -> None:
+        temporary, root = self._root()
+        self.addCleanup(temporary.cleanup)
+
+        def fetch(url: str, timeout: int):
+            del timeout
+            if url in {"http://public/health", "http://trading/health"}:
+                return {"ok": True}
+            if url.endswith("/api/strategy/health"):
+                return {
+                    "ok": True,
+                    "data": {
+                        "engine_state": "PRICE_WARMUP",
+                        "mode": "real",
+                        "is_engine_active": True,
+                        "cycle_stalled": True,
+                        "cycle_stalled_reason": (
+                            "Autotrade cycle appears stalled in PRICE_WARMUP for 1229 seconds."
+                        ),
+                        "cycle_stalled_for_seconds": 1229,
+                    },
+                }
+            if url.endswith("/api/gateway/status"):
+                return {
+                    "ok": True,
+                    "data": {
+                        "connected": True,
+                        "account_resolved": True,
+                        "financial_snapshot_ready": True,
+                    },
+                }
+            return {"scanned_at": "2026-07-22T10:59:00+09:00", "rows": [{"code": "005930"}]}
+
+        exit_code, report = build_report(
+            project_root=root,
+            public_api_base="http://public",
+            trading_api_base="http://trading",
+            public_origin="https://site",
+            max_public_age_hours=96,
+            require_live_orders=True,
+            fetch=fetch,
+            now=datetime(2026, 7, 22, 2, 0, tzinfo=timezone.utc),
+        )
+
+        self.assertEqual(exit_code, 1)
+        self.assertIn("autotrade_cycle_stalled", report["critical_failures"])
+        self.assertNotIn("autotrade_engine_state_unknown", report["warnings"])
+        self.assertTrue(report["autotrade"]["cycle_stalled"])
+        self.assertEqual(report["autotrade"]["cycle_stalled_for_seconds"], 1229)
+        self.assertIn("PRICE_WARMUP", report["autotrade"]["cycle_stalled_reason"])
+
     def test_report_fails_when_services_and_site_are_unavailable(self) -> None:
         temporary, root = self._root()
         self.addCleanup(temporary.cleanup)

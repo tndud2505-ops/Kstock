@@ -1052,6 +1052,20 @@ class GatewayStrategyContractTests(unittest.TestCase):
 
         self.assertEqual(payload["context_feed_status"], "LIVE")
 
+    def test_strategy_health_exposes_stalled_active_cycle(self):
+        service = self._service()
+        state = service.state_store.load()
+        state["engine_state"] = "PRICE_WARMUP"
+        state["cycle_started_at"] = "2000-01-01T00:00:00+09:00"
+        service.state_store.save(state)
+
+        payload = WebShellService.get_strategy_health(service)
+
+        self.assertTrue(payload["is_engine_active"])
+        self.assertTrue(payload["cycle_stalled"])
+        self.assertIn("PRICE_WARMUP", payload["cycle_stalled_reason"])
+        self.assertGreater(payload["cycle_stalled_for_seconds"], 0)
+
     def test_strategy_config_reports_context_brake(self):
         payload = WebShellService.get_strategy_config(self._service())
 

@@ -362,6 +362,19 @@ def export_bundle(
             shutil.rmtree(backup, ignore_errors=True)
 
 
+def _is_transient_snapshot_consistency_error(exc: BaseException) -> bool:
+    message = str(exc).lower()
+    return any(
+        marker in message
+        for marker in (
+            "stock detail mismatch",
+            "stock detail score mismatch",
+            "stock detail timestamp diverges",
+            "public simulation summary/base mismatch",
+        )
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project-root", type=Path, default=ROOT)
@@ -375,28 +388,54 @@ def main() -> int:
     parser.add_argument("--max-workers", type=int, default=8)
     parser.add_argument("--progress-every", type=int, default=100)
     parser.add_argument(
+        "--snapshot-retries",
+        type=int,
+        default=1,
+        help="Retry the static-only export when the live scan snapshot changes during the export.",
+    )
+    parser.add_argument(
         "--allow-in-place-fallback",
         action="store_true",
         help="Allow a Windows-only file-by-file promotion when directory rename is locked.",
     )
     args = parser.parse_args()
-    try:
-        result = export_bundle(
-            project_root=args.project_root.resolve(),
-            api_base=args.api_base,
-            deployment_mode=args.deployment_mode,
-            stock_detail_limit=args.stock_detail_limit,
-            chart_period=args.chart_period,
-            min_scan_rows=args.min_scan_rows,
-            expected_stock_count=args.expected_stock_count,
-            timeout=args.timeout,
-            max_workers=args.max_workers,
-            progress_every=args.progress_every,
-            allow_in_place_fallback=args.allow_in_place_fallback,
-        )
-    except (QualityError, RuntimeError, OSError) as exc:
-        print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
-        return 1
+    snapshot_retries = max(0, int(args.snapshot_retries))
+    retry_count = 0
+    while True:
+        try:
+            result = export_bundle(
+                project_root=args.project_root.resolve(),
+                api_base=args.api_base,
+                deployment_mode=args.deployment_mode,
+                stock_detail_limit=args.stock_detail_limit,
+                chart_period=args.chart_period,
+                min_scan_rows=args.min_scan_rows,
+                expected_stock_count=args.expected_stock_count,
+                timeout=args.timeout,
+                max_workers=args.max_workers,
+                progress_every=args.progress_every,
+                allow_in_place_fallback=args.allow_in_place_fallback,
+            )
+            break
+        except (QualityError, RuntimeError, OSError) as exc:
+            if retry_count < snapshot_retries and _is_transient_snapshot_consistency_error(exc):
+                retry_count += 1
+                print(
+                    json.dumps(
+                        {
+                            "progress": True,
+                            "stage": "public_static_export",
+                            "reason": "scan_snapshot_changed_during_export",
+                            "retry": retry_count,
+                            "max_retries": snapshot_retries,
+                        },
+                        ensure_ascii=False,
+                    ),
+                    flush=True,
+                )
+                continue
+            print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+            return 1
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
 

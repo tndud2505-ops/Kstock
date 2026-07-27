@@ -78,6 +78,7 @@ _CONTEXT_LIVE_HISTORY_WINDOW_SEC = 900
 _CONTEXT_LIVE_SIGNAL_WINDOW_SEC = 180
 _CONTEXT_LIVE_MIN_BASELINE_SEC = 60
 _CONTEXT_LIVE_MIN_GROUP_LIVE_COUNT = 2
+_CONTEXT_OPTIONAL_LIVE_COVERAGE_MIN_PCT = 95.0
 _GROUP_SURGE_SCORE_THRESHOLD = 65.0
 _GROUP_BREAKDOWN_SCORE_THRESHOLD = 65.0
 _REAL_SCAN_MAX_AGE_MINUTES = 180.0
@@ -2415,12 +2416,43 @@ class WebShellService:
         sources = price_sources or {}
         live_count = sum(1 for code in codes if str(sources.get(code) or "").lower() == "live")
         covered_count = sum(1 for code in codes if code in sources)
+        category_by_code = dict((watch_set or {}).get("categories") or {})
+        required_categories = {"position", "pending_order", "market_proxy"}
+        required_codes = [
+            code
+            for code in codes
+            if str(category_by_code.get(code) or "").strip().lower() in required_categories
+        ]
+        required_live_count = sum(
+            1 for code in required_codes if str(sources.get(code) or "").lower() == "live"
+        )
+        required_missing_count = max(0, len(required_codes) - required_live_count)
+        optional_count = max(0, len(codes) - len(required_codes))
+        optional_live_count = max(0, live_count - required_live_count)
+        optional_missing_count = max(0, optional_count - optional_live_count)
+        optional_live_coverage_pct = (
+            round(optional_live_count / optional_count * 100.0, 2)
+            if optional_count
+            else 100.0
+        )
         if not codes:
             status = "OFF"
             reason = "No context watch symbols are registered."
         elif allow_live_prices and live_count == len(codes):
             status = "LIVE"
             reason = "All context watch symbols are using live quotes."
+        elif (
+            allow_live_prices
+            and required_codes
+            and required_missing_count == 0
+            and optional_live_coverage_pct >= float(_CONTEXT_OPTIONAL_LIVE_COVERAGE_MIN_PCT)
+            and live_count > 0
+        ):
+            status = "READY"
+            reason = (
+                "All position, pending-order, and market-proxy context quotes are live; "
+                "one or more optional candidate samples are unavailable."
+            )
         elif allow_live_prices and live_count > 0:
             status = "LIMITED"
             reason = "Only part of the context watch universe has live quotes."
@@ -2436,6 +2468,14 @@ class WebShellService:
             "code_count": len(codes),
             "live_count": live_count,
             "covered_count": covered_count,
+            "required_count": len(required_codes),
+            "required_live_count": required_live_count,
+            "required_missing_count": required_missing_count,
+            "optional_count": optional_count,
+            "optional_live_count": optional_live_count,
+            "optional_missing_count": optional_missing_count,
+            "optional_live_coverage_pct": optional_live_coverage_pct,
+            "optional_live_coverage_min_pct": float(_CONTEXT_OPTIONAL_LIVE_COVERAGE_MIN_PCT),
             "snapshot_age_minutes": _safe_number(snapshot_age_minutes, 3),
         }
 
@@ -2961,6 +3001,30 @@ class WebShellService:
         except Exception:
             return False
 
+    def _preclose_snapshot_buy_block_reason(
+        self,
+        candidate_snapshot: dict[str, Any] | None,
+        *,
+        now: datetime | None = None,
+    ) -> str | None:
+        current = (now or _now_kst()).astimezone(_KST)
+        if not self._is_preclose_window_active(now=current):
+            return None
+        snapshot = candidate_snapshot or {}
+        if str(snapshot.get("source_kind") or "") != "preclose_intraday":
+            return "The scheduled preclose candidate snapshot is not active."
+        scanned_at = _parse_iso_datetime(snapshot.get("scanned_at"))
+        if scanned_at is None or not _same_kst_trading_date(scanned_at, now=current):
+            return "The scheduled preclose candidate snapshot is not from the current session."
+        max_age_minutes = _env_float(
+            "KIWOM_PRECLOSE_SCAN_REFRESH_MAX_AGE_MINUTES",
+            _PRECLOSE_SCAN_REFRESH_MAX_AGE_MINUTES,
+        )
+        age_minutes = _age_minutes(scanned_at, now=current)
+        if age_minutes is None or age_minutes > float(max_age_minutes):
+            return f"The scheduled preclose candidate snapshot is older than {int(max_age_minutes)} minutes."
+        return None
+
     def _snapshot_source_kind(self, path: str | Path | None) -> str:
         candidate_path = Path(path or DEFAULT_SNAPSHOT_PATH)
         return "preclose_intraday" if candidate_path.stem.startswith(_PRECLOSE_SNAPSHOT_PATH.stem) else "default"
@@ -2983,6 +3047,7 @@ class WebShellService:
             age = _age_minutes(preclose_scanned_dt, now=current)
             if age is None or age > float(max_age_minutes):
                 return DEFAULT_SNAPSHOT_PATH
+            return _PRECLOSE_SNAPSHOT_PATH
         if default_scanned_dt is None or not _same_kst_trading_date(default_scanned_dt, now=current):
             return _PRECLOSE_SNAPSHOT_PATH
         if preclose_scanned_dt < default_scanned_dt:
@@ -3778,7 +3843,10 @@ class WebShellService:
             preclose_window = False
         using_preclose_snapshot = str((candidate_snapshot or {}).get("source_kind") or "") == "preclose_intraday"
         candidate_snapshot_cache_refresh_due = bool(
-            scan_fresh and scan_age is not None and scan_age >= float(_SNAPSHOT_REFRESH_MINUTES)
+            scan_fresh
+            and not using_preclose_snapshot
+            and scan_age is not None
+            and scan_age >= float(_SNAPSHOT_REFRESH_MINUTES)
         )
         preclose_refresh_due = bool(
             preclose_window
@@ -3788,6 +3856,21 @@ class WebShellService:
                 or not using_preclose_snapshot
             )
         )
+        if preclose_refresh_due:
+            if not using_preclose_snapshot:
+                scan_reason = "Preclose intraday candidate scan is not ready."
+            else:
+                scan_reason = f"Preclose candidate scan is older than {int(preclose_refresh_minutes)} minutes."
+            return {
+                "ok": False,
+                "attempted": False,
+                "refreshed": False,
+                "reason": "preclose_scheduler_snapshot_required",
+                "scan_blocker": scan_reason,
+                "snapshot_scanned_at": (candidate_snapshot or {}).get("scanned_at"),
+                "snapshot_age_minutes": _safe_number(scan_age, 3),
+                "preclose_refresh_max_age_minutes": _safe_number(preclose_refresh_minutes, 3),
+            }
         if scan_fresh and not preclose_refresh_due and (not candidate_snapshot_cache_refresh_due or not buy_window_open):
             result = {
                 "ok": True,
@@ -4252,7 +4335,12 @@ class WebShellService:
             "failures": failures[:5],
         }
 
-    def _auto_optimize_candidate_weights_before_start(self, *, refresh_scan: bool = True) -> dict[str, Any]:
+    def _auto_optimize_candidate_weights_before_start(
+        self,
+        *,
+        refresh_scan: bool = True,
+        stage_for_cycle_boundary: bool = False,
+    ) -> dict[str, Any]:
         started_at = _now_iso()
         self._save_state_patch(
             last_candidate_weight_optimization_at=started_at,
@@ -4264,6 +4352,32 @@ class WebShellService:
             if not bool(result.get("ok")):
                 raise RuntimeError(str(result.get("error") or result.get("reason") or "simulation weight optimization failed"))
             selected_weights = _normalize_candidate_score_weights(result.get("selected_weights"))
+            if stage_for_cycle_boundary:
+                completed_at = _now_iso()
+                pending = {
+                    "weights": selected_weights,
+                    "source": "auto_simulation_best",
+                    "target_session_date": _now_kst().date().isoformat(),
+                    "selected_at": completed_at,
+                    "optimization_result": result,
+                }
+                staged_result = {
+                    **result,
+                    "ok": True,
+                    "started_at": started_at,
+                    "completed_at": completed_at,
+                    "candidate_score_source": "auto_simulation_best",
+                    "apply_status": "pending_cycle_boundary",
+                    "target_session_date": pending["target_session_date"],
+                }
+                self._save_state_patch(
+                    pending_candidate_score_weights=pending,
+                    last_candidate_weight_optimization_at=completed_at,
+                    last_candidate_weight_optimization_status="staged",
+                    last_candidate_weight_optimization_error=None,
+                    last_candidate_weight_optimization_result=staged_result,
+                )
+                return staged_result
             if refresh_scan:
                 scan_result = self.refresh_candidate_scan(
                     score_weights=selected_weights,
@@ -4332,15 +4446,117 @@ class WebShellService:
             )
             raise RuntimeError(f"Unable to auto-optimize candidate weights before real start: {exc}") from exc
 
+    def _apply_pending_candidate_weights_at_cycle_boundary(
+        self,
+        state: dict[str, Any] | None = None,
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        current_state = dict(state) if isinstance(state, dict) else self.state_store.load()
+        pending = current_state.get("pending_candidate_score_weights")
+        if not isinstance(pending, dict):
+            return current_state, {"applied": False, "reason": "no_pending_weights"}
+        target_session_date = str(pending.get("target_session_date") or "").strip()
+        current_session_date = _now_kst().date().isoformat()
+        if target_session_date != current_session_date:
+            return current_state, {
+                "applied": False,
+                "reason": "pending_weights_target_session_mismatch",
+                "target_session_date": target_session_date or None,
+                "current_session_date": current_session_date,
+            }
+
+        selected_weights = _normalize_candidate_score_weights(pending.get("weights"))
+        applied_at = _now_iso()
+        optimization_result = (
+            dict(pending.get("optimization_result"))
+            if isinstance(pending.get("optimization_result"), dict)
+            else {}
+        )
+        applied_result = {
+            **optimization_result,
+            "ok": True,
+            "completed_at": applied_at,
+            "candidate_score_source": str(pending.get("source") or "auto_simulation_best"),
+            "apply_status": "applied_at_cycle_boundary",
+            "target_session_date": target_session_date,
+        }
+        self._save_state_patch(
+            candidate_score_weights=selected_weights,
+            candidate_score_weights_applied_at=applied_at,
+            candidate_score_source=str(pending.get("source") or "auto_simulation_best"),
+            pending_candidate_score_weights=None,
+            last_candidate_weight_optimization_at=applied_at,
+            last_candidate_weight_optimization_status="ok",
+            last_candidate_weight_optimization_error=None,
+            last_candidate_weight_optimization_result=applied_result,
+        )
+        updated_state = self.state_store.load()
+        return updated_state, {
+            "applied": True,
+            "applied_at": applied_at,
+            "weights": selected_weights,
+            "target_session_date": target_session_date,
+        }
+
     def optimize_candidate_weights_before_market(self) -> dict[str, Any]:
         state = self.state_store.load()
         engine_state = str(state.get("engine_state") or "STOPPED").upper()
-        if self._is_engine_active_state(engine_state):
+        optimization_status = str(state.get("last_candidate_weight_optimization_status") or "").lower()
+        if (
+            optimization_status == "ok"
+            and _same_kst_trading_date(state.get("candidate_score_weights_applied_at"), now=_now_kst())
+        ):
+            previous_result = (
+                dict(state.get("last_candidate_weight_optimization_result"))
+                if isinstance(state.get("last_candidate_weight_optimization_result"), dict)
+                else {}
+            )
             return {
-                "ok": False,
-                "status": "blocked",
-                "reason": "autotrade_engine_active",
-                "at": _now_iso(),
+                **previous_result,
+                "ok": True,
+                "status": "ready",
+                "phase": "premarket_weights",
+                "apply_status": "already_applied",
+            }
+
+        pending = state.get("pending_candidate_score_weights")
+        pending_for_today = bool(
+            isinstance(pending, dict)
+            and str(pending.get("target_session_date") or "").strip() == _now_kst().date().isoformat()
+        )
+        if self._is_engine_active_state(engine_state):
+            if pending_for_today:
+                previous_result = (
+                    dict(state.get("last_candidate_weight_optimization_result"))
+                    if isinstance(state.get("last_candidate_weight_optimization_result"), dict)
+                    else {}
+                )
+                return {
+                    **previous_result,
+                    "ok": True,
+                    "status": "staged",
+                    "phase": "premarket_weights",
+                    "apply_status": "pending_cycle_boundary",
+                }
+            result = self._auto_optimize_candidate_weights_before_start(
+                refresh_scan=False,
+                stage_for_cycle_boundary=True,
+            )
+            return {
+                **result,
+                "status": "staged",
+                "phase": "premarket_weights",
+            }
+        if pending_for_today:
+            _updated_state, apply_result = self._apply_pending_candidate_weights_at_cycle_boundary(state)
+            return {
+                "ok": bool(apply_result.get("applied")),
+                "status": "ready" if apply_result.get("applied") else "blocked",
+                "phase": "premarket_weights",
+                "apply_status": (
+                    "applied_without_active_engine"
+                    if apply_result.get("applied")
+                    else str(apply_result.get("reason") or "pending_apply_failed")
+                ),
             }
         result = self._auto_optimize_candidate_weights_before_start(refresh_scan=False)
         return {
@@ -5575,9 +5791,14 @@ class WebShellService:
         account_pipeline = self._build_account_pipeline(payload, bundle_dict, errors_dict)
         payload["account_pipeline"] = account_pipeline
         payload["next_step"] = self._next_step_from_account_pipeline(account_pipeline)
+        current_bundle_ready = bool(
+            financial_snapshot_ready
+            and effective_error is None
+            and not errors_dict
+        )
         if self._is_simulation_account_payload(payload):
             payload = self._apply_simulation_account_blocker(payload)
-        elif isinstance(previous_snapshot, dict):
+        elif isinstance(previous_snapshot, dict) and not current_bundle_ready:
             payload = self._merge_current_auth_with_snapshot(payload, previous_snapshot)
         if errors_dict:
             payload["sync_errors"] = errors_dict
@@ -7025,6 +7246,7 @@ class WebShellService:
         state = self.state_store.load()
         engine_state = str(state.get("engine_state") or "STOPPED").upper()
         mode = self._normalize_autotrade_mode(state.get("mode", "paper"))
+        cycle_stall_context = _autotrade_cycle_stall_context(state)
         buy_window_open, buy_gate_reason = self._buy_window_status()
         candidate_snapshot = state.get("candidate_snapshot") if isinstance(state.get("candidate_snapshot"), dict) else {}
         runtime = runtime_metadata(state)
@@ -7046,6 +7268,11 @@ class WebShellService:
             "last_cycle_status": state.get("last_cycle_status"),
             "last_cycle_error": state.get("last_cycle_error"),
             "last_cycle_at": state.get("last_cycle_at"),
+            "cycle_started_at": state.get("cycle_started_at"),
+            "cycle_stalled": bool(cycle_stall_context.get("stalled")),
+            "cycle_stalled_reason": cycle_stall_context.get("reason"),
+            "cycle_stalled_for_seconds": cycle_stall_context.get("stalled_for_seconds"),
+            "cycle_stall_threshold_seconds": cycle_stall_context.get("threshold_seconds"),
             "candidate_snapshot": candidate_snapshot,
             "buy_window_open": buy_window_open,
             "buy_gate_reason": buy_gate_reason,
@@ -7915,6 +8142,7 @@ class WebShellService:
             self._save_state_patch(last_cycle_at=summary["cycle_at"], last_cycle_status="IDLE", last_cycle_summary=summary)
             return summary
 
+        state, pending_weights_apply = self._apply_pending_candidate_weights_at_cycle_boundary(state)
         mode = self._normalize_autotrade_mode(state.get("mode", "paper"))
         context_brake_enabled = self._context_brake_enabled_from_state(state)
         execution_limits = self._effective_execution_limits(state)
@@ -8126,6 +8354,14 @@ class WebShellService:
                     price_sources=price_sources,
                 )
 
+        preclose_snapshot_buy_block_reason = self._preclose_snapshot_buy_block_reason(
+            candidate_snapshot,
+        )
+        if preclose_snapshot_buy_block_reason:
+            cycle_new_buys_paused = True
+            if not new_buy_block_reason:
+                new_buy_block_reason = preclose_snapshot_buy_block_reason
+
         account_equity = self._account_equity(account_snapshot, cash_balance=float(cash_balance))
         if self._stop_requested_since(cycle_started_at):
             return self._finish_stopped_cycle(cycle_started_at=cycle_started_at, mode=mode)
@@ -8225,6 +8461,8 @@ class WebShellService:
             for item in candidates
             if item.get("preflight_ready") and str(item.get("runtime_execution_status") or "") == "now"
         ]
+        if preclose_snapshot_buy_block_reason:
+            actionable = []
         if preclose_snapshot_active:
             preclose_now = _now_kst()
             preclose_submit_minute = preclose_now.hour * 60 + preclose_now.minute
@@ -8488,6 +8726,14 @@ class WebShellService:
             "context_brake_enabled": context_brake_enabled,
             "context_watch_count": context_feed["code_count"],
             "context_live_count": context_feed["live_count"],
+            "context_required_count": int(context_feed.get("required_count", 0) or 0),
+            "context_required_live_count": int(context_feed.get("required_live_count", 0) or 0),
+            "context_required_missing_count": int(context_feed.get("required_missing_count", 0) or 0),
+            "context_optional_missing_count": int(context_feed.get("optional_missing_count", 0) or 0),
+            "context_optional_live_coverage_pct": _safe_number(
+                context_feed.get("optional_live_coverage_pct"),
+                2,
+            ),
             "live_group_signal_counts": _count_by_key(
                 [{"group_live_signal": item.get("group_live_signal") or "NONE"} for item in candidates],
                 "group_live_signal",
@@ -8510,6 +8756,7 @@ class WebShellService:
             "snapshot_built_at": snapshot_built_at,
             "snapshot_age_minutes": _safe_number(snapshot_age_minutes, 3),
             "snapshot_refresh_due": bool(snapshot_age_minutes is not None and snapshot_age_minutes >= float(_SNAPSHOT_REFRESH_MINUTES)),
+            "pending_weights_apply": pending_weights_apply,
             "cycle_scan_refresh": cycle_scan_refresh,
             "cycle_scan_refresh_attempted": bool(cycle_scan_refresh.get("attempted")),
             "buy_window_open": buy_window_open,
@@ -8518,6 +8765,8 @@ class WebShellService:
             "stop_requested_during_cycle": bool(stop_requested),
             "new_buys_paused": cycle_new_buys_paused,
             "new_buy_block_reason": new_buy_block_reason or None,
+            "preclose_snapshot_buy_blocked": bool(preclose_snapshot_buy_block_reason),
+            "preclose_snapshot_buy_block_reason": preclose_snapshot_buy_block_reason,
             "max_new_buys_per_cycle": int(self.execution_service.config.max_new_buys_per_cycle),
             "market_regime": {
                 "name": market_regime.name,
@@ -8572,6 +8821,18 @@ class WebShellService:
                 "feed_reason": context_feed["reason"],
                 "live_count": context_feed["live_count"],
                 "covered_count": context_feed["covered_count"],
+                "required_count": int(context_feed.get("required_count", 0) or 0),
+                "required_live_count": int(context_feed.get("required_live_count", 0) or 0),
+                "required_missing_count": int(context_feed.get("required_missing_count", 0) or 0),
+                "optional_missing_count": int(context_feed.get("optional_missing_count", 0) or 0),
+                "optional_live_coverage_pct": _safe_number(
+                    context_feed.get("optional_live_coverage_pct"),
+                    2,
+                ),
+                "optional_live_coverage_min_pct": _safe_number(
+                    context_feed.get("optional_live_coverage_min_pct"),
+                    2,
+                ),
             },
         )
         append_jsonl_debug(

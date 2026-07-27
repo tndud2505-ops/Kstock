@@ -644,6 +644,11 @@ try {
             Copy-Item -LiteralPath $_.FullName -Destination $stagingDataRoot -Recurse -Force
         }
     }
+    $simulationDataRoot = Join-Path $stagingDataRoot "simulation"
+    if (Test-Path -LiteralPath $simulationDataRoot -PathType Container) {
+        Remove-Item -LiteralPath $simulationDataRoot -Recurse -Force
+    }
+    New-Item -ItemType Directory -Force -Path $simulationDataRoot | Out-Null
     New-Item -ItemType Directory -Force -Path $stockDataRoot | Out-Null
     Get-ChildItem -LiteralPath $stockDataRoot -Filter "*.json" -File -ErrorAction SilentlyContinue | ForEach-Object {
         Remove-Item -LiteralPath $_.FullName -Force
@@ -677,10 +682,38 @@ try {
     $simulationExport = Save-JsonEndpoint -Path "/api/simulation/shortterm/summary" -OutputPath (Join-Path $stagingDataRoot "shortterm-simulation-summary.json")
     $simulationExport.output = "data/shortterm-simulation-summary.json"
     $exports += $simulationExport
-    $simulationWarmupOutput = Join-Path $tmpRoot "shortterm-simulation-base-warm.json"
-    $simulationBaseWarmup = Save-JsonEndpoint -Path "/api/simulation/shortterm/summary?window=6m&industry=all&top_n=3" -OutputPath $simulationWarmupOutput
-    $simulationBaseWarmup.output = "temporary-warmup-discarded"
-    Remove-Item -LiteralPath $simulationWarmupOutput -Force -ErrorAction SilentlyContinue
+    $simulationSummary = Get-Content -LiteralPath (Join-Path $stagingDataRoot "shortterm-simulation-summary.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+    $simulationReplayTemp = Join-Path $tmpRoot "shortterm-simulation-replay.json"
+    $simulationReplayExport = Save-JsonEndpoint -Path "/api/simulation/shortterm/replay-base" -OutputPath $simulationReplayTemp
+    $simulationReplay = Get-Content -LiteralPath $simulationReplayTemp -Raw -Encoding UTF8 | ConvertFrom-Json
+    foreach ($field in @("snapshot_scanned_at", "simulation_filter_version", "included_bullish_count")) {
+        if ([string]$simulationSummary.meta.$field -ne [string]$simulationReplay.meta.$field) {
+            throw "Static simulation summary/replay mismatch: $field"
+        }
+    }
+    $simulationReplayToken = ([string]$simulationReplay.meta.snapshot_scanned_at) -replace '[^0-9A-Za-z_-]+', '-'
+    $simulationReplayToken = $simulationReplayToken.Trim('-')
+    if ([string]::IsNullOrWhiteSpace($simulationReplayToken)) {
+        throw "Static simulation replay snapshot timestamp is missing."
+    }
+    $simulationReplayFile = "shortterm-replay-$simulationReplayToken.json"
+    $simulationReplayPath = Join-Path $simulationDataRoot $simulationReplayFile
+    Move-Item -LiteralPath $simulationReplayTemp -Destination $simulationReplayPath -Force
+    $simulationReplayExport.output = "data/simulation/$simulationReplayFile"
+    $simulationReplayExport.bytes = (Get-Item -LiteralPath $simulationReplayPath).Length
+    $exports += $simulationReplayExport
+    $simulationReplayRowCount = @($simulationReplay.replays | ForEach-Object { @($_.rows).Count } | Measure-Object -Sum).Sum
+    $simulationReplayManifest = [ordered]@{
+        path = $simulationReplayExport.output
+        bytes = $simulationReplayExport.bytes
+        schema_version = $simulationReplay.schema_version
+        snapshot_scanned_at = $simulationReplay.meta.snapshot_scanned_at
+        simulation_filter_version = $simulationReplay.meta.simulation_filter_version
+        included_bullish_count = $simulationReplay.meta.included_bullish_count
+        symbol_count = @($simulationReplay.symbol_meta).Count
+        replay_count = @($simulationReplay.replays).Count
+        replay_row_count = [int]$simulationReplayRowCount
+    }
     $longtermSummaryOutput = Join-Path $stagingDataRoot "longterm-summary.json"
     $longtermSummaryExport = Save-JsonEndpoint -Path "/api/longterm/summary" -OutputPath $longtermSummaryOutput
     $longtermSummaryExport.output = "data/longterm-summary.json"
@@ -855,7 +888,7 @@ try {
         longterm_snapshot_scanned_at = $longtermAsOfText
         scan_snapshot_is_stale = $scanSnapshotIsStale
         exports = $exports
-        simulation_base_warmup = $simulationBaseWarmup
+        simulation_replay = $simulationReplayManifest
         longterm_summary_metrics = $longtermSummaryMetrics
         stock_exports = $stockExports
         warnings = $stockWarnings

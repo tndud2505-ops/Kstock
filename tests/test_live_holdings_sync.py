@@ -2085,6 +2085,85 @@ class LiveHoldingsSyncTests(unittest.TestCase):
         self.assertEqual(payload["deposit"], 3884407.0)
         self.assertEqual(patches[-1]["account_snapshot"]["auth_status"], "ready")
 
+    def test_build_payload_from_clean_bundle_does_not_restore_stale_error(self) -> None:
+        service = object.__new__(WebShellService)
+        patches: list[dict[str, object]] = []
+
+        service._runtime_credentials_updated_at = "2026-07-27T14:45:05+09:00"
+        service._last_account_overview = None
+        service._last_account_error = "Kiwoom REST network request failed: timed out"
+        service._load_account_credentials = lambda: ("7602", "5252", "runtime")
+        service._build_account_options = WebShellService._build_account_options.__get__(service, WebShellService)
+        service._is_simulation_account_payload = lambda payload: False
+        service._merge_current_auth_with_snapshot = WebShellService._merge_current_auth_with_snapshot.__get__(
+            service,
+            WebShellService,
+        )
+        service._cached_account_payload = lambda: {
+            "backend": "real",
+            "connected": True,
+            "server_mode": "real",
+            "account_hint": "7602",
+            "resolved_account_no": "1111222233",
+            "password_configured": True,
+            "credential_source": "runtime",
+            "runtime_credentials_active": True,
+            "auth_status": "ready",
+            "financial_snapshot_ready": True,
+            "account_no": "1111222233",
+            "deposit": 1000.0,
+            "orderable_cash": 1000.0,
+            "withdrawable_cash": 1000.0,
+            "d2_estimated_cash": 0.0,
+            "total_eval_amount": 1000.0,
+            "total_buy_amount": 0.0,
+            "total_pnl_amount": 0.0,
+            "total_return_pct": 0.0,
+            "last_error": "Kiwoom REST network request failed: timed out",
+        }
+        service._invalidate_account_auth_cache = lambda: None
+        service._save_state_patch = lambda **kwargs: patches.append(kwargs)
+
+        payload = WebShellService._build_payload_from_bundle(
+            service,
+            {
+                "backend": "real",
+                "connected": True,
+                "server_mode": "real",
+                "accounts": ["1111222233"],
+                "account_hint": "7602",
+                "resolved_account_no": "1111222233",
+                "password_configured": True,
+                "credential_source": "runtime",
+                "include_snapshot": True,
+                "include_holdings": True,
+                "include_open_orders": True,
+                "include_order_history": True,
+                "snapshot": {
+                    "account_no": "1111222233",
+                    "deposit": 1000.0,
+                    "orderable_cash": 1000.0,
+                    "withdrawable_cash": 1000.0,
+                    "d2_estimated_cash": 0.0,
+                    "total_eval_amount": 1000.0,
+                    "total_buy_amount": 0.0,
+                    "total_pnl_amount": 0.0,
+                    "total_return_pct": 0.0,
+                },
+                "holdings": [],
+                "open_orders": [],
+                "order_history": [],
+                "errors": {},
+            },
+        )
+
+        self.assertEqual(payload["auth_status"], "ready")
+        self.assertTrue(payload["financial_snapshot_ready"])
+        self.assertIsNone(payload["last_error"])
+        self.assertNotIn("sync_errors", payload)
+        self.assertIsNone(service._last_account_error)
+        self.assertIsNone(patches[-1]["last_account_sync_error"])
+
     def test_build_payload_from_bundle_surfaces_empty_cash_snapshot_with_holdings_loaded(self) -> None:
         service = object.__new__(WebShellService)
         patches: list[dict[str, object]] = []
