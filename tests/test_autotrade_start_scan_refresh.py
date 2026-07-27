@@ -1405,55 +1405,39 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         self.assertEqual(result["trigger"], "runtime_buy_scan_stale")
         self.assertEqual(calls, [{"max_age_minutes": None}])
 
-    def test_runtime_cycle_refreshes_preclose_scan_when_older_than_preclose_limit(self) -> None:
+    def test_runtime_cycle_does_not_launch_full_scan_for_stale_preclose_snapshot(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)
         service.client = type("Client", (), {"is_connected": lambda self: True})()
         service.execution_service = type("Execution", (), {"_is_preclose_window": lambda self, now: True})()
         older_preclose_scan = (web_shell_service._now_kst() - web_shell_service.timedelta(minutes=61)).isoformat(timespec="seconds")
-        calls = []
-
-        def refresh(**kwargs) -> dict:
-            calls.append(kwargs)
-            return {
-                "ok": True,
-                "refreshed": True,
-                "reason": "start_scan_refresh_done",
-                "snapshot_scanned_at": web_shell_service._now_iso(),
-            }
-
-        service._refresh_scan_before_real_start_if_needed = refresh
+        service._refresh_scan_before_real_start_if_needed = lambda **kwargs: self.fail(
+            "the runtime loop must not launch a full preclose scan"
+        )
 
         result = web_shell_service.WebShellService._refresh_scan_during_real_cycle_if_needed(
             service,
-            candidate_snapshot={"scanned_at": older_preclose_scan},
+            candidate_snapshot={
+                "scanned_at": older_preclose_scan,
+                "source_kind": "preclose_intraday",
+            },
             mode="real",
             buy_window_open=True,
         )
 
-        self.assertTrue(result["ok"])
-        self.assertTrue(result["attempted"])
-        self.assertTrue(result["refreshed"])
-        self.assertEqual(result["trigger"], "runtime_preclose_scan_due")
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["attempted"])
+        self.assertFalse(result["refreshed"])
+        self.assertEqual(result["reason"], "preclose_scheduler_snapshot_required")
         self.assertEqual(result["preclose_refresh_max_age_minutes"], 60.0)
-        self.assertEqual(calls, [{"max_age_minutes": 60.0}])
 
-    def test_runtime_cycle_refreshes_preclose_scan_when_default_snapshot_is_still_fresh(self) -> None:
+    def test_runtime_cycle_does_not_launch_full_scan_when_preclose_snapshot_is_missing(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)
         service.client = type("Client", (), {"is_connected": lambda self: True})()
         service.execution_service = type("Execution", (), {"_is_preclose_window": lambda self, now: True})()
         fresh_default_scan = (web_shell_service._now_kst() - web_shell_service.timedelta(minutes=5)).isoformat(timespec="seconds")
-        calls = []
-
-        def refresh(**kwargs) -> dict:
-            calls.append(kwargs)
-            return {
-                "ok": True,
-                "refreshed": True,
-                "reason": "start_scan_refresh_done",
-                "snapshot_scanned_at": web_shell_service._now_iso(),
-            }
-
-        service._refresh_scan_before_real_start_if_needed = refresh
+        service._refresh_scan_before_real_start_if_needed = lambda **kwargs: self.fail(
+            "the scheduler owns preclose snapshot generation"
+        )
 
         result = web_shell_service.WebShellService._refresh_scan_during_real_cycle_if_needed(
             service,
@@ -1462,10 +1446,10 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
             buy_window_open=True,
         )
 
-        self.assertTrue(result["ok"])
-        self.assertTrue(result["attempted"])
-        self.assertEqual(result["trigger"], "runtime_preclose_scan_due")
-        self.assertEqual(calls, [{"max_age_minutes": 60.0}])
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["attempted"])
+        self.assertFalse(result["refreshed"])
+        self.assertEqual(result["reason"], "preclose_scheduler_snapshot_required")
 
     def test_runtime_cycle_keeps_preclose_snapshot_past_general_cache_refresh_age(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)
@@ -2081,6 +2065,123 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         self.assertEqual(summary["buy_actions"], [])
         self.assertTrue(summary["new_buys_paused"])
         self.assertEqual(summary["new_buy_block_reason"], "operator_risk_exit")
+
+    def test_run_autotrade_cycle_blocks_buys_but_keeps_monitoring_when_preclose_snapshot_is_missing(self) -> None:
+        class _Orders:
+            def list_pending(self, limit: int) -> list[dict]:
+                return []
+
+            def realized_pnl_today(self) -> float:
+                return 0.0
+
+        class _Positions:
+            def list_positions(self) -> list[dict]:
+                return []
+
+        class _ExecutionConfig:
+            max_new_buys_per_cycle = 2
+
+        class _Execution:
+            config = _ExecutionConfig()
+
+            def __init__(self) -> None:
+                self.buy_calls = 0
+                self.monitor_calls = 0
+
+            def monitor_and_sell(self, **kwargs) -> list[dict]:
+                self.monitor_calls += 1
+                return []
+
+            def evaluate_and_buy(self, **kwargs) -> dict:
+                self.buy_calls += 1
+                return {"ok": True, "code": "005930", "cash_delta": -100000.0}
+
+            def _consecutive_stop_loss_count(self) -> int:
+                return 0
+
+            def stop(self) -> None:
+                return None
+
+        service = object.__new__(web_shell_service.WebShellService)
+        service.state_store = _MemoryStateStore({"engine_state": "RUNNING", "mode": "real"})
+        service.order_store = _Orders()
+        service.position_service = _Positions()
+        service.execution_service = _Execution()
+        service.risk_service = web_shell_service.RiskService()
+        service.client = type("Client", (), {"is_connected": lambda self: True})()
+        service._save_state_patch = lambda **updates: service.state_store.save(
+            {**service.state_store.load(), **updates}
+        )
+        service._buy_window_status = lambda: (True, None)
+        service._cached_account_payload = lambda: {"auth_status": "ready"}
+        service._refresh_account_for_loop = lambda force=False: {
+            "auth_status": "ready",
+            "orderable_cash": 1000000.0,
+        }
+        service._maybe_sync_positions_from_live_account = lambda force=False: {"ok": True}
+        service._stop_requested_since = lambda cycle_started_at: False
+        service._finish_stopped_cycle = lambda **kwargs: self.fail("cycle should not stop")
+        service._load_candidate_snapshot = lambda limit=100, force=False: {
+            "built_at": "2026-07-27T14:56:09+09:00",
+            "scanned_at": "2026-07-27T14:56:08+09:00",
+            "source_kind": "default",
+            "candidate_count": 1,
+            "candidates": [
+                {
+                    "code": "005930",
+                    "name": "Samsung",
+                    "group_key": "semiconductor",
+                    "runtime_execution_status": "now",
+                    "preflight_ready": True,
+                    "runtime_total_score": 70.0,
+                    "price_source": "live",
+                }
+            ],
+        }
+        service._restore_cached_position_strategy_context = lambda snapshot: {"updated": False}
+        service._build_context_live_watch_set = lambda **kwargs: {
+            "codes": ["005930"],
+            "count": 1,
+            "categories": {"005930": "candidate"},
+        }
+        service._collect_current_prices = lambda **kwargs: (
+            {"005930": 70000.0},
+            {"005930": "live"},
+            [],
+        )
+        service._record_context_live_prices = lambda **kwargs: {"tracked_codes": 1}
+        service._context_feed_status = lambda **kwargs: {
+            "status": "LIVE",
+            "reason": "",
+            "code_count": 1,
+            "live_count": 1,
+            "covered_count": 1,
+        }
+        service._build_live_group_context = lambda **kwargs: {}
+        service._paper_cash_balance = lambda: 0.0
+        service._available_cash_from_account = lambda snapshot: 1000000.0
+        service._account_equity = lambda snapshot, cash_balance=0.0: 1000000.0
+        service._decorate_candidate_for_runtime = lambda item, **kwargs: dict(item)
+        service._refresh_scan_during_real_cycle_if_needed = lambda **kwargs: {
+            "ok": False,
+            "attempted": False,
+            "refreshed": False,
+            "reason": "preclose_scheduler_snapshot_required",
+        }
+        block_reason = "The scheduled preclose candidate snapshot is not active."
+        service._preclose_snapshot_buy_block_reason = lambda snapshot: block_reason
+        service._pending_buy_group_count = lambda group_key: 0
+
+        summary = web_shell_service.WebShellService.run_autotrade_cycle(service)
+
+        self.assertEqual(service.execution_service.monitor_calls, 1)
+        self.assertEqual(service.execution_service.buy_calls, 0)
+        self.assertEqual(summary["actionable_count"], 0)
+        self.assertEqual(summary["buy_actions"], [])
+        self.assertTrue(summary["new_buys_paused"])
+        self.assertEqual(summary["new_buy_block_reason"], block_reason)
+        self.assertTrue(summary["preclose_snapshot_buy_blocked"])
+        self.assertEqual(summary["preclose_snapshot_buy_block_reason"], block_reason)
 
     def test_set_new_buys_paused_persists_operator_brake_state(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)

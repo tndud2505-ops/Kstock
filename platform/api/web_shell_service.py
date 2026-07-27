@@ -3001,6 +3001,30 @@ class WebShellService:
         except Exception:
             return False
 
+    def _preclose_snapshot_buy_block_reason(
+        self,
+        candidate_snapshot: dict[str, Any] | None,
+        *,
+        now: datetime | None = None,
+    ) -> str | None:
+        current = (now or _now_kst()).astimezone(_KST)
+        if not self._is_preclose_window_active(now=current):
+            return None
+        snapshot = candidate_snapshot or {}
+        if str(snapshot.get("source_kind") or "") != "preclose_intraday":
+            return "The scheduled preclose candidate snapshot is not active."
+        scanned_at = _parse_iso_datetime(snapshot.get("scanned_at"))
+        if scanned_at is None or not _same_kst_trading_date(scanned_at, now=current):
+            return "The scheduled preclose candidate snapshot is not from the current session."
+        max_age_minutes = _env_float(
+            "KIWOM_PRECLOSE_SCAN_REFRESH_MAX_AGE_MINUTES",
+            _PRECLOSE_SCAN_REFRESH_MAX_AGE_MINUTES,
+        )
+        age_minutes = _age_minutes(scanned_at, now=current)
+        if age_minutes is None or age_minutes > float(max_age_minutes):
+            return f"The scheduled preclose candidate snapshot is older than {int(max_age_minutes)} minutes."
+        return None
+
     def _snapshot_source_kind(self, path: str | Path | None) -> str:
         candidate_path = Path(path or DEFAULT_SNAPSHOT_PATH)
         return "preclose_intraday" if candidate_path.stem.startswith(_PRECLOSE_SNAPSHOT_PATH.stem) else "default"
@@ -3832,6 +3856,21 @@ class WebShellService:
                 or not using_preclose_snapshot
             )
         )
+        if preclose_refresh_due:
+            if not using_preclose_snapshot:
+                scan_reason = "Preclose intraday candidate scan is not ready."
+            else:
+                scan_reason = f"Preclose candidate scan is older than {int(preclose_refresh_minutes)} minutes."
+            return {
+                "ok": False,
+                "attempted": False,
+                "refreshed": False,
+                "reason": "preclose_scheduler_snapshot_required",
+                "scan_blocker": scan_reason,
+                "snapshot_scanned_at": (candidate_snapshot or {}).get("scanned_at"),
+                "snapshot_age_minutes": _safe_number(scan_age, 3),
+                "preclose_refresh_max_age_minutes": _safe_number(preclose_refresh_minutes, 3),
+            }
         if scan_fresh and not preclose_refresh_due and (not candidate_snapshot_cache_refresh_due or not buy_window_open):
             result = {
                 "ok": True,
@@ -8309,6 +8348,14 @@ class WebShellService:
                     price_sources=price_sources,
                 )
 
+        preclose_snapshot_buy_block_reason = self._preclose_snapshot_buy_block_reason(
+            candidate_snapshot,
+        )
+        if preclose_snapshot_buy_block_reason:
+            cycle_new_buys_paused = True
+            if not new_buy_block_reason:
+                new_buy_block_reason = preclose_snapshot_buy_block_reason
+
         account_equity = self._account_equity(account_snapshot, cash_balance=float(cash_balance))
         if self._stop_requested_since(cycle_started_at):
             return self._finish_stopped_cycle(cycle_started_at=cycle_started_at, mode=mode)
@@ -8408,6 +8455,8 @@ class WebShellService:
             for item in candidates
             if item.get("preflight_ready") and str(item.get("runtime_execution_status") or "") == "now"
         ]
+        if preclose_snapshot_buy_block_reason:
+            actionable = []
         if preclose_snapshot_active:
             preclose_now = _now_kst()
             preclose_submit_minute = preclose_now.hour * 60 + preclose_now.minute
@@ -8710,6 +8759,8 @@ class WebShellService:
             "stop_requested_during_cycle": bool(stop_requested),
             "new_buys_paused": cycle_new_buys_paused,
             "new_buy_block_reason": new_buy_block_reason or None,
+            "preclose_snapshot_buy_blocked": bool(preclose_snapshot_buy_block_reason),
+            "preclose_snapshot_buy_block_reason": preclose_snapshot_buy_block_reason,
             "max_new_buys_per_cycle": int(self.execution_service.config.max_new_buys_per_cycle),
             "market_regime": {
                 "name": market_regime.name,
