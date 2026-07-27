@@ -284,3 +284,65 @@ authority remains intentionally limited by the existing static symbol fence.
   `96f32f76f7cb79bf84524d2535c678d6f78b19b6`, rebuild all four local images,
   and repeat account reconciliation before removing the pause.
 - AWS must not be restarted while the local runtime owns live authority.
+
+## Local scheduled-event proof and residual readiness defect
+
+follow_up_time: 2026-07-27 13:50-14:47 KST
+
+follow_up_verdict: The local four-service runtime, full public pipeline, 13:50
+preclose preparation, and 14:40 live-price rerank all executed successfully.
+No current-session order was attempted. A separate stale-error merge defect can
+keep passive live readiness blocked after a transient broker timeout and is
+patched locally but not deployed.
+
+### Confirmed runtime evidence
+
+- The startup public pipeline completed all eight stages at `14:02:19 KST`,
+  including the 946-row static export, bundle quality check, and production
+  public deployment.
+- The 13:50 preclose preparation scanned the full 2,000-symbol universe and
+  finished `prepared` at `14:31:21 KST`. It took 2,457.786 seconds, reported
+  zero provider-overload events, and kept `orders_allowed=false`.
+- The 14:40 rerank started at `14:40:06 KST`. It obtained live prices for all
+  17 rerank candidates, ranked all 17, found three setup-eligible rows, and
+  selected zero because none met the current-price entry gate.
+- The resulting cycle had zero actionable preclose candidates, zero BUY/SELL
+  actions, three observed holdings, zero pending orders, and zero
+  current-session order intents or submissions.
+- CTX remained live and account/position cycles continued during both scans.
+  Two isolated broker-read timeouts caused fail-closed `PAUSED` transitions;
+  both recovered automatically after a successful account sync.
+- The local four containers remain healthy. AWS remains fenced with its service
+  disabled/inactive and zero KSTOCK containers.
+
+### Residual readiness defect
+
+- After the second transient timeout, later account and position reads
+  succeeded, but `last_gateway_error` retained the old timeout text. The strict
+  passive audit therefore failed `account_auth_not_ready` even while the
+  gateway reported connected real-server state, a resolved account, a ready
+  financial snapshot, live orders enabled, three positions, and zero open
+  orders.
+- Root cause: `_build_payload_from_bundle` merged a previous ready snapshot
+  into a clean current bundle, and `_merge_current_auth_with_snapshot` restored
+  the previous `last_error` when the current bundle had no error.
+- A non-deployed patch now skips the previous-snapshot merge when the current
+  financial bundle is complete and error-free. The regression proves that a
+  successful full refresh clears the stale error while partial/failed refreshes
+  still preserve safety evidence.
+- Verification passed: 50 live-holdings/account-sync tests and 117 gateway,
+  audit, and scheduler tests.
+
+### Deployment and rollback boundary
+
+- The running live containers still use exact commit
+  `fa3329c6fe8c2478783773096ba11e71c8bb8ddd`; the readiness patch was not
+  deployed during the active session.
+- Deploying the patch can restore order readiness after a successful full
+  account refresh, so it requires an explicit live-deployment approval.
+- Rollback is to retain the current runtime commit or revert the patch commit,
+  rebuild under the new-BUY pause, reconcile the account, and lift the pause
+  only after a zero-critical strict audit.
+- The 41-minute full-universe 13:50 preparation is a performance risk even
+  though it finished before 14:40. A later change should use a bounded
+  candidate universe or a non-blocking worker, with unchanged order gates.

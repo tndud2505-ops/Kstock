@@ -1,9 +1,10 @@
 {
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
   "last_completed_review_date": "2026-07-27",
-  "last_run_status": "local_bounded_live_runtime_ready_general_shortterm_buy_scope_limited",
-  "review_run_count": 13,
+  "last_run_status": "local_preclose_verified_stale_gateway_error_patch_pending_live_deploy",
+  "review_run_count": 14,
   "recent_focus_topics": [
+    "2026-07-27 local preclose runtime verification and stale gateway error recovery",
     "2026-07-27 AWS short-term and long-term runtime review",
     "2026-07-24 AWS scheduled event verification",
     "2026-07-23 AWS long-term live activation",
@@ -102,9 +103,10 @@
     "When the user says 거래 리뷰, 전략 리뷰, 매매 결과, 손실 검토, 큰손해, 장기 추천, 단기 추천, 시뮬레이션, or 리플레이, route through the trading review protocol first, and load the project-local kiwom-trading-review-agent skill when it actually exists."
   ],
   "watch_items_for_next_session": [
-    "On 2026-07-27 at 08:45, verify a successful 08:20 weight marker, same-session applied timestamp, real-mode 08:40 monitoring, account cash/holdings/open-order readiness, and no unexplained journal intent.",
-    "On 2026-07-27 at 09:12, verify CTX required-window status and 09:01-09:10 exact long-term plan consumption without inferring an order or fill.",
-    "On 2026-07-27 at 15:16, verify 13:50 preparation, full eligible-universe 14:40 live-price rerank, the 15:15 deadline, exact decision authorization, and broker/journal reconciliation.",
+    "On 2026-07-28 at 08:45, verify a successful 08:20 staged/applied weight marker, same-session freshness, real-mode 08:40 monitoring, account cash/holdings/open-order readiness, and no unexplained journal intent.",
+    "On 2026-07-28 at 09:12, verify CTX required-window status and 09:01-09:10 exact long-term plan consumption without inferring an order or fill.",
+    "Before deploying the stale gateway-error fix, obtain explicit live-deployment approval; rebuild under the new-BUY pause, complete a full account refresh, and require a zero-critical strict audit before lifting the pause.",
+    "Reduce or isolate the 13:50 full-universe preparation time without weakening the 14:40 live-price coverage, exact-decision authorization, or 15:15 deadline.",
     "Verify the 13:50 prepare and 14:40 decision artifacts have the same session, full eligible-universe coverage, fresh live prices, stable decision ID, at most two pullback selections, and no submit after 15:15.",
     "Verify the 16:20 public pipeline never invokes preclose rerank or an order endpoint.",
     "Verify the next real buy/block result includes loss_reassessment.state, classification, reasons, next_unlock_conditions, stop_loss_summary, and order_plan.capped_by in operator-visible logs.",
@@ -142,6 +144,11 @@
   "pending_cleanup_paths": [],
   "recent_preset_adjustments": [],
   "recent_run_ledger": [
+    {
+      "date": "2026-07-27",
+      "summary": "Proved the local full pipeline, 2,000-symbol 13:50 preparation, and 17/17 live-price 14:40 rerank with zero selected rows and zero order attempts; diagnosed a stale last_gateway_error merge after transient timeouts and prepared a tested but non-deployed fix.",
+      "review_path": "docs/strategy_reviews/2026-07-27-aws-autotrade-runtime-review.md"
+    },
     {
       "date": "2026-07-27",
       "summary": "Transferred bounded live ownership from AWS to local Docker, restored account/CTX/short-term/long-term readiness at exact commit fa3329c6, fixed 08:20 cycle-boundary weight application and static-export scan rotation, retained the one-symbol short-term live fence, and observed zero current-session order intents.",
@@ -210,7 +217,7 @@
   ],
   "daily_project_history": {
     "path": "docs/daily_history/2026-07-27.md",
-    "last_entry": "Local bounded live ownership is ready at exact commit fa3329c6 with auth, CTX, short-term, and long-term active; general short-term candidates remain blocked by the unchanged one-symbol fence, the startup public pipeline is still running, and no current-session order intent was submitted."
+    "last_entry": "Local pipeline and preclose preparation/rerank were proven with zero order attempts; transient broker timeouts recovered, but a stale gateway-error merge still blocks strict readiness until the tested non-deployed fix receives live-deployment approval."
   },
   "critic_verification": {
     "last_task_answered": "Move the live Docker owner from AWS to the local machine, restore broker readiness, and verify the automatic trading runtime.",

@@ -5708,9 +5708,14 @@ class WebShellService:
         account_pipeline = self._build_account_pipeline(payload, bundle_dict, errors_dict)
         payload["account_pipeline"] = account_pipeline
         payload["next_step"] = self._next_step_from_account_pipeline(account_pipeline)
+        current_bundle_ready = bool(
+            financial_snapshot_ready
+            and effective_error is None
+            and not errors_dict
+        )
         if self._is_simulation_account_payload(payload):
             payload = self._apply_simulation_account_blocker(payload)
-        elif isinstance(previous_snapshot, dict):
+        elif isinstance(previous_snapshot, dict) and not current_bundle_ready:
             payload = self._merge_current_auth_with_snapshot(payload, previous_snapshot)
         if errors_dict:
             payload["sync_errors"] = errors_dict
