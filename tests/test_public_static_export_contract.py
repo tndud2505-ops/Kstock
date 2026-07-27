@@ -4,6 +4,7 @@ import json
 import importlib.util
 import shutil
 import subprocess
+import sys
 import threading
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -803,6 +804,38 @@ def test_interrupted_swap_backup_is_restored_before_export_attempt(tmp_path: Pat
     recovered = public_root / "data" / "sentinel.json"
     assert json.loads(recovered.read_text(encoding="utf-8")) == {"state": "recover"}
     assert not list(public_root.glob(".data-staging-*"))
+
+
+def test_cli_retries_once_when_scan_snapshot_changes_during_export(monkeypatch, capsys) -> None:
+    spec = importlib.util.spec_from_file_location("public_static_export_retry_test", PYTHON_EXPORT_SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    attempts: list[int] = []
+
+    def fake_export_bundle(**_kwargs):
+        attempts.append(len(attempts) + 1)
+        if len(attempts) == 1:
+            raise module.QualityError("stock detail mismatch code=017250 field=scanned_at")
+        return {"ok": True, "attempt": len(attempts)}
+
+    monkeypatch.setattr(module, "export_bundle", fake_export_bundle)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            str(PYTHON_EXPORT_SCRIPT),
+            "--project-root",
+            ".",
+            "--snapshot-retries",
+            "1",
+        ],
+    )
+
+    assert module.main() == 0
+    assert attempts == [1, 2]
+    output = capsys.readouterr().out
+    assert '"reason": "scan_snapshot_changed_during_export"' in output
 
 
 def test_validator_accepts_complete_fresh_contract_and_normal_double_hyphen(tmp_path: Path) -> None:
