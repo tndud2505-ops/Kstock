@@ -33,6 +33,7 @@ class PublicApiContractTest(unittest.TestCase):
             "/api/meta/filters",
             "/api/scan/snapshot",
             "/api/simulation/shortterm/summary",
+            "/api/simulation/shortterm/replay-base",
             "/api/signals/bullish",
             "/api/signals/bearish",
             "/api/signals/breakdown",
@@ -170,6 +171,72 @@ class PublicApiContractTest(unittest.TestCase):
             },
         )
         self.assertEqual(response["data"]["filters"]["top_n"], 7)
+
+    def test_public_shortterm_simulation_replay_base_projects_an_allowlisted_schema(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_simulation_base", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        source_meta = {
+            "raw_row_count": 1,
+            "raw_bullish_count": 1,
+            "included_row_count": 1,
+            "included_bullish_count": 1,
+            "excluded_row_count": 0,
+            "excluded_bullish_count": 0,
+        }
+        payload = {
+            "schema_version": 2,
+            "max_window": "1y",
+            "symbol_meta": [
+                {"code": "005930", "name": "Samsung", "group_key": "semiconductor", "rs_score": 72.5, "account_id": "private"}
+            ],
+            "replays": [
+                {
+                    "code": "005930",
+                    "name": "Samsung",
+                    "rows": [
+                        {
+                            "date": "20250701",
+                            "open": 70000,
+                            "high": 71000,
+                            "low": 69500,
+                            "close": 70500,
+                            "trade_setup": "pullback",
+                            "trade_side": "long",
+                            "total_score": 80,
+                            "pattern_score": 75,
+                            "rs_score": 72.5,
+                            "quality_score": 68,
+                            "gap20": 1.5,
+                            "gap60": 2.0,
+                            "atr": 1.2,
+                            "vol_ratio": 1.1,
+                            "stop_loss": 68000,
+                            "target_1": 73000,
+                            "order_id": "must-not-leak",
+                        }
+                    ],
+                }
+            ],
+            "meta": {"private_token": "must-not-leak"},
+        }
+
+        projected = module._serialize_public_shortterm_simulation_base(
+            payload,
+            scanned_at="2025-07-01T18:00:00+09:00",
+            source_meta=source_meta,
+        )
+
+        self.assertEqual(set(projected), {"schema_version", "max_window", "symbol_meta", "replays", "meta"})
+        self.assertNotIn("account_id", projected["symbol_meta"][0])
+        self.assertNotIn("order_id", projected["replays"][0]["rows"][0])
+        self.assertNotIn("private_token", projected["meta"])
+        self.assertEqual(projected["meta"]["simulation_filter_version"], 3)
 
     def test_public_longterm_summary_is_sanitized(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_longterm_summary", PUBLIC_API_PATH)

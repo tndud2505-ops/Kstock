@@ -40,12 +40,15 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             PUBLIC_WEB / "src" / "api" / "staticFallback.ts",
             PUBLIC_WEB / "src" / "api" / "signalsApi.ts",
             PUBLIC_WEB / "src" / "api" / "simulationApi.ts",
+            PUBLIC_WEB / "src" / "api" / "staticSimulationBase.ts",
             PUBLIC_WEB / "src" / "api" / "longtermApi.ts",
             PUBLIC_WEB / "src" / "api" / "anomalyApi.ts",
             PUBLIC_WEB / "src" / "api" / "stocksApi.ts",
             PUBLIC_WEB / "src" / "pages" / "public" / "NewsPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx",
+            PUBLIC_WEB / "src" / "simulation" / "shorttermSimulationEngine.ts",
+            PUBLIC_WEB / "src" / "simulation" / "shorttermSimulation.worker.ts",
             PUBLIC_WEB / "src" / "pages" / "public" / "LongTermPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "AnomalyPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "ManualPage.tsx",
@@ -223,6 +226,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         for token in (
             "/api/scan/snapshot",
             "/api/simulation/shortterm/summary",
+            "/api/simulation/shortterm/replay-base",
             "/api/longterm/summary",
             "/api/longterm/taxonomy",
             "/api/longterm/theme-map",
@@ -234,7 +238,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             "ReadAllText",
         ):
             self.assertIn(token, export_script)
-        self.assertIn("/api/simulation/shortterm/summary?window=6m&industry=all&top_n=3", export_script)
+        self.assertIn("simulation_replay", export_script)
         self.assertNotIn("preset=strict", export_script)
 
         simulation_summary = json.loads((PUBLIC_WEB / "public" / "data" / "shortterm-simulation-summary.json").read_text(encoding="utf-8"))
@@ -251,12 +255,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn("start_date", simulation_summary["filters"])
         self.assertIn("end_date", simulation_summary["filters"])
 
-        manifest_payload = json.loads((PUBLIC_WEB / "public" / "data" / "manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(
-            manifest_payload["simulation_base_warmup"]["path"],
-            "/api/simulation/shortterm/summary?window=6m&industry=all&top_n=3",
-        )
-        self.assertEqual(manifest_payload.get("warnings"), [])
+        self.assertIn("fetchStaticShorttermSimulationBase", (PUBLIC_WEB / "src" / "api" / "staticSimulationBase.ts").read_text(encoding="utf-8"))
+        self.assertIn("shorttermSimulationWorkerClient", (PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").read_text(encoding="utf-8"))
 
         build_script = (ROOT / "scripts" / "build_public_pages_bundle.ps1").read_text(encoding="utf-8")
         for token in ("RefreshStaticSnapshots", "export_public_pages_static_snapshots.ps1", "StockDetailLimit", "ChartPeriod"):

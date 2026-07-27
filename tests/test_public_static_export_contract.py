@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import importlib.util
 import shutil
 import subprocess
 import threading
@@ -17,6 +18,7 @@ BUILD_SCRIPT = ROOT / "scripts" / "build_public_pages_bundle.ps1"
 DEPLOY_SCRIPT = ROOT / "scripts" / "deploy_public_pages_bundle.ps1"
 ENV_DEPLOY_SCRIPT = ROOT / "scripts" / "deploy_public_pages_from_env.ps1"
 DAILY_DEPLOY_SCRIPT = ROOT / "scripts" / "daily_public_pages_deploy.ps1"
+PYTHON_EXPORT_SCRIPT = ROOT / "scripts" / "export_public_pages_static_snapshots.py"
 QUICK_TUNNEL_DEPLOY_SCRIPT = ROOT / "scripts" / "deploy_public_pages_quick_tunnel.ps1"
 ENV_EXAMPLE = ROOT / "public_pages.deploy.env.example"
 PACKAGE_JSON = ROOT / "public-web" / "package.json"
@@ -149,7 +151,56 @@ def _write_static_fixture(
     )
     _write_json(data_root / "longterm-theme-map.json", {"themes": []})
     _write_json(data_root / "longterm-taxonomy.json", {})
-    _write_json(data_root / "shortterm-simulation-summary.json", {})
+    simulation_meta = {
+        "snapshot_scanned_at": scanner_as_of,
+        "simulation_filter_version": 3,
+        "raw_row_count": 2,
+        "raw_bullish_count": 2,
+        "included_row_count": 2,
+        "included_bullish_count": 2,
+        "excluded_row_count": 0,
+        "excluded_bullish_count": 0,
+    }
+    _write_json(data_root / "shortterm-simulation-summary.json", {"meta": simulation_meta})
+    simulation_replay = {
+        "schema_version": 2,
+        "max_window": "1y",
+        "meta": simulation_meta,
+        "symbol_meta": [
+            {"code": code, "name": f"Stock {index}", "group_key": "group", "rs_score": 70.0}
+            for index, code in enumerate(codes, start=1)
+        ],
+        "replays": [
+            {
+                "code": code,
+                "name": f"Stock {index}",
+                "rows": [
+                    {
+                        "date": now.date().strftime("%Y%m%d"),
+                        "open": 100.0,
+                        "high": 102.0,
+                        "low": 99.0,
+                        "close": 101.0,
+                        "trade_setup": "none",
+                        "trade_side": "avoid",
+                        "total_score": 50.0,
+                        "pattern_score": 40.0,
+                        "rs_score": 70.0,
+                        "quality_score": 60.0,
+                        "gap20": 1.5,
+                        "gap60": 2.0,
+                        "atr": 1.0,
+                        "vol_ratio": 1.2,
+                        "stop_loss": None,
+                        "target_1": None,
+                    }
+                ],
+            }
+            for index, code in enumerate(codes, start=1)
+        ],
+    }
+    simulation_replay_path = data_root / "simulation" / "shortterm-replay-fixture.json"
+    _write_json(simulation_replay_path, simulation_replay)
     _write_json(data_root / "anomaly-summary.json", _anomaly_fixture())
 
     stock_exports: list[dict[str, object]] = []
@@ -219,6 +270,16 @@ def _write_static_fixture(
             "chart_period": 120,
             "scan_snapshot_scanned_at": scanner_as_of,
             "longterm_snapshot_scanned_at": longterm_as_of,
+            "simulation_replay": {
+                "path": "data/simulation/shortterm-replay-fixture.json",
+                "bytes": simulation_replay_path.stat().st_size,
+                "schema_version": 2,
+                "snapshot_scanned_at": scanner_as_of,
+                "simulation_filter_version": 3,
+                "symbol_count": 2,
+                "replay_count": 2,
+                "replay_row_count": 2,
+            },
             "stock_exports": stock_exports,
             "warnings": [],
             "preserved_files": [],
@@ -422,6 +483,53 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
         }
         for code, row in zip(codes, rows, strict=True)
     }
+    simulation_meta = {
+        "snapshot_scanned_at": scanned_at,
+        "simulation_filter_version": 3,
+        "raw_row_count": 2,
+        "raw_bullish_count": 2,
+        "included_row_count": 2,
+        "included_bullish_count": 2,
+        "excluded_row_count": 0,
+        "excluded_bullish_count": 0,
+    }
+    simulation_base = {
+        "schema_version": 2,
+        "max_window": "1y",
+        "meta": simulation_meta,
+        "symbol_meta": [
+            {"code": code, "name": row["name"], "group_key": "group", "rs_score": 70.0}
+            for code, row in zip(codes, rows, strict=True)
+        ],
+        "replays": [
+            {
+                "code": code,
+                "name": row["name"],
+                "rows": [
+                    {
+                        "date": now.date().strftime("%Y%m%d"),
+                        "open": 100.0,
+                        "high": 102.0,
+                        "low": 99.0,
+                        "close": 101.0,
+                        "trade_setup": "none",
+                        "trade_side": "avoid",
+                        "total_score": 50.0,
+                        "pattern_score": 40.0,
+                        "rs_score": 70.0,
+                        "quality_score": 60.0,
+                        "gap20": 1.5,
+                        "gap60": 2.0,
+                        "atr": 1.0,
+                        "vol_ratio": 1.2,
+                        "stop_loss": None,
+                        "target_1": None,
+                    }
+                ],
+            }
+            for code, row in zip(codes, rows, strict=True)
+        ],
+    }
     payloads: dict[str, object] = {
         "/api/scan/snapshot": {
             "snapshot": {"scanned_at": scanned_at, "total_scanned": 2, "snapshot_is_stale": False},
@@ -429,7 +537,8 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
             "rows": rows,
         },
         "/api/anomaly/summary": _anomaly_fixture(),
-        "/api/simulation/shortterm/summary": {},
+        "/api/simulation/shortterm/summary": {"meta": simulation_meta},
+        "/api/simulation/shortterm/replay-base": simulation_base,
         "/api/longterm/summary": {
             "snapshot_scanned_at": scanned_at,
             "freshness_status": "fresh",
@@ -538,6 +647,118 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
             "bytes": (public_data / "anomaly-summary.json").stat().st_size,
         }
     ]
+
+
+def test_linux_export_writes_versioned_public_simulation_replay_from_public_endpoint(tmp_path: Path) -> None:
+    spec = importlib.util.spec_from_file_location("public_static_export_contract", PYTHON_EXPORT_SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    scanned_at = "2025-07-03T18:00:00+09:00"
+    simulation_meta = {
+        "snapshot_scanned_at": scanned_at,
+        "simulation_filter_version": 3,
+        "raw_row_count": 2,
+        "raw_bullish_count": 2,
+        "included_row_count": 2,
+        "included_bullish_count": 2,
+        "excluded_row_count": 0,
+        "excluded_bullish_count": 0,
+    }
+    simulation_base = {
+        "schema_version": 2,
+        "max_window": "1y",
+        "meta": simulation_meta,
+        "symbol_meta": [
+            {"code": "000001", "name": "Stock 1", "group_key": "group", "rs_score": 70.0},
+            {"code": "000002", "name": "Stock 2", "group_key": "group", "rs_score": 68.0},
+        ],
+        "replays": [
+            {
+                "code": code,
+                "name": f"Stock {index}",
+                "rows": [
+                    {
+                        "date": "20250703",
+                        "open": 100.0,
+                        "high": 102.0,
+                        "low": 99.0,
+                        "close": 101.0,
+                        "trade_setup": "none",
+                        "trade_side": "avoid",
+                        "total_score": 50.0,
+                        "pattern_score": 40.0,
+                        "rs_score": 70.0,
+                        "quality_score": 60.0,
+                        "gap20": 1.5,
+                        "gap60": 2.0,
+                        "atr": 1.0,
+                        "vol_ratio": 1.2,
+                        "stop_loss": None,
+                        "target_1": None,
+                    }
+                ],
+            }
+            for index, code in enumerate(("000001", "000002"), start=1)
+        ],
+    }
+    scan_rows = [
+        {"code": "000001", "name": "Stock 1", "group_key": "group"},
+        {"code": "000002", "name": "Stock 2", "group_key": "group"},
+    ]
+
+    def fake_fetch(_base: str, endpoint: str, _timeout: int):
+        if endpoint == "/health":
+            return {"ok": True}
+        if endpoint == "/api/scan/snapshot":
+            return {"snapshot": {"scanned_at": scanned_at}, "rows": scan_rows}
+        if endpoint == "/api/anomaly/summary":
+            return {"snapshot": {"collected_at": scanned_at}}
+        if endpoint == "/api/simulation/shortterm/summary":
+            return {"meta": simulation_meta}
+        if endpoint == "/api/simulation/shortterm/replay-base":
+            return simulation_base
+        if endpoint == "/api/longterm/summary":
+            return {"snapshot_scanned_at": scanned_at, "candidates": [{"code": "000001"}]}
+        if endpoint in {"/api/longterm/taxonomy", "/api/longterm/theme-map", "/api/longterm/evidence"}:
+            return {}
+        if endpoint.startswith("/api/stocks/") and "/chart" in endpoint:
+            code = endpoint.split("/")[3]
+            return {"code": code, "candles": []}
+        if endpoint.startswith("/api/stocks/"):
+            return {"code": endpoint.rsplit("/", 1)[-1]}
+        raise AssertionError(f"unexpected endpoint: {endpoint}")
+
+    original_fetch = module._fetch_json
+    original_validate = module.validate_public_data
+    module._fetch_json = fake_fetch
+    module.validate_public_data = lambda *_args, **_kwargs: {"ok": True}
+    try:
+        result = module.export_bundle(
+            project_root=tmp_path,
+            api_base="http://public-api.test",
+            deployment_mode="production",
+            stock_detail_limit=2,
+            chart_period=120,
+            min_scan_rows=2,
+            expected_stock_count=2,
+            timeout=1,
+            max_workers=1,
+            progress_every=1,
+            allow_in_place_fallback=False,
+        )
+    finally:
+        module._fetch_json = original_fetch
+        module.validate_public_data = original_validate
+
+    replay = result["manifest"]["simulation_replay"]
+    replay_path = tmp_path / "public-web" / "public" / replay["path"]
+    assert replay_path.is_file()
+    assert replay["schema_version"] == 2
+    assert replay["snapshot_scanned_at"] == scanned_at
+    assert replay["symbol_count"] == 2
+    assert replay["replay_row_count"] == 2
+    assert json.loads(replay_path.read_text(encoding="utf-8"))["meta"] == simulation_meta
 
 
 def test_interrupted_swap_backup_is_restored_before_export_attempt(tmp_path: Path) -> None:

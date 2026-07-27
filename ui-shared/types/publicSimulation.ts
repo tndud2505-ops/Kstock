@@ -83,6 +83,9 @@ export type PublicShorttermSimulationSummary = {
     snapshot_scanned_at?: string | null;
     static_fallback?: boolean;
     static_fallback_limited?: boolean;
+    static_replay?: boolean;
+    static_replay_schema_version?: number;
+    simulation_filter_version?: number;
     raw_row_count?: number;
     raw_bullish_count?: number;
     included_row_count?: number;
@@ -101,4 +104,52 @@ export type PublicSimulationQuery = {
   score_preset?: PublicUserScorePreset;
   score_weights?: Partial<PublicUserScoreWeights>;
   quality_weights?: Partial<PublicQualityDetailWeights>;
+};
+
+export type PublicSimulationReplayRow = {
+  date: string;
+  close: number;
+  open: number;
+  high: number;
+  low: number;
+  trade_setup: string;
+  trade_side: string;
+  total_score: number;
+  pattern_score: number;
+  rs_score: number | null;
+  quality_score: number | null;
+  gap20: number | null;
+  gap60: number | null;
+  atr: number | null;
+  vol_ratio: number | null;
+  stop_loss: number | null;
+  target_1: number | null;
+};
+
+export type PublicSimulationSymbolMeta = {
+  code: string;
+  name: string;
+  group_key: string;
+  rs_score: number;
+};
+
+export type PublicShorttermSimulationBase = {
+  schema_version: number;
+  max_window: string;
+  symbol_meta: PublicSimulationSymbolMeta[];
+  replays: Array<{
+    code: string;
+    name: string;
+    rows: PublicSimulationReplayRow[];
+  }>;
+  meta: {
+    snapshot_scanned_at: string | null;
+    simulation_filter_version: number;
+    raw_row_count: number;
+    raw_bullish_count: number;
+    included_row_count: number;
+    included_bullish_count: number;
+    excluded_row_count: number;
+    excluded_bullish_count: number;
+  };
 };

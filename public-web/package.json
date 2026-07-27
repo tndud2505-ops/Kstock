@@ -8,6 +8,7 @@
     "build": "node ./node_modules/typescript/bin/tsc --noEmit && node ./node_modules/vite/bin/vite.js build && node ./scripts/generate-route-shells.mjs && node ./scripts/verify-adsense-readiness.mjs --require-google-artifacts",
     "preview": "node ./node_modules/vite/bin/vite.js preview",
     "typecheck": "node ./node_modules/typescript/bin/tsc --noEmit",
+    "test:simulation": "node ./scripts/test-shortterm-simulation-engine.mjs",
     "verify:adsense": "node ./scripts/verify-adsense-readiness.mjs",
     "verify:adsense:google": "node ./scripts/verify-adsense-readiness.mjs --require-google-artifacts"
   },

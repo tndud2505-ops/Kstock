@@ -682,9 +682,48 @@ foreach ($requiredStaticFile in @(
 
 $manifest = Read-JsonFile -Path $manifestPath -Label "manifest.json"
 $scanSnapshot = Read-JsonFile -Path $scanSnapshotPath -Label "scan-snapshot.json"
+$simulationReplaySummary = Read-JsonFile -Path (Join-Path $dataDir "shortterm-simulation-summary.json") -Label "shortterm-simulation-summary.json"
 $longtermSummary = Read-JsonFile -Path $longtermSummaryPath -Label "longterm-summary.json"
 $anomalySummary = Read-JsonFile -Path $anomalySummaryPath -Label "anomaly-summary.json"
 Test-AnomalySummaryContract -Payload $anomalySummary
+$simulationReplayManifest = if ($null -ne $manifest) { $manifest.simulation_replay } else { $null }
+if ($null -eq $simulationReplayManifest) {
+    Add-Failure "manifest simulation_replay is missing"
+} else {
+    foreach ($field in @("path", "bytes", "schema_version", "snapshot_scanned_at", "simulation_filter_version", "symbol_count", "replay_count", "replay_row_count")) {
+        if (-not (Test-RequiredProperty -Payload $simulationReplayManifest -Field $field)) {
+            Add-Failure "manifest simulation_replay is missing field '$field'"
+        }
+    }
+    $simulationReplayRelativePath = [string]$simulationReplayManifest.path
+    if ($simulationReplayRelativePath -notmatch '^data/simulation/shortterm-replay-[A-Za-z0-9_-]+\.json$') {
+        Add-Failure "manifest simulation_replay path is invalid: $simulationReplayRelativePath"
+    } else {
+        $simulationReplayPath = Join-Path $dataDir ($simulationReplayRelativePath.Substring(5))
+        $simulationReplay = Read-JsonFile -Path $simulationReplayPath -Label "simulation replay base"
+        if ($null -ne $simulationReplay) {
+            if ([int]$simulationReplay.schema_version -ne 2 -or [string]$simulationReplay.max_window -ne "1y") {
+                Add-Failure "simulation replay base schema/window is unsupported"
+            }
+            if (@($simulationReplay.symbol_meta).Count -ne [int]$simulationReplayManifest.symbol_count -or @($simulationReplay.replays).Count -ne [int]$simulationReplayManifest.replay_count) {
+                Add-Failure "simulation replay base counts do not match manifest"
+            }
+            $actualReplayRows = @($simulationReplay.replays | ForEach-Object { @($_.rows).Count } | Measure-Object -Sum).Sum
+            if ([int]$actualReplayRows -ne [int]$simulationReplayManifest.replay_row_count) {
+                Add-Failure "simulation replay base row count does not match manifest"
+            }
+            if ((Get-Item -LiteralPath $simulationReplayPath).Length -ne [int64]$simulationReplayManifest.bytes) {
+                Add-Failure "simulation replay base byte count does not match manifest"
+            }
+            if ([string]$simulationReplay.meta.snapshot_scanned_at -ne [string]$simulationReplayManifest.snapshot_scanned_at -or [int]$simulationReplay.meta.simulation_filter_version -ne [int]$simulationReplayManifest.simulation_filter_version) {
+                Add-Failure "simulation replay base metadata does not match manifest"
+            }
+            if ([string]$simulationReplay.meta.snapshot_scanned_at -ne [string]$simulationReplaySummary.meta.snapshot_scanned_at) {
+                Add-Failure "simulation replay base snapshot does not match simulation summary"
+            }
+        }
+    }
+}
 $scanRows = if ($null -ne $scanSnapshot) { @($scanSnapshot.rows) } else { @() }
 $manifestStockExports = if ($null -ne $manifest) { @($manifest.stock_exports) } else { @() }
 $scanCodes = New-Object System.Collections.Generic.HashSet[string]

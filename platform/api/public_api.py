@@ -28,6 +28,7 @@ _PUBLIC_SHORTTERM_SIMULATION_SUMMARY_PATH = _PUBLIC_DATA_ROOT / "shortterm-simul
 _PUBLIC_ANOMALY_SUMMARY_PATH = Path(__file__).resolve().parents[2] / "cache" / "public_anomaly_summary.json"
 _PUBLIC_SHORTTERM_SIMULATION_BASE_PATH = Path(__file__).resolve().parents[2] / "cache" / "public_shortterm_simulation_base.json"
 _PUBLIC_SHORTTERM_SIMULATION_FILTER_VERSION = 3
+_PUBLIC_SIMULATION_BASE_SCHEMA_VERSION = 2
 _API_SERVER_MODULE: Any | None = None
 _PUBLIC_SIMULATION_PRODUCT_PREFIXES = (
     "POWER ",
@@ -750,6 +751,158 @@ def _write_public_shortterm_simulation_base(payload: dict[str, Any]) -> None:
         return
 
 
+def _public_simulation_base_number(value: Any, *, field: str, allow_none: bool = False) -> float | None:
+    if value is None and allow_none:
+        return None
+    try:
+        numeric = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ApiError(503, "invalid_simulation_base", f"simulation base has invalid {field}") from exc
+    if not math.isfinite(numeric):
+        raise ApiError(503, "invalid_simulation_base", f"simulation base has invalid {field}")
+    return numeric
+
+
+def _serialize_public_shortterm_simulation_base(
+    payload: dict[str, Any],
+    *,
+    scanned_at: str,
+    source_meta: dict[str, int],
+) -> dict[str, Any]:
+    """Project the replay cache through an explicit public field allowlist."""
+    if int(payload.get("schema_version") or 0) != _PUBLIC_SIMULATION_BASE_SCHEMA_VERSION:
+        raise ApiError(503, "invalid_simulation_base", "simulation base schema is unsupported")
+    if str(payload.get("max_window") or "") != "1y":
+        raise ApiError(503, "invalid_simulation_base", "simulation base window is unsupported")
+    raw_symbols = payload.get("symbol_meta")
+    raw_replays = payload.get("replays")
+    if not isinstance(raw_symbols, list) or not isinstance(raw_replays, list):
+        raise ApiError(503, "invalid_simulation_base", "simulation base sections are missing")
+
+    symbols: list[dict[str, Any]] = []
+    symbol_codes: set[str] = set()
+    for raw in raw_symbols:
+        if not isinstance(raw, dict):
+            raise ApiError(503, "invalid_simulation_base", "simulation base symbol row is invalid")
+        code = str(raw.get("code") or "").strip()
+        name = str(raw.get("name") or "").strip()
+        group_key = str(raw.get("group_key") or "").strip()
+        if not re.fullmatch(r"\d{6}", code) or not name or not group_key or code in symbol_codes:
+            raise ApiError(503, "invalid_simulation_base", "simulation base symbol metadata is invalid")
+        symbol_codes.add(code)
+        symbols.append(
+            {
+                "code": code,
+                "name": name,
+                "group_key": group_key,
+                "rs_score": round(_public_simulation_base_number(raw.get("rs_score"), field="symbol.rs_score") or 0.0, 4),
+            }
+        )
+
+    replays: list[dict[str, Any]] = []
+    replay_codes: set[str] = set()
+    for raw in raw_replays:
+        if not isinstance(raw, dict):
+            raise ApiError(503, "invalid_simulation_base", "simulation base replay is invalid")
+        code = str(raw.get("code") or "").strip()
+        name = str(raw.get("name") or "").strip()
+        raw_rows = raw.get("rows")
+        if code not in symbol_codes or code in replay_codes or not name or not isinstance(raw_rows, list) or not raw_rows or len(raw_rows) > 252:
+            raise ApiError(503, "invalid_simulation_base", "simulation base replay metadata is invalid")
+        replay_codes.add(code)
+        rows: list[dict[str, Any]] = []
+        previous_date = ""
+        for raw_row in raw_rows:
+            if not isinstance(raw_row, dict):
+                raise ApiError(503, "invalid_simulation_base", "simulation base replay row is invalid")
+            date = str(raw_row.get("date") or "").strip()
+            if not re.fullmatch(r"\d{8}", date) or date <= previous_date:
+                raise ApiError(503, "invalid_simulation_base", "simulation base replay dates are invalid")
+            previous_date = date
+            close = _public_simulation_base_number(raw_row.get("close"), field="replay.close")
+            open_price = _public_simulation_base_number(raw_row.get("open"), field="replay.open")
+            high = _public_simulation_base_number(raw_row.get("high"), field="replay.high")
+            low = _public_simulation_base_number(raw_row.get("low"), field="replay.low")
+            if close is None or open_price is None or high is None or low is None or min(close, open_price, high, low) <= 0.0 or low > high:
+                raise ApiError(503, "invalid_simulation_base", "simulation base replay prices are invalid")
+            row = {
+                "date": date,
+                "close": round(close, 4),
+                "open": round(open_price, 4),
+                "high": round(high, 4),
+                "low": round(low, 4),
+                "trade_setup": str(raw_row.get("trade_setup") or "none"),
+                "trade_side": str(raw_row.get("trade_side") or ""),
+                "total_score": round(_public_simulation_base_number(raw_row.get("total_score"), field="replay.total_score") or 0.0, 4),
+                "pattern_score": round(_public_simulation_base_number(raw_row.get("pattern_score"), field="replay.pattern_score") or 0.0, 4),
+            }
+            for field in ("rs_score", "quality_score", "gap20", "gap60", "atr", "vol_ratio", "stop_loss", "target_1"):
+                numeric = _public_simulation_base_number(raw_row.get(field), field=f"replay.{field}", allow_none=True)
+                row[field] = round(numeric, 4) if numeric is not None else None
+            rows.append(row)
+        replays.append({"code": code, "name": name, "rows": rows})
+
+    if len(symbols) != int(source_meta.get("included_bullish_count") or 0) or len(replays) != len(symbols):
+        raise ApiError(503, "invalid_simulation_base", "simulation base coverage does not match the public snapshot")
+    return {
+        "schema_version": _PUBLIC_SIMULATION_BASE_SCHEMA_VERSION,
+        "max_window": "1y",
+        "symbol_meta": symbols,
+        "replays": replays,
+        "meta": {
+            "snapshot_scanned_at": scanned_at,
+            "simulation_filter_version": _PUBLIC_SHORTTERM_SIMULATION_FILTER_VERSION,
+            **source_meta,
+        },
+    }
+
+
+def _public_shortterm_simulation_replay_base_payload() -> dict[str, Any]:
+    board = None
+    try:
+        board = _operator_longterm_board()
+    except Exception:
+        board = None
+    snapshot_meta = _unwrap_ok(_delegate("meta_snapshot")) or {}
+    snapshot_rows = _public_scan_rows_from_snapshot(board=board)
+    effective_snapshot_meta = _effective_public_scan_snapshot_meta(snapshot_rows, snapshot_meta)
+    raw_rows = _slice_public_scan_rows(snapshot_rows, effective_snapshot_meta)
+    rows, source_meta = _filter_public_simulation_rows(raw_rows)
+    scanned_at = str(snapshot_meta.get("scanned_at") or "")
+    if not scanned_at:
+        raise ApiError(503, "invalid_simulation_base", "public simulation snapshot timestamp is missing")
+    base_cache_key = (
+        scanned_at,
+        source_meta["raw_row_count"],
+        source_meta["included_row_count"],
+        source_meta["included_bullish_count"],
+    )
+    base_payload = _PUBLIC_SHORTTERM_SIMULATION_BASE_CACHE.get(base_cache_key)
+    if base_payload is None:
+        base_payload = _load_static_public_shortterm_simulation_base(scanned_at, source_meta=source_meta)
+    if base_payload is None:
+        build_shortterm_simulation_base, _ = _load_public_simulation_helpers()
+        operator_api = _load_operator_api()
+        base_payload = build_shortterm_simulation_base(
+            snapshot_rows=rows,
+            load_daily_df=lambda code: operator_api._load_daily_cache_df(code),
+            max_window="1y",
+        )
+        base_payload["meta"] = {
+            "snapshot_scanned_at": scanned_at,
+            "simulation_filter_version": _PUBLIC_SHORTTERM_SIMULATION_FILTER_VERSION,
+            **source_meta,
+        }
+        _write_public_shortterm_simulation_base(base_payload)
+    _PUBLIC_SHORTTERM_SIMULATION_BASE_CACHE.clear()
+    _PUBLIC_SHORTTERM_SIMULATION_BASE_CACHE[base_cache_key] = base_payload
+    return _serialize_public_shortterm_simulation_base(
+        base_payload,
+        scanned_at=scanned_at,
+        source_meta=source_meta,
+    )
+
+
 def _load_static_public_shortterm_simulation_summary(
     scanned_at: str,
     *,
@@ -1398,6 +1551,11 @@ def shortterm_simulation_summary(
             },
         ),
     }
+
+
+@app.get("/api/simulation/shortterm/replay-base", summary="Get public short-term simulation replay base")
+def shortterm_simulation_replay_base() -> Any:
+    return {"ok": True, "data": _public_shortterm_simulation_replay_base_payload()}
 
 
 @app.get("/api/anomaly/summary", summary="Get anomaly summary")

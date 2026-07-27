@@ -396,6 +396,112 @@ def _validate_simulation(payload: Any, *, strict_freshness: bool) -> None:
             raise QualityError(f"simulation equity dates are not unique and ascending: {model_name}")
 
 
+def _validate_simulation_replay_base(data_root: Path, manifest: Any, summary: Any) -> dict[str, Any]:
+    if not isinstance(manifest, dict) or not isinstance(summary, dict):
+        raise QualityError("simulation replay manifest/summary is invalid")
+    replay_manifest = manifest.get("simulation_replay")
+    if not isinstance(replay_manifest, dict):
+        raise QualityError("manifest simulation_replay is missing")
+    relative_path = _required_text(replay_manifest.get("path"), "manifest.simulation_replay.path")
+    if not re.fullmatch(r"data/simulation/shortterm-replay-[A-Za-z0-9_-]+\.json", relative_path):
+        raise QualityError("manifest simulation replay path is invalid")
+    base_path = data_root / relative_path.removeprefix("data/")
+    if not base_path.is_file():
+        raise QualityError("manifest simulation replay file is missing")
+    payload = _load_json(base_path)
+    if not isinstance(payload, dict):
+        raise QualityError("simulation replay base must be an object")
+    if payload.get("schema_version") != 2 or payload.get("max_window") != "1y":
+        raise QualityError("simulation replay base schema/window is unsupported")
+    meta = payload.get("meta")
+    symbols = payload.get("symbol_meta")
+    replays = payload.get("replays")
+    if not isinstance(meta, dict) or not isinstance(symbols, list) or not isinstance(replays, list):
+        raise QualityError("simulation replay base sections are invalid")
+    summary_meta = summary.get("meta") if isinstance(summary.get("meta"), dict) else {}
+    for field in ("snapshot_scanned_at", "simulation_filter_version", "included_bullish_count"):
+        if meta.get(field) != summary_meta.get(field) or replay_manifest.get(field) != meta.get(field):
+            raise QualityError(f"simulation replay {field} does not match summary/manifest")
+    if replay_manifest.get("schema_version") != payload.get("schema_version"):
+        raise QualityError("simulation replay schema version does not match manifest")
+    if replay_manifest.get("bytes") != base_path.stat().st_size:
+        raise QualityError("simulation replay byte count does not match manifest")
+    source_count = int(_finite_number(meta.get("included_bullish_count"), "simulation_replay.meta.included_bullish_count"))
+    if len(symbols) != source_count or len(replays) != source_count:
+        raise QualityError("simulation replay coverage does not match included bullish symbols")
+    if replay_manifest.get("symbol_count") != len(symbols) or replay_manifest.get("replay_count") != len(replays):
+        raise QualityError("simulation replay counts do not match manifest")
+
+    symbol_codes: set[str] = set()
+    for index, symbol in enumerate(symbols):
+        if not isinstance(symbol, dict) or set(symbol) != {"code", "name", "group_key", "rs_score"}:
+            raise QualityError(f"simulation replay symbol fields are invalid: {index}")
+        code = str(symbol.get("code") or "")
+        if not CODE_RE.fullmatch(code) or code in symbol_codes:
+            raise QualityError(f"simulation replay symbol code is invalid: {index}")
+        if not str(symbol.get("name") or "").strip() or not str(symbol.get("group_key") or "").strip():
+            raise QualityError(f"simulation replay symbol metadata is invalid: {index}")
+        _finite_number(symbol.get("rs_score"), f"simulation_replay.symbols[{index}].rs_score")
+        symbol_codes.add(code)
+
+    allowed_row_fields = {
+        "date",
+        "close",
+        "open",
+        "high",
+        "low",
+        "trade_setup",
+        "trade_side",
+        "total_score",
+        "pattern_score",
+        "rs_score",
+        "quality_score",
+        "gap20",
+        "gap60",
+        "atr",
+        "vol_ratio",
+        "stop_loss",
+        "target_1",
+    }
+    replay_codes: set[str] = set()
+    replay_row_count = 0
+    for replay_index, replay in enumerate(replays):
+        if not isinstance(replay, dict) or set(replay) != {"code", "name", "rows"}:
+            raise QualityError(f"simulation replay fields are invalid: {replay_index}")
+        code = str(replay.get("code") or "")
+        rows = replay.get("rows")
+        if code not in symbol_codes or code in replay_codes or not str(replay.get("name") or "").strip() or not isinstance(rows, list):
+            raise QualityError(f"simulation replay metadata is invalid: {replay_index}")
+        if not rows or len(rows) > 252:
+            raise QualityError(f"simulation replay row count is invalid: {replay_index}")
+        replay_codes.add(code)
+        previous_date = ""
+        for row_index, row in enumerate(rows):
+            if not isinstance(row, dict) or set(row) != allowed_row_fields:
+                raise QualityError(f"simulation replay row fields are invalid: {replay_index}:{row_index}")
+            date = str(row.get("date") or "")
+            if not re.fullmatch(r"\d{8}", date) or date <= previous_date:
+                raise QualityError(f"simulation replay date is invalid: {replay_index}:{row_index}")
+            previous_date = date
+            prices = {
+                field: _finite_number(row.get(field), f"simulation_replay.rows[{replay_index}:{row_index}].{field}")
+                for field in ("open", "high", "low", "close")
+            }
+            if min(prices.values()) <= 0 or prices["low"] > prices["high"] or prices["close"] < prices["low"] or prices["close"] > prices["high"]:
+                raise QualityError(f"simulation replay prices are invalid: {replay_index}:{row_index}")
+            for field in ("total_score", "pattern_score"):
+                _finite_number(row.get(field), f"simulation_replay.rows[{replay_index}:{row_index}].{field}")
+            for field in ("rs_score", "quality_score", "gap20", "gap60", "atr", "vol_ratio", "stop_loss", "target_1"):
+                if row.get(field) is not None:
+                    _finite_number(row.get(field), f"simulation_replay.rows[{replay_index}:{row_index}].{field}")
+            replay_row_count += 1
+    if replay_codes != symbol_codes:
+        raise QualityError("simulation replay symbol/replay code sets differ")
+    if replay_manifest.get("replay_row_count") != replay_row_count:
+        raise QualityError("simulation replay row count does not match manifest")
+    return {"path": str(base_path), "symbol_count": len(symbols), "replay_row_count": replay_row_count}
+
+
 def _validate_longterm(payload: Any, *, strict_freshness: bool, expected_count: int, min_return_coverage: int) -> None:
     if not isinstance(payload, dict):
         raise QualityError("longterm summary must be an object")
@@ -465,7 +571,8 @@ def validate_public_data(
         expected_count=expected_longterm_count,
         min_return_coverage=min_longterm_return_coverage,
     )
-    _validate_simulation(_load_json(data_root / "shortterm-simulation-summary.json"), strict_freshness=strict_freshness)
+    simulation_summary = _load_json(data_root / "shortterm-simulation-summary.json")
+    _validate_simulation(simulation_summary, strict_freshness=strict_freshness)
     for name in ("longterm-taxonomy.json", "longterm-theme-map.json", "longterm-evidence.json"):
         payload = _load_json(data_root / name)
         if not isinstance(payload, (dict, list)):
@@ -490,6 +597,7 @@ def validate_public_data(
     manifest_path = data_root / "manifest.json"
     if manifest_path.is_file():
         manifest = _load_json(manifest_path)
+        simulation_replay = _validate_simulation_replay_base(data_root, manifest, simulation_summary)
         for field, actual in (("total_stock_count", detail_count), ("successful_detail_count", detail_count), ("chart_count", chart_count)):
             if int(manifest.get(field, -1)) != actual:
                 raise QualityError(f"manifest {field} mismatch: {manifest.get(field)} != {actual}")
@@ -501,6 +609,8 @@ def validate_public_data(
         anomaly_as_of = (_load_json(data_root / "anomaly-summary.json") or {}).get("snapshot", {}).get("collected_at")
         if manifest_as_of.get("scanner") != scan_as_of or manifest_as_of.get("longterm") != longterm_as_of or manifest_as_of.get("anomaly") != anomaly_as_of:
             raise QualityError("manifest data_as_of does not match exported payloads")
+    else:
+        raise QualityError("manifest.json is missing")
     mojibake_file_count = 0
     for path in data_root.rglob("*.json"):
         raw = path.read_text(encoding="utf-8-sig")
@@ -532,6 +642,7 @@ def validate_public_data(
         "chart_count": chart_count,
         "anomaly_checked": True,
         "longterm_checked": True,
+        "simulation_replay": simulation_replay,
         "strict_freshness": strict_freshness,
         "strict_quality": strict_quality,
         "allow_synthetic": allow_synthetic,
