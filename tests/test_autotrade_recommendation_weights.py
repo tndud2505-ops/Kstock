@@ -194,6 +194,51 @@ class AutotradeRecommendationWeightTests(unittest.TestCase):
         self.assertEqual(state["candidate_score_weights"], {"rs": 30.0, "pattern": 60.0, "quality": 10.0})
         self.assertEqual(state["candidate_score_source"], "auto_simulation_best")
 
+    def test_premarket_weight_optimization_stages_when_engine_is_paused(self) -> None:
+        service = self._service({"engine_state": "PAUSED"})
+        service._select_candidate_score_weights_from_simulation = lambda: {
+            "ok": True,
+            "selected_weights": {"rs": 30.0, "pattern": 60.0, "quality": 10.0},
+            "selected_metrics": {"cumulative_return_pct": 12.5},
+        }
+
+        result = web_shell_service.WebShellService.optimize_candidate_weights_before_market(service)
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["status"], "staged")
+        self.assertEqual(result["apply_status"], "pending_cycle_boundary")
+        state = service.state_store.load()
+        self.assertNotIn("candidate_score_weights", state)
+        self.assertEqual(
+            state["pending_candidate_score_weights"]["weights"],
+            {"rs": 30.0, "pattern": 60.0, "quality": 10.0},
+        )
+        self.assertEqual(state["last_candidate_weight_optimization_status"], "staged")
+
+    def test_pending_premarket_weights_apply_at_cycle_boundary(self) -> None:
+        service = self._service(
+            {
+                "engine_state": "PAUSED",
+                "pending_candidate_score_weights": {
+                    "weights": {"rs": 30.0, "pattern": 60.0, "quality": 10.0},
+                    "source": "auto_simulation_best",
+                    "target_session_date": web_shell_service._now_kst().date().isoformat(),
+                    "selected_at": web_shell_service._now_iso(),
+                    "optimization_result": {"ok": True, "objective": "test"},
+                },
+            }
+        )
+
+        state, result = web_shell_service.WebShellService._apply_pending_candidate_weights_at_cycle_boundary(
+            service
+        )
+
+        self.assertTrue(result["applied"])
+        self.assertEqual(state["candidate_score_weights"], {"rs": 30.0, "pattern": 60.0, "quality": 10.0})
+        self.assertIsNone(state["pending_candidate_score_weights"])
+        self.assertEqual(state["last_candidate_weight_optimization_status"], "ok")
+        self.assertEqual(state["candidate_score_source"], "auto_simulation_best")
+
     def test_auto_optimize_weights_blocks_start_when_all_simulations_fail(self) -> None:
         service = self._service()
         service._run_shortterm_simulation_for_candidate_weights = lambda weights: (_ for _ in ()).throw(RuntimeError("sim unavailable"))

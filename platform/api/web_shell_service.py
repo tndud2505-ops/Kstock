@@ -4252,7 +4252,12 @@ class WebShellService:
             "failures": failures[:5],
         }
 
-    def _auto_optimize_candidate_weights_before_start(self, *, refresh_scan: bool = True) -> dict[str, Any]:
+    def _auto_optimize_candidate_weights_before_start(
+        self,
+        *,
+        refresh_scan: bool = True,
+        stage_for_cycle_boundary: bool = False,
+    ) -> dict[str, Any]:
         started_at = _now_iso()
         self._save_state_patch(
             last_candidate_weight_optimization_at=started_at,
@@ -4264,6 +4269,32 @@ class WebShellService:
             if not bool(result.get("ok")):
                 raise RuntimeError(str(result.get("error") or result.get("reason") or "simulation weight optimization failed"))
             selected_weights = _normalize_candidate_score_weights(result.get("selected_weights"))
+            if stage_for_cycle_boundary:
+                completed_at = _now_iso()
+                pending = {
+                    "weights": selected_weights,
+                    "source": "auto_simulation_best",
+                    "target_session_date": _now_kst().date().isoformat(),
+                    "selected_at": completed_at,
+                    "optimization_result": result,
+                }
+                staged_result = {
+                    **result,
+                    "ok": True,
+                    "started_at": started_at,
+                    "completed_at": completed_at,
+                    "candidate_score_source": "auto_simulation_best",
+                    "apply_status": "pending_cycle_boundary",
+                    "target_session_date": pending["target_session_date"],
+                }
+                self._save_state_patch(
+                    pending_candidate_score_weights=pending,
+                    last_candidate_weight_optimization_at=completed_at,
+                    last_candidate_weight_optimization_status="staged",
+                    last_candidate_weight_optimization_error=None,
+                    last_candidate_weight_optimization_result=staged_result,
+                )
+                return staged_result
             if refresh_scan:
                 scan_result = self.refresh_candidate_scan(
                     score_weights=selected_weights,
@@ -4332,15 +4363,117 @@ class WebShellService:
             )
             raise RuntimeError(f"Unable to auto-optimize candidate weights before real start: {exc}") from exc
 
+    def _apply_pending_candidate_weights_at_cycle_boundary(
+        self,
+        state: dict[str, Any] | None = None,
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        current_state = dict(state) if isinstance(state, dict) else self.state_store.load()
+        pending = current_state.get("pending_candidate_score_weights")
+        if not isinstance(pending, dict):
+            return current_state, {"applied": False, "reason": "no_pending_weights"}
+        target_session_date = str(pending.get("target_session_date") or "").strip()
+        current_session_date = _now_kst().date().isoformat()
+        if target_session_date != current_session_date:
+            return current_state, {
+                "applied": False,
+                "reason": "pending_weights_target_session_mismatch",
+                "target_session_date": target_session_date or None,
+                "current_session_date": current_session_date,
+            }
+
+        selected_weights = _normalize_candidate_score_weights(pending.get("weights"))
+        applied_at = _now_iso()
+        optimization_result = (
+            dict(pending.get("optimization_result"))
+            if isinstance(pending.get("optimization_result"), dict)
+            else {}
+        )
+        applied_result = {
+            **optimization_result,
+            "ok": True,
+            "completed_at": applied_at,
+            "candidate_score_source": str(pending.get("source") or "auto_simulation_best"),
+            "apply_status": "applied_at_cycle_boundary",
+            "target_session_date": target_session_date,
+        }
+        self._save_state_patch(
+            candidate_score_weights=selected_weights,
+            candidate_score_weights_applied_at=applied_at,
+            candidate_score_source=str(pending.get("source") or "auto_simulation_best"),
+            pending_candidate_score_weights=None,
+            last_candidate_weight_optimization_at=applied_at,
+            last_candidate_weight_optimization_status="ok",
+            last_candidate_weight_optimization_error=None,
+            last_candidate_weight_optimization_result=applied_result,
+        )
+        updated_state = self.state_store.load()
+        return updated_state, {
+            "applied": True,
+            "applied_at": applied_at,
+            "weights": selected_weights,
+            "target_session_date": target_session_date,
+        }
+
     def optimize_candidate_weights_before_market(self) -> dict[str, Any]:
         state = self.state_store.load()
         engine_state = str(state.get("engine_state") or "STOPPED").upper()
-        if self._is_engine_active_state(engine_state):
+        optimization_status = str(state.get("last_candidate_weight_optimization_status") or "").lower()
+        if (
+            optimization_status == "ok"
+            and _same_kst_trading_date(state.get("candidate_score_weights_applied_at"), now=_now_kst())
+        ):
+            previous_result = (
+                dict(state.get("last_candidate_weight_optimization_result"))
+                if isinstance(state.get("last_candidate_weight_optimization_result"), dict)
+                else {}
+            )
             return {
-                "ok": False,
-                "status": "blocked",
-                "reason": "autotrade_engine_active",
-                "at": _now_iso(),
+                **previous_result,
+                "ok": True,
+                "status": "ready",
+                "phase": "premarket_weights",
+                "apply_status": "already_applied",
+            }
+
+        pending = state.get("pending_candidate_score_weights")
+        pending_for_today = bool(
+            isinstance(pending, dict)
+            and str(pending.get("target_session_date") or "").strip() == _now_kst().date().isoformat()
+        )
+        if self._is_engine_active_state(engine_state):
+            if pending_for_today:
+                previous_result = (
+                    dict(state.get("last_candidate_weight_optimization_result"))
+                    if isinstance(state.get("last_candidate_weight_optimization_result"), dict)
+                    else {}
+                )
+                return {
+                    **previous_result,
+                    "ok": True,
+                    "status": "staged",
+                    "phase": "premarket_weights",
+                    "apply_status": "pending_cycle_boundary",
+                }
+            result = self._auto_optimize_candidate_weights_before_start(
+                refresh_scan=False,
+                stage_for_cycle_boundary=True,
+            )
+            return {
+                **result,
+                "status": "staged",
+                "phase": "premarket_weights",
+            }
+        if pending_for_today:
+            _updated_state, apply_result = self._apply_pending_candidate_weights_at_cycle_boundary(state)
+            return {
+                "ok": bool(apply_result.get("applied")),
+                "status": "ready" if apply_result.get("applied") else "blocked",
+                "phase": "premarket_weights",
+                "apply_status": (
+                    "applied_without_active_engine"
+                    if apply_result.get("applied")
+                    else str(apply_result.get("reason") or "pending_apply_failed")
+                ),
             }
         result = self._auto_optimize_candidate_weights_before_start(refresh_scan=False)
         return {
@@ -7915,6 +8048,7 @@ class WebShellService:
             self._save_state_patch(last_cycle_at=summary["cycle_at"], last_cycle_status="IDLE", last_cycle_summary=summary)
             return summary
 
+        state, pending_weights_apply = self._apply_pending_candidate_weights_at_cycle_boundary(state)
         mode = self._normalize_autotrade_mode(state.get("mode", "paper"))
         context_brake_enabled = self._context_brake_enabled_from_state(state)
         execution_limits = self._effective_execution_limits(state)
@@ -8510,6 +8644,7 @@ class WebShellService:
             "snapshot_built_at": snapshot_built_at,
             "snapshot_age_minutes": _safe_number(snapshot_age_minutes, 3),
             "snapshot_refresh_due": bool(snapshot_age_minutes is not None and snapshot_age_minutes >= float(_SNAPSHOT_REFRESH_MINUTES)),
+            "pending_weights_apply": pending_weights_apply,
             "cycle_scan_refresh": cycle_scan_refresh,
             "cycle_scan_refresh_attempted": bool(cycle_scan_refresh.get("attempted")),
             "buy_window_open": buy_window_open,

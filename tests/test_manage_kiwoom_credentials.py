@@ -81,6 +81,28 @@ class ManageKiwoomCredentialsTests(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(backup.stat().st_mode), 0o600)
             self.assertEqual(stat.S_IMODE(backup.parent.stat().st_mode), 0o700)
 
+    def test_install_accepts_downloaded_key_files_without_copying_values_to_cli_output(self) -> None:
+        self._write_source()
+        app_key_file = self.base / "00000000_appkey.txt"
+        app_secret_file = self.base / "00000000_secretkey.txt"
+        app_key_file.write_text("B" * 43 + "\n", encoding="utf-8")
+        app_secret_file.write_text("T" * 43 + "\n", encoding="utf-8")
+
+        report = install_credentials(
+            source_env=self.source,
+            app_key_file=app_key_file,
+            app_secret_file=app_secret_file,
+            secret_file=self.config / "secrets" / "kiwoom.rest.env",
+            runtime_env_file=self.config / "runtime.env",
+            project_root=self.project,
+        )
+
+        installed = (self.config / "secrets" / "kiwoom.rest.env").read_text(encoding="utf-8")
+        self.assertIn("KIWOOM_REST_APP_KEY=" + "B" * 43, installed)
+        self.assertIn("KIWOOM_REST_APP_SECRET=" + "T" * 43, installed)
+        self.assertNotIn("B" * 43, str(report))
+        self.assertNotIn("T" * 43, str(report))
+
     def test_verify_rejects_placeholder_and_checkout_local_secret(self) -> None:
         self._write_source("replace_with_app_key", "replace_with_app_secret")
         with self.assertRaisesRegex(CredentialConfigurationError, "placeholder"):

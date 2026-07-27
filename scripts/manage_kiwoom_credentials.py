@@ -87,6 +87,16 @@ def _credential_pair(values: Mapping[str, str]) -> tuple[str, str]:
     )
 
 
+def _read_downloaded_credential(path: Path, *, label: str) -> str:
+    if path.is_symlink() or not path.is_file():
+        raise CredentialConfigurationError(f"{label} file is not a regular file: {path}")
+    try:
+        value = path.read_text(encoding="utf-8-sig").strip()
+    except UnicodeError as exc:
+        raise CredentialConfigurationError(f"{label} file must be UTF-8: {path}") from exc
+    return _one_credential({"value": value}, ("value",), label)
+
+
 def _fingerprint(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest().upper()[:12]
 
@@ -181,6 +191,8 @@ def install_credentials(
     runtime_env_file: Path,
     project_root: Path,
     backup_dir: Path | None = None,
+    app_key_file: Path | None = None,
+    app_secret_file: Path | None = None,
 ) -> dict[str, object]:
     source_env = source_env.resolve(strict=True)
     secret_file = secret_file.expanduser().resolve(strict=False)
@@ -194,7 +206,21 @@ def install_credentials(
         raise CredentialConfigurationError("runtime environment file must stay outside the Git checkout")
 
     lines, values = _read_env(source_env)
-    app_key, app_secret = _credential_pair(values)
+    if (app_key_file is None) != (app_secret_file is None):
+        raise CredentialConfigurationError(
+            "downloaded App Key and App Secret files must be provided together"
+        )
+    if app_key_file is not None and app_secret_file is not None:
+        app_key = _read_downloaded_credential(
+            app_key_file.expanduser().resolve(strict=True),
+            label="Kiwoom REST App Key",
+        )
+        app_secret = _read_downloaded_credential(
+            app_secret_file.expanduser().resolve(strict=True),
+            label="Kiwoom REST App Secret",
+        )
+    else:
+        app_key, app_secret = _credential_pair(values)
     normalized = _normalized_content(lines, app_key, app_secret)
 
     selected_backup_dir = (
@@ -284,6 +310,8 @@ def _parser() -> argparse.ArgumentParser:
 
     install = subparsers.add_parser("install", help="atomically install or rotate the external credential file")
     install.add_argument("--source-env", type=Path, required=True)
+    install.add_argument("--app-key-file", type=Path)
+    install.add_argument("--app-secret-file", type=Path)
     install.add_argument("--secret-file", type=Path, default=default_config / "secrets" / "kiwoom.rest.env")
     install.add_argument("--runtime-env-file", type=Path, default=default_config / "runtime.env")
     install.add_argument("--backup-dir", type=Path)
@@ -306,6 +334,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 runtime_env_file=args.runtime_env_file,
                 project_root=args.project_root,
                 backup_dir=args.backup_dir,
+                app_key_file=args.app_key_file,
+                app_secret_file=args.app_secret_file,
             )
         else:
             report = verify_credentials(
