@@ -1,4 +1,5 @@
 import type { PublicShorttermSimulationBase, PublicShorttermSimulationSummary, PublicSimulationQuery } from "@shared/types/publicSimulation";
+import { summarizeShorttermSimulationBase } from "./shorttermSimulationEngine";
 
 type PendingRequest = {
   resolve: (value: unknown) => void;
@@ -71,6 +72,11 @@ export async function summarizeStaticShorttermSimulation(
   base: PublicShorttermSimulationBase,
   query: PublicSimulationQuery,
 ): Promise<PublicShorttermSimulationSummary> {
-  await ensureInitialized(base);
-  return post<PublicShorttermSimulationSummary>({ type: "summarize", query });
+  if (typeof Worker === "undefined") return summarizeShorttermSimulationBase(base, query);
+  try {
+    await ensureInitialized(base);
+    return await post<PublicShorttermSimulationSummary>({ type: "summarize", query });
+  } catch {
+    return summarizeShorttermSimulationBase(base, query);
+  }
 }
