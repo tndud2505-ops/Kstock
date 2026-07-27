@@ -276,6 +276,7 @@ def _write_static_fixture(
                 "schema_version": 2,
                 "snapshot_scanned_at": scanner_as_of,
                 "simulation_filter_version": 3,
+                "included_bullish_count": 2,
                 "symbol_count": 2,
                 "replay_count": 2,
                 "replay_row_count": 2,
@@ -756,6 +757,7 @@ def test_linux_export_writes_versioned_public_simulation_replay_from_public_endp
     assert replay_path.is_file()
     assert replay["schema_version"] == 2
     assert replay["snapshot_scanned_at"] == scanned_at
+    assert replay["included_bullish_count"] == 2
     assert replay["symbol_count"] == 2
     assert replay["replay_row_count"] == 2
     assert json.loads(replay_path.read_text(encoding="utf-8"))["meta"] == simulation_meta

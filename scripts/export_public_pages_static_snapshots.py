@@ -170,6 +170,7 @@ def export_bundle(
             "schema_version": simulation_base.get("schema_version"),
             "snapshot_scanned_at": simulation_base_meta.get("snapshot_scanned_at"),
             "simulation_filter_version": simulation_base_meta.get("simulation_filter_version"),
+            "included_bullish_count": simulation_base_meta.get("included_bullish_count"),
             "symbol_count": len(simulation_base.get("symbol_meta") or []),
             "replay_count": len(simulation_base.get("replays") or []),
             "replay_row_count": replay_rows,

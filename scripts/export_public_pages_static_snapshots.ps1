@@ -709,6 +709,7 @@ try {
         schema_version = $simulationReplay.schema_version
         snapshot_scanned_at = $simulationReplay.meta.snapshot_scanned_at
         simulation_filter_version = $simulationReplay.meta.simulation_filter_version
+        included_bullish_count = $simulationReplay.meta.included_bullish_count
         symbol_count = @($simulationReplay.symbol_meta).Count
         replay_count = @($simulationReplay.replays).Count
         replay_row_count = [int]$simulationReplayRowCount
