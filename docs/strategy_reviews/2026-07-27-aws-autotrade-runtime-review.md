@@ -346,3 +346,50 @@ patched locally but not deployed.
 - The 41-minute full-universe 13:50 preparation is a performance risk even
   though it finished before 14:40. A later change should use a bounded
   candidate universe or a non-blocking worker, with unchanged order gates.
+
+## 15:55 local recovery follow-up
+
+follow_up_time: 2026-07-27 15:06-15:55 KST
+
+follow_up_verdict: The old runtime eventually completed its unintended
+in-cycle full-universe rescan and resumed position-monitoring cycles, but the
+strict live audit still fails because the stale timeout error remains. The
+local runtime is therefore not fully healthy.
+
+### Confirmed recovery evidence
+
+- The in-process `preclose_intraday` rescan started at `15:06:41 KST`, blocked
+  the active cycle in `PRICE_WARMUP`, and finished at `15:47:29 KST`.
+- It processed 2,000/2,000 symbols, passed 824, and reported one missing symbol.
+  During the scan, the strategy state API also timed out once, proving that the
+  synchronous work impaired API responsiveness as well as cycle liveness.
+- After completion, four consecutive cycles finished `OK` at `15:48:36`,
+  `15:49:52`, `15:51:46`, and `15:53:41 KST`. Live account synchronization
+  advanced to `15:54:43 KST`; the engine returned to after-window `PAUSED`
+  between cycles and the buy gate remained closed after 15:20.
+- The gateway continued to report a connected real-server session, resolved
+  account, ready financial snapshot, three holdings, and zero live open orders.
+  The current-session order journal remained at zero intents and submissions.
+- The long-term engine remained `RUNNING` with its schedule proven, the
+  configured and deployed execution commit stayed exactly `fa3329c6`, and AWS
+  remained disabled/inactive with zero KSTOCK containers.
+
+### Remaining strict failure
+
+- A clean live sync after the scan did not clear
+  `Kiwoom REST network request failed: timed out` from `last_gateway_error`.
+  The strict audit consequently failed `account_auth_not_ready`,
+  `live_retry_not_fenced_during_failure`, and
+  `passive_live_readiness_not_confirmed`.
+- At `15:55 KST`, `morning-pipeline` had a 13-check unhealthy streak for the
+  same stale account error. The other three local containers were healthy.
+  Container-process liveness therefore does not prove full trading readiness.
+- The non-deployed recovery branch now preserves the scheduled preclose
+  snapshot, prevents an in-cycle full-universe preclose rescan, fails closed
+  for new buys while continuing position monitoring, clears a stale account
+  error only after a complete clean bundle, and makes strict audit report a
+  stalled cycle explicitly. The latest branch commit is
+  `083e044bcf0d7ba5bba346851581e04abeacdde5`.
+- No live deployment, restart, account refresh, credential rotation, or order
+  mutation was performed. Deployment still requires explicit approval and the
+  rollback procedure described above.
