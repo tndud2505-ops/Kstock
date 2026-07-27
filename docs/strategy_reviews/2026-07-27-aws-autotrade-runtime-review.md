@@ -393,3 +393,62 @@ local runtime is therefore not fully healthy.
 - No live deployment, restart, account refresh, credential rotation, or order
   mutation was performed. Deployment still requires explicit approval and the
   rollback procedure described above.
+
+## Approved local recovery deployment
+
+deployment_time: 2026-07-27 16:10-16:17 KST
+
+deployment_verdict: The explicitly approved recovery patch was deployed to the
+local live owner with a quick private rollout. Account readiness, position
+monitoring, container health, commit identity, and strict live audit recovered.
+
+### Rollout and safety
+
+- The operator approved the account-error recovery patch deployment. The
+  rollout did not expand general short-term symbol authority, order limits,
+  long-term authority, or AWS scope.
+- New buys were paused while sells, cancels, and position monitoring remained
+  available. The pre-deployment state and env files were copied to
+  `C:\DeVelop\Kstock-local-runtime-src\tmp\deploy-backups\20260727-1610-pre-43db0a85`.
+- Rollback was anchored at
+  `codex/backup-local-pre-43db0a85-20260727-1610` on exact commit `fa3329c6`.
+  The previous trading image is
+  `sha256:11b57b12bbe9975bb395f9a1af922fd5674a277bfcfb6dcdb518e6e8b9ad5a7e`.
+- Because the approved changes affect private strategy/account logic only,
+  the rollout used the quick private lane: rebuild and recreate
+  `trading-api` only. The other three local services and the AWS fence were
+  retained.
+- The deployed and configured execution commit is exactly
+  `43db0a85788d55674f00faafc6410906d5a83857`.
+
+### Post-deployment proof
+
+- The same managed key authenticated successfully. Gateway state reported a
+  connected primary real-server session, resolved account, ready financial
+  snapshot, three holdings, zero live open orders, and
+  `last_gateway_error=null`.
+- The scheduler restarted the real short-term monitoring engine. A post-restart
+  cycle completed `OK`, and after the temporary deployment brake was released,
+  another cycle completed `OK` at `16:16:41 KST`.
+- All four local containers became healthy, including `morning-pipeline`,
+  whose stale account-error health failure cleared.
+- The strict `--require-live-orders` audit exited zero with no critical
+  failures. It proved passive live readiness, no cycle stall, three monitored
+  holdings, zero pending orders, zero current-session intents/submissions,
+  long-term `RUNNING` with schedule proven, and exact commit identity.
+- The sole warning was `ctx_feed_not_live`. At this time the buy window had
+  closed at 15:20 and the engine was in after-window `PAUSED`; this is not
+  next-session CTX proof.
+- The temporary new-buy pause was removed only after the strict audit passed.
+  The unchanged general scope remains
+  `KIWOOM_REST_TRADING_ALLOW_ALL_SYMBOLS=0` with explicit allowlist `012860`.
+- AWS remained `disabled` and `inactive` with zero KSTOCK containers. No order
+  was submitted or filled during deployment.
+
+### Remaining next-session proof
+
+- Verify the approved runtime through the next market session: 08:20 candidate
+  weights, 08:40 short-term start, live CTX, 09:01-09:10 long-term plan,
+  account sync, order journal, and 13:50/14:40/15:15 preclose chain.
+- Readiness and healthy containers do not prove that a candidate will exist,
+  an order will be submitted, a fill will occur, or the strategy will profit.

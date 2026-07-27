@@ -232,7 +232,7 @@
           <div class="hero-mark"></div>
           <div class="eyebrow">KSTOCK / Operations & Strategy</div>
           <h1>서버는 데이터를 만들고,<br /><span class="accent">엔진은 조건을 통과한 주문만 실행한다.</span></h1>
-          <p class="lead">AWS 운영, Kiwoom REST 수집, 데이터 복구, Cloudflare 배포, 단기·장기 자동매매를 하나의 흐름으로 설명하는 운영자용 정본입니다. 세부 단기 규칙은 <a href="kiwom-shortterm-autotrade-strategy-operator-guide.html">단기 전략 가이드</a>, 증거 검토법은 <a href="kiwom-trading-review-agent-guide.html">거래 리뷰 가이드</a>를 함께 봅니다.</p>
+          <p class="lead">로컬 Docker 실전 실행, AWS 차단, Kiwoom REST 수집, 데이터 복구, Cloudflare 배포, 단기·장기 자동매매를 하나의 흐름으로 설명하는 운영자용 정본입니다. 세부 단기 규칙은 <a href="kiwom-shortterm-autotrade-strategy-operator-guide.html">단기 전략 가이드</a>, 증거 검토법은 <a href="kiwom-trading-review-agent-guide.html">거래 리뷰 가이드</a>를 함께 봅니다.</p>
           <div class="metric-row">
             <div class="metric"><span>시장 데이터</span><strong>2,000종목</strong><small>일봉 append/repair</small></div>
             <div class="metric"><span>공개 스캐너</span><strong>원본 계약 948종목</strong><small>현재 제외 반영 947 · 최소 900</small></div>
@@ -246,7 +246,7 @@
           <h2>공개 사이트와 실거래는 같은 서버를 쓰지만 권한과 출력은 분리한다</h2>
           <div class="flow">
             <div class="flow-step"><strong>Kiwoom REST</strong>일봉·종목·대차·공매도·private 계좌/주문 입력</div>
-            <div class="flow-step"><strong>AWS Docker</strong>수집·계산·복구·스케줄·private 엔진</div>
+            <div class="flow-step"><strong>로컬 Docker</strong>수집·계산·복구·스케줄·private 엔진의 단일 실행 소유자</div>
             <div class="flow-step"><strong>공개 JSON</strong>추천점수·차트·산업·이상징후만 생성</div>
             <div class="flow-step"><strong>Cloudflare</strong>React 화면과 공개 JSON 정적 제공</div>
             <div class="flow-step"><strong>Trading API</strong>계좌 동기화와 주문은 외부 비공개 경로</div>
@@ -532,10 +532,10 @@
             <div class="flow-step"><strong>산업 상태</strong>5일·1·3·6·12개월, breadth, MA120</div>
             <div class="flow-step"><strong>종목 상태</strong>산업 동행, 최근 수익률, 변동성·낙폭</div>
             <div class="flow-step"><strong>거래 결정</strong>buy/hold, small buy, add, watch, trim, exit</div>
-            <div class="flow-step"><strong>장후 계획</strong>AWS trading scheduler가 18:05에 다음 세션 rebalance 생성</div>
+            <div class="flow-step"><strong>장후 계획</strong>로컬 trading scheduler가 18:05에 다음 세션 rebalance 생성</div>
             <div class="flow-step"><strong>다음 세션</strong>09:01~09:10에 이중 승인·현재가·계획일·중복·미체결 게이트 확인</div>
           </div>
-          <div class="rule stop"><strong>현재 실행 경계</strong><p>AWS REST general 장기 submitter와 독립 스케줄은 연결됐지만 기본은 꺼져 있습니다. <code>KIWOM_LONGTERM_LIVE_EXECUTION_ENABLED</code>와 <code>KIWOM_LONGTERM_CONFIRM_LIVE</code>가 모두 켜지고 AWS 증거 게이트를 통과해야 주문합니다.</p></div>
+          <div class="rule stop"><strong>현재 실행 경계</strong><p>로컬 REST general 장기 submitter와 독립 스케줄은 승인·활성화되어 있습니다. 그래도 stable plan/action ID, 계획 세션, 현재가 상한, 중복·미체결, 이중 승인 게이트를 모두 통과한 정확한 계획만 주문할 수 있습니다.</p></div>
           <div class="rule warn"><strong>개장 가격 보호</strong><p>BUY는 계획 기준가의 103%를 넘으면 차단하고 live 현재가 지정가로 제출합니다. stable plan/action ID, 동일 주문 방지, working order 확인, 모호 응답 재정합성이 적용됩니다.</p></div>
         </section>
 
@@ -584,7 +584,7 @@
           <table>
             <thead><tr><th>구분</th><th>단기</th><th>장기</th></tr></thead>
             <tbody>
-              <tr><td>핵심 시간</td><td>장중 09:15 이상·15:20 미만</td><td>Windows 장후 계획 → 다음 세션 호출; AWS REST 주문 미연결</td></tr>
+              <tr><td>핵심 시간</td><td>장중 09:15 이상·15:20 미만</td><td>로컬 장후 계획 → 다음 세션 09:01~09:10 승인된 계획만 호출</td></tr>
               <tr><td>핵심 신호</td><td>pullback·breakout·rebound + live gate</td><td>industry_state + stock_state</td></tr>
               <tr><td>청산</td><td>손절·trailing·목표 1/2</td><td>watch·trim·exit 상태</td></tr>
               <tr><td>소유권</td><td><code>strategy_scope=shortterm</code></td><td><code>strategy_scope=longterm</code></td></tr>
@@ -697,28 +697,30 @@
 
         <section data-group="운영" data-tab="로그와 명령">
           <div class="eyebrow">25 · Runtime Harness</div>
-          <h2>운영 확인은 서비스 상태, 단계 로그, 안전 감사 세 줄로 시작한다</h2>
-          <pre><code>cd /home/ubuntu/Kstock
-docker compose ps
-docker compose logs -f --tail=200 public-api trading-api morning-pipeline
-bash scripts/run_real_kstock_harness.sh audit</code></pre>
-          <div class="grid-3">
-            <div class="panel"><h3>서비스</h3><p>세 컨테이너 모두 healthy, systemd enabled/active인지 확인합니다.</p></div>
-            <div class="panel"><h3>파이프라인</h3><p>현재 stage, 완료 수, 실패 stage, stdout tail을 확인합니다.</p></div>
-            <div class="panel"><h3>감사</h3><p>사이트 신선도, private API, 엔진 상태를 비밀값 없이 한 보고서로 확인합니다.</p></div>
+          <h2>배포는 full과 quick private를 나누고, 종료 판정은 같은 strict audit로 한다</h2>
+          <div class="flow four">
+            <div class="flow-step"><strong>1. 범위</strong>공통 이미지·compose 변경인지 private API 변경인지 구분</div>
+            <div class="flow-step"><strong>2. 안전</strong>신규 매수만 일시중지하고 상태·env·이전 커밋 백업</div>
+            <div class="flow-step"><strong>3. 배포</strong>full은 4개, quick private는 trading-api만 교체</div>
+            <div class="flow-step"><strong>4. 판정</strong>계좌·사이클·주문 저널·커밋·AWS 차단을 함께 감사</div>
           </div>
+          <div class="split">
+            <div class="rule warn"><h3>Full deployment</h3><p>Dockerfile, compose, 공통 의존성, 여러 서비스 계약이 바뀔 때 4개 서비스를 다시 빌드합니다. 재기동 뒤 계좌 재동기화와 단기·장기 엔진을 모두 확인합니다.</p></div>
+            <div class="rule ok"><h3>Quick private</h3><p>private 거래 API 로직만 바뀌면 <code>trading-api</code>만 교체합니다. 다른 세 서비스와 AWS 차단은 유지하고, strict audit critical 0이 아니면 완료로 보지 않습니다.</p></div>
+          </div>
+          <p class="lead">Docker의 <code>healthy</code>만으로는 충분하지 않습니다. <code>cycle_stalled</code>, 실계좌 동기화 시각, 보유·미체결 수, 주문 저널, configured/deployed commit까지 한 하네스에서 대조합니다.</p>
         </section>
 
         <section data-group="운영" data-tab="현재 검증 상태">
           <div class="eyebrow">26 · Verified Snapshot</div>
-          <h2>2026-07-22 기록으로 확인된 범위와 아직 미확인인 범위</h2>
+          <h2>2026-07-27 승인 배포 뒤 로컬 Docker가 유일한 실전 실행 소유자다</h2>
           <div class="metric-row">
-            <div class="metric"><span>AWS 서비스</span><strong>3 healthy</strong><small>public·trading·pipeline</small></div>
-            <div class="metric"><span>일봉 생산 실행</span><strong>1,998 refreshed</strong><small>2,000 중 이력 부족 2</small></div>
-            <div class="metric"><span>공개 사이트</span><strong>947종목</strong><small>Cloudflare 배포 확인</small></div>
-            <div class="metric"><span>private 준비</span><strong>계좌 연결 확인</strong><small>실제 주문·체결은 미확인</small></div>
+            <div class="metric"><span>로컬 Docker</span><strong>4 healthy</strong><small>public·trading·scheduler·pipeline</small></div>
+            <div class="metric"><span>AWS 실행 권한</span><strong>0 containers</strong><small>service disabled·inactive</small></div>
+            <div class="metric"><span>실계좌 동기화</span><strong>보유 3 · 미체결 0</strong><small>과거 timeout 오류 정리 확인</small></div>
+            <div class="metric"><span>Strict audit</span><strong>critical 0</strong><small>실행 커밋 43db0a85 일치</small></div>
           </div>
-          <div class="rule warn"><strong>상태의 의미</strong><p>이 숫자는 당일 이력에 남은 증거입니다. runtime audit의 <code>verdict=ok</code>는 구성·신선도·시작 가능성 검사 통과이지 실제 주문·체결 증거가 아닙니다. 다음 운영일에는 원본 audit/status/snapshot으로 다시 판단합니다.</p></div>
+          <div class="rule warn"><strong>상태의 의미</strong><p>장후 <code>PAUSED</code>와 CTX <code>OFF</code>는 신규 매수 시간이 끝난 상태입니다. strict audit 통과는 계좌·감시·권한·커밋 준비 증거이며 실제 주문·체결·수익 증거는 아닙니다. 다음 운영일에는 08:20 가중치, 08:40 단기 시작, CTX, 09:01 장기 계획을 다시 확인합니다.</p></div>
         </section>
 
         <section data-group="마무리" data-tab="오해하지 말 것">
@@ -726,7 +728,7 @@ bash scripts/run_real_kstock_harness.sh audit</code></pre>
           <h2>이 시스템이 하는 일과 아직 증명하지 못한 일을 분리한다</h2>
           <div class="split">
             <div class="rule ok"><h3>코드로 구현된 일</h3><ul><li>실제 시장데이터 수집·정적 배포</li><li>부분 복구·결측 제외·실패 차단</li><li>게이트 통과 시 단기 long-only 주문 제출</li><li>장기 상태 기반 다음 세션 계획 생성</li><li>계좌·미체결·포지션 동기화</li></ul></div>
-            <div class="rule stop"><h3>아직 AWS 실증이 부족한 일</h3><ul><li>실제 주문·체결·취소의 운영일 반복 증거</li><li>AWS Linux 장기 일정 자동 실행</li><li>추천점수만으로 수익 보장</li><li>이상징후만으로 하락 확정</li><li>AI·뉴스 단독 주문</li><li>실시간 short-selling·브로커 native OCO</li></ul></div>
+            <div class="rule stop"><h3>아직 운영일 실증이 부족한 일</h3><ul><li>실제 주문·체결·취소의 반복 증거</li><li>승인 배포 다음 날 08:20·08:40·09:01 연속 실행</li><li>추천점수만으로 수익 보장</li><li>이상징후만으로 하락 확정</li><li>AI·뉴스 단독 주문</li><li>실시간 short-selling·브로커 native OCO</li></ul></div>
           </div>
         </section>
 
@@ -739,7 +741,7 @@ bash scripts/run_real_kstock_harness.sh audit</code></pre>
             <div class="flow-step"><strong>3. 전략</strong>점수보다 setup·상태·위험을 함께 판단</div>
             <div class="flow-step"><strong>4. 실행</strong>계좌 사실과 live gate 통과 후 주문</div>
           </div>
-          <p class="lead">이 문서는 운영과 전략을 설명하는 안내서입니다. 실시간 상태의 최종 판단은 AWS 감사 보고서, pipeline status, private 계좌 동기화 결과를 기준으로 합니다.</p>
+          <p class="lead">이 문서는 운영과 전략을 설명하는 안내서입니다. 현재 실시간 상태의 최종 판단은 로컬 strict audit, trading scheduler, private 계좌 동기화, AWS 실행 차단을 함께 기준으로 합니다.</p>
         </section>
       </div>
     </div>
