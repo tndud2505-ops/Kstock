@@ -528,3 +528,76 @@ The final strict live audit and four-container health contract both passed.
 - Completion must continue to require service image/source identity, production
   source preflight, four healthy containers, strict audit critical zero, and
   the AWS ownership fence.
+
+## AWS sole-owner transfer review
+
+review_time: 2026-07-27 22:20-23:13 KST
+
+review_verdict: AWS is now the sole live runtime owner. The transfer preserved
+the approved strategy and order scope, completed a fresh eight-stage
+post-close pipeline, and passed the strict live audit with no critical
+failures. No order or fill occurred during the transfer.
+
+### Confirmed runtime facts
+
+- Local Docker Desktop is stopped: no Docker process is running and its engine
+  socket is unavailable. This is the duplicate-order ownership fence.
+- AWS `kstock-public-pipeline.service` is `enabled` and `active`; all four
+  Compose services are `healthy`.
+- Configured and deployed execution commits both equal
+  `bdd1fb9d82a62cae0901f76a951035b1de8a0058`. The deployed tree
+  `3e2254993fae1db792dd35e5acf2b6883a1e20cb` equals the approved local source
+  tree.
+- Account auth is ready and connected. The live snapshot contains three
+  positions and zero pending orders. The short-term engine is after-window
+  `PAUSED`, passive live readiness is true, live sync is recent, and the cycle
+  is not stalled.
+- Long-term is `READY_FOR_NEXT_SESSION`; its scheduler, close cycle, next
+  session order event, live-execution approval, and confirmation gates are all
+  proven.
+- The 22:30-23:11 post-close run completed all eight stages with exit code
+  zero. Scanner collection was 946/946, anomaly coverage was 1,886/2,000,
+  lending requests were 200/200, static detail/chart export was 946/946, and
+  bundle quality reported zero issues.
+- Current-session order intents and submissions are both zero. The historical
+  journal still contains one older submitted intent, but this transfer does
+  not prove its broker fill, profitability, or strategy edge.
+- Strict audit exited zero with `critical_failures=[]`. Its only warning,
+  `ctx_feed_not_live`, is expected after the buy window and is not proof of
+  next-session CTX.
+
+### Safety scope and rollback
+
+- Short-term general expansion remains off:
+  `KIWOOM_REST_TRADING_ALLOW_ALL_SYMBOLS=0`; the explicit symbol allowlist
+  remains `012860`.
+- Long-term authority remains enabled only behind the existing exact
+  plan/action and live-confirmation gates. This transfer did not create a new
+  plan or action.
+- The pre-transfer AWS commit is retained on
+  `backup/aws-pre-bdd1fb9d-20260727-2220`. Runtime and source archives are
+  retained under
+  `/home/ubuntu/kstock-deploy-backups/owner-transfer-20260727-2220`.
+
+### Deployment defect found and contained
+
+- A systemd activation that ran `docker compose up -d --build --wait`
+  recreated the freshly prepared containers and cleared account-auth readiness
+  before the health wait. This created an account-auth/health startup deadlock.
+- The active AWS unit now reuses the harness-built images with
+  `docker compose up -d --no-build --wait`. The tracked service template and
+  installer were updated to the same rule, and the installer now fails closed
+  if systemd does not reach `active`.
+- Five deployment contract tests and shell syntax validation pass. No trading,
+  position, risk, allowlist, or broker-order logic changed.
+
+### Required next-session evidence
+
+- At 08:45 verify the actual AWS 08:20 weight application, 08:40 real
+  short-term start, account auth, holdings/open orders, journal deltas, commit
+  identity, four-container health, and live CTX.
+- At 09:12 verify the 09:01-09:10 long-term plan/action result and CTX.
+- At 15:16 verify 13:50 preparation, 14:40 current-price rerank, 15:15 close
+  handling, and order-journal evidence.
+- Readiness is not evidence that a candidate, order, fill, or profit will
+  occur.

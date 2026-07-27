@@ -34,11 +34,16 @@ sed \
   -e "s|^WorkingDirectory=.*|WorkingDirectory=$ROOT_DIR|" \
   -e "s|^EnvironmentFile=.*|EnvironmentFile=$RUNTIME_ENV|" \
   -e "s|^ExecStartPre=.*|ExecStartPre=$PYTHON_BIN $ROOT_DIR/scripts/manage_kiwoom_credentials.py verify --runtime-env-file $RUNTIME_ENV --project-root $ROOT_DIR|" \
-  -e "s|^ExecStart=.*|ExecStart=$DOCKER_BIN compose up -d --build --wait|" \
+  -e "s|^ExecStart=.*|ExecStart=$DOCKER_BIN compose up -d --no-build --wait|" \
   -e "s|^ExecStop=.*|ExecStop=$DOCKER_BIN compose down --remove-orphans|" \
   "$TEMPLATE" > "$TEMP_UNIT"
 
 sudo install -m 0644 "$TEMP_UNIT" "$UNIT_PATH"
 sudo systemctl daemon-reload
 sudo systemctl enable --now kstock-public-pipeline
-echo "systemd=$(sudo systemctl is-active kstock-public-pipeline)"
+SYSTEMD_STATE="$(sudo systemctl is-active kstock-public-pipeline)"
+if [[ "$SYSTEMD_STATE" != "active" ]]; then
+  echo "systemd=$SYSTEMD_STATE" >&2
+  exit 1
+fi
+echo "systemd=$SYSTEMD_STATE"
