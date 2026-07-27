@@ -7246,6 +7246,7 @@ class WebShellService:
         state = self.state_store.load()
         engine_state = str(state.get("engine_state") or "STOPPED").upper()
         mode = self._normalize_autotrade_mode(state.get("mode", "paper"))
+        cycle_stall_context = _autotrade_cycle_stall_context(state)
         buy_window_open, buy_gate_reason = self._buy_window_status()
         candidate_snapshot = state.get("candidate_snapshot") if isinstance(state.get("candidate_snapshot"), dict) else {}
         runtime = runtime_metadata(state)
@@ -7267,6 +7268,11 @@ class WebShellService:
             "last_cycle_status": state.get("last_cycle_status"),
             "last_cycle_error": state.get("last_cycle_error"),
             "last_cycle_at": state.get("last_cycle_at"),
+            "cycle_started_at": state.get("cycle_started_at"),
+            "cycle_stalled": bool(cycle_stall_context.get("stalled")),
+            "cycle_stalled_reason": cycle_stall_context.get("reason"),
+            "cycle_stalled_for_seconds": cycle_stall_context.get("stalled_for_seconds"),
+            "cycle_stall_threshold_seconds": cycle_stall_context.get("threshold_seconds"),
             "candidate_snapshot": candidate_snapshot,
             "buy_window_open": buy_window_open,
             "buy_gate_reason": buy_gate_reason,

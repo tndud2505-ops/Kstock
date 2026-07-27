@@ -21,6 +21,18 @@ from urllib.request import Request, urlopen
 
 KST = timezone(timedelta(hours=9))
 SCHEDULER_HEARTBEAT_MAX_AGE_MINUTES = 3.0
+_KNOWN_AUTOTRADE_ENGINE_STATES = {
+    "INIT_DATA_LOADING",
+    "ACCOUNT_SYNCING",
+    "BUILDING_SNAPSHOT",
+    "PRICE_WARMUP",
+    "READY",
+    "RUNNING",
+    "STARTING",
+    "STOPPED",
+    "PAUSED",
+    "ERROR",
+}
 
 _EXECUTION_CRITICAL_PREFIXES = (
     "common/",
@@ -572,6 +584,11 @@ def build_report(
         critical_failures.append("execution_live_orders_not_enabled")
     engine_state = str(strategy_state.get("engine_state") or "").upper()
     engine_active = bool(strategy_state.get("is_engine_active")) or engine_state in {"RUNNING", "STARTING"}
+    cycle_stalled = strategy_state.get("cycle_stalled") is True
+    cycle_stalled_reason = (
+        str(strategy_state.get("cycle_stalled_reason") or "").strip() or None
+    )
+    cycle_stalled_for_seconds = strategy_state.get("cycle_stalled_for_seconds")
     gateway_capabilities = (
         gateway.get("capabilities")
         if isinstance(gateway.get("capabilities"), dict)
@@ -607,11 +624,13 @@ def build_report(
         passive_live_blockers.append("scheduler_autotrade_not_enabled")
     if not scheduler_live_confirmation_enabled:
         passive_live_blockers.append("scheduler_live_confirmation_not_enabled")
+    if cycle_stalled:
+        passive_live_blockers.append("autotrade_cycle_stalled")
     if engine_state == "ERROR":
         critical_failures.append("autotrade_engine_error")
     if require_live_orders and not engine_active:
         critical_failures.append("autotrade_not_startable")
-    if strategy_state and engine_state not in {"RUNNING", "STARTING", "STOPPED", "PAUSED"}:
+    if strategy_state and engine_state not in _KNOWN_AUTOTRADE_ENGINE_STATES:
         warnings.append("autotrade_engine_state_unknown")
 
     pause_path = _resolved_pause_path(project_root, trading_scheduler)
@@ -698,6 +717,11 @@ def build_report(
             warnings.append("live_sync_stale")
     if known_position_count > 0 and not engine_active:
         critical_failures.append("position_monitoring_not_active")
+    if cycle_stalled:
+        if require_live_orders or known_position_count > 0 or known_pending_order_count > 0:
+            critical_failures.append("autotrade_cycle_stalled")
+        else:
+            warnings.append("autotrade_cycle_stalled")
     if (
         known_position_count > 0
         and engine_active
@@ -1019,6 +1043,9 @@ def build_report(
             "last_live_sync_at": autotrade.get("last_live_sync_at"),
             "last_cycle_at": autotrade.get("last_cycle_at"),
             "new_buys_paused": autotrade.get("new_buys_paused"),
+            "cycle_stalled": cycle_stalled,
+            "cycle_stalled_reason": cycle_stalled_reason,
+            "cycle_stalled_for_seconds": cycle_stalled_for_seconds,
         },
         "pause": {
             "path": str(pause_path),
@@ -1038,6 +1065,9 @@ def build_report(
             "live_sync_stale": live_sync_stale,
             "last_cycle_at": last_cycle_at,
             "last_cycle_age_minutes": last_cycle_age_minutes,
+            "cycle_stalled": cycle_stalled,
+            "cycle_stalled_reason": cycle_stalled_reason,
+            "cycle_stalled_for_seconds": cycle_stalled_for_seconds,
             "broker_native_stop_target_proven": False,
         },
         "execution_identity": {
