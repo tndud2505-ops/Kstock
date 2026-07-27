@@ -10,6 +10,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import errno
 import json
+import re
 import shutil
 import sys
 import uuid
@@ -141,6 +142,40 @@ def export_bundle(
             _json_write(staging / filename, payload)
             exported.append({"path": endpoint, "output": f"data/{filename}", "bytes": (staging / filename).stat().st_size})
 
+        simulation_summary = json.loads((staging / "shortterm-simulation-summary.json").read_text(encoding="utf-8"))
+        simulation_summary_meta = simulation_summary.get("meta") if isinstance(simulation_summary, dict) else None
+        simulation_base = _fetch_json(api_base, "/api/simulation/shortterm/replay-base", timeout)
+        if not isinstance(simulation_base, dict):
+            raise RuntimeError("public simulation replay base must be an object")
+        simulation_base_meta = simulation_base.get("meta") if isinstance(simulation_base.get("meta"), dict) else None
+        if not isinstance(simulation_summary_meta, dict) or not isinstance(simulation_base_meta, dict):
+            raise RuntimeError("public simulation summary/base metadata is missing")
+        for field in ("snapshot_scanned_at", "simulation_filter_version", "included_bullish_count"):
+            if simulation_summary_meta.get(field) != simulation_base_meta.get(field):
+                raise RuntimeError(f"public simulation summary/base mismatch: {field}")
+        snapshot_token = re.sub(r"[^0-9A-Za-z_-]+", "-", str(simulation_base_meta.get("snapshot_scanned_at") or "")).strip("-")
+        if not snapshot_token:
+            raise RuntimeError("public simulation replay base snapshot timestamp is missing")
+        simulation_replay_relative_path = Path("simulation") / f"shortterm-replay-{snapshot_token}.json"
+        simulation_replay_path = staging / simulation_replay_relative_path
+        _json_write(simulation_replay_path, simulation_base)
+        replay_rows = sum(
+            len(item.get("rows") or [])
+            for item in simulation_base.get("replays") or []
+            if isinstance(item, dict)
+        )
+        simulation_replay = {
+            "path": f"data/{simulation_replay_relative_path.as_posix()}",
+            "bytes": simulation_replay_path.stat().st_size,
+            "schema_version": simulation_base.get("schema_version"),
+            "snapshot_scanned_at": simulation_base_meta.get("snapshot_scanned_at"),
+            "simulation_filter_version": simulation_base_meta.get("simulation_filter_version"),
+            "symbol_count": len(simulation_base.get("symbol_meta") or []),
+            "replay_count": len(simulation_base.get("replays") or []),
+            "replay_row_count": replay_rows,
+        }
+        exported.append({"path": "/api/simulation/shortterm/replay-base", "output": simulation_replay["path"], "bytes": simulation_replay["bytes"]})
+
         def export_stock(index: int, row: Any) -> tuple[int, dict[str, Any]]:
             code = str(row.get("code") or "").strip() if isinstance(row, dict) else ""
             if not code.isdigit() or len(code) != 6:
@@ -215,6 +250,7 @@ def export_bundle(
             "longterm_snapshot_scanned_at": data_as_of["longterm"],
             "scan_snapshot_is_stale": False,
             "exports": exported,
+            "simulation_replay": simulation_replay,
             "longterm_summary_metrics": longterm_metrics,
             "stock_exports": stock_exports,
             "warnings": [],

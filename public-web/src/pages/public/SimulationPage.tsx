@@ -11,6 +11,8 @@ import type {
 import { formatInteger, formatNumber } from "@shared/utils/formatters";
 import { PageMeta } from "../../app/PageMeta";
 import { fetchShorttermSimulationSummary } from "../../api/simulationApi";
+import { fetchStaticShorttermSimulationBase } from "../../api/staticSimulationBase";
+import { summarizeStaticShorttermSimulation } from "../../simulation/shorttermSimulationWorkerClient";
 
 const DEFAULT_WINDOW = "1y";
 const DEFAULT_INDUSTRY = "all";
@@ -300,6 +302,38 @@ export function SimulationPage() {
     return () => globalThis.clearTimeout(timeoutId);
   }, [committedScoreSignature, draftScoreSignature, normalizedMainWeights, normalizedQualityWeights]);
 
+  const simulationQuery = useMemo(
+    () => ({
+      window,
+      industry,
+      top_n: topN,
+      start_date: startDate,
+      end_date: endDate,
+      score_preset: DIRECT_SCORE_PRESET,
+      score_weights: committedMainWeights,
+      quality_weights: committedQualityWeights,
+    }),
+    [committedMainWeights, committedQualityWeights, endDate, industry, startDate, topN, window],
+  );
+
+  const replayBaseQuery = useQuery({
+    queryKey: ["public", "simulation", "static-replay-base"],
+    queryFn: fetchStaticShorttermSimulationBase,
+    staleTime: Infinity,
+    retry: false,
+  });
+  const replayBase = replayBaseQuery.data ?? null;
+  const replayBaseKey = replayBase
+    ? `${replayBase.schema_version}:${replayBase.meta.snapshot_scanned_at || ""}:${replayBase.replays.length}`
+    : "unavailable";
+
+  const staticReplayQuery = useQuery({
+    queryKey: ["public", "simulation", "static-replay", replayBaseKey, simulationQuery],
+    queryFn: () => summarizeStaticShorttermSimulation(replayBase!, simulationQuery),
+    enabled: replayBase !== null,
+    placeholderData: (previousData) => previousData,
+  });
+
   const summaryQuery = useQuery({
     queryKey: [
       "public",
@@ -315,22 +349,14 @@ export function SimulationPage() {
       JSON.stringify(committedMainWeights),
       JSON.stringify(committedQualityWeights),
     ],
-    queryFn: () =>
-      fetchShorttermSimulationSummary({
-        window,
-        industry,
-        top_n: topN,
-        start_date: startDate,
-        end_date: endDate,
-        score_preset: DIRECT_SCORE_PRESET,
-        score_weights: committedMainWeights,
-        quality_weights: committedQualityWeights,
-      }),
+    queryFn: () => fetchShorttermSimulationSummary(simulationQuery),
+    enabled: replayBase === null,
     placeholderData: (previousData) => previousData,
   });
 
-  const data = summaryQuery.data;
-  const isStaticFallback = data?.meta?.static_fallback === true;
+  const data = staticReplayQuery.data ?? summaryQuery.data;
+  const isStaticFallback = data?.meta?.static_fallback === true && replayBase === null;
+  const controlsDisabled = isStaticFallback || (replayBase !== null && !staticReplayQuery.data);
   const safeTopNMin = data?.filters.top_n_min ?? 1;
   const safeTopNMax = data?.filters.top_n_max ?? 30;
   const industryOptions = data?.filters.industry_options ?? [{ key: "all", label: "전체 산업군" }];
@@ -339,7 +365,9 @@ export function SimulationPage() {
   const resolvedEndDate = data?.filters.end_date ?? endDate ?? "";
   const activeModelSummary = (data?.models[selectedModel] ?? null) as PublicSimulationModelSummary | null;
   const scoreSummaryText = `RS ${Math.round(normalizedMainWeights.rs)} / 차트 ${Math.round(normalizedMainWeights.chart)} / 품질 ${Math.round(normalizedMainWeights.quality)}`;
-  const isScoreRecomputing = draftScoreSignature !== committedScoreSignature || summaryQuery.isFetching;
+  const isScoreRecomputing =
+    draftScoreSignature !== committedScoreSignature ||
+    (replayBase !== null ? staticReplayQuery.isFetching : summaryQuery.isFetching);
   const activeRangeLabel = formatDateRange(resolvedStartDate, resolvedEndDate);
   const draftRangeStart = dateOptions[draftStartIndex] ?? resolvedStartDate ?? "";
   const draftRangeEnd = dateOptions[draftEndIndex] ?? resolvedEndDate ?? "";
@@ -542,7 +570,7 @@ export function SimulationPage() {
               <div className="simulation-v2-inline-fields">
                 <label>
                   <span>산업군</span>
-                  <select value={industry} disabled={isStaticFallback} onChange={(event) => setIndustry(event.target.value)}>
+                  <select value={industry} disabled={controlsDisabled} onChange={(event) => setIndustry(event.target.value)}>
                     {industryOptions.map((option) => (
                       <option key={option.key} value={option.key}>
                         {option.label}
@@ -557,7 +585,7 @@ export function SimulationPage() {
                     type="number"
                     min={safeTopNMin}
                     max={safeTopNMax}
-                    disabled={isStaticFallback}
+                    disabled={controlsDisabled}
                     value={draftTopN}
                     onChange={(event) => setDraftTopN(event.target.value)}
                     onBlur={(event) => commitTopN(event.target.value)}
@@ -573,7 +601,7 @@ export function SimulationPage() {
               <details
                 className="scanner-user-score-panel simulation-v2-score-panel"
                 open={isScorePanelOpen}
-                aria-disabled={isStaticFallback}
+                aria-disabled={controlsDisabled}
                 onToggle={(event) => setIsScorePanelOpen(event.currentTarget.open)}
               >
                 <summary>
@@ -604,7 +632,7 @@ export function SimulationPage() {
                             min="0"
                             max="100"
                             step="1"
-                            disabled={isStaticFallback}
+                            disabled={controlsDisabled}
                             value={Math.round(value)}
                             onChange={(event) => updateMainWeight(key, Number(event.target.value || 0))}
                           />
@@ -631,7 +659,7 @@ export function SimulationPage() {
                               min="0"
                               max="100"
                               step="1"
-                              disabled={isStaticFallback}
+                              disabled={controlsDisabled}
                               value={Math.round(value)}
                               onChange={(event) => updateQualityWeight(key, Number(event.target.value || 0))}
                             />
@@ -642,7 +670,7 @@ export function SimulationPage() {
                   </div>
 
                   <div className="scanner-user-score-actions">
-                    <button type="button" className="scanner-user-score-reset" disabled={isStaticFallback} onClick={resetWeights}>
+                    <button type="button" className="scanner-user-score-reset" disabled={controlsDisabled} onClick={resetWeights}>
                       초기화
                     </button>
                   </div>
@@ -651,9 +679,9 @@ export function SimulationPage() {
             </div>
           </section>
 
-          {summaryQuery.isFetching ? <div className="simulation-v2-fetching" aria-hidden="true" /> : null}
+          {summaryQuery.isFetching || staticReplayQuery.isFetching ? <div className="simulation-v2-fetching" aria-hidden="true" /> : null}
 
-          {summaryQuery.isLoading && !data ? (
+          {(summaryQuery.isLoading || staticReplayQuery.isLoading || replayBaseQuery.isLoading) && !data ? (
             <section className="simulation-v2-loading">
               <div />
               <div />
@@ -661,7 +689,7 @@ export function SimulationPage() {
             </section>
           ) : null}
 
-          {summaryQuery.isError && !data ? (
+          {(summaryQuery.isError || staticReplayQuery.isError) && !data ? (
             <EmptyState
               title="시뮬레이션 데이터를 불러오지 못했습니다."
               description="공개 API 또는 정적 데이터 상태를 확인한 뒤 다시 시도해 주세요."
@@ -701,7 +729,7 @@ export function SimulationPage() {
                       aria-expanded={isRangePanelOpen}
                       aria-controls="simulation-range-panel"
                       aria-label={isRangePanelOpen ? "기간 닫기" : "기간 편집"}
-                      disabled={isStaticFallback}
+                      disabled={controlsDisabled}
                       onClick={() => setIsRangePanelOpen((prev) => !prev)}
                     >
                       {isRangePanelOpen ? "기간 닫기" : "기간 편집"}
@@ -766,7 +794,7 @@ export function SimulationPage() {
                             <button
                               key={preset.key}
                               type="button"
-                              disabled={isStaticFallback}
+                              disabled={controlsDisabled}
                               className={isActive ? "is-active" : ""}
                               onClick={() => applyRangePreset(preset.startIndex, preset.endIndex)}
                             >
@@ -782,7 +810,7 @@ export function SimulationPage() {
                           min={formatDateInputValue(dateOptions[0])}
                           max={formatDateInputValue(dateOptions[draftEndIndex])}
                           aria-label="시작일"
-                          disabled={isStaticFallback}
+                          disabled={controlsDisabled}
                           onChange={(event) => commitDateInputValue("start", event.target.value)}
                         />
                         <span aria-hidden="true">-</span>
@@ -792,7 +820,7 @@ export function SimulationPage() {
                           min={formatDateInputValue(dateOptions[draftStartIndex])}
                           max={formatDateInputValue(dateOptions[Math.max(dateOptions.length - 1, 0)])}
                           aria-label="종료일"
-                          disabled={isStaticFallback}
+                          disabled={controlsDisabled}
                           onChange={(event) => commitDateInputValue("end", event.target.value)}
                         />
                       </div>
@@ -822,7 +850,7 @@ export function SimulationPage() {
                           step={1}
                           value={draftStartIndex}
                           aria-label="시작일 선택"
-                          disabled={isStaticFallback}
+                          disabled={controlsDisabled}
                           onChange={(event) => syncDraftDateRange(Number.parseInt(event.target.value, 10), draftEndIndex)}
                           onMouseUp={(event) => commitDateRangeImmediately(Number.parseInt(event.currentTarget.value, 10), draftEndIndex)}
                           onTouchEnd={(event) => commitDateRangeImmediately(Number.parseInt(event.currentTarget.value, 10), draftEndIndex)}
@@ -837,7 +865,7 @@ export function SimulationPage() {
                           step={1}
                           value={draftEndIndex}
                           aria-label="종료일 선택"
-                          disabled={isStaticFallback}
+                          disabled={controlsDisabled}
                           onChange={(event) => syncDraftDateRange(draftStartIndex, Number.parseInt(event.target.value, 10))}
                           onMouseUp={(event) => commitDateRangeImmediately(draftStartIndex, Number.parseInt(event.currentTarget.value, 10))}
                           onTouchEnd={(event) => commitDateRangeImmediately(draftStartIndex, Number.parseInt(event.currentTarget.value, 10))}
