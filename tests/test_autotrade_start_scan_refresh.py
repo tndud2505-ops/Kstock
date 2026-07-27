@@ -1467,6 +1467,32 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
         self.assertEqual(result["trigger"], "runtime_preclose_scan_due")
         self.assertEqual(calls, [{"max_age_minutes": 60.0}])
 
+    def test_runtime_cycle_keeps_preclose_snapshot_past_general_cache_refresh_age(self) -> None:
+        service = object.__new__(web_shell_service.WebShellService)
+        service.client = type("Client", (), {"is_connected": lambda self: True})()
+        service.execution_service = type("Execution", (), {"_is_preclose_window": lambda self, now: True})()
+        fresh_preclose_scan = (
+            web_shell_service._now_kst() - web_shell_service.timedelta(minutes=16)
+        ).isoformat(timespec="seconds")
+        service._refresh_scan_before_real_start_if_needed = lambda **kwargs: self.fail(
+            "the dedicated preclose snapshot uses the 60-minute preclose freshness limit"
+        )
+
+        result = web_shell_service.WebShellService._refresh_scan_during_real_cycle_if_needed(
+            service,
+            candidate_snapshot={
+                "scanned_at": fresh_preclose_scan,
+                "source_kind": "preclose_intraday",
+            },
+            mode="real",
+            buy_window_open=True,
+        )
+
+        self.assertTrue(result["ok"])
+        self.assertFalse(result["attempted"])
+        self.assertEqual(result["reason"], "scan_already_fresh")
+        self.assertFalse(result["candidate_snapshot_cache_refresh_due"])
+
     def test_runtime_cycle_does_not_refresh_stale_scan_when_buy_window_is_closed(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)
         service.client = type("Client", (), {"is_connected": lambda self: True})()

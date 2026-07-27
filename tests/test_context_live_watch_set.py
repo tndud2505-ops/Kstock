@@ -121,6 +121,61 @@ class ContextLiveWatchSetTests(unittest.TestCase):
         self.assertEqual(stale["status"], "STALE")
         self.assertEqual(off["status"], "OFF")
 
+    def test_context_feed_status_is_ready_when_only_optional_candidate_quote_is_missing(self) -> None:
+        service = object.__new__(WebShellService)
+        candidate_codes = [f"{100000 + index:06d}" for index in range(20)]
+        watch_set = {
+            "codes": ["008060", "069500", *candidate_codes],
+            "categories": {
+                "008060": "position",
+                "069500": "market_proxy",
+                **{code: "candidate" for code in candidate_codes},
+            },
+        }
+        price_sources = {
+            "008060": "live",
+            "069500": "live",
+            **{code: "live" for code in candidate_codes[:-1]},
+        }
+
+        ready = WebShellService._context_feed_status(
+            service,
+            watch_set=watch_set,
+            price_sources=price_sources,
+            snapshot_age_minutes=2.0,
+            allow_live_prices=True,
+        )
+
+        self.assertEqual(ready["status"], "READY")
+        self.assertEqual(ready["required_count"], 2)
+        self.assertEqual(ready["required_live_count"], 2)
+        self.assertEqual(ready["required_missing_count"], 0)
+        self.assertEqual(ready["optional_missing_count"], 1)
+        self.assertEqual(ready["optional_live_coverage_pct"], 95.0)
+        self.assertEqual(ready["optional_live_coverage_min_pct"], 95.0)
+
+    def test_context_feed_status_stays_limited_when_position_quote_is_missing(self) -> None:
+        service = object.__new__(WebShellService)
+        watch_set = {
+            "codes": ["008060", "069500", "000660"],
+            "categories": {
+                "008060": "position",
+                "069500": "market_proxy",
+                "000660": "candidate",
+            },
+        }
+
+        limited = WebShellService._context_feed_status(
+            service,
+            watch_set=watch_set,
+            price_sources={"069500": "live", "000660": "live"},
+            snapshot_age_minutes=2.0,
+            allow_live_prices=True,
+        )
+
+        self.assertEqual(limited["status"], "LIMITED")
+        self.assertEqual(limited["required_missing_count"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

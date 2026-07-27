@@ -78,6 +78,7 @@ _CONTEXT_LIVE_HISTORY_WINDOW_SEC = 900
 _CONTEXT_LIVE_SIGNAL_WINDOW_SEC = 180
 _CONTEXT_LIVE_MIN_BASELINE_SEC = 60
 _CONTEXT_LIVE_MIN_GROUP_LIVE_COUNT = 2
+_CONTEXT_OPTIONAL_LIVE_COVERAGE_MIN_PCT = 95.0
 _GROUP_SURGE_SCORE_THRESHOLD = 65.0
 _GROUP_BREAKDOWN_SCORE_THRESHOLD = 65.0
 _REAL_SCAN_MAX_AGE_MINUTES = 180.0
@@ -2415,12 +2416,43 @@ class WebShellService:
         sources = price_sources or {}
         live_count = sum(1 for code in codes if str(sources.get(code) or "").lower() == "live")
         covered_count = sum(1 for code in codes if code in sources)
+        category_by_code = dict((watch_set or {}).get("categories") or {})
+        required_categories = {"position", "pending_order", "market_proxy"}
+        required_codes = [
+            code
+            for code in codes
+            if str(category_by_code.get(code) or "").strip().lower() in required_categories
+        ]
+        required_live_count = sum(
+            1 for code in required_codes if str(sources.get(code) or "").lower() == "live"
+        )
+        required_missing_count = max(0, len(required_codes) - required_live_count)
+        optional_count = max(0, len(codes) - len(required_codes))
+        optional_live_count = max(0, live_count - required_live_count)
+        optional_missing_count = max(0, optional_count - optional_live_count)
+        optional_live_coverage_pct = (
+            round(optional_live_count / optional_count * 100.0, 2)
+            if optional_count
+            else 100.0
+        )
         if not codes:
             status = "OFF"
             reason = "No context watch symbols are registered."
         elif allow_live_prices and live_count == len(codes):
             status = "LIVE"
             reason = "All context watch symbols are using live quotes."
+        elif (
+            allow_live_prices
+            and required_codes
+            and required_missing_count == 0
+            and optional_live_coverage_pct >= float(_CONTEXT_OPTIONAL_LIVE_COVERAGE_MIN_PCT)
+            and live_count > 0
+        ):
+            status = "READY"
+            reason = (
+                "All position, pending-order, and market-proxy context quotes are live; "
+                "one or more optional candidate samples are unavailable."
+            )
         elif allow_live_prices and live_count > 0:
             status = "LIMITED"
             reason = "Only part of the context watch universe has live quotes."
@@ -2436,6 +2468,14 @@ class WebShellService:
             "code_count": len(codes),
             "live_count": live_count,
             "covered_count": covered_count,
+            "required_count": len(required_codes),
+            "required_live_count": required_live_count,
+            "required_missing_count": required_missing_count,
+            "optional_count": optional_count,
+            "optional_live_count": optional_live_count,
+            "optional_missing_count": optional_missing_count,
+            "optional_live_coverage_pct": optional_live_coverage_pct,
+            "optional_live_coverage_min_pct": float(_CONTEXT_OPTIONAL_LIVE_COVERAGE_MIN_PCT),
             "snapshot_age_minutes": _safe_number(snapshot_age_minutes, 3),
         }
 
@@ -2983,6 +3023,7 @@ class WebShellService:
             age = _age_minutes(preclose_scanned_dt, now=current)
             if age is None or age > float(max_age_minutes):
                 return DEFAULT_SNAPSHOT_PATH
+            return _PRECLOSE_SNAPSHOT_PATH
         if default_scanned_dt is None or not _same_kst_trading_date(default_scanned_dt, now=current):
             return _PRECLOSE_SNAPSHOT_PATH
         if preclose_scanned_dt < default_scanned_dt:
@@ -3778,7 +3819,10 @@ class WebShellService:
             preclose_window = False
         using_preclose_snapshot = str((candidate_snapshot or {}).get("source_kind") or "") == "preclose_intraday"
         candidate_snapshot_cache_refresh_due = bool(
-            scan_fresh and scan_age is not None and scan_age >= float(_SNAPSHOT_REFRESH_MINUTES)
+            scan_fresh
+            and not using_preclose_snapshot
+            and scan_age is not None
+            and scan_age >= float(_SNAPSHOT_REFRESH_MINUTES)
         )
         preclose_refresh_due = bool(
             preclose_window
@@ -8627,6 +8671,14 @@ class WebShellService:
             "context_brake_enabled": context_brake_enabled,
             "context_watch_count": context_feed["code_count"],
             "context_live_count": context_feed["live_count"],
+            "context_required_count": int(context_feed.get("required_count", 0) or 0),
+            "context_required_live_count": int(context_feed.get("required_live_count", 0) or 0),
+            "context_required_missing_count": int(context_feed.get("required_missing_count", 0) or 0),
+            "context_optional_missing_count": int(context_feed.get("optional_missing_count", 0) or 0),
+            "context_optional_live_coverage_pct": _safe_number(
+                context_feed.get("optional_live_coverage_pct"),
+                2,
+            ),
             "live_group_signal_counts": _count_by_key(
                 [{"group_live_signal": item.get("group_live_signal") or "NONE"} for item in candidates],
                 "group_live_signal",
@@ -8712,6 +8764,18 @@ class WebShellService:
                 "feed_reason": context_feed["reason"],
                 "live_count": context_feed["live_count"],
                 "covered_count": context_feed["covered_count"],
+                "required_count": int(context_feed.get("required_count", 0) or 0),
+                "required_live_count": int(context_feed.get("required_live_count", 0) or 0),
+                "required_missing_count": int(context_feed.get("required_missing_count", 0) or 0),
+                "optional_missing_count": int(context_feed.get("optional_missing_count", 0) or 0),
+                "optional_live_coverage_pct": _safe_number(
+                    context_feed.get("optional_live_coverage_pct"),
+                    2,
+                ),
+                "optional_live_coverage_min_pct": _safe_number(
+                    context_feed.get("optional_live_coverage_min_pct"),
+                    2,
+                ),
             },
         )
         append_jsonl_debug(

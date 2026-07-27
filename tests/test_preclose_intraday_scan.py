@@ -220,6 +220,32 @@ class PrecloseIntradayScanTests(unittest.TestCase):
         self.assertEqual(Path(payload["source_path"]), web_shell_service._PRECLOSE_SNAPSHOT_PATH)
         self.assertEqual(payload["source_kind"], "preclose_intraday")
 
+    def test_active_runtime_snapshot_keeps_fresh_preclose_snapshot_when_default_is_newer(self) -> None:
+        service = object.__new__(web_shell_service.WebShellService)
+        service.execution_service = type(
+            "Execution",
+            (),
+            {"_is_preclose_window": lambda self, now: True},
+        )()
+        fixed_now = web_shell_service.datetime(2026, 7, 27, 14, 56, tzinfo=web_shell_service._KST)
+        original_get_snapshot_meta = web_shell_service.get_snapshot_meta
+        try:
+            def _fake_meta(*, path=web_shell_service.DEFAULT_SNAPSHOT_PATH):
+                target = Path(path)
+                if target == web_shell_service._PRECLOSE_SNAPSHOT_PATH:
+                    return {"scanned_at": "2026-07-27T14:40:36+09:00"}
+                return {"scanned_at": "2026-07-27T14:56:08+09:00"}
+
+            web_shell_service.get_snapshot_meta = _fake_meta
+            selected = web_shell_service.WebShellService._active_runtime_snapshot_path(
+                service,
+                now=fixed_now,
+            )
+        finally:
+            web_shell_service.get_snapshot_meta = original_get_snapshot_meta
+
+        self.assertEqual(selected, web_shell_service._PRECLOSE_SNAPSHOT_PATH)
+
     def test_load_candidate_snapshot_prefers_same_day_fresher_preclose_snapshot_after_preclose_window(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)
         service.state_store = _MemoryStateStore({})
