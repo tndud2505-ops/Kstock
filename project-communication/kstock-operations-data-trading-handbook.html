@@ -701,12 +701,12 @@
           <div class="flow four">
             <div class="flow-step"><strong>1. 범위</strong>공통 이미지·compose 변경인지 private API 변경인지 구분</div>
             <div class="flow-step"><strong>2. 안전</strong>신규 매수만 일시중지하고 상태·env·이전 커밋 백업</div>
-            <div class="flow-step"><strong>3. 배포</strong>full은 4개, quick private는 trading-api만 교체</div>
+            <div class="flow-step"><strong>3. 배포</strong>full은 4개, quick은 변경 파일을 실행하는 서비스만 교체</div>
             <div class="flow-step"><strong>4. 판정</strong>계좌·사이클·주문 저널·커밋·AWS 차단을 함께 감사</div>
           </div>
           <div class="split">
             <div class="rule warn"><h3>Full deployment</h3><p>Dockerfile, compose, 공통 의존성, 여러 서비스 계약이 바뀔 때 4개 서비스를 다시 빌드합니다. 재기동 뒤 계좌 재동기화와 단기·장기 엔진을 모두 확인합니다.</p></div>
-            <div class="rule ok"><h3>Quick private</h3><p>private 거래 API 로직만 바뀌면 <code>trading-api</code>만 교체합니다. 다른 세 서비스와 AWS 차단은 유지하고, strict audit critical 0이 아니면 완료로 보지 않습니다.</p></div>
+            <div class="rule ok"><h3>Quick private</h3><p>private API만 바뀌고 다른 이미지의 소스가 그대로면 <code>trading-api</code>만 교체합니다. 변경 파일이 다른 이미지에도 복사되면 그 서비스도 다시 빌드하며, strict audit critical 0이 아니면 완료가 아닙니다.</p></div>
           </div>
           <p class="lead">Docker의 <code>healthy</code>만으로는 충분하지 않습니다. <code>cycle_stalled</code>, 실계좌 동기화 시각, 보유·미체결 수, 주문 저널, configured/deployed commit까지 한 하네스에서 대조합니다.</p>
         </section>
@@ -715,12 +715,12 @@
           <div class="eyebrow">26 · Verified Snapshot</div>
           <h2>2026-07-27 승인 배포 뒤 로컬 Docker가 유일한 실전 실행 소유자다</h2>
           <div class="metric-row">
-            <div class="metric"><span>로컬 Docker</span><strong>4 healthy</strong><small>public·trading·scheduler·pipeline</small></div>
+            <div class="metric"><span>로컬 Docker</span><strong>4 healthy</strong><small>16:20 pipeline 8/8 성공</small></div>
             <div class="metric"><span>AWS 실행 권한</span><strong>0 containers</strong><small>service disabled·inactive</small></div>
             <div class="metric"><span>실계좌 동기화</span><strong>보유 3 · 미체결 0</strong><small>과거 timeout 오류 정리 확인</small></div>
             <div class="metric"><span>Strict audit</span><strong>critical 0</strong><small>실행 커밋 43db0a85 일치</small></div>
           </div>
-          <div class="rule warn"><strong>상태의 의미</strong><p>장후 <code>PAUSED</code>와 CTX <code>OFF</code>는 신규 매수 시간이 끝난 상태입니다. strict audit 통과는 계좌·감시·권한·커밋 준비 증거이며 실제 주문·체결·수익 증거는 아닙니다. 다음 운영일에는 08:20 가중치, 08:40 단기 시작, CTX, 09:01 장기 계획을 다시 확인합니다.</p></div>
+          <div class="rule warn"><strong>상태의 의미</strong><p>장후 <code>PAUSED</code>와 CTX <code>STALE/OFF</code>는 신규 매수 시간이 끝난 상태입니다. strict audit 통과와 16:20 파이프라인 성공은 준비·데이터 증거이며 실제 주문·체결·수익 증거는 아닙니다. 다음 운영일에는 08:20 가중치, 08:40 단기 시작, CTX, 09:01 장기 계획을 다시 확인합니다.</p></div>
         </section>
 
         <section data-group="마무리" data-tab="오해하지 말 것">

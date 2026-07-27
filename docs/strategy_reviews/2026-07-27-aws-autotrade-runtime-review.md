@@ -452,3 +452,79 @@ monitoring, container health, commit identity, and strict live audit recovered.
   account sync, order journal, and 13:50/14:40/15:15 preclose chain.
 - Readiness and healthy containers do not prove that a candidate will exist,
   an order will be submitted, a fill will occur, or the strategy will profit.
+
+## Post-close pipeline recovery
+
+recovery_time: 2026-07-27 16:20-17:27 KST
+
+recovery_verdict: The scheduled 16:20 public-data job initially failed a
+deterministic deployment guard, was repaired without widening order authority,
+and then completed every collection, quality, build, and deployment stage.
+The final strict live audit and four-container health contract both passed.
+
+### Failure and root cause
+
+- At 16:20 the production Pages source guard rejected the runtime checkout
+  because the approved deployment had temporarily left the exact commit on
+  branch `codex/local-runtime-approved-recovery`, while production requires
+  `main`.
+- Moving `43db0a85788d55674f00faafc6410906d5a83857` back to `main` revealed that
+  the quick private rollout had replaced `trading-api` but not
+  `morning-pipeline`. The latter still contained the old source image while
+  mounting the new read-only `.git`, so the source guard correctly reported
+  the commit's changed files as dirty.
+- This was a deployment image/source-identity defect, not a credential failure
+  and not a trading-engine failure. The same managed market-data key continued
+  to authenticate.
+
+### Controlled recovery
+
+- Preserved the old pipeline image
+  `sha256:df05a265e871381aaf8a6b701aa85b652ff235a08c11b7d4930f9ff4dbafe1d4`.
+- Rebuilt and recreated only `morning-pipeline` at the already approved commit.
+  Its production preflight then returned no error. The service has embedded
+  trading events disabled and all broker-order environment gates off.
+- The existing scheduler catch-up and 15-minute retry cooldown automatically
+  restarted `post_close` at 16:35:42. No manual broker request, engine start,
+  or order mutation was used for the recovery.
+
+### Post-close evidence
+
+- The run finished `ok` at 17:26:03 with all eight stage exit codes equal to
+  zero: daily REST refresh, 946-symbol scan, long-term research, anomaly
+  collection, static export, public build, bundle quality, and Pages deploy.
+- Daily refresh accounted for all 2,000 symbols with zero hard failures.
+  Scanner collection succeeded for 946/946 symbols; 335 passed the strategy
+  filters. The progress field named `failed` represented filter rejection, not
+  provider failure.
+- Anomaly coverage was 1,902/2,000 (95.1%) for short-sale data and 200/200 for
+  lending candidates. Static detail and chart exports succeeded for 946/946
+  symbols. Strict quality reported zero issues and 33
+  `no_trade_recent_candles` warnings.
+- Cloudflare Pages production deployment completed successfully. The final
+  scheduler status is `running`, its latest pipeline is `post_close/ok`, and
+  all four local containers are healthy.
+
+### Final execution-safety evidence
+
+- The strict `--require-live-orders` audit exited zero with
+  `critical_failures=[]`. Account auth is ready; holdings are three; pending
+  orders are zero; today's order intents and submissions are zero.
+- Short-term is after-window `PAUSED`, passive live readiness is true, and the
+  cycle is not stalled. Long-term remains `RUNNING`, with its external scheduler
+  ownership and next-session/close schedules proven.
+- Configured and deployed commit identities both equal `43db0a85`. General
+  short-term expansion remains sealed; the public pipeline has no order
+  capability.
+- AWS remains fenced: `kstock-public-pipeline.service` is `disabled` and
+  `inactive`, with zero KSTOCK containers.
+
+### Deployment-harness lesson
+
+- Quick private deployment is safe only when non-target service images remain
+  source-identical to the mounted Git commit. If an approved commit changes
+  files copied into another service image, that image is part of the deployment
+  scope even when its runtime responsibility is public/read-only.
+- Completion must continue to require service image/source identity, production
+  source preflight, four healthy containers, strict audit critical zero, and
+  the AWS ownership fence.
