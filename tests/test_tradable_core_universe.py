@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -64,6 +66,24 @@ class TradableCoreUniverseTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "outside"):
                 load_tradable_core_codes(snapshot, minimum_count=2, maximum_count=3)
 
+
+    def test_code_loader_does_not_require_optional_data_science_packages(self) -> None:
+        project_root = Path(__file__).resolve().parents[1]
+        completed = subprocess.run(
+            [
+                sys.executable,
+                "-S",
+                "-c",
+                "from domains.universe.tradable_core import load_tradable_core_codes; "
+                "print(len(load_tradable_core_codes()))",
+            ],
+            cwd=project_root,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        self.assertEqual(completed.stdout.strip(), "946")
 
 if __name__ == "__main__":
     unittest.main()

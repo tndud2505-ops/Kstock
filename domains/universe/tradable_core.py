@@ -3,9 +3,10 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from shared.models import SymbolMeta
+if TYPE_CHECKING:
+    from shared.models import SymbolMeta
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -95,6 +96,8 @@ def load_tradable_core_universe(
     minimum_count: int = TRADABLE_CORE_MIN_COUNT,
     maximum_count: int = TRADABLE_CORE_TARGET_COUNT,
 ) -> list[SymbolMeta]:
+    from shared.models import SymbolMeta
+
     return [
         SymbolMeta(
             code=str(row["code"]),
