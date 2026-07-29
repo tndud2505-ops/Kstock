@@ -251,7 +251,8 @@ PY
     "$PROJECT_ROOT/cache/autotrade_state.json" \
     "$PROJECT_ROOT/tmp/autotrade_state.json"; do
     if [[ -f "$state_path" ]]; then
-      install -m 600 "$state_path" "$backup_path/$(basename "$state_path")"
+      sudo install -m 600 -o "$(id -un)" -g "$(id -gn)" \
+        "$state_path" "$backup_path/$(basename "$state_path")"
     fi
   done
   python3 scripts/live_deploy_control.py freeze-execution-authority \

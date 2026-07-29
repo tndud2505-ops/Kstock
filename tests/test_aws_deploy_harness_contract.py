@@ -30,6 +30,8 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertIn("apply-3m-weights", content)
         self.assertIn("pause-new-buys", (ROOT / "scripts" / "live_deploy_control.py").read_text(encoding="utf-8"))
         self.assertIn("git bundle create", content)
+        self.assertIn('sudo install -m 600 -o "$(id -un)" -g "$(id -gn)"', content)
+        self.assertIn('"$PROJECT_ROOT/cache/autotrade_state.json"', content)
         self.assertIn("execution commit does not match HEAD", content)
         self.assertIn("today_real_trade_check.py", content)
         self.assertIn("run_real_kstock_harness.sh", content)
