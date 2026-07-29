@@ -118,8 +118,70 @@ print(json.dumps({"ok":True,"new_buys_paused":enabled,"reason":payload.get("new_
 ' "$enabled" "$reason"
 }
 
+ensure_guarded_position_monitoring() {
+  docker compose exec -T trading-api python - <<'PY'
+import json
+import time
+import urllib.request
+
+
+def read_json(url, body=None):
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(body).encode("utf-8") if body is not None else None,
+        headers={"Content-Type": "application/json"},
+        method="POST" if body is not None else "GET",
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:
+        envelope = json.loads(response.read().decode("utf-8"))
+    return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
+
+
+def count_value(*values):
+    counts = []
+    for value in values:
+        try:
+            counts.append(max(0, int(value or 0)))
+        except (TypeError, ValueError):
+            continue
+    return max(counts or [0])
+
+
+state = read_json("http://127.0.0.1:8200/api/autotrade/state")
+gateway = read_json("http://127.0.0.1:8200/api/gateway/status")
+if gateway.get("durable_buy_brake_engaged") is not True:
+    raise SystemExit("refusing engine start without the durable BUY brake")
+if state.get("new_buys_paused") is not True:
+    raise SystemExit("refusing engine start without the API new-buy pause")
+if state.get("is_engine_active") is True:
+    print(json.dumps({"ok": True, "action": "already_active_guarded"}))
+    raise SystemExit(0)
+
+
+read_json(
+    "http://127.0.0.1:8200/api/autotrade/start",
+    {"mode": "real", "confirm_live": True},
+)
+deadline = time.monotonic() + 90
+while time.monotonic() < deadline:
+    time.sleep(2)
+    state = read_json("http://127.0.0.1:8200/api/autotrade/state")
+    if state.get("is_engine_active") is True and str(state.get("mode") or "").lower() == "real":
+        print(json.dumps({
+            "ok": True,
+            "action": "started_guarded",
+            "engine_state": state.get("engine_state"),
+            "positions": count_value(state.get("live_positions_count"), state.get("positions_open")),
+            "pending_orders": count_value(state.get("pending_orders_count"), state.get("working_live_orders_count")),
+        }))
+        raise SystemExit(0)
+raise SystemExit("guarded real engine did not become active within 90 seconds")
+PY
+}
+
 capture_previous_private_runtime() {
   local trading_container scheduler_container old_commit rollback_source
+  local rollback_trading_image rollback_scheduler_image
   trading_container="$(docker compose ps -aq trading-api)"
   scheduler_container="$(docker compose ps -aq trading-scheduler)"
   [[ -n "$trading_container" && -n "$scheduler_container" ]] || {
@@ -140,6 +202,10 @@ capture_previous_private_runtime() {
   }
   docker image inspect "$old_trading_image_id" >/dev/null
   docker image inspect "$old_scheduler_image_id" >/dev/null
+  rollback_trading_image="kstock-rollback-trading:${STAMP}"
+  rollback_scheduler_image="kstock-rollback-scheduler:${STAMP}"
+  docker image tag "$old_trading_image_id" "$rollback_trading_image"
+  docker image tag "$old_scheduler_image_id" "$rollback_scheduler_image"
   rollback_source="$backup_path/rollback-source"
   git clone --quiet --no-hardlinks --no-checkout "$PROJECT_ROOT" "$rollback_source"
   git -C "$rollback_source" checkout --quiet --detach "$old_commit"
@@ -147,7 +213,7 @@ capture_previous_private_runtime() {
   cat >"$rollback_override_path" <<EOF
 services:
   trading-api:
-    image: "$old_trading_image_id"
+    image: "$rollback_trading_image"
     pull_policy: never
     env_file:
       - path: "$backup_path/trading-api.container.env"
@@ -156,7 +222,7 @@ services:
       - "$rollback_source/.git:/app/.git:ro"
       - "$rollback_source/.gitignore:/app/.gitignore:ro"
   trading-scheduler:
-    image: "$old_scheduler_image_id"
+    image: "$rollback_scheduler_image"
     pull_policy: never
     env_file:
       - path: "$backup_path/trading-scheduler.container.env"
@@ -322,6 +388,8 @@ fi
 
 if [[ "$private_scope" -eq 1 ]]; then
   # Engine cycles and position monitoring run behind the independent durable BUY brake.
+  ensure_guarded_position_monitoring >>"$LOG_PATH" 2>&1
+
 
   weight_args=(
     python scripts/live_deploy_control.py
