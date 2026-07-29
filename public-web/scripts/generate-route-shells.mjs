@@ -299,8 +299,19 @@ async function main() {
   if (manifest.deployment_contract?.allow_partial_stock_details !== false) {
     throw new Error("manifest must disable partial stock details");
   }
-  if (Number(manifest.stock_detail_limit) !== 2000 || Number(manifest.deployment_contract?.stock_detail_limit) !== 2000) {
-    throw new Error("manifest stock_detail_limit must be 2000");
+  const stockDetailLimit = Number(manifest.stock_detail_limit);
+  const contractStockDetailLimit = Number(manifest.deployment_contract?.stock_detail_limit);
+  const maxStockCount = Number(manifest.deployment_contract?.max_stock_count);
+  if (
+    !Number.isInteger(stockDetailLimit)
+    || stockDetailLimit !== scanSnapshot.rows.length
+    || stockDetailLimit > 948
+    || contractStockDetailLimit !== stockDetailLimit
+    || !Number.isInteger(maxStockCount)
+    || maxStockCount < stockDetailLimit
+    || maxStockCount > 948
+  ) {
+    throw new Error("manifest stock_detail_limit must cover the active common core and stay within 948");
   }
   if (Number(manifest.warning_count) !== 0 || Number(manifest.deployment_contract?.warning_count) !== 0) {
     throw new Error("manifest warning_count must be zero");

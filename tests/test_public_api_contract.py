@@ -33,7 +33,7 @@ class PublicApiContractTest(unittest.TestCase):
             "/api/meta/filters",
             "/api/scan/snapshot",
             "/api/simulation/shortterm/summary",
-            "/api/simulation/shortterm/replay-base",
+            "/api/simulation/shortterm/weight-grid",
             "/api/signals/bullish",
             "/api/signals/bearish",
             "/api/signals/breakdown",
@@ -69,6 +69,7 @@ class PublicApiContractTest(unittest.TestCase):
             "/api/longterm/issues",
             "/api/longterm/reviews",
             "/api/longterm/universe-audit",
+            "/api/simulation/shortterm/replay-base",
         }
         for route in routes:
             self.assertFalse(route in forbidden_exact, f"forbidden public route leaked: {route}")
@@ -101,6 +102,27 @@ class PublicApiContractTest(unittest.TestCase):
         self.assertEqual(meta["included_bullish_count"], 1)
         self.assertEqual(meta["excluded_row_count"], 4)
         self.assertEqual(meta["excluded_bullish_count"], 4)
+
+    def test_public_scan_snapshot_meta_uses_the_effective_common_row_count(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_scan_meta", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        rows = [{"code": f"{index:06d}"} for index in range(946)]
+        meta = module._effective_public_scan_snapshot_meta(
+            rows,
+            {
+                "total_scanned": 946,
+                "universe_total": 2000,
+            },
+        )
+
+        self.assertEqual(meta["total_scanned"], 946)
+        self.assertEqual(meta["universe_total"], 946)
 
     def test_public_shortterm_simulation_endpoint_forwards_filter_query_params(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_simulation_query_params", PUBLIC_API_PATH)
@@ -172,6 +194,71 @@ class PublicApiContractTest(unittest.TestCase):
         )
         self.assertEqual(response["data"]["filters"]["top_n"], 7)
 
+    def test_public_one_month_summary_builds_only_a_one_month_replay_base(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_simulation_window", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        captured: dict[str, object] = {}
+        module._PUBLIC_SHORTTERM_SIMULATION_CACHE.clear()
+        module._PUBLIC_SHORTTERM_SIMULATION_BASE_CACHE.clear()
+        module._operator_longterm_board = lambda: None
+        module._delegate = lambda name: {
+            "ok": True,
+            "data": {"scanned_at": "2026-07-28T18:00:00+09:00"},
+        }
+        module._public_scan_rows_from_snapshot = lambda board=None: [
+            {
+                "code": "005930",
+                "name": "Samsung",
+                "group_key": "semiconductor",
+                "signal_state": "NEUTRAL",
+            }
+        ]
+        module._slice_public_scan_rows = lambda rows, meta=None: rows
+        module._load_static_public_shortterm_simulation_base = lambda *args, **kwargs: None
+        module._load_static_public_shortterm_simulation_summary = lambda *args, **kwargs: None
+        module._write_public_shortterm_simulation_base = lambda payload: None
+        module._load_operator_api = lambda: type(
+            "FakeOperatorApi",
+            (),
+            {"_load_daily_cache_df": staticmethod(lambda code: None)},
+        )()
+
+        def fake_build(*, snapshot_rows, load_daily_df, max_window):
+            captured["max_window"] = max_window
+            return {
+                "schema_version": 3,
+                "max_window": max_window,
+                "symbol_meta": [{"code": "005930", "name": "Samsung", "group_key": "semiconductor", "rs_score": 50.0}],
+                "replays": [],
+                "meta": {"universe_count": 1},
+            }
+
+        def fake_summarize(base_payload, **kwargs):
+            return {
+                "filters": {"window": kwargs["window"]},
+                "coverage": {},
+                "models": {},
+                "trade_rows": [],
+                "methodology": {},
+            }
+
+        module._load_public_simulation_helpers = lambda: (fake_build, fake_summarize)
+
+        payload = module._public_shortterm_simulation_payload(
+            window="1m",
+            industry="all",
+            top_n=5,
+        )
+
+        self.assertEqual(captured["max_window"], "1m")
+        self.assertEqual(payload["filters"]["window"], "1m")
+
     def test_public_shortterm_simulation_replay_base_projects_an_allowlisted_schema(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_simulation_base", PUBLIC_API_PATH)
         self.assertIsNotNone(spec)
@@ -182,18 +269,19 @@ class PublicApiContractTest(unittest.TestCase):
         spec.loader.exec_module(module)
 
         source_meta = {
-            "raw_row_count": 1,
+            "raw_row_count": 2,
             "raw_bullish_count": 1,
-            "included_row_count": 1,
+            "included_row_count": 2,
             "included_bullish_count": 1,
             "excluded_row_count": 0,
             "excluded_bullish_count": 0,
         }
         payload = {
-            "schema_version": 2,
+            "schema_version": 3,
             "max_window": "1y",
             "symbol_meta": [
-                {"code": "005930", "name": "Samsung", "group_key": "semiconductor", "rs_score": 72.5, "account_id": "private"}
+                {"code": "005930", "name": "Samsung", "group_key": "semiconductor", "rs_score": 72.5, "account_id": "private"},
+                {"code": "000660", "name": "SK hynix", "group_key": "semiconductor", "rs_score": 65.0},
             ],
             "replays": [
                 {
@@ -221,7 +309,32 @@ class PublicApiContractTest(unittest.TestCase):
                             "order_id": "must-not-leak",
                         }
                     ],
-                }
+                },
+                {
+                    "code": "000660",
+                    "name": "SK hynix",
+                    "rows": [
+                        {
+                            "date": "20250701",
+                            "open": 200000,
+                            "high": 202000,
+                            "low": 198000,
+                            "close": 201000,
+                            "trade_setup": "none",
+                            "trade_side": "avoid",
+                            "total_score": 45,
+                            "pattern_score": 40,
+                            "rs_score": 65,
+                            "quality_score": 55,
+                            "gap20": -0.5,
+                            "gap60": 1.0,
+                            "atr": 1.5,
+                            "vol_ratio": 0.9,
+                            "stop_loss": None,
+                            "target_1": None,
+                        }
+                    ],
+                },
             ],
             "meta": {"private_token": "must-not-leak"},
         }
@@ -232,11 +345,14 @@ class PublicApiContractTest(unittest.TestCase):
             source_meta=source_meta,
         )
 
-        self.assertEqual(set(projected), {"schema_version", "max_window", "symbol_meta", "replays", "meta"})
+        self.assertEqual(set(projected), {"schema_version", "base_id", "max_window", "symbol_meta", "replays", "meta"})
         self.assertNotIn("account_id", projected["symbol_meta"][0])
         self.assertNotIn("order_id", projected["replays"][0]["rows"][0])
         self.assertNotIn("private_token", projected["meta"])
-        self.assertEqual(projected["meta"]["simulation_filter_version"], 3)
+        self.assertEqual(projected["meta"]["simulation_filter_version"], 5)
+        self.assertEqual(len(projected["symbol_meta"]), projected["meta"]["included_row_count"])
+        self.assertEqual(len(projected["replays"]), projected["meta"]["included_row_count"])
+        self.assertEqual(projected["meta"]["included_bullish_count"], 1)
 
     def test_public_longterm_summary_is_sanitized(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_longterm_summary", PUBLIC_API_PATH)
@@ -328,6 +444,14 @@ class PublicApiContractTest(unittest.TestCase):
                 "industry_turnaround_score",
                 "stock_recovery_score",
                 "liquidity_risk_score",
+                "short_sale_risk_score",
+                "loan_risk_score",
+                "anomaly_risk_penalty",
+                "anomaly_risk_flags",
+                "short_trade_ratio",
+                "loan_change_5d_pct",
+                "anomaly_as_of_date",
+                "anomaly_risk_scoring_version",
                 "atr",
                 "vol_ratio",
                 "avg_volume_20",

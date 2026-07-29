@@ -102,6 +102,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
     def test_premarket_weights_retry_until_staged_weights_are_applied(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             scheduler = _scheduler(Path(temp_dir))
+            marker = scheduler._marker("premarket_weights", datetime(2026, 7, 20, 8, 20, tzinfo=KST))
             responses = iter(
                 [
                     {"data": {"ok": True, "status": "staged"}},
@@ -119,12 +120,16 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 side_effect=lambda *_args, **_kwargs: next(responses),
             ):
                 staged = scheduler.run_once(datetime(2026, 7, 20, 8, 20, tzinfo=KST))
+                marker_after_staged = marker.is_file()
                 applied = scheduler.run_once(datetime(2026, 7, 20, 8, 22, tzinfo=KST))
+                marker_after_ready = marker.is_file()
 
             self.assertFalse(staged["last_premarket_weights"]["ok"])
             self.assertEqual(staged["last_premarket_weights"]["status"], "staged")
+            self.assertFalse(marker_after_staged)
             self.assertTrue(applied["last_premarket_weights"]["ok"])
             self.assertEqual(applied["last_premarket_weights"]["status"], "ready")
+            self.assertTrue(marker_after_ready)
 
     def test_longterm_open_requires_both_flags_and_uses_only_longterm_endpoint(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

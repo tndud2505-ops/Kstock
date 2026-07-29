@@ -49,7 +49,6 @@ python3 scripts/manage_kiwoom_credentials.py verify \
   --secret-file "$KSTOCK_KIWOOM_REST_ENV_FILE" \
   --runtime-env-file "$RUNTIME_ENV_FILE" \
   --project-root "$PROJECT_ROOT" >/dev/null
-docker compose config --quiet
 
 private_scope=0
 services=()
@@ -81,49 +80,209 @@ if [[ "$MODE" == "full" ]]; then
     tests.test_manage_kiwoom_credentials \
     tests.test_summarize_linux_kstock_audit \
     tests.test_linux_kstock_runtime_audit \
+    tests.test_aws_deploy_harness_contract \
     >"$LOG_PATH" 2>&1
 fi
 
-# Build before pausing so private position monitoring downtime stays short.
+pause_path="$PROJECT_ROOT/tmp/linux_autotrade.paused"
+durable_buy_brake_path="$PROJECT_ROOT/tmp/live_new_buys.paused"
+authority_env_path="$PROJECT_ROOT/kiwoom.rest.execution.allowlist.env"
+policy_path="$PROJECT_ROOT/public-web/public/data/candidate-weight-policy.json"
+pause_was_present=0
+deploy_succeeded=0
+new_buys_pause_engaged=0
+backup_path=""
+rollback_override_path=""
+rollback_ready=0
+rollback_needed=0
+rollback_succeeded=0
+
+engage_file_brake() {
+  local target="$1"
+  [[ -e "$target" ]] || sudo install -m 600 -o "$(id -un)" -g "$(id -gn)" /dev/null "$target"
+}
+
+set_current_new_buys_pause() {
+  local enabled="$1" reason="$2"
+  docker compose exec -T trading-api python -c '
+import json,sys,urllib.request
+enabled=sys.argv[1].lower()=="true"
+body=json.dumps({"enabled":enabled,"reason":sys.argv[2],"source":"aws_deploy_harness"}).encode("utf-8")
+request=urllib.request.Request("http://127.0.0.1:8200/api/autotrade/new-buys-pause",data=body,headers={"Content-Type":"application/json"},method="POST")
+with urllib.request.urlopen(request,timeout=30) as response:
+    envelope=json.loads(response.read().decode("utf-8"))
+payload=envelope.get("data",envelope) if isinstance(envelope,dict) else {}
+if bool(payload.get("new_buys_paused")) is not enabled:
+    raise SystemExit("trading API did not confirm the requested new-buy pause state")
+print(json.dumps({"ok":True,"new_buys_paused":enabled,"reason":payload.get("new_buys_paused_reason")}))
+' "$enabled" "$reason"
+}
+
+capture_previous_private_runtime() {
+  local trading_container scheduler_container old_commit rollback_source
+  trading_container="$(docker compose ps -aq trading-api)"
+  scheduler_container="$(docker compose ps -aq trading-scheduler)"
+  [[ -n "$trading_container" && -n "$scheduler_container" ]] || {
+    echo "Private deploy refused: prior private containers are required for rollback." >&2
+    return 1
+  }
+  umask 077
+  docker inspect "$trading_container" >"$backup_path/trading-api.inspect.json"
+  docker inspect "$scheduler_container" >"$backup_path/trading-scheduler.inspect.json"
+  docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$trading_container" >"$backup_path/trading-api.container.env"
+  docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$scheduler_container" >"$backup_path/trading-scheduler.container.env"
+  old_trading_image_id="$(docker inspect --format '{{.Image}}' "$trading_container")"
+  old_scheduler_image_id="$(docker inspect --format '{{.Image}}' "$scheduler_container")"
+  old_commit="$(awk -F= '$1 == "KIWOOM_REST_TRADING_COMMIT_HASH" {sub(/^[^=]*=/, ""); print; exit}' "$backup_path/trading-api.container.env")"
+  [[ -n "$old_trading_image_id" && -n "$old_scheduler_image_id" && -n "$old_commit" ]] || {
+    echo "Private deploy refused: prior image/config identity is incomplete." >&2
+    return 1
+  }
+  docker image inspect "$old_trading_image_id" >/dev/null
+  docker image inspect "$old_scheduler_image_id" >/dev/null
+  rollback_source="$backup_path/rollback-source"
+  git clone --quiet --no-hardlinks --no-checkout "$PROJECT_ROOT" "$rollback_source"
+  git -C "$rollback_source" checkout --quiet --detach "$old_commit"
+  rollback_override_path="$backup_path/rollback.compose.yaml"
+  cat >"$rollback_override_path" <<EOF
+services:
+  trading-api:
+    image: "$old_trading_image_id"
+    pull_policy: never
+    env_file:
+      - path: "$backup_path/trading-api.container.env"
+        required: true
+    volumes:
+      - "$rollback_source/.git:/app/.git:ro"
+      - "$rollback_source/.gitignore:/app/.gitignore:ro"
+  trading-scheduler:
+    image: "$old_scheduler_image_id"
+    pull_policy: never
+    env_file:
+      - path: "$backup_path/trading-scheduler.container.env"
+        required: true
+EOF
+  docker compose -f compose.yaml -f "$rollback_override_path" config --quiet
+  printf '%s\n' "$old_trading_image_id" >"$backup_path/trading-api.image-id"
+  printf '%s\n' "$old_scheduler_image_id" >"$backup_path/trading-scheduler.image-id"
+  printf '%s\n' "$old_commit" >"$backup_path/trading-api.commit"
+  rollback_ready=1
+}
+
+rollback_private_runtime() {
+  [[ "$rollback_ready" -eq 1 && -f "$rollback_override_path" ]] || return 1
+  engage_file_brake "$durable_buy_brake_path"
+  engage_file_brake "$pause_path"
+  docker compose -f compose.yaml -f "$rollback_override_path" up -d --no-build --force-recreate --no-deps --wait trading-api
+  set_current_new_buys_pause true aws_deploy_rollback
+  docker compose -f compose.yaml -f "$rollback_override_path" exec -T trading-api \
+    python scripts/today_real_trade_check.py --base-url http://127.0.0.1:8200 --timeout 30 \
+    >"$backup_path/rollback-account-prepare.log" 2>&1
+  grep -q -- "- OK account_prepare:" "$backup_path/rollback-account-prepare.log"
+  grep -q -- "- OK account_auth_status:" "$backup_path/rollback-account-prepare.log"
+  if [[ "$pause_was_present" -eq 0 ]]; then
+    sudo rm -f -- "$pause_path"
+  fi
+  docker compose -f compose.yaml -f "$rollback_override_path" up -d --no-build --force-recreate --no-deps --wait trading-scheduler
+  rollback_succeeded=1
+}
+
+cleanup() {
+  exit_code=$?
+  if [[ "$exit_code" -ne 0 && "$private_scope" -eq 1 ]]; then
+    set +e
+    engage_file_brake "$durable_buy_brake_path" >>"$LOG_PATH" 2>&1
+    engage_file_brake "$pause_path" >>"$LOG_PATH" 2>&1
+    set_current_new_buys_pause true aws_deploy_failure >>"$LOG_PATH" 2>&1
+    if [[ "$rollback_needed" -eq 1 && "$rollback_ready" -eq 1 ]]; then
+      rollback_private_runtime >>"$LOG_PATH" 2>&1
+    fi
+    set -e
+    echo "deploy=failed safety=entry-brakes-retained rollback=$rollback_succeeded backup=$backup_path log=$LOG_PATH" >&2
+  fi
+  trap - EXIT
+  exit "$exit_code"
+}
+trap cleanup EXIT
+
+if [[ "$private_scope" -eq 1 ]]; then
+  [[ -f "$policy_path" ]] || {
+    echo "Private deploy refused: required 3m candidate weight policy is missing." >&2
+    exit 1
+  }
+  backup_root="${KSTOCK_DEPLOY_BACKUP_ROOT:-$HOME/kstock-deploy-backups}"
+  backup_path="$backup_root/deploy-${STAMP}"
+  install -d -m 700 "$backup_path"
+  git bundle create "$backup_path/source.bundle" HEAD >>"$LOG_PATH" 2>&1
+  install -m 600 "$PROJECT_ROOT/kiwoom.rest.execution.env" "$backup_path/kiwoom.rest.execution.env"
+  for config_path in "$authority_env_path" "$PROJECT_ROOT/linux_autotrade.env"; do
+    if [[ -f "$config_path" ]]; then
+      install -m 600 "$config_path" "$backup_path/$(basename "$config_path")"
+    fi
+  done
+  if [[ -f "$RUNTIME_ENV_FILE" ]]; then
+    install -m 600 "$RUNTIME_ENV_FILE" "$backup_path/runtime.env"
+  fi
+  capture_previous_private_runtime >>"$LOG_PATH" 2>&1
+  if [[ -e "$pause_path" ]]; then
+    pause_was_present=1
+  fi
+  engage_file_brake "$pause_path"
+  engage_file_brake "$durable_buy_brake_path"
+  set_current_new_buys_pause true aws_deploy_prebuild >>"$LOG_PATH" 2>&1
+  new_buys_pause_engaged=1
+
+  if [[ -f "$PROJECT_ROOT/cache/rest_live_orders.sqlite3" ]]; then
+    python3 - "$PROJECT_ROOT/cache/rest_live_orders.sqlite3" "$backup_path/rest_live_orders.forensic.sqlite3" <<'PY'
+import sqlite3,sys
+source=sqlite3.connect(sys.argv[1],timeout=30)
+target=sqlite3.connect(sys.argv[2])
+try:
+    source.backup(target)
+    result=target.execute("PRAGMA quick_check").fetchone()
+    if not result or str(result[0]).lower() != "ok":
+        raise SystemExit("online order-journal backup failed quick_check")
+finally:
+    target.close()
+    source.close()
+PY
+  fi
+  for state_path in \
+    "$PROJECT_ROOT/cache/autotrade_state.json" \
+    "$PROJECT_ROOT/tmp/autotrade_state.json"; do
+    if [[ -f "$state_path" ]]; then
+      install -m 600 "$state_path" "$backup_path/$(basename "$state_path")"
+    fi
+  done
+  python3 scripts/live_deploy_control.py freeze-execution-authority \
+    --snapshot-path "$PROJECT_ROOT/public-web/public/data/scan-snapshot.json" \
+    --policy-path "$policy_path" \
+    --output-env-path "$authority_env_path" \
+    --commit "$deployed_commit" \
+    --session-date "$(TZ=Asia/Seoul date +%F)" \
+    >>"$LOG_PATH" 2>&1
+fi
+
+docker compose config --quiet
+
+# Live entry is fenced before any image build; position monitoring remains on the old service.
 if ! docker compose build "${services[@]}" >>"$LOG_PATH" 2>&1; then
   echo "deploy=failed phase=build log=$LOG_PATH" >&2
   exit 1
 fi
 
-pause_path="$PROJECT_ROOT/tmp/linux_autotrade.paused"
-pause_was_present=0
-deploy_succeeded=0
-if [[ "$private_scope" -eq 1 ]]; then
-  if [[ -e "$pause_path" ]]; then
-    pause_was_present=1
-  else
-    sudo install -m 600 -o "$(id -un)" -g "$(id -gn)" /dev/null "$pause_path"
-  fi
-fi
-
-cleanup() {
-  exit_code=$?
-  if [[ "$exit_code" -ne 0 && "$private_scope" -eq 1 && ! -e "$pause_path" ]]; then
-    sudo install -m 600 -o "$(id -un)" -g "$(id -gn)" /dev/null "$pause_path" || true
-    echo "deploy=failed safety=pause-retained log=$LOG_PATH" >&2
-  fi
-  if [[ "$deploy_succeeded" -eq 0 && "$exit_code" -ne 0 ]]; then
-    exit "$exit_code"
-  fi
-}
-trap cleanup EXIT
-
 echo "deploy=${MODE} scope=${SCOPE} phase=activate"
-if ! docker compose up -d --no-build --wait "${services[@]}" >>"$LOG_PATH" 2>&1; then
-  echo "deploy=failed phase=activate log=$LOG_PATH" >&2
-  exit 1
-fi
-
-if [[ "$MODE" == "full" ]]; then
-  bash deployment/install_kstock_service.sh >>"$LOG_PATH" 2>&1
-fi
-
 if [[ "$private_scope" -eq 1 ]]; then
+  rollback_needed=1
+  initial_services=(trading-api)
+  [[ "$SCOPE" == "all" ]] && initial_services=(public-api trading-api)
+  if ! docker compose up -d --no-build --wait "${initial_services[@]}" >>"$LOG_PATH" 2>&1; then
+    echo "deploy=failed phase=activate-trading-api log=$LOG_PATH" >&2
+    exit 1
+  fi
+  set_current_new_buys_pause true aws_deploy_postactivate \
+    >>"$LOG_PATH" 2>&1
+  new_buys_pause_engaged=1
   prepare_log="$LOG_DIR/kstock-account-prepare.${STAMP}.log"
   docker compose exec -T trading-api \
     python scripts/today_real_trade_check.py \
@@ -134,9 +293,59 @@ if [[ "$private_scope" -eq 1 ]]; then
     echo "deploy=failed phase=account-reconcile log=$prepare_log" >&2
     exit 1
   fi
+
+  if ! docker compose up -d --no-build --wait trading-scheduler >>"$LOG_PATH" 2>&1; then
+    echo "deploy=failed phase=activate-trading-scheduler log=$LOG_PATH" >&2
+    exit 1
+  fi
   if [[ "$pause_was_present" -eq 0 ]]; then
     sudo rm -- "$pause_path"
   fi
+  sleep 5
+  if [[ "$SCOPE" == "all" ]]; then
+    if ! docker compose up -d --no-build --wait morning-pipeline >>"$LOG_PATH" 2>&1; then
+      echo "deploy=failed phase=activate-morning-pipeline log=$LOG_PATH" >&2
+      exit 1
+    fi
+  fi
+else
+  if ! docker compose up -d --no-build --wait "${services[@]}" >>"$LOG_PATH" 2>&1; then
+    echo "deploy=failed phase=activate log=$LOG_PATH" >&2
+    exit 1
+  fi
+fi
+
+if [[ "$MODE" == "full" ]]; then
+  bash deployment/install_kstock_service.sh >>"$LOG_PATH" 2>&1
+fi
+
+if [[ "$private_scope" -eq 1 ]]; then
+  # Engine cycles and position monitoring run behind the independent durable BUY brake.
+
+  weight_args=(
+    python scripts/live_deploy_control.py
+    --base-url http://127.0.0.1:8200
+    apply-3m-weights
+    --request-timeout 1900
+    --wait-seconds 360
+    --poll-seconds 10
+    --policy-path /app/public-web/public/data/candidate-weight-policy.json
+  )
+  if ! docker compose exec -T trading-api "${weight_args[@]}" >>"$LOG_PATH" 2>&1; then
+    echo "deploy=failed phase=apply-3m-weights log=$LOG_PATH" >&2
+    exit 1
+  fi
+
+  audit_args=(audit)
+  [[ "$LIVE_REQUIREMENT" == "--require-live-orders" ]] && audit_args+=(--require-live-orders)
+  if ! ./scripts/run_real_kstock_harness.sh "${audit_args[@]}" >>"$LOG_PATH" 2>&1; then
+    echo "deploy=failed phase=paused-live-audit log=$LOG_PATH" >&2
+    exit 1
+  fi
+
+  set_current_new_buys_pause false aws_deploy_verified \
+    >>"$LOG_PATH" 2>&1
+  new_buys_pause_engaged=0
   sleep 35
 fi
 
@@ -146,5 +355,17 @@ if ! ./scripts/run_real_kstock_harness.sh "${audit_args[@]}"; then
   exit 1
 fi
 
+if [[ "$private_scope" -eq 1 ]]; then
+  sudo rm -- "$durable_buy_brake_path"
+  docker compose exec -T trading-api python -c '
+import json,urllib.request
+with urllib.request.urlopen("http://127.0.0.1:8200/api/gateway/status",timeout=30) as response:
+    envelope=json.loads(response.read().decode("utf-8"))
+payload=envelope.get("data",envelope) if isinstance(envelope,dict) else {}
+if payload.get("durable_buy_brake_engaged") is not False:
+    raise SystemExit("execution adapter did not confirm durable BUY brake release")
+' >>"$LOG_PATH" 2>&1
+fi
+
 deploy_succeeded=1
-echo "deploy=${MODE} scope=${SCOPE} result=ok log=$LOG_PATH"
+echo "deploy=${MODE} scope=${SCOPE} result=ok backup=$backup_path log=$LOG_PATH"

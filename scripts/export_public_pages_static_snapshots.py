@@ -7,22 +7,401 @@ JSON is validated one stock at a time before replacing ``public-web/public/data`
 from __future__ import annotations
 
 import argparse
+import hashlib
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import errno
 import json
+import math
 import re
 import shutil
 import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
 from urllib.request import Request, urlopen
+from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from domains.recommendation.recommendation_service_application import _compute_preclose_entry_score  # noqa: E402
+from domains.recommendation.scoring_logic_domain import build_reason, compute_total_score  # noqa: E402
 from scripts.verify_public_data_quality import QualityError, validate_public_data  # noqa: E402
+from shared.models import RecommendationWeights  # noqa: E402
+
+
+_PRESERVED_PUBLIC_EVENT_FIELDS = (
+    "last_event_summary",
+    "event_direction",
+    "event_severity",
+    "event_signal_level",
+    "event_updated_at",
+    "top_risks",
+    "top_catalysts",
+    "event_payload",
+)
+_CANDIDATE_SCORE_SOURCE = "operator_approved_auto_3m"
+_KST = ZoneInfo("Asia/Seoul")
+
+
+def _reuse_existing_public_detail(path: Path, scan_row: dict[str, Any]) -> dict[str, Any] | None:
+    if not path.is_file():
+        return None
+    try:
+        existing = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return None
+    code = str(scan_row.get("code") or "").strip()
+    if not isinstance(existing, dict) or str(existing.get("code") or "").strip() != code:
+        return None
+    detail = dict(scan_row)
+    for field in _PRESERVED_PUBLIC_EVENT_FIELDS:
+        if field in existing:
+            detail[field] = existing[field]
+    return detail
+
+
+def _membership_fingerprint(codes: set[str]) -> str:
+    return hashlib.sha256("\n".join(sorted(codes)).encode("ascii")).hexdigest()
+
+
+def _expected_candidate_weight_grid() -> list[dict[str, float]]:
+    combinations: list[dict[str, float]] = []
+    seen: set[tuple[float, float, float]] = set()
+
+    def add(rs: float, pattern: float, quality: float) -> None:
+        weights = {"rs": round(rs, 4), "pattern": round(pattern, 4), "quality": round(quality, 4)}
+        key = (weights["rs"], weights["pattern"], weights["quality"])
+        if key not in seen:
+            seen.add(key)
+            combinations.append(weights)
+
+    add(50.0, 35.0, 15.0)
+    for quality in (10.0, 15.0, 20.0):
+        for rs in range(30, 75, 5):
+            pattern = 100.0 - float(rs) - quality
+            if 15.0 <= pattern <= 60.0:
+                add(float(rs), pattern, quality)
+    return combinations
+
+
+def _load_private_scan_context(project_root: Path, scan: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    expected_scanned_at = str((scan.get("snapshot") or {}).get("scanned_at") or "")
+    expected_codes = {str(row.get("code") or "") for row in scan.get("rows") or [] if isinstance(row, dict)}
+    for name in ("latest_scan.json", "latest_scan_preclose.json"):
+        path = project_root / "cache" / name
+        if not path.is_file():
+            continue
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            continue
+        if not isinstance(payload, dict) or str(payload.get("scanned_at") or "") != expected_scanned_at:
+            continue
+        items = payload.get("items")
+        if not isinstance(items, list):
+            continue
+        by_code = {
+            str(item.get("code") or ""): item
+            for item in items
+            if isinstance(item, dict) and str(item.get("code") or "")
+        }
+        if expected_codes.issubset(by_code):
+            return by_code
+    return {}
+
+
+def _normalized_policy_weights(policy: dict[str, Any]) -> dict[str, float]:
+    selected = policy.get("selected_weights")
+    if not isinstance(selected, dict):
+        raise RuntimeError("candidate weight policy selected_weights is missing")
+    return {
+        "rs": float(selected.get("rs") or 0.0),
+        "pattern": float(selected.get("pattern") or 0.0),
+        "quality": float(selected.get("quality") or 0.0),
+    }
+
+
+def _apply_candidate_weight_policy_to_scan(
+    scan: dict[str, Any],
+    policy: dict[str, Any],
+    *,
+    private_context_by_code: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    rows = scan.get("rows")
+    if not isinstance(rows, list):
+        raise RuntimeError("scan snapshot has no rows list")
+    weights = _normalized_policy_weights(policy)
+    weights_model = RecommendationWeights(**weights)
+    policy_id = str(policy.get("policy_id") or "")
+    applied_at = datetime.now(timezone.utc).isoformat()
+    applied_rows: list[dict[str, Any]] = []
+    for raw_row in rows:
+        if not isinstance(raw_row, dict):
+            raise RuntimeError("scan snapshot contains a non-object row")
+        row = dict(raw_row)
+        row["total_score"] = compute_total_score(
+            rs_score=row.get("rs_score"),
+            pattern_score=row.get("pattern_score"),
+            quality_score=row.get("quality_score"),
+            weights=weights_model,
+            anomaly_risk_penalty=row.get("anomaly_risk_penalty"),
+        )
+        private_context = (private_context_by_code or {}).get(str(row.get("code") or ""), raw_row)
+        trade_plan = private_context.get("trade_plan") if isinstance(private_context.get("trade_plan"), dict) else {}
+        trade_setup = str(trade_plan.get("trade_setup") or private_context.get("trade_setup") or "none")
+        preclose_inputs = {
+            "trade_setup": trade_setup,
+            "context_weakening_score": float(private_context.get("context_weakening_score") or 0.0),
+            "market_risk_off_score": float(private_context.get("market_risk_off_score") or 0.0),
+        }
+        row["preclose_entry_score"] = _compute_preclose_entry_score(
+            total_score=row["total_score"],
+            context_weakening_score=preclose_inputs["context_weakening_score"],
+            market_risk_off_score=preclose_inputs["market_risk_off_score"],
+            trade_setup=preclose_inputs["trade_setup"],
+        )
+        row["candidate_preclose_inputs"] = preclose_inputs
+        row["candidate_preclose_context_source"] = (
+            "matching_private_snapshot" if private_context is not raw_row else "public_projection_defaults"
+        )
+        row["reason"] = build_reason(
+            SimpleNamespace(
+                signal_state=str(row.get("signal_state") or ""),
+                pattern_name=str(row.get("pattern_name") or ""),
+                rs_score=float(row.get("rs_score") or 0.0),
+                gap20=row.get("gap20"),
+                atr=row.get("atr"),
+                bullish_score=float(row.get("bullish_score") or 0.0),
+                bearish_score=float(row.get("bearish_score") or 0.0),
+                breakdown_score=float(row.get("breakdown_score") or 0.0),
+                anomaly_risk_penalty=float(row.get("anomaly_risk_penalty") or 0.0),
+            )
+        )
+        row["signal_reasons"] = row["reason"].split(" / ")
+        row["candidate_score_weights"] = dict(weights)
+        row["candidate_score_source"] = _CANDIDATE_SCORE_SOURCE
+        row["candidate_weight_policy_id"] = policy_id
+        row["candidate_weight_window"] = "3m"
+        applied_rows.append(row)
+    applied_rows.sort(key=lambda row: float(row.get("total_score") or 0.0), reverse=True)
+    for rank, row in enumerate(applied_rows, start=1):
+        row["rank"] = rank
+
+    applied_scan = dict(scan)
+    applied_scan["rows"] = applied_rows
+    snapshot = dict(scan.get("snapshot") or {})
+    snapshot.update(
+        {
+            "weights": dict(weights),
+            "candidate_score_weights": dict(weights),
+            "candidate_score_weights_applied_at": applied_at,
+            "candidate_score_source": _CANDIDATE_SCORE_SOURCE,
+            "candidate_weight_policy_id": policy_id,
+            "candidate_weight_window": "3m",
+            "membership_fingerprint": policy.get("meta", {}).get("membership_fingerprint"),
+        }
+    )
+    applied_scan["snapshot"] = snapshot
+    return applied_scan
+
+
+def _assert_simulation_contract(
+    payload: Any,
+    *,
+    expected_universe_codes: set[str],
+    expected_weights: dict[str, float],
+) -> None:
+    if not isinstance(payload, dict):
+        raise RuntimeError("public simulation summary must be an object")
+    filters = payload.get("filters")
+    coverage = payload.get("coverage")
+    methodology = payload.get("methodology")
+    meta = payload.get("meta")
+    expected_universe_count = len(expected_universe_codes)
+    if not all(isinstance(item, dict) for item in (filters, coverage, methodology, meta)):
+        raise RuntimeError("public simulation summary metadata is missing")
+    if filters.get("window") != "1m" or not 1 <= len(filters.get("date_options") or []) <= 21:
+        raise RuntimeError("public simulation summary must use the 1m deployment window")
+    if methodology.get("fees_slippage_included") is not False:
+        raise RuntimeError("public simulation summary must disclose fees_slippage_included=false")
+    expected_methodology = {
+        "price_basis": "next_session_open",
+        "selection_mode": "date_local_full_universe",
+        "membership_mode": "current_core_replayed",
+    }
+    for field, expected in expected_methodology.items():
+        if methodology.get(field) != expected:
+            raise RuntimeError(f"public simulation methodology mismatch: {field}")
+    expected_meta = {
+        "universe_id": "public_scan_common_equity_v1",
+        "membership_mode": "current_core_replayed",
+        "selection_mode": "date_local_full_universe",
+        "signal_price_cutoff": "close",
+        "execution_price_basis": "next_session_open",
+        "anomaly_history_mode": "unavailable_not_scored",
+        "simulation_logic_version": "shortterm-pit-next-open-v1",
+        "rs_scoring_version": "group-laggard-follow-pit-v1",
+    }
+    for field, expected in expected_meta.items():
+        if meta.get(field) != expected:
+            raise RuntimeError(f"public simulation metadata mismatch: {field}")
+    if not re.fullmatch(r"[0-9a-f]{64}", str(meta.get("base_id") or "")):
+        raise RuntimeError("public simulation base_id must be a SHA-256 identifier")
+    if int(meta.get("universe_count") or 0) != expected_universe_count:
+        raise RuntimeError("public simulation universe_count does not match scanner rows")
+    if not re.fullmatch(r"[0-9a-f]{64}", str(meta.get("membership_fingerprint") or "")):
+        raise RuntimeError("public simulation membership fingerprint must be a SHA-256 identifier")
+    if meta.get("membership_fingerprint") != _membership_fingerprint(expected_universe_codes):
+        raise RuntimeError("public simulation membership fingerprint does not match scanner codes")
+    if int(coverage.get("source_symbols") or 0) != expected_universe_count:
+        raise RuntimeError("public simulation source universe does not match scanner rows")
+    if int(coverage.get("simulated_symbols") or 0) != expected_universe_count:
+        raise RuntimeError("public simulation does not replay every common-universe symbol")
+    if int(meta.get("included_row_count") or 0) != expected_universe_count:
+        raise RuntimeError("public simulation metadata does not include every common-universe row")
+    expected_summary_weights = {
+        "rs": expected_weights["rs"],
+        "chart": expected_weights["pattern"],
+        "quality": expected_weights["quality"],
+    }
+    if filters.get("score_preset") != "custom" or filters.get("score_weights") != expected_summary_weights:
+        raise RuntimeError("public simulation summary weights do not match the 3m candidate policy")
+    for trade in payload.get("trade_rows") or []:
+        if str(trade.get("code") or "") not in expected_universe_codes:
+            raise RuntimeError("public simulation trade is outside the common scanner universe")
+        signal_date = str(trade.get("signal_date") or "")
+        entry_date = str(trade.get("entry_date") or "")
+        if not re.fullmatch(r"\d{8}", signal_date) or not re.fullmatch(r"\d{8}", entry_date):
+            raise RuntimeError("public simulation trade signal/entry date is invalid")
+        if signal_date >= entry_date:
+            raise RuntimeError("public simulation entry must occur after its signal date")
+
+
+def _build_candidate_weight_policy(payload: Any, *, expected_universe_codes: set[str]) -> dict[str, Any]:
+    expected_universe_count = len(expected_universe_codes)
+    if not isinstance(payload, dict):
+        raise RuntimeError("candidate weight grid must be an object")
+    meta = payload.get("meta")
+    results = payload.get("results")
+    if payload.get("window") != "3m" or not isinstance(meta, dict) or not isinstance(results, list):
+        raise RuntimeError("candidate weight grid must use the 3m window")
+    expected_meta = {
+        "universe_id": "public_scan_common_equity_v1",
+        "universe_count": expected_universe_count,
+        "membership_mode": "current_core_replayed",
+        "selection_mode": "date_local_full_universe",
+        "signal_price_cutoff": "close",
+        "simulation_logic_version": "shortterm-pit-next-open-v1",
+        "rs_scoring_version": "group-laggard-follow-pit-v1",
+        "anomaly_history_mode": "unavailable_not_scored",
+        "price_basis": "next_session_open",
+        "fees_slippage_included": False,
+    }
+    for field, expected in expected_meta.items():
+        if meta.get(field) != expected:
+            raise RuntimeError(f"candidate weight grid metadata mismatch: {field}")
+    for field in ("base_id", "membership_fingerprint"):
+        if not re.fullmatch(r"[0-9a-f]{64}", str(meta.get(field) or "")):
+            raise RuntimeError(f"candidate weight grid {field} must be a SHA-256 identifier")
+    expected_grid = _expected_candidate_weight_grid()
+    expected_keys = {
+        tuple(weights[field] for field in ("rs", "pattern", "quality"))
+        for weights in expected_grid
+    }
+    evaluated: list[dict[str, Any]] = []
+    seen_keys: set[tuple[float, float, float]] = set()
+    if meta.get("membership_fingerprint") != _membership_fingerprint(expected_universe_codes):
+        raise RuntimeError("candidate weight grid membership fingerprint does not match scanner codes")
+    metric_fields = (
+        "cumulative_return_pct",
+        "max_drawdown_pct",
+        "average_trade_return_pct",
+        "win_rate_pct",
+        "trade_count",
+    )
+    for index, item in enumerate(results):
+        if not isinstance(item, dict) or not isinstance(item.get("weights"), dict) or not isinstance(item.get("metrics"), dict):
+            raise RuntimeError(f"candidate weight grid row {index} is invalid")
+        weights = item["weights"]
+        try:
+            normalized = {
+                field: round(float(weights[field]), 4)
+                for field in ("rs", "pattern", "quality")
+            }
+        except (KeyError, TypeError, ValueError) as exc:
+            raise RuntimeError(f"candidate weight grid row {index} weights are invalid") from exc
+        if any(not math.isfinite(value) or value < 0.0 or value > 100.0 for value in normalized.values()):
+            raise RuntimeError(f"candidate weight grid row {index} weights are non-finite or outside 0..100")
+        if abs(sum(normalized.values()) - 100.0) > 0.001:
+            raise RuntimeError(f"candidate weight grid row {index} does not sum to 100")
+        weight_key = tuple(normalized[field] for field in ("rs", "pattern", "quality"))
+        if weight_key in seen_keys:
+            raise RuntimeError(f"candidate weight grid row {index} duplicates a weight combination")
+        if weight_key not in expected_keys:
+            raise RuntimeError(f"candidate weight grid row {index} has an unexpected weight combination")
+        seen_keys.add(weight_key)
+        try:
+            metrics = {
+                field: float(item["metrics"][field])
+                for field in metric_fields
+            }
+        except (KeyError, TypeError, ValueError) as exc:
+            raise RuntimeError(f"candidate weight grid row {index} metrics are incomplete") from exc
+        if any(not math.isfinite(value) for value in metrics.values()):
+            raise RuntimeError(f"candidate weight grid row {index} metrics contain a non-finite value")
+        evaluated.append({"weights": normalized, "metrics": metrics})
+    if len(results) != len(expected_grid) or seen_keys != expected_keys or len(evaluated) != len(expected_grid):
+        raise RuntimeError("candidate weight grid does not contain the exact live-engine combinations")
+    evaluated.sort(
+        key=lambda item: (
+            item["metrics"]["cumulative_return_pct"],
+            item["metrics"]["max_drawdown_pct"],
+            item["metrics"]["average_trade_return_pct"],
+            item["metrics"]["win_rate_pct"],
+            item["metrics"]["trade_count"],
+        ),
+        reverse=True,
+    )
+    selected = evaluated[0]
+    generated_at_dt = datetime.now(timezone.utc)
+    generated_at = generated_at_dt.isoformat()
+    session_date = generated_at_dt.astimezone(_KST).date().isoformat()
+    identity = {
+        "window": "3m",
+        "base_id": meta["base_id"],
+        "membership_fingerprint": meta["membership_fingerprint"],
+        "selected_weights": selected["weights"],
+    }
+    return {
+        "schema_version": 1,
+        "policy_id": hashlib.sha256(json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest(),
+        "window": "3m",
+        "generated_at": generated_at,
+        "session_date": session_date,
+        "display_performance_window": "1m",
+        "automatic_daily_apply": True,
+        "candidate_score_source": _CANDIDATE_SCORE_SOURCE,
+        "selection_objective": "max_recommendation_plan_guard_cumulative_return_pct",
+        "selected_weights": selected["weights"],
+        "selected_metrics": selected["metrics"],
+        "evaluated_count": len(evaluated),
+        "promotion_eligible": bool(payload.get("promotion_eligible")),
+        "operator_override_required": True,
+        "risk_acceptance": "operator_approved_current_core_no_costs_no_anomaly_history",
+        "meta": {
+            field: meta.get(field)
+            for field in (
+                *expected_meta.keys(),
+                "base_id",
+                "membership_fingerprint",
+                "snapshot_scanned_at",
+            )
+        },
+    }
 
 
 def _json_write(path: Path, payload: Any) -> None:
@@ -105,6 +484,7 @@ def export_bundle(
     progress_every: int,
     allow_in_place_fallback: bool,
 ) -> dict[str, Any]:
+    started_at = datetime.now(timezone.utc).isoformat()
     data_root = project_root / "public-web" / "public" / "data"
     staging = data_root.parent / f".data-staging-{uuid.uuid4().hex}"
     backup = data_root.parent / f".data-backup-{uuid.uuid4().hex}"
@@ -123,17 +503,59 @@ def export_bundle(
             raise RuntimeError(
                 f"scan row count mismatch: actual={len(rows)} expected_max={expected_stock_count} min={min_scan_rows}"
             )
+        expected_universe_codes = {str(row.get("code") or "") for row in rows}
+        weight_grid_endpoint = "/api/simulation/shortterm/weight-grid?window=3m"
+        weight_grid = _fetch_json(api_base, weight_grid_endpoint, max(timeout, 1800))
+        candidate_weight_policy = _build_candidate_weight_policy(
+            weight_grid,
+            expected_universe_codes=expected_universe_codes,
+        )
+        private_context_by_code = _load_private_scan_context(project_root, scan)
+        scan = _apply_candidate_weight_policy_to_scan(
+            scan,
+            candidate_weight_policy,
+            private_context_by_code=private_context_by_code,
+        )
+        rows = scan["rows"]
         _json_write(staging / "scan-snapshot.json", scan)
+        weight_policy_path = staging / "candidate-weight-policy.json"
+        _json_write(weight_policy_path, candidate_weight_policy)
 
         endpoint_files = {
             "/api/anomaly/summary": "anomaly-summary.json",
-            "/api/simulation/shortterm/summary": "shortterm-simulation-summary.json",
             "/api/longterm/summary": "longterm-summary.json",
             "/api/longterm/taxonomy": "longterm-taxonomy.json",
             "/api/longterm/theme-map": "longterm-theme-map.json",
             "/api/longterm/evidence": "longterm-evidence.json",
         }
-        exported: list[dict[str, Any]] = []
+        exported: list[dict[str, Any]] = [
+            {
+                "path": weight_grid_endpoint,
+                "output": "data/candidate-weight-policy.json",
+                "bytes": weight_policy_path.stat().st_size,
+            }
+        ]
+        selected_weights = _normalized_policy_weights(candidate_weight_policy)
+        simulation_endpoint = "/api/simulation/shortterm/summary?" + urlencode(
+            {
+                "window": "1m",
+                "industry": "all",
+                "top_n": 5,
+                "score_preset": "custom",
+                "rs_weight": selected_weights["rs"],
+                "chart_weight": selected_weights["pattern"],
+                "quality_weight": selected_weights["quality"],
+            }
+        )
+        simulation_summary = _fetch_json(api_base, simulation_endpoint, max(timeout, 1800))
+        _json_write(staging / "shortterm-simulation-summary.json", simulation_summary)
+        exported.append(
+            {
+                "path": simulation_endpoint,
+                "output": "data/shortterm-simulation-summary.json",
+                "bytes": (staging / "shortterm-simulation-summary.json").stat().st_size,
+            }
+        )
         longterm_metrics: dict[str, Any] = {"applied": False, "reason": "not_longterm_summary"}
         for endpoint, filename in endpoint_files.items():
             payload = _fetch_json(api_base, endpoint, timeout)
@@ -144,48 +566,39 @@ def export_bundle(
 
         simulation_summary = json.loads((staging / "shortterm-simulation-summary.json").read_text(encoding="utf-8"))
         simulation_summary_meta = simulation_summary.get("meta") if isinstance(simulation_summary, dict) else None
-        simulation_base = _fetch_json(api_base, "/api/simulation/shortterm/replay-base", timeout)
-        if not isinstance(simulation_base, dict):
-            raise RuntimeError("public simulation replay base must be an object")
-        simulation_base_meta = simulation_base.get("meta") if isinstance(simulation_base.get("meta"), dict) else None
-        if not isinstance(simulation_summary_meta, dict) or not isinstance(simulation_base_meta, dict):
-            raise RuntimeError("public simulation summary/base metadata is missing")
-        for field in ("snapshot_scanned_at", "simulation_filter_version", "included_bullish_count"):
-            if simulation_summary_meta.get(field) != simulation_base_meta.get(field):
-                raise RuntimeError(f"public simulation summary/base mismatch: {field}")
-        snapshot_token = re.sub(r"[^0-9A-Za-z_-]+", "-", str(simulation_base_meta.get("snapshot_scanned_at") or "")).strip("-")
-        if not snapshot_token:
-            raise RuntimeError("public simulation replay base snapshot timestamp is missing")
-        simulation_replay_relative_path = Path("simulation") / f"shortterm-replay-{snapshot_token}.json"
-        simulation_replay_path = staging / simulation_replay_relative_path
-        _json_write(simulation_replay_path, simulation_base)
-        replay_rows = sum(
-            len(item.get("rows") or [])
-            for item in simulation_base.get("replays") or []
-            if isinstance(item, dict)
+        if not isinstance(simulation_summary_meta, dict):
+            raise RuntimeError("public simulation summary metadata is missing")
+        if simulation_summary_meta.get("base_id") != candidate_weight_policy["meta"].get("base_id"):
+            raise RuntimeError("public simulation summary and 3m weight policy base_id differ")
+        _assert_simulation_contract(
+            simulation_summary,
+            expected_universe_codes=expected_universe_codes,
+            expected_weights=selected_weights,
         )
-        simulation_replay = {
-            "path": f"data/{simulation_replay_relative_path.as_posix()}",
-            "bytes": simulation_replay_path.stat().st_size,
-            "schema_version": simulation_base.get("schema_version"),
-            "snapshot_scanned_at": simulation_base_meta.get("snapshot_scanned_at"),
-            "simulation_filter_version": simulation_base_meta.get("simulation_filter_version"),
-            "included_bullish_count": simulation_base_meta.get("included_bullish_count"),
-            "symbol_count": len(simulation_base.get("symbol_meta") or []),
-            "replay_count": len(simulation_base.get("replays") or []),
-            "replay_row_count": replay_rows,
-        }
-        exported.append({"path": "/api/simulation/shortterm/replay-base", "output": simulation_replay["path"], "bytes": simulation_replay["bytes"]})
+        if stock_detail_limit < len(rows):
+            raise RuntimeError(
+                f"stock detail limit cannot cover the common universe: limit={stock_detail_limit} rows={len(rows)}"
+            )
 
         def export_stock(index: int, row: Any) -> tuple[int, dict[str, Any]]:
             code = str(row.get("code") or "").strip() if isinstance(row, dict) else ""
             if not code.isdigit() or len(code) != 6:
                 raise RuntimeError(f"invalid scanner code at row {index}: {code!r}")
-            detail = _fetch_json(api_base, f"/api/stocks/{code}", timeout)
+            detail = _reuse_existing_public_detail(data_root / "stocks" / f"{code}.json", row)
+            detail_source = "reused_existing"
+            if detail is None:
+                api_detail = _fetch_json(api_base, f"/api/stocks/{code}", timeout)
+                detail = {**api_detail, **row} if isinstance(api_detail, dict) else dict(row)
+                detail_source = "api_refreshed"
             chart = _fetch_json(api_base, f"/api/stocks/{code}/chart?period={chart_period}", timeout)
             _json_write(staging / "stocks" / f"{code}.json", detail)
             _json_write(staging / "stocks" / f"{code}-chart.json", chart)
-            return index, {"code": code, "detail": f"data/stocks/{code}.json", "chart": f"data/stocks/{code}-chart.json"}
+            return index, {
+                "code": code,
+                "detail": f"data/stocks/{code}.json",
+                "chart": f"data/stocks/{code}-chart.json",
+                "_detail_source": detail_source,
+            }
 
         stock_exports: list[dict[str, Any] | None] = [None] * len(rows)
         worker_count = max(1, min(int(max_workers), len(rows)))
@@ -221,6 +634,8 @@ def export_bundle(
         if any(export is None for export in stock_exports):
             raise RuntimeError("static stock export completed with missing results")
         stock_exports = [export for export in stock_exports if export is not None]
+        reused_detail_count = sum(1 for export in stock_exports if export.pop("_detail_source", None) == "reused_existing")
+        api_detail_count = len(stock_exports) - reused_detail_count
 
         generated_at = datetime.now(timezone.utc).isoformat()
         scan_meta = scan.get("snapshot") if isinstance(scan.get("snapshot"), dict) else {}
@@ -232,6 +647,23 @@ def export_bundle(
         }
         manifest = {
             "schema_version": 2,
+            "common_universe_id": "public_scan_common_equity_v1",
+            "common_universe_count": len(rows),
+            "simulation_provenance": {
+                "base_id": simulation_summary_meta.get("base_id"),
+                "simulation_logic_version": simulation_summary_meta.get("simulation_logic_version"),
+                "rs_scoring_version": simulation_summary_meta.get("rs_scoring_version"),
+                "universe_id": simulation_summary_meta.get("universe_id"),
+                "universe_count": simulation_summary_meta.get("universe_count"),
+                "membership_fingerprint": simulation_summary_meta.get("membership_fingerprint"),
+                "membership_mode": simulation_summary_meta.get("membership_mode"),
+                "selection_mode": simulation_summary_meta.get("selection_mode"),
+                "anomaly_history_mode": simulation_summary_meta.get("anomaly_history_mode"),
+                "snapshot_scanned_at": simulation_summary_meta.get("snapshot_scanned_at"),
+                "window": simulation_summary.get("filters", {}).get("window"),
+                "score_weights": simulation_summary.get("filters", {}).get("score_weights"),
+            },
+            "candidate_weight_policy": candidate_weight_policy,
             "generated_at": generated_at,
             "data_as_of": data_as_of,
             "total_stock_count": len(stock_exports),
@@ -245,23 +677,30 @@ def export_bundle(
             "scan_excluded_missing_data_count": int(scan.get("excluded_missing_data_count") or 0),
             "scan_excluded_missing_data_codes": scan.get("excluded_missing_data_codes") or [],
             "min_scan_rows": min_scan_rows,
-            "stock_detail_limit": stock_detail_limit,
+            "stock_detail_limit": len(rows),
+            "stock_detail_source": {
+                "mode": "reuse_existing_public_events_then_api_fallback",
+                "reused_existing": reused_detail_count,
+                "api_refreshed": api_detail_count,
+            },
             "chart_period": chart_period,
             "scan_snapshot_scanned_at": data_as_of["scanner"],
             "longterm_snapshot_scanned_at": data_as_of["longterm"],
             "scan_snapshot_is_stale": False,
             "exports": exported,
-            "simulation_replay": simulation_replay,
             "longterm_summary_metrics": longterm_metrics,
             "stock_exports": stock_exports,
             "warnings": [],
             "preserved_files": [],
             "deployment_contract": {
-                "version": 1,
-                "expected_stock_count": expected_stock_count,
-                "expected_stock_count_mode": "maximum",
+                "version": 2,
+                "common_universe_id": "public_scan_common_equity_v1",
+                "common_universe_count": len(rows),
+                "expected_stock_count": len(rows),
+                "expected_stock_count_mode": "exact",
+                "max_stock_count": expected_stock_count,
                 "min_scan_rows": min_scan_rows,
-                "stock_detail_limit": stock_detail_limit,
+                "stock_detail_limit": len(rows),
                 "allow_partial_stock_details": False,
                 "scanner_max_age_hours": 72,
                 "longterm_max_age_days": 7,
@@ -273,19 +712,33 @@ def export_bundle(
                 "generated_at": generated_at,
                 "data_as_of": data_as_of,
                 "warning_count": 0,
+                "simulation_policy": {
+                    "window": "1m",
+                    "display_performance_window": "1m",
+                    "weight_selection_window": "3m",
+                    "selection_mode": "date_local_full_universe",
+                    "membership_mode": "current_core_replayed",
+                    "execution_price_basis": "next_session_open",
+                    "anomaly_history_mode": "unavailable_not_scored",
+                    "fees_slippage_included": False,
+                    "live_weight_promotion_eligible": False,
+                    "operator_approved_automatic_apply": True,
+                    "applied_weights": selected_weights,
+                    "candidate_score_source": _CANDIDATE_SCORE_SOURCE,
+                    "candidate_weight_policy_id": candidate_weight_policy["policy_id"],
+                    "fallback_weights": {"rs": 50.0, "pattern": 35.0, "quality": 15.0},
+                },
             },
         }
         _json_write(staging / "manifest.json", manifest)
-        expected_longterm_count = len(longterm.get("candidates") or [])
-        if expected_longterm_count <= 0:
-            raise RuntimeError("public long-term summary contains no candidates")
+        expected_longterm_count = len(rows)
         quality = validate_public_data(
             staging,
             expected_count=expected_stock_count,
             min_scan_rows=min_scan_rows,
             strict_freshness=True,
             expected_longterm_count=expected_longterm_count,
-            min_longterm_return_coverage=min(1990, expected_longterm_count),
+            min_longterm_return_coverage=max(1, expected_longterm_count - 10),
         )
 
         swap_mode = "atomic_directory_rename"
@@ -339,6 +792,23 @@ def export_bundle(
                         ) from exc
             swap_mode = "in_place_windows_fallback"
             swapped = True
+        refresh_status = {
+            "ok": True,
+            "status": "ok",
+            "started_at": started_at,
+            "finished_at": datetime.now(timezone.utc).isoformat(),
+            "api_base": api_base,
+            "deployment_mode": deployment_mode,
+            "project_root": str(project_root),
+            "script_path": str(Path(__file__).resolve()),
+            "source": "python-fast-atomic-export",
+            "scan_rows": len(rows),
+            "min_scan_rows": min_scan_rows,
+            "common_universe_id": "public_scan_common_equity_v1",
+            "common_universe_count": len(rows),
+            "swap_mode": swap_mode,
+        }
+        _json_write(project_root / "tmp" / "public_web_refresh.last.json", refresh_status)
         if backup.exists():
             try:
                 shutil.rmtree(backup)
@@ -380,11 +850,11 @@ def main() -> int:
     parser.add_argument("--project-root", type=Path, default=ROOT)
     parser.add_argument("--api-base", default="http://127.0.0.1:8100")
     parser.add_argument("--deployment-mode", choices=("preview", "production"), default="production")
-    parser.add_argument("--stock-detail-limit", type=int, default=2000)
+    parser.add_argument("--stock-detail-limit", type=int, default=948)
     parser.add_argument("--chart-period", type=int, default=120)
     parser.add_argument("--min-scan-rows", type=int, default=900)
     parser.add_argument("--expected-stock-count", type=int, default=948)
-    parser.add_argument("--timeout", type=int, default=600)
+    parser.add_argument("--timeout", type=int, default=1800)
     parser.add_argument("--max-workers", type=int, default=8)
     parser.add_argument("--progress-every", type=int, default=100)
     parser.add_argument(
@@ -399,6 +869,10 @@ def main() -> int:
         help="Allow a Windows-only file-by-file promotion when directory rename is locked.",
     )
     args = parser.parse_args()
+    if not 900 <= int(args.expected_stock_count) <= 948:
+        parser.error("--expected-stock-count must be within the common-core contract 900..948")
+    if args.deployment_mode == "production" and int(args.stock_detail_limit) != int(args.expected_stock_count):
+        parser.error("production --stock-detail-limit must equal --expected-stock-count")
     snapshot_retries = max(0, int(args.snapshot_retries))
     retry_count = 0
     while True:

@@ -1,4 +1,6 @@
 import sys
+import json
+import tempfile
 import unittest
 import threading
 from pathlib import Path
@@ -23,6 +25,21 @@ class _MemoryStateStore:
 
 
 class AutotradeStartScanRefreshTests(unittest.TestCase):
+    def test_runtime_status_uses_common_core_count_instead_of_legacy_master(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            universe_cache = root / "universe_today.json"
+
+            legacy_rows = [{"code": f"{index:06d}"} for index in range(2000)]
+            universe_cache.write_text(json.dumps({"items": legacy_rows}), encoding="utf-8")
+
+
+            with (
+                patch.object(web_shell_service, "_UNIVERSE_CACHE_PATH", universe_cache),
+
+                patch.object(web_shell_service, "tradable_core_count", return_value=946, create=True),
+            ):
+                self.assertEqual(web_shell_service._current_common_universe_size(), 946)
     def test_refresh_scan_reports_skip_scope_when_snapshot_is_already_fresh(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)
         service.state_store = _MemoryStateStore({"engine_state": "STOPPED"})
@@ -91,7 +108,7 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
                 self.items = list(items)
 
         class _RecommendationService:
-            def build_recommendations(self, rows):
+            def build_recommendations(self, rows, **kwargs):
                 return [f"rec-{index}" for index, _ in enumerate(rows, start=1)]
 
             def build_snapshot(self, rows):
@@ -189,7 +206,7 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
                 self.items = list(items)
 
         class _RecommendationService:
-            def build_recommendations(self, rows):
+            def build_recommendations(self, rows, **kwargs):
                 return list(rows)
 
             def build_snapshot(self, rows):
@@ -305,7 +322,7 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
                 self.items = list(items)
 
         class _RecommendationService:
-            def build_recommendations(self, rows):
+            def build_recommendations(self, rows, **kwargs):
                 return list(rows)
 
             def build_snapshot(self, rows):
@@ -384,7 +401,7 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
                 raise AssertionError("RS should not run when no valid daily data exists")
 
         class _RecommendationService:
-            def build_recommendations(self, rows):
+            def build_recommendations(self, rows, **kwargs):
                 raise AssertionError("recommendations should not build when no valid daily data exists")
 
             def build_snapshot(self, rows):
@@ -454,7 +471,7 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
                 self.items = list(items)
 
         class _RecommendationService:
-            def build_recommendations(self, rows):
+            def build_recommendations(self, rows, **kwargs):
                 return list(rows)
 
             def build_snapshot(self, rows):
@@ -533,7 +550,7 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
                 self.items = list(items)
 
         class _RecommendationService:
-            def build_recommendations(self, rows):
+            def build_recommendations(self, rows, **kwargs):
                 return list(rows)
 
             def build_snapshot(self, rows):
@@ -635,7 +652,7 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
                 self.items = list(items)
 
         class _RecommendationService:
-            def build_recommendations(self, rows):
+            def build_recommendations(self, rows, **kwargs):
                 return list(rows)
 
             def build_snapshot(self, rows):
@@ -739,7 +756,7 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
                 self.items = list(items)
 
         class _RecommendationService:
-            def build_recommendations(self, rows):
+            def build_recommendations(self, rows, **kwargs):
                 return list(rows)
 
             def build_snapshot(self, rows):
@@ -856,7 +873,7 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
                 self.items = list(items)
 
         class _RecommendationService:
-            def build_recommendations(self, rows):
+            def build_recommendations(self, rows, **kwargs):
                 return list(rows)
 
             def build_snapshot(self, rows):

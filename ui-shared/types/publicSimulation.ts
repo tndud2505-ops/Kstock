@@ -18,6 +18,7 @@ export type PublicSimulationTradeRow = {
   name: string;
   group_key: string;
   setup: string;
+  signal_date: string;
   entry_date: string;
   exit_date: string;
   entry_price: number;
@@ -76,6 +77,9 @@ export type PublicShorttermSimulationSummary = {
     portfolio_rule: string;
     price_basis: string;
     fees_slippage_included: boolean;
+    selection_mode?: string;
+    membership_mode?: string;
+    anomaly_history_mode?: string;
     window_label?: string;
     research_note?: string;
   };
@@ -92,6 +96,51 @@ export type PublicShorttermSimulationSummary = {
     included_bullish_count?: number;
     excluded_row_count?: number;
     excluded_bullish_count?: number;
+    base_id?: string;
+    simulation_logic_version?: string;
+    rs_scoring_version?: string;
+    universe_id?: string;
+    universe_count?: number;
+    membership_fingerprint?: string;
+    membership_mode?: string;
+    selection_mode?: string;
+    signal_price_cutoff?: string;
+    execution_price_basis?: string;
+    anomaly_history_mode?: string;
+  };
+};
+
+export type PublicCandidateWeightPolicy = {
+  schema_version: 1;
+  policy_id: string;
+  window: "3m";
+  generated_at: string;
+  session_date: string;
+  display_performance_window: "1m";
+  automatic_daily_apply: true;
+  candidate_score_source: "operator_approved_auto_3m";
+  selection_objective: string;
+  selected_weights: {
+    rs: number;
+    pattern: number;
+    quality: number;
+  };
+  selected_metrics: {
+    cumulative_return_pct: number;
+    max_drawdown_pct: number;
+    average_trade_return_pct: number;
+    win_rate_pct: number;
+    trade_count: number;
+  };
+  evaluated_count: number;
+  promotion_eligible: boolean;
+  operator_override_required: boolean;
+  risk_acceptance: string;
+  meta: {
+    base_id: string;
+    membership_fingerprint: string;
+    universe_count: number;
+    snapshot_scanned_at?: string;
   };
 };
 

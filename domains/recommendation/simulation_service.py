@@ -1,21 +1,27 @@
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass
 from statistics import median
 from typing import Any, Callable
 
+import numpy as np
 import pandas as pd
 
+from domains.rs.rs_logic_domain import compute_rs_follow_score
 from shared.testing.strategy_replay import ReplayResult, ReplayRow, replay_dataframe
 
 
 WINDOW_BARS: dict[str, int] = {
+    "1m": 21,
     "3m": 63,
     "6m": 126,
     "1y": 252,
 }
 
 WINDOW_LABELS: dict[str, str] = {
+    "1m": "1개월",
     "3m": "3개월",
     "6m": "6개월",
     "1y": "1년",
@@ -40,7 +46,11 @@ _ACTIONABLE_SETUPS = {"pullback", "breakout", "rebound"}
 _TOP_N_MIN = 1
 _TOP_N_MAX = 30
 _DEFAULT_TOP_N = 5
-_BASE_SCHEMA_VERSION = 2
+_BASE_SCHEMA_VERSION = 3
+_SIMULATION_LOGIC_VERSION = "shortterm-pit-next-open-v1"
+_RS_SCORING_VERSION = "group-laggard-follow-pit-v1"
+_UNIVERSE_ID = "public_scan_common_equity_v1"
+_SIMULATION_WARMUP_BARS = 120
 
 
 @dataclass(frozen=True)
@@ -72,6 +82,7 @@ class _OpenTrade:
     name: str
     group_key: str
     setup: str
+    signal_date: str
     entry_date: str
     entry_index: int
     entry_price: float
@@ -87,6 +98,7 @@ class _Trade:
     name: str
     group_key: str
     setup: str
+    signal_date: str
     entry_date: str
     exit_date: str
     entry_price: float
@@ -133,8 +145,8 @@ def _normalize_top_n(value: int | None) -> int:
 
 
 def _normalize_window(value: str | None) -> str:
-    text = str(value or "1y").strip().lower()
-    return text if text in WINDOW_BARS else "1y"
+    text = str(value or "1m").strip().lower()
+    return text if text in WINDOW_BARS else "1m"
 
 
 def _normalize_industry(value: str | None) -> str:
@@ -200,12 +212,12 @@ def _resolve_score_config(
     )
 
 
-def _is_recommendation_signal(row: ReplayRow, *, min_total_score: float) -> bool:
+def _is_recommendation_signal(row: ReplayRow) -> bool:
     if row.trade_side != "long":
         return False
     if row.trade_setup not in _ACTIONABLE_SETUPS:
         return False
-    return float(row.total_score or 0.0) >= float(min_total_score)
+    return True
 
 
 def _build_symbol_meta(snapshot_rows: list[dict[str, Any]]) -> dict[str, _SymbolMeta]:
@@ -213,8 +225,6 @@ def _build_symbol_meta(snapshot_rows: list[dict[str, Any]]) -> dict[str, _Symbol
     for raw in snapshot_rows:
         code = str(raw.get("code") or "").strip()
         if not code:
-            continue
-        if str(raw.get("signal_state") or "").strip() != "BULLISH_CANDIDATE":
             continue
         by_code[code] = _SymbolMeta(
             code=code,
@@ -225,13 +235,112 @@ def _build_symbol_meta(snapshot_rows: list[dict[str, Any]]) -> dict[str, _Symbol
     return by_code
 
 
+def _normalized_close_series(df: pd.DataFrame) -> pd.Series:
+    if not isinstance(df, pd.DataFrame) or df.empty or "date" not in df.columns or "close" not in df.columns:
+        return pd.Series(dtype=float)
+    normalized = pd.DataFrame(
+        {
+            "date": pd.to_datetime(df["date"].astype(str).str.strip(), format="%Y%m%d", errors="coerce"),
+            "close": pd.to_numeric(df["close"], errors="coerce").abs(),
+        }
+    )
+    normalized = normalized.dropna(subset=["date", "close"])
+    normalized = normalized[normalized["close"] > 0].drop_duplicates(subset=["date"], keep="last")
+    if normalized.empty:
+        return pd.Series(dtype=float)
+    return normalized.sort_values("date").set_index("date")["close"]
+
+
+def _point_in_time_rs_scores(
+    *,
+    daily_frames: dict[str, pd.DataFrame],
+    symbol_meta: dict[str, _SymbolMeta],
+    rs_window: int = 20,
+    corr_lookback: int = 60,
+) -> dict[str, dict[str, float]]:
+    """Rebuild the existing group/laggard RS score at every historical close."""
+    groups: dict[str, list[str]] = {}
+    for code in daily_frames:
+        meta = symbol_meta.get(code)
+        if meta is None:
+            continue
+        groups.setdefault(meta.group_key or "other", []).append(code)
+
+    scores_by_code: dict[str, dict[str, float]] = {code: {} for code in daily_frames}
+    for codes in groups.values():
+        if len(codes) < 2:
+            continue
+        close_columns = {
+            code: series
+            for code in codes
+            if not (series := _normalized_close_series(daily_frames[code])).empty
+        }
+        if len(close_columns) < 2:
+            continue
+        closes = pd.concat(close_columns, axis=1, join="outer").sort_index()
+        for date_value in closes.index:
+            eligible_codes = [
+                str(code)
+                for code in closes.columns
+                if pd.notna(closes.at[date_value, code])
+                and int(closes.loc[:date_value, code].notna().sum()) >= rs_window + 2
+            ]
+            if len(eligible_codes) < 2:
+                continue
+            aligned = closes.loc[:date_value, eligible_codes].dropna(how="any").tail(corr_lookback + 5)
+            if len(aligned) < rs_window + 2:
+                continue
+            day_momentum = aligned.iloc[-1].divide(aligned.iloc[-(rs_window + 1)]).subtract(1.0).dropna()
+            if day_momentum.empty:
+                continue
+            leader_code = max(
+                (str(code) for code in day_momentum.index),
+                key=lambda code: (float(day_momentum[code]), code),
+            )
+            leader_rs = float(day_momentum[leader_code])
+            history = aligned.pct_change(fill_method=None).replace([np.inf, -np.inf], np.nan)
+            date_token = date_value.strftime("%Y%m%d")
+
+            for code in day_momentum.index:
+                safe_code = str(code)
+                is_leader = safe_code == leader_code
+                if is_leader:
+                    similarity = 1.0
+                    gap = 0.0
+                else:
+                    paired = history[[safe_code, leader_code]].dropna()
+                    similarity = (
+                        float(paired[safe_code].corr(paired[leader_code]))
+                        if (
+                            len(paired) >= 8
+                            and paired[safe_code].nunique(dropna=True) > 1
+                            and paired[leader_code].nunique(dropna=True) > 1
+                        )
+                        else None
+                    )
+                    gap = float((leader_rs - float(day_momentum[safe_code])) * 100.0)
+                score = compute_rs_follow_score(
+                    rs_gap=gap,
+                    similarity=similarity,
+                    is_leader=is_leader,
+                )
+                scores_by_code.setdefault(safe_code, {})[date_token] = score
+    return scores_by_code
+
+
 def _slice_window_rows(rows: list[ReplayRow], *, bars: int) -> list[ReplayRow]:
     if len(rows) <= bars:
         return list(rows)
     return list(rows[-bars:])
 
 
-def _slice_daily_history(df: pd.DataFrame, *, bars: int, warmup_bars: int = 60, buffer_bars: int = 16) -> pd.DataFrame:
+def _slice_daily_history(
+    df: pd.DataFrame,
+    *,
+    bars: int,
+    warmup_bars: int = _SIMULATION_WARMUP_BARS,
+    buffer_bars: int = 16,
+) -> pd.DataFrame:
     if df is None or len(df) == 0:
         return df
     needed = max(int(bars) + int(warmup_bars) + int(buffer_bars), int(warmup_bars) + 20)
@@ -247,18 +356,29 @@ def _load_replays(
     bars: int,
 ) -> tuple[dict[str, _SymbolMeta], dict[str, ReplayResult]]:
     symbol_meta = _build_symbol_meta(snapshot_rows)
-    replays: dict[str, ReplayResult] = {}
-    for code, meta in symbol_meta.items():
+    daily_frames: dict[str, pd.DataFrame] = {}
+    for code in symbol_meta:
         df = load_daily_df(code)
         if df is None or len(df) == 0:
             continue
-        sliced_df = _slice_daily_history(df, bars=bars)
+        daily_frames[code] = _slice_daily_history(df, bars=bars)
+    rs_scores_by_code = _point_in_time_rs_scores(
+        daily_frames=daily_frames,
+        symbol_meta=symbol_meta,
+    )
+    replays: dict[str, ReplayResult] = {}
+    for code, meta in symbol_meta.items():
+        sliced_df = daily_frames.get(code)
+        if sliced_df is None or len(sliced_df) == 0:
+            continue
         replay = replay_dataframe(
             df=sliced_df,
             code=code,
             name=meta.name,
             group_key=meta.group_key,
             rs_score=meta.rs_score,
+            rs_scores_by_date=rs_scores_by_code.get(code),
+            warmup_bars=_SIMULATION_WARMUP_BARS,
         )
         window_rows = _slice_window_rows(list(replay.rows), bars=bars)
         if not window_rows:
@@ -327,7 +447,7 @@ def _simulation_entry_score(row: ReplayRow, meta: _SymbolMeta, score_config: _Sc
         else _custom_quality_score(row, score_config.quality_weights)
     )
     return round(
-        float(rs_score if rs_score is not None else meta.rs_score) * fractions["rs"]
+        float(rs_score if rs_score is not None else 0.0) * fractions["rs"]
         + float(row.pattern_score or 0.0) * fractions["chart"]
         + float(resolved_quality_score or 0.0) * fractions["quality"],
         4,
@@ -389,10 +509,12 @@ def _build_selected_candidates(
         if industry != "all" and meta.group_key != industry:
             continue
         for row in replay.rows:
-            if not _is_recommendation_signal(row, min_total_score=ACTIONABLE_MIN_TOTAL_SCORE):
+            if not _is_recommendation_signal(row):
                 continue
             day_candidates = selected_by_date.setdefault(row.date, {})
             entry_score = _simulation_entry_score(row, meta, score_config)
+            if entry_score < ACTIONABLE_MIN_TOTAL_SCORE:
+                continue
             day_candidates[code] = _SignalCandidate(
                 code=code,
                 name=meta.name,
@@ -434,6 +556,7 @@ def _close_trade(
         name=open_trade.name,
         group_key=open_trade.group_key,
         setup=open_trade.setup,
+        signal_date=open_trade.signal_date,
         entry_date=open_trade.entry_date,
         exit_date=exit_date,
         entry_price=round(float(open_trade.entry_price), 4),
@@ -455,14 +578,15 @@ def _simulate_lifecycle_trades(
 ) -> list[_Trade]:
     trades: list[_Trade] = []
     active: dict[str, _OpenTrade] = {}
+    pending_entries: dict[str, _SignalCandidate] = {}
+    pending_exits: set[str] = set()
     for date_index, date in enumerate(dates):
-        selected = selected_by_date.get(date, {})
-        selected_codes = set(selected)
-
-        for code in sorted(list(active)):
-            if code in selected_codes:
-                continue
+        for code in sorted(list(pending_exits)):
+            open_trade = active.get(code)
             row = row_maps.get(code, {}).get(date)
+            if open_trade is None:
+                pending_exits.discard(code)
+                continue
             if row is None:
                 continue
             trades.append(
@@ -471,26 +595,47 @@ def _simulate_lifecycle_trades(
                     open_trade=active.pop(code),
                     exit_date=date,
                     exit_index=date_index,
-                    exit_price=float(row.close),
+                    exit_price=float(row.open if row.open is not None else row.close),
                     exit_reason="signal_clear",
                 )
             )
+            pending_exits.discard(code)
 
-        for code, candidate in selected.items():
+        entries_for_today = pending_entries
+        pending_entries = {}
+        for code, candidate in entries_for_today.items():
             if code in active:
+                continue
+            row = row_maps.get(code, {}).get(date)
+            if row is None or row.open is None or float(row.open) <= 0.0:
+                pending_entries[code] = candidate
                 continue
             active[code] = _OpenTrade(
                 code=candidate.code,
                 name=candidate.name,
                 group_key=candidate.group_key,
                 setup=candidate.trade_setup,
+                signal_date=candidate.date,
                 entry_date=date,
                 entry_index=date_index,
-                entry_price=float(candidate.close),
+                entry_price=float(row.open),
                 entry_score=float(candidate.entry_score),
                 stop_loss=candidate.stop_loss,
                 target_1=candidate.target_1,
             )
+
+        selected = selected_by_date.get(date, {})
+        selected_codes = set(selected)
+
+        for code in sorted(active):
+            if code in selected_codes:
+                continue
+            pending_exits.add(code)
+
+        for code, candidate in selected.items():
+            if code in active:
+                continue
+            pending_entries[code] = candidate
 
     if dates:
         last_date = dates[-1]
@@ -521,8 +666,53 @@ def _simulate_plan_guard_trades(
     trades: list[_Trade] = []
     active: dict[str, _OpenTrade] = {}
     awaiting_reset: set[str] = set()
+    pending_entries: dict[str, _SignalCandidate] = {}
+    pending_exits: set[str] = set()
 
     for date_index, date in enumerate(dates):
+        for code in sorted(list(pending_exits)):
+            open_trade = active.get(code)
+            row = row_maps.get(code, {}).get(date)
+            if open_trade is None:
+                pending_exits.discard(code)
+                continue
+            if row is None:
+                continue
+            trades.append(
+                _close_trade(
+                    model="recommendation_plan_guard",
+                    open_trade=active.pop(code),
+                    exit_date=date,
+                    exit_index=date_index,
+                    exit_price=float(row.open if row.open is not None else row.close),
+                    exit_reason="signal_clear",
+                )
+            )
+            pending_exits.discard(code)
+
+        entries_for_today = pending_entries
+        pending_entries = {}
+        for code, candidate in entries_for_today.items():
+            if code in active or code in awaiting_reset:
+                continue
+            row = row_maps.get(code, {}).get(date)
+            if row is None or row.open is None or float(row.open) <= 0.0:
+                pending_entries[code] = candidate
+                continue
+            active[code] = _OpenTrade(
+                code=candidate.code,
+                name=candidate.name,
+                group_key=candidate.group_key,
+                setup=candidate.trade_setup,
+                signal_date=candidate.date,
+                entry_date=date,
+                entry_index=date_index,
+                entry_price=float(row.open),
+                entry_score=float(candidate.entry_score),
+                stop_loss=candidate.stop_loss,
+                target_1=candidate.target_1,
+            )
+
         selected = selected_by_date.get(date, {})
         selected_codes = set(selected)
 
@@ -534,26 +724,32 @@ def _simulate_plan_guard_trades(
             if open_trade is None:
                 continue
             if open_trade.stop_loss is not None and _bar_low(row) <= float(open_trade.stop_loss):
+                stop_price = float(open_trade.stop_loss)
+                if row.open is not None and float(row.open) < stop_price:
+                    stop_price = float(row.open)
                 trades.append(
                     _close_trade(
                         model="recommendation_plan_guard",
                         open_trade=active.pop(code),
                         exit_date=date,
                         exit_index=date_index,
-                        exit_price=float(open_trade.stop_loss),
+                        exit_price=stop_price,
                         exit_reason="stop_loss",
                     )
                 )
                 awaiting_reset.add(code)
                 continue
             if open_trade.target_1 is not None and _bar_high(row) >= float(open_trade.target_1):
+                target_price = float(open_trade.target_1)
+                if row.open is not None and float(row.open) > target_price:
+                    target_price = float(row.open)
                 trades.append(
                     _close_trade(
                         model="recommendation_plan_guard",
                         open_trade=active.pop(code),
                         exit_date=date,
                         exit_index=date_index,
-                        exit_price=float(open_trade.target_1),
+                        exit_price=target_price,
                         exit_reason="target_1",
                     )
                 )
@@ -563,38 +759,15 @@ def _simulate_plan_guard_trades(
             if code not in selected_codes:
                 awaiting_reset.remove(code)
 
-        for code in sorted(list(active)):
+        for code in sorted(active):
             if code in selected_codes:
                 continue
-            row = row_maps.get(code, {}).get(date)
-            if row is None:
-                continue
-            trades.append(
-                _close_trade(
-                    model="recommendation_plan_guard",
-                    open_trade=active.pop(code),
-                    exit_date=date,
-                    exit_index=date_index,
-                    exit_price=float(row.close),
-                    exit_reason="signal_clear",
-                )
-            )
+            pending_exits.add(code)
 
         for code, candidate in selected.items():
             if code in active or code in awaiting_reset:
                 continue
-            active[code] = _OpenTrade(
-                code=candidate.code,
-                name=candidate.name,
-                group_key=candidate.group_key,
-                setup=candidate.trade_setup,
-                entry_date=date,
-                entry_index=date_index,
-                entry_price=float(candidate.close),
-                entry_score=float(candidate.entry_score),
-                stop_loss=candidate.stop_loss,
-                target_1=candidate.target_1,
-            )
+            pending_entries[code] = candidate
 
     if dates:
         last_date = dates[-1]
@@ -629,35 +802,29 @@ def _build_equity_curve(
     peak = 1.0
     max_drawdown_pct = 0.0
     curve: list[dict[str, Any]] = []
+    previous_closes: dict[str, float] = {}
 
     for date_index, date in enumerate(dates):
-        if date_index == 0:
-            curve.append(
-                {
-                    "date": date,
-                    "daily_return_pct": 0.0,
-                    "cumulative_return_pct": 0.0,
-                    "open_position_count": 0,
-                }
-            )
-            continue
-
-        previous_date = dates[date_index - 1]
         active_returns: list[float] = []
-        active_count = 0
         for trade in trades:
-            if not (trade.entry_index < date_index <= trade.exit_index):
+            if not (trade.entry_index <= date_index <= trade.exit_index):
                 continue
             current_row = row_maps.get(trade.code, {}).get(date)
-            previous_row = row_maps.get(trade.code, {}).get(previous_date)
-            if current_row is None or previous_row is None:
+            if current_row is None:
                 continue
-            previous_close = float(previous_row.close)
-            current_close = float(current_row.close)
-            if previous_close == 0:
+            start_price = (
+                float(trade.entry_price)
+                if date_index == trade.entry_index
+                else previous_closes.get(trade.code)
+            )
+            if start_price is None or start_price <= 0.0:
                 continue
-            active_returns.append((current_close / previous_close) - 1.0)
-            active_count += 1
+            end_price = (
+                float(trade.exit_price)
+                if date_index == trade.exit_index
+                else float(current_row.close)
+            )
+            active_returns.append((end_price / start_price) - 1.0)
 
         daily_return = (sum(active_returns) / len(active_returns)) if active_returns else 0.0
         equity *= 1.0 + daily_return
@@ -669,9 +836,13 @@ def _build_equity_curve(
                 "date": date,
                 "daily_return_pct": round(daily_return * 100.0, 4),
                 "cumulative_return_pct": round((equity - 1.0) * 100.0, 4),
-                "open_position_count": active_count,
+                "open_position_count": len(active_returns),
             }
         )
+        for code, rows_by_date in row_maps.items():
+            row = rows_by_date.get(date)
+            if row is not None:
+                previous_closes[code] = float(row.close)
 
     return curve, round(max_drawdown_pct, 4)
 
@@ -719,6 +890,7 @@ def _trade_payload(trade: _Trade) -> dict[str, Any]:
         "name": trade.name,
         "group_key": trade.group_key,
         "setup": trade.setup,
+        "signal_date": trade.signal_date,
         "entry_date": trade.entry_date,
         "exit_date": trade.exit_date,
         "entry_price": trade.entry_price,
@@ -744,14 +916,17 @@ def _industry_options(symbol_meta: dict[str, _SymbolMeta]) -> list[dict[str, str
 
 def _methodology_payload(*, window: str) -> dict[str, Any]:
     return {
-        "entry_rule": "추천 조건을 다시 계산했을 때 bullish 추천이 새로 생긴 날 종가에 진입합니다.",
-        "exit_rule": "메인 모델은 추천이 풀린 날 종가에 청산합니다. 비교 모델은 stop_loss, target_1, 추천 해제 중 먼저 오는 조건으로 청산합니다.",
+        "entry_rule": "각 거래일 종가로 추천을 계산하고 다음 거래일 시가에 진입합니다.",
+        "exit_rule": "추천 해제는 다음 거래일 시가에 반영합니다. 비교 모델은 보유 중 stop_loss와 target_1도 확인합니다.",
         "reentry_rule": "new_trade_after_signal_returns",
         "portfolio_rule": "top_n_per_day_equal_weight",
-        "price_basis": "same_day_close",
+        "price_basis": "next_session_open",
         "fees_slippage_included": False,
         "window_label": WINDOW_LABELS[window],
-        "research_note": "과거 실제 공개 추천 기록이 아니라, 과거 일봉에 현재 추천 로직을 다시 계산한 재생 결과입니다.",
+        "research_note": "현재 공통 종목군을 과거 일봉에 적용한 재생 결과라 편입·상장 생존편향이 남습니다.",
+        "selection_mode": "date_local_full_universe",
+        "membership_mode": "current_core_replayed",
+        "anomaly_history_mode": "unavailable_not_scored",
     }
 
 
@@ -776,6 +951,35 @@ def _replay_row_payload(row: ReplayRow) -> dict[str, Any]:
         "stop_loss": _safe_float(row.stop_loss),
         "target_1": _safe_float(row.target_1),
     }
+
+
+def _simulation_base_id(payload: dict[str, Any]) -> str:
+    digest = hashlib.sha256()
+    digest.update(
+        json.dumps(
+            {
+                "schema_version": payload.get("schema_version"),
+                "max_window": payload.get("max_window"),
+                "simulation_logic_version": _SIMULATION_LOGIC_VERSION,
+                "rs_scoring_version": _RS_SCORING_VERSION,
+                "universe_id": _UNIVERSE_ID,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    )
+    for replay in payload.get("replays") or []:
+        digest.update(str(replay.get("code") or "").encode("ascii", errors="ignore"))
+        for row in replay.get("rows") or []:
+            digest.update(
+                json.dumps(
+                    row,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                    ensure_ascii=False,
+                ).encode("utf-8")
+            )
+    return digest.hexdigest()
 
 
 def _replay_row_from_payload(payload: dict[str, Any]) -> ReplayRow:
@@ -819,7 +1023,7 @@ def build_shortterm_simulation_base(
         load_daily_df=load_daily_df,
         bars=WINDOW_BARS[safe_window],
     )
-    return {
+    payload = {
         "schema_version": _BASE_SCHEMA_VERSION,
         "max_window": safe_window,
         "symbol_meta": [
@@ -839,7 +1043,24 @@ def build_shortterm_simulation_base(
             }
             for code, replay in sorted(replays.items())
         ],
+        "meta": {
+            "simulation_logic_version": _SIMULATION_LOGIC_VERSION,
+            "rs_scoring_version": _RS_SCORING_VERSION,
+            "universe_id": _UNIVERSE_ID,
+            "universe_count": len(symbol_meta),
+            "membership_fingerprint": hashlib.sha256(
+                "\n".join(sorted(symbol_meta)).encode("ascii")
+            ).hexdigest(),
+            "membership_mode": "current_core_replayed",
+            "selection_mode": "date_local_full_universe",
+            "signal_price_cutoff": "close",
+            "execution_price_basis": "next_session_open",
+            "anomaly_history_mode": "unavailable_not_scored",
+        },
     }
+    payload["base_id"] = _simulation_base_id(payload)
+    payload["meta"]["base_id"] = payload["base_id"]
+    return payload
 
 
 def _load_replays_from_base(
@@ -976,7 +1197,7 @@ def _build_shortterm_simulation_summary_from_replays(
 def summarize_shortterm_simulation_base(
     base_payload: dict[str, Any],
     *,
-    window: str = "1y",
+    window: str = "1m",
     industry: str = "all",
     top_n: int = _DEFAULT_TOP_N,
     start_date: str | None = None,
@@ -1004,7 +1225,7 @@ def build_shortterm_simulation_summary(
     *,
     snapshot_rows: list[dict[str, Any]],
     load_daily_df: Callable[[str], pd.DataFrame],
-    window: str = "1y",
+    window: str = "1m",
     industry: str = "all",
     top_n: int = _DEFAULT_TOP_N,
     start_date: str | None = None,

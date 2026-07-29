@@ -21,6 +21,57 @@ _API_SERVER_SPEC.loader.exec_module(api_server)
 
 
 class LongTermApiContractTest(unittest.TestCase):
+    def test_longterm_common_rows_keep_fresh_short_and_loan_risk_overlay(self) -> None:
+        payload = {
+            "generated_at": "2026-07-28T16:30:00+09:00",
+            "items": [
+                {
+                    "code": "005930",
+                    "name": "Samsung Electronics",
+                    "group_key": "semiconductor",
+                }
+            ],
+        }
+        anomaly_risk = {
+            "005930": {
+                "short_sale_risk_score": 62.5,
+                "loan_risk_score": 41.0,
+                "anomaly_risk_penalty": 6.2,
+                "anomaly_risk_flags": ["short_sale_pressure", "loan_balance_pressure"],
+                "short_trade_ratio": 18.4,
+                "loan_change_5d_pct": 22.1,
+                "anomaly_as_of_date": "2026-07-28",
+                "anomaly_risk_scoring_version": "short-loan-risk-overlay-v1",
+            }
+        }
+
+        with (
+            mock.patch.object(
+                api_server,
+                "_load_or_build_longterm_universe_snapshot_payload",
+                return_value=payload,
+            ),
+            mock.patch.object(
+                api_server,
+                "load_anomaly_risk_by_code",
+                return_value=anomaly_risk,
+                create=True,
+            ) as risk_loader,
+        ):
+            rows, scanned_at = api_server._longterm_rows_from_latest_snapshot()
+
+        self.assertEqual(scanned_at, payload["generated_at"])
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0].anomaly_risk_penalty, 6.2)
+        self.assertEqual(rows[0].short_sale_risk_score, 62.5)
+        self.assertEqual(rows[0].loan_risk_score, 41.0)
+        self.assertEqual(
+            rows[0].anomaly_risk_flags,
+            ["short_sale_pressure", "loan_balance_pressure"],
+        )
+        self.assertEqual(rows[0].anomaly_as_of_date, "2026-07-28")
+        risk_loader.assert_called_once()
+
     def test_longterm_state_endpoint_wraps_engine_state_with_operator_scope(self) -> None:
         class FakeService:
             def get_state(self):
@@ -128,7 +179,7 @@ class LongTermApiContractTest(unittest.TestCase):
             )
         )
 
-    def test_build_longterm_universe_audit_returns_manual_only_contract(self) -> None:
+    def test_build_longterm_universe_audit_uses_shared_tradable_core_contract(self) -> None:
         with TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             universe_path = tmp_path / "universe_today.json"
@@ -162,14 +213,29 @@ class LongTermApiContractTest(unittest.TestCase):
                 mock.patch.object(api_server, "_LONGTERM_TAXONOMY_PATH", taxonomy_path),
                 mock.patch.object(api_server, "_DAILY_CACHE_DIR", tmp_path / "daily"),
                 mock.patch.object(api_server, "_LONGTERM_ISSUE_QUEUE_PATH", tmp_path / "queue.json"),
+                mock.patch.object(
+                    api_server,
+                    "_load_longterm_universe_source_payload",
+                    return_value={
+                        "items": json.loads(universe_path.read_text(encoding="utf-8"))["items"],
+                        "source": "shared_tradable_core",
+                        "universe_id": "public_scan_common_equity_v1",
+                        "common_universe_count": 1,
+                        "membership_fingerprint": "fixture",
+                        "reference_master_source": "manual_universe_kr.json",
+                    },
+                ) as source_loader,
             ):
                 report = api_server._build_longterm_universe_audit()
 
-        self.assertEqual(report["universe_policy"], "manual_universe_only")
-        self.assertEqual(report["manual_universe_count"], 1)
+        source_loader.assert_called_once_with()
+        self.assertEqual(report["universe_policy"], "shared_tradable_core")
+        self.assertEqual(report["universe_id"], "public_scan_common_equity_v1")
+        self.assertEqual(report["common_universe_count"], 1)
         self.assertNotIn("phase_target_1500", report)
         self.assertNotIn("mapping_expansion_linkage", report)
-        self.assertEqual(report["source_files"]["manual_universe_cache"], str(universe_path))
+        self.assertIn("common_core_snapshot", report["source_files"])
+        self.assertIn("reference_master", report["source_files"])
 
     def test_longterm_universe_audit_log_batch_export_is_removed(self) -> None:
         with self.assertRaises(Exception) as ctx:
@@ -188,7 +254,7 @@ class LongTermApiContractTest(unittest.TestCase):
         ):
             self.assertNotIn(token, payload)
 
-    def test_legacy_longterm_snapshot_cache_is_rebuilt_from_manual_universe(self) -> None:
+    def test_legacy_longterm_snapshot_cache_is_rebuilt_from_shared_tradable_core(self) -> None:
         with TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             universe_path = tmp_path / "universe_today.json"
@@ -243,17 +309,31 @@ class LongTermApiContractTest(unittest.TestCase):
                 mock.patch.object(api_server, "_LONGTERM_UNIVERSE_SNAPSHOT_PATH", snapshot_path),
                 mock.patch.object(api_server, "_LONGTERM_TAXONOMY_PATH", taxonomy_path),
                 mock.patch.object(api_server, "_DAILY_CACHE_DIR", daily_cache_dir),
+                mock.patch.object(
+                    api_server,
+                    "_load_longterm_universe_source_payload",
+                    return_value={
+                        "items": json.loads(universe_path.read_text(encoding="utf-8"))["items"],
+                        "source": "shared_tradable_core",
+                        "universe_id": "public_scan_common_equity_v1",
+                        "common_universe_count": 1,
+                        "membership_fingerprint": "fixture",
+                        "reference_master_source": "manual_universe_kr.json",
+                    },
+                ),
             ):
                 payload = api_server._load_or_build_longterm_universe_snapshot_payload(force_refresh=False)
 
-        self.assertEqual(payload["manual_universe_count"], 1)
+        self.assertEqual(payload["common_universe_count"], 1)
+        self.assertEqual(payload["universe_id"], "public_scan_common_equity_v1")
         self.assertEqual(payload["item_count"], 1)
         self.assertEqual(payload["items"][0]["code"], "000020")
-        self.assertEqual(payload["items"][0]["universe_source"], "manual_universe")
+        self.assertEqual(payload["items"][0]["universe_source"], "shared_tradable_core")
+        self.assertEqual(payload["items"][0]["taxonomy_resolution_method"], "manual_reference_master")
         self.assertNotIn("expansion_count", payload)
         self.assertNotIn("current_universe_count", payload)
 
-    def test_longterm_snapshot_falls_back_when_runtime_universe_cache_is_absent(self) -> None:
+    def test_longterm_snapshot_fails_closed_when_common_core_snapshot_is_absent(self) -> None:
         with TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             (tmp_path / "data").mkdir()
@@ -278,18 +358,15 @@ class LongTermApiContractTest(unittest.TestCase):
             taxonomy_path.write_text(json.dumps({"sector_aliases": {}}, ensure_ascii=False), encoding="utf-8")
             snapshot_path = tmp_path / "longterm_universe_snapshot.json"
 
-            with (
-                mock.patch.object(api_server, "_ROOT", tmp_path),
-                mock.patch.object(api_server, "_UNIVERSE_CACHE_PATH", tmp_path / "missing-universe.json"),
-                mock.patch.object(api_server, "_LONGTERM_UNIVERSE_SNAPSHOT_PATH", snapshot_path),
-                mock.patch.object(api_server, "_LONGTERM_TAXONOMY_PATH", taxonomy_path),
-                mock.patch.object(api_server, "_DAILY_CACHE_DIR", tmp_path / "daily"),
-            ):
-                payload = api_server._load_or_build_longterm_universe_snapshot_payload(force_refresh=False)
-
-        self.assertEqual(payload["manual_universe_count"], 1)
-        self.assertEqual(payload["item_count"], 1)
-        self.assertEqual(payload["items"][0]["code"], "000020")
+            with self.assertRaisesRegex(RuntimeError, "Tradable-core source is unreadable"):
+                with (
+                    mock.patch.object(api_server, "_ROOT", tmp_path),
+                    mock.patch.object(api_server, "_UNIVERSE_CACHE_PATH", tmp_path / "missing-universe.json"),
+                    mock.patch.object(api_server, "_LONGTERM_UNIVERSE_SNAPSHOT_PATH", snapshot_path),
+                    mock.patch.object(api_server, "_LONGTERM_TAXONOMY_PATH", taxonomy_path),
+                    mock.patch.object(api_server, "_DAILY_CACHE_DIR", tmp_path / "daily"),
+                ):
+                    api_server._load_or_build_longterm_universe_snapshot_payload(force_refresh=False)
 
 
 if __name__ == "__main__":

@@ -15,6 +15,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from domains.universe.symbol_exclusion_policy import filter_public_rows
+from domains.universe.tradable_core import (
+    MASTER_UNIVERSE_PATH,
+    TRADABLE_CORE_SNAPSHOT_PATH,
+    load_tradable_core_rows,
+    tradable_core_count,
+)
 
 os.environ["KIWOM_RESEARCH_ONLY_API"] = "1"
 
@@ -31,17 +37,27 @@ def _load_api_server():
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Rebuild the public long-term research board from local market-data caches.")
-    parser.add_argument("--expected-count", type=int, default=2000)
-    parser.add_argument("--min-return-coverage", type=int, default=1990)
-    parser.add_argument("--universe-path", type=Path, default=ROOT / "data" / "manual_universe_kr.json")
+    core_count = tradable_core_count()
+    parser.add_argument("--expected-count", type=int, default=core_count)
+    parser.add_argument("--min-return-coverage", type=int, default=max(1, core_count - 10))
+    parser.add_argument("--universe-path", type=Path, default=TRADABLE_CORE_SNAPSHOT_PATH)
     return parser.parse_args()
 
 
 def load_tracked_manual_universe(path: Path, expected_count: int) -> list[dict[str, Any]]:
+    """Load the shared tradable core; name retained for compatibility."""
     payload = json.loads(Path(path).read_text(encoding="utf-8-sig"))
-    if not isinstance(payload, list):
-        raise RuntimeError("Tracked manual universe must be a list")
-    items = [dict(item) for item in payload if isinstance(item, dict)]
+    if isinstance(payload, dict):
+        items = load_tradable_core_rows(
+            snapshot_path=Path(path),
+            master_path=MASTER_UNIVERSE_PATH,
+            minimum_count=1,
+            maximum_count=max(expected_count, 1),
+        )
+    elif isinstance(payload, list):
+        items = [dict(item) for item in payload if isinstance(item, dict)]
+    else:
+        raise RuntimeError("Tracked tradable-core universe must contain rows")
     codes = [str(item.get("code") or "").strip() for item in items]
     if (
         len(items) != expected_count
@@ -49,7 +65,7 @@ def load_tracked_manual_universe(path: Path, expected_count: int) -> list[dict[s
         or any(len(code) != 6 or not code.isdigit() for code in codes)
     ):
         raise RuntimeError(
-            f"Tracked manual universe mismatch. expected={expected_count} actual={len(items)} unique={len(set(codes))}"
+            f"Tracked tradable-core universe mismatch. expected={expected_count} actual={len(items)} unique={len(set(codes))}"
         )
     filtered = filter_public_rows(items)
     if not filtered:
@@ -74,16 +90,11 @@ def materialize_temporary_universe(items: list[dict[str, Any]]) -> Path:
     return target
 
 
-def main() -> int:
+def _run_refresh() -> int:
     args = parse_args()
-    source_items = json.loads(args.universe_path.resolve().read_text(encoding="utf-8-sig"))
-    source_count = len(source_items) if isinstance(source_items, list) else 0
-    source_codes = {
-        str(item.get("code") or "").strip()
-        for item in source_items
-        if isinstance(item, dict)
-    }
     universe_items = load_tracked_manual_universe(args.universe_path.resolve(), args.expected_count)
+    source_count = len(universe_items)
+    source_codes = {str(item.get("code") or "").strip() for item in universe_items}
     expected_count = len(universe_items)
     excluded_codes = sorted(source_codes.difference(str(item.get("code") or "").strip() for item in universe_items))
     api_server = _load_api_server()
@@ -146,6 +157,25 @@ def main() -> int:
         )
     )
     return 0
+
+
+
+def main() -> int:
+    output_path = ROOT / "cache" / "longterm_research.json"
+    previous_output = output_path.read_bytes() if output_path.is_file() else None
+    try:
+        return _run_refresh()
+    except Exception:
+        if previous_output is None:
+            output_path.unlink(missing_ok=True)
+        else:
+            rollback_path = output_path.with_name(
+                f".{output_path.name}.rollback-{uuid.uuid4().hex}.tmp"
+            )
+            rollback_path.parent.mkdir(parents=True, exist_ok=True)
+            rollback_path.write_bytes(previous_output)
+            os.replace(rollback_path, output_path)
+        raise
 
 
 if __name__ == "__main__":

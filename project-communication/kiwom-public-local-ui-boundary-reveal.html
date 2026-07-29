@@ -263,6 +263,7 @@
             공개 사이트와 키움 실행 런타임은 책임이 다르다. 사용자가 보는 검색과
             산업군·공매도 경험은 같은 기준으로 맞춘다. Linux는 공개 데이터 수집과
             Pages 배포를 맡고, 별도 private trading-api가 선택적으로 자동매매를 맡는다.
+            전체 운영 정본은 <a href="kstock-operations-data-trading-handbook.html">KSTOCK 운영·데이터·매매 전략 핸드북</a>이다.
           </p>
           <div class="grid-3">
             <div class="fact"><span>공개 웹</span><strong>검색 · 공매도 · 시뮬레이션 · 롱텀 · 종목상세</strong></div>
@@ -279,7 +280,7 @@
               <h3>공개 웹</h3>
               <p>방문자가 종목과 산업군을 비교하는 읽기 전용 제품이다.</p>
               <ul>
-                <li><code>/scanner</code>: 종목 검색</li>
+                <li><code>/</code>: 종목 검색 (<code>/scanner</code>는 301 별칭)</li>
                 <li><code>/anomaly</code>: REST 대차잔고·공매도 거래 요약</li>
                 <li><code>/rs</code>: RS 리더보드</li>
                 <li><code>/simulation</code>: 리플레이 전용 단기 시뮬레이션</li>
@@ -370,8 +371,10 @@
           </div>
           <p class="note">
             Linux 자동매매는 별도 private trading-api와 scheduler를 사용한다.
-            기본값은 꺼져 있고, 같은 날의 신선한 수집 성공·명시적 live 확인·
-            REST 파일럿의 계좌/arm/주문 안전 게이트를 모두 통과해야 시작된다.
+            추적된 예제 설정의 live 기본값은 꺼져 있으며 실제 AWS 값은 private env와 runtime audit로 확인한다.
+            같은 날의 신선한 수집 성공·명시적 live 확인·
+            general REST 실행기의 계좌·호스트·커밋·clean worktree·hard cap·journal·idempotency·동기화 게이트를 모두 통과해야 시작된다.
+            단일 종목 1주 파일럿과 arm nonce 경로는 별도 rollback/진단 lane이다.
             계좌·주문·포지션·journal은 공개 JSON과 Cloudflare에 가지 않는다.
           </p>
         </section>
@@ -384,15 +387,30 @@
             신선한 아침 scan이 없으면 private 자동매매 엔진도 시작하지 않는다.
           </p>
           <div class="flow">
-            <div class="flow-step"><strong>06:20 · 아침 수집</strong>고정 IP에서 REST 토큰 발급, 2,000종목·948종목 데이터 갱신</div>
-            <div class="flow-step"><strong>수집</strong>2,000종목 목록·일봉과 대차·공매도 원천값 수집</div>
-            <div class="flow-step"><strong>내부 규칙</strong>스캐너·RS·롱텀·공매도 요약 계산</div>
+            <div class="flow-step"><strong>06:20 · 아침 수집</strong>고정 IP에서 REST 토큰 발급, 공통 900~948종목 일봉과 이전 정상 스냅샷 점검</div>
+            <div class="flow-step"><strong>수집</strong>같은 공통 종목의 일봉을 갱신한 뒤 대차·공매도 원천값을 먼저 수집</div>
+            <div class="flow-step"><strong>내부 규칙</strong>동일 종목 기준으로 스캐너·RS·롱텀과 최대 10점 위험감점 계산</div>
             <div class="flow-step"><strong>검증</strong>수량·신선도·허용 필드·성공률 검사</div>
             <div class="flow-step"><strong>배포·실행 준비</strong>검증된 JSON만 Pages에 배포하고, 신선한 결과일 때만 private 엔진 시작을 허용</div>
           </div>
           <p class="note">
-            분류와 요약 문구는 서버의 고정 규칙이 만든다. 직접 LLM 판단이나 사람의 수동 승격은 이 파이프라인에 없다.
+            일일 분류와 요약은 서버 규칙이 만들고, 장기 산업분류는 버전 관리된 수동 taxonomy를 입력으로 사용할 수 있다.
+            직접 LLM 판단이나 실행 중 사람의 즉석 승격은 이 파이프라인에 없다.
           </p>
+        </section>
+
+        <section data-tab="Docker 운영">
+          <div class="eyebrow">Compose · Recovery</div>
+          <h2>기본 Compose는 세 서비스를 띄우고, systemd는 재부팅 복구를 맡는다</h2>
+          <div class="grid-3">
+            <div class="panel"><h3>public-api</h3><p>연구용 read-only API다. 계좌·주문 권한과 비밀키를 받지 않는다.</p></div>
+            <div class="panel"><h3>trading-api</h3><p>외부 포트를 공개하지 않는 private REST 실행기다. env 게이트가 허용할 때만 live 주문을 낸다.</p></div>
+            <div class="panel"><h3>morning-pipeline</h3><p>startup·06:20·16:20 수집, 08:40 엔진 시작 확인, 실패 재시도와 상태 기록을 담당한다.</p></div>
+          </div>
+          <div class="grid-2" style="margin-top:0.7rem">
+            <div class="panel warn"><h3>재기동·재시도</h3><p>완료 장이 같은 정상 일봉은 재사용하고 결측·오래됨·손상 종목만 append/repair한다. 같은 파이프라인은 lock으로 중복 실행을 막고 100종목 단위 진행률을 남긴다.</p></div>
+            <div class="panel danger"><h3>배포 코드 갱신</h3><p><code>kstock-public-pipeline.service</code>는 <code>docker compose up -d --build --wait</code>를 실행하지만 <code>git pull</code>은 하지 않는다. 코드 반영은 검토된 checkout 갱신이 먼저다.</p></div>
+          </div>
         </section>
 
         <section data-tab="Linux · Pages">
@@ -404,10 +422,10 @@
             매매 계좌·주문 상태는 private <code>trading-api</code>와 <code>cache/tmp</code>에만 둔다.
           </p>
           <div class="flow">
-            <div class="flow-step"><strong>1 · 원본 수집</strong>키움 REST로 2,000종목 일봉과 공개 스캐너 948종목을 읽는다.</div>
-            <div class="flow-step"><strong>2 · 서버 계산</strong>추천점수·차트·산업분류·대차/공매도·장기 연구를 계산한다.</div>
+            <div class="flow-step"><strong>1 · 원본 수집</strong>키움 REST로 공통 900~948종목의 일봉과 대차·공매도 원천값을 읽고, 정확히 같은 종목 집합인지 검증한다.</div>
+            <div class="flow-step"><strong>2 · 서버 계산</strong>같은 종목으로 추천점수·차트·RS·산업분류·공매도/대차 위험감점·장기 연구를 계산한다.</div>
             <div class="flow-step"><strong>3 · 공개 JSON</strong><code>public-web/public/data</code>에 검증된 read-only 결과만 쓴다.</div>
-            <div class="flow-step"><strong>4 · 정적 번들</strong>React 화면과 공개 스캐너 948종목 상세/차트 JSON을 <code>dist</code>에 함께 넣는다.</div>
+            <div class="flow-step"><strong>4 · 정적 번들</strong>유효 스캔이 최소 900종목이면 같은 종목 집합의 상세/차트 JSON과 React 화면을 <code>dist</code>에 함께 넣는다.</div>
             <div class="flow-step"><strong>5 · Pages 배포</strong>검증을 통과한 <code>dist</code>만 Cloudflare Pages로 보낸다.</div>
             <div class="flow-step"><strong>6 · private 실행</strong>명시적으로 켠 경우에만 신선한 아침 데이터 뒤 REST 자동매매 엔진을 유지한다.</div>
           </div>
@@ -511,7 +529,7 @@
             <div class="panel">
               <h3>브라우저 확인</h3>
               <ul>
-                <li>공개: <code>/scanner</code>, <code>/anomaly</code>, <code>/rs</code>, <code>/simulation</code>, <code>/longterm</code>, <code>/longterm/:industry</code>, <code>/stocks/:code</code>, <code>/methodology</code>, 정책 페이지</li>
+                <li>공개: <code>/</code>(scanner), <code>/anomaly</code>, <code>/rs</code>, <code>/simulation</code>, <code>/longterm</code>, <code>/longterm/:industry</code>, <code>/stocks/:code</code>, <code>/methodology</code>, 정책 페이지. <code>/scanner</code>는 <code>/</code>로 301 이동</li>
                 <li><code>/manual</code>은 영구 이동, <code>/news</code>는 404여야 한다.</li>
                 <li>로컬: <code>/scanner</code>, <code>/anomaly</code>, <code>/rs</code>, <code>/simulation</code>, <code>/longterm</code>, <code>/longterm/:industry</code>, <code>/stocks/:code</code>, <code>/autotrade</code></li>
                 <li>AI Lab 문구와 route가 보이지 않아야 한다.</li>

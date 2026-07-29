@@ -193,10 +193,11 @@ docker compose up -d
 `public-api` is internal to Compose and is research-only. The systemd-started
 `morning-pipeline` scheduler
 `morning-pipeline` runs the KST morning and post-close collection windows. Its
-2,000 daily histories use persistent-cache append/repair by default: a Docker
-restart reuses a valid latest completed-session cache and only missing, stale,
-or corrupt symbols call REST. The full lifecycle, quarantine, holiday override,
-and bootstrap rule live in
+shared 900..948-code tradable core uses persistent-cache append/repair by
+default: a Docker restart reuses a valid latest completed-session cache and
+only missing, stale, or corrupt symbols call REST. The tracked 2,000-code
+master remains reference metadata only. The full lifecycle, quarantine,
+holiday override, and bootstrap rule live in
 [`docs/process/modules/public-web-service/IMPLEMENTATION.md`](docs/process/modules/public-web-service/IMPLEMENTATION.md#market-data-lifecycle-policy-canonical).
 `trading-api` is a separate private REST execution service with no published
 host port. `linux_autotrade.env` keeps its supervisor disabled by default;

@@ -83,6 +83,7 @@ class RealScanScriptTests(unittest.TestCase):
             script_dir = root / "scripts"
             script_dir.mkdir(parents=True, exist_ok=True)
             (script_dir / "refresh_public_web_static_data.ps1").write_text("# noop", encoding="utf-8")
+            (script_dir / "export_public_pages_static_snapshots.py").write_text("# noop", encoding="utf-8")
             tmp_dir = root / "tmp"
             tmp_dir.mkdir(parents=True, exist_ok=True)
             (tmp_dir / "public_web_refresh.last.json").write_text(
@@ -115,6 +116,7 @@ class RealScanScriptTests(unittest.TestCase):
             script_dir = root / "scripts"
             script_dir.mkdir(parents=True, exist_ok=True)
             (script_dir / "refresh_public_web_static_data.ps1").write_text("# noop", encoding="utf-8")
+            (script_dir / "export_public_pages_static_snapshots.py").write_text("# noop", encoding="utf-8")
             tmp_dir = root / "tmp"
             tmp_dir.mkdir(parents=True, exist_ok=True)
             (tmp_dir / "public_web_refresh.last.json").write_text(

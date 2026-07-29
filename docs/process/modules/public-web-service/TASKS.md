@@ -13,7 +13,24 @@ Move `public-web` from a technical scaffold into a usable public product:
 6. Public page files stay under `public-web/src/pages/public/*`, with route
    imports and validators following that split.
 
-## 2026-07-15 Local Gate
+## 2026-07-27 Common-Core Gate
+
+- Short-term scanner/recommendation, RS, simulation, long-term research,
+  anomaly, site export, and live candidate preparation use one
+  `public_scan_common_equity_v1` stock set. The allowed size is 900..948 and
+  the current checked-in set has 946 codes.
+- The 2,000-code master is reference metadata only. The dated 2026-07-15 gates
+  below are retained as historical deployment evidence, not current count or
+  route policy.
+- A fresh common-core anomaly snapshot may subtract at most 10 points from
+  recommendation and long-term scores. It does not directly block BUY.
+- Simulation defaults to the recent month and reranks every historical date's
+  full common core. Current-core survivorship, no fees/slippage, and unavailable
+  historical anomaly scoring keep automatic 08:20 live-weight promotion off.
+- A fresh full static export and production harness pass are required before
+  deployment. Until then the previous deployed site remains unchanged.
+
+## Historical 2026-07-15 Local Gate
 
 - Scanner, stock detail, and chart counts are all 948 with zero export warnings.
 - Long-term research contains 2,000 candidates; 3-month and 6-month return
@@ -25,7 +42,7 @@ Move `public-web` from a technical scaffold into a usable public product:
 - Anomaly and news code remains available locally while the public routes stay
   disabled.
 
-## 2026-07-15 Preview Gate
+## Historical 2026-07-15 Preview Gate
 
 - Preview deployment: `https://37dcd936.kiwom-public-web.pages.dev`.
 - Preview root SHA-256:
@@ -35,7 +52,7 @@ Move `public-web` from a technical scaffold into a usable public product:
 - Remote manifest remains 948 scanner rows, 948 details, 948 charts, and zero
   warnings. Desktop/mobile browser checks have no overflow or console errors.
 
-## 2026-07-15 Production Gate
+## Historical 2026-07-15 Production Gate
 
 - Production deployment: `https://6dd21c1a.kiwom-public-web.pages.dev`, branch
   `main`, source commit `8887cc9`.
@@ -55,6 +72,5 @@ Move `public-web` from a technical scaffold into a usable public product:
 
 - Confirm canonical, robots, and real-404 behavior in Search Console before
   requesting core-page indexing and AdSense re-review.
-- Keep anomaly and news code available locally while their public routes remain
-  disabled; re-enable each only after its content and route contracts pass an
-  independent review.
+- Keep `/anomaly` read-only and source/freshness gated. Keep `/news` disabled
+  until its content and route contracts pass an independent review.

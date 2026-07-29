@@ -3,7 +3,7 @@ param(
     [string]$PublicApiBase = "http://127.0.0.1:8100",
     [ValidateSet("preview", "production")]
     [string]$DeploymentMode = "production",
-    [int]$StockDetailLimit = 2000,
+    [int]$StockDetailLimit = 948,
     [int]$ChartPeriod = 120,
     [int]$MinScanRows = 900,
     [int]$ExpectedStockCount = 948,
@@ -23,11 +23,11 @@ if ($DeploymentMode -eq "production") {
     if ($MinScanRows -lt 900) {
         throw "Production refreshes require MinScanRows >= 900."
     }
-    if ($StockDetailLimit -ne 2000) {
-        throw "Production refreshes require StockDetailLimit=2000."
+    if ($StockDetailLimit -ne $ExpectedStockCount) {
+        throw "Production refreshes require StockDetailLimit to equal the common-core cap."
     }
-    if ($ExpectedStockCount -ne 948) {
-        throw "Production refreshes require ExpectedStockCount=948."
+    if ($ExpectedStockCount -lt 900 -or $ExpectedStockCount -gt 948) {
+        throw "Production refreshes require ExpectedStockCount within 900..948."
     }
     if ($AllowPartialStockDetails.IsPresent) {
         throw "Production refreshes require AllowPartialStockDetails=0."
@@ -36,10 +36,19 @@ if ($DeploymentMode -eq "production") {
 if ($AllowStaleScanSnapshot.IsPresent) {
     throw "AllowStaleScanSnapshot is not supported. Freshness is a hard refresh gate."
 }
+if ($AllowPartialStockDetails.IsPresent) {
+    throw "AllowPartialStockDetails is not supported by the canonical full-universe exporter."
+}
 
-$exportScript = Join-Path $ProjectRoot "scripts\export_public_pages_static_snapshots.ps1"
+$exportScript = Join-Path $ProjectRoot "scripts\export_public_pages_static_snapshots.py"
 if (-not (Test-Path -LiteralPath $exportScript)) {
-    throw "export_public_pages_static_snapshots.ps1 was not found: $exportScript"
+    throw "export_public_pages_static_snapshots.py was not found: $exportScript"
+}
+$venvPython = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
+$pythonCommand = if (Test-Path -LiteralPath $venvPython) {
+    $venvPython
+} else {
+    (Get-Command python -ErrorAction Stop).Source
 }
 
 $tmpRoot = Join-Path $ProjectRoot "tmp"
@@ -68,19 +77,21 @@ function Write-Utf8Json([string]$Path, [object]$Payload) {
 Write-Utf8Json -Path $statusPath -Payload $status
 
 try {
-    $exportArgs = @{
-        ProjectRoot = $ProjectRoot
-        ApiBase = $PublicApiBase
-        DeploymentMode = $DeploymentMode
-        StockDetailLimit = $StockDetailLimit
-        ChartPeriod = $ChartPeriod
-        MinScanRows = $MinScanRows
-        ExpectedStockCount = $ExpectedStockCount
-    }
-    if ($AllowPartialStockDetails.IsPresent) {
-        $exportArgs.AllowPartialStockDetails = $true
-    }
-    $output = & $exportScript @exportArgs 2>&1
+    $exportArgs = @(
+        $exportScript,
+        "--project-root", $ProjectRoot,
+        "--api-base", $PublicApiBase,
+        "--deployment-mode", $DeploymentMode,
+        "--stock-detail-limit", [string]$StockDetailLimit,
+        "--chart-period", [string]$ChartPeriod,
+        "--min-scan-rows", [string]$MinScanRows,
+        "--expected-stock-count", [string]$ExpectedStockCount,
+        "--timeout", "1800",
+        "--max-workers", "8",
+        "--progress-every", "100",
+        "--allow-in-place-fallback"
+    )
+    $output = & $pythonCommand @exportArgs 2>&1
     $exitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
     $outputText = ($output | Out-String).Trim()
     if ($outputText) {

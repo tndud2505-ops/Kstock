@@ -385,7 +385,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--preclose-outcome-at", default=os.environ.get("KIWOM_PRECLOSE_OUTCOME_AT", "20:30"))
     parser.add_argument("--preclose-outcome-window-end", default=os.environ.get("KIWOM_PRECLOSE_OUTCOME_WINDOW_END", "23:30"))
     parser.add_argument("--retry-seconds", type=int, default=int(os.environ.get("KIWOM_LINUX_TRADING_RETRY_SECONDS", "120")))
-    parser.add_argument("--weights-timeout-seconds", type=float, default=float(os.environ.get("KIWOM_LINUX_PREMARKET_WEIGHTS_TIMEOUT_SECONDS", "900")))
+    parser.add_argument("--weights-timeout-seconds", type=float, default=float(os.environ.get("KIWOM_LINUX_PREMARKET_WEIGHTS_TIMEOUT_SECONDS", "2400")))
     parser.add_argument("--longterm-open-timeout-seconds", type=float, default=float(os.environ.get("KIWOM_LONGTERM_OPEN_TIMEOUT_SECONDS", "300")))
     parser.add_argument("--longterm-close-timeout-seconds", type=float, default=float(os.environ.get("KIWOM_LONGTERM_CLOSE_TIMEOUT_SECONDS", "1800")))
     parser.add_argument("--poll-seconds", type=int, default=int(os.environ.get("KIWOM_LINUX_TRADING_POLL_SECONDS", "30")))

@@ -178,7 +178,7 @@ def _pipeline_success(status_path: Path, scan_path: Path, *, now: datetime, max_
     if not _same_kst_date(finished_at, now):
         return False, "pipeline result is not from today's KST run", status
     stages = status.get("stages") if isinstance(status.get("stages"), dict) else {}
-    for required in ("rest_scan_948", "public_static_export", "public_web_build", "public_bundle_quality"):
+    for required in ("rest_scan_core", "public_static_export", "public_web_build", "public_bundle_quality"):
         stage = stages.get(required) if isinstance(stages, dict) else None
         exit_code = stage.get("exit_code", 1) if isinstance(stage, dict) else 1
         if not isinstance(stage, dict) or exit_code is None or int(exit_code) != 0:
@@ -439,7 +439,7 @@ class LinuxAutotradeScheduler:
             if startup_ready:
                 # Startup already produced a fresh, complete public bundle for
                 # today's KST session. Reuse it as the morning gate instead of
-                # running the same 2,000/948 collection a second time.
+                # running the same shared-core collection a second time.
                 return False
         previous_pipeline = self.runtime_status.get("last_pipeline")
         if (
@@ -964,8 +964,8 @@ class LinuxAutotradeScheduler:
                 "POST",
                 self._trading_api_url("api/autotrade/start"),
                 payload={"mode": "real", "confirm_live": True},
-                # A full 2,000-symbol Kiwoom refresh takes roughly 40 minutes
-                # at the production 1.2-second request interval. Keep the
+                # A full shared-core Kiwoom refresh can still take many
+                # minutes at the production request interval. Keep the
                 # scheduler attached long enough to receive the real result.
                 timeout_seconds=_positive_env_seconds(
                     "KIWOM_LINUX_AUTOTRADE_START_TIMEOUT_SECONDS",

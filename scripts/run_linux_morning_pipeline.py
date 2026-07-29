@@ -33,6 +33,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from domains.universe.symbol_exclusion_policy import filter_public_codes, public_data_exclusion_codes
+from domains.universe.tradable_core import tradable_core_count
 KST = ZoneInfo("Asia/Seoul")
 REST_CREDENTIAL_ALIASES = (
     ("KIWOOM_REST_APP_KEY", "KIWOM_REST_APP_KEY"),
@@ -174,20 +175,18 @@ def _validate_secret_file(path: Path) -> None:
 
 
 def _public_effective_counts(project_root: Path) -> tuple[int, int, int]:
-    manual_path = project_root / "data" / "manual_universe_kr.json"
     scan_path = project_root / "public-web" / "public" / "data" / "scan-snapshot.json"
-    if not manual_path.is_file() or not scan_path.is_file():
-        excluded_count = len(public_data_exclusion_codes())
-        return 2000 - excluded_count, 948, 948 - excluded_count
-    manual_payload = json.loads(manual_path.read_text(encoding="utf-8-sig"))
+    if not scan_path.is_file():
+        count = tradable_core_count()
+        return count, count, count
     scan_payload = json.loads(scan_path.read_text(encoding="utf-8-sig"))
-    manual_codes = [str(item.get("code") or "").strip() for item in manual_payload if isinstance(item, dict)]
     scan_codes = [
         str(item.get("code") or "").strip()
         for item in (scan_payload.get("rows") or [])
         if isinstance(item, dict)
     ]
-    return len(filter_public_codes(manual_codes)), len(scan_codes), len(filter_public_codes(scan_codes))
+    effective_codes = filter_public_codes(scan_codes)
+    return len(effective_codes), len(scan_codes), len(effective_codes)
 
 
 def _validate_runtime_environment(environment: dict[str, str], *, public_api_base: str, skip_deploy: bool) -> int:
@@ -494,15 +493,15 @@ def run_pipeline(args: argparse.Namespace) -> int:
     script = lambda name: str(project_root / "scripts" / name)
     rest_env = str(args.rest_env_file.resolve())
     commands = [
-        ("rest_daily_2000", [python, script("refresh_public_longterm_daily_via_rest.py"), "--env-file", rest_env, "--progress-every", "100"]),
+        ("rest_daily_core", [python, script("refresh_public_longterm_daily_via_rest.py"), "--env-file", rest_env, "--progress-every", "100"]),
+        ("rest_anomaly_core", [python, script("refresh_public_anomaly_via_rest.py"), "--env-file", rest_env, "--expected-count", str(expected_longterm_count), "--min-coverage-ratio", "0.90", "--progress-every", "100", "--output", str(project_root / "cache" / "public_anomaly_summary.json")]),
         # Keep transport/auth/provider failures fail-closed. Symbols with no
         # usable daily cache are removed from the public scanner snapshot by
         # the REST refresh step; the remaining universe must still meet the
         # 900-row minimum at export/quality validation.
-        ("rest_scan_948", [python, script("refresh_public_scan_via_rest.py"), "--env-file", rest_env, "--expected-count", str(source_scan_count), "--min-success-ratio", "1.0", "--progress-every", "100"]),
-        ("longterm_research", [python, script("refresh_public_longterm_research.py"), "--expected-count", "2000", "--min-return-coverage", "1990"]),
-        ("rest_anomaly", [python, script("refresh_public_anomaly_via_rest.py"), "--env-file", rest_env, "--expected-count", "2000", "--min-coverage-ratio", "0.90", "--progress-every", "100", "--output", str(project_root / "cache" / "public_anomaly_summary.json")]),
-        ("public_static_export", [python, script("export_public_pages_static_snapshots.py"), "--project-root", str(project_root), "--api-base", args.public_api_base, "--deployment-mode", args.deployment_mode, "--stock-detail-limit", "2000", "--chart-period", "120", "--min-scan-rows", "900", "--expected-stock-count", str(expected_scan_count), "--progress-every", "100", "--allow-in-place-fallback"]),
+        ("rest_scan_core", [python, script("refresh_public_scan_via_rest.py"), "--env-file", rest_env, "--expected-count", str(source_scan_count), "--min-success-ratio", "1.0", "--progress-every", "100"]),
+        ("longterm_research", [python, script("refresh_public_longterm_research.py"), "--expected-count", str(expected_longterm_count), "--min-return-coverage", str(max(1, expected_longterm_count - 10))]),
+        ("public_static_export", [python, script("export_public_pages_static_snapshots.py"), "--project-root", str(project_root), "--api-base", args.public_api_base, "--deployment-mode", args.deployment_mode, "--stock-detail-limit", str(expected_scan_count), "--chart-period", "120", "--min-scan-rows", "900", "--expected-stock-count", str(expected_scan_count), "--progress-every", "100", "--allow-in-place-fallback"]),
     ]
     if args.dry_run:
         status["planned_stages"] = [name for name, _ in commands] + ["public_web_build", "public_bundle_quality"]
@@ -516,9 +515,9 @@ def run_pipeline(args: argparse.Namespace) -> int:
         return 0
 
     for name, command in commands:
-        if args.reuse_current_cache and name == "rest_daily_2000":
+        if args.reuse_current_cache and name == "rest_daily_core":
             command.append("--reuse-current-cache")
-        stage_environment = environment if name in {"rest_daily_2000", "rest_scan_948", "rest_anomaly"} else _without_secrets(environment)
+        stage_environment = environment if name in {"rest_daily_core", "rest_scan_core", "rest_anomaly_core"} else _without_secrets(environment)
         status["current_stage"] = name
         status["current_stage_started_at"] = datetime.now(KST).isoformat()
         _write_status(status_path, status)

@@ -16,7 +16,7 @@ param(
     [switch]$SkipApiChecks,
     [switch]$StaticOnly,
     [switch]$RefreshStaticSnapshots,
-    [int]$StockDetailLimit = 2000,
+    [int]$StockDetailLimit = 948,
     [int]$ChartPeriod = 120,
     [int]$MinScanRows = 900,
     [switch]$AllowSmallStaticSnapshots,
@@ -45,8 +45,8 @@ if ($DeploymentMode -eq "production") {
     if ($MinScanRows -lt 900) {
         throw "Production deploys require MinScanRows >= 900."
     }
-    if ($StockDetailLimit -ne 2000) {
-        throw "Production deploys require StockDetailLimit=2000."
+    if ($StockDetailLimit -ne $expectedStockCount) {
+        throw "Production deploys require StockDetailLimit to equal the common-core cap."
     }
     if ($AllowPartialStockDetails.IsPresent) {
         throw "Production deploys require AllowPartialStockDetails=0."
@@ -205,8 +205,8 @@ try {
 } catch {
     throw "static scanner snapshot is not valid JSON: $($_.Exception.Message)"
 }
-if ($scanRows.Count -lt $MinScanRows -or $scanRows.Count -ne $expectedStockCount) {
-    throw ("Static scanner snapshot is incomplete for deploy. rows={0} min={1} expected={2}." -f $scanRows.Count, $MinScanRows, $expectedStockCount)
+if ($scanRows.Count -lt $MinScanRows -or $scanRows.Count -gt $expectedStockCount) {
+    throw ("Static scanner snapshot is outside the common-core deploy range. rows={0} min={1} max={2}." -f $scanRows.Count, $MinScanRows, $expectedStockCount)
 }
 
 $deployArgs = @(

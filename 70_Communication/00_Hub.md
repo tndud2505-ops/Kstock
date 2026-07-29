@@ -11,6 +11,7 @@ trust_level: confirmed_project
 owner: process
 source_paths:
   - project-communication/README.md
+  - project-communication/kstock-operations-data-trading-handbook.html
   - project-communication/kiwom-rest-live-pilot-operator-guide.html
   - project-communication/kiwom-public-local-ui-boundary-reveal.html
   - project-communication/kiwom-shortterm-autotrade-strategy-operator-guide.html
@@ -29,6 +30,7 @@ Start here:
 
 Current operator guides:
 
+- [project-communication/kstock-operations-data-trading-handbook.html](../project-communication/kstock-operations-data-trading-handbook.html) — 서버 운영, 데이터 복구·배포, 단기·장기 전략과 42개 시나리오를 한 번에 보는 종합 안내서
 - [project-communication/kiwom-rest-live-pilot-operator-guide.html](../project-communication/kiwom-rest-live-pilot-operator-guide.html)
 - [project-communication/kiwom-public-local-ui-boundary-reveal.html](../project-communication/kiwom-public-local-ui-boundary-reveal.html)
 - [project-communication/kiwom-shortterm-autotrade-strategy-operator-guide.html](../project-communication/kiwom-shortterm-autotrade-strategy-operator-guide.html)

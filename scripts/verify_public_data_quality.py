@@ -9,6 +9,7 @@ JSON files.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import re
@@ -21,7 +22,6 @@ from zoneinfo import ZoneInfo
 
 CODE_RE = re.compile(r"^[0-9]{6}$")
 KST = ZoneInfo("Asia/Seoul")
-MOJIBAKE_MARKERS = ("\ufffd", "챙", "챘", "챠", "챗", "횂", "횄")
 MOJIBAKE_MARKERS = ("\ufffd", "???", chr(0x80), chr(0xC3), chr(0xC2), chr(0xE2), chr(0xF0), chr(0x17D))
 REQUIRED_SCAN_FIELDS = {
     "code",
@@ -49,7 +49,16 @@ REQUIRED_DETAIL_FIELDS = {
     "rs_score",
     "quality_score",
     "pattern_score",
+    "reason",
     "signal_reasons",
+    "preclose_entry_score",
+    "candidate_preclose_inputs",
+    "candidate_preclose_context_source",
+    "candidate_score_weights",
+    "candidate_score_source",
+    "candidate_weight_policy_id",
+    "candidate_weight_window",
+    "rank",
 }
 
 
@@ -121,6 +130,45 @@ def _codes_from_rows(rows: Iterable[Any], label: str) -> list[str]:
     return codes
 
 
+def _expected_candidate_weight_grid() -> list[dict[str, float]]:
+    combinations: list[dict[str, float]] = []
+    seen: set[tuple[float, float, float]] = set()
+
+    def add(rs: float, pattern: float, quality: float) -> None:
+        weights = {"rs": round(rs, 4), "pattern": round(pattern, 4), "quality": round(quality, 4)}
+        key = (weights["rs"], weights["pattern"], weights["quality"])
+        if key not in seen:
+            seen.add(key)
+            combinations.append(weights)
+
+    add(50.0, 35.0, 15.0)
+    for quality in (10.0, 15.0, 20.0):
+        for rs in range(30, 75, 5):
+            pattern = 100.0 - float(rs) - quality
+            if 15.0 <= pattern <= 60.0:
+                add(float(rs), pattern, quality)
+    return combinations
+
+
+def _expected_reason(row: dict[str, Any]) -> str:
+    parts = [str(row.get("signal_state") or ""), str(row.get("pattern_name") or "")]
+    if float(row.get("rs_score") or 0.0):
+        parts.append(f"RS 점수 {float(row.get('rs_score') or 0.0):.0f}")
+    if row.get("gap20") is not None:
+        parts.append(f"gap20 {float(row['gap20']):.1f}")
+    if row.get("atr") is not None:
+        parts.append(f"ATR {float(row['atr']):.1f}")
+    if float(row.get("bullish_score") or 0.0) > 0:
+        parts.append(f"B{float(row.get('bullish_score') or 0.0):.0f}")
+    if float(row.get("bearish_score") or 0.0) > 0:
+        parts.append(f"Be{float(row.get('bearish_score') or 0.0):.0f}")
+    if float(row.get("breakdown_score") or 0.0) > 0:
+        parts.append(f"Bd{float(row.get('breakdown_score') or 0.0):.0f}")
+    if float(row.get("anomaly_risk_penalty") or 0.0) > 0:
+        parts.append(f"short/loan risk -{float(row.get('anomaly_risk_penalty') or 0.0):.1f}")
+    return " / ".join(parts)
+
+
 def _validate_scan(scan: Any, expected_count: int, min_rows: int, *, strict_freshness: bool) -> tuple[list[str], datetime]:
     if not isinstance(scan, dict):
         raise QualityError("scan-snapshot.json must be an object")
@@ -145,9 +193,13 @@ def _validate_scan(scan: Any, expected_count: int, min_rows: int, *, strict_fres
             score = _finite_number(row[field], f"scan.rows[{index}].{field}")
             if score < 0 or score > 100:
                 raise QualityError(f"scan.rows[{index}].{field} is outside 0..100")
-        expected_total = 0.50 * float(row["rs_score"]) + 0.35 * float(row["pattern_score"]) + 0.15 * float(row["quality_score"])
-        if abs(float(row["total_score"]) - expected_total) > 0.05:
-            raise QualityError(f"scan.rows[{index}].total_score formula mismatch")
+        anomaly_penalty = _finite_number(
+            row.get("anomaly_risk_penalty", 0.0),
+            f"scan.rows[{index}].anomaly_risk_penalty",
+        )
+        if anomaly_penalty < 0 or anomaly_penalty > 10:
+            raise QualityError(f"scan.rows[{index}].anomaly_risk_penalty is outside 0..10")
+
         if row.get("vol_ratio") is not None and _finite_number(row["vol_ratio"], f"scan.rows[{index}].vol_ratio") < 0:
             raise QualityError(f"scan.rows[{index}].vol_ratio is negative")
         reasons = row.get("signal_reasons")
@@ -172,11 +224,23 @@ def _validate_detail(path: Path, scan_row: dict[str, Any], scanner_time: datetim
     for field in ("name", "group_key", "signal_state", "pattern_name", "primary_chart_state", "scanned_at"):
         if str(payload.get(field)) != str(scan_row.get(field)):
             raise QualityError(f"stock detail mismatch code={code} field={field}")
-    for field in ("total_score", "rs_score", "quality_score", "pattern_score"):
+    for field in ("total_score", "rs_score", "quality_score", "pattern_score", "preclose_entry_score"):
         left = _finite_number(payload.get(field), f"{path}.{field}")
         right = _finite_number(scan_row.get(field), f"scan[{code}].{field}")
         if abs(left - right) > 1e-6:
             raise QualityError(f"stock detail score mismatch code={code} field={field}")
+    for field in (
+        "reason",
+        "candidate_preclose_inputs",
+        "candidate_preclose_context_source",
+        "candidate_score_weights",
+        "candidate_score_source",
+        "candidate_weight_policy_id",
+        "candidate_weight_window",
+        "rank",
+    ):
+        if payload.get(field) != scan_row.get(field):
+            raise QualityError(f"stock detail policy mismatch code={code} field={field}")
     reasons = payload.get("signal_reasons")
     if not isinstance(reasons, list) or not any(str(item).strip() for item in reasons):
         raise QualityError(f"stock detail signal_reasons is empty: {path}")
@@ -254,7 +318,7 @@ def _validate_chart(
     }
 
 
-def _validate_anomaly(payload: Any, *, strict_freshness: bool) -> None:
+def _validate_anomaly(payload: Any, *, strict_freshness: bool, expected_universe_count: int) -> None:
     if not isinstance(payload, dict):
         raise QualityError("anomaly summary must be an object")
     snapshot = payload.get("snapshot")
@@ -266,8 +330,11 @@ def _validate_anomaly(payload: Any, *, strict_freshness: bool) -> None:
         raise QualityError("anomaly calculation version is unsupported")
     if [str(item) for item in snapshot.get("source_api_ids") or []] != ["ka90012", "ka20068", "ka10014"]:
         raise QualityError("anomaly source API ids are not the verified REST set")
-    if int(_finite_number(snapshot.get("universe_count"), "anomaly.universe_count")) != 2000:
-        raise QualityError("anomaly universe count is not 2000")
+    if int(_finite_number(snapshot.get("universe_count"), "anomaly.universe_count")) != expected_universe_count:
+        raise QualityError(
+            "anomaly universe count does not match the common scanner universe: "
+            f"{snapshot.get('universe_count')} != {expected_universe_count}"
+        )
     universe = int(snapshot["universe_count"])
     collected = int(_finite_number(snapshot.get("collected_count"), "anomaly.collected_count"))
     excluded = int(_finite_number(snapshot.get("excluded_count"), "anomaly.excluded_count"))
@@ -316,7 +383,14 @@ def _validate_anomaly(payload: Any, *, strict_freshness: bool) -> None:
                 raise QualityError(f"anomaly.{name}[{index}].short_trade_ratio is above 100")
 
 
-def _validate_simulation(payload: Any, *, strict_freshness: bool) -> None:
+def _validate_simulation(
+    payload: Any,
+    *,
+    strict_freshness: bool,
+    expected_universe_codes: set[str],
+    expected_snapshot_scanned_at: str,
+    expected_weights: dict[str, float],
+) -> None:
     """Validate simulation reconciliation and arithmetic without treating it as live trading."""
     if not isinstance(payload, dict):
         raise QualityError("short-term simulation summary must be an object")
@@ -328,12 +402,58 @@ def _validate_simulation(payload: Any, *, strict_freshness: bool) -> None:
     coverage = payload["coverage"]
     methodology = payload["methodology"]
     meta = payload["meta"]
+    expected_universe_count = len(expected_universe_codes)
     if not all(isinstance(item, dict) for item in (filters, coverage, methodology, meta)):
         raise QualityError("short-term simulation metadata sections must be objects")
+    if filters.get("window") != "1m":
+        raise QualityError("short-term simulation default window must be 1m")
+    date_options = filters.get("date_options")
+    if not isinstance(date_options, list) or not date_options or len(date_options) > 21:
+        raise QualityError("short-term simulation default window must contain 1..21 trading dates")
     if methodology.get("fees_slippage_included") is not False:
         raise QualityError("short-term simulation must disclose fees_slippage_included=false")
-    if methodology.get("price_basis") != "same_day_close":
+    if methodology.get("price_basis") != "next_session_open":
         raise QualityError("short-term simulation price_basis is unsupported")
+    if methodology.get("selection_mode") != "date_local_full_universe":
+        raise QualityError("short-term simulation must rerank the full common universe on each date")
+    if methodology.get("membership_mode") != "current_core_replayed":
+        raise QualityError("short-term simulation must disclose current-core survivorship bias")
+    expected_meta = {
+        "universe_id": "public_scan_common_equity_v1",
+        "membership_mode": "current_core_replayed",
+        "selection_mode": "date_local_full_universe",
+        "signal_price_cutoff": "close",
+        "execution_price_basis": "next_session_open",
+        "anomaly_history_mode": "unavailable_not_scored",
+        "simulation_logic_version": "shortterm-pit-next-open-v1",
+        "rs_scoring_version": "group-laggard-follow-pit-v1",
+    }
+    for field, expected in expected_meta.items():
+        if meta.get(field) != expected:
+            raise QualityError(
+                f"simulation.meta.{field} mismatch: actual={meta.get(field)!r} expected={expected!r}"
+            )
+    if not re.fullmatch(r"[0-9a-f]{64}", str(meta.get("base_id") or "")):
+        raise QualityError("simulation.meta.base_id must be a SHA-256 identifier")
+    if int(_finite_number(meta.get("universe_count"), "simulation.meta.universe_count")) != expected_universe_count:
+        raise QualityError("simulation.meta.universe_count does not match the common scanner universe")
+    if not re.fullmatch(r"[0-9a-f]{64}", str(meta.get("membership_fingerprint") or "")):
+        raise QualityError("simulation.meta.membership_fingerprint must be a SHA-256 identifier")
+    expected_fingerprint = hashlib.sha256(
+        "\n".join(sorted(expected_universe_codes)).encode("ascii")
+    ).hexdigest()
+    if meta.get("membership_fingerprint") != expected_fingerprint:
+        raise QualityError("simulation.meta.membership_fingerprint does not match the common scanner universe")
+    if str(meta.get("snapshot_scanned_at") or "") != expected_snapshot_scanned_at:
+        raise QualityError("simulation snapshot timestamp does not match the scanner snapshot")
+    score_weights = filters.get("score_weights")
+    expected_summary_weights = {
+        "rs": expected_weights["rs"],
+        "chart": expected_weights["pattern"],
+        "quality": expected_weights["quality"],
+    }
+    if filters.get("score_preset") != "custom" or score_weights != expected_summary_weights:
+        raise QualityError("short-term simulation static summary weights do not match the 3m candidate policy")
     for field in ("start_date", "end_date", "available_start_date", "available_end_date"):
         value = _required_text(filters.get(field), f"simulation.filters.{field}")
         if not re.fullmatch(r"\d{8}", value):
@@ -347,6 +467,13 @@ def _validate_simulation(payload: Any, *, strict_freshness: bool) -> None:
         value = int(_finite_number(coverage.get(field), f"simulation.coverage.{field}"))
         if value < 0:
             raise QualityError(f"simulation.coverage.{field} is negative")
+    if int(coverage["source_symbols"]) != expected_universe_count:
+        raise QualityError(
+            "simulation source universe does not match the common scanner universe: "
+            f"{coverage['source_symbols']} != {expected_universe_count}"
+        )
+    if int(_finite_number(meta.get("included_row_count"), "simulation.meta.included_row_count")) != expected_universe_count:
+        raise QualityError("simulation metadata does not include the full common scanner universe")
     if coverage["source_symbols"] != coverage["simulated_symbols"] or coverage["recommendation_episodes"] != coverage["completed_trades"]:
         raise QualityError("simulation coverage reconciliation failed")
     trade_rows = payload["trade_rows"]
@@ -355,10 +482,14 @@ def _validate_simulation(payload: Any, *, strict_freshness: bool) -> None:
     for index, trade in enumerate(trade_rows):
         if not isinstance(trade, dict) or not CODE_RE.fullmatch(str(trade.get("code") or "")):
             raise QualityError(f"simulation.trade_rows[{index}] has invalid code")
-        for field in ("entry_date", "exit_date"):
+        if str(trade["code"]) not in expected_universe_codes:
+            raise QualityError(f"simulation.trade_rows[{index}] is outside the common scanner universe")
+        for field in ("signal_date", "entry_date", "exit_date"):
             value = _required_text(trade.get(field), f"simulation.trade_rows[{index}].{field}")
             if not re.fullmatch(r"\d{8}", value):
                 raise QualityError(f"simulation.trade_rows[{index}].{field} is not YYYYMMDD")
+        if trade["signal_date"] >= trade["entry_date"]:
+            raise QualityError(f"simulation.trade_rows[{index}] is not entered after its signal date")
         if trade["exit_date"] < trade["entry_date"]:
             raise QualityError(f"simulation.trade_rows[{index}] exits before entry")
         entry = _finite_number(trade.get("entry_price"), f"simulation.trade_rows[{index}].entry_price")
@@ -396,113 +527,233 @@ def _validate_simulation(payload: Any, *, strict_freshness: bool) -> None:
             raise QualityError(f"simulation equity dates are not unique and ascending: {model_name}")
 
 
-def _validate_simulation_replay_base(data_root: Path, manifest: Any, summary: Any) -> dict[str, Any]:
-    if not isinstance(manifest, dict) or not isinstance(summary, dict):
-        raise QualityError("simulation replay manifest/summary is invalid")
-    replay_manifest = manifest.get("simulation_replay")
-    if not isinstance(replay_manifest, dict):
-        raise QualityError("manifest simulation_replay is missing")
-    relative_path = _required_text(replay_manifest.get("path"), "manifest.simulation_replay.path")
-    if not re.fullmatch(r"data/simulation/shortterm-replay-[A-Za-z0-9_-]+\.json", relative_path):
-        raise QualityError("manifest simulation replay path is invalid")
-    base_path = data_root / relative_path.removeprefix("data/")
-    if not base_path.is_file():
-        raise QualityError("manifest simulation replay file is missing")
-    payload = _load_json(base_path)
+def _validate_candidate_weight_policy(
+    payload: Any,
+    *,
+    expected_universe_codes: set[str],
+    simulation_summary: dict[str, Any],
+) -> None:
+    expected_universe_count = len(expected_universe_codes)
     if not isinstance(payload, dict):
-        raise QualityError("simulation replay base must be an object")
-    if payload.get("schema_version") != 2 or payload.get("max_window") != "1y":
-        raise QualityError("simulation replay base schema/window is unsupported")
-    meta = payload.get("meta")
-    symbols = payload.get("symbol_meta")
-    replays = payload.get("replays")
-    if not isinstance(meta, dict) or not isinstance(symbols, list) or not isinstance(replays, list):
-        raise QualityError("simulation replay base sections are invalid")
-    summary_meta = summary.get("meta") if isinstance(summary.get("meta"), dict) else {}
-    for field in ("snapshot_scanned_at", "simulation_filter_version", "included_bullish_count"):
-        if meta.get(field) != summary_meta.get(field) or replay_manifest.get(field) != meta.get(field):
-            raise QualityError(f"simulation replay {field} does not match summary/manifest")
-    if replay_manifest.get("schema_version") != payload.get("schema_version"):
-        raise QualityError("simulation replay schema version does not match manifest")
-    if replay_manifest.get("bytes") != base_path.stat().st_size:
-        raise QualityError("simulation replay byte count does not match manifest")
-    source_count = int(_finite_number(meta.get("included_bullish_count"), "simulation_replay.meta.included_bullish_count"))
-    if len(symbols) != source_count or len(replays) != source_count:
-        raise QualityError("simulation replay coverage does not match included bullish symbols")
-    if replay_manifest.get("symbol_count") != len(symbols) or replay_manifest.get("replay_count") != len(replays):
-        raise QualityError("simulation replay counts do not match manifest")
-
-    symbol_codes: set[str] = set()
-    for index, symbol in enumerate(symbols):
-        if not isinstance(symbol, dict) or set(symbol) != {"code", "name", "group_key", "rs_score"}:
-            raise QualityError(f"simulation replay symbol fields are invalid: {index}")
-        code = str(symbol.get("code") or "")
-        if not CODE_RE.fullmatch(code) or code in symbol_codes:
-            raise QualityError(f"simulation replay symbol code is invalid: {index}")
-        if not str(symbol.get("name") or "").strip() or not str(symbol.get("group_key") or "").strip():
-            raise QualityError(f"simulation replay symbol metadata is invalid: {index}")
-        _finite_number(symbol.get("rs_score"), f"simulation_replay.symbols[{index}].rs_score")
-        symbol_codes.add(code)
-
-    allowed_row_fields = {
-        "date",
-        "close",
-        "open",
-        "high",
-        "low",
-        "trade_setup",
-        "trade_side",
-        "total_score",
-        "pattern_score",
-        "rs_score",
-        "quality_score",
-        "gap20",
-        "gap60",
-        "atr",
-        "vol_ratio",
-        "stop_loss",
-        "target_1",
+        raise QualityError("candidate weight policy must be an object")
+    if int(payload.get("schema_version") or 0) != 1:
+        raise QualityError("candidate weight policy schema_version must be 1")
+    if not re.fullmatch(r"[0-9a-f]{64}", str(payload.get("policy_id") or "")):
+        raise QualityError("candidate weight policy_id must be a SHA-256 identifier")
+    expected_policy = {
+        "window": "3m",
+        "display_performance_window": "1m",
+        "automatic_daily_apply": True,
+        "candidate_score_source": "operator_approved_auto_3m",
+        "selection_objective": "max_recommendation_plan_guard_cumulative_return_pct",
+        "promotion_eligible": False,
+        "operator_override_required": True,
+        "risk_acceptance": "operator_approved_current_core_no_costs_no_anomaly_history",
     }
-    replay_codes: set[str] = set()
-    replay_row_count = 0
-    for replay_index, replay in enumerate(replays):
-        if not isinstance(replay, dict) or set(replay) != {"code", "name", "rows"}:
-            raise QualityError(f"simulation replay fields are invalid: {replay_index}")
-        code = str(replay.get("code") or "")
-        rows = replay.get("rows")
-        if code not in symbol_codes or code in replay_codes or not str(replay.get("name") or "").strip() or not isinstance(rows, list):
-            raise QualityError(f"simulation replay metadata is invalid: {replay_index}")
-        if not rows or len(rows) > 252:
-            raise QualityError(f"simulation replay row count is invalid: {replay_index}")
-        replay_codes.add(code)
-        previous_date = ""
-        for row_index, row in enumerate(rows):
-            if not isinstance(row, dict) or set(row) != allowed_row_fields:
-                raise QualityError(f"simulation replay row fields are invalid: {replay_index}:{row_index}")
-            date = str(row.get("date") or "")
-            if not re.fullmatch(r"\d{8}", date) or date <= previous_date:
-                raise QualityError(f"simulation replay date is invalid: {replay_index}:{row_index}")
-            previous_date = date
-            prices = {
-                field: _finite_number(row.get(field), f"simulation_replay.rows[{replay_index}:{row_index}].{field}")
-                for field in ("open", "high", "low", "close")
-            }
-            if min(prices.values()) <= 0 or prices["low"] > prices["high"] or prices["close"] < prices["low"] or prices["close"] > prices["high"]:
-                raise QualityError(f"simulation replay prices are invalid: {replay_index}:{row_index}")
-            for field in ("total_score", "pattern_score"):
-                _finite_number(row.get(field), f"simulation_replay.rows[{replay_index}:{row_index}].{field}")
-            for field in ("rs_score", "quality_score", "gap20", "gap60", "atr", "vol_ratio", "stop_loss", "target_1"):
-                if row.get(field) is not None:
-                    _finite_number(row.get(field), f"simulation_replay.rows[{replay_index}:{row_index}].{field}")
-            replay_row_count += 1
-    if replay_codes != symbol_codes:
-        raise QualityError("simulation replay symbol/replay code sets differ")
-    if replay_manifest.get("replay_row_count") != replay_row_count:
-        raise QualityError("simulation replay row count does not match manifest")
-    return {"path": str(base_path), "symbol_count": len(symbols), "replay_row_count": replay_row_count}
+    for field, expected in expected_policy.items():
+        if payload.get(field) != expected:
+            raise QualityError(f"candidate weight policy {field} mismatch")
+    expected_grid = _expected_candidate_weight_grid()
+    if int(_finite_number(payload.get("evaluated_count"), "candidate_weight_policy.evaluated_count")) != len(expected_grid):
+        raise QualityError("candidate weight policy evaluated_count does not match the live-engine grid")
+    generated_at = _parse_timestamp(payload.get("generated_at"), "candidate_weight_policy.generated_at")
+    if generated_at.utcoffset() != timezone.utc.utcoffset(generated_at):
+        raise QualityError("candidate weight policy generated_at must use UTC")
+    now = datetime.now(timezone.utc)
+    age_seconds = (now - generated_at.astimezone(timezone.utc)).total_seconds()
+    if age_seconds < -300 or age_seconds > 24 * 60 * 60:
+        raise QualityError("candidate weight policy generated_at is not fresh for the current session")
+    session_date = _required_text(payload.get("session_date"), "candidate_weight_policy.session_date")
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", session_date):
+        raise QualityError("candidate weight policy session_date is invalid")
+    if session_date != datetime.now(KST).date().isoformat() or session_date != generated_at.astimezone(KST).date().isoformat():
+        raise QualityError("candidate weight policy session_date is not the current KST session")
+    weights = payload.get("selected_weights")
+    if not isinstance(weights, dict) or set(weights) != {"rs", "pattern", "quality"}:
+        raise QualityError("candidate weight policy selected_weights is invalid")
+    normalized_weights = {
+        field: _finite_number(weights.get(field), f"candidate_weight_policy.selected_weights.{field}")
+        for field in ("rs", "pattern", "quality")
+    }
+    if any(value < 0 or value > 100 for value in normalized_weights.values()):
+        raise QualityError("candidate weight policy selected_weights is outside 0..100")
+    if abs(sum(normalized_weights.values()) - 100.0) > 0.001:
+        raise QualityError("candidate weight policy selected_weights must sum to 100")
+    expected_weight_keys = {
+        tuple(item[field] for field in ("rs", "pattern", "quality"))
+        for item in expected_grid
+    }
+    selected_weight_key = tuple(normalized_weights[field] for field in ("rs", "pattern", "quality"))
+    if selected_weight_key not in expected_weight_keys:
+        raise QualityError("candidate weight policy selected_weights is outside the live-engine grid")
+    metrics = payload.get("selected_metrics")
+    metric_fields = {
+        "cumulative_return_pct",
+        "max_drawdown_pct",
+        "average_trade_return_pct",
+        "win_rate_pct",
+        "trade_count",
+    }
+    if not isinstance(metrics, dict) or set(metrics) != metric_fields:
+        raise QualityError("candidate weight policy selected_metrics is invalid")
+    for field in metric_fields:
+        _finite_number(metrics.get(field), f"candidate_weight_policy.selected_metrics.{field}")
+    if float(metrics["trade_count"]) < 0:
+        raise QualityError("candidate weight policy trade_count is negative")
+    meta = payload.get("meta")
+    if not isinstance(meta, dict):
+        raise QualityError("candidate weight policy meta is missing")
+    expected_meta = {
+        "universe_id": "public_scan_common_equity_v1",
+        "universe_count": expected_universe_count,
+        "membership_mode": "current_core_replayed",
+        "selection_mode": "date_local_full_universe",
+        "signal_price_cutoff": "close",
+        "simulation_logic_version": "shortterm-pit-next-open-v1",
+        "rs_scoring_version": "group-laggard-follow-pit-v1",
+        "anomaly_history_mode": "unavailable_not_scored",
+        "price_basis": "next_session_open",
+        "fees_slippage_included": False,
+    }
+    for field, expected in expected_meta.items():
+        if meta.get(field) != expected:
+            raise QualityError(f"candidate weight policy meta.{field} mismatch")
+    summary_meta = simulation_summary.get("meta") if isinstance(simulation_summary, dict) else None
+    if not isinstance(summary_meta, dict):
+        raise QualityError("simulation summary meta is missing for candidate weight policy")
+    for field in ("base_id", "membership_fingerprint"):
+        if not re.fullmatch(r"[0-9a-f]{64}", str(meta.get(field) or "")):
+            raise QualityError(f"candidate weight policy meta.{field} must be SHA-256")
+        if meta.get(field) != summary_meta.get(field):
+            raise QualityError(f"candidate weight policy and simulation {field} differ")
+    expected_fingerprint = hashlib.sha256(
+        "\n".join(sorted(expected_universe_codes)).encode("ascii")
+    ).hexdigest()
+    if meta.get("membership_fingerprint") != expected_fingerprint:
+        raise QualityError("candidate weight policy fingerprint does not match scanner codes")
+    if meta.get("snapshot_scanned_at") != summary_meta.get("snapshot_scanned_at"):
+        raise QualityError("candidate weight policy and simulation snapshot timestamps differ")
+    identity = {
+        "window": "3m",
+        "base_id": meta["base_id"],
+        "membership_fingerprint": meta["membership_fingerprint"],
+        "selected_weights": normalized_weights,
+    }
+    expected_policy_id = hashlib.sha256(
+        json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    if payload.get("policy_id") != expected_policy_id:
+        raise QualityError("candidate weight policy_id does not match its contents")
 
 
-def _validate_longterm(payload: Any, *, strict_freshness: bool, expected_count: int, min_return_coverage: int) -> None:
+def _validate_scan_weight_application(
+    scan: dict[str, Any],
+    *,
+    candidate_weight_policy: dict[str, Any],
+    expected_universe_codes: set[str],
+) -> None:
+    weights = candidate_weight_policy["selected_weights"]
+    normalized_weights = {
+        field: float(weights[field])
+        for field in ("rs", "pattern", "quality")
+    }
+    expected_source = "operator_approved_auto_3m"
+    expected_policy_id = str(candidate_weight_policy["policy_id"])
+    expected_fingerprint = hashlib.sha256(
+        "\n".join(sorted(expected_universe_codes)).encode("ascii")
+    ).hexdigest()
+    metadata = scan.get("snapshot")
+    if not isinstance(metadata, dict):
+        raise QualityError("scan snapshot metadata is missing")
+    expected_metadata = {
+        "weights": normalized_weights,
+        "candidate_score_weights": normalized_weights,
+        "candidate_score_source": expected_source,
+        "candidate_weight_policy_id": expected_policy_id,
+        "candidate_weight_window": "3m",
+        "membership_fingerprint": expected_fingerprint,
+    }
+    for field, expected in expected_metadata.items():
+        if metadata.get(field) != expected:
+            raise QualityError(f"scan.snapshot.{field} does not match the candidate policy")
+    if not _required_text(
+        metadata.get("candidate_score_weights_applied_at"),
+        "scan.snapshot.candidate_score_weights_applied_at",
+    ):
+        raise QualityError("scan snapshot candidate weights application time is missing")
+
+    rows = scan.get("rows") or []
+    totals: list[float] = []
+    weight_total = sum(normalized_weights.values())
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            raise QualityError(f"scan.rows[{index}] must be an object")
+        expected_row_metadata = {
+            "candidate_score_weights": normalized_weights,
+            "candidate_score_source": expected_source,
+            "candidate_weight_policy_id": expected_policy_id,
+            "candidate_weight_window": "3m",
+        }
+        for field, expected in expected_row_metadata.items():
+            if row.get(field) != expected:
+                raise QualityError(f"scan.rows[{index}].{field} does not match the candidate policy")
+        preclose_inputs = row.get("candidate_preclose_inputs")
+        if not isinstance(preclose_inputs, dict) or set(preclose_inputs) != {
+            "trade_setup",
+            "context_weakening_score",
+            "market_risk_off_score",
+        }:
+            raise QualityError(f"scan.rows[{index}].candidate_preclose_inputs is invalid")
+        for field in ("context_weakening_score", "market_risk_off_score"):
+            _finite_number(preclose_inputs.get(field), f"scan.rows[{index}].candidate_preclose_inputs.{field}")
+        if row.get("candidate_preclose_context_source") not in {
+            "matching_private_snapshot",
+            "public_projection_defaults",
+        }:
+            raise QualityError(f"scan.rows[{index}].candidate_preclose_context_source is invalid")
+        anomaly_penalty = max(0.0, min(10.0, float(row.get("anomaly_risk_penalty") or 0.0)))
+        expected_total = round(
+            max(
+                0.0,
+                min(
+                    100.0,
+                    normalized_weights["rs"] / weight_total * float(row.get("rs_score") or 0.0)
+                    + normalized_weights["pattern"] / weight_total * float(row.get("pattern_score") or 0.0)
+                    + normalized_weights["quality"] / weight_total * float(row.get("quality_score") or 0.0)
+                    - anomaly_penalty,
+                ),
+            ),
+            2,
+        )
+        actual_total = float(row.get("total_score") or 0.0)
+        if abs(actual_total - expected_total) > 0.001:
+            raise QualityError(f"scan.rows[{index}].total_score does not use the candidate policy")
+        expected_preclose = actual_total
+        if str(preclose_inputs.get("trade_setup") or "").lower() != "pullback":
+            expected_preclose -= 6.0
+        expected_preclose -= max(0.0, float(preclose_inputs["context_weakening_score"]) - 35.0) * 0.35
+        expected_preclose -= max(0.0, float(preclose_inputs["market_risk_off_score"]) - 45.0) * 0.15
+        expected_preclose = round(max(0.0, min(100.0, expected_preclose)), 2)
+        if abs(_finite_number(row.get("preclose_entry_score"), f"scan.rows[{index}].preclose_entry_score") - expected_preclose) > 0.001:
+            raise QualityError(f"scan.rows[{index}].preclose_entry_score does not use the candidate policy")
+        expected_reason = _expected_reason(row)
+        if row.get("reason") != expected_reason or row.get("signal_reasons") != expected_reason.split(" / "):
+            raise QualityError(f"scan.rows[{index}].reason does not match the recommendation service")
+        if int(row.get("rank") or 0) != index + 1:
+            raise QualityError(f"scan.rows[{index}].rank is not contiguous")
+        totals.append(actual_total)
+    if totals != sorted(totals, reverse=True):
+        raise QualityError("scan rows are not ranked by the candidate-policy total score")
+
+
+def _validate_longterm(
+    payload: Any,
+    *,
+    strict_freshness: bool,
+    expected_count: int,
+    min_return_coverage: int,
+    expected_codes: set[str],
+) -> None:
     if not isinstance(payload, dict):
         raise QualityError("longterm summary must be an object")
     if payload.get("research_only") is not True or payload.get("autotrade_eligible") is not False:
@@ -513,7 +764,12 @@ def _validate_longterm(payload: Any, *, strict_freshness: bool, expected_count: 
     candidates = payload.get("candidates")
     if not isinstance(candidates, list) or len(candidates) != expected_count:
         raise QualityError(f"longterm candidate count mismatch: actual={len(candidates) if isinstance(candidates, list) else 0} expected={expected_count}")
-    _codes_from_rows(candidates, "longterm.candidates")
+    candidate_codes = set(_codes_from_rows(candidates, "longterm.candidates"))
+    if candidate_codes != expected_codes:
+        raise QualityError(
+            "longterm candidate universe does not match the common scanner universe: "
+            f"missing={len(expected_codes - candidate_codes)} extra={len(candidate_codes - expected_codes)}"
+        )
     for field in ("return_3m_pct", "return_6m_pct"):
         coverage = sum(1 for item in candidates if isinstance(item, dict) and item.get(field) is not None)
         if coverage < min_return_coverage:
@@ -527,8 +783,8 @@ def validate_public_data(
     min_scan_rows: int = 900,
     strict_freshness: bool = True,
     strict_quality: bool = True,
-    expected_longterm_count: int = 2000,
-    min_longterm_return_coverage: int = 1990,
+    expected_longterm_count: int = 0,
+    min_longterm_return_coverage: int = 0,
     chart_period: int = 120,
     allow_synthetic: bool = False,
     allow_mojibake: bool = False,
@@ -564,15 +820,43 @@ def validate_public_data(
             if row.get("vol_ratio") is None or _finite_number(row.get("vol_ratio"), f"scan[{code}].vol_ratio") <= 0:
                 quality_issues.append({"code": code, "reason": "actionable_volume_ratio_invalid"})
         chart_count += 1
-    _validate_anomaly(_load_json(data_root / "anomaly-summary.json"), strict_freshness=strict_freshness)
+    _validate_anomaly(
+        _load_json(data_root / "anomaly-summary.json"),
+        strict_freshness=strict_freshness,
+        expected_universe_count=len(codes),
+    )
+    resolved_longterm_count = expected_longterm_count if expected_longterm_count > 0 else len(codes)
+    resolved_return_coverage = (
+        min_longterm_return_coverage
+        if min_longterm_return_coverage > 0
+        else max(1, resolved_longterm_count - 10)
+    )
     _validate_longterm(
         _load_json(data_root / "longterm-summary.json"),
         strict_freshness=strict_freshness,
-        expected_count=expected_longterm_count,
-        min_return_coverage=min_longterm_return_coverage,
+        expected_count=resolved_longterm_count,
+        min_return_coverage=resolved_return_coverage,
+        expected_codes=set(codes),
     )
     simulation_summary = _load_json(data_root / "shortterm-simulation-summary.json")
-    _validate_simulation(simulation_summary, strict_freshness=strict_freshness)
+    candidate_weight_policy = _load_json(data_root / "candidate-weight-policy.json")
+    _validate_candidate_weight_policy(
+        candidate_weight_policy,
+        expected_universe_codes=set(codes),
+        simulation_summary=simulation_summary,
+    )
+    _validate_scan_weight_application(
+        scan,
+        candidate_weight_policy=candidate_weight_policy,
+        expected_universe_codes=set(codes),
+    )
+    _validate_simulation(
+        simulation_summary,
+        strict_freshness=strict_freshness,
+        expected_universe_codes=set(codes),
+        expected_snapshot_scanned_at=str((scan.get("snapshot") or {}).get("scanned_at") or ""),
+        expected_weights=candidate_weight_policy["selected_weights"],
+    )
     for name in ("longterm-taxonomy.json", "longterm-theme-map.json", "longterm-evidence.json"):
         payload = _load_json(data_root / name)
         if not isinstance(payload, (dict, list)):
@@ -581,6 +865,7 @@ def validate_public_data(
         "scan-snapshot.json",
         "anomaly-summary.json",
         "shortterm-simulation-summary.json",
+        "candidate-weight-policy.json",
         "longterm-summary.json",
         "longterm-taxonomy.json",
         "longterm-theme-map.json",
@@ -597,7 +882,71 @@ def validate_public_data(
     manifest_path = data_root / "manifest.json"
     if manifest_path.is_file():
         manifest = _load_json(manifest_path)
-        simulation_replay = _validate_simulation_replay_base(data_root, manifest, simulation_summary)
+        if "simulation_replay" in manifest:
+            raise QualityError("manifest must not publish the full simulation replay base")
+        simulation_delivery = {"mode": "server_summary", "raw_replay_published": False}
+        if manifest.get("common_universe_id") != "public_scan_common_equity_v1":
+            raise QualityError("manifest common_universe_id is unsupported")
+        if int(manifest.get("common_universe_count") or 0) != len(codes):
+            raise QualityError("manifest common_universe_count does not match scanner rows")
+        provenance = manifest.get("simulation_provenance")
+        if not isinstance(provenance, dict):
+            raise QualityError("manifest simulation_provenance is missing")
+        simulation_meta = simulation_summary["meta"]
+        for field in (
+            "base_id",
+            "simulation_logic_version",
+            "rs_scoring_version",
+            "universe_id",
+            "universe_count",
+            "membership_fingerprint",
+            "membership_mode",
+            "selection_mode",
+            "anomaly_history_mode",
+            "snapshot_scanned_at",
+        ):
+            if provenance.get(field) != simulation_meta.get(field):
+                raise QualityError(f"manifest simulation_provenance.{field} mismatch")
+        if provenance.get("window") != simulation_summary["filters"].get("window"):
+            raise QualityError("manifest simulation_provenance.window mismatch")
+        if provenance.get("score_weights") != simulation_summary["filters"].get("score_weights"):
+            raise QualityError("manifest simulation_provenance.score_weights mismatch")
+        if manifest.get("candidate_weight_policy") != candidate_weight_policy:
+            raise QualityError("manifest candidate_weight_policy mismatch")
+        contract = manifest.get("deployment_contract")
+        if not isinstance(contract, dict):
+            raise QualityError("manifest deployment_contract is missing")
+        expected_contract = {
+            "version": 2,
+            "common_universe_id": "public_scan_common_equity_v1",
+            "common_universe_count": len(codes),
+            "expected_stock_count": len(codes),
+            "expected_stock_count_mode": "exact",
+            "max_stock_count": expected_count,
+            "stock_detail_limit": len(codes),
+        }
+        for field, expected in expected_contract.items():
+            if contract.get(field) != expected:
+                raise QualityError(f"deployment_contract.{field} mismatch")
+        policy = contract.get("simulation_policy")
+        expected_policy = {
+            "window": "1m",
+            "display_performance_window": "1m",
+            "weight_selection_window": "3m",
+            "selection_mode": "date_local_full_universe",
+            "membership_mode": "current_core_replayed",
+            "anomaly_history_mode": "unavailable_not_scored",
+            "execution_price_basis": "next_session_open",
+            "fees_slippage_included": False,
+            "live_weight_promotion_eligible": False,
+            "operator_approved_automatic_apply": True,
+            "applied_weights": candidate_weight_policy["selected_weights"],
+            "candidate_score_source": "operator_approved_auto_3m",
+            "candidate_weight_policy_id": candidate_weight_policy["policy_id"],
+            "fallback_weights": {"rs": 50.0, "pattern": 35.0, "quality": 15.0},
+        }
+        if policy != expected_policy:
+            raise QualityError("deployment_contract.simulation_policy mismatch")
         for field, actual in (("total_stock_count", detail_count), ("successful_detail_count", detail_count), ("chart_count", chart_count)):
             if int(manifest.get(field, -1)) != actual:
                 raise QualityError(f"manifest {field} mismatch: {manifest.get(field)} != {actual}")
@@ -642,7 +991,12 @@ def validate_public_data(
         "chart_count": chart_count,
         "anomaly_checked": True,
         "longterm_checked": True,
-        "simulation_replay": simulation_replay,
+        "simulation_delivery": simulation_delivery,
+        "candidate_weight_policy": {
+            "window": candidate_weight_policy["window"],
+            "policy_id": candidate_weight_policy["policy_id"],
+            "selected_weights": candidate_weight_policy["selected_weights"],
+        },
         "strict_freshness": strict_freshness,
         "strict_quality": strict_quality,
         "allow_synthetic": allow_synthetic,
@@ -661,8 +1015,8 @@ def main() -> int:
     parser.add_argument("--data-root", type=Path, default=Path("public-web/public/data"))
     parser.add_argument("--expected-count", type=int, default=948)
     parser.add_argument("--min-scan-rows", type=int, default=900)
-    parser.add_argument("--expected-longterm-count", type=int, default=2000)
-    parser.add_argument("--min-longterm-return-coverage", type=int, default=1990)
+    parser.add_argument("--expected-longterm-count", type=int, default=0)
+    parser.add_argument("--min-longterm-return-coverage", type=int, default=0)
     parser.add_argument("--chart-period", type=int, default=120)
     parser.add_argument(
         "--ignore-freshness",

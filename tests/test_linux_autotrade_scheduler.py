@@ -42,7 +42,7 @@ def _args(root: Path) -> Namespace:
 def _write_ready_pipeline(root: Path, now: datetime, *, event: str = "morning") -> None:
     stages = {
         name: {"exit_code": 0}
-        for name in ("rest_scan_948", "public_static_export", "public_web_build", "public_bundle_quality")
+        for name in ("rest_scan_core", "public_static_export", "public_web_build", "public_bundle_quality")
     }
     status_path = root / "tmp" / f"linux_pipeline_{event}.last.json"
     status_path.parent.mkdir(parents=True, exist_ok=True)
@@ -209,11 +209,11 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                     "stages": {},
                 }
                 if not success:
-                    status.update({"failed_stage": "rest_scan_948", "error": "stage failed: rest_scan_948"})
+                    status.update({"failed_stage": "rest_scan_core", "error": "stage failed: rest_scan_core"})
                 else:
                     status["stages"] = {
                         name: {"exit_code": 0}
-                        for name in ("rest_scan_948", "public_static_export", "public_web_build", "public_bundle_quality")
+                        for name in ("rest_scan_core", "public_static_export", "public_web_build", "public_bundle_quality")
                     }
                     (root / "cache").mkdir(parents=True, exist_ok=True)
                     (root / "cache" / "latest_scan.json").write_text(
@@ -256,7 +256,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                     "ok": False,
                     "status": "failed",
                     "finished_at": first.isoformat(),
-                    "failed_stage": "rest_scan_948",
+                    "failed_stage": "rest_scan_core",
                     "error": "temporary REST failure",
                     "stages": {},
                 }
@@ -311,7 +311,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                     "finished_at": retry.isoformat(),
                     "stages": {
                         name: {"exit_code": 0}
-                        for name in ("rest_scan_948", "public_static_export", "public_web_build", "public_bundle_quality")
+                        for name in ("rest_scan_core", "public_static_export", "public_web_build", "public_bundle_quality")
                     },
                 }
                 status_path.write_text(json.dumps(status), encoding="utf-8")
@@ -521,7 +521,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                         "ok": True,
                         "status": "ok",
                         "finished_at": now.isoformat(),
-                        "stages": {"rest_scan_948": {"exit_code": 0}},
+                        "stages": {"rest_scan_core": {"exit_code": 0}},
                     }
                 ),
                 encoding="utf-8",
@@ -877,7 +877,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                         "finished_at": stale.isoformat(),
                         "stages": {
                             name: {"exit_code": 0}
-                            for name in ("rest_scan_948", "public_static_export", "public_web_build", "public_bundle_quality")
+                            for name in ("rest_scan_core", "public_static_export", "public_web_build", "public_bundle_quality")
                         },
                     }
                 ),
@@ -908,7 +908,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                         "finished_at": now.isoformat(),
                         "stages": {
                             name: {"exit_code": 0}
-                            for name in ("rest_scan_948", "public_static_export", "public_web_build", "public_bundle_quality")
+                            for name in ("rest_scan_core", "public_static_export", "public_web_build", "public_bundle_quality")
                         },
                     }
                 ),
@@ -940,7 +940,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                         "finished_at": stale.isoformat(),
                         "stages": {
                             name: {"exit_code": 0}
-                            for name in ("rest_scan_948", "public_static_export", "public_web_build", "public_bundle_quality")
+                            for name in ("rest_scan_core", "public_static_export", "public_web_build", "public_bundle_quality")
                         },
                     }
                 ),

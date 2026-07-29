@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
+from domains.anomaly.rest_snapshot_application import EXPECTED_PRODUCTION_UNIVERSE_COUNT
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -28,8 +29,8 @@ def _valid_anomaly_payload(*, as_of_age_days: int = 0) -> dict[str, object]:
             "source": "kiwoom_rest",
             "source_api_ids": ["ka90012", "ka20068", "ka10014"],
             "freshness_status": "fresh",
-            "universe_count": 2000,
-            "collected_count": 2000,
+            "universe_count": EXPECTED_PRODUCTION_UNIVERSE_COUNT,
+            "collected_count": EXPECTED_PRODUCTION_UNIVERSE_COUNT,
             "excluded_count": 0,
             "calculation_version": "kiwoom-rest-anomaly-v1",
         },
@@ -133,7 +134,8 @@ class PublicAnomalyContractTest(unittest.TestCase):
         self.assertIn("/data/anomaly-summary.json", static_fallback)
         self.assertIn("isPublishableAnomalySummary", static_fallback)
         self.assertIn('snapshot.source !== "kiwoom_rest"', static_fallback)
-        self.assertIn("snapshot.universe_count !== 2000", static_fallback)
+        self.assertIn("snapshot.universe_count < 900", static_fallback)
+        self.assertIn("snapshot.universe_count > 948", static_fallback)
         self.assertIn("short_balance_ratio", static_fallback)
 
     def test_repository_ships_a_verified_rest_snapshot_after_collection(self) -> None:
@@ -144,9 +146,12 @@ class PublicAnomalyContractTest(unittest.TestCase):
         self.assertEqual(snapshot["source"], "kiwoom_rest")
         self.assertEqual(snapshot["source_api_ids"], ["ka90012", "ka20068", "ka10014"])
         self.assertEqual(snapshot["freshness_status"], "fresh")
-        self.assertEqual(snapshot["universe_count"], 2000)
-        self.assertGreaterEqual(snapshot["collected_count"], 1800)
-        self.assertEqual(snapshot["collected_count"] + snapshot["excluded_count"], 2000)
+        self.assertEqual(snapshot["universe_count"], EXPECTED_PRODUCTION_UNIVERSE_COUNT)
+        self.assertGreaterEqual(snapshot["collected_count"], int(EXPECTED_PRODUCTION_UNIVERSE_COUNT * 0.90))
+        self.assertEqual(
+            snapshot["collected_count"] + snapshot["excluded_count"],
+            EXPECTED_PRODUCTION_UNIVERSE_COUNT,
+        )
         self.assertGreater(len(payload["loan_pressure"]), 0)
         self.assertGreater(len(payload["short_pressure"]), 0)
 

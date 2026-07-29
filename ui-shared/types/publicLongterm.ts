@@ -20,6 +20,14 @@ export type PublicLongTermCandidate = {
   industry_turnaround_score?: number | null;
   stock_recovery_score?: number | null;
   liquidity_risk_score?: number | null;
+  short_sale_risk_score?: number | null;
+  loan_risk_score?: number | null;
+  anomaly_risk_penalty?: number | null;
+  anomaly_risk_flags?: string[];
+  short_trade_ratio?: number | null;
+  loan_change_5d_pct?: number | null;
+  anomaly_as_of_date?: string | null;
+  anomaly_risk_scoring_version?: string | null;
   atr?: number | null;
   vol_ratio?: number | null;
   avg_volume_20?: number | null;

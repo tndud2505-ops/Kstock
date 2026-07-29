@@ -183,6 +183,13 @@ export function PublicStockDetailWorkspace({
   const metricItems: StockDetailMetricItem[] = [];
   if (numberValue(detail?.total_score) !== null) metricItems.push({ key: "total-score", label: "종합 점수", value: formatNumber(detail?.total_score, 1), accent: true });
   if (numberValue(detail?.rs_score) !== null) metricItems.push({ key: "rs-score", label: "상대 위치", value: formatNumber(detail?.rs_score, 1) });
+  if ((numberValue(detail?.anomaly_risk_penalty) ?? 0) > 0) {
+    metricItems.push({
+      key: "anomaly-risk",
+      label: "공매도·대차 감점",
+      value: `-${formatNumber(detail?.anomaly_risk_penalty, 1)}`,
+    });
+  }
   if (detail?.group_key) metricItems.push({ key: "industry", label: "분류", value: formatPublicIndustryLabel(detail.group_key) });
   if (detail?.pattern_name) metricItems.push({ key: "pattern", label: "차트 유형", value: labelForPattern(detail.pattern_name) });
   if (numberValue(latestClose) !== null) metricItems.push({ key: "close", label: "최신 종가", value: formatNumber(latestClose, 0) });
@@ -195,6 +202,9 @@ export function PublicStockDetailWorkspace({
     if (numberValue(detail.gap60) !== null) subrailItems.push(`60일선 거리 ${formatNumber(detail.gap60, 2)}`);
     if (hasTrustedForeignAvg) subrailItems.push(`외국인 평균가 ${formatNumber(foreignAvg, 0)}`);
     if (numberValue(detail.atr) !== null) subrailItems.push(`변동성 ${formatNumber(detail.atr, 2)}`);
+    if (detail.anomaly_as_of_date && (numberValue(detail.anomaly_risk_penalty) ?? 0) > 0) {
+      subrailItems.push(`공매도·대차 기준 ${detail.anomaly_as_of_date}`);
+    }
     if (chartDataReady) subrailItems.push(`가격 자료 ${formatInteger(completeCandles.length)}개`);
   }
 

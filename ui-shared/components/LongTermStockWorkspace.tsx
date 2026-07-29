@@ -98,7 +98,8 @@ function candidateCompositeScore(candidate: PublicLongTermCandidate, weights: Re
   const stockRecovery = numberValue(candidate.stock_recovery_score) ?? 0;
   const industryTurnaround = numberValue(candidate.industry_turnaround_score) ?? 0;
   const liquidityRisk = numberValue(candidate.liquidity_risk_score) ?? 0;
-  return (stockRecovery * weights.stockRecovery + industryTurnaround * weights.industryTurnaround + liquidityRisk * weights.liquidityRisk) / 100;
+  const anomalyRiskPenalty = numberValue(candidate.anomaly_risk_penalty) ?? 0;
+  return (stockRecovery * weights.stockRecovery + industryTurnaround * weights.industryTurnaround + liquidityRisk * weights.liquidityRisk) / 100 - anomalyRiskPenalty;
 }
 
 function compareMainCandidates(left: PublicLongTermCandidate, right: PublicLongTermCandidate, weights: ReturnType<typeof normalizeWeights>) {
@@ -321,6 +322,9 @@ function buildStabilityProfile(candidate: PublicLongTermCandidate) {
   const detailParts = [
     numberValue(candidate.atr) === null ? null : `ATR ${formatNumber(candidate.atr, 1)}`,
     tradingValue ? `거래대금 ${tradingValue}` : null,
+    (numberValue(candidate.anomaly_risk_penalty) ?? 0) > 0
+      ? `공매도·대차 감점 -${formatNumber(candidate.anomaly_risk_penalty, 1)}`
+      : null,
   ].filter((item): item is string => Boolean(item));
   return {
     label: liquidity,

@@ -344,6 +344,67 @@ class PublicRestLongTermRefreshContractTest(unittest.TestCase):
             self.assertFalse(ignored_universe_path.exists())
             self.assertFalse(any((root / "tmp").glob("public-longterm-universe-*.json")))
 
+    def test_longterm_research_restores_previous_cache_when_validation_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            universe_path = root / "manual.json"
+            universe_path.write_text(
+                json.dumps(
+                    [{"code": "005930", "name": "A", "group_key": "semi", "market": "KOSPI"}]
+                ),
+                encoding="utf-8",
+            )
+            output = root / "cache" / "longterm_research.json"
+            output.parent.mkdir(parents=True, exist_ok=True)
+            previous_payload = {"candidates": [{"code": "000660"}], "marker": "previous_valid"}
+            output.write_text(json.dumps(previous_payload), encoding="utf-8")
+
+            class FakeService:
+                def refresh_board(self, *, rows, evidence_items, snapshot_scanned_at):
+                    invalid_board = {
+                        "candidates": [{**dict(rows[0]), "return_3m_pct": None, "return_6m_pct": None}],
+                        "research_only": True,
+                        "autotrade_eligible": False,
+                        "order_enabled": False,
+                    }
+                    output.write_text(json.dumps(invalid_board), encoding="utf-8")
+                    return invalid_board
+
+            class FakeApiServer:
+                _UNIVERSE_CACHE_PATH = root / "cache" / "universe_today.json"
+
+                def _build_longterm_service(self):
+                    return FakeService()
+
+                def _longterm_rows_from_latest_snapshot(self, *, force_refresh: bool):
+                    payload = json.loads(self._UNIVERSE_CACHE_PATH.read_text(encoding="utf-8"))
+                    return payload["items"], "2026-07-28T06:19:00+09:00"
+
+                def _longterm_evidence_from_config_file(self):
+                    return []
+
+                def _default_longterm_evidence_items(self):
+                    return []
+
+            argv = [
+                "refresh_public_longterm_research.py",
+                "--expected-count",
+                "1",
+                "--min-return-coverage",
+                "1",
+                "--universe-path",
+                str(universe_path),
+            ]
+            with (
+                mock.patch.object(longterm_research, "ROOT", root),
+                mock.patch.object(longterm_research, "_load_api_server", return_value=FakeApiServer()),
+                mock.patch.object(sys, "argv", argv),
+                self.assertRaisesRegex(RuntimeError, "return coverage is incomplete"),
+            ):
+                longterm_research.main()
+
+            self.assertEqual(json.loads(output.read_text(encoding="utf-8")), previous_payload)
+
     def test_longterm_research_seeds_from_tracked_manual_universe_without_cache_state(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -377,7 +438,7 @@ class PublicRestLongTermRefreshContractTest(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            with self.assertRaisesRegex(RuntimeError, "Tracked manual universe mismatch"):
+            with self.assertRaisesRegex(RuntimeError, "Tracked tradable-core universe mismatch"):
                 longterm_research.load_tracked_manual_universe(universe_path, 2)
 
     def test_manual_universe_requires_exact_unique_six_digit_codes(self) -> None:
@@ -393,7 +454,7 @@ class PublicRestLongTermRefreshContractTest(unittest.TestCase):
                 json.dumps([{"code": "005930", "name": "A"}, {"code": "005930", "name": "B"}]),
                 encoding="utf-8",
             )
-            with self.assertRaisesRegex(RuntimeError, "unique six-digit manual-universe codes"):
+            with self.assertRaisesRegex(RuntimeError, "unique six-digit tradable-core codes"):
                 longterm_refresh.load_manual_codes(path, 2)
 
     def test_longterm_refresh_reuses_current_cache_and_refreshes_missing_cache(self) -> None:

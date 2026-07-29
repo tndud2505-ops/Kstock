@@ -289,7 +289,8 @@ function weightedCompositeScore(row: PublicSignalRow, rsScore: number | null | u
     (rsScore ?? 0) * rsWeight +
     (row.pattern_score ?? 0) * chartWeight +
     (row.quality_score ?? 0) * qualityWeight;
-  return Math.round((score / totalWeight) * 10) / 10;
+  const anomalyRiskPenalty = Math.max(0, row.anomaly_risk_penalty ?? 0);
+  return Math.round(Math.max(0, score / totalWeight - anomalyRiskPenalty) * 10) / 10;
 }
 
 function numericValue(row: PublicSignalRow, field: NumericField, displayScores?: DisplayScoreContext) {
@@ -428,13 +429,18 @@ export function ScannerPage() {
     return new Map(
       rows.map((row) => [
         row.code,
-        computeUserScore(
-          {
-            ...row,
-            rs_score: rsDisplayScoreByCode.get(row.code) ?? row.rs_score,
-          },
-          userScore,
-        ),
+        Math.round(
+          Math.max(
+            0,
+            computeUserScore(
+              {
+                ...row,
+                rs_score: rsDisplayScoreByCode.get(row.code) ?? row.rs_score,
+              },
+              userScore,
+            ) - Math.max(0, row.anomaly_risk_penalty ?? 0),
+          ) * 10,
+        ) / 10,
       ]),
     );
   }, [rows, rsDisplayScoreByCode, userScore]);
@@ -1113,6 +1119,9 @@ export function ScannerPage() {
                     : `${currentPrimaryScoreLabel} ${formatNumber(displayTotalScoreByCode.get(row.code), 1)}`}
                 </strong>
                 {secondaryMetrics ? <span className="cell-subtle">{secondaryMetrics}</span> : null}
+                {(row.anomaly_risk_penalty ?? 0) > 0 ? (
+                  <span className="cell-subtle">{`공매도·대차 -${formatNumber(row.anomaly_risk_penalty, 1)}`}</span>
+                ) : null}
               </div>
             );
           }}

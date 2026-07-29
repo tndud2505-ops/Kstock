@@ -3407,6 +3407,11 @@ class LongTermResearchService:
             trend_score = self._stock_trend_score(row, metrics)
             recovery_score = self._stock_recovery_score(row, metrics)
             liquidity_score = self._liquidity_risk_score(row, metrics)
+            anomaly_risk_penalty = _clamp(
+                _safe_float(getattr(row, "anomaly_risk_penalty", 0.0)) or 0.0,
+                0.0,
+                10.0,
+            )
             official_event_score = self._official_event_score(row, evidence, sector=research_sector, classification=classification)
             classification_quality_score = self._classification_quality_score(classification)
             industry_state = str(sector_metrics.get("industry_state") or sector_metrics.get("cycle_phase") or "").strip().lower() or "mixed"
@@ -3431,6 +3436,7 @@ class LongTermResearchService:
                 sector_score * 0.60
                 + recovery_score * 0.25
                 + liquidity_score * 0.15
+                - anomaly_risk_penalty
             )
             matching_evidence = self._matching_evidence_items(row, evidence, sector=research_sector, classification=classification)
             candidate_industry = str(classification.get("industry") or "").strip()
@@ -3482,6 +3488,10 @@ class LongTermResearchService:
             theme_types = sorted({str(item.get("theme_type") or "none") for item in matching_evidence if str(item.get("theme_type") or "").strip()})
             watch_context = self._watch_context(row, evidence, sector=research_sector, classification=classification)
             risk_flags = self._risk_flags(row, metrics, classification=classification)
+            for anomaly_flag in list(getattr(row, "anomaly_risk_flags", []) or []):
+                normalized_flag = str(anomaly_flag or "").strip()
+                if normalized_flag and normalized_flag not in risk_flags:
+                    risk_flags.append(normalized_flag)
             review_bucket, review_bucket_reason = self._review_bucket(longterm_score_raw, risk_flags)
             score_blockers = [
                 flag
@@ -3565,6 +3575,14 @@ class LongTermResearchService:
                     "stock_trend_score": round(trend_score, 2),
                     "stock_recovery_score": round(recovery_score, 2),
                     "liquidity_risk_score": round(liquidity_score, 2),
+                    "short_sale_risk_score": _round(getattr(row, "short_sale_risk_score", 0.0)) or 0.0,
+                    "loan_risk_score": _round(getattr(row, "loan_risk_score", 0.0)) or 0.0,
+                    "anomaly_risk_penalty": round(anomaly_risk_penalty, 2),
+                    "anomaly_risk_flags": list(getattr(row, "anomaly_risk_flags", []) or []),
+                    "short_trade_ratio": _round(getattr(row, "short_trade_ratio", None)),
+                    "loan_change_5d_pct": _round(getattr(row, "loan_change_5d_pct", None)),
+                    "anomaly_as_of_date": getattr(row, "anomaly_as_of_date", None),
+                    "anomaly_risk_scoring_version": getattr(row, "anomaly_risk_scoring_version", None),
                     "official_event_score": round(official_event_score, 2),
                     "classification_quality_score": round(classification_quality_score, 2),
                     "industry_state": industry_state,
@@ -3607,6 +3625,8 @@ class LongTermResearchService:
                         "industry_turnaround_weight": 60,
                         "stock_recovery_weight": 25,
                         "liquidity_risk_weight": 15,
+                        "anomaly_risk_penalty": round(anomaly_risk_penalty, 2),
+                        "anomaly_risk_mode": "shared_short_loan_overlay",
                         "official_event_weight": 0,
                         "classification_quality_weight": 0,
                         "sector_rotation_weight": 60,

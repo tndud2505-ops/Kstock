@@ -829,7 +829,7 @@ const methodologyScreenGuides: Record<MethodologyScreenGuideView, MethodologyScr
   simulation: {
     id: "simulation",
     label: "시뮬레이션",
-    summary: "현재 추천 규칙을 과거 일봉에 다시 적용해 두 청산 규칙을 비교하는 화면입니다.",
+    summary: "현재 추천 규칙을 과거 일봉에 다시 적용해 추천 유지형 성과를 확인하는 화면입니다.",
   },
   rs: {
     id: "rs",
@@ -853,7 +853,7 @@ const screenGuideStepDetails: Record<MethodologyScreenGuideView, ScreenGuideStep
     {
       idSuffix: "when",
       label: "언제 보는지",
-      headline: "산업군·TOP N·점수 가중치로 후보 범위를 정한 뒤 과거 일봉을 다시 계산합니다.",
+      headline: "공통 종목군 전체를 날짜별로 다시 계산한 뒤 산업군·TOP N·점수 가중치를 적용합니다.",
       setting: "산업군, TOP N, RS·차트·품질 가중치를 바꿔 같은 조건의 결과를 비교합니다.",
       chartExample: "각 날짜의 상승 조건 추천 후보를 점수로 정렬해 TOP N을 고르고 같은 비중으로 구성합니다.",
       startValues: ["산업군: 후보 비교 범위", "TOP N: 같은 날 편입 수", "RS 50 · 차트 35 · 품질 15: 기본 점수 가중치"],
@@ -863,21 +863,21 @@ const screenGuideStepDetails: Record<MethodologyScreenGuideView, ScreenGuideStep
     {
       idSuffix: "first",
       label: "먼저 볼 것",
-      headline: "추천 유지형과 목표·손절형의 진입·청산 기준이 다르다는 점을 먼저 확인합니다.",
-      setting: "진입은 새 추천이 생긴 날 종가입니다. 추천 유지형은 추천 해제일 종가에 청산합니다.",
-      chartExample: "목표·손절형은 이후 일봉의 손절가·목표가·추천 해제 중 먼저 충족된 기준으로 청산합니다.",
-      startValues: ["추천 유지형: 추천 해제일 종가", "목표·손절형: 손절가 · 목표가 · 추천 해제", "기간 끝: 마지막 종가 청산"],
-      combine: ["수익/낙폭 비교", "최근 구간", "손실 거래"],
-      avoid: ["같은 일봉에서 목표가와 손절가가 모두 닿으면 일중 순서는 알 수 없습니다.", "손절 뒤 재진입 제한 같은 모델 규칙을 함께 확인합니다."],
+      headline: "추천 유지형은 종가 신호 다음 거래일 시가에 진입하고, 해제 신호 다음 거래일 시가에 청산합니다.",
+      setting: "기간이 끝날 때도 보유 중이면 마지막 거래일 종가로 정리합니다.",
+      chartExample: "추천이 유지되는 동안 보유하고, 추천이 풀린 다음 거래일 시가를 청산가로 사용합니다.",
+      startValues: ["신호: 거래일 종가", "진입: 다음 거래일 시가", "청산: 해제 다음 거래일 시가", "기간 끝: 마지막 종가 청산"],
+      combine: ["누적 수익", "최대 낙폭", "최근 구간", "거래 목록"],
+      avoid: ["수수료와 슬리피지는 현재 결과에 포함되지 않습니다.", "일봉 기준 결과를 실제 체결 가능 수익으로 읽지 않습니다."],
     },
     {
       idSuffix: "action",
       label: "바로 할 일",
       headline: "요약 수치와 거래 내역을 함께 보며 어떤 기준으로 청산됐는지 확인합니다.",
       setting: "누적 수익·최대 낙폭·승률만 보지 말고 진입일, 청산일, 청산 기준과 보유일을 같이 봅니다.",
-      chartExample: "일별 곡선은 보유 종목의 종가 수익률을 단순 평균해 누적한 값입니다.",
-      startValues: ["진입일·진입가: 새 추천일 종가", "청산일·청산가: 모델별 기준", "청산 기준: 추천 해제 · 목표가 · 손절가", "보유일·진입 점수: 거래 맥락"],
-      combine: ["기본형", "목표손절형", "TOP N"],
+      chartExample: "일별 곡선은 진입일 시가부터, 보유일 종가와 청산일 실제 청산가까지의 수익률을 같은 비중으로 누적합니다.",
+      startValues: ["신호일: 추천 확정 종가", "진입일·진입가: 다음 거래일 시가", "청산일·청산가: 해제 다음 거래일 시가", "청산 기준: 추천 해제 · 구간 종료"],
+      combine: ["누적 수익", "최대 낙폭", "TOP N"],
       avoid: ["수수료와 슬리피지는 현재 결과에 포함되지 않습니다.", "일봉 기준 결과를 실제 체결 가능 수익으로 읽지 않습니다."],
     },
     {
@@ -1573,7 +1573,7 @@ const shortSaleGuideSteps: readonly MethodologyFlowStep[] = [
     label: "기준일·범위",
     title: "기준일과 수집 범위",
     description: "공매도 화면은 두 표가 같은 기준일과 수집 범위에서 만들어졌는지 먼저 확인합니다.",
-    note: "가상 기준일: 2026.07.15 · 수집 1,889/2,000 · 제외 111",
+    note: "가상 기준일: 2026.07.15 · 공통 종목군 전체 · 수집 제외 별도",
   },
   {
     id: 2,
@@ -1630,7 +1630,7 @@ function ShortSaleGuidePanel() {
             <div className="methodology-flow-meta-grid">
               <div><small>기준일</small><strong>2026.07.15</strong></div>
               <div><small>수집 시각</small><strong>07/16 00:53</strong></div>
-              <div><small>공매도 수집</small><strong>1,889 / 2,000 · 제외 111</strong></div>
+              <div><small>공매도 수집</small><strong>공통 종목군 전체 · 제외 별도</strong></div>
             </div>
           </section>
 
@@ -1693,7 +1693,7 @@ const simulationGuideSteps = [
     id: 3,
     label: "요약·곡선",
     title: "요약 지표와 누적 곡선",
-    description: "실제 화면은 모델별 누적 수익·최대 낙폭·승률·평균 거래 수익을 먼저 보여줍니다.",
+    description: "실제 화면은 추천 유지형의 누적 수익·최대 낙폭·승률·평균 거래 수익을 먼저 보여줍니다.",
     note: "곡선은 과거 일봉을 다시 계산한 가상 흐름입니다.",
   },
   {
@@ -1757,11 +1757,7 @@ function SimulationGuidePanel() {
 
           <section className={`simulation-guide-mock-section is-summary ${activeStep === 3 ? "is-active" : ""}`}>
             <div>
-              <div className="simulation-guide-model-tabs" aria-label="시뮬레이션 모델">
-                <button type="button" className="is-active">추천 유지형</button>
-                <button type="button">추천+목표손절형</button>
-              </div>
-              <div className="simulation-guide-summary-head"><strong>07/15 16:48 기준 · 대상 146종목 · 완료 거래 411건</strong><span>기간 편집</span></div>
+              <div className="simulation-guide-summary-head"><strong>추천 유지형 · 공통 종목군 · 완료 거래 예시</strong><span>기간 편집</span></div>
               <div className="simulation-guide-summary-grid">
                 <div><small>누적 수익</small><strong>+26.64%</strong></div>
                 <div><small>최대 낙폭</small><strong className="is-negative">-15.95%</strong></div>
@@ -1779,8 +1775,8 @@ function SimulationGuidePanel() {
             <div className="simulation-guide-trade-head"><strong>거래 내역</strong><span>종목·유형·진입·청산 기준</span></div>
             <div className="simulation-guide-trade-table" role="table" aria-label="설명용 거래 내역">
               <div role="row" className="is-head"><span>종목</span><span>유형</span><span>진입</span><span>청산</span><span>수익률</span><span>보유일</span><span>청산 기준</span></div>
-              <div role="row"><strong>오스템</strong><span>반등</span><span>07/15 종가</span><span>07/15 종가</span><b>0.00%</b><span>1일</span><span>구간 종료</span></div>
-              <div role="row"><strong>대림통상</strong><span>반등</span><span>07/15 종가</span><span>07/15 종가</span><b>+0.95%</b><span>2일</span><span>추천 해제</span></div>
+              <div role="row"><strong>가상 A</strong><span>반등</span><span>07/16 시가</span><span>07/16 종가</span><b>+0.42%</b><span>1일</span><span>구간 종료</span></div>
+              <div role="row"><strong>가상 B</strong><span>돌파</span><span>07/16 시가</span><span>07/18 시가</span><b>+0.95%</b><span>2일</span><span>추천 해제</span></div>
             </div>
           </section>
         </div>

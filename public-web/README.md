@@ -124,31 +124,28 @@ Static Pages fallback export:
 
 ```powershell
 .venv\Scripts\python.exe scripts\refresh_public_scan_via_gateway.py `
-  --gateway-url http://127.0.0.1:18765 `
-  --expected-count 948
+  --gateway-url http://127.0.0.1:18765
 
 .venv\Scripts\python.exe scripts\refresh_public_longterm_daily_via_gateway.py `
   --gateway-url http://127.0.0.1:18765 `
-  --expected-count 2000 `
   --max-insufficient-history 10
 
-.venv\Scripts\python.exe scripts\refresh_public_longterm_research.py `
-  --expected-count 2000 `
-  --min-return-coverage 1990
+.venv\Scripts\python.exe scripts\refresh_public_longterm_research.py
 
 powershell -ExecutionPolicy Bypass -File scripts/export_public_pages_static_snapshots.ps1 `
   -ApiBase http://127.0.0.1:8100 `
   -DeploymentMode production `
-  -StockDetailLimit 2000 `
+  -StockDetailLimit 948 `
   -ChartPeriod 120 `
   -MinScanRows 900 `
   -ExpectedStockCount 948
 ```
 
 The refresh command uses the running external Gateway for market data only.
-It requires the exact 948-code universe and matching daily caches before it
-atomically replaces `cache/latest_scan.json`; account and order methods are not
-part of this adapter. The long-term refresh follows the same boundary: its
+It derives the current 900..948-code common-core count from the checked-in scan
+contract and requires matching daily caches before it atomically replaces
+`cache/latest_scan.json`; account and order methods are not part of this
+adapter. The long-term refresh follows the same boundary: its
 Gateway facade exposes only status and daily-bar reads, then the research board
 is rebuilt from local caches with execution eligibility disabled. Source
 histories that are too short remain missing rather than receiving generated
@@ -200,7 +197,7 @@ powershell -ExecutionPolicy Bypass -File scripts/build_public_pages_bundle.ps1 `
   -DeploymentMode production `
   -StaticOnly `
   -RefreshStaticSnapshots `
-  -StockDetailLimit 2000 `
+  -StockDetailLimit 948 `
   -ChartPeriod 120 `
   -MinScanRows 900
 ```

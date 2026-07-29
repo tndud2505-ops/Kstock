@@ -82,6 +82,17 @@ def _normalize_symbol(value: Any) -> str:
     return normalized
 
 
+def _allowlist_fingerprint(codes: tuple[str, ...]) -> str:
+    return hashlib.sha256("\n".join(sorted(codes)).encode("ascii")).hexdigest()
+
+
+def _durable_buy_brake_engaged(path: Path) -> bool:
+    try:
+        return path.exists()
+    except OSError:
+        return True
+
+
 def _is_exact_one_share_broker_trade(
     row: Mapping[str, Any],
     trade: Mapping[str, str],
@@ -525,6 +536,7 @@ class KiwoomRestLivePilotClient(KiwoomRestExecutionAdapter):
         runtime_commit_hash: str,
         arm_store: RestLivePilotArmStore,
         order_journal: RestLivePilotOrderJournal,
+        durable_buy_brake_path: Path,
         market_data_client: Any | None = None,
         now: Callable[[], datetime] | None = None,
         runtime_lock: _ProcessFileLock | None = None,
@@ -535,6 +547,7 @@ class KiwoomRestLivePilotClient(KiwoomRestExecutionAdapter):
         self.runtime_commit_hash = _text(runtime_commit_hash)
         self.pilot_arm_store = arm_store
         self.pilot_journal = order_journal
+        self.durable_buy_brake_path = Path(durable_buy_brake_path)
         self._pilot_now = now or (lambda: datetime.now(KST))
         self._pilot_lock = threading.Lock()
         self._pending_authorizations: dict[str, _PendingAuthorization] = {}
@@ -563,6 +576,8 @@ class KiwoomRestLivePilotClient(KiwoomRestExecutionAdapter):
                 "financial_snapshot_ready": bool(self._financial_snapshot_ready),
                 "last_error": self._last_preflight_error or None,
                 "reconciliation_required": self._journal_unresolved(),
+                "durable_buy_brake_path": str(self.durable_buy_brake_path),
+                "durable_buy_brake_engaged": _durable_buy_brake_engaged(self.durable_buy_brake_path),
                 "autotrade_blocked_symbols": sorted(autotrade_blocked_codes()),
                 "autotrade_blocklist_path": str(DEFAULT_SYMBOL_EXCLUSION_PATH),
             }
@@ -889,6 +904,8 @@ class KiwoomRestLivePilotClient(KiwoomRestExecutionAdapter):
     def _authorize_order(self, intent: KiwoomRestOrderIntent) -> KiwoomRestAuthorizedOrderIntent | None:
         state = self._load_policy_state()
         side = intent.side.lower()
+        if side == "buy" and _durable_buy_brake_engaged(self.durable_buy_brake_path):
+            return None
         if side == "buy" and is_autotrade_entry_blocked(intent.code):
             return None
         context = intent.pilot_context
@@ -1019,6 +1036,8 @@ class KiwoomRestLivePilotClient(KiwoomRestExecutionAdapter):
                 or current_kst >= expiry.astimezone(KST)
             ):
                 return False
+            if _durable_buy_brake_engaged(self.durable_buy_brake_path):
+                return False
         return True
 
     def _record_order_result(
@@ -1072,6 +1091,10 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
         runtime_commit_hash: str,
         order_journal: RestLivePilotOrderJournal,
         authority_nonce: str,
+        symbol_allowlist_id: str,
+        symbol_allowlist_fingerprint: str,
+        symbol_allowlist_source_commit: str,
+        durable_buy_brake_path: Path,
         project_root: Path,
         market_data_client: Any | None = None,
         now: Callable[[], datetime] | None = None,
@@ -1084,6 +1107,10 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
         self.runtime_commit_hash = _text(runtime_commit_hash)
         self.order_journal = order_journal
         self.authority_nonce = _text(authority_nonce)
+        self.symbol_allowlist_id = _text(symbol_allowlist_id)
+        self.symbol_allowlist_fingerprint = _text(symbol_allowlist_fingerprint)
+        self.symbol_allowlist_source_commit = _text(symbol_allowlist_source_commit)
+        self.durable_buy_brake_path = Path(durable_buy_brake_path)
         self.project_root = Path(project_root).resolve()
         self._general_now = now or (lambda: datetime.now(KST))
         self._general_lock = threading.Lock()
@@ -1114,8 +1141,13 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
                 "financial_snapshot_ready": bool(self._financial_snapshot_ready),
                 "last_error": self._last_preflight_error or None,
                 "reconciliation_required": self._journal_unresolved(),
-                "symbol_allowlist_mode": "all_six_digit_krx" if self.allow_all_symbols else "explicit",
+                "symbol_allowlist_mode": "all_six_digit_krx" if self.allow_all_symbols else "explicit_immutable",
                 "symbol_allowlist_count": len(self.symbol_allowlist),
+                "symbol_allowlist_id": self.symbol_allowlist_id or None,
+                "symbol_allowlist_fingerprint": self.symbol_allowlist_fingerprint or None,
+                "symbol_allowlist_source_commit": self.symbol_allowlist_source_commit or None,
+                "durable_buy_brake_path": str(self.durable_buy_brake_path),
+                "durable_buy_brake_engaged": _durable_buy_brake_engaged(self.durable_buy_brake_path),
                 "preclose_decision_authorization_enabled": True,
                 "longterm_plan_authorization_enabled": True,
                 "risk_reducing_exit_allowlist_bypass": True,
@@ -1480,6 +1512,8 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
 
     def _authorize_order(self, intent: KiwoomRestOrderIntent) -> KiwoomRestAuthorizedOrderIntent | None:
         try:
+            if intent.side.lower() == "buy" and _durable_buy_brake_engaged(self.durable_buy_brake_path):
+                return None
             state = self._capture_account_state(include_history=True)
             if self._journal_unresolved() or not self._validate_intent_against_state(intent, state):
                 return None
@@ -1542,7 +1576,10 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
             return False
         try:
             state = self._capture_account_state(include_history=False)
-            return self._validate_intent_against_state(authorized.intent, state)
+            allowed = self._validate_intent_against_state(authorized.intent, state)
+            if authorized.intent.side.lower() == "buy":
+                return bool(allowed and not _durable_buy_brake_engaged(self.durable_buy_brake_path))
+            return allowed
         except Exception as exc:
             self._record_read_failure(exc)
             return False
@@ -1611,12 +1648,27 @@ def build_kiwoom_rest_execution_client(
         for item in _text(env.get("KIWOOM_REST_PILOT_SYMBOL_ALLOWLIST")).split(",")
         if _text(item)
     )
-    general_symbols = frozenset(
+    general_symbol_sequence = tuple(
         _normalize_symbol(item)
         for item in _text(env.get("KIWOOM_REST_TRADING_SYMBOL_ALLOWLIST")).split(",")
         if _text(item)
     )
+    if len(general_symbol_sequence) != len(set(general_symbol_sequence)):
+        raise RuntimeError("live REST general allowlist contains duplicate symbols")
+    general_symbols = frozenset(general_symbol_sequence)
+    if _truthy(env.get("KIWOOM_REST_TRADING_USE_COMMON_CORE_ALLOWLIST")):
+        raise RuntimeError("public snapshot cannot grant live execution authority")
     allow_all_symbols = _truthy(env.get("KIWOOM_REST_TRADING_ALLOW_ALL_SYMBOLS"))
+    allowlist_id = _text(env.get("KIWOOM_REST_TRADING_SYMBOL_ALLOWLIST_ID"))
+    allowlist_fingerprint = _text(env.get("KIWOOM_REST_TRADING_SYMBOL_ALLOWLIST_FINGERPRINT")).lower()
+    allowlist_source_commit = _text(env.get("KIWOOM_REST_TRADING_ALLOWLIST_SOURCE_COMMIT"))
+    allowlist_count_text = _text(env.get("KIWOOM_REST_TRADING_SYMBOL_ALLOWLIST_COUNT"))
+    computed_allowlist_fingerprint = _allowlist_fingerprint(general_symbol_sequence)
+    durable_buy_brake_path = _resolve_path(
+        project_root,
+        env.get("KIWOOM_REST_TRADING_BUY_BRAKE_FILE"),
+        "tmp/live_new_buys.paused",
+    ).resolve()
     expected_commit = _text(
         env.get(
             "KIWOOM_REST_PILOT_COMMIT_HASH"
@@ -1630,11 +1682,25 @@ def build_kiwoom_rest_execution_client(
             commit = _runtime_commit(project_root)
         if execution_mode == "pilot" and len(pilot_symbols) != 1:
             raise RuntimeError("live REST pilot requires exactly one allowlisted symbol")
-        if execution_mode == "general" and not general_symbols and not allow_all_symbols:
-            raise RuntimeError(
-                "live REST general mode requires KIWOOM_REST_TRADING_SYMBOL_ALLOWLIST "
-                "or KIWOOM_REST_TRADING_ALLOW_ALL_SYMBOLS=1"
-            )
+        if execution_mode == "general":
+            if allow_all_symbols:
+                raise RuntimeError("live REST general mode forbids allow-all symbol authority")
+            if not general_symbols:
+                raise RuntimeError("live REST general mode requires an explicit immutable symbol allowlist")
+            if not allowlist_id:
+                raise RuntimeError("live REST general allowlist id is required")
+            try:
+                allowlist_count = int(allowlist_count_text)
+            except (TypeError, ValueError) as exc:
+                raise RuntimeError("live REST general allowlist count is invalid") from exc
+            if allowlist_count != len(general_symbol_sequence):
+                raise RuntimeError("live REST general allowlist count does not match its exact codes")
+            if len(allowlist_fingerprint) != 64 or any(char not in "0123456789abcdef" for char in allowlist_fingerprint):
+                raise RuntimeError("live REST general allowlist fingerprint is invalid")
+            if allowlist_fingerprint != computed_allowlist_fingerprint:
+                raise RuntimeError("live REST general allowlist fingerprint does not match its exact codes")
+            if not allowlist_source_commit or allowlist_source_commit != expected_commit:
+                raise RuntimeError("live REST general allowlist source commit does not match execution commit")
         if not expected_commit or expected_commit != commit:
             raise RuntimeError(f"live REST {execution_mode} commit does not match the runtime commit")
         clean = _worktree_is_clean(project_root) if worktree_clean is None else bool(worktree_clean)
@@ -1693,6 +1759,7 @@ def build_kiwoom_rest_execution_client(
                 runtime_commit_hash=commit,
                 arm_store=arm_store,
                 order_journal=order_journal,
+                durable_buy_brake_path=durable_buy_brake_path,
                 market_data_client=market_data_client,
                 now=now,
                 runtime_lock=runtime_lock,
@@ -1707,6 +1774,10 @@ def build_kiwoom_rest_execution_client(
             runtime_commit_hash=commit,
             order_journal=order_journal,
             authority_nonce=f"general:{actual_host}:{account_no}",
+            symbol_allowlist_id=allowlist_id,
+            symbol_allowlist_fingerprint=allowlist_fingerprint,
+            symbol_allowlist_source_commit=allowlist_source_commit,
+            durable_buy_brake_path=durable_buy_brake_path,
             project_root=project_root,
             market_data_client=market_data_client,
             now=now,

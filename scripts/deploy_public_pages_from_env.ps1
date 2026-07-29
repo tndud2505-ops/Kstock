@@ -63,7 +63,7 @@ $createIfMissing = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_CREATE_IF_M
 $skipApiChecks = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_SKIP_API_CHECKS" -DefaultValue "0"
 $staticOnly = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_STATIC_ONLY" -DefaultValue "0"
 $refreshStaticSnapshots = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_REFRESH_STATIC_SNAPSHOTS" -DefaultValue "0"
-$stockDetailLimit = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_STOCK_DETAIL_LIMIT" -DefaultValue "2000"
+$stockDetailLimit = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_STOCK_DETAIL_LIMIT" -DefaultValue "948"
 $chartPeriod = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_CHART_PERIOD" -DefaultValue "120"
 $minScanRows = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS" -DefaultValue "900"
 $allowSmallStaticSnapshots = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_ALLOW_SMALL_STATIC_SNAPSHOTS" -DefaultValue "0"
@@ -85,8 +85,8 @@ if ($deploymentMode -eq "production") {
     if ([int]$minScanRows -lt 900) {
         throw "Production deploy requires KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS >= 900."
     }
-    if ([int]$stockDetailLimit -ne 2000) {
-        throw "Production deploy requires KIWOM_PUBLIC_PAGES_STOCK_DETAIL_LIMIT=2000."
+    if ([int]$stockDetailLimit -ne 948) {
+        throw "Production deploy requires KIWOM_PUBLIC_PAGES_STOCK_DETAIL_LIMIT=948."
     }
     if ($allowPartialStockDetails -in @("1", "true", "TRUE", "yes", "YES")) {
         throw "Production deploy requires KIWOM_PUBLIC_PAGES_ALLOW_PARTIAL_STOCK_DETAILS=0."

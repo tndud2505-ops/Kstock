@@ -72,6 +72,8 @@ from domains.longterm.shared_grouping_domain import (
 )
 from domains.research_shared.research_shared_service import ResearchSharedService
 from domains.longterm.taxonomy_audit import audit_longterm_universe, build_longterm_universe_snapshot
+from domains.anomaly.scoring_policy import load_anomaly_risk_by_code
+from domains.universe.tradable_core import TRADABLE_CORE_ID, load_tradable_core_rows
 from domains.events.event_store_infra import EventStore
 from domains.scan.filter_logic_domain import apply_main_filter
 from domains.scan.analysis_logic_domain import classify_chart_conditions, classify_pattern, score_pattern
@@ -857,6 +859,14 @@ def _row_to_dict(row) -> dict:
         "group_breadth_weakness_score": _safe(getattr(row, "group_breadth_weakness_score", None)),
         "market_risk_off_score": _safe(getattr(row, "market_risk_off_score", None)),
         "context_weakening_score": _safe(getattr(row, "context_weakening_score", None)),
+        "short_sale_risk_score": _safe(getattr(row, "short_sale_risk_score", None)),
+        "loan_risk_score": _safe(getattr(row, "loan_risk_score", None)),
+        "anomaly_risk_penalty": _safe(getattr(row, "anomaly_risk_penalty", None)),
+        "anomaly_risk_flags": list(getattr(row, "anomaly_risk_flags", []) or []),
+        "short_trade_ratio": _safe(getattr(row, "short_trade_ratio", None)),
+        "loan_change_5d_pct": _safe(getattr(row, "loan_change_5d_pct", None)),
+        "anomaly_as_of_date": getattr(row, "anomaly_as_of_date", None),
+        "anomaly_risk_scoring_version": getattr(row, "anomaly_risk_scoring_version", None),
         "preclose_entry_score": _safe(getattr(row, "preclose_entry_score", None)),
         "rs_score": _safe(row.rs_score),
         "quality_score": _safe(row.quality_score),
@@ -2803,20 +2813,24 @@ def _build_operator_weekly_mix_summary(
 
 
 def _build_longterm_universe_audit() -> dict[str, Any]:
+    common_core_snapshot_path = _ROOT / "public-web" / "public" / "data" / "scan-snapshot.json"
+    reference_master_path = _ROOT / "data" / "manual_universe_kr.json"
     report = audit_longterm_universe(
-        current_universe=_load_json_file_or_default(_UNIVERSE_CACHE_PATH, {"items": []}),
+        current_universe=_load_longterm_universe_source_payload(),
         taxonomy=_load_json_file_or_default(_LONGTERM_TAXONOMY_PATH, {}),
         daily_cache_dir=_DAILY_CACHE_DIR,
     )
     report["generated_at"] = datetime.now(_KST).isoformat(timespec="seconds")
     report["source_files"] = {
-        "manual_universe_cache": str(_UNIVERSE_CACHE_PATH),
+        "common_core_snapshot": str(common_core_snapshot_path),
+        "reference_master": str(reference_master_path),
         "taxonomy": str(_LONGTERM_TAXONOMY_PATH),
         "daily_cache": str(_DAILY_CACHE_DIR),
         "issue_queue": str(_LONGTERM_ISSUE_QUEUE_PATH),
     }
     report["source_file_status"] = {
-        "manual_universe_cache": _UNIVERSE_CACHE_PATH.is_file(),
+        "common_core_snapshot": common_core_snapshot_path.is_file(),
+        "reference_master": reference_master_path.is_file(),
         "taxonomy": _LONGTERM_TAXONOMY_PATH.is_file(),
         "daily_cache": _DAILY_CACHE_DIR.is_dir(),
         "issue_queue": _LONGTERM_ISSUE_QUEUE_PATH.is_file(),
@@ -6643,26 +6657,25 @@ def _build_longterm_universe_snapshot_payload() -> dict[str, Any]:
 
 
 def _load_longterm_universe_source_payload() -> Any:
-    """Load the runtime universe, falling back to the tracked manual universe.
+    """Load the shared tradable core; never fall back to the 2,000-row master."""
+    rows = load_tradable_core_rows(
+        snapshot_path=_ROOT / "public-web" / "public" / "data" / "scan-snapshot.json",
+        master_path=_ROOT / "data" / "manual_universe_kr.json",
+    )
+    fingerprint = hashlib.sha256(
+        "\n".join(str(item["code"]) for item in rows).encode("ascii")
+    ).hexdigest()
+    return {
+        "items": rows,
+        "source": "shared_tradable_core",
+        "universe_id": TRADABLE_CORE_ID,
+        "common_universe_count": len(rows),
+        "membership_fingerprint": fingerprint,
+        "reference_master_source": "manual_universe_kr.json",
+    }
 
-    The Linux public stack does not need the Windows-only ``universe_today``
-    cache.  Without this fallback, the public API could rebuild a valid
-    long-term board as an empty board when that optional runtime cache is not
-    mounted in Docker.
-    """
-    payload = _load_json_file_or_default(_UNIVERSE_CACHE_PATH, {"items": []})
-    if isinstance(payload, dict) and isinstance(payload.get("items"), list) and payload.get("items"):
-        return payload
-    if isinstance(payload, list) and payload:
-        return payload
-    manual_path = _ROOT / "data" / "manual_universe_kr.json"
-    manual_payload = _load_json_file_or_default(manual_path, [])
-    if isinstance(manual_payload, list) and manual_payload:
-        return {"items": manual_payload, "source": "manual_universe_kr.json"}
-    return {"items": []}
 
-
-def _cached_longterm_universe_snapshot_is_current_manual_only(payload: Any) -> bool:
+def _cached_longterm_universe_snapshot_is_current_common_core(payload: Any) -> bool:
     if not isinstance(payload, dict):
         return False
     items = payload.get("items")
@@ -6672,28 +6685,33 @@ def _cached_longterm_universe_snapshot_is_current_manual_only(payload: Any) -> b
     universe_items = universe_payload.get("items") if isinstance(universe_payload, dict) else []
     if not isinstance(universe_items, list) or not universe_items:
         return False
-    manual_count = len(universe_items)
-    if int(payload.get("manual_universe_count") or 0) != manual_count:
+    common_count = len(universe_items)
+    if str(payload.get("universe_id") or "") != TRADABLE_CORE_ID:
         return False
-    if int(payload.get("item_count") or 0) != manual_count or len(items) != manual_count:
+    if int(payload.get("common_universe_count") or 0) != common_count:
         return False
-    if any(key in payload for key in ("current_universe_count", "expansion_count", "taxonomy_review_required_count")):
+    if int(payload.get("item_count") or 0) != common_count or len(items) != common_count:
         return False
+    if str(payload.get("membership_fingerprint") or "") != str(universe_payload.get("membership_fingerprint") or ""):
+        return False
+    expected_codes = [str(item.get("code") or "") for item in universe_items]
+    actual_codes: list[str] = []
     for item in items:
         if not isinstance(item, dict):
             return False
-        if str(item.get("universe_source") or "").strip() != "manual_universe":
+        actual_codes.append(str(item.get("code") or ""))
+        if str(item.get("universe_source") or "").strip() != "shared_tradable_core":
             return False
-        if str(item.get("taxonomy_resolution_method") or "").strip() != "manual_universe":
+        if str(item.get("taxonomy_resolution_method") or "").strip() != "manual_reference_master":
             return False
-    return True
+    return actual_codes == expected_codes
 
 
 def _load_or_build_longterm_universe_snapshot_payload(*, force_refresh: bool = False) -> dict[str, Any]:
     store = _build_longterm_universe_snapshot_store()
     if not force_refresh:
         cached = store.load()
-        if _cached_longterm_universe_snapshot_is_current_manual_only(cached):
+        if _cached_longterm_universe_snapshot_is_current_common_core(cached):
             return cached
     return _build_longterm_universe_snapshot_payload()
 
@@ -6905,11 +6923,33 @@ def _longterm_rows_from_latest_snapshot(*, force_refresh: bool = False) -> tuple
     if not isinstance(items, list):
         return [], None
     scanned_at = str(payload.get("generated_at") or "").strip() or None
-    rows = [
-        _longterm_universe_item_to_row(raw, scanned_at=scanned_at)
+    source_rows = [
+        raw
         for raw in items
         if isinstance(raw, dict) and str(raw.get("code") or "").strip()
     ]
+    expected_codes = [str(raw.get("code") or "").strip() for raw in source_rows]
+    anomaly_risk_by_code = load_anomaly_risk_by_code(
+        expected_codes=expected_codes,
+        path=_ROOT / "cache" / "public_anomaly_summary.json",
+    )
+    rows = []
+    for raw in source_rows:
+        row = _longterm_universe_item_to_row(raw, scanned_at=scanned_at)
+        anomaly_risk = anomaly_risk_by_code.get(row.code, {})
+        row.short_sale_risk_score = float(anomaly_risk.get("short_sale_risk_score") or 0.0)
+        row.loan_risk_score = float(anomaly_risk.get("loan_risk_score") or 0.0)
+        row.anomaly_risk_penalty = float(anomaly_risk.get("anomaly_risk_penalty") or 0.0)
+        row.anomaly_risk_flags = [
+            str(flag)
+            for flag in anomaly_risk.get("anomaly_risk_flags") or []
+            if str(flag)
+        ]
+        row.short_trade_ratio = anomaly_risk.get("short_trade_ratio")
+        row.loan_change_5d_pct = anomaly_risk.get("loan_change_5d_pct")
+        row.anomaly_as_of_date = anomaly_risk.get("anomaly_as_of_date")
+        row.anomaly_risk_scoring_version = anomaly_risk.get("anomaly_risk_scoring_version")
+        rows.append(row)
     return rows, scanned_at
 
 

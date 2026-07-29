@@ -20,20 +20,20 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                     "progress": True,
                     "stage": "daily_bars",
                     "processed": 100,
-                    "total": 2000,
+                    "total": 946,
                     "refreshed": 98,
                     "failed": 0,
                     "last_code": "005930",
                 }
             ),
-            "rest_daily_2000",
+            "rest_daily_core",
         )
         self.assertIsNotNone(progress)
         assert progress is not None
         self.assertEqual(progress["processed"], 100)
-        self.assertEqual(progress["total"], 2000)
+        self.assertEqual(progress["total"], 946)
         self.assertEqual(progress["completed"], 98)
-        self.assertEqual(pipeline._progress_display(progress), "[progress] daily_bars: 100/2000 completed=98 failed=0 last=005930")
+        self.assertEqual(pipeline._progress_display(progress), "[progress] daily_bars: 100/946 completed=98 failed=0 last=005930")
 
     def test_run_stage_streams_and_persists_progress_before_completion(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -128,10 +128,10 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             self.assertEqual(
                 payload["planned_stages"],
                 [
-                    "rest_daily_2000",
-                    "rest_scan_948",
+                    "rest_daily_core",
+                    "rest_anomaly_core",
+                    "rest_scan_core",
                     "longterm_research",
-                    "rest_anomaly",
                     "public_static_export",
                     "public_web_build",
                     "public_bundle_quality",

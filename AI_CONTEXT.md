@@ -1,6 +1,6 @@
 # KIWOM AI Context
 
-Last updated: 2026-07-19
+Last updated: 2026-07-28
 
 ## What This Project Is
 
@@ -242,12 +242,16 @@ The public web runtime now also has a clearer delivery path:
   must match; scanner data older than 72 hours or long-term data older than
   seven days blocks deployment. The anomaly export additionally requires a
   fresh `kiwoom_rest` snapshot from `ka90012`, `ka20068`, and `ka10014`
-- scheduled read-only refreshes use Kiwoom REST by default. The morning data
-  flow refreshes the exact 2,000-stock daily-cache universe with
-  `scripts/refresh_public_longterm_daily_via_rest.py`, projects the exact
-  948-stock public scanner set with `scripts/refresh_public_scan_via_rest.py`,
-  rebuilds research output, and writes the public anomaly snapshot with
-  `scripts/refresh_public_anomaly_via_rest.py`
+- scheduled read-only refreshes use Kiwoom REST by default. Short-term scan,
+  RS, simulation, long-term research, and short-sale/lending analysis share
+  `public_scan_common_equity_v1`, a fail-closed 900..948-code tradable core
+  derived from the checked-in public scan contract. The current snapshot has
+  946 codes. The tracked 2,000-code manual universe is reference metadata only
+  and is not a runtime calculation input
+- the morning data flow refreshes daily histories for that common core,
+  collects short-sale/lending data before scoring, rebuilds scan and long-term
+  output from the same codes, and exports only after count/provenance checks
+  pass
 - the older `refresh_*_via_gateway.py` scripts remain explicit legacy rollback
   paths; they are not the unattended public-data default. Their provider
   objects are narrowed to an explicit market-data-only adapter and do not
@@ -258,8 +262,8 @@ The public web runtime now also has a clearer delivery path:
   bundle validation, and Cloudflare Pages deployment. It verifies the outbound
   IPv4 before collection, rejects live-order flags, uses a single-run lock, and
   stops before publishing when a required stage fails
-- the stage contract is `rest_daily_2000` -> `rest_scan_948` ->
-  `longterm_research` -> `rest_anomaly` -> `public_api_ready` ->
+- the stage contract is `rest_daily_core` -> `rest_anomaly_core` ->
+  `rest_scan_core` -> `longterm_research` -> `public_api_ready` ->
   `public_bundle` -> `public_deploy`
 - the REST App Key's registered fixed outbound IPv4 must match the server.
   Error code `8050` means designated-device/IP authentication failed, not a
@@ -268,10 +272,10 @@ The public web runtime now also has a clearer delivery path:
   before unattended collection or deployment
 - the research board is rebuilt from local market-data caches by
   `scripts/refresh_public_longterm_research.py` with execution eligibility
-  forced off. It seeds from tracked `data/manual_universe_kr.json` through a
-  run-scoped temporary universe file, so ignored runtime universe state is not
-  required on a clean server; insufficient source history remains missing
-  instead of being fabricated
+  forced off. Membership comes from the checked-in public scan common core;
+  `data/manual_universe_kr.json` supplies taxonomy/reference metadata only.
+  A run-scoped temporary universe file remains a compatibility boundary, and
+  insufficient source history remains missing instead of being fabricated
 - both public API launch paths force `KIWOM_RESEARCH_ONLY_API=1`, so the public
   runtime cannot fall back to direct broker cache collection or operator web
   shell services
@@ -288,9 +292,11 @@ The public web runtime now also has a clearer delivery path:
 - the current shared long-term route and UI truth lives in:
   - `ui-shared/components/LongTermIndustryExplorer.tsx`
   - `ui-shared/components/LongTermStockWorkspace.tsx`
-- the operating universe truth is manual-only. Long-term audit, scan, RS, CTX,
-  recommendation, and runtime non-universe flags are all aligned to the manual
-  universe instead of legacy expansion or backlog flows
+- the operating universe truth is `public_scan_common_equity_v1`. Long-term
+  audit/research, scan, RS, CTX, recommendation, anomaly, simulation, site
+  export, and live candidate preparation use that exact common core. The
+  2,000-row manual universe is reference metadata, not an operating membership
+  source
 - the public API CORS allowlist can now be narrowed with
   `KIWOM_PUBLIC_API_ALLOWED_ORIGINS` for the Cloudflare Pages domain
 - `public_api.env.example`, `scripts/run_public_api_server.ps1`, and
@@ -349,6 +355,15 @@ The public web runtime now also has a clearer delivery path:
   short-term start/recovery, 09:01 long-term next-session orders, 13:50
   preclose preparation, 14:40 current-price rerank, 15:15 preclose submit
   deadline, 18:05 long-term close plan, and 20:30 preclose outcome collection.
+- The 08:20 event uses the full current common core and a rolling three-month
+  grid. `operator_approved_auto_3m` records the user's recurring approval of
+  the known current-membership/no-cost/no-historical-anomaly limitation.
+  Exact count/fingerprint, date-local selection, next-open basis, and logic
+  versions are mandatory; failure restores fixed 50/35/15 weights.
+- Live general entry symbols are frozen by the deploy harness into a private,
+  commit-bound exact allowlist with the same common-core count and fingerprint.
+  Generated public snapshots cannot change live authority after startup;
+  allow-all remains off and every existing execution/risk gate still applies.
   The 16:20 event is public data refresh/deploy only and never submits a BUY.
 - `shortterm_preclose_current_price_rerank` requires the complete eligible
   universe within a 48-code cap, 100% live-price coverage, quotes no older than

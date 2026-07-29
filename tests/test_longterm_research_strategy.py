@@ -18,7 +18,7 @@ def write_daily_cache(root: str, code: str, *, days: int) -> None:
 
 
 class LongTermResearchStrategyTest(unittest.TestCase):
-    def test_universe_audit_reports_manual_integrity_only(self) -> None:
+    def test_universe_audit_reports_shared_tradable_core_integrity(self) -> None:
         with TemporaryDirectory() as tmp:
             write_daily_cache(tmp, "000020", days=270)
             report = audit_longterm_universe(
@@ -48,8 +48,9 @@ class LongTermResearchStrategyTest(unittest.TestCase):
                 daily_cache_dir=tmp,
             )
 
-        self.assertEqual(report["universe_policy"], "manual_universe_only")
-        self.assertEqual(report["manual_universe_count"], 2)
+        self.assertEqual(report["universe_policy"], "shared_tradable_core")
+        self.assertEqual(report["universe_id"], "public_scan_common_equity_v1")
+        self.assertEqual(report["common_universe_count"], 2)
         self.assertNotIn("phase_target_1500", report)
         self.assertNotIn("expansion_review", report)
         self.assertEqual(report["current_universe"]["group_counts"]["pharma"], 1)
@@ -57,7 +58,7 @@ class LongTermResearchStrategyTest(unittest.TestCase):
         self.assertEqual(report["integrity"]["invalid_group_key_count"], 1)
         self.assertEqual(report["current_universe"]["daily_cache_readiness"]["ready_count"], 1)
 
-    def test_build_longterm_universe_snapshot_uses_manual_universe_source_only(self) -> None:
+    def test_build_longterm_universe_snapshot_uses_shared_core_membership_and_manual_metadata(self) -> None:
         with TemporaryDirectory() as tmp:
             write_daily_cache(tmp, "000020", days=270)
             payload = build_longterm_universe_snapshot(
@@ -80,8 +81,10 @@ class LongTermResearchStrategyTest(unittest.TestCase):
             )
 
         self.assertEqual(payload["item_count"], 1)
-        self.assertEqual(payload["items"][0]["universe_source"], "manual_universe")
-        self.assertEqual(payload["items"][0]["taxonomy_resolution_method"], "manual_universe")
+        self.assertEqual(payload["universe_policy"], "shared_tradable_core")
+        self.assertEqual(payload["universe_id"], "public_scan_common_equity_v1")
+        self.assertEqual(payload["items"][0]["universe_source"], "shared_tradable_core")
+        self.assertEqual(payload["items"][0]["taxonomy_resolution_method"], "manual_reference_master")
         self.assertTrue(payload["items"][0]["daily_cache_ready"])
 
     def test_listing_type_heuristics_still_separate_common_equity_from_products(self) -> None:

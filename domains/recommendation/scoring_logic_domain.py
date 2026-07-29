@@ -50,12 +50,14 @@ def compute_total_score(
     pattern_score: float | None,
     quality_score: float | None,
     weights: RecommendationWeights,
+    anomaly_risk_penalty: float | None = None,
 ) -> float:
     w_rs, w_pat, w_qual = weights.normalized()
     rs = float(rs_score or 0.0)
     pat = float(pattern_score or 0.0)
     qual = float(quality_score or 0.0)
-    return round(w_rs * rs + w_pat * pat + w_qual * qual, 2)
+    penalty = max(0.0, min(10.0, float(anomaly_risk_penalty or 0.0)))
+    return round(max(0.0, min(100.0, w_rs * rs + w_pat * pat + w_qual * qual - penalty)), 2)
 
 
 def build_reason(row: RecommendationRowData) -> str:
@@ -72,4 +74,6 @@ def build_reason(row: RecommendationRowData) -> str:
         parts.append(f"Be{row.bearish_score:.0f}")
     if row.breakdown_score > 0:
         parts.append(f"Bd{row.breakdown_score:.0f}")
+    if float(getattr(row, "anomaly_risk_penalty", 0.0) or 0.0) > 0:
+        parts.append(f"short/loan risk -{row.anomaly_risk_penalty:.1f}")
     return " / ".join(parts)

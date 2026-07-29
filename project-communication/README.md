@@ -35,14 +35,15 @@ Split only when one of these becomes true:
 - a deliberate link-update pass is approved for hubs, route docs, config, and
   historical records
 
-## Active Guides
+## Canonical And Current Guides
 
 These are the current operator-facing communication entrypoints:
 
-- `kiwom-rest-live-pilot-operator-guide.html`
-  - audience: operator / reviewer
-  - role: Kiwoom REST live-account one-share pilot guide covering the
-    read-only default, one-time approval, reconciliation, and Gateway rollback
+- `kstock-operations-data-trading-handbook.html`
+  - audience: operator / reviewer / future maintainer
+  - role: canonical whole-system handbook for server lifecycle, data
+    collection and recovery, static deployment, short- and long-term trading
+    logic, scoring, safety gates, and 42 normal/failure/recovery scenarios
 - `kiwom-trading-review-agent-guide.html`
   - audience: operator / reviewer
   - role: current trading-review workflow explainer
@@ -55,13 +56,36 @@ These are the current operator-facing communication entrypoints:
     explainer, including the fixed-IP morning pipeline and the separate
     OpenAPI order/session boundary
 
+## Review Status
+
+Document roles and stable code contracts were rechecked on 2026-07-22.
+Volatile AWS counts, service state, and real order/fill evidence must still be
+confirmed from the latest runtime audit and daily-history evidence.
+
+| Artifact | Status | Use |
+| --- | --- | --- |
+| `kstock-operations-data-trading-handbook.html` | canonical operator handbook | Start here for server, data, deployment, short-term, long-term, and recovery behavior. |
+| `kiwom-public-local-ui-boundary-reveal.html` | current boundary guide | Public/local/private runtime ownership and Docker service boundaries. |
+| `kiwom-shortterm-autotrade-strategy-operator-guide.html` | current specialist guide | Short-term sizing, score-weight selection, buy/sell, partial-fill, and recovery rules. |
+| `kiwom-trading-review-agent-guide.html` | current review guide | Evidence-first trading review workflow and safe audit tools. |
+| `kiwom-rest-live-pilot-operator-guide.html` | retained rollback/diagnostic lane | One-share pilot only; not the default general Linux execution mode. |
+| `kiwom-loss-reassessment-trading-logic-guide.html` | historical change deck | Preserve the 2026-06-06 loss-reassessment design context. |
+| `kiwom-public-web-ux-comparison-board.html` | historical concept board | Compare earlier UI directions; do not use as route or runtime truth. |
+
 ## Historical Change Decks
 
 These are still useful, but they are not the main current truth:
 
 - `kiwom-loss-reassessment-trading-logic-guide.html`
   - status: historical change deck
-  - role: explains the 2026-06-06 loss-reassessment refactor
+    - role: explains the 2026-06-06 loss-reassessment refactor
+
+## Retained Rollback And Diagnostic Lanes
+
+- `kiwom-rest-live-pilot-operator-guide.html`
+  - audience: operator / reviewer
+  - role: retained one-share pilot rollback/diagnostic lane; the normal Linux
+    execution path is `kiwoom_rest_live_general`
 
 ## UX Concept Boards
 

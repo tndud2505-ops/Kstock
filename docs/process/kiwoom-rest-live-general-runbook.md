@@ -64,13 +64,17 @@ KIWOOM_REST_TRADING_MODE=general
 KIWOOM_REST_TRADING_LIVE_ORDERS=0
 KIWOOM_REST_TRADING_ACCOUNT_NO=<intended account>
 KIWOOM_REST_TRADING_HOST_ID=kstock-trading-api
-KIWOOM_REST_TRADING_SYMBOL_ALLOWLIST=<comma-separated KRX codes>
+KIWOOM_REST_TRADING_ALLOW_ALL_SYMBOLS=0
 KIWOOM_REST_TRADING_COMMIT_HASH=<exact deployed commit>
 ```
 
-`KIWOOM_REST_TRADING_ALLOW_ALL_SYMBOLS=1` is an explicit broad-scope choice;
-an allowlist is preferred. The quantity, notional, and per-cycle buy caps must
-match the risk approval for the account.
+Before private activation, `run_aws_deploy_harness.sh` validates the current
+three-month policy and freezes `public_scan_common_equity_v1` into the private
+`kiwoom.rest.execution.allowlist.env` artifact. The exact codes, count,
+fingerprint, policy ID, and source commit must all match. Generated public
+snapshots cannot change live entry authority after startup, and
+`KIWOOM_REST_TRADING_ALLOW_ALL_SYMBOLS=1` remains forbidden. The quantity,
+notional, and per-cycle buy caps must match the risk approval for the account.
 
 Domestic BUY supports either a positive whole-won limit price (`hoga=00`) or
 an explicit market order (`hoga=03`, price `0`). The same account, symbol,
@@ -168,7 +172,7 @@ additional daily collection window.
 
 - Before 16:20 KST, a successful `startup` pipeline is reused as the same-day
   morning freshness source. The 06:20 catch-up does not collect the same
-  2,000/948 universe again.
+  common 900..948-code tradable core again.
 - A failed startup is not marked permanently complete. It retries after
   `KIWOM_LINUX_PIPELINE_RETRY_SECONDS`; a failed startup does not immediately
   launch a second morning collection in the same scheduler tick.

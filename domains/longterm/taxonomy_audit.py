@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import pickle
 import re
@@ -14,7 +15,7 @@ from .research_service_application import STRATEGY_SCOPE
 DAILY_CACHE_MIN_12M_BARS = 253
 DAILY_CACHE_CLOSE_COLUMNS = ("close", "종가", "현재가")
 AUDIT_SCHEMA_VERSION = 1
-LONGTERM_UNIVERSE_SNAPSHOT_SCHEMA_VERSION = 1
+LONGTERM_UNIVERSE_SNAPSHOT_SCHEMA_VERSION = 2
 KST = timezone(timedelta(hours=9))
 
 PRODUCT_NAME_PATTERNS = (
@@ -193,7 +194,11 @@ def _daily_cache_readiness(items: list[dict[str, Any]], daily_cache_dir: str | P
     }
 
 
-def _build_manual_snapshot_item(item: dict[str, Any], *, daily_cache_dir: str | Path | None) -> dict[str, Any] | None:
+def _build_tradable_core_snapshot_item(
+    item: dict[str, Any],
+    *,
+    daily_cache_dir: str | Path | None,
+) -> dict[str, Any] | None:
     code = str(item.get("code") or "").strip()
     name = str(item.get("name") or "").strip()
     if not code or not name:
@@ -212,8 +217,9 @@ def _build_manual_snapshot_item(item: dict[str, Any], *, daily_cache_dir: str | 
         "market": item.get("market"),
         "listing_type": listing_type,
         "is_etf": is_etf,
-        "universe_source": "manual_universe",
-        "taxonomy_resolution_method": "manual_universe",
+        "universe_source": "shared_tradable_core",
+        "universe_id": "public_scan_common_equity_v1",
+        "taxonomy_resolution_method": "manual_reference_master",
         "taxonomy_resolution_source": "manual_universe_kr.json",
         "taxonomy_resolution_source_tier": "internal",
         "taxonomy_resolution_review_required": False,
@@ -239,7 +245,7 @@ def build_longterm_universe_snapshot(
     items: list[dict[str, Any]] = []
     seen_codes: set[str] = set()
     for raw in _items_from_universe(current_universe):
-        snapshot_item = _build_manual_snapshot_item(raw, daily_cache_dir=daily_cache_dir)
+        snapshot_item = _build_tradable_core_snapshot_item(raw, daily_cache_dir=daily_cache_dir)
         if snapshot_item is None:
             continue
         code = str(snapshot_item.get("code") or "").strip()
@@ -251,6 +257,9 @@ def build_longterm_universe_snapshot(
             break
 
     generated_at = generated_at or datetime.now(KST).isoformat(timespec="seconds")
+    membership_fingerprint = hashlib.sha256(
+        "\n".join(str(item["code"]) for item in items).encode("ascii")
+    ).hexdigest()
     return {
         "schema_version": LONGTERM_UNIVERSE_SNAPSHOT_SCHEMA_VERSION,
         "strategy_scope": STRATEGY_SCOPE,
@@ -260,7 +269,12 @@ def build_longterm_universe_snapshot(
         "autotrade_eligible": False,
         "live_trading_approved": False,
         "generated_at": generated_at,
-        "manual_universe_count": len(items),
+        "universe_policy": "shared_tradable_core",
+        "universe_id": "public_scan_common_equity_v1",
+        "membership_source": "public scan common core",
+        "reference_master_source": "manual_universe_kr.json",
+        "membership_fingerprint": membership_fingerprint,
+        "common_universe_count": len(items),
         "daily_cache_ready_count": sum(1 for item in items if item.get("daily_cache_ready")),
         "item_count": len(items),
         "items": items,
@@ -380,11 +394,13 @@ def audit_longterm_universe(
         "paper_only": True,
         "order_enabled": False,
         "autotrade_eligible": False,
-        "universe_policy": "manual_universe_only",
+        "universe_policy": "shared_tradable_core",
+        "universe_id": "public_scan_common_equity_v1",
         "generated_at": generated_at,
-        "last_manual_universe_sync_at": last_manual_universe_sync_at,
+        "last_reference_master_sync_at": last_manual_universe_sync_at,
         "daily_cache_min_12m_bars": DAILY_CACHE_MIN_12M_BARS,
-        "manual_universe_count": current_count,
+        "common_universe_count": current_count,
+        "reference_master_source": "manual_universe_kr.json",
         "group_counts": dict(group_counts.most_common()),
         "current_universe": {
             "count": current_count,

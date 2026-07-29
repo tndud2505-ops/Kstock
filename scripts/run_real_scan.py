@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from domains.recommendation.recommendation_service_application import RecommendationService
+from domains.anomaly.scoring_policy import load_anomaly_risk_by_code
 from domains.market_data.provider_factory import create_market_data_client
 from domains.rs.rs_service_application import RSService
 from domains.scan.market_data_collector_infra import MarketDataCollector
@@ -159,8 +160,16 @@ def _trigger_public_web_refresh(*, project_root: Path, snapshot_path: Path, forc
     if str(os.environ.get("KIWOM_SCAN_AUTO_REFRESH_PUBLIC_WEB", "1")).strip().lower() in {"0", "false", "off", "no"}:
         return {"status": "disabled", "reason": "env_disabled"}
     script_path = project_root / "scripts" / "refresh_public_web_static_data.ps1"
+    canonical_exporter_path = project_root / "scripts" / "export_public_pages_static_snapshots.py"
     if not script_path.is_file():
         return {"status": "skipped", "reason": "refresh_script_missing", "script_path": str(script_path)}
+    if not canonical_exporter_path.is_file():
+        return {
+            "status": "skipped",
+            "reason": "canonical_exporter_missing",
+            "script_path": str(script_path),
+            "writer_path": str(canonical_exporter_path),
+        }
     if not force:
         cooldown_state = _public_web_refresh_cooldown_state(project_root)
         if bool(cooldown_state.get("active")):
@@ -187,8 +196,19 @@ def _trigger_public_web_refresh(*, project_root: Path, snapshot_path: Path, forc
     completed = subprocess.run(command, cwd=str(project_root), capture_output=True, text=True, timeout=180)
     if completed.returncode != 0:
         message = (completed.stderr or completed.stdout or "").strip() or f"exit_code={completed.returncode}"
-        return {"status": "failed", "reason": message, "script_path": str(script_path)}
-    return {"status": "ok", "script_path": str(script_path), "api_base": api_base, "forced": bool(force)}
+        return {
+            "status": "failed",
+            "reason": message,
+            "script_path": str(script_path),
+            "writer_path": str(canonical_exporter_path),
+        }
+    return {
+        "status": "ok",
+        "script_path": str(script_path),
+        "writer_path": str(canonical_exporter_path),
+        "api_base": api_base,
+        "forced": bool(force),
+    }
 
 
 def main() -> int:
@@ -245,6 +265,10 @@ def main() -> int:
 
     default_universe = collector.build_default_universe()
     full_universe_size = len(default_universe)
+    anomaly_risk_by_code = load_anomaly_risk_by_code(
+        expected_codes=[str(getattr(meta, "code", "") or "") for meta in default_universe],
+        path=ROOT / "cache" / "public_anomaly_summary.json",
+    )
     skipped_non_universe_codes: list[str] = []
     if args.codes:
       requested_codes: list[str] = []
@@ -376,7 +400,10 @@ def main() -> int:
     print("\n[4] RS compute")
     rs_results = rs_service.compute_from_collected(collected_by_code)
     all_main_rows = scan_service.build_all_main_rows(scan_items_by_code, rs_results)
-    recs = recommendation_service.build_recommendations(all_main_rows)
+    recs = recommendation_service.build_recommendations(
+        all_main_rows,
+        anomaly_risk_by_code=anomaly_risk_by_code,
+    )
     snapshot = recommendation_service.build_snapshot(recs)
     path, publish_mode = _save_snapshot_with_publish_mode(
         recommendation_service,

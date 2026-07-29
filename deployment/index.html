@@ -108,11 +108,12 @@
       <h1>AWS를 켜면 자동 수집,<br>끄면 정적 사이트입니다.</h1>
       <p class="lede">Ubuntu 부팅 시 오늘 공개 데이터가 없거나 오래됐으면 파이프라인이 자동 실행됩니다. 데이터가 최신이면 다시 수집하지 않고, Cloudflare에는 마지막 정상 배포본이 남습니다.</p>
       <div class="hero-meta">
-        <span class="tag safe">실주문 차단</span>
-        <span class="tag safe">API 런타임 없음</span>
+        <span class="tag safe">실주문 별도 게이트</span>
+        <span class="tag safe">Cloudflare 정적 제공</span>
         <span class="tag">Cloudflare Pages</span>
         <span class="tag">kstockclock.com</span>
       </div>
+      <p class="lede"><a href="../project-communication/kstock-operations-data-trading-handbook.html">서버 운영·데이터 복구·단기·장기 전략·42개 시나리오 종합 핸드북 열기 →</a></p>
     </header>
 
     <section id="overview" class="section">
@@ -146,7 +147,7 @@ KIWOM_PUBLIC_PAGES_STATIC_ONLY=1
 KIWOM_PUBLIC_PAGES_RUNTIME_API_BASE=
 KIWOM_PUBLIC_PAGES_SKIP_API_CHECKS=1
 KIWOM_PUBLIC_PAGES_REFRESH_STATIC_SNAPSHOTS=0
-KIWOM_PUBLIC_PAGES_STOCK_DETAIL_LIMIT=2000
+KIWOM_PUBLIC_PAGES_STOCK_DETAIL_LIMIT=948
 KIWOM_PUBLIC_PAGES_CHART_PERIOD=120
 KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS=900
 KIWOM_PUBLIC_PAGES_ALLOW_PARTIAL_STOCK_DETAILS=0
@@ -227,7 +228,7 @@ KIWOOM_REST_TRADING_LIVE_ORDERS=0</code></pre>
               <tr><td>계좌 갱신 또는 private API 실패</td><td>스케줄러를 unhealthy로 기록하고 자동매매를 시작하지 않음</td><td>계정 갱신 retry cooldown 후 재시도</td></tr>
             </tbody>
           </table>
-          <div class="notice warn">Mock 테스트가 통과해도 AWS systemd 상태, Cloudflare 토큰 권한, Kiwoom 계좌·주문 결과까지 검증된 것은 아닙니다. AWS에서는 먼저 실주문 플래그를 끄고 로그를 확인합니다.</div>
+          <div class="notice warn">Mock 검증과 AWS 실서버 증거는 구분합니다. 현재 실행 여부는 종합 핸드북의 확인 순서와 런타임 감사 명령으로 다시 확인하며, 환경파일의 비밀값은 이 문서나 정적 사이트에 기록하지 않습니다.</div>
         </article>
       </div>
     </section>
@@ -246,17 +247,19 @@ KIWOOM_REST_TRADING_LIVE_ORDERS=0</code></pre>
 ├─ data/
 │  ├─ scan-snapshot.json
 │  ├─ anomaly-summary.json
-│  └─ ...
-└─ stocks/
-   ├─ 005930.json
-   └─ ...</code></pre>
+│  ├─ manifest.json
+│  ├─ ...
+│  └─ stocks/
+│     ├─ 005930.json
+│     └─ ...
+└─ 404.html / route shells</code></pre>
         <div class="panel tree-explain">
           <div class="tree-row"><strong>HTML</strong><span>브라우저가 처음 받는 React 진입 파일</span></div>
           <div class="tree-row"><strong>assets</strong><span>화면을 실행하는 JavaScript와 CSS</span></div>
           <div class="tree-row"><strong>data / stocks</strong><span>사용자에게 공개할 수 있도록 계산된 JSON</span></div>
         </div>
       </div>
-      <div class="notice warn">공개 스캐너 데이터가 오래됐거나 948행·상세 데이터 조건을 통과하지 못하면 dist 생성과 배포가 중단됩니다. 기존 Cloudflare 사이트는 유지됩니다.</div>
+      <div class="notice warn">공개 스캐너가 최소 900행보다 적거나, 스냅샷·상세·차트·manifest 개수가 서로 맞지 않거나, 데이터가 오래됐으면 배포가 중단됩니다. 공급자가 제공하지 않는 종목은 최대 계약 범위에서 제외할 수 있지만 산출물 내부 개수는 정확히 일치해야 합니다. 기존 Cloudflare 사이트는 유지됩니다.</div>
     </section>
 
     <section id="deploy" class="section">

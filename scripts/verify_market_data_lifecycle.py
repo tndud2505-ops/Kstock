@@ -2,7 +2,7 @@
 
 The harness makes no REST, broker, Docker, or filesystem changes outside a
 temporary directory.  It verifies the behavior that prevents a normal Docker
-restart from becoming a 2,000-symbol remote refresh.
+restart from becoming an unnecessary shared-core remote refresh.
 """
 
 from __future__ import annotations

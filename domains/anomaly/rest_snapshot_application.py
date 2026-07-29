@@ -10,6 +10,8 @@ from pathlib import Path
 from statistics import mean
 from typing import TYPE_CHECKING, Any, Callable, Iterable
 
+from domains.universe.tradable_core import tradable_core_count
+
 if TYPE_CHECKING:
     from shared.models import SymbolMeta
 
@@ -17,7 +19,7 @@ if TYPE_CHECKING:
 KST = timezone(timedelta(hours=9))
 CALCULATION_VERSION = "kiwoom-rest-anomaly-v1"
 SOURCE_API_IDS = ["ka90012", "ka20068", "ka10014"]
-EXPECTED_PRODUCTION_UNIVERSE_COUNT = 2000
+EXPECTED_PRODUCTION_UNIVERSE_COUNT = tradable_core_count()
 MIN_PRODUCTION_LOAN_CANDIDATE_COUNT = 200
 MIN_PUBLISHABLE_SHORT_COVERAGE_RATIO = 0.90
 

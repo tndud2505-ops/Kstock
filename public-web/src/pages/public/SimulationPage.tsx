@@ -4,29 +4,20 @@ import { EmptyState } from "@shared/components/EmptyState";
 import { InformationRail } from "@shared/components/InformationRail";
 import type { PublicQualityDetailWeights, PublicUserScorePreset, PublicUserScoreWeights } from "@shared/types/publicSignals";
 import type {
+  PublicCandidateWeightPolicy,
   PublicSimulationEquityPoint,
-  PublicSimulationModelSummary,
   PublicSimulationTradeRow,
 } from "@shared/types/publicSimulation";
 import { formatInteger, formatNumber } from "@shared/utils/formatters";
 import { PageMeta } from "../../app/PageMeta";
 import { fetchShorttermSimulationSummary } from "../../api/simulationApi";
-import { fetchStaticShorttermSimulationBase } from "../../api/staticSimulationBase";
-import { summarizeStaticShorttermSimulation } from "../../simulation/shorttermSimulationWorkerClient";
+import { loadStaticCandidateWeightPolicy } from "../../api/staticFallback";
 
-const DEFAULT_WINDOW = "1y";
+const DEFAULT_WINDOW = "1m";
 const DEFAULT_INDUSTRY = "all";
 const DEFAULT_TOP_N = 5;
 const DEFAULT_MAIN_WEIGHTS: PublicUserScoreWeights = { rs: 50, chart: 35, quality: 15 };
 const DEFAULT_QUALITY_WEIGHTS: PublicQualityDetailWeights = { atr: 25, gap20: 25, gap60: 25, vol_ratio: 25 };
-const DIRECT_SCORE_PRESET: PublicUserScorePreset = "custom";
-
-type SimulationModelKey = "recommendation_lifecycle" | "recommendation_plan_guard";
-
-const MODEL_LABELS: Record<SimulationModelKey, string> = {
-  recommendation_lifecycle: "추천 유지형",
-  recommendation_plan_guard: "추천+목표손절형",
-};
 
 const RANGE_PRESET_CONFIG = [
   { key: "1m", label: "1M", span: 20 },
@@ -52,6 +43,16 @@ function normalizeWeightMap<T extends Record<string, number>>(weights: T): T {
 function weightSignature<T extends Record<string, number>>(weights: T) {
   return JSON.stringify(
     Object.fromEntries(Object.entries(weights).map(([key, value]) => [key, Number(value.toFixed(4))])),
+  );
+}
+
+function isDefaultScoreConfig(
+  mainWeights: PublicUserScoreWeights,
+  qualityWeights: PublicQualityDetailWeights,
+) {
+  return (
+    weightSignature(mainWeights) === weightSignature(DEFAULT_MAIN_WEIGHTS) &&
+    weightSignature(qualityWeights) === weightSignature(DEFAULT_QUALITY_WEIGHTS)
   );
 }
 
@@ -220,6 +221,7 @@ function TradeTable({ rows }: { rows: PublicSimulationTradeRow[] }) {
           <tr>
             <th className="col-symbol">종목</th>
             <th className="col-setup">유형</th>
+            <th className="col-signal">신호일</th>
             <th className="col-entry">진입</th>
             <th className="col-exit">청산</th>
             <th className="col-return">수익률</th>
@@ -237,6 +239,7 @@ function TradeTable({ rows }: { rows: PublicSimulationTradeRow[] }) {
                   <span>{row.code}</span>
                 </td>
                 <td className="col-setup">{setupLabel(row.setup)}</td>
+                <td className="col-signal">{formatDateLabel(row.signal_date)}</td>
                 <td className="col-entry">{formatTradeDateAndPrice(row.entry_date, row.entry_price)}</td>
                 <td className="col-exit">{formatTradeDateAndPrice(row.exit_date, row.exit_price)}</td>
                 <td className={`col-return ${metricTone(row.return_pct)}`.trim()}>{signedPercent(row.return_pct)}</td>
@@ -252,6 +255,14 @@ function TradeTable({ rows }: { rows: PublicSimulationTradeRow[] }) {
 }
 
 export function SimulationPage() {
+  const candidatePolicyQuery = useQuery<PublicCandidateWeightPolicy | null>({
+    queryKey: ["public", "simulation", "candidate-weight-policy"],
+    queryFn: loadStaticCandidateWeightPolicy,
+    staleTime: Infinity,
+    retry: false,
+  });
+  const candidatePolicy = candidatePolicyQuery.data ?? null;
+  const policyAppliedRef = useRef(false);
   const [window] = useState(DEFAULT_WINDOW);
   const [industry, setIndustry] = useState(DEFAULT_INDUSTRY);
   const [draftTopN, setDraftTopN] = useState(String(DEFAULT_TOP_N));
@@ -263,7 +274,6 @@ export function SimulationPage() {
   const [isDateRangeDirty, setIsDateRangeDirty] = useState(false);
   const startRangeRef = useRef<HTMLInputElement | null>(null);
   const endRangeRef = useRef<HTMLInputElement | null>(null);
-  const [selectedModel, setSelectedModel] = useState<SimulationModelKey>("recommendation_lifecycle");
   const [isRangePanelOpen, setIsRangePanelOpen] = useState(false);
   const [isScorePanelOpen, setIsScorePanelOpen] = useState(false);
   const [mainWeights, setMainWeights] = useState<PublicUserScoreWeights>(DEFAULT_MAIN_WEIGHTS);
@@ -271,6 +281,19 @@ export function SimulationPage() {
   const [committedMainWeights, setCommittedMainWeights] = useState<PublicUserScoreWeights>(DEFAULT_MAIN_WEIGHTS);
   const [committedQualityWeights, setCommittedQualityWeights] = useState<PublicQualityDetailWeights>(DEFAULT_QUALITY_WEIGHTS);
   const [scoreRevision, setScoreRevision] = useState(0);
+
+  useEffect(() => {
+    if (!candidatePolicy || policyAppliedRef.current) return;
+    const appliedWeights: PublicUserScoreWeights = {
+      rs: candidatePolicy.selected_weights.rs,
+      chart: candidatePolicy.selected_weights.pattern,
+      quality: candidatePolicy.selected_weights.quality,
+    };
+    policyAppliedRef.current = true;
+    setMainWeights(appliedWeights);
+    setCommittedMainWeights(appliedWeights);
+    setScoreRevision((previous) => previous + 1);
+  }, [candidatePolicy]);
 
   const normalizedMainWeights = useMemo(
     () => normalizeWeightMap(mainWeights),
@@ -288,6 +311,11 @@ export function SimulationPage() {
     () => [weightSignature(committedMainWeights), weightSignature(committedQualityWeights)].join("|"),
     [committedMainWeights, committedQualityWeights],
   );
+  const activeScorePreset: PublicUserScorePreset = candidatePolicy
+    ? "custom"
+    : isDefaultScoreConfig(committedMainWeights, committedQualityWeights)
+      ? "default"
+      : "custom";
 
   useEffect(() => {
     if (draftScoreSignature === committedScoreSignature) return undefined;
@@ -309,30 +337,12 @@ export function SimulationPage() {
       top_n: topN,
       start_date: startDate,
       end_date: endDate,
-      score_preset: DIRECT_SCORE_PRESET,
-      score_weights: committedMainWeights,
-      quality_weights: committedQualityWeights,
+      score_preset: activeScorePreset,
+      score_weights: activeScorePreset === "custom" ? committedMainWeights : undefined,
+      quality_weights: activeScorePreset === "custom" ? committedQualityWeights : undefined,
     }),
-    [committedMainWeights, committedQualityWeights, endDate, industry, startDate, topN, window],
+    [activeScorePreset, committedMainWeights, committedQualityWeights, endDate, industry, startDate, topN, window],
   );
-
-  const replayBaseQuery = useQuery({
-    queryKey: ["public", "simulation", "static-replay-base"],
-    queryFn: fetchStaticShorttermSimulationBase,
-    staleTime: Infinity,
-    retry: false,
-  });
-  const replayBase = replayBaseQuery.data ?? null;
-  const replayBaseKey = replayBase
-    ? `${replayBase.schema_version}:${replayBase.meta.snapshot_scanned_at || ""}:${replayBase.replays.length}`
-    : "unavailable";
-
-  const staticReplayQuery = useQuery({
-    queryKey: ["public", "simulation", "static-replay", replayBaseKey, simulationQuery],
-    queryFn: () => summarizeStaticShorttermSimulation(replayBase!, simulationQuery),
-    enabled: replayBase !== null,
-    placeholderData: (previousData) => previousData,
-  });
 
   const summaryQuery = useQuery({
     queryKey: [
@@ -345,29 +355,28 @@ export function SimulationPage() {
       startDate || "auto",
       endDate || "auto",
       scoreRevision,
-      DIRECT_SCORE_PRESET,
+      activeScorePreset,
       JSON.stringify(committedMainWeights),
       JSON.stringify(committedQualityWeights),
     ],
     queryFn: () => fetchShorttermSimulationSummary(simulationQuery),
-    enabled: replayBase === null,
     placeholderData: (previousData) => previousData,
   });
 
-  const data = staticReplayQuery.data ?? summaryQuery.data;
-  const isStaticFallback = data?.meta?.static_fallback === true && replayBase === null;
-  const controlsDisabled = isStaticFallback || (replayBase !== null && !staticReplayQuery.data);
+  const data = summaryQuery.data;
+  const isStaticFallback = data?.meta?.static_fallback === true;
+  const controlsDisabled = isStaticFallback;
   const safeTopNMin = data?.filters.top_n_min ?? 1;
   const safeTopNMax = data?.filters.top_n_max ?? 30;
   const industryOptions = data?.filters.industry_options ?? [{ key: "all", label: "전체 산업군" }];
   const dateOptions = data?.filters.date_options ?? [];
   const resolvedStartDate = data?.filters.start_date ?? startDate ?? "";
   const resolvedEndDate = data?.filters.end_date ?? endDate ?? "";
-  const activeModelSummary = (data?.models[selectedModel] ?? null) as PublicSimulationModelSummary | null;
+  const activeModelSummary = data?.models.recommendation_lifecycle ?? null;
   const scoreSummaryText = `RS ${Math.round(normalizedMainWeights.rs)} / 차트 ${Math.round(normalizedMainWeights.chart)} / 품질 ${Math.round(normalizedMainWeights.quality)}`;
   const isScoreRecomputing =
     draftScoreSignature !== committedScoreSignature ||
-    (replayBase !== null ? staticReplayQuery.isFetching : summaryQuery.isFetching);
+    summaryQuery.isFetching;
   const activeRangeLabel = formatDateRange(resolvedStartDate, resolvedEndDate);
   const draftRangeStart = dateOptions[draftStartIndex] ?? resolvedStartDate ?? "";
   const draftRangeEnd = dateOptions[draftEndIndex] ?? resolvedEndDate ?? "";
@@ -544,7 +553,14 @@ export function SimulationPage() {
   }
 
   function resetWeights() {
-    setMainWeights(DEFAULT_MAIN_WEIGHTS);
+    const appliedWeights: PublicUserScoreWeights = candidatePolicy
+      ? {
+          rs: candidatePolicy.selected_weights.rs,
+          chart: candidatePolicy.selected_weights.pattern,
+          quality: candidatePolicy.selected_weights.quality,
+        }
+      : DEFAULT_MAIN_WEIGHTS;
+    setMainWeights(appliedWeights);
     setQualityWeights(DEFAULT_QUALITY_WEIGHTS);
   }
 
@@ -552,7 +568,7 @@ export function SimulationPage() {
     <div className="page-grid">
       <PageMeta
         title="종목검색 시뮬레이션 | K Stock"
-        description="추천이 뜬 날 매수하고 추천이 풀린 날 매도했다고 가정했을 때의 과거 숏텀 성과를 비교합니다."
+        description="종가 추천 신호를 다음 거래일 시가에 반영했을 때의 최근 1개월 숏텀 성과를 비교합니다."
       />
       <div className="simulation-page simulation-v2-page">
         <header className="simulation-v2-header">
@@ -560,6 +576,11 @@ export function SimulationPage() {
           {snapshotSummary ? (
             <p className="simulation-v2-title-meta workspace-context-stamp">
               {`${snapshotSummary} · ${industry === "all" ? "전체 산업군" : "선택 산업군"} · 상위 ${formatInteger(topN)}개 진입`}
+            </p>
+          ) : null}
+          {candidatePolicy ? (
+            <p className="simulation-v2-title-meta">
+              {`화면 성과 1개월 · 가중치 선택 3개월 · RS ${Math.round(candidatePolicy.selected_weights.rs)} / 차트 ${Math.round(candidatePolicy.selected_weights.pattern)} / 품질 ${Math.round(candidatePolicy.selected_weights.quality)}`}
             </p>
           ) : null}
         </header>
@@ -679,9 +700,9 @@ export function SimulationPage() {
             </div>
           </section>
 
-          {summaryQuery.isFetching || staticReplayQuery.isFetching ? <div className="simulation-v2-fetching" aria-hidden="true" /> : null}
+          {summaryQuery.isFetching ? <div className="simulation-v2-fetching" aria-hidden="true" /> : null}
 
-          {(summaryQuery.isLoading || staticReplayQuery.isLoading || replayBaseQuery.isLoading) && !data ? (
+          {summaryQuery.isLoading && !data ? (
             <section className="simulation-v2-loading">
               <div />
               <div />
@@ -689,7 +710,7 @@ export function SimulationPage() {
             </section>
           ) : null}
 
-          {(summaryQuery.isError || staticReplayQuery.isError) && !data ? (
+          {summaryQuery.isError && !data ? (
             <EmptyState
               title="시뮬레이션 데이터를 불러오지 못했습니다."
               description="공개 API 또는 정적 데이터 상태를 확인한 뒤 다시 시도해 주세요."
@@ -701,28 +722,12 @@ export function SimulationPage() {
               <div className="simulation-v2-board">
                 <div className="simulation-v2-board-head">
                   <div className="simulation-v2-board-context">
-                    <div className="simulation-v2-chip-row">
-                      <button
-                        type="button"
-                        className={selectedModel === "recommendation_lifecycle" ? "is-active" : ""}
-                        onClick={() => setSelectedModel("recommendation_lifecycle")}
-                      >
-                        {MODEL_LABELS.recommendation_lifecycle}
-                      </button>
-                      <button
-                        type="button"
-                        className={selectedModel === "recommendation_plan_guard" ? "is-active" : ""}
-                        onClick={() => setSelectedModel("recommendation_plan_guard")}
-                      >
-                        {MODEL_LABELS.recommendation_plan_guard}
-                      </button>
-                    </div>
-
+                    <strong className="simulation-v2-model-label">추천 유지형</strong>
                   </div>
 
                   <div className="simulation-v2-chart-tools">
-                    {activeRangeDays ? <span>{formatInteger(activeRangeDays)}</span> : null}
                     {activeRangeLabel ? <strong>{activeRangeLabel}</strong> : null}
+                    {activeRangeDays ? <span>{`${formatInteger(activeRangeDays)} 거래일`}</span> : null}
                     <button
                       type="button"
                       className="simulation-v2-range-toggle"
@@ -762,31 +767,16 @@ export function SimulationPage() {
                     },
                   ]}
                 />
-                <p className="simulation-v2-kpi-note">누적 수익·최대 낙폭은 동시 보유 포트폴리오 기준 · 승률·평균 거래 수익은 종료 거래 단순 평균</p>
-
-                <div className={`simulation-v2-chart-shell${isRangePanelOpen ? " is-range-open" : ""}`}>
-                  <div className="simulation-v2-chart-frame">
-                    <EquityCurve
-                      points={activeModelSummary.equity_curve as PublicSimulationEquityPoint[]}
-                      startDate={resolvedStartDate}
-                      endDate={resolvedEndDate}
-                    />
-                  </div>
-                  {isRangePanelOpen ? (
-                    <aside id="simulation-range-panel" className="simulation-v2-range-studio">
-                      <div className="simulation-v2-range-summary">
-                        <div>
-                          <span>백테스트 구간</span>
-                          {draftRangeLabel ? <strong>{draftRangeLabel}</strong> : null}
-                        </div>
-                        {draftRangeDays ? (
-                          <div className="simulation-v2-range-pill">
-                            <strong>{formatInteger(draftRangeDays)}</strong>
-                            <span>거래일</span>
-                          </div>
-                        ) : null}
-                      </div>
-                      <p className="simulation-v2-range-note">차트와 아래 거래 내역이 같은 기간으로 함께 바뀝니다.</p>
+                <p className="simulation-v2-kpi-note">
+                  누적 수익·최대 낙폭은 동시 보유 포트폴리오 기준 · 승률·평균 거래 수익은 종료 거래 단순 평균
+                </p>
+                {isRangePanelOpen ? (
+                  <aside id="simulation-range-panel" className="simulation-v2-range-studio">
+                    <div className="simulation-v2-range-summary">
+                      {draftRangeLabel ? <strong>{draftRangeLabel}</strong> : null}
+                      {draftRangeDays ? <span>{`${formatInteger(draftRangeDays)} 거래일`}</span> : null}
+                    </div>
+                    <div className="simulation-v2-range-controls">
                       <div className="simulation-v2-range-presets" role="list" aria-label="기간 빠른 선택">
                         {rangePresets.map((preset) => {
                           const isActive = draftStartIndex === preset.startIndex && draftEndIndex === preset.endIndex;
@@ -824,60 +814,70 @@ export function SimulationPage() {
                           onChange={(event) => commitDateInputValue("end", event.target.value)}
                         />
                       </div>
+                    </div>
 
-                      <div
-                        className="simulation-v2-range-shell"
-                        role="group"
-                        aria-label="백테스트 구간 선택"
-                        onMouseUp={commitRangeFromRefs}
-                        onTouchEnd={commitRangeFromRefs}
-                      >
-                        <div className="simulation-v2-range-track" aria-hidden="true">
-                          <span
-                            className="simulation-v2-range-fill"
-                            style={{
-                              left: `${dateOptions.length > 1 ? (Math.min(draftStartIndex, draftEndIndex) / (dateOptions.length - 1)) * 100 : 0}%`,
-                              right: `${dateOptions.length > 1 ? 100 - (Math.max(draftStartIndex, draftEndIndex) / (dateOptions.length - 1)) * 100 : 0}%`,
-                            }}
-                          />
-                        </div>
-                        <input
-                          ref={startRangeRef}
-                          className="simulation-v2-range-input is-start"
-                          type="range"
-                          min={0}
-                          max={Math.max(dateOptions.length - 1, 0)}
-                          step={1}
-                          value={draftStartIndex}
-                          aria-label="시작일 선택"
-                          disabled={controlsDisabled}
-                          onChange={(event) => syncDraftDateRange(Number.parseInt(event.target.value, 10), draftEndIndex)}
-                          onMouseUp={(event) => commitDateRangeImmediately(Number.parseInt(event.currentTarget.value, 10), draftEndIndex)}
-                          onTouchEnd={(event) => commitDateRangeImmediately(Number.parseInt(event.currentTarget.value, 10), draftEndIndex)}
-                          onBlur={(event) => commitDateRangeImmediately(Number.parseInt(event.currentTarget.value, 10), draftEndIndex)}
+                    <div
+                      className="simulation-v2-range-shell"
+                      role="group"
+                      aria-label="백테스트 구간 선택"
+                      onMouseUp={commitRangeFromRefs}
+                      onTouchEnd={commitRangeFromRefs}
+                    >
+                      <div className="simulation-v2-range-track" aria-hidden="true">
+                        <span
+                          className="simulation-v2-range-fill"
+                          style={{
+                            left: `${dateOptions.length > 1 ? (Math.min(draftStartIndex, draftEndIndex) / (dateOptions.length - 1)) * 100 : 0}%`,
+                            right: `${dateOptions.length > 1 ? 100 - (Math.max(draftStartIndex, draftEndIndex) / (dateOptions.length - 1)) * 100 : 0}%`,
+                          }}
                         />
-                        <input
-                          ref={endRangeRef}
-                          className="simulation-v2-range-input is-end"
-                          type="range"
-                          min={0}
-                          max={Math.max(dateOptions.length - 1, 0)}
-                          step={1}
-                          value={draftEndIndex}
-                          aria-label="종료일 선택"
-                          disabled={controlsDisabled}
-                          onChange={(event) => syncDraftDateRange(draftStartIndex, Number.parseInt(event.target.value, 10))}
-                          onMouseUp={(event) => commitDateRangeImmediately(draftStartIndex, Number.parseInt(event.currentTarget.value, 10))}
-                          onTouchEnd={(event) => commitDateRangeImmediately(draftStartIndex, Number.parseInt(event.currentTarget.value, 10))}
-                          onBlur={(event) => commitDateRangeImmediately(draftStartIndex, Number.parseInt(event.currentTarget.value, 10))}
-                        />
-                        <div className="simulation-v2-range-labels" aria-hidden="true">
-                          <span>{formatDateLabel(dateOptions[0])}</span>
-                          <span>{formatDateLabel(dateOptions[Math.max(dateOptions.length - 1, 0)])}</span>
-                        </div>
                       </div>
-                    </aside>
-                  ) : null}
+                      <input
+                        ref={startRangeRef}
+                        className="simulation-v2-range-input is-start"
+                        type="range"
+                        min={0}
+                        max={Math.max(dateOptions.length - 1, 0)}
+                        step={1}
+                        value={draftStartIndex}
+                        aria-label="시작일 선택"
+                        disabled={controlsDisabled}
+                        onChange={(event) => syncDraftDateRange(Number.parseInt(event.target.value, 10), draftEndIndex)}
+                        onMouseUp={(event) => commitDateRangeImmediately(Number.parseInt(event.currentTarget.value, 10), draftEndIndex)}
+                        onTouchEnd={(event) => commitDateRangeImmediately(Number.parseInt(event.currentTarget.value, 10), draftEndIndex)}
+                        onBlur={(event) => commitDateRangeImmediately(Number.parseInt(event.currentTarget.value, 10), draftEndIndex)}
+                      />
+                      <input
+                        ref={endRangeRef}
+                        className="simulation-v2-range-input is-end"
+                        type="range"
+                        min={0}
+                        max={Math.max(dateOptions.length - 1, 0)}
+                        step={1}
+                        value={draftEndIndex}
+                        aria-label="종료일 선택"
+                        disabled={controlsDisabled}
+                        onChange={(event) => syncDraftDateRange(draftStartIndex, Number.parseInt(event.target.value, 10))}
+                        onMouseUp={(event) => commitDateRangeImmediately(draftStartIndex, Number.parseInt(event.currentTarget.value, 10))}
+                        onTouchEnd={(event) => commitDateRangeImmediately(draftStartIndex, Number.parseInt(event.currentTarget.value, 10))}
+                        onBlur={(event) => commitDateRangeImmediately(draftStartIndex, Number.parseInt(event.currentTarget.value, 10))}
+                      />
+                      <div className="simulation-v2-range-labels" aria-hidden="true">
+                        <span>{formatDateLabel(dateOptions[0])}</span>
+                        <span>{formatDateLabel(dateOptions[Math.max(dateOptions.length - 1, 0)])}</span>
+                      </div>
+                    </div>
+                  </aside>
+                ) : null}
+
+                <div className="simulation-v2-chart-shell">
+                  <div className="simulation-v2-chart-frame">
+                    <EquityCurve
+                      points={activeModelSummary.equity_curve as PublicSimulationEquityPoint[]}
+                      startDate={resolvedStartDate}
+                      endDate={resolvedEndDate}
+                    />
+                  </div>
                 </div>
               </div>
             </section>
@@ -896,7 +896,7 @@ export function SimulationPage() {
             </section>
 
             <section className="simulation-v2-method">
-              <p>매수는 추천이 새로 뜬 날 종가, 매도는 추천 해제·목표가·손절가 기준으로 계산합니다. 수수료와 슬리피지는 아직 포함하지 않습니다.</p>
+              <p>종가 신호 다음 거래일 시가 진입·청산 · 수수료·슬리피지 및 공매도·대차 과거치 미반영</p>
             </section>
           </>
         ) : null}

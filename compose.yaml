@@ -48,12 +48,16 @@ services:
     env_file:
       - path: ./kiwoom.rest.execution.env
         required: false
+      - path: ./kiwoom.rest.execution.allowlist.env
+        required: false
     environment:
       KIWOM_RESEARCH_ONLY_API: "0"
       KIWOM_ALLOW_NON_WORKSPACE_PYTHON: "1"
       KIWOM_PUBLIC_API_HOST: "0.0.0.0"
       KIWOM_PUBLIC_API_PORT: "8200"
       KIWOM_PUBLIC_SIMULATION_API_BASE: "http://public-api:8100"
+      KIWOM_CANDIDATE_WEIGHT_POLICY_PATH: "/app/public-web/public/data/candidate-weight-policy.json"
+      KIWOOM_REST_TRADING_BUY_BRAKE_FILE: "/app/tmp/live_new_buys.paused"
       # Public export/deploy belongs to morning-pipeline. The private trading
       # API must not invoke the Windows PowerShell refresh helper on Linux.
       KIWOM_SCAN_AUTO_REFRESH_PUBLIC_WEB: "0"

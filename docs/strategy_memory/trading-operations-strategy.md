@@ -1,6 +1,6 @@
 # Trading Operations Strategy
 
-Last updated: 2026-07-23
+Last updated: 2026-07-28
 
 ## Meaning
 
@@ -16,7 +16,7 @@ AWS deployment and rollback policy belongs in
 
 | KST | Event | Order meaning |
 |---|---|---|
-| 08:20 | Premarket weight selection | Replays candidate weight combinations and applies the best eligible basis to the previous-close reference snapshot; no order |
+| 08:20 | Premarket weight refresh | Recomputes the full common-core rolling three-month grid and applies only the operator-approved, provenance-matched result; otherwise falls back to RS 50 / chart 35 / quality 15; no order |
 | 08:40 | Short-term engine start/recovery | Reconciles account, positions, and working orders; no pre-09:15 new buy |
 | 09:01-09:10 | Long-term next-session execution | Separate double opt-in only; current-price limit BUY, stable action ID, and reconciliation gates |
 | 09:15 | Normal short-term BUY window opens | Pullback, breakout, and rebound may trade only after all runtime gates |
@@ -39,6 +39,14 @@ The runtime audit separates current obligation from the next scheduled event.
 - Premarket weights are required from 08:20 through the 15:20 new-entry
   boundary. Before 08:20 or after 15:20, a prior-session weight is reported as
   a warning plus the next 08:20 schedule, not as a current runtime outage.
+- The simulation reranks each historical date's full common tradable core and
+  uses signal-day close followed by next-session open. It still replays today's
+  core membership, excludes fees/slippage, and has no point-in-time
+  short-sale/lending history. The operator approved a recurring three-month
+  override with these limits explicitly recorded.
+- `operator_approved_auto_3m` is valid only for the current KST session and
+  only when the exact core count/fingerprint, logic versions, date-local
+  selection, and next-open basis match. Any mismatch restores 50/35/15.
 - A live CTX feed is required only during 09:00-15:20. `STALE` after the
   market is expected while the engine remains active for account and position
   reconciliation.
@@ -52,12 +60,17 @@ The runtime audit separates current obligation from the next scheduled event.
 
 ## 1. Premarket Weights
 
-- Candidate weights are selected from replay evidence, not from a prediction of
-  the coming session.
+- Candidate weights are selected from the rolling 63-trading-bar replay, not
+  from a prediction of the coming session.
+- The 08:20 event runs every trading day and records selected weights, replay
+  base ID, common-core fingerprint, known bias acceptance, and applied time.
 - The selected weights are applied to the existing previous-close reference
   snapshot without forcing a duplicate full scan.
 - A successful same-session weight decision is reused when the engine starts.
-- Weight changes never bypass broker, price, CTX, risk, or position gates.
+- Calculation failure, stale/mismatched membership, malformed weights, or
+  provenance failure restores the fixed 50/35/15 safety weights.
+- Weight changes never bypass broker, price, CTX, risk, position, notional,
+  quantity, or order gates.
 
 ## 2. Normal Short-Term Strategies
 
@@ -144,7 +157,7 @@ Contract:
 11. Stop new preclose submissions at 15:15. The 16:20 job only refreshes public
     data.
 
-The static symbol allowlist restricts entries, not risk reduction. A SELL for
+The common-core-derived symbol allowlist restricts entries, not risk reduction. A SELL for
 an actually held and sellable position, or a cancel for an actually working
 order, may pass outside the entry allowlist after the same fresh account and
 final pre-submit checks. This prevents a pilot entry restriction from disabling

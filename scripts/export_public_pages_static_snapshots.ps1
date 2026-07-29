@@ -3,7 +3,7 @@ param(
     [string]$ApiBase = "http://127.0.0.1:8100",
     [ValidateSet("preview", "production")]
     [string]$DeploymentMode = "production",
-    [int]$StockDetailLimit = 2000,
+    [int]$StockDetailLimit = 948,
     [int]$ChartPeriod = 120,
     [int]$MinScanRows = 900,
     [int]$ExpectedStockCount = 948,
@@ -34,18 +34,17 @@ $scannerMaxAgeHours = 72
 $longtermMaxAgeDays = 7
 $anomalyMaxAgeHours = 96
 $anomalyMaxAsOfAgeDays = 10
-$anomalyExpectedUniverseCount = 2000
 $anomalyMinShortCoverageRatio = 0.90
 
 if ($DeploymentMode -eq "production") {
     if ($MinScanRows -lt 900) {
         throw "Production exports require MinScanRows >= 900."
     }
-    if ($StockDetailLimit -ne 2000) {
-        throw "Production exports require StockDetailLimit=2000."
+    if ($StockDetailLimit -ne $ExpectedStockCount) {
+        throw "Production exports require StockDetailLimit to equal the common-core cap."
     }
-    if ($ExpectedStockCount -ne 948) {
-        throw "Production exports require ExpectedStockCount=948."
+    if ($ExpectedStockCount -lt 900 -or $ExpectedStockCount -gt 948) {
+        throw "Production exports require ExpectedStockCount within 900..948."
     }
     if ($AllowPartialStockDetails.IsPresent) {
         throw "Production exports require AllowPartialStockDetails=0."
@@ -249,7 +248,7 @@ function Assert-ExactPropertySet([object]$Payload, [string[]]$ExpectedFields, [s
     }
 }
 
-function Assert-AnomalySummaryPayload([object]$Payload) {
+function Assert-AnomalySummaryPayload([object]$Payload, [int]$ExpectedUniverseCount) {
     Assert-ExactPropertySet `
         -Payload $Payload `
         -ExpectedFields @("snapshot", "loan_pressure", "short_pressure") `
@@ -306,8 +305,8 @@ function Assert-AnomalySummaryPayload([object]$Payload) {
     if (($collectedCount + $excludedCount) -ne $universeCount) {
         throw "anomaly snapshot counts must reconcile. universe=$universeCount collected=$collectedCount excluded=$excludedCount"
     }
-    if ($universeCount -ne $anomalyExpectedUniverseCount) {
-        throw "anomaly snapshot universe_count must equal $anomalyExpectedUniverseCount. actual=$universeCount"
+    if ($universeCount -ne $ExpectedUniverseCount) {
+        throw "anomaly snapshot universe_count must equal the common scanner universe. expected=$ExpectedUniverseCount actual=$universeCount"
     }
     $shortCoverageRatio = [double]$collectedCount / [double]$universeCount
     if ($shortCoverageRatio -lt $anomalyMinShortCoverageRatio) {
@@ -373,6 +372,95 @@ function Assert-AnomalySummaryPayload([object]$Payload) {
                     throw "anomaly summary $($contract.Name) row field '$field' must be numeric or null."
                 }
             }
+        }
+    }
+}
+
+function Assert-SimulationSummaryPayload(
+    [object]$Payload,
+    [int]$ExpectedUniverseCount,
+    [object]$ExpectedUniverseCodes,
+    [string]$ExpectedSnapshotScannedAt
+) {
+    foreach ($field in @("filters", "coverage", "models", "trade_rows", "methodology", "meta")) {
+        if (-not (Test-RequiredProperty -Payload $Payload -Field $field)) {
+            throw "short-term simulation is missing required field '$field'."
+        }
+    }
+    if ([string]$Payload.filters.window -cne "1m") {
+        throw "short-term simulation default window must be 1m."
+    }
+    $dateOptions = @($Payload.filters.date_options)
+    if ($dateOptions.Count -lt 1 -or $dateOptions.Count -gt 21) {
+        throw "short-term simulation default window must contain 1..21 trading dates."
+    }
+    if ($Payload.methodology.fees_slippage_included -ne $false) {
+        throw "short-term simulation must disclose fees_slippage_included=false."
+    }
+    if ([string]$Payload.methodology.price_basis -cne "next_session_open") {
+        throw "short-term simulation price_basis must be next_session_open."
+    }
+    if ([string]$Payload.methodology.selection_mode -cne "date_local_full_universe") {
+        throw "short-term simulation must rerank the full common universe on every date."
+    }
+    if ([string]$Payload.methodology.membership_mode -cne "current_core_replayed") {
+        throw "short-term simulation must disclose current-core survivorship bias."
+    }
+    $metaContract = [ordered]@{
+        universe_id = "public_scan_common_equity_v1"
+        membership_mode = "current_core_replayed"
+        selection_mode = "date_local_full_universe"
+        signal_price_cutoff = "close"
+        execution_price_basis = "next_session_open"
+        anomaly_history_mode = "unavailable_not_scored"
+        simulation_logic_version = "shortterm-pit-next-open-v1"
+        rs_scoring_version = "group-laggard-follow-pit-v1"
+    }
+    foreach ($entry in $metaContract.GetEnumerator()) {
+        if ([string]$Payload.meta.($entry.Key) -cne [string]$entry.Value) {
+            throw "short-term simulation meta.$($entry.Key) does not match the deployment contract."
+        }
+    }
+    if ([string]$Payload.meta.base_id -notmatch '^[0-9a-f]{64}$') {
+        throw "short-term simulation meta.base_id must be a SHA-256 identifier."
+    }
+    if ([int]$Payload.meta.universe_count -ne $ExpectedUniverseCount) {
+        throw "short-term simulation meta.universe_count must equal scanner rows."
+    }
+    if ([string]$Payload.meta.membership_fingerprint -notmatch '^[0-9a-f]{64}$') {
+        throw "short-term simulation meta.membership_fingerprint must be a SHA-256 identifier."
+    }
+    if ([string]$Payload.meta.snapshot_scanned_at -cne $ExpectedSnapshotScannedAt) {
+        throw "short-term simulation snapshot timestamp must match scanner data_as_of."
+    }
+    if (
+        [double]$Payload.filters.score_weights.rs -ne 50.0 -or
+        [double]$Payload.filters.score_weights.chart -ne 35.0 -or
+        [double]$Payload.filters.score_weights.quality -ne 15.0
+    ) {
+        throw "short-term simulation static summary must use the fixed 50/35/15 baseline."
+    }
+    if ([int]$Payload.coverage.source_symbols -ne $ExpectedUniverseCount) {
+        throw "short-term simulation source universe must equal scanner rows."
+    }
+    if ([int]$Payload.coverage.simulated_symbols -ne $ExpectedUniverseCount) {
+        throw "short-term simulation must replay every common-universe symbol."
+    }
+    if ([int]$Payload.meta.included_row_count -ne $ExpectedUniverseCount) {
+        throw "short-term simulation metadata must include every common-universe row."
+    }
+    foreach ($trade in @($Payload.trade_rows)) {
+        $tradeCode = ([string]$trade.code).Trim()
+        if ($null -eq $ExpectedUniverseCodes -or -not $ExpectedUniverseCodes.Contains($tradeCode)) {
+            throw "short-term simulation trade is outside the common scanner universe: $tradeCode"
+        }
+        foreach ($field in @("signal_date", "entry_date", "exit_date")) {
+            if ([string]$trade.$field -notmatch '^[0-9]{8}$') {
+                throw "short-term simulation trade field '$field' must use YYYYMMDD."
+            }
+        }
+        if ([string]$trade.signal_date -ge [string]$trade.entry_date) {
+            throw "short-term simulation entry must occur after its signal date."
         }
     }
 }
@@ -648,7 +736,6 @@ try {
     if (Test-Path -LiteralPath $simulationDataRoot -PathType Container) {
         Remove-Item -LiteralPath $simulationDataRoot -Recurse -Force
     }
-    New-Item -ItemType Directory -Force -Path $simulationDataRoot | Out-Null
     New-Item -ItemType Directory -Force -Path $stockDataRoot | Out-Null
     Get-ChildItem -LiteralPath $stockDataRoot -Filter "*.json" -File -ErrorAction SilentlyContinue | ForEach-Object {
         Remove-Item -LiteralPath $_.FullName -Force
@@ -673,47 +760,28 @@ try {
     $scanExport = Save-JsonEndpoint -Path "/api/scan/snapshot" -OutputPath $scanOutput
     $scanExport.output = "data/scan-snapshot.json"
     $exports += $scanExport
+    $scanSnapshot = Get-Content -LiteralPath $scanOutput -Encoding UTF8 -Raw | ConvertFrom-Json
+    $rows = @($scanSnapshot.rows)
+    $coreCodeSet = New-Object System.Collections.Generic.HashSet[string]
+    foreach ($row in $rows) {
+        [void]$coreCodeSet.Add(([string]$row.code).Trim())
+    }
     $anomalyOutput = Join-Path $stagingDataRoot "anomaly-summary.json"
     $anomalyExport = Save-JsonEndpoint -Path "/api/anomaly/summary" -OutputPath $anomalyOutput
     $anomalySummary = Get-Content -LiteralPath $anomalyOutput -Raw -Encoding UTF8 | ConvertFrom-Json
-    Assert-AnomalySummaryPayload -Payload $anomalySummary
+    Assert-AnomalySummaryPayload -Payload $anomalySummary -ExpectedUniverseCount $rows.Count
     $anomalyExport.output = "data/anomaly-summary.json"
     $exports += $anomalyExport
-    $simulationExport = Save-JsonEndpoint -Path "/api/simulation/shortterm/summary" -OutputPath (Join-Path $stagingDataRoot "shortterm-simulation-summary.json")
+    $simulationOutput = Join-Path $stagingDataRoot "shortterm-simulation-summary.json"
+    $simulationExport = Save-JsonEndpoint -Path "/api/simulation/shortterm/summary" -OutputPath $simulationOutput
+    $simulationSummary = Get-Content -LiteralPath $simulationOutput -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert-SimulationSummaryPayload `
+        -Payload $simulationSummary `
+        -ExpectedUniverseCount $rows.Count `
+        -ExpectedUniverseCodes $coreCodeSet `
+        -ExpectedSnapshotScannedAt ([string]$scanSnapshot.snapshot.scanned_at)
     $simulationExport.output = "data/shortterm-simulation-summary.json"
     $exports += $simulationExport
-    $simulationSummary = Get-Content -LiteralPath (Join-Path $stagingDataRoot "shortterm-simulation-summary.json") -Raw -Encoding UTF8 | ConvertFrom-Json
-    $simulationReplayTemp = Join-Path $tmpRoot "shortterm-simulation-replay.json"
-    $simulationReplayExport = Save-JsonEndpoint -Path "/api/simulation/shortterm/replay-base" -OutputPath $simulationReplayTemp
-    $simulationReplay = Get-Content -LiteralPath $simulationReplayTemp -Raw -Encoding UTF8 | ConvertFrom-Json
-    foreach ($field in @("snapshot_scanned_at", "simulation_filter_version", "included_bullish_count")) {
-        if ([string]$simulationSummary.meta.$field -ne [string]$simulationReplay.meta.$field) {
-            throw "Static simulation summary/replay mismatch: $field"
-        }
-    }
-    $simulationReplayToken = ([string]$simulationReplay.meta.snapshot_scanned_at) -replace '[^0-9A-Za-z_-]+', '-'
-    $simulationReplayToken = $simulationReplayToken.Trim('-')
-    if ([string]::IsNullOrWhiteSpace($simulationReplayToken)) {
-        throw "Static simulation replay snapshot timestamp is missing."
-    }
-    $simulationReplayFile = "shortterm-replay-$simulationReplayToken.json"
-    $simulationReplayPath = Join-Path $simulationDataRoot $simulationReplayFile
-    Move-Item -LiteralPath $simulationReplayTemp -Destination $simulationReplayPath -Force
-    $simulationReplayExport.output = "data/simulation/$simulationReplayFile"
-    $simulationReplayExport.bytes = (Get-Item -LiteralPath $simulationReplayPath).Length
-    $exports += $simulationReplayExport
-    $simulationReplayRowCount = @($simulationReplay.replays | ForEach-Object { @($_.rows).Count } | Measure-Object -Sum).Sum
-    $simulationReplayManifest = [ordered]@{
-        path = $simulationReplayExport.output
-        bytes = $simulationReplayExport.bytes
-        schema_version = $simulationReplay.schema_version
-        snapshot_scanned_at = $simulationReplay.meta.snapshot_scanned_at
-        simulation_filter_version = $simulationReplay.meta.simulation_filter_version
-        included_bullish_count = $simulationReplay.meta.included_bullish_count
-        symbol_count = @($simulationReplay.symbol_meta).Count
-        replay_count = @($simulationReplay.replays).Count
-        replay_row_count = [int]$simulationReplayRowCount
-    }
     $longtermSummaryOutput = Join-Path $stagingDataRoot "longterm-summary.json"
     $longtermSummaryExport = Save-JsonEndpoint -Path "/api/longterm/summary" -OutputPath $longtermSummaryOutput
     $longtermSummaryExport.output = "data/longterm-summary.json"
@@ -734,13 +802,11 @@ try {
     $stockWarnings = @()
     $successfulDetailCount = 0
     $successfulChartCount = 0
-    $scanSnapshot = Get-Content -LiteralPath $scanOutput -Encoding UTF8 -Raw | ConvertFrom-Json
-    $rows = @($scanSnapshot.rows)
     if ($rows.Count -lt $MinScanRows) {
         throw ("Static scanner snapshot is too small for launch. rows={0} min={1}" -f $rows.Count, $MinScanRows)
     }
-    if ($rows.Count -ne $ExpectedStockCount) {
-        throw ("Static scanner snapshot must include the full stock set. rows={0} expected={1}" -f $rows.Count, $ExpectedStockCount)
+    if ($rows.Count -gt $ExpectedStockCount) {
+        throw ("Static scanner snapshot exceeds the common stock-set cap. rows={0} cap={1}" -f $rows.Count, $ExpectedStockCount)
     }
     $scanSnapshotMeta = $scanSnapshot.snapshot
     $scanSnapshotIsStale = $false
@@ -853,10 +919,14 @@ try {
     }
     $warningCount = $stockWarnings.Count
     $deploymentContract = [ordered]@{
-        version = 1
-        expected_stock_count = $ExpectedStockCount
+        version = 2
+        common_universe_id = "public_scan_common_equity_v1"
+        common_universe_count = $codes.Count
+        expected_stock_count = $codes.Count
+        expected_stock_count_mode = "exact"
+        max_stock_count = $ExpectedStockCount
         min_scan_rows = $MinScanRows
-        stock_detail_limit = $StockDetailLimit
+        stock_detail_limit = $codes.Count
         allow_partial_stock_details = $false
         scanner_max_age_hours = 72
         longterm_max_age_days = 7
@@ -868,9 +938,34 @@ try {
         generated_at = $generatedAt
         data_as_of = $dataAsOf
         warning_count = $warningCount
+        simulation_policy = [ordered]@{
+            window = "1m"
+            selection_mode = "date_local_full_universe"
+            membership_mode = "current_core_replayed"
+            execution_price_basis = "next_session_open"
+            anomaly_history_mode = "unavailable_not_scored"
+            fees_slippage_included = $false
+            live_weight_promotion_eligible = $false
+        }
     }
     $manifest = [ordered]@{
         schema_version = 2
+        common_universe_id = "public_scan_common_equity_v1"
+        common_universe_count = $codes.Count
+        simulation_provenance = [ordered]@{
+            base_id = [string]$simulationSummary.meta.base_id
+            simulation_logic_version = [string]$simulationSummary.meta.simulation_logic_version
+            rs_scoring_version = [string]$simulationSummary.meta.rs_scoring_version
+            universe_id = [string]$simulationSummary.meta.universe_id
+            universe_count = [int]$simulationSummary.meta.universe_count
+            membership_fingerprint = [string]$simulationSummary.meta.membership_fingerprint
+            membership_mode = [string]$simulationSummary.meta.membership_mode
+            selection_mode = [string]$simulationSummary.meta.selection_mode
+            anomaly_history_mode = [string]$simulationSummary.meta.anomaly_history_mode
+            snapshot_scanned_at = [string]$simulationSummary.meta.snapshot_scanned_at
+            window = [string]$simulationSummary.filters.window
+            score_weights = $simulationSummary.filters.score_weights
+        }
         generated_at = $generatedAt
         data_as_of = $dataAsOf
         total_stock_count = $codes.Count
@@ -882,13 +977,12 @@ try {
         deployment_mode = $DeploymentMode
         scan_rows = $rows.Count
         min_scan_rows = $MinScanRows
-        stock_detail_limit = $StockDetailLimit
+        stock_detail_limit = $codes.Count
         chart_period = $ChartPeriod
         scan_snapshot_scanned_at = $scannerAsOfText
         longterm_snapshot_scanned_at = $longtermAsOfText
         scan_snapshot_is_stale = $scanSnapshotIsStale
         exports = $exports
-        simulation_replay = $simulationReplayManifest
         longterm_summary_metrics = $longtermSummaryMetrics
         stock_exports = $stockExports
         warnings = $stockWarnings

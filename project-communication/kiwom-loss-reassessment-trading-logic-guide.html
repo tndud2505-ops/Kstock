@@ -273,7 +273,7 @@
         <div class="eyebrow">Historical Change Deck</div>
         <h1>손실 후 매매는 수동승인이 아니라 자동 재평가로 간다</h1>
         <p class="lede">
-          이 파일은 2026-06-06 손실 후 재평가 리팩터 당시의 설명 deck이다. 현재 운영 truth는 최신 전략 리뷰, 전략 메모리, 그리고 현행 operator guide와 함께 읽어야 한다.
+          이 파일은 2026-06-06 손실 후 재평가 리팩터 당시의 설명 deck이다. 현재 운영 truth는 <a href="kstock-operations-data-trading-handbook.html">종합 운영 핸드북</a>, 최신 전략 리뷰, 전략 메모리, 현행 operator guide와 함께 읽어야 한다.
         </p>
         <div class="callout">
           당시 운영 원칙: 사용자는 허락 버튼을 누르지 않는다. 엔진이 자동 판단하고, 나중에 <b>loss_reassessment</b>, <b>stop_loss_summary</b>, <b>preflight</b>, <b>order_plan</b> 로그로 검토한다.
@@ -282,7 +282,7 @@
 
       <section class="slide">
         <div class="eyebrow">Whole Pipeline</div>
-        <h2>현재 매매 흐름 전체</h2>
+        <h2>2026-06-06 리팩터 당시 매매 흐름</h2>
         <div class="flow">
           <div class="step"><strong>1. 스캔</strong><p>후보 종목, 점수, 섹터/시장 컨텍스트, 차트 재료를 만든다.</p></div>
           <div class="step"><strong>2. 매매계획</strong><p>pullback, breakout, rebound 같은 setup과 entry, stop, target을 계산한다.</p></div>
@@ -386,7 +386,7 @@
         <div class="eyebrow">Market Recovery</div>
         <h2>시장이 떨어진 날에도 하루 종일 금지는 아니다</h2>
         <div class="callout">
-          시장 붕괴로 분류되면 신규매수는 막히지만, 다음 스캔과 실시간 컨텍스트에서 risk-off와 breadth가 내려오고 후보가 재랭킹되면 자동으로 normal 또는 actionable 경로로 돌아올 수 있다.
+          시장 붕괴로 분류되면 신규매수는 막히지만, 다음 스캔과 실시간 컨텍스트에서 risk-off와 breadth가 내려오고 후보가 재랭킹되면 actionable 경로로 전환할 수 있다. 다만 당일 손절 횟수가 2회 이상이면 loss pressure가 유지되므로 같은 날 normal로 즉시 복귀하지 않는다.
         </div>
         <table>
           <thead><tr><th>상황</th><th>자동 처리</th></tr></thead>

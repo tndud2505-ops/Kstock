@@ -64,6 +64,7 @@ class RecommendationService:
         weights: RecommendationWeights | None = None,
         signal_filter: str = "all",
         watchlist_codes: set[str] | None = None,
+        anomaly_risk_by_code: dict[str, dict[str, Any]] | None = None,
     ) -> list[RecommendationRowData]:
         if weights is None:
             weights = WEIGHT_PRESETS["균형형"]
@@ -80,7 +81,15 @@ class RecommendationService:
                 vol_ratio=r.vol_ratio,
                 similarity=r.similarity,
             )
-            total = compute_total_score(rs_score=r.rs_score, pattern_score=r.pattern_score, quality_score=quality, weights=weights)
+            anomaly_risk = (anomaly_risk_by_code or {}).get(str(r.code or "").strip(), {})
+            anomaly_penalty = max(0.0, min(10.0, float(anomaly_risk.get("anomaly_risk_penalty") or 0.0)))
+            total = compute_total_score(
+                rs_score=r.rs_score,
+                pattern_score=r.pattern_score,
+                quality_score=quality,
+                weights=weights,
+                anomaly_risk_penalty=anomaly_penalty,
+            )
             row = RecommendationRowData(
                 rank=0,
                 total_score=total,
@@ -114,6 +123,18 @@ class RecommendationService:
                 group_breadth_weakness_score=float(getattr(r, "group_breadth_weakness_score", 0.0) or 0.0),
                 market_risk_off_score=float(getattr(r, "market_risk_off_score", 0.0) or 0.0),
                 context_weakening_score=float(getattr(r, "context_weakening_score", 0.0) or 0.0),
+                short_sale_risk_score=float(anomaly_risk.get("short_sale_risk_score") or 0.0),
+                loan_risk_score=float(anomaly_risk.get("loan_risk_score") or 0.0),
+                anomaly_risk_penalty=anomaly_penalty,
+                anomaly_risk_flags=[
+                    str(flag)
+                    for flag in anomaly_risk.get("anomaly_risk_flags") or []
+                    if str(flag)
+                ],
+                short_trade_ratio=anomaly_risk.get("short_trade_ratio"),
+                loan_change_5d_pct=anomaly_risk.get("loan_change_5d_pct"),
+                anomaly_as_of_date=anomaly_risk.get("anomaly_as_of_date"),
+                anomaly_risk_scoring_version=anomaly_risk.get("anomaly_risk_scoring_version"),
                 trade_plan=trade_plan,
             )
             row.preclose_entry_score = _compute_preclose_entry_score(

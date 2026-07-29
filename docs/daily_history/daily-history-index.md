@@ -1,10 +1,23 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-07-18
+Last updated: 2026-07-29
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- 2026-07-29: Added the operator-approved recurring three-month 08:20 weight
+  policy, exact common-core provenance and 50/35/15 fallback, common-core live
+  entry allowlist derivation with allow-all still off, public weight-policy
+  evidence, and a pre-build new-buy-fenced AWS deployment harness with rollback
+  artifacts and strict account/runtime verification.
+
+- 2026-07-28: Completed the shared 946-code calculation contract, added the
+  max-10 short-sale/lending risk overlay, held 08:20 live weights at 50/35/15,
+  updated the pre-deploy harness and operator docs, and verified fail-closed
+  behavior against stale 2,000/125/one-year artifacts. Fresh static promotion
+  remains blocked by invalid local Kiwoom credentials and a local
+  NumPy/architecture cache mismatch.
 
 - 2026-05-19: Added global KIWOM project operator skill, entry context docs,
   critical thinking protocol, multi-agent orchestration, daily project history,
@@ -201,6 +214,19 @@ Use this index before reading individual daily files.
   simulation, RS, and short-sale with screenshot-free virtual workspaces,
   compact example tables, and numbered reading steps while preserving the
   replay-only, comparison-only, and no-order safety boundaries.
+- 2026-07-22 to 2026-07-23: Hardened the AWS public-data and private
+  autotrade runtime, then replaced rounded scanner/long-term status panels and
+  oversized simulation KPI cells with the shared compact information-rail
+  pattern already used by the anomaly screen. The UI change preserves data,
+  recommendation, and trading behavior.
+- 2026-07-24: Rotated and hardened the AWS credential boundary, restored and
+  audited private runtime health, then rebuilt and redeployed the 946-stock
+  public bundle from AWS for AdSense re-review. The root `ads.txt`, crawler
+  access, and custom-domain responses were verified after deployment.
+- 2026-07-27: Added a public-only replay-base export for the short-term
+  simulation page. Cloudflare Pages now serves an allowlisted one-year replay
+  dataset, while the browser recalculates user-selected filters in a Worker;
+  no account, order, position, or autotrade data crosses the public boundary.
 
 ## Recent Strategy / Policy Changes
 
@@ -304,3 +330,7 @@ Use this index before reading individual daily files.
 - `docs/daily_history/2026-07-16.md`
 - `docs/daily_history/2026-07-17.md`
 - `docs/daily_history/2026-07-18.md`
+- `docs/daily_history/2026-07-22.md`
+- `docs/daily_history/2026-07-23.md`
+- `docs/daily_history/2026-07-24.md`
+- `docs/daily_history/2026-07-27.md`

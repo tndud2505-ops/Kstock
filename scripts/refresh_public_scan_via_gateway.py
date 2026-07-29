@@ -13,12 +13,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts import run_real_scan
+from domains.universe.tradable_core import tradable_core_count
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Refresh the public scanner through the read-only session Gateway.")
     parser.add_argument("--gateway-url", default=os.environ.get("KIWOM_SESSION_GATEWAY_URL", "http://127.0.0.1:18765"))
-    parser.add_argument("--expected-count", type=int, default=948)
+    parser.add_argument("--expected-count", type=int, default=tradable_core_count())
     parser.add_argument("--source-snapshot", type=Path, default=ROOT / "public-web" / "public" / "data" / "scan-snapshot.json")
     parser.add_argument("--output-snapshot", type=Path, default=ROOT / "cache" / "latest_scan.json")
     return parser.parse_args()

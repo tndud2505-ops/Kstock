@@ -14,7 +14,7 @@ from scripts import run_linux_autotrade_scheduler as scheduler_module
 
 KST = timezone(timedelta(hours=9))
 REQUIRED_STAGES = (
-    "rest_scan_948",
+    "rest_scan_core",
     "public_static_export",
     "public_web_build",
     "public_bundle_quality",

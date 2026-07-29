@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from domains.execution.kiwoom_gateway_client import KiwoomGatewayClient
+from domains.universe.tradable_core import tradable_core_count
 
 
 KST = timezone(timedelta(hours=9))
@@ -43,7 +44,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Refresh public long-term daily caches through the session Gateway.")
     parser.add_argument("--gateway-url", default="http://127.0.0.1:18765")
     parser.add_argument("--source-summary", type=Path, default=ROOT / "public-web" / "public" / "data" / "longterm-summary.json")
-    parser.add_argument("--expected-count", type=int, default=2000)
+    parser.add_argument("--expected-count", type=int, default=tradable_core_count())
     parser.add_argument("--end-date", default=datetime.now(KST).strftime("%Y%m%d"))
     parser.add_argument("--min-rows", type=int, default=20)
     parser.add_argument("--max-age-days", type=int, default=7)

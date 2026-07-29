@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Mapping
 
 import pandas as pd
 
@@ -134,6 +135,7 @@ def replay_dataframe(
     name: str,
     group_key: str,
     rs_score: float = 60.0,
+    rs_scores_by_date: Mapping[str, float | None] | None = None,
     warmup_bars: int = 60,
 ) -> ReplayResult:
     normalized = normalize_daily_df(df)
@@ -144,10 +146,26 @@ def replay_dataframe(
     weights = RecommendationWeights()
     for index in range(max(20, warmup_bars), len(normalized)):
         window = normalized.iloc[: index + 1].copy()
+        replay_date = str(window["date"].iloc[-1])
+        if rs_scores_by_date is None:
+            point_in_time_rs_score = float(rs_score)
+        else:
+            point_in_time_value = rs_scores_by_date.get(replay_date)
+            point_in_time_rs_score = (
+                float(point_in_time_value)
+                if point_in_time_value is not None and pd.notna(point_in_time_value)
+                else 0.0
+            )
         meta = SymbolMeta(code=code, name=name, group_key=group_key)
         collected = CollectedSymbolData(code=code, name=name, meta=meta, daily_df=window, ok=True)
         analysis = analyze_collected(collected)
-        row = _build_main_row(code=code, name=name, group_key=group_key, rs_score=rs_score, analysis=analysis)
+        row = _build_main_row(
+            code=code,
+            name=name,
+            group_key=group_key,
+            rs_score=point_in_time_rs_score,
+            analysis=analysis,
+        )
         trade_plan = build_trade_plan(row)
         quality_score = compute_quality_score(
             atr=row.atr,
@@ -157,7 +175,7 @@ def replay_dataframe(
             similarity=row.similarity,
         )
         total_score = compute_total_score(
-            rs_score=rs_score,
+            rs_score=point_in_time_rs_score,
             pattern_score=row.pattern_score,
             quality_score=quality_score,
             weights=weights,
@@ -180,7 +198,7 @@ def replay_dataframe(
                 bullish_score=row.bullish_score,
                 bearish_score=row.bearish_score,
                 breakdown_score=row.breakdown_score,
-                rs_score=rs_score,
+                rs_score=point_in_time_rs_score,
                 quality_score=quality_score,
                 gap20=row.gap20,
                 gap60=row.gap60,

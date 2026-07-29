@@ -16,6 +16,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts import run_real_scan
+from domains.universe.tradable_core import tradable_core_count
 from domains.universe.symbol_exclusion_policy import filter_public_codes, public_data_exclusion_codes
 from scripts.market_data_lifecycle import prune_scan_backup_residue
 
@@ -23,7 +24,7 @@ from scripts.market_data_lifecycle import prune_scan_backup_residue
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Refresh the public scanner through read-only Kiwoom REST market data.")
     parser.add_argument("--env-file", type=Path, default=ROOT / "kiwoom.rest.env")
-    parser.add_argument("--expected-count", type=int, default=948)
+    parser.add_argument("--expected-count", type=int, default=tradable_core_count())
     parser.add_argument("--min-success-ratio", type=float, default=1.0)
     parser.add_argument("--progress-every", type=int, default=100)
     parser.add_argument(

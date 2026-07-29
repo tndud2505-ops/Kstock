@@ -18,6 +18,11 @@ from urllib.parse import urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from domains.universe.tradable_core import tradable_core_count as current_tradable_core_count
+
 KST = timezone(timedelta(hours=9))
 EXIT_ALREADY_RUNNING = 75
 EXIT_CONFIGURATION_BLOCKED = 78
@@ -349,9 +354,19 @@ def build_stage_plan(config: PipelineConfig) -> list[PipelineStage]:
     powershell = str(config.powershell_executable)
     common_timeout = max(60, int(config.stage_timeout_seconds))
     public_api_host, public_api_port = local_public_api_endpoint(config.public_api_base)
+    scan_snapshot_path = root / "public-web" / "public" / "data" / "scan-snapshot.json"
+    if scan_snapshot_path.is_file():
+        scan_payload = json.loads(scan_snapshot_path.read_text(encoding="utf-8-sig"))
+        scan_rows = scan_payload.get("rows") if isinstance(scan_payload, dict) else None
+        if not isinstance(scan_rows, list) or not scan_rows:
+            raise PipelineConfigurationError("tradable-core scan snapshot is missing or empty")
+        tradable_core_count = len(scan_rows)
+    else:
+        tradable_core_count = current_tradable_core_count()
+    minimum_return_coverage = max(1, tradable_core_count - 10)
     stages = [
         PipelineStage(
-            "rest_daily_2000",
+            "rest_daily_core",
             (
                 python,
                 str(root / "scripts" / "refresh_public_longterm_daily_via_rest.py"),
@@ -362,14 +377,31 @@ def build_stage_plan(config: PipelineConfig) -> list[PipelineStage]:
             common_timeout,
         ),
         PipelineStage(
-            "rest_scan_948",
+            "rest_anomaly_core",
+            (
+                python,
+                str(root / "scripts" / "refresh_public_anomaly_via_rest.py"),
+                "--env-file",
+                str(config.env_file),
+                "--expected-count",
+                str(tradable_core_count),
+                "--min-coverage-ratio",
+                "0.90",
+                "--output",
+                str(root / "cache" / "public_anomaly_summary.json"),
+            ),
+            root,
+            common_timeout,
+        ),
+        PipelineStage(
+            "rest_scan_core",
             (
                 python,
                 str(root / "scripts" / "refresh_public_scan_via_rest.py"),
                 "--env-file",
                 str(config.env_file),
                 "--expected-count",
-                "948",
+                str(tradable_core_count),
                 "--min-success-ratio",
                 "0.99",
             ),
@@ -382,26 +414,9 @@ def build_stage_plan(config: PipelineConfig) -> list[PipelineStage]:
                 python,
                 str(root / "scripts" / "refresh_public_longterm_research.py"),
                 "--expected-count",
-                "2000",
+                str(tradable_core_count),
                 "--min-return-coverage",
-                "1990",
-            ),
-            root,
-            common_timeout,
-        ),
-        PipelineStage(
-            "rest_anomaly",
-            (
-                python,
-                str(root / "scripts" / "refresh_public_anomaly_via_rest.py"),
-                "--env-file",
-                str(config.env_file),
-                "--expected-count",
-                "2000",
-                "--min-coverage-ratio",
-                "0.90",
-                "--output",
-                str(root / "cache" / "public_anomaly_summary.json"),
+                str(minimum_return_coverage),
             ),
             root,
             common_timeout,
@@ -445,7 +460,7 @@ def build_stage_plan(config: PipelineConfig) -> list[PipelineStage]:
                 "-StaticOnly",
                 "-RefreshStaticSnapshots",
                 "-StockDetailLimit",
-                "2000",
+                "948",
                 "-ChartPeriod",
                 "120",
                 "-MinScanRows",
@@ -482,7 +497,7 @@ def build_stage_plan(config: PipelineConfig) -> list[PipelineStage]:
                     "production",
                     "-StaticOnly",
                     "-StockDetailLimit",
-                    "2000",
+                    "948",
                     "-ChartPeriod",
                     "120",
                     "-MinScanRows",

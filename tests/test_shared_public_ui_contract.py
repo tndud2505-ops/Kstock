@@ -147,9 +147,9 @@ class SharedPublicUiContractTest(unittest.TestCase):
                 ".simulation-v2-range-summary",
                 ".simulation-v2-range-presets",
                 ".simulation-v2-range-studio",
-                ".simulation-v2-range-pill",
             ):
                 self.assertIn(token, css_content)
+        self.assertIn(".simulation-v2-range-pill", operator_global_css)
 
     def test_simulation_score_weights_are_direct_only_and_use_the_rs_panel_rhythm(self) -> None:
         public_simulation_page = (PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").read_text(encoding="utf-8")
@@ -157,9 +157,14 @@ class SharedPublicUiContractTest(unittest.TestCase):
         public_global_css = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
         operator_global_css = (OPERATOR_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
+        self.assertIn('const DEFAULT_WINDOW = "1m";', public_simulation_page)
+        self.assertIn("score_preset: activeScorePreset", public_simulation_page)
+        self.assertIn('activeScorePreset === "custom"', public_simulation_page)
+        self.assertIn('const DEFAULT_WINDOW = "1m";', operator_simulation_page)
+        self.assertIn('const DIRECT_SCORE_PRESET: PublicUserScorePreset = "custom";', operator_simulation_page)
+        self.assertIn("score_preset: DIRECT_SCORE_PRESET", operator_simulation_page)
+
         for page_content in (public_simulation_page, operator_simulation_page):
-            self.assertIn('const DIRECT_SCORE_PRESET: PublicUserScorePreset = "custom";', page_content)
-            self.assertIn("score_preset: DIRECT_SCORE_PRESET", page_content)
             self.assertIn("simulation-v2-score-sliders", page_content)
             for removed_token in (
                 "USER_SCORE_PRESETS",

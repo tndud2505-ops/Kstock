@@ -52,10 +52,10 @@ class RestMorningPipelineTest(unittest.TestCase):
         self.assertEqual(
             [stage.name for stage in stages],
             [
-                "rest_daily_2000",
-                "rest_scan_948",
+                "rest_daily_core",
+                "rest_anomaly_core",
+                "rest_scan_core",
                 "longterm_research",
-                "rest_anomaly",
                 "public_api_ready",
                 "public_bundle",
                 "public_deploy",
@@ -107,7 +107,7 @@ class RestMorningPipelineTest(unittest.TestCase):
                 calls.append(stage.name)
                 return subprocess.CompletedProcess(
                     list(stage.command),
-                    7 if stage.name == "rest_anomaly" else 0,
+                    7 if stage.name == "rest_anomaly_core" else 0,
                     stdout="test-app-key must be redacted",
                     stderr="test-app-secret must be redacted",
                 )
@@ -120,14 +120,14 @@ class RestMorningPipelineTest(unittest.TestCase):
             )
 
             self.assertEqual(outcome.exit_code, 7)
-            self.assertEqual(calls, ["rest_daily_2000", "rest_scan_948", "longterm_research", "rest_anomaly"])
+            self.assertEqual(calls, ["rest_daily_core", "rest_anomaly_core"])
             payload = json.loads(config.status_path.read_text(encoding="utf-8"))
             self.assertFalse(payload["ok"])
             self.assertEqual(payload["status"], "failed")
-            self.assertEqual(payload["failed_stage"], "rest_anomaly")
+            self.assertEqual(payload["failed_stage"], "rest_anomaly_core")
             self.assertEqual(
                 [item["status"] for item in payload["stages"]],
-                ["ok", "ok", "ok", "failed", "pending", "pending", "pending"],
+                ["ok", "failed", "pending", "pending", "pending", "pending", "pending"],
             )
             serialized = json.dumps(payload, ensure_ascii=False)
             self.assertNotIn("test-app-key", serialized)
@@ -160,10 +160,10 @@ class RestMorningPipelineTest(unittest.TestCase):
         self.assertEqual(
             [stage.name for stage in stages],
             [
-                "rest_daily_2000",
-                "rest_scan_948",
+                "rest_daily_core",
+                "rest_anomaly_core",
+                "rest_scan_core",
                 "longterm_research",
-                "rest_anomaly",
                 "public_api_ready",
                 "public_bundle",
             ],
@@ -249,7 +249,7 @@ class RestMorningPipelineTest(unittest.TestCase):
             self.assertEqual(outcome.exit_code, 0)
             self.assertEqual(outcome.payload["expected_outbound_ip"], "203.0.113.44")
             self.assertEqual(outcome.payload["observed_outbound_ip"], "203.0.113.44")
-            self.assertEqual(calls[0], "rest_daily_2000")
+            self.assertEqual(calls[0], "rest_daily_core")
 
     def test_pipeline_env_file_can_skip_deploy_without_cloudflare_token(self) -> None:
         with tempfile.TemporaryDirectory() as raw_root:

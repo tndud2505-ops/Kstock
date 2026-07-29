@@ -28,6 +28,7 @@ def get_top_recommendations(
                 pattern_score=row.pattern_score,
                 quality_score=row.quality_score,
                 weights=weights,
+                anomaly_risk_penalty=getattr(row, "anomaly_risk_penalty", 0.0),
             )
     if signal_filter == "bullish":
         items = [r for r in items if r.signal_state == "BULLISH_CANDIDATE"]

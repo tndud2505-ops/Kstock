@@ -14622,6 +14622,7 @@ tbody tr:hover {
   }
 
   .simulation-v2-table .col-setup,
+  .simulation-v2-table .col-signal,
   .simulation-v2-table .col-entry,
   .simulation-v2-table .col-exit,
   .simulation-v2-table .col-hold {

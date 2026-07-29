@@ -130,13 +130,14 @@ class PublicRouteShellContractTest(unittest.TestCase):
                         "successful_detail_count": 2,
                         "chart_count": 2,
                         "warning_count": 0,
-                        "stock_detail_limit": 2000,
+                        "stock_detail_limit": 2,
                         "stock_exports": stock_exports,
                         "deployment_contract": {
-                            "expected_stock_count": 3,
-                            "expected_stock_count_mode": "maximum",
+                            "expected_stock_count": 2,
+                            "expected_stock_count_mode": "exact",
+                            "max_stock_count": 3,
                             "min_scan_rows": 2,
-                            "stock_detail_limit": 2000,
+                            "stock_detail_limit": 2,
                             "allow_partial_stock_details": False,
                             "warning_count": 0,
                         },
@@ -171,7 +172,7 @@ class PublicRouteShellContractTest(unittest.TestCase):
             )
 
             result = subprocess.run(
-                [str(NODE), str(GENERATOR), "--dist-dir", str(dist), "--test-stock-count", "3"],
+                [str(NODE), str(GENERATOR), "--dist-dir", str(dist), "--test-stock-count", "2"],
                 cwd=ROOT / "public-web",
                 env={**os.environ, "NODE_ENV": "test"},
                 capture_output=True,

@@ -21,10 +21,15 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
     def test_private_activation_is_paused_and_failure_keeps_pause(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(encoding="utf-8")
         pause_install = content.index('sudo install -m 600')
-        activation = content.index('docker compose up -d --no-build --wait')
+        activation = content.index('initial_services=(trading-api)')
 
         self.assertLess(pause_install, activation)
-        self.assertIn("safety=pause-retained", content)
+        self.assertLess(content.index("aws_deploy_prebuild"), content.index('docker compose build "${services[@]}"'))
+        self.assertIn("safety=entry-brakes-retained", content)
+        self.assertIn("live_deploy_control.py", content)
+        self.assertIn("apply-3m-weights", content)
+        self.assertIn("pause-new-buys", (ROOT / "scripts" / "live_deploy_control.py").read_text(encoding="utf-8"))
+        self.assertIn("git bundle create", content)
         self.assertIn("execution commit does not match HEAD", content)
         self.assertIn("today_real_trade_check.py", content)
         self.assertIn("run_real_kstock_harness.sh", content)
@@ -34,7 +39,7 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
 
         self.assertIn('>"$LOG_PATH" 2>&1', content)
         self.assertIn('>>"$LOG_PATH" 2>&1', content)
-        self.assertIn("result=ok log=", content)
+        self.assertIn("result=ok backup=", content)
 
 
 if __name__ == "__main__":

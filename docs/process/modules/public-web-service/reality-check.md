@@ -8,9 +8,9 @@
   hosted public API exists.
 - Public UI copy must avoid sounding like live trading, recommendations, or
   execution advice.
-- Search over 2,000+ stocks is feasible in the browser after the backend has
-  produced compact rows. Heavy collection and scoring should not move into the
-  frontend.
+- Search over the shared 900..948-code tradable core is feasible in the browser
+  after the backend has produced compact rows. Heavy collection and scoring
+  must remain on the backend. The 2,000-code master is reference metadata only.
 
 ## Must Not Regress
 

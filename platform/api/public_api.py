@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 import os
 from pathlib import Path
 from typing import Any, Optional
+import uuid
 
 from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -27,8 +28,15 @@ _PUBLIC_STOCK_DATA_DIR = _PUBLIC_DATA_ROOT / "stocks"
 _PUBLIC_SHORTTERM_SIMULATION_SUMMARY_PATH = _PUBLIC_DATA_ROOT / "shortterm-simulation-summary.json"
 _PUBLIC_ANOMALY_SUMMARY_PATH = Path(__file__).resolve().parents[2] / "cache" / "public_anomaly_summary.json"
 _PUBLIC_SHORTTERM_SIMULATION_BASE_PATH = Path(__file__).resolve().parents[2] / "cache" / "public_shortterm_simulation_base.json"
-_PUBLIC_SHORTTERM_SIMULATION_FILTER_VERSION = 3
-_PUBLIC_SIMULATION_BASE_SCHEMA_VERSION = 2
+_PUBLIC_SHORTTERM_SIMULATION_FILTER_VERSION = 5
+_PUBLIC_SIMULATION_BASE_SCHEMA_VERSION = 3
+_PUBLIC_WEIGHT_GRID_VERSION = "candidate-main-v1"
+_PUBLIC_SIMULATION_WINDOW_BARS = {
+    "1m": 21,
+    "3m": 63,
+    "6m": 126,
+    "1y": 252,
+}
 _API_SERVER_MODULE: Any | None = None
 _PUBLIC_SIMULATION_PRODUCT_PREFIXES = (
     "POWER ",
@@ -224,6 +232,14 @@ _PUBLIC_SIGNAL_ROW_FIELDS = (
     "breakdown_score",
     "rs_score",
     "quality_score",
+    "short_sale_risk_score",
+    "loan_risk_score",
+    "anomaly_risk_penalty",
+    "anomaly_risk_flags",
+    "short_trade_ratio",
+    "loan_change_5d_pct",
+    "anomaly_as_of_date",
+    "anomaly_risk_scoring_version",
     "total_score",
     "similarity",
     "rs_gap",
@@ -369,6 +385,8 @@ def _public_signal_row(item: dict[str, Any]) -> dict[str, Any]:
     row = {field: repaired.get(field) for field in _PUBLIC_SIGNAL_ROW_FIELDS if field in repaired}
     if "signal_reasons" in row and not isinstance(row["signal_reasons"], list):
         row["signal_reasons"] = []
+    if "anomaly_risk_flags" in row and not isinstance(row["anomaly_risk_flags"], list):
+        row["anomaly_risk_flags"] = []
     if "primary_chart_state" not in row:
         row["primary_chart_state"] = row.get("pattern_name") or "NONE"
     if "chart_conditions" not in row or not isinstance(row["chart_conditions"], list):
@@ -492,6 +510,18 @@ def _public_longterm_candidate(item: Any) -> dict[str, Any] | None:
         "industry_turnaround_score": item.get("industry_turnaround_score"),
         "stock_recovery_score": item.get("stock_recovery_score"),
         "liquidity_risk_score": item.get("liquidity_risk_score"),
+        "short_sale_risk_score": item.get("short_sale_risk_score"),
+        "loan_risk_score": item.get("loan_risk_score"),
+        "anomaly_risk_penalty": item.get("anomaly_risk_penalty"),
+        "anomaly_risk_flags": [
+            str(flag).strip()
+            for flag in (item.get("anomaly_risk_flags") or [])
+            if str(flag).strip()
+        ],
+        "short_trade_ratio": item.get("short_trade_ratio"),
+        "loan_change_5d_pct": item.get("loan_change_5d_pct"),
+        "anomaly_as_of_date": item.get("anomaly_as_of_date"),
+        "anomaly_risk_scoring_version": item.get("anomaly_risk_scoring_version"),
         "atr": item.get("atr"),
         "vol_ratio": item.get("vol_ratio"),
         "avg_volume_20": item.get("avg_volume_20"),
@@ -660,6 +690,8 @@ def _effective_public_scan_snapshot_meta(
 ) -> dict[str, Any]:
     effective_meta = dict(snapshot_meta) if isinstance(snapshot_meta, dict) else {}
     row_count = len(rows)
+    if row_count > 0:
+        effective_meta["universe_total"] = row_count
     try:
         meta_total_scanned = int(effective_meta.get("total_scanned") or 0)
     except (TypeError, ValueError):
@@ -710,6 +742,7 @@ def _load_static_public_shortterm_simulation_base(
     scanned_at: str,
     *,
     source_meta: dict[str, int],
+    required_window: str = "1m",
 ) -> dict[str, Any] | None:
     if not scanned_at or not _PUBLIC_SHORTTERM_SIMULATION_BASE_PATH.is_file():
         return None
@@ -726,29 +759,57 @@ def _load_static_public_shortterm_simulation_base(
         return None
     if str(meta.get("snapshot_scanned_at") or "") != scanned_at:
         return None
+    if int(meta.get("included_row_count") or 0) != int(source_meta.get("included_row_count") or 0):
+        return None
     if int(meta.get("included_bullish_count") or 0) != int(source_meta.get("included_bullish_count") or 0):
         return None
     if int(meta.get("raw_row_count") or 0) != int(source_meta.get("raw_row_count") or 0):
         return None
-    if int(payload.get("schema_version") or 0) < 2:
+    if int(payload.get("schema_version") or 0) != _PUBLIC_SIMULATION_BASE_SCHEMA_VERSION:
         return None
     if not isinstance(payload.get("symbol_meta"), list):
         return None
     if not isinstance(payload.get("replays"), list):
         return None
+    if not _public_simulation_base_covers_window(payload, required_window=required_window):
+        return None
     return payload
+
+
+def _normalize_public_simulation_window(value: Any) -> str:
+    normalized = str(value or "1m").strip().lower()
+    return normalized if normalized in _PUBLIC_SIMULATION_WINDOW_BARS else "1m"
+
+
+def _public_simulation_base_covers_window(
+    payload: dict[str, Any] | None,
+    *,
+    required_window: str,
+) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    base_window = _normalize_public_simulation_window(payload.get("max_window"))
+    safe_required_window = _normalize_public_simulation_window(required_window)
+    return (
+        _PUBLIC_SIMULATION_WINDOW_BARS[base_window]
+        >= _PUBLIC_SIMULATION_WINDOW_BARS[safe_required_window]
+    )
 
 
 def _write_public_shortterm_simulation_base(payload: dict[str, Any]) -> None:
     parent = _PUBLIC_SHORTTERM_SIMULATION_BASE_PATH.parent
+    temporary_path = parent / f".{_PUBLIC_SHORTTERM_SIMULATION_BASE_PATH.name}.{uuid.uuid4().hex}.tmp"
     try:
         parent.mkdir(parents=True, exist_ok=True)
-        _PUBLIC_SHORTTERM_SIMULATION_BASE_PATH.write_text(
+        temporary_path.write_text(
             json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
             encoding="utf-8",
         )
+        temporary_path.replace(_PUBLIC_SHORTTERM_SIMULATION_BASE_PATH)
     except OSError:
         return
+    finally:
+        temporary_path.unlink(missing_ok=True)
 
 
 def _public_simulation_base_number(value: Any, *, field: str, allow_none: bool = False) -> float | None:
@@ -842,14 +903,33 @@ def _serialize_public_shortterm_simulation_base(
             rows.append(row)
         replays.append({"code": code, "name": name, "rows": rows})
 
-    if len(symbols) != int(source_meta.get("included_bullish_count") or 0) or len(replays) != len(symbols):
+    if len(symbols) != int(source_meta.get("included_row_count") or 0) or len(replays) != len(symbols):
         raise ApiError(503, "invalid_simulation_base", "simulation base coverage does not match the public snapshot")
     return {
         "schema_version": _PUBLIC_SIMULATION_BASE_SCHEMA_VERSION,
+        "base_id": str(payload.get("base_id") or ""),
         "max_window": "1y",
         "symbol_meta": symbols,
         "replays": replays,
         "meta": {
+            **{
+                key: value
+                for key, value in dict(payload.get("meta") or {}).items()
+                if key
+                in {
+                    "base_id",
+                    "simulation_logic_version",
+                    "rs_scoring_version",
+                    "universe_id",
+                    "universe_count",
+                    "membership_fingerprint",
+                    "membership_mode",
+                    "selection_mode",
+                    "signal_price_cutoff",
+                    "execution_price_basis",
+                    "anomaly_history_mode",
+                }
+            },
             "snapshot_scanned_at": scanned_at,
             "simulation_filter_version": _PUBLIC_SHORTTERM_SIMULATION_FILTER_VERSION,
             **source_meta,
@@ -878,8 +958,14 @@ def _public_shortterm_simulation_replay_base_payload() -> dict[str, Any]:
         source_meta["included_bullish_count"],
     )
     base_payload = _PUBLIC_SHORTTERM_SIMULATION_BASE_CACHE.get(base_cache_key)
+    if not _public_simulation_base_covers_window(base_payload, required_window="1y"):
+        base_payload = None
     if base_payload is None:
-        base_payload = _load_static_public_shortterm_simulation_base(scanned_at, source_meta=source_meta)
+        base_payload = _load_static_public_shortterm_simulation_base(
+            scanned_at,
+            source_meta=source_meta,
+            required_window="1y",
+        )
     if base_payload is None:
         build_shortterm_simulation_base, _ = _load_public_simulation_helpers()
         operator_api = _load_operator_api()
@@ -889,6 +975,7 @@ def _public_shortterm_simulation_replay_base_payload() -> dict[str, Any]:
             max_window="1y",
         )
         base_payload["meta"] = {
+            **dict(base_payload.get("meta") or {}),
             "snapshot_scanned_at": scanned_at,
             "simulation_filter_version": _PUBLIC_SHORTTERM_SIMULATION_FILTER_VERSION,
             **source_meta,
@@ -919,7 +1006,7 @@ def _load_static_public_shortterm_simulation_summary(
         return None
     has_custom_weights = bool(score_weights) or bool(quality_weights) or str(score_preset or "default") != "default"
     has_custom_range = bool(start_date) or bool(end_date)
-    if window != "1y" or industry != "all" or int(top_n) != 5 or has_custom_range or has_custom_weights:
+    if window != "1m" or industry != "all" or int(top_n) != 5 or has_custom_range or has_custom_weights:
         return None
     try:
         payload = json.loads(_PUBLIC_SHORTTERM_SIMULATION_SUMMARY_PATH.read_text(encoding="utf-8-sig"))
@@ -939,7 +1026,7 @@ def _load_static_public_shortterm_simulation_summary(
     if not isinstance(payload.get("models"), dict):
         return None
     filters = payload.get("filters")
-    if not isinstance(filters, dict) or "window" not in filters:
+    if not isinstance(filters, dict) or str(filters.get("window") or "") != window:
         return None
     return payload
 
@@ -955,6 +1042,7 @@ def _public_shortterm_simulation_payload(
     score_weights: dict[str, Any] | None = None,
     quality_weights: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    window = _normalize_public_simulation_window(window)
     board = None
     try:
         board = _operator_longterm_board()
@@ -991,8 +1079,14 @@ def _public_shortterm_simulation_payload(
         source_meta["included_bullish_count"],
     )
     base_payload = _PUBLIC_SHORTTERM_SIMULATION_BASE_CACHE.get(base_cache_key)
+    if not _public_simulation_base_covers_window(base_payload, required_window=window):
+        base_payload = None
     if base_payload is None:
-        base_payload = _load_static_public_shortterm_simulation_base(scanned_at, source_meta=source_meta)
+        base_payload = _load_static_public_shortterm_simulation_base(
+            scanned_at,
+            source_meta=source_meta,
+            required_window=window,
+        )
         if base_payload is not None:
             _PUBLIC_SHORTTERM_SIMULATION_BASE_CACHE.clear()
             _PUBLIC_SHORTTERM_SIMULATION_BASE_CACHE[base_cache_key] = base_payload
@@ -1032,9 +1126,10 @@ def _public_shortterm_simulation_payload(
         base_payload = build_shortterm_simulation_base(
             snapshot_rows=rows,
             load_daily_df=lambda code: operator_api._load_daily_cache_df(code),
-            max_window="1y",
+            max_window=window,
         )
         base_payload["meta"] = {
+            **dict(base_payload.get("meta") or {}),
             "snapshot_scanned_at": snapshot_meta.get("scanned_at"),
             "simulation_filter_version": _PUBLIC_SHORTTERM_SIMULATION_FILTER_VERSION,
             **source_meta,
@@ -1055,10 +1150,28 @@ def _public_shortterm_simulation_payload(
         )
     payload["coverage"] = {
         **dict(payload.get("coverage") or {}),
-        "source_symbols": source_meta["included_bullish_count"],
+        "source_symbols": source_meta["included_row_count"],
         "excluded_symbols": source_meta["excluded_row_count"],
     }
     payload["meta"] = {
+        **{
+            key: value
+            for key, value in dict(base_payload.get("meta") or {}).items()
+            if key
+            in {
+                "base_id",
+                "simulation_logic_version",
+                "rs_scoring_version",
+                "universe_id",
+                "universe_count",
+                "membership_fingerprint",
+                "membership_mode",
+                "selection_mode",
+                "signal_price_cutoff",
+                "execution_price_basis",
+                "anomaly_history_mode",
+            }
+        },
         "snapshot_scanned_at": snapshot_meta.get("scanned_at"),
         "simulation_filter_version": _PUBLIC_SHORTTERM_SIMULATION_FILTER_VERSION,
         **source_meta,
@@ -1066,6 +1179,88 @@ def _public_shortterm_simulation_payload(
     _PUBLIC_SHORTTERM_SIMULATION_CACHE.clear()
     _PUBLIC_SHORTTERM_SIMULATION_CACHE[cache_key] = payload
     return payload
+
+
+def _candidate_weight_grid() -> list[dict[str, float]]:
+    weights: list[dict[str, float]] = []
+    seen: set[tuple[float, float, float]] = set()
+
+    def add(rs: float, chart: float, quality: float) -> None:
+        key = (rs, chart, quality)
+        if key in seen:
+            return
+        seen.add(key)
+        weights.append({"rs": rs, "chart": chart, "quality": quality})
+
+    add(50.0, 35.0, 15.0)
+    for quality in (10.0, 15.0, 20.0):
+        for rs in range(30, 75, 5):
+            chart = 100.0 - float(rs) - quality
+            if 15.0 <= chart <= 60.0:
+                add(float(rs), chart, quality)
+    return weights
+
+
+def _public_shortterm_weight_grid_payload(*, window: str = "1m") -> dict[str, Any]:
+    results: list[dict[str, Any]] = []
+    shared_meta: dict[str, Any] = {}
+    for weights in _candidate_weight_grid():
+        summary = _public_shortterm_simulation_payload(
+            window=window,
+            industry="all",
+            top_n=5,
+            score_preset="custom",
+            score_weights=weights,
+            quality_weights=None,
+        )
+        plan_guard = dict((summary.get("models") or {}).get("recommendation_plan_guard") or {})
+        filters = dict(summary.get("filters") or {})
+        shared_meta = dict(summary.get("meta") or shared_meta)
+        shared_meta["fees_slippage_included"] = bool(
+            (summary.get("methodology") or {}).get("fees_slippage_included")
+        )
+        shared_meta["price_basis"] = str((summary.get("methodology") or {}).get("price_basis") or "")
+        results.append(
+            {
+                "weights": {
+                    "rs": weights["rs"],
+                    "pattern": weights["chart"],
+                    "quality": weights["quality"],
+                },
+                "metrics": {
+                    key: plan_guard.get(key)
+                    for key in (
+                        "cumulative_return_pct",
+                        "max_drawdown_pct",
+                        "win_rate_pct",
+                        "average_trade_return_pct",
+                        "trade_count",
+                    )
+                },
+                "filters": {
+                    key: filters.get(key)
+                    for key in ("window", "start_date", "end_date", "top_n")
+                },
+            }
+        )
+    return {
+        "grid_version": _PUBLIC_WEIGHT_GRID_VERSION,
+        "window": window,
+        "results": results,
+        "meta": shared_meta,
+        "promotion_eligible": bool(
+            shared_meta.get("membership_mode") == "point_in_time_membership"
+            and shared_meta.get("fees_slippage_included") is True
+            and shared_meta.get("price_basis") == "next_session_open"
+            and shared_meta.get("universe_id") == "public_scan_common_equity_v1"
+            and int(shared_meta.get("universe_count") or 0) >= 900
+            and int(shared_meta.get("universe_count") or 0) <= 948
+            and bool(re.fullmatch(r"[0-9a-f]{64}", str(shared_meta.get("membership_fingerprint") or "")))
+            and shared_meta.get("simulation_logic_version") == "shortterm-pit-next-open-v1"
+            and shared_meta.get("rs_scoring_version") == "group-laggard-follow-pit-v1"
+            and shared_meta.get("anomaly_history_mode") == "point_in_time_scored"
+        ),
+    }
 
 
 def _longterm_persistence_profile(return_3m: Any, return_6m: Any, return_12m: Any) -> tuple[int | None, str]:
@@ -1507,7 +1702,7 @@ def get_scan_results(
 
 @app.get("/api/simulation/shortterm/summary", summary="Get short-term simulation summary")
 def shortterm_simulation_summary(
-    window: str = Query("1y"),
+    window: str = Query("1m"),
     industry: str = Query("all"),
     top_n: int = Query(5, ge=1, le=30),
     start_date: Optional[str] = Query(None),
@@ -1553,9 +1748,9 @@ def shortterm_simulation_summary(
     }
 
 
-@app.get("/api/simulation/shortterm/replay-base", summary="Get public short-term simulation replay base")
-def shortterm_simulation_replay_base() -> Any:
-    return {"ok": True, "data": _public_shortterm_simulation_replay_base_payload()}
+@app.get("/api/simulation/shortterm/weight-grid", summary="Get one-month short-term weight grid")
+def shortterm_simulation_weight_grid(window: str = Query("1m")) -> Any:
+    return {"ok": True, "data": _public_shortterm_weight_grid_payload(window=window)}
 
 
 @app.get("/api/anomaly/summary", summary="Get anomaly summary")

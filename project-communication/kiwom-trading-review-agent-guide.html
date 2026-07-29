@@ -251,14 +251,14 @@
         }
 
         body {
-          width: 100vw;
+          width: 100%;
           overflow-y: auto;
           overflow-x: hidden;
         }
 
         main {
-          width: 100vw;
-          max-width: 100vw;
+          width: 100%;
+          max-width: 100%;
           height: auto;
           overflow-x: hidden;
           padding: 26px 18px 96px;
@@ -344,6 +344,7 @@
           장기/단기 추천 결과,<br />
           리플레이 검토 요청은 이 흐름으로 전환한다.<br />
           목표: 증거 / 전략 / 실행 / 추천을 분리.
+          전체 시스템의 현재 운영 계약은 <a href="kstock-operations-data-trading-handbook.html">종합 운영 핸드북</a>에서 먼저 확인한다.
         </p>
         <div class="grid">
           <div class="card ok">
@@ -451,6 +452,8 @@
               <tr><td><code>scripts/run_strategy_replay_report.py</code></td><td>fixture 기반 전략 리플레이.</td><td>실거래 수익성 증명은 아니다.</td></tr>
               <tr><td><code>scripts/review_market_context_alignment.py</code></td><td>추천 스냅샷과 시장 맥락 정렬 검토.</td><td>스냅샷 날짜가 맞아야 한다.</td></tr>
               <tr><td><code>scripts/today_real_trade_check.py</code></td><td>현재 실거래 준비 상태 점검.</td><td>API와 계좌 준비 경로를 호출하므로 손실 리뷰 때 함부로 돌리지 않는다.</td></tr>
+              <tr><td><code>scripts/audit_linux_kstock_runtime.py</code></td><td>scheduler/pipeline JSON, public·trading API health, 자동매매 state, 공개 snapshot·manifest를 읽기 전용 감사.</td><td><code>--require-live-orders</code> 여부에 따라 경고와 실패 판정이 달라지며, <code>verdict=ok</code>도 실제 주문·체결 증거는 아니다. systemd·Docker 상태는 shell harness가 별도 확인한다.</td></tr>
+              <tr><td><code>scripts/run_real_kstock_harness.ps1 -Mode audit</code></td><td>로컬에서 AWS 감사 경로를 묶어 실행.</td><td>SSH 접근과 서버 상태 증거가 필요하며 과거 cache만으로 현재 정상이라고 결론내리지 않는다.</td></tr>
               <tr><td><code>docs/strategy_reviews/</code></td><td>일별 시장/거래 증거.</td><td>교훈은 strategy memory로 승격해야 오래 남는다.</td></tr>
             </tbody>
           </table>

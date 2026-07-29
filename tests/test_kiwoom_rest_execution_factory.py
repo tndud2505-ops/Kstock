@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+import hashlib
 import json
 import sqlite3
 
@@ -69,11 +70,13 @@ def _env(tmp_path: Path, *, live: bool) -> dict[str, str]:
         "KIWOOM_REST_PILOT_COMMIT_HASH": COMMIT if live else "",
         "KIWOOM_REST_PILOT_ARM_STORE_PATH": str(tmp_path / "cache" / "rest_live_pilot_arm.sqlite3"),
         "KIWOOM_REST_PILOT_ORDER_JOURNAL_PATH": str(tmp_path / "cache" / "rest_live_pilot_orders.sqlite3"),
+        "KIWOOM_REST_TRADING_BUY_BRAKE_FILE": str(tmp_path / "tmp" / "live_new_buys.paused"),
     }
 
 
 def _general_env(tmp_path: Path, *, live: bool) -> dict[str, str]:
     env = _env(tmp_path, live=live)
+    allowlist_fingerprint = hashlib.sha256(SYMBOL.encode("ascii")).hexdigest()
     env.update(
         {
             "KIWOOM_REST_TRADING_MODE": "general",
@@ -81,6 +84,10 @@ def _general_env(tmp_path: Path, *, live: bool) -> dict[str, str]:
             "KIWOOM_REST_TRADING_MAX_ORDER_QTY": "10",
             "KIWOOM_REST_TRADING_MAX_NEW_BUYS_PER_CYCLE": "4",
             "KIWOOM_REST_TRADING_SYMBOL_ALLOWLIST": SYMBOL,
+            "KIWOOM_REST_TRADING_SYMBOL_ALLOWLIST_ID": "test_immutable_core",
+            "KIWOOM_REST_TRADING_SYMBOL_ALLOWLIST_COUNT": "1",
+            "KIWOOM_REST_TRADING_SYMBOL_ALLOWLIST_FINGERPRINT": allowlist_fingerprint,
+            "KIWOOM_REST_TRADING_ALLOWLIST_SOURCE_COMMIT": COMMIT,
             "KIWOOM_REST_TRADING_ALLOW_ALL_SYMBOLS": "0",
             "KIWOOM_REST_TRADING_COMMIT_HASH": COMMIT if live else "",
             "KIWOOM_REST_TRADING_ORDER_JOURNAL_PATH": str(tmp_path / "cache" / "rest_live_orders.sqlite3"),
@@ -238,6 +245,63 @@ def test_general_builder_keeps_live_orders_off_but_exposes_multi_symbol_limits(t
     assert status["capabilities"]["buy_submit"] is False
 
 
+def test_general_builder_exposes_exact_private_allowlist_identity(tmp_path: Path) -> None:
+    env = _general_env(tmp_path, live=True)
+    client = build_kiwoom_rest_execution_client(
+        environ=env,
+        session=_QueueSession(),
+        market_data_client=None,
+        root=tmp_path,
+        runtime_commit_hash=COMMIT,
+        host_id=HOST,
+        worktree_clean=True,
+        now=lambda: NOW,
+    )
+    status = client.backend_status()
+
+    assert client.symbol_allowlist == frozenset({SYMBOL})
+    assert status["symbol_allowlist_count"] == 1
+    assert status["symbol_allowlist_mode"] == "explicit_immutable"
+    assert status["symbol_allowlist_id"] == "test_immutable_core"
+    assert status["symbol_allowlist_fingerprint"] == hashlib.sha256(SYMBOL.encode("ascii")).hexdigest()
+    assert status["symbol_allowlist_source_commit"] == COMMIT
+    assert status["durable_buy_brake_engaged"] is False
+    client._runtime_lock.release()
+
+
+def test_general_live_builder_rejects_allowlist_fingerprint_mismatch(tmp_path: Path) -> None:
+    env = _general_env(tmp_path, live=True)
+    env["KIWOOM_REST_TRADING_SYMBOL_ALLOWLIST_FINGERPRINT"] = "0" * 64
+
+    with pytest.raises(RuntimeError, match="fingerprint"):
+        build_kiwoom_rest_execution_client(
+            environ=env,
+            session=_QueueSession(),
+            market_data_client=None,
+            root=tmp_path,
+            runtime_commit_hash=COMMIT,
+            host_id=HOST,
+            worktree_clean=True,
+            now=lambda: NOW,
+        )
+
+
+def test_general_builder_rejects_public_snapshot_authority_flag(tmp_path: Path) -> None:
+    env = _general_env(tmp_path, live=False)
+    env["KIWOOM_REST_TRADING_USE_COMMON_CORE_ALLOWLIST"] = "1"
+
+    with pytest.raises(RuntimeError, match="public snapshot cannot grant live execution authority"):
+        build_kiwoom_rest_execution_client(
+            environ=env,
+            session=_QueueSession(),
+            market_data_client=None,
+            root=tmp_path,
+            runtime_commit_hash=COMMIT,
+            host_id=HOST,
+            now=lambda: NOW,
+        )
+
+
 def test_general_live_path_accepts_engine_sized_buy_after_final_account_recheck(tmp_path: Path) -> None:
     session = _QueueSession(
         _Response({"return_code": 0, "token": "token", "expires_dt": "20260716150000"}),
@@ -278,6 +342,57 @@ def test_general_live_path_accepts_engine_sized_buy_after_final_account_recheck(
     assert result["ord_no"] == "700002"
     assert client.config.execution_mode == "general"
     assert client._runtime_lock is not None
+    client._runtime_lock.release()
+
+
+def test_general_live_path_rechecks_durable_buy_brake_immediately_before_submit(
+    tmp_path: Path,
+) -> None:
+    session = _QueueSession(
+        _Response({"return_code": 0, "token": "token", "expires_dt": "20260716150000"}),
+        _Response({"return_code": 0, "acctNo": [ACCOUNT]}),
+    )
+    client = build_kiwoom_rest_execution_client(
+        environ={**_general_env(tmp_path, live=True), "KIWOOM_REST_TRADING_LIVE_ORDERS": "1"},
+        session=session,
+        market_data_client=None,
+        root=tmp_path,
+        runtime_commit_hash=COMMIT,
+        host_id=HOST,
+        worktree_clean=True,
+        now=lambda: NOW,
+    )
+    state = {
+        "accounts": [ACCOUNT],
+        "overview": {"orderable_cash": 1_000_000},
+        "holdings": [],
+        "open_orders": [],
+        "history": [],
+    }
+    brake_path = tmp_path / "tmp" / "live_new_buys.paused"
+
+    def capture_state(*, include_history: bool) -> dict[str, Any]:
+        if not include_history:
+            brake_path.parent.mkdir(parents=True, exist_ok=True)
+            brake_path.touch()
+        return state
+
+    client._capture_account_state = capture_state  # type: ignore[method-assign]
+    client._journal_unresolved = lambda: False  # type: ignore[method-assign]
+
+    result = client.submit_stock_order(
+        account_no=ACCOUNT,
+        code=SYMBOL,
+        side="buy",
+        qty=2,
+        price=50_000,
+        hoga="00",
+        rqname="rest-general-buy-durable-brake",
+    )
+
+    assert result["status"] == "PRE_SUBMIT_REVALIDATION_REQUIRED"
+    assert not any(call["url"].endswith("/api/dostkordr") for call in session.calls)
+    assert client.backend_status()["durable_buy_brake_engaged"] is True
     client._runtime_lock.release()
 
 

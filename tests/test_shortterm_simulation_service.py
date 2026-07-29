@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 import unittest
+import warnings
 from pathlib import Path
 from unittest.mock import patch
 
@@ -12,11 +13,16 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from domains.recommendation.simulation_service import (
+    _SymbolMeta,
+    _point_in_time_rs_scores,
+    _slice_daily_history,
     build_shortterm_simulation_base,
     build_shortterm_simulation_summary,
     summarize_shortterm_simulation_base,
 )
-from shared.testing.strategy_replay import ReplayResult, ReplayRow
+from domains.rs.rs_logic_domain import compute_rs_groups
+from shared.models import SymbolMeta
+from shared.testing.strategy_replay import ReplayResult, ReplayRow, replay_dataframe
 
 
 def _df() -> pd.DataFrame:
@@ -32,6 +38,20 @@ def _df() -> pd.DataFrame:
     )
 
 
+def _price_history(closes: list[float]) -> pd.DataFrame:
+    dates = pd.bdate_range("2024-01-02", periods=len(closes))
+    return pd.DataFrame(
+        {
+            "date": [value.strftime("%Y%m%d") for value in dates],
+            "open": closes,
+            "high": [value * 1.01 for value in closes],
+            "low": [value * 0.99 for value in closes],
+            "close": closes,
+            "volume": [100_000 + index * 100 for index in range(len(closes))],
+        }
+    )
+
+
 def _row(
     date: str,
     close: float,
@@ -40,6 +60,7 @@ def _row(
     setup: str,
     total_score: float,
     group_key: str,
+    open_price: float | None = None,
     high: float | None = None,
     low: float | None = None,
     target_1: float | None = None,
@@ -55,7 +76,7 @@ def _row(
     return ReplayRow(
         date=date,
         close=close,
-        open=close,
+        open=open_price if open_price is not None else close,
         high=high if high is not None else close,
         low=low if low is not None else close,
         signal_state=signal_state,
@@ -83,6 +104,259 @@ def _row(
 
 
 class ShorttermSimulationServiceTests(unittest.TestCase):
+    def test_one_month_replay_keeps_120_session_ma_warmup(self) -> None:
+        history = _price_history([100.0 + index for index in range(500)])
+
+        sliced = _slice_daily_history(history, bars=21)
+
+        self.assertGreaterEqual(len(sliced), 21 + 120)
+
+    def test_default_window_is_recent_one_month(self) -> None:
+        replay = ReplayResult(
+            code="SIM001",
+            name="Simulation One",
+            rows=[
+                _row(
+                    "20250101",
+                    100.0,
+                    signal_state="NEUTRAL",
+                    setup="none",
+                    total_score=30.0,
+                    group_key="semiconductor",
+                )
+            ],
+        )
+        with patch("domains.recommendation.simulation_service.replay_dataframe", return_value=replay):
+            summary = build_shortterm_simulation_summary(
+                snapshot_rows=[
+                    {
+                        "code": "SIM001",
+                        "name": "Simulation One",
+                        "group_key": "semiconductor",
+                        "signal_state": "NEUTRAL",
+                        "rs_score": 10.0,
+                    }
+                ],
+                load_daily_df=lambda code: _df(),
+            )
+
+        self.assertEqual(summary["filters"]["window"], "1m")
+
+    def test_point_in_time_rs_matches_production_rs_for_the_same_date(self) -> None:
+        alpha = _price_history([100.0 + index * 0.4 for index in range(100)])
+        beta = _price_history([100.0 + index * 0.25 + (index % 5) * 0.1 for index in range(100)])
+        frames = {"SIM001": alpha, "SIM002": beta}
+        metas = {
+            "SIM001": _SymbolMeta("SIM001", "Alpha", "semiconductor", 99.0),
+            "SIM002": _SymbolMeta("SIM002", "Beta", "semiconductor", 1.0),
+        }
+        target_date = str(alpha.iloc[-1]["date"])
+
+        history = _point_in_time_rs_scores(daily_frames=frames, symbol_meta=metas)
+        production = compute_rs_groups(
+            price_map=frames,
+            meta_map={
+                code: SymbolMeta(code=code, name=meta.name, group_key=meta.group_key)
+                for code, meta in metas.items()
+            },
+        )
+        production_scores = {
+            item.code: item.total_score
+            for group in production
+            for item in group.items
+        }
+
+        self.assertEqual(history["SIM001"][target_date], production_scores["SIM001"])
+        self.assertEqual(history["SIM002"][target_date], production_scores["SIM002"])
+
+    def test_point_in_time_rs_constant_returns_do_not_emit_runtime_warnings(self) -> None:
+        alpha = _price_history([100.0] * 150)
+        beta = _price_history([200.0] * 150)
+        metas = {
+            "SIM001": _SymbolMeta("SIM001", "Alpha", "semiconductor", 60.0),
+            "SIM002": _SymbolMeta("SIM002", "Beta", "semiconductor", 60.0),
+        }
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            _point_in_time_rs_scores(
+                daily_frames={"SIM001": alpha, "SIM002": beta},
+                symbol_meta=metas,
+            )
+
+        runtime_warnings = [item for item in caught if issubclass(item.category, RuntimeWarning)]
+        self.assertEqual(runtime_warnings, [])
+
+    def test_future_listing_does_not_change_past_rs(self) -> None:
+        alpha = _price_history([100.0 + index * 0.4 for index in range(100)])
+        beta = _price_history([100.0 + index * 0.2 for index in range(100)])
+        future = _price_history([200.0 + index for index in range(30)])
+        future["date"] = pd.bdate_range("2025-01-01", periods=len(future)).strftime("%Y%m%d")
+        target_date = str(alpha.iloc[-1]["date"])
+        base_meta = {
+            "SIM001": _SymbolMeta("SIM001", "Alpha", "semiconductor", 60.0),
+            "SIM002": _SymbolMeta("SIM002", "Beta", "semiconductor", 60.0),
+        }
+        extended_meta = {
+            **base_meta,
+            "SIM003": _SymbolMeta("SIM003", "Future", "semiconductor", 60.0),
+        }
+
+        before = _point_in_time_rs_scores(
+            daily_frames={"SIM001": alpha, "SIM002": beta},
+            symbol_meta=base_meta,
+        )
+        after = _point_in_time_rs_scores(
+            daily_frames={"SIM001": alpha, "SIM002": beta, "SIM003": future},
+            symbol_meta=extended_meta,
+        )
+
+        self.assertEqual(before["SIM001"][target_date], after["SIM001"][target_date])
+        self.assertEqual(before["SIM002"][target_date], after["SIM002"][target_date])
+
+    def test_missing_point_in_time_rs_never_falls_back_to_latest_snapshot_score(self) -> None:
+        replay = replay_dataframe(
+            df=_price_history([100.0 + index for index in range(80)]),
+            code="SIM001",
+            name="Alpha",
+            group_key="semiconductor",
+            rs_score=99.0,
+            rs_scores_by_date={},
+        )
+        self.assertTrue(replay.rows)
+        self.assertTrue(all(row.rs_score == 0.0 for row in replay.rows))
+
+    def test_current_non_bullish_symbol_is_still_replayed_and_can_win_on_a_historical_date(self) -> None:
+        replay_by_code = {
+            "SIM001": ReplayResult(
+                code="SIM001",
+                name="Current Bullish",
+                rows=[
+                    _row(
+                        "20250101",
+                        100.0,
+                        signal_state="BULLISH_CANDIDATE",
+                        setup="breakout",
+                        total_score=65.0,
+                        group_key="semiconductor",
+                        rs_score=20.0,
+                        pattern_score=40.0,
+                        quality_score=40.0,
+                    ),
+                    _row(
+                        "20250102",
+                        101.0,
+                        signal_state="NEUTRAL",
+                        setup="none",
+                        total_score=30.0,
+                        group_key="semiconductor",
+                    ),
+                ],
+            ),
+            "SIM002": ReplayResult(
+                code="SIM002",
+                name="Current Neutral",
+                rows=[
+                    _row(
+                        "20250101",
+                        200.0,
+                        signal_state="BULLISH_CANDIDATE",
+                        setup="pullback",
+                        total_score=85.0,
+                        group_key="semiconductor",
+                        rs_score=90.0,
+                        pattern_score=80.0,
+                        quality_score=80.0,
+                    ),
+                    _row(
+                        "20250102",
+                        202.0,
+                        signal_state="NEUTRAL",
+                        setup="none",
+                        total_score=30.0,
+                        group_key="semiconductor",
+                    ),
+                ],
+            ),
+        }
+
+        with patch(
+            "domains.recommendation.simulation_service.replay_dataframe",
+            side_effect=lambda *args, **kwargs: replay_by_code[str(kwargs.get("code") or args[1])],
+        ):
+            summary = build_shortterm_simulation_summary(
+                snapshot_rows=[
+                    {
+                        "code": "SIM001",
+                        "name": "Current Bullish",
+                        "group_key": "semiconductor",
+                        "signal_state": "BULLISH_CANDIDATE",
+                        "rs_score": 90.0,
+                    },
+                    {
+                        "code": "SIM002",
+                        "name": "Current Neutral",
+                        "group_key": "semiconductor",
+                        "signal_state": "NEUTRAL",
+                        "rs_score": 10.0,
+                    },
+                ],
+                load_daily_df=lambda code: _df(),
+                window="3m",
+                industry="all",
+                top_n=1,
+            )
+
+        self.assertEqual(summary["coverage"]["source_symbols"], 2)
+        self.assertEqual(summary["coverage"]["simulated_symbols"], 2)
+        self.assertEqual(summary["trade_rows"][0]["code"], "SIM002")
+
+    def test_replay_rs_ranking_uses_each_historical_date_not_current_snapshot_rs(self) -> None:
+        alpha_closes = [
+            100.0 + index * 0.5 if index < 140 else 170.0 - (index - 139) * 0.5
+            for index in range(180)
+        ]
+        beta_closes = [
+            170.0 - index * 0.5 if index < 140 else 100.0 + (index - 139) * 0.5
+            for index in range(180)
+        ]
+        daily_by_code = {
+            "SIM001": _price_history(alpha_closes),
+            "SIM002": _price_history(beta_closes),
+        }
+
+        base_payload = build_shortterm_simulation_base(
+            snapshot_rows=[
+                {
+                    "code": "SIM001",
+                    "name": "Historical Early Leader",
+                    "group_key": "semiconductor",
+                    "signal_state": "BULLISH_CANDIDATE",
+                    "rs_score": 5.0,
+                },
+                {
+                    "code": "SIM002",
+                    "name": "Historical Late Leader",
+                    "group_key": "semiconductor",
+                    "signal_state": "BULLISH_CANDIDATE",
+                    "rs_score": 95.0,
+                },
+            ],
+            load_daily_df=lambda code: daily_by_code[code],
+            max_window="3m",
+        )
+
+        replay_by_code = {
+            replay["code"]: {row["date"]: row["rs_score"] for row in replay["rows"]}
+            for replay in base_payload["replays"]
+        }
+        shared_dates = sorted(set(replay_by_code["SIM001"]) & set(replay_by_code["SIM002"]))
+
+        self.assertNotEqual(replay_by_code["SIM001"][shared_dates[0]], 5.0)
+        self.assertNotEqual(replay_by_code["SIM002"][shared_dates[0]], 95.0)
+        self.assertGreater(len({replay_by_code["SIM001"][date] for date in shared_dates}), 1)
+        self.assertGreater(len({replay_by_code["SIM002"][date] for date in shared_dates}), 1)
+
     def test_precomputed_base_replays_can_be_reused_without_recomputing_strategy_rows(self) -> None:
         replay = ReplayResult(
             code="SIM001",
@@ -110,6 +384,10 @@ class ShorttermSimulationServiceTests(unittest.TestCase):
                 max_window="1y",
             )
 
+        self.assertEqual(len(base_payload["base_id"]), 64)
+        self.assertEqual(base_payload["meta"]["membership_mode"], "current_core_replayed")
+        self.assertEqual(base_payload["meta"]["execution_price_basis"], "next_session_open")
+
         with patch("domains.recommendation.simulation_service.replay_dataframe", side_effect=AssertionError("replay should not rerun")):
             summary = summarize_shortterm_simulation_base(
                 base_payload,
@@ -119,8 +397,65 @@ class ShorttermSimulationServiceTests(unittest.TestCase):
             )
 
         self.assertEqual(summary["coverage"]["completed_trades"], 1)
-        self.assertEqual(summary["trade_rows"][0]["entry_date"], "20250102")
+        self.assertEqual(summary["trade_rows"][0]["signal_date"], "20250102")
+        self.assertEqual(summary["trade_rows"][0]["entry_date"], "20250103")
         self.assertEqual(summary["trade_rows"][0]["exit_date"], "20250104")
+
+    def test_equity_curve_uses_next_open_entry_and_exit_prices(self) -> None:
+        replay = ReplayResult(
+            code="SIM001",
+            name="Simulation One",
+            rows=[
+                _row(
+                    "20250101",
+                    100.0,
+                    signal_state="BULLISH_CANDIDATE",
+                    setup="breakout",
+                    total_score=70.0,
+                    group_key="semiconductor",
+                ),
+                _row(
+                    "20250102",
+                    110.0,
+                    open_price=100.0,
+                    signal_state="NEUTRAL",
+                    setup="none",
+                    total_score=30.0,
+                    group_key="semiconductor",
+                ),
+                _row(
+                    "20250103",
+                    121.0,
+                    open_price=121.0,
+                    signal_state="NEUTRAL",
+                    setup="none",
+                    total_score=30.0,
+                    group_key="semiconductor",
+                ),
+            ],
+        )
+        with patch("domains.recommendation.simulation_service.replay_dataframe", return_value=replay):
+            summary = build_shortterm_simulation_summary(
+                snapshot_rows=[
+                    {
+                        "code": "SIM001",
+                        "name": "Simulation One",
+                        "group_key": "semiconductor",
+                        "signal_state": "NEUTRAL",
+                        "rs_score": 10.0,
+                    }
+                ],
+                load_daily_df=lambda code: _df(),
+                window="3m",
+                industry="all",
+                top_n=5,
+            )
+
+        lifecycle = summary["models"]["recommendation_lifecycle"]
+        self.assertEqual(lifecycle["trade_rows"][0]["entry_price"], 100.0)
+        self.assertEqual(lifecycle["trade_rows"][0]["exit_price"], 121.0)
+        self.assertEqual(lifecycle["trade_rows"][0]["return_pct"], 21.0)
+        self.assertEqual(lifecycle["cumulative_return_pct"], 21.0)
 
     def test_build_shortterm_simulation_summary_returns_recommendation_models_and_trade_rows(self) -> None:
         replay = ReplayResult(
@@ -209,8 +544,10 @@ class ShorttermSimulationServiceTests(unittest.TestCase):
         self.assertEqual(guard["trade_rows"][0]["exit_reason"], "target_1")
         self.assertEqual(guard["trade_rows"][0]["exit_date"], "20250103")
         self.assertEqual(summary["trade_rows"][0]["model"], "recommendation_lifecycle")
-        self.assertEqual(summary["trade_rows"][0]["entry_date"], "20250102")
-        self.assertEqual(summary["trade_rows"][1]["entry_date"], "20250105")
+        self.assertEqual(summary["trade_rows"][0]["signal_date"], "20250102")
+        self.assertEqual(summary["trade_rows"][0]["entry_date"], "20250103")
+        self.assertEqual(summary["trade_rows"][1]["signal_date"], "20250105")
+        self.assertEqual(summary["trade_rows"][1]["entry_date"], "20250106")
 
     def test_top_n_limit_blocks_lower_ranked_same_day_entries(self) -> None:
         replay_by_code = {
@@ -242,7 +579,7 @@ class ShorttermSimulationServiceTests(unittest.TestCase):
 
         with patch(
             "domains.recommendation.simulation_service.replay_dataframe",
-            side_effect=lambda df, code, name, group_key, rs_score: replay_by_code[code],
+            side_effect=lambda df, code, name, group_key, rs_score, **kwargs: replay_by_code[code],
         ):
             summary = build_shortterm_simulation_summary(
                 snapshot_rows=[
@@ -284,7 +621,7 @@ class ShorttermSimulationServiceTests(unittest.TestCase):
 
         with patch(
             "domains.recommendation.simulation_service.replay_dataframe",
-            side_effect=lambda df, code, name, group_key, rs_score: replay_by_code[code],
+            side_effect=lambda df, code, name, group_key, rs_score, **kwargs: replay_by_code[code],
         ):
             summary = build_shortterm_simulation_summary(
                 snapshot_rows=[
@@ -330,7 +667,8 @@ class ShorttermSimulationServiceTests(unittest.TestCase):
         self.assertEqual(summary["filters"]["start_date"], "20250103")
         self.assertEqual(summary["filters"]["end_date"], "20250105")
         self.assertEqual(summary["coverage"]["completed_trades"], 1)
-        self.assertEqual(summary["trade_rows"][0]["entry_date"], "20250104")
+        self.assertEqual(summary["trade_rows"][0]["signal_date"], "20250104")
+        self.assertEqual(summary["trade_rows"][0]["entry_date"], "20250105")
 
     def test_custom_score_weights_change_same_day_top_n_selection(self) -> None:
         replay_by_code = {
@@ -374,7 +712,7 @@ class ShorttermSimulationServiceTests(unittest.TestCase):
 
         with patch(
             "domains.recommendation.simulation_service.replay_dataframe",
-            side_effect=lambda df, code, name, group_key, rs_score: replay_by_code[code],
+            side_effect=lambda df, code, name, group_key, rs_score, **kwargs: replay_by_code[code],
         ):
             default_summary = build_shortterm_simulation_summary(
                 snapshot_rows=[

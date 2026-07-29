@@ -11,6 +11,14 @@ export type PublicSignalRow = {
   breakdown_score: number | null;
   rs_score: number | null;
   quality_score: number | null;
+  short_sale_risk_score?: number | null;
+  loan_risk_score?: number | null;
+  anomaly_risk_penalty?: number | null;
+  anomaly_risk_flags?: string[];
+  short_trade_ratio?: number | null;
+  loan_change_5d_pct?: number | null;
+  anomaly_as_of_date?: string | null;
+  anomaly_risk_scoring_version?: string | null;
   total_score: number | null;
   similarity?: number | null;
   rs_gap?: number | null;

@@ -1,6 +1,6 @@
 # KIWOM Project Map
 
-Last updated: 2026-07-23
+Last updated: 2026-07-28
 
 Use this map to avoid blind repository-wide exploration. Start with the task
 type, read the listed docs, then inspect only the relevant code paths.
@@ -144,14 +144,13 @@ type, read the listed docs, then inspect only the relevant code paths.
   must not contain a catch-all `200`. Hosted environments should wire the API
   through `public-web/.env.example` / `VITE_API_BASE`. Long-term public routes
   consume only the reduced research-only projection exposed by
-  `platform/api/public_api.py`. Scheduled collection refreshes the exact
-  2,000-stock daily-cache universe through
-  `scripts/refresh_public_longterm_daily_via_rest.py`, then projects the exact
-  948-code scanner result with `scripts/refresh_public_scan_via_rest.py` before
-  replacing `cache/latest_scan.json`. It then runs
-  `scripts/refresh_public_longterm_research.py` to rebuild the research-only
-  board from local caches and `scripts/refresh_public_anomaly_via_rest.py` to
-  build the REST-only short-sale/lending snapshot. The older Gateway refresh
+  `platform/api/public_api.py`. Scheduled collection uses
+  `domains/universe/tradable_core.py` as the shared 900..948-code contract for
+  short-term scan, RS, simulation, long-term research, and short-sale/lending.
+  It refreshes daily histories, collects anomaly inputs before recommendation
+  scoring, replaces `cache/latest_scan.json`, and rebuilds the research-only
+  board from the same codes. The tracked 2,000-code manual universe remains
+  reference metadata only. The older Gateway refresh
   scripts remain manual rollback paths. Insufficient source history is not
   synthesized. Public API launchers force
   `KIWOM_RESEARCH_ONLY_API=1`; account, order, and autotrade paths remain on the
@@ -294,11 +293,12 @@ Rules:
   default.
 - The unattended server must use a registered fixed outbound IPv4 and must
   fail before collection or publication when the IP preflight does not match.
-- The exact flow is 2,000 maintained daily histories (append/repair by default;
-  see `docs/process/modules/public-web-service/IMPLEMENTATION.md`) -> 948 public scanner rows ->
-  research/anomaly outputs -> public API/static export/build/deploy.
-- Pipeline stage order is `rest_daily_2000` -> `rest_scan_948` ->
-  `longterm_research` -> `rest_anomaly` -> `public_api_ready` ->
+- The exact flow is common-core daily histories (append/repair by default; see
+  `docs/process/modules/public-web-service/IMPLEMENTATION.md`) -> common-core
+  short-sale/lending snapshot -> common-core scanner and long-term research ->
+  public API/static export/build/deploy.
+- Pipeline stage order is `rest_daily_core` -> `rest_anomaly_core` ->
+  `rest_scan_core` -> `longterm_research` -> `public_api_ready` ->
   `public_bundle` -> `public_deploy`.
 - Keep live-order flags off by default. The REST general path requires a
   separate real key configuration, exact account/host/commit identity, a

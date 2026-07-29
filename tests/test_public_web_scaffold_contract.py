@@ -11,6 +11,9 @@ PUBLIC_WEB = ROOT / "public-web"
 UI_SHARED = ROOT / "ui-shared"
 MANUAL_UNIVERSE = ROOT / "data" / "manual_universe_kr.json"
 MANUAL_UNIVERSE_COUNT = len(json.loads(MANUAL_UNIVERSE.read_text(encoding="utf-8-sig")))
+COMMON_UNIVERSE_COUNT = len(
+    json.loads((PUBLIC_WEB / "public" / "data" / "scan-snapshot.json").read_text(encoding="utf-8-sig")).get("rows") or []
+)
 
 
 class PublicWebScaffoldContractTest(unittest.TestCase):
@@ -40,15 +43,12 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             PUBLIC_WEB / "src" / "api" / "staticFallback.ts",
             PUBLIC_WEB / "src" / "api" / "signalsApi.ts",
             PUBLIC_WEB / "src" / "api" / "simulationApi.ts",
-            PUBLIC_WEB / "src" / "api" / "staticSimulationBase.ts",
             PUBLIC_WEB / "src" / "api" / "longtermApi.ts",
             PUBLIC_WEB / "src" / "api" / "anomalyApi.ts",
             PUBLIC_WEB / "src" / "api" / "stocksApi.ts",
             PUBLIC_WEB / "src" / "pages" / "public" / "NewsPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx",
-            PUBLIC_WEB / "src" / "simulation" / "shorttermSimulationEngine.ts",
-            PUBLIC_WEB / "src" / "simulation" / "shorttermSimulation.worker.ts",
             PUBLIC_WEB / "src" / "pages" / "public" / "LongTermPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "AnomalyPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "ManualPage.tsx",
@@ -56,6 +56,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             PUBLIC_WEB / "src" / "pages" / "public" / "DisclaimerPage.tsx",
             PUBLIC_WEB / "public" / "data" / "scan-snapshot.json",
             PUBLIC_WEB / "public" / "data" / "shortterm-simulation-summary.json",
+            PUBLIC_WEB / "public" / "data" / "candidate-weight-policy.json",
             PUBLIC_WEB / "public" / "data" / "longterm-summary.json",
             PUBLIC_WEB / "public" / "data" / "longterm-taxonomy.json",
             PUBLIC_WEB / "public" / "data" / "longterm-theme-map.json",
@@ -192,10 +193,12 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         static_fallback = (PUBLIC_WEB / "src" / "api" / "staticFallback.ts").read_text(encoding="utf-8")
         self.assertIn("canUseStaticSimulationSummary", static_fallback)
         self.assertIn('normalized === "/api/simulation/shortterm/summary"', static_fallback)
-        self.assertIn('["window", "1y"]', static_fallback)
+        self.assertIn('["window", "1m"]', static_fallback)
         self.assertIn('["industry", "all"]', static_fallback)
         self.assertIn('["top_n", "5"]', static_fallback)
-        self.assertIn('["score_preset", "default"]', static_fallback)
+        self.assertIn('"score_preset"', static_fallback)
+        self.assertIn('"custom"', static_fallback)
+        self.assertIn('loadStaticCandidateWeightPolicy', static_fallback)
 
         readme = (PUBLIC_WEB / "README.md").read_text(encoding="utf-8")
         self.assertIn("Cloudflare Pages", readme)
@@ -222,44 +225,50 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         wrangler = (PUBLIC_WEB / "wrangler.toml").read_text(encoding="utf-8")
         self.assertIn('pages_build_output_dir = "./dist"', wrangler)
 
-        export_script = (ROOT / "scripts" / "export_public_pages_static_snapshots.ps1").read_text(encoding="utf-8")
+        export_script = (ROOT / "scripts" / "export_public_pages_static_snapshots.py").read_text(encoding="utf-8")
         for token in (
             "/api/scan/snapshot",
-            "/api/simulation/shortterm/summary",
-            "/api/simulation/shortterm/replay-base",
+            "/api/simulation/shortterm/summary?",
+            "/api/simulation/shortterm/weight-grid?window=3m",
             "/api/longterm/summary",
             "/api/longterm/taxonomy",
             "/api/longterm/theme-map",
             "/api/longterm/evidence",
-            "/api/stocks/$code",
-            "/api/stocks/$code/chart?period=$ChartPeriod",
-            "System.Text.UTF8Encoding($false)",
-            "[System.IO.File]::WriteAllText",
-            "ReadAllText",
+            'f"/api/stocks/{code}"',
+            'f"/api/stocks/{code}/chart?period={chart_period}"',
+            "_apply_candidate_weight_policy_to_scan",
+            "candidate-weight-policy.json",
+            'encoding="utf-8"',
         ):
             self.assertIn(token, export_script)
-        self.assertIn("simulation_replay", export_script)
-        self.assertNotIn("preset=strict", export_script)
+        self.assertNotIn("/api/simulation/shortterm/replay-base", export_script)
+        self.assertNotIn("simulation_replay", export_script)
+        refresh_script = (ROOT / "scripts" / "refresh_public_web_static_data.ps1").read_text(encoding="utf-8")
+        self.assertIn("export_public_pages_static_snapshots.py", refresh_script)
+        self.assertNotIn('export_public_pages_static_snapshots.ps1"', refresh_script)
 
         simulation_summary = json.loads((PUBLIC_WEB / "public" / "data" / "shortterm-simulation-summary.json").read_text(encoding="utf-8"))
         self.assertEqual(
             simulation_summary["filters"]["window_options"],
             [
+                {"key": "1m", "label": "1개월"},
                 {"key": "3m", "label": "3개월"},
                 {"key": "6m", "label": "6개월"},
                 {"key": "1y", "label": "1년"},
             ],
         )
         self.assertEqual(simulation_summary["filters"]["industry_options"][0], {"key": "all", "label": "전체 산업군"})
-        self.assertEqual(simulation_summary["filters"]["score_preset"], "default")
+        self.assertEqual(simulation_summary["filters"]["score_preset"], "custom")
         self.assertIn("start_date", simulation_summary["filters"])
         self.assertIn("end_date", simulation_summary["filters"])
 
-        self.assertIn("fetchStaticShorttermSimulationBase", (PUBLIC_WEB / "src" / "api" / "staticSimulationBase.ts").read_text(encoding="utf-8"))
-        self.assertIn("shorttermSimulationWorkerClient", (PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").read_text(encoding="utf-8"))
+        simulation_page = (PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").read_text(encoding="utf-8")
+        self.assertNotIn("fetchStaticShorttermSimulationBase", simulation_page)
+        self.assertNotIn("shorttermSimulationWorkerClient", simulation_page)
+        self.assertIn("화면 성과 1개월 · 가중치 선택 3개월", simulation_page)
 
         build_script = (ROOT / "scripts" / "build_public_pages_bundle.ps1").read_text(encoding="utf-8")
-        for token in ("RefreshStaticSnapshots", "export_public_pages_static_snapshots.ps1", "StockDetailLimit", "ChartPeriod"):
+        for token in ("RefreshStaticSnapshots", "export_public_pages_static_snapshots.py", "StockDetailLimit", "ChartPeriod"):
             self.assertIn(token, build_script)
 
         deploy_script = (ROOT / "scripts" / "deploy_public_pages_bundle.ps1").read_text(encoding="utf-8")
@@ -278,7 +287,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn(token, env_deploy_script)
 
         deploy_env_example = (ROOT / "public_pages.deploy.env.example").read_text(encoding="utf-8")
-        self.assertIn("KIWOM_PUBLIC_PAGES_REFRESH_STATIC_SNAPSHOTS=1", deploy_env_example)
+        self.assertIn("KIWOM_PUBLIC_PAGES_REFRESH_STATIC_SNAPSHOTS=0", deploy_env_example)
         self.assertIn("KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS=900", deploy_env_example)
         self.assertIn("KIWOM_PUBLIC_PAGES_STATIC_ONLY=1", deploy_env_example)
 
@@ -411,12 +420,14 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
         rows = payload.get("rows") or []
         self.assertGreaterEqual(len(rows), int(manifest.get("min_scan_rows") or 0))
-        self.assertLessEqual(len(rows), MANUAL_UNIVERSE_COUNT)
+        self.assertGreaterEqual(COMMON_UNIVERSE_COUNT, 900)
+        self.assertLessEqual(COMMON_UNIVERSE_COUNT, 948)
+        self.assertEqual(len(rows), COMMON_UNIVERSE_COUNT)
 
         snapshot = payload.get("snapshot") or {}
-        self.assertEqual(int(snapshot.get("universe_total") or 0), MANUAL_UNIVERSE_COUNT)
+        self.assertEqual(int(snapshot.get("universe_total") or 0), COMMON_UNIVERSE_COUNT)
         total_scanned = int(snapshot.get("total_scanned") or 0)
-        self.assertLessEqual(total_scanned, MANUAL_UNIVERSE_COUNT)
+        self.assertLessEqual(total_scanned, COMMON_UNIVERSE_COUNT)
         if total_scanned > 0:
             self.assertEqual(len(rows), total_scanned)
 
@@ -439,7 +450,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         summary_path = PUBLIC_WEB / "public" / "data" / "longterm-summary.json"
         payload = json.loads(summary_path.read_text(encoding="utf-8-sig"))
         candidates = payload.get("candidates") or []
-        self.assertEqual(len(candidates), MANUAL_UNIVERSE_COUNT)
+        self.assertEqual(len(candidates), COMMON_UNIVERSE_COUNT)
 
         counts = {"return_3m_pct": 0, "return_6m_pct": 0, "return_12m_pct": 0}
         allowed_missing_12m = 0
@@ -451,9 +462,9 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             if {"insufficient_12m_history", "daily_cache_missing"} & blockers:
                 allowed_missing_12m += 1
 
-        self.assertGreaterEqual(counts["return_3m_pct"], MANUAL_UNIVERSE_COUNT - 10)
-        self.assertGreaterEqual(counts["return_6m_pct"], MANUAL_UNIVERSE_COUNT - 10)
-        self.assertGreaterEqual(counts["return_12m_pct"], MANUAL_UNIVERSE_COUNT - allowed_missing_12m)
+        self.assertGreaterEqual(counts["return_3m_pct"], COMMON_UNIVERSE_COUNT - 10)
+        self.assertGreaterEqual(counts["return_6m_pct"], COMMON_UNIVERSE_COUNT - 10)
+        self.assertGreaterEqual(counts["return_12m_pct"], COMMON_UNIVERSE_COUNT - allowed_missing_12m)
 
         export_script = (ROOT / "scripts" / "export_public_pages_static_snapshots.ps1").read_text(encoding="utf-8")
         self.assertIn("Merge-LongTermResearchMetrics", export_script)

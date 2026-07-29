@@ -68,15 +68,18 @@ the public long-term product.
 
 ## Data Rules
 
-- Prefer precomputed rows and snapshots for expensive 2,000+ stock work.
+- Prefer precomputed rows and snapshots for common-core market work.
 - Public web may filter, sort, and render already-prepared data in the browser.
 - Backend owns collection, scan calculation, score generation, long-term
   research projection, cache generation, and public read-only API responses.
-- The 2,000-stock daily cache and research universe remain server-side inputs;
-  the Pages bundle publishes the 948-stock public scanner detail/chart set plus
-  the aggregate anomaly, simulation, and long-term JSON projections. The
-  `stock_detail_limit=2000` setting is a capacity/contract guard, not a claim
-  that 2,000 detail/chart pairs are published.
+- `domains/universe/tradable_core.py` owns
+  `public_scan_common_equity_v1`, the shared fail-closed 900..948-code
+  calculation universe. The current checked-in snapshot contains 946 codes.
+  Short-term scan/recommendation, RS, simulation, long-term research, and
+  short-sale/lending use that same code set. The Pages bundle must publish an
+  exact matching scanner/detail/chart set plus aggregate anomaly, simulation,
+  and long-term projections. The 2,000-code manual master is taxonomy/reference
+  metadata only and must not silently expand runtime calculation.
 - Read-only collection defaults to the provider returned by
   `domains/market_data/provider_factory.py`, which defaults to Kiwoom REST.
   `domains/market_data/kiwoom_rest_client.py` allows only the stock-list,
@@ -84,29 +87,33 @@ the public long-term product.
   does not expose account or order methods. Credentials can be sent only to
   the official `api.kiwoom.com` or `mockapi.kiwoom.com` HTTPS origins;
   transient OAuth/data network failures use bounded retries.
-- Maintain the exact 2,000-stock daily-cache universe with
+- Maintain the exact current common-core daily-cache universe with
   `scripts/refresh_public_longterm_daily_via_rest.py`. Each usable history must
   contain at least 20 current rows; incomplete source histories remain explicit
   failures or insufficient-history cases instead of synthetic data.
-- After the 2,000-cache refresh, project the exact 948-stock public scanner set
+- After the common-core cache refresh, collect short-sale/lending inputs and
+  then project the exact same public scanner set
   with `scripts/refresh_public_scan_via_rest.py`. It validates code/cache counts
   and requires a 1.0 scan success ratio in the unattended Linux path. It
   atomically replaces `cache/latest_scan.json` only after the contract passes.
 - Rebuild `cache/longterm_research.json` with
   `scripts/refresh_public_longterm_research.py`. It consumes local market-data
   caches under forced research-only mode and rejects execution-eligible output.
-  A clean server seeds the engine from the tracked, exact 2,000-code
-  `data/manual_universe_kr.json` through a run-scoped temporary universe file;
-  the ignored `cache/universe_today.json` is not a deployment prerequisite. It
-  does not invent return values for insufficient histories.
+  A clean server seeds the engine from the common-core rows, while
+  `data/manual_universe_kr.json` only supplies metadata for those codes. The
+  ignored `cache/universe_today.json` is not a deployment prerequisite. It does
+  not invent return values for insufficient histories.
 - Build `cache/public_anomaly_summary.json` with
   `scripts/refresh_public_anomaly_via_rest.py`. The public contract accepts only
   `source=kiwoom_rest`, `freshness_status=fresh`, and the exact source API list
   `ka90012`, `ka20068`, `ka10014`. It derives only supported lending,
   short-sale, price, and volume fields; it does not claim short-position
-  balance or attach news. Production requires exactly 2,000 universe rows,
-  at least 90% short-sale coverage, at least 200 lending candidates, and source
-  rows within the bounded as-of window. Limited smoke runs must use an explicit
+  balance or attach news. Production requires the exact common-core count, at
+  least 90% collected coverage, and source rows within the bounded as-of
+  window. A fresh valid snapshot supplies one shared warning/scoring overlay:
+  recommendation and long-term scores may lose at most 10 points; it is not a
+  direct BUY block. Stale, malformed, or legacy 2,000-row summaries are neutral
+  and cannot affect scoring. Limited smoke runs must use an explicit
   non-production output path.
 - The anomaly calculation contract is deliberately narrow:
   - `ka90012` resolves the latest complete KOSPI/KOSDAQ lending snapshot and
@@ -184,9 +191,9 @@ Shorter runtime documents link here instead of restating it.
   run also probes up to three liquid anchor symbols when no current cache can
   confirm the requested date. It moves to a prior session only when at least
   two provider results agree and the clock is at least 16:20 KST, so an omitted
-  temporary holiday does not trigger 2,000 futile requests, close-settlement
-  delay is not mistaken for a holiday, and one provider error cannot invent a
-  closure.
+  temporary holiday does not trigger a full common-core set of futile requests,
+  close-settlement delay is not mistaken for a holiday, and one provider error
+  cannot invent a closure.
 - `cache/`, `tmp/`, and `public-web/public/data/` are shared host bind mounts
   for all Docker services. They are runtime state, not image layers: recreating
   containers or running `docker compose down` must retain them. Do not delete
@@ -240,11 +247,12 @@ Use `scripts/run_rest_morning_pipeline.py` as the fail-closed orchestration
 entrypoint and `scripts/register_rest_morning_task.ps1` to register its weekday
 Windows Task Scheduler trigger. The intended sequence is:
 
-1. `rest_daily_2000`: refresh exactly 2,000 daily histories through Kiwoom REST.
-2. `rest_scan_948`: project and publish exactly 948 public scanner rows from
-   those fresh caches.
-3. `longterm_research` then `rest_anomaly`: rebuild the long-term research
-   output and the REST-only anomaly snapshot.
+1. `rest_daily_core`: refresh the exact current common-core daily histories
+   through Kiwoom REST.
+2. `rest_anomaly_core`: collect the same core's short-sale/lending snapshot so
+   its risk overlay is available before recommendation scoring.
+3. `rest_scan_core` then `longterm_research`: project the exact same code set
+   into the scanner and long-term research outputs.
 4. `public_api_ready`, `public_bundle`, then `public_deploy`: ensure the
    read-only public API, export validated static snapshots, build the public
    bundle, and deploy Cloudflare Pages.

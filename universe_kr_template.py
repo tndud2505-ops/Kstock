@@ -6,6 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from services.models import SymbolMeta
+from domains.universe.tradable_core import load_tradable_core_universe
 
 # 운영 원칙
 # - industry/sub_industry는 무시하고 group_key만 신뢰한다.
@@ -570,6 +571,11 @@ UNIVERSE_KR = [
 ]
 
 def build_default_universe() -> list[SymbolMeta]:
+    return load_tradable_core_universe()
+
+
+def build_master_universe() -> list[SymbolMeta]:
+    """Return the 2,000-symbol reference master, not the calculation universe."""
     return _load_manual_universe()
 
 
@@ -719,4 +725,3 @@ def _curated_group_by_code() -> dict[str, str]:
         if meta.code not in out:
             out[meta.code] = meta.group_key or "other"
     return out
-

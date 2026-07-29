@@ -14,7 +14,7 @@ import { Link } from "react-router-dom";
 import { fetchShorttermSimulationSummary } from "../../api/simulationApi";
 import { Panel } from "../../components/common/Panel";
 
-const DEFAULT_WINDOW = "1y";
+const DEFAULT_WINDOW = "1m";
 const DEFAULT_INDUSTRY = "all";
 const DEFAULT_TOP_N = 5;
 const DEFAULT_MAIN_WEIGHTS: PublicUserScoreWeights = { rs: 50, chart: 35, quality: 15 };
@@ -198,6 +198,7 @@ function TradeTable({ rows }: { rows: PublicSimulationTradeRow[] }) {
           <tr>
             <th className="col-symbol">종목</th>
             <th className="col-setup">유형</th>
+            <th className="col-signal">신호일</th>
             <th className="col-entry">진입</th>
             <th className="col-exit">청산</th>
             <th className="col-return">수익률</th>
@@ -213,6 +214,7 @@ function TradeTable({ rows }: { rows: PublicSimulationTradeRow[] }) {
                 <span>{row.code}</span>
               </td>
               <td className="col-setup">{setupLabel(row.setup)}</td>
+              <td className="col-signal">{formatDateLabel(row.signal_date)}</td>
               <td className="col-entry">{`${formatDateLabel(row.entry_date)} · ${formatNumber(row.entry_price, 2)}`}</td>
               <td className="col-exit">{`${formatDateLabel(row.exit_date)} · ${formatNumber(row.exit_price, 2)}`}</td>
               <td className={`col-return ${metricTone(row.return_pct)}`.trim()}>{signedPercent(row.return_pct)}</td>
@@ -806,7 +808,7 @@ export function SimulationPage() {
             </section>
 
             <section className="simulation-v2-method">
-              <p>매수는 추천이 새로 뜬 날 종가, 매도는 추천 해제·목표가·손절가 기준으로 계산합니다. 수수료와 슬리피지는 아직 포함하지 않습니다.</p>
+              <p>종가 신호 다음 거래일 시가에 진입·청산합니다. 목표가·손절가와 구간 종료는 별도 기준이며, 수수료·슬리피지와 공매도·대차 과거치는 포함하지 않습니다.</p>
             </section>
           </>
         ) : null}

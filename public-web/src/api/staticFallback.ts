@@ -1,6 +1,6 @@
 import type { PublicLongTermBoard, PublicLongTermEvidence, PublicLongTermTaxonomy, PublicLongTermThemeMap } from "@shared/types/publicLongterm";
 import type { PublicAnomalySummary } from "@shared/types/publicAnomaly";
-import type { PublicShorttermSimulationSummary } from "@shared/types/publicSimulation";
+import type { PublicCandidateWeightPolicy, PublicShorttermSimulationSummary } from "@shared/types/publicSimulation";
 import type { PublicScannerSnapshot, PublicSignalRow } from "@shared/types/publicSignals";
 import type { PublicStockChart, PublicStockDetail } from "@shared/types/publicStocks";
 
@@ -9,6 +9,7 @@ type StaticPayload =
   | PublicScannerSnapshot
   | PublicSignalRow[]
   | PublicShorttermSimulationSummary
+  | PublicCandidateWeightPolicy
   | PublicLongTermBoard
   | PublicLongTermTaxonomy
   | PublicLongTermThemeMap
@@ -37,34 +38,66 @@ function canUseStaticSimulationSummary(path: string) {
   const [pathname, search = ""] = rawPath.split("?");
   if (pathname.replace(/\/+$/, "") !== "/api/simulation/shortterm/summary") return true;
   const params = new URLSearchParams(search);
-  const allowedPairs: Array<[string, string]> = [
-    ["window", "1y"],
+  const fixedPairs: Array<[string, string]> = [
+    ["window", "1m"],
     ["industry", "all"],
     ["top_n", "5"],
-    ["score_preset", "default"],
   ];
-  const allowedKeys = new Set(allowedPairs.map(([key]) => key));
-  for (const [key, value] of allowedPairs) {
+  for (const [key, value] of fixedPairs) {
     const current = params.get(key);
     if (current !== null && current !== value) return false;
   }
+  const allowedKeys = new Set([
+    ...fixedPairs.map(([key]) => key),
+    "score_preset",
+    "rs_weight",
+    "chart_weight",
+    "quality_weight",
+    "quality_atr_weight",
+    "quality_gap20_weight",
+    "quality_gap60_weight",
+    "quality_vol_ratio_weight",
+  ]);
   for (const key of params.keys()) {
     if (!allowedKeys.has(key)) return false;
   }
-  return true;
+  return [null, "default", "custom"].includes(params.get("score_preset"));
 }
 
 function markStaticSimulationSummary(
   payload: PublicShorttermSimulationSummary | null,
   path: string,
 ): PublicShorttermSimulationSummary | null {
-  if (!payload) return null;
+  if (!payload || !canUseStaticSimulationSummary(path)) return null;
+  const rawPath = path.startsWith("http") ? new URL(path).pathname + new URL(path).search : path;
+  const params = new URLSearchParams(rawPath.split("?")[1] || "");
+  const requestedWindow = params.get("window") || "1m";
+  if (payload.filters?.window !== requestedWindow) return null;
+  const requestedPreset = params.get("score_preset") || "default";
+  if (payload.filters?.score_preset !== requestedPreset) return null;
+  if (requestedPreset === "custom") {
+    const expectedWeights = payload.filters.score_weights;
+    const expectedQualityWeights = payload.filters.quality_weights;
+    const requestedWeights = {
+      rs: Number(params.get("rs_weight")),
+      chart: Number(params.get("chart_weight")),
+      quality: Number(params.get("quality_weight")),
+    };
+    const requestedQualityWeights = {
+      atr: Number(params.get("quality_atr_weight")),
+      gap20: Number(params.get("quality_gap20_weight")),
+      gap60: Number(params.get("quality_gap60_weight")),
+      vol_ratio: Number(params.get("quality_vol_ratio_weight")),
+    };
+    if (JSON.stringify(requestedWeights) !== JSON.stringify(expectedWeights)) return null;
+    if (JSON.stringify(requestedQualityWeights) !== JSON.stringify(expectedQualityWeights)) return null;
+  }
   return {
     ...payload,
     meta: {
       ...(payload.meta || {}),
       static_fallback: true,
-      static_fallback_limited: !canUseStaticSimulationSummary(path),
+      static_fallback_limited: false,
     },
   };
 }
@@ -140,6 +173,10 @@ async function fetchStaticJson<T>(path: string): Promise<T | null> {
   }
 }
 
+export function loadStaticCandidateWeightPolicy() {
+  return fetchStaticJson<PublicCandidateWeightPolicy>("/data/candidate-weight-policy.json");
+}
+
 const ANOMALY_SOURCE_API_IDS = ["ka90012", "ka20068", "ka10014"];
 
 function isPublishableAnomalySummary(value: unknown): value is PublicAnomalySummary {
@@ -162,7 +199,8 @@ function isPublishableAnomalySummary(value: unknown): value is PublicAnomalySumm
   if (!Number.isFinite(collectedAt) || collectedAt > now + hour || now - collectedAt > 96 * hour) return false;
   if (!Number.isFinite(asOfDate) || asOfDate > now + day || now - asOfDate > 10 * day) return false;
   if (
-    snapshot.universe_count !== 2000 ||
+    snapshot.universe_count < 900 ||
+    snapshot.universe_count > 948 ||
     !Number.isInteger(snapshot.collected_count) ||
     !Number.isInteger(snapshot.excluded_count) ||
     snapshot.collected_count + snapshot.excluded_count !== snapshot.universe_count
@@ -278,6 +316,14 @@ async function loadStockFallback(path: string): Promise<StaticPayload | null> {
       total_score: row.total_score,
       rs_score: row.rs_score,
       quality_score: row.quality_score,
+      short_sale_risk_score: row.short_sale_risk_score,
+      loan_risk_score: row.loan_risk_score,
+      anomaly_risk_penalty: row.anomaly_risk_penalty,
+      anomaly_risk_flags: row.anomaly_risk_flags || [],
+      short_trade_ratio: row.short_trade_ratio,
+      loan_change_5d_pct: row.loan_change_5d_pct,
+      anomaly_as_of_date: row.anomaly_as_of_date,
+      anomaly_risk_scoring_version: row.anomaly_risk_scoring_version,
       gap20: row.gap20,
       gap60: row.gap60,
       atr: row.atr,

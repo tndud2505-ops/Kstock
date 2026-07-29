@@ -68,6 +68,14 @@ class RecommendationRowData:
     group_breadth_weakness_score: float = 0.0
     market_risk_off_score: float = 0.0
     context_weakening_score: float = 0.0
+    short_sale_risk_score: float = 0.0
+    loan_risk_score: float = 0.0
+    anomaly_risk_penalty: float = 0.0
+    anomaly_risk_flags: list[str] = field(default_factory=list)
+    short_trade_ratio: float | None = None
+    loan_change_5d_pct: float | None = None
+    anomaly_as_of_date: str | None = None
+    anomaly_risk_scoring_version: str | None = None
     preclose_entry_score: float = 0.0
     preclose_rank: int | None = None
     preclose_price: float | None = None

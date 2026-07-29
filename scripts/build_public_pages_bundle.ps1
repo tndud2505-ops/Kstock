@@ -6,7 +6,7 @@ param(
     [string]$DeploymentMode = "production",
     [switch]$StaticOnly,
     [switch]$RefreshStaticSnapshots,
-    [int]$StockDetailLimit = 2000,
+    [int]$StockDetailLimit = 948,
     [int]$ChartPeriod = 120,
     [int]$MinScanRows = 900,
     [switch]$AllowPartialStockDetails,
@@ -30,8 +30,8 @@ if ($DeploymentMode -eq "production") {
     if ($MinScanRows -lt 900) {
         throw "Production builds require MinScanRows >= 900."
     }
-    if ($StockDetailLimit -ne 2000) {
-        throw "Production builds require StockDetailLimit=2000."
+    if ($StockDetailLimit -ne $expectedStockCount) {
+        throw "Production builds require StockDetailLimit to equal the common-core cap."
     }
     if ($AllowPartialStockDetails.IsPresent) {
         throw "Production builds require AllowPartialStockDetails=0."
@@ -47,7 +47,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $publicWebRoot "package.json"))) {
 }
 
 $ensureDepsScript = Join-Path $ProjectRoot "scripts\ensure_public_web_dependencies.ps1"
-$exportSnapshotsScript = Join-Path $ProjectRoot "scripts\export_public_pages_static_snapshots.ps1"
+$exportSnapshotsScript = Join-Path $ProjectRoot "scripts\export_public_pages_static_snapshots.py"
 $publicWebValidatorScript = Join-Path $ProjectRoot ".workbench\sites\kiwom-public-web\validators\validate_public_web_service.ps1"
 if (-not (Test-Path -LiteralPath $ensureDepsScript)) {
     throw "ensure_public_web_dependencies.ps1 was not found: $ensureDepsScript"
@@ -60,19 +60,29 @@ if (-not (Test-Path -LiteralPath $publicWebValidatorScript)) {
 }
 
 if ($RefreshStaticSnapshots.IsPresent) {
-    $exportArgs = @{
-        ProjectRoot = $ProjectRoot
-        ApiBase = $PublicApiBase
-        DeploymentMode = $DeploymentMode
-        StockDetailLimit = $StockDetailLimit
-        ChartPeriod = $ChartPeriod
-        MinScanRows = $MinScanRows
-        ExpectedStockCount = $expectedStockCount
-    }
     if ($AllowPartialStockDetails.IsPresent) {
-        $exportArgs.AllowPartialStockDetails = $true
+        throw "The canonical common-core exporter does not allow partial stock details."
     }
-    & $exportSnapshotsScript @exportArgs
+    $pythonPath = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
+    if (-not (Test-Path -LiteralPath $pythonPath -PathType Leaf)) {
+        $pythonCommand = Get-Command python -ErrorAction SilentlyContinue
+        if ($null -eq $pythonCommand) {
+            throw "Python is required for the canonical public static exporter."
+        }
+        $pythonPath = [string]$pythonCommand.Source
+    }
+    & $pythonPath $exportSnapshotsScript `
+        --project-root $ProjectRoot `
+        --api-base $PublicApiBase `
+        --deployment-mode $DeploymentMode `
+        --stock-detail-limit $StockDetailLimit `
+        --chart-period $ChartPeriod `
+        --min-scan-rows $MinScanRows `
+        --expected-stock-count $expectedStockCount `
+        --timeout 1800 `
+        --max-workers 8 `
+        --progress-every 100 `
+        --allow-in-place-fallback
     $exportExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
     if ($exportExitCode -ne 0) {
         throw "Public static snapshot export failed. exit_code=$exportExitCode"

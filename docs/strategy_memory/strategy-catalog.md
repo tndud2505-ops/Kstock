@@ -1,6 +1,6 @@
 # KIWOM Strategy Catalog
 
-Last updated: 2026-06-30
+Last updated: 2026-07-28
 
 This catalog is the first place a conversation agent should read when the user
 asks, "What strategies exist?" or mentions a trading feature from memory.
@@ -31,6 +31,88 @@ handling, and price/risk-based sizing. CTX and the live-group overlay are not
 stand-alone alpha predictors; they are defensive execution controls that still
 need post-market review evidence.
 ```
+
+## Strategy: Shared Tradable Core And Point-In-Time Simulation
+
+- Status: `active_defensive`
+- Purpose: Keep long-term, short-term, RS, short-sale collection, public-site
+  results, and live recommendation inputs on one bounded stock universe while
+  applying the operator-approved rolling three-month weight policy only when
+  exact common-core and provenance gates pass.
+- Confirmed from code:
+  - The shared calculation universe is
+    `public_scan_common_equity_v1`, sourced from the canonical public scan
+    snapshot and joined to the tracked reference master for metadata.
+  - The production contract accepts `900..948` unique six-digit stock codes.
+    The current checked-in snapshot contains `946` codes.
+  - The tracked 2,000-symbol manual universe remains a reference master only;
+    it is no longer the default calculation universe.
+  - Scan/recommendation, RS, long-term refresh/research, and short-sale
+    collection now derive their expected symbols or counts from the same
+    tradable core.
+  - Short-term simulation replays every available core symbol and selects the
+    daily TOP N from that date's rows. It no longer filters history through
+    today's bullish candidates.
+  - Historical RS is recalculated at each historical close using the
+    production group/laggard follow score. Missing point-in-time RS becomes
+    zero and never falls back to the latest snapshot score.
+  - A close signal enters or exits at the next available session open.
+    Signal date, entry date, and exit date are separate evidence fields.
+  - The public display summary remains the latest 21 trading bars (`1m`). Live
+    candidate-weight selection is a separate rolling 63-trading-bar (`3m`)
+    grid. The server builds the requested replay horizon and reuses that base
+    across the 26 candidate weight combinations.
+  - The current replay still uses today's core membership for past dates and
+    excludes fees and slippage. Therefore it is descriptive evidence, not an
+    unbiased promotion backtest.
+  - The operator explicitly approved a recurring override for the current
+    survivorship/cost limitation. At 08:20 each trading day, the optimizer may
+    apply the best three-month grid row as `operator_approved_auto_3m` only
+    when the exact common-core count and fingerprint, next-open basis,
+    date-local selection, logic versions, and disclosed missing-cost/anomaly
+    history contract all match.
+  - A calculation failure, stale or mismatched core, malformed weights, or
+    provenance mismatch fails closed to the safety default
+    `RS 50 / chart 35 / quality 15`. The policy does not bypass execution
+    safety gates.
+  - Short-sale/lending data shares the collection universe. A fresh exact-core
+    snapshot with at least 90% coverage applies the same capped 10-point risk
+    penalty to short-term recommendation/live-candidate scores and long-term
+    research scores. Stale, malformed, or legacy 2,000-row evidence is neutral.
+    Point-in-time anomaly history is still absent from simulation.
+- Not confirmed:
+  - Unbiased performance after historical constituent changes, delistings,
+    fees, tax, slippage, and opening gaps.
+  - Predictive value from adding short-sale metrics to recommendation scores.
+  - Runtime duration on the production host. The local compatible 64-bit
+    runtime completed the cold 946-symbol one-month replay in 237.376 seconds;
+    a new process reused the cache in 1.295 seconds.
+- Evidence level: local code, contract/unit tests, TypeScript checks, public
+  production build, and rendered browser review. No deployment or live process
+  restart was performed for this change.
+- Main code paths:
+  - `domains/universe/tradable_core.py`
+  - `universe_kr_template.py`
+  - `domains/recommendation/simulation_service.py`
+  - `platform/api/public_api.py`
+  - `platform/api/web_shell_service.py`
+  - `scripts/run_rest_morning_pipeline.py`
+  - `scripts/run_linux_morning_pipeline.py`
+- Safe next action:
+  - Build point-in-time membership history and explicit fee/slippage inputs,
+    rerun the one-month grid, and review the result before allowing automatic
+    live weight promotion.
+  - Refresh the full common-core static dataset before deploying the public
+    site; do not mix the old one-year static summary with the new one-month
+    contract.
+- Escalation boundary:
+  - Do not expand back to the 2,000-symbol master or promote simulation weights
+    into live trading without measured runtime, unbiased membership evidence,
+    trading-cost assumptions, regression tests, explicit approval, and a
+    rollback path.
+  - Do not promote the short-sale/lending overlay beyond the capped warning
+    penalty, or add it to replay/execution, until point-in-time semantics and
+    outcome evidence are reviewed.
 
 ## Strategy: Long-Term Industry Cycle Engine
 
@@ -117,8 +199,9 @@ need post-market review evidence.
   - The active public-safe long-term page lives at:
     - `KIWOMWEB/src/pages/public-safe/LongTermPage.tsx`
     - `ui-shared/components/LongTermStockWorkspace.tsx`
-  - The long-term board still depends on the manual-universe truth and its
-    integrity checks. Legacy expansion and backlog fields remain outside the
+  - The long-term board now uses the shared tradable core for active
+    calculation and retains the 2,000-symbol manual universe only as metadata
+    reference truth. Legacy expansion and backlog fields remain outside the
     active operating story.
 - Not confirmed:
   - Net live edge after tax, slippage, next-session gap risk, and regime

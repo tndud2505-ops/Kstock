@@ -17,6 +17,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from domains.market_data.provider_factory import create_market_data_client
+from domains.universe.tradable_core import TRADABLE_CORE_SNAPSHOT_PATH, tradable_core_count
 from domains.universe.symbol_exclusion_policy import (
     filter_public_codes,
     public_data_exclusion_codes,
@@ -30,14 +31,16 @@ from scripts.market_data_lifecycle import (
 
 
 KST = timezone(timedelta(hours=9))
-REQUIRED_MANUAL_UNIVERSE_COUNT = 2000
+# Compatibility name retained for scheduler/tests; the value is the shared
+# tradable-core count, not the 2,000-symbol reference master.
+REQUIRED_MANUAL_UNIVERSE_COUNT = tradable_core_count()
 PROVIDER_PRIOR_SESSION_FALLBACK_AFTER = time(16, 20)
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Refresh public long-term daily caches through read-only Kiwoom REST.")
     parser.add_argument("--env-file", type=Path, default=ROOT / "kiwoom.rest.env")
-    parser.add_argument("--universe-path", type=Path, default=ROOT / "data" / "manual_universe_kr.json")
+    parser.add_argument("--universe-path", type=Path, default=TRADABLE_CORE_SNAPSHOT_PATH)
     parser.add_argument("--cache-root", type=Path, default=ROOT / "cache" / "daily")
     parser.add_argument(
         "--end-date",
@@ -98,16 +101,17 @@ def parse_args() -> argparse.Namespace:
 
 def load_manual_codes(path: Path, expected_count: int) -> list[str]:
     payload = json.loads(Path(path).read_text(encoding="utf-8-sig"))
-    if not isinstance(payload, list):
-        raise RuntimeError("Manual universe payload must be a list")
-    codes = [str(row.get("code") or "").strip() for row in payload if isinstance(row, dict)]
+    rows = payload.get("rows") if isinstance(payload, dict) else payload
+    if not isinstance(rows, list):
+        raise RuntimeError("Tradable-core universe payload must contain a list")
+    codes = [str(row.get("code") or "").strip() for row in rows if isinstance(row, dict)]
     if (
         len(codes) != expected_count
         or len(set(codes)) != expected_count
         or any(len(code) != 6 or not code.isdigit() for code in codes)
     ):
         raise RuntimeError(
-            f"Expected {expected_count} unique six-digit manual-universe codes, got {len(codes)}"
+            f"Expected {expected_count} unique six-digit tradable-core codes, got {len(codes)}"
         )
     return codes
 
