@@ -7510,6 +7510,16 @@ class WebShellService:
             "live_open_orders_count": int(state.get("live_open_orders_count", 0) or 0),
             "live_positions_count": int(state.get("live_positions_count", 0) or 0),
             "live_orders_enabled": bool(backend_status.get("live_orders_enabled", False)),
+            "execution_mode": backend_status.get("execution_mode"),
+            "symbol_allowlist_mode": backend_status.get("symbol_allowlist_mode"),
+            "symbol_allowlist_count": backend_status.get("symbol_allowlist_count"),
+            "symbol_allowlist_id": backend_status.get("symbol_allowlist_id"),
+            "symbol_allowlist_fingerprint": backend_status.get("symbol_allowlist_fingerprint"),
+            "symbol_allowlist_source_commit": backend_status.get("symbol_allowlist_source_commit"),
+            "durable_buy_brake_path": backend_status.get("durable_buy_brake_path"),
+            "durable_buy_brake_engaged": (
+                backend_status.get("durable_buy_brake_engaged") if "durable_buy_brake_engaged" in backend_status else None
+            ),
             "max_order_qty": _safe_int(backend_status.get("max_order_qty") or backend_status.get("max_buy_qty"), 0) or None,
             "max_order_value": _safe_number(backend_status.get("max_order_value") or backend_status.get("max_buy_notional"), 4),
             "max_buy_qty": _safe_int(backend_status.get("max_buy_qty") or backend_status.get("max_order_qty"), 0) or None,
