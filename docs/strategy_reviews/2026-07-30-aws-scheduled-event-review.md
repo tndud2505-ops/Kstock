@@ -66,9 +66,9 @@ execution_findings:
 - `execution-safety-reviewer`: the engine correctly did not start through the
   pipeline and account-auth failures. However, `new_buys_paused=true` was not
   backed by the durable live-retry fence required during this failure.
-- General short-term expansion remained sealed at
-  `ALLOW_ALL_SYMBOLS=0` with allowlist `012860`. Long-term gates remained
-  unchanged.
+- At 08:45 the intended short-term scope was `ALLOW_ALL_SYMBOLS=0` with
+  allowlist `012860`, but the immutable container allowlist itself was not yet
+  directly proven. The 09:12 follow-up below corrects this assumption.
 
 site_or_contract_findings:
 
@@ -112,3 +112,118 @@ rollback_condition:
 memory_or_doc_update:
 
 - Recorded this failed 08:45 checkpoint here and in today's daily history.
+
+## 09:12 follow-up
+
+review_date: 2026-07-30 09:12-09:15 KST
+
+verdict: risky
+
+evidence_checked:
+
+- fresh strict AWS audit generated at 09:13:41 KST
+- systemd, all four Compose container states, and `morning-pipeline` health log
+- trading scheduler results for weights, short-term start, and long-term open
+- passive account/auth, CTX, position-monitoring, pause, and order-journal
+  sections
+- running trading container's immutable execution environment
+- AWS host commit/tree and local canonical source-tree comparison
+
+confirmed_from_runtime_or_cache:
+
+- AWS remained the sole runtime owner. Its systemd service was
+  `enabled/active`, and local Docker remained stopped.
+- `public-api`, `trading-api`, and `trading-scheduler` were healthy.
+  `morning-pipeline` remained unhealthy with failure streak 468.
+- The July 30 weights remained fresh and CTX was `LIVE`.
+- Short-term did not recover. Its scheduler still recorded
+  `blocked_by_pipeline` at 09:13:29, while the engine state was `READY`, not
+  actively running, and `new_buys_paused=true`.
+- Passive account auth was not ready because Kiwoom returned token-invalid
+  error 8005. The 09:00:47 live sync reported
+  `account_cash_snapshot_missing`.
+- Three holdings, zero pending orders, and a fresh non-stalled monitoring cycle
+  remained visible. Today's journal still contained zero intents and zero
+  submissions.
+- The 09:01 long-term open event ran at 09:01:29. Its plan had zero actions and
+  zero available cash; the result had zero submitted, rejected, and skipped
+  actions. Long-term state became `RUNNING`.
+- Host commit `aa433d3b` still used tree `3feff79d`, matching local canonical
+  commit `9b895521`. The running trading container still declared
+  `402f4dd4`, so execution identity remained mismatched.
+- Direct immutable-env evidence showed `ALLOW_ALL_SYMBOLS=0`, but the allowlist
+  ID was `public_scan_common_equity_v1` with 946 symbols. It included
+  `012860` but was not restricted to that single symbol.
+
+confirmed_from_tests:
+
+- No tests were run; this checkpoint was runtime read-only.
+
+not_confirmed:
+
+- A successful current-session morning pipeline marker
+- Short-term real-engine start
+- Account/cash readiness
+- Durable live-retry fencing
+- Exact one-symbol short-term scope
+- Any current-session order, fill, cancellation, profit, or predictive edge
+
+strategy_findings:
+
+- `strategy-edge-critic`: fresh weights and live CTX do not establish edge,
+  especially while the broker/account and execution identity gates fail.
+- `recommendation-quality-reviewer`: long-term schedule execution is proven,
+  but a zero-action plan provides no evidence about recommendation or trade
+  quality.
+- `research-source-reviewer`: no new public evidence claim was used to justify
+  an order.
+
+execution_findings:
+
+- `execution-safety-reviewer`: the scheduler correctly continued to block
+  short-term through the failed pipeline, but token-invalid auth, missing cash
+  snapshot, absent durable retry fence, and commit mismatch keep live readiness
+  failed.
+- The actual 946-symbol immutable allowlist violates this heartbeat's intended
+  one-symbol `012860` boundary even though `ALLOW_ALL_SYMBOLS=0`. This is not an
+  unbounded universe, but it is materially broader than the requested live
+  scope.
+- `qa-evidence-reviewer`: long-term produced an explicit zero-action execution
+  record; there is no hidden submission to infer from `RUNNING`.
+
+failure_modes:
+
+- Failed startup pipeline and missing morning marker keep short-term blocked.
+- Token-invalid 8005 prevents passive account readiness and cash
+  reconciliation.
+- The durable retry fence remains absent during a live-readiness failure.
+- Host/container commit drift prevents strict execution identity.
+- The running immutable allowlist is broader than the stated operator boundary.
+
+required_verification:
+
+- Keep new buys blocked until the exact allowlist boundary is deliberately
+  reconciled.
+- Restore broker auth and a complete account/cash snapshot without replaying
+  orders.
+- Prove the durable BUY/live-retry fence before any engine recovery.
+- Align the running container commit with the approved source tree.
+- Produce a successful current-session pipeline marker and require a strict
+  audit with no critical failures.
+
+recommended_next_action:
+
+- Stop the scheduled success chain here. Use a separately approved controlled
+  recovery for scope, auth, fence, pipeline marker, and commit identity before
+  any 15:16 live-readiness claim.
+
+rollback_condition:
+
+- Any new journal row, pending-order ambiguity, stale position monitoring, or
+  scope wider than the approved boundary keeps new buys blocked and requires
+  rollback to the last verified private images.
+
+memory_or_doc_update:
+
+- Corrected the earlier unproven one-symbol-scope assumption and recorded the
+  failed 09:12 checkpoint here and in today's daily history.
