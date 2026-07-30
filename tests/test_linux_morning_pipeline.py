@@ -139,6 +139,61 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             )
             self.assertNotIn("public_deploy", payload["planned_stages"])
 
+    def test_production_source_guard_records_public_deploy_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            rest_env = root / "kiwoom.rest.env"
+            pipeline_env = root / "public_pipeline.env"
+            status_path = root / "status.json"
+            rest_env.write_text("", encoding="utf-8")
+            pipeline_env.write_text("", encoding="utf-8")
+            argv = [
+                "run_linux_morning_pipeline.py",
+                "--project-root",
+                str(root),
+                "--rest-env-file",
+                str(rest_env),
+                "--pipeline-env-file",
+                str(pipeline_env),
+                "--public-api-base",
+                "http://127.0.0.1:8100",
+                "--status-path",
+                str(status_path),
+            ]
+            with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(
+                sys,
+                "argv",
+                argv,
+            ), mock.patch.object(
+                pipeline,
+                "_validate_runtime_environment",
+                return_value=120,
+            ), mock.patch.object(
+                pipeline,
+                "_validate_secret_file",
+            ), mock.patch.object(
+                pipeline,
+                "_fixed_ip_preflight",
+                return_value="127.0.0.1",
+            ), mock.patch.object(
+                pipeline,
+                "_public_effective_counts",
+                return_value=(946, 946, 946),
+            ), mock.patch.object(
+                pipeline,
+                "_run_stage",
+            ), mock.patch.object(
+                pipeline,
+                "_assert_production_source_ready",
+                side_effect=RuntimeError("production source changed during pipeline"),
+            ):
+                self.assertEqual(pipeline.main(), 1)
+
+            payload = json.loads(status_path.read_text(encoding="utf-8"))
+            self.assertEqual(payload["failed_stage"], "public_deploy")
+            self.assertNotIn("current_stage", payload)
+            self.assertNotIn("current_stage_started_at", payload)
+
 
 if __name__ == "__main__":
     unittest.main()

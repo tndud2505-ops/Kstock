@@ -590,12 +590,12 @@ def run_pipeline(args: argparse.Namespace) -> int:
         branch = str(environment.get("KIWOM_PUBLIC_PAGES_BRANCH") or "main")
         if args.deployment_mode == "production" and branch != "main":
             raise RuntimeError("production Pages deploy requires KIWOM_PUBLIC_PAGES_BRANCH=main")
-        if args.deployment_mode == "production":
-            _assert_production_source_ready(project_root, environment)
-        deploy_command = ["npx", "--yes", "wrangler@4", "pages", "deploy", "dist", "--project-name", project_name, "--branch", branch]
         status["current_stage"] = "public_deploy"
         status["current_stage_started_at"] = datetime.now(KST).isoformat()
         _write_status(status_path, status)
+        if args.deployment_mode == "production":
+            _assert_production_source_ready(project_root, environment)
+        deploy_command = ["npx", "--yes", "wrangler@4", "pages", "deploy", "dist", "--project-name", project_name, "--branch", branch]
         _run_stage(
             "public_deploy",
             deploy_command,
@@ -679,6 +679,11 @@ def main() -> int:
                     status.update(loaded)
             except (OSError, json.JSONDecodeError):
                 pass
+            current_stage = str(status.get("current_stage") or "").strip()
+            if current_stage:
+                status["failed_stage"] = current_stage
+                status.pop("current_stage", None)
+                status.pop("current_stage_started_at", None)
             status.update({"ok": False, "status": "failed", "finished_at": datetime.now(KST).isoformat(), "error": str(exc)})
             _write_status(args.status_path.resolve(), status)
             print(json.dumps(status, ensure_ascii=False))
