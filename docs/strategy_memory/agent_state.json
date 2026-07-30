@@ -1,8 +1,8 @@
 {
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
-  "last_completed_review_date": "2026-07-29",
-  "last_run_status": "rolling_3m_common_core_policy_verified_awaiting_aws_deploy",
-  "review_run_count": 15,
+  "last_completed_review_date": "2026-07-30",
+  "last_run_status": "rolling_3m_common_core_policy_live_verified",
+  "review_run_count": 16,
   "recent_focus_topics": [
     "2026-07-29 recurring three-month weights and exact common-core live entry allowlist",
     "2026-07-27 shared 946-symbol calculation core and point-in-time simulation correction",
@@ -61,8 +61,9 @@
     "trading review agent routing and docs cleanup",
     "automated loss reassessment execution gating"
   ],
-  "active_review_task": "Deploy the exact common-core and operator-approved rolling three-month weight policy to AWS under the new-buy pause, then require account reconciliation and zero-critical audits before resuming entries.",
+  "active_review_task": "Monitor the first natural post-recovery signal and post-market outcome without manufacturing an order; retain the exact 946-symbol identity and daily rolling-three-month failure fallback.",
   "completed_review_tasks": [
+    "Recovered and deployed the July 30 public/private AWS runtime at execution commit 6ace86d2, proved the exact 946-symbol public/live identity and RS 65 / pattern 15 / quality 20 recurring weights, restored auth and three-position monitoring, passed strict audits before and after releasing both new-buy brakes, and observed zero manufactured orders.",
     "Unified active scan, RS, long-term, short-sale collection, public simulation, recommendation inputs, and the live general entry allowlist on the current 946-symbol common core; added the explicitly approved recurring three-month weight policy with exact provenance gates and 50/35/15 failure fallback.",
     "Moved bounded live ownership from AWS to the local Docker runtime, restored real account readiness, reconciled three holdings and zero open orders, deployed exact commit fa3329c6, passed a zero-critical strict live audit, fixed cycle-boundary 08:20 weights, and retained the existing static short-term symbol fence.",
     "Reviewed the 2026-07-24 AWS schedule read-only: long-term zero-action consumption, preclose preparation, 25/25 current-price rerank, live CTX, exact execution commit, and zero order journal were proven; no order, fill, profit, or edge was inferred.",
@@ -82,9 +83,6 @@
     "Reviewed 2026-05-27 stop-request provenance; the end-of-day stop was a documented Discord stop command rather than an unexplained runtime halt."
   ],
   "failed_review_tasks": [
-    "The recurring three-month override still has known evidence limits: historical membership is current-core replayed, fees/slippage are absent, point-in-time anomaly history is unavailable, and production-host runtime evidence is pending.",
-    "The pre-deploy AWS runtime still has a one-symbol entry allowlist; the new exact common-core allowlist code must not be considered active until the deployed backend reports the matching count and strict audit passes.",
-    "The 2026-07-29 pre-deploy AWS runtime is not live-ready: token error 8005, stale account sync, stale weights, no explicit live-retry fence, and an unhealthy public pipeline remain while the short-term engine displays RUNNING.",
     "The 2026-07-24 AWS session failed verification: the 08:20 weights were not same-session fresh, account cash readiness was missing through the order window, morning CTX was not durably recorded, and the current public pipeline is unhealthy after its deploy stage overlapped a private deployment.",
     "Historical 2026-07-23 pre-recovery state: AWS private autotrade returned HTTP 500 on Kiwoom token error 8005 with stale position monitoring and a commit mismatch; this was subsequently recovered and deployed.",
     "The deployed scheduler and long-term exact-plan authority are runtime-ready, but tomorrow's 08:20/08:40/09:01 and 13:50/14:40 events have not yet occurred under the activated configuration.",
@@ -92,6 +90,7 @@
     "Partial: the old cache-corruption review target is still unresolved in current evidence; cache artifacts are now parse-invalid, percent fields still disagree by scale, and the old Gateway freshness question is only partly answered because the broader review-surface contract remains broken."
   ],
   "open_hypotheses": [
+    "The live recurring three-month selector is operational but remains evidence-limited by current-core membership replay, absent fees/slippage, and unavailable point-in-time anomaly history; readiness is not predictive edge.",
     "Short-sale metrics may improve long-term or short-term ranking only after point-in-time history, leakage checks, and net-of-cost outcome evidence exist.",
     "Context weakening should remain defensive until post-market evidence proves execution value.",
     "Preclose current-price rerank needs next-session outcome review before its predictive edge can be promoted from hypothesis.",
@@ -227,14 +226,14 @@
     }
   ],
   "daily_project_history": {
-    "path": "docs/daily_history/2026-07-28.md",
-    "last_entry": "Active calculations use the current 946-symbol common core. The default one-month replay now builds only the requested horizon, completed locally in 237.376 seconds, and reused its cache in 1.295 seconds; static deployment remains blocked by stale legacy anomaly data."
+    "path": "docs/daily_history/2026-07-30.md",
+    "last_entry": "The July 30 public and live runtimes use the exact 946-symbol common core and recurring three-month weights; strict audits passed before and after releasing both new-buy brakes, with three monitored holdings and zero manufactured orders."
   },
   "critic_verification": {
     "last_task_answered": "Reduce the 2,000-symbol workload, unify all features on one stock universe, and make simulation select candidates from the full universe on each historical date.",
-    "last_critique": "The common-core and date-local replay are implemented, and fresh exact-core short-sale/lending evidence is now a capped shared risk penalty. The result is still not promotion-grade until point-in-time membership, fees, slippage, point-in-time anomaly history, and production-host runtime are proven."
+    "last_critique": "The exact 946-symbol public/live identity and recurring three-month weights are deployed and runtime-proven. Predictive edge remains unproven because point-in-time membership, fees, slippage, and point-in-time anomaly history are still absent."
   },
-  "last_review_path": "docs/strategy_reviews/2026-07-27-aws-autotrade-runtime-review.md",
-  "last_memory_update_date": "2026-07-28",
+  "last_review_path": "docs/strategy_reviews/2026-07-30-aws-scheduled-event-review.md",
+  "last_memory_update_date": "2026-07-30",
   "notes": "Keep this file compact. Use it to preserve cross-day continuity, not to store raw logs."
 }

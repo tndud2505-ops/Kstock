@@ -227,3 +227,57 @@ memory_or_doc_update:
 
 - Corrected the earlier unproven one-symbol-scope assumption and recorded the
   failed 09:12 checkpoint here and in today's daily history.
+
+## 13:24 controlled recovery result
+
+review_date: 2026-07-30 KST
+
+confirmed_from_runtime_or_cache:
+
+- The custom public site serves the July 30 policy for the exact 946-symbol
+  `public_scan_common_equity_v1` core with weights RS 65 / pattern 15 /
+  quality 20.
+- The private API and scheduler use execution commit `6ace86d2`; the immutable
+  allowlist count, ID, fingerprint, and source commit match the public policy.
+- Broker auth and account snapshot are ready. The real short-term engine is
+  `RUNNING`, position monitoring covers three holdings, and pending orders are
+  zero.
+- Strict live audits passed both before and after releasing the API new-buy
+  pause and durable execution-adapter BUY brake.
+- Today's journal/order count remained zero. No order or fill was manufactured
+  to prove readiness.
+
+confirmed_from_tests:
+
+- 201 focused tests and 19 subtests passed across the unified universe,
+  simulation, anomaly, long-term, weight, deploy, runtime-audit, and gateway
+  contracts.
+
+strategy_findings:
+
+- The current operator-approved execution scope is the shared 946-symbol core.
+  The earlier one-symbol expectation in this time-stamped review was an interim
+  assumption and is superseded by the July 29-30 unified-universe policy.
+- The three-month selector is a recurring scoring policy, not proof of edge.
+  Point-in-time membership, anomaly-history, fee, and slippage limitations still
+  apply.
+
+execution_findings:
+
+- Runtime is useful now and live-order ready. Existing account, notional,
+  quantity, journal, idempotency, risk, and symbol-blocklist gates remain in
+  force in addition to the immutable 946-symbol ceiling.
+- Zero orders is the correct observed result when no eligible signal reaches
+  all execution gates.
+
+verdict: useful_now
+
+not_confirmed:
+
+- Any order, fill, profit, or predictive edge from today's recovery.
+
+rollback_condition:
+
+- Re-engage both new-buy brakes immediately if strict audit fails, broker auth
+  regresses, position sync becomes stale, the policy/allowlist identity drifts,
+  or the running commit differs from the approved execution commit.
