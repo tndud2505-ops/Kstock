@@ -841,6 +841,28 @@ class GatewayStrategyContractTests(unittest.TestCase):
         self.assertFalse(payload["capabilities"]["order_submit"])
         self.assertTrue(payload["account_resolved"])
 
+
+    def test_gateway_status_exposes_execution_authority_and_durable_buy_brake(self):
+        service = self._service()
+        backend_status = service.client.backend_status()
+        backend_status.update(
+            {
+                "symbol_allowlist_mode": "explicit_immutable",
+                "symbol_allowlist_count": 946,
+                "symbol_allowlist_id": "public_scan_common_equity_v1",
+                "symbol_allowlist_fingerprint": "a" * 64,
+                "symbol_allowlist_source_commit": "b" * 40,
+                "durable_buy_brake_path": "/app/tmp/live_new_buys.paused",
+                "durable_buy_brake_engaged": True,
+            }
+        )
+        service.client.backend_status = lambda: backend_status
+
+        payload = WebShellService.get_gateway_status(service)
+
+        self.assertEqual(payload["symbol_allowlist_count"], 946)
+        self.assertEqual(payload["symbol_allowlist_id"], "public_scan_common_equity_v1")
+        self.assertTrue(payload["durable_buy_brake_engaged"])
     def test_gateway_status_handles_no_cached_account_snapshot(self):
         service = object.__new__(WebShellService)
         service.state_store = _StateStore({})
