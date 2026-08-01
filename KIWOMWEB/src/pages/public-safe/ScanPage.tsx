@@ -170,7 +170,8 @@ function weightedCompositeScore(row: SignalRow | WatchlistSignalItem, rsScore: n
   const qualityWeight = Math.max(0, weights?.quality ?? 15);
   const totalWeight = rsWeight + patternWeight + qualityWeight;
   if (totalWeight <= 0) return row.total_score ?? 0;
-  return Math.round((((rsScore ?? 0) * rsWeight + (row.pattern_score ?? 0) * patternWeight + (row.quality_score ?? 0) * qualityWeight) / totalWeight) * 10) / 10;
+  const baseScore = ((rsScore ?? 0) * rsWeight + (row.pattern_score ?? 0) * patternWeight + (row.quality_score ?? 0) * qualityWeight) / totalWeight;
+  return Math.round(Math.max(0, baseScore - Math.max(0, row.anomaly_risk_penalty ?? 0)) * 10) / 10;
 }
 
 function rowValue(
@@ -784,6 +785,11 @@ export function ScanPage() {
                     <div className="cell-stack">
                       <strong className="table-emphasis">화면 종합 {formatNumber(displayTotalScoreByCode.get(row.code), 1)}</strong>
                       <span className="cell-subtle">RS {formatNumber(rsDisplayScoreByCode.get(row.code), 1)} / 패턴 {formatNumber(row.pattern_score, 1)}</span>
+                      {typeof row.anomaly_risk_score === "number" ? (
+                        <span className="cell-subtle">
+                          공매도·대차 위험 {formatNumber(row.anomaly_risk_score, 1)}/100 · -{formatNumber(row.anomaly_risk_penalty, 1)}점
+                        </span>
+                      ) : null}
                     </div>
                   )}
                   renderPatternCell={(row) => patternDisplayName(getRowPattern(row))}

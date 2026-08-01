@@ -61,6 +61,10 @@ from domains.longterm.issue_classification_application import LongTermIssueClass
 from domains.longterm.engine_service_application import LongTermEngineService
 from domains.longterm.research_models import ResearchEvidence
 from domains.longterm.research_service_application import LongTermResearchService
+from domains.longterm.scoring_policy import (
+    longterm_portfolio_profile_from_parameters,
+    longterm_score_profile_from_parameters,
+)
 from domains.longterm.research_store_infra import LongTermIssueQueueStore, LongTermResearchStore, LongTermReviewJournal, LongTermSharedGroupStore, LongTermUniverseSnapshotStore
 from domains.longterm.shared_grouping_domain import (
     build_shared_group_workspace,
@@ -72,7 +76,15 @@ from domains.longterm.shared_grouping_domain import (
 )
 from domains.research_shared.research_shared_service import ResearchSharedService
 from domains.longterm.taxonomy_audit import audit_longterm_universe, build_longterm_universe_snapshot
-from domains.anomaly.scoring_policy import load_anomaly_risk_by_code
+from domains.anomaly.scoring_policy import (
+    load_anomaly_risk_by_code,
+    normalize_anomaly_risk_weights,
+)
+from domains.strategy_parameters.runtime_profile import (
+    build_checked_in_runtime_profile,
+    lane_profile,
+    load_runtime_profile,
+)
 from domains.universe.tradable_core import TRADABLE_CORE_ID, load_tradable_core_rows
 from domains.events.event_store_infra import EventStore
 from domains.scan.filter_logic_domain import apply_main_filter
@@ -439,6 +451,88 @@ def _submit_longterm_engine_order(action: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _longterm_engine_allocation_policy() -> dict[str, Any] | None:
+    web_shell_service = _get_web_shell_service()
+    state = web_shell_service.get_autotrade_state()
+    policy = (
+        state.get("premarket_parameter_policy")
+        if isinstance(state, dict)
+        and isinstance(state.get("premarket_parameter_policy"), dict)
+        else None
+    )
+    if not isinstance(policy, dict):
+        return None
+    policy_status = str(
+        state.get("premarket_parameter_policy_status") or ""
+    ).strip()
+    if str(policy.get("session_date") or "") != datetime.now(_KST).date().isoformat():
+        return None
+    if policy_status not in {"ready", "fallback_ready"}:
+        return None
+    consumer_application = (
+        state.get("runtime_parameter_consumer_application")
+        if isinstance(
+            state.get("runtime_parameter_consumer_application"),
+            dict,
+        )
+        else {}
+    )
+    try:
+        consumers_current = (
+            web_shell_service._runtime_parameter_consumers_current(state)
+            is True
+        )
+    except (AttributeError, TypeError, ValueError):
+        consumers_current = False
+    if (
+        policy.get("live_applied") is not True
+        or policy.get("orders_ready") is not True
+        or consumer_application.get("applied") is not True
+        or not consumers_current
+    ):
+        return None
+    active = policy.get("active_allocation_parameters")
+    if not isinstance(active, dict):
+        return None
+    if (
+        active.get("orders_ready") is not True
+        or active.get("display_reference_only") is True
+    ):
+        return None
+    return {
+        "active_allocation_parameters": dict(active),
+        "orders_ready": True,
+        "live_applied": True,
+        "policy_status": policy_status,
+        "runtime_consumers_current": True,
+        "policy_id": policy.get("policy_id"),
+        "longterm_profile_id": (
+            ((policy.get("effective") or {}).get("longterm_profile") or {}).get(
+                "profile_id"
+            )
+            if isinstance(policy.get("effective"), dict)
+            and isinstance(
+                (policy.get("effective") or {}).get("longterm_profile"),
+                dict,
+            )
+            else None
+        ),
+        "source": (
+            "checked_in_premarket_fallback"
+            if policy.get("fallback_used")
+            else "active_premarket_policy"
+        ),
+        "fallback_used": bool(policy.get("fallback_used")),
+        "runtime_profile_fingerprint": (
+            (policy.get("effective") or {}).get(
+                "runtime_profile_fingerprint"
+            )
+            if isinstance(policy.get("effective"), dict)
+            else None
+        ),
+    }
+
+
 def _get_longterm_engine_service() -> LongTermEngineService:
     global _longterm_engine_service
     if _longterm_engine_service is not None:
@@ -457,6 +551,7 @@ def _get_longterm_engine_service() -> LongTermEngineService:
         order_submitter=_submit_longterm_engine_order,
         state_path=Path("cache/longterm_engine_state.json"),
         current_price_provider=_longterm_engine_current_prices,
+        allocation_policy_provider=_longterm_engine_allocation_policy,
         live_execution_enabled=(
             str(os.getenv("KIWOM_LONGTERM_LIVE_EXECUTION_ENABLED") or "").strip().lower()
             in {"1", "true", "yes", "on"}
@@ -861,10 +956,21 @@ def _row_to_dict(row) -> dict:
         "context_weakening_score": _safe(getattr(row, "context_weakening_score", None)),
         "short_sale_risk_score": _safe(getattr(row, "short_sale_risk_score", None)),
         "loan_risk_score": _safe(getattr(row, "loan_risk_score", None)),
+        "anomaly_risk_score": _safe(getattr(row, "anomaly_risk_score", None)),
+        "anomaly_risk_coverage_ratio": _safe(getattr(row, "anomaly_risk_coverage_ratio", None)),
+        "anomaly_risk_confidence": getattr(row, "anomaly_risk_confidence", None),
         "anomaly_risk_penalty": _safe(getattr(row, "anomaly_risk_penalty", None)),
         "anomaly_risk_flags": list(getattr(row, "anomaly_risk_flags", []) or []),
         "short_trade_ratio": _safe(getattr(row, "short_trade_ratio", None)),
+        "short_trade_ratio_5d": _safe(getattr(row, "short_trade_ratio_5d", None)),
+        "short_trade_ratio_20d": _safe(getattr(row, "short_trade_ratio_20d", None)),
+        "net_short_balance_ratio": _safe(getattr(row, "net_short_balance_ratio", None)),
+        "net_short_balance_change_5d_pct": _safe(getattr(row, "net_short_balance_change_5d_pct", None)),
+        "net_short_as_of_date": getattr(row, "net_short_as_of_date", None),
         "loan_change_5d_pct": _safe(getattr(row, "loan_change_5d_pct", None)),
+        "short_component_status": getattr(row, "short_component_status", None),
+        "net_short_component_status": getattr(row, "net_short_component_status", None),
+        "loan_component_status": getattr(row, "loan_component_status", None),
         "anomaly_as_of_date": getattr(row, "anomaly_as_of_date", None),
         "anomaly_risk_scoring_version": getattr(row, "anomaly_risk_scoring_version", None),
         "preclose_entry_score": _safe(getattr(row, "preclose_entry_score", None)),
@@ -1257,6 +1363,40 @@ def _build_scan_rows() -> list[tuple[MainRowData, Any]]:
 
 
 def _build_longterm_service() -> LongTermResearchService:
+    session_date = datetime.now(_KST).date()
+    try:
+        runtime_profile = load_runtime_profile(
+            expected_session_date=session_date,
+        )
+        longterm_profile = lane_profile(runtime_profile, "longterm")
+        score_profile = longterm_score_profile_from_parameters(
+            longterm_profile
+        )
+        portfolio_profile = longterm_portfolio_profile_from_parameters(
+            longterm_profile
+        )
+    except (TypeError, ValueError, OverflowError):
+        runtime_profile = build_checked_in_runtime_profile(
+            session_date=session_date,
+            fallback_reasons=[
+                "longterm_runtime_profile_consumer_validation_failed"
+            ],
+        )
+        longterm_profile = lane_profile(runtime_profile, "longterm")
+        score_profile = longterm_score_profile_from_parameters(
+            longterm_profile
+        )
+        portfolio_profile = longterm_portfolio_profile_from_parameters(
+            longterm_profile
+        )
+    longterm_lane = (
+        (runtime_profile.get("lanes") or {}).get("longterm")
+        if isinstance(runtime_profile.get("lanes"), dict)
+        else {}
+    )
+    longterm_lane = (
+        longterm_lane if isinstance(longterm_lane, dict) else {}
+    )
     return LongTermResearchService(
         daily_cache_dir=_DAILY_CACHE_DIR,
         store=LongTermResearchStore(_LONGTERM_RESEARCH_PATH),
@@ -1264,6 +1404,22 @@ def _build_longterm_service() -> LongTermResearchService:
         theme_taxonomy_path=_LONGTERM_THEME_TAXONOMY_PATH,
         news_topic_taxonomy_path=_LONGTERM_NEWS_TOPIC_TAXONOMY_PATH,
         issue_policy_path=_LONGTERM_ISSUE_POLICY_PATH,
+        score_profile=score_profile,
+        portfolio_profile=portfolio_profile,
+        runtime_profile_metadata={
+            "source": longterm_lane.get("source"),
+            "status": runtime_profile.get("status"),
+            "session_date": runtime_profile.get("session_date"),
+            "profile_id": longterm_lane.get("profile_id"),
+            "profile_fingerprint": longterm_lane.get("profile_fingerprint"),
+            "runtime_profile_fingerprint": runtime_profile.get(
+                "profile_fingerprint"
+            ),
+            "fallback_used": bool(runtime_profile.get("fallback_used")),
+            "fallback_reasons": list(
+                runtime_profile.get("fallback_reasons") or []
+            ),
+        },
     )
 
 
@@ -1426,6 +1582,22 @@ def _load_or_build_longterm_board(service: LongTermResearchService, *, force_ref
         board = service.refresh_board(rows=rows, evidence_items=evidence_items, snapshot_scanned_at=scanned_at)
         return _attach_longterm_review_delta(board, service)
     cached = service.load_cached_board()
+    cached_runtime_profile = (
+        cached.get("runtime_parameter_profile")
+        if isinstance(cached, dict)
+        and isinstance(cached.get("runtime_parameter_profile"), dict)
+        else {}
+    )
+    if (
+        isinstance(cached, dict)
+        and cached_runtime_profile.get("score_recalculation_required") is True
+    ):
+        board = service.refresh_board(
+            rows=rows,
+            evidence_items=evidence_items,
+            snapshot_scanned_at=scanned_at,
+        )
+        return _attach_longterm_review_delta(board, service)
     if isinstance(cached, dict) and not _longterm_board_respects_manual_group_contract(cached):
         board = service.refresh_board(rows=rows, evidence_items=evidence_items, snapshot_scanned_at=scanned_at)
         return _attach_longterm_review_delta(board, service)
@@ -2814,7 +2986,7 @@ def _build_operator_weekly_mix_summary(
 
 def _build_longterm_universe_audit() -> dict[str, Any]:
     common_core_snapshot_path = _ROOT / "public-web" / "public" / "data" / "scan-snapshot.json"
-    reference_master_path = _ROOT / "data" / "manual_universe_kr.json"
+    reference_path = _ROOT / "data" / "tradable_core_reference_kr.json"
     report = audit_longterm_universe(
         current_universe=_load_longterm_universe_source_payload(),
         taxonomy=_load_json_file_or_default(_LONGTERM_TAXONOMY_PATH, {}),
@@ -2823,14 +2995,14 @@ def _build_longterm_universe_audit() -> dict[str, Any]:
     report["generated_at"] = datetime.now(_KST).isoformat(timespec="seconds")
     report["source_files"] = {
         "common_core_snapshot": str(common_core_snapshot_path),
-        "reference_master": str(reference_master_path),
+        "reference_master": str(reference_path),
         "taxonomy": str(_LONGTERM_TAXONOMY_PATH),
         "daily_cache": str(_DAILY_CACHE_DIR),
         "issue_queue": str(_LONGTERM_ISSUE_QUEUE_PATH),
     }
     report["source_file_status"] = {
         "common_core_snapshot": common_core_snapshot_path.is_file(),
-        "reference_master": reference_master_path.is_file(),
+        "reference_master": reference_path.is_file(),
         "taxonomy": _LONGTERM_TAXONOMY_PATH.is_file(),
         "daily_cache": _DAILY_CACHE_DIR.is_dir(),
         "issue_queue": _LONGTERM_ISSUE_QUEUE_PATH.is_file(),
@@ -6657,10 +6829,10 @@ def _build_longterm_universe_snapshot_payload() -> dict[str, Any]:
 
 
 def _load_longterm_universe_source_payload() -> Any:
-    """Load the shared tradable core; never fall back to the 2,000-row master."""
+    """Load the shared tradable core from one aligned membership and metadata set."""
     rows = load_tradable_core_rows(
         snapshot_path=_ROOT / "public-web" / "public" / "data" / "scan-snapshot.json",
-        master_path=_ROOT / "data" / "manual_universe_kr.json",
+        reference_path=_ROOT / "data" / "tradable_core_reference_kr.json",
     )
     fingerprint = hashlib.sha256(
         "\n".join(str(item["code"]) for item in rows).encode("ascii")
@@ -6671,7 +6843,7 @@ def _load_longterm_universe_source_payload() -> Any:
         "universe_id": TRADABLE_CORE_ID,
         "common_universe_count": len(rows),
         "membership_fingerprint": fingerprint,
-        "reference_master_source": "manual_universe_kr.json",
+        "reference_master_source": "tradable_core_reference_kr.json",
     }
 
 
@@ -6702,7 +6874,7 @@ def _cached_longterm_universe_snapshot_is_current_common_core(payload: Any) -> b
         actual_codes.append(str(item.get("code") or ""))
         if str(item.get("universe_source") or "").strip() != "shared_tradable_core":
             return False
-        if str(item.get("taxonomy_resolution_method") or "").strip() != "manual_reference_master":
+        if str(item.get("taxonomy_resolution_method") or "").strip() != "tradable_core_reference":
             return False
     return actual_codes == expected_codes
 
@@ -6929,9 +7101,41 @@ def _longterm_rows_from_latest_snapshot(*, force_refresh: bool = False) -> tuple
         if isinstance(raw, dict) and str(raw.get("code") or "").strip()
     ]
     expected_codes = [str(raw.get("code") or "").strip() for raw in source_rows]
+    try:
+        runtime_profile = load_runtime_profile(
+            expected_session_date=datetime.now(_KST).date(),
+        )
+        longterm_profile = lane_profile(runtime_profile, "longterm")
+    except (OSError, TypeError, ValueError, OverflowError):
+        runtime_profile = build_checked_in_runtime_profile(
+            session_date=datetime.now(_KST).date(),
+            fallback_reasons=["longterm_anomaly_runtime_profile_invalid"],
+        )
+        longterm_profile = lane_profile(runtime_profile, "longterm")
+    longterm_anomaly_parameters = (
+        dict(longterm_profile.get("anomaly_parameters") or {})
+        if isinstance(longterm_profile.get("anomaly_parameters"), dict)
+        else {}
+    )
+    try:
+        state = _get_web_shell_service().state_store.load()
+        user_anomaly_weights = state.get("anomaly_risk_weights")
+        anomaly_risk_weights = normalize_anomaly_risk_weights(
+            user_anomaly_weights
+            if isinstance(user_anomaly_weights, dict)
+            and "max_penalty" in user_anomaly_weights
+            else {"max_penalty": longterm_profile.get("max_penalty", 10.0)}
+        )
+    except (ApiError, ValueError):
+        anomaly_risk_weights = normalize_anomaly_risk_weights(
+            {"max_penalty": longterm_profile.get("max_penalty", 10.0)}
+        )
     anomaly_risk_by_code = load_anomaly_risk_by_code(
         expected_codes=expected_codes,
-        path=_ROOT / "cache" / "public_anomaly_summary.json",
+        path=_ROOT / "cache" / "anomaly_scoring_latest.json",
+        weights=anomaly_risk_weights,
+        score_parameters=longterm_anomaly_parameters,
+        horizon="longterm",
     )
     rows = []
     for raw in source_rows:
@@ -6939,6 +7143,9 @@ def _longterm_rows_from_latest_snapshot(*, force_refresh: bool = False) -> tuple
         anomaly_risk = anomaly_risk_by_code.get(row.code, {})
         row.short_sale_risk_score = float(anomaly_risk.get("short_sale_risk_score") or 0.0)
         row.loan_risk_score = float(anomaly_risk.get("loan_risk_score") or 0.0)
+        row.anomaly_risk_score = anomaly_risk.get("anomaly_risk_score")
+        row.anomaly_risk_coverage_ratio = anomaly_risk.get("anomaly_risk_coverage_ratio")
+        row.anomaly_risk_confidence = anomaly_risk.get("anomaly_risk_confidence")
         row.anomaly_risk_penalty = float(anomaly_risk.get("anomaly_risk_penalty") or 0.0)
         row.anomaly_risk_flags = [
             str(flag)
@@ -6946,7 +7153,15 @@ def _longterm_rows_from_latest_snapshot(*, force_refresh: bool = False) -> tuple
             if str(flag)
         ]
         row.short_trade_ratio = anomaly_risk.get("short_trade_ratio")
+        row.short_trade_ratio_5d = anomaly_risk.get("short_trade_ratio_5d")
+        row.short_trade_ratio_20d = anomaly_risk.get("short_trade_ratio_20d")
+        row.net_short_balance_ratio = anomaly_risk.get("net_short_balance_ratio")
+        row.net_short_balance_change_5d_pct = anomaly_risk.get("net_short_balance_change_5d_pct")
+        row.net_short_as_of_date = anomaly_risk.get("net_short_as_of_date")
         row.loan_change_5d_pct = anomaly_risk.get("loan_change_5d_pct")
+        row.short_component_status = anomaly_risk.get("short_component_status")
+        row.net_short_component_status = anomaly_risk.get("net_short_component_status")
+        row.loan_component_status = anomaly_risk.get("loan_component_status")
         row.anomaly_as_of_date = anomaly_risk.get("anomaly_as_of_date")
         row.anomaly_risk_scoring_version = anomaly_risk.get("anomaly_risk_scoring_version")
         rows.append(row)
@@ -7152,6 +7367,7 @@ def shortterm_simulation_summary(
     window: str = Query("1y"),
     industry: str = Query("all"),
     top_n: int = Query(5, ge=1, le=30),
+    min_total_score: float = Query(55.0, ge=50.0, le=70.0),
     start_date: Optional[str] = Query(None),
     end_date: Optional[str] = Query(None),
     score_preset: str = Query("default"),
@@ -7162,6 +7378,7 @@ def shortterm_simulation_summary(
     quality_gap20_weight: Optional[float] = Query(None, ge=0, le=100),
     quality_gap60_weight: Optional[float] = Query(None, ge=0, le=100),
     quality_vol_ratio_weight: Optional[float] = Query(None, ge=0, le=100),
+    anomaly_max_penalty: Optional[float] = Query(None, ge=0, le=10),
 ):
     public_api = _load_public_api_module()
     return {
@@ -7170,6 +7387,7 @@ def shortterm_simulation_summary(
             window=window,
             industry=industry,
             top_n=top_n,
+            min_total_score=min_total_score,
             start_date=start_date,
             end_date=end_date,
             score_preset=score_preset,
@@ -7192,6 +7410,11 @@ def shortterm_simulation_summary(
                 }.items()
                 if value is not None
             },
+            anomaly_risk_weights=(
+                {"max_penalty": anomaly_max_penalty}
+                if anomaly_max_penalty is not None
+                else {}
+            ),
         ),
     }
 
@@ -7409,6 +7632,7 @@ class _AutotradeStartBody(BaseModel):
 
 class _AutotradeRefreshScanBody(BaseModel):
     score_weights: dict[str, float] | None = None
+    anomaly_risk_weights: dict[str, float] | None = None
     source: str = "api"
 
 
@@ -8469,6 +8693,7 @@ def autotrade_refresh_scan(body: _AutotradeRefreshScanBody | None = None):
         return _ok(
             _get_web_shell_service().refresh_candidate_scan(
                 score_weights=payload.score_weights,
+                anomaly_risk_weights=payload.anomaly_risk_weights,
                 source=payload.source,
             )
         )

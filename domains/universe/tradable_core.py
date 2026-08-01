@@ -10,14 +10,10 @@ if TYPE_CHECKING:
 
 
 ROOT = Path(__file__).resolve().parents[2]
-MASTER_UNIVERSE_PATH = ROOT / "data" / "manual_universe_kr.json"
+TRADABLE_CORE_REFERENCE_PATH = ROOT / "data" / "tradable_core_reference_kr.json"
 TRADABLE_CORE_SNAPSHOT_PATH = ROOT / "public-web" / "public" / "data" / "scan-snapshot.json"
 
 TRADABLE_CORE_ID = "public_scan_common_equity_v1"
-TRADABLE_CORE_TARGET_COUNT = 948
-TRADABLE_CORE_MIN_COUNT = 900
-
-
 def _read_json(path: Path) -> Any:
     try:
         return json.loads(Path(path).read_text(encoding="utf-8-sig"))
@@ -28,8 +24,8 @@ def _read_json(path: Path) -> Any:
 def load_tradable_core_codes(
     snapshot_path: Path = TRADABLE_CORE_SNAPSHOT_PATH,
     *,
-    minimum_count: int = TRADABLE_CORE_MIN_COUNT,
-    maximum_count: int = TRADABLE_CORE_TARGET_COUNT,
+    minimum_count: int = 1,
+    maximum_count: int | None = None,
 ) -> list[str]:
     payload = _read_json(Path(snapshot_path))
     rows = payload.get("rows") if isinstance(payload, dict) else None
@@ -43,10 +39,11 @@ def load_tradable_core_codes(
         raise RuntimeError("Tradable-core snapshot contains duplicate codes.")
     if any(re.fullmatch(r"\d{6}", code) is None for code in codes):
         raise RuntimeError("Tradable-core snapshot contains an invalid stock code.")
-    if not minimum_count <= len(codes) <= maximum_count:
+    if len(codes) < minimum_count or (maximum_count is not None and len(codes) > maximum_count):
+        allowed = f">={minimum_count}" if maximum_count is None else f"{minimum_count}..{maximum_count}"
         raise RuntimeError(
             "Tradable-core size is outside the production contract. "
-            f"actual={len(codes)} allowed={minimum_count}..{maximum_count}"
+            f"actual={len(codes)} allowed={allowed}"
         )
     return codes
 
@@ -58,43 +55,43 @@ def tradable_core_count(snapshot_path: Path = TRADABLE_CORE_SNAPSHOT_PATH) -> in
 def load_tradable_core_rows(
     *,
     snapshot_path: Path = TRADABLE_CORE_SNAPSHOT_PATH,
-    master_path: Path = MASTER_UNIVERSE_PATH,
-    minimum_count: int = TRADABLE_CORE_MIN_COUNT,
-    maximum_count: int = TRADABLE_CORE_TARGET_COUNT,
+    reference_path: Path = TRADABLE_CORE_REFERENCE_PATH,
+    minimum_count: int = 1,
+    maximum_count: int | None = None,
 ) -> list[dict[str, Any]]:
     codes = load_tradable_core_codes(
         snapshot_path,
         minimum_count=minimum_count,
         maximum_count=maximum_count,
     )
-    master_payload = _read_json(Path(master_path))
-    if not isinstance(master_payload, list):
-        raise RuntimeError("Master universe payload must be a list.")
+    reference_payload = _read_json(Path(reference_path))
+    if not isinstance(reference_payload, list):
+        raise RuntimeError("Tradable-core reference payload must be a list.")
 
-    master_by_code: dict[str, dict[str, Any]] = {}
-    for raw in master_payload:
+    reference_by_code: dict[str, dict[str, Any]] = {}
+    for raw in reference_payload:
         if not isinstance(raw, dict):
-            raise RuntimeError("Master universe contains a non-object row.")
+            raise RuntimeError("Tradable-core reference contains a non-object row.")
         code = str(raw.get("code") or "").strip()
-        if code in master_by_code:
-            raise RuntimeError(f"Master universe contains a duplicate code: {code}")
-        master_by_code[code] = dict(raw)
+        if code in reference_by_code:
+            raise RuntimeError(f"Tradable-core reference contains a duplicate code: {code}")
+        reference_by_code[code] = dict(raw)
 
-    missing = [code for code in codes if code not in master_by_code]
+    missing = [code for code in codes if code not in reference_by_code]
     if missing:
         raise RuntimeError(
-            "Tradable-core codes are missing from the master universe: "
+            "Tradable-core codes are missing from the tradable-core reference: "
             + ", ".join(missing[:10])
         )
-    return [master_by_code[code] for code in codes]
+    return [reference_by_code[code] for code in codes]
 
 
 def load_tradable_core_universe(
     *,
     snapshot_path: Path = TRADABLE_CORE_SNAPSHOT_PATH,
-    master_path: Path = MASTER_UNIVERSE_PATH,
-    minimum_count: int = TRADABLE_CORE_MIN_COUNT,
-    maximum_count: int = TRADABLE_CORE_TARGET_COUNT,
+    reference_path: Path = TRADABLE_CORE_REFERENCE_PATH,
+    minimum_count: int = 1,
+    maximum_count: int | None = None,
 ) -> list[SymbolMeta]:
     from shared.models import SymbolMeta
 
@@ -110,7 +107,7 @@ def load_tradable_core_universe(
         )
         for row in load_tradable_core_rows(
             snapshot_path=snapshot_path,
-            master_path=master_path,
+            reference_path=reference_path,
             minimum_count=minimum_count,
             maximum_count=maximum_count,
         )

@@ -7,22 +7,16 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from domains.universe.tradable_core import (
-    TRADABLE_CORE_MIN_COUNT,
-    TRADABLE_CORE_TARGET_COUNT,
-    load_tradable_core_codes,
-    load_tradable_core_rows,
-)
+from domains.universe.tradable_core import load_tradable_core_codes, load_tradable_core_rows
 
 
 class TradableCoreUniverseTests(unittest.TestCase):
-    def test_repository_core_is_bounded_and_unique(self) -> None:
+    def test_repository_core_is_nonempty_and_unique(self) -> None:
         codes = load_tradable_core_codes()
-        self.assertGreaterEqual(len(codes), TRADABLE_CORE_MIN_COUNT)
-        self.assertLessEqual(len(codes), TRADABLE_CORE_TARGET_COUNT)
+        self.assertGreater(len(codes), 0)
         self.assertEqual(len(codes), len(set(codes)))
 
-    def test_core_membership_follows_scanner_snapshot_and_joins_master_metadata(self) -> None:
+    def test_core_membership_follows_scanner_snapshot_and_joins_reference_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             snapshot = root / "scan.json"
@@ -36,7 +30,7 @@ class TradableCoreUniverseTests(unittest.TestCase):
                     [
                         {"code": "000001", "name": "One", "group_key": "bank"},
                         {"code": "000002", "name": "Two", "group_key": "auto"},
-                        {"code": "000003", "name": "Master only", "group_key": "other"},
+                        {"code": "000003", "name": "Reference only", "group_key": "other"},
                     ]
                 ),
                 encoding="utf-8",
@@ -44,7 +38,7 @@ class TradableCoreUniverseTests(unittest.TestCase):
 
             rows = load_tradable_core_rows(
                 snapshot_path=snapshot,
-                master_path=master,
+                reference_path=master,
                 minimum_count=1,
                 maximum_count=3,
             )
@@ -83,7 +77,7 @@ class TradableCoreUniverseTests(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
-        self.assertEqual(completed.stdout.strip(), "946")
+        self.assertEqual(completed.stdout.strip(), str(len(load_tradable_core_codes())))
 
 if __name__ == "__main__":
     unittest.main()

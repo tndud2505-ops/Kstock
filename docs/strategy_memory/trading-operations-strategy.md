@@ -1,6 +1,6 @@
 # Trading Operations Strategy
 
-Last updated: 2026-07-28
+Last updated: 2026-07-31
 
 ## Meaning
 
@@ -12,13 +12,19 @@ an unpaused runtime.
 AWS deployment and rollback policy belongs in
 `docs/process/aws-operations-strategy.md`.
 
+This file is authoritative for trading clocks, live-order meaning, and safety
+boundaries. Parameter definitions belong in
+`docs/strategy_memory/premarket-parameter-inventory.md`; detailed short-term
+implementation belongs in
+`docs/strategy_memory/shortterm-autotrade-runtime-guide.md`.
+
 ## Canonical Trading Clock
 
 | KST | Event | Order meaning |
 |---|---|---|
-| 08:20 | Premarket weight refresh | Recomputes the full common-core rolling three-month grid and applies only the operator-approved, provenance-matched result; otherwise falls back to RS 50 / chart 35 / quality 15; no order |
+| 08:20 | Runtime parameter profile | Automatically prepares or reuses the dated short/long runtime profile, activates it while stopped or stages it for the next cycle while running; missing/stale/corrupt/non-promotable input becomes the complete checked-in fallback. No manual parameter approval and no order authority |
 | 08:40 | Short-term engine start/recovery | Reconciles account, positions, and working orders; no pre-09:15 new buy |
-| 09:01-09:10 | Long-term next-session execution | Separate double opt-in only; current-price limit BUY, stable action ID, and reconciliation gates |
+| 09:01-09:10 | Long-term next-session execution | Separate broker live opt-in only; current-price limit BUY, stable action ID, reconciliation gates, and the current account-proportional daily/5/20-session shared BUY caps |
 | 09:15 | Normal short-term BUY window opens | Pullback, breakout, and rebound may trade only after all runtime gates |
 | 13:50-14:40 | Preclose preparation | Full read-only scan creates the near-close candidate universe; no order |
 | 14:40-15:15 | Current-price rerank and constrained BUY | Reprice every eligible candidate, rerank, and allow only the selected pullback rows through the normal execution path |
@@ -36,40 +42,62 @@ The public data clocks are owned separately by
 
 The runtime audit separates current obligation from the next scheduled event.
 
-- Premarket weights are required from 08:20 through the 15:20 new-entry
-  boundary. Before 08:20 or after 15:20, a prior-session weight is reported as
-  a warning plus the next 08:20 schedule, not as a current runtime outage.
-- The simulation reranks each historical date's full common tradable core and
-  uses signal-day close followed by next-session open. It still replays today's
-  core membership, excludes fees/slippage, and has no point-in-time
-  short-sale/lending history. The operator approved a recurring three-month
-  override with these limits explicitly recorded.
-- `operator_approved_auto_3m` is valid only for the current KST session and
-  only when the exact core count/fingerprint, logic versions, date-local
-  selection, and next-open basis match. Any mismatch restores 50/35/15.
+- The full premarket parameter profile is required from 08:20 through the
+  15:20 new-entry boundary. WebShell validates, activates or stages the dated
+  profile and falls back as one complete short/long snapshot for invalid input.
+  Candidate scoring and candidate-level thresholds consume it; WebShell also
+  calls the execution applicator, which forwards the same short-term/allocation
+  values to RiskService. Parameter application grants no order authority and
+  submits no order.
+- The new research harness uses explicit costs, activity constraints,
+  drawdown, target tracking, and unseen test folds. The current public replay
+  can provide next-tradable outcomes but lacks raw pattern and point-in-time
+  anomaly inputs, so it cannot validate every internal parameter.
+- The 2026-07-31 decision retires the manual 3-month parameter approval lane.
+  The scheduler applies an automatically validated all-lane profile or the
+  complete checked-in fallback. This removes the parameter switch, not broker,
+  account, reconciliation, BUY-pause, price, or order-preflight safety gates.
 - A live CTX feed is required only during 09:00-15:20. `STALE` after the
   market is expected while the engine remains active for account and position
   reconciliation.
 - Preclose freshness is required only during 14:40-15:20. The immutable
   decision deadline remains 15:15.
+- Current blocker: the canonical harness rejects non-default promotion. It has
+  only 71-symbol-derived short evidence, incomplete raw score/anomaly inputs,
+  three usable short folds with negative consensus OOS performance, and zero
+  long observations. The final artifact is therefore `fallback_applied`.
+  Readiness failure zeroes all short/long BUY caps; stored candidate state is not
+  live-application evidence.
 - The 16:20 public refresh is always reported separately and never satisfies a
   trading-clock requirement.
 - Long-term scheduling and long-term live-order authority are separate fields.
   A complete 18:05/09:01 schedule does not imply that double opt-in live
   execution has been approved.
 
-## 1. Premarket Weights
+## 1. Premarket Parameters
 
-- Candidate weights are selected from the rolling 63-trading-bar replay, not
-  from a prediction of the coming session.
-- The 08:20 event runs every trading day and records selected weights, replay
-  base ID, common-core fingerprint, known bias acceptance, and applied time.
-- The selected weights are applied to the existing previous-close reference
-  snapshot without forcing a duplicate full scan.
-- A successful same-session weight decision is reused when the engine starts.
-- Calculation failure, stale/mismatched membership, malformed weights, or
-  provenance failure restores the fixed 50/35/15 safety weights.
-- Weight changes never bypass broker, price, CTX, risk, position, notional,
+- The 08:20 parameter contract is automatic. It prepares one dated short/long
+  `runtime_profile:*`, validates search-domain values and cross-field
+  constraints, applies both promoted lanes atomically, or falls back both lanes
+  atomically. No parameter application grants order authority or may force SELL.
+- Weekly research searches short/long score internals, outer weights, anomaly
+  internals, and entry/portfolio thresholds. Allocation and ramp remain a
+  separate fixed policy pending account-ledger replay.
+- Validation selects a profile; unseen test folds determine whether it is
+  eligible for promotion. A past maximum alone is insufficient.
+- The daily 08:20 event selects a validated profile, derives market strength
+  from market/breadth/context risk, scales targets from account net equity, and
+  stores one atomic snapshot.
+- Market strength uses a five-session EMA. Target exposure may move at most
+  2.5 percentage points per session, and a display profile is held for at least
+  three sessions.
+- Missing, stale, corrupt, or non-promotable profile input restores the complete
+  checked-in fallback. Readiness failure zeroes BUY caps, clears policy and the
+  consumer-current marker, and makes real start fail closed. Stored candidate
+  profile data alone is not live-application evidence.
+- The former manual recommendation-weight approval is superseded. Broker and
+  order authority remain separate and unchanged.
+- Parameter changes never bypass broker, price, CTX, risk, position, notional,
   quantity, or order gates.
 
 ## 2. Normal Short-Term Strategies
@@ -81,6 +109,80 @@ The runtime audit separates current obligation from the next scheduled event.
 - Normal entries begin at 09:15 and stop at the general 15:20 boundary.
 - Existing positions, partial fills, pending orders, stops, and targets remain
   monitored independently of new-buy eligibility.
+
+## 2.1 Shared Daily New-Buy Accounting And Fixed Fallback
+
+Market regime controls cash deployment; short-sale/lending controls stock-level
+risk. They are separate axes so the same weakness is not counted twice. The
+following fixed KRW bands apply only when runtime allocation is inactive. With
+readiness-passing `runtime_profile:*`, continuous net-equity allocation overrides
+the target/cap columns; `risk_off` still zeroes new BUY capacity.
+
+| Inactive-runtime regime fallback | Soft target | Hard cap | Effective per-order minimum |
+|---|---:|---:|---:|
+| `risk_off` | 0 | 0 | 0 |
+| `defensive` | 200,000 KRW | 300,000 KRW | 100,000 KRW |
+| `neutral` | 400,000 KRW | 500,000 KRW | 200,000 KRW |
+| `good` | 700,000 KRW | 900,000 KRW | 300,000 KRW |
+
+- The budget is shared by short-term and long-term BUYs.
+- Submitted, accepted, partial, pending, and working BUY notional remains
+  reserved until final cancellation/rejection reconciliation.
+- Filled BUY notional remains consumed even if the stock is sold later that
+  day.
+- SELL and cancel safety actions are never blocked by the BUY budget.
+- The fixed-table `good` target is optional and is not the current continuous
+  profile's guaranteed spend. Candidate thresholds must not be lowered to spend
+  700,000 KRW.
+- At 09:01, long-term BUYs consume the current account-proportional daily and
+  rolling shared caps. If the current-session premarket policy is missing,
+  stale, preview-only, or not applied to consumers, long-term BUY capacity is
+  zero. The later short-term window may use remaining room only after its own
+  gates pass.
+- Weak market-risk, group-breadth, or CTX evidence holds the budget at
+  defensive even when recommendation count or top score appears strong.
+
+## 2.2 Continuous Exposure Calibration (`automatic contract; integration drift`)
+
+The calibration contract uses combined marked exposure, not a daily spend
+quota. Market strength is continuous; regime names are compatibility labels.
+
+| Strength | Target / ceiling | Short share | Daily hard BUY | Rolling 5 / 20-session BUY |
+|---:|---:|---:|---:|---:|
+| 0 | 10% / 15% | 30% | 0.5% | 1% / 2% |
+| 25 | 15% / 20% | 35% | 1% | 2% / 4% |
+| 50 | 35% / 45% | 50% | 2% | 4% / 8% |
+| 75 | 55% / 65% | 55% | 3% | 7% / 12% |
+| 100 | 70% / 75% | 60% | 4% | 10% / 16% |
+
+- Values between anchors are linearly interpolated.
+- For 20,000,000 KRW, strength 25 targets 3,000,000 KRW and strength 100
+  targets 14,000,000 KRW.
+- At that equity, total daily hard caps at strengths 25/75/100 are
+  200,000/600,000/800,000 KRW; short-term caps after the 35%/55%/60% share are
+  70,000/330,000/480,000 KRW. Actual BUY can be lower or zero, so 700,000 KRW
+  is not a good-day minimum and is reached only as a near-maximum-strength total
+  hard ceiling.
+- The default destination period is 60 trading sessions; 20/40/60/80 are
+  simulation candidates.
+- Existing holdings above a ceiling cause new-BUY capacity to become zero;
+  market strength and target gaps never force a SELL.
+- The replay is not promotion-ready until it models raw score inputs, cash,
+  quantities, pending orders, combined short/long exposure, costs, and rolling
+  budgets.
+- The current dated artifact is the checked-in fallback: outer weights 50/35/15,
+  minimum score 55, and maximum anomaly deduction 10. Candidate scoring and its
+  minimum-score/RR/WAIT gates consume that profile.
+- Continuous allocation and risk/execution limits are forwarded through
+  `ExecutionService.apply_runtime_parameters` to RiskService with no order
+  authorization. Readiness failure zeroes BUY caps and clears the consumer
+  marker, so real entry fails closed; the candidate profile remains stored and
+  therefore is not a whole-state rollback. The preview derives live application
+  from the current consumer marker.
+- Runtime, deploy verification, and focused tests use `runtime_profile:*`; the
+  manual parameter approval switch is retired.
+- Full parameter ownership and current consumers are listed in
+  `docs/strategy_memory/premarket-parameter-inventory.md`.
 
 ## 3. Long-Term Strategy
 
@@ -96,10 +198,24 @@ The runtime audit separates current obligation from the next scheduled event.
   the persisted engine state is actively submitting and the runtime commit,
   source session, stable plan/action IDs, code, quantity, reference-price
   guard, and `SUBMITTING` ledger row all match exactly.
-- BUY uses a current-price limit order; SELL keeps the existing market-exit
-  behavior.
+- BUY uses a current-price limit order. Long-term SELL requires explicit
+  trim/exit state, holding-period evidence, and an actual price-trigger field;
+  no production trigger producer exists yet, so automatic long-term SELL
+  remains disabled.
 - Existing same-side working orders, cross-strategy holdings, processed action
   IDs, and ambiguous submissions block another attempt.
+- Long-term next-session BUYs consume the same filled/reserved daily, rolling
+  5-session, and rolling 20-session account-proportional caps as short-term BUYs.
+- Research scoring is industry turnaround 60%, stock recovery 25%, and
+  liquidity/stability 15%, less the integrated anomaly deduction. Every child
+  range, multiplier, bonus, and penalty is represented in the weekly research
+  profile.
+- Removal from a target allocation, rank loss, sector cap, short pressure, or
+  lending pressure changes an existing holding to `HOLD_NO_ADD`; it does not
+  liquidate it.
+- Only explicit `trim_hold` or `exit` state can create a long-term SELL, and
+  research evaluation requires price confirmation plus the minimum holding
+  period.
 - Long-term research quality is not live-order evidence. Live authority may be
   enabled only after the deployed plan, quote, submit, journal, and
   reconciliation control chain passes its separate AWS gate.
@@ -123,6 +239,49 @@ CTX is a defensive brake, not a tomorrow-price predictor.
 - `market_risk_off` blocks new buys.
 - A group surge may improve ranking but never forces a buy.
 - A group breakdown can reduce size or block entry.
+
+## 4.1 Short-Sale And Lending Risk Overlay
+
+- RS/chart/quality remain a 100-point alpha score. Short-sale/lending is a
+  separate risk deduction, not a fourth positive weight.
+- `short-loan-composite-risk-v2` produces one 0-100 risk score. Current,
+  trailing 5-session, and trailing 20-session short-sale ratios form one
+  short-flow component with `50:30:20` default proportions.
+- The integrated default mix is short flow `85` and five-session
+  lending-balance change `15`.
+- Missing periods keep their fixed denominator share and are never
+  redistributed into stronger observed components.
+- Lending is supporting evidence, not proof of short selling. Its component is
+  multiplied by observed short-flow confirmation, so lending alone cannot
+  create a short-flow risk score.
+- The score maps linearly to a capped recommendation deduction:
+  `risk score / 100 * max_penalty`.
+- Operators can set only `max_penalty: 0..10`. A live candidate change still
+  requires the engine to be stopped and a candidate refresh.
+- Public scanner controls are browser-local comparisons. Public simulation
+  sends only the maximum deduction and never changes operator or live settings.
+- Public anomaly displays the server-provided score without browser-side
+  reweighting.
+- Public anomaly uses a full common-universe display table with reduced
+  read-only fields. Private scoring remains a separate exact-universe artifact
+  with per-code component coverage, point-in-time history, and a paired
+  snapshot ID.
+- Missing or stale evidence is unknown/neutral, not proof of low risk.
+- Short-sale/lending alone never creates a SELL.
+- Kiwoom REST currently supplies short-sale flow and lending data but no
+  verified reported-net-short-balance collector. Reported net short balance is
+  excluded from scoring and controls until an official source adapter is added.
+- Internal weights and conversion ranges are weekly research candidates, but
+  the UI exposes only integrated risk and the maximum deduction. Until
+  point-in-time publication history is verified, automatic promotion remains
+  blocked.
+- Official interpretation references:
+  - FSC: lending balance is not identical to executed short selling:
+    <https://www.fsc.go.kr/no010101/70516>
+  - KRX short-sale trading ratios and publication timing:
+    <https://data.krx.co.kr/comm/srt/srtLoader/index.cmd?screenId=MDCSTAT301>
+  - KRX reported net short balance and T+2/revision limits:
+    <https://data.krx.co.kr/comm/srt/srtLoader/index.cmd?screenId=MDCSTAT305>
 
 ## 5. Preclose Current-Price Rerank BUY
 

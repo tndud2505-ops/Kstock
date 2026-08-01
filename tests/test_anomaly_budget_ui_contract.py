@@ -1,0 +1,55 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _read(relative: str) -> str:
+    return (ROOT / relative).read_text(encoding="utf-8")
+
+
+def test_public_scanner_anomaly_control_is_display_only() -> None:
+    content = _read("public-web/src/pages/public/ScannerPage.tsx")
+    settings = _read("ui-shared/utils/anomalySimulationSettings.ts")
+    simulation_api = _read("ui-shared/api/publicSimulationApi.ts")
+
+    assert "ANOMALY_MAX_PENALTY_STORAGE_KEY" in settings
+    assert "legacyPenaltyRaw === null" in settings
+    assert "displayAnomalyRiskScore(row, anomalySettings)" in content
+    assert content.index("row.anomaly_risk_score") < content.index("row.anomaly_risk_penalty * 10")
+    assert "Math.max(0, row.anomaly_risk_penalty ?? 0)" in content
+    assert "/ 100 * anomalyMaxPenalty" in content
+    assert "공매도 수급 점수 구성" not in content
+    assert "net_short_balance_weight" not in content
+    assert "이 조절은 실매매 설정을 바꾸지 않습니다." in content
+    assert "/api/autotrade/" not in content
+    assert "anomaly_short_today_weight" not in simulation_api
+    assert "anomaly_short_flow_weight" not in simulation_api
+
+
+def test_local_scanner_preserves_the_backend_anomaly_penalty() -> None:
+    scan_type = _read("KIWOMWEB/src/types/scan.ts")
+    scan_page = _read("KIWOMWEB/src/pages/public-safe/ScanPage.tsx")
+
+    assert "anomaly_risk_penalty?: number | null" in scan_type
+    assert "baseScore - Math.max(0, row.anomaly_risk_penalty ?? 0)" in scan_page
+    assert "공매도·대차 위험" in scan_page
+
+
+def test_operator_surface_keeps_anomaly_risk_and_daily_cash_budget_separate() -> None:
+    types = _read("KIWOMWEB/src/types/autotrade.ts")
+    api = _read("KIWOMWEB/src/api/autotradeApi.ts")
+    page = _read("KIWOMWEB/src/pages/operator/AutoTradePage.tsx")
+
+    assert "AutoTradeAnomalyRiskWeights" in types
+    assert "max_penalty: number" in types
+    assert "AutoTradeDailyBuyBudget" in types
+    assert "anomaly_risk_weights: options?.anomalyRiskWeights" in api
+    assert "공매도·대차 통합 위험점수" in page
+    assert "구성 비중" not in page
+    assert "오늘 신규매수 예산 상한" in page
+    assert "장세 강도와 계좌자산에 따라 자동 설정되는 집행 상한" in page
+    assert "약한 장 30만원 이하" not in page
+    assert "강한 장 70만원" not in page

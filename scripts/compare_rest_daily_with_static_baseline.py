@@ -35,7 +35,12 @@ def parse_args() -> argparse.Namespace:
         type=Path,
         default=ROOT / "tmp" / "rest_vs_static_daily_comparison.json",
     )
-    parser.add_argument("--expected-count", type=int, default=948)
+    parser.add_argument(
+        "--expected-count",
+        type=int,
+        default=None,
+        help="Optional exact-count override; by default the active scan snapshot determines the universe count.",
+    )
     parser.add_argument("--minimum-overlap-candles", type=int, default=120)
     parser.add_argument("--absolute-tolerance", type=float, default=0.0)
     parser.add_argument("--max-examples", type=int, default=50)
@@ -47,19 +52,21 @@ def _load_json(path: Path) -> Any:
     return json.loads(Path(path).read_text(encoding="utf-8-sig"))
 
 
-def load_codes(path: Path, expected_count: int) -> list[str]:
+def load_codes(path: Path, expected_count: int | None = None) -> list[str]:
     payload = _load_json(path)
     rows = payload.get("rows") if isinstance(payload, dict) else None
     if not isinstance(rows, list):
         raise RuntimeError("Scan snapshot rows are required")
     codes = [str(row.get("code") or "").strip() for row in rows if isinstance(row, dict)]
-    if (
-        len(codes) != expected_count
-        or len(codes) != len(set(codes))
-        or any(len(code) != 6 or not code.isdigit() for code in codes)
+    if len(codes) != len(set(codes)) or any(
+        len(code) != 6 or not code.isdigit() for code in codes
     ):
         raise RuntimeError(
-            f"Expected {expected_count} unique six-digit scan codes, got {len(codes)}"
+            f"Expected unique six-digit scan codes, got {len(codes)} rows"
+        )
+    if expected_count is not None and len(codes) != expected_count:
+        raise RuntimeError(
+            f"Expected {expected_count} active scan codes, got {len(codes)}"
         )
     return codes
 
@@ -263,6 +270,8 @@ def main() -> int:
         max_examples=args.max_examples,
         minimum_overlap_candles=minimum_overlap,
     )
+    active_universe_count = len(codes)
+    report["active_universe_count"] = active_universe_count
     report["scan_snapshot"] = str(args.scan_snapshot.resolve())
     report["static_stock_root"] = str(args.static_stock_root.resolve())
     report["cache_root"] = str(args.cache_root.resolve())
@@ -271,8 +280,8 @@ def main() -> int:
     if not args.require_exact:
         return 0
     exact = (
-        report["compared_symbol_count"] == args.expected_count
-        and report["symbols_all_exact"] == args.expected_count
+        report["compared_symbol_count"] == active_universe_count
+        and report["symbols_all_exact"] == active_universe_count
         and report["field_match_ratio"] == 1.0
         and not report["static_dates_missing_from_rest_codes"]
         and not report["latest_date_mismatch_codes"]

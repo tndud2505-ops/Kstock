@@ -30,16 +30,16 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
             root = Path(temp_dir)
             universe_cache = root / "universe_today.json"
 
-            legacy_rows = [{"code": f"{index:06d}"} for index in range(2000)]
-            universe_cache.write_text(json.dumps({"items": legacy_rows}), encoding="utf-8")
+            oversized_rows = [{"code": f"{index:06d}"} for index in range(949)]
+            universe_cache.write_text(json.dumps({"items": oversized_rows}), encoding="utf-8")
 
 
             with (
                 patch.object(web_shell_service, "_UNIVERSE_CACHE_PATH", universe_cache),
 
-                patch.object(web_shell_service, "tradable_core_count", return_value=946, create=True),
+                patch.object(web_shell_service, "tradable_core_count", return_value=937, create=True),
             ):
-                self.assertEqual(web_shell_service._current_common_universe_size(), 946)
+                self.assertEqual(web_shell_service._current_common_universe_size(), 937)
     def test_refresh_scan_reports_skip_scope_when_snapshot_is_already_fresh(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)
         service.state_store = _MemoryStateStore({"engine_state": "STOPPED"})
@@ -967,9 +967,23 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
 
     def test_refresh_candidate_scan_persists_skip_contract_in_public_state(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)
-        service.state_store = _MemoryStateStore({"engine_state": "STOPPED"})
+        runtime_profile = (
+            web_shell_service._load_current_runtime_parameter_profile()
+        )
+        runtime_fingerprint = runtime_profile["profile_fingerprint"]
+        service.state_store = _MemoryStateStore(
+            {
+                "engine_state": "STOPPED",
+                "last_real_scan_runtime_profile_fingerprint": (
+                    runtime_fingerprint
+                ),
+            }
+        )
         service._save_state_patch = lambda **updates: service.state_store.save({**service.state_store.load(), **updates})
-        service._load_candidate_snapshot = lambda limit=100, force=False: {"scanned_at": web_shell_service._now_iso()}
+        service._load_candidate_snapshot = lambda limit=100, force=False: {
+            "scanned_at": web_shell_service._now_iso(),
+            "runtime_parameter_profile_fingerprint": runtime_fingerprint,
+        }
         service.get_autotrade_state = lambda: service.state_store.load()
 
         result = web_shell_service.WebShellService.refresh_candidate_scan(service)

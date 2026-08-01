@@ -1,4 +1,19 @@
-import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { useLayoutEffect, useRef } from "react";
+import { Link, NavLink, Outlet, useLocation, useNavigationType } from "react-router-dom";
+import { KakaoAdFitBanner, useAdFitVariant } from "./KakaoAdFitBanner";
+
+const scrollPositionsByLocationKey = new Map<string, number>();
+const MAX_SAVED_SCROLL_POSITIONS = 50;
+
+const adEligibleRoutes = new Set(["/", "/simulation", "/rs", "/longterm", "/anomaly", "/methodology"]);
+
+function isAdEligibleRoute(pathname: string) {
+  return (
+    adEligibleRoutes.has(pathname) ||
+    /^\/longterm\/[^/]+$/.test(pathname) ||
+    /^\/stocks\/[0-9]{6}$/.test(pathname)
+  );
+}
 
 const primaryNavItems = [
   { to: "/", label: "\uC885\uBAA9\uAC80\uC0C9", short: "S" },
@@ -29,9 +44,47 @@ const footerLinks = [
 
 export function AppLayout() {
   const location = useLocation();
+  const navigationType = useNavigationType();
+  const previousLocationRef = useRef(location);
+  const adVariant = useAdFitVariant();
+  const showAd = isAdEligibleRoute(location.pathname);
   const isScannerRoute = location.pathname === "/";
   const activeNavItems = primaryNavItems;
-  const bodyClassName = ["public-body", isScannerRoute ? "is-scanner-route" : ""].filter(Boolean).join(" ");
+  const bodyClassName = [
+    "public-body",
+    isScannerRoute ? "is-scanner-route" : "",
+    showAd && adVariant === "desktop" ? "has-adfit-rail" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  useLayoutEffect(() => {
+    const previousLocation = previousLocationRef.current;
+    if (previousLocation.key === location.key) return;
+
+    scrollPositionsByLocationKey.set(previousLocation.key, window.scrollY);
+    if (scrollPositionsByLocationKey.size > MAX_SAVED_SCROLL_POSITIONS) {
+      const oldestKey = scrollPositionsByLocationKey.keys().next().value;
+      if (oldestKey) scrollPositionsByLocationKey.delete(oldestKey);
+    }
+
+    const pathnameChanged = previousLocation.pathname !== location.pathname;
+    previousLocationRef.current = location;
+    if (navigationType === "POP") {
+      const savedPosition = scrollPositionsByLocationKey.get(location.key) ?? 0;
+      const frame = window.requestAnimationFrame(() => window.scrollTo({ top: savedPosition, left: 0, behavior: "auto" }));
+      return () => window.cancelAnimationFrame(frame);
+    }
+    if (pathnameChanged) window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+  }, [location, navigationType]);
+
+  useLayoutEffect(() => {
+    const previousScrollRestoration = window.history.scrollRestoration;
+    window.history.scrollRestoration = "manual";
+    return () => {
+      window.history.scrollRestoration = previousScrollRestoration;
+    };
+  }, []);
 
   return (
     <div className="public-shell">
@@ -60,6 +113,9 @@ export function AppLayout() {
           ))}
         </nav>
       </header>
+      {showAd && adVariant === "mobile" ? (
+        <KakaoAdFitBanner key={`mobile:${location.pathname}`} pageKey={location.pathname} variant="mobile" />
+      ) : null}
       <div className={bodyClassName}>
         <aside className="public-side-rail" aria-label="Quick navigation">
           {activeNavItems.map((item) => (
@@ -77,6 +133,9 @@ export function AppLayout() {
         <main id="main-content" className="public-content">
           <Outlet />
         </main>
+        {showAd && adVariant === "desktop" ? (
+          <KakaoAdFitBanner key={`desktop:${location.pathname}`} pageKey={location.pathname} variant="desktop" />
+        ) : null}
       </div>
       <footer className="public-footer">
         <div className="public-footer-brand">

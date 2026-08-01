@@ -32,6 +32,7 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
   renderMobileSecondaryMetric,
   mobileSecondaryLabel,
   renderMobileDetailHref,
+  renderMobileDetailLink,
   emptyTitle = "종목 흐름 데이터가 없습니다",
   emptyDescription = "검색어나 필터를 바꿔 다시 확인해보세요.",
 }: {
@@ -66,6 +67,7 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
   renderMobileSecondaryMetric?: (row: T, normalized: PublicSignalRow) => ReactNode;
   mobileSecondaryLabel?: ReactNode;
   renderMobileDetailHref?: (row: T, normalized: PublicSignalRow) => string;
+  renderMobileDetailLink?: (href: string, row: T, normalized: PublicSignalRow) => ReactNode;
   emptyTitle?: string;
   emptyDescription?: string;
 }) {
@@ -100,6 +102,7 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
           renderMobileSecondaryMetric={renderMobileSecondaryMetric}
           mobileSecondaryLabel={mobileSecondaryLabel}
           renderMobileDetailHref={renderMobileDetailHref}
+          renderMobileDetailLink={renderMobileDetailLink}
           trailingColumns={trailingColumns}
         />
       )}

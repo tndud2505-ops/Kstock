@@ -739,6 +739,164 @@ class ShorttermSimulationServiceTests(unittest.TestCase):
         self.assertEqual(default_summary["trade_rows"][0]["code"], "SIM001")
         self.assertEqual(chart_focus_summary["trade_rows"][0]["code"], "SIM002")
 
+    def test_min_total_score_can_be_varied_without_changing_score_weights(self) -> None:
+        replay = ReplayResult(
+            code="SIM001",
+            name="Threshold Candidate",
+            rows=[
+                _row(
+                    "20250101",
+                    100.0,
+                    signal_state="BULLISH_CANDIDATE",
+                    setup="pullback",
+                    total_score=54.0,
+                    group_key="semiconductor",
+                    rs_score=54.0,
+                    pattern_score=54.0,
+                    quality_score=54.0,
+                ),
+                _row(
+                    "20250102",
+                    102.0,
+                    signal_state="NEUTRAL",
+                    setup="none",
+                    total_score=30.0,
+                    group_key="semiconductor",
+                ),
+            ],
+        )
+
+        with patch("domains.recommendation.simulation_service.replay_dataframe", return_value=replay):
+            default_summary = build_shortterm_simulation_summary(
+                snapshot_rows=[
+                    {
+                        "code": "SIM001",
+                        "name": "Threshold Candidate",
+                        "group_key": "semiconductor",
+                        "signal_state": "BULLISH_CANDIDATE",
+                    }
+                ],
+                load_daily_df=lambda code: _df(),
+                window="3m",
+                industry="all",
+                top_n=5,
+            )
+            relaxed_summary = build_shortterm_simulation_summary(
+                snapshot_rows=[
+                    {
+                        "code": "SIM001",
+                        "name": "Threshold Candidate",
+                        "group_key": "semiconductor",
+                        "signal_state": "BULLISH_CANDIDATE",
+                    }
+                ],
+                load_daily_df=lambda code: _df(),
+                window="3m",
+                industry="all",
+                top_n=5,
+                min_total_score=53.0,
+            )
+
+        self.assertEqual(default_summary["filters"]["min_total_score"], 55.0)
+        self.assertEqual(default_summary["coverage"]["completed_trades"], 0)
+        self.assertEqual(relaxed_summary["filters"]["min_total_score"], 53.0)
+        self.assertEqual(relaxed_summary["coverage"]["completed_trades"], 1)
+
+    def test_anomaly_history_is_scored_before_same_day_ranking(self) -> None:
+        replay_by_code = {
+            code: ReplayResult(
+                code=code,
+                name=code,
+                rows=[
+                    _row(
+                        "20250101",
+                        100.0,
+                        signal_state="BULLISH_CANDIDATE",
+                        setup="breakout",
+                        total_score=60.0,
+                        group_key="semiconductor",
+                        rs_score=60.0,
+                        pattern_score=60.0,
+                        quality_score=60.0,
+                    ),
+                    _row(
+                        "20250102",
+                        101.0,
+                        signal_state="NEUTRAL",
+                        setup="none",
+                        total_score=30.0,
+                        group_key="semiconductor",
+                    ),
+                ],
+            )
+            for code in ("SIM001", "SIM002")
+        }
+        anomaly_history = {
+            "SIM001": [
+                {
+                    "date": "2025-01-01",
+                    "short_trade_ratio": 40.0,
+                    "short_trade_ratio_5d": None,
+                    "short_trade_ratio_20d": None,
+                    "loan_change_5d_pct": None,
+                    "availability_status": "derived_unverified",
+                }
+            ]
+        }
+
+        with patch(
+            "domains.recommendation.simulation_service.replay_dataframe",
+            side_effect=lambda df, code, name, group_key, rs_score, **kwargs: replay_by_code[code],
+        ):
+            base = build_shortterm_simulation_base(
+                snapshot_rows=[
+                    {"code": "SIM001", "name": "Risky", "group_key": "semiconductor"},
+                    {"code": "SIM002", "name": "Control", "group_key": "semiconductor"},
+                ],
+                load_daily_df=lambda code: _df(),
+                max_window="3m",
+                anomaly_history_by_code=anomaly_history,
+            )
+            summary = summarize_shortterm_simulation_base(
+                base,
+                window="3m",
+                industry="all",
+                top_n=1,
+            )
+            custom_summary = summarize_shortterm_simulation_base(
+                base,
+                window="3m",
+                industry="all",
+                top_n=1,
+                anomaly_score_parameters={
+                    "short_window_weights": {"short_today": 60.0, "short_5d": 20.0, "short_20d": 20.0},
+                    "composite_weights": {"short_flow": 90.0, "loan_balance": 10.0},
+                    "short_ratio_risk_start_pct": 8.0,
+                    "short_ratio_risk_full_pct": 32.0,
+                    "loan_change_risk_start_pct": 8.0,
+                    "loan_change_risk_full_pct": 40.0,
+                    "loan_requires_short_confirmation": True,
+                    "net_short_balance_enabled": False,
+                },
+            )
+
+        self.assertEqual(base["schema_version"], 4)
+        self.assertEqual(base["meta"]["anomaly_history_mode"], "derived_unverified_scored")
+        self.assertEqual(summary["trade_rows"][0]["code"], "SIM002")
+        self.assertEqual(
+            summary["methodology"]["anomaly_history_mode"],
+            "derived_unverified_scored",
+        )
+        self.assertEqual(summary["filters"]["anomaly_risk_weights"], {"max_penalty": 10.0})
+        self.assertEqual(
+            custom_summary["filters"]["anomaly_score_parameters"]["short_window_weights"],
+            {"short_today": 60.0, "short_5d": 20.0, "short_20d": 20.0},
+        )
+        self.assertEqual(
+            custom_summary["filters"]["anomaly_score_parameters"]["short_ratio_risk_full_pct"],
+            32.0,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

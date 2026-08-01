@@ -99,6 +99,7 @@ class OperatorApiBoundaryContractTest(unittest.TestCase):
             window="6m",
             industry="semiconductor",
             top_n=7,
+            min_total_score=55.0,
             start_date="20250103",
             end_date="20250630",
             score_preset="custom",
@@ -109,6 +110,7 @@ class OperatorApiBoundaryContractTest(unittest.TestCase):
             quality_gap20_weight=20,
             quality_gap60_weight=20,
             quality_vol_ratio_weight=20,
+            anomaly_max_penalty=None,
         )
 
         self.assertTrue(response["ok"])
@@ -118,11 +120,13 @@ class OperatorApiBoundaryContractTest(unittest.TestCase):
                 "window": "6m",
                 "industry": "semiconductor",
                 "top_n": 7,
+                "min_total_score": 55.0,
                 "start_date": "20250103",
                 "end_date": "20250630",
                 "score_preset": "custom",
                 "score_weights": {"rs": 70, "chart": 20, "quality": 10},
                 "quality_weights": {"atr": 40, "gap20": 20, "gap60": 20, "vol_ratio": 20},
+                "anomaly_risk_weights": {},
             },
         )
         self.assertEqual(response["data"]["filters"]["top_n"], 7)

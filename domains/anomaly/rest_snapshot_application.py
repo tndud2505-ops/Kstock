@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import math
 import os
 import uuid
@@ -17,7 +18,17 @@ if TYPE_CHECKING:
 
 
 KST = timezone(timedelta(hours=9))
-CALCULATION_VERSION = "kiwoom-rest-anomaly-v1"
+CALCULATION_VERSION = "kiwoom-rest-anomaly-v2"
+SUPPORTED_CALCULATION_VERSIONS = {
+    "kiwoom-rest-anomaly-v1",
+    CALCULATION_VERSION,
+}
+RISK_POLICY_VERSION = "short-loan-composite-risk-v2"
+SUPPORTED_RISK_POLICY_VERSIONS = {
+    "short-flow-risk-score-v3",
+    "short-loan-composite-risk-v1",
+    RISK_POLICY_VERSION,
+}
 SOURCE_API_IDS = ["ka90012", "ka20068", "ka10014"]
 EXPECTED_PRODUCTION_UNIVERSE_COUNT = tradable_core_count()
 MIN_PRODUCTION_LOAN_CANDIDATE_COUNT = 200
@@ -31,7 +42,7 @@ class AnomalyCollectionPolicy:
     minimum_loan_candidate_count: int = MIN_PRODUCTION_LOAN_CANDIDATE_COUNT
     expected_universe_count: int | None = EXPECTED_PRODUCTION_UNIVERSE_COUNT
     max_lookback_calendar_days: int = 10
-    history_calendar_days: int = 35
+    history_calendar_days: int = 120
     max_source_row_age_calendar_days: int = 4
     min_short_coverage_ratio: float = 0.90
     min_loan_coverage_ratio: float = 0.90
@@ -111,6 +122,80 @@ def _latest_and_fifth(rows: Iterable[dict[str, Any]]) -> tuple[dict[str, Any] | 
     return dated[0][1], dated[5][1] if len(dated) >= 6 else None
 
 
+def _dated_rows_ascending(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    by_date: dict[str, dict[str, Any]] = {}
+    for raw in rows:
+        parsed = _parse_compact_date(raw.get("dt"))
+        if parsed is None:
+            continue
+        by_date[parsed.strftime("%Y%m%d")] = dict(raw)
+    return [by_date[key] for key in sorted(by_date)]
+
+
+def _rolling_average(
+    values: list[float | None],
+    index: int,
+    *,
+    window: int,
+    minimum_observations: int,
+) -> float | None:
+    start = max(0, index - window + 1)
+    observed = [value for value in values[start : index + 1] if value is not None]
+    if len(observed) < minimum_observations:
+        return None
+    return _round(mean(observed))
+
+
+def _short_history_payload(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    dated = _dated_rows_ascending(rows)
+    ratios = [_number(row.get("trde_wght"), absolute=True) for row in dated]
+    payload: list[dict[str, Any]] = []
+    for index, row in enumerate(dated):
+        ratio = ratios[index]
+        if ratio is None:
+            continue
+        payload.append(
+            {
+                "date": _iso_date(str(row.get("dt") or "")),
+                "short_trade_ratio": _round(ratio),
+                "short_trade_ratio_5d": _rolling_average(
+                    ratios,
+                    index,
+                    window=5,
+                    minimum_observations=4,
+                ),
+                "short_trade_ratio_20d": _rolling_average(
+                    ratios,
+                    index,
+                    window=20,
+                    minimum_observations=15,
+                ),
+                "short_trade_qty": _integer(row.get("shrts_qty"), absolute=True),
+                "loan_change_5d_pct": None,
+                "net_short_balance_ratio": None,
+                "net_short_balance_change_5d_pct": None,
+                "net_short_as_of_date": None,
+                "availability_status": "derived_unverified",
+            }
+        )
+    return payload
+
+
+def _loan_history_by_date(rows: Iterable[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    dated = _dated_rows_ascending(rows)
+    balances = [_number(row.get("rmnd"), absolute=True) for row in dated]
+    result: dict[str, dict[str, Any]] = {}
+    for index, row in enumerate(dated):
+        compact = str(row.get("dt") or "")
+        current = balances[index]
+        previous = balances[index - 5] if index >= 5 else None
+        result[_iso_date(compact)] = {
+            "loan_balance": int(current) if current is not None else None,
+            "loan_change_5d_pct": _percent_change(current, previous),
+        }
+    return result
+
+
 def _source_row_is_recent(row: dict[str, Any], *, as_of_compact: str, max_age_days: int) -> bool:
     row_date = _parse_compact_date(row.get("dt"))
     as_of_date = _parse_compact_date(as_of_compact)
@@ -118,6 +203,31 @@ def _source_row_is_recent(row: dict[str, Any], *, as_of_compact: str, max_age_da
         return False
     age_days = (as_of_date.date() - row_date.date()).days
     return 0 <= age_days <= max_age_days
+
+
+def _short_history_data_failure_reason(
+    history: Iterable[dict[str, Any]],
+    *,
+    as_of_compact: str,
+    max_age_days: int,
+) -> str | None:
+    latest, _ = _latest_and_fifth(history)
+    if latest is None or not _source_row_is_recent(
+        latest,
+        as_of_compact=as_of_compact,
+        max_age_days=max_age_days,
+    ):
+        return "missing_or_stale_short_history"
+    if (
+        _integer(latest.get("shrts_qty"), absolute=True) is None
+        or _number(latest.get("trde_wght"), absolute=True) is None
+    ):
+        return "invalid_short_metrics"
+    return None
+
+
+class _FinalShortDataFailure(RuntimeError):
+    pass
 
 
 def _retry_total(client: Any) -> int:
@@ -191,6 +301,7 @@ def build_rest_anomaly_summary(
     collected_at: datetime | None = None,
     progress_callback: Callable[[str, int, int, int], None] | None = None,
     diagnostic_callback: Callable[[dict[str, Any]], None] | None = None,
+    scoring_snapshot_callback: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     active_policy = policy or AnomalyCollectionPolicy()
     symbol_list = list(symbols)
@@ -234,30 +345,33 @@ def build_rest_anomaly_summary(
     )[: active_policy.loan_candidate_limit]
 
     short_metrics_by_code: dict[str, dict[str, Any]] = {}
+    short_history_by_code: dict[str, list[dict[str, Any]]] = {}
     short_rows: list[dict[str, Any]] = []
     short_failures = 0
     for index, symbol in enumerate(symbol_list, start=1):
         code = str(symbol.code).strip()
         retries_before = _retry_total(client)
+        logical_refresh_count = 0
         try:
-            history = client.get_short_sale_trend(code, start_date, as_of_compact)
-            latest, fifth = _latest_and_fifth(history)
-            if latest is None or not _source_row_is_recent(
-                latest,
+            history = list(client.get_short_sale_trend(code, start_date, as_of_compact))
+            data_failure_reason = _short_history_data_failure_reason(
+                history,
                 as_of_compact=as_of_compact,
                 max_age_days=active_policy.max_source_row_age_calendar_days,
-            ):
-                short_failures += 1
-                if diagnostic_callback is not None:
-                    diagnostic_callback(
-                        {
-                            "code": code,
-                            "api_id": "ka10014",
-                            "reason": "missing_or_stale_short_history",
-                            "retry_count": max(0, _retry_total(client) - retries_before),
-                        }
-                    )
-                continue
+            )
+            if data_failure_reason is not None:
+                logical_refresh_count = 1
+                history = list(client.get_short_sale_trend(code, start_date, as_of_compact))
+                data_failure_reason = _short_history_data_failure_reason(
+                    history,
+                    as_of_compact=as_of_compact,
+                    max_age_days=active_policy.max_source_row_age_calendar_days,
+                )
+            if data_failure_reason is not None:
+                raise _FinalShortDataFailure(data_failure_reason)
+            latest, fifth = _latest_and_fifth(history)
+            if latest is None:
+                raise _FinalShortDataFailure("missing_or_stale_short_history")
             latest_volume = _number(latest.get("trde_qty"), absolute=True)
             prior_volumes = [
                 value
@@ -272,24 +386,19 @@ def build_rest_anomaly_summary(
             trade_ratio = _number(latest.get("trde_wght"), absolute=True)
             short_trade_qty = _integer(latest.get("shrts_qty"), absolute=True)
             if short_trade_qty is None or trade_ratio is None:
-                short_failures += 1
-                if diagnostic_callback is not None:
-                    diagnostic_callback(
-                        {
-                            "code": code,
-                            "api_id": "ka10014",
-                            "reason": "invalid_short_metrics",
-                            "retry_count": max(0, _retry_total(client) - retries_before),
-                        }
-                    )
-                continue
+                raise _FinalShortDataFailure("invalid_short_metrics")
+            short_history = _short_history_payload(history)
+            latest_history = short_history[-1] if short_history else {}
             metrics = {
                 "price_change_5d_pct": price_change,
                 "short_trade_qty": short_trade_qty,
                 "short_trade_ratio": _round(trade_ratio),
+                "short_trade_ratio_5d": latest_history.get("short_trade_ratio_5d"),
+                "short_trade_ratio_20d": latest_history.get("short_trade_ratio_20d"),
                 "volume_ratio": _round(volume_ratio),
             }
             short_metrics_by_code[code] = metrics
+            short_history_by_code[code] = short_history
             summary_parts = []
             if short_trade_qty is not None:
                 summary_parts.append(f"공매도 {short_trade_qty:,}주")
@@ -303,12 +412,26 @@ def build_rest_anomaly_summary(
                     "name": str(symbol.name or code),
                     "short_trade_qty": short_trade_qty,
                     "short_trade_ratio": _round(trade_ratio),
+                    "short_trade_ratio_5d": latest_history.get("short_trade_ratio_5d"),
+                    "short_trade_ratio_20d": latest_history.get("short_trade_ratio_20d"),
                     "volume_ratio": _round(volume_ratio),
                     "price_change_5d_pct": price_change,
                     "status": _short_status(trade_ratio),
                     "summary_line": " · ".join(summary_parts) or "공매도 집계값 미집계",
                 }
             )
+        except _FinalShortDataFailure as exc:
+            short_failures += 1
+            if diagnostic_callback is not None:
+                diagnostic_callback(
+                    {
+                        "code": code,
+                        "api_id": "ka10014",
+                        "reason": str(exc),
+                        "retry_count": max(0, _retry_total(client) - retries_before),
+                        "logical_refresh_count": logical_refresh_count,
+                    }
+                )
         except Exception as exc:
             short_failures += 1
             if diagnostic_callback is not None:
@@ -318,6 +441,7 @@ def build_rest_anomaly_summary(
                         "api_id": "ka10014",
                         "reason": _safe_failure_reason(exc, client),
                         "retry_count": max(0, _retry_total(client) - retries_before),
+                        "logical_refresh_count": logical_refresh_count,
                     }
                 )
         if progress_callback is not None:
@@ -332,6 +456,7 @@ def build_rest_anomaly_summary(
         )
 
     loan_rows: list[dict[str, Any]] = []
+    loan_history_by_code: dict[str, dict[str, dict[str, Any]]] = {}
     loan_failures = 0
     for index, (code, snapshot_row) in enumerate(loan_candidates, start=1):
         retries_before = _retry_total(client)
@@ -351,6 +476,7 @@ def build_rest_anomaly_summary(
             if current_balance is None or previous_balance is None:
                 raise RuntimeError("ka20068 returned an invalid lending balance")
             change_pct = _percent_change(current_balance, previous_balance)
+            loan_history_by_code[code] = _loan_history_by_date(history)
             repayment_qty = _integer(latest.get("dbrt_trde_rpy"), absolute=True)
             symbol = symbol_by_code[code]
             summary_parts = []
@@ -393,6 +519,78 @@ def build_rest_anomaly_summary(
             f"required={active_policy.min_loan_coverage_ratio:.2f}"
         )
 
+    loan_by_code = {
+        str(row.get("code") or ""): row
+        for row in loan_rows
+        if str(row.get("code") or "")
+    }
+    from domains.anomaly.scoring_policy import compute_anomaly_risk_score
+
+    risk_rows: list[dict[str, Any]] = []
+    for short_row in short_rows:
+        code = str(short_row.get("code") or "")
+        loan_row = loan_by_code.get(code) or {}
+        lending_snapshot_row = lending_by_code.get(code) or {}
+        integrated = compute_anomaly_risk_score(
+            short_trade_ratio=short_row.get("short_trade_ratio"),
+            short_trade_ratio_5d=short_row.get("short_trade_ratio_5d"),
+            short_trade_ratio_20d=short_row.get("short_trade_ratio_20d"),
+            loan_change_5d_pct=loan_row.get("loan_change_5d_pct"),
+        )
+        display_fields = {
+            "risk_policy_version": RISK_POLICY_VERSION,
+            "anomaly_risk_score": integrated.get("anomaly_risk_score"),
+            "anomaly_risk_coverage_ratio": integrated.get("anomaly_risk_coverage_ratio"),
+            "anomaly_risk_confidence": integrated.get("anomaly_risk_confidence"),
+            "net_short_component_status": "not_collected",
+        }
+        short_row.update(display_fields)
+        if loan_row:
+            loan_row.update(display_fields)
+        risk_rows.append(
+            {
+                "code": code,
+                "name": short_row.get("name"),
+                "anomaly_risk_score": integrated.get("anomaly_risk_score"),
+                "anomaly_risk_coverage_ratio": integrated.get("anomaly_risk_coverage_ratio"),
+                "anomaly_risk_confidence": integrated.get("anomaly_risk_confidence"),
+                "short_component_status": "observed",
+                "short_trade_ratio": short_row.get("short_trade_ratio"),
+                "short_trade_ratio_5d": short_row.get("short_trade_ratio_5d"),
+                "short_trade_ratio_20d": short_row.get("short_trade_ratio_20d"),
+                "short_trade_qty": short_row.get("short_trade_qty"),
+                "net_short_balance_ratio": None,
+                "net_short_balance_change_5d_pct": None,
+                "net_short_component_status": "not_collected",
+                "loan_component_status": "observed" if loan_row else "not_collected",
+                "loan_balance": _integer(lending_snapshot_row.get("rmnd"), absolute=True),
+                "loan_change_5d_pct": loan_row.get("loan_change_5d_pct"),
+                "risk_policy_version": RISK_POLICY_VERSION,
+                "status": "공매도·대차 집계" if loan_row else "공매도 집계",
+                "summary_line": (
+                    f"공매도·대차 통합 위험 {float(integrated.get('anomaly_risk_score') or 0.0):.1f}점"
+                ),
+            }
+        )
+    for loan_row in loan_rows:
+        if loan_row.get("risk_policy_version") == RISK_POLICY_VERSION:
+            continue
+        integrated = compute_anomaly_risk_score(
+            short_trade_ratio=None,
+            short_trade_ratio_5d=None,
+            short_trade_ratio_20d=None,
+            loan_change_5d_pct=loan_row.get("loan_change_5d_pct"),
+        )
+        loan_row.update(
+            {
+                "risk_policy_version": RISK_POLICY_VERSION,
+                "anomaly_risk_score": integrated.get("anomaly_risk_score"),
+                "anomaly_risk_coverage_ratio": integrated.get("anomaly_risk_coverage_ratio"),
+                "anomaly_risk_confidence": integrated.get("anomaly_risk_confidence"),
+                "net_short_component_status": "not_collected",
+            }
+        )
+
     loan_rows.sort(
         key=lambda row: (
             row.get("loan_change_5d_pct") is not None,
@@ -409,7 +607,93 @@ def build_rest_anomaly_summary(
         ),
         reverse=True,
     )
+    risk_rows.sort(
+        key=lambda row: (
+            row.get("anomaly_risk_score") is not None,
+            float(row.get("anomaly_risk_score") or 0.0),
+        ),
+        reverse=True,
+    )
+    risk_by_code = {
+        str(row.get("code") or ""): row
+        for row in risk_rows
+        if str(row.get("code") or "")
+    }
+    public_risk_fields = (
+        "code",
+        "name",
+        "anomaly_risk_score",
+        "anomaly_risk_coverage_ratio",
+        "anomaly_risk_confidence",
+        "short_component_status",
+        "short_trade_ratio",
+        "short_trade_ratio_5d",
+        "short_trade_ratio_20d",
+        "short_trade_qty",
+        "net_short_balance_ratio",
+        "net_short_balance_change_5d_pct",
+        "net_short_component_status",
+        "loan_component_status",
+        "loan_balance",
+        "loan_change_5d_pct",
+        "risk_policy_version",
+        "status",
+        "summary_line",
+    )
+    public_risk_rows: list[dict[str, Any]] = []
+    for code in symbol_codes:
+        observed = risk_by_code.get(code)
+        if observed is not None:
+            public_risk_rows.append(
+                {field_name: observed.get(field_name) for field_name in public_risk_fields}
+            )
+            continue
+        loan_row = loan_by_code.get(code) or {}
+        lending_snapshot_row = lending_by_code.get(code) or {}
+        integrated = compute_anomaly_risk_score(
+            short_trade_ratio=None,
+            short_trade_ratio_5d=None,
+            short_trade_ratio_20d=None,
+            loan_change_5d_pct=loan_row.get("loan_change_5d_pct"),
+        )
+        public_risk_rows.append(
+            {
+                "code": code,
+                "name": str(symbol_by_code[code].name or code),
+                "anomaly_risk_score": integrated.get("anomaly_risk_score"),
+                "anomaly_risk_coverage_ratio": integrated.get("anomaly_risk_coverage_ratio"),
+                "anomaly_risk_confidence": integrated.get("anomaly_risk_confidence"),
+                "short_component_status": "missing",
+                "short_trade_ratio": None,
+                "short_trade_ratio_5d": None,
+                "short_trade_ratio_20d": None,
+                "short_trade_qty": None,
+                "net_short_balance_ratio": None,
+                "net_short_balance_change_5d_pct": None,
+                "net_short_component_status": "not_collected",
+                "loan_component_status": "observed" if loan_row else "not_collected",
+                "loan_balance": _integer(lending_snapshot_row.get("rmnd"), absolute=True),
+                "loan_change_5d_pct": loan_row.get("loan_change_5d_pct"),
+                "risk_policy_version": RISK_POLICY_VERSION,
+                "status": "공매도 미집계",
+                "summary_line": "공매도 거래 미집계",
+            }
+        )
+    public_risk_rows.sort(key=lambda row: str(row.get("name") or ""))
+    public_risk_rows.sort(
+        key=lambda row: (
+            row.get("anomaly_risk_score") is not None,
+            float(row.get("anomaly_risk_score") or 0.0),
+        ),
+        reverse=True,
+    )
     generated_at = (collected_at or datetime.now(KST)).astimezone(KST)
+    universe_fingerprint = hashlib.sha256(
+        "\n".join(sorted(symbol_codes)).encode("ascii")
+    ).hexdigest()
+    snapshot_id = hashlib.sha256(
+        f"{_iso_date(as_of_compact)}:{universe_fingerprint}:{generated_at.isoformat()}".encode("utf-8")
+    ).hexdigest()
     summary = {
         "snapshot": {
             "as_of_date": _iso_date(as_of_compact),
@@ -422,16 +706,181 @@ def build_rest_anomaly_summary(
             "collected_count": collected_count,
             "excluded_count": short_failures,
             "calculation_version": CALCULATION_VERSION,
+            "snapshot_id": snapshot_id,
+            "universe_fingerprint": universe_fingerprint,
         },
         "loan_pressure": loan_rows[: active_policy.top_n],
         "short_pressure": short_rows[: active_policy.top_n],
+        "risk_pressure": public_risk_rows,
     }
     validate_anomaly_summary(
         summary,
         expected_universe_count=active_policy.expected_universe_count,
         min_short_coverage_ratio=active_policy.min_short_coverage_ratio,
     )
+    if scoring_snapshot_callback is not None:
+        scoring_rows: list[dict[str, Any]] = []
+        for code in symbol_codes:
+            short_metrics = short_metrics_by_code.get(code) or {}
+            loan_metrics = loan_by_code.get(code) or {}
+            history = [dict(item) for item in short_history_by_code.get(code) or []]
+            loan_history = loan_history_by_code.get(code) or {}
+            for history_row in history:
+                loan_observation = loan_history.get(str(history_row.get("date") or "")) or {}
+                history_row["loan_change_5d_pct"] = loan_observation.get("loan_change_5d_pct")
+            integrated = compute_anomaly_risk_score(
+                short_trade_ratio=short_metrics.get("short_trade_ratio"),
+                short_trade_ratio_5d=short_metrics.get("short_trade_ratio_5d"),
+                short_trade_ratio_20d=short_metrics.get("short_trade_ratio_20d"),
+                loan_change_5d_pct=loan_metrics.get("loan_change_5d_pct"),
+            )
+            scoring_rows.append(
+                {
+                    "code": code,
+                    "name": str(symbol_by_code[code].name or code),
+                    "risk_policy_version": RISK_POLICY_VERSION,
+                    "short_component_status": "observed" if code in short_metrics_by_code else "missing",
+                    "loan_component_status": "observed" if code in loan_by_code else "not_collected",
+                    "net_short_component_status": "not_collected",
+                    "short_trade_ratio": short_metrics.get("short_trade_ratio"),
+                    "short_trade_ratio_5d": short_metrics.get("short_trade_ratio_5d"),
+                    "short_trade_ratio_20d": short_metrics.get("short_trade_ratio_20d"),
+                    "net_short_balance_ratio": None,
+                    "net_short_balance_change_5d_pct": None,
+                    "net_short_as_of_date": None,
+                    "loan_change_5d_pct": loan_metrics.get("loan_change_5d_pct"),
+                    "anomaly_risk_score": integrated.get("anomaly_risk_score"),
+                    "anomaly_risk_coverage_ratio": integrated.get("anomaly_risk_coverage_ratio"),
+                    "anomaly_risk_confidence": integrated.get("anomaly_risk_confidence"),
+                    "history": history,
+                }
+            )
+        scoring_snapshot = {
+            "snapshot": {
+                **summary["snapshot"],
+                "snapshot_id": snapshot_id,
+                "universe_fingerprint": universe_fingerprint,
+                "scoring_row_count": len(scoring_rows),
+                "loan_collected_count": len(loan_rows),
+            },
+            "rows": scoring_rows,
+        }
+        validate_anomaly_scoring_snapshot(
+            scoring_snapshot,
+            expected_codes=set(symbol_codes),
+        )
+        scoring_snapshot_callback(scoring_snapshot)
     return summary
+
+
+def validate_anomaly_scoring_snapshot(
+    payload: dict[str, Any],
+    *,
+    expected_codes: set[str] | None = None,
+) -> None:
+    if not isinstance(payload, dict) or set(payload) != {"snapshot", "rows"}:
+        raise ValueError("anomaly scoring snapshot must contain snapshot and rows")
+    snapshot = payload.get("snapshot")
+    rows = payload.get("rows")
+    if not isinstance(snapshot, dict) or not isinstance(rows, list):
+        raise ValueError("anomaly scoring snapshot fields are invalid")
+    required_snapshot_fields = {
+        "as_of_date",
+        "collected_at",
+        "source",
+        "source_api_ids",
+        "freshness_status",
+        "universe_count",
+        "collected_count",
+        "excluded_count",
+        "calculation_version",
+        "snapshot_id",
+        "universe_fingerprint",
+        "scoring_row_count",
+        "loan_collected_count",
+    }
+    missing = sorted(required_snapshot_fields.difference(snapshot))
+    if missing:
+        raise ValueError(f"anomaly scoring snapshot is missing fields: {', '.join(missing)}")
+    if (
+        snapshot.get("source") != "kiwoom_rest"
+        or snapshot.get("source_api_ids") != SOURCE_API_IDS
+        or snapshot.get("freshness_status") != "fresh"
+        or snapshot.get("calculation_version") not in SUPPORTED_CALCULATION_VERSIONS
+    ):
+        raise ValueError("anomaly scoring snapshot provenance is invalid")
+    codes = [str(row.get("code") or "") for row in rows if isinstance(row, dict)]
+    if len(codes) != len(rows) or len(set(codes)) != len(codes):
+        raise ValueError("anomaly scoring snapshot contains invalid or duplicate rows")
+    if any(len(code) != 6 or not code.isdigit() for code in codes):
+        raise ValueError("anomaly scoring snapshot contains an invalid stock code")
+    if int(snapshot.get("universe_count") or 0) != len(rows):
+        raise ValueError("anomaly scoring snapshot universe count is inconsistent")
+    if int(snapshot.get("scoring_row_count") or 0) != len(rows):
+        raise ValueError("anomaly scoring snapshot row count is inconsistent")
+    fingerprint = hashlib.sha256("\n".join(sorted(codes)).encode("ascii")).hexdigest()
+    if snapshot.get("universe_fingerprint") != fingerprint:
+        raise ValueError("anomaly scoring snapshot universe fingerprint is invalid")
+    if expected_codes is not None and set(codes) != expected_codes:
+        raise ValueError("anomaly scoring snapshot universe membership is inconsistent")
+    allowed_statuses = {"observed", "missing", "not_collected"}
+    is_v2 = snapshot.get("calculation_version") == CALCULATION_VERSION
+    for row in rows:
+        if set(row).difference(
+            {
+                "code",
+                "name",
+                "short_component_status",
+                "loan_component_status",
+                "net_short_component_status",
+                "risk_policy_version",
+                "short_trade_ratio",
+                "short_trade_ratio_5d",
+                "short_trade_ratio_20d",
+                "net_short_balance_ratio",
+                "net_short_balance_change_5d_pct",
+                "net_short_as_of_date",
+                "loan_change_5d_pct",
+                "anomaly_risk_score",
+                "anomaly_risk_coverage_ratio",
+                "anomaly_risk_confidence",
+                "history",
+            }
+        ):
+            raise ValueError("anomaly scoring snapshot row contains unsupported fields")
+        if row.get("short_component_status") not in allowed_statuses:
+            raise ValueError("anomaly scoring snapshot short component status is invalid")
+        if row.get("loan_component_status") not in allowed_statuses:
+            raise ValueError("anomaly scoring snapshot loan component status is invalid")
+        if is_v2 and row.get("net_short_component_status") not in allowed_statuses:
+            raise ValueError("anomaly scoring snapshot net short component status is invalid")
+        if is_v2 and row.get("risk_policy_version") not in SUPPORTED_RISK_POLICY_VERSIONS:
+            raise ValueError("anomaly scoring snapshot risk policy version is invalid")
+        history = row.get("history")
+        if is_v2 and not isinstance(history, list):
+            raise ValueError("anomaly scoring snapshot history must be a list")
+        if history is None:
+            continue
+        history_dates = [
+            str(item.get("date") or "")
+            for item in history
+            if isinstance(item, dict)
+        ]
+        if len(history_dates) != len(history) or history_dates != sorted(set(history_dates)):
+            raise ValueError("anomaly scoring snapshot history dates are invalid")
+
+
+def write_anomaly_scoring_snapshot_atomic(path: Path, payload: dict[str, Any]) -> Path:
+    validate_anomaly_scoring_snapshot(payload)
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name(f".{target.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return target
 
 
 def validate_anomaly_summary(
@@ -442,7 +891,9 @@ def validate_anomaly_summary(
 ) -> None:
     if not isinstance(payload, dict):
         raise ValueError("anomaly summary must be an object")
-    if set(payload) != {"snapshot", "loan_pressure", "short_pressure"}:
+    if not {"snapshot", "loan_pressure", "short_pressure"}.issubset(payload):
+        raise ValueError("anomaly summary is missing required top-level fields")
+    if set(payload).difference({"snapshot", "loan_pressure", "short_pressure", "risk_pressure"}):
         raise ValueError("anomaly summary contains unsupported top-level fields")
     snapshot = payload.get("snapshot")
     if not isinstance(snapshot, dict):
@@ -462,7 +913,10 @@ def validate_anomaly_summary(
     missing = sorted(required_snapshot_fields.difference(snapshot))
     if missing:
         raise ValueError(f"anomaly snapshot is missing fields: {', '.join(missing)}")
-    unsupported_snapshot_fields = sorted(set(snapshot).difference(required_snapshot_fields))
+    optional_snapshot_fields = {"snapshot_id", "universe_fingerprint"}
+    unsupported_snapshot_fields = sorted(
+        set(snapshot).difference(required_snapshot_fields | optional_snapshot_fields)
+    )
     if unsupported_snapshot_fields:
         raise ValueError(
             f"anomaly snapshot contains unsupported fields: {', '.join(unsupported_snapshot_fields)}"
@@ -471,8 +925,11 @@ def validate_anomaly_summary(
         raise ValueError("anomaly snapshot must be a fresh kiwoom_rest payload")
     if snapshot.get("source_api_ids") != SOURCE_API_IDS:
         raise ValueError("anomaly snapshot source_api_ids do not match the verified collector")
-    if snapshot.get("calculation_version") != CALCULATION_VERSION:
+    if snapshot.get("calculation_version") not in SUPPORTED_CALCULATION_VERSIONS:
         raise ValueError("anomaly snapshot calculation_version is unsupported")
+    is_v2 = snapshot.get("calculation_version") == CALCULATION_VERSION
+    if is_v2 and "risk_pressure" not in payload:
+        raise ValueError("anomaly v2 summary requires full-universe risk_pressure")
     try:
         datetime.strptime(str(snapshot.get("as_of_date")), "%Y-%m-%d")
         collected_at = datetime.fromisoformat(str(snapshot.get("collected_at")))
@@ -507,14 +964,47 @@ def validate_anomaly_summary(
             "price_change_5d_pct",
             "status",
             "summary_line",
+            "risk_policy_version",
+            "anomaly_risk_score",
+            "anomaly_risk_coverage_ratio",
+            "anomaly_risk_confidence",
+            "net_short_component_status",
         },
         "short_pressure": {
             "code",
             "name",
             "short_trade_qty",
             "short_trade_ratio",
+            "short_trade_ratio_5d",
+            "short_trade_ratio_20d",
             "volume_ratio",
             "price_change_5d_pct",
+            "status",
+            "summary_line",
+            "risk_policy_version",
+            "anomaly_risk_score",
+            "anomaly_risk_coverage_ratio",
+            "anomaly_risk_confidence",
+            "net_short_component_status",
+        },
+        "risk_pressure": {
+            "code",
+            "name",
+            "anomaly_risk_score",
+            "anomaly_risk_coverage_ratio",
+            "anomaly_risk_confidence",
+            "short_component_status",
+            "short_trade_ratio",
+            "short_trade_ratio_5d",
+            "short_trade_ratio_20d",
+            "short_trade_qty",
+            "net_short_balance_ratio",
+            "net_short_balance_change_5d_pct",
+            "net_short_component_status",
+            "loan_component_status",
+            "loan_balance",
+            "loan_change_5d_pct",
+            "risk_policy_version",
             "status",
             "summary_line",
         },
@@ -522,14 +1012,47 @@ def validate_anomaly_summary(
     required_row_fields = {
         "loan_pressure": {"code", "name", "loan_balance", "loan_change_5d_pct", "status", "summary_line"},
         "short_pressure": {"code", "name", "short_trade_qty", "short_trade_ratio", "status", "summary_line"},
+        "risk_pressure": {
+            "code",
+            "name",
+            "anomaly_risk_score",
+            "anomaly_risk_coverage_ratio",
+            "anomaly_risk_confidence",
+            "status",
+            "summary_line",
+        },
     }
     numeric_fields = {
         "loan_pressure": {"loan_balance", "loan_change_5d_pct", "loan_repayment_qty", "price_change_5d_pct"},
-        "short_pressure": {"short_trade_qty", "short_trade_ratio", "volume_ratio", "price_change_5d_pct"},
+        "short_pressure": {
+            "short_trade_qty",
+            "short_trade_ratio",
+            "short_trade_ratio_5d",
+            "short_trade_ratio_20d",
+            "volume_ratio",
+            "price_change_5d_pct",
+            "anomaly_risk_score",
+            "anomaly_risk_coverage_ratio",
+        },
+        "risk_pressure": {
+            "anomaly_risk_score",
+            "anomaly_risk_coverage_ratio",
+            "short_trade_ratio",
+            "short_trade_ratio_5d",
+            "short_trade_ratio_20d",
+            "short_trade_qty",
+            "net_short_balance_ratio",
+            "net_short_balance_change_5d_pct",
+            "loan_balance",
+            "loan_change_5d_pct",
+        },
     }
     banned_summary_tokens = ("숏커버", "잔고율", "공매도 잔고", "뉴스", "가능성")
     empty_sections: list[str] = []
-    for section in ("loan_pressure", "short_pressure"):
+    sections = ["loan_pressure", "short_pressure"]
+    if "risk_pressure" in payload:
+        sections.append("risk_pressure")
+    for section in sections:
         rows = payload.get(section)
         if not isinstance(rows, list):
             raise ValueError(f"anomaly summary {section} must be a list")
@@ -564,12 +1087,68 @@ def validate_anomaly_summary(
                     raise ValueError("anomaly summary short_trade_qty must be non-negative")
                 if row.get("short_trade_ratio") is None or not 0 <= row["short_trade_ratio"] <= 100:
                     raise ValueError("anomaly summary short_trade_ratio must be between 0 and 100")
+            if section == "risk_pressure":
+                risk_score = row.get("anomaly_risk_score")
+                coverage = row.get("anomaly_risk_coverage_ratio")
+                if risk_score is not None and not 0 <= risk_score <= 100:
+                    raise ValueError("anomaly summary anomaly_risk_score must be between 0 and 100")
+                if coverage is None or not 0 <= coverage <= 1:
+                    raise ValueError("anomaly summary anomaly_risk_coverage_ratio must be between 0 and 1")
+                if is_v2:
+                    v2_required_fields = {
+                        "short_component_status",
+                        "short_trade_ratio",
+                        "short_trade_ratio_5d",
+                        "short_trade_ratio_20d",
+                        "short_trade_qty",
+                        "net_short_balance_ratio",
+                        "net_short_balance_change_5d_pct",
+                        "net_short_component_status",
+                        "loan_component_status",
+                        "loan_balance",
+                        "loan_change_5d_pct",
+                        "risk_policy_version",
+                    }
+                    missing_v2_fields = sorted(v2_required_fields.difference(row))
+                    if missing_v2_fields:
+                        raise ValueError(
+                            "anomaly v2 risk_pressure is missing fields: "
+                            + ", ".join(missing_v2_fields)
+                        )
+                    short_status = row.get("short_component_status")
+                    loan_status = row.get("loan_component_status")
+                    net_status = row.get("net_short_component_status")
+                    if short_status not in {"observed", "missing"}:
+                        raise ValueError("anomaly summary short component status is invalid")
+                    if loan_status not in {"observed", "not_collected"}:
+                        raise ValueError("anomaly summary loan component status is invalid")
+                    if net_status not in {"observed", "not_collected"}:
+                        raise ValueError("anomaly summary net short component status is invalid")
+                    if (risk_score is None) != (short_status == "missing"):
+                        raise ValueError("anomaly summary null score must match missing short component")
+                    if net_status == "not_collected" and (
+                        row.get("net_short_balance_ratio") is not None
+                        or row.get("net_short_balance_change_5d_pct") is not None
+                    ):
+                        raise ValueError("anomaly summary uncollected net short values must be null")
+                    if loan_status == "observed" and row.get("loan_change_5d_pct") is None:
+                        raise ValueError("anomaly summary observed loan component requires five-day change")
             if not str(row.get("status") or "").strip() or not str(row.get("summary_line") or "").strip():
                 raise ValueError(f"anomaly summary {section} status and summary_line are required")
             if any(token in str(row.get("summary_line") or "") for token in banned_summary_tokens):
                 raise ValueError(f"anomaly summary {section} contains an unsupported interpretation")
     if empty_sections:
         raise ValueError(f"anomaly summary sections must contain real rows: {', '.join(empty_sections)}")
+    if is_v2:
+        risk_rows = payload.get("risk_pressure")
+        if not isinstance(risk_rows, list) or len(risk_rows) != snapshot["universe_count"]:
+            raise ValueError("anomaly v2 risk_pressure must match the full universe count")
+        risk_codes = sorted(str(row.get("code") or "") for row in risk_rows)
+        fingerprint = hashlib.sha256("\n".join(risk_codes).encode("ascii")).hexdigest()
+        if not str(snapshot.get("universe_fingerprint") or ""):
+            raise ValueError("anomaly v2 snapshot requires universe_fingerprint")
+        if snapshot.get("universe_fingerprint") != fingerprint:
+            raise ValueError("anomaly v2 risk_pressure universe fingerprint is invalid")
 
 
 def write_anomaly_summary_atomic(path: Path, payload: dict[str, Any]) -> Path:

@@ -26,7 +26,7 @@ class WikiSeededCodeGraphRAGTest(unittest.TestCase):
 
         self.assertEqual(result.route_key, "recommendation-trade-plan-preclose-entry")
         self.assertIn("docs/strategy_memory/shortterm-autotrade-runtime-guide.md", result.docs_to_read)
-        self.assertIn("docs/process/modules/decisioning-trading/role.md", result.docs_to_read)
+        self.assertIn("docs/process/modules/decisioning-trading/ROLE.md", result.docs_to_read)
         self.assertIn(
             "domains/recommendation/trade_plan_logic_domain.py",
             result.primary_code_files,
@@ -38,9 +38,9 @@ class WikiSeededCodeGraphRAGTest(unittest.TestCase):
         result = self.retriever.retrieve("public longterm industry explorer ui update", top_k=10)
 
         self.assertEqual(result.route_key, "web-ui")
-        self.assertIn("docs/process/modules/web-frontend/role.md", result.docs_to_read)
+        self.assertIn("docs/process/modules/web-frontend/ROLE.md", result.docs_to_read)
         self.assertIn(
-            "docs/process/modules/public-web-service/role.md",
+            "docs/process/modules/public-web-service/ROLE.md",
             result.docs_to_read,
         )
         self.assertNotIn("ui-shared/components/", result.docs_to_read)
@@ -72,7 +72,7 @@ class WikiSeededCodeGraphRAGTest(unittest.TestCase):
         self.assertEqual(result.route_key, "short-term-simulation-replay-public-summary")
         self.assertIn("docs/strategy_memory/shortterm-autotrade-runtime-guide.md", result.docs_to_read)
         self.assertIn(
-            "docs/process/modules/public-web-service/implementation.md",
+            "docs/process/modules/public-web-service/IMPLEMENTATION.md",
             result.docs_to_read,
         )
         self.assertIn(

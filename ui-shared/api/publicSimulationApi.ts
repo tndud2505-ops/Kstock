@@ -10,6 +10,9 @@ export function createPublicSimulationApi(apiRequest: ApiRequestFn) {
       if (typeof query.top_n === "number" && Number.isFinite(query.top_n)) {
         params.set("top_n", String(Math.trunc(query.top_n)));
       }
+      if (typeof query.min_total_score === "number" && Number.isFinite(query.min_total_score)) {
+        params.set("min_total_score", String(query.min_total_score));
+      }
       if (query.start_date) params.set("start_date", query.start_date);
       if (query.end_date) params.set("end_date", query.end_date);
       if (query.score_preset) params.set("score_preset", query.score_preset);
@@ -33,6 +36,10 @@ export function createPublicSimulationApi(apiRequest: ApiRequestFn) {
       }
       if (typeof query.quality_weights?.vol_ratio === "number" && Number.isFinite(query.quality_weights.vol_ratio)) {
         params.set("quality_vol_ratio_weight", String(Math.round(query.quality_weights.vol_ratio)));
+      }
+      const anomalyMaxPenalty = query.anomaly_risk_weights?.max_penalty;
+      if (typeof anomalyMaxPenalty === "number" && Number.isFinite(anomalyMaxPenalty)) {
+        params.set("anomaly_max_penalty", String(anomalyMaxPenalty));
       }
       const suffix = params.toString();
       const path = suffix ? `/api/simulation/shortterm/summary?${suffix}` : "/api/simulation/shortterm/summary";

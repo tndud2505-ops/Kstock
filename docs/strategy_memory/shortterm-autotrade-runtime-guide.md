@@ -1,10 +1,17 @@
 # Short-Term Autotrade Runtime Guide
 
-Last updated: 2026-07-23
+Last updated: 2026-07-31
 
 ## Scope
 
 This document explains the current short-term autotrade lane only.
+
+It is an implementation guide, not the policy authority. Trading clocks,
+live-order meaning, and safety boundaries are owned by
+`docs/strategy_memory/trading-operations-strategy.md`; parameter definitions
+and defaults are owned by
+`docs/strategy_memory/premarket-parameter-inventory.md` and
+`config/premarket_parameter_policy.json`.
 
 - Included:
   - scan -> recommendation -> candidate -> runtime -> buy/sell execution
@@ -102,18 +109,35 @@ Important fields:
   - `pattern 35`
   - `quality 15`
 
-The autotrade page can apply a candidate-specific score basis before a manual
-candidate refresh:
+Manual candidate score weights are disabled in the active WebShell path.
+`refresh_candidate_scan(score_weights=...)` rejects them because the dated
+runtime profile is authoritative. The active short-term lane supplies
+RS/pattern/quality outer weights, quality inputs, anomaly parameters, minimum
+score, minimum RR, and WAIT tolerance as one profile. These values affect
+ranking and candidate eligibility, but they do not authorize an order.
 
-- accepted keys: `rs`, `pattern`, `quality`
-- the three values must be numeric percentages and sum to `100`
-- the backend also accepts `chart` as a compatibility alias for `pattern`
-- the applied basis is saved with `candidate_score_weights`,
-  `candidate_score_weights_applied_at`, and `candidate_score_source`
-- candidate rows are resorted with this basis before runtime decoration
+### 08:20 Premarket Parameter Snapshot
 
-This score is ranking input.
-It is not enough by itself to create a live order.
+The premarket event now loads the dated runtime profile and either activates it
+while the engine is stopped or stages it for the next cycle boundary. Missing,
+stale, corrupt, or non-promotable input becomes the complete checked-in
+fallback. The current 2026-07-31 artifact is `fallback_applied`.
+
+WebShell, Linux premarket preparation, and deploy verification use the same
+`runtime_profile:*` contract. The 2026-07-31 operator decision retires the
+manual parameter approval switch: the exact all-lane consensus profile is
+applied automatically only after OOS promotion, otherwise the complete
+checked-in fallback is applied. WebShell forwards the effective short-term and
+allocation values through ExecutionService to RiskService; this application
+authorizes and submits no order. Readiness failure zeroes short/long BUY caps,
+clears the policy and consumer-current marker, and makes real start/restart fail
+closed. The preview derives `live_applied` from the actual consumer marker; do
+not infer live readiness from stored profile data.
+
+The state key is `premarket_parameter_policy`. Current parameter hierarchy,
+continuous allocation anchors, consumers, evidence gaps, and rollback are
+maintained only in
+`docs/strategy_memory/premarket-parameter-inventory.md`.
 
 ## Recommendation And Trade-Plan Logic
 
@@ -283,7 +307,10 @@ Order connection:
 
 The runtime uses a small market-regime gate before sizing and cycle buy count.
 
-For the default `current_safe` profile:
+For the default `current_safe` capital-deployment profile, the following are
+base regime fields. A readiness-passing runtime allocation can override the
+effective exposure target and KRW budget, so inspect the active policy rather
+than assuming these are the current cash limits:
 
 - `good`
   - requires strong breadth and top-candidate quality
@@ -582,6 +609,8 @@ Risk preflight can block new buys for:
 - stop width too tight or too wide
 - stop loss above current price
 - target below current price
+- shared short-term + long-term daily BUY budget exhausted
+- one-share price above the remaining daily BUY budget
 
 ## 10. BUY Execution Path
 
@@ -618,7 +647,64 @@ Inputs that can reduce size:
 - volume heat penalty
 - drawdown penalty
 - capital profile
+- regime daily cash cap and remaining shared BUY budget
 - regime target exposure / target position count
+
+### Shared Daily BUY Budget
+
+The engine evaluates both count limits and KRW notional limits. The table below
+is the code fallback only while runtime allocation is inactive. A readiness-
+passing checked-in runtime profile activates continuous net-equity allocation
+and overrides these target/cap amounts.
+
+| Inactive-runtime regime fallback | Target | Hard cap | Effective minimum order |
+|---|---:|---:|---:|
+| `risk_off` | 0 | 0 | 0 |
+| `defensive` | 200,000 | 300,000 | 100,000 |
+| `neutral` | 400,000 | 500,000 | 200,000 |
+| `good` | 700,000 | 900,000 | 300,000 |
+
+- These amounts are account-wide daily new-BUY limits across short-term and
+  long-term strategy scopes.
+- Working BUY orders reserve notional. Final rejection or cancellation releases
+  only the unfilled portion.
+- Same-day SELL does not replenish consumed BUY budget.
+- `700,000` is only the fixed-fallback good-regime soft target, not the active
+  continuous profile's minimum. Do not weaken score, RR, CTX, price, loss, or
+  broker gates to fill it.
+- The 09:01 long-term phase uses at most `300,000` before the normal
+  short-term market window.
+- The old `minimum_order_notional_krw=300,000` was per order. Defensive and
+  neutral regimes now lower the effective minimum so it cannot force an order
+  above the daily cap.
+
+### Short-Sale / Lending Composite Risk
+
+- Runtime consumes the server-computed `short-loan-composite-risk-v2` score;
+  the browser never recalculates it.
+- Checked-in internals are short-flow windows 50/30/20 and final short
+  flow/lending 85/15. They are research parameters, not UI controls.
+- The only operator/public control is `max_penalty: 0..10`; candidate refresh
+  applies `risk_score / 100 * max_penalty` to short- and long-term ranking.
+- Lending requires observed short-flow confirmation, reported net short is
+  excluded, and missing/stale evidence remains visible and neutral.
+- The public anomaly view is one searchable/sortable full-common-universe
+  table. Private scoring retains additional history and coverage evidence.
+- The deduction can change rank or eligibility but cannot directly create a
+  SELL or increase size. Reconstructed history remains
+  `derived_unverified_scored` and cannot prove promotion readiness.
+
+### Regime Score And Exposure Calibration
+
+The continuous 0-100 market-strength/net-equity profile is built into the dated
+runtime profile. Candidate scoring and candidate-level thresholds consume it,
+and WebShell forwards allocation/execution/risk values through the runtime
+consumer without authorizing orders. The current artifact is the checked-in
+fallback, but readiness-passing fallback still activates continuous allocation;
+fixed `current_safe` KRW bands apply only when runtime allocation is inactive.
+Readiness failure does not yet prove rollback of an already activated candidate
+profile. Targets never force a BUY or SELL. Full anchors, drift, and evidence
+gates live in `docs/strategy_memory/premarket-parameter-inventory.md`.
 
 If computed `qty <= 0`, the engine does not buy.
 
@@ -801,7 +887,8 @@ These are visible or computed, but not current direct live BUY strategies:
 - `watch_level` itself
 - broad "tomorrow riser" idea
 - breakout/rebound preclose live entry; these remain shadow outcomes
-- long-term research board
+- the public long-term research board as a short-term BUY source; long-term
+  execution uses its own engine, state, double opt-in, and 09:01-09:10 window
 - AI/news/politics research board
 - paper validation boards
 

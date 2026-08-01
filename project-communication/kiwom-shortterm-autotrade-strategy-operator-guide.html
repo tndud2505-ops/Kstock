@@ -3,7 +3,9 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="KIWOM 단기 자동매매의 후보 점수, 장세별 일일 BUY 예산, 주문 게이트, 부분체결, 매도와 복구 절차를 설명하는 운영 가이드" />
     <title>KIWOM Short-Term Autotrade Strategy Guide</title>
+    <link rel="icon" href="data:," />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@6.0.1/dist/reveal.css" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@6.0.1/dist/theme/white.css" id="theme" />
     <style>
@@ -27,6 +29,7 @@
       }
 
       .reveal {
+        width: calc(100vw - var(--sidebar));
         background:
           radial-gradient(circle at top left, rgba(183, 93, 43, 0.14), transparent 27%),
           linear-gradient(160deg, #fffdf8 0%, var(--paper) 100%);
@@ -37,8 +40,7 @@
 
       .reveal .slides {
         text-align: left;
-        margin-right: var(--sidebar);
-        width: calc(100% - var(--sidebar));
+        margin-right: 0;
       }
 
       .reveal h1,
@@ -81,6 +83,20 @@
         max-width: 910px;
         font-size: 0.78em;
         color: var(--muted);
+      }
+
+      .doc-status {
+        margin: 0.45rem 0 0;
+        color: var(--muted);
+        font-size: 0.38em;
+      }
+
+      .doc-status strong {
+        color: var(--accent);
+      }
+
+      .doc-status a {
+        color: inherit;
       }
 
       .grid-2,
@@ -301,6 +317,10 @@
       }
 
       @media (max-width: 860px) {
+        .reveal {
+          width: 100vw;
+        }
+
         .slide-sidebar {
           display: none;
         }
@@ -381,12 +401,13 @@
       <div class="slides">
         <section data-group="개요" data-tab="핵심 결론">
           <div class="eyebrow">Short-Term Autotrade</div>
-          <h1>자동매매는 조건이 맞을 때 30만 원 이상으로 진입한다</h1>
+          <h1>자동매매는 장세별 하루 예산 안에서만 신규 진입한다</h1>
           <p class="lead">
             이 자료는 최근 대화와 실제 수정 내용을 운영자가 이해하기 쉬운 말로 정리한다.
             목표는 “왜 안 사는지”, “사면 얼마로 사는지”, “매도가 안 맞으면 어떻게 하는지”, “부분체결 왕복매매를 어떻게 막는지”를 한눈에 보는 것이다.
             서버 전체 운영·데이터·장기 전략 경계는 <a href="kstock-operations-data-trading-handbook.html">종합 운영 핸드북</a>을 기준으로 한다.
           </p>
+          <p class="doc-status"><strong>현재 전문 가이드</strong> · 최종 검토 2026-08-01 · 운영 정본: <a href="kstock-operations-data-trading-handbook.html">종합 운영 핸드북</a> · 실제 상태: 최신 runtime audit</p>
           <div class="strip-grid">
             <div class="fact-card">
               <span>코드 기본 프로필</span>
@@ -394,9 +415,9 @@
               <p>코드 기본값이다. 실제 로컬·AWS 값은 각각의 runtime state와 환경설정으로 확인한다.</p>
             </div>
             <div class="fact-card">
-              <span>최소 포지션</span>
+              <span>방어장 하루 상한</span>
               <strong>300,000원</strong>
-              <p>작은 조각 매수를 막되, 가능하면 30만 원까지 수량을 올려 산다.</p>
+              <p>단기·장기 BUY의 체결액과 미체결 예약액을 합산하며, 주문당 하한과 구분한다.</p>
             </div>
             <div class="fact-card">
               <span>seed_15m_fast 목표</span>
@@ -413,9 +434,9 @@
           <div class="flow">
             <div class="flow-step"><strong>1. 후보 발견</strong>스캔과 추천이 pullback, rebound, breakout 같은 후보를 만든다.</div>
             <div class="flow-step"><strong>2. 실시간 확인</strong>실거래는 live quote가 있어야 한다. snapshot 가격만으로는 사지 않는다.</div>
-            <div class="flow-step"><strong>3. 위험 점검</strong>손절가, 손익비, 그룹 노출, 일일 재매수 제한을 다시 본다.</div>
-            <div class="flow-step"><strong>4. 주문 계획</strong>수량, 금액, 손절 리스크를 계산하고 30만 원 기준을 적용한다.</div>
-            <div class="flow-step"><strong>5. Gateway 제출</strong>미체결/중복 intent/계좌 sync를 확인한 뒤 실제 주문을 보낸다.</div>
+            <div class="flow-step"><strong>3. 위험 점검</strong>손절가, 손익비, 그룹 노출, 공매도·대차 위험을 다시 본다.</div>
+            <div class="flow-step"><strong>4. 주문 계획</strong>수량과 금액을 계산하고 오늘 남은 공용 BUY 예산 안으로 제한한다.</div>
+            <div class="flow-step"><strong>5. 실행 provider 제출</strong>기본은 private REST trading-api이며, Gateway는 명시적 rollback이다. 미체결·중복 intent·계좌 sync를 확인한 뒤 주문을 보낸다.</div>
           </div>
           <div class="note">
             화면에서 “추천 후보가 있다”는 말은 “주문해도 된다”가 아니다. 자동매매 엔진은 추천 후보를 다시 걸러서 live 조건이 맞을 때만 주문한다.
@@ -423,8 +444,8 @@
         </section>
 
         <section data-group="투입" data-tab="6 / 9 / 12">
-          <div class="eyebrow">Deployment Profile</div>
-          <h2>6 / 9 / 12는 목표 종목 수이고, 빠른 투입 프로필은 상태별 총투입률도 조절한다</h2>
+          <div class="eyebrow">Current Live Compatibility Profile</div>
+          <h2>현재 live fast 프로필의 6 / 9 / 12는 목표 종목 수이고, 상태별 총투입률도 조절한다</h2>
           <table>
             <thead>
               <tr>
@@ -467,67 +488,82 @@
 
         <section data-group="점수" data-tab="시작 전 가중치 최적화">
           <div class="eyebrow">Candidate Score Runtime</div>
-          <h2>최근 1개월 시뮬레이션은 후보 가중치를 제안하고, 실매매는 검증 전까지 50 / 35 / 15를 유지한다</h2>
+          <h2>당일 runtime profile은 후보·execution·risk에 연결됐고, readiness 실패는 consumer marker로 차단한다</h2>
           <div class="grid-2">
             <div class="panel">
-              <h3>제안 계산</h3>
+              <h3>주간 워크포워드</h3>
               <ul>
-                <li>최근 1개월의 각 날짜마다 그날까지의 데이터로 공통 전체 종목을 다시 순위화한다.</li>
-                <li>첫 계산은 요청 구간만 만들고 같은 재생 베이스를 26개 가중치 조합이 공유한다. 로컬 946종목 실측은 첫 생성 237초, 캐시 재사용 1.3초였다.</li>
-                <li>RS 30~70, 품질 10·15·20 범위에서 패턴 가중치를 합계 100으로 맞춘다.</li>
-                <li>신호일 종가로 판단하고 다음 세션 시가로 실행한 누적수익률을 우선 비교한다.</li>
+                <li>RS·패턴·품질의 내부 범위와 가중치, 최종 3축 비중을 함께 탐색한다.</li>
+                <li>최소점수·손익비·WAIT 허용폭·보유수·일/사이클 진입수도 같은 체결규칙에서 비교한다.</li>
+                <li>장기는 산업회복·종목회복·유동성 점수와 편입·보유·축소 기준, 종목·업종 한도를 1·3·6개월 수익과 벤치마크 초과수익으로 본다.</li>
+                <li>학습·검증·미사용 테스트 구간을 분리하고 비용·낙폭·무매매·회전율·목표비중 오차를 함께 평가한다.</li>
               </ul>
             </div>
             <div class="panel">
-              <h3>실행 경계</h3>
+              <h3>매일 장전 선택</h3>
               <ul>
-                <li>08:20 장전 작업은 <code>auto_simulation_best</code> 제안을 기록하지만 canonical 후보와 실매매 가중치는 50 / 35 / 15로 유지한다.</li>
-                <li>현재 리플레이에는 당시 종목 편입 이력, 수수료·슬리피지, 당시 공매도·대차 점수가 없어 자동 승격할 수 없다.</li>
-                <li>같은 세션은 검증된 공통 종목 스냅샷을 재사용해 전체 스캔을 중복 실행하지 않는다.</li>
-                <li>장후 기존 포지션·미체결 복구 시작은 감시를 늦추지 않도록 최적화와 후보 갱신을 건너뛸 수 있다.</li>
+                <li>현재 WebShell은 <code>runtime_profile:*</code>를 활성화하거나 staging하고, missing·stale·corrupt·비승격 입력은 50/35/15 checked-in fallback 전체로 복귀한다.</li>
+                <li>검증된 주간 프로필, 전일 시장·breadth·CTX, 계좌 순자산, 보유·미체결 스냅샷을 읽는다.</li>
+                <li>장세강도 0~100을 계산하고 5세션 EMA·하루 목표변화 2.5%p·프로필 최소 3세션 유지로 급변을 줄인다.</li>
+                <li>정상 경로는 프로필·시장데이터·계좌·보유 스냅샷을 확인하고 전체 파라미터를 하나로 저장한다.</li>
+                <li>missing·stale·corrupt·비승격 profile은 checked-in fallback 전체로 복귀한다. readiness 실패는 BUY cap을 0으로 만들고 policy·consumer marker를 지워 실계좌 시작을 차단한다. 후보 profile 데이터가 남아도 live 적용으로 보지 않는다.</li>
+                <li>후보 가중치·품질·공매도 감점·최소점수·RR·WAIT·배분값은 execution→risk까지 전달된다. 이 적용은 주문을 허용하지 않는다. preview의 <code>live_applied</code>는 consumer marker를 따른다. 전체 semantic·configured-domain·cross-field 검증은 구현됐으며, 남은 차단은 증거 부족과 7월 29일 권한 기록 미정렬이다.</li>
               </ul>
             </div>
           </div>
-          <div class="note">현재 결과는 최근 1개월의 설명용 제안이다. 날짜별 전체 공통 종목 재순위는 수행하지만 오늘의 공통 종목 구성을 과거에도 사용하므로 생존편향이 남는다. point-in-time 종목 구성, 거래비용, 당시 공매도·대차 이력까지 갖춘 뒤에만 실매매 승격을 다시 검토한다.</div>
+          <div class="note">양의 추천 점수는 RS·패턴·품질 합계 100으로 유지한다. 공매도·대차 통합 위험점수는 0~100이며 기본 후보는 오늘·5일·20일 50:30:20, 공매도 흐름·대차 85:15다. 대차는 공매도 흐름이 확인될 때만 보조 반영하고 순보유잔고는 제외한다. 내부 비중과 변환범위는 주간 연구 대상이지만 운영자가 조절하는 값은 최대 감점 0~10점 하나뿐이다. 이 위험만으로 자동 매도하지 않는다.</div>
         </section>
 
-        <section data-group="투입" data-tab="30만 원 룰">
-          <div class="eyebrow">Minimum Position Rule</div>
-          <h2>30만 원 룰은 “30만 원 미만이면 포기”가 아니라 “가능하면 30만 원으로 키워서 진입”이다</h2>
-          <div class="compare-grid">
-            <div class="compare-card stop">
-              <h3>잘못된 해석</h3>
-              <ul>
-                <li>계산 주문금액이 28만 원이면 무조건 매수 포기</li>
-                <li>작은 포지션을 막으려다 매매 자체가 줄어듦</li>
-                <li>보유금액을 키우려던 취지와 어긋남</li>
-              </ul>
-            </div>
-            <div class="compare-card ok">
-              <h3>현재 해석</h3>
-              <ul>
-                <li>28만 원으로 계산돼도 현금과 손절 리스크가 맞으면 30만 원까지 수량을 올림</li>
-                <li>고가주 1주가 30만 원 이상이면 1주 진입 허용</li>
-                <li>30만 원 매수 시 손절위험이 너무 크면 차단</li>
-              </ul>
-            </div>
-          </div>
+        <section data-group="투입" data-tab="연속 장세강도 보유비중">
+          <div class="eyebrow">Automatic Contract · Integration Drift</div>
+          <h2>고정 장세표 대신 강도 0~100 사이를 보간해 순자산 대비 목표비중과 매수속도를 정한다</h2>
+          <table>
+            <thead>
+              <tr><th>장세강도</th><th>합산 목표</th><th>합산 상한</th><th>단기 몫</th><th>5 / 20세션 BUY 한도</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>0</td><td>10%</td><td>15%</td><td>30%</td><td>1% / 2%</td></tr>
+              <tr><td>25</td><td>15%</td><td>20%</td><td>35%</td><td>2% / 4%</td></tr>
+              <tr><td>50</td><td>35%</td><td>45%</td><td>50%</td><td>4% / 8%</td></tr>
+              <tr><td>75</td><td>55%</td><td>65%</td><td>55%</td><td>7% / 12%</td></tr>
+              <tr><td>100</td><td>70%</td><td>75%</td><td>60%</td><td>10% / 16%</td></tr>
+            </tbody>
+          </table>
           <div class="note">
-            핵심은 “작게 쪼개 사지 말자”다. 그래서 30만 원은 하한선이지, 매수를 줄이는 벽이 아니다.
+            2천만원이면 강도 25의 목표는 300만원, 강도 100의 목표는 1,400만원이다. 표 사이는 선형 보간하며 기본 도달기간은 60거래일이고 20·40·60·80일을 시뮬레이션한다. 목표는 의무 매수액이 아니다. 후보가 없으면 사지 않으며 기존 보유가 목표를 넘었다고 강제 매도하지 않는다.
+          </div>
+        </section>
+
+        <section data-group="투입" data-tab="하루 BUY 예산">
+          <div class="eyebrow">Shared Daily Buy Budget</div>
+          <h2>readiness가 통과하면 fallback profile도 연속 배분을 적용하며, 아래 고정 예산은 runtime 비활성 fallback이다</h2>
+          <table>
+            <thead>
+              <tr><th>runtime 비활성 fallback</th><th>목표</th><th>하루 상한</th><th>유효 주문 최소금액</th><th>운영 의미</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>risk_off</td><td>0원</td><td>0원</td><td>0원</td><td>신규 BUY 차단</td></tr>
+              <tr><td>defensive</td><td>20만 원</td><td>30만 원</td><td>10만 원</td><td>최근 약세장에서 단기·장기 합산 억제</td></tr>
+              <tr><td>neutral</td><td>40만 원</td><td>50만 원</td><td>20만 원</td><td>검증된 후보에만 점진 투입</td></tr>
+              <tr><td>good</td><td>70만 원</td><td>90만 원</td><td>30만 원</td><td>조건이 충분할 때의 소프트 목표</td></tr>
+            </tbody>
+          </table>
+          <div class="note">
+            체결액과 제출·접수·미체결 BUY 예약액은 단기·장기 전체에서 합산한다. readiness가 통과하면 checked-in fallback도 연속 순자산 배분을 적용하므로 이 고정표는 runtime allocation 비활성 때만 사용된다. 2천만원 기준 강도 25/75/100의 전체 hard cap은 20/60/80만원, 단기 cap은 7/33/48만원이다. 실제 매수는 0원일 수 있으며 후보 기준이나 손익비를 낮춰 70만원을 억지로 채우지 않는다.
           </div>
         </section>
 
         <section data-group="투입" data-tab="기존 보유 보정">
           <div class="eyebrow">Top-Up Rule</div>
-          <h2>이미 보유한 종목이 30만 원 미만이면, 추가매수 후 총액이 30만 원 이상일 때만 보정한다</h2>
+          <h2>기존 보유 보정도 현재 장세의 유효 주문 최소금액과 남은 하루 예산을 함께 지킨다</h2>
           <div class="grid-3">
             <div class="rule-card ok">
               <h3>허용</h3>
-              <p>기존 보유가 18만 원이고 조건이 다시 맞으면, 필요한 수량만 더 사서 총 보유금액을 30만 원 이상으로 만든다.</p>
+              <p>조건이 다시 맞으면 현재 장세의 최소금액까지 필요한 수량만 계산하되, 오늘 남은 공용 BUY 예산 안일 때만 허용한다.</p>
             </div>
             <div class="rule-card warn">
               <h3>여전히 확인</h3>
-              <p>현금, 손절 리스크, 일일 재매수 제한, 그룹 노출 제한은 그대로 본다.</p>
+              <p>현금, 손절 리스크, 일일 재매수 제한, 그룹 노출, 공매도·대차 위험은 그대로 본다.</p>
             </div>
             <div class="rule-card stop">
               <h3>금지</h3>
@@ -541,7 +577,7 @@
 
         <section data-group="매수/차단" data-tab="왜 안 살 수 있나">
           <div class="eyebrow">Buy Blockers</div>
-          <h2>매수가 안 나오는 대표 이유는 30만 원 룰보다 live quote, 손절가, 손익비, 그룹 노출일 때가 많다</h2>
+          <h2>매수가 안 나오는 대표 이유는 남은 하루 BUY 예산, live quote, 손절가, 손익비, 그룹 노출이다</h2>
           <div class="grid-2">
             <div class="panel">
               <h3>주문 직전 필수 조건</h3>
@@ -758,7 +794,7 @@
               <h3>하는 것</h3>
               <ul>
                 <li>후보를 고르고 live 조건을 재검증한다.</li>
-                <li>계좌 규모에 맞춰 30만 원 이상 진입을 시도한다.</li>
+                <li>장세별 하루 공용 BUY 예산 안에서 진입 금액을 조절한다.</li>
                 <li>손절/목표가/부분체결 상태를 루프에서 관리한다.</li>
               </ul>
             </div>
@@ -767,7 +803,7 @@
               <ul>
                 <li>6/9/12가 수익률을 실제로 개선하는지</li>
                 <li>pullback/rebound/breakout 후보 품질이 충분한지</li>
-                <li>defensive 30%·neutral 50%·good 100% 목표 상한이 실제 계좌 변동성에 적절한지</li>
+                <li>defensive 30만 원·neutral 50만 원·good 90만 원 상한이 실제 계좌 변동성에 적절한지</li>
               </ul>
             </div>
             <div class="trust-card stop">
@@ -791,8 +827,8 @@
             <div class="panel">
               <h3>확인한 것</h3>
               <ul>
-                <li>30만 원 미만 계산 주문을 30만 원 이상으로 끌어올리는 테스트</li>
-                <li>손절 리스크가 너무 크면 30만 원 매수도 차단하는 테스트</li>
+                <li>단기·장기의 당일 BUY 체결·예약액을 공용으로 합산하는 테스트</li>
+                <li>장세별 상한으로 수량을 줄이고 남은 예산이 부족하면 차단하는 테스트</li>
                 <li>부분체결 진행 중 cleanup 매도 금지 테스트</li>
                 <li>stale sell 취소 후 재주문 테스트</li>
               </ul>
@@ -800,7 +836,7 @@
             <div class="panel">
               <h3>롤백</h3>
               <ul>
-                <li><code>capital_deployment_profile=current_safe</code>로 되돌리면 기존 보수 프로필로 복귀한다.</li>
+                <li><code>capital_deployment_profile=current_safe</code>는 보수적 sizing 프로필로 되돌리지만 runtime allocation 자체를 끄지는 않는다. 현금 한도를 확실히 막으려면 신규매수 pause 또는 명시적 runtime-allocation 비활성 절차가 필요하다.</li>
                 <li>Gateway 또는 REST provider의 실행 어댑터 hard cap은 계속 유지한다.</li>
                 <li>위험하면 신규매수 pause로 매도 관리만 남길 수 있다.</li>
               </ul>

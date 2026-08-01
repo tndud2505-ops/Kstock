@@ -1,11 +1,18 @@
 # KIWOM Strategy Catalog
 
-Last updated: 2026-07-28
+Last updated: 2026-08-01
 
 This catalog is the first place a conversation agent should read when the user
 asks, "What strategies exist?" or mentions a trading feature from memory.
 
 Every strategy entry must separate confirmed code facts from hypotheses.
+
+This file owns the strategy menu and status, not live-order semantics or
+parameter definitions. For any conflict, use
+`docs/strategy_memory/trading-operations-strategy.md` for clocks, order types,
+and live trust boundaries, and
+`docs/strategy_memory/premarket-parameter-inventory.md` plus
+`config/premarket_parameter_policy.json` for parameter ownership and defaults.
 
 Detailed short-term runtime and execution flow lives in
 `docs/strategy_memory/shortterm-autotrade-runtime-guide.md`.
@@ -14,8 +21,11 @@ Detailed short-term runtime and execution flow lives in
 
 - `active`: implemented in code and covered by at least basic tests.
 - `active_defensive`: implemented as a risk brake, not as an alpha predictor.
+- `implemented_shadow_needs_evidence`: implemented and testable, but not
+  approved as live behavior.
 - `hypothesis`: documented idea needing review evidence.
 - `watch_only`: visible/reviewed but should not drive execution yet.
+- `retired`: retained only for historical routing; not current policy.
 - `not_found`: user-described behavior was not found in code.
 
 ## Agent Intro Summary
@@ -36,17 +46,20 @@ need post-market review evidence.
 
 - Status: `active_defensive`
 - Purpose: Keep long-term, short-term, RS, short-sale collection, public-site
-  results, and live recommendation inputs on one bounded stock universe while
-  applying the operator-approved rolling three-month weight policy only when
-  exact common-core and provenance gates pass.
+  results, and live recommendation inputs on one bounded stock universe. The
+  shared-core contract remains active; runtime code and focused tests now use a
+  full dated automatic profile with fail-closed fallback; current evidence does
+  not support a non-default live profile.
 - Confirmed from code:
   - The shared calculation universe is
     `public_scan_common_equity_v1`, sourced from the canonical public scan
-    snapshot and joined to the tracked reference master for metadata.
-  - The production contract accepts `900..948` unique six-digit stock codes.
-    The current checked-in snapshot contains `946` codes.
-  - The tracked 2,000-symbol manual universe remains a reference master only;
-    it is no longer the default calculation universe.
+    snapshot and joined to `data/tradable_core_reference_kr.json` for metadata.
+  - Production requires one non-empty active snapshot and exact membership,
+    count, and fingerprint parity across every calculation lane. No numeric
+    universe target or ceiling is a strategy parameter.
+  - The retired 2,000-symbol list is restoration-only at
+    `data/reference/manual_universe_kr_2000_reference.json`. Runtime, public
+    export, simulation, and tests must not load it.
   - Scan/recommendation, RS, long-term refresh/research, and short-sale
     collection now derive their expected symbols or counts from the same
     tradable core.
@@ -65,25 +78,43 @@ need post-market review evidence.
   - The current replay still uses today's core membership for past dates and
     excludes fees and slippage. Therefore it is descriptive evidence, not an
     unbiased promotion backtest.
-  - The operator explicitly approved a recurring override for the current
-    survivorship/cost limitation. At 08:20 each trading day, the optimizer may
-    apply the best three-month grid row as `operator_approved_auto_3m` only
-    when the exact common-core count and fingerprint, next-open basis,
-    date-local selection, logic versions, and disclosed missing-cost/anomaly
-    history contract all match.
-  - A calculation failure, stale or mismatched core, malformed weights, or
-    provenance mismatch fails closed to the safety default
-    `RS 50 / chart 35 / quality 15`. The policy does not bypass execution
-    safety gates.
-  - Short-sale/lending data shares the collection universe. A fresh exact-core
-    snapshot with at least 90% coverage applies the same capped 10-point risk
-    penalty to short-term recommendation/live-candidate scores and long-term
-    research scores. Stale, malformed, or legacy 2,000-row evidence is neutral.
-    Point-in-time anomaly history is still absent from simulation.
+  - The 2026-07-31 decision retires the manual three-month parameter override.
+    WebShell, Linux premarket preparation, and deploy verification use one dated
+    all-lane runtime profile. A non-default profile still requires exact OOS
+    promotion evidence; otherwise both lanes use the checked-in fallback.
+  - Missing, stale, corrupt, or non-promotable runtime-profile input falls back
+    to the checked-in short-term weights `RS 50 / pattern 35 / quality 15` and
+    the complete checked-in long-term/anomaly profile. The fallback does not
+    bypass execution safety gates.
+  - Public short-sale/lending display rows and private scoring rows are
+    separate artifacts. The public table projects reduced read-only fields for
+    the full common core; the private artifact additionally keeps component
+    coverage status, point-in-time history, exact universe fingerprint, and
+    paired snapshot ID.
+  - A fresh exact-core private snapshot with at least 90% short-sale coverage
+    applies `short-loan-composite-risk-v2` to short-term recommendation/live-
+    candidate scores and long-term research scores. The default
+    current/5-session/20-session short-flow mix is 50/30/20; the integrated
+    default is short flow 85 and lending change 15. Operator and public
+    surfaces expose the integrated score and one adjustable research value,
+    maximum deduction (0..10), only. Internal mixes and conversion ranges are
+    not operator controls and never become broker or order settings.
+  - Lending is gated by observed short-flow confirmation and cannot create a
+    risk score alone. Missing components are not redistributed.
+  - Reported net short balance is excluded from calculation and controls because
+    the verified Kiwoom REST adapter does not expose it. Missing periods retain
+    their fixed denominator share instead of inflating observed inputs.
+  - The collector retains date-local short-flow/lending history and dynamic
+    simulation can apply the normalized candidate profile before TOP-N
+    selection. The history is currently `derived_unverified_scored`, not
+    point-in-time publication-verified, so it remains descriptive and
+    `promotion_eligible=false`.
 - Not confirmed:
   - Unbiased performance after historical constituent changes, delistings,
     fees, tax, slippage, and opening gaps.
   - Predictive value from adding short-sale metrics to recommendation scores.
+  - Historical publication availability for the new anomaly history and a
+    verified official reported-net-short-balance ingestion path.
   - Runtime duration on the production host. The local compatible 64-bit
     runtime completed the cold 946-symbol one-month replay in 237.376 seconds;
     a new process reused the cache in 1.295 seconds.
@@ -99,24 +130,24 @@ need post-market review evidence.
   - `scripts/run_rest_morning_pipeline.py`
   - `scripts/run_linux_morning_pipeline.py`
 - Safe next action:
-  - Build point-in-time membership history and explicit fee/slippage inputs,
-    rerun the one-month grid, and review the result before allowing automatic
-    live weight promotion.
+  - Keep the automatic all-lane fallback and readiness fail-closed behavior.
+    Build a complete account-ledger replay before allowing a non-default profile;
+    stored candidate profile data must never be interpreted as live application.
   - Refresh the full common-core static dataset before deploying the public
     site; do not mix the old one-year static summary with the new one-month
     contract.
 - Escalation boundary:
-  - Do not expand back to the 2,000-symbol master or promote simulation weights
-    into live trading without measured runtime, unbiased membership evidence,
-    trading-cost assumptions, regression tests, explicit approval, and a
-    rollback path.
+  - Do not restore the archived 2,000-symbol list into active calculation or describe the automatic
+    runtime profile as proven edge without complete point-in-time evidence,
+    aligned contracts/tests, and a rollback path.
   - Do not promote the short-sale/lending overlay beyond the capped warning
-    penalty, or add it to replay/execution, until point-in-time semantics and
-    outcome evidence are reviewed.
+    penalty, treat reconstructed replay as promotion evidence, or connect it
+    directly to execution/SELL until point-in-time semantics and outcome
+    evidence are reviewed.
 
 ## Strategy: Long-Term Industry Cycle Engine
 
-- Status: `active`
+- Status: code path active; AWS automatic order continuity is not yet proven
 - Purpose: Rank industries first, then build stock-level rebalance actions
   from the selected long-term scenario at the daily close and submit approved
   orders only in the next session.
@@ -132,7 +163,8 @@ need post-market review evidence.
     - `recovery` -> buy or add only when the stock is moving with the group
     - `mixed` -> watch only
     - `cooling` -> no fresh buy; trim only when weakness is visible
-    - `weak` -> exit / no new buy
+    - `weak` -> no new buy; exit is only eligible when an independent price
+      trigger and minimum-holding evidence are both present
   - The long-term ranking no longer uses official-event or classification-quality
     score weight in the active cycle score. Those remain context or gating
     fields, not primary ranking drivers.
@@ -162,20 +194,27 @@ need post-market review evidence.
   - Scenario review now allocates only `buy_or_hold`, `small_new_buy`, and
     `buy_or_add` decisions. `small_new_buy` receives a smaller paper weight than
     the full-size buy states.
-  - The next-session order path submits market orders through the shared
-    Gateway submitter and writes shared order rows tagged
-    `strategy_scope=longterm`.
+  - The next-session BUY path submits a current-price limit order through the
+    shared execution submitter. It requires a live current price, blocks above
+    103% of the plan reference price, and writes shared order rows tagged
+    `strategy_scope=longterm`. The SELL submit path exists, but production has
+    no price-trigger producer today, so it remains `HOLD_NO_ADD` rather than
+    automatically using the market-exit path.
   - Long-term rebalance planning now skips BUY actions when the same symbol is
     already held by another strategy scope in the shared account, so engine
     ownership stays separate instead of double-stacking the same name.
-  - Long-term rebalance planning defaults to an engine budget of `35%` of
-    account equity when the selected scenario does not set
-    `engine_budget_pct`.
+  - The current runtime uses the active allocation profile's continuous
+    market-strength/equity curve and long-term lane ratio. The older `35%`
+    engine budget and `300,000 KRW` opening cap are legacy fallback behavior
+    only when runtime allocation authority is unavailable; they are not the
+    normal target.
   - Existing long-term holdings that fall out of target allocations now branch
     by state instead of forcing one blanket sell:
     - `watch_only` -> hold
-    - `trim_hold` -> partial reduce
-    - `exit` -> full sell
+    - `trim_hold` -> partial-reduce candidate only with a price trigger
+    - `exit` -> full-sell candidate only with a price trigger
+  - Because production does not currently generate those long-term price
+    triggers, both sell candidates remain `HOLD_NO_ADD` in automatic operation.
   - The unattended owner loop now covers both long-term windows:
     - `18:05` close-cycle refresh
     - `09:01` next-session rebalance submit
@@ -208,8 +247,8 @@ need post-market review evidence.
     change.
   - Whether scenario weights are robust enough for unattended scale-up without
     more post-trade review.
-  - Whether market-order submit at next session open needs extra price-band
-    protection for volatile names.
+  - Whether the current-price limit and 103% reference guard provide acceptable
+    fill quality during volatile openings.
 - Evidence level: code plus engine/API/UI/harness contract tests. Execution
   authority now exists, but real-money outcome evidence is still limited.
 - Related tests:
@@ -246,12 +285,185 @@ need post-market review evidence.
     separate `strategy_scope`.
   - Review actual open-session fills and slippage before increasing allocation
     or broadening scenario count.
-  - Add price-band or opening-volatility brakes if live evidence shows market
-    orders are too blunt.
+  - Tighten the existing limit-price/reference guard only if reviewed opening
+    evidence shows poor fills or excessive skipped opportunities.
 - Escalation boundary:
   - Do not merge long-term and short-term execution ownership.
   - Do not remove `strategy_scope` filtering or next-session-only execution
     gating without explicit approval, rollback notes, and new regression tests.
+
+## Strategy: Weekly Parameter Research And Continuous Daily Allocation
+
+- Status: `automatic_fallback_active_needs_evidence_aws_unverified`
+- Purpose: Search score/trade parameters on a weekly walk-forward cadence, then
+  use continuous market strength and account net equity each morning to choose
+  gradual short/long exposure without manufacturing a daily spend amount.
+- Configured continuous curve:
+
+| Strength | Combined target / ceiling | Short share | Daily hard BUY | Rolling 5 / 20-session BUY |
+|---:|---:|---:|---:|---:|
+| 0 | 10% / 15% | 30% | 0.5% | 1% / 2% |
+| 25 | 15% / 20% | 35% | 1% | 2% / 4% |
+| 50 | 35% / 45% | 50% | 2% | 4% / 8% |
+| 75 | 55% / 65% | 55% | 3% | 7% / 12% |
+| 100 | 70% / 75% | 60% | 4% | 10% / 16% |
+
+- Confirmed implementation:
+  - Values between anchors are interpolated and amounts scale from account net
+    equity. At 20,000,000 KRW, strength 25 targets 3,000,000 KRW and strength
+    100 targets 14,000,000 KRW. Total daily hard caps at strengths 25/75/100 are
+    200,000/600,000/800,000 KRW; short-term caps are
+    70,000/330,000/480,000 KRW after the configured share.
+  - The allocation curve and default 60-session ramp are fixed runtime policy.
+    The config retains 20/40/60/80 candidate metadata, but the current harness
+    does not enumerate or evaluate allocation/ramp candidates.
+  - Market strength uses market/breadth/context risk with a five-session EMA,
+    2.5 percentage-point daily target change cap, and three-session profile
+    hold.
+  - Weekly coordinate profiles cover short RS/pattern/quality internals,
+    anomaly internals, entry/activity controls, long industry/recovery/
+    liquidity internals, and long portfolio thresholds/caps.
+    The RS search changes gap/upside weight, similarity weight, and score cap;
+    legacy `trend_score` is an explicit compatibility no-op, not a hidden RS
+    weight.
+  - At 08:20, a weekly result younger than seven days is reused only when its
+    evidence fingerprint is unchanged. The seventh day or any midweek evidence
+    fingerprint change forces a full search. Daily preparation then validates
+    the dated profile, activates it while stopped or stages it for the next
+    cycle, and falls back as a whole profile.
+  - Candidate score weights, quality/anomaly inputs, minimum score, minimum RR,
+    and WAIT tolerance consume the active profile.
+  - Each parameter group has a setting-to-consumer trace and mutation/effect
+    audit.
+  - Existing positions above target stop new-BUY capacity; market strength,
+    target gaps, and anomaly never force a SELL.
+  - Long-term target/rank/sector exclusion becomes `HOLD_NO_ADD`; only explicit
+    `trim_hold` or `exit` may produce SELL.
+- Current evidence:
+  - The bounded search evaluated 429 short and 368 long profiles; this is not a
+    global maximum-profit search.
+  - 17,821 adapted short observations came from 71 bullish symbols in that run.
+    The active universe count was 946 for that snapshot only; it is dynamic.
+  - Seven short folds were built, but only three had sufficient unseen-test
+    evidence versus the required five. Consensus was 0.333333 and the exact
+    consensus profile's OOS objective mean was -35.016362.
+  - No long-term 1/3/6-month observation set is available: zero long outcomes,
+    zero long folds, and 68 untested long parameter paths.
+  - Raw RS gap/similarity, raw pattern inputs, point-in-time anomaly history,
+    and WAIT distance are missing from the stored replay. Forty-nine short
+    parameter paths were dead rather than proven effective.
+  - The current evaluation keeps next-price entry, TOP-3 rank selection,
+    equal-risk sizing, and existing price exits fixed; it is not a complete
+    account cash/order/fill/position lifecycle replay.
+  - Promotion is `rejected`, `live_apply_allowed=false`, so both lanes use the
+    checked-in fallback.
+  - Verdict remains `needs_evidence`.
+- Safety boundaries and current drift:
+  - WebShell passes the runtime profile to candidate scoring and candidate-level
+    gates, then forwards effective short-term/allocation values through
+    ExecutionService to RiskService. Parameter application authorizes and submits
+    no order.
+  - Missing/stale/corrupt/non-promotable profile input uses the complete checked-
+    in fallback. Readiness failure zeroes BUY caps, clears policy and the
+    consumer-current marker, and makes real start fail closed; the activated
+    candidate profile remains stored rather than rolling back the whole state.
+  - The read-only preview reports `shadow_only=false` and derives `live_applied`
+    from the actual consumer marker. Runtime, deploy verification, and focused
+    tests use the automatic `runtime_profile:*` contract.
+  - Fixed defensive/neutral/good KRW bands apply only while runtime allocation
+    is inactive. A readiness-passing checked-in runtime profile activates the
+    continuous allocation instead, so those bands are not an automatic rollback.
+    Broker/order authority and price exits remain unchanged; public/operator
+    anomaly candidate controls are public research/simulation-only and do not
+    alter the runtime profile or execution path.
+  - Direct AWS inspection on 2026-08-01 found `public-api`, `trading-api`, and
+    `trading-scheduler` healthy but `morning-pipeline` unhealthy. Its old health
+    contract incorrectly owned a private auth check while embedded trading
+    events were disabled, and the broker probe reported invalid JSON/account
+    auth not ready. The local repair still required redeployment and scenario
+    verification at that inspection, so automatic real trading was unproven.
+- Main code paths:
+  - `config/premarket_parameter_policy.json`
+  - `domains/risk/premarket_parameter_policy.py`
+  - `domains/risk/regime_deployment_policy.py`
+  - `domains/strategy_parameters/`
+  - `scripts/run_trading_parameter_harness.py`
+  - `platform/api/web_shell_service.py`
+- Required next evidence:
+  - At least five walk-forward folds, 60% consensus, exact-consensus OOS replay,
+    and complete raw score inputs.
+  - Long-term 1/3/6-month returns and benchmark series.
+  - Account-ledger replay with cash, quantities, marks, pending BUY
+    reservations, both scopes, costs, and rolling budgets.
+  - Aligned runtime/deploy tests and verified zero-BUY fail-closed behavior for
+    all short/long consumers on readiness failure.
+- Rollback:
+  - Use the checked-in 50/35/15, minimum score 55, anomaly maximum deduction
+    10, and price-confirmed exits. Because that checked-in profile still enables
+    continuous allocation when readiness passes, a true cash-allocation rollback
+    requires an explicit runtime-allocation disable or new-BUY pause; keep SELL
+    monitoring active during reconciliation.
+
+## Strategy: Shared Daily New-Buy Budget
+
+- Status: `active_with_runtime_override`
+- Purpose: Prevent short-term and long-term BUY orders from independently
+  spending past the intended daily cash deployment level. Runtime allocation
+  supplies the active target/cap when ready; fixed regime bands are fallback.
+- Confirmed from code:
+  - Filled and submitted/accepted/working BUY notional is counted across both
+    `shortterm` and `longterm`. SELL does not consume or restore the budget.
+  - When runtime allocation is inactive, fallback budget bands are:
+    - `risk_off`: target/cap `0 / 0 KRW`
+    - `defensive`: target/cap `200,000 / 300,000 KRW`
+    - `neutral`: target/cap `400,000 / 500,000 KRW`
+    - `good`: soft target/hard cap `700,000 / 900,000 KRW`
+  - The `700,000 KRW` fixed-fallback good-regime value is a soft target, never
+    a minimum spend. With readiness-passing runtime allocation, continuous
+    net-equity values override that table. Missing candidates, risk blocks,
+    price, cash, or broker limits may leave actual spend below target or at zero.
+  - Effective minimum order notional steps down with the regime:
+    `100,000 / 200,000 / 300,000 KRW` for defensive/neutral/good.
+    A one-share price above remaining budget is blocked.
+  - Weak market, group-breadth, or CTX evidence prevents promotion to the good
+    budget even when recommendation count and top score are high.
+  - The operator surface shows regime, target, cap, filled, reserved,
+    committed, and remaining values. The public site does not expose account
+    budget controls.
+- Not confirmed:
+  - That reaching or spending `700,000 KRW` on good days improves net results;
+    the current 20,000,000 KRW curve reaches a 700,000 total hard ceiling only
+    near maximum strength, not as a required spend.
+  - That current regime thresholds are stable across recommendation-weight
+    changes or larger account sizes.
+  - Concurrency safety across separate processes; the current shared order
+    journal is authoritative within the API process and must be reconciled
+    before any multi-process execution expansion.
+- Evidence level: local code, unit/contract tests, TypeScript build, no deploy
+  or broker order.
+- Main code paths:
+  - `domains/risk/daily_buy_budget_policy.py`
+  - `domains/risk/risk_service_application.py`
+  - `domains/execution/execution_service_application.py`
+  - `domains/longterm/engine_service_application.py`
+  - `platform/api/web_shell_service.py`
+- Failure modes:
+  - Treating the 70만원 target as an obligation and lowering candidate
+    thresholds to fill it.
+  - Excluding working orders and therefore reserving the same cash twice.
+  - Confusing the old per-order 30만원 minimum with the new daily 30만원 cap.
+  - Letting the 09:01 long-term engine consume the entire good-day allowance
+    before short-term market evidence is available.
+- Safe next action:
+  - Run shadow/paper review for at least 20 sessions by regime, including
+    blocked high-price shares, fills, reservations, cancellations, slippage,
+    and unused target budget.
+- Rollback:
+  - Pause new BUYs, keep SELL monitoring active, reconcile working orders,
+    and only then disable the budget policy. Candidate weights keep their
+    separately approved provenance/fallback path and must not be changed as a
+    side effect of budget rollback. Never roll back by immediately reopening
+    unlimited BUYs.
 
 ## Strategy: Short-Term Seed Fast Exposure Overlay
 
@@ -643,17 +855,19 @@ need post-market review evidence.
     `capital_deployment_profile=seed_15m_fast`, the market-regime targets are
     an aggressive trial overlay: defensive 30% / 6 positions / 1 new buy per
     cycle, neutral 50% / 9 positions / 2 new buys, and good 100% / 12 positions /
-    3 new buys. The rollback profile is `current_safe`, which preserves the
-    existing defensive 18% / 3-position behavior.
-  - New buy sizing now treats `minimum_order_notional_krw=300000` as a minimum
-    position target, not a blind entry blocker. If the first computed order is
-    below 300k KRW, the order plan uplifts quantity to the minimum notional when
-    spendable cash and per-trade stop-risk budget allow it. If the uplift would
-    exceed cash or risk, the buy is blocked before the broker call. A one-share
-    high-price order above the minimum still passes normally. Existing positions
-    below 300k KRW can be topped up by the minimum needed quantity so the total
-    position value reaches 300k KRW, but positions flagged as under-minimum
-    partial-fill cleanup remain cleanup-only and cannot be topped up.
+    3 new buys. `current_safe` restores the conservative sizing profile and its
+    defensive 18% / 3-position base only when runtime allocation is inactive;
+    it does not disable a readiness-passing continuous allocation by itself.
+  - New buy sizing uses the current market regime's effective minimum order
+    notional: defensive `100,000`, neutral `200,000`, and good `300,000 KRW`.
+    The legacy configured `minimum_order_notional_krw=300000` cannot force a
+    defensive order above the shared daily cap. Quantity may be uplifted only
+    when spendable cash, per-trade stop-risk, target exposure, and the remaining
+    shared daily BUY budget all allow it. If the remaining daily budget is below
+    the effective minimum or even one share costs more than the remainder, the
+    buy is blocked before the broker call. Existing-position top-ups follow the
+    same regime minimum and shared-budget check; positions flagged as
+    under-minimum partial-fill cleanup remain cleanup-only.
   - Capital profiles explicitly handle <=12m, <=20m, <=40m, and <=70m KRW; the
     <=20m profile is named `seed_15m` and the <=70m profile is named
     `seed_50m`.

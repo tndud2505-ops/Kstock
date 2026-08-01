@@ -1,5 +1,6 @@
 import type { PublicLongTermBoard, PublicLongTermEvidence, PublicLongTermTaxonomy, PublicLongTermThemeMap } from "@shared/types/publicLongterm";
 import type { PublicAnomalySummary } from "@shared/types/publicAnomaly";
+import type { PublicParameterDefaults } from "@shared/types/publicParameters";
 import type { PublicCandidateWeightPolicy, PublicShorttermSimulationSummary } from "@shared/types/publicSimulation";
 import type { PublicScannerSnapshot, PublicSignalRow } from "@shared/types/publicSignals";
 import type { PublicStockChart, PublicStockDetail } from "@shared/types/publicStocks";
@@ -10,6 +11,7 @@ type StaticPayload =
   | PublicSignalRow[]
   | PublicShorttermSimulationSummary
   | PublicCandidateWeightPolicy
+  | PublicParameterDefaults
   | PublicLongTermBoard
   | PublicLongTermTaxonomy
   | PublicLongTermThemeMap
@@ -42,6 +44,7 @@ function canUseStaticSimulationSummary(path: string) {
     ["window", "1m"],
     ["industry", "all"],
     ["top_n", "5"],
+    ["min_total_score", "55"],
   ];
   for (const [key, value] of fixedPairs) {
     const current = params.get(key);
@@ -57,6 +60,11 @@ function canUseStaticSimulationSummary(path: string) {
     "quality_gap20_weight",
     "quality_gap60_weight",
     "quality_vol_ratio_weight",
+    "anomaly_max_penalty",
+    "anomaly_short_today_weight",
+    "anomaly_short_5d_weight",
+    "anomaly_short_flow_weight",
+    "anomaly_risk_range_scale",
   ]);
   for (const key of params.keys()) {
     if (!allowedKeys.has(key)) return false;
@@ -73,6 +81,8 @@ function markStaticSimulationSummary(
   const params = new URLSearchParams(rawPath.split("?")[1] || "");
   const requestedWindow = params.get("window") || "1m";
   if (payload.filters?.window !== requestedWindow) return null;
+  const requestedMinTotalScore = Number(params.get("min_total_score") || "55");
+  if ((payload.filters?.min_total_score ?? 55) !== requestedMinTotalScore) return null;
   const requestedPreset = params.get("score_preset") || "default";
   if (payload.filters?.score_preset !== requestedPreset) return null;
   if (requestedPreset === "custom") {
@@ -177,6 +187,10 @@ export function loadStaticCandidateWeightPolicy() {
   return fetchStaticJson<PublicCandidateWeightPolicy>("/data/candidate-weight-policy.json");
 }
 
+export function loadStaticParameterDefaults() {
+  return fetchStaticJson<PublicParameterDefaults>("/data/parameter-defaults.json");
+}
+
 const ANOMALY_SOURCE_API_IDS = ["ka90012", "ka20068", "ka10014"];
 
 function isPublishableAnomalySummary(value: unknown): value is PublicAnomalySummary {
@@ -199,8 +213,8 @@ function isPublishableAnomalySummary(value: unknown): value is PublicAnomalySumm
   if (!Number.isFinite(collectedAt) || collectedAt > now + hour || now - collectedAt > 96 * hour) return false;
   if (!Number.isFinite(asOfDate) || asOfDate > now + day || now - asOfDate > 10 * day) return false;
   if (
-    snapshot.universe_count < 900 ||
-    snapshot.universe_count > 948 ||
+    !Number.isInteger(snapshot.universe_count) ||
+    snapshot.universe_count <= 0 ||
     !Number.isInteger(snapshot.collected_count) ||
     !Number.isInteger(snapshot.excluded_count) ||
     snapshot.collected_count + snapshot.excluded_count !== snapshot.universe_count
@@ -214,6 +228,27 @@ function isPublishableAnomalySummary(value: unknown): value is PublicAnomalySumm
     payload.short_pressure.length === 0
   ) {
     return false;
+  }
+  if (snapshot.calculation_version === "kiwoom-rest-anomaly-v2") {
+    if (!Array.isArray(payload.risk_pressure) || payload.risk_pressure.length !== snapshot.universe_count) {
+      return false;
+    }
+    const riskCodes = new Set<string>();
+    for (const row of payload.risk_pressure) {
+      if (!row || !/^\d{6}$/.test(row.code) || riskCodes.has(row.code)) return false;
+      riskCodes.add(row.code);
+      const scoreValid = row.anomaly_risk_score === null
+        || (typeof row.anomaly_risk_score === "number"
+          && Number.isFinite(row.anomaly_risk_score)
+          && row.anomaly_risk_score >= 0
+          && row.anomaly_risk_score <= 100);
+      if (!scoreValid || (row.anomaly_risk_score === null) !== (row.short_component_status === "missing")) {
+        return false;
+      }
+      if (!["observed", "missing"].includes(row.short_component_status || "")) return false;
+      if (!["observed", "not_collected"].includes(row.loan_component_status || "")) return false;
+      if (!["observed", "not_collected"].includes(row.net_short_component_status || "")) return false;
+    }
   }
   const serialized = JSON.stringify(payload);
   return !serialized.includes('"news"') && !serialized.includes('"short_balance_ratio"');
@@ -288,12 +323,13 @@ async function loadStockFallback(path: string): Promise<StaticPayload | null> {
   if (chartMatch) {
     const code = decodeURIComponent(chartMatch[1]);
     const chart = await fetchStaticJson<PublicStockChart>(`/data/stocks/${code}-chart.json`);
-    if (chart) return enrichStockChartWithScannerSnapshot(code, chart);
+    if (chart) return enrichStockChartWithScannerSnapshot(code, { ...chart, static_fallback: true });
     const params = new URLSearchParams(path.split("?")[1] || "");
     return {
       code,
       period: Number(params.get("period") || 120),
       candles: [],
+      static_fallback: true,
     };
   }
   const detailMatch = normalized.match(/^\/api\/stocks\/([^/]+)$/);
@@ -318,10 +354,21 @@ async function loadStockFallback(path: string): Promise<StaticPayload | null> {
       quality_score: row.quality_score,
       short_sale_risk_score: row.short_sale_risk_score,
       loan_risk_score: row.loan_risk_score,
+      anomaly_risk_score: row.anomaly_risk_score,
+      anomaly_risk_coverage_ratio: row.anomaly_risk_coverage_ratio,
+      anomaly_risk_confidence: row.anomaly_risk_confidence,
       anomaly_risk_penalty: row.anomaly_risk_penalty,
       anomaly_risk_flags: row.anomaly_risk_flags || [],
       short_trade_ratio: row.short_trade_ratio,
+      short_trade_ratio_5d: row.short_trade_ratio_5d,
+      short_trade_ratio_20d: row.short_trade_ratio_20d,
+      net_short_balance_ratio: row.net_short_balance_ratio,
+      net_short_balance_change_5d_pct: row.net_short_balance_change_5d_pct,
+      net_short_as_of_date: row.net_short_as_of_date,
       loan_change_5d_pct: row.loan_change_5d_pct,
+      short_component_status: row.short_component_status,
+      net_short_component_status: row.net_short_component_status,
+      loan_component_status: row.loan_component_status,
       anomaly_as_of_date: row.anomaly_as_of_date,
       anomaly_risk_scoring_version: row.anomaly_risk_scoring_version,
       gap20: row.gap20,

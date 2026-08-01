@@ -1,0 +1,1020 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from collections import defaultdict
+from copy import deepcopy
+from typing import Any, Iterable
+
+from domains.risk.premarket_parameter_policy import (
+    load_premarket_parameter_config,
+    load_premarket_parameter_config_from_payload,
+)
+
+
+def _values(spec: dict[str, Any]) -> list[float]:
+    if isinstance(spec.get("values"), list):
+        return [float(value) for value in spec["values"]]
+    minimum = float(spec["min"])
+    maximum = float(spec["max"])
+    step = float(spec["step"])
+    values: list[float] = []
+    current = minimum
+    while current <= maximum + step / 1000.0:
+        values.append(round(current, 10))
+        current += step
+    return values
+
+
+def _fingerprint(value: dict[str, Any]) -> str:
+    return hashlib.sha256(
+        json.dumps(
+            value,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    ).hexdigest()[:16]
+
+
+def _normalized_component_mutation(
+    weights: dict[str, float],
+    *,
+    key: str,
+    value: float,
+) -> dict[str, float]:
+    result = {name: max(0.0, float(weight)) for name, weight in weights.items()}
+    result[key] = max(0.0, min(100.0, float(value)))
+    other_keys = [name for name in result if name != key]
+    remainder = max(0.0, 100.0 - result[key])
+    other_total = sum(result[name] for name in other_keys)
+    if not other_keys:
+        return {key: 100.0}
+    if other_total <= 0.0:
+        each = remainder / len(other_keys)
+        for name in other_keys:
+            result[name] = each
+    else:
+        for name in other_keys:
+            result[name] = result[name] / other_total * remainder
+    return {name: round(weight, 6) for name, weight in result.items()}
+
+
+def _resolved_config(config: dict[str, Any] | None) -> dict[str, Any]:
+    return (
+        load_premarket_parameter_config()
+        if config is None
+        else load_premarket_parameter_config_from_payload(config)
+    )
+
+
+def build_default_shortterm_profile(
+    config: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    resolved = _resolved_config(config)
+    scoring = resolved["shortterm"]["scoring"]
+    trade = resolved["shortterm"]["trade"]
+    evaluation = resolved["evaluation"]
+    rs = scoring["rs"]["defaults"]
+    pattern = scoring["pattern"]["defaults"]
+    quality = scoring["quality"]["defaults"]
+    pattern_components = pattern["component_weights"]
+    pattern_ranges = pattern["ranges"]
+    pattern_adjustments = dict(pattern["pattern_adjustments"])
+    mixed_adjustment = float(pattern_adjustments.pop("MA_MIXED", -3.0))
+    quality_components = quality["component_weights"]
+    quality_ranges = quality["ranges"]
+    anomaly = resolved["anomaly"]["defaults"]
+    return {
+        "profile_id": f"{resolved['policy_key']}:short:default",
+        "mutation_paths": [],
+        "outer_weights": deepcopy(scoring["final"]["defaults"]),
+        "rs_parameters": {
+            "gap_weight": rs["gap_weight"],
+            "similarity_weight": rs["similarity_weight"],
+            "score_max": rs["score_max"],
+        },
+        "pattern_parameters": {
+            "slope20_cap": pattern_ranges["slope20_cap"],
+            "slope20_weight": pattern_components["slope20"],
+            "slope60_cap": pattern_ranges["slope60_cap"],
+            "slope60_weight": pattern_components["slope60"],
+            "gap20_min": pattern_ranges["gap20_min"],
+            "gap20_max": pattern_ranges["gap20_max"],
+            "gap20_ideal": pattern_ranges["gap20_ideal"],
+            "gap20_distance": pattern_ranges["gap20_distance"],
+            "gap20_weight": pattern_components["gap20"],
+            "gap60_min": pattern_ranges["gap60_min"],
+            "gap60_weight": pattern_components["gap60"],
+            "pullback_min": pattern_ranges["pullback_min"],
+            "pullback_max": pattern_ranges["pullback_max"],
+            "pullback_weight": pattern_components["pullback"],
+            "rebound_min": pattern_ranges["rebound_min"],
+            "rebound_cap": pattern_ranges["rebound_cap"],
+            "rebound_weight": pattern_components["rebound"],
+            "atr_min": pattern_ranges["atr_min"],
+            "atr_max": pattern_ranges["atr_max"],
+            "atr_weight": pattern_components["atr"],
+            "volume_full_min": pattern_ranges["volume_full_min"],
+            "volume_full_max": pattern_ranges["volume_full_max"],
+            "volume_partial_low_min": pattern_ranges[
+                "volume_partial_low_min"
+            ],
+            "volume_partial_high_max": pattern_ranges[
+                "volume_partial_high_max"
+            ],
+            "volume_full_weight": pattern_components["volume"],
+            "volume_partial_weight": round(
+                float(pattern_components["volume"])
+                * float(pattern_ranges["volume_partial_ratio"]),
+                6,
+            ),
+            "pattern_adjustments": pattern_adjustments,
+            "mixed_ma_adjustment": mixed_adjustment,
+            "score_min": pattern_ranges["score_min"],
+            "score_max": pattern_ranges["score_max"],
+        },
+        "quality_parameters": {
+            "atr_weight": quality_components["atr"],
+            "atr_min": quality_ranges["atr_min"],
+            "gap20_weight": quality_components["gap20"],
+            "gap60_weight": quality_components["gap60"],
+            "volume_weight": quality_components["volume"],
+            "atr_max": quality_ranges["atr_max"],
+            "gap20_ideal": quality_ranges["gap20_ideal"],
+            "gap20_distance": quality_ranges["gap20_span"],
+            "gap60_min": quality_ranges["gap60_min"],
+            "gap60_max": quality_ranges["gap60_max"],
+            "gap60_ideal": quality_ranges["gap60_ideal"],
+            "gap60_distance": quality_ranges["gap60_span"],
+            "volume_min": quality_ranges["volume_min"],
+            "volume_max": quality_ranges["volume_max"],
+            "volume_ideal": quality_ranges["volume_ideal"],
+            "volume_distance": quality_ranges["volume_span"],
+            "score_min": quality_ranges["score_min"],
+            "score_max": quality_ranges["score_max"],
+        },
+        "anomaly_parameters": {
+            key: deepcopy(value)
+            for key, value in anomaly.items()
+            if key
+            not in {
+                "max_penalty",
+                "direct_sell_enabled",
+            }
+        },
+        "max_penalty": anomaly["max_penalty"],
+        "minimum_total_score": trade["defaults"]["minimum_total_score"],
+        "minimum_risk_reward": trade["defaults"]["minimum_risk_reward"],
+        "wait_now_tolerance_pct": trade["defaults"]["wait_now_tolerance_pct"],
+        "maximum_positions": trade["defaults"]["maximum_positions"],
+        "maximum_new_buys_per_day": trade["defaults"][
+            "maximum_new_buys_per_day"
+        ],
+        "maximum_new_buys_per_cycle": trade["defaults"][
+            "maximum_new_buys_per_cycle"
+        ],
+        "top_k": trade["research_contract"]["top_k"],
+        "enforce_execution": True,
+        "round_trip_cost_bps": evaluation["shortterm"]["round_trip_cost_bps"],
+        **deepcopy(evaluation["selection"]),
+    }
+
+
+def _with_mutation(
+    base: dict[str, Any],
+    *,
+    mutation_path: str,
+    apply: Any,
+) -> dict[str, Any]:
+    profile = deepcopy(base)
+    apply(profile)
+    profile["mutation_paths"] = [mutation_path]
+    profile["profile_id"] = (
+        f"{str(base['profile_id']).rsplit(':default', 1)[0]}:"
+        f"{mutation_path}={_fingerprint(profile)}"
+    )
+    return profile
+
+
+def _deduplicated(profiles: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    seen: set[str] = set()
+    output: list[dict[str, Any]] = []
+    for profile in profiles:
+        comparison = {
+            key: value
+            for key, value in profile.items()
+            if key
+            not in {
+                "profile_id",
+                "mutation_paths",
+                "search_kind",
+                "interaction_dimension_count",
+            }
+        }
+        token = _fingerprint(comparison)
+        if token in seen:
+            continue
+        seen.add(token)
+        output.append(profile)
+    return output
+
+
+def _profile_patch(
+    baseline: dict[str, Any],
+    candidate: dict[str, Any],
+) -> dict[str, Any]:
+    ignored = {
+        "profile_id",
+        "mutation_paths",
+        "search_kind",
+        "interaction_dimension_count",
+    }
+    patch: dict[str, Any] = {}
+    for key, value in candidate.items():
+        if key in ignored:
+            continue
+        base_value = baseline.get(key)
+        if isinstance(value, dict) and isinstance(base_value, dict):
+            nested = _profile_patch(base_value, value)
+            if nested:
+                patch[key] = nested
+        elif value != base_value:
+            patch[key] = deepcopy(value)
+    return patch
+
+
+def _merge_profile_patch(
+    target: dict[str, Any],
+    patch: dict[str, Any],
+) -> None:
+    for key, value in patch.items():
+        if isinstance(value, dict) and isinstance(target.get(key), dict):
+            _merge_profile_patch(target[key], value)
+        else:
+            target[key] = deepcopy(value)
+
+
+def _interaction_group(path: str) -> str:
+    shared_groups = (
+        "shortterm.scoring.pattern.component_weights.",
+        "shortterm.scoring.quality.component_weights.",
+    )
+    for prefix in shared_groups:
+        if path.startswith(prefix):
+            return f"{prefix}*"
+    return path
+
+
+def _first_primes(count: int) -> list[int]:
+    primes: list[int] = []
+    candidate = 2
+    while len(primes) < max(0, int(count)):
+        if all(
+            candidate % prime
+            for prime in primes
+            if prime <= math.isqrt(candidate)
+        ):
+            primes.append(candidate)
+        candidate += 1
+    return primes
+
+
+def _van_der_corput(index: int, base: int) -> float:
+    result = 0.0
+    denominator = 1.0
+    value = max(1, int(index))
+    while value:
+        value, remainder = divmod(value, base)
+        denominator *= base
+        result += remainder / denominator
+    return result
+
+
+def _profile_constraints_hold(
+    profile: dict[str, Any],
+    *,
+    lane: str,
+) -> bool:
+    if lane == "shortterm":
+        positions = int(float(profile.get("maximum_positions") or 0))
+        per_day = int(float(profile.get("maximum_new_buys_per_day") or 0))
+        per_cycle = int(float(profile.get("maximum_new_buys_per_cycle") or 0))
+        if not (1 <= per_cycle <= per_day <= positions):
+            return False
+        pattern = profile.get("pattern_parameters")
+        quality = profile.get("quality_parameters")
+        if not isinstance(pattern, dict) or not isinstance(quality, dict):
+            return False
+        ordered_pairs = (
+            (pattern.get("gap20_min"), pattern.get("gap20_max")),
+            (pattern.get("pullback_min"), pattern.get("pullback_max")),
+            (pattern.get("rebound_min"), pattern.get("rebound_cap")),
+            (pattern.get("atr_min"), pattern.get("atr_max")),
+            (pattern.get("volume_full_min"), pattern.get("volume_full_max")),
+            (
+                pattern.get("volume_partial_low_min"),
+                pattern.get("volume_partial_high_max"),
+            ),
+            (pattern.get("score_min"), pattern.get("score_max")),
+            (quality.get("atr_min"), quality.get("atr_max")),
+            (quality.get("gap60_min"), quality.get("gap60_max")),
+            (quality.get("volume_min"), quality.get("volume_max")),
+            (quality.get("score_min"), quality.get("score_max")),
+        )
+        return all(
+            float(lower) <= float(upper)
+            for lower, upper in ordered_pairs
+        )
+    if lane == "longterm":
+        ordered_scores = [
+            float(profile.get(name) or 0.0)
+            for name in (
+                "core_score",
+                "add_score",
+                "watch_score",
+                "hold_score",
+                "trim_score",
+                "exit_score",
+            )
+        ]
+        if any(
+            left < right
+            for left, right in zip(ordered_scores, ordered_scores[1:])
+        ):
+            return False
+        return float(profile.get("maximum_single_position_ratio") or 0.0) <= float(
+            profile.get("maximum_sector_ratio") or 0.0
+        )
+    raise ValueError("lane must be shortterm or longterm")
+
+
+def _build_interaction_profiles(
+    coordinate_profiles: list[dict[str, Any]],
+    *,
+    lane: str,
+    sample_count: int,
+) -> list[dict[str, Any]]:
+    baseline = next(
+        (
+            profile
+            for profile in coordinate_profiles
+            if not profile.get("mutation_paths")
+        ),
+        coordinate_profiles[0] if coordinate_profiles else None,
+    )
+    if baseline is None or sample_count <= 0:
+        return []
+    grouped: dict[str, list[tuple[str, dict[str, Any]]]] = defaultdict(list)
+    for profile in coordinate_profiles:
+        paths = [
+            str(path)
+            for path in list(profile.get("mutation_paths") or [])
+            if str(path)
+        ]
+        if len(paths) != 1:
+            continue
+        patch = _profile_patch(baseline, profile)
+        if patch:
+            grouped[_interaction_group(paths[0])].append((paths[0], patch))
+    dimensions: list[tuple[str, list[tuple[str, dict[str, Any]]]]] = []
+    for group, variants in sorted(grouped.items()):
+        unique: dict[str, tuple[str, dict[str, Any]]] = {}
+        for path, patch in variants:
+            unique[_fingerprint(patch)] = (path, patch)
+        dimensions.append(
+            (
+                group,
+                sorted(
+                    unique.values(),
+                    key=lambda item: (item[0], _fingerprint(item[1])),
+                ),
+            )
+        )
+    primes = _first_primes(len(dimensions))
+    output: list[dict[str, Any]] = []
+    for sample_index in range(1, int(sample_count) + 1):
+        candidate = deepcopy(baseline)
+        selected_paths: list[str] = []
+        for dimension_index, (_group, variants) in enumerate(dimensions):
+            options: list[tuple[str | None, dict[str, Any]]] = [
+                (None, {}),
+                *variants,
+            ]
+            position = _van_der_corput(
+                sample_index,
+                primes[dimension_index],
+            )
+            option_index = min(
+                len(options) - 1,
+                int(position * len(options)),
+            )
+            path, patch = options[option_index]
+            if path is None:
+                continue
+            _merge_profile_patch(candidate, patch)
+            selected_paths.append(path)
+        if not selected_paths or not _profile_constraints_hold(
+            candidate,
+            lane=lane,
+        ):
+            continue
+        candidate["mutation_paths"] = sorted(set(selected_paths))
+        candidate["search_kind"] = "deterministic_interaction"
+        candidate["interaction_dimension_count"] = len(
+            candidate["mutation_paths"]
+        )
+        stem = str(baseline["profile_id"]).rsplit(":default", 1)[0]
+        candidate["profile_id"] = (
+            f"{stem}:interaction={_fingerprint(candidate)}"
+        )
+        output.append(candidate)
+    return _deduplicated(output)
+
+
+def build_shortterm_coordinate_profiles(
+    config: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    resolved = _resolved_config(config)
+    scoring = resolved["shortterm"]["scoring"]
+    trade = resolved["shortterm"]["trade"]
+    anomaly = resolved["anomaly"]
+    base = build_default_shortterm_profile(resolved)
+    profiles: list[dict[str, Any]] = [base]
+
+    for gap_weight in _values(scoring["rs"]["search"]["gap_weight"]):
+        profiles.append(
+            _with_mutation(
+                base,
+                mutation_path="shortterm.scoring.rs.gap_weight",
+                apply=lambda profile, value=gap_weight: profile[
+                    "rs_parameters"
+                ].update(
+                    {
+                        "gap_weight": value,
+                        "similarity_weight": 100.0 - value,
+                    }
+                ),
+            )
+        )
+    for score_max in _values(scoring["rs"]["search"]["score_max"]):
+        profiles.append(
+            _with_mutation(
+                base,
+                mutation_path="shortterm.scoring.rs.score_max",
+                apply=lambda profile, value=score_max: profile[
+                    "rs_parameters"
+                ].update({"score_max": value}),
+            )
+        )
+
+    outer = scoring["final"]["search"]
+    for rs_weight in _values(outer["rs"]):
+        for pattern_weight in _values(outer["pattern"]):
+            quality_weight = 100.0 - rs_weight - pattern_weight
+            if quality_weight not in _values(outer["quality"]):
+                continue
+            profiles.append(
+                _with_mutation(
+                    base,
+                    mutation_path="shortterm.scoring.final.outer_weights",
+                    apply=lambda profile, r=rs_weight, p=pattern_weight, q=quality_weight: profile.update(
+                        {"outer_weights": {"rs": r, "pattern": p, "quality": q}}
+                    ),
+                )
+            )
+
+    pattern_search = scoring["pattern"]["search"]
+    pattern_key_map = {
+        "slope20": "slope20_weight",
+        "slope60": "slope60_weight",
+        "gap20": "gap20_weight",
+        "gap60": "gap60_weight",
+        "pullback": "pullback_weight",
+        "rebound": "rebound_weight",
+        "atr": "atr_weight",
+        "volume": "volume_full_weight",
+    }
+    base_pattern_weights = {
+        key: float(scoring["pattern"]["defaults"]["component_weights"][key])
+        for key in pattern_key_map
+    }
+    for canonical_key, consumer_key in pattern_key_map.items():
+        for value in _values(pattern_search["component_weight"]):
+            mutated_weights = _normalized_component_mutation(
+                base_pattern_weights,
+                key=canonical_key,
+                value=value,
+            )
+
+            def apply_pattern(
+                profile: dict[str, Any],
+                values: dict[str, float] = mutated_weights,
+            ) -> None:
+                for name, weight in values.items():
+                    target = pattern_key_map[name]
+                    profile["pattern_parameters"][target] = weight
+                    if name == "volume":
+                        profile["pattern_parameters"][
+                            "volume_partial_weight"
+                        ] = round(weight * 0.6, 6)
+
+            profiles.append(
+                _with_mutation(
+                    base,
+                    mutation_path=(
+                        f"shortterm.scoring.pattern.component_weights.{canonical_key}"
+                    ),
+                    apply=apply_pattern,
+                )
+            )
+    for name, default_value in scoring["pattern"]["defaults"][
+        "pattern_adjustments"
+    ].items():
+        spec = (
+            pattern_search["positive_adjustment"]
+            if float(default_value) >= 0.0
+            else pattern_search["negative_adjustment"]
+        )
+        for value in _values(spec):
+            consumer_key = (
+                "mixed_ma_adjustment"
+                if name == "MA_MIXED"
+                else "pattern_adjustments"
+            )
+
+            def apply_adjustment(
+                profile: dict[str, Any],
+                pattern_name: str = name,
+                adjustment: float = value,
+                target: str = consumer_key,
+            ) -> None:
+                if target == "mixed_ma_adjustment":
+                    profile["pattern_parameters"][target] = adjustment
+                else:
+                    profile["pattern_parameters"][target][
+                        pattern_name
+                    ] = adjustment
+
+            profiles.append(
+                _with_mutation(
+                    base,
+                    mutation_path=(
+                        f"shortterm.scoring.pattern.pattern_adjustments.{name}"
+                    ),
+                    apply=apply_adjustment,
+                )
+            )
+
+    pattern_ranges = scoring["pattern"]["defaults"]["ranges"]
+    for name, default_value in pattern_ranges.items():
+        if name == "volume_partial_ratio":
+            for scale in _values(pattern_search["range_scale"]):
+                ratio = max(0.0, float(default_value) * scale)
+                profiles.append(
+                    _with_mutation(
+                        base,
+                        mutation_path=(
+                            "shortterm.scoring.pattern.ranges."
+                            "volume_partial_ratio"
+                        ),
+                        apply=lambda profile, item=ratio: profile[
+                            "pattern_parameters"
+                        ].update(
+                            {
+                                "volume_partial_weight": round(
+                                    float(
+                                        profile["pattern_parameters"][
+                                            "volume_full_weight"
+                                        ]
+                                    )
+                                    * item,
+                                    6,
+                                )
+                            }
+                        ),
+                    )
+                )
+            continue
+        for scale in _values(pattern_search["range_scale"]):
+            delta_base = max(1.0, abs(float(default_value)))
+            mutated = (
+                float(default_value) * scale
+                if float(default_value) != 0.0
+                else (scale - 1.0) * delta_base
+            )
+            profiles.append(
+                _with_mutation(
+                    base,
+                    mutation_path=f"shortterm.scoring.pattern.ranges.{name}",
+                    apply=lambda profile, key=name, item=mutated: profile[
+                        "pattern_parameters"
+                    ].update({key: round(item, 6)}),
+                )
+            )
+
+    quality_search = scoring["quality"]["search"]
+    quality_key_map = {
+        "atr": "atr_weight",
+        "gap20": "gap20_weight",
+        "gap60": "gap60_weight",
+        "volume": "volume_weight",
+    }
+    base_quality_weights = {
+        key: float(scoring["quality"]["defaults"]["component_weights"][key])
+        for key in quality_key_map
+    }
+    for canonical_key, _consumer_key in quality_key_map.items():
+        for value in _values(quality_search["component_weight"]):
+            mutated_weights = _normalized_component_mutation(
+                base_quality_weights,
+                key=canonical_key,
+                value=value,
+            )
+            profiles.append(
+                _with_mutation(
+                    base,
+                    mutation_path=(
+                        f"shortterm.scoring.quality.component_weights.{canonical_key}"
+                    ),
+                    apply=lambda profile, values=mutated_weights: profile[
+                        "quality_parameters"
+                    ].update(
+                        {
+                            quality_key_map[name]: weight
+                            for name, weight in values.items()
+                        }
+                    ),
+                )
+            )
+    quality_range_map = {
+        "atr_min": "atr_min",
+        "atr_max": "atr_max",
+        "gap20_ideal": "gap20_ideal",
+        "gap20_span": "gap20_distance",
+        "gap60_min": "gap60_min",
+        "gap60_max": "gap60_max",
+        "gap60_ideal": "gap60_ideal",
+        "gap60_span": "gap60_distance",
+        "volume_min": "volume_min",
+        "volume_max": "volume_max",
+        "volume_ideal": "volume_ideal",
+        "volume_span": "volume_distance",
+        "score_min": "score_min",
+        "score_max": "score_max",
+    }
+    quality_ranges = scoring["quality"]["defaults"]["ranges"]
+    for canonical_key, consumer_key in quality_range_map.items():
+        default_value = float(quality_ranges[canonical_key])
+        for scale in _values(quality_search["range_scale"]):
+            delta_base = max(1.0, abs(default_value))
+            mutated = (
+                default_value * scale
+                if default_value != 0.0
+                else (scale - 1.0) * delta_base
+            )
+            profiles.append(
+                _with_mutation(
+                    base,
+                    mutation_path=(
+                        f"shortterm.scoring.quality.ranges.{canonical_key}"
+                    ),
+                    apply=lambda profile, key=consumer_key, item=mutated: profile[
+                        "quality_parameters"
+                    ].update({key: round(item, 6)}),
+                )
+            )
+
+    trade_search = trade["search"]
+    for name, spec in trade_search.items():
+        for value in _values(spec):
+            profiles.append(
+                _with_mutation(
+                    base,
+                    mutation_path=f"shortterm.trade.{name}",
+                    apply=lambda profile, key=name, item=value: profile.update(
+                        {key: item}
+                    ),
+                )
+            )
+    for value in _values(anomaly["search"]["max_penalty"]):
+        profiles.append(
+            _with_mutation(
+                base,
+                mutation_path="anomaly.max_penalty",
+                apply=lambda profile, item=value: profile.update(
+                    {"max_penalty": item}
+                ),
+            )
+        )
+    for short_weight in _values(anomaly["search"]["short_flow_weight"]):
+        profiles.append(
+            _with_mutation(
+                base,
+                mutation_path="anomaly.composite_weights",
+                apply=lambda profile, item=short_weight: profile[
+                    "anomaly_parameters"
+                ].update(
+                    {
+                        "composite_weights": {
+                            "short_flow": item,
+                            "loan_balance": 100.0 - item,
+                        }
+                    }
+                ),
+            )
+        )
+    window_search = anomaly["search"]["short_window_weights"]
+    for today in _values(window_search["today"]):
+        for five_day in _values(window_search["five_day"]):
+            twenty_day = 100.0 - today - five_day
+            if twenty_day not in _values(window_search["twenty_day"]):
+                continue
+            profiles.append(
+                _with_mutation(
+                    base,
+                    mutation_path="anomaly.short_window_weights",
+                    apply=lambda profile, a=today, b=five_day, c=twenty_day: profile[
+                        "anomaly_parameters"
+                    ].update(
+                        {
+                            "short_window_weights": {
+                                "today": a,
+                                "five_day": b,
+                                "twenty_day": c,
+                            }
+                        }
+                    ),
+                )
+            )
+    for scale in _values(anomaly["search"]["risk_range_scale"]):
+        profiles.append(
+            _with_mutation(
+                base,
+                mutation_path="anomaly.risk_range_scale",
+                apply=lambda profile, value=scale: profile[
+                    "anomaly_parameters"
+                ].update(
+                    {
+                        "short_ratio_risk_full_pct": round(
+                            10.0 + (40.0 - 10.0) * value,
+                            6,
+                        ),
+                        "loan_change_risk_full_pct": round(
+                            10.0 + (50.0 - 10.0) * value,
+                            6,
+                        ),
+                    }
+                ),
+            )
+        )
+    return _deduplicated(profiles)
+
+
+def _interaction_sample_count(
+    config: dict[str, Any],
+    *,
+    lane: str,
+) -> int:
+    search = config.get("evaluation", {}).get("search", {})
+    key = f"{lane}_interaction_profiles"
+    try:
+        value = int(search.get(key, 64))
+    except (TypeError, ValueError):
+        value = 64
+    return max(0, min(256, value))
+
+
+def build_shortterm_search_profiles(
+    config: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    resolved = _resolved_config(config)
+    coordinates = build_shortterm_coordinate_profiles(resolved)
+    valid_coordinates = [
+        profile
+        for profile in coordinates
+        if _profile_constraints_hold(profile, lane="shortterm")
+    ]
+    interactions = _build_interaction_profiles(
+        coordinates,
+        lane="shortterm",
+        sample_count=_interaction_sample_count(resolved, lane="shortterm"),
+    )
+    return _deduplicated([*valid_coordinates, *interactions])
+
+
+def build_default_longterm_profile(
+    config: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    resolved = _resolved_config(config)
+    scoring = resolved["longterm"]["scoring"]["defaults"]
+    portfolio = resolved["longterm"]["portfolio"]["defaults"]
+    anomaly = resolved["anomaly"]["defaults"]
+    evaluation = resolved["evaluation"]
+    return {
+        "profile_id": f"{resolved['policy_key']}:long:default",
+        "mutation_paths": [],
+        "outer_weights": {
+            "industry_turnaround": scoring["industry_turnaround_weight"],
+            "stock_recovery": scoring["stock_recovery_weight"],
+            "liquidity_stability": scoring["liquidity_stability_weight"],
+        },
+        "longterm_scoring_parameters": deepcopy(scoring),
+        "anomaly_parameters": {
+            key: deepcopy(value)
+            for key, value in anomaly.items()
+            if key
+            not in {
+                "max_penalty",
+                "direct_sell_enabled",
+            }
+        },
+        "max_penalty": anomaly["max_penalty"],
+        "minimum_score": portfolio["watch_score"],
+        **deepcopy(portfolio),
+        "round_trip_cost_bps": evaluation["longterm"]["round_trip_cost_bps"],
+        **deepcopy(evaluation["selection"]),
+    }
+
+
+def build_longterm_coordinate_profiles(
+    config: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    resolved = _resolved_config(config)
+    base = build_default_longterm_profile(resolved)
+    scoring_search = resolved["longterm"]["scoring"]["search"]
+    portfolio_search = resolved["longterm"]["portfolio"]["search"]
+    anomaly = resolved["anomaly"]
+    profiles: list[dict[str, Any]] = [base]
+    outer_values = _values(scoring_search["outer_weight"])
+    for industry in outer_values:
+        for recovery in outer_values:
+            liquidity = 100.0 - industry - recovery
+            if liquidity not in outer_values:
+                continue
+            profiles.append(
+                _with_mutation(
+                    base,
+                    mutation_path="longterm.scoring.outer_weights",
+                    apply=lambda profile, a=industry, b=recovery, c=liquidity: profile.update(
+                        {
+                            "outer_weights": {
+                                "industry_turnaround": a,
+                                "stock_recovery": b,
+                                "liquidity_stability": c,
+                            }
+                        }
+                    ),
+                )
+            )
+    for section in ("industry", "stock_recovery", "liquidity_stability"):
+        for name, default_value in base["longterm_scoring_parameters"][
+            section
+        ].items():
+            if "multiplier" in name or "weight" in name:
+                scale_spec = scoring_search["inner_multiplier_scale"]
+            elif (
+                "bonus" in name
+                or "penalty" in name
+                or name == "base_score"
+            ):
+                scale_spec = scoring_search["inner_adjustment_scale"]
+            else:
+                scale_spec = scoring_search["inner_range_scale"]
+            for scale in _values(scale_spec):
+                profiles.append(
+                    _with_mutation(
+                        base,
+                        mutation_path=f"longterm.scoring.{section}.{name}",
+                        apply=lambda profile, key=section, field=name, value=scale, default=default_value: profile[
+                            "longterm_scoring_parameters"
+                        ][key].update(
+                            {field: round(float(default) * value, 6)}
+                        ),
+                    )
+                )
+    for name, spec in portfolio_search.items():
+        for value in _values(spec):
+            profiles.append(
+                _with_mutation(
+                    base,
+                    mutation_path=f"longterm.portfolio.{name}",
+                    apply=lambda profile, key=name, item=value: profile.update(
+                        {key: item}
+                    ),
+                )
+            )
+    for value in _values(anomaly["search"]["max_penalty"]):
+        profiles.append(
+            _with_mutation(
+                base,
+                mutation_path="anomaly.max_penalty",
+                apply=lambda profile, item=value: profile.update(
+                    {"max_penalty": item}
+                ),
+            )
+        )
+    for short_weight in _values(anomaly["search"]["short_flow_weight"]):
+        profiles.append(
+            _with_mutation(
+                base,
+                mutation_path="anomaly.composite_weights",
+                apply=lambda profile, item=short_weight: profile[
+                    "anomaly_parameters"
+                ].update(
+                    {
+                        "composite_weights": {
+                            "short_flow": item,
+                            "loan_balance": 100.0 - item,
+                        }
+                    }
+                ),
+            )
+        )
+    window_search = anomaly["search"]["short_window_weights"]
+    for today in _values(window_search["today"]):
+        for five_day in _values(window_search["five_day"]):
+            twenty_day = 100.0 - today - five_day
+            if twenty_day not in _values(window_search["twenty_day"]):
+                continue
+            profiles.append(
+                _with_mutation(
+                    base,
+                    mutation_path="anomaly.short_window_weights",
+                    apply=lambda profile, a=today, b=five_day, c=twenty_day: profile[
+                        "anomaly_parameters"
+                    ].update(
+                        {
+                            "short_window_weights": {
+                                "today": a,
+                                "five_day": b,
+                                "twenty_day": c,
+                            }
+                        }
+                    ),
+                )
+            )
+    for scale in _values(anomaly["search"]["risk_range_scale"]):
+        profiles.append(
+            _with_mutation(
+                base,
+                mutation_path="anomaly.risk_range_scale",
+                apply=lambda profile, value=scale: profile[
+                    "anomaly_parameters"
+                ].update(
+                    {
+                        "short_ratio_risk_full_pct": round(
+                            10.0 + (40.0 - 10.0) * value,
+                            6,
+                        ),
+                        "loan_change_risk_full_pct": round(
+                            10.0 + (50.0 - 10.0) * value,
+                            6,
+                        ),
+                    }
+                ),
+            )
+        )
+    return _deduplicated(profiles)
+
+
+def build_longterm_search_profiles(
+    config: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    resolved = _resolved_config(config)
+    coordinates = build_longterm_coordinate_profiles(resolved)
+    valid_coordinates = [
+        profile
+        for profile in coordinates
+        if _profile_constraints_hold(profile, lane="longterm")
+    ]
+    interactions = _build_interaction_profiles(
+        coordinates,
+        lane="longterm",
+        sample_count=_interaction_sample_count(resolved, lane="longterm"),
+    )
+    return _deduplicated([*valid_coordinates, *interactions])
+
+
+def searched_parameter_paths(
+    config: dict[str, Any] | None = None,
+) -> dict[str, list[str]]:
+    short_profiles = build_shortterm_coordinate_profiles(config)
+    long_profiles = build_longterm_coordinate_profiles(config)
+    return {
+        "shortterm": sorted(
+            {
+                path
+                for profile in short_profiles
+                for path in profile.get("mutation_paths", [])
+            }
+        ),
+        "longterm": sorted(
+            {
+                path
+                for profile in long_profiles
+                for path in profile.get("mutation_paths", [])
+            }
+        ),
+    }

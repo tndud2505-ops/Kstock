@@ -1,12 +1,19 @@
 # Discord Remote Autotrade Runbook
 
-This runbook defines how Discord should hand Kiwoom operation requests to Codex, and which local safe commands Codex may run for the Kiwoom autotrade workstation.
+Status: Windows/OpenAPI workstation rollback and diagnostic lane.
+
+Current AWS/Linux trading ownership lives in
+`docs/process/aws-operations-strategy.md` and
+`docs/process/kiwoom-rest-live-general-runbook.md`. This runbook defines how
+Discord may hand requests to the Windows fallback workstation; it is not the
+current AWS scheduler or REST-general operating contract.
 
 ## Operating Model
 
 - Discord is a session mediator, not a hardcoded trading bot. It forwards normal user messages to the selected Codex project session.
 - Codex interprets the request, runs the local safe command if appropriate, and returns a human-readable summary to Discord.
-- The trading authority remains in the local API server and its readiness checks.
+- In this fallback lane, trading authority remains in the Windows local API
+  server and its readiness checks.
 - The PC must be powered on, Windows must be logged in, and the Kiwoom desktop session must be available for real trading.
 - For Kiwoom operations, Codex should prefer `scripts/discord_autotrade_ops.ps1` instead of ad-hoc PowerShell/API calls.
 - For Discord bridge and registration verification, use `scripts/discord_remote_ready_check.ps1` in addition to workstation-side `doctor`.
@@ -29,7 +36,7 @@ When the Discord user sends ordinary language, map it like this:
 
 ## Local Safe Commands
 
-Run from `C:\DeVelop\Stock_Trading`:
+Run from the repository root (current checkout: `C:\DeVelop\Kstock`):
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\discord_autotrade_ops.ps1 -Command status
@@ -74,7 +81,10 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\discord_autotrad
 - No command that sends arbitrary broker orders from Discord.
 - No command that cancels or amends broker orders unless it has a separate explicit broker-order safety design.
 
-## Morning Flow
+## Windows Fallback Morning Flow
+
+This is an optional workstation recovery flow, not the canonical AWS morning
+clock. Verify it with `doctor` before relying on it.
 
 1. Windows logon starts the scheduled task `KIWOM Auto Prepare Elevated`.
 2. The task runs `scripts\start_kiwoom_auto_prepare_session.ps1`.

@@ -87,7 +87,6 @@ fi
 pause_path="$PROJECT_ROOT/tmp/linux_autotrade.paused"
 durable_buy_brake_path="$PROJECT_ROOT/tmp/live_new_buys.paused"
 authority_env_path="$PROJECT_ROOT/kiwoom.rest.execution.allowlist.env"
-policy_path="$PROJECT_ROOT/public-web/public/data/candidate-weight-policy.json"
 pause_was_present=0
 deploy_succeeded=0
 new_buys_pause_engaged=0
@@ -272,10 +271,6 @@ cleanup() {
 trap cleanup EXIT
 
 if [[ "$private_scope" -eq 1 ]]; then
-  [[ -f "$policy_path" ]] || {
-    echo "Private deploy refused: required 3m candidate weight policy is missing." >&2
-    exit 1
-  }
   backup_root="${KSTOCK_DEPLOY_BACKUP_ROOT:-$HOME/kstock-deploy-backups}"
   backup_path="$backup_root/deploy-${STAMP}"
   install -d -m 700 "$backup_path"
@@ -323,10 +318,8 @@ PY
   done
   python3 scripts/live_deploy_control.py freeze-execution-authority \
     --snapshot-path "$PROJECT_ROOT/public-web/public/data/scan-snapshot.json" \
-    --policy-path "$policy_path" \
     --output-env-path "$authority_env_path" \
     --commit "$deployed_commit" \
-    --session-date "$(TZ=Asia/Seoul date +%F)" \
     >>"$LOG_PATH" 2>&1
 fi
 
@@ -390,18 +383,40 @@ if [[ "$private_scope" -eq 1 ]]; then
   # Engine cycles and position monitoring run behind the independent durable BUY brake.
   ensure_guarded_position_monitoring >>"$LOG_PATH" 2>&1
 
+  if ! python3 - <<'PY' >>"$LOG_PATH" 2>&1
+from datetime import datetime
+from pathlib import Path
 
-  weight_args=(
-    python scripts/live_deploy_control.py
-    --base-url http://127.0.0.1:8200
-    apply-3m-weights
-    --request-timeout 1900
-    --wait-seconds 360
-    --poll-seconds 10
-    --policy-path /app/public-web/public/data/candidate-weight-policy.json
-  )
-  if ! docker compose exec -T trading-api "${weight_args[@]}" >>"$LOG_PATH" 2>&1; then
-    echo "deploy=failed phase=apply-3m-weights log=$LOG_PATH" >&2
+from scripts.run_linux_autotrade_scheduler import KST, _anomaly_artifacts_ready, _json_load
+
+root = Path.cwd()
+scan = _json_load(root / "cache" / "latest_scan.json")
+items = scan.get("items") if isinstance(scan.get("items"), list) else []
+codes = [str(item.get("code") or "") for item in items if isinstance(item, dict)]
+if not codes or len(codes) != len(items):
+    raise SystemExit("active scan membership is missing before BUY-brake release")
+ready, reason = _anomaly_artifacts_ready(
+    root,
+    active_codes=codes,
+    now=datetime.now(KST),
+    max_age_minutes=240.0,
+)
+if not ready:
+    raise SystemExit(reason)
+print(reason)
+PY
+  then
+    echo "deploy=failed phase=verify-anomaly-v2 log=$LOG_PATH" >&2
+    exit 1
+  fi
+
+  if ! python3 scripts/live_deploy_control.py verify-automatic-premarket \
+    --scheduler-status-path "$PROJECT_ROOT/tmp/linux_trading_orchestrator.last.json" \
+    --active-profile-path "$PROJECT_ROOT/cache/active_trading_parameter_profile.json" \
+    --wait-seconds 90 \
+    --poll-seconds 2 \
+    >>"$LOG_PATH" 2>&1; then
+    echo "deploy=failed phase=verify-automatic-premarket log=$LOG_PATH" >&2
     exit 1
   fi
 

@@ -6,12 +6,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import math
 import os
-import re
 import sys
 import time
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -23,14 +21,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from domains.universe.tradable_core import TRADABLE_CORE_ID, load_tradable_core_codes
+from domains.strategy_parameters.runtime_profile import validate_runtime_profile
 
 
-EXPECTED_SOURCE = "operator_approved_auto_3m"
-EXPECTED_RISK_ACCEPTANCE = "operator_approved_current_core_no_costs_no_anomaly_history"
 KST = ZoneInfo("Asia/Seoul")
-SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
-POLICY_MAX_AGE = timedelta(hours=96)
-POLICY_GENERATION_MAX_AGE = timedelta(hours=24)
+SCHEDULER_HEARTBEAT_MAX_AGE = timedelta(minutes=3)
+SCHEDULER_FUTURE_TOLERANCE = timedelta(minutes=1)
+NEXT_PREMARKET_MAX_HORIZON = timedelta(days=7)
 
 
 def _unwrap(payload: Any) -> Any:
@@ -66,20 +63,6 @@ def _request_json(
         raise RuntimeError(f"request failed for {path}: {exc.reason}") from exc
 
 
-def _normalized_weights(payload: Any) -> dict[str, float]:
-    if not isinstance(payload, dict):
-        raise RuntimeError("candidate weights must be an object")
-    weights = {
-        field: float(payload.get(field))
-        for field in ("rs", "pattern", "quality")
-    }
-    if not all(math.isfinite(value) and 0.0 <= value <= 100.0 for value in weights.values()):
-        raise RuntimeError("candidate weights contain an invalid value")
-    if abs(sum(weights.values()) - 100.0) > 0.001:
-        raise RuntimeError("candidate weights must sum to 100")
-    return weights
-
-
 def set_new_buys_pause(*, base_url: str, enabled: bool, reason: str, timeout: float) -> dict[str, Any]:
     payload = _request_json(
         base_url,
@@ -99,121 +82,314 @@ def set_new_buys_pause(*, base_url: str, enabled: bool, reason: str, timeout: fl
     }
 
 
-def _parse_session_date(value: str | date) -> date:
-    if isinstance(value, date):
-        return value
+def _read_json_object(path: Path, *, label: str) -> dict[str, Any]:
     try:
-        return date.fromisoformat(str(value))
-    except ValueError as exc:
-        raise RuntimeError("session date must use YYYY-MM-DD") from exc
+        payload = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"unable to read {label}: {path}") from exc
+    if not isinstance(payload, dict):
+        raise RuntimeError(f"{label} must be a JSON object")
+    return payload
 
 
-def _previous_business_date(session_date: date) -> date:
-    candidate = session_date - timedelta(days=1)
-    while candidate.weekday() >= 5:
-        candidate -= timedelta(days=1)
-    return candidate
+def _parse_timestamp(value: Any, *, label: str) -> datetime:
+    try:
+        parsed = datetime.fromisoformat(str(value or ""))
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError(f"{label} is invalid") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise RuntimeError(f"{label} must include a timezone")
+    return parsed.astimezone(KST)
 
 
-def _policy_identity(payload: dict[str, Any]) -> dict[str, Any]:
-    meta = payload.get("meta") if isinstance(payload.get("meta"), dict) else {}
+def _clock_parts(value: str, *, label: str) -> tuple[int, int]:
+    try:
+        hour_text, minute_text = str(value).split(":", 1)
+        hour, minute = int(hour_text), int(minute_text)
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError(f"{label} must use HH:MM") from exc
+    if not 0 <= hour <= 23 or not 0 <= minute <= 59:
+        raise RuntimeError(f"{label} must use HH:MM")
+    return hour, minute
+
+
+def _scheduler_contract(
+    *,
+    status_path: Path,
+    observed_at: datetime,
+    premarket_at: str,
+    heartbeat_max_age: timedelta,
+) -> dict[str, Any]:
+    status = _read_json_object(status_path, label="trading scheduler status")
+    if (
+        status.get("scheduler") != "linux_trading_scheduler"
+        or status.get("status") != "running"
+        or status.get("ok") is not True
+    ):
+        raise RuntimeError("trading scheduler is not running cleanly")
+    if status.get("autotrade_enabled") is not True:
+        raise RuntimeError("trading scheduler automatic premarket lane is disabled")
+
+    heartbeat = _parse_timestamp(
+        status.get("heartbeat_at"),
+        label="trading scheduler heartbeat_at",
+    )
+    heartbeat_age = (
+        observed_at.astimezone(timezone.utc)
+        - heartbeat.astimezone(timezone.utc)
+    )
+    if (
+        heartbeat_age < -SCHEDULER_FUTURE_TOLERANCE
+        or heartbeat_age > heartbeat_max_age
+    ):
+        raise RuntimeError("trading scheduler heartbeat is stale")
+
+    next_events = status.get("next_events")
+    if not isinstance(next_events, dict):
+        raise RuntimeError("trading scheduler next_events is missing")
+    next_premarket = _parse_timestamp(
+        next_events.get("premarket_weights"),
+        label="trading scheduler next premarket event",
+    )
+    if next_premarket < observed_at - SCHEDULER_FUTURE_TOLERANCE:
+        raise RuntimeError("trading scheduler next premarket event is in the past")
+    if next_premarket - observed_at > NEXT_PREMARKET_MAX_HORIZON:
+        raise RuntimeError("trading scheduler next premarket event is too far away")
+    expected_hour, expected_minute = _clock_parts(
+        premarket_at,
+        label="premarket clock",
+    )
+    if (
+        next_premarket.weekday() >= 5
+        or (next_premarket.hour, next_premarket.minute)
+        != (expected_hour, expected_minute)
+    ):
+        raise RuntimeError("trading scheduler next premarket clock is invalid")
     return {
-        "window": "3m",
-        "base_id": meta.get("base_id"),
-        "membership_fingerprint": meta.get("membership_fingerprint"),
-        "selected_weights": _normalized_weights(payload.get("selected_weights")),
+        "payload": status,
+        "heartbeat_at": heartbeat.isoformat(timespec="seconds"),
+        "next_premarket_at": next_premarket.isoformat(timespec="seconds"),
     }
 
 
-def _load_policy(path: Path, *, expected_sha256: str | None, expected_policy_id: str | None, session_date: date, now: datetime | None = None) -> dict[str, Any]:
+def _validated_active_profile(
+    *,
+    profile_path: Path,
+    session_date: str,
+) -> dict[str, Any]:
+    payload = _read_json_object(
+        profile_path,
+        label="active trading parameter profile",
+    )
     try:
-        raw = path.read_bytes()
-        payload = json.loads(raw.decode("utf-8-sig"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise RuntimeError(f"unable to read candidate weight policy: {path}") from exc
-    actual_sha256 = hashlib.sha256(raw).hexdigest()
-    if expected_sha256 is not None:
-        normalized_expected_sha = str(expected_sha256).strip().lower()
-        if SHA256_PATTERN.fullmatch(normalized_expected_sha) is None or normalized_expected_sha != actual_sha256:
-            raise RuntimeError("candidate weight policy artifact SHA-256 mismatch")
-    if not isinstance(payload, dict) or payload.get("window") != "3m":
-        raise RuntimeError("candidate weight policy must be a 3m object")
-    if payload.get("automatic_daily_apply") is not True or payload.get("operator_override_required") is not True:
-        raise RuntimeError("candidate weight policy is not approved for recurring live application")
-    if payload.get("risk_acceptance") != EXPECTED_RISK_ACCEPTANCE:
-        raise RuntimeError("candidate weight policy risk acceptance mismatch")
-    observed_now = (now or datetime.now(KST)).astimezone(KST)
-    if session_date != observed_now.date():
-        raise RuntimeError("candidate weight policy session is not the current KST date")
-    try:
-        policy_session_date = date.fromisoformat(str(payload.get("session_date") or ""))
-    except ValueError as exc:
-        raise RuntimeError("candidate weight policy session date is invalid") from exc
-    if policy_session_date != session_date:
-        raise RuntimeError("candidate weight policy session date differs from the live session")
-    try:
-        generated_at = datetime.fromisoformat(str(payload.get("generated_at") or ""))
-    except ValueError as exc:
-        raise RuntimeError("candidate weight policy generated timestamp is invalid") from exc
-    if generated_at.tzinfo is None or generated_at.utcoffset() is None:
-        raise RuntimeError("candidate weight policy generated timestamp must include a timezone")
-    if generated_at.utcoffset() != timedelta(0):
-        raise RuntimeError("candidate weight policy generated timestamp must use UTC")
-    generated_kst = generated_at.astimezone(KST)
-    generated_age = observed_now.astimezone(timezone.utc) - generated_at.astimezone(timezone.utc)
-    if generated_kst.date() != session_date:
-        raise RuntimeError("candidate weight policy was not generated for the current KST session")
-    if generated_age < -timedelta(minutes=5) or generated_age > POLICY_GENERATION_MAX_AGE:
-        raise RuntimeError("candidate weight policy generation is stale for the current KST session")
-    identity = _policy_identity(payload)
-    calculated_policy_id = hashlib.sha256(json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
-    policy_id = str(payload.get("policy_id") or "").strip().lower()
-    if policy_id != calculated_policy_id:
-        raise RuntimeError("candidate weight policy id does not match its exact identity")
-    if expected_policy_id is not None and policy_id != str(expected_policy_id).strip().lower():
-        raise RuntimeError("candidate weight policy id differs from the private deployment artifact")
-    meta = payload.get("meta") if isinstance(payload.get("meta"), dict) else {}
-    for field in ("base_id", "membership_fingerprint"):
-        if SHA256_PATTERN.fullmatch(str(meta.get(field) or "").strip().lower()) is None:
-            raise RuntimeError(f"candidate weight policy {field} is invalid")
-    if meta.get("universe_id") != TRADABLE_CORE_ID:
-        raise RuntimeError("candidate weight policy universe id mismatch")
-    universe_count = meta.get("universe_count")
-    if isinstance(universe_count, bool) or not isinstance(universe_count, int) or universe_count <= 0:
-        raise RuntimeError("candidate weight policy universe count is invalid")
-    required_meta = {
-        "membership_mode": "current_core_replayed",
-        "selection_mode": "date_local_full_universe",
-        "signal_price_cutoff": "close",
-        "simulation_logic_version": "shortterm-pit-next-open-v1",
-        "rs_scoring_version": "group-laggard-follow-pit-v1",
-        "anomaly_history_mode": "unavailable_not_scored",
-        "price_basis": "next_session_open",
-        "fees_slippage_included": False,
+        profile = validate_runtime_profile(
+            payload,
+            expected_session_date=session_date,
+        )
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError("active trading parameter profile validation failed") from exc
+
+    status = str(profile.get("status") or "")
+    fallback_used = profile.get("fallback_used")
+    if status not in {"auto_validated_applied", "fallback_applied"}:
+        raise RuntimeError("active trading parameter profile status is invalid")
+    if fallback_used is not (status == "fallback_applied"):
+        raise RuntimeError("active trading parameter profile fallback status is inconsistent")
+
+    atomic = profile.get("atomic_application")
+    if not isinstance(atomic, dict):
+        raise RuntimeError("active trading parameter profile atomic contract is missing")
+    if (
+        atomic.get("partial_lane_profile_allowed") is not False
+        or atomic.get("all_runtime_parameters_present") is not True
+    ):
+        raise RuntimeError("active trading parameter profile is not atomic")
+
+    automatic = profile.get("automatic_validation")
+    if not isinstance(automatic, dict):
+        raise RuntimeError("active trading parameter automatic validation is missing")
+    expected_applied_lanes = (
+        [] if status == "fallback_applied" else ["shortterm", "longterm"]
+    )
+    expected_fallback_lanes = (
+        ["shortterm", "longterm"] if status == "fallback_applied" else []
+    )
+    for container in (profile, automatic, atomic):
+        if (
+            container.get("applied_lanes") != expected_applied_lanes
+            or container.get("fallback_lanes") != expected_fallback_lanes
+        ):
+            raise RuntimeError(
+                "active trading parameter profile all-lane metadata mismatch"
+            )
+
+    safety = profile.get("safety")
+    if not isinstance(safety, dict):
+        raise RuntimeError("active trading parameter profile safety contract is missing")
+    required_safety = {
+        "broker_live_authority_unchanged": True,
+        "order_preflight_unchanged": True,
+        "sell_requires_price_evidence": True,
+        "target_forced_buy_enabled": False,
+        "anomaly_forced_sell_enabled": False,
     }
-    if any(meta.get(field) != expected for field, expected in required_meta.items()):
-        raise RuntimeError("candidate weight policy calculation contract mismatch")
+    if any(safety.get(field) is not expected for field, expected in required_safety.items()):
+        raise RuntimeError("active trading parameter profile safety contract mismatch")
+
+    lanes = profile.get("lanes")
+    expected_lane_source = (
+        "checked_in_default"
+        if status == "fallback_applied"
+        else "auto_validated_walk_forward"
+    )
+    if not isinstance(lanes, dict) or any(
+        not isinstance(lanes.get(lane), dict)
+        or lanes[lane].get("source") != expected_lane_source
+        for lane in ("shortterm", "longterm")
+    ):
+        raise RuntimeError("active trading parameter profile lane source mismatch")
+    return profile
+
+
+def _same_kst_session(value: Any, observed_at: datetime) -> bool:
     try:
-        scanned_at = datetime.fromisoformat(str(meta.get("snapshot_scanned_at") or ""))
-    except ValueError as exc:
-        raise RuntimeError("candidate weight policy snapshot timestamp is invalid") from exc
-    if scanned_at.tzinfo is None or scanned_at.utcoffset() is None:
-        raise RuntimeError("candidate weight policy snapshot timestamp must include a timezone")
-    scanned_kst = scanned_at.astimezone(KST)
-    if scanned_kst > observed_now + timedelta(minutes=5) or observed_now - scanned_kst > POLICY_MAX_AGE:
-        raise RuntimeError("candidate weight policy is stale for the live session")
-    if scanned_kst.date() not in {session_date, _previous_business_date(session_date)}:
-        raise RuntimeError("candidate weight policy snapshot does not belong to the live session")
-    return {**payload, "selected_weights": identity["selected_weights"], "artifact_sha256": actual_sha256, "policy_id": policy_id}
+        return (
+            _parse_timestamp(value, label="premarket application time").date()
+            == observed_at.date()
+        )
+    except RuntimeError:
+        return False
 
 
-def freeze_execution_authority(*, snapshot_path: Path, policy_path: Path, output_env_path: Path, commit: str, session_date: date) -> dict[str, Any]:
-    policy = _load_policy(policy_path, expected_sha256=None, expected_policy_id=None, session_date=session_date)
+def _automatic_premarket_snapshot(
+    *,
+    scheduler_status_path: Path,
+    active_profile_path: Path,
+    observed_at: datetime,
+    premarket_at: str,
+    market_close_at: str,
+    heartbeat_max_age: timedelta,
+) -> dict[str, Any]:
+    current = observed_at.astimezone(KST)
+    scheduler = _scheduler_contract(
+        status_path=scheduler_status_path,
+        observed_at=current,
+        premarket_at=premarket_at,
+        heartbeat_max_age=heartbeat_max_age,
+    )
+    premarket_hour, premarket_minute = _clock_parts(
+        premarket_at,
+        label="premarket clock",
+    )
+    close_hour, close_minute = _clock_parts(
+        market_close_at,
+        label="market close clock",
+    )
+    premarket_today = current.replace(
+        hour=premarket_hour,
+        minute=premarket_minute,
+        second=0,
+        microsecond=0,
+    )
+    market_close_today = current.replace(
+        hour=close_hour,
+        minute=close_minute,
+        second=0,
+        microsecond=0,
+    )
+    current_profile_required = (
+        current.weekday() < 5
+        and premarket_today <= current < market_close_today
+    )
+
+    if not current_profile_required:
+        return {
+            "ok": True,
+            "action": "verify_automatic_premarket",
+            "mode": "next_premarket_scheduled",
+            "scheduler_heartbeat_at": scheduler["heartbeat_at"],
+            "next_premarket_at": scheduler["next_premarket_at"],
+            "simulation_invoked": False,
+        }
+
+    profile = _validated_active_profile(
+        profile_path=active_profile_path,
+        session_date=current.date().isoformat(),
+    )
+    status_payload = scheduler["payload"]
+    last_premarket = status_payload.get("last_premarket_weights")
+    if (
+        isinstance(last_premarket, dict)
+        and _same_kst_session(last_premarket.get("at"), current)
+    ):
+        if (
+            last_premarket.get("ok") is not True
+            or last_premarket.get("status") != "ready"
+            or last_premarket.get("profile_fingerprint")
+            != profile.get("profile_fingerprint")
+            or bool(last_premarket.get("fallback_used"))
+            is not bool(profile.get("fallback_used"))
+        ):
+            raise RuntimeError(
+                "scheduler premarket result does not match the active profile"
+            )
+
+    return {
+        "ok": True,
+        "action": "verify_automatic_premarket",
+        "mode": "current_profile_verified",
+        "scheduler_heartbeat_at": scheduler["heartbeat_at"],
+        "next_premarket_at": scheduler["next_premarket_at"],
+        "profile_status": profile["status"],
+        "profile_fingerprint": profile["profile_fingerprint"],
+        "fallback_used": bool(profile.get("fallback_used")),
+        "simulation_invoked": False,
+    }
+
+
+def verify_automatic_premarket(
+    *,
+    scheduler_status_path: Path,
+    active_profile_path: Path,
+    premarket_at: str,
+    market_close_at: str,
+    wait_seconds: float,
+    poll_seconds: float,
+    heartbeat_max_age_seconds: float,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    deadline = time.monotonic() + max(0.0, wait_seconds)
+    last_error: RuntimeError | None = None
+    while True:
+        observed_at = (now or datetime.now(KST)).astimezone(KST)
+        try:
+            return _automatic_premarket_snapshot(
+                scheduler_status_path=scheduler_status_path,
+                active_profile_path=active_profile_path,
+                observed_at=observed_at,
+                premarket_at=premarket_at,
+                market_close_at=market_close_at,
+                heartbeat_max_age=timedelta(
+                    seconds=max(1.0, heartbeat_max_age_seconds)
+                ),
+            )
+        except RuntimeError as exc:
+            last_error = exc
+        if time.monotonic() >= deadline:
+            raise last_error
+        time.sleep(max(0.2, min(poll_seconds, 10.0)))
+
+
+def freeze_execution_authority(
+    *,
+    snapshot_path: Path,
+    output_env_path: Path,
+    commit: str,
+) -> dict[str, Any]:
     codes = tuple(sorted(load_tradable_core_codes(snapshot_path)))
+    if not codes:
+        raise RuntimeError("execution authority snapshot contains no symbols")
     fingerprint = hashlib.sha256("\n".join(codes).encode("ascii")).hexdigest()
-    meta = policy["meta"]
-    if meta.get("universe_count") != len(codes) or meta.get("membership_fingerprint") != fingerprint:
-        raise RuntimeError("private execution allowlist differs from the required 3m policy")
     commit_text = str(commit or "").strip()
     if not commit_text:
         raise RuntimeError("execution authority requires a deployed commit")
@@ -223,12 +399,6 @@ def freeze_execution_authority(*, snapshot_path: Path, policy_path: Path, output
         f"KIWOOM_REST_TRADING_SYMBOL_ALLOWLIST_COUNT={len(codes)}",
         f"KIWOOM_REST_TRADING_SYMBOL_ALLOWLIST_FINGERPRINT={fingerprint}",
         f"KIWOOM_REST_TRADING_ALLOWLIST_SOURCE_COMMIT={commit_text}",
-        "KIWOM_CANDIDATE_WEIGHT_WINDOW=3m",
-        "KIWOM_CANDIDATE_WEIGHT_TIMEOUT_SECONDS=1800",
-        "KIWOM_OPERATOR_APPROVED_3M_WEIGHT_OVERRIDE=1",
-        f"KSTOCK_CANDIDATE_WEIGHT_POLICY_ID={policy['policy_id']}",
-        f"KSTOCK_CANDIDATE_WEIGHT_POLICY_SHA256={policy['artifact_sha256']}",
-        f"KSTOCK_CANDIDATE_WEIGHT_POLICY_SESSION_DATE={session_date.isoformat()}",
     ]
     output_env_path.parent.mkdir(parents=True, exist_ok=True)
     temporary = output_env_path.with_name(f".{output_env_path.name}.{os.getpid()}.tmp")
@@ -246,97 +416,8 @@ def freeze_execution_authority(*, snapshot_path: Path, policy_path: Path, output
         "allowlist_id": TRADABLE_CORE_ID,
         "allowlist_count": len(codes),
         "allowlist_fingerprint": fingerprint,
-        "policy_id": policy["policy_id"],
-        "policy_sha256": policy["artifact_sha256"],
-        "session_date": session_date.isoformat(),
+        "source_commit": commit_text,
         "output": str(output_env_path),
-    }
-
-
-def apply_3m_weights(
-    *,
-    base_url: str,
-    request_timeout: float,
-    wait_seconds: float,
-    poll_seconds: float,
-    policy_path: Path,
-    expected_policy_sha256: str,
-    expected_policy_id: str,
-    session_date: date,
-) -> dict[str, Any]:
-    policy = _load_policy(
-        policy_path,
-        expected_sha256=expected_policy_sha256,
-        expected_policy_id=expected_policy_id,
-        session_date=session_date,
-    )
-    result = _request_json(
-        base_url,
-        "/api/autotrade/premarket/weights",
-        method="POST",
-        timeout=request_timeout,
-    )
-    if not isinstance(result, dict) or result.get("ok") is not True:
-        raise RuntimeError("3m weight optimization did not return ok=true")
-    if result.get("window") != "3m" or result.get("candidate_score_source") != EXPECTED_SOURCE:
-        raise RuntimeError("3m weight optimization did not use the operator-approved recurring source")
-    if result.get("risk_acceptance") != EXPECTED_RISK_ACCEPTANCE:
-        raise RuntimeError("3m weight optimization risk acceptance is missing")
-    selected = _normalized_weights(result.get("selected_weights"))
-    if policy["selected_weights"] != selected:
-        raise RuntimeError("runtime selected weights differ from the static policy")
-    policy_meta = policy["meta"]
-    for field in ("base_id", "membership_fingerprint", "universe_count"):
-        if result.get(field) != policy_meta.get(field):
-            raise RuntimeError(f"runtime selected weight {field} differs from the static policy")
-
-    deadline = time.monotonic() + max(0.0, wait_seconds)
-    state: dict[str, Any] = {}
-    while True:
-        payload = _request_json(base_url, "/api/autotrade/state", timeout=30.0)
-        state = payload if isinstance(payload, dict) else {}
-        state_weights = state.get("candidate_score_weights")
-        optimization_result = (
-            state.get("last_candidate_weight_optimization_result")
-            if isinstance(state.get("last_candidate_weight_optimization_result"), dict)
-            else {}
-        )
-        applied_at = str(state.get("candidate_score_weights_applied_at") or "")
-        try:
-            applied_for_session = datetime.fromisoformat(applied_at).astimezone(KST).date() == session_date
-        except (TypeError, ValueError):
-            applied_for_session = False
-        result_identity_matches = all(
-            optimization_result.get(field) == policy_meta.get(field)
-            for field in ("base_id", "membership_fingerprint", "universe_count")
-        )
-        if (
-            state.get("candidate_score_source") == EXPECTED_SOURCE
-            and str(state.get("last_candidate_weight_optimization_status") or "").lower() == "ok"
-            and _normalized_weights(state_weights) == selected
-            and optimization_result.get("risk_acceptance") == EXPECTED_RISK_ACCEPTANCE
-            and result_identity_matches
-            and applied_for_session
-            and not isinstance(state.get("pending_candidate_score_weights"), dict)
-        ):
-            break
-        if time.monotonic() >= deadline:
-            raise RuntimeError("3m weights were not applied at the live cycle boundary before timeout")
-        time.sleep(max(1.0, min(poll_seconds, 30.0)))
-
-    return {
-        "ok": True,
-        "action": "apply_3m_weights",
-        "window": "3m",
-        "source": EXPECTED_SOURCE,
-        "selected_weights": selected,
-        "base_id": result.get("base_id"),
-        "universe_count": result.get("universe_count"),
-        "membership_fingerprint": result.get("membership_fingerprint"),
-        "policy_id": policy["policy_id"],
-        "policy_sha256": policy["artifact_sha256"],
-        "applied_at": state.get("candidate_score_weights_applied_at"),
-        "engine_state": state.get("engine_state"),
     }
 
 
@@ -350,21 +431,26 @@ def main() -> int:
     pause_parser.add_argument("--reason", default="aws_deploy_safety")
     pause_parser.add_argument("--timeout", type=float, default=30.0)
 
-    weights_parser = subparsers.add_parser("apply-3m-weights")
-    weights_parser.add_argument("--request-timeout", type=float, default=1900.0)
-    weights_parser.add_argument("--wait-seconds", type=float, default=300.0)
-    weights_parser.add_argument("--poll-seconds", type=float, default=10.0)
-    weights_parser.add_argument("--policy-path", type=Path, required=True)
-    weights_parser.add_argument("--policy-sha256", default=os.getenv("KSTOCK_CANDIDATE_WEIGHT_POLICY_SHA256"))
-    weights_parser.add_argument("--policy-id", default=os.getenv("KSTOCK_CANDIDATE_WEIGHT_POLICY_ID"))
-    weights_parser.add_argument("--session-date", default=os.getenv("KSTOCK_CANDIDATE_WEIGHT_POLICY_SESSION_DATE") or datetime.now(KST).date().isoformat())
+    verify_parser = subparsers.add_parser("verify-automatic-premarket")
+    verify_parser.add_argument("--scheduler-status-path", type=Path, required=True)
+    verify_parser.add_argument("--active-profile-path", type=Path, required=True)
+    verify_parser.add_argument(
+        "--premarket-at",
+        default=os.getenv("KIWOM_LINUX_PREMARKET_WEIGHTS_AT", "08:20"),
+    )
+    verify_parser.add_argument("--market-close-at", default="15:30")
+    verify_parser.add_argument("--wait-seconds", type=float, default=60.0)
+    verify_parser.add_argument("--poll-seconds", type=float, default=2.0)
+    verify_parser.add_argument(
+        "--heartbeat-max-age-seconds",
+        type=float,
+        default=SCHEDULER_HEARTBEAT_MAX_AGE.total_seconds(),
+    )
 
     freeze_parser = subparsers.add_parser("freeze-execution-authority")
     freeze_parser.add_argument("--snapshot-path", type=Path, required=True)
-    freeze_parser.add_argument("--policy-path", type=Path, required=True)
     freeze_parser.add_argument("--output-env-path", type=Path, required=True)
     freeze_parser.add_argument("--commit", required=True)
-    freeze_parser.add_argument("--session-date", default=datetime.now(KST).date().isoformat())
 
     args = parser.parse_args()
     try:
@@ -378,23 +464,18 @@ def main() -> int:
         elif args.command == "freeze-execution-authority":
             result = freeze_execution_authority(
                 snapshot_path=args.snapshot_path,
-                policy_path=args.policy_path,
                 output_env_path=args.output_env_path,
                 commit=args.commit,
-                session_date=_parse_session_date(args.session_date),
             )
         else:
-            if not args.policy_sha256 or not args.policy_id:
-                raise RuntimeError("private policy id and SHA-256 are required for live deployment")
-            result = apply_3m_weights(
-                base_url=args.base_url,
-                request_timeout=args.request_timeout,
+            result = verify_automatic_premarket(
+                scheduler_status_path=args.scheduler_status_path,
+                active_profile_path=args.active_profile_path,
+                premarket_at=args.premarket_at,
+                market_close_at=args.market_close_at,
                 wait_seconds=args.wait_seconds,
                 poll_seconds=args.poll_seconds,
-                policy_path=args.policy_path,
-                expected_policy_sha256=args.policy_sha256,
-                expected_policy_id=args.policy_id,
-                session_date=_parse_session_date(args.session_date),
+                heartbeat_max_age_seconds=args.heartbeat_max_age_seconds,
             )
     except (RuntimeError, ValueError) as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))

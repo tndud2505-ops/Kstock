@@ -1,0 +1,236 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+from domains.risk.daily_buy_budget_policy import (
+    buy_budget_usage_for_recent_sessions,
+    cap_buy_qty_to_remaining_budget,
+    committed_buy_notional_today,
+    shared_buy_budget_limits,
+)
+from domains.risk.risk_service_application import RiskService
+
+
+KST = timezone(timedelta(hours=9))
+NOW = datetime(2026, 7, 30, 10, 0, tzinfo=KST)
+
+
+def test_committed_buy_notional_counts_shortterm_and_longterm_working_orders() -> None:
+    rows = [
+        {
+            "ts": "2026-07-30T09:01:00+09:00",
+            "action": "BUY",
+            "strategy_scope": "longterm",
+            "qty": 2,
+            "submitted_price": 80_000,
+            "status": "SUBMITTED",
+            "fill_pending": True,
+        },
+        {
+            "ts": "2026-07-30T09:20:00+09:00",
+            "action": "BUY",
+            "strategy_scope": "shortterm",
+            "qty": 1,
+            "price": 120_000,
+            "status": "FILLED",
+            "filled_qty": 1,
+            "fill_price": 121_000,
+        },
+        {
+            "ts": "2026-07-30T09:25:00+09:00",
+            "action": "SELL",
+            "strategy_scope": "shortterm",
+            "qty": 1,
+            "price": 130_000,
+            "status": "FILLED",
+        },
+    ]
+
+    assert committed_buy_notional_today(rows, now=NOW) == 281_000.0
+
+
+def test_rejected_and_cancelled_unfilled_buys_release_budget_but_partial_fill_does_not() -> None:
+    rows = [
+        {
+            "ts": "2026-07-30T09:01:00+09:00",
+            "action": "BUY",
+            "qty": 3,
+            "submitted_price": 50_000,
+            "status": "REJECTED",
+        },
+        {
+            "ts": "2026-07-30T09:02:00+09:00",
+            "action": "BUY",
+            "qty": 3,
+            "submitted_price": 50_000,
+            "status": "CANCELLED",
+        },
+        {
+            "ts": "2026-07-30T09:03:00+09:00",
+            "action": "BUY",
+            "qty": 3,
+            "submitted_price": 50_000,
+            "status": "CANCELLED",
+            "filled_qty": 1,
+            "fill_price": 49_000,
+        },
+    ]
+
+    assert committed_buy_notional_today(rows, now=NOW) == 49_000.0
+
+
+def test_budget_qty_cap_never_rounds_above_remaining_won_budget() -> None:
+    capped = cap_buy_qty_to_remaining_budget(
+        requested_qty=5,
+        price=80_000,
+        remaining_budget_krw=300_000,
+    )
+
+    assert capped == 3
+    assert capped * 80_000 <= 300_000
+
+
+def test_market_regime_exposes_shared_daily_budget_bands() -> None:
+    service = RiskService()
+
+    defensive = service.assess_market_regime(
+        actionable_candidates_count=1,
+        top_candidate_score=60,
+    )
+    neutral = service.assess_market_regime(
+        actionable_candidates_count=3,
+        top_candidate_score=64,
+    )
+    good = service.assess_market_regime(
+        actionable_candidates_count=6,
+        top_candidate_score=70,
+    )
+
+    assert defensive.daily_new_buy_target_krw == 200_000.0
+    assert defensive.daily_new_buy_cap_krw == 300_000.0
+    assert defensive.effective_minimum_order_notional_krw == 100_000.0
+    assert neutral.daily_new_buy_target_krw == 400_000.0
+    assert neutral.daily_new_buy_cap_krw == 500_000.0
+    assert good.daily_new_buy_target_krw == 700_000.0
+    assert good.daily_new_buy_cap_krw == 900_000.0
+    assert good.daily_new_buy_target_krw < good.daily_new_buy_cap_krw
+
+
+def test_weak_market_context_prevents_good_budget_even_with_many_candidates() -> None:
+    regime = RiskService().assess_market_regime(
+        actionable_candidates_count=8,
+        top_candidate_score=75,
+        market_risk_off_score=72,
+        group_breadth_weakness_score=68,
+        context_weakening_score=70,
+    )
+
+    assert regime.name == "defensive"
+    assert regime.daily_new_buy_cap_krw == 300_000.0
+
+
+def test_good_budget_is_a_target_not_a_forced_minimum() -> None:
+    regime = RiskService().assess_market_regime(
+        actionable_candidates_count=6,
+        top_candidate_score=70,
+    )
+
+    assert regime.allow_new_buys is True
+    assert regime.daily_new_buy_target_krw == 700_000.0
+    assert not hasattr(regime, "minimum_daily_spend_krw")
+
+
+def test_rolling_20_session_cap_blocks_new_buy_but_ignores_sell_and_cancelled_buy() -> None:
+    rows = [
+        {
+            "ts": "2026-07-06T10:00:00+09:00",
+            "action": "BUY",
+            "strategy_scope": "shortterm",
+            "qty": 10,
+            "filled_qty": 10,
+            "fill_price": 100_000,
+            "status": "FILLED",
+        },
+        {
+            "ts": "2026-07-29T10:00:00+09:00",
+            "action": "SELL",
+            "strategy_scope": "shortterm",
+            "qty": 10,
+            "filled_qty": 10,
+            "fill_price": 120_000,
+            "status": "FILLED",
+        },
+        {
+            "ts": "2026-07-30T09:30:00+09:00",
+            "action": "BUY",
+            "strategy_scope": "shortterm",
+            "qty": 10,
+            "submitted_price": 100_000,
+            "status": "CANCELLED",
+        },
+    ]
+
+    limits = shared_buy_budget_limits(
+        rows,
+        daily_cap_krw=500_000,
+        rolling_5_session_cap_krw=2_000_000,
+        rolling_20_session_cap_krw=1_000_000,
+        now=NOW,
+        strategy_scope="shortterm",
+        strategy_share_ratio=1.0,
+    )
+
+    assert limits["effective_remaining_krw"] == 0.0
+    assert (
+        limits["periods"]["rolling_20_session"]["total_committed_krw"]
+        == 1_000_000.0
+    )
+    assert cap_buy_qty_to_remaining_budget(
+        requested_qty=1,
+        price=50_000,
+        remaining_budget_krw=limits["effective_remaining_krw"],
+    ) == 0
+
+
+def test_strategy_lane_usage_does_not_double_count_other_lane() -> None:
+    rows = [
+        {
+            "ts": "2026-07-30T09:10:00+09:00",
+            "action": "BUY",
+            "strategy_scope": "longterm",
+            "qty": 3,
+            "filled_qty": 3,
+            "fill_price": 100_000,
+            "status": "FILLED",
+        },
+        {
+            "ts": "2026-07-30T09:20:00+09:00",
+            "action": "BUY",
+            "strategy_scope": "shortterm",
+            "qty": 1,
+            "filled_qty": 1,
+            "fill_price": 100_000,
+            "status": "FILLED",
+        },
+    ]
+
+    limits = shared_buy_budget_limits(
+        rows,
+        daily_cap_krw=1_000_000,
+        now=NOW,
+        strategy_scope="shortterm",
+        strategy_share_ratio=0.5,
+    )
+    daily = limits["periods"]["daily"]
+
+    assert daily["total_committed_krw"] == 400_000.0
+    assert daily["lane_committed_krw"] == 100_000.0
+    assert daily["total_remaining_krw"] == 600_000.0
+    assert daily["lane_remaining_krw"] == 400_000.0
+    assert limits["effective_remaining_krw"] == 400_000.0
+    assert buy_budget_usage_for_recent_sessions(
+        rows,
+        sessions=1,
+        now=NOW,
+        strategy_scope="longterm",
+    )["committed_krw"] == 300_000.0

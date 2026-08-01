@@ -3,7 +3,6 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SITE_ORIGIN = "https://kstockclock.com";
-const PRODUCTION_EXPECTED_STOCK_COUNT = 948;
 const SCANNER_MAX_AGE_MS = 72 * 60 * 60 * 1000;
 const LONGTERM_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const FIXED_ROUTES = [
@@ -49,14 +48,12 @@ function resolveExpectedStockCount(manifest = null) {
     return value;
   }
 
-  // Production exports can intentionally remove public-data exclusions from
-  // the 948-code source universe. Use the generated manifest's contract so
-  // route-shell validation matches the exact bundle being deployed.
+  // The generated manifest is the authority for the current active universe.
   const manifestCount = Number(manifest?.deployment_contract?.expected_stock_count);
   if (Number.isInteger(manifestCount) && manifestCount > 0) {
     return manifestCount;
   }
-  return PRODUCTION_EXPECTED_STOCK_COUNT;
+  throw new Error("manifest deployment_contract.expected_stock_count must be a positive integer");
 }
 
 async function readJson(path) {
@@ -305,13 +302,11 @@ async function main() {
   if (
     !Number.isInteger(stockDetailLimit)
     || stockDetailLimit !== scanSnapshot.rows.length
-    || stockDetailLimit > 948
     || contractStockDetailLimit !== stockDetailLimit
     || !Number.isInteger(maxStockCount)
     || maxStockCount < stockDetailLimit
-    || maxStockCount > 948
   ) {
-    throw new Error("manifest stock_detail_limit must cover the active common core and stay within 948");
+    throw new Error("manifest stock_detail_limit must exactly cover the active common universe");
   }
   if (Number(manifest.warning_count) !== 0 || Number(manifest.deployment_contract?.warning_count) !== 0) {
     throw new Error("manifest warning_count must be zero");

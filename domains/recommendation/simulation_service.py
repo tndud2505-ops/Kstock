@@ -9,6 +9,14 @@ from typing import Any, Callable
 import numpy as np
 import pandas as pd
 
+from domains.anomaly.scoring_policy import (
+    ANOMALY_RISK_SCORING_VERSION,
+    compute_anomaly_risk_penalty,
+    compute_anomaly_risk_score,
+    normalize_anomaly_score_parameters,
+    normalize_anomaly_risk_weights,
+)
+from domains.recommendation.scoring_logic_domain import compute_quality_score
 from domains.rs.rs_logic_domain import compute_rs_follow_score
 from shared.testing.strategy_replay import ReplayResult, ReplayRow, replay_dataframe
 
@@ -41,12 +49,14 @@ DEFAULT_QUALITY_WEIGHTS: dict[str, float] = {
 }
 DEFAULT_SCORE_PRESET = "default"
 ACTIONABLE_MIN_TOTAL_SCORE = 55.0
+MIN_TOTAL_SCORE_LOWER_BOUND = 50.0
+MIN_TOTAL_SCORE_UPPER_BOUND = 70.0
 
 _ACTIONABLE_SETUPS = {"pullback", "breakout", "rebound"}
 _TOP_N_MIN = 1
 _TOP_N_MAX = 30
 _DEFAULT_TOP_N = 5
-_BASE_SCHEMA_VERSION = 3
+_BASE_SCHEMA_VERSION = 4
 _SIMULATION_LOGIC_VERSION = "shortterm-pit-next-open-v1"
 _RS_SCORING_VERSION = "group-laggard-follow-pit-v1"
 _UNIVERSE_ID = "public_scan_common_equity_v1"
@@ -142,6 +152,19 @@ def _normalize_top_n(value: int | None) -> int:
     except (TypeError, ValueError):
         parsed = _DEFAULT_TOP_N
     return max(_TOP_N_MIN, min(_TOP_N_MAX, parsed))
+
+
+def _normalize_min_total_score(value: float | None) -> float:
+    if value is None:
+        return ACTIONABLE_MIN_TOTAL_SCORE
+    return round(
+        _clamp_score(
+            value,
+            min_value=MIN_TOTAL_SCORE_LOWER_BOUND,
+            max_value=MIN_TOTAL_SCORE_UPPER_BOUND,
+        ),
+        2,
+    )
 
 
 def _normalize_window(value: str | None) -> str:
@@ -301,21 +324,39 @@ def _point_in_time_rs_scores(
             history = aligned.pct_change(fill_method=None).replace([np.inf, -np.inf], np.nan)
             date_token = date_value.strftime("%Y%m%d")
 
-            for code in day_momentum.index:
+            # ``aligned`` contains only complete positive close rows, so every
+            # return after the first row is finite. Compute all correlations
+            # against the selected leader in one matrix operation instead of
+            # rebuilding a two-column DataFrame for every symbol and date.
+            # This keeps the point-in-time formula unchanged while avoiding
+            # the dominant full-universe replay cost.
+            history_values = history.iloc[1:].to_numpy(dtype=float, copy=False)
+            column_codes = [str(code) for code in history.columns]
+            leader_index = column_codes.index(leader_code)
+            similarities = np.full(len(column_codes), np.nan, dtype=float)
+            similarities[leader_index] = 1.0
+            if history_values.shape[0] >= 8:
+                centered = history_values - history_values.mean(axis=0, keepdims=True)
+                leader_centered = centered[:, leader_index]
+                leader_energy = float(np.dot(leader_centered, leader_centered))
+                column_energy = np.sum(centered * centered, axis=0)
+                denominator = np.sqrt(column_energy * leader_energy)
+                numerator = np.sum(centered * leader_centered[:, None], axis=0)
+                valid = denominator > 0.0
+                np.divide(numerator, denominator, out=similarities, where=valid)
+                similarities[leader_index] = 1.0
+
+            for code_index, code in enumerate(day_momentum.index):
                 safe_code = str(code)
                 is_leader = safe_code == leader_code
                 if is_leader:
                     similarity = 1.0
                     gap = 0.0
                 else:
-                    paired = history[[safe_code, leader_code]].dropna()
+                    similarity_value = similarities[code_index]
                     similarity = (
-                        float(paired[safe_code].corr(paired[leader_code]))
-                        if (
-                            len(paired) >= 8
-                            and paired[safe_code].nunique(dropna=True) > 1
-                            and paired[leader_code].nunique(dropna=True) > 1
-                        )
+                        float(similarity_value)
+                        if np.isfinite(similarity_value)
                         else None
                     )
                     gap = float((leader_rs - float(day_momentum[safe_code])) * 100.0)
@@ -399,41 +440,18 @@ def _build_row_maps(replays: dict[str, ReplayResult]) -> dict[str, dict[str, Rep
     }
 
 
-def _quality_component_score(row: ReplayRow, key: str) -> float:
-    if key == "atr":
-        atr = _safe_float(row.atr)
-        if atr is None or atr <= 0.0 or atr >= 3.0:
-            return 0.0
-        return _clamp_score((1.0 - atr / 3.0) * 100.0)
-    if key == "gap20":
-        gap20 = _safe_float(row.gap20)
-        if gap20 is None:
-            return 0.0
-        distance = abs(gap20 - 1.5)
-        if distance >= 8.0:
-            return 0.0
-        return _clamp_score((1.0 - distance / 8.0) * 100.0)
-    if key == "gap60":
-        gap60 = _safe_float(row.gap60)
-        if gap60 is None or gap60 < -3.0 or gap60 > 10.0:
-            return 0.0
-        distance = abs(gap60 - 2.0)
-        return _clamp_score((1.0 - distance / 10.0) * 100.0)
-    vol_ratio = _safe_float(row.vol_ratio)
-    if vol_ratio is None or vol_ratio < 0.5 or vol_ratio > 3.0:
-        return 0.0
-    distance = abs(vol_ratio - 1.2)
-    return _clamp_score((1.0 - distance / 1.2) * 100.0)
-
-
 def _custom_quality_score(row: ReplayRow, weights: dict[str, float]) -> float:
-    fractions = _normalize_weight_fractions(weights)
-    return round(
-        _quality_component_score(row, "atr") * fractions["atr"]
-        + _quality_component_score(row, "gap20") * fractions["gap20"]
-        + _quality_component_score(row, "gap60") * fractions["gap60"]
-        + _quality_component_score(row, "vol_ratio") * fractions["vol_ratio"],
-        4,
+    return compute_quality_score(
+        atr=_safe_float(row.atr),
+        gap20=_safe_float(row.gap20),
+        gap60=_safe_float(row.gap60),
+        vol_ratio=_safe_float(row.vol_ratio),
+        parameters={
+            "atr_weight": float(weights.get("atr", 0.0)),
+            "gap20_weight": float(weights.get("gap20", 0.0)),
+            "gap60_weight": float(weights.get("gap60", 0.0)),
+            "volume_weight": float(weights.get("vol_ratio", 0.0)),
+        },
     )
 
 
@@ -451,6 +469,52 @@ def _simulation_entry_score(row: ReplayRow, meta: _SymbolMeta, score_config: _Sc
         + float(row.pattern_score or 0.0) * fractions["chart"]
         + float(resolved_quality_score or 0.0) * fractions["quality"],
         4,
+    )
+
+
+def _normalized_anomaly_history_by_code(
+    value: dict[str, list[dict[str, Any]]] | None,
+) -> dict[str, dict[str, dict[str, Any]]]:
+    normalized: dict[str, dict[str, dict[str, Any]]] = {}
+    for raw_code, rows in (value or {}).items():
+        code = str(raw_code or "").strip()
+        if not code or not isinstance(rows, list):
+            continue
+        by_date: dict[str, dict[str, Any]] = {}
+        for raw in rows:
+            if not isinstance(raw, dict):
+                continue
+            date = _normalize_date_token(str(raw.get("date") or "").replace("-", ""))
+            if not date:
+                continue
+            by_date[date] = dict(raw)
+        if by_date:
+            normalized[code] = by_date
+    return normalized
+
+
+def _anomaly_penalty_for_signal(
+    *,
+    code: str,
+    date: str,
+    anomaly_history: dict[str, dict[str, dict[str, Any]]],
+    anomaly_risk_weights: dict[str, float],
+    anomaly_score_parameters: dict[str, Any],
+) -> float:
+    observation = anomaly_history.get(code, {}).get(date)
+    if not observation:
+        return 0.0
+    integrated = compute_anomaly_risk_score(
+        short_trade_ratio=observation.get("short_trade_ratio"),
+        short_trade_ratio_5d=observation.get("short_trade_ratio_5d"),
+        short_trade_ratio_20d=observation.get("short_trade_ratio_20d"),
+        loan_change_5d_pct=observation.get("loan_change_5d_pct"),
+        parameters=anomaly_score_parameters,
+    )
+    return compute_anomaly_risk_penalty(
+        anomaly_risk_score=integrated.get("anomaly_risk_score"),
+        weights=anomaly_risk_weights,
+        horizon="shortterm",
     )
 
 
@@ -500,7 +564,14 @@ def _build_selected_candidates(
     top_n: int,
     industry: str,
     score_config: _ScoreConfig,
+    min_total_score: float,
+    anomaly_history: dict[str, dict[str, dict[str, Any]]] | None = None,
+    anomaly_risk_weights: dict[str, float] | None = None,
+    anomaly_score_parameters: dict[str, Any] | None = None,
 ) -> dict[str, dict[str, _SignalCandidate]]:
+    resolved_anomaly_history = anomaly_history or {}
+    resolved_anomaly_weights = normalize_anomaly_risk_weights(anomaly_risk_weights)
+    resolved_anomaly_parameters = normalize_anomaly_score_parameters(anomaly_score_parameters)
     selected_by_date: dict[str, dict[str, _SignalCandidate]] = {}
     for code, replay in replays.items():
         meta = symbol_meta.get(code)
@@ -512,8 +583,18 @@ def _build_selected_candidates(
             if not _is_recommendation_signal(row):
                 continue
             day_candidates = selected_by_date.setdefault(row.date, {})
-            entry_score = _simulation_entry_score(row, meta, score_config)
-            if entry_score < ACTIONABLE_MIN_TOTAL_SCORE:
+            entry_score = round(
+                _simulation_entry_score(row, meta, score_config)
+                - _anomaly_penalty_for_signal(
+                    code=code,
+                    date=row.date,
+                    anomaly_history=resolved_anomaly_history,
+                    anomaly_risk_weights=resolved_anomaly_weights,
+                    anomaly_score_parameters=resolved_anomaly_parameters,
+                ),
+                4,
+            )
+            if entry_score < min_total_score:
                 continue
             day_candidates[code] = _SignalCandidate(
                 code=code,
@@ -914,7 +995,7 @@ def _industry_options(symbol_meta: dict[str, _SymbolMeta]) -> list[dict[str, str
     return options
 
 
-def _methodology_payload(*, window: str) -> dict[str, Any]:
+def _methodology_payload(*, window: str, anomaly_history_mode: str) -> dict[str, Any]:
     return {
         "entry_rule": "각 거래일 종가로 추천을 계산하고 다음 거래일 시가에 진입합니다.",
         "exit_rule": "추천 해제는 다음 거래일 시가에 반영합니다. 비교 모델은 보유 중 stop_loss와 target_1도 확인합니다.",
@@ -926,7 +1007,12 @@ def _methodology_payload(*, window: str) -> dict[str, Any]:
         "research_note": "현재 공통 종목군을 과거 일봉에 적용한 재생 결과라 편입·상장 생존편향이 남습니다.",
         "selection_mode": "date_local_full_universe",
         "membership_mode": "current_core_replayed",
-        "anomaly_history_mode": "unavailable_not_scored",
+        "anomaly_history_mode": anomaly_history_mode,
+        "anomaly_research_note": (
+            "공매도·대차 과거 조회값을 날짜별로 재계산한 참고 결과이며 공개시각 검증 전에는 자동 승격에 쓰지 않습니다."
+            if anomaly_history_mode == "derived_unverified_scored"
+            else "날짜별 공매도·대차 이력이 없어 위험 감점을 적용하지 않았습니다."
+        ),
     }
 
 
@@ -979,6 +1065,15 @@ def _simulation_base_id(payload: dict[str, Any]) -> str:
                     ensure_ascii=False,
                 ).encode("utf-8")
             )
+    for history in payload.get("anomaly_history") or []:
+        digest.update(
+            json.dumps(
+                history,
+                sort_keys=True,
+                separators=(",", ":"),
+                ensure_ascii=False,
+            ).encode("utf-8")
+        )
     return digest.hexdigest()
 
 
@@ -1016,12 +1111,47 @@ def build_shortterm_simulation_base(
     snapshot_rows: list[dict[str, Any]],
     load_daily_df: Callable[[str], pd.DataFrame],
     max_window: str = "1y",
+    anomaly_history_by_code: dict[str, list[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     safe_window = _normalize_window(max_window)
     symbol_meta, replays = _load_replays(
         snapshot_rows=snapshot_rows,
         load_daily_df=load_daily_df,
         bars=WINDOW_BARS[safe_window],
+    )
+    normalized_anomaly_history = _normalized_anomaly_history_by_code(
+        anomaly_history_by_code
+    )
+    anomaly_history_payload = [
+        {
+            "code": code,
+            "rows": [
+                {
+                    "date": date,
+                    **{
+                        key: raw.get(key)
+                        for key in (
+                            "short_trade_ratio",
+                            "short_trade_ratio_5d",
+                            "short_trade_ratio_20d",
+                            "net_short_balance_ratio",
+                            "net_short_balance_change_5d_pct",
+                            "net_short_as_of_date",
+                            "loan_change_5d_pct",
+                            "availability_status",
+                        )
+                    },
+                }
+                for date, raw in sorted(rows.items())
+            ],
+        }
+        for code, rows in sorted(normalized_anomaly_history.items())
+        if code in symbol_meta
+    ]
+    anomaly_history_mode = (
+        "derived_unverified_scored"
+        if anomaly_history_payload
+        else "unavailable_not_scored"
     )
     payload = {
         "schema_version": _BASE_SCHEMA_VERSION,
@@ -1043,6 +1173,7 @@ def build_shortterm_simulation_base(
             }
             for code, replay in sorted(replays.items())
         ],
+        "anomaly_history": anomaly_history_payload,
         "meta": {
             "simulation_logic_version": _SIMULATION_LOGIC_VERSION,
             "rs_scoring_version": _RS_SCORING_VERSION,
@@ -1055,7 +1186,11 @@ def build_shortterm_simulation_base(
             "selection_mode": "date_local_full_universe",
             "signal_price_cutoff": "close",
             "execution_price_basis": "next_session_open",
-            "anomaly_history_mode": "unavailable_not_scored",
+            "anomaly_history_mode": anomaly_history_mode,
+            "anomaly_scoring_version": ANOMALY_RISK_SCORING_VERSION,
+            "anomaly_history_row_count": sum(
+                len(item["rows"]) for item in anomaly_history_payload
+            ),
         },
     }
     payload["base_id"] = _simulation_base_id(payload)
@@ -1104,6 +1239,20 @@ def _load_replays_from_base(
     return symbol_meta, replays
 
 
+def _load_anomaly_history_from_base(
+    base_payload: dict[str, Any],
+) -> dict[str, dict[str, dict[str, Any]]]:
+    source: dict[str, list[dict[str, Any]]] = {}
+    for raw in base_payload.get("anomaly_history") or []:
+        if not isinstance(raw, dict):
+            continue
+        code = str(raw.get("code") or "").strip()
+        rows = raw.get("rows")
+        if code and isinstance(rows, list):
+            source[code] = [item for item in rows if isinstance(item, dict)]
+    return _normalized_anomaly_history_by_code(source)
+
+
 def _build_shortterm_simulation_summary_from_replays(
     *,
     symbol_meta: dict[str, _SymbolMeta],
@@ -1116,14 +1265,26 @@ def _build_shortterm_simulation_summary_from_replays(
     score_preset: str = DEFAULT_SCORE_PRESET,
     score_weights: dict[str, Any] | None = None,
     quality_weights: dict[str, Any] | None = None,
+    min_total_score: float = ACTIONABLE_MIN_TOTAL_SCORE,
+    anomaly_risk_weights: dict[str, Any] | None = None,
+    anomaly_score_parameters: dict[str, Any] | None = None,
+    anomaly_history: dict[str, dict[str, dict[str, Any]]] | None = None,
+    anomaly_history_mode: str = "unavailable_not_scored",
 ) -> dict[str, Any]:
     safe_window = _normalize_window(window)
     safe_industry = _normalize_industry(industry)
     safe_top_n = _normalize_top_n(top_n)
+    safe_min_total_score = _normalize_min_total_score(min_total_score)
     score_config = _resolve_score_config(
         score_preset=score_preset,
         main_weights=score_weights,
         quality_weights=quality_weights,
+    )
+    normalized_anomaly_weights = normalize_anomaly_risk_weights(
+        anomaly_risk_weights
+    )
+    normalized_anomaly_parameters = normalize_anomaly_score_parameters(
+        anomaly_score_parameters
     )
     all_dates = _iter_dates(replays)
     resolved_start_date, resolved_end_date = _resolve_date_range(
@@ -1145,6 +1306,10 @@ def _build_shortterm_simulation_summary_from_replays(
         top_n=safe_top_n,
         industry=safe_industry,
         score_config=score_config,
+        min_total_score=safe_min_total_score,
+        anomaly_history=anomaly_history,
+        anomaly_risk_weights=normalized_anomaly_weights,
+        anomaly_score_parameters=normalized_anomaly_parameters,
     )
 
     lifecycle_trades = _simulate_lifecycle_trades(
@@ -1166,6 +1331,7 @@ def _build_shortterm_simulation_summary_from_replays(
             "window": safe_window,
             "industry": safe_industry,
             "top_n": safe_top_n,
+            "min_total_score": safe_min_total_score,
             "start_date": resolved_start_date,
             "end_date": resolved_end_date,
             "available_start_date": all_dates[0] if all_dates else "",
@@ -1174,23 +1340,33 @@ def _build_shortterm_simulation_summary_from_replays(
             "score_preset": score_config.preset,
             "score_weights": {key: round(value, 4) for key, value in score_config.main_weights.items()},
             "quality_weights": {key: round(value, 4) for key, value in score_config.quality_weights.items()},
+            "anomaly_risk_weights": normalized_anomaly_weights,
+            "anomaly_score_parameters": normalized_anomaly_parameters,
             "window_options": [{"key": key, "label": WINDOW_LABELS[key]} for key in WINDOW_BARS],
             "industry_options": _industry_options(symbol_meta),
             "top_n_min": _TOP_N_MIN,
             "top_n_max": _TOP_N_MAX,
+            "min_total_score_min": MIN_TOTAL_SCORE_LOWER_BOUND,
+            "min_total_score_max": MIN_TOTAL_SCORE_UPPER_BOUND,
         },
         "coverage": {
             "source_symbols": len(symbol_meta),
             "simulated_symbols": len(replays),
             "recommendation_episodes": len(lifecycle_trades),
             "completed_trades": len(lifecycle_trades),
+            "anomaly_history_rows": sum(
+                len(rows) for rows in (anomaly_history or {}).values()
+            ),
         },
         "models": {
             "recommendation_lifecycle": lifecycle_summary,
             "recommendation_plan_guard": plan_guard_summary,
         },
         "trade_rows": lifecycle_summary["trade_rows"],
-        "methodology": _methodology_payload(window=safe_window),
+        "methodology": _methodology_payload(
+            window=safe_window,
+            anomaly_history_mode=anomaly_history_mode,
+        ),
     }
 
 
@@ -1205,8 +1381,16 @@ def summarize_shortterm_simulation_base(
     score_preset: str = DEFAULT_SCORE_PRESET,
     score_weights: dict[str, Any] | None = None,
     quality_weights: dict[str, Any] | None = None,
+    min_total_score: float = ACTIONABLE_MIN_TOTAL_SCORE,
+    anomaly_risk_weights: dict[str, Any] | None = None,
+    anomaly_score_parameters: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     symbol_meta, replays = _load_replays_from_base(base_payload, window=window)
+    anomaly_history = _load_anomaly_history_from_base(base_payload)
+    anomaly_history_mode = str(
+        (base_payload.get("meta") or {}).get("anomaly_history_mode")
+        or "unavailable_not_scored"
+    )
     return _build_shortterm_simulation_summary_from_replays(
         symbol_meta=symbol_meta,
         replays=replays,
@@ -1218,6 +1402,11 @@ def summarize_shortterm_simulation_base(
         score_preset=score_preset,
         score_weights=score_weights,
         quality_weights=quality_weights,
+        min_total_score=min_total_score,
+        anomaly_risk_weights=anomaly_risk_weights,
+        anomaly_score_parameters=anomaly_score_parameters,
+        anomaly_history=anomaly_history,
+        anomaly_history_mode=anomaly_history_mode,
     )
 
 
@@ -1233,11 +1422,16 @@ def build_shortterm_simulation_summary(
     score_preset: str = DEFAULT_SCORE_PRESET,
     score_weights: dict[str, Any] | None = None,
     quality_weights: dict[str, Any] | None = None,
+    min_total_score: float = ACTIONABLE_MIN_TOTAL_SCORE,
+    anomaly_risk_weights: dict[str, Any] | None = None,
+    anomaly_score_parameters: dict[str, Any] | None = None,
+    anomaly_history_by_code: dict[str, list[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     base_payload = build_shortterm_simulation_base(
         snapshot_rows=snapshot_rows,
         load_daily_df=load_daily_df,
         max_window=window,
+        anomaly_history_by_code=anomaly_history_by_code,
     )
     return summarize_shortterm_simulation_base(
         base_payload,
@@ -1249,4 +1443,7 @@ def build_shortterm_simulation_summary(
         score_preset=score_preset,
         score_weights=score_weights,
         quality_weights=quality_weights,
+        min_total_score=min_total_score,
+        anomaly_risk_weights=anomaly_risk_weights,
+        anomaly_score_parameters=anomaly_score_parameters,
     )

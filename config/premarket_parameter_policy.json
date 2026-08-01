@@ -1,0 +1,370 @@
+{
+  "schema_version": 2,
+  "policy_key": "weekly-validated-daily-selected-parameters-v3",
+  "mode": "automatic",
+  "public_default": true,
+  "reference_equity_krw": 20000000,
+  "shortterm": {
+    "scoring": {
+      "rs": {
+        "defaults": {
+          "gap_weight": 70,
+          "similarity_weight": 30,
+          "score_max": 100
+        },
+        "search": {
+          "gap_weight": {"min": 40, "max": 85, "step": 5},
+          "similarity_weight": {"constraint": "100-gap_weight"},
+          "score_max": {"values": [80, 90, 100]}
+        }
+      },
+      "pattern": {
+        "defaults": {
+          "component_weights": {
+            "slope20": 22,
+            "slope60": 13,
+            "gap20": 12,
+            "gap60": 8,
+            "pullback": 10,
+            "rebound": 10,
+            "atr": 15,
+            "volume": 10
+          },
+          "pattern_adjustments": {
+            "EARLY_TURN": 8,
+            "TIGHT_BASE": 10,
+            "UP_CHANNEL": 6,
+            "BREAKOUT_READY": 8,
+            "WEAK_MIXED": -10,
+            "EXTENDED": -20,
+            "NONE": -15,
+            "MA_MIXED": -3
+          },
+          "ranges": {
+            "slope20_cap": 0.20,
+            "slope60_cap": 0.12,
+            "gap20_min": -2.0,
+            "gap20_max": 6.0,
+            "gap20_ideal": 1.5,
+            "gap20_distance": 6.0,
+            "gap60_min": -3.0,
+            "pullback_min": 3.0,
+            "pullback_max": 15.0,
+            "rebound_min": 5.0,
+            "rebound_cap": 15.0,
+            "atr_min": 0.0,
+            "atr_max": 3.0,
+            "volume_full_min": 0.9,
+            "volume_full_max": 1.8,
+            "volume_partial_low_min": 0.7,
+            "volume_partial_high_max": 2.5,
+            "volume_partial_ratio": 0.6,
+            "score_min": 0.0,
+            "score_max": 100.0
+          }
+        },
+        "search": {
+          "component_weight": {"min": 5, "max": 30, "step": 5, "sum": 100},
+          "positive_adjustment": {"min": 0, "max": 15, "step": 2},
+          "negative_adjustment": {"min": -25, "max": 0, "step": 5},
+          "range_scale": {"values": [0.8, 1.0, 1.2]}
+        }
+      },
+      "quality": {
+        "defaults": {
+          "component_weights": {
+            "atr": 25,
+            "gap20": 25,
+            "gap60": 25,
+            "volume": 25
+          },
+          "ranges": {
+            "atr_min": 0.0,
+            "atr_max": 3.0,
+            "gap20_ideal": 1.5,
+            "gap20_span": 8.0,
+            "gap60_min": -3.0,
+            "gap60_max": 10.0,
+            "gap60_ideal": 2.0,
+            "gap60_span": 10.0,
+            "volume_min": 0.5,
+            "volume_max": 3.0,
+            "volume_ideal": 1.2,
+            "volume_span": 1.2,
+            "score_min": 0.0,
+            "score_max": 100.0
+          }
+        },
+        "search": {
+          "component_weight": {"min": 10, "max": 40, "step": 5, "sum": 100},
+          "range_scale": {"values": [0.8, 1.0, 1.2]}
+        }
+      },
+      "final": {
+        "defaults": {"rs": 50, "pattern": 35, "quality": 15},
+        "search": {
+          "rs": {"min": 30, "max": 70, "step": 5},
+          "pattern": {"min": 15, "max": 50, "step": 5},
+          "quality": {"min": 10, "max": 30, "step": 5},
+          "sum": 100
+        }
+      }
+    },
+    "trade": {
+      "research_contract": {
+        "entry": "next_tradable_price_after_signal",
+        "candidate_selection": "rank_then_top_k",
+        "top_k": 3,
+        "position_sizing": "equal_risk",
+        "price_exit_policy": "existing_stop_trailing_targets",
+        "ignore_soft_runtime_blocks": true,
+        "retain_data_and_tradability_blocks": true
+      },
+      "defaults": {
+        "minimum_total_score": 55,
+        "minimum_risk_reward": 1.5,
+        "wait_now_tolerance_pct": 0.0,
+        "maximum_positions": 12,
+        "maximum_new_buys_per_day": 8,
+        "maximum_new_buys_per_cycle": 4
+      },
+      "search": {
+        "minimum_total_score": {"min": 50, "max": 70, "step": 1},
+        "minimum_risk_reward": {"min": 1.3, "max": 2.2, "step": 0.1},
+        "wait_now_tolerance_pct": {"values": [0.0, 0.3, 0.5, 0.8, 1.0]},
+        "maximum_positions": {"values": [4, 6, 8, 10, 12]},
+        "maximum_new_buys_per_day": {"values": [1, 2, 3, 5, 8]},
+        "maximum_new_buys_per_cycle": {"values": [1, 2, 3, 4]}
+      }
+    }
+  },
+  "longterm": {
+    "scoring": {
+      "defaults": {
+        "industry_turnaround_weight": 60,
+        "stock_recovery_weight": 25,
+        "liquidity_stability_weight": 15,
+        "industry": {
+          "fallback_rs_weight": 0.45,
+          "fallback_breadth_weight": 0.35,
+          "fallback_long_ma_weight": 0.20,
+          "base_score": 52,
+          "return_3m_floor": -15,
+          "return_3m_ceiling": 25,
+          "return_3m_multiplier": 0.75,
+          "return_6m_floor": -25,
+          "return_6m_ceiling": 35,
+          "return_6m_multiplier": 0.55,
+          "return_12m_low_ceiling": 18,
+          "return_12m_low_bonus": 9,
+          "return_12m_mid_ceiling": 45,
+          "return_12m_mid_bonus": 3,
+          "return_12m_overheat_penalty_multiplier": 0.28,
+          "return_12m_overheat_penalty_cap": 20,
+          "acceleration_monthly_spread_min": 0.75,
+          "acceleration_return_6m_min": 6,
+          "acceleration_bonus": 12,
+          "slowdown_monthly_spread_min": 1.5,
+          "slowdown_return_12m_min": 25,
+          "slowdown_penalty": 8,
+          "breadth_center": 50,
+          "breadth_multiplier": 0.12,
+          "long_ma_center": 50,
+          "long_ma_multiplier": 0.08,
+          "rs_center": 50,
+          "rs_multiplier": 0.10
+        },
+        "stock_recovery": {
+          "base_score": 46,
+          "return_3m_floor": -15,
+          "return_3m_ceiling": 30,
+          "return_3m_multiplier": 0.90,
+          "return_6m_floor": -25,
+          "return_6m_ceiling": 40,
+          "return_6m_multiplier": 0.45,
+          "return_12m_low_ceiling": 20,
+          "return_12m_low_bonus": 8,
+          "return_12m_overheat_floor": 80,
+          "return_12m_overheat_penalty_multiplier": 0.18,
+          "return_12m_overheat_penalty_cap": 22,
+          "above_ma120_bonus": 5,
+          "early_turn_bonus": 12,
+          "extended_momentum_penalty": 14,
+          "fallback_rs_weight": 0.35,
+          "fallback_gap20_weight": 0.35,
+          "fallback_gap60_weight": 0.30
+        },
+        "liquidity_stability": {
+          "base_score": 72,
+          "volume_strong_floor": 1.2,
+          "volume_strong_bonus": 12,
+          "volume_thin_ceiling": 0.7,
+          "volume_thin_penalty": 12,
+          "atr_stable_ceiling": 4,
+          "atr_stable_bonus": 8,
+          "atr_high_floor": 9,
+          "atr_high_penalty": 18,
+          "trading_value_available_bonus": 4
+        }
+      },
+      "search": {
+        "outer_weight": {"min": 10, "max": 70, "step": 5, "sum": 100},
+        "inner_multiplier_scale": {"values": [0.75, 1.0, 1.25]},
+        "inner_adjustment_scale": {"values": [0.75, 1.0, 1.25]},
+        "inner_range_scale": {"values": [0.8, 1.0, 1.2]}
+      }
+    },
+    "portfolio": {
+      "defaults": {
+        "watch_score": 58,
+        "core_score": 72,
+        "add_score": 68,
+        "hold_score": 55,
+        "trim_score": 48,
+        "exit_score": 40,
+        "maximum_positions": 10,
+        "maximum_single_position_ratio": 0.10,
+        "maximum_sector_ratio": 0.30,
+        "rebalance_sessions": 20,
+        "minimum_holding_sessions": 20
+      },
+      "search": {
+        "watch_score": {"min": 50, "max": 70, "step": 2},
+        "core_score": {"min": 65, "max": 85, "step": 2},
+        "add_score": {"min": 60, "max": 76, "step": 2},
+        "hold_score": {"min": 50, "max": 64, "step": 2},
+        "trim_score": {"min": 42, "max": 54, "step": 2},
+        "exit_score": {"min": 30, "max": 46, "step": 2},
+        "maximum_positions": {"values": [6, 8, 10, 12, 16]},
+        "maximum_single_position_ratio": {"values": [0.05, 0.075, 0.10, 0.125]},
+        "maximum_sector_ratio": {"values": [0.20, 0.25, 0.30, 0.35]},
+        "rebalance_sessions": {"values": [5, 10, 20, 40]},
+        "minimum_holding_sessions": {"values": [10, 20, 40, 60]}
+      }
+    }
+  },
+  "anomaly": {
+    "defaults": {
+      "short_window_weights": {
+        "today": 50,
+        "five_day": 30,
+        "twenty_day": 20
+      },
+      "composite_weights": {
+        "short_flow": 85,
+        "loan_balance": 15
+      },
+      "short_ratio_risk_start_pct": 10,
+      "short_ratio_risk_full_pct": 40,
+      "loan_change_risk_start_pct": 10,
+      "loan_change_risk_full_pct": 50,
+      "loan_requires_short_confirmation": true,
+      "net_short_balance_enabled": false,
+      "max_penalty": 10,
+      "direct_sell_enabled": false
+    },
+    "search": {
+      "short_window_weights": {
+        "today": {"min": 30, "max": 70, "step": 10},
+        "five_day": {"min": 20, "max": 50, "step": 10},
+        "twenty_day": {"min": 10, "max": 40, "step": 10},
+        "sum": 100
+      },
+      "short_flow_weight": {"values": [75, 80, 85, 90]},
+      "loan_balance_weight": {"constraint": "100-short_flow_weight"},
+      "risk_range_scale": {"values": [0.8, 1.0, 1.2]},
+      "max_penalty": {"min": 0, "max": 10, "step": 1}
+    },
+    "user_controls": ["max_penalty"],
+    "public_fields": ["integrated_risk_score", "max_penalty"]
+  },
+  "allocation": {
+    "account_base": "net_equity",
+    "market_strength": {
+      "formula": "100-weighted_risk",
+      "defaults": {
+        "market_risk_weight": 40,
+        "breadth_weakness_weight": 30,
+        "context_weakness_weight": 30
+      },
+      "search": {
+        "component_weight": {"min": 20, "max": 60, "step": 10, "sum": 100}
+      }
+    },
+    "curve": [
+      {"strength": 0, "target_exposure_ratio": 0.10, "ceiling_ratio": 0.15, "shortterm_share_ratio": 0.30, "daily_hard_buy_ratio": 0.005, "rolling_5_buy_ratio": 0.01, "rolling_20_buy_ratio": 0.02},
+      {"strength": 25, "target_exposure_ratio": 0.15, "ceiling_ratio": 0.20, "shortterm_share_ratio": 0.35, "daily_hard_buy_ratio": 0.010, "rolling_5_buy_ratio": 0.02, "rolling_20_buy_ratio": 0.04},
+      {"strength": 50, "target_exposure_ratio": 0.35, "ceiling_ratio": 0.45, "shortterm_share_ratio": 0.50, "daily_hard_buy_ratio": 0.020, "rolling_5_buy_ratio": 0.04, "rolling_20_buy_ratio": 0.08},
+      {"strength": 75, "target_exposure_ratio": 0.55, "ceiling_ratio": 0.65, "shortterm_share_ratio": 0.55, "daily_hard_buy_ratio": 0.030, "rolling_5_buy_ratio": 0.07, "rolling_20_buy_ratio": 0.12},
+      {"strength": 100, "target_exposure_ratio": 0.70, "ceiling_ratio": 0.75, "shortterm_share_ratio": 0.60, "daily_hard_buy_ratio": 0.040, "rolling_5_buy_ratio": 0.10, "rolling_20_buy_ratio": 0.16}
+    ],
+    "ramp": {
+      "default_sessions": 60,
+      "candidate_sessions": [20, 40, 60, 80],
+      "target_is_mandatory": false,
+      "forced_sell_to_target": false
+    },
+    "stability": {
+      "market_strength_ema_sessions": 5,
+      "maximum_daily_target_ratio_change": 0.025,
+      "minimum_profile_hold_sessions": 3
+    }
+  },
+  "evaluation": {
+    "search": {
+      "shortterm_interaction_profiles": 128,
+      "longterm_interaction_profiles": 128
+    },
+    "walk_forward": {
+      "shortterm": {
+        "training_sessions": 63,
+        "validation_sessions": 21,
+        "test_sessions": 21,
+        "minimum_folds": 5
+      },
+      "longterm": {
+        "training_sessions": 126,
+        "validation_sessions": 42,
+        "test_sessions": 42,
+        "minimum_folds": 5
+      }
+    },
+    "shortterm": {
+      "round_trip_cost_bps": 40,
+      "minimum_trade_count": 30,
+      "metrics": ["net_return", "max_drawdown", "trade_count", "win_rate", "fold_stability", "no_trade_sessions", "target_tracking_error"]
+    },
+    "longterm": {
+      "round_trip_cost_bps": 60,
+      "minimum_candidate_count": 20,
+      "horizons_months": [1, 3, 6],
+      "metrics": ["net_return", "benchmark_excess_return", "max_drawdown", "turnover", "fold_stability", "target_tracking_error"]
+    },
+    "selection": {
+      "objective": "out_of_sample_net_return_with_drawdown_stability_and_activity_constraints",
+      "maximum_drawdown_penalty": 1.0,
+      "instability_penalty": 0.5,
+      "inactivity_penalty": 0.5,
+      "target_tracking_penalty": 0.25,
+      "near_best_validation_tolerance_ratio": 0.02,
+      "near_best_validation_tolerance_absolute": 0.25
+    }
+  },
+  "premarket": {
+    "weekly_profile_refresh": true,
+    "daily_profile_selection": true,
+    "automatic_validation": true,
+    "automatic_runtime_profile_apply": true,
+    "atomic_runtime_apply": true,
+    "required_readiness": ["profile_fresh", "market_data_fresh", "account_equity_ready", "position_snapshot_ready"],
+    "fallback_profile": "checked_in_public_default"
+  },
+  "safety": {
+    "price_evidence_required_for_sell": true,
+    "anomaly_forced_sell_enabled": false,
+    "market_target_forced_sell_enabled": false,
+    "target_forced_buy_enabled": false,
+    "parameter_application_authorizes_orders": false,
+    "broker_order_authority_unchanged": true
+  }
+}

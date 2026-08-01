@@ -2,9 +2,9 @@ param(
     [string]$ProjectRoot = "",
     [string]$PublicApiBase = "http://127.0.0.1:8100",
     [string]$Branch = "main",
-    [int]$StockDetailLimit = 948,
+    [int]$StockDetailLimit = 0,
     [int]$ChartPeriod = 120,
-    [int]$MinScanRows = 900,
+    [int]$MinScanRows = 0,
     [switch]$AllowPartialStockDetails
 )
 

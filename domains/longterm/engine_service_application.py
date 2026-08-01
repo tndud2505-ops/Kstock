@@ -7,6 +7,13 @@ from pathlib import Path
 from typing import Any, Callable
 
 from common.json_store_utils import load_json_dict, save_json_dict
+from domains.risk.daily_buy_budget_policy import (
+    cap_buy_qty_to_remaining_budget,
+    shared_buy_budget_limits,
+)
+from domains.strategy_parameters.profile_search import (
+    build_default_longterm_profile,
+)
 
 from .execution_policy_domain import (
     LONGTERM_STRATEGY_SCOPE,
@@ -14,7 +21,10 @@ from .execution_policy_domain import (
     is_longterm_owned,
     normalize_strategy_scope,
 )
-from .rebalance_logic_domain import build_rebalance_plan
+from .rebalance_logic_domain import (
+    build_rebalance_plan,
+    holding_sessions_for_position,
+)
 
 
 _KST = timezone(timedelta(hours=9))
@@ -22,6 +32,55 @@ _ACTIVE_STATES = {"SCHEDULED", "ANALYZING_CLOSE", "READY_FOR_NEXT_SESSION", "SUB
 _WORKING_ORDER_STATES = {"ACCEPTED", "CANCEL_REQUESTED", "PARTIAL", "PENDING", "SUBMITTED", "WORKING"}
 _ACCEPTED_ORDER_STATES = {"ACCEPTED", "FILLED", "PARTIAL", "PENDING", "SUBMITTED", "WORKING"}
 _REJECTED_ORDER_STATES = {"CANCELLED", "ERROR", "FAILED", "REJECTED"}
+_DAILY_BUY_BUDGET_POLICY_VERSION = "shared-buy-budget-v2"
+
+
+def _position_mark_value(position: dict[str, Any] | None) -> float:
+    if not isinstance(position, dict):
+        return 0.0
+    qty = current_holding_qty(position)
+    if qty <= 0:
+        return 0.0
+    for key in ("current_price", "mark_price", "avg_price"):
+        try:
+            price = float(position.get(key) or 0.0)
+        except (TypeError, ValueError):
+            continue
+        if price > 0.0:
+            return float(qty) * price
+    return 0.0
+
+
+def _sellable_holding_qty(position: dict[str, Any] | None) -> int:
+    current_qty = current_holding_qty(position)
+    if not isinstance(position, dict):
+        return 0
+    for key in ("sellable_qty", "orderable_qty", "sellable_quantity"):
+        raw_value = position.get(key)
+        if raw_value in (None, ""):
+            continue
+        try:
+            return min(current_qty, max(0, int(float(raw_value))))
+        except (TypeError, ValueError):
+            return 0
+    return current_qty
+
+
+def _business_sessions_between(previous: str, current: str) -> int | None:
+    try:
+        previous_date = datetime.fromisoformat(str(previous)[:10]).date()
+        current_date = datetime.fromisoformat(str(current)[:10]).date()
+    except (TypeError, ValueError):
+        return None
+    if current_date < previous_date:
+        return None
+    cursor = previous_date
+    sessions = 0
+    while cursor < current_date:
+        cursor += timedelta(days=1)
+        if cursor.weekday() < 5:
+            sessions += 1
+    return sessions
 
 
 class LongTermEngineService:
@@ -38,6 +97,9 @@ class LongTermEngineService:
         runtime_commit_hash: str = "",
         now_provider: Callable[[], datetime] | None = None,
         current_price_provider: Callable[[list[str]], dict[str, float]] | None = None,
+        allocation_policy_provider: (
+            Callable[[], dict[str, Any] | None] | None
+        ) = None,
     ) -> None:
         self._board_loader = board_loader
         self._positions_provider = positions_provider
@@ -49,6 +111,9 @@ class LongTermEngineService:
         self._runtime_commit_hash = str(runtime_commit_hash or "").strip()
         self._now_provider = now_provider or (lambda: datetime.now(_KST))
         self._current_price_provider = current_price_provider or (lambda codes: {})
+        self._allocation_policy_provider = (
+            allocation_policy_provider or (lambda: None)
+        )
 
     def _now(self) -> datetime:
         value = self._now_provider()
@@ -58,6 +123,170 @@ class LongTermEngineService:
 
     def _now_iso(self) -> str:
         return self._now().isoformat(timespec="seconds")
+
+    def _longterm_allocation(
+        self,
+        *,
+        total_equity_krw: float,
+    ) -> dict[str, Any]:
+        try:
+            raw_policy = self._allocation_policy_provider() or {}
+        except Exception:
+            raw_policy = {}
+        policy_orders_ready = bool(
+            isinstance(raw_policy, dict)
+            and raw_policy.get("orders_ready") is True
+            and raw_policy.get("live_applied") is True
+        )
+        provider_fallback_used = bool(
+            raw_policy.get("fallback_used")
+            if isinstance(raw_policy, dict)
+            else False
+        )
+        active = (
+            raw_policy.get("active_allocation_parameters")
+            if isinstance(raw_policy, dict)
+            and isinstance(
+                raw_policy.get("active_allocation_parameters"),
+                dict,
+            )
+            else raw_policy
+        )
+        source = (
+            str(raw_policy.get("source") or "active_premarket_policy")
+            if isinstance(raw_policy, dict)
+            else "active_premarket_policy"
+        )
+        fallback_used = provider_fallback_used
+        if not isinstance(active, dict) or not active:
+            active = {}
+            source = "premarket_allocation_unavailable"
+            fallback_used = True
+        active_orders_ready = bool(
+            active.get("orders_ready") is True
+            and active.get("display_reference_only") is not True
+        )
+        orders_ready = bool(policy_orders_ready and active_orders_ready)
+        checked_in_longterm_profile_id = str(
+            build_default_longterm_profile().get("profile_id") or ""
+        )
+        provided_longterm_profile_id = str(
+            (
+                raw_policy.get("longterm_profile_id")
+                if isinstance(raw_policy, dict)
+                else None
+            )
+            or ""
+        ).strip()
+        longterm_profile_id = (
+            provided_longterm_profile_id
+            or (checked_in_longterm_profile_id if fallback_used else "")
+        )
+        target_ratio = (
+            max(
+                0.0,
+                min(
+                    1.0,
+                    float(active.get("target_exposure_ratio") or 0.0),
+                ),
+            )
+            if orders_ready
+            else 0.0
+        )
+        longterm_share_ratio = (
+            max(
+                0.0,
+                min(
+                    1.0,
+                    float(active.get("longterm_share_ratio") or 0.0),
+                ),
+            )
+            if orders_ready
+            else 0.0
+        )
+        if orders_ready and longterm_share_ratio <= 0.0:
+            shortterm_share_ratio = max(
+                0.0,
+                min(
+                    1.0,
+                    float(active.get("shortterm_share_ratio") or 0.35),
+                ),
+            )
+            longterm_share_ratio = 1.0 - shortterm_share_ratio
+        daily_ratio = (
+            max(0.0, float(active.get("daily_hard_buy_ratio") or 0.0))
+            if orders_ready
+            else 0.0
+        )
+        rolling_5_ratio = (
+            max(0.0, float(active.get("rolling_5_buy_ratio") or 0.0))
+            if orders_ready
+            else 0.0
+        )
+        rolling_20_ratio = (
+            max(0.0, float(active.get("rolling_20_buy_ratio") or 0.0))
+            if orders_ready
+            else 0.0
+        )
+        equity = max(0.0, float(total_equity_krw or 0.0))
+        return {
+            "source": source,
+            "fallback_used": fallback_used,
+            "orders_ready": orders_ready,
+            "readiness_reason": (
+                None
+                if orders_ready
+                else "premarket_allocation_policy_not_ready"
+            ),
+            "policy_id": (
+                raw_policy.get("policy_id")
+                if isinstance(raw_policy, dict)
+                else None
+            ),
+            "runtime_profile_fingerprint": (
+                raw_policy.get("runtime_profile_fingerprint")
+                if isinstance(raw_policy, dict)
+                else None
+            ),
+            "longterm_profile_id": longterm_profile_id or None,
+            "market_strength": active.get("market_strength"),
+            "target_exposure_ratio": round(target_ratio, 6),
+            "longterm_share_ratio": round(longterm_share_ratio, 6),
+            "longterm_target_ratio": round(
+                target_ratio * longterm_share_ratio,
+                6,
+            ),
+            "daily_hard_buy_ratio": round(daily_ratio, 6),
+            "rolling_5_buy_ratio": round(rolling_5_ratio, 6),
+            "rolling_20_buy_ratio": round(rolling_20_ratio, 6),
+            "longterm_target_krw": round(
+                equity * target_ratio * longterm_share_ratio,
+                4,
+            ),
+            "shared_daily_cap_krw": round(equity * daily_ratio, 4),
+            "longterm_daily_cap_krw": round(
+                equity * daily_ratio * longterm_share_ratio,
+                4,
+            ),
+            "shared_rolling_5_cap_krw": round(
+                equity * rolling_5_ratio,
+                4,
+            ),
+            "longterm_rolling_5_cap_krw": round(
+                equity * rolling_5_ratio * longterm_share_ratio,
+                4,
+            ),
+            "shared_rolling_20_cap_krw": round(
+                equity * rolling_20_ratio,
+                4,
+            ),
+            "longterm_rolling_20_cap_krw": round(
+                equity * rolling_20_ratio * longterm_share_ratio,
+                4,
+            ),
+            "parameter_application_authorizes_orders": False,
+            "broker_live_authority_changed": False,
+        }
 
     def _default_state(self) -> dict[str, Any]:
         return {
@@ -69,11 +298,15 @@ class LongTermEngineService:
             "autotrade_eligible": self._live_execution_enabled,
             "live_trading_approved": self._live_execution_enabled,
             "last_close_cycle_at": None,
+            "last_rebalance_session_date": None,
             "last_cycle_error": None,
             "last_cycle_summary": None,
             "last_rebalance_plan": None,
             "last_execution_result": None,
             "action_execution_ledger": {},
+            "runtime_parameter_profile": None,
+            "portfolio_parameters": {},
+            "allocation_profile": None,
         }
 
     def _load_state(self) -> dict[str, Any]:
@@ -266,21 +499,119 @@ class LongTermEngineService:
             )
             return {**saved, "ran": False, "readiness": readiness}
         account_context = self._account_context_provider() or {}
+        total_equity_krw = float(
+            account_context.get("total_equity_krw") or 0.0
+        )
+        allocation_profile = self._longterm_allocation(
+            total_equity_krw=total_equity_krw,
+        )
+        portfolio_parameters = (
+            board.get("portfolio_parameters")
+            if isinstance(board.get("portfolio_parameters"), dict)
+            else {}
+        )
+        rebalance_sessions = max(
+            1,
+            int(portfolio_parameters.get("rebalance_sessions") or 20),
+        )
+        source_session_date = self._source_session_date(board)
+        prior_plan = (
+            state.get("last_rebalance_plan")
+            if isinstance(state.get("last_rebalance_plan"), dict)
+            else {}
+        )
+        previous_rebalance_session = str(
+            state.get("last_rebalance_session_date")
+            or prior_plan.get("source_session_date")
+            or ""
+        ).strip()
+        sessions_since_rebalance = (
+            _business_sessions_between(
+                previous_rebalance_session,
+                str(source_session_date or ""),
+            )
+            if previous_rebalance_session and source_session_date
+            else None
+        )
+        if (
+            sessions_since_rebalance is not None
+            and sessions_since_rebalance < rebalance_sessions
+        ):
+            cadence = {
+                "rebalance_sessions": rebalance_sessions,
+                "previous_rebalance_session_date": previous_rebalance_session,
+                "current_source_session_date": source_session_date,
+                "sessions_since_rebalance": sessions_since_rebalance,
+                "remaining_sessions": max(
+                    0,
+                    rebalance_sessions - sessions_since_rebalance,
+                ),
+                "target_or_score_change_forced_sell": False,
+            }
+            saved = self._save_state(
+                {
+                    **self._load_state(),
+                    "engine_state": "RUNNING",
+                    "is_active": True,
+                    "last_close_cycle_at": self._now_iso(),
+                    "last_cycle_error": None,
+                    "runtime_parameter_profile": board.get(
+                        "runtime_parameter_profile"
+                    ),
+                    "portfolio_parameters": portfolio_parameters,
+                    "allocation_profile": allocation_profile,
+                    "last_cycle_summary": {
+                        "generated_at": self._now_iso(),
+                        "board_generated_at": board.get("generated_at"),
+                        "freshness_status": board.get("freshness_status"),
+                        "rebalance_deferred": True,
+                        "rebalance_cadence": cadence,
+                        "allocation_profile": allocation_profile,
+                        "runtime_parameter_profile": board.get(
+                            "runtime_parameter_profile"
+                        ),
+                    },
+                }
+            )
+            return {
+                **saved,
+                "ran": False,
+                "reason": "rebalance_interval_not_reached",
+                "rebalance_cadence": cadence,
+                "readiness": readiness,
+            }
         plan = self._identify_plan(
             build_rebalance_plan(
                 board=board,
                 positions=self._positions_provider(),
-                total_equity_krw=float(account_context.get("total_equity_krw") or 0.0),
+                total_equity_krw=total_equity_krw,
                 available_cash_krw=float(account_context.get("available_cash_krw") or 0.0),
+                engine_budget_ratio=float(
+                    allocation_profile["longterm_target_ratio"]
+                ),
+                minimum_holding_sessions=int(
+                    portfolio_parameters.get("minimum_holding_sessions")
+                    or 20
+                ),
             ),
             board=board,
         )
+        plan["allocation_profile"] = allocation_profile
+        plan["runtime_parameter_profile"] = board.get(
+            "runtime_parameter_profile"
+        )
+        plan["portfolio_parameters"] = portfolio_parameters
         summary = {
             "generated_at": self._now_iso(),
             "board_generated_at": board.get("generated_at"),
             "actionable_count": int(plan.get("actionable_count") or 0),
             "scenario_id": plan.get("scenario_id"),
+            "rebalance_sessions": rebalance_sessions,
             "freshness_status": board.get("freshness_status"),
+            "allocation_profile": allocation_profile,
+            "runtime_parameter_profile": board.get(
+                "runtime_parameter_profile"
+            ),
         }
         saved = self._save_state(
             {
@@ -288,9 +619,15 @@ class LongTermEngineService:
                 "engine_state": "READY_FOR_NEXT_SESSION",
                 "is_active": True,
                 "last_close_cycle_at": self._now_iso(),
+                "last_rebalance_session_date": source_session_date,
                 "last_cycle_error": None,
                 "last_cycle_summary": summary,
                 "last_rebalance_plan": plan,
+                "runtime_parameter_profile": board.get(
+                    "runtime_parameter_profile"
+                ),
+                "portfolio_parameters": portfolio_parameters,
+                "allocation_profile": allocation_profile,
             }
         )
         return {**saved, "ran": True, "rebalance_plan": plan, "readiness": readiness}
@@ -321,22 +658,172 @@ class LongTermEngineService:
             for row in self._positions_provider()
             if isinstance(row, dict) and str(row.get("code") or "").strip()
         }
-        working_orders = [
+        order_rows = [
             row
             for row in self._orders_provider()
-            if isinstance(row, dict) and str(row.get("status") or "").strip().upper() in _WORKING_ORDER_STATES
+            if isinstance(row, dict)
         ]
-        buy_codes = [
+        working_orders = [
+            row
+            for row in order_rows
+            if str(row.get("status") or "").strip().upper()
+            in _WORKING_ORDER_STATES
+        ]
+        planned_allocation_profile = (
+            dict(plan.get("allocation_profile"))
+            if isinstance(plan.get("allocation_profile"), dict)
+            else None
+        )
+        current_account_context = self._account_context_provider() or {}
+        allocation_profile = self._longterm_allocation(
+            total_equity_krw=float(
+                current_account_context.get("total_equity_krw") or 0.0
+            )
+        )
+        planned_runtime_profile = (
+            plan.get("runtime_parameter_profile")
+            if isinstance(plan.get("runtime_parameter_profile"), dict)
+            else {}
+        )
+        planned_longterm_profile_id = str(
+            planned_runtime_profile.get("profile_id") or ""
+        ).strip()
+        current_longterm_profile_id = str(
+            allocation_profile.get("longterm_profile_id") or ""
+        ).strip()
+        if (
+            planned_longterm_profile_id
+            and current_longterm_profile_id
+            and planned_longterm_profile_id != current_longterm_profile_id
+            and allocation_profile.get("orders_ready") is True
+        ):
+            profile_guard = {
+                "planned_longterm_profile_id": planned_longterm_profile_id,
+                "current_longterm_profile_id": current_longterm_profile_id,
+                "orders_submitted": False,
+                "new_close_plan_required": True,
+            }
+            saved = self._save_state(
+                {
+                    **self._load_state(),
+                    "engine_state": "RUNNING",
+                    "is_active": True,
+                    "last_cycle_error": None,
+                    "last_profile_guard": profile_guard,
+                }
+            )
+            return {
+                **saved,
+                "ran": False,
+                "reason": "longterm_profile_changed_since_plan",
+                "profile_guard": profile_guard,
+            }
+        current_total_exposure_krw = sum(
+            _position_mark_value(row)
+            for row in current_positions.values()
+        )
+        current_longterm_exposure_krw = sum(
+            _position_mark_value(row)
+            for row in current_positions.values()
+            if is_longterm_owned(row)
+        )
+        longterm_lane_remaining_krw = max(
+            0.0,
+            float(allocation_profile.get("longterm_target_krw") or 0.0)
+            - current_longterm_exposure_krw,
+        )
+        combined_target_krw = max(
+            0.0,
+            float(current_account_context.get("total_equity_krw") or 0.0)
+            * float(
+                allocation_profile.get("target_exposure_ratio") or 0.0
+            ),
+        )
+        combined_target_remaining_krw = max(
+            0.0,
+            combined_target_krw - current_total_exposure_krw,
+        )
+        longterm_target_remaining_krw = min(
+            longterm_lane_remaining_krw,
+            combined_target_remaining_krw,
+        )
+        buy_budget_limits = shared_buy_budget_limits(
+            order_rows,
+            daily_cap_krw=float(
+                allocation_profile.get("shared_daily_cap_krw") or 0.0
+            ),
+            rolling_5_session_cap_krw=float(
+                allocation_profile.get("shared_rolling_5_cap_krw") or 0.0
+            ),
+            rolling_20_session_cap_krw=float(
+                allocation_profile.get("shared_rolling_20_cap_krw") or 0.0
+            ),
+            now=self._now(),
+            strategy_scope=LONGTERM_STRATEGY_SCOPE,
+            strategy_share_ratio=float(
+                allocation_profile.get("longterm_share_ratio") or 0.0
+            ),
+        )
+        period_remaining_buy_budget_krw = float(
+            buy_budget_limits.get("effective_remaining_krw") or 0.0
+        )
+        initial_remaining_buy_budget_krw = min(
+            period_remaining_buy_budget_krw,
+            longterm_target_remaining_krw,
+        )
+        buy_budget_limits["longterm_target_krw"] = round(
+            float(allocation_profile.get("longterm_target_krw") or 0.0),
+            4,
+        )
+        buy_budget_limits["current_total_exposure_krw"] = round(
+            current_total_exposure_krw,
+            4,
+        )
+        buy_budget_limits["current_longterm_exposure_krw"] = round(
+            current_longterm_exposure_krw,
+            4,
+        )
+        buy_budget_limits["combined_target_krw"] = round(
+            combined_target_krw,
+            4,
+        )
+        buy_budget_limits["combined_target_remaining_krw"] = round(
+            combined_target_remaining_krw,
+            4,
+        )
+        buy_budget_limits["longterm_lane_remaining_krw"] = round(
+            longterm_lane_remaining_krw,
+            4,
+        )
+        buy_budget_limits["longterm_target_remaining_krw"] = round(
+            longterm_target_remaining_krw,
+            4,
+        )
+        buy_budget_limits["period_remaining_before_target_krw"] = round(
+            period_remaining_buy_budget_krw,
+            4,
+        )
+        buy_budget_limits["effective_remaining_krw"] = round(
+            initial_remaining_buy_budget_krw,
+            4,
+        )
+        buy_budget_limits["target_excess_forced_sell"] = False
+        remaining_buy_budget_krw = initial_remaining_buy_budget_krw
+        accepted_buy_notional_krw = 0.0
+        quote_codes = [
             str(row.get("code") or "").strip().upper()
             for row in list(plan.get("actions") or [])
             if isinstance(row, dict)
-            and str(row.get("action") or "").strip().upper() == "BUY"
+            and str(row.get("action") or "").strip().upper()
+            in {"BUY", "SELL"}
             and str(row.get("code") or "").strip()
         ]
         try:
             current_prices = {
                 str(code or "").strip().upper(): float(price)
-                for code, price in dict(self._current_price_provider(buy_codes) or {}).items()
+                for code, price in dict(
+                    self._current_price_provider(quote_codes) or {}
+                ).items()
                 if str(code or "").strip() and float(price or 0.0) > 0.0
             }
         except Exception:
@@ -359,6 +846,17 @@ class LongTermEngineService:
                 continue
             submit_action = dict(action)
             if side == "BUY":
+                if allocation_profile.get("orders_ready") is not True:
+                    skipped.append(
+                        {
+                            "code": code,
+                            "action_id": action_id,
+                            "reason": (
+                                "premarket_allocation_policy_not_ready"
+                            ),
+                        }
+                    )
+                    continue
                 reference_price = float(action.get("reference_price") or 0.0)
                 current_price = float(current_prices.get(code) or 0.0)
                 if reference_price <= 0.0:
@@ -381,6 +879,126 @@ class LongTermEngineService:
                     continue
                 submit_action["current_price"] = current_price
                 submit_action["max_buy_price"] = max_buy_price
+                budget_qty = cap_buy_qty_to_remaining_budget(
+                    requested_qty=qty,
+                    price=current_price,
+                    remaining_budget_krw=remaining_buy_budget_krw,
+                )
+                if budget_qty <= 0:
+                    skipped.append(
+                        {
+                            "code": code,
+                            "action_id": action_id,
+                            "reason": (
+                                "longterm_or_combined_target_exposure_reached"
+                                if longterm_target_remaining_krw <= 0.0
+                                else "shared_daily_buy_budget_exhausted"
+                            ),
+                            "remaining_budget_krw": round(remaining_buy_budget_krw, 4),
+                        }
+                    )
+                    continue
+                if budget_qty < qty:
+                    qty = budget_qty
+                    submit_action["qty"] = qty
+                    submit_action["daily_buy_budget_capped"] = True
+                    submit_action["original_qty"] = int(action.get("qty") or 0)
+            else:
+                sell_guard = (
+                    action.get("sell_guard")
+                    if isinstance(action.get("sell_guard"), dict)
+                    else {}
+                )
+                trade_decision = str(
+                    action.get("trade_decision") or ""
+                ).strip().lower()
+                if (
+                    trade_decision not in {"trim_hold", "exit"}
+                    or str(action.get("reason") or "")
+                    not in {"state_trim_reduce", "state_exit"}
+                    or sell_guard.get("eligible") is not True
+                    or sell_guard.get("plan_price_confirmed") is not True
+                    or sell_guard.get("plan_price_trigger_confirmed") is not True
+                ):
+                    skipped.append(
+                        {
+                            "code": code,
+                            "action_id": action_id,
+                            "reason": "sell_plan_state_confirmation_missing",
+                        }
+                    )
+                    continue
+                current_position = current_positions.get(code)
+                if not is_longterm_owned(current_position):
+                    skipped.append(
+                        {
+                            "code": code,
+                            "action_id": action_id,
+                            "reason": "sell_position_not_longterm_owned",
+                        }
+                    )
+                    continue
+                if _sellable_holding_qty(current_position) < qty:
+                    skipped.append(
+                        {
+                            "code": code,
+                            "action_id": action_id,
+                            "reason": "insufficient_longterm_sellable_qty",
+                        }
+                    )
+                    continue
+                minimum_holding_sessions = max(
+                    0,
+                    int(
+                        action.get("minimum_holding_sessions")
+                        or sell_guard.get("minimum_holding_sessions")
+                        or 0
+                    ),
+                )
+                live_holding_sessions = holding_sessions_for_position(
+                    current_position or {},
+                    as_of=self._now_iso(),
+                )
+                if live_holding_sessions is None:
+                    skipped.append(
+                        {
+                            "code": code,
+                            "action_id": action_id,
+                            "reason": "sell_holding_period_evidence_missing",
+                        }
+                    )
+                    continue
+                if live_holding_sessions < minimum_holding_sessions:
+                    skipped.append(
+                        {
+                            "code": code,
+                            "action_id": action_id,
+                            "reason": "sell_minimum_holding_period_not_met",
+                        }
+                    )
+                    continue
+                current_price = float(current_prices.get(code) or 0.0)
+                if current_price <= 0.0:
+                    skipped.append(
+                        {
+                            "code": code,
+                            "action_id": action_id,
+                            "reason": "sell_current_price_unavailable",
+                        }
+                    )
+                    continue
+                submit_action["current_price"] = current_price
+                submit_action["sell_guard_rechecked"] = {
+                    "explicit_trim_or_exit": True,
+                    "plan_price_confirmed": True,
+                    "plan_price_trigger_confirmed": True,
+                    "live_price_confirmed": True,
+                    "holding_sessions": live_holding_sessions,
+                    "minimum_holding_sessions": minimum_holding_sessions,
+                    "longterm_ownership_confirmed": True,
+                    "sellable_qty_confirmed": True,
+                    "score_only_sell_allowed": False,
+                }
             if any(
                 str(row.get("code") or "").strip().upper() == code
                 and str(row.get("action") or row.get("side") or "").strip().upper() == side
@@ -439,6 +1057,14 @@ class LongTermEngineService:
             self._save_state({**self._load_state(), "action_execution_ledger": ledger})
             if accepted:
                 submitted.append(result)
+                if side == "BUY":
+                    accepted_qty = max(0, int(result.get("qty") or qty))
+                    accepted_notional = float(accepted_qty) * float(submit_action.get("current_price") or 0.0)
+                    accepted_buy_notional_krw += accepted_notional
+                    remaining_buy_budget_krw = max(
+                        0.0,
+                        remaining_buy_budget_krw - accepted_notional,
+                    )
             else:
                 rejected.append(
                     {
@@ -456,6 +1082,35 @@ class LongTermEngineService:
             "submitted": submitted,
             "rejected": rejected,
             "skipped": skipped,
+            "daily_buy_budget": {
+                "policy_version": _DAILY_BUY_BUDGET_POLICY_VERSION,
+                "strategy_scope": LONGTERM_STRATEGY_SCOPE,
+                "phase": "next_session_open",
+                "target_krw": float(
+                    allocation_profile.get("longterm_target_krw") or 0.0
+                ),
+                "cap_krw": float(
+                    allocation_profile.get("longterm_daily_cap_krw") or 0.0
+                ),
+                "allocation_profile": allocation_profile,
+                "planned_allocation_profile": planned_allocation_profile,
+                "limits": buy_budget_limits,
+                "committed_after_krw": round(
+                    float(
+                        (
+                            (buy_budget_limits.get("periods") or {}).get(
+                                "daily",
+                                {},
+                            )
+                            or {}
+                        ).get("lane_committed_krw")
+                        or 0.0
+                    )
+                    + accepted_buy_notional_krw,
+                    4,
+                ),
+                "remaining_krw": round(remaining_buy_budget_krw, 4),
+            },
         }
         saved = self._save_state(
             {

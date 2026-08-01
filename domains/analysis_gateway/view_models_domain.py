@@ -94,10 +94,21 @@ class AutoTradeCandidateView:
     context_weakening_score: float | None = None
     short_sale_risk_score: float | None = None
     loan_risk_score: float | None = None
+    anomaly_risk_score: float | None = None
+    anomaly_risk_coverage_ratio: float | None = None
+    anomaly_risk_confidence: str | None = None
     anomaly_risk_penalty: float | None = None
     anomaly_risk_flags: list[str] = field(default_factory=list)
     short_trade_ratio: float | None = None
+    short_trade_ratio_5d: float | None = None
+    short_trade_ratio_20d: float | None = None
+    net_short_balance_ratio: float | None = None
+    net_short_balance_change_5d_pct: float | None = None
+    net_short_as_of_date: str | None = None
     loan_change_5d_pct: float | None = None
+    short_component_status: str | None = None
+    net_short_component_status: str | None = None
+    loan_component_status: str | None = None
     anomaly_as_of_date: str | None = None
     anomaly_risk_scoring_version: str | None = None
     preclose_entry_score: float | None = None

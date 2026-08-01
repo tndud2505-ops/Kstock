@@ -41,7 +41,8 @@ scratch artifacts.
 
 ## Authority Boundary
 
-- `C:\DeVelop\Stock_Trading` is the Internal Vault boundary for project truth.
+- The repository root is the Internal Vault boundary for project truth
+  (current checkout: `C:\DeVelop\Kstock`).
 - Wiki pages route.
 - Within that boundary, `docs/` owns durable project truth.
 - Record layers stay in their own `docs/` folders as raw ongoing evidence.

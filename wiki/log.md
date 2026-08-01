@@ -2,6 +2,42 @@
 
 Newest entries first.
 
+## 2026-07-31
+
+### type: route-update
+
+summary: Routed test maintenance and verification through one fast-default
+runner with explicit safety, strategy, contract, UI, operations, tooling, and
+slow lanes.
+
+touched: `wiki/maps/docs-map.md`, `wiki/flows/index.md`,
+`docs/process/task-validation-matrix.md`, `docs/project-map.md`
+
+source: The repository had more than one hundred Python test files, broad
+discovery could enter temporary dependency trees, and file-name regex
+classification made ownership ambiguous.
+
+result: The wiki now points to the canonical test runner and catalog while the
+process docs retain exact commands and escalation rules.
+
+### type: validation-policy
+
+summary: Changed scanner-versus-long-term universe drift from a blocking
+count-equality check to an operator-visible alignment warning.
+
+touched: `wiki/flows/linux-docker-pages-autotrade.md`,
+`docs/process/modules/public-web-service/IMPLEMENTATION.md`,
+`.workbench/sites/kiwom-public-web/validators/validate_public_web_service.ps1`,
+`tests/test_public_web_scaffold_contract.py`
+
+source: Operational listing, exclusion, as-of, and collection scope can change
+the valid research universe independently of the active scanner universe.
+
+result: Count/membership drift logs counts and sample codes; empty, duplicate,
+minimum-scale, required-field, and internal manifest errors remain blocking.
+The canonical validator exposes the warning in JSON and text output as well as
+pytest.
+
 ## 2026-07-20
 
 ### type: route-update

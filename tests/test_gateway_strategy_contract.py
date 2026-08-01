@@ -848,7 +848,7 @@ class GatewayStrategyContractTests(unittest.TestCase):
         backend_status.update(
             {
                 "symbol_allowlist_mode": "explicit_immutable",
-                "symbol_allowlist_count": 946,
+                "symbol_allowlist_count": 937,
                 "symbol_allowlist_id": "public_scan_common_equity_v1",
                 "symbol_allowlist_fingerprint": "a" * 64,
                 "symbol_allowlist_source_commit": "b" * 40,
@@ -860,7 +860,7 @@ class GatewayStrategyContractTests(unittest.TestCase):
 
         payload = WebShellService.get_gateway_status(service)
 
-        self.assertEqual(payload["symbol_allowlist_count"], 946)
+        self.assertEqual(payload["symbol_allowlist_count"], 937)
         self.assertEqual(payload["symbol_allowlist_id"], "public_scan_common_equity_v1")
         self.assertTrue(payload["durable_buy_brake_engaged"])
     def test_gateway_status_handles_no_cached_account_snapshot(self):

@@ -1,4 +1,10 @@
 # Platform Contracts Task Queue
+Status: unverified backlog candidates.
+Last reviewed: 2026-07-31
+
+These items are not current commitments or proof that work is missing. Verify
+the matching implementation and tests before promoting one into active work;
+move completed outcomes to daily history rather than retaining them here.
 
 ## 현재 우선순위
 

@@ -16,6 +16,16 @@ from shared.models.recommendation import RecommendationRowData
 from .research_models import ResearchEvidence
 from .research_policy_domain import is_score_eligible, normalize_source_tier, normalize_theme_type, strict_bool, theme_risk
 from .research_store_infra import LongTermResearchStore, LongTermReviewJournal
+from .scoring_policy import (
+    DEFAULT_LONGTERM_PORTFOLIO_PROFILE,
+    DEFAULT_LONGTERM_SCORE_PROFILE,
+    LongTermPortfolioProfile,
+    LongTermScoreProfile,
+    compute_industry_turnaround_score,
+    compute_liquidity_risk_score,
+    compute_longterm_score,
+    compute_stock_recovery_score,
+)
 from .state_cycle_domain import (
     TRADE_DECISION_BUY_OR_ADD,
     TRADE_DECISION_BUY_OR_HOLD,
@@ -307,6 +317,9 @@ class LongTermResearchService:
         issue_policy_path: str | Path | None = DEFAULT_ISSUE_CLASSIFICATION_POLICY_PATH,
         store: LongTermResearchStore | None = None,
         now_provider: Callable[[], datetime] | None = None,
+        score_profile: LongTermScoreProfile | None = None,
+        portfolio_profile: LongTermPortfolioProfile | None = None,
+        runtime_profile_metadata: dict[str, Any] | None = None,
     ) -> None:
         self.daily_cache_dir = Path(daily_cache_dir)
         self.taxonomy_path = Path(taxonomy_path) if taxonomy_path else None
@@ -319,6 +332,11 @@ class LongTermResearchService:
         self.issue_policy = self._load_issue_policy(self.issue_policy_path)
         self.store = store or LongTermResearchStore()
         self.now_provider = now_provider or (lambda: datetime.now(KST))
+        self.score_profile = score_profile or DEFAULT_LONGTERM_SCORE_PROFILE
+        self.portfolio_profile = (
+            portfolio_profile or DEFAULT_LONGTERM_PORTFOLIO_PROFILE
+        )
+        self.runtime_profile_metadata = dict(runtime_profile_metadata or {})
 
     @staticmethod
     def _load_taxonomy(path: Path | None) -> dict[str, Any]:
@@ -1614,6 +1632,9 @@ class LongTermResearchService:
                 "autotrade_eligible": False,
                 "live_trading_approved": False,
                 "generated_at": generated_at,
+                "score_calculation_profile_fingerprint": (
+                    self.runtime_profile_metadata.get("profile_fingerprint")
+                ),
                 "snapshot_scanned_at": snapshot_scanned_at,
                 "research_updated_at": research_time,
                 "refresh_policy": {
@@ -1667,6 +1688,34 @@ class LongTermResearchService:
 
     def _with_staleness(self, payload: dict[str, Any]) -> dict[str, Any]:
         copied = dict(payload)
+        stored_runtime_profile = (
+            copied.get("runtime_parameter_profile")
+            if isinstance(copied.get("runtime_parameter_profile"), dict)
+            else {}
+        )
+        calculated_profile_fingerprint = str(
+            copied.get("score_calculation_profile_fingerprint")
+            or stored_runtime_profile.get("profile_fingerprint")
+            or ""
+        ).strip()
+        active_profile_fingerprint = str(
+            self.runtime_profile_metadata.get("profile_fingerprint") or ""
+        ).strip()
+        has_cached_candidates = bool(
+            isinstance(copied.get("candidates"), list)
+            and copied.get("candidates")
+        )
+        score_recalculation_required = bool(
+            has_cached_candidates
+            and active_profile_fingerprint
+            and calculated_profile_fingerprint
+            != active_profile_fingerprint
+        )
+        copied["score_calculation_profile_fingerprint"] = (
+            calculated_profile_fingerprint
+            or active_profile_fingerprint
+            or None
+        )
         copied["schema_version"] = max(int(_safe_float(copied.get("schema_version")) or 1), 2)
         copied["strategy_scope"] = STRATEGY_SCOPE
         copied["research_only"] = True
@@ -1674,6 +1723,40 @@ class LongTermResearchService:
         copied["order_enabled"] = False
         copied["autotrade_eligible"] = False
         copied["live_trading_approved"] = False
+        copied["runtime_parameter_profile"] = {
+            "lane": "longterm",
+            "source": str(
+                self.runtime_profile_metadata.get("source")
+                or "checked_in_default"
+            ),
+            "status": self.runtime_profile_metadata.get("status"),
+            "session_date": self.runtime_profile_metadata.get("session_date"),
+            "profile_id": self.runtime_profile_metadata.get("profile_id"),
+            "profile_fingerprint": self.runtime_profile_metadata.get(
+                "profile_fingerprint"
+            ),
+            "runtime_profile_fingerprint": self.runtime_profile_metadata.get(
+                "runtime_profile_fingerprint"
+            ),
+            "fallback_used": bool(
+                self.runtime_profile_metadata.get("fallback_used", True)
+            ),
+            "fallback_reasons": [
+                str(item)
+                for item in self.runtime_profile_metadata.get(
+                    "fallback_reasons",
+                    [],
+                )
+                if str(item)
+            ],
+            "score_recalculation_required": score_recalculation_required,
+            "calculation_profile_fingerprint": (
+                calculated_profile_fingerprint or None
+            ),
+            "orders_authorized": False,
+            "broker_live_authority_changed": False,
+        }
+        copied["portfolio_parameters"] = self.portfolio_profile.as_dict()
         if isinstance(copied.get("candidates"), list):
             copied["candidates"] = [self._normalize_cached_candidate(item) for item in copied["candidates"] if isinstance(item, dict)]
             self._rerank_candidates(copied["candidates"])
@@ -1700,7 +1783,15 @@ class LongTermResearchService:
             copied["refresh_policy"]["research_interval_days"] = RESEARCH_INTERVAL_DAYS
             copied["refresh_policy"]["snapshot_stale_after_hours"] = SNAPSHOT_STALE_HOURS
             copied["refresh_policy"].setdefault("manual_refresh_enabled", True)
-            copied["refresh_policy"].setdefault("rebalance_interval", "daily_close_review_next_session_execution")
+            copied["refresh_policy"]["rebalance_interval"] = (
+                "daily_close_review_next_session_execution"
+            )
+            copied["refresh_policy"]["rebalance_sessions"] = (
+                self.portfolio_profile.rebalance_sessions
+            )
+            copied["refresh_policy"]["minimum_holding_sessions"] = (
+                self.portfolio_profile.minimum_holding_sessions
+            )
         copied.setdefault(
             "score_policy",
             {
@@ -1714,6 +1805,27 @@ class LongTermResearchService:
                 "official_event_max_age_days": OFFICIAL_EVENT_SCORE_MAX_AGE_DAYS,
                 "risk_metrics": ["60d volatility", "6m max drawdown", "trend consistency", "classification coverage"],
             },
+        )
+        copied["score_policy"].update(
+            {
+                **self.score_profile.percentage_weights(),
+                "industry_turnaround": self.score_profile.percentage_weights()[
+                    "industry_turnaround_weight"
+                ],
+                "stock_recovery": self.score_profile.percentage_weights()[
+                    "stock_recovery_weight"
+                ],
+                "liquidity_risk": self.score_profile.percentage_weights()[
+                    "liquidity_risk_weight"
+                ],
+                "portfolio_parameters": self.portfolio_profile.as_dict(),
+                "runtime_profile_source": copied[
+                    "runtime_parameter_profile"
+                ]["source"],
+                "runtime_profile_fingerprint": copied[
+                    "runtime_parameter_profile"
+                ]["runtime_profile_fingerprint"],
+            }
         )
         copied["candidate_ordering"] = self._candidate_ordering_policy()
         copied.setdefault(
@@ -1930,11 +2042,10 @@ class LongTermResearchService:
     def _normalize_cached_candidate(self, candidate: dict[str, Any]) -> dict[str, Any]:
         copied = dict(candidate)
         risk_flags = [str(flag) for flag in copied.get("risk_flags") or []]
-        bucket = str(copied.get("review_bucket") or "")
-        reason = str(copied.get("review_bucket_reason") or "")
-        if not bucket or not reason:
-            bucket, default_reason = self._review_bucket(_safe_float(copied.get("longterm_score")) or 0.0, risk_flags)
-            reason = reason or default_reason
+        bucket, reason = self._review_bucket(
+            _safe_float(copied.get("longterm_score")) or 0.0,
+            risk_flags,
+        )
         score_blockers = [str(item) for item in copied.get("score_entry_blockers") or []]
         if bucket == "data_check":
             for flag in risk_flags:
@@ -2041,6 +2152,9 @@ class LongTermResearchService:
                 "trend_consistency_score": copied.get("trend_consistency_score"),
                 "review_bucket": bucket,
                 "review_bucket_reason": reason,
+                "portfolio_score_action": self._portfolio_score_action(
+                    normalized_score
+                ),
                 "risk_flags": risk_flags,
                 "watch_reason": str(copied.get("watch_reason") or ""),
                 "research_note": str(copied.get("research_note") or ""),
@@ -2770,7 +2884,39 @@ class LongTermResearchService:
                 add_global_warning("high_candidate_turnover")
 
         scenarios: list[dict[str, Any]] = []
-        for policy in SCENARIO_POLICIES:
+        for base_policy in SCENARIO_POLICIES:
+            policy = dict(base_policy)
+            policy.update(
+                {
+                    "min_score": (
+                        self.portfolio_profile.core_score
+                        if str(policy.get("scenario_id"))
+                        == "defensive_core_quarterly"
+                        else self.portfolio_profile.watch_score
+                    ),
+                    "max_positions": self.portfolio_profile.maximum_positions,
+                    "max_sector_weight_pct": (
+                        round(
+                            self.portfolio_profile.maximum_sector_ratio
+                            * 100.0,
+                            4,
+                        )
+                    ),
+                    "max_single_weight_pct": (
+                        round(
+                            self.portfolio_profile.maximum_single_position_ratio
+                            * 100.0,
+                            4,
+                        )
+                    ),
+                    "rebalance_sessions": (
+                        self.portfolio_profile.rebalance_sessions
+                    ),
+                    "minimum_holding_sessions": (
+                        self.portfolio_profile.minimum_holding_sessions
+                    ),
+                }
+            )
             min_score = float(policy["min_score"])
             allowed_buckets = set(policy["allowed_buckets"])
             max_positions = int(policy["max_positions"])
@@ -2805,7 +2951,19 @@ class LongTermResearchService:
                 }:
                     excluded_counts["trade_decision"] += 1
                     continue
-                eligible.append(candidate)
+                portfolio_score_action = str(
+                    candidate.get("portfolio_score_action")
+                    or self._portfolio_score_action(score)
+                ).strip().lower()
+                if portfolio_score_action != "add":
+                    excluded_counts["portfolio_score_action_not_add"] += 1
+                    continue
+                eligible.append(
+                    {
+                        **candidate,
+                        "portfolio_score_action": portfolio_score_action,
+                    }
+                )
 
             eligible.sort(
                 key=lambda item: (
@@ -2829,21 +2987,45 @@ class LongTermResearchService:
                 sector_counts[sector] += 1
 
             base_weight_pct = min(max_single_weight_pct, 100.0 / len(selected)) if selected else 0.0
-            allocations = [
-                self._scenario_allocation(
-                    candidate,
-                    base_weight_pct * trade_decision_weight_multiplier(candidate.get("trade_decision")),
+            allocations: list[dict[str, Any]] = []
+            allocated_candidates: list[dict[str, Any]] = []
+            sector_weights: dict[str, float] = {}
+            for candidate in selected:
+                sector = str(candidate.get("sector") or "UNSET")
+                requested_weight = (
+                    base_weight_pct
+                    * trade_decision_weight_multiplier(
+                        candidate.get("trade_decision")
+                    )
                 )
-                for candidate in selected
-            ]
+                remaining_sector_weight = max(
+                    0.0,
+                    max_sector_weight_pct
+                    - float(sector_weights.get(sector) or 0.0),
+                )
+                effective_weight = min(
+                    max_single_weight_pct,
+                    requested_weight,
+                    remaining_sector_weight,
+                )
+                if effective_weight <= 0.0:
+                    sector_cap_binding = True
+                    continue
+                if effective_weight < requested_weight:
+                    sector_cap_binding = True
+                allocation = self._scenario_allocation(
+                    candidate,
+                    effective_weight,
+                )
+                allocations.append(allocation)
+                allocated_candidates.append(candidate)
+                sector_weights[sector] = _round(
+                    (sector_weights.get(sector) or 0.0)
+                    + (_safe_float(allocation.get("paper_weight_pct")) or 0.0)
+                ) or 0.0
+            selected = allocated_candidates
             allocated_pct = sum(_safe_float(item.get("paper_weight_pct")) or 0.0 for item in allocations)
             cash_weight_pct = _round(max(0.0, 100.0 - allocated_pct)) or 0.0
-            sector_weights: dict[str, float] = {}
-            for allocation in allocations:
-                sector = str(allocation.get("sector") or "UNSET")
-                sector_weights[sector] = _round(
-                    (sector_weights.get(sector) or 0.0) + (_safe_float(allocation.get("paper_weight_pct")) or 0.0)
-                ) or 0.0
             estimated_cost_drag_pct = (
                 None
                 if turnover_pct_for_cost is None
@@ -2893,6 +3075,11 @@ class LongTermResearchService:
                     "max_positions": max_positions,
                     "max_sector_weight_pct": max_sector_weight_pct,
                     "max_single_weight_pct": max_single_weight_pct,
+                    "rebalance_sessions": int(policy["rebalance_sessions"]),
+                    "minimum_holding_sessions": int(
+                        policy["minimum_holding_sessions"]
+                    ),
+                    "portfolio_parameters": self.portfolio_profile.as_dict(),
                     "estimated_round_trip_cost_bps": float(policy["estimated_round_trip_cost_bps"]),
                     "estimated_cost_drag_pct": estimated_cost_drag_pct,
                     "cost_stress": {
@@ -3188,6 +3375,7 @@ class LongTermResearchService:
             "trade_decision": candidate.get("trade_decision"),
             "trade_decision_label": candidate.get("trade_decision_label"),
             "trade_weight_multiplier": _round(candidate.get("trade_weight_multiplier")) or 0.0,
+            "portfolio_score_action": candidate.get("portfolio_score_action"),
         }
 
     def _daily_metrics(self, code: str) -> dict[str, Any]:
@@ -3432,12 +3620,14 @@ class LongTermResearchService:
                 stock_state=stock_state,
             )
             trade_weight_multiplier = trade_decision_weight_multiplier(trade_decision)
-            longterm_score_raw = _clamp(
-                sector_score * 0.60
-                + recovery_score * 0.25
-                + liquidity_score * 0.15
-                - anomaly_risk_penalty
+            longterm_score_raw = compute_longterm_score(
+                industry_turnaround_score=sector_score,
+                stock_recovery_score=recovery_score,
+                liquidity_risk_score=liquidity_score,
+                anomaly_risk_penalty=anomaly_risk_penalty,
+                profile=self.score_profile,
             )
+            score_profile_weights = self.score_profile.percentage_weights()
             matching_evidence = self._matching_evidence_items(row, evidence, sector=research_sector, classification=classification)
             candidate_industry = str(classification.get("industry") or "").strip()
             candidate_sub_industry = str(classification.get("sub_industry") or "").strip()
@@ -3493,6 +3683,9 @@ class LongTermResearchService:
                 if normalized_flag and normalized_flag not in risk_flags:
                     risk_flags.append(normalized_flag)
             review_bucket, review_bucket_reason = self._review_bucket(longterm_score_raw, risk_flags)
+            portfolio_score_action = self._portfolio_score_action(
+                longterm_score_raw
+            )
             score_blockers = [
                 flag
                 for flag in risk_flags
@@ -3577,10 +3770,21 @@ class LongTermResearchService:
                     "liquidity_risk_score": round(liquidity_score, 2),
                     "short_sale_risk_score": _round(getattr(row, "short_sale_risk_score", 0.0)) or 0.0,
                     "loan_risk_score": _round(getattr(row, "loan_risk_score", 0.0)) or 0.0,
+                    "anomaly_risk_score": _round(getattr(row, "anomaly_risk_score", None)),
+                    "anomaly_risk_coverage_ratio": _round(getattr(row, "anomaly_risk_coverage_ratio", None), 4),
+                    "anomaly_risk_confidence": getattr(row, "anomaly_risk_confidence", None),
                     "anomaly_risk_penalty": round(anomaly_risk_penalty, 2),
                     "anomaly_risk_flags": list(getattr(row, "anomaly_risk_flags", []) or []),
                     "short_trade_ratio": _round(getattr(row, "short_trade_ratio", None)),
+                    "short_trade_ratio_5d": _round(getattr(row, "short_trade_ratio_5d", None)),
+                    "short_trade_ratio_20d": _round(getattr(row, "short_trade_ratio_20d", None)),
+                    "net_short_balance_ratio": _round(getattr(row, "net_short_balance_ratio", None), 4),
+                    "net_short_balance_change_5d_pct": _round(getattr(row, "net_short_balance_change_5d_pct", None)),
+                    "net_short_as_of_date": getattr(row, "net_short_as_of_date", None),
                     "loan_change_5d_pct": _round(getattr(row, "loan_change_5d_pct", None)),
+                    "short_component_status": getattr(row, "short_component_status", None),
+                    "net_short_component_status": getattr(row, "net_short_component_status", None),
+                    "loan_component_status": getattr(row, "loan_component_status", None),
                     "anomaly_as_of_date": getattr(row, "anomaly_as_of_date", None),
                     "anomaly_risk_scoring_version": getattr(row, "anomaly_risk_scoring_version", None),
                     "official_event_score": round(official_event_score, 2),
@@ -3617,20 +3821,23 @@ class LongTermResearchService:
                     "trend_consistency_score": metrics.get("trend_consistency_score"),
                     "review_bucket": review_bucket,
                     "review_bucket_reason": review_bucket_reason,
+                    "portfolio_score_action": portfolio_score_action,
                     "risk_flags": risk_flags,
                     "watch_reason": watch_context["watch_reason"],
                     "research_note": watch_context["research_note"],
                     "score_breakdown": {
                         "primary_strategy": "industry_state_cycle",
-                        "industry_turnaround_weight": 60,
-                        "stock_recovery_weight": 25,
-                        "liquidity_risk_weight": 15,
+                        **score_profile_weights,
                         "anomaly_risk_penalty": round(anomaly_risk_penalty, 2),
                         "anomaly_risk_mode": "shared_short_loan_overlay",
                         "official_event_weight": 0,
                         "classification_quality_weight": 0,
-                        "sector_rotation_weight": 60,
-                        "stock_trend_weight": 25,
+                        "sector_rotation_weight": score_profile_weights[
+                            "industry_turnaround_weight"
+                        ],
+                        "stock_trend_weight": score_profile_weights[
+                            "stock_recovery_weight"
+                        ],
                     },
                     "data_quality": "daily_cache" if metrics.get("available") else "scan_snapshot_proxy",
                 }
@@ -3897,8 +4104,8 @@ class LongTermResearchService:
             return "confirmed_recovery"
         return "neutral"
 
-    @staticmethod
     def _industry_turnaround_score(
+        self,
         *,
         return_3m: float | None,
         return_6m: float | None,
@@ -3907,33 +4114,15 @@ class LongTermResearchService:
         long_ma_above: float,
         rs_score: float,
     ) -> float:
-        if return_3m is None and return_6m is None and return_12m is None:
-            return _clamp(rs_score * 0.45 + breadth_positive * 0.35 + long_ma_above * 0.20)
-
-        score = 52.0
-        if return_3m is not None:
-            score += max(-15.0, min(25.0, return_3m)) * 0.75
-        if return_6m is not None:
-            score += max(-25.0, min(35.0, return_6m)) * 0.55
-        if return_12m is not None:
-            if return_12m <= 18.0:
-                score += 9.0
-            elif return_12m <= 45.0:
-                score += 3.0
-            else:
-                score -= min(20.0, (return_12m - 45.0) * 0.28)
-        if return_3m is not None and return_6m is not None and return_12m is not None:
-            monthly_3m = return_3m / 3.0
-            monthly_6m = return_6m / 6.0
-            monthly_12m = return_12m / 12.0
-            if monthly_3m >= monthly_12m + 0.75 and return_6m > 6.0:
-                score += 12.0
-            if monthly_3m < monthly_6m - 1.5 and return_12m > 25.0:
-                score -= 8.0
-        score += (breadth_positive - 50.0) * 0.12
-        score += (long_ma_above - 50.0) * 0.08
-        score += (rs_score - 50.0) * 0.10
-        return _clamp(score)
+        return compute_industry_turnaround_score(
+            return_3m=return_3m,
+            return_6m=return_6m,
+            return_12m=return_12m,
+            breadth_positive=breadth_positive,
+            long_ma_above=long_ma_above,
+            rs_score=rs_score,
+            profile=self.score_profile.industry,
+        )
 
     @staticmethod
     def _classification_quality_score(classification: dict[str, Any]) -> float:
@@ -3950,42 +4139,26 @@ class LongTermResearchService:
         return_3m = _safe_float(metrics.get("return_3m_pct"))
         return_6m = _safe_float(metrics.get("return_6m_pct"))
         return_12m = _safe_float(metrics.get("return_12m_pct"))
-        if return_3m is not None or return_6m is not None or return_12m is not None:
-            score = 46.0
-            if return_3m is not None:
-                score += max(-15.0, min(30.0, return_3m)) * 0.9
-            if return_6m is not None:
-                score += max(-25.0, min(40.0, return_6m)) * 0.45
-            if return_12m is not None:
-                if return_12m <= 20.0:
-                    score += 8.0
-                elif return_12m >= 80.0:
-                    score -= min(22.0, (return_12m - 80.0) * 0.18)
-            if metrics.get("above_ma120"):
-                score += 5.0
-            if return_3m is not None and return_6m is not None and return_12m is not None:
-                if self._cycle_phase(
-                    return_3m,
-                    return_6m,
-                    return_12m,
-                    return_1m=_safe_float(metrics.get("return_1m_pct")),
-                    return_5d=_safe_float(metrics.get("return_5d_pct")),
-                ) == "early_turn":
-                    score += 12.0
-                if self._cycle_phase(
-                    return_3m,
-                    return_6m,
-                    return_12m,
-                    return_1m=_safe_float(metrics.get("return_1m_pct")),
-                    return_5d=_safe_float(metrics.get("return_5d_pct")),
-                ) == "extended_momentum":
-                    score -= 14.0
-            return _clamp(score)
-
-        rs_component = _safe_float(row.rs_score) or 50.0
-        gap20_component = _clamp(50.0 + (_safe_float(row.gap20) or 0.0))
-        gap60_component = _clamp(50.0 + (_safe_float(row.gap60) or 0.0))
-        return _clamp(rs_component * 0.35 + gap20_component * 0.35 + gap60_component * 0.30)
+        cycle_phase = None
+        if return_3m is not None and return_6m is not None and return_12m is not None:
+            cycle_phase = self._cycle_phase(
+                return_3m,
+                return_6m,
+                return_12m,
+                return_1m=_safe_float(metrics.get("return_1m_pct")),
+                return_5d=_safe_float(metrics.get("return_5d_pct")),
+            )
+        return compute_stock_recovery_score(
+            return_3m=return_3m,
+            return_6m=return_6m,
+            return_12m=return_12m,
+            above_ma120=bool(metrics.get("above_ma120")),
+            cycle_phase=cycle_phase,
+            rs_score=_safe_float(row.rs_score) or 50.0,
+            gap20=_safe_float(row.gap20) or 0.0,
+            gap60=_safe_float(row.gap60) or 0.0,
+            profile=self.score_profile.recovery,
+        )
 
     def _stock_trend_score(self, row: RecommendationRowData, metrics: dict[str, Any]) -> float:
         scores = [
@@ -4003,22 +4176,13 @@ class LongTermResearchService:
         return _clamp(rs_component * 0.45 + gap20_component * 0.25 + gap60_component * 0.30)
 
     def _liquidity_risk_score(self, row: RecommendationRowData, metrics: dict[str, Any]) -> float:
-        score = 72.0
-        vol_ratio = _safe_float(row.vol_ratio)
-        atr = _safe_float(row.atr)
-        if vol_ratio is not None:
-            if vol_ratio >= 1.2:
-                score += 12.0
-            elif vol_ratio < 0.7:
-                score -= 12.0
-        if atr is not None:
-            if atr <= 4.0:
-                score += 8.0
-            elif atr >= 9.0:
-                score -= 18.0
-        if metrics.get("avg_trading_value_20") is not None:
-            score += 4.0
-        return _clamp(score)
+        return compute_liquidity_risk_score(
+            vol_ratio=_safe_float(row.vol_ratio),
+            atr=_safe_float(row.atr),
+            has_average_trading_value=metrics.get("avg_trading_value_20")
+            is not None,
+            profile=self.score_profile.liquidity,
+        )
 
     def _official_event_score(
         self,
@@ -4275,8 +4439,24 @@ class LongTermResearchService:
             flags.append("high_volatility_60d")
         return flags
 
-    @staticmethod
-    def _review_bucket(longterm_score: float, risk_flags: list[str]) -> tuple[str, str]:
+    def _portfolio_score_action(self, longterm_score: float) -> str:
+        score = float(longterm_score)
+        profile = self.portfolio_profile
+        if score >= profile.add_score:
+            return "add"
+        if score >= profile.hold_score:
+            return "hold"
+        if score >= profile.trim_score:
+            return "trim"
+        if score <= profile.exit_score:
+            return "exit"
+        return "trim"
+
+    def _review_bucket(
+        self,
+        longterm_score: float,
+        risk_flags: list[str],
+    ) -> tuple[str, str]:
         flag_set = set(risk_flags)
         if flag_set & {"daily_cache_missing", "industry_classification_missing", "insufficient_12m_history", "low_classification_confidence", "sub_industry_missing", "value_chain_missing", "manual_review_required"}:
             return "data_check", "taxonomy, history, or evidence mapping needs manual review before ranking."
@@ -4293,9 +4473,9 @@ class LongTermResearchService:
         }
         if flag_set & risk_review_flags:
             return "risk_review", "drawdown, overheating, volatility, or chase-risk needs caution."
-        if longterm_score >= 72.0:
+        if longterm_score >= self.portfolio_profile.core_score:
             return "core_review", "industry, stock, and evidence quality are strong enough for priority review."
-        if longterm_score >= 58.0:
+        if longterm_score >= self.portfolio_profile.watch_score:
             return "watch_review", "setup is usable but still needs more official evidence or follow-up review."
         return "low_priority", "long-term review priority is currently low."
     def _serialize_evidence(self, item: ResearchEvidence) -> dict[str, Any]:

@@ -28,7 +28,7 @@ class LongTermStateCycleContractTests(unittest.TestCase):
             issue_policy_path=None,
         )
 
-    def test_rebalance_plan_defaults_longterm_engine_budget_to_35_percent(self) -> None:
+    def test_rebalance_plan_defaults_to_checked_in_proportional_budget(self) -> None:
         board = {
             "generated_at": "2026-07-10T14:30:00+09:00",
             "candidates": [],
@@ -52,8 +52,8 @@ class LongTermStateCycleContractTests(unittest.TestCase):
             available_cash_krw=10_000_000.0,
         )
 
-        self.assertEqual(plan["engine_budget_pct"], 35.0)
-        self.assertEqual(plan["budget_krw"], 3_500_000.0)
+        self.assertEqual(plan["engine_budget_pct"], 9.75)
+        self.assertEqual(plan["budget_krw"], 975_000.0)
 
     def test_scenario_review_allocates_only_buy_states_and_sizes_turnaround_smaller(self) -> None:
         service = self._service()
@@ -249,7 +249,7 @@ class LongTermStateCycleContractTests(unittest.TestCase):
         )
 
         action = next(item for item in plan["actions"] if item["code"] == "444444")
-        self.assertEqual(action["action"], "HOLD")
+        self.assertEqual(action["action"], "HOLD_NO_ADD")
         self.assertEqual(action["reason"], "watch_only_state")
 
     def test_rebalance_plan_trims_existing_cooling_state_position_without_allowing_new_buy(self) -> None:
@@ -261,6 +261,7 @@ class LongTermStateCycleContractTests(unittest.TestCase):
                     "name": "Cooling Trim",
                     "sector": "battery",
                     "trade_decision": "trim_hold",
+                    "price_trim_confirmed": True,
                     "industry_state": "cooling",
                     "stock_state": "cooling_weakness",
                     "close": 25000,
@@ -288,6 +289,7 @@ class LongTermStateCycleContractTests(unittest.TestCase):
                     "qty": 10,
                     "avg_price": 24500,
                     "current_price": 25000,
+                    "holding_sessions": 20,
                     "strategy_scope": "longterm",
                     "group_key": "battery",
                 }
@@ -310,6 +312,7 @@ class LongTermStateCycleContractTests(unittest.TestCase):
                     "name": "Weak Exit",
                     "sector": "auto",
                     "trade_decision": "exit",
+                    "price_exit_confirmed": True,
                     "industry_state": "weak",
                     "stock_state": "weak",
                     "close": 18000,
@@ -337,6 +340,7 @@ class LongTermStateCycleContractTests(unittest.TestCase):
                     "qty": 7,
                     "avg_price": 18200,
                     "current_price": 18000,
+                    "holding_sessions": 20,
                     "strategy_scope": "longterm",
                     "group_key": "auto",
                 }

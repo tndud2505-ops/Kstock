@@ -16,8 +16,8 @@ class RealScanScriptTests(unittest.TestCase):
     def test_rest_scan_uses_transport_limiter_not_openapi_delay(self) -> None:
         with patch.dict(run_real_scan.os.environ, {"KIWOOM_REST_SCAN_INTERVAL_MS": "50"}, clear=False):
             interval = run_real_scan._scan_interval_ms(
-                universe_size=2000,
-                full_universe_size=2000,
+                universe_size=937,
+                full_universe_size=937,
                 provider="rest",
             )
 

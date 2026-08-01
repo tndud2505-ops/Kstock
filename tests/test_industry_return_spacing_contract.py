@@ -32,12 +32,17 @@ class IndustryReturnSpacingContractTest(unittest.TestCase):
         shared_industry_component = self.read(UI_SHARED / "components" / "LongTermIndustryExplorer.tsx")
         methodology_page = self.read(PUBLIC_WEB / "src" / "pages" / "public" / "MethodologyPage.tsx")
 
-        self.assertIn("buildWeightedHorizonXPositions(values", shared_industry_component)
-        self.assertIn("buildWeightedHorizonXPositions(metrics", shared_industry_component)
+        self.assertGreaterEqual(
+            shared_industry_component.count("buildWeightedHorizonXPositions("),
+            2,
+        )
         self.assertNotIn("x: 24 + index * 63", shared_industry_component)
         self.assertNotIn("x: 24 + index * 46", shared_industry_component)
 
-        self.assertIn("buildWeightedHorizonXPositions(metrics", methodology_page)
+        self.assertGreaterEqual(
+            methodology_page.count("buildWeightedHorizonXPositions("),
+            1,
+        )
         self.assertNotIn("x: 24 + index * 46", methodology_page)
 
 

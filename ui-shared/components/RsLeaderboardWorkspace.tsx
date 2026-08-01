@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { PublicSignalRow, PublicSnapshotMeta } from "../types/publicSignals";
 import { buildRsGroupMembers } from "../lib/rsLeaderboard";
 import type { RsFollowerEntry } from "../lib/rsLeaderboard";
@@ -25,6 +25,90 @@ type RsGroupSummary = {
   topRow: RsDisplayRow;
   members: RsDisplayRow[];
 };
+
+type RsGroupSortKey = "industry" | "stock" | "rs" | "gap" | "similarity" | "memberCount";
+type RsMemberSortKey = "name" | "rs" | "gap" | "similarity";
+type RsSortDirection = "asc" | "desc";
+
+function compareOptionalNumber(
+  left: number | null | undefined,
+  right: number | null | undefined,
+  direction: RsSortDirection,
+) {
+  const leftValid = left !== null && left !== undefined && !Number.isNaN(left);
+  const rightValid = right !== null && right !== undefined && !Number.isNaN(right);
+  if (!leftValid && !rightValid) return 0;
+  if (!leftValid) return 1;
+  if (!rightValid) return -1;
+  return direction === "asc" ? left - right : right - left;
+}
+
+function compareText(left: string, right: string, direction: RsSortDirection) {
+  const compared = left.localeCompare(right, "ko");
+  return direction === "asc" ? compared : -compared;
+}
+
+function sortRsGroups(rows: RsGroupSummary[], sortKey: RsGroupSortKey, direction: RsSortDirection) {
+  return [...rows].sort((left, right) => {
+    if (sortKey === "industry") return compareText(left.groupLabel, right.groupLabel, direction);
+    if (sortKey === "stock") return compareText(left.topRow.name, right.topRow.name, direction);
+    if (sortKey === "similarity") {
+      return compareOptionalNumber(left.topRow.similarityToLeader, right.topRow.similarityToLeader, direction)
+        || compareText(left.groupLabel, right.groupLabel, "asc");
+    }
+    if (sortKey === "gap") {
+      return compareOptionalNumber(left.topRow.leaderGap, right.topRow.leaderGap, direction)
+        || compareText(left.groupLabel, right.groupLabel, "asc");
+    }
+    if (sortKey === "memberCount") {
+      return compareOptionalNumber(left.memberCount, right.memberCount, direction)
+        || compareText(left.groupLabel, right.groupLabel, "asc");
+    }
+    return compareOptionalNumber(left.topRow.rsScore, right.topRow.rsScore, direction)
+      || compareText(left.groupLabel, right.groupLabel, "asc");
+  });
+}
+
+function sortRsMembers(rows: RsDisplayRow[], sortKey: RsMemberSortKey, direction: RsSortDirection) {
+  return [...rows].sort((left, right) => {
+    if (sortKey === "name") return compareText(left.name, right.name, direction);
+    if (sortKey === "similarity") {
+      return compareOptionalNumber(left.similarityToLeader, right.similarityToLeader, direction)
+        || compareText(left.name, right.name, "asc");
+    }
+    if (sortKey === "gap") {
+      return compareOptionalNumber(left.leaderGap, right.leaderGap, direction)
+        || compareText(left.name, right.name, "asc");
+    }
+    return compareOptionalNumber(left.rsScore, right.rsScore, direction)
+      || compareText(left.name, right.name, "asc");
+  });
+}
+
+function RsTableSortButton({
+  label,
+  active,
+  direction,
+  onClick,
+}: {
+  label: string;
+  active: boolean;
+  direction: RsSortDirection;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={`rs-table-sort${active ? " is-active" : ""}`}
+      aria-label={`${label} 정렬`}
+      aria-pressed={active}
+      onClick={onClick}
+    >
+      <span>{label}</span>
+      {active ? <span aria-hidden="true">{direction === "desc" ? "↓" : "↑"}</span> : null}
+    </button>
+  );
+}
 
 function normalizeSearch(value: string) {
   return value.trim().toLowerCase().replace(/\s+/g, "");
@@ -61,6 +145,11 @@ export function RsLeaderboardWorkspace({
   const [search, setSearch] = useState(initialSearch);
   const [selectedGroupKey, setSelectedGroupKey] = useState<string | null>(null);
   const [rsSettings, setRsSettings] = useState<PublicRsScoreSettings>(() => readSharedRsScoreSettings());
+  const detailSectionRef = useRef<HTMLElement | null>(null);
+  const [groupSortKey, setGroupSortKey] = useState<RsGroupSortKey>("rs");
+  const [groupSortDirection, setGroupSortDirection] = useState<RsSortDirection>("desc");
+  const [memberSortKey, setMemberSortKey] = useState<RsMemberSortKey>("rs");
+  const [memberSortDirection, setMemberSortDirection] = useState<RsSortDirection>("desc");
 
   useEffect(() => {
     setSearch(initialSearch);
@@ -101,16 +190,20 @@ export function RsLeaderboardWorkspace({
   }, [rows, rsSettings]);
 
   const normalizedSearch = normalizeSearch(search);
-  const filteredGroups = groupSummaries.filter((item) => {
+  const filteredGroups = sortRsGroups(groupSummaries.filter((item) => {
     if (!normalizedSearch) return true;
     return (
       normalizeSearch(item.groupLabel).includes(normalizedSearch) ||
       normalizeSearch(item.groupKey).includes(normalizedSearch) ||
       item.members.some((member) => normalizeSearch(member.name).includes(normalizedSearch) || normalizeSearch(member.code).includes(normalizedSearch))
     );
-  });
+  }), groupSortKey, groupSortDirection);
   const selectedGroup = filteredGroups.find((item) => item.groupKey === selectedGroupKey) ?? filteredGroups[0] ?? null;
   const scannedAt = rows[0]?.scanned_at || snapshotMeta?.scanned_at || null;
+  const selectedMembers = useMemo(
+    () => selectedGroup ? sortRsMembers(selectedGroup.members, memberSortKey, memberSortDirection) : [],
+    [memberSortDirection, memberSortKey, selectedGroup],
+  );
   const scannedAtLabel = scannedAt ? formatDateTime(scannedAt) : null;
 
   useEffect(() => {
@@ -133,6 +226,32 @@ export function RsLeaderboardWorkspace({
       [key]: clampRsWeight(value),
     }));
   };
+
+  function selectGroup(groupKey: string) {
+    setSelectedGroupKey(groupKey);
+    if (typeof window === "undefined" || !window.matchMedia("(max-width: 720px)").matches) return;
+    window.requestAnimationFrame(() => {
+      detailSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
+
+  function handleGroupSort(nextKey: RsGroupSortKey) {
+    if (nextKey === groupSortKey) {
+      setGroupSortDirection((current) => (current === "desc" ? "asc" : "desc"));
+      return;
+    }
+    setGroupSortKey(nextKey);
+    setGroupSortDirection(nextKey === "industry" || nextKey === "stock" ? "asc" : "desc");
+  }
+
+  function handleMemberSort(nextKey: RsMemberSortKey) {
+    if (nextKey === memberSortKey) {
+      setMemberSortDirection((current) => (current === "desc" ? "asc" : "desc"));
+      return;
+    }
+    setMemberSortKey(nextKey);
+    setMemberSortDirection(nextKey === "name" ? "asc" : "desc");
+  }
 
   if (isLoading) {
     return (
@@ -231,12 +350,12 @@ export function RsLeaderboardWorkspace({
               <table className="rs-table">
                 <thead>
                   <tr>
-                    <th>업종</th>
-                    <th>종목</th>
-                    <th>RS 점수</th>
-                    <th>갭</th>
-                    <th>유사도</th>
-                    <th>종목 수</th>
+                    <th><RsTableSortButton label="업종" active={groupSortKey === "industry"} direction={groupSortDirection} onClick={() => handleGroupSort("industry")} /></th>
+                    <th><RsTableSortButton label="종목" active={groupSortKey === "stock"} direction={groupSortDirection} onClick={() => handleGroupSort("stock")} /></th>
+                    <th><RsTableSortButton label="RS 점수" active={groupSortKey === "rs"} direction={groupSortDirection} onClick={() => handleGroupSort("rs")} /></th>
+                    <th><RsTableSortButton label="갭" active={groupSortKey === "gap"} direction={groupSortDirection} onClick={() => handleGroupSort("gap")} /></th>
+                    <th><RsTableSortButton label="유사도" active={groupSortKey === "similarity"} direction={groupSortDirection} onClick={() => handleGroupSort("similarity")} /></th>
+                    <th><RsTableSortButton label="종목 수" active={groupSortKey === "memberCount"} direction={groupSortDirection} onClick={() => handleGroupSort("memberCount")} /></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -244,7 +363,15 @@ export function RsLeaderboardWorkspace({
                     <tr
                       key={item.groupKey}
                       className={`rs-table-row${selectedGroup?.groupKey === item.groupKey ? " is-expanded" : ""}`}
-                      onClick={() => setSelectedGroupKey(item.groupKey)}
+                      tabIndex={0}
+                      aria-selected={selectedGroup?.groupKey === item.groupKey}
+                      aria-label={`${item.groupLabel} 업종 상세 보기`}
+                      onClick={() => selectGroup(item.groupKey)}
+                      onKeyDown={(event) => {
+                        if (event.key !== "Enter" && event.key !== " ") return;
+                        event.preventDefault();
+                        selectGroup(item.groupKey);
+                      }}
                     >
                       <td>
                         <div className="rs-table-industry">
@@ -257,9 +384,7 @@ export function RsLeaderboardWorkspace({
                           <span>{item.topRow.code}</span>
                         </div>
                       </td>
-                      <td className="rs-table-strength">
-                        <strong>{formatNumber(item.topRow.rsScore, 1)}</strong>
-                      </td>
+                      <td className="rs-table-strength"><strong>{formatNumber(item.topRow.rsScore, 1)}</strong></td>
                       <td className="rs-table-gap">{formatGap(item.topRow.leaderGap)}</td>
                       <td className="rs-table-score">{formatSimilarity(item.topRow.similarityToLeader)}</td>
                       <td className="rs-table-score">{formatInteger(item.memberCount)}</td>
@@ -268,11 +393,30 @@ export function RsLeaderboardWorkspace({
                 </tbody>
               </table>
             </div>
+            <div className="rs-mobile-list rs-mobile-group-list" aria-label="업종별 RS 요약">
+              {filteredGroups.map((item) => (
+                <button
+                  key={`mobile-${item.groupKey}`}
+                  type="button"
+                  className="rs-mobile-group-row"
+                  aria-pressed={selectedGroup?.groupKey === item.groupKey}
+                  onClick={() => selectGroup(item.groupKey)}
+                >
+                  <span className="rs-mobile-primary">
+                    <strong>{item.groupLabel}</strong>
+                    <small>{`${item.topRow.name} · ${item.topRow.code}`}</small>
+                  </span>
+                  <span className="rs-mobile-metric"><small>RS</small><strong>{formatNumber(item.topRow.rsScore, 1)}</strong></span>
+                  <span className="rs-mobile-metric"><small>유사도</small><strong>{formatSimilarity(item.topRow.similarityToLeader) || "-"}</strong></span>
+                  <span className="rs-mobile-metric"><small>종목</small><strong>{formatInteger(item.memberCount)}</strong></span>
+                </button>
+              ))}
+            </div>
 
             {selectedGroup ? (
-              <>
+              <section ref={detailSectionRef} className="rs-detail-section">
                 <div className="rs-section-label">
-                  <strong>하단 상세</strong>
+                  <strong>업종 상세</strong>
                   <span>{selectedGroup.groupLabel}</span>
                 </div>
                 <div className="rs-table-shell rs-table-shell-bottom">
@@ -280,27 +424,23 @@ export function RsLeaderboardWorkspace({
                     <thead>
                       <tr>
                         <th>순위</th>
-                        <th>종목</th>
-                        <th>RS 점수</th>
-                        <th>갭</th>
-                        <th>유사도</th>
+                        <th><RsTableSortButton label="종목" active={memberSortKey === "name"} direction={memberSortDirection} onClick={() => handleMemberSort("name")} /></th>
+                        <th><RsTableSortButton label="RS 점수" active={memberSortKey === "rs"} direction={memberSortDirection} onClick={() => handleMemberSort("rs")} /></th>
+                        <th><RsTableSortButton label="갭" active={memberSortKey === "gap"} direction={memberSortDirection} onClick={() => handleMemberSort("gap")} /></th>
+                        <th><RsTableSortButton label="유사도" active={memberSortKey === "similarity"} direction={memberSortDirection} onClick={() => handleMemberSort("similarity")} /></th>
                       </tr>
                     </thead>
                     <tbody>
-                      {selectedGroup.members.map((item, index) => (
+                      {selectedMembers.map((item, index) => (
                         <tr key={`${selectedGroup.groupKey}-${item.code}`}>
                           <td className="rs-member-rank">{String(index + 1).padStart(2, "0")}</td>
                           <td>
                             <div className="rs-table-stock">
-                              <a className="rs-member-name" href={detailHrefBuilder({ code: item.code })}>
-                                {item.name}
-                              </a>
+                              <a className="rs-member-name" href={detailHrefBuilder({ code: item.code })}>{item.name}</a>
                               <span>{item.code}</span>
                             </div>
                           </td>
-                          <td className="rs-member-score">
-                            <strong>{formatNumber(item.rsScore, 1)}</strong>
-                          </td>
+                          <td className="rs-member-score"><strong>{formatNumber(item.rsScore, 1)}</strong></td>
                           <td className="rs-member-score">{formatGap(item.leaderGap)}</td>
                           <td className="rs-member-score">{formatSimilarity(item.similarityToLeader)}</td>
                         </tr>
@@ -308,7 +448,22 @@ export function RsLeaderboardWorkspace({
                     </tbody>
                   </table>
                 </div>
-              </>
+                <div className="rs-mobile-list rs-mobile-member-list" aria-label={`${selectedGroup.groupLabel} RS 종목`}>
+                  {selectedMembers.map((item, index) => (
+                    <a
+                      key={`mobile-${selectedGroup.groupKey}-${item.code}`}
+                      className="rs-mobile-member-row"
+                      href={detailHrefBuilder({ code: item.code })}
+                      aria-label={`${item.name} 종목 상세 보기`}
+                    >
+                      <span className="rs-member-rank">{String(index + 1).padStart(2, "0")}</span>
+                      <span className="rs-mobile-primary"><strong>{item.name}</strong><small>{item.code}</small></span>
+                      <span className="rs-mobile-metric"><small>RS</small><strong>{formatNumber(item.rsScore, 1)}</strong></span>
+                      <span className="rs-mobile-context"><small>{`갭 ${formatGap(item.leaderGap) || "-"} · 유사도 ${formatSimilarity(item.similarityToLeader) || "-"}`}</small></span>
+                    </a>
+                  ))}
+                </div>
+              </section>
             ) : null}
           </>
         )}

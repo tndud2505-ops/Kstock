@@ -8,6 +8,7 @@ current-price reranking, and long-term close/open events.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import threading
@@ -17,11 +18,31 @@ from pathlib import Path
 from typing import Any
 
 from domains.execution.preclose_outcome_service import collect_pending_preclose_outcomes
+from domains.risk.premarket_parameter_policy import (
+    load_premarket_parameter_config,
+)
+from domains.strategy_parameters.promotion_policy import (
+    build_atomic_promotion_decision,
+    canonical_fingerprint,
+    write_json_atomic,
+)
+from domains.strategy_parameters.runtime_profile import (
+    build_runtime_profile_from_harness,
+    config_fingerprint,
+    validate_runtime_profile,
+    write_runtime_profile_atomic,
+)
 from scripts import run_linux_autotrade_scheduler as base
+from scripts.run_trading_parameter_harness import run_harness
 
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_STATUS_PATH = ROOT / "tmp" / "linux_trading_orchestrator.last.json"
+DEFAULT_HARNESS_INPUT_NAME = "trading_parameter_harness_input.json"
+DEFAULT_SHORTTERM_BASE_NAME = "public_shortterm_simulation_base.json"
+DEFAULT_HARNESS_REPORT_NAME = "trading_parameter_harness_latest.json"
+DEFAULT_PROMOTION_ARTIFACT_NAME = "trading_parameter_promotion_latest.json"
+DEFAULT_ACTIVE_PROFILE_NAME = "active_trading_parameter_profile.json"
 
 
 def _clock_minutes(value: str) -> int:
@@ -55,6 +76,26 @@ class LinuxTradingScheduler:
         delegate_args.autotrade_start_window_end = args.autotrade_start_window_end
         self.delegate = base.LinuxAutotradeScheduler(delegate_args)
         self.root = args.project_root.resolve()
+        self.harness_input_path = self._configured_path(
+            args.parameter_harness_input,
+            DEFAULT_HARNESS_INPUT_NAME,
+        )
+        self.shortterm_base_path = self._configured_path(
+            args.shortterm_simulation_base,
+            DEFAULT_SHORTTERM_BASE_NAME,
+        )
+        self.harness_report_path = self._configured_path(
+            args.parameter_harness_report,
+            DEFAULT_HARNESS_REPORT_NAME,
+        )
+        self.promotion_artifact_path = self._configured_path(
+            args.parameter_promotion_artifact,
+            DEFAULT_PROMOTION_ARTIFACT_NAME,
+        )
+        self.active_profile_path = self._configured_path(
+            args.active_parameter_profile,
+            DEFAULT_ACTIVE_PROFILE_NAME,
+        )
         self.now = lambda: datetime.now(base.KST)
         self._status_lock = threading.Lock()
         self.runtime_status: dict[str, Any] = {
@@ -68,6 +109,16 @@ class LinuxTradingScheduler:
             "last_preclose_outcome": None,
             "event_attempts": {},
         }
+
+    def _configured_path(
+        self,
+        configured: Path | None,
+        default_name: str,
+    ) -> Path:
+        if configured is None:
+            return self.root / "cache" / default_name
+        path = Path(configured)
+        return path if path.is_absolute() else self.root / path
 
     def _write_status(self, payload: dict[str, Any]) -> dict[str, Any]:
         body = dict(payload)
@@ -109,6 +160,381 @@ class LinuxTradingScheduler:
             attempts[event] = now.isoformat(timespec="seconds")
         return True
 
+    @staticmethod
+    def _read_object(path: Path) -> dict[str, Any]:
+        value = json.loads(path.read_text(encoding="utf-8-sig"))
+        if not isinstance(value, dict):
+            raise ValueError(f"JSON object required: {path}")
+        return value
+
+    def _rejected_harness_report(
+        self,
+        *,
+        now: datetime,
+        reason: str,
+        simulation_status: str,
+        detail: str | None = None,
+    ) -> dict[str, Any]:
+        config = load_premarket_parameter_config()
+        resolved_config_fingerprint = config_fingerprint(config)
+        lane_results = {
+            lane: {
+                "scope": lane,
+                "status": "rejected",
+                "shadow_eligible": False,
+                "auto_live_allowed": False,
+                "profile_payload": None,
+                "profile_fingerprint": None,
+                "blockers": [{"code": reason}],
+                "auto_live_blockers": [],
+                "metrics": {},
+            }
+            for lane in ("shortterm", "longterm")
+        }
+        generated_at = now.isoformat(timespec="seconds")
+        promotion_artifact = build_atomic_promotion_decision(
+            policy_key=str(config.get("policy_key") or ""),
+            generated_at=generated_at,
+            config_fingerprint=resolved_config_fingerprint,
+            shortterm=lane_results["shortterm"],
+            longterm=lane_results["longterm"],
+        )
+        evidence_fingerprint = canonical_fingerprint(
+            {
+                "session_date": now.date().isoformat(),
+                "reason": reason,
+                "detail": detail,
+            }
+        )
+        automatic_promotion = {
+            "status": "rejected",
+            "live_apply_allowed": False,
+            "blockers": [
+                *promotion_artifact["blockers"],
+                *promotion_artifact["auto_live_blockers"],
+            ],
+            "config_fingerprint": resolved_config_fingerprint,
+            "evidence_fingerprint": evidence_fingerprint,
+            "lanes": {
+                lane: {
+                    "eligible": False,
+                    "selected_profile": None,
+                    "selected_profile_fingerprint": None,
+                    "status": "rejected",
+                    "blockers": lane_results[lane]["blockers"],
+                    "auto_live_blockers": [],
+                    "metrics": {},
+                }
+                for lane in ("shortterm", "longterm")
+            },
+        }
+        return {
+            "schema_version": 1,
+            "generated_at": generated_at,
+            "scheduler_session_date": now.date().isoformat(),
+            "status": "needs_evidence",
+            "scheduler_simulation_status": simulation_status,
+            "simulation_detail": detail,
+            "live_apply_allowed": False,
+            "promotion_allowed": False,
+            "config_policy_key": str(config.get("policy_key") or ""),
+            "config_fingerprint": resolved_config_fingerprint,
+            "evidence_fingerprints": {
+                "combined": evidence_fingerprint,
+            },
+            "evidence_counts": {
+                "shortterm_observations": 0,
+                "longterm_observations": 0,
+            },
+            "promotion_blockers": automatic_promotion["blockers"],
+            "automatic_promotion": automatic_promotion,
+            "promotion_artifact": promotion_artifact,
+            "safety": {
+                "real_account_touched": False,
+                "orders_sent": False,
+                "deployment_performed": False,
+            },
+        }
+
+    @staticmethod
+    def _file_fingerprint(path: Path) -> str | None:
+        if not path.is_file():
+            return None
+        digest = hashlib.sha256()
+        try:
+            with path.open("rb") as source:
+                for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                    digest.update(chunk)
+        except OSError as exc:
+            return f"unreadable:{type(exc).__name__}"
+        return digest.hexdigest()
+
+    def _current_scheduler_inputs(self) -> dict[str, Any]:
+        harness_fingerprint = self._file_fingerprint(
+            self.harness_input_path
+        )
+        shortterm_fingerprint = self._file_fingerprint(
+            self.shortterm_base_path
+        )
+        return {
+            "harness_input_used": harness_fingerprint is not None,
+            "shortterm_base_used": shortterm_fingerprint is not None,
+            "harness_input_fingerprint": harness_fingerprint,
+            "shortterm_base_fingerprint": shortterm_fingerprint,
+            "evidence_fingerprint": canonical_fingerprint(
+                {
+                    "harness_input": harness_fingerprint,
+                    "shortterm_base": shortterm_fingerprint,
+                }
+            ),
+        }
+
+    def _existing_premarket_profile(
+        self,
+        now: datetime,
+        *,
+        scheduler_inputs: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        if not (
+            self.active_profile_path.is_file()
+            and self.harness_report_path.is_file()
+            and self.promotion_artifact_path.is_file()
+        ):
+            return None
+        try:
+            profile = validate_runtime_profile(
+                self._read_object(self.active_profile_path),
+                expected_session_date=now.date(),
+            )
+            report = self._read_object(self.harness_report_path)
+            self._read_object(self.promotion_artifact_path)
+            report_inputs = report.get("scheduler_inputs")
+            if (
+                Path(str(profile.get("source_report") or "")).resolve()
+                != self.harness_report_path.resolve()
+                or not isinstance(report_inputs, dict)
+                or str(
+                    scheduler_inputs.get("evidence_fingerprint") or ""
+                )
+                != str(
+                    report_inputs.get("evidence_fingerprint") or ""
+                )
+            ):
+                return None
+        except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError):
+            return None
+        return self._profile_preparation_summary(
+            report=report,
+            profile=profile,
+            reused=True,
+            refresh_mode=str(
+                profile.get("parameter_refresh_mode")
+                or report.get("scheduler_refresh_mode")
+                or "full_search"
+            ),
+        )
+
+    def _profile_preparation_summary(
+        self,
+        *,
+        report: dict[str, Any],
+        profile: dict[str, Any],
+        reused: bool,
+        refresh_mode: str,
+    ) -> dict[str, Any]:
+        fallback_reasons = [
+            str(reason)
+            for reason in list(profile.get("fallback_reasons") or [])
+            if str(reason)
+        ]
+        scheduler_inputs = (
+            report.get("scheduler_inputs")
+            if isinstance(report.get("scheduler_inputs"), dict)
+            else {}
+        )
+        return {
+            "ok": True,
+            "simulation_status": str(
+                report.get("scheduler_simulation_status")
+                or report.get("status")
+                or "unknown"
+            ),
+            "harness_status": str(report.get("status") or "unknown"),
+            "profile_status": str(profile.get("status") or "unknown"),
+            "profile_fingerprint": str(
+                profile.get("profile_fingerprint") or ""
+            ),
+            "fallback_used": bool(profile.get("fallback_used")),
+            "fallback_reasons": fallback_reasons,
+            "reused": reused,
+            "parameter_refresh_mode": refresh_mode,
+            "daily_policy_refresh": (
+                "premarket_api_current_market_and_account"
+            ),
+            "weekly_search_date": str(
+                profile.get("weekly_search_date")
+                or report.get("scheduler_weekly_search_date")
+                or ""
+            ),
+            "harness_input_used": bool(
+                scheduler_inputs.get("harness_input_used")
+            ),
+            "shortterm_base_used": bool(
+                scheduler_inputs.get("shortterm_base_used")
+            ),
+            "harness_report_path": str(self.harness_report_path),
+            "promotion_artifact_path": str(self.promotion_artifact_path),
+            "active_profile_path": str(self.active_profile_path),
+        }
+
+    def _reusable_weekly_report(
+        self,
+        *,
+        now: datetime,
+        scheduler_inputs: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        if not (
+            self.harness_report_path.is_file()
+            and self.promotion_artifact_path.is_file()
+        ):
+            return None
+        try:
+            report = self._read_object(self.harness_report_path)
+            self._read_object(self.promotion_artifact_path)
+            weekly_search_date = datetime.fromisoformat(
+                str(
+                    report.get("scheduler_weekly_search_date")
+                    or report.get("scheduler_session_date")
+                    or ""
+                )
+            ).date()
+            age_days = (now.date() - weekly_search_date).days
+            prior_inputs = report.get("scheduler_inputs")
+            same_evidence = bool(
+                isinstance(prior_inputs, dict)
+                and str(prior_inputs.get("evidence_fingerprint") or "")
+                == str(scheduler_inputs.get("evidence_fingerprint") or "")
+            )
+            monday_refresh_due = (
+                now.weekday() == 0
+                and weekly_search_date != now.date()
+            )
+            if (
+                age_days < 0
+                or age_days >= 7
+                or monday_refresh_due
+                or not same_evidence
+                or not isinstance(report.get("promotion_artifact"), dict)
+            ):
+                return None
+        except (
+            OSError,
+            UnicodeError,
+            json.JSONDecodeError,
+            TypeError,
+            ValueError,
+        ):
+            return None
+        return report
+
+    def _prepare_premarket_runtime_profile(
+        self,
+        now: datetime,
+    ) -> dict[str, Any]:
+        scheduler_inputs = self._current_scheduler_inputs()
+        existing = self._existing_premarket_profile(
+            now,
+            scheduler_inputs=scheduler_inputs,
+        )
+        if existing is not None:
+            return existing
+
+        report = self._reusable_weekly_report(
+            now=now,
+            scheduler_inputs=scheduler_inputs,
+        )
+        refresh_mode = "weekly_reused" if report is not None else "full_search"
+        if report is None:
+            harness_input_exists = bool(
+                scheduler_inputs["harness_input_used"]
+            )
+            shortterm_base_exists = bool(
+                scheduler_inputs["shortterm_base_used"]
+            )
+            if not harness_input_exists and not shortterm_base_exists:
+                report = self._rejected_harness_report(
+                    now=now,
+                    reason="parameter_harness_inputs_missing",
+                    simulation_status="skipped_no_inputs",
+                )
+            else:
+                try:
+                    harness_payload = (
+                        self._read_object(self.harness_input_path)
+                        if harness_input_exists
+                        else {}
+                    )
+                    report = run_harness(
+                        harness_payload,
+                        shortterm_base_path=(
+                            self.shortterm_base_path
+                            if shortterm_base_exists
+                            else None
+                        ),
+                    )
+                    report["scheduler_simulation_status"] = str(
+                        report.get("status") or "unknown"
+                    )
+                except Exception as exc:
+                    report = self._rejected_harness_report(
+                        now=now,
+                        reason="parameter_harness_execution_failed",
+                        simulation_status="failed",
+                        detail=f"{type(exc).__name__}: {str(exc)[:400]}",
+                    )
+
+            promotion_artifact = report.get("promotion_artifact")
+            if not isinstance(promotion_artifact, dict):
+                report = self._rejected_harness_report(
+                    now=now,
+                    reason="parameter_promotion_artifact_missing",
+                    simulation_status="failed_contract",
+                )
+                promotion_artifact = report["promotion_artifact"]
+
+            report["scheduler_session_date"] = now.date().isoformat()
+            report["scheduler_weekly_search_date"] = now.date().isoformat()
+            report["scheduler_refresh_mode"] = "full_search"
+            report["scheduler_inputs"] = scheduler_inputs
+            write_json_atomic(self.harness_report_path, report)
+            write_json_atomic(
+                self.promotion_artifact_path,
+                promotion_artifact,
+            )
+
+        profile = build_runtime_profile_from_harness(
+            report,
+            session_date=now.date(),
+            generated_at=now,
+            source_report=str(self.harness_report_path),
+        )
+        profile["parameter_refresh_mode"] = refresh_mode
+        profile["weekly_search_date"] = str(
+            report.get("scheduler_weekly_search_date")
+            or report.get("scheduler_session_date")
+            or now.date().isoformat()
+        )
+        write_runtime_profile_atomic(
+            profile,
+            path=self.active_profile_path,
+        )
+        return self._profile_preparation_summary(
+            report=report,
+            profile=profile,
+            reused=False,
+            refresh_mode=refresh_mode,
+        )
+
     def _premarket_weights_tick(self, now: datetime) -> None:
         if not base._truthy(os.environ.get("KIWOM_LINUX_AUTOTRADE_ENABLED")):
             return
@@ -123,6 +549,7 @@ class LinuxTradingScheduler:
         if marker.is_file() or not self._retry_due("premarket_weights", now):
             return
         try:
+            profile_preparation = self._prepare_premarket_runtime_profile(now)
             payload = base._response_data(
                 base._http_json(
                     "POST",
@@ -137,6 +564,25 @@ class LinuxTradingScheduler:
                 "at": now.isoformat(timespec="seconds"),
                 "status": payload.get("status"),
                 "response": payload,
+                "automatic_simulation_status": profile_preparation[
+                    "simulation_status"
+                ],
+                "profile_status": profile_preparation["profile_status"],
+                "profile_fingerprint": profile_preparation[
+                    "profile_fingerprint"
+                ],
+                "fallback_used": profile_preparation["fallback_used"],
+                "fallback_reasons": profile_preparation["fallback_reasons"],
+                "parameter_refresh_mode": profile_preparation[
+                    "parameter_refresh_mode"
+                ],
+                "weekly_search_date": profile_preparation[
+                    "weekly_search_date"
+                ],
+                "daily_policy_refresh": profile_preparation[
+                    "daily_policy_refresh"
+                ],
+                "runtime_profile": profile_preparation,
             }
             self.runtime_status["last_premarket_weights"] = result
             if ok:
@@ -372,6 +818,51 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--project-root", type=Path, default=ROOT)
     parser.add_argument("--trading-api-base", default=os.environ.get("KIWOM_LINUX_AUTOTRADE_API_BASE", "http://trading-api:8200"))
     parser.add_argument("--status-path", type=Path, default=DEFAULT_STATUS_PATH)
+    parser.add_argument(
+        "--parameter-harness-input",
+        type=Path,
+        default=(
+            Path(os.environ["KIWOM_TRADING_PARAMETER_HARNESS_INPUT"])
+            if os.environ.get("KIWOM_TRADING_PARAMETER_HARNESS_INPUT")
+            else None
+        ),
+    )
+    parser.add_argument(
+        "--shortterm-simulation-base",
+        type=Path,
+        default=(
+            Path(os.environ["KIWOM_SHORTTERM_SIMULATION_BASE"])
+            if os.environ.get("KIWOM_SHORTTERM_SIMULATION_BASE")
+            else None
+        ),
+    )
+    parser.add_argument(
+        "--parameter-harness-report",
+        type=Path,
+        default=(
+            Path(os.environ["KIWOM_TRADING_PARAMETER_HARNESS_REPORT"])
+            if os.environ.get("KIWOM_TRADING_PARAMETER_HARNESS_REPORT")
+            else None
+        ),
+    )
+    parser.add_argument(
+        "--parameter-promotion-artifact",
+        type=Path,
+        default=(
+            Path(os.environ["KIWOM_TRADING_PARAMETER_PROMOTION_ARTIFACT"])
+            if os.environ.get("KIWOM_TRADING_PARAMETER_PROMOTION_ARTIFACT")
+            else None
+        ),
+    )
+    parser.add_argument(
+        "--active-parameter-profile",
+        type=Path,
+        default=(
+            Path(os.environ["KIWOM_ACTIVE_TRADING_PARAMETER_PROFILE"])
+            if os.environ.get("KIWOM_ACTIVE_TRADING_PARAMETER_PROFILE")
+            else None
+        ),
+    )
     parser.add_argument("--premarket-weights-at", default=os.environ.get("KIWOM_LINUX_PREMARKET_WEIGHTS_AT", "08:20"))
     parser.add_argument("--autotrade-start-at", default=os.environ.get("KIWOM_LINUX_AUTOTRADE_START_AT", "08:40"))
     parser.add_argument("--autotrade-start-window-end", default=os.environ.get("KIWOM_LINUX_AUTOTRADE_START_WINDOW_END", "15:45"))

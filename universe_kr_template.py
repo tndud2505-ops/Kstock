@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-import json
 import re
 from functools import lru_cache
-from pathlib import Path
 
 from services.models import SymbolMeta
 from domains.universe.tradable_core import load_tradable_core_universe
@@ -47,8 +45,6 @@ GROUP_KEYS = [
     "food",
     "other",
 ]
-
-MANUAL_UNIVERSE_PATH = Path(__file__).resolve().parent / "data" / "manual_universe_kr.json"
 
 GROUP_LABELS = {
     "semiconductor": "반도체",
@@ -572,58 +568,6 @@ UNIVERSE_KR = [
 
 def build_default_universe() -> list[SymbolMeta]:
     return load_tradable_core_universe()
-
-
-def build_master_universe() -> list[SymbolMeta]:
-    """Return the 2,000-symbol reference master, not the calculation universe."""
-    return _load_manual_universe()
-
-
-def _load_manual_universe() -> list[SymbolMeta]:
-    if not MANUAL_UNIVERSE_PATH.is_file():
-        raise RuntimeError(f"Manual universe file is missing: {MANUAL_UNIVERSE_PATH}")
-    try:
-        raw = json.loads(MANUAL_UNIVERSE_PATH.read_text(encoding="utf-8"))
-    except (OSError, ValueError, TypeError) as exc:
-        raise RuntimeError(f"Manual universe file is unreadable: {MANUAL_UNIVERSE_PATH}") from exc
-    if not isinstance(raw, list):
-        raise RuntimeError("Manual universe payload must be a list.")
-
-    out: list[SymbolMeta] = []
-    seen_codes: set[str] = set()
-    for item in raw:
-        if not isinstance(item, dict):
-            raise RuntimeError("Manual universe contains a non-object row.")
-        code = str(item.get("code") or "").strip().upper()
-        name = str(item.get("name") or "").strip()
-        if not code or not name:
-            raise RuntimeError(f"Manual universe row is missing required code/name: {item!r}")
-        if code in seen_codes:
-            raise RuntimeError(f"Manual universe contains a duplicate code: {code}")
-        seen_codes.add(code)
-        group_key = str(item.get("group_key") or "other").strip() or "other"
-        if group_key not in GROUP_LABELS:
-            raise RuntimeError(f"Manual universe contains an unsupported group_key: {group_key} ({code})")
-        industry = str(item.get("industry") or "").strip()
-        market = str(item.get("market") or "").strip()
-        if not industry:
-            raise RuntimeError(f"Manual universe row is missing industry: {code}")
-        if not market:
-            raise RuntimeError(f"Manual universe row is missing market: {code}")
-        out.append(
-            SymbolMeta(
-                code=code,
-                name=name,
-                market=market,
-                industry=industry,
-                sub_industry=item.get("sub_industry"),
-                is_etf=bool(item.get("is_etf", False)),
-                group_key=group_key,
-            )
-        )
-    if not out:
-        raise RuntimeError("Manual universe is empty.")
-    return out
 
 
 def _ensure_industry(meta: SymbolMeta) -> SymbolMeta:

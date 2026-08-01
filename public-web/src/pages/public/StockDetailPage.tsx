@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
 import { PublicStockDetailWorkspace } from "@shared/components/PublicStockDetailWorkspace";
 import { PageMeta } from "../../app/PageMeta";
@@ -8,6 +8,8 @@ import { fetchStockChart, fetchStockDetail } from "../../api/stocksApi";
 
 export function StockDetailPage() {
   const { code = "" } = useParams();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [period, setPeriod] = useState(120);
   const detailQuery = useQuery({
     queryKey: ["public", "stock", code],
@@ -21,6 +23,22 @@ export function StockDetailPage() {
   });
 
   const detail = normalizePublicStockDetail(detailQuery.data);
+  const routeState = location.state as { from?: unknown } | null;
+  const hasReturnLocation = typeof routeState?.from === "string" && routeState.from.startsWith("/") && !routeState.from.startsWith("//");
+  const returnTo = hasReturnLocation ? routeState.from as string : "/";
+  const returnAction = (
+    <Link
+      className="table-action-link"
+      to={returnTo}
+      onClick={(event) => {
+        if (!hasReturnLocation) return;
+        event.preventDefault();
+        navigate(-1);
+      }}
+    >
+      목록으로
+    </Link>
+  );
 
   if (!code) {
     return (
@@ -38,6 +56,7 @@ export function StockDetailPage() {
           chart={chartQuery.data}
           activePeriod={period}
           onPeriodChange={setPeriod}
+          actions={returnAction}
         />
       </>
     );
@@ -59,6 +78,7 @@ export function StockDetailPage() {
           chart={chartQuery.data}
           activePeriod={period}
           onPeriodChange={setPeriod}
+          actions={returnAction}
         />
       </>
     );
@@ -79,6 +99,7 @@ export function StockDetailPage() {
         chart={chartQuery.data}
         activePeriod={period}
         onPeriodChange={setPeriod}
+        actions={returnAction}
       />
     </>
   );

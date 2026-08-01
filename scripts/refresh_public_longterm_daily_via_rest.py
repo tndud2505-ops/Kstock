@@ -32,7 +32,7 @@ from scripts.market_data_lifecycle import (
 
 KST = timezone(timedelta(hours=9))
 # Compatibility name retained for scheduler/tests; the value is the shared
-# tradable-core count, not the 2,000-symbol reference master.
+# tradable-core count; the retired 2,000-symbol archive is never loaded.
 REQUIRED_MANUAL_UNIVERSE_COUNT = tradable_core_count()
 PROVIDER_PRIOR_SESSION_FALLBACK_AFTER = time(16, 20)
 

@@ -20,7 +20,7 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                     "progress": True,
                     "stage": "daily_bars",
                     "processed": 100,
-                    "total": 946,
+                    "total": 937,
                     "refreshed": 98,
                     "failed": 0,
                     "last_code": "005930",
@@ -31,9 +31,9 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
         self.assertIsNotNone(progress)
         assert progress is not None
         self.assertEqual(progress["processed"], 100)
-        self.assertEqual(progress["total"], 946)
+        self.assertEqual(progress["total"], 937)
         self.assertEqual(progress["completed"], 98)
-        self.assertEqual(pipeline._progress_display(progress), "[progress] daily_bars: 100/946 completed=98 failed=0 last=005930")
+        self.assertEqual(pipeline._progress_display(progress), "[progress] daily_bars: 100/937 completed=98 failed=0 last=005930")
 
     def test_run_stage_streams_and_persists_progress_before_completion(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -178,7 +178,7 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             ), mock.patch.object(
                 pipeline,
                 "_public_effective_counts",
-                return_value=(946, 946, 946),
+                return_value=(937, 937, 937),
             ), mock.patch.object(
                 pipeline,
                 "_run_stage",

@@ -3,10 +3,10 @@ param(
     [string]$PublicApiBase = "http://127.0.0.1:8100",
     [ValidateSet("preview", "production")]
     [string]$DeploymentMode = "production",
-    [int]$StockDetailLimit = 948,
+    [int]$StockDetailLimit = 0,
     [int]$ChartPeriod = 120,
-    [int]$MinScanRows = 900,
-    [int]$ExpectedStockCount = 948,
+    [int]$MinScanRows = 0,
+    [int]$ExpectedStockCount = 0,
     [switch]$AllowPartialStockDetails,
     [switch]$AllowStaleScanSnapshot
 )
@@ -19,15 +19,20 @@ if (-not $ProjectRoot) {
     $ProjectRoot = (Resolve-Path -LiteralPath $ProjectRoot).Path
 }
 
+$scanSnapshotPath = Join-Path $ProjectRoot "public-web\public\data\scan-snapshot.json"
+$scanSnapshot = Get-Content -LiteralPath $scanSnapshotPath -Raw -Encoding UTF8 | ConvertFrom-Json
+$activeStockCount = @($scanSnapshot.rows).Count
+if ($activeStockCount -le 0) { throw "The active scanner snapshot is empty: $scanSnapshotPath" }
+if ($ExpectedStockCount -le 0) { $ExpectedStockCount = $activeStockCount }
+if ($StockDetailLimit -le 0) { $StockDetailLimit = $activeStockCount }
+if ($MinScanRows -le 0) { $MinScanRows = $activeStockCount }
+
 if ($DeploymentMode -eq "production") {
-    if ($MinScanRows -lt 900) {
-        throw "Production refreshes require MinScanRows >= 900."
-    }
     if ($StockDetailLimit -ne $ExpectedStockCount) {
         throw "Production refreshes require StockDetailLimit to equal the common-core cap."
     }
-    if ($ExpectedStockCount -lt 900 -or $ExpectedStockCount -gt 948) {
-        throw "Production refreshes require ExpectedStockCount within 900..948."
+    if ($ExpectedStockCount -ne $activeStockCount) {
+        throw "Production refreshes require ExpectedStockCount to equal the active scanner count."
     }
     if ($AllowPartialStockDetails.IsPresent) {
         throw "Production refreshes require AllowPartialStockDetails=0."

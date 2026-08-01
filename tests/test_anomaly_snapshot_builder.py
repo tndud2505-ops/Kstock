@@ -2,12 +2,16 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 
+from domains.anomaly.scoring_policy import build_anomaly_risk_by_code
 from domains.anomaly.rest_snapshot_application import (
     AnomalyCollectionPolicy,
     build_rest_anomaly_summary,
+    validate_anomaly_scoring_snapshot,
     validate_anomaly_summary,
+    write_anomaly_scoring_snapshot_atomic,
     write_anomaly_summary_atomic,
 )
 from scripts import refresh_public_anomaly_via_rest as anomaly_refresh
@@ -51,10 +55,36 @@ class _FakeAnomalyClient:
 
 
 class _MissingCoreShortMetricClient(_FakeAnomalyClient):
+    def __init__(self) -> None:
+        self.short_call_count = 0
+
     def get_short_sale_trend(self, code: str, start_date: str, end_date: str) -> list[dict]:
+        self.short_call_count += 1
         rows = super().get_short_sale_trend(code, start_date, end_date)
         rows[0] = {**rows[0], "trde_wght": ""}
         return rows
+
+
+class _RefreshesInvalidShortMetricClient(_FakeAnomalyClient):
+    def __init__(self) -> None:
+        self.short_calls_by_code: dict[str, int] = {}
+
+    def get_short_sale_trend(self, code: str, start_date: str, end_date: str) -> list[dict]:
+        call_count = self.short_calls_by_code.get(code, 0) + 1
+        self.short_calls_by_code[code] = call_count
+        rows = super().get_short_sale_trend(code, start_date, end_date)
+        if code == "000000" and call_count == 1:
+            rows[0] = {**rows[0], "trde_wght": ""}
+        return rows
+
+
+class _TransportFailureShortClient(_FakeAnomalyClient):
+    def __init__(self) -> None:
+        self.short_call_count = 0
+
+    def get_short_sale_trend(self, code: str, start_date: str, end_date: str) -> list[dict]:
+        self.short_call_count += 1
+        raise RuntimeError("transport failed after its own retries")
 
 
 class _StaleShortMetricClient(_FakeAnomalyClient):
@@ -78,6 +108,30 @@ class _PartialLendingSnapshotClient(_FakeAnomalyClient):
         rows = super().get_lending_market_snapshot(date, market_type)
         if rows and market_type == "101":
             rows[0] = {**rows[0], "stk_cd": "999999"}
+        return rows
+
+
+class _OneMissingShortRowClient(_FakeAnomalyClient):
+    def get_lending_market_snapshot(self, date: str, market_type: str) -> list[dict]:
+        if date != "20260714":
+            return []
+        start = 0 if market_type == "001" else 5
+        return [
+            {
+                "stk_cd": f"{index:06d}",
+                "stk_nm": f"테스트{index}",
+                "dbrt_trde_cntrcnt": "300",
+                "dbrt_trde_rpy": "120",
+                "rmnd": "1500",
+                "remn_amt": "100",
+            }
+            for index in range(start, start + 5)
+        ]
+
+    def get_short_sale_trend(self, code: str, start_date: str, end_date: str) -> list[dict]:
+        rows = super().get_short_sale_trend(code, start_date, end_date)
+        if code == "000009":
+            rows[0] = {**rows[0], "trde_wght": ""}
         return rows
 
 
@@ -160,17 +214,111 @@ class RestAnomalySummaryTest(unittest.TestCase):
         self.assertAlmostEqual(summary["loan_pressure"][0]["loan_change_5d_pct"], 25.0)
         self.assertEqual(summary["short_pressure"][0]["short_trade_qty"], 240)
         self.assertAlmostEqual(summary["short_pressure"][0]["short_trade_ratio"], 12.0)
+        self.assertAlmostEqual(summary["short_pressure"][0]["short_trade_ratio_5d"], 5.2)
+        self.assertIsNone(summary["short_pressure"][0]["short_trade_ratio_20d"])
+        self.assertEqual(
+            summary["short_pressure"][0]["risk_policy_version"],
+            "short-loan-composite-risk-v2",
+        )
+        self.assertIsNotNone(summary["short_pressure"][0]["anomaly_risk_score"])
         self.assertAlmostEqual(summary["short_pressure"][0]["volume_ratio"], 2.0)
         self.assertAlmostEqual(summary["short_pressure"][0]["price_change_5d_pct"], 9.09, places=2)
         self.assertNotIn("숏커버", summary["short_pressure"][0]["summary_line"])
 
+    def test_private_scoring_snapshot_keeps_rows_outside_public_top_n(self) -> None:
+        symbols = [
+            SymbolMeta(code="000000", name="Test 0", market="KOSPI"),
+            SymbolMeta(code="000001", name="Test 1", market="KOSDAQ"),
+        ]
+        scoring_snapshots: list[dict] = []
+
+        summary = build_rest_anomaly_summary(
+            _FakeAnomalyClient(),
+            symbols,
+            end_date="20260715",
+            policy=_policy(2, top_n=1),
+            scoring_snapshot_callback=scoring_snapshots.append,
+        )
+
+        self.assertEqual(len(summary["short_pressure"]), 1)
+        self.assertEqual(len(summary["loan_pressure"]), 1)
+        self.assertEqual(len(summary["risk_pressure"]), 2)
+        self.assertEqual(
+            {row["code"] for row in summary["risk_pressure"]},
+            {"000000", "000001"},
+        )
+        self.assertTrue(all("history" not in row for row in summary["risk_pressure"]))
+        self.assertTrue(all(row["short_component_status"] == "observed" for row in summary["risk_pressure"]))
+        self.assertTrue(all(row["loan_balance"] == 1500 for row in summary["risk_pressure"]))
+        self.assertEqual(len(scoring_snapshots), 1)
+        self.assertEqual(len(scoring_snapshots[0]["rows"]), 2)
+        scoring_row = scoring_snapshots[0]["rows"][0]
+        self.assertEqual(scoring_row["risk_policy_version"], "short-loan-composite-risk-v2")
+        self.assertAlmostEqual(scoring_row["short_trade_ratio_5d"], 5.2)
+        self.assertIsNone(scoring_row["short_trade_ratio_20d"])
+        self.assertEqual(scoring_row["net_short_component_status"], "not_collected")
+        self.assertIsNone(scoring_row["net_short_balance_ratio"])
+        self.assertEqual(
+            [item["date"] for item in scoring_row["history"]],
+            sorted(item["date"] for item in scoring_row["history"]),
+        )
+        self.assertEqual(scoring_row["history"][-1]["short_trade_ratio"], 12.0)
+        self.assertAlmostEqual(scoring_row["history"][-1]["short_trade_ratio_5d"], 5.2)
+        validate_anomaly_scoring_snapshot(
+            scoring_snapshots[0],
+            expected_codes={"000000", "000001"},
+        )
+        runtime_risk = build_anomaly_risk_by_code(
+            scoring_snapshots[0],
+            expected_codes={"000000", "000001"},
+            today=date(2026, 7, 15),
+        )
+        self.assertEqual(
+            runtime_risk[scoring_row["code"]]["anomaly_source_risk_policy_version"],
+            "short-loan-composite-risk-v2",
+        )
+        self.assertEqual(
+            runtime_risk[scoring_row["code"]]["risk_policy_version"],
+            "short-loan-composite-risk-v2",
+        )
+        self.assertNotEqual(
+            runtime_risk[scoring_row["code"]]["anomaly_risk_confidence"],
+            "legacy",
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "anomaly_scoring.json"
+            write_anomaly_scoring_snapshot_atomic(target, scoring_snapshots[0])
+            self.assertTrue(target.is_file())
+
+    def test_v2_full_universe_keeps_missing_short_rows_as_null_not_zero(self) -> None:
+        symbols = [
+            SymbolMeta(code=f"{index:06d}", name=f"테스트{index}", market="KOSPI")
+            for index in range(10)
+        ]
+
+        summary = build_rest_anomaly_summary(
+            _OneMissingShortRowClient(),
+            symbols,
+            end_date="20260715",
+            policy=_policy(10, top_n=1),
+        )
+
+        self.assertEqual(len(summary["risk_pressure"]), 10)
+        missing = next(row for row in summary["risk_pressure"] if row["code"] == "000009")
+        self.assertIsNone(missing["anomaly_risk_score"])
+        self.assertEqual(missing["short_component_status"], "missing")
+        self.assertEqual(missing["loan_balance"], 1500)
+        self.assertNotIn("history", missing)
+        validate_anomaly_summary(summary, expected_universe_count=10)
+
     def test_missing_core_short_metric_fails_closed(self) -> None:
         symbols = [SymbolMeta(code="000000", name="테스트0", market="KOSPI")]
         diagnostics: list[dict] = []
+        client = _MissingCoreShortMetricClient()
 
         with self.assertRaisesRegex(RuntimeError, "ka10014 coverage below threshold"):
             build_rest_anomaly_summary(
-                _MissingCoreShortMetricClient(),
+                client,
                 symbols,
                 end_date="20260715",
                 policy=_policy(1, min_short_coverage_ratio=1.0),
@@ -181,6 +329,45 @@ class RestAnomalySummaryTest(unittest.TestCase):
         self.assertEqual(diagnostics[0]["api_id"], "ka10014")
         self.assertEqual(diagnostics[0]["reason"], "invalid_short_metrics")
         self.assertEqual(diagnostics[0]["retry_count"], 0)
+        self.assertEqual(diagnostics[0]["logical_refresh_count"], 1)
+        self.assertEqual(client.short_call_count, 2)
+
+    def test_invalid_short_metric_refreshes_only_the_failed_symbol_once(self) -> None:
+        symbols = [
+            SymbolMeta(code="000000", name="테스트0", market="KOSPI"),
+            SymbolMeta(code="000001", name="테스트1", market="KOSDAQ"),
+        ]
+        diagnostics: list[dict] = []
+        client = _RefreshesInvalidShortMetricClient()
+
+        summary = build_rest_anomaly_summary(
+            client,
+            symbols,
+            end_date="20260715",
+            policy=_policy(2),
+            diagnostic_callback=diagnostics.append,
+        )
+
+        self.assertEqual(summary["snapshot"]["collected_count"], 2)
+        self.assertEqual(client.short_calls_by_code, {"000000": 2, "000001": 1})
+        self.assertEqual(diagnostics, [])
+
+    def test_transport_failure_does_not_trigger_a_logical_refresh(self) -> None:
+        client = _TransportFailureShortClient()
+        diagnostics: list[dict] = []
+
+        with self.assertRaisesRegex(RuntimeError, "ka10014 coverage below threshold"):
+            build_rest_anomaly_summary(
+                client,
+                [SymbolMeta(code="000000", name="테스트0", market="KOSPI")],
+                end_date="20260715",
+                policy=_policy(1, min_short_coverage_ratio=1.0),
+                diagnostic_callback=diagnostics.append,
+            )
+
+        self.assertEqual(client.short_call_count, 1)
+        self.assertEqual(len(diagnostics), 1)
+        self.assertEqual(diagnostics[0]["logical_refresh_count"], 0)
 
     def test_partial_lending_snapshot_fails_before_trend_collection(self) -> None:
         symbols = [
@@ -272,7 +459,7 @@ class RestAnomalySummaryTest(unittest.TestCase):
 
         low_coverage = _valid_summary_payload()
         low_coverage["snapshot"].update(
-            {"universe_count": 2000, "collected_count": 1000, "excluded_count": 1000}
+            {"universe_count": 937, "collected_count": 468, "excluded_count": 469}
         )
         with self.assertRaisesRegex(ValueError, "coverage below threshold"):
             validate_anomaly_summary(low_coverage)

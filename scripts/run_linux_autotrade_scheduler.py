@@ -16,6 +16,7 @@ The scheduler is fail-closed:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -165,6 +166,77 @@ def _response_data(payload: Mapping[str, Any]) -> dict[str, Any]:
     return dict(data) if isinstance(data, dict) else dict(payload)
 
 
+def _anomaly_artifacts_ready(
+    project_root: Path,
+    *,
+    active_codes: list[str],
+    now: datetime,
+    max_age_minutes: float,
+) -> tuple[bool, str]:
+    summary_path = project_root / "cache" / "public_anomaly_summary.json"
+    scoring_path = project_root / "cache" / "anomaly_scoring_latest.json"
+    summary = _json_load(summary_path)
+    if not summary:
+        return False, f"anomaly public snapshot is missing: {summary_path}"
+    scoring = _json_load(scoring_path)
+    if not scoring:
+        return False, f"anomaly scoring snapshot is missing: {scoring_path}"
+
+    public_snapshot = summary.get("snapshot") if isinstance(summary.get("snapshot"), dict) else {}
+    scoring_snapshot = scoring.get("snapshot") if isinstance(scoring.get("snapshot"), dict) else {}
+    risk_rows = summary.get("risk_pressure") if isinstance(summary.get("risk_pressure"), list) else []
+    scoring_rows = scoring.get("rows") if isinstance(scoring.get("rows"), list) else []
+    collected_at = public_snapshot.get("collected_at")
+    age = _age_minutes(collected_at, now=now)
+    if age is None or age > max_age_minutes or not _same_kst_date(collected_at, now):
+        return False, f"anomaly snapshot is stale: age_minutes={age}"
+    if public_snapshot.get("calculation_version") != "kiwoom-rest-anomaly-v2":
+        return False, "anomaly public snapshot is not calculation v2"
+
+    try:
+        universe_count = int(public_snapshot.get("universe_count") or 0)
+        scoring_row_count = int(scoring_snapshot.get("scoring_row_count") or 0)
+    except (TypeError, ValueError):
+        return False, "anomaly snapshot row counts are invalid"
+    if universe_count <= 0 or len(risk_rows) != universe_count:
+        return False, "anomaly public snapshot does not cover the full active membership"
+    if scoring_row_count != universe_count or len(scoring_rows) != universe_count:
+        return False, "anomaly scoring snapshot does not cover the full active membership"
+
+    public_codes = [str(row.get("code") or "") for row in risk_rows if isinstance(row, dict)]
+    scoring_codes = [str(row.get("code") or "") for row in scoring_rows if isinstance(row, dict)]
+    if (
+        len(public_codes) != universe_count
+        or len(set(public_codes)) != universe_count
+        or set(public_codes) != set(scoring_codes)
+    ):
+        return False, "anomaly public and scoring memberships do not match"
+    if (
+        len(active_codes) != universe_count
+        or len(set(active_codes)) != universe_count
+        or set(active_codes) != set(public_codes)
+    ):
+        return False, "anomaly membership does not match the active scan membership"
+    active_fingerprint = hashlib.sha256(
+        "\n".join(sorted(active_codes)).encode("ascii")
+    ).hexdigest()
+    if public_snapshot.get("universe_fingerprint") != active_fingerprint:
+        return False, "anomaly universe fingerprint does not match the active scan"
+    if any(
+        not isinstance(row, dict)
+        or row.get("risk_policy_version") != "short-loan-composite-risk-v2"
+        for row in (*risk_rows, *scoring_rows)
+    ):
+        return False, "anomaly rows are not risk policy v2"
+    for identity_field in ("snapshot_id", "universe_fingerprint"):
+        value = public_snapshot.get(identity_field)
+        if not value or scoring_snapshot.get(identity_field) != value:
+            return False, f"anomaly snapshot identity mismatch: {identity_field}"
+    if scoring_snapshot.get("calculation_version") != public_snapshot.get("calculation_version"):
+        return False, "anomaly calculation version mismatch"
+    return True, "fresh matching v2 anomaly snapshots are ready"
+
+
 def _pipeline_success(status_path: Path, scan_path: Path, *, now: datetime, max_age_minutes: float) -> tuple[bool, str, dict[str, Any]]:
     status = _json_load(status_path)
     if not status:
@@ -178,7 +250,13 @@ def _pipeline_success(status_path: Path, scan_path: Path, *, now: datetime, max_
     if not _same_kst_date(finished_at, now):
         return False, "pipeline result is not from today's KST run", status
     stages = status.get("stages") if isinstance(status.get("stages"), dict) else {}
-    for required in ("rest_scan_core", "public_static_export", "public_web_build", "public_bundle_quality"):
+    for required in (
+        "rest_anomaly_core",
+        "rest_scan_core",
+        "public_static_export",
+        "public_web_build",
+        "public_bundle_quality",
+    ):
         stage = stages.get(required) if isinstance(stages, dict) else None
         exit_code = stage.get("exit_code", 1) if isinstance(stage, dict) else 1
         if not isinstance(stage, dict) or exit_code is None or int(exit_code) != 0:
@@ -190,6 +268,23 @@ def _pipeline_success(status_path: Path, scan_path: Path, *, now: datetime, max_
     scan_age = _age_minutes(scanned_at, now=now)
     if scan_age is None or scan_age > max_age_minutes or not _same_kst_date(scanned_at, now):
         return False, f"latest scan snapshot is stale: age_minutes={scan_age}", status
+    scan_items = scan.get("items") if isinstance(scan.get("items"), list) else []
+    active_codes = [
+        str(item.get("code") or "")
+        for item in scan_items
+        if isinstance(item, dict)
+    ]
+    if not active_codes or len(active_codes) != len(scan_items):
+        return False, "latest scan active membership is missing or invalid", status
+    project_root = status_path.parent.parent
+    anomaly_ready, anomaly_reason = _anomaly_artifacts_ready(
+        project_root,
+        active_codes=active_codes,
+        now=now,
+        max_age_minutes=max_age_minutes,
+    )
+    if not anomaly_ready:
+        return False, anomaly_reason, status
     return True, "fresh pipeline and scan are ready", status
 
 
@@ -986,6 +1081,15 @@ class LinuxAutotradeScheduler:
             }
 
     def _status_payload(self, now: datetime) -> dict[str, Any]:
+        embedded_trading_events_enabled = _truthy(
+            os.environ.get("KIWOM_LINUX_EMBEDDED_TRADING_EVENTS_ENABLED", "1")
+        )
+        configured_autotrade_enabled = _truthy(
+            os.environ.get("KIWOM_LINUX_AUTOTRADE_ENABLED")
+        )
+        effective_autotrade_enabled = (
+            embedded_trading_events_enabled and configured_autotrade_enabled
+        )
         next_events = {
             "morning_pipeline": _next_kst_clock(now, self.args.pipeline_at).isoformat(timespec="seconds"),
             "post_close_pipeline": _next_kst_clock(now, self.args.post_close_at).isoformat(timespec="seconds"),
@@ -998,8 +1102,11 @@ class LinuxAutotradeScheduler:
             {
                 "now": now.isoformat(timespec="seconds"),
                 "heartbeat_at": now.isoformat(timespec="seconds"),
-                "autotrade_enabled": _truthy(os.environ.get("KIWOM_LINUX_AUTOTRADE_ENABLED")),
-                "live_confirmation_enabled": _truthy(os.environ.get("KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE")),
+                "embedded_trading_events_enabled": embedded_trading_events_enabled,
+                "configured_autotrade_enabled": configured_autotrade_enabled,
+                "autotrade_enabled": effective_autotrade_enabled,
+                "live_confirmation_enabled": effective_autotrade_enabled
+                and _truthy(os.environ.get("KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE")),
                 "pause_path": str(self.pause_path),
                 "next_events": next_events,
             }

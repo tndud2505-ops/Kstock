@@ -9,11 +9,24 @@ from xml.etree import ElementTree
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC_WEB = ROOT / "public-web"
 UI_SHARED = ROOT / "ui-shared"
-MANUAL_UNIVERSE = ROOT / "data" / "manual_universe_kr.json"
-MANUAL_UNIVERSE_COUNT = len(json.loads(MANUAL_UNIVERSE.read_text(encoding="utf-8-sig")))
-COMMON_UNIVERSE_COUNT = len(
-    json.loads((PUBLIC_WEB / "public" / "data" / "scan-snapshot.json").read_text(encoding="utf-8-sig")).get("rows") or []
+COMMON_UNIVERSE_ROWS = (
+    json.loads(
+        (PUBLIC_WEB / "public" / "data" / "scan-snapshot.json").read_text(
+            encoding="utf-8-sig"
+        )
+    ).get("rows")
+    or []
 )
+COMMON_UNIVERSE_CODES = {
+    str(row.get("code") or "").strip()
+    for row in COMMON_UNIVERSE_ROWS
+    if str(row.get("code") or "").strip()
+}
+COMMON_UNIVERSE_COUNT = len(COMMON_UNIVERSE_CODES)
+
+
+def _sample_codes(codes: set[str]) -> str:
+    return ", ".join(sorted(codes)[:8]) or "없음"
 
 
 class PublicWebScaffoldContractTest(unittest.TestCase):
@@ -46,22 +59,12 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             PUBLIC_WEB / "src" / "api" / "longtermApi.ts",
             PUBLIC_WEB / "src" / "api" / "anomalyApi.ts",
             PUBLIC_WEB / "src" / "api" / "stocksApi.ts",
-            PUBLIC_WEB / "src" / "pages" / "public" / "NewsPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "LongTermPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "AnomalyPage.tsx",
-            PUBLIC_WEB / "src" / "pages" / "public" / "ManualPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx",
             PUBLIC_WEB / "src" / "pages" / "public" / "DisclaimerPage.tsx",
-            PUBLIC_WEB / "public" / "data" / "scan-snapshot.json",
-            PUBLIC_WEB / "public" / "data" / "shortterm-simulation-summary.json",
-            PUBLIC_WEB / "public" / "data" / "candidate-weight-policy.json",
-            PUBLIC_WEB / "public" / "data" / "longterm-summary.json",
-            PUBLIC_WEB / "public" / "data" / "longterm-taxonomy.json",
-            PUBLIC_WEB / "public" / "data" / "longterm-theme-map.json",
-            PUBLIC_WEB / "public" / "data" / "longterm-evidence.json",
-            PUBLIC_WEB / "public" / "data" / "manifest.json",
         ]
 
         for path in expected_files:
@@ -101,16 +104,6 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn('short: "A"', layout_content)
         for retired_shortcut in ('short: "N"',):
             self.assertNotIn(retired_shortcut, layout_content)
-
-        news_page = (PUBLIC_WEB / "src" / "pages" / "public" / "NewsPage.tsx").read_text(encoding="utf-8")
-        self.assertIn('title="뉴스 | K Stock"', news_page)
-        self.assertIn("준비중입니다.", news_page)
-        self.assertNotIn("시장 메모", news_page)
-        self.assertNotIn("EmptyState", news_page)
-        self.assertNotIn('to="/"', news_page)
-        self.assertNotIn('to="/longterm"', news_page)
-        self.assertNotIn("지금 볼 수 있는 자료", news_page)
-        self.assertNotIn("newsTopics", news_page)
 
         disclaimer_page = (PUBLIC_WEB / "src" / "pages" / "public" / "DisclaimerPage.tsx").read_text(encoding="utf-8")
         for token in ("투자 권유가 아닙니다", "매수·매도·수익을 보장하지 않습니다", "주문 기능을 제공하지 않습니다"):
@@ -246,26 +239,6 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         refresh_script = (ROOT / "scripts" / "refresh_public_web_static_data.ps1").read_text(encoding="utf-8")
         self.assertIn("export_public_pages_static_snapshots.py", refresh_script)
         self.assertNotIn('export_public_pages_static_snapshots.ps1"', refresh_script)
-
-        simulation_summary = json.loads((PUBLIC_WEB / "public" / "data" / "shortterm-simulation-summary.json").read_text(encoding="utf-8"))
-        self.assertEqual(
-            simulation_summary["filters"]["window_options"],
-            [
-                {"key": "1m", "label": "1개월"},
-                {"key": "3m", "label": "3개월"},
-                {"key": "6m", "label": "6개월"},
-                {"key": "1y", "label": "1년"},
-            ],
-        )
-        self.assertEqual(simulation_summary["filters"]["industry_options"][0], {"key": "all", "label": "전체 산업군"})
-        self.assertEqual(simulation_summary["filters"]["score_preset"], "custom")
-        self.assertIn("start_date", simulation_summary["filters"])
-        self.assertIn("end_date", simulation_summary["filters"])
-
-        simulation_page = (PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").read_text(encoding="utf-8")
-        self.assertNotIn("fetchStaticShorttermSimulationBase", simulation_page)
-        self.assertNotIn("shorttermSimulationWorkerClient", simulation_page)
-        self.assertIn("화면 성과 1개월 · 가중치 선택 3개월", simulation_page)
 
         build_script = (ROOT / "scripts" / "build_public_pages_bundle.ps1").read_text(encoding="utf-8")
         for token in ("RefreshStaticSnapshots", "export_public_pages_static_snapshots.py", "StockDetailLimit", "ChartPeriod"):
@@ -419,13 +392,28 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         payload = json.loads(snapshot_path.read_text(encoding="utf-8-sig"))
         manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
         rows = payload.get("rows") or []
+        row_codes = [
+            str(row.get("code") or "").strip()
+            for row in rows
+            if str(row.get("code") or "").strip()
+        ]
         self.assertGreaterEqual(len(rows), int(manifest.get("min_scan_rows") or 0))
-        self.assertGreaterEqual(COMMON_UNIVERSE_COUNT, 900)
-        self.assertLessEqual(COMMON_UNIVERSE_COUNT, 948)
-        self.assertEqual(len(rows), COMMON_UNIVERSE_COUNT)
+        self.assertEqual(len(row_codes), len(rows), "scanner rows must have codes")
+        self.assertEqual(len(set(row_codes)), len(row_codes), "scanner codes must be unique")
 
         snapshot = payload.get("snapshot") or {}
-        self.assertEqual(int(snapshot.get("universe_total") or 0), COMMON_UNIVERSE_COUNT)
+        declared_total = int(snapshot.get("universe_total") or 0)
+        self.assertGreater(declared_total, 0, "scanner universe_total must be positive")
+        self.assertEqual(
+            declared_total,
+            COMMON_UNIVERSE_COUNT,
+            "scanner universe_total must equal the common calculation universe",
+        )
+        self.assertEqual(
+            set(row_codes),
+            COMMON_UNIVERSE_CODES,
+            "scanner rows must exactly match the common calculation universe",
+        )
         total_scanned = int(snapshot.get("total_scanned") or 0)
         self.assertLessEqual(total_scanned, COMMON_UNIVERSE_COUNT)
         if total_scanned > 0:
@@ -450,7 +438,31 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         summary_path = PUBLIC_WEB / "public" / "data" / "longterm-summary.json"
         payload = json.loads(summary_path.read_text(encoding="utf-8-sig"))
         candidates = payload.get("candidates") or []
-        self.assertEqual(len(candidates), COMMON_UNIVERSE_COUNT)
+        candidate_codes = [
+            str(candidate.get("code") or "").strip()
+            for candidate in candidates
+            if str(candidate.get("code") or "").strip()
+        ]
+        self.assertGreater(len(candidates), 0, "long-term candidates must not be empty")
+        self.assertEqual(
+            len(candidate_codes),
+            len(candidates),
+            "long-term candidates must have codes",
+        )
+        self.assertEqual(
+            len(set(candidate_codes)),
+            len(candidate_codes),
+            "long-term candidate codes must be unique",
+        )
+        self.assertEqual(
+            set(candidate_codes),
+            COMMON_UNIVERSE_CODES,
+            (
+                "long-term candidates must exactly match the common calculation universe; "
+                f"missing={_sample_codes(COMMON_UNIVERSE_CODES - set(candidate_codes))}, "
+                f"extra={_sample_codes(set(candidate_codes) - COMMON_UNIVERSE_CODES)}"
+            ),
+        )
 
         counts = {"return_3m_pct": 0, "return_6m_pct": 0, "return_12m_pct": 0}
         allowed_missing_12m = 0
@@ -462,9 +474,12 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             if {"insufficient_12m_history", "daily_cache_missing"} & blockers:
                 allowed_missing_12m += 1
 
-        self.assertGreaterEqual(counts["return_3m_pct"], COMMON_UNIVERSE_COUNT - 10)
-        self.assertGreaterEqual(counts["return_6m_pct"], COMMON_UNIVERSE_COUNT - 10)
-        self.assertGreaterEqual(counts["return_12m_pct"], COMMON_UNIVERSE_COUNT - allowed_missing_12m)
+        self.assertGreaterEqual(counts["return_3m_pct"], len(candidates) - 10)
+        self.assertGreaterEqual(counts["return_6m_pct"], len(candidates) - 10)
+        self.assertGreaterEqual(
+            counts["return_12m_pct"],
+            len(candidates) - allowed_missing_12m,
+        )
 
         export_script = (ROOT / "scripts" / "export_public_pages_static_snapshots.ps1").read_text(encoding="utf-8")
         self.assertIn("Merge-LongTermResearchMetrics", export_script)

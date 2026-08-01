@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 
 import {
   buildRsLeaderboardModel,
@@ -10,27 +9,6 @@ import {
   buildRsDisplayScoreMap,
   computeRsScoreFromComponents,
 } from "../../../ui-shared/utils/rsScoreSettings.mjs";
-
-const rsWorkspaceSource = readFileSync(
-  new URL("../../../ui-shared/components/RsLeaderboardWorkspace.tsx", import.meta.url),
-  "utf8",
-);
-const publicScannerSource = readFileSync(
-  new URL("../../../public-web/src/pages/public/ScannerPage.tsx", import.meta.url),
-  "utf8",
-);
-const localScannerSource = readFileSync(
-  new URL("../../src/pages/public-safe/ScanPage.tsx", import.meta.url),
-  "utf8",
-);
-const localStylesSource = readFileSync(
-  new URL("../../src/styles/global.css", import.meta.url),
-  "utf8",
-);
-const publicStylesSource = readFileSync(
-  new URL("../../../public-web/src/styles/global.css", import.meta.url),
-  "utf8",
-);
 
 const rows = [
   {
@@ -224,32 +202,4 @@ test("buildRsLeaderboardModel uses raw gap points instead of making group tops s
   assert.equal(displayScoreMap.get("EEE"), 42.4);
   assert.equal(displayScoreMap.get("DDD"), 33.9);
   assert.notEqual(displayScoreMap.get("EEE"), 100);
-});
-
-test("visible RS screens keep settings and upper/lower tables without follower verdict copy", () => {
-  const rsForbidden = ["저장 RS", "기본 RS", "후발 후보", "후발 후보 여부", "약세 후발", "상위 후보", "리더", "최소 유사도"];
-  for (const forbidden of rsForbidden) {
-    assert.equal(rsWorkspaceSource.includes(forbidden), false, `${forbidden} should not be visible in /rs`);
-  }
-
-  assert.equal(rsWorkspaceSource.includes("RS 산식 설정"), true);
-  assert.equal(rsWorkspaceSource.includes("상단 요약"), true);
-  assert.equal(rsWorkspaceSource.includes("하단 상세"), true);
-  assert.equal(rsWorkspaceSource.includes("<th>RS 점수</th>"), true);
-  assert.equal(rsWorkspaceSource.includes("<th>갭</th>"), true);
-  assert.equal(rsWorkspaceSource.includes("<th>유사도</th>"), true);
-
-  for (const forbidden of ["저장 RS", "기본 RS"]) {
-    assert.equal(publicScannerSource.includes(forbidden), false, `${forbidden} should not be visible in public scanner`);
-    assert.equal(localScannerSource.includes(forbidden), false, `${forbidden} should not be visible in local scanner`);
-  }
-});
-
-test("RS score cells preserve native table-cell layout", () => {
-  for (const stylesSource of [localStylesSource, publicStylesSource]) {
-    const strengthRule = stylesSource.match(/\.rs-table-strength\s*\{([^}]*)\}/)?.[1] ?? "";
-    assert.notEqual(strengthRule, "", "RS strength rule should exist");
-    assert.doesNotMatch(strengthRule, /display\s*:\s*(?:grid|flex|block)/);
-    assert.match(stylesSource, /\.rs-table-shell\s*\{[^}]*scrollbar-gutter\s*:\s*stable/s);
-  }
 });

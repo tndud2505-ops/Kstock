@@ -112,17 +112,17 @@ class PublicApiContractTest(unittest.TestCase):
         module = module_from_spec(spec)
         spec.loader.exec_module(module)
 
-        rows = [{"code": f"{index:06d}"} for index in range(946)]
+        rows = [{"code": f"{index:06d}"} for index in range(937)]
         meta = module._effective_public_scan_snapshot_meta(
             rows,
             {
-                "total_scanned": 946,
-                "universe_total": 2000,
+                "total_scanned": 937,
+                "universe_total": 949,
             },
         )
 
-        self.assertEqual(meta["total_scanned"], 946)
-        self.assertEqual(meta["universe_total"], 946)
+        self.assertEqual(meta["total_scanned"], 937)
+        self.assertEqual(meta["universe_total"], 937)
 
     def test_public_shortterm_simulation_endpoint_forwards_filter_query_params(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_simulation_query_params", PUBLIC_API_PATH)
@@ -140,22 +140,28 @@ class PublicApiContractTest(unittest.TestCase):
             window: str,
             industry: str,
             top_n: int,
+            min_total_score: float = 55.0,
             start_date: str | None = None,
             end_date: str | None = None,
             score_preset: str = "default",
             score_weights: dict[str, object] | None = None,
             quality_weights: dict[str, object] | None = None,
+            anomaly_risk_weights: dict[str, object] | None = None,
+            anomaly_score_parameters: dict[str, object] | None = None,
         ):
             captured.update(
                 {
                     "window": window,
                     "industry": industry,
                     "top_n": top_n,
+                    "min_total_score": min_total_score,
                     "start_date": start_date,
                     "end_date": end_date,
                     "score_preset": score_preset,
                     "score_weights": score_weights,
                     "quality_weights": quality_weights,
+                    "anomaly_risk_weights": anomaly_risk_weights,
+                    "anomaly_score_parameters": anomaly_score_parameters,
                 }
             )
             return {"filters": dict(captured)}
@@ -166,6 +172,7 @@ class PublicApiContractTest(unittest.TestCase):
             window="6m",
             industry="semiconductor",
             top_n=7,
+            min_total_score=53,
             start_date="20250103",
             end_date="20250630",
             score_preset="custom",
@@ -176,6 +183,7 @@ class PublicApiContractTest(unittest.TestCase):
             quality_gap20_weight=20,
             quality_gap60_weight=20,
             quality_vol_ratio_weight=20,
+            anomaly_max_penalty=None,
         )
 
         self.assertTrue(response["ok"])
@@ -185,11 +193,14 @@ class PublicApiContractTest(unittest.TestCase):
                 "window": "6m",
                 "industry": "semiconductor",
                 "top_n": 7,
+                "min_total_score": 53,
                 "start_date": "20250103",
                 "end_date": "20250630",
                 "score_preset": "custom",
                 "score_weights": {"rs": 70, "chart": 20, "quality": 10},
                 "quality_weights": {"atr": 40, "gap20": 20, "gap60": 20, "vol_ratio": 20},
+                "anomaly_risk_weights": {},
+                "anomaly_score_parameters": None,
             },
         )
         self.assertEqual(response["data"]["filters"]["top_n"], 7)
@@ -229,8 +240,15 @@ class PublicApiContractTest(unittest.TestCase):
             {"_load_daily_cache_df": staticmethod(lambda code: None)},
         )()
 
-        def fake_build(*, snapshot_rows, load_daily_df, max_window):
+        def fake_build(
+            *,
+            snapshot_rows,
+            load_daily_df,
+            max_window,
+            anomaly_history_by_code=None,
+        ):
             captured["max_window"] = max_window
+            captured["anomaly_history_by_code"] = anomaly_history_by_code
             return {
                 "schema_version": 3,
                 "max_window": max_window,
@@ -259,6 +277,27 @@ class PublicApiContractTest(unittest.TestCase):
         self.assertEqual(captured["max_window"], "1m")
         self.assertEqual(payload["filters"]["window"], "1m")
 
+    def test_public_simulation_base_rejects_empty_replay_membership(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_simulation_coverage", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        payload = {
+            "max_window": "1y",
+            "symbol_meta": [{"code": "005930"}],
+            "replays": [],
+        }
+        self.assertFalse(
+            module._public_simulation_base_covers_window(payload, required_window="1m")
+        )
+        payload["replays"] = [{"code": "005930", "rows": [{"date": "20260731"}]}]
+        self.assertTrue(
+            module._public_simulation_base_covers_window(payload, required_window="1m")
+        )
     def test_public_shortterm_simulation_replay_base_projects_an_allowlisted_schema(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_simulation_base", PUBLIC_API_PATH)
         self.assertIsNotNone(spec)
@@ -345,7 +384,18 @@ class PublicApiContractTest(unittest.TestCase):
             source_meta=source_meta,
         )
 
-        self.assertEqual(set(projected), {"schema_version", "base_id", "max_window", "symbol_meta", "replays", "meta"})
+        self.assertEqual(
+            set(projected),
+            {
+                "schema_version",
+                "base_id",
+                "max_window",
+                "symbol_meta",
+                "replays",
+                "anomaly_history",
+                "meta",
+            },
+        )
         self.assertNotIn("account_id", projected["symbol_meta"][0])
         self.assertNotIn("order_id", projected["replays"][0]["rows"][0])
         self.assertNotIn("private_token", projected["meta"])
@@ -449,9 +499,20 @@ class PublicApiContractTest(unittest.TestCase):
                 "anomaly_risk_penalty",
                 "anomaly_risk_flags",
                 "short_trade_ratio",
+                "short_trade_ratio_5d",
+                "short_trade_ratio_20d",
+                "net_short_balance_ratio",
+                "net_short_balance_change_5d_pct",
+                "net_short_as_of_date",
                 "loan_change_5d_pct",
                 "anomaly_as_of_date",
                 "anomaly_risk_scoring_version",
+                "anomaly_risk_score",
+                "anomaly_risk_coverage_ratio",
+                "anomaly_risk_confidence",
+                "short_component_status",
+                "net_short_component_status",
+                "loan_component_status",
                 "atr",
                 "vol_ratio",
                 "avg_volume_20",

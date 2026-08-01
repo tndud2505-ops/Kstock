@@ -35,7 +35,7 @@
       "query": "breakout recommendation score adjustment",
       "expected_route": "recommendation-trade-plan-preclose-entry",
       "expected_docs_any": [
-        "docs/process/modules/decisioning-trading/role.md"
+        "docs/process/modules/decisioning-trading/ROLE.md"
       ],
       "expected_code_any": [
         "domains/recommendation/scoring_logic_domain.py",
@@ -50,7 +50,7 @@
       "query": "rebound trade plan review",
       "expected_route": "recommendation-trade-plan-preclose-entry",
       "expected_docs_any": [
-        "docs/process/modules/decisioning-trading/role.md"
+        "docs/process/modules/decisioning-trading/ROLE.md"
       ],
       "expected_code_any": [
         "shared/models/recommendation.py",
@@ -65,7 +65,7 @@
       "query": "scan sector context weakening filter update",
       "expected_route": "scan-sector-context-weakening",
       "expected_docs_any": [
-        "docs/process/modules/scan-analysis/role.md"
+        "docs/process/modules/scan-analysis/ROLE.md"
       ],
       "expected_code_any": [
         "domains/scan/context_risk_logic_domain.py",
@@ -83,7 +83,7 @@
       "query": "scan rs sector logic review",
       "expected_route": "scan-sector-context-weakening",
       "expected_docs_any": [
-        "docs/process/modules/scan-analysis/implementation.md"
+        "docs/process/modules/scan-analysis/IMPLEMENTATION.md"
       ],
       "expected_code_any": [
         "domains/rs/rs_logic_domain.py",
@@ -98,7 +98,7 @@
       "query": "scan service contract review",
       "expected_route": "scan-sector-context-weakening",
       "expected_docs_any": [
-        "docs/process/modules/scan-analysis/role.md"
+        "docs/process/modules/scan-analysis/ROLE.md"
       ],
       "expected_code_any": [
         "domains/scan/scan_service_application.py"
@@ -112,7 +112,7 @@
       "query": "scanner market data collector update",
       "expected_route": "scan-sector-context-weakening",
       "expected_docs_any": [
-        "docs/process/modules/scan-analysis/implementation.md"
+        "docs/process/modules/scan-analysis/IMPLEMENTATION.md"
       ],
       "expected_code_any": [
         "domains/scan/market_data_collector_infra.py"
@@ -130,7 +130,7 @@
       "query": "autotrade broker risk order cancel workflow",
       "expected_route": "autotrade-execution-broker-risk",
       "expected_docs_any": [
-        "docs/process/modules/broker-integration/role.md"
+        "docs/process/modules/broker-integration/ROLE.md"
       ],
       "expected_code_any": [
         "domains/execution/order_intent_journal.py",
@@ -201,7 +201,7 @@
       "query": "shortterm simulation summary api route",
       "expected_route": "short-term-simulation-replay-public-summary",
       "expected_docs_any": [
-        "docs/process/modules/public-web-service/implementation.md",
+        "docs/process/modules/public-web-service/IMPLEMENTATION.md",
         "docs/strategy_memory/shortterm-autotrade-runtime-guide.md"
       ],
       "expected_code_any": [
@@ -246,7 +246,7 @@
       "query": "operator autotrade page copy cleanup",
       "expected_route": "web-ui",
       "expected_docs_any": [
-        "docs/process/modules/web-frontend/role.md"
+        "docs/process/modules/web-frontend/ROLE.md"
       ],
       "expected_code_any": [
         "KIWOMWEB/src/pages/operator/AutoTradePage.tsx"
@@ -260,7 +260,7 @@
       "query": "public longterm industry explorer ui update",
       "expected_route": "web-ui",
       "expected_docs_any": [
-        "docs/process/modules/public-web-service/role.md"
+        "docs/process/modules/public-web-service/ROLE.md"
       ],
       "expected_code_any": [
         "ui-shared/components/LongTermIndustryExplorer.tsx",
@@ -275,7 +275,7 @@
       "query": "methodology industry page layout update",
       "expected_route": "web-ui",
       "expected_docs_any": [
-        "docs/process/modules/public-web-service/implementation.md"
+        "docs/process/modules/public-web-service/IMPLEMENTATION.md"
       ],
       "expected_code_any": [
         "public-web/src/pages/public/MethodologyPage.tsx",
@@ -293,7 +293,7 @@
       "query": "public scanner pagination ui improvement",
       "expected_route": "web-ui",
       "expected_docs_any": [
-        "docs/process/modules/public-web-service/role.md"
+        "docs/process/modules/public-web-service/ROLE.md"
       ],
       "expected_code_any": [
         "public-web/src/pages/public/ScannerPage.tsx",
@@ -311,7 +311,7 @@
       "query": "stock detail mobile ui update",
       "expected_route": "web-ui",
       "expected_docs_any": [
-        "docs/process/modules/web-frontend/implementation.md"
+        "docs/process/modules/web-frontend/IMPLEMENTATION.md"
       ],
       "expected_code_any": [
         "ui-shared/components/StockDetailMetricsGrid.tsx",
@@ -326,7 +326,7 @@
       "query": "public scanner snapshot page api binding",
       "expected_route": "web-ui",
       "expected_docs_any": [
-        "docs/process/modules/public-web-service/implementation.md"
+        "docs/process/modules/public-web-service/IMPLEMENTATION.md"
       ],
       "expected_code_any": [
         "public-web/src/pages/public/ScannerPage.tsx",
@@ -348,7 +348,7 @@
         "domains/events/event_summary_domain.py"
       ],
       "expected_tests_any": [
-        "tests/test_research_shared_contract.py"
+        "tests/test_event_classification_rules.py"
       ],
       "expected_scripts_any": [
         "scripts/audit_longterm_universe.py"
@@ -442,6 +442,25 @@
       "expected_scripts_any": [
         "scripts/run_wiki_code_rag.py",
         "scripts/validate_workbench.ps1"
+      ]
+    },
+    {
+      "id": "test-suite-maintenance",
+      "query": "pytest quick slow safety test suite maintenance verification",
+      "expected_route": "test-maintenance-verification",
+      "expected_docs_any": [
+        "docs/process/task-validation-matrix.md"
+      ],
+      "expected_code_any": [
+        "shared/testing/suite_catalog.py",
+        "tests/conftest.py",
+        "tests/test_suite_catalog.py"
+      ],
+      "expected_tests_any": [
+        "tests/test_suite_catalog.py"
+      ],
+      "expected_scripts_any": [
+        "scripts/run_test_suite.py"
       ]
     },
     {

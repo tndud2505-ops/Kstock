@@ -402,7 +402,7 @@ class LongTermIssueClassifierTest(unittest.TestCase):
         self.assertEqual(result["source_class"], "issuer_event")
         self.assertIn("topic:issuer_filing_official", result["bridge_path"])
         self.assertEqual(result["affected_codes"], [])
-        self.assertEqual(result["entity_match_method"], "source_directory")
+        self.assertEqual(result["entity_match_method"], "none")
 
     def test_domain_style_official_source_name_recovers_notice_topic_without_source_url(self) -> None:
         classifier = LongTermIssueClassifier(

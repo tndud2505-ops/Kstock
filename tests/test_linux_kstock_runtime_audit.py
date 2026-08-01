@@ -140,7 +140,7 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
                 {
                     "generated_at": "2026-07-22T01:00:00+09:00",
                     "scan_snapshot_scanned_at": "2026-07-22T00:30:00+09:00",
-                    "deployment_contract": {"total_stock_count": 946},
+                    "deployment_contract": {"total_stock_count": 937},
                 }
             ),
             encoding="utf-8",

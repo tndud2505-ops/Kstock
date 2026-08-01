@@ -14,9 +14,13 @@ SCAN_PAGE = ROOT / "KIWOMWEB" / "src" / "pages" / "public-safe" / "ScanPage.tsx"
 TOP_STATUS = ROOT / "KIWOMWEB" / "src" / "components" / "layout" / "TopStatusBar.tsx"
 AUTOTRADE_OPERATOR_SUMMARY = ROOT / "KIWOMWEB" / "src" / "utils" / "autotradeOperatorSummary.ts"
 AUTOTRADE_SCAN_STATUS = ROOT / "KIWOMWEB" / "src" / "utils" / "autotradeScanStatus.ts"
+AUTOTRADE_TYPES = ROOT / "KIWOMWEB" / "src" / "types" / "autotrade.ts"
 GATEWAY_API = ROOT / "KIWOMWEB" / "src" / "api" / "gatewayApi.ts"
 API_SERVER = ROOT / "platform" / "api" / "api_server.py"
 WEB_SHELL_SERVICE = ROOT / "platform" / "api" / "web_shell_service.py"
+AUTOTRADE_SCORE_BASIS_HARNESS = (
+    ROOT / "scripts" / "verify_autotrade_score_basis_harness.py"
+)
 APP_LAYOUT = ROOT / "KIWOMWEB" / "src" / "app" / "AppLayout.tsx"
 GLOBAL_CSS = ROOT / "KIWOMWEB" / "src" / "styles" / "global.css"
 LONGTERM_WORKSPACE = ROOT / "ui-shared" / "components" / "LongTermStockWorkspace.tsx"
@@ -25,6 +29,12 @@ LONGTERM_WORKSPACE = ROOT / "ui-shared" / "components" / "LongTermStockWorkspace
 class OperatorUiCopyContractTests(unittest.TestCase):
     def read(self, path: Path) -> str:
         return path.read_text(encoding="utf-8")
+
+    def test_autotrade_connection_fallback_uses_kiwoom_not_api(self) -> None:
+        for path in (TOP_STATUS, AUTOTRADE_PAGE, AUTOTRADE_OPERATOR_SUMMARY):
+            content = self.read(path)
+            self.assertNotIn("API 연결 확인", content)
+            self.assertIn("키움 연결 확인", content)
 
     def test_autotrade_exposes_real_only_engine_and_triage_tabs(self) -> None:
         content = self.read(AUTOTRADE_PAGE)
@@ -125,6 +135,102 @@ class OperatorUiCopyContractTests(unittest.TestCase):
             'const candidateSnapshotStale = Boolean(currentState.snapshot_refresh_due || currentState.real_scan_fresh === false || !currentState.snapshot_scanned_at);',
             page,
         )
+
+    def test_autotrade_premarket_parameters_are_automatic_except_anomaly_penalty(self) -> None:
+        page = self.read(AUTOTRADE_PAGE)
+        types = self.read(AUTOTRADE_TYPES)
+        harness = self.read(AUTOTRADE_SCORE_BASIS_HARNESS)
+
+        for token in (
+            "<small>선택 프로필</small>",
+            "<small>장전 자동 시뮬레이션</small>",
+            "자동 검증 미통과 · 안전 기본값 적용",
+            "자동 승격 상태 미제공 · 안전 기준 유지",
+            "premarketFallbackReasonText",
+            "최대 감점 저장",
+            "장세 강도와 계좌자산에 따라 자동 설정되는 집행 상한입니다.",
+            "목표치 강제 매수·강제 매도 없음",
+            'status === "ready") return "장전 자동 설정 완료"',
+            'status === "automatic_preview") return "장전 자동 설정 미리보기"',
+            'source: options?.applyAnomalyDraft ? "autotrade_anomaly_penalty" : "autotrade_start_panel"',
+            "updateAnomalyRiskWeight",
+            "stopAutoTrade",
+            "liveStartConfirmed",
+            "contextBrakeChecked",
+            "runGatewayLiveOrdersUpdate",
+        ):
+            self.assertIn(token, page)
+
+        for token in (
+            "profile_id?: string | null;",
+            "requested?: AutoTradePremarketParameterSelection | null;",
+            "effective?: AutoTradePremarketParameterSelection | null;",
+            "fallback_used?: boolean;",
+            "fallback_reasons?: string[];",
+            "atomic_application?: AutoTradePremarketAtomicApplication | null;",
+            "promotion_eligible?: boolean;",
+        ):
+            self.assertIn(token, types)
+
+        for token in (
+            '"anomaly_max_penalty_input_count"',
+            "input_count == 1",
+            'has_text="최대 감점 저장"',
+            '"선택 프로필" in body_text',
+            '"장전 자동 시뮬레이션" in body_text',
+            '"공매도·대차 통합 위험점수" in body_text',
+            'inputs.nth(0).fill("11")',
+            'inputs.nth(0).fill("8")',
+        ):
+            self.assertIn(token, harness)
+
+        for forbidden in (
+            "candidateScoreWeights",
+            "updateCandidateScoreWeight",
+            "resetCandidateScoreWeights",
+            'aria-label="추천 가중치"',
+            "미적용 변경 있음",
+            "가중치 적용해 후보 갱신",
+            "섀도 전용, 실매매 미적용",
+            'status === "shadow_preview"',
+        ):
+            self.assertNotIn(forbidden, page)
+
+
+    def test_autotrade_runtime_profile_status_uses_current_profile_truth(self) -> None:
+        page = self.read(AUTOTRADE_PAGE)
+        types = self.read(AUTOTRADE_TYPES)
+
+        for token in (
+            'status === "runtime_profile_applied"',
+            '"런타임 프로필 적용 완료"',
+            "premarketParameterPolicy?.parameter_application?.parameter_profile_applied",
+            'runtimeProfileStatus === "auto_validated_applied"',
+            '"자동 검증 프로필 적용"',
+            '"안전 기본값 프로필 적용"',
+            '"성과 지표는 장전 검증 보고서 기준"',
+            "displayedOptimizationWeights",
+            "runtimeProfileReference",
+            '"자동 검증 통과 · 전체 파라미터 런타임 적용"',
+        ):
+            self.assertIn(token, page)
+
+        for token in (
+            "parameter_application?: AutoTradePremarketParameterApplication | null;",
+            "runtime_parameter_profile_status?: string | null;",
+            "runtime_parameter_profile_fingerprint?: string | null;",
+            "profile_fingerprint?: string | null;",
+            "all_runtime_parameters_present?: boolean;",
+            "partial_lane_profile_allowed?: boolean;",
+        ):
+            self.assertIn(token, types)
+
+        runtime_branch = page[
+            page.index("const automaticPromotionStatusText = runtimeProfileApplied"):
+            page.index(": weightOptimizationResult?.promotion_eligible === true")
+        ]
+        self.assertNotIn("자동 승격 상태 미제공", runtime_branch)
+
 
     def test_autotrade_exposes_gateway_live_order_arming_ui(self) -> None:
         page = self.read(AUTOTRADE_PAGE)

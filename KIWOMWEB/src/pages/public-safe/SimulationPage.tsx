@@ -17,6 +17,7 @@ import { Panel } from "../../components/common/Panel";
 const DEFAULT_WINDOW = "1m";
 const DEFAULT_INDUSTRY = "all";
 const DEFAULT_TOP_N = 5;
+const DEFAULT_MIN_TOTAL_SCORE = 55;
 const DEFAULT_MAIN_WEIGHTS: PublicUserScoreWeights = { rs: 50, chart: 35, quality: 15 };
 const DEFAULT_QUALITY_WEIGHTS: PublicQualityDetailWeights = { atr: 25, gap20: 25, gap60: 25, vol_ratio: 25 };
 const DIRECT_SCORE_PRESET: PublicUserScorePreset = "custom";
@@ -233,6 +234,8 @@ export function SimulationPage() {
   const [industry, setIndustry] = useState(DEFAULT_INDUSTRY);
   const [draftTopN, setDraftTopN] = useState(String(DEFAULT_TOP_N));
   const [topN, setTopN] = useState(DEFAULT_TOP_N);
+  const [draftMinTotalScore, setDraftMinTotalScore] = useState(String(DEFAULT_MIN_TOTAL_SCORE));
+  const [minTotalScore, setMinTotalScore] = useState(DEFAULT_MIN_TOTAL_SCORE);
   const [startDate, setStartDate] = useState<string | undefined>(undefined);
   const [endDate, setEndDate] = useState<string | undefined>(undefined);
   const [draftStartIndex, setDraftStartIndex] = useState(0);
@@ -287,6 +290,7 @@ export function SimulationPage() {
       window,
       industry,
       topN,
+      minTotalScore,
       startDate || "auto",
       endDate || "auto",
       scoreRevision,
@@ -299,6 +303,7 @@ export function SimulationPage() {
         window,
         industry,
         top_n: topN,
+        min_total_score: minTotalScore,
         start_date: startDate,
         end_date: endDate,
         score_preset: DIRECT_SCORE_PRESET,
@@ -311,6 +316,8 @@ export function SimulationPage() {
   const data = summaryQuery.data;
   const safeTopNMin = data?.filters.top_n_min ?? 1;
   const safeTopNMax = data?.filters.top_n_max ?? 30;
+  const safeMinTotalScoreMin = data?.filters.min_total_score_min ?? 50;
+  const safeMinTotalScoreMax = data?.filters.min_total_score_max ?? 70;
   const industryOptions = data?.filters.industry_options ?? [{ key: "all", label: "전체 산업군" }];
   const dateOptions = data?.filters.date_options ?? [];
   const resolvedStartDate = data?.filters.start_date ?? startDate ?? "";
@@ -417,6 +424,15 @@ export function SimulationPage() {
     setDraftTopN(String(safeTopN));
   }
 
+  function commitMinTotalScore(rawValue: string) {
+    const parsedScore = Number.parseFloat(rawValue);
+    const safeScore = Number.isFinite(parsedScore)
+      ? Math.max(safeMinTotalScoreMin, Math.min(safeMinTotalScoreMax, parsedScore))
+      : DEFAULT_MIN_TOTAL_SCORE;
+    setMinTotalScore(safeScore);
+    setDraftMinTotalScore(String(safeScore));
+  }
+
   function syncDraftDateRange(nextStartIndex: number, nextEndIndex: number) {
     if (!dateOptions.length) return;
     const safeStartIndex = Math.max(0, Math.min(dateOptions.length - 1, nextStartIndex));
@@ -501,7 +517,7 @@ export function SimulationPage() {
         actions={
           snapshotSummary ? (
             <p className="simulation-v2-title-meta workspace-context-stamp">
-              {`${snapshotSummary} · ${industry === "all" ? "전체 산업군" : "선택 산업군"} · 상위 ${formatInteger(topN)}개 진입`}
+              {`${snapshotSummary} · ${industry === "all" ? "전체 산업군" : "선택 산업군"} · 상위 ${formatInteger(topN)}개 · ${formatNumber(minTotalScore, 0)}점 이상`}
             </p>
           ) : null
         }
@@ -533,6 +549,24 @@ export function SimulationPage() {
                     onKeyDown={(event) => {
                       if (event.key === "Enter") {
                         commitTopN((event.target as HTMLInputElement).value);
+                      }
+                    }}
+                  />
+                </label>
+
+                <label>
+                  <span>최소 점수</span>
+                  <input
+                    type="number"
+                    min={safeMinTotalScoreMin}
+                    max={safeMinTotalScoreMax}
+                    step={1}
+                    value={draftMinTotalScore}
+                    onChange={(event) => setDraftMinTotalScore(event.target.value)}
+                    onBlur={(event) => commitMinTotalScore(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        commitMinTotalScore((event.target as HTMLInputElement).value);
                       }
                     }}
                   />

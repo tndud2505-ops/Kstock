@@ -4,6 +4,7 @@ import { PageGuidePanel } from "@shared/components/PageGuidePanel";
 import { PublicAnomalyWorkspace } from "@shared/components/PublicAnomalyWorkspace";
 import { Link } from "react-router-dom";
 import { fetchAnomalySummary } from "../../api/anomalyApi";
+import { fetchAllSignals } from "../../api/scanApi";
 
 const LABEL_PAGE_TITLE = "\uACF5\uB9E4\uB3C4 | K Stock";
 const LABEL_PAGE_DESCRIPTION = "\uC804\uC77C \uAE30\uC900 \uB300\uCC28\uC794\uACE0\uC640 \uACF5\uB9E4\uB3C4 \uAC70\uB798 \uD750\uB984\uC744 \uC815\uB9AC\uD55C \uC77D\uAE30 \uC804\uC6A9 \uD654\uBA74";
@@ -14,6 +15,10 @@ export function AnomalyPage() {
   const summaryQuery = useQuery({
     queryKey: ["local", "anomaly", "summary"],
     queryFn: fetchAnomalySummary,
+  });
+  const scannerQuery = useQuery({
+    queryKey: ["local", "scan", "results"],
+    queryFn: fetchAllSignals,
   });
 
   useEffect(() => {
@@ -39,6 +44,7 @@ export function AnomalyPage() {
       />
       <PublicAnomalyWorkspace
         summary={summaryQuery.data}
+        universeRows={scannerQuery.data || []}
         isLoading={summaryQuery.isLoading}
         isError={summaryQuery.isError}
         errorDescription={LABEL_ERROR_DESCRIPTION}

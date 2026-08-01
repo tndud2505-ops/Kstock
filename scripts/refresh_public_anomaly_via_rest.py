@@ -18,6 +18,7 @@ from domains.anomaly.rest_snapshot_application import (
     EXPECTED_PRODUCTION_UNIVERSE_COUNT,
     MIN_PRODUCTION_LOAN_CANDIDATE_COUNT,
     build_rest_anomaly_summary,
+    write_anomaly_scoring_snapshot_atomic,
     write_anomaly_summary_atomic,
 )
 from domains.market_data.provider_factory import create_market_data_client
@@ -28,6 +29,7 @@ from universe_kr_template import build_default_universe
 KST = timezone(timedelta(hours=9))
 PRODUCTION_OUTPUT_PATH = ROOT / "cache" / "public_anomaly_summary.json"
 PUBLIC_STATIC_OUTPUT_PATH = ROOT / "public-web" / "public" / "data" / "anomaly-summary.json"
+SCORING_OUTPUT_PATH = ROOT / "cache" / "anomaly_scoring_latest.json"
 
 
 def parse_args() -> argparse.Namespace:
@@ -147,6 +149,7 @@ def main() -> int:
     loan_candidate_limit = min(args.loan_candidate_limit, len(symbols))
     minimum_loan_candidate_count = min(MIN_PRODUCTION_LOAN_CANDIDATE_COUNT, len(symbols))
     diagnostics: list[dict] = []
+    scoring_snapshots: list[dict] = []
     started_at = datetime.now(KST).isoformat()
     try:
         summary = build_rest_anomaly_summary(
@@ -165,6 +168,7 @@ def main() -> int:
             ),
             progress_callback=report_progress,
             diagnostic_callback=diagnostics.append,
+            scoring_snapshot_callback=scoring_snapshots.append,
         )
     except Exception as exc:
         _write_json_atomic(
@@ -187,6 +191,14 @@ def main() -> int:
         if isinstance(rows, list):
             summary[section] = filter_public_rows(rows)
     output_path = write_anomaly_summary_atomic(output_path, summary)
+    scoring_output_path = None
+    if is_production_output:
+        if len(scoring_snapshots) != 1:
+            raise RuntimeError("Production anomaly collection did not produce one scoring snapshot")
+        scoring_output_path = write_anomaly_scoring_snapshot_atomic(
+            SCORING_OUTPUT_PATH,
+            scoring_snapshots[0],
+        )
     snapshot = summary["snapshot"]
     _write_json_atomic(
         args.diagnostics_report,
@@ -216,6 +228,7 @@ def main() -> int:
                 "loan_rows": len(summary["loan_pressure"]),
                 "short_rows": len(summary["short_pressure"]),
                 "output": str(output_path),
+                "scoring_output": str(scoring_output_path) if scoring_output_path else None,
             },
             ensure_ascii=False,
         ),

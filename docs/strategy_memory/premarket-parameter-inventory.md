@@ -1,0 +1,277 @@
+# Premarket Trading Parameter Inventory
+
+Last updated: 2026-08-01 KST
+
+status: `automatic_premarket_fallback_fail_closed_needs_evidence`
+
+## Operating Meaning
+
+This file is authoritative for parameter hierarchy, checked-in defaults,
+consumer ownership, and promotion state. The executable config, loader, and
+tests must agree before a value is treated as valid; an invalid config does not
+win merely because it exists. Trading clocks and live-order meaning remain in
+`docs/strategy_memory/trading-operations-strategy.md`.
+
+The broad parameter contract no longer treats defensive/neutral/good as three
+fixed spending tables. It derives a continuous market-strength value from 0 to
+100, combines it with account net equity, and interpolates target exposure,
+ceiling, short/long split, and gradual BUY limits. When readiness passes,
+WebShell applies this allocation through ExecutionService to RiskService even
+when the dated profile status is `fallback_applied`. The fixed KRW regime table
+is used only when runtime allocation is inactive; it is not the active profile's
+automatic rollback.
+
+The checked-in profile is a research default, not a proven optimum:
+
+- source: `config/premarket_parameter_policy.json`
+- builder: `domains/risk/premarket_parameter_policy.py`
+- research harness: `scripts/run_trading_parameter_harness.py`
+- public artifact: `public-web/public/data/parameter-defaults.json`
+- persisted daily snapshot: `premarket_parameter_policy`
+
+The config and builder emit `mode=automatic`, `shadow_only=false`, and
+`live_applied=true`; a missing, stale, corrupt, or non-promotable profile becomes
+one complete checked-in fallback. WebShell now loads that profile, activates it
+when stopped, stages it at the cycle boundary when running, and uses its
+short-term score weights, score internals, anomaly parameters, minimum score,
+minimum RR, and WAIT tolerance. The current 2026-07-31 artifact is
+`fallback_applied`, not an evidence-approved profile. Parameter application
+still reports `orders_authorized=false` and does not grant broker authority.
+
+## Current Automatic Authority And Remaining Evidence Gap
+
+The 2026-07-31 operator decision supersedes the earlier manual
+`operator_approved_auto_3m` parameter switch. The 08:20 scheduler now prepares
+one dated short/long runtime profile automatically. A research profile may be
+used only when the all-lane promotion artifact passes; otherwise both lanes use
+the checked-in fallback. Parameter application itself never grants broker or
+order authority.
+
+Candidate ranking and candidate-level entry thresholds consume the profile.
+WebShell calls `ExecutionService.apply_runtime_parameters`, which forwards the
+same short-term/allocation values to RiskService without authorizing or
+submitting orders. When readiness fails, BUY caps become zero, the premarket
+policy and in-memory consumer-current marker are cleared, and real start/restart
+retries then fails closed. The active candidate profile remains stored, so this
+is not whole-snapshot rollback and must not be presented as a live-applied
+profile. The read-only preview now reports `shadow_only=false` and derives
+`live_applied` from that consumer-current marker.
+
+`validate_runtime_profile` verifies the session, config identity, fingerprints,
+all configured short/long search-domain values, and cross-field ordering and
+count constraints. A recomputed fingerprint cannot make an out-of-range profile
+valid. Consumers still clamp their own safety limits as a second boundary.
+
+## Parameter Hierarchy
+
+| Horizon | Parent score or control | Child parameters | Main consumer |
+|---|---|---|---|
+| Short | RS | gap/upside weight, similarity weight, score maximum; legacy `trend_score` is an explicit no-op | `compute_rs_follow_score` |
+| Short | Pattern | 8 component weights, slope/gap/pullback/rebound/ATR/volume ranges, pattern adjustments | `score_pattern` |
+| Short | Quality | ATR/20-day gap/60-day gap/volume weights, valid ranges, ideals, distance spans, score bounds | `compute_quality_score` |
+| Short | Final recommendation | RS/pattern/quality outer weights, integrated anomaly deduction | recommendation and research evaluator |
+| Short | Entry/activity | minimum total score, minimum RR, WAIT-to-NOW tolerance, maximum positions, daily/cycle new-BUY counts | short-term research evaluator |
+| Anomaly | Integrated risk | today/5-session/20-session short flow, short-flow/lending mix, conversion ranges | `compute_anomaly_risk_score` |
+| Anomaly | Operator/public control | maximum deduction 0-10 only | read-only score display and dynamic short-term simulation only |
+| Long | Industry turnaround | fallback weights, return ranges/multipliers, acceleration/slowdown, breadth/MA/RS adjustments | `compute_industry_turnaround_score` |
+| Long | Stock recovery | return ranges/multipliers, MA120/cycle bonuses, overheat penalty, fallback weights | `compute_stock_recovery_score` |
+| Long | Liquidity/stability | volume and ATR thresholds/bonuses/penalties, trading-value confirmation | `compute_liquidity_risk_score` |
+| Long | Final score | industry 60, stock recovery 25, liquidity/stability 15, integrated anomaly deduction | `compute_longterm_score` |
+| Long | Portfolio | watch/core/add/hold/trim/exit scores, position/name/sector caps, rebalance and minimum holding sessions | long-term evaluator and rebalance plan |
+| Shared | Market strength | market risk 40, breadth weakness 30, context weakness 30 | `derive_market_strength` |
+| Shared | Allocation | fixed continuous curve, 60-session ramp, EMA, daily change cap, profile hold | premarket policy and deployment plan |
+
+Every group above has a setting-to-consumer row in
+`domains/strategy_parameters/effectiveness_audit.py`. Mutation tests cover the
+production score functions. Runtime evidence audits separately report values
+that cannot be exercised because the stored replay lacks their raw inputs.
+
+### Active weekly search map
+
+| Parent | Values actually sampled by the current harness |
+|---|---|
+| Short RS | gap/upside 40..85 by 5, similarity=`100-gap`, cap 80/90/100; trend is not sampled because it is a no-op |
+| Short pattern | eight weights 5..30 by 5 with sum 100, positive adjustment 0..15, negative adjustment -25..0, range scale 0.8/1.0/1.2 |
+| Short quality | four weights 10..40 by 5 with sum 100, range scale 0.8/1.0/1.2 |
+| Short final | RS 30..70, pattern 15..50, quality 10..30 by 5 with sum 100 |
+| Short trade | score 50..70, RR 1.3..2.2, WAIT 0..1%, positions 4..12, new BUY/day 1..8, new BUY/cycle 1..4 |
+| Anomaly | short windows 30..70 / 20..50 / 10..40 with sum 100, short-flow share 75/80/85/90, range scale 0.8/1.0/1.2, maximum deduction 0..10 |
+| Long scoring | three outer weights 10..70 with sum 100, internal multiplier/adjustment scale 0.75/1.0/1.25, range scale 0.8/1.0/1.2 |
+| Long portfolio | six score thresholds, position count 6..16, name cap 5..12.5%, sector cap 20..35%, rebalance 5/10/20/40 sessions, hold 10/20/40/60 sessions |
+
+This is a bounded coordinate-plus-interaction sample, not every mathematical
+combination. The checked-in defaults are always included. Allocation anchors,
+the market-strength 40/30/30 formula, EMA/change/hold stability values, and the
+60-session ramp are applied daily but are not current harness search axes.
+
+## Weekly And Daily Cadence
+
+### Weekly validated profile
+
+At 08:20 the scheduler either runs the weekly research lane or reuses its
+validated cache. The cache is reused for less than seven days only while its
+evidence fingerprint is unchanged; the seventh day or any midweek evidence
+fingerprint change forces a full search.
+
+The weekly search covers short and long score internals, outer weights, anomaly
+internals, entry thresholds, position limits, and long portfolio limits. The
+allocation curve, market-strength formula, and 60-session ramp are fixed runtime
+policy today. Although the config keeps allocation/ramp candidate metadata for
+future research, the current harness does not enumerate or evaluate those
+values. Selection uses training/validation/test walk-forward folds, and the
+exact consensus profile is re-evaluated on every unseen test segment.
+
+The goal is not the single highest historical return. Candidates within the
+configured near-best validation tolerance are compared by unseen net return,
+drawdown, fold stability, activity, turnover, costs/slippage proxy, no-trade
+sessions, benchmark excess return, and target-exposure error. A missing fold,
+insufficient activity, unstable result, or dead parameter prevents promotion.
+The short research contract keeps next-tradable-price entry, rank-then-TOP-3,
+equal-risk sizing, and the existing stop/trailing/target exit policy fixed so
+the score comparison has one baseline trade rule. It is not yet a complete
+cash, pending-order, fill, and position-lifecycle account replay.
+
+### Daily premarket selection
+
+The daily lane does not re-fit every coefficient. When a fully validated
+weekly profile is available through the automatic promotion artifact, it can
+be supplied as one profile; the current implementation has no promotable weekly
+profile and therefore uses the complete checked-in fallback. It:
+
+1. selects an automatically validated weekly profile or the checked-in fallback
+2. checks market-data, account-equity, position-snapshot, and profile freshness
+3. derives continuous market strength
+4. applies a five-session EMA, 2.5 percentage-point daily target change cap,
+   and three-session profile hold
+5. scales target amounts from current net equity
+6. writes the full parameter set atomically
+
+If runtime-profile input is missing, stale, corrupt, or non-promotable, the
+complete checked-in defensive profile is used. A readiness failure zeroes BUY
+caps, clears policy and the consumer-current marker, and makes real start fail
+closed. The active candidate profile remains stored; operators must read the
+consumer marker/preview, not stored profile presence, as live-application truth.
+
+## Continuous Allocation Defaults
+
+| Market strength | Target / ceiling | Short share | Daily hard BUY | Rolling 5 / 20-session BUY |
+|---:|---:|---:|---:|---:|
+| 0 | 10% / 15% | 30% | 0.5% | 1% / 2% |
+| 25 | 15% / 20% | 35% | 1% | 2% / 4% |
+| 50 | 35% / 45% | 50% | 2% | 4% / 8% |
+| 75 | 55% / 65% | 55% | 3% | 7% / 12% |
+| 100 | 70% / 75% | 60% | 4% | 10% / 16% |
+
+Values between rows are linearly interpolated. For 20,000,000 KRW, strength 25
+targets 3,000,000 KRW and strength 100 targets 14,000,000 KRW. These are
+portfolio destinations, not mandatory spend. The default ramp is 60 trading
+sessions. The 20/40/60/80 candidate list is reserved configuration metadata,
+not an active search axis in the current harness.
+
+At the same equity, the total daily hard cap is 200,000 / 600,000 / 800,000 KRW
+at strengths 25 / 75 / 100. After the short-term share, the short-term caps are
+70,000 / 330,000 / 480,000 KRW. Actual BUY may be lower or zero. Therefore the
+current curve keeps weak-market total cap under 300,000 near strength 25, but it
+does not make 700,000 KRW a good-day minimum; that total hard ceiling is reached
+only near the top of the strength range.
+
+Existing holdings above a target or ceiling stop new-BUY capacity. Market
+strength, target exposure, and anomaly data never force a SELL.
+
+## Short-Sale And Lending Contract
+
+- consumer/scoring version: `short-loan-composite-risk-v2`
+- new collector/source rows must carry
+  `risk_policy_version=short-loan-composite-risk-v2`; v1 is accepted only as a
+  legacy-read compatibility value and must not pass the current production gate
+- short-flow windows: today 50%, trailing 5 sessions 30%, trailing 20 sessions
+  20%
+- integrated mix: short flow 85%, lending-balance change 15%
+- lending contributes only after integrated short flow confirms pressure
+- reported net short balance is excluded until a verified collector exists
+- the operator/public UI exposes the integrated risk score and one adjustable
+  value only: maximum deduction 0-10; internal weights and conversion ranges
+  stay internal research parameters
+- no UI control changes the approved runtime profile, broker settings, or order
+  authority; the live fallback remains 50/30/20, 85/15, and maximum deduction
+  10 until a separate evidence-backed promotion
+- public anomaly uses one searchable/sortable full-common-universe table;
+  private scoring retains additional history, component coverage, fingerprint,
+  and paired-snapshot evidence
+
+The internal weights and conversion ranges remain research candidates because
+their optimality is not yet proven. They are not direct exit signals.
+
+## Long-Term SELL Boundary
+
+Industry/sector caps, rank loss, short pressure, lending pressure, or removal
+from a target allocation cannot independently liquidate an existing holding.
+An out-of-target holding becomes `HOLD_NO_ADD`.
+
+Only explicit `trim_hold` or `exit` state plus a concrete
+`price_trim_confirmed` or `price_exit_confirmed` trigger and the minimum holding
+period can create a long-term SELL. The current production board does not yet
+produce those price-trigger fields, so this lane intentionally remains
+`HOLD_NO_ADD` rather than claiming that long-term stop/target/trailing exits are
+operational. An end-to-end price-trigger producer test is required before that
+SELL path can be enabled.
+
+## Current Evidence
+
+The canonical 2026-07-31 harness used
+`cache/public_shortterm_simulation_base.json` and the final config fingerprint
+`6f7b10ee981bb7c1034f6093f4bb96a0afb0e7de0f5d13a38c54de65c30b37a9`:
+
+- 429 short and 368 long candidate profiles, including deterministic
+  interaction samples; this is bounded sampling, not a global optimum proof
+- 17,821 short observations derived from only 71 currently bullish symbols in
+  that run; 946 was that snapshot's dynamic active count, not a fixed target,
+  and this is not a complete point-in-time account replay
+- seven short folds, three with enough unseen-test evidence, consensus 0.333333
+- the exact consensus profile's OOS objective mean was -35.016362
+- zero long-term observations and therefore zero long-term folds; 68 long-term
+  parameter paths were untested
+- complete quality inputs, but zero complete raw RS, pattern, point-in-time
+  anomaly, and WAIT-distance inputs; 49 short parameter paths were dead
+- promotion status `rejected`, `live_apply_allowed=false`; both lanes therefore
+  use the checked-in fallback automatically
+
+Verdict remains `needs_evidence`. The framework is automatic and fail-closed,
+but the current evidence does not support a non-default live profile or a claim
+of maximum or near-maximum profit.
+
+## AWS Runtime Evidence At 2026-08-01 Inspection
+
+The direct AWS inspection found `public-api`, `trading-api`, and
+`trading-scheduler` healthy, while `morning-pipeline` was unhealthy. The old
+public-pipeline health contract incorrectly inherited private autotrade health
+ownership even though embedded trading events were disabled. The broker probe
+also returned an invalid-JSON/account-auth-not-ready failure. Therefore the
+08:20 preparation and automatic real-trading sequence are not yet proven on the
+deployed host.
+
+The health-ownership and anomaly-policy corrections described by the current
+work remain local until redeployment and post-deploy scenario verification.
+Do not treat a healthy scheduler heartbeat, a stored profile, or this document
+as evidence that broker authentication, order submission, or fills succeeded.
+
+## Promotion And Rollback
+
+Promotion requires:
+
+1. at least five valid walk-forward folds and 60% consensus
+2. complete raw inputs for every optimized score path
+3. long-term 1/3/6-month returns and benchmark series
+4. account-ledger replay with cash, marks, quantities, pending BUY reservations,
+   short/long exposure, costs, and rolling limits
+5. no unexplained dead parameter
+6. the exact consensus profile re-evaluated on every outer OOS test segment,
+   aligned validators/tests, and verified atomic consumption across scoring and
+   execution/risk
+
+Rollback is the checked-in fallback plus current live order gates: outer
+weights 50/35/15, minimum score 55, `short-loan-composite-risk-v2` maximum
+deduction 10, price-confirmed exits, and new BUY pause during reconciliation.
+The manual parameter approval switch is retired. Until the evidence gates pass,
+keep the automatically selected checked-in fallback and existing broker/order
+gates as the trusted operating baseline.

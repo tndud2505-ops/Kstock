@@ -40,11 +40,34 @@ export type PublicSimulationModelSummary = {
   trade_rows: PublicSimulationTradeRow[];
 };
 
+export type PublicAnomalyRiskWeights = {
+  max_penalty: number;
+};
+
+export type PublicAnomalyScoreParameters = {
+  short_window_weights: {
+    short_today: number;
+    short_5d: number;
+    short_20d: number;
+  };
+  composite_weights: {
+    short_flow: number;
+    loan_balance: number;
+  };
+  short_ratio_risk_start_pct: number;
+  short_ratio_risk_full_pct: number;
+  loan_change_risk_start_pct: number;
+  loan_change_risk_full_pct: number;
+  loan_requires_short_confirmation: true;
+  net_short_balance_enabled: false;
+};
+
 export type PublicShorttermSimulationSummary = {
   filters: {
     window: string;
     industry: string;
     top_n: number;
+    min_total_score: number;
     start_date: string;
     end_date: string;
     available_start_date: string;
@@ -53,10 +76,14 @@ export type PublicShorttermSimulationSummary = {
     score_preset: PublicUserScorePreset;
     score_weights: PublicUserScoreWeights;
     quality_weights: PublicQualityDetailWeights;
+    anomaly_risk_weights: PublicAnomalyRiskWeights;
+    anomaly_score_parameters: PublicAnomalyScoreParameters;
     window_options: PublicSimulationOption[];
     industry_options: PublicSimulationOption[];
     top_n_min: number;
     top_n_max: number;
+    min_total_score_min: number;
+    min_total_score_max: number;
   };
   coverage: {
     source_symbols: number;
@@ -64,6 +91,7 @@ export type PublicShorttermSimulationSummary = {
     excluded_symbols?: number;
     recommendation_episodes: number;
     completed_trades: number;
+    anomaly_history_rows?: number;
   };
   models: {
     recommendation_lifecycle: PublicSimulationModelSummary;
@@ -82,6 +110,7 @@ export type PublicShorttermSimulationSummary = {
     anomaly_history_mode?: string;
     window_label?: string;
     research_note?: string;
+    anomaly_research_note?: string;
   };
   meta?: {
     snapshot_scanned_at?: string | null;
@@ -107,18 +136,21 @@ export type PublicShorttermSimulationSummary = {
     signal_price_cutoff?: string;
     execution_price_basis?: string;
     anomaly_history_mode?: string;
+    anomaly_scoring_version?: string;
+    anomaly_history_row_count?: number;
   };
 };
 
 export type PublicCandidateWeightPolicy = {
-  schema_version: 1;
+  schema_version: 2;
   policy_id: string;
   window: "3m";
   generated_at: string;
   session_date: string;
   display_performance_window: "1m";
-  automatic_daily_apply: true;
-  candidate_score_source: "operator_approved_auto_3m";
+  research_only: true;
+  live_authority: false;
+  candidate_score_source: "public_3m_research_replay";
   selection_objective: string;
   selected_weights: {
     rs: number;
@@ -133,9 +165,13 @@ export type PublicCandidateWeightPolicy = {
     trade_count: number;
   };
   evaluated_count: number;
-  promotion_eligible: boolean;
-  operator_override_required: boolean;
-  risk_acceptance: string;
+  promotion_eligible: false;
+  evidence_status: "needs_evidence";
+  limitations: {
+    point_in_time_membership_included: false;
+    fees_slippage_included: false;
+    historical_anomaly_scoring_included: false;
+  };
   meta: {
     base_id: string;
     membership_fingerprint: string;
@@ -148,11 +184,13 @@ export type PublicSimulationQuery = {
   window?: string;
   industry?: string;
   top_n?: number;
+  min_total_score?: number;
   start_date?: string;
   end_date?: string;
   score_preset?: PublicUserScorePreset;
   score_weights?: Partial<PublicUserScoreWeights>;
   quality_weights?: Partial<PublicQualityDetailWeights>;
+  anomaly_risk_weights?: Partial<PublicAnomalyRiskWeights>;
 };
 
 export type PublicSimulationReplayRow = {
@@ -190,6 +228,20 @@ export type PublicShorttermSimulationBase = {
     code: string;
     name: string;
     rows: PublicSimulationReplayRow[];
+  }>;
+  anomaly_history?: Array<{
+    code: string;
+    rows: Array<{
+      date: string;
+      short_trade_ratio: number | null;
+      short_trade_ratio_5d: number | null;
+      short_trade_ratio_20d: number | null;
+      net_short_balance_ratio: number | null;
+      net_short_balance_change_5d_pct: number | null;
+      net_short_as_of_date: string | null;
+      loan_change_5d_pct: number | null;
+      availability_status: string;
+    }>;
   }>;
   meta: {
     snapshot_scanned_at: string | null;

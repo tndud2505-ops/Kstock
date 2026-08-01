@@ -97,8 +97,8 @@ or `morning-pipeline`. Freshness and completeness gates remain active.
 ## Deploy owner
 
 The current Windows Task Scheduler entry `KIWOM Public Pages Daily Deploy` is
-still registered as `Ready`, but its action points to the missing
-`C:\DeVelop\Stock_Trading\scripts\daily_public_pages_deploy.ps1`. It is not a
+still registered as `Ready`, but its action points to a missing repository-root
+script, `scripts/daily_public_pages_deploy.ps1`. It is not a
 working deploy path in the current workstation state. Before AWS cutover,
 disable or remove that stale task and keep the Linux scheduler as the single
 Cloudflare Pages deploy owner.

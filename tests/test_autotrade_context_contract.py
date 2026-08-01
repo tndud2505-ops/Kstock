@@ -489,6 +489,36 @@ class AutoTradeContextContractTests(unittest.TestCase):
         self.assertEqual(state["minimum_order_notional_krw"], 300_000.0)
         self.assertEqual(state["capital_deployment"]["rollback_profile"], "current_safe")
         self.assertEqual(
+            state["regime_deployment_policy_preview"]["policy_id"],
+            "weekly-validated-daily-selected-parameters-v3",
+        )
+        self.assertFalse(state["regime_deployment_policy_preview"]["shadow_only"])
+        self.assertFalse(state["regime_deployment_policy_preview"]["live_applied"])
+        self.assertNotIn(
+            "separate approval",
+            state["regime_deployment_policy_preview"]["reason"],
+        )
+        self.assertEqual(
+            state["regime_deployment_policy_preview"]["parameters"]["exposure_ceiling_ratio"],
+            0.20,
+        )
+        self.assertEqual(
+            state["premarket_parameter_policy"]["active_regime_parameters"][
+                "target_exposure_krw"
+            ],
+            3_000_000.0,
+        )
+        self.assertEqual(
+            state["premarket_parameter_policy"]["regimes"]["good"][
+                "exposure_floor_krw"
+            ],
+            14_000_000.0,
+        )
+        self.assertEqual(
+            state["premarket_parameter_policy_status"],
+            "fallback_preview",
+        )
+        self.assertEqual(
             state["operator_runtime_warning"]["codes"],
             ["engine_stopped", "scan_stale", "live_sync_stale"],
         )

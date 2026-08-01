@@ -44,6 +44,13 @@ foreach ($requiredScript in @($buildScript, $fastExportScript, $previewScript, $
     }
 }
 
+$scanSnapshotPath = Join-Path $ProjectRoot "public-web\public\data\scan-snapshot.json"
+$scanSnapshot = Get-Content -LiteralPath $scanSnapshotPath -Raw -Encoding UTF8 | ConvertFrom-Json
+$activeStockCount = @($scanSnapshot.rows).Count
+if ($activeStockCount -le 0) {
+    throw "KSTOCK active scanner snapshot is empty: $scanSnapshotPath"
+}
+
 if ($RefreshStaticSnapshots.IsPresent) {
     $pythonPath = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
     if (-not (Test-Path -LiteralPath $pythonPath -PathType Leaf)) {
@@ -53,10 +60,10 @@ if ($RefreshStaticSnapshots.IsPresent) {
         --project-root $ProjectRoot `
         --api-base $PublicApiBase `
         --deployment-mode preview `
-        --stock-detail-limit 948 `
+        --stock-detail-limit $activeStockCount `
         --chart-period 120 `
-        --min-scan-rows 900 `
-        --expected-stock-count 948 `
+        --min-scan-rows $activeStockCount `
+        --expected-stock-count $activeStockCount `
         --max-workers 8 `
         --progress-every 100 `
         --allow-in-place-fallback
@@ -73,7 +80,8 @@ $buildArgs = @{
     PublicApiBase = $PublicApiBase
     DeploymentMode = "preview"
     StaticOnly = $true
-    StockDetailLimit = 948
+    StockDetailLimit = $activeStockCount
+    MinScanRows = $activeStockCount
 }
 & $buildScript @buildArgs
 $buildExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
@@ -98,15 +106,17 @@ $staticPolicy = [ordered]@{
     anomaly_history_mode = [string]$simulationSummary.meta.anomaly_history_mode
     execution_price_basis = [string]$simulationSummary.meta.execution_price_basis
     fees_slippage_included = [bool]$simulationSummary.methodology.fees_slippage_included
-    live_weight_promotion_eligible = [bool]$manifest.deployment_contract.simulation_policy.live_weight_promotion_eligible
+    research_only = [bool]$candidateWeightPolicy.research_only
+    live_authority = [bool]$candidateWeightPolicy.live_authority
+    evidence_status = [string]$candidateWeightPolicy.evidence_status
     raw_replay_published = ($null -ne $manifest.simulation_replay)
 }
 
-if ([string]$candidateWeightPolicy.window -cne "3m" -or $candidateWeightPolicy.automatic_daily_apply -ne $true) {
-    throw "KSTOCK static candidate weight policy must enable the recurring 3m window."
+if ([string]$candidateWeightPolicy.window -cne "3m" -or $candidateWeightPolicy.research_only -ne $true) {
+    throw "KSTOCK static candidate weight policy must be a research-only 3m artifact."
 }
-if ($candidateWeightPolicy.operator_override_required -ne $true) {
-    throw "KSTOCK static candidate weight policy must disclose the operator-approved override."
+if ($candidateWeightPolicy.live_authority -ne $false -or [string]$candidateWeightPolicy.candidate_score_source -cne "public_3m_research_replay") {
+    throw "KSTOCK static candidate weight policy must not grant live trading authority."
 }
 if ([string]$candidateWeightPolicy.meta.base_id -cne [string]$simulationSummary.meta.base_id) {
     throw "KSTOCK static candidate weight policy/simulation base_id mismatch."

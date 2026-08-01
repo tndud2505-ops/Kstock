@@ -1347,5 +1347,47 @@ class SharedPublicUiContractTest(unittest.TestCase):
             self.assertIn(token, verifier)
 
 
+    def test_longterm_anomaly_mobile_ui_contract(self) -> None:
+        longterm_workspace = (UI_SHARED / "components" / "LongTermStockWorkspace.tsx").read_text(encoding="utf-8")
+        anomaly_workspace = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
+
+        for token in (
+            'search: "stock_q"',
+            'sort: "stock_sort"',
+            'page: "stock_page"',
+            "candidateMatchesSearch",
+            "longterm-stock-mobile-toolbar",
+            "longterm-stock-mobile-sort-controls",
+            "longterm-page-select",
+            "totalItems: sortedFilteredCandidates.length",
+            "window.history.pushState",
+        ):
+            self.assertIn(token, longterm_workspace)
+        self.assertNotIn("MAX_INDUSTRY_STOCK_PAGES", longterm_workspace)
+
+        industry_handler = longterm_workspace.split("function handleIndustrySelection", 1)[1].split("useEffect", 1)[0]
+        self.assertIn(
+            "url.searchParams.delete(LONGTERM_QUERY_KEYS.page);",
+            industry_handler,
+        )
+        self.assertIn("if (isLoading && !hasCandidates) return;", longterm_workspace)
+        for token in (
+            'search: "anomaly_q"',
+            'sort: "anomaly_sort"',
+            'page: "anomaly_page"',
+            "if (isLoading && !mergedRows.length) return;",
+            'shortRatio: [left.row.short_trade_ratio',
+            'loanChange: [left.row.loan_change_5d_pct',
+            "scoreAvailableCount === 0",
+            "0점이 아니며",
+            "ObservationList",
+            "anomaly-mobile-list",
+            "AnomalyPagination",
+            "riskScoreLabel(score)",
+            "penaltyLabel(score, normalizedMaxPenalty)",
+        ):
+            self.assertIn(token, anomaly_workspace)
+
+
 if __name__ == "__main__":
     unittest.main()

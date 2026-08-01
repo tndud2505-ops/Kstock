@@ -9,6 +9,7 @@ from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
 from domains.anomaly.rest_snapshot_application import EXPECTED_PRODUCTION_UNIVERSE_COUNT
+from scripts.verify_public_data_quality import QualityError, _validate_anomaly
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -16,6 +17,7 @@ sys.path.insert(0, str(ROOT))
 PUBLIC_API_PATH = ROOT / "platform" / "api" / "public_api.py"
 PUBLIC_WEB = ROOT / "public-web"
 UI_SHARED = ROOT / "ui-shared"
+RS_WORKSPACE = UI_SHARED / "components" / "RsLeaderboardWorkspace.tsx"
 
 
 def _valid_anomaly_payload(*, as_of_age_days: int = 0) -> dict[str, object]:
@@ -62,6 +64,78 @@ def _valid_anomaly_payload(*, as_of_age_days: int = 0) -> dict[str, object]:
 
 
 class PublicAnomalyContractTest(unittest.TestCase):
+    def test_quality_gate_separates_v2_production_from_legacy_audit(self) -> None:
+        legacy = _valid_anomaly_payload()
+
+        with self.assertRaisesRegex(QualityError, "production requires anomaly v2"):
+            _validate_anomaly(
+                legacy,
+                strict_freshness=False,
+                expected_universe_count=EXPECTED_PRODUCTION_UNIVERSE_COUNT,
+                expected_codes={f"{index:06d}" for index in range(EXPECTED_PRODUCTION_UNIVERSE_COUNT)},
+                allow_legacy=False,
+            )
+
+        _validate_anomaly(
+            legacy,
+            strict_freshness=False,
+            expected_universe_count=EXPECTED_PRODUCTION_UNIVERSE_COUNT,
+            expected_codes={f"{index:06d}" for index in range(EXPECTED_PRODUCTION_UNIVERSE_COUNT)},
+            allow_legacy=True,
+        )
+
+    def test_production_quality_gate_requires_v2_policy_and_full_membership(self) -> None:
+        codes = {"000001", "000002"}
+        payload = _valid_anomaly_payload()
+        snapshot = payload["snapshot"]
+        assert isinstance(snapshot, dict)
+        snapshot.update(
+            {
+                "universe_count": len(codes),
+                "collected_count": len(codes),
+                "excluded_count": 0,
+                "calculation_version": "kiwoom-rest-anomaly-v2",
+            }
+        )
+        payload["risk_pressure"] = [
+            {
+                "code": code,
+                "anomaly_risk_score": 50.0,
+                "anomaly_risk_coverage_ratio": 1.0,
+                "short_component_status": "observed",
+                "loan_component_status": "not_collected",
+                "net_short_component_status": "not_collected",
+                "risk_policy_version": "short-loan-composite-risk-v2",
+            }
+            for code in sorted(codes)
+        ]
+
+        _validate_anomaly(
+            payload,
+            strict_freshness=False,
+            expected_universe_count=len(codes),
+            expected_codes=codes,
+        )
+
+        payload["risk_pressure"][0]["risk_policy_version"] = "short-loan-composite-risk-v1"
+        with self.assertRaisesRegex(QualityError, "risk policy must be"):
+            _validate_anomaly(
+                payload,
+                strict_freshness=False,
+                expected_universe_count=len(codes),
+                expected_codes=codes,
+            )
+
+        payload["risk_pressure"][0]["risk_policy_version"] = "short-loan-composite-risk-v2"
+        payload["risk_pressure"].pop()
+        with self.assertRaisesRegex(QualityError, "does not match the common scanner universe"):
+            _validate_anomaly(
+                payload,
+                strict_freshness=False,
+                expected_universe_count=len(codes),
+                expected_codes=codes,
+            )
+
     def test_public_anomaly_route_exists(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_anomaly_contract", PUBLIC_API_PATH)
         self.assertIsNotNone(spec)
@@ -134,8 +208,8 @@ class PublicAnomalyContractTest(unittest.TestCase):
         self.assertIn("/data/anomaly-summary.json", static_fallback)
         self.assertIn("isPublishableAnomalySummary", static_fallback)
         self.assertIn('snapshot.source !== "kiwoom_rest"', static_fallback)
-        self.assertIn("snapshot.universe_count < 900", static_fallback)
-        self.assertIn("snapshot.universe_count > 948", static_fallback)
+        self.assertIn("snapshot.universe_count <= 0", static_fallback)
+        self.assertNotIn("snapshot.universe_count > 948", static_fallback)
         self.assertIn("short_balance_ratio", static_fallback)
 
     def test_repository_ships_a_verified_rest_snapshot_after_collection(self) -> None:
@@ -175,7 +249,9 @@ class PublicAnomalyContractTest(unittest.TestCase):
         self.assertIn('if (value === "anomaly" || value === "loan") return "short-sale";', methodology_content)
         self.assertIn("ShortSaleGuidePanel", methodology_content)
         self.assertIn("대차잔고 상위 200종목 중", methodology_content)
-        self.assertIn("\\uC0C1\\uC704 200\\uC885\\uBAA9 \\uC911", shared_content)
+        self.assertIn("최대 감점", shared_content)
+        self.assertIn('maxPenalty={parameterDefaultsQuery.data?.anomaly.max_penalty}', page_content)
+        self.assertIn("universeRows={scannerQuery.data?.rows || []}", page_content)
 
     def test_public_anomaly_types_match_the_rest_only_contract(self) -> None:
         type_content = (UI_SHARED / "types" / "publicAnomaly.ts").read_text(encoding="utf-8")
@@ -204,28 +280,39 @@ class PublicAnomalyContractTest(unittest.TestCase):
             "price_change_5d_pct",
             "status",
             "summary_line",
+            "short_component_status",
+            "loan_component_status",
         ):
             self.assertIn(key, type_content)
 
         for unsupported_key in (
             "PublicAnomalyNewsRow",
-            "short_balance_ratio",
             "loan_repay_change_5d_pct",
             "news:",
         ):
             self.assertNotIn(unsupported_key, type_content)
+        self.assertNotIn("\n  short_balance_ratio:", type_content)
+        self.assertIn("net_short_balance_ratio", type_content)
+        self.assertIn("net_short_balance_change_5d_pct", type_content)
 
     def test_public_anomaly_workspace_omits_missing_metrics_and_unsupported_claims(self) -> None:
         workspace = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
 
-        self.assertIn("loan_repayment_qty", workspace)
         self.assertIn("short_trade_qty", workspace)
         self.assertIn("hasNumber", workspace)
         self.assertIn("formatOptional", workspace)
-        self.assertIn("LoanTable", workspace)
-        self.assertIn("ShortTable", workspace)
-        self.assertIn("anomaly-hub-table", workspace)
+        self.assertNotIn("function LoanTable", workspace)
+        self.assertNotIn("function ShortTable", workspace)
+        self.assertIn("mergeRiskRows", workspace)
+        self.assertIn("SortButton", workspace)
+        self.assertIn('type="search"', workspace)
+        self.assertIn("통합 위험", workspace)
+        self.assertIn("적용 감점", workspace)
         self.assertIn("workspace-context-stamp", workspace)
+        self.assertNotIn('label="오늘"', workspace)
+        self.assertNotIn('label="5일"', workspace)
+        self.assertNotIn('label="대차잔고"', workspace)
+        self.assertIn("anomaly-hub-table", workspace)
         self.assertNotIn("anomaly-hub-meta-rail", workspace)
         self.assertNotIn("LABEL_META_FRESHNESS", workspace)
         self.assertNotIn("LABEL_READING_BODY", workspace)
@@ -234,7 +321,13 @@ class PublicAnomalyContractTest(unittest.TestCase):
         self.assertNotIn('snapshot.source === "kiwoom_rest" ? "Kiwoom REST"', workspace)
         self.assertNotIn("summary_line", workspace)
         self.assertNotIn("row.status", workspace)
-        self.assertNotIn("short_balance_ratio", workspace)
+        self.assertNotIn("row.short_balance_ratio", workspace)
+        self.assertNotIn("row.net_short_balance_ratio", workspace)
+        self.assertNotIn("row.net_short_balance_change_5d_pct", workspace)
+        self.assertIn("row.anomaly_risk_score", workspace)
+        self.assertIn("row.anomaly_risk_coverage_ratio", workspace)
+        self.assertNotIn("anomaly-weight-controls", workspace)
+        self.assertNotIn("updateRiskWeight", workspace)
         self.assertNotIn("PublicAnomalyNewsRow", workspace)
         self.assertNotIn("LABEL_NEWS", workspace)
         self.assertNotIn('return "--"', workspace)
@@ -254,8 +347,66 @@ class PublicAnomalyContractTest(unittest.TestCase):
         self.assertNotIn("anomaly-hub-meta-rail", local_css)
         self.assertIn("anomaly-hub-table-shell", public_css)
         self.assertIn("anomaly-hub-table-shell", local_css)
+        self.assertIn("position: sticky", public_css)
+        self.assertIn("position: sticky", local_css)
+        self.assertIn('className="anomaly-policy-rail"', workspace)
+        self.assertIn('className="anomaly-policy-settings"', workspace)
+        self.assertNotIn('className="anomaly-score-overview"', workspace)
+        self.assertNotIn('className="anomaly-score-settings"', workspace)
+        for stylesheet in (public_css, local_css):
+            self.assertIn(".anomaly-policy-rail", stylesheet)
+            self.assertIn(".anomaly-policy-settings", stylesheet)
+            self.assertIn(".anomaly-policy-rail .anomaly-penalty-control", stylesheet)
         self.assertIn('"ka20068"', methodology)
         self.assertIn("공매도 대기수량과 같은 값이 아닙니다.", methodology)
+
+    def test_public_anomaly_workspace_exposes_only_max_penalty_control_and_raw_observations(self) -> None:
+        workspace = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
+        simulation = (PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").read_text(encoding="utf-8")
+
+        for expected in (
+            "공매도·대차 반영 설정",
+            "순보유잔고",
+            "최종점수에서 제외",
+            "최대 감점",
+            "실매매·주문 설정을 바꾸지 않습니다.",
+            "시뮬레이션에서 검증하기",
+            "원자료 우선 보기",
+            "당일 공매도",
+            "20일 공매도",
+            "대차 5일",
+            "공매도 수량",
+            "anomaly_sort",
+        ):
+            self.assertIn(expected, workspace)
+        for removed_control in (
+            'aria-label="공매도 흐름 비중"',
+            'aria-label="당일 공매도 흐름 비중"',
+            'aria-label="5일 공매도 흐름 비중"',
+            'aria-label="공매도·대차 위험 구간 민감도"',
+        ):
+            self.assertNotIn(removed_control, workspace)
+        self.assertNotIn("anomalySettings.shortFlowWeight", simulation)
+        self.assertNotIn("anomalySettings.shortTodayWeight", simulation)
+        self.assertNotIn("anomalySettings.shortFiveDayWeight", simulation)
+        self.assertNotIn("anomalySettings.riskRangeScale", simulation)
+
+    def test_rs_and_anomaly_tables_use_direct_column_sorting_and_numbered_pages(self) -> None:
+        anomaly = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
+        rs = RS_WORKSPACE.read_text(encoding="utf-8")
+
+        for key in ("shortRatio", "shortRatio5d", "shortRatio20d", "loanChange"):
+            self.assertIn(f'sortKey="{key}"', anomaly)
+        self.assertIn("anomaly-page-number-group", anomaly)
+        self.assertIn("visiblePageItems", anomaly)
+        self.assertNotIn('aria-label="페이지 선택"', anomaly)
+        self.assertNotIn('aria-label="공매도 종목 정렬"', anomaly)
+
+        self.assertIn("RsTableSortButton", rs)
+        self.assertNotIn("rs-sort-control", rs)
+        self.assertNotIn("<select", rs)
+        for label in ("업종", "종목", "RS 점수", "갭", "유사도", "종목 수"):
+            self.assertIn(f'label="{label}"', rs)
 
 
 if __name__ == "__main__":

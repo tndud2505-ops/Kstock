@@ -288,7 +288,7 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
 
         self.assertEqual(count, 1)
 
-    def test_capital_profile_scales_limits_for_30m_seed(self) -> None:
+    def test_capital_profile_scales_risk_but_keeps_30m_hard_count_limits(self) -> None:
         service = RiskService()
 
         profile = service.build_capital_profile(
@@ -300,12 +300,12 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         self.assertEqual(profile.name, "seed_30m")
         self.assertGreaterEqual(profile.daily_loss_limit, 450_000.0)
         self.assertGreaterEqual(profile.max_group_positions, 3)
-        self.assertGreaterEqual(profile.max_open_positions, 14)
-        self.assertGreaterEqual(profile.max_daily_new_positions, 10)
+        self.assertEqual(profile.max_open_positions, 12)
+        self.assertEqual(profile.max_daily_new_positions, 8)
         self.assertGreaterEqual(profile.position_pct_cap, 0.16)
         self.assertLessEqual(profile.per_trade_risk_pct, 0.005)
 
-    def test_capital_profile_scales_limits_for_50m_seed(self) -> None:
+    def test_capital_profile_scales_risk_but_keeps_50m_hard_count_limits(self) -> None:
         service = RiskService()
 
         profile = service.build_capital_profile(
@@ -317,8 +317,8 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         self.assertEqual(profile.name, "seed_50m")
         self.assertGreaterEqual(profile.daily_loss_limit, 600_000.0)
         self.assertGreaterEqual(profile.max_group_positions, 3)
-        self.assertGreaterEqual(profile.max_open_positions, 16)
-        self.assertGreaterEqual(profile.max_daily_new_positions, 10)
+        self.assertEqual(profile.max_open_positions, 12)
+        self.assertEqual(profile.max_daily_new_positions, 8)
         self.assertGreaterEqual(profile.position_pct_cap, 0.14)
         self.assertLessEqual(profile.per_trade_risk_pct, 0.0045)
 
@@ -711,7 +711,7 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertEqual(result["reason"], "Open-position drawdown is too high for new buys.")
 
-    def test_live_buy_uplifts_minimum_order_notional_before_submit(self) -> None:
+    def test_defensive_live_buy_does_not_weaken_explicit_300k_minimum(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             order_store = OrderStore(root / "orders.json")
@@ -764,10 +764,16 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
                 minimum_order_notional=300_000.0,
             )
 
-        self.assertTrue(result["ok"])
-        self.assertEqual(result["qty"], 5)
-        self.assertEqual(result["order_plan"]["capped_by"], "minimum_notional_uplift")
-        self.assertEqual(broker.buy_calls[0]["qty"], 5)
+        self.assertFalse(result["ok"])
+        self.assertEqual(
+            result["reason"],
+            "Gateway max order value is below the minimum order notional.",
+        )
+        self.assertEqual(
+            result["order_plan"]["effective_minimum_order_notional"],
+            300_000.0,
+        )
+        self.assertEqual(broker.buy_calls, [])
 
     def test_live_buy_caps_order_value_before_gateway_submit(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -824,10 +830,11 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
             )
 
         self.assertTrue(result["ok"])
-        self.assertEqual(result["qty"], 11)
+        self.assertEqual(result["qty"], 3)
         self.assertEqual(result["order_plan"]["capped_by"], "gateway_max_value")
-        self.assertLessEqual(result["order_plan"]["notional"], 1_500_000.0)
-        self.assertEqual(broker.buy_calls[0]["qty"], 11)
+        self.assertLessEqual(result["order_plan"]["notional"], 500_000.0)
+        self.assertEqual(result["order_plan"]["daily_buy_budget"]["cap_krw"], 500_000.0)
+        self.assertEqual(broker.buy_calls[0]["qty"], 3)
 
     def test_live_buy_blocks_minimum_notional_uplift_when_stop_risk_is_too_wide(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

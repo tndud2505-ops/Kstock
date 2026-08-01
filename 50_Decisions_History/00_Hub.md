@@ -13,6 +13,7 @@ source_paths:
   - docs/decision_history/decision-history-guide.md
   - docs/decision_history/2026-05.md
   - docs/decision_history/2026-06.md
+  - docs/decision_history/2026-07.md
 related_data_paths: []
 ---
 
@@ -29,3 +30,4 @@ Read:
 - [docs/decision_history/decision-history-guide.md](../docs/decision_history/decision-history-guide.md)
 - [docs/decision_history/2026-05.md](../docs/decision_history/2026-05.md)
 - [docs/decision_history/2026-06.md](../docs/decision_history/2026-06.md)
+- [docs/decision_history/2026-07.md](../docs/decision_history/2026-07.md)

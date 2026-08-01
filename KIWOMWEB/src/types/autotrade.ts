@@ -6,11 +6,156 @@ export type AutoTradeScoreWeights = {
   quality: number;
 };
 
+export type AutoTradeAnomalyRiskWeights = {
+  max_penalty: number;
+};
+
+export type AutoTradeDailyBuyBudget = {
+  policy_version?: string;
+  regime_name?: "risk_off" | "defensive" | "neutral" | "good" | string;
+  target_krw?: number | null;
+  cap_krw?: number | null;
+  filled_krw?: number | null;
+  reserved_krw?: number | null;
+  committed_krw?: number | null;
+  remaining_krw?: number | null;
+  shared_scopes?: string[];
+  target_is_mandatory?: boolean;
+  reason?: string | null;
+};
+
+export type AutoTradeRegimeDeploymentParameters = {
+  regime?: "risk_off" | "defensive" | "neutral" | "good" | string;
+  recommendation_min_score?: number | null;
+  exposure_floor_ratio?: number | null;
+  target_exposure_ratio?: number | null;
+  exposure_ceiling_ratio?: number | null;
+  shortterm_exposure_ceiling_ratio?: number | null;
+  longterm_exposure_ceiling_ratio?: number | null;
+  daily_soft_buy_ratio?: number | null;
+  daily_hard_buy_ratio?: number | null;
+  daily_new_buy_soft_ratio?: number | null;
+  daily_new_buy_hard_ratio?: number | null;
+  rolling_5d_buy_cap_ratio?: number | null;
+  rolling_20d_buy_cap_ratio?: number | null;
+  rolling_5_session_buy_cap_ratio?: number | null;
+  rolling_20_session_buy_cap_ratio?: number | null;
+  minimum_order_notional_ratio?: number | null;
+  target_position_count?: number | null;
+  max_new_buys_per_cycle?: number | null;
+  promotion_confirmation_sessions?: number | null;
+  demotion_confirmation_sessions?: number | null;
+  allow_new_buys?: boolean;
+  exposure_floor_krw?: number | null;
+  target_exposure_krw?: number | null;
+  exposure_ceiling_krw?: number | null;
+  shortterm_exposure_ceiling_krw?: number | null;
+  longterm_exposure_ceiling_krw?: number | null;
+  daily_new_buy_soft_krw?: number | null;
+  daily_new_buy_hard_krw?: number | null;
+  rolling_5_session_buy_cap_krw?: number | null;
+  rolling_20_session_buy_cap_krw?: number | null;
+  minimum_order_notional_krw?: number | null;
+  estimated_sessions_from_cash_to_target?: number | null;
+};
+
+export type AutoTradeRegimeDeploymentPreview = {
+  policy_id?: string;
+  shadow_only?: boolean;
+  live_applied?: boolean;
+  active_regime?: "risk_off" | "defensive" | "neutral" | "good" | string;
+  parameters?: AutoTradeRegimeDeploymentParameters | null;
+  reason?: string | null;
+};
+
+export type AutoTradePremarketParameterSelection = {
+  profile_id?: string | null;
+  market_strength?: number | null;
+  market_strength_stability?: Record<string, unknown> | null;
+  ramp_sessions?: number | null;
+  candidate_score_weights?: AutoTradeScoreWeights | null;
+  anomaly_max_penalty?: number | null;
+  allocation?: AutoTradeRegimeDeploymentParameters | null;
+};
+
+export type AutoTradePremarketAtomicApplication = {
+  status?: "shadow_applied" | "fallback_applied" | "applied" | string;
+  all_required_parameters_present?: boolean;
+  all_runtime_parameters_present?: boolean;
+  readiness?: Record<string, boolean>;
+  required_readiness?: string[];
+  partial_apply_allowed?: boolean;
+  partial_lane_profile_allowed?: boolean;
+};
+
+export type AutoTradePremarketParameterApplication = {
+  status?: "validated_runtime_profile_applied" | "checked_in_fallback_applied" | string;
+  automatic?: boolean;
+  parameter_profile_applied?: boolean;
+  broker_order_authority_changed?: boolean;
+  orders_authorized?: boolean;
+};
+
+export type AutoTradePremarketParameterPolicy = {
+  schema_version?: number;
+  policy_id?: string | null;
+  profile_id?: string | null;
+  policy_key?: string | null;
+  config_path?: string | null;
+  config_fingerprint?: string | null;
+  session_date?: string | null;
+  generated_at?: string | null;
+  mode?: "shadow" | string;
+  shadow_only?: boolean;
+  live_applied?: boolean;
+  promotion_eligible?: boolean;
+  account_equity_krw?: number | null;
+  reference_equity_krw?: number | null;
+  selected_regime?: "risk_off" | "defensive" | "neutral" | "good" | string;
+  market_strength?: number | null;
+  candidate_score_source?: string | null;
+  candidate_score_weights?: AutoTradeScoreWeights | null;
+  anomaly_risk_weights?: AutoTradeAnomalyRiskWeights | null;
+  requested?: AutoTradePremarketParameterSelection | null;
+  effective?: AutoTradePremarketParameterSelection | null;
+  fallback?: AutoTradePremarketParameterSelection | null;
+  fallback_used?: boolean;
+  fallback_reasons?: string[];
+  automatic_validation?: {
+    status?: string | null;
+    live_apply_allowed?: boolean;
+    blockers?: string[];
+  } | null;
+  parameter_application?: AutoTradePremarketParameterApplication | null;
+  atomic_application?: AutoTradePremarketAtomicApplication | null;
+  recommendation?: Record<string, unknown> | null;
+  market_regime_classification?: Record<string, unknown> | null;
+  regimes?: Record<string, AutoTradeRegimeDeploymentParameters>;
+  active_allocation_parameters?: AutoTradeRegimeDeploymentParameters | null;
+  active_regime_parameters?: AutoTradeRegimeDeploymentParameters | null;
+  longterm?: Record<string, unknown> | null;
+  risk_and_execution?: Record<string, unknown> | null;
+  sell_policy?: Record<string, unknown> | null;
+  component_application?: Record<string, string> | null;
+  calibration_status?: Record<string, string> | null;
+  limitations?: string[];
+};
+
 export type AutoTradeWeightOptimizationResult = {
   ok?: boolean;
+  calculation_ok?: boolean;
+  status?: "ok" | "running" | "staged" | "held_fixed" | "failed" | string;
+  apply_status?: string | null;
+  session_ready?: boolean;
+  profile_status?: string | null;
+  profile_fingerprint?: string | null;
+  fallback_used?: boolean;
+  fallback_reasons?: string[];
+  promotion_eligible?: boolean;
   started_at?: string | null;
   completed_at?: string | null;
   selected_weights?: AutoTradeScoreWeights | null;
+  proposed_weights?: AutoTradeScoreWeights | null;
   selected_metrics?: {
     cumulative_return_pct?: number | null;
     max_drawdown_pct?: number | null;
@@ -25,6 +170,7 @@ export type AutoTradeWeightOptimizationResult = {
   candidate_score_source?: string | null;
   reason?: string | null;
   error?: string | null;
+  policy_validation_error?: string | null;
 };
 
 export type AutoTradeControlAvailability = {
@@ -191,6 +337,17 @@ export type AutoTradeState = {
   capital_deployment_profile?: "current_safe" | "seed_15m_fast" | string;
   minimum_order_notional_krw?: number | null;
   capital_deployment?: AutoTradeCapitalDeployment | null;
+  daily_buy_budget?: AutoTradeDailyBuyBudget | null;
+  regime_deployment_policy_preview?: AutoTradeRegimeDeploymentPreview | null;
+  premarket_parameter_policy?: AutoTradePremarketParameterPolicy | null;
+  premarket_parameter_policy_status?: string | null;
+  premarket_parameter_policy_error?: string | null;
+  runtime_parameter_profile_status?: string | null;
+  runtime_parameter_profile_source?: string | null;
+  runtime_parameter_profile_fingerprint?: string | null;
+  runtime_parameter_profile_fallback_used?: boolean;
+  runtime_parameter_profile_fallback_reasons?: string[];
+  runtime_parameter_profile_applied_at?: string | null;
   operator_runtime_warning?: AutoTradeOperatorRuntimeWarning | null;
   last_updated_at?: string | null;
   cycle_count?: number;
@@ -244,6 +401,8 @@ export type AutoTradeState = {
   snapshot_scanned_at?: string | null;
   candidate_score_weights?: AutoTradeScoreWeights | null;
   candidate_score_weights_applied_at?: string | null;
+  anomaly_risk_weights?: AutoTradeAnomalyRiskWeights | null;
+  anomaly_risk_weights_applied_at?: string | null;
   candidate_score_source?: string | null;
   last_candidate_weight_optimization_at?: string | null;
   last_candidate_weight_optimization_status?: string | null;
@@ -332,6 +491,25 @@ export type AutoTradeCandidate = {
   group_breadth_weakness_score?: number | null;
   market_risk_off_score?: number | null;
   context_weakening_score?: number | null;
+  short_sale_risk_score?: number | null;
+  loan_risk_score?: number | null;
+  anomaly_risk_score?: number | null;
+  anomaly_risk_coverage_ratio?: number | null;
+  anomaly_risk_confidence?: string | null;
+  anomaly_risk_penalty?: number | null;
+  anomaly_risk_flags?: string[];
+  short_trade_ratio?: number | null;
+  short_trade_ratio_5d?: number | null;
+  short_trade_ratio_20d?: number | null;
+  net_short_balance_ratio?: number | null;
+  net_short_balance_change_5d_pct?: number | null;
+  net_short_as_of_date?: string | null;
+  loan_change_5d_pct?: number | null;
+  short_component_status?: string | null;
+  net_short_component_status?: string | null;
+  loan_component_status?: string | null;
+  anomaly_as_of_date?: string | null;
+  anomaly_risk_scoring_version?: string | null;
   effective_context_weakening_score?: number | null;
   context_brake_enabled?: boolean;
   preclose_entry_score?: number | null;
@@ -455,6 +633,8 @@ export type AutoTradeScanRefreshResult = {
   candidate_score_weights?: AutoTradeScoreWeights;
   candidate_score_weights_applied_at?: string | null;
   candidate_score_source?: string | null;
+  anomaly_risk_weights?: AutoTradeAnomalyRiskWeights;
+  anomaly_risk_weights_applied_at?: string | null;
   candidate_snapshot_scanned_at?: string | null;
   candidate_snapshot_count?: number | null;
   state?: AutoTradeState;

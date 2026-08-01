@@ -143,7 +143,7 @@ def apply_actionability_quality_gate(payload: dict[str, Any], *, cache_root: Pat
 
     A score is still useful for research, but a zero-volume/zero-ATR row must
     not be exposed as an actionable public candidate.  Keep the row in the
-    948-symbol universe and record a deterministic data-quality reason.
+    active common universe and record a deterministic data-quality reason.
     """
     downgraded: list[str] = []
     for item in payload.get("items") or []:

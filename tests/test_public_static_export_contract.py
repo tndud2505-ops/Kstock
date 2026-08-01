@@ -12,6 +12,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
+from domains.risk.premarket_parameter_policy import build_public_parameter_defaults
+
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPORT_SCRIPT = ROOT / "scripts" / "export_public_pages_static_snapshots.ps1"
@@ -48,6 +50,34 @@ def _anomaly_fixture(
     now = datetime.now(timezone.utc).astimezone()
     collected_at = (now - timedelta(hours=collected_age_hours)).isoformat()
     as_of_date = (now - timedelta(days=as_of_age_days)).date().isoformat()
+    universe_codes = [f"{index:06d}" for index in range(1, universe_count + 1)]
+    universe_fingerprint = hashlib.sha256(
+        "\n".join(universe_codes).encode("ascii")
+    ).hexdigest()
+    risk_rows = [
+        {
+            "code": code,
+            "name": f"Stock {index}",
+            "anomaly_risk_score": 50.0,
+            "anomaly_risk_coverage_ratio": 1.0,
+            "anomaly_risk_confidence": "high",
+            "short_component_status": "observed",
+            "short_trade_ratio": 7.5,
+            "short_trade_ratio_5d": 6.0,
+            "short_trade_ratio_20d": 5.0,
+            "short_trade_qty": 300,
+            "net_short_balance_ratio": None,
+            "net_short_balance_change_5d_pct": None,
+            "loan_component_status": "not_collected",
+            "net_short_component_status": "not_collected",
+            "loan_balance": None,
+            "loan_change_5d_pct": None,
+            "risk_policy_version": "short-loan-composite-risk-v2",
+            "status": "short trading observed",
+            "summary_line": "integrated short-sale risk score",
+        }
+        for index, code in enumerate(universe_codes, start=1)
+    ]
     return {
         "snapshot": {
             "as_of_date": as_of_date,
@@ -59,7 +89,11 @@ def _anomaly_fixture(
             "universe_count": universe_count,
             "collected_count": universe_count,
             "excluded_count": 0,
-            "calculation_version": "kiwoom-rest-anomaly-v1",
+            "calculation_version": "kiwoom-rest-anomaly-v2",
+            "snapshot_id": hashlib.sha256(
+                f"{as_of_date}:{universe_fingerprint}:{collected_at}".encode("utf-8")
+            ).hexdigest(),
+            "universe_fingerprint": universe_fingerprint,
         },
         "loan_pressure": [
             {
@@ -69,6 +103,11 @@ def _anomaly_fixture(
                 "loan_change_5d_pct": 4.2,
                 "loan_repayment_qty": 50,
                 "price_change_5d_pct": 1.3,
+                "risk_policy_version": "short-loan-composite-risk-v2",
+                "anomaly_risk_score": 50.0,
+                "anomaly_risk_coverage_ratio": 1.0,
+                "anomaly_risk_confidence": "high",
+                "net_short_component_status": "not_collected",
                 "status": "loan balance increased",
                 "summary_line": "verified lending snapshot",
             }
@@ -79,12 +118,20 @@ def _anomaly_fixture(
                 "name": "Stock 2",
                 "short_trade_qty": 300,
                 "short_trade_ratio": 7.5,
+                "short_trade_ratio_5d": 6.0,
+                "short_trade_ratio_20d": 5.0,
                 "volume_ratio": 1.4,
                 "price_change_5d_pct": -0.8,
+                "risk_policy_version": "short-loan-composite-risk-v2",
+                "anomaly_risk_score": 50.0,
+                "anomaly_risk_coverage_ratio": 1.0,
+                "anomaly_risk_confidence": "high",
+                "net_short_component_status": "not_collected",
                 "status": "short trading share observed",
                 "summary_line": "verified short-sale snapshot",
             }
         ],
+        "risk_pressure": risk_rows,
     }
 
 
@@ -246,7 +293,7 @@ def _candidate_weight_policy_fixture(scanned_at: str, codes: tuple[str, ...]) ->
         "snapshot_scanned_at",
     )
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "policy_id": hashlib.sha256(
             json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
         ).hexdigest(),
@@ -254,15 +301,20 @@ def _candidate_weight_policy_fixture(scanned_at: str, codes: tuple[str, ...]) ->
         "generated_at": generated_at,
         "session_date": session_date,
         "display_performance_window": "1m",
-        "automatic_daily_apply": True,
-        "candidate_score_source": "operator_approved_auto_3m",
+        "research_only": True,
+        "live_authority": False,
+        "candidate_score_source": "public_3m_research_replay",
         "selection_objective": "max_recommendation_plan_guard_cumulative_return_pct",
         "selected_weights": selected_weights,
         "selected_metrics": dict(grid["results"][0]["metrics"]),
         "evaluated_count": len(_candidate_grid_weights()),
         "promotion_eligible": False,
-        "operator_override_required": True,
-        "risk_acceptance": "operator_approved_current_core_no_costs_no_anomaly_history",
+        "evidence_status": "needs_evidence",
+        "limitations": {
+            "point_in_time_membership_included": False,
+            "fees_slippage_included": False,
+            "historical_anomaly_scoring_included": False,
+        },
         "meta": {field: meta.get(field) for field in policy_meta_fields},
     }
 def _write_static_fixture(
@@ -300,7 +352,7 @@ def _write_static_fixture(
             "signal_reasons": ["validated fixture reason"],
             "rank": index,
             "candidate_score_weights": applied_weights,
-            "candidate_score_source": "operator_approved_auto_3m",
+            "candidate_score_source": "public_3m_research_replay",
             "candidate_weight_policy_id": candidate_weight_policy["policy_id"],
             "candidate_weight_window": "3m",
         }
@@ -311,24 +363,19 @@ def _write_static_fixture(
         row["rank"] = rank
         row["reason"] = f"{row['signal_state']} / {row['pattern_name']} / RS 점수 {float(row['rs_score']):.0f}"
         row["signal_reasons"] = row["reason"].split(" / ")
-        row["candidate_preclose_inputs"] = {
-            "trade_setup": "none",
-            "context_weakening_score": 0.0,
-            "market_risk_off_score": 0.0,
-        }
-        row["candidate_preclose_context_source"] = "public_projection_defaults"
-        row["preclose_entry_score"] = round(max(0.0, float(row["total_score"]) - 6.0), 2)
+
     _write_json(
         data_root / "scan-snapshot.json",
         {
             "snapshot": {
                 "scanned_at": scanner_as_of,
                 "total_scanned": len(rows),
+                "universe_total": len(rows),
                 "snapshot_is_stale": scanner_is_stale,
                 "weights": applied_weights,
                 "candidate_score_weights": applied_weights,
                 "candidate_score_weights_applied_at": scanner_as_of,
-                "candidate_score_source": "operator_approved_auto_3m",
+                "candidate_score_source": "public_3m_research_replay",
                 "candidate_weight_policy_id": candidate_weight_policy["policy_id"],
                 "candidate_weight_window": "3m",
                 "membership_fingerprint": candidate_weight_policy["meta"]["membership_fingerprint"],
@@ -343,7 +390,10 @@ def _write_static_fixture(
             "snapshot_scanned_at": longterm_as_of,
             "updated_at": longterm_as_of,
             "freshness_status": longterm_freshness_status,
-            "candidates": [],
+            "candidates": [
+                {"code": code, "return_3m_pct": 1.0, "return_6m_pct": 2.0, "linked_themes": []}
+                for code in codes
+            ],
             "themes": [],
         },
     )
@@ -351,7 +401,7 @@ def _write_static_fixture(
         data_root / "longterm-evidence.json",
         {
             "counts": {
-                "candidates": 0,
+                "candidates": len(codes),
                 "core_review": 0,
                 "watch_review": 0,
                 "risk_review": 0,
@@ -369,6 +419,10 @@ def _write_static_fixture(
     _write_json(data_root / "shortterm-simulation-summary.json", simulation_summary)
     _write_json(data_root / "anomaly-summary.json", _anomaly_fixture())
     _write_json(data_root / "candidate-weight-policy.json", candidate_weight_policy)
+    _write_json(
+        data_root / "parameter-defaults.json",
+        build_public_parameter_defaults(),
+    )
 
     stock_exports: list[dict[str, object]] = []
     for row in rows:
@@ -433,12 +487,12 @@ def _write_static_fixture(
             "anomaly_history_mode": "unavailable_not_scored",
             "execution_price_basis": "next_session_open",
             "fees_slippage_included": False,
-            "live_weight_promotion_eligible": False,
-            "operator_approved_automatic_apply": True,
-            "applied_weights": candidate_weight_policy["selected_weights"],
-            "candidate_score_source": "operator_approved_auto_3m",
+            "research_only": True,
+            "live_authority": False,
+            "research_display_weights": candidate_weight_policy["selected_weights"],
+            "candidate_score_source": "public_3m_research_replay",
             "candidate_weight_policy_id": candidate_weight_policy["policy_id"],
-            "fallback_weights": {"rs": 50.0, "pattern": 35.0, "quality": 15.0},
+            "reference_weights": {"rs": 50.0, "pattern": 35.0, "quality": 15.0},
         },
     }
     _write_json(
@@ -525,8 +579,8 @@ def test_scripts_define_atomic_full_export_and_production_defaults() -> None:
     adsense_apply_wrapper = ADSENSE_APPLY_WRAPPER.read_text(encoding="utf-8")
     validator = VALIDATOR.read_text(encoding="utf-8")
 
-    assert "[int]$StockDetailLimit = 948" in export_script
-    assert "[int]$MinScanRows = 900" in export_script
+    assert "[int]$StockDetailLimit = 0" in export_script
+    assert "[int]$MinScanRows = 0" in export_script
     assert ".data-staging-" in export_script
     assert ".data-backup-" in export_script
     assert "Recover-PublicDataSwapState" in export_script
@@ -551,8 +605,8 @@ def test_scripts_define_atomic_full_export_and_production_defaults() -> None:
     assert "short-sale coverage below threshold" in export_script
 
     assert '[string]$DeploymentMode = "production"' in refresh_script
-    assert "[int]$StockDetailLimit = 948" in refresh_script
-    assert "[int]$ExpectedStockCount = 948" in refresh_script
+    assert "[int]$StockDetailLimit = 0" in refresh_script
+    assert "[int]$ExpectedStockCount = 0" in refresh_script
     assert "Production refreshes require AllowPartialStockDetails=0." in refresh_script
     assert "Freshness is a hard refresh gate." in refresh_script
 
@@ -564,7 +618,7 @@ def test_scripts_define_atomic_full_export_and_production_defaults() -> None:
     assert "requires a clean worktree unless -CommitDirty" in deploy_script
     assert "-CommitDirty permits only generated public-web/public/data changes" in deploy_script
     assert "($output | Out-String).TrimEnd()" in deploy_script
-    assert "StockDetailLimit = 948" in build_script
+    assert "$expectedStockCount = @($scanSnapshot.rows).Count" in build_script
     assert "validate_public_web_service.ps1" in build_script
     assert build_script.index("& powershell -NoProfile") < build_script.index("npm run build")
     assert build_script.index("npm run build") < build_script.index("npm run verify:adsense:google")
@@ -572,7 +626,7 @@ def test_scripts_define_atomic_full_export_and_production_defaults() -> None:
     assert "longterm_max_age_days = 7" in export_script
     assert "anomaly_max_age_hours = 96" in export_script
     assert "anomaly_max_as_of_age_days = 10" in export_script
-    assert "PRODUCTION_EXPECTED_STOCK_COUNT = 948" in route_generator
+    assert "PRODUCTION_EXPECTED_STOCK_COUNT" not in route_generator
     assert "manifest must disable partial stock details" in route_generator
     assert "longterm-summary.json must have freshness_status=fresh" in route_generator
     assert "verify-adsense-readiness.mjs --require-google-artifacts" in package_json
@@ -581,9 +635,9 @@ def test_scripts_define_atomic_full_export_and_production_defaults() -> None:
     assert 'KIWOM_PUBLIC_PAGES_BRANCH' in env_deploy_script
     assert "KIWOM_PUBLIC_PAGES_DEPLOYMENT_MODE=production" in env_example
     assert "KIWOM_PUBLIC_PAGES_BRANCH=main" in env_example
-    assert "KIWOM_PUBLIC_PAGES_STOCK_DETAIL_LIMIT=948" in env_example
+    assert "KIWOM_PUBLIC_PAGES_STOCK_DETAIL_LIMIT=0" in env_example
     assert "KIWOM_PUBLIC_PAGES_ALLOW_PARTIAL_STOCK_DETAILS=0" in env_example
-    assert "[int]$StockDetailLimit = 948" in daily_deploy_script
+    assert "[int]$StockDetailLimit = 0" in daily_deploy_script
     assert 'DeploymentMode = "production"' in daily_deploy_script
     assert 'DeploymentMode = "preview"' in quick_tunnel_deploy_script
     assert "upsertAdSenseMeta" in adsense_apply_script
@@ -591,7 +645,7 @@ def test_scripts_define_atomic_full_export_and_production_defaults() -> None:
     assert '"- global script: absent"' in adsense_apply_script
     assert "[System.IO.File]::WriteAllText($indexPath, $indexBefore" in adsense_apply_wrapper
 
-    assert "[int]$ExpectedStockCount = 948" in validator
+    assert "[int]$ExpectedStockCount = 0" in validator
     assert "Get-ProhibitedJsonString" in validator
     assert "Get-ValidCandleCount" in validator
 
@@ -720,7 +774,12 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
     }
     payloads: dict[str, object] = {
         "/api/scan/snapshot": {
-            "snapshot": {"scanned_at": scanned_at, "total_scanned": 2, "snapshot_is_stale": False},
+            "snapshot": {
+                "scanned_at": scanned_at,
+                "total_scanned": 2,
+                "universe_total": 2,
+                "snapshot_is_stale": False,
+            },
             "filters": {},
             "rows": rows,
         },
@@ -730,14 +789,17 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
         "/api/longterm/summary": {
             "snapshot_scanned_at": scanned_at,
             "freshness_status": "fresh",
-            "candidates": [],
+            "candidates": [
+                {"code": code, "return_3m_pct": 1.0, "return_6m_pct": 2.0, "linked_themes": []}
+                for code in codes
+            ],
             "themes": [],
         },
         "/api/longterm/taxonomy": {},
         "/api/longterm/theme-map": {"themes": []},
         "/api/longterm/evidence": {
             "counts": {
-                "candidates": 0,
+                "candidates": len(codes),
                 "core_review": 0,
                 "watch_review": 0,
                 "risk_review": 0,
@@ -995,20 +1057,15 @@ def test_candidate_weight_policy_reweights_and_reranks_the_shared_scan() -> None
     applied = exporter._apply_candidate_weight_policy_to_scan(
         scan,
         policy,
-        private_context_by_code={
-            "000002": {
-                "trade_plan": {"trade_setup": "pullback"},
-                "context_weakening_score": 50.0,
-                "market_risk_off_score": 60.0,
-            }
-        },
     )
 
     assert policy["selected_weights"] == {"rs": 30.0, "pattern": 60.0, "quality": 10.0}
     assert [row["code"] for row in applied["rows"]] == ["000002", "000001"]
     assert [row["total_score"] for row in applied["rows"]] == [60.0, 30.0]
-    assert [row["preclose_entry_score"] for row in applied["rows"]] == [52.5, 24.0]
-    assert applied["rows"][0]["candidate_preclose_context_source"] == "matching_private_snapshot"
+    for row in applied["rows"]:
+        assert "preclose_entry_score" not in row
+        assert "candidate_preclose_inputs" not in row
+        assert "candidate_preclose_context_source" not in row
     assert applied["rows"][1]["reason"] == "NEUTRAL / TEST / RS 점수 100"
     validator._validate_scan_weight_application(applied, candidate_weight_policy=policy, expected_universe_codes=set(codes))
 
@@ -1021,18 +1078,16 @@ def test_candidate_weight_policy_reweights_and_reranks_the_shared_scan() -> None
         raise AssertionError("candidate-policy score drift was not rejected")
 
 
-def test_exporter_grid_exactly_matches_the_live_engine_grid() -> None:
-    platform_root = str(ROOT / "platform")
-    if platform_root not in sys.path:
-        sys.path.insert(0, platform_root)
-    from api import web_shell_service
-
-    spec = importlib.util.spec_from_file_location("public_static_weight_grid_parity_test", PYTHON_EXPORT_SCRIPT)
+def test_public_research_weight_grid_is_stable_and_complete() -> None:
+    spec = importlib.util.spec_from_file_location(
+        "public_static_weight_grid_contract_test",
+        PYTHON_EXPORT_SCRIPT,
+    )
     assert spec is not None and spec.loader is not None
     exporter = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(exporter)
 
-    assert exporter._expected_candidate_weight_grid() == web_shell_service._candidate_weight_optimization_grid()
+    assert exporter._expected_candidate_weight_grid() == _candidate_grid_weights()
 
 def test_candidate_weight_grid_rejects_partial_duplicate_unexpected_and_nonfinite_rows() -> None:
     spec = importlib.util.spec_from_file_location("public_static_weight_grid_contract_test", PYTHON_EXPORT_SCRIPT)
@@ -1316,8 +1371,12 @@ def test_cli_retries_once_when_scan_snapshot_changes_during_export(monkeypatch, 
             str(PYTHON_EXPORT_SCRIPT),
             "--project-root",
             ".",
-            "--snapshot-retries",
-            "1",
+                "--snapshot-retries",
+                "1",
+                "--expected-stock-count",
+                "2",
+                "--stock-detail-limit",
+                "2",
         ],
     )
 
@@ -1423,6 +1482,20 @@ def test_validator_blocks_detail_that_does_not_match_scanner_row(tmp_path: Path)
 
     assert result.returncode == 1
     assert "does not match scanner numeric field 'total_score'" in result.stdout + result.stderr
+
+
+def test_validator_blocks_private_trading_fields_in_public_scan(tmp_path: Path) -> None:
+    data_root = tmp_path / "data"
+    _write_static_fixture(data_root)
+    scan_path = data_root / "scan-snapshot.json"
+    scan = json.loads(scan_path.read_text(encoding="utf-8"))
+    scan["rows"][0]["preclose_entry_score"] = None
+    _write_json(scan_path, scan)
+
+    result = _run_validator(data_root)
+
+    assert result.returncode == 1
+    assert "contains private trading field" in result.stdout + result.stderr
 
 
 def test_validator_blocks_scanner_at_or_beyond_72_hours(tmp_path: Path) -> None:

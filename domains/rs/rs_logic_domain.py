@@ -20,7 +20,6 @@ class LaggardConfig:
     laggard_min_score: float = 30.0
     w_gap: float = 70.0
     w_sim: float = 30.0
-    w_trend: float = 0.0
     score_max: float = 100.0
 
 
@@ -89,12 +88,20 @@ def compute_rs_follow_score(
     is_leader: bool = False,
     gap_weight: float = 70.0,
     similarity_weight: float = 30.0,
+    score_max: float = 100.0,
 ) -> float:
+    """Score leader-follow strength from gap and similarity only.
+
+    ``trend_score`` remains a compatibility input for saved/replay callers, but
+    is intentionally excluded from this score.  ``LaggardConfig`` therefore no
+    longer exposes a misleading trend weight.
+    """
     del trend_score
     gap_w = max(0.0, float(gap_weight or 0.0))
     sim_w = max(0.0, float(similarity_weight or 0.0))
     total_w = gap_w + sim_w
-    if total_w <= 0:
+    resolved_score_max = max(0.0, float(score_max or 0.0))
+    if total_w <= 0 or resolved_score_max <= 0:
         return 0.0
 
     gap_component = 0.0 if is_leader else _clamp_score(float(rs_gap or 0.0))
@@ -105,7 +112,8 @@ def compute_rs_follow_score(
         sim_unit = sim_raw / 100.0 if abs(sim_raw) > 1.0 else sim_raw
         sim_component = _clamp_score(sim_unit * 100.0)
 
-    return round(((gap_component * gap_w) + (sim_component * sim_w)) / total_w, 1)
+    raw_score = ((gap_component * gap_w) + (sim_component * sim_w)) / total_w
+    return round(_clamp_score(raw_score, max_value=resolved_score_max), 1)
 
 
 def _rs_ma(series: np.ndarray, window: int) -> float:
@@ -291,6 +299,7 @@ def _score_rs_group(
                         is_leader=True,
                         gap_weight=cfg.w_gap,
                         similarity_weight=cfg.w_sim,
+                        score_max=cfg.score_max,
                     ),
                     is_leader=True,
                     is_laggard_candidate=False,
@@ -336,6 +345,7 @@ def _score_rs_group(
             is_leader=False,
             gap_weight=cfg.w_gap,
             similarity_weight=cfg.w_sim,
+            score_max=cfg.score_max,
         )
         is_laggard = rs_gap_val > 0 and total >= cfg.laggard_min_score
 

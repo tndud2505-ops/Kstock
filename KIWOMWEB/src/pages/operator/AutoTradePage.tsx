@@ -6,7 +6,6 @@ import { fetchAutoTradeStatus, fetchAutoTradeSummary, refreshAutoTradeScan, setC
 import { configureGatewayLiveOrders, fetchGatewayStatus } from "../../api/gatewayApi";
 import { fetchLongTermBoard } from "../../api/longtermApi";
 import { fetchLongTermEngineState, runLongTermCloseCycle, runLongTermNextSessionOrders, startLongTermEngine, stopLongTermEngine } from "../../api/longtermApi";
-import { fetchOperatorShorttermSimulationSummary } from "../../api/simulationApi";
 import { WorkspaceMetaPanel } from "@shared/components/WorkspaceMetaPanel";
 import { ScannerResultsTable } from "@shared/components/ScannerResultsTable";
 import { WorkspaceSection } from "@shared/components/WorkspaceSection";
@@ -18,6 +17,7 @@ import { StatusBadge } from "../../components/common/StatusBadge";
 import { useSelectedStockStore } from "../../stores/selectedStockStore";
 import type { AccountOverview } from "../../types/account";
 import type {
+  AutoTradeAnomalyRiskWeights,
   AutoTradeCandidate,
   AutoTradeCycleSummary,
   AutoTradeMode,
@@ -40,7 +40,7 @@ import { localizeSystemReason } from "../../utils/localizeSystemReason";
 import { LongTermEnginePanel } from "./LongTermEnginePanel";
 
 type AutoTradeTab = "watch" | "recommendations" | "buyReview" | "blocked" | "positions" | "orders";
-type BusyAction = "connect" | "prepare" | "window" | "refresh" | "reset" | "logout" | "apply" | "scan" | "start" | "stop" | "liveOrders" | "longtermStart" | "longtermStop" | "longtermClose" | "longtermOrders";
+type BusyAction = "connect" | "prepare" | "window" | "refresh" | "reset" | "logout" | "scan" | "start" | "stop" | "liveOrders" | "longtermStart" | "longtermStop" | "longtermClose" | "longtermOrders";
 type ManualStatusAction = "account" | "all";
 type BadgeTone = "danger" | "warning" | "positive" | "muted" | "info";
 type ControlMode = "real";
@@ -49,7 +49,9 @@ type WatchLevel = "entry-window" | "near-entry" | "active" | "tight" | "exit" | 
 type ScanPublishMode = "append" | "replace";
 const ACTIVE_ENGINE_STATES = new Set(["INIT_DATA_LOADING", "ACCOUNT_SYNCING", "BUILDING_SNAPSHOT", "PRICE_WARMUP", "READY", "RUNNING", "PAUSED"]);
 const DEFAULT_CANDIDATE_SCORE_WEIGHTS: AutoTradeScoreWeights = { rs: 50, pattern: 35, quality: 15 };
-const CANDIDATE_SCORE_WEIGHTS_STORAGE_KEY = "kiwom.autotrade.candidateScoreWeights.v1";
+const DEFAULT_ANOMALY_RISK_WEIGHTS: AutoTradeAnomalyRiskWeights = {
+  max_penalty: 10,
+};
 
 type DerivedCandidate = AutoTradeCandidate & {
   tier: CandidateTier;
@@ -129,15 +131,64 @@ function normalizeScoreWeights(value?: Partial<AutoTradeScoreWeights> | null): A
   };
 }
 
-function loadCandidateScoreWeights(): AutoTradeScoreWeights {
-  if (typeof window === "undefined") return DEFAULT_CANDIDATE_SCORE_WEIGHTS;
-  try {
-    const raw = window.localStorage.getItem(CANDIDATE_SCORE_WEIGHTS_STORAGE_KEY);
-    if (!raw) return DEFAULT_CANDIDATE_SCORE_WEIGHTS;
-    return normalizeScoreWeights(JSON.parse(raw) as Partial<AutoTradeScoreWeights>);
-  } catch {
-    return DEFAULT_CANDIDATE_SCORE_WEIGHTS;
-  }
+function normalizeAnomalyRiskWeights(value?: Partial<AutoTradeAnomalyRiskWeights> | null): AutoTradeAnomalyRiskWeights {
+  return {
+    max_penalty: Math.max(0, Math.min(10, Number(value?.max_penalty ?? 10))),
+  };
+}
+
+function anomalyWeightsKey(weights?: Partial<AutoTradeAnomalyRiskWeights> | null) {
+  const safe = normalizeAnomalyRiskWeights(weights);
+  return safe.max_penalty.toFixed(1);
+}
+
+function premarketPolicyStatusLabel(status?: string | null, fallbackUsed = false) {
+  if (fallbackUsed || status === "fallback_ready" || status === "fallback_preview") return "안전 기본값 적용";
+  if (status === "ready") return "장전 자동 설정 완료";
+  if (status === "automatic_preview") return "장전 자동 설정 미리보기";
+  if (status === "blocked_readiness") return "계좌·시장 준비 대기";
+  if (status === "config_error") return "설정 검증 실패";
+  return "상태 확인 중";
+}
+
+function weightOptimizationStatusLabel(status?: string | null) {
+  if (
+    status === "runtime_profile_applied"
+    || status === "already_active_profile"
+    || status === "runtime_consumers_restored"
+  ) return "런타임 프로필 적용 완료";
+  if (status === "ok") return "검증 완료";
+  if (status === "running") return "시뮬레이션 실행 중";
+  if (status === "staged") return "다음 장 적용 대기";
+  if (status === "held_fixed") return "안전 기준 유지";
+  if (status === "failed") return "시뮬레이션 실패";
+  return "실행 기록 대기";
+}
+
+function weightOptimizationReasonLabel(reason?: string | null) {
+  const labels: Record<string, string> = {
+    simulation_not_eligible_for_live_weight_promotion: "검증 기준 미충족",
+    simulation_weight_optimization_failed: "시뮬레이션 오류",
+    auto_simulation_provenance_not_live_eligible: "검증 출처 미충족",
+  };
+  return reason ? labels[reason] || localizeReason(reason) : "";
+}
+
+function premarketFallbackReasonLabel(reason: string) {
+  const labels: Record<string, string> = {
+    profile_fresh: "주간 프로필 최신성",
+    market_data_fresh: "시장 데이터 최신성",
+    account_equity_ready: "계좌 기준금액",
+    position_snapshot_ready: "보유현황",
+  };
+  return labels[reason] || localizeReason(reason);
+}
+
+function regimeLabel(value?: string | null) {
+  if (value === "risk_off") return "신규매수 중단";
+  if (value === "good") return "강한 운용";
+  if (value === "neutral") return "중립 운용";
+  return "방어 운용";
 }
 
 function weightsKey(weights?: Partial<AutoTradeScoreWeights> | null) {
@@ -731,7 +782,10 @@ function candidateReasonLine(row: DerivedCandidate) {
 }
 
 function candidateReasonDetail(row: DerivedCandidate) {
-  return joinDistinctLabels(candidateReasonLine(row), compactReason(row.group_live_reason, ""));
+  const anomalyPenalty = typeof row.anomaly_risk_score === "number"
+    ? `공매도·대차 위험 ${formatNumber(row.anomaly_risk_score, 1)}/100 · -${formatNumber(row.anomaly_risk_penalty, 1)}점`
+    : null;
+  return joinDistinctLabels(candidateReasonLine(row), compactReason(row.group_live_reason, ""), anomalyPenalty);
 }
 
 function candidateReasonSummary(row: DerivedCandidate) {
@@ -1400,7 +1454,7 @@ export function AutoTradePage() {
   const [liveStartConfirmed, setLiveStartConfirmed] = useState(false);
   const [authFlowPending, setAuthFlowPending] = useState(false);
   const [ledgerTab, setLedgerTab] = useState<"positions" | "orders">("positions");
-  const [candidateScoreWeights, setCandidateScoreWeights] = useState<AutoTradeScoreWeights>(() => loadCandidateScoreWeights());
+  const [anomalyRiskWeights, setAnomalyRiskWeights] = useState<AutoTradeAnomalyRiskWeights>(DEFAULT_ANOMALY_RISK_WEIGHTS);
 
   const summaryQuery = useQuery({
     queryKey: ["autotrade", "summary", 30],
@@ -1458,33 +1512,11 @@ export function AutoTradePage() {
     staleTime: 10_000,
   });
 
-  const simulationSummaryQuery = useQuery({
-    queryKey: ["autotrade", "simulation", "shortterm", weightsKey(candidateScoreWeights)],
-    queryFn: () =>
-      fetchOperatorShorttermSimulationSummary({
-        window: "3m",
-        top_n: 5,
-        score_preset: "custom",
-        score_weights: {
-          rs: candidateScoreWeights.rs,
-          chart: candidateScoreWeights.pattern,
-          quality: candidateScoreWeights.quality,
-        },
-      }),
-    refetchOnWindowFocus: false,
-    staleTime: 60_000,
-  });
-
   const summary = summaryQuery.data ?? null;
   const statusState = statusQuery.data ?? null;
   const account = accountQuery.data ?? null;
   const longtermBoard: LongTermBoard | null = longtermQuery.data ?? null;
   const longtermEngineState: LongTermEngineState | null = longtermEngineQuery.data ?? null;
-  const simulationSummary = simulationSummaryQuery.data ?? null;
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    window.localStorage.setItem(CANDIDATE_SCORE_WEIGHTS_STORAGE_KEY, JSON.stringify(candidateScoreWeights));
-  }, [candidateScoreWeights]);
   const isLoading = (summaryQuery.isPending && statusQuery.isPending) || accountQuery.isPending;
   const hasQueryError = (summaryQuery.isError && statusQuery.isError) || accountQuery.isError;
   const queryErrorReason = localizeReason(getErrorMessage(summaryQuery.error || statusQuery.error || accountQuery.error));
@@ -1758,16 +1790,16 @@ export function AutoTradePage() {
     }
   }
 
-  function updateCandidateScoreWeight(key: keyof AutoTradeScoreWeights, value: number) {
-    const safeValue = Math.max(0, Math.min(100, Math.round(value)));
-    setCandidateScoreWeights((current) => ({ ...current, [key]: safeValue }));
+  function resetAnomalyRiskWeight() {
+    setAnomalyRiskWeights(DEFAULT_ANOMALY_RISK_WEIGHTS);
   }
 
-  function resetCandidateScoreWeights() {
-    setCandidateScoreWeights(DEFAULT_CANDIDATE_SCORE_WEIGHTS);
+  function updateAnomalyRiskWeight(key: keyof AutoTradeAnomalyRiskWeights, value: number) {
+    const safeValue = Math.max(0, Math.min(10, Number.isFinite(value) ? value : 0));
+    setAnomalyRiskWeights((current) => ({ ...current, [key]: safeValue }));
   }
 
-  async function runScanRefresh() {
+  async function runScanRefresh(options?: { applyAnomalyDraft?: boolean }) {
     try {
       setActionBusy("scan");
       setActionMessage("");
@@ -1786,8 +1818,8 @@ export function AutoTradePage() {
         };
       });
       const result = await refreshAutoTradeScan({
-        scoreWeights: candidateScoreWeights,
-        source: "autotrade_start_panel",
+        anomalyRiskWeights: options?.applyAnomalyDraft ? anomalyRiskWeights : undefined,
+        source: options?.applyAnomalyDraft ? "autotrade_anomaly_penalty" : "autotrade_start_panel",
       });
       const scanResult = result.scan_refresh;
       const reason = localizeReason(scanResult?.error || scanResult?.scan_blocker || scanResult?.reason || result.message);
@@ -1799,9 +1831,9 @@ export function AutoTradePage() {
             : "";
         setActionMessage(
           alreadyFresh && scanResult?.snapshot_scanned_at
-            ? `후보 기준 적용 · ${weightsLabel(result.candidate_score_weights || candidateScoreWeights)} · 최신 ${formatDateTime(scanResult.snapshot_scanned_at)}${ageText}`
+            ? `자동 후보 기준 · ${weightsLabel(result.candidate_score_weights || currentState.candidate_score_weights)} · 최신 ${formatDateTime(scanResult.snapshot_scanned_at)}${ageText}`
             : scanResult?.snapshot_scanned_at
-            ? `후보 기준 적용 · ${weightsLabel(result.candidate_score_weights || candidateScoreWeights)} · 완료 ${formatDateTime(scanResult.snapshot_scanned_at)}`
+            ? `자동 후보 기준 · ${weightsLabel(result.candidate_score_weights || currentState.candidate_score_weights)} · 완료 ${formatDateTime(scanResult.snapshot_scanned_at)}`
             : localizeReason(result.message) || "스캔 완료",
         );
       } else {
@@ -2046,37 +2078,146 @@ export function AutoTradePage() {
   const scanRefreshHasIssue = Boolean(scanRefreshRecentIssue);
   const mode = normalizeMode(currentState.mode);
   const engineActive = Boolean(currentState.is_engine_active) || ACTIVE_ENGINE_STATES.has(String(currentState.engine_state || "").toUpperCase());
-  const appliedCandidateScoreWeights = normalizeScoreWeights(currentState.candidate_score_weights || DEFAULT_CANDIDATE_SCORE_WEIGHTS);
-  const candidateScoreWeightTotal = candidateScoreWeights.rs + candidateScoreWeights.pattern + candidateScoreWeights.quality;
-  const candidateScoreWeightsValid = candidateScoreWeightTotal === 100;
-  const candidateScoreWeightsDirty = weightsKey(candidateScoreWeights) !== weightsKey(appliedCandidateScoreWeights);
-  const candidateWeightControlsDisabled = engineActive || actionBusy !== null;
-  const candidateWeightApplyDisabled = candidateWeightControlsDisabled || !candidateScoreWeightsValid || !candidateScoreWeightsDirty;
-  const candidateWeightApplyReason = engineActive
-    ? "엔진 실행 중에는 후보 기준을 바꿀 수 없습니다"
-    : !candidateScoreWeightsValid
-      ? "가중치 합계가 100이어야 합니다"
-      : !candidateScoreWeightsDirty
-        ? "현재 후보 기준과 같습니다"
-        : "가중치 적용해 후보 갱신";
+  const premarketParameterPolicy = currentState.premarket_parameter_policy ?? null;
+  const effectivePremarketParameters = premarketParameterPolicy?.effective ?? null;
+  const appliedCandidateScoreWeights = normalizeScoreWeights(
+    effectivePremarketParameters?.candidate_score_weights
+      || currentState.candidate_score_weights
+      || DEFAULT_CANDIDATE_SCORE_WEIGHTS,
+  );
+  const appliedAnomalyRiskWeights = normalizeAnomalyRiskWeights(currentState.anomaly_risk_weights || DEFAULT_ANOMALY_RISK_WEIGHTS);
+  const appliedAnomalyRiskWeightsKey = anomalyWeightsKey(appliedAnomalyRiskWeights);
+  useEffect(() => {
+    setAnomalyRiskWeights(appliedAnomalyRiskWeights);
+  }, [appliedAnomalyRiskWeightsKey]);
+  const anomalyRiskWeightDirty = anomalyWeightsKey(anomalyRiskWeights) !== anomalyWeightsKey(appliedAnomalyRiskWeights);
+  const anomalyRiskWeightControlDisabled = engineActive || actionBusy !== null;
+  const anomalyRiskWeightApplyDisabled = anomalyRiskWeightControlDisabled || !anomalyRiskWeightDirty;
+  const anomalyRiskWeightApplyReason = engineActive
+    ? "엔진 실행 중에는 최대 감점을 바꿀 수 없습니다"
+    : !anomalyRiskWeightDirty
+      ? "현재 최대 감점과 같습니다"
+      : "최대 감점 저장 후 후보 갱신";
   const candidateAppliedAtText = currentState.candidate_score_weights_applied_at
     ? formatDateTime(currentState.candidate_score_weights_applied_at)
     : "--";
+  const dailyBuyBudget = currentState.daily_buy_budget ?? {};
+  const dailyBuyBudgetDetail = [
+    `체결 ${formatNumber(dailyBuyBudget.filled_krw, 0)}원`,
+    `예약 ${formatNumber(dailyBuyBudget.reserved_krw, 0)}원`,
+    `잔여 ${formatNumber(dailyBuyBudget.remaining_krw, 0)}원`,
+  ].join(" · ");
+  const regimeDeploymentPreview = currentState.regime_deployment_policy_preview ?? null;
+  const regimeDeploymentParameters = regimeDeploymentPreview?.parameters ?? {};
+  const regimeDeploymentPreviewDetail = [
+    `목표 ${formatNumber((regimeDeploymentParameters.target_exposure_ratio ?? 0) * 100, 0)}%`,
+    `상한 ${formatNumber((regimeDeploymentParameters.exposure_ceiling_ratio ?? 0) * 100, 0)}%`,
+    regimeDeploymentParameters.recommendation_min_score == null
+      ? "신규매수 차단"
+      : `추천 ${formatNumber(regimeDeploymentParameters.recommendation_min_score, 0)}점 이상`,
+  ].join(" · ");
   const candidateBasisScannedAt = currentState.candidate_snapshot_scanned_at || currentState.snapshot_scanned_at;
-  const simulationWeights = simulationSummary?.filters?.score_weights;
-  const simulationWeightKey = simulationWeights
-    ? `${Math.round(simulationWeights.rs)}/${Math.round(simulationWeights.chart)}/${Math.round(simulationWeights.quality)}`
-    : weightsKey(candidateScoreWeights);
-  const simulationMatchesAppliedWeights = simulationWeightKey === weightsKey(appliedCandidateScoreWeights);
-  const simulationPlanGuard = simulationSummary?.models?.recommendation_plan_guard ?? null;
   const weightOptimizationResult = currentState.last_candidate_weight_optimization_result ?? null;
   const weightOptimizationMetrics = weightOptimizationResult?.selected_metrics ?? null;
-  const weightOptimizationText =
-    currentState.last_candidate_weight_optimization_status === "ok" && weightOptimizationResult?.selected_weights
-      ? `자동 선택 ${weightsLabel(weightOptimizationResult.selected_weights)} · 수익 ${formatSignedNumber(weightOptimizationMetrics?.cumulative_return_pct, 2)}% · 조합 ${formatNumber(weightOptimizationResult.evaluated_count, 0)}`
-      : currentState.last_candidate_weight_optimization_status === "failed"
-        ? `자동 선택 실패 · ${currentState.last_candidate_weight_optimization_error || weightOptimizationResult?.error || "시뮬레이션 확인 필요"}`
-        : null;
+  const weightOptimizationStatus = String(currentState.last_candidate_weight_optimization_status || "").toLowerCase();
+  const runtimeProfileResultStatus = String(
+    weightOptimizationResult?.apply_status
+      || weightOptimizationResult?.status
+      || weightOptimizationStatus,
+  ).toLowerCase();
+  const premarketPolicyStatus = String(currentState.premarket_parameter_policy_status || "").toLowerCase();
+  const runtimeProfileApplied = [
+    weightOptimizationStatus,
+    runtimeProfileResultStatus,
+  ].some((status) => [
+    "runtime_profile_applied",
+    "already_active_profile",
+    "runtime_consumers_restored",
+  ].includes(status)) || Boolean(
+    premarketParameterPolicy?.parameter_application?.parameter_profile_applied
+      && !["automatic_preview", "fallback_preview", "staged", "config_error", "blocked_readiness"].includes(premarketPolicyStatus),
+  );
+  const runtimeProfileStatus = String(
+    currentState.runtime_parameter_profile_status
+      || weightOptimizationResult?.profile_status
+      || "",
+  ).toLowerCase();
+  const runtimeProfileFallbackUsed = currentState.runtime_parameter_profile_fallback_used
+    ?? weightOptimizationResult?.fallback_used
+    ?? premarketParameterPolicy?.fallback_used
+    ?? false;
+  const runtimeProfileValidated = runtimeProfileStatus === "auto_validated_applied"
+    || premarketParameterPolicy?.automatic_validation?.live_apply_allowed === true
+    || premarketParameterPolicy?.parameter_application?.status === "validated_runtime_profile_applied";
+  const runtimeProfileFingerprint = currentState.runtime_parameter_profile_fingerprint
+    || weightOptimizationResult?.profile_fingerprint
+    || null;
+  const runtimeProfileReference = runtimeProfileFingerprint
+    ? runtimeProfileFingerprint.slice(0, 8)
+    : null;
+  const weightOptimizationStatusText = weightOptimizationStatusLabel(
+    runtimeProfileApplied ? "runtime_profile_applied" : weightOptimizationStatus,
+  );
+  const weightOptimizationReasonText = weightOptimizationReasonLabel(weightOptimizationResult?.reason);
+  const automaticPromotionStatusText = runtimeProfileApplied
+    ? runtimeProfileFallbackUsed
+      ? "안전 기본값 프로필 적용"
+      : runtimeProfileValidated
+        ? "자동 검증 프로필 적용"
+        : "런타임 프로필 적용"
+    : weightOptimizationResult?.promotion_eligible === true
+      ? "자동 승격 가능"
+      : weightOptimizationResult?.promotion_eligible === false
+        ? `자동 승격 보류${weightOptimizationReasonText ? ` · ${weightOptimizationReasonText}` : ""}`
+        : `자동 승격 상태 미제공 · 안전 기준 유지${weightOptimizationReasonText ? ` · ${weightOptimizationReasonText}` : ""}`;
+  const displayedOptimizationWeights = weightOptimizationResult?.selected_weights
+    || (runtimeProfileApplied ? appliedCandidateScoreWeights : null);
+  const weightOptimizationMetricText = weightOptimizationMetrics
+    ? `수익 ${formatSignedNumber(weightOptimizationMetrics.cumulative_return_pct, 2)}% · MDD ${formatSignedNumber(weightOptimizationMetrics.max_drawdown_pct, 2)}% · 거래 ${formatNumber(weightOptimizationMetrics.trade_count, 0)}`
+    : runtimeProfileApplied
+      ? "성과 지표는 장전 검증 보고서 기준"
+      : null;
+  const weightOptimizationText = displayedOptimizationWeights
+    ? [
+        weightsLabel(displayedOptimizationWeights),
+        weightOptimizationMetricText,
+        runtimeProfileReference ? `프로필 ${runtimeProfileReference}` : null,
+      ].filter(Boolean).join(" · ")
+    : currentState.last_candidate_weight_optimization_error || weightOptimizationResult?.error
+      ? localizeReason(currentState.last_candidate_weight_optimization_error || weightOptimizationResult?.error)
+      : null;
+  const premarketProfileId = premarketParameterPolicy?.profile_id
+    || premarketParameterPolicy?.policy_key
+    || (runtimeProfileReference ? `runtime ${runtimeProfileReference}` : "프로필 대기");
+  const premarketPolicyStatusText = runtimeProfileApplied
+    ? runtimeProfileFallbackUsed
+      ? "안전 기본값 적용"
+      : "장전 자동 설정 완료"
+    : premarketPolicyStatusLabel(
+        currentState.premarket_parameter_policy_status,
+        premarketParameterPolicy?.fallback_used,
+      );
+  const premarketFallbackReasonText = (premarketParameterPolicy?.fallback_reasons || [])
+    .map(premarketFallbackReasonLabel)
+    .join(" · ");
+  const premarketValidationText = currentState.premarket_parameter_policy_error
+    ? `설정 검증 실패 · ${localizeReason(currentState.premarket_parameter_policy_error)}`
+    : runtimeProfileApplied
+      ? runtimeProfileFallbackUsed
+        ? `자동 검증 미통과 · 안전 기본값 적용${premarketFallbackReasonText ? ` · ${premarketFallbackReasonText}` : ""}`
+        : "자동 검증 통과 · 전체 파라미터 런타임 적용"
+      : premarketParameterPolicy?.fallback_used
+        ? `자동 검증 미통과 · 안전 기본값 적용${premarketFallbackReasonText ? ` · ${premarketFallbackReasonText}` : ""}`
+        : premarketParameterPolicy?.atomic_application?.all_required_parameters_present
+          ? "자동 검증 통과 · 전체 파라미터를 하나의 프로필로 설정"
+          : "자동 검증 상태 확인 중";
+  const premarketPolicyHasIssue = Boolean(
+    currentState.premarket_parameter_policy_error
+      || runtimeProfileFallbackUsed
+      || premarketParameterPolicy?.fallback_used
+      || weightOptimizationStatus === "failed"
+      || weightOptimizationStatus === "held_fixed",
+  );
   const controlSurface = buildControlSurface(currentAccount, currentState, liveStartConfirmed);
   const operatorSummary = useMemo(
     () =>
@@ -2651,7 +2792,7 @@ export function AutoTradePage() {
         );
       case "scan":
         return (
-          <button type="button" className="matrix-action-button" onClick={runScanRefresh} disabled={scanRefreshButtonDisabled} aria-label={scanRefreshButtonLabel}>
+          <button type="button" className="matrix-action-button" onClick={() => void runScanRefresh()} disabled={scanRefreshButtonDisabled} aria-label={scanRefreshButtonLabel}>
             {renderResponsiveActionLabel(scanRefreshButtonLabel)}
           </button>
         );
@@ -2893,7 +3034,11 @@ export function AutoTradePage() {
       ? "danger"
       : "muted";
   const shorttermSummaryItems = [
-    ["운용 자금", totalPositionValue > 0 ? `${formatNumber(totalPositionValue, 0)}원` : "--", positions.length ? `보유 ${formatNumber(positions.length, 0)}종목` : "보유 종목 없음"],
+    [
+      "오늘 신규매수",
+      `${formatNumber(dailyBuyBudget.committed_krw, 0)} / ${formatNumber(dailyBuyBudget.cap_krw, 0)}원`,
+      `${regimeLabel(dailyBuyBudget.regime_name)} · 목표 ${formatNumber(dailyBuyBudget.target_krw, 0)}원`,
+    ],
     ["보유 수", formatNumber(positions.length, 0), currentState.positions_open ? `실보유 ${formatNumber(currentState.positions_open, 0)}` : "포지션 대기"],
     ["대기 주문", formatNumber(currentState.pending_orders_count, 0), currentState.working_live_orders_count ? `실주문 ${formatNumber(currentState.working_live_orders_count, 0)}` : "대기 없음"],
     ["마지막 사이클", formatDateTime(currentState.last_cycle_at), currentState.last_cycle_status ? runtimeTokenLabel(currentState.last_cycle_status) : "사이클 대기"],
@@ -3122,71 +3267,94 @@ export function AutoTradePage() {
                 <p className="autotrade-section-meta-support">{scanSummaryInlineText || "실시간 후보, 감시, 차단, 보유 기록을 한 화면에서 봅니다."}</p>
               </WorkspaceMetaPanel>
 
-              <WorkspaceMetaPanel tone={candidateScoreWeightsDirty ? "warning" : "info"} className="autotrade-section-meta-panel autotrade-score-basis-panel">
+              <WorkspaceMetaPanel tone={premarketPolicyHasIssue || anomalyRiskWeightDirty ? "warning" : "info"} className="autotrade-section-meta-panel autotrade-score-basis-panel">
                 <div className="autotrade-score-basis-grid">
                   <div className="autotrade-score-basis-controls">
                     <p className="autotrade-section-meta-line">
-                      <small>추천 가중치</small>
-                      <strong>{weightsLabel(candidateScoreWeights)}</strong>
-                      {candidateScoreWeightsDirty ? <span>미적용 변경 있음</span> : <span>현재 후보 기준</span>}
+                      <small>선택 프로필</small>
+                      <strong>{premarketProfileId}</strong>
+                      <span>{premarketPolicyStatusText}</span>
                     </p>
-                    <div className="autotrade-score-weight-row" aria-label="추천 가중치">
-                      {(["rs", "pattern", "quality"] as const).map((key) => (
-                        <label key={key} className="autotrade-score-weight-control">
-                          <span>{key === "rs" ? "RS" : key === "pattern" ? "패턴" : "품질"}</span>
-                          <input
-                            type="number"
-                            min={0}
-                            max={100}
-                            step={5}
-                            value={candidateScoreWeights[key]}
-                            disabled={candidateWeightControlsDisabled}
-                            onChange={(event) => updateCandidateScoreWeight(key, Number(event.target.value))}
-                          />
-                        </label>
-                      ))}
-                    </div>
-                    <div className="autotrade-score-basis-actions">
-                      <button type="button" className="soft-button" onClick={resetCandidateScoreWeights} disabled={candidateWeightControlsDisabled}>
-                        기본값
-                      </button>
-                      <button type="button" className="primary-button" onClick={runScanRefresh} disabled={candidateWeightApplyDisabled} title={candidateWeightApplyReason}>
-                        {actionBusy === "scan" ? "후보 갱신 중..." : "가중치 적용해 후보 갱신"}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="autotrade-score-basis-status">
-                    <p className="autotrade-section-meta-line">
-                      <small>현재 후보 기준</small>
-                      <strong>{weightsLabel(appliedCandidateScoreWeights)}</strong>
+                    <p className="autotrade-section-meta-support">
+                      {regimeLabel(premarketParameterPolicy?.selected_regime)} · 장세 강도 {formatNumber(premarketParameterPolicy?.market_strength, 1)} · {weightsLabel(appliedCandidateScoreWeights)}
                     </p>
                     <p className="autotrade-section-meta-support">
                       적용 {candidateAppliedAtText} · 스캔 {formatDateTime(candidateBasisScannedAt)} · 후보 {formatNumber(currentState.candidate_snapshot_count ?? currentState.candidate_count, 0)}
                     </p>
-                    {weightOptimizationText ? <p className="autotrade-section-meta-support">{weightOptimizationText}</p> : null}
-                    {!candidateScoreWeightsValid ? <p className="autotrade-section-meta-support is-warning">가중치 합계 {candidateScoreWeightTotal}</p> : null}
-                    {engineActive ? <p className="autotrade-section-meta-support is-warning">엔진 실행 중에는 후보 기준을 바꿀 수 없습니다</p> : null}
+                  </div>
+
+                  <div className="autotrade-score-basis-status">
+                    <p className="autotrade-section-meta-line">
+                      <small>장전 자동 시뮬레이션</small>
+                      <strong>{weightOptimizationStatusText}</strong>
+                      <span>{formatDateTime(currentState.last_candidate_weight_optimization_at)}</span>
+                    </p>
+                    <p className="autotrade-section-meta-support">
+                      {weightOptimizationText || "주간 검증 결과를 기다리는 중입니다."} · {automaticPromotionStatusText}
+                    </p>
+                    <p className={`autotrade-section-meta-support${premarketPolicyHasIssue ? " is-warning" : ""}`}>
+                      {premarketValidationText}
+                    </p>
                   </div>
 
                   <div className="autotrade-score-basis-simulation">
                     <p className="autotrade-section-meta-line">
-                      <small>최근 시뮬레이션</small>
-                      <strong>
-                        {simulationPlanGuard ? `${formatSignedNumber(simulationPlanGuard.cumulative_return_pct, 2)}%` : simulationSummaryQuery.isPending ? "불러오는 중" : "--"}
-                      </strong>
-                      {simulationPlanGuard ? <span>승률 {formatNumber(simulationPlanGuard.win_rate_pct, 1)}%</span> : null}
+                      <small>공매도·대차 통합 위험점수</small>
+                      <strong>-{formatNumber(appliedAnomalyRiskWeights.max_penalty, 1)}점</strong>
+                      <span>사용자 조절값</span>
                     </p>
+                    <div className="autotrade-score-weight-row" aria-label="공매도 대차 최대 감점">
+                      <label className="autotrade-score-weight-control">
+                        <span>최대 감점</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={10}
+                          step={1}
+                          value={anomalyRiskWeights.max_penalty}
+                          disabled={anomalyRiskWeightControlDisabled}
+                          onChange={(event) => updateAnomalyRiskWeight("max_penalty", Number(event.target.value))}
+                        />
+                      </label>
+                    </div>
                     <p className="autotrade-section-meta-support">
-                      {simulationPlanGuard
-                        ? `MDD ${formatSignedNumber(simulationPlanGuard.max_drawdown_pct, 2)}% · 거래 ${formatNumber(simulationPlanGuard.trade_count, 0)} · ${simulationSummary?.filters?.start_date || "--"}~${simulationSummary?.filters?.end_date || "--"}`
-                        : simulationSummaryQuery.isError
-                          ? "시뮬레이션 요약 확인 실패"
-                          : "참고 지표 대기"}
+                      통합 위험점수의 최대 감점만 조절합니다. 이 점수만으로 매도하지 않습니다.
                     </p>
-                    {!simulationMatchesAppliedWeights ? <p className="autotrade-section-meta-support is-warning">현재 후보 기준과 다름</p> : null}
+                    <div className="autotrade-score-basis-actions">
+                      <button type="button" className="soft-button" onClick={resetAnomalyRiskWeight} disabled={anomalyRiskWeightControlDisabled}>
+                        기본값
+                      </button>
+                      <button
+                        type="button"
+                        className="primary-button"
+                        onClick={() => void runScanRefresh({ applyAnomalyDraft: true })}
+                        disabled={anomalyRiskWeightApplyDisabled}
+                        title={anomalyRiskWeightApplyReason}
+                      >
+                        {actionBusy === "scan" ? "후보 갱신 중..." : "최대 감점 저장"}
+                      </button>
+                    </div>
                   </div>
                 </div>
+              </WorkspaceMetaPanel>
+
+              <WorkspaceMetaPanel tone={dailyBuyBudget.regime_name === "risk_off" ? "warning" : "info"} className="autotrade-section-meta-panel">
+                <p className="autotrade-section-meta-line">
+                  <small>오늘 신규매수 예산 상한</small>
+                  <strong>
+                    {formatNumber(dailyBuyBudget.committed_krw, 0)} / {formatNumber(dailyBuyBudget.cap_krw, 0)}원
+                  </strong>
+                  <span>{regimeLabel(dailyBuyBudget.regime_name)} · 목표 {formatNumber(dailyBuyBudget.target_krw, 0)}원</span>
+                </p>
+                <p className="autotrade-section-meta-support">{dailyBuyBudgetDetail}</p>
+                <p className="autotrade-section-meta-support">
+                  장세 강도와 계좌자산에 따라 자동 설정되는 집행 상한입니다. 목표치는 매수를 강제하지 않습니다.
+                </p>
+                {regimeDeploymentPreview ? (
+                  <p className="autotrade-section-meta-support is-warning">
+                    장세별 보유비중 · {regimeDeploymentPreviewDetail} · 목표치 강제 매수·강제 매도 없음
+                  </p>
+                ) : null}
               </WorkspaceMetaPanel>
 
               <div className="autotrade-shortterm-stack">
@@ -3227,7 +3395,7 @@ export function AutoTradePage() {
                           <button
                             type="button"
                             className="soft-button autotrade-scan-refresh-button autotrade-candidate-stale-action"
-                            onClick={runScanRefresh}
+                            onClick={() => void runScanRefresh()}
                             disabled={scanRefreshButtonDisabled}
                             title={scanRefreshButtonReason}
                           >
@@ -3569,5 +3737,4 @@ export function AutoTradePage() {
     </div>
   );
 }
-
 

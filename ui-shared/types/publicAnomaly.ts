@@ -20,6 +20,11 @@ export type PublicLoanPressureRow = {
   price_change_5d_pct?: number | null;
   status: string;
   summary_line: string;
+  risk_policy_version?: string;
+  anomaly_risk_score?: number | null;
+  anomaly_risk_coverage_ratio?: number | null;
+  anomaly_risk_confidence?: string | null;
+  net_short_component_status?: string | null;
 };
 
 export type PublicShortPressureRow = {
@@ -27,14 +32,44 @@ export type PublicShortPressureRow = {
   name: string;
   short_trade_qty: number | null;
   short_trade_ratio: number | null;
+  short_trade_ratio_5d?: number | null;
+  short_trade_ratio_20d?: number | null;
   volume_ratio?: number | null;
   price_change_5d_pct?: number | null;
   status: string;
   summary_line: string;
+  risk_policy_version?: string;
+  anomaly_risk_score?: number | null;
+  anomaly_risk_coverage_ratio?: number | null;
+  anomaly_risk_confidence?: string | null;
+  net_short_component_status?: string | null;
+};
+
+export type PublicAnomalyRiskRow = {
+  code: string;
+  name: string;
+  anomaly_risk_score: number | null;
+  anomaly_risk_coverage_ratio: number | null;
+  anomaly_risk_confidence: string | null;
+  short_component_status?: string | null;
+  short_trade_ratio: number | null;
+  short_trade_ratio_5d: number | null;
+  short_trade_ratio_20d: number | null;
+  short_trade_qty?: number | null;
+  net_short_balance_ratio: number | null;
+  net_short_balance_change_5d_pct: number | null;
+  net_short_component_status: string;
+  loan_component_status?: string | null;
+  loan_balance?: number | null;
+  loan_change_5d_pct: number | null;
+  risk_policy_version: string;
+  status: string;
+  summary_line?: string;
 };
 
 export type PublicAnomalySummary = {
   snapshot: PublicAnomalySnapshot;
   loan_pressure: PublicLoanPressureRow[];
   short_pressure: PublicShortPressureRow[];
+  risk_pressure?: PublicAnomalyRiskRow[];
 };

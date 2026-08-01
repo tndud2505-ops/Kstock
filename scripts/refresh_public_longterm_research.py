@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
 
 from domains.universe.symbol_exclusion_policy import filter_public_rows
 from domains.universe.tradable_core import (
-    MASTER_UNIVERSE_PATH,
+    TRADABLE_CORE_REFERENCE_PATH,
     TRADABLE_CORE_SNAPSHOT_PATH,
     load_tradable_core_rows,
     tradable_core_count,
@@ -50,7 +50,7 @@ def load_tracked_manual_universe(path: Path, expected_count: int) -> list[dict[s
     if isinstance(payload, dict):
         items = load_tradable_core_rows(
             snapshot_path=Path(path),
-            master_path=MASTER_UNIVERSE_PATH,
+            reference_path=TRADABLE_CORE_REFERENCE_PATH,
             minimum_count=1,
             maximum_count=max(expected_count, 1),
         )

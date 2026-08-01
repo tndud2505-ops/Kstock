@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Mapping
 
 import pandas as pd
 
-from domains.scan.analysis_logic_domain import analyze_collected
+from domains.scan.analysis_logic_domain import PatternScoringParameters, analyze_collected
 from domains.scan.market_data_collector_infra import MarketDataCollector
 from shared.analysis.price_features import _pct_gap, compute_foreign_avg_prices
 from shared.models import AnalysisResult, CollectedSymbolData
@@ -33,10 +33,14 @@ class StockService:
         collector: MarketDataCollector | None = None,
         *,
         include_foreign_metrics: bool = True,
+        pattern_scoring_parameters: (
+            PatternScoringParameters | Mapping[str, Any] | None
+        ) = None,
     ):
         self.client = client
         self.collector = collector or MarketDataCollector(client)
         self.include_foreign_metrics = bool(include_foreign_metrics)
+        self.pattern_scoring_parameters = pattern_scoring_parameters
 
     def _attach_foreign_metrics(
         self,
@@ -90,7 +94,11 @@ class StockService:
                 current_price = self.client.get_current_price(collected.code)
             except Exception:
                 current_price = None
-        ar = analyze_collected(collected, current_price=current_price)
+        ar = analyze_collected(
+            collected,
+            current_price=current_price,
+            pattern_scoring_parameters=self.pattern_scoring_parameters,
+        )
         return self._attach_foreign_metrics(ar, collected, current_price=current_price, today=today)
 
     def analyze_code(self, code: str, *, intraday: bool = False) -> AnalysisResult:
@@ -102,5 +110,9 @@ class StockService:
                 current_price = self.client.get_current_price(code)
             except Exception:
                 current_price = None
-        ar = analyze_collected(collected, current_price=current_price)
+        ar = analyze_collected(
+            collected,
+            current_price=current_price,
+            pattern_scoring_parameters=self.pattern_scoring_parameters,
+        )
         return self._attach_foreign_metrics(ar, collected, current_price=current_price, today=today)

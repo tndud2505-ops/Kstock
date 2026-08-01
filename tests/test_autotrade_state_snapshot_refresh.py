@@ -51,7 +51,7 @@ class _DummyExecutionService:
 
 
 class AutoTradeStateSnapshotRefreshTests(unittest.TestCase):
-    def test_latest_public_refresh_prefers_manifest_when_status_file_has_legacy_min_2000_failure(self) -> None:
+    def test_latest_public_refresh_prefers_manifest_when_status_file_has_stale_oversize_failure(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             project_root = Path(tmpdir)
             tmp_path = project_root / "tmp"
@@ -60,7 +60,7 @@ class AutoTradeStateSnapshotRefreshTests(unittest.TestCase):
             status_path.write_text(
                 (
                     '{"ok": false, "status": "failed", "error": '
-                    '"Static scanner snapshot is too small for launch. rows=972 min=2000"}'
+                    '"Static scanner snapshot is too small for launch. rows=937 min=949"}'
                 ),
                 encoding="utf-8",
             )
@@ -128,6 +128,10 @@ class AutoTradeStateSnapshotRefreshTests(unittest.TestCase):
         self.assertTrue(state["real_scan_fresh"])
         self.assertEqual(state["candidate_count"], 3)
         self.assertNotIn("Candidate scan is older than 180 minutes.", state["real_readiness"]["live_blockers"])
+        self.assertEqual(state["daily_buy_budget"]["regime_name"], "defensive")
+        self.assertEqual(state["daily_buy_budget"]["target_krw"], 200_000.0)
+        self.assertEqual(state["daily_buy_budget"]["cap_krw"], 300_000.0)
+        self.assertFalse(state["daily_buy_budget"]["target_is_mandatory"])
 
     def test_get_autotrade_state_explains_dual_refresh_thresholds(self) -> None:
         now_kst = _WEB_SHELL_SERVICE_MODULE._now_kst()

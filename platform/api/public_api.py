@@ -27,9 +27,11 @@ _PUBLIC_DATA_ROOT = Path(
 _PUBLIC_STOCK_DATA_DIR = _PUBLIC_DATA_ROOT / "stocks"
 _PUBLIC_SHORTTERM_SIMULATION_SUMMARY_PATH = _PUBLIC_DATA_ROOT / "shortterm-simulation-summary.json"
 _PUBLIC_ANOMALY_SUMMARY_PATH = Path(__file__).resolve().parents[2] / "cache" / "public_anomaly_summary.json"
+_ANOMALY_SCORING_SNAPSHOT_PATH = Path(__file__).resolve().parents[2] / "cache" / "anomaly_scoring_latest.json"
 _PUBLIC_SHORTTERM_SIMULATION_BASE_PATH = Path(__file__).resolve().parents[2] / "cache" / "public_shortterm_simulation_base.json"
 _PUBLIC_SHORTTERM_SIMULATION_FILTER_VERSION = 5
-_PUBLIC_SIMULATION_BASE_SCHEMA_VERSION = 3
+_PUBLIC_SIMULATION_BASE_SCHEMA_VERSION = 4
+_SUPPORTED_PUBLIC_SIMULATION_BASE_SCHEMA_VERSIONS = {3, 4}
 _PUBLIC_WEIGHT_GRID_VERSION = "candidate-main-v1"
 _PUBLIC_SIMULATION_WINDOW_BARS = {
     "1m": 21,
@@ -152,7 +154,19 @@ def _public_anomaly_summary_payload() -> dict[str, Any]:
             payload,
             expected_universe_count=EXPECTED_PRODUCTION_UNIVERSE_COUNT,
         )
-    except (ImportError, ValueError) as exc:
+        snapshot = payload.get("snapshot") if isinstance(payload.get("snapshot"), dict) else {}
+        if snapshot.get("calculation_version") == "kiwoom-rest-anomaly-v2":
+            from domains.universe.tradable_core import load_tradable_core_codes
+
+            expected_codes = set(load_tradable_core_codes())
+            risk_codes = {
+                str(row.get("code") or "").strip()
+                for row in payload.get("risk_pressure") or []
+                if isinstance(row, dict)
+            }
+            if risk_codes != expected_codes:
+                raise ValueError("anomaly v2 risk universe does not match the public common universe")
+    except (ImportError, RuntimeError, ValueError) as exc:
         raise ApiError(503, "invalid_anomaly_snapshot", str(exc)) from exc
     snapshot = payload.get("snapshot") if isinstance(payload.get("snapshot"), dict) else {}
     collected_at_text = str(snapshot.get("collected_at") or "").strip()
@@ -173,7 +187,7 @@ def _public_anomaly_summary_payload() -> dict[str, Any]:
     if market_age_days < -1 or market_age_days > max_market_age_days:
         raise ApiError(503, "stale_anomaly_snapshot", "public anomaly market date is stale")
     excluded_codes = public_data_exclusion_codes()
-    for section in ("loan_pressure", "short_pressure"):
+    for section in ("loan_pressure", "short_pressure", "risk_pressure"):
         rows = payload.get(section)
         if isinstance(rows, list):
             payload[section] = [
@@ -181,6 +195,29 @@ def _public_anomaly_summary_payload() -> dict[str, Any]:
                 if isinstance(row, dict) and str(row.get("code") or "").strip() not in excluded_codes
             ]
     return _repair_public_payload(payload)
+
+
+def _anomaly_history_by_code(expected_codes: set[str]) -> dict[str, list[dict[str, Any]]]:
+    try:
+        payload = json.loads(
+            _ANOMALY_SCORING_SNAPSHOT_PATH.read_text(encoding="utf-8-sig")
+        )
+        from domains.anomaly.rest_snapshot_application import (
+            validate_anomaly_scoring_snapshot,
+        )
+
+        validate_anomaly_scoring_snapshot(payload)
+    except (OSError, UnicodeError, ValueError, TypeError, ImportError):
+        return {}
+    result: dict[str, list[dict[str, Any]]] = {}
+    for raw in payload.get("rows") or []:
+        if not isinstance(raw, dict):
+            continue
+        code = str(raw.get("code") or "").strip()
+        history = raw.get("history")
+        if code in expected_codes and isinstance(history, list) and history:
+            result[code] = [item for item in history if isinstance(item, dict)]
+    return result
 
 
 def _snapshot_codes(snapshot: Any) -> set[str]:
@@ -234,10 +271,21 @@ _PUBLIC_SIGNAL_ROW_FIELDS = (
     "quality_score",
     "short_sale_risk_score",
     "loan_risk_score",
+    "anomaly_risk_score",
+    "anomaly_risk_coverage_ratio",
+    "anomaly_risk_confidence",
     "anomaly_risk_penalty",
     "anomaly_risk_flags",
     "short_trade_ratio",
+    "short_trade_ratio_5d",
+    "short_trade_ratio_20d",
+    "net_short_balance_ratio",
+    "net_short_balance_change_5d_pct",
+    "net_short_as_of_date",
     "loan_change_5d_pct",
+    "short_component_status",
+    "net_short_component_status",
+    "loan_component_status",
     "anomaly_as_of_date",
     "anomaly_risk_scoring_version",
     "total_score",
@@ -512,6 +560,9 @@ def _public_longterm_candidate(item: Any) -> dict[str, Any] | None:
         "liquidity_risk_score": item.get("liquidity_risk_score"),
         "short_sale_risk_score": item.get("short_sale_risk_score"),
         "loan_risk_score": item.get("loan_risk_score"),
+        "anomaly_risk_score": item.get("anomaly_risk_score"),
+        "anomaly_risk_coverage_ratio": item.get("anomaly_risk_coverage_ratio"),
+        "anomaly_risk_confidence": item.get("anomaly_risk_confidence"),
         "anomaly_risk_penalty": item.get("anomaly_risk_penalty"),
         "anomaly_risk_flags": [
             str(flag).strip()
@@ -519,7 +570,15 @@ def _public_longterm_candidate(item: Any) -> dict[str, Any] | None:
             if str(flag).strip()
         ],
         "short_trade_ratio": item.get("short_trade_ratio"),
+        "short_trade_ratio_5d": item.get("short_trade_ratio_5d"),
+        "short_trade_ratio_20d": item.get("short_trade_ratio_20d"),
+        "net_short_balance_ratio": item.get("net_short_balance_ratio"),
+        "net_short_balance_change_5d_pct": item.get("net_short_balance_change_5d_pct"),
+        "net_short_as_of_date": item.get("net_short_as_of_date"),
         "loan_change_5d_pct": item.get("loan_change_5d_pct"),
+        "short_component_status": item.get("short_component_status"),
+        "net_short_component_status": item.get("net_short_component_status"),
+        "loan_component_status": item.get("loan_component_status"),
         "anomaly_as_of_date": item.get("anomaly_as_of_date"),
         "anomaly_risk_scoring_version": item.get("anomaly_risk_scoring_version"),
         "atr": item.get("atr"),
@@ -765,7 +824,7 @@ def _load_static_public_shortterm_simulation_base(
         return None
     if int(meta.get("raw_row_count") or 0) != int(source_meta.get("raw_row_count") or 0):
         return None
-    if int(payload.get("schema_version") or 0) != _PUBLIC_SIMULATION_BASE_SCHEMA_VERSION:
+    if int(payload.get("schema_version") or 0) not in _SUPPORTED_PUBLIC_SIMULATION_BASE_SCHEMA_VERSIONS:
         return None
     if not isinstance(payload.get("symbol_meta"), list):
         return None
@@ -781,6 +840,55 @@ def _normalize_public_simulation_window(value: Any) -> str:
     return normalized if normalized in _PUBLIC_SIMULATION_WINDOW_BARS else "1m"
 
 
+def _public_anomaly_score_parameters(
+    *,
+    short_today_weight: float | None = None,
+    short_5d_weight: float | None = None,
+    short_flow_weight: float | None = None,
+    risk_range_scale: float | None = None,
+) -> dict[str, Any]:
+    """Expose only the reviewed simulation grid; this never changes runtime orders."""
+    from domains.anomaly.scoring_policy import normalize_anomaly_score_parameters
+
+    profile = normalize_anomaly_score_parameters(None)
+    windows = dict(profile["short_window_weights"])
+    composite = dict(profile["composite_weights"])
+
+    if short_today_weight is not None:
+        if short_today_weight not in {30.0, 40.0, 50.0, 60.0, 70.0}:
+            raise ApiError(422, "invalid_anomaly_parameter", "anomaly_short_today_weight is unsupported")
+        windows["short_today"] = short_today_weight
+    if short_5d_weight is not None:
+        if short_5d_weight not in {20.0, 30.0, 40.0, 50.0}:
+            raise ApiError(422, "invalid_anomaly_parameter", "anomaly_short_5d_weight is unsupported")
+        windows["short_5d"] = short_5d_weight
+    windows["short_20d"] = 100.0 - windows["short_today"] - windows["short_5d"]
+
+    if short_flow_weight is not None:
+        if short_flow_weight not in {75.0, 80.0, 85.0, 90.0}:
+            raise ApiError(422, "invalid_anomaly_parameter", "anomaly_short_flow_weight is unsupported")
+        composite["short_flow"] = short_flow_weight
+        composite["loan_balance"] = 100.0 - short_flow_weight
+
+    scale = 1.0 if risk_range_scale is None else risk_range_scale
+    if scale not in {0.8, 1.0, 1.2}:
+        raise ApiError(422, "invalid_anomaly_parameter", "anomaly_risk_range_scale is unsupported")
+    profile.update(
+        {
+            "short_window_weights": windows,
+            "composite_weights": composite,
+            "short_ratio_risk_start_pct": 10.0 * scale,
+            "short_ratio_risk_full_pct": 40.0 * scale,
+            "loan_change_risk_start_pct": 10.0 * scale,
+            "loan_change_risk_full_pct": 50.0 * scale,
+        }
+    )
+    try:
+        return normalize_anomaly_score_parameters(profile)
+    except ValueError as exc:
+        raise ApiError(422, "invalid_anomaly_parameter", str(exc)) from exc
+
+
 def _public_simulation_base_covers_window(
     payload: dict[str, Any] | None,
     *,
@@ -790,8 +898,23 @@ def _public_simulation_base_covers_window(
         return False
     base_window = _normalize_public_simulation_window(payload.get("max_window"))
     safe_required_window = _normalize_public_simulation_window(required_window)
+    symbol_meta = payload.get("symbol_meta")
+    replays = payload.get("replays")
+    has_complete_replay_membership = (
+        isinstance(symbol_meta, list)
+        and bool(symbol_meta)
+        and isinstance(replays, list)
+        and len(replays) == len(symbol_meta)
+        and all(
+            isinstance(replay, dict)
+            and isinstance(replay.get("rows"), list)
+            and bool(replay["rows"])
+            for replay in replays
+        )
+    )
     return (
-        _PUBLIC_SIMULATION_WINDOW_BARS[base_window]
+        has_complete_replay_membership
+        and _PUBLIC_SIMULATION_WINDOW_BARS[base_window]
         >= _PUBLIC_SIMULATION_WINDOW_BARS[safe_required_window]
     )
 
@@ -831,7 +954,7 @@ def _serialize_public_shortterm_simulation_base(
     source_meta: dict[str, int],
 ) -> dict[str, Any]:
     """Project the replay cache through an explicit public field allowlist."""
-    if int(payload.get("schema_version") or 0) != _PUBLIC_SIMULATION_BASE_SCHEMA_VERSION:
+    if int(payload.get("schema_version") or 0) not in _SUPPORTED_PUBLIC_SIMULATION_BASE_SCHEMA_VERSIONS:
         raise ApiError(503, "invalid_simulation_base", "simulation base schema is unsupported")
     if str(payload.get("max_window") or "") != "1y":
         raise ApiError(503, "invalid_simulation_base", "simulation base window is unsupported")
@@ -903,6 +1026,46 @@ def _serialize_public_shortterm_simulation_base(
             rows.append(row)
         replays.append({"code": code, "name": name, "rows": rows})
 
+    anomaly_history: list[dict[str, Any]] = []
+    for raw in payload.get("anomaly_history") or []:
+        if not isinstance(raw, dict):
+            raise ApiError(503, "invalid_simulation_base", "simulation anomaly history is invalid")
+        code = str(raw.get("code") or "").strip()
+        raw_rows = raw.get("rows")
+        if code not in symbol_codes or not isinstance(raw_rows, list):
+            raise ApiError(503, "invalid_simulation_base", "simulation anomaly history metadata is invalid")
+        rows: list[dict[str, Any]] = []
+        previous_date = ""
+        for raw_row in raw_rows:
+            if not isinstance(raw_row, dict):
+                raise ApiError(503, "invalid_simulation_base", "simulation anomaly history row is invalid")
+            date = str(raw_row.get("date") or "").replace("-", "").strip()
+            if not re.fullmatch(r"\d{8}", date) or date <= previous_date:
+                raise ApiError(503, "invalid_simulation_base", "simulation anomaly history dates are invalid")
+            previous_date = date
+            row: dict[str, Any] = {
+                "date": date,
+                "net_short_as_of_date": raw_row.get("net_short_as_of_date"),
+                "availability_status": str(raw_row.get("availability_status") or "derived_unverified"),
+            }
+            for field in (
+                "short_trade_ratio",
+                "short_trade_ratio_5d",
+                "short_trade_ratio_20d",
+                "net_short_balance_ratio",
+                "net_short_balance_change_5d_pct",
+                "loan_change_5d_pct",
+            ):
+                numeric = _public_simulation_base_number(
+                    raw_row.get(field),
+                    field=f"anomaly.{field}",
+                    allow_none=True,
+                )
+                row[field] = round(numeric, 4) if numeric is not None else None
+            rows.append(row)
+        if rows:
+            anomaly_history.append({"code": code, "rows": rows})
+
     if len(symbols) != int(source_meta.get("included_row_count") or 0) or len(replays) != len(symbols):
         raise ApiError(503, "invalid_simulation_base", "simulation base coverage does not match the public snapshot")
     return {
@@ -911,6 +1074,7 @@ def _serialize_public_shortterm_simulation_base(
         "max_window": "1y",
         "symbol_meta": symbols,
         "replays": replays,
+        "anomaly_history": anomaly_history,
         "meta": {
             **{
                 key: value
@@ -928,6 +1092,8 @@ def _serialize_public_shortterm_simulation_base(
                     "signal_price_cutoff",
                     "execution_price_basis",
                     "anomaly_history_mode",
+                    "anomaly_scoring_version",
+                    "anomaly_history_row_count",
                 }
             },
             "snapshot_scanned_at": scanned_at,
@@ -973,6 +1139,9 @@ def _public_shortterm_simulation_replay_base_payload() -> dict[str, Any]:
             snapshot_rows=rows,
             load_daily_df=lambda code: operator_api._load_daily_cache_df(code),
             max_window="1y",
+            anomaly_history_by_code=_anomaly_history_by_code(
+                {str(row.get("code") or "").strip() for row in rows}
+            ),
         )
         base_payload["meta"] = {
             **dict(base_payload.get("meta") or {}),
@@ -996,17 +1165,33 @@ def _load_static_public_shortterm_simulation_summary(
     window: str,
     industry: str,
     top_n: int,
+    min_total_score: float = 55.0,
     start_date: str | None = None,
     end_date: str | None = None,
     score_preset: str = "default",
     score_weights: dict[str, Any] | None = None,
     quality_weights: dict[str, Any] | None = None,
+    anomaly_risk_weights: dict[str, Any] | None = None,
+    anomaly_score_parameters: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     if not scanned_at or not _PUBLIC_SHORTTERM_SIMULATION_SUMMARY_PATH.is_file():
         return None
-    has_custom_weights = bool(score_weights) or bool(quality_weights) or str(score_preset or "default") != "default"
+    has_custom_weights = (
+        bool(score_weights)
+        or bool(quality_weights)
+        or bool(anomaly_risk_weights)
+        or bool(anomaly_score_parameters)
+        or str(score_preset or "default") != "default"
+    )
     has_custom_range = bool(start_date) or bool(end_date)
-    if window != "1m" or industry != "all" or int(top_n) != 5 or has_custom_range or has_custom_weights:
+    if (
+        window != "1m"
+        or industry != "all"
+        or int(top_n) != 5
+        or float(min_total_score) != 55.0
+        or has_custom_range
+        or has_custom_weights
+    ):
         return None
     try:
         payload = json.loads(_PUBLIC_SHORTTERM_SIMULATION_SUMMARY_PATH.read_text(encoding="utf-8-sig"))
@@ -1036,11 +1221,14 @@ def _public_shortterm_simulation_payload(
     window: str,
     industry: str,
     top_n: int,
+    min_total_score: float = 55.0,
     start_date: str | None = None,
     end_date: str | None = None,
     score_preset: str = "default",
     score_weights: dict[str, Any] | None = None,
     quality_weights: dict[str, Any] | None = None,
+    anomaly_risk_weights: dict[str, Any] | None = None,
+    anomaly_score_parameters: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     window = _normalize_public_simulation_window(window)
     board = None
@@ -1062,10 +1250,13 @@ def _public_shortterm_simulation_payload(
         window,
         industry,
         int(top_n),
+        round(float(min_total_score), 2),
         str(start_date or ""),
         str(end_date or ""),
         json.dumps(score_weights or {}, sort_keys=True, ensure_ascii=False),
         json.dumps(quality_weights or {}, sort_keys=True, ensure_ascii=False),
+        json.dumps(anomaly_risk_weights or {}, sort_keys=True, ensure_ascii=False),
+        json.dumps(anomaly_score_parameters or {}, sort_keys=True, ensure_ascii=False),
         str(score_preset or "default"),
     )
     cached = _PUBLIC_SHORTTERM_SIMULATION_CACHE.get(cache_key)
@@ -1096,11 +1287,14 @@ def _public_shortterm_simulation_payload(
         window=window,
         industry=industry,
         top_n=top_n,
+        min_total_score=min_total_score,
         start_date=start_date,
         end_date=end_date,
         score_preset=score_preset,
         score_weights=score_weights,
         quality_weights=quality_weights,
+        anomaly_risk_weights=anomaly_risk_weights,
+        anomaly_score_parameters=anomaly_score_parameters,
     )
     if static_payload is not None:
         _PUBLIC_SHORTTERM_SIMULATION_CACHE.clear()
@@ -1115,11 +1309,14 @@ def _public_shortterm_simulation_payload(
             window=window,
             industry=industry,
             top_n=top_n,
+            min_total_score=min_total_score,
             start_date=start_date,
             end_date=end_date,
             score_preset=score_preset,
             score_weights=score_weights,
             quality_weights=quality_weights,
+            anomaly_risk_weights=anomaly_risk_weights,
+            anomaly_score_parameters=anomaly_score_parameters,
         )
     else:
         operator_api = _load_operator_api()
@@ -1127,6 +1324,9 @@ def _public_shortterm_simulation_payload(
             snapshot_rows=rows,
             load_daily_df=lambda code: operator_api._load_daily_cache_df(code),
             max_window=window,
+            anomaly_history_by_code=_anomaly_history_by_code(
+                {str(row.get("code") or "").strip() for row in rows}
+            ),
         )
         base_payload["meta"] = {
             **dict(base_payload.get("meta") or {}),
@@ -1142,11 +1342,14 @@ def _public_shortterm_simulation_payload(
             window=window,
             industry=industry,
             top_n=top_n,
+            min_total_score=min_total_score,
             start_date=start_date,
             end_date=end_date,
             score_preset=score_preset,
             score_weights=score_weights,
             quality_weights=quality_weights,
+            anomaly_risk_weights=anomaly_risk_weights,
+            anomaly_score_parameters=anomaly_score_parameters,
         )
     payload["coverage"] = {
         **dict(payload.get("coverage") or {}),
@@ -1170,6 +1373,8 @@ def _public_shortterm_simulation_payload(
                 "signal_price_cutoff",
                 "execution_price_basis",
                 "anomaly_history_mode",
+                "anomaly_scoring_version",
+                "anomaly_history_row_count",
             }
         },
         "snapshot_scanned_at": snapshot_meta.get("scanned_at"),
@@ -1201,7 +1406,11 @@ def _candidate_weight_grid() -> list[dict[str, float]]:
     return weights
 
 
-def _public_shortterm_weight_grid_payload(*, window: str = "1m") -> dict[str, Any]:
+def _public_shortterm_weight_grid_payload(
+    *,
+    window: str = "1m",
+    anomaly_risk_weights: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     results: list[dict[str, Any]] = []
     shared_meta: dict[str, Any] = {}
     for weights in _candidate_weight_grid():
@@ -1212,6 +1421,7 @@ def _public_shortterm_weight_grid_payload(*, window: str = "1m") -> dict[str, An
             score_preset="custom",
             score_weights=weights,
             quality_weights=None,
+            anomaly_risk_weights=anomaly_risk_weights,
         )
         plan_guard = dict((summary.get("models") or {}).get("recommendation_plan_guard") or {})
         filters = dict(summary.get("filters") or {})
@@ -1239,7 +1449,13 @@ def _public_shortterm_weight_grid_payload(*, window: str = "1m") -> dict[str, An
                 },
                 "filters": {
                     key: filters.get(key)
-                    for key in ("window", "start_date", "end_date", "top_n")
+                    for key in (
+                        "window",
+                        "start_date",
+                        "end_date",
+                        "top_n",
+                        "anomaly_risk_weights",
+                    )
                 },
             }
         )
@@ -1248,13 +1464,18 @@ def _public_shortterm_weight_grid_payload(*, window: str = "1m") -> dict[str, An
         "window": window,
         "results": results,
         "meta": shared_meta,
+        "anomaly_risk_weights": (
+            (results[0].get("filters") or {}).get("anomaly_risk_weights")
+            if results
+            else None
+        ),
         "promotion_eligible": bool(
             shared_meta.get("membership_mode") == "point_in_time_membership"
             and shared_meta.get("fees_slippage_included") is True
             and shared_meta.get("price_basis") == "next_session_open"
             and shared_meta.get("universe_id") == "public_scan_common_equity_v1"
             and int(shared_meta.get("universe_count") or 0) >= 900
-            and int(shared_meta.get("universe_count") or 0) <= 948
+            and int(shared_meta.get("universe_count") or 0) > 0
             and bool(re.fullmatch(r"[0-9a-f]{64}", str(shared_meta.get("membership_fingerprint") or "")))
             and shared_meta.get("simulation_logic_version") == "shortterm-pit-next-open-v1"
             and shared_meta.get("rs_scoring_version") == "group-laggard-follow-pit-v1"
@@ -1705,6 +1926,7 @@ def shortterm_simulation_summary(
     window: str = Query("1m"),
     industry: str = Query("all"),
     top_n: int = Query(5, ge=1, le=30),
+    min_total_score: float = Query(55.0, ge=50.0, le=70.0),
     start_date: Optional[str] = Query(None),
     end_date: Optional[str] = Query(None),
     score_preset: str = Query("default"),
@@ -1715,6 +1937,7 @@ def shortterm_simulation_summary(
     quality_gap20_weight: Optional[float] = Query(None, ge=0, le=100),
     quality_gap60_weight: Optional[float] = Query(None, ge=0, le=100),
     quality_vol_ratio_weight: Optional[float] = Query(None, ge=0, le=100),
+    anomaly_max_penalty: Optional[float] = Query(None, ge=0, le=10),
 ) -> Any:
     return {
         "ok": True,
@@ -1722,6 +1945,7 @@ def shortterm_simulation_summary(
             window=window,
             industry=industry,
             top_n=top_n,
+            min_total_score=min_total_score,
             start_date=start_date,
             end_date=end_date,
             score_preset=score_preset,
@@ -1744,13 +1968,32 @@ def shortterm_simulation_summary(
                 }.items()
                 if value is not None
             },
+            anomaly_risk_weights=(
+                {"max_penalty": anomaly_max_penalty}
+                if anomaly_max_penalty is not None
+                else {}
+            ),
+            anomaly_score_parameters=None,
         ),
     }
 
 
 @app.get("/api/simulation/shortterm/weight-grid", summary="Get one-month short-term weight grid")
-def shortterm_simulation_weight_grid(window: str = Query("1m")) -> Any:
-    return {"ok": True, "data": _public_shortterm_weight_grid_payload(window=window)}
+def shortterm_simulation_weight_grid(
+    window: str = Query("1m"),
+    anomaly_max_penalty: Optional[float] = Query(None, ge=0, le=10),
+) -> Any:
+    return {
+        "ok": True,
+        "data": _public_shortterm_weight_grid_payload(
+            window=window,
+            anomaly_risk_weights=(
+                {"max_penalty": anomaly_max_penalty}
+                if anomaly_max_penalty is not None
+                else {}
+            ),
+        ),
+    }
 
 
 @app.get("/api/anomaly/summary", summary="Get anomaly summary")

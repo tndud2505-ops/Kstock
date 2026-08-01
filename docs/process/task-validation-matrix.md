@@ -18,7 +18,7 @@ Entry docs are `AGENTS.md`, `AI_CONTEXT.md`, `docs/project-map.md`, and
 | Scenario | Minimum Read Path | Minimum Verification | Escalate When | Artifact Location |
 | --- | --- | --- | --- | --- |
 | Docs or memory cleanup | Entry docs, `00_Hubs/10_Request_Routing.md`, `wiki/index.md` if understanding is needed | Path/reference check, JSON parse for edited JSON | Durable rule changed or workbench touched | Daily history; `.workbench/results/` only when reusable |
-| Local operator UI review | Entry docs, `docs/process/modules/web-frontend/role.md`, relevant UI code | Frontend build/typecheck and browser check for touched screen | Autotrade/account/order copy or controls touched | `C:\DeVelop\KIWOM_Data\<evidence-type>\YYYY-MM-DD\...` for raw screenshots/logs; `.workbench/sites/kiwom-local-web/` for reusable review |
+| Local operator UI review | Entry docs, `docs/process/modules/web-frontend/ROLE.md`, relevant UI code | Frontend build/typecheck and browser check for touched screen | Autotrade/account/order copy or controls touched | `C:\DeVelop\KIWOM_Data\<evidence-type>\YYYY-MM-DD\...` for raw screenshots/logs; `.workbench/sites/kiwom-local-web/` for reusable review |
 | Public web deploy or review | Entry docs, public-web-service module docs, relevant public UI/API paths | Public web build and public-site validator | Cloudflare deploy, CORS, public API, AdSense, or sitemap changed | `.workbench/sites/kiwom-public-web/` when reusable |
 | API or UI contract change | Entry docs, relevant API route/model/type paths | Backend contract tests and frontend type/build checks | Snapshot compatibility or public/local split changes | Daily history plus targeted workbench result when useful |
 | Recommendation or scoring change | Entry docs, strategy catalog, relevant recommendation docs/code | Focused unit/regression tests | Ranking, wait/now behavior, or position sizing meaning changes | Strategy memory or strategy review only when lesson is durable |
@@ -35,3 +35,43 @@ outputs must not be placed in official code, test, docs, or public data paths.
 Use `.workbench/results/` only for reusable validation evidence and
 `C:\DeVelop\KIWOM_Data` for raw evidence that is too large or runtime-specific
 for durable docs.
+
+## Test Suite Lanes
+
+Install development test dependencies with
+`.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt`.
+
+The default command is the explicitly curated fast core:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\run_test_suite.py
+```
+
+Use the same runner for a focused lane:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\run_test_suite.py safety
+.\.venv\Scripts\python.exe scripts\run_test_suite.py strategy
+.\.venv\Scripts\python.exe scripts\run_test_suite.py contract
+.\.venv\Scripts\python.exe scripts\run_test_suite.py ui
+.\.venv\Scripts\python.exe scripts\run_test_suite.py ops
+.\.venv\Scripts\python.exe scripts\run_test_suite.py tooling
+.\.venv\Scripts\python.exe scripts\run_test_suite.py slow
+```
+
+`full` (alias `all`) runs every Python test and the KIWOMWEB Node strategy
+tests. `slow` is an evidence-based secondary marker; it is excluded from each
+normal focused lane and included by `full`. The quick suite is the everyday
+feedback loop, not completion proof for a changed strategy, broker, deployment,
+or UI surface.
+
+Every Python test file has one explicit primary lane in
+`shared/testing/suite_catalog.py`. Adding, deleting, or renaming a test without
+updating that catalog fails collection instead of silently misclassifying it.
+`tests/conftest.py` applies the markers, while `pyproject.toml` confines normal
+pytest discovery to this repository's `tests/` tree.
+
+The `ui` lane is a source/contract test suite; it does not replace TypeScript
+checks. For a changed frontend, also run the affected app's `npm run typecheck`
+and the rendered/browser check required by the scenario matrix. Public bundle
+and data-freshness validation remain deploy/ops gates rather than quick tests.

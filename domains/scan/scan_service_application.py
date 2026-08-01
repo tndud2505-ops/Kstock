@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 import time
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 try:
     from PyQt5.QtCore import QTimer
@@ -12,7 +12,7 @@ except Exception:
     _HAS_QT = False
 
 from common.debug_utils import append_jsonl_debug
-from domains.scan.analysis_logic_domain import analyze_collected
+from domains.scan.analysis_logic_domain import PatternScoringParameters, analyze_collected
 from domains.scan.context_risk_logic_domain import apply_contextual_weakening_scores
 from domains.scan.signal_logic_domain import (
     build_signal_reasons,
@@ -108,16 +108,21 @@ class ScanService:
         interval_ms: int = 200,
         *,
         include_foreign_metrics: bool = True,
+        pattern_scoring_parameters: (
+            PatternScoringParameters | Mapping[str, Any] | None
+        ) = None,
         abort_on_provider_overload: bool = False,
         overload_failure_threshold: int = 3,
     ):
         self.client = client
         self.collector = collector or MarketDataCollector(client)
         self.include_foreign_metrics = bool(include_foreign_metrics)
+        self.pattern_scoring_parameters = pattern_scoring_parameters
         self.stock_service = StockService(
             client,
             collector=self.collector,
             include_foreign_metrics=self.include_foreign_metrics,
+            pattern_scoring_parameters=self.pattern_scoring_parameters,
         )
         self.abort_on_provider_overload = bool(abort_on_provider_overload)
         self.overload_failure_threshold = max(1, int(overload_failure_threshold or 1))
@@ -245,7 +250,11 @@ class ScanService:
         warnings_text = item.warnings_text
         feature = dict(item.feature_dict or {})
         if current_price is not None and hasattr(item, "collected"):
-            intraday_analysis = analyze_collected(item.collected, current_price=current_price)
+            intraday_analysis = analyze_collected(
+                item.collected,
+                current_price=current_price,
+                pattern_scoring_parameters=self.pattern_scoring_parameters,
+            )
             intraday_analysis = self.stock_service._attach_foreign_metrics(
                 intraday_analysis,
                 item.collected,
@@ -408,7 +417,7 @@ class ScanService:
         # The "all rows" view must preserve the full requested universe.  A
         # provider-unavailable/insufficient symbol is represented as a neutral
         # row with its warning state instead of silently disappearing and
-        # breaking the 948-row public contract.
+        # breaking the current active-universe public contract.
         rows = [
             self._build_row(item, rs_data, current_price=(current_price_by_code or {}).get(item.code))
             for item in scan_items_by_code.values()

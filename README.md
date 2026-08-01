@@ -45,7 +45,7 @@ Current repo/runtime baseline used on this machine:
 
 ```powershell
 git clone <your-private-repo-url>
-cd Stock_Trading
+cd Kstock
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\bootstrap_dev_env.ps1 -CopyExampleEnvFiles
 ```
 
@@ -193,7 +193,7 @@ docker compose up -d
 `public-api` is internal to Compose and is research-only. The systemd-started
 `morning-pipeline` scheduler
 `morning-pipeline` runs the KST morning and post-close collection windows. Its
-shared 900..948-code tradable core uses persistent-cache append/repair by
+shared active-snapshot tradable core uses persistent-cache append/repair by
 default: a Docker restart reuses a valid latest completed-session cache and
 only missing, stale, or corrupt symbols call REST. The tracked 2,000-code
 master remains reference metadata only. The full lifecycle, quarantine,

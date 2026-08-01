@@ -1,6 +1,6 @@
 # KIWOM Operating System
 
-Last updated: 2026-07-07
+Last updated: 2026-07-31
 
 This is the main operating structure for KIWOM agents. Its purpose is to make
 future work faster, more critical, and less dependent on the user remembering
@@ -40,7 +40,7 @@ smallest useful code and evidence set.
 
 The project now uses three knowledge layers:
 
-- Internal Vault: `C:\DeVelop\Stock_Trading`
+- Internal Vault: repository root (current checkout: `C:\DeVelop\Kstock`)
   - project truth
   - current strategy state
   - project-specific UX decisions
@@ -59,7 +59,7 @@ The project now uses three knowledge layers:
 
 Trust rule:
 
-- `C:\DeVelop\Stock_Trading` is the Internal Vault boundary for KIWOM truth.
+- The repository root is the Internal Vault boundary for KIWOM truth.
 - Within that boundary, `docs/` holds durable truth and raw record layers.
 - `wiki/` inside the Internal Vault explains system meaning and project
   understanding; `.workbench/` explains validation, review, capture, and

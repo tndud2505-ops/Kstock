@@ -2,9 +2,14 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
-from domains.recommendation.scoring_logic_domain import build_reason, compute_quality_score, compute_total_score
+from domains.recommendation.scoring_logic_domain import (
+    QualityScoringParameters,
+    build_reason,
+    compute_quality_score,
+    compute_total_score,
+)
 from domains.recommendation.trade_plan_logic_domain import build_trade_plan
 from shared.config.presets import WEIGHT_PRESETS
 from shared.models import MainRowData, RecommendationRowData, RecommendationSnapshot, RecommendationWeights, TradePlan
@@ -35,9 +40,18 @@ def _compute_preclose_entry_score(
 
 
 class RecommendationService:
-    def __init__(self, watchlist_store: WatchlistStore | None = None, user_id: str = "default") -> None:
+    def __init__(
+        self,
+        watchlist_store: WatchlistStore | None = None,
+        user_id: str = "default",
+        *,
+        quality_scoring_parameters: (
+            QualityScoringParameters | Mapping[str, Any] | None
+        ) = None,
+    ) -> None:
         self.watchlist_store = watchlist_store or WatchlistStore()
         self.user_id = user_id
+        self.quality_scoring_parameters = quality_scoring_parameters
 
     def list_watchlist_items(self) -> list[Any]:
         return self.watchlist_store.get_watchlist(self.user_id)
@@ -80,6 +94,7 @@ class RecommendationService:
                 gap60=r.gap60,
                 vol_ratio=r.vol_ratio,
                 similarity=r.similarity,
+                parameters=self.quality_scoring_parameters,
             )
             anomaly_risk = (anomaly_risk_by_code or {}).get(str(r.code or "").strip(), {})
             anomaly_penalty = max(0.0, min(10.0, float(anomaly_risk.get("anomaly_risk_penalty") or 0.0)))
@@ -125,6 +140,9 @@ class RecommendationService:
                 context_weakening_score=float(getattr(r, "context_weakening_score", 0.0) or 0.0),
                 short_sale_risk_score=float(anomaly_risk.get("short_sale_risk_score") or 0.0),
                 loan_risk_score=float(anomaly_risk.get("loan_risk_score") or 0.0),
+                anomaly_risk_score=anomaly_risk.get("anomaly_risk_score"),
+                anomaly_risk_coverage_ratio=anomaly_risk.get("anomaly_risk_coverage_ratio"),
+                anomaly_risk_confidence=anomaly_risk.get("anomaly_risk_confidence"),
                 anomaly_risk_penalty=anomaly_penalty,
                 anomaly_risk_flags=[
                     str(flag)
@@ -132,7 +150,15 @@ class RecommendationService:
                     if str(flag)
                 ],
                 short_trade_ratio=anomaly_risk.get("short_trade_ratio"),
+                short_trade_ratio_5d=anomaly_risk.get("short_trade_ratio_5d"),
+                short_trade_ratio_20d=anomaly_risk.get("short_trade_ratio_20d"),
+                net_short_balance_ratio=anomaly_risk.get("net_short_balance_ratio"),
+                net_short_balance_change_5d_pct=anomaly_risk.get("net_short_balance_change_5d_pct"),
+                net_short_as_of_date=anomaly_risk.get("net_short_as_of_date"),
                 loan_change_5d_pct=anomaly_risk.get("loan_change_5d_pct"),
+                short_component_status=anomaly_risk.get("short_component_status"),
+                net_short_component_status=anomaly_risk.get("net_short_component_status"),
+                loan_component_status=anomaly_risk.get("loan_component_status"),
                 anomaly_as_of_date=anomaly_risk.get("anomaly_as_of_date"),
                 anomaly_risk_scoring_version=anomaly_risk.get("anomaly_risk_scoring_version"),
                 trade_plan=trade_plan,

@@ -26,6 +26,9 @@ class LongTermEngineContractTests(unittest.TestCase):
         live_execution_enabled: bool = False,
         now: datetime | None = None,
         current_prices: dict[str, float] | None = None,
+        allocation_parameters: dict | None = None,
+        longterm_profile_id: str | None = None,
+        allocation_policy_provider=None,
     ) -> LongTermEngineService:
         payload = board or {
             "generated_at": "2026-06-30T18:10:00+09:00",
@@ -50,6 +53,23 @@ class LongTermEngineContractTests(unittest.TestCase):
             if isinstance(row, dict) and str(row.get("code") or "").strip() and float(row.get("close") or 0.0) > 0.0
         }
         price_map = dict(inferred_prices if current_prices is None else current_prices)
+        active_allocation = allocation_parameters or {
+            "market_strength": 100.0,
+            "target_exposure_ratio": 0.70,
+            "shortterm_share_ratio": 0.60,
+            "longterm_share_ratio": 0.40,
+            "daily_hard_buy_ratio": 0.04,
+            "rolling_5_buy_ratio": 0.10,
+            "rolling_20_buy_ratio": 0.16,
+        }
+        active_allocation.setdefault("orders_ready", True)
+        active_allocation.setdefault("display_reference_only", False)
+        default_allocation_policy = {
+            "active_allocation_parameters": active_allocation,
+            "longterm_profile_id": longterm_profile_id,
+            "orders_ready": True,
+            "live_applied": True,
+        }
         return LongTermEngineService(
             board_loader=lambda force_refresh=False: payload,
             positions_provider=lambda: list(positions or []),
@@ -68,6 +88,10 @@ class LongTermEngineContractTests(unittest.TestCase):
                 for code in codes
                 if code in price_map
             },
+            allocation_policy_provider=(
+                allocation_policy_provider
+                or (lambda: default_allocation_policy)
+            ),
         )
 
     def test_default_state_is_stopped_and_board_refresh_does_not_start_engine(self) -> None:
@@ -324,6 +348,709 @@ class LongTermEngineContractTests(unittest.TestCase):
         self.assertEqual(result["skipped_count"], 1)
         self.assertEqual(result["skipped"][0]["reason"], "symbol_owned_by_other_strategy_scope")
         self.assertEqual(result["skipped"][0]["conflicting_strategy_scope"], "shortterm")
+
+    def test_next_session_buys_use_account_proportional_longterm_lane_cap(self) -> None:
+        submitted: list[dict] = []
+        board = {
+            "generated_at": "2026-06-30T18:20:00+09:00",
+            "freshness_status": "fresh",
+            "candidates": [
+                {
+                    "code": "005930",
+                    "name": "Samsung Electronics",
+                    "sector": "semiconductor",
+                    "review_bucket": "core_review",
+                    "longterm_score": 82.0,
+                    "data_quality": "daily_cache",
+                    "risk_flags": [],
+                    "close": 80_000,
+                },
+                {
+                    "code": "000660",
+                    "name": "SK hynix",
+                    "sector": "semiconductor",
+                    "review_bucket": "core_review",
+                    "longterm_score": 80.0,
+                    "data_quality": "daily_cache",
+                    "risk_flags": [],
+                    "close": 60_000,
+                },
+            ],
+            "scenario_review": {
+                "scenarios": [
+                    {
+                        "scenario_id": "quality_core_monthly",
+                        "label": "quality_core_monthly",
+                        "rebalance_interval": "monthly_review_only",
+                        "max_positions": 10,
+                        "max_single_weight_pct": 10.0,
+                        "max_sector_weight_pct": 30.0,
+                        "allocations": [
+                            {
+                                "code": "005930",
+                                "name": "Samsung Electronics",
+                                "sector": "semiconductor",
+                                "review_bucket": "core_review",
+                                "paper_weight_pct": 10.0,
+                                "risk_flags": [],
+                                "data_quality": "daily_cache",
+                            },
+                            {
+                                "code": "000660",
+                                "name": "SK hynix",
+                                "sector": "semiconductor",
+                                "review_bucket": "core_review",
+                                "paper_weight_pct": 10.0,
+                                "risk_flags": [],
+                                "data_quality": "daily_cache",
+                            },
+                        ],
+                    }
+                ]
+            },
+        }
+        service = self._build_service(
+            board=board,
+            total_equity_krw=10_000_000.0,
+            available_cash_krw=4_000_000.0,
+            current_prices={"005930": 80_000.0, "000660": 60_000.0},
+            live_execution_enabled=True,
+            submitter=lambda action: submitted.append(dict(action)) or {
+                "ok": True,
+                "status": "FILLED",
+                "code": action["code"],
+                "qty": action["qty"],
+                "action": action["action"],
+                "strategy_scope": action["strategy_scope"],
+            },
+        )
+        service.start()
+        service.run_close_cycle()
+
+        result = service.run_next_session_orders()
+
+        submitted_notional = sum(
+            int(row["qty"]) * float(board["candidates"][0 if row["code"] == "005930" else 1]["close"])
+            for row in submitted
+        )
+        self.assertLessEqual(submitted_notional, 160_000.0)
+        self.assertEqual(result["daily_buy_budget"]["cap_krw"], 160_000.0)
+        self.assertEqual(result["daily_buy_budget"]["committed_after_krw"], submitted_notional)
+
+    def test_next_session_reloads_current_day_allocation_before_buy(self) -> None:
+        submitted: list[dict] = []
+        allocation = {
+            "market_strength": 100.0,
+            "target_exposure_ratio": 0.70,
+            "shortterm_share_ratio": 0.60,
+            "longterm_share_ratio": 0.40,
+            "daily_hard_buy_ratio": 0.04,
+            "rolling_5_buy_ratio": 0.10,
+            "rolling_20_buy_ratio": 0.16,
+        }
+        board = {
+            "generated_at": "2026-06-30T18:20:00+09:00",
+            "freshness_status": "fresh",
+            "candidates": [{"code": "005930", "close": 30_000}],
+            "scenario_review": {
+                "scenarios": [
+                    {
+                        "scenario_id": "quality_core_monthly",
+                        "max_single_weight_pct": 10.0,
+                        "allocations": [
+                            {"code": "005930", "paper_weight_pct": 10.0}
+                        ],
+                    }
+                ]
+            },
+        }
+        service = self._build_service(
+            board=board,
+            allocation_parameters=allocation,
+            current_prices={"005930": 30_000},
+            live_execution_enabled=True,
+            submitter=lambda action: submitted.append(dict(action)) or {
+                "ok": True,
+                "status": "FILLED",
+                "code": action["code"],
+                "qty": action["qty"],
+            },
+        )
+        service.start()
+        service.run_close_cycle()
+
+        allocation.update(
+            {
+                "market_strength": 25.0,
+                "target_exposure_ratio": 0.15,
+                "shortterm_share_ratio": 0.35,
+                "longterm_share_ratio": 0.65,
+                "daily_hard_buy_ratio": 0.01,
+                "rolling_5_buy_ratio": 0.02,
+                "rolling_20_buy_ratio": 0.04,
+            }
+        )
+        result = service.run_next_session_orders()
+
+        self.assertEqual(result["submitted_count"], 1)
+        self.assertEqual(submitted[0]["qty"], 2)
+        self.assertEqual(result["daily_buy_budget"]["cap_krw"], 65_000.0)
+        self.assertEqual(
+            result["daily_buy_budget"]["allocation_profile"][
+                "market_strength"
+            ],
+            25.0,
+        )
+        self.assertEqual(
+            result["daily_buy_budget"]["planned_allocation_profile"][
+                "market_strength"
+            ],
+            100.0,
+        )
+
+    def test_next_session_blocks_plan_from_superseded_longterm_profile(self) -> None:
+        submitted: list[dict] = []
+        board = {
+            "generated_at": "2026-06-30T18:20:00+09:00",
+            "freshness_status": "fresh",
+            "runtime_parameter_profile": {
+                "profile_id": "longterm-profile-old",
+            },
+            "candidates": [{"code": "005930", "close": 30_000}],
+            "scenario_review": {
+                "scenarios": [
+                    {
+                        "scenario_id": "quality_core_monthly",
+                        "max_single_weight_pct": 10.0,
+                        "allocations": [
+                            {"code": "005930", "paper_weight_pct": 10.0}
+                        ],
+                    }
+                ]
+            },
+        }
+        service = self._build_service(
+            board=board,
+            longterm_profile_id="longterm-profile-new",
+            current_prices={"005930": 30_000},
+            live_execution_enabled=True,
+            submitter=lambda action: submitted.append(dict(action)) or {
+                "ok": True,
+                "status": "FILLED",
+            },
+        )
+        service.start()
+        close_result = service.run_close_cycle()
+
+        result = service.run_next_session_orders()
+
+        self.assertTrue(close_result["ran"])
+        self.assertFalse(result["ran"])
+        self.assertEqual(
+            result["reason"],
+            "longterm_profile_changed_since_plan",
+        )
+        self.assertEqual(
+            result["profile_guard"]["planned_longterm_profile_id"],
+            "longterm-profile-old",
+        )
+        self.assertEqual(
+            result["profile_guard"]["current_longterm_profile_id"],
+            "longterm-profile-new",
+        )
+        self.assertEqual(submitted, [])
+
+    def test_combined_target_exposure_blocks_only_new_longterm_buy(self) -> None:
+        submitted: list[dict] = []
+        board = {
+            "generated_at": "2026-06-30T18:20:00+09:00",
+            "freshness_status": "fresh",
+            "candidates": [{"code": "005930", "close": 30_000}],
+            "scenario_review": {
+                "scenarios": [
+                    {
+                        "scenario_id": "quality_core_monthly",
+                        "max_single_weight_pct": 10.0,
+                        "allocations": [
+                            {"code": "005930", "paper_weight_pct": 10.0}
+                        ],
+                    }
+                ]
+            },
+        }
+        service = self._build_service(
+            board=board,
+            positions=[
+                {
+                    "code": "111111",
+                    "qty": 15,
+                    "current_price": 100_000,
+                    "strategy_scope": "shortterm",
+                }
+            ],
+            allocation_parameters={
+                "market_strength": 25.0,
+                "target_exposure_ratio": 0.15,
+                "shortterm_share_ratio": 0.35,
+                "longterm_share_ratio": 0.65,
+                "daily_hard_buy_ratio": 0.01,
+                "rolling_5_buy_ratio": 0.02,
+                "rolling_20_buy_ratio": 0.04,
+            },
+            current_prices={"005930": 30_000},
+            live_execution_enabled=True,
+            submitter=lambda action: submitted.append(dict(action)) or {
+                "ok": True,
+                "status": "FILLED",
+            },
+        )
+        service.start()
+        service.run_close_cycle()
+
+        result = service.run_next_session_orders()
+
+        self.assertEqual(result["submitted_count"], 0)
+        self.assertEqual(
+            result["skipped"][0]["reason"],
+            "longterm_or_combined_target_exposure_reached",
+        )
+        self.assertEqual(submitted, [])
+        self.assertFalse(
+            result["daily_buy_budget"]["limits"][
+                "target_excess_forced_sell"
+            ]
+        )
+
+    def test_longterm_budget_uses_minimum_shared_and_lane_rolling_remaining(self) -> None:
+        submitted: list[dict] = []
+        board = {
+            "generated_at": "2026-06-30T18:20:00+09:00",
+            "freshness_status": "fresh",
+            "candidates": [{"code": "005930", "close": 30_000}],
+            "scenario_review": {
+                "scenarios": [
+                    {
+                        "scenario_id": "quality_core_monthly",
+                        "max_single_weight_pct": 10.0,
+                        "allocations": [
+                            {
+                                "code": "005930",
+                                "paper_weight_pct": 10.0,
+                            }
+                        ],
+                    }
+                ]
+            },
+        }
+        orders = [
+            {
+                "ts": "2026-07-01T09:00:00+09:00",
+                "code": "111111",
+                "action": "BUY",
+                "qty": 1,
+                "filled_qty": 1,
+                "fill_price": 80_000,
+                "status": "FILLED",
+                "strategy_scope": "shortterm",
+            },
+            {
+                "ts": "2026-07-01T09:00:00+09:00",
+                "code": "222222",
+                "action": "BUY",
+                "qty": 1,
+                "filled_qty": 1,
+                "fill_price": 60_000,
+                "status": "FILLED",
+                "strategy_scope": "longterm",
+            },
+        ]
+        service = self._build_service(
+            board=board,
+            orders=orders,
+            current_prices={"005930": 30_000},
+            live_execution_enabled=True,
+            allocation_parameters={
+                "target_exposure_ratio": 0.70,
+                "longterm_share_ratio": 0.50,
+                "daily_hard_buy_ratio": 0.10,
+                "rolling_5_buy_ratio": 0.02,
+                "rolling_20_buy_ratio": 0.05,
+            },
+            submitter=lambda action: submitted.append(dict(action)) or {
+                "ok": True,
+                "status": "FILLED",
+                "code": action["code"],
+                "qty": action["qty"],
+            },
+        )
+        service.start()
+        service.run_close_cycle()
+
+        result = service.run_next_session_orders()
+
+        limits = result["daily_buy_budget"]["limits"]
+        assert limits["periods"]["rolling_5_session"][
+            "total_remaining_krw"
+        ] == 60_000.0
+        assert limits["periods"]["rolling_5_session"][
+            "lane_remaining_krw"
+        ] == 40_000.0
+        assert limits["effective_remaining_krw"] == 40_000.0
+        assert submitted[0]["qty"] == 1
+
+    def test_rebalance_sessions_defer_plan_replacement_until_cadence(self) -> None:
+        board = {
+            "generated_at": "2026-06-30T18:20:00+09:00",
+            "freshness_status": "fresh",
+            "portfolio_parameters": {
+                "rebalance_sessions": 2,
+                "minimum_holding_sessions": 20,
+            },
+            "candidates": [{"code": "005930", "close": 80_000}],
+            "scenario_review": {
+                "scenarios": [
+                    {
+                        "scenario_id": "quality_core_monthly",
+                        "rebalance_sessions": 2,
+                        "allocations": [
+                            {"code": "005930", "paper_weight_pct": 10.0}
+                        ],
+                    }
+                ]
+            },
+        }
+        service = self._build_service(
+            board=board,
+            now=datetime(
+                2026,
+                7,
+                3,
+                18,
+                10,
+                tzinfo=timezone(timedelta(hours=9)),
+            ),
+        )
+        service.start()
+        first = service.run_close_cycle()
+        first_plan_id = first["rebalance_plan"]["plan_id"]
+
+        board["generated_at"] = "2026-07-01T18:20:00+09:00"
+        deferred = service.run_close_cycle()
+
+        self.assertFalse(deferred["ran"])
+        self.assertEqual(
+            deferred["reason"],
+            "rebalance_interval_not_reached",
+        )
+        self.assertEqual(
+            deferred["rebalance_cadence"]["sessions_since_rebalance"],
+            1,
+        )
+        self.assertEqual(
+            deferred["last_rebalance_plan"]["plan_id"],
+            first_plan_id,
+        )
+
+        board["generated_at"] = "2026-07-02T18:20:00+09:00"
+        due = service.run_close_cycle()
+
+        self.assertTrue(due["ran"])
+        self.assertNotEqual(due["rebalance_plan"]["plan_id"], first_plan_id)
+        self.assertEqual(due["last_rebalance_session_date"], "2026-07-02")
+
+    def test_sell_execution_rechecks_longterm_ownership_and_holding_period(self) -> None:
+        position = {
+            "code": "005930",
+            "qty": 10,
+            "sellable_qty": 10,
+            "avg_price": 80_000,
+            "current_price": 75_000,
+            "holding_sessions": 25,
+            "strategy_scope": "longterm",
+        }
+        board = {
+            "generated_at": "2026-06-30T18:20:00+09:00",
+            "freshness_status": "fresh",
+            "portfolio_parameters": {
+                "rebalance_sessions": 20,
+                "minimum_holding_sessions": 20,
+            },
+            "candidates": [
+                {
+                    "code": "005930",
+                    "close": 75_000,
+                    "trade_decision": "exit",
+                    "price_exit_confirmed": True,
+                }
+            ],
+            "scenario_review": {
+                "scenarios": [
+                    {
+                        "scenario_id": "quality_core_monthly",
+                        "minimum_holding_sessions": 20,
+                        "allocations": [],
+                    }
+                ]
+            },
+        }
+        submitted: list[dict] = []
+        service = self._build_service(
+            board=board,
+            positions=[position],
+            live_execution_enabled=True,
+            current_prices={"005930": 74_000},
+            submitter=lambda action: submitted.append(dict(action)) or {
+                "ok": True,
+                "status": "FILLED",
+                "code": action["code"],
+                "qty": action["qty"],
+            },
+        )
+        service.start()
+        close_result = service.run_close_cycle()
+        self.assertEqual(
+            close_result["rebalance_plan"]["actions"][0]["action"],
+            "SELL",
+        )
+
+        position["holding_sessions"] = 5
+        too_new = service.run_next_session_orders()
+        self.assertEqual(too_new["submitted_count"], 0)
+        self.assertEqual(
+            too_new["skipped"][0]["reason"],
+            "sell_minimum_holding_period_not_met",
+        )
+        self.assertEqual(submitted, [])
+
+        position["holding_sessions"] = 25
+        position["strategy_scope"] = "shortterm"
+        wrong_owner = service.run_next_session_orders()
+        self.assertEqual(wrong_owner["submitted_count"], 0)
+        self.assertEqual(
+            wrong_owner["skipped"][0]["reason"],
+            "sell_position_not_longterm_owned",
+        )
+        self.assertEqual(submitted, [])
+
+    def test_missing_stale_or_blocked_allocation_policy_blocks_only_buy(self) -> None:
+        board = {
+            "generated_at": "2026-06-30T18:20:00+09:00",
+            "freshness_status": "fresh",
+            "candidates": [{"code": "005930", "close": 80_000}],
+            "scenario_review": {
+                "scenarios": [
+                    {
+                        "scenario_id": "quality_core_monthly",
+                        "allocations": [
+                            {
+                                "code": "005930",
+                                "paper_weight_pct": 10.0,
+                            }
+                        ],
+                    }
+                ]
+            },
+        }
+        ready_active = {
+            "market_strength": 70.0,
+            "target_exposure_ratio": 0.60,
+            "longterm_share_ratio": 0.40,
+            "daily_hard_buy_ratio": 0.04,
+            "rolling_5_buy_ratio": 0.10,
+            "rolling_20_buy_ratio": 0.16,
+            "orders_ready": True,
+            "display_reference_only": False,
+        }
+        ready_policy = {
+            "active_allocation_parameters": ready_active,
+            "orders_ready": True,
+            "live_applied": True,
+        }
+        invalid_policies = {
+            "missing": None,
+            "stale": {
+                "active_allocation_parameters": ready_active,
+                "orders_ready": False,
+                "live_applied": False,
+                "source": "stale_premarket_policy",
+            },
+            "readiness_blocked": {
+                "active_allocation_parameters": {
+                    **ready_active,
+                    "orders_ready": False,
+                },
+                "orders_ready": False,
+                "live_applied": True,
+                "source": "blocked_premarket_policy",
+            },
+        }
+
+        for label, invalid_policy in invalid_policies.items():
+            with self.subTest(label=label):
+                submitted: list[dict] = []
+                policy_holder = {"value": ready_policy}
+                service = self._build_service(
+                    board=board,
+                    live_execution_enabled=True,
+                    current_prices={"005930": 80_000},
+                    allocation_policy_provider=(
+                        lambda holder=policy_holder: holder["value"]
+                    ),
+                    submitter=lambda action: submitted.append(
+                        dict(action)
+                    )
+                    or {
+                        "ok": True,
+                        "status": "FILLED",
+                        "code": action["code"],
+                        "qty": action["qty"],
+                    },
+                )
+                service.start()
+                close_result = service.run_close_cycle()
+                self.assertEqual(
+                    close_result["rebalance_plan"]["actions"][0][
+                        "action"
+                    ],
+                    "BUY",
+                )
+
+                policy_holder["value"] = invalid_policy
+                result = service.run_next_session_orders()
+
+                self.assertEqual(result["submitted_count"], 0)
+                self.assertEqual(submitted, [])
+                self.assertEqual(
+                    result["skipped"][0]["reason"],
+                    "premarket_allocation_policy_not_ready",
+                )
+                allocation = result["daily_buy_budget"][
+                    "allocation_profile"
+                ]
+                self.assertFalse(allocation["orders_ready"])
+                self.assertEqual(allocation["longterm_target_krw"], 0.0)
+                self.assertEqual(allocation["shared_daily_cap_krw"], 0.0)
+                self.assertEqual(
+                    allocation["shared_rolling_5_cap_krw"],
+                    0.0,
+                )
+                self.assertEqual(
+                    allocation["shared_rolling_20_cap_krw"],
+                    0.0,
+                )
+
+    def test_current_ready_allocation_policy_allows_longterm_buy(self) -> None:
+        submitted: list[dict] = []
+        board = {
+            "generated_at": "2026-06-30T18:20:00+09:00",
+            "freshness_status": "fresh",
+            "candidates": [{"code": "005930", "close": 80_000}],
+            "scenario_review": {
+                "scenarios": [
+                    {
+                        "scenario_id": "quality_core_monthly",
+                        "allocations": [
+                            {
+                                "code": "005930",
+                                "paper_weight_pct": 10.0,
+                            }
+                        ],
+                    }
+                ]
+            },
+        }
+        service = self._build_service(
+            board=board,
+            live_execution_enabled=True,
+            current_prices={"005930": 80_000},
+            submitter=lambda action: submitted.append(dict(action))
+            or {
+                "ok": True,
+                "status": "FILLED",
+                "code": action["code"],
+                "qty": action["qty"],
+            },
+        )
+        service.start()
+        service.run_close_cycle()
+
+        result = service.run_next_session_orders()
+
+        self.assertEqual(result["submitted_count"], 1)
+        self.assertEqual(len(submitted), 1)
+        self.assertTrue(
+            result["daily_buy_budget"]["allocation_profile"][
+                "orders_ready"
+            ]
+        )
+
+    def test_sell_management_remains_available_when_allocation_not_ready(self) -> None:
+        submitted: list[dict] = []
+        policy_holder: dict[str, dict | None] = {"value": None}
+        position = {
+            "code": "005930",
+            "qty": 10,
+            "sellable_qty": 10,
+            "avg_price": 80_000,
+            "current_price": 75_000,
+            "holding_sessions": 25,
+            "strategy_scope": "longterm",
+        }
+        board = {
+            "generated_at": "2026-06-30T18:20:00+09:00",
+            "freshness_status": "fresh",
+            "portfolio_parameters": {
+                "minimum_holding_sessions": 20,
+            },
+            "candidates": [
+                {
+                    "code": "005930",
+                    "close": 75_000,
+                    "trade_decision": "exit",
+                    "price_exit_confirmed": True,
+                }
+            ],
+            "scenario_review": {
+                "scenarios": [
+                    {
+                        "scenario_id": "quality_core_monthly",
+                        "minimum_holding_sessions": 20,
+                        "allocations": [],
+                    }
+                ]
+            },
+        }
+        service = self._build_service(
+            board=board,
+            positions=[position],
+            live_execution_enabled=True,
+            current_prices={"005930": 74_000},
+            allocation_policy_provider=lambda: policy_holder["value"],
+            submitter=lambda action: submitted.append(dict(action))
+            or {
+                "ok": True,
+                "status": "FILLED",
+                "code": action["code"],
+                "qty": action["qty"],
+            },
+        )
+        service.start()
+        close_result = service.run_close_cycle()
+        self.assertEqual(
+            close_result["rebalance_plan"]["actions"][0]["action"],
+            "SELL",
+        )
+
+        result = service.run_next_session_orders()
+
+        self.assertEqual(result["submitted_count"], 1)
+        self.assertEqual(len(submitted), 1)
+        self.assertEqual(submitted[0]["action"], "SELL")
+        self.assertTrue(
+            submitted[0]["sell_guard_rechecked"][
+                "plan_price_trigger_confirmed"
+            ]
+        )
 
     def test_next_session_orders_fail_closed_without_explicit_live_execution_enablement(self) -> None:
         board = {

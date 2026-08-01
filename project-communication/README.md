@@ -43,7 +43,7 @@ These are the current operator-facing communication entrypoints:
   - audience: operator / reviewer / future maintainer
   - role: canonical whole-system handbook for server lifecycle, data
     collection and recovery, static deployment, short- and long-term trading
-    logic, scoring, safety gates, and 42 normal/failure/recovery scenarios
+    logic, scoring, safety gates, and 43 normal/failure/recovery scenarios
 - `kiwom-trading-review-agent-guide.html`
   - audience: operator / reviewer
   - role: current trading-review workflow explainer
@@ -53,12 +53,27 @@ These are the current operator-facing communication entrypoints:
 - `kiwom-public-local-ui-boundary-reveal.html`
   - audience: operator / reviewer
   - role: current local-vs-public UI and read-only REST operating-boundary
-    explainer, including the fixed-IP morning pipeline and the separate
-    OpenAPI order/session boundary
+    explainer, including the fixed-IP public pipeline, private REST execution
+    services, and the Gateway rollback boundary
+
+## Quick Routing
+
+- Whole-system operation, data recovery, deployment, and cross-strategy
+  scenarios: `kstock-operations-data-trading-handbook.html`
+- Short-term candidate scoring, BUY budgets, execution gates, fills, and
+  recovery: `kiwom-shortterm-autotrade-strategy-operator-guide.html`
+- Trading-result, loss, recommendation, and replay review:
+  `kiwom-trading-review-agent-guide.html`
+- Public/local/private UI and service ownership:
+  `kiwom-public-local-ui-boundary-reveal.html`
+- One-share rollback or REST connection diagnostics only:
+  `kiwom-rest-live-pilot-operator-guide.html`
+- Public visitor guidance belongs on the KSTOCK `/methodology` route; this
+  folder explains operator and reviewer workflows.
 
 ## Review Status
 
-Document roles and stable code contracts were rechecked on 2026-07-22.
+Document roles and stable code contracts were rechecked on 2026-08-01.
 Volatile AWS counts, service state, and real order/fill evidence must still be
 confirmed from the latest runtime audit and daily-history evidence.
 
@@ -66,7 +81,7 @@ confirmed from the latest runtime audit and daily-history evidence.
 | --- | --- | --- |
 | `kstock-operations-data-trading-handbook.html` | canonical operator handbook | Start here for server, data, deployment, short-term, long-term, and recovery behavior. |
 | `kiwom-public-local-ui-boundary-reveal.html` | current boundary guide | Public/local/private runtime ownership and Docker service boundaries. |
-| `kiwom-shortterm-autotrade-strategy-operator-guide.html` | current specialist guide | Short-term sizing, score-weight selection, buy/sell, partial-fill, and recovery rules. |
+| `kiwom-shortterm-autotrade-strategy-operator-guide.html` | current specialist guide | Weekly score/trade research, semantically validated runtime-profile candidate/execution/risk consumption, stale authority record, fail-closed readiness consumer marker, active continuous BUY allocation versus fixed inactive-runtime fallback, anomaly maximum-deduction control, buy/sell, partial-fill, and recovery rules. |
 | `kiwom-trading-review-agent-guide.html` | current review guide | Evidence-first trading review workflow and safe audit tools. |
 | `kiwom-rest-live-pilot-operator-guide.html` | retained rollback/diagnostic lane | One-share pilot only; not the default general Linux execution mode. |
 | `kiwom-loss-reassessment-trading-logic-guide.html` | historical change deck | Preserve the 2026-06-06 loss-reassessment design context. |
@@ -110,3 +125,11 @@ These are proposal or comparison artifacts, not evergreen operator guides:
   `70_Communication/00_Hub.md`.
 - Keep volatile runtime snapshots and one-day outcomes in `docs/daily_history/`
   or `docs/strategy_reviews/`, not as evergreen claims inside these decks.
+- Current guides must show their status, last-reviewed date, and source-of-truth
+  route on the first screen. Historical and rollback decks must identify that
+  status inside the HTML, not only in this README.
+- Reveal decks currently load reveal.js from a CDN. Do not describe them as
+  offline/self-contained deliverables unless a local or embedded Reveal bundle
+  has been produced and checked without network access. For ordinary repository
+  use, keep relative guide links intact and verify the CDN-backed deck in a
+  connected browser before sharing.

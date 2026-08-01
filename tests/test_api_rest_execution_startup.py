@@ -32,6 +32,18 @@ class ApiRestExecutionStartupTests(unittest.TestCase):
         self.assertNotIn("./kiwoom.rest.env:/app/kiwoom.rest.env", trading_block)
         self.assertNotIn("path: ./kiwoom.rest.env", morning_block)
 
+    def test_private_scheduler_health_owns_authenticated_autotrade_probe(self) -> None:
+        compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
+        morning_block = compose.split("  morning-pipeline:", 1)[1].split("  trading-scheduler:", 1)[0]
+        scheduler_block = compose.split("  trading-scheduler:", 1)[1]
+
+        self.assertIn("/app/tmp/linux_orchestrator.last.json", morning_block)
+        self.assertIn('KIWOM_LINUX_EMBEDDED_TRADING_EVENTS_ENABLED: "0"', morning_block)
+        self.assertIn("scripts/check_linux_pipeline_health.py", scheduler_block)
+        self.assertIn("/app/tmp/linux_trading_orchestrator.last.json", scheduler_block)
+        self.assertIn("--trading-api-base", scheduler_block)
+        self.assertIn("http://trading-api:8200", scheduler_block)
+
     def test_rest_execution_factory_receives_read_only_market_data_delegate(self) -> None:
         market_data_client = object()
         execution_client = object()

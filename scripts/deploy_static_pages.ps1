@@ -61,9 +61,9 @@ $pagesOrigin = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_ORIGIN" -Defaul
 $apiBase = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_API_BASE" -DefaultValue "http://127.0.0.1:8100"
 $compatibilityDate = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_COMPATIBILITY_DATE"
 $apiToken = Get-ProcessEnvOrDefault -Name "CLOUDFLARE_API_TOKEN"
-$stockDetailLimit = [int](Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_STOCK_DETAIL_LIMIT" -DefaultValue "948")
+$stockDetailLimit = [int](Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_STOCK_DETAIL_LIMIT" -DefaultValue "0")
 $chartPeriod = [int](Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_CHART_PERIOD" -DefaultValue "120")
-$minScanRows = [int](Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS" -DefaultValue "900")
+$minScanRows = [int](Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS" -DefaultValue "0")
 $refreshSnapshots = Get-ProcessEnvOrDefault -Name "KIWOM_PUBLIC_PAGES_REFRESH_STATIC_SNAPSHOTS" -DefaultValue "0"
 
 if ($deploymentMode -notin @("preview", "production")) {

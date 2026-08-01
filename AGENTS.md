@@ -46,7 +46,9 @@ useful code and document set.
 
 ## Knowledge Architecture
 
-- `C:\DeVelop\Stock_Trading` is the Internal Vault for project truth.
+- The repository root is the Internal Vault for project truth. The current
+  checkout is `C:\DeVelop\Kstock`; do not hardcode a sibling clone name in
+  scripts or runbooks.
 - `C:\DeVelop\Common_Knowledge_Vault` is the reusable external knowledge vault.
 - `C:\DeVelop\KIWOM_Data` is the raw data layer for logs, screenshots, CSV,
   JSON, and other large evidence artifacts.

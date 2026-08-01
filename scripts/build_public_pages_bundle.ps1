@@ -6,9 +6,9 @@ param(
     [string]$DeploymentMode = "production",
     [switch]$StaticOnly,
     [switch]$RefreshStaticSnapshots,
-    [int]$StockDetailLimit = 948,
+    [int]$StockDetailLimit = 0,
     [int]$ChartPeriod = 120,
-    [int]$MinScanRows = 900,
+    [int]$MinScanRows = 0,
     [switch]$AllowPartialStockDetails,
     [switch]$AllowStaleScanSnapshot
 )
@@ -25,13 +25,17 @@ if (-not $PublicApiBase) {
     throw "PublicApiBase is required. Example: -PublicApiBase https://api.example.com"
 }
 
-$expectedStockCount = 948
+$scanSnapshotPath = Join-Path $ProjectRoot "public-web\public\data\scan-snapshot.json"
+$scanSnapshot = Get-Content -LiteralPath $scanSnapshotPath -Raw -Encoding UTF8 | ConvertFrom-Json
+$expectedStockCount = @($scanSnapshot.rows).Count
+if ($expectedStockCount -le 0) {
+    throw "The active scanner snapshot is empty: $scanSnapshotPath"
+}
+if ($StockDetailLimit -le 0) { $StockDetailLimit = $expectedStockCount }
+if ($MinScanRows -le 0) { $MinScanRows = $expectedStockCount }
 if ($DeploymentMode -eq "production") {
-    if ($MinScanRows -lt 900) {
-        throw "Production builds require MinScanRows >= 900."
-    }
     if ($StockDetailLimit -ne $expectedStockCount) {
-        throw "Production builds require StockDetailLimit to equal the common-core cap."
+        throw "Production builds require StockDetailLimit to equal the active scanner count."
     }
     if ($AllowPartialStockDetails.IsPresent) {
         throw "Production builds require AllowPartialStockDetails=0."

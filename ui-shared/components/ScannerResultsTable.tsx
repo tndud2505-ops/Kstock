@@ -70,6 +70,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
   renderMobileSecondaryMetric,
   mobileSecondaryLabel,
   renderMobileDetailHref,
+  renderMobileDetailLink,
   trailingColumns = [],
 }: {
   rows: T[];
@@ -95,6 +96,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
   renderMobileSecondaryMetric?: (row: T, normalized: PublicSignalRow) => ReactNode;
   mobileSecondaryLabel?: ReactNode;
   renderMobileDetailHref?: (row: T, normalized: PublicSignalRow) => string;
+  renderMobileDetailLink?: (href: string, row: T, normalized: PublicSignalRow) => ReactNode;
   trailingColumns?: Array<TrailingColumn<T>>;
 }) {
   const normalizedRows = normalizePublicSignalRows(rows);
@@ -114,9 +116,11 @@ export function ScannerResultsTable<T extends SignalRowLike>({
                   <span>{normalized.code}</span>
                 </div>
                 {detailHref ? (
-                  <a className="mobile-result-action" href={detailHref}>
-                    상세
-                  </a>
+                  renderMobileDetailLink ? renderMobileDetailLink(detailHref, row, normalized) : (
+                    <a className="mobile-result-action" href={detailHref}>
+                      상세
+                    </a>
+                  )
                 ) : null}
               </div>
               {renderMobileBadge ? <div className="mobile-result-badges">{renderMobileBadge(row, normalized)}</div> : null}

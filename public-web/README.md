@@ -46,7 +46,7 @@ Recommended settings:
 - Build output directory: `dist`
 - `wrangler.toml` is already included for the static Pages output directory
 
-`npm run build` validates the 948-stock contract, freshness, route shells, and
+`npm run build` validates the active-universe contract, freshness, route shells, and
 AdSense review artifacts. It fails when the checked-in static snapshot is
 partial or stale.
 
@@ -135,14 +135,11 @@ Static Pages fallback export:
 powershell -ExecutionPolicy Bypass -File scripts/export_public_pages_static_snapshots.ps1 `
   -ApiBase http://127.0.0.1:8100 `
   -DeploymentMode production `
-  -StockDetailLimit 948 `
-  -ChartPeriod 120 `
-  -MinScanRows 900 `
-  -ExpectedStockCount 948
+  -ChartPeriod 120
 ```
 
 The refresh command uses the running external Gateway for market data only.
-It derives the current 900..948-code common-core count from the checked-in scan
+It derives the current common-core count and membership from the checked-in scan
 contract and requires matching daily caches before it atomically replaces
 `cache/latest_scan.json`; account and order methods are not part of this
 adapter. The long-term refresh follows the same boundary: its
@@ -151,14 +148,17 @@ is rebuilt from local caches with execution eligibility disabled. Source
 histories that are too short remain missing rather than receiving generated
 values. Public API launch scripts also force research-only mode.
 
-That writes the read-only scanner, long-term research, and all 948 stock
+That writes the read-only scanner, long-term research, and every active stock
 detail/chart JSON pairs into a staging directory. It replaces
 `public-web/public/data/` only after every count, required field, chart, and
 freshness check passes.
 
-The exporter fails when the scanner snapshot has fewer than `-MinScanRows`, the
-948 stock set is incomplete, a chart has fewer than 20 valid candles, scanner
+The exporter fails when any active member is missing, memberships or fingerprints
+do not agree, a chart has fewer than 20 valid candles, scanner
 data is 72 hours old, or long-term data is seven days old.
+`StockDetailLimit`, `ExpectedStockCount`, and `MinScanRows` may be supplied for
+an explicit rehearsal, but their production defaults are resolved from the
+active scanner snapshot rather than a checked-in numeric target.
 
 End-to-end local rehearsal:
 
@@ -197,9 +197,7 @@ powershell -ExecutionPolicy Bypass -File scripts/build_public_pages_bundle.ps1 `
   -DeploymentMode production `
   -StaticOnly `
   -RefreshStaticSnapshots `
-  -StockDetailLimit 948 `
-  -ChartPeriod 120 `
-  -MinScanRows 900
+  -ChartPeriod 120
 ```
 
 Use `-StaticOnly` when `-PublicApiBase` points at a local machine or temporary

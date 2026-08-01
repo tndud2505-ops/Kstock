@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -19,6 +20,11 @@ from domains.risk.risk_logic_domain import (
 )
 
 _KST = timezone(timedelta(hours=9))
+_HARD_MAX_OPEN_POSITIONS = 12
+_HARD_MAX_DAILY_NEW_POSITIONS = 8
+_HARD_MAX_NEW_BUYS_PER_CYCLE = 4
+_FALLBACK_MINIMUM_RISK_REWARD = 1.5
+_MINIMUM_SEARCH_RISK_REWARD = 1.3
 
 
 @dataclass
@@ -28,6 +34,8 @@ class RiskConfig:
     max_group_positions: int = 2
     max_open_positions: int = 12
     max_daily_new_positions: int = 8
+    max_new_buys_per_cycle: int = 4
+    minimum_risk_reward: float = 1.5
     max_consecutive_stop_losses: int = 3
     per_trade_risk_pct: float = 0.006
     min_stop_width_pct: float = 0.8
@@ -38,6 +46,27 @@ class RiskConfig:
     buy_start_minute: int = 15
     buy_end_hour: int = 15
     buy_end_minute: int = 20
+    risk_off_daily_new_buy_target_krw: float = 0.0
+    risk_off_daily_new_buy_cap_krw: float = 0.0
+    risk_off_minimum_order_notional_krw: float = 0.0
+    defensive_daily_new_buy_target_krw: float = 200_000.0
+    defensive_daily_new_buy_cap_krw: float = 300_000.0
+    defensive_minimum_order_notional_krw: float = 100_000.0
+    neutral_daily_new_buy_target_krw: float = 400_000.0
+    neutral_daily_new_buy_cap_krw: float = 500_000.0
+    neutral_minimum_order_notional_krw: float = 200_000.0
+    good_daily_new_buy_target_krw: float = 700_000.0
+    good_daily_new_buy_cap_krw: float = 900_000.0
+    good_minimum_order_notional_krw: float = 300_000.0
+    runtime_allocation_active: bool = False
+    runtime_target_investment_ratio: float = 0.0
+    runtime_daily_new_buy_target_krw: float = 0.0
+    runtime_daily_new_buy_cap_krw: float = 0.0
+    runtime_total_daily_new_buy_target_krw: float = 0.0
+    runtime_total_daily_new_buy_cap_krw: float = 0.0
+    runtime_rolling_5_session_buy_cap_krw: float = 0.0
+    runtime_rolling_20_session_buy_cap_krw: float = 0.0
+    runtime_shortterm_share_ratio: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -62,6 +91,9 @@ class MarketRegimeProfile:
     max_new_buys_per_cycle: int
     allow_new_buys: bool
     reason: str
+    daily_new_buy_target_krw: float
+    daily_new_buy_cap_krw: float
+    effective_minimum_order_notional_krw: float
 
 
 @dataclass(frozen=True)
@@ -78,6 +110,220 @@ class LossReassessmentProfile:
 class RiskService:
     def __init__(self, config: RiskConfig | None = None) -> None:
         self.config = config or RiskConfig()
+        self._hard_max_open_positions = min(
+            _HARD_MAX_OPEN_POSITIONS,
+            max(1, int(self.config.max_open_positions)),
+        )
+        self._hard_max_daily_new_positions = min(
+            _HARD_MAX_DAILY_NEW_POSITIONS,
+            max(1, int(self.config.max_daily_new_positions)),
+        )
+        self._hard_max_new_buys_per_cycle = min(
+            _HARD_MAX_NEW_BUYS_PER_CYCLE,
+            max(1, int(self.config.max_new_buys_per_cycle)),
+        )
+        self.apply_runtime_parameters(
+            shortterm_profile=None,
+            active_allocation_parameters=None,
+        )
+
+    def apply_runtime_parameters(
+        self,
+        *,
+        shortterm_profile: dict[str, Any] | None,
+        active_allocation_parameters: dict[str, Any] | None,
+    ) -> dict[str, Any]:
+        profile = (
+            shortterm_profile
+            if isinstance(shortterm_profile, dict)
+            else {}
+        )
+        allocation = (
+            active_allocation_parameters
+            if isinstance(active_allocation_parameters, dict)
+            else {}
+        )
+
+        def finite(value: Any, fallback: float) -> float:
+            try:
+                parsed = float(value)
+            except (TypeError, ValueError):
+                return float(fallback)
+            return parsed if math.isfinite(parsed) else float(fallback)
+
+        def bounded_count(
+            key: str,
+            *,
+            fallback: int,
+            hard_ceiling: int,
+        ) -> int:
+            requested = int(finite(profile.get(key), fallback))
+            return max(1, min(requested, hard_ceiling))
+
+        self.config.minimum_risk_reward = max(
+            _MINIMUM_SEARCH_RISK_REWARD,
+            min(
+                finite(
+                    profile.get("minimum_risk_reward"),
+                    _FALLBACK_MINIMUM_RISK_REWARD,
+                ),
+                5.0,
+            ),
+        )
+        self.config.max_open_positions = bounded_count(
+            "maximum_positions",
+            fallback=_HARD_MAX_OPEN_POSITIONS,
+            hard_ceiling=self._hard_max_open_positions,
+        )
+        self.config.max_daily_new_positions = bounded_count(
+            "maximum_new_buys_per_day",
+            fallback=_HARD_MAX_DAILY_NEW_POSITIONS,
+            hard_ceiling=self._hard_max_daily_new_positions,
+        )
+        self.config.max_new_buys_per_cycle = bounded_count(
+            "maximum_new_buys_per_cycle",
+            fallback=_HARD_MAX_NEW_BUYS_PER_CYCLE,
+            hard_ceiling=self._hard_max_new_buys_per_cycle,
+        )
+
+        soft_buy_krw = finite(
+            allocation.get("daily_new_buy_soft_krw"),
+            -1.0,
+        )
+        hard_buy_krw = finite(
+            allocation.get("daily_new_buy_hard_krw"),
+            -1.0,
+        )
+        target_ratio = finite(
+            allocation.get("target_exposure_ratio"),
+            -1.0,
+        )
+        rolling_5_cap_krw = finite(
+            allocation.get("rolling_5_session_buy_cap_krw"),
+            -1.0,
+        )
+        rolling_20_cap_krw = finite(
+            allocation.get("rolling_20_session_buy_cap_krw"),
+            -1.0,
+        )
+        shortterm_share_ratio = finite(
+            allocation.get("shortterm_share_ratio"),
+            -1.0,
+        )
+        orders_ready = allocation.get("orders_ready")
+        if orders_ready is False:
+            soft_buy_krw = 0.0
+            hard_buy_krw = 0.0
+            rolling_5_cap_krw = 0.0
+            rolling_20_cap_krw = 0.0
+            target_ratio = 0.0
+        allocation_active = bool(
+            profile
+            and allocation
+            and soft_buy_krw >= 0.0
+            and hard_buy_krw >= 0.0
+            and rolling_5_cap_krw >= 0.0
+            and rolling_20_cap_krw >= 0.0
+            and 0.0 <= target_ratio <= 1.0
+            and 0.0 <= shortterm_share_ratio <= 1.0
+        )
+        self.config.runtime_allocation_active = allocation_active
+        self.config.runtime_total_daily_new_buy_cap_krw = (
+            max(0.0, hard_buy_krw)
+            if allocation_active
+            else 0.0
+        )
+        self.config.runtime_total_daily_new_buy_target_krw = (
+            min(
+                max(0.0, soft_buy_krw),
+                self.config.runtime_total_daily_new_buy_cap_krw,
+            )
+            if allocation_active
+            else 0.0
+        )
+        self.config.runtime_shortterm_share_ratio = (
+            max(0.0, min(1.0, shortterm_share_ratio))
+            if allocation_active
+            else 0.0
+        )
+        self.config.runtime_daily_new_buy_cap_krw = (
+            round(
+                self.config.runtime_total_daily_new_buy_cap_krw
+                * self.config.runtime_shortterm_share_ratio,
+                4,
+            )
+            if allocation_active
+            else 0.0
+        )
+        self.config.runtime_daily_new_buy_target_krw = (
+            round(
+                self.config.runtime_total_daily_new_buy_target_krw
+                * self.config.runtime_shortterm_share_ratio,
+                4,
+            )
+            if allocation_active
+            else 0.0
+        )
+        self.config.runtime_rolling_5_session_buy_cap_krw = (
+            max(0.0, rolling_5_cap_krw)
+            if allocation_active
+            else 0.0
+        )
+        self.config.runtime_rolling_20_session_buy_cap_krw = (
+            max(0.0, rolling_20_cap_krw)
+            if allocation_active
+            else 0.0
+        )
+        self.config.runtime_target_investment_ratio = (
+            round(
+                max(0.0, min(1.0, target_ratio))
+                * self.config.runtime_shortterm_share_ratio,
+                6,
+            )
+            if allocation_active
+            else 0.0
+        )
+        return {
+            "applied": True,
+            "orders_authorized": False,
+            "minimum_risk_reward": round(
+                self.config.minimum_risk_reward,
+                6,
+            ),
+            "maximum_positions": int(self.config.max_open_positions),
+            "maximum_new_buys_per_day": int(
+                self.config.max_daily_new_positions
+            ),
+            "maximum_new_buys_per_cycle": int(
+                self.config.max_new_buys_per_cycle
+            ),
+            "runtime_allocation_active": allocation_active,
+            "orders_ready": orders_ready is not False,
+            "daily_new_buy_target_krw": round(
+                self.config.runtime_daily_new_buy_target_krw,
+                4,
+            ),
+            "daily_new_buy_cap_krw": round(
+                self.config.runtime_daily_new_buy_cap_krw,
+                4,
+            ),
+            "target_investment_ratio": round(
+                self.config.runtime_target_investment_ratio,
+                6,
+            ),
+            "shortterm_share_ratio": round(
+                self.config.runtime_shortterm_share_ratio,
+                6,
+            ),
+            "rolling_5_session_buy_cap_krw": round(
+                self.config.runtime_rolling_5_session_buy_cap_krw,
+                4,
+            ),
+            "rolling_20_session_buy_cap_krw": round(
+                self.config.runtime_rolling_20_session_buy_cap_krw,
+                4,
+            ),
+        }
 
     def build_capital_profile(
         self,
@@ -97,8 +343,14 @@ class RiskService:
                 capital_base=capital_base,
                 daily_loss_limit=min(float(self.config.daily_loss_limit), max(80_000.0, capital_base * 0.012)),
                 max_group_positions=min(int(self.config.max_group_positions), 2),
-                max_open_positions=min(int(self.config.max_open_positions), 12),
-                max_daily_new_positions=min(int(self.config.max_daily_new_positions), 8),
+                max_open_positions=min(
+                    int(self.config.max_open_positions),
+                    _HARD_MAX_OPEN_POSITIONS,
+                ),
+                max_daily_new_positions=min(
+                    int(self.config.max_daily_new_positions),
+                    _HARD_MAX_DAILY_NEW_POSITIONS,
+                ),
                 per_trade_risk_pct=min(float(self.config.per_trade_risk_pct), 0.004),
                 cash_reserve_pct=0.04,
                 position_pct_multiplier=1.0,
@@ -110,8 +362,14 @@ class RiskService:
                 capital_base=capital_base,
                 daily_loss_limit=max(float(self.config.daily_loss_limit), capital_base * 0.012),
                 max_group_positions=max(int(self.config.max_group_positions), 2),
-                max_open_positions=max(int(self.config.max_open_positions), 12),
-                max_daily_new_positions=max(int(self.config.max_daily_new_positions), 8),
+                max_open_positions=min(
+                    int(self.config.max_open_positions),
+                    _HARD_MAX_OPEN_POSITIONS,
+                ),
+                max_daily_new_positions=min(
+                    int(self.config.max_daily_new_positions),
+                    _HARD_MAX_DAILY_NEW_POSITIONS,
+                ),
                 per_trade_risk_pct=min(float(self.config.per_trade_risk_pct), 0.0045),
                 cash_reserve_pct=0.04,
                 position_pct_multiplier=1.0,
@@ -123,8 +381,14 @@ class RiskService:
                 capital_base=capital_base,
                 daily_loss_limit=max(float(self.config.daily_loss_limit), capital_base * 0.015),
                 max_group_positions=max(int(self.config.max_group_positions), 3),
-                max_open_positions=max(int(self.config.max_open_positions), 14),
-                max_daily_new_positions=max(int(self.config.max_daily_new_positions), 10),
+                max_open_positions=min(
+                    int(self.config.max_open_positions),
+                    _HARD_MAX_OPEN_POSITIONS,
+                ),
+                max_daily_new_positions=min(
+                    int(self.config.max_daily_new_positions),
+                    _HARD_MAX_DAILY_NEW_POSITIONS,
+                ),
                 per_trade_risk_pct=min(float(self.config.per_trade_risk_pct), 0.005),
                 cash_reserve_pct=0.03,
                 position_pct_multiplier=1.05,
@@ -136,8 +400,14 @@ class RiskService:
                 capital_base=capital_base,
                 daily_loss_limit=max(float(self.config.daily_loss_limit), capital_base * 0.012),
                 max_group_positions=max(int(self.config.max_group_positions), 3),
-                max_open_positions=max(int(self.config.max_open_positions), 16),
-                max_daily_new_positions=max(int(self.config.max_daily_new_positions), 10),
+                max_open_positions=min(
+                    int(self.config.max_open_positions),
+                    _HARD_MAX_OPEN_POSITIONS,
+                ),
+                max_daily_new_positions=min(
+                    int(self.config.max_daily_new_positions),
+                    _HARD_MAX_DAILY_NEW_POSITIONS,
+                ),
                 per_trade_risk_pct=min(float(self.config.per_trade_risk_pct), 0.0045),
                 cash_reserve_pct=0.03,
                 position_pct_multiplier=1.0,
@@ -166,6 +436,9 @@ class RiskService:
         daily_loss_limit: float | None = None,
         capital_deployment_profile: str = "current_safe",
         capital_profile_name: str | None = None,
+        market_risk_off_score: float | None = None,
+        group_breadth_weakness_score: float | None = None,
+        context_weakening_score: float | None = None,
     ) -> MarketRegimeProfile:
         score = float(top_candidate_score or 0.0)
         actionables = max(0, int(actionable_candidates_count or 0))
@@ -174,9 +447,83 @@ class RiskService:
             str(capital_deployment_profile or "current_safe").strip() == "seed_15m_fast"
             and str(capital_profile_name or "").strip() in {"small_seed_10m", "seed_15m"}
         )
+        market_risk = max(0.0, min(100.0, float(market_risk_off_score or 0.0)))
+        breadth_weakness = max(0.0, min(100.0, float(group_breadth_weakness_score or 0.0)))
+        context_weakness = max(0.0, min(100.0, float(context_weakening_score or 0.0)))
+
+        def profile(
+            *,
+            name: str,
+            target_investment_ratio: float,
+            target_position_count: int,
+            max_new_buys_per_cycle: int,
+            allow_new_buys: bool,
+            reason: str,
+        ) -> MarketRegimeProfile:
+            risk_off = name == "risk_off" or not allow_new_buys
+            runtime_allocation_active = bool(
+                self.config.runtime_allocation_active
+                and not risk_off
+            )
+            effective_target_ratio = (
+                self.config.runtime_target_investment_ratio
+                if runtime_allocation_active
+                else (0.0 if risk_off else target_investment_ratio)
+            )
+            effective_target_count = (
+                0
+                if risk_off
+                else min(
+                    max(0, int(target_position_count)),
+                    int(self.config.max_open_positions),
+                    self._hard_max_open_positions,
+                )
+            )
+            effective_cycle_limit = (
+                0
+                if risk_off
+                else min(
+                    max(0, int(max_new_buys_per_cycle)),
+                    int(self.config.max_new_buys_per_cycle),
+                    self._hard_max_new_buys_per_cycle,
+                )
+            )
+            effective_daily_target = (
+                self.config.runtime_daily_new_buy_target_krw
+                if runtime_allocation_active
+                else float(
+                    getattr(
+                        self.config,
+                        f"{name}_daily_new_buy_target_krw",
+                    )
+                )
+            )
+            effective_daily_cap = (
+                self.config.runtime_daily_new_buy_cap_krw
+                if runtime_allocation_active
+                else float(
+                    getattr(
+                        self.config,
+                        f"{name}_daily_new_buy_cap_krw",
+                    )
+                )
+            )
+            return MarketRegimeProfile(
+                name=name,
+                target_investment_ratio=effective_target_ratio,
+                target_position_count=effective_target_count,
+                max_new_buys_per_cycle=effective_cycle_limit,
+                allow_new_buys=allow_new_buys and not risk_off,
+                reason=reason,
+                daily_new_buy_target_krw=effective_daily_target,
+                daily_new_buy_cap_krw=effective_daily_cap,
+                effective_minimum_order_notional_krw=float(
+                    getattr(self.config, f"{name}_minimum_order_notional_krw")
+                ),
+            )
 
         if consecutive_stop_losses >= 2:
-            return MarketRegimeProfile(
+            return profile(
                 name="risk_off",
                 target_investment_ratio=0.0,
                 target_position_count=0,
@@ -185,7 +532,7 @@ class RiskService:
                 reason="Consecutive stop-loss limit tightened the engine into risk-off mode.",
             )
         if daily_realized_pnl <= -(effective_daily_loss_limit * 0.4):
-            return MarketRegimeProfile(
+            return profile(
                 name="risk_off",
                 target_investment_ratio=0.0,
                 target_position_count=0,
@@ -193,9 +540,38 @@ class RiskService:
                 allow_new_buys=False,
                 reason="Daily loss drawdown exceeded the defensive threshold.",
             )
-        if actionables >= 5 and score >= 67.0 and daily_realized_pnl >= -(effective_daily_loss_limit * 0.2):
+        weak_market_context = (
+            market_risk >= 60.0
+            or breadth_weakness >= 65.0
+            or context_weakness >= 70.0
+        )
+        if weak_market_context:
             if fast_seed_profile:
-                return MarketRegimeProfile(
+                return profile(
+                    name="defensive",
+                    target_investment_ratio=0.30,
+                    target_position_count=6,
+                    max_new_buys_per_cycle=1,
+                    allow_new_buys=True,
+                    reason="Weak market, group breadth, or context evidence keeps the engine in defensive mode.",
+                )
+            return profile(
+                name="defensive",
+                target_investment_ratio=0.18,
+                target_position_count=3,
+                max_new_buys_per_cycle=1,
+                allow_new_buys=True,
+                reason="Weak market, group breadth, or context evidence keeps the engine in defensive mode.",
+            )
+        good_context = market_risk <= 35.0 and breadth_weakness <= 45.0 and context_weakness <= 50.0
+        if (
+            actionables >= 5
+            and score >= 67.0
+            and daily_realized_pnl >= -(effective_daily_loss_limit * 0.2)
+            and good_context
+        ):
+            if fast_seed_profile:
+                return profile(
                     name="good",
                     target_investment_ratio=1.00,
                     target_position_count=12,
@@ -203,7 +579,7 @@ class RiskService:
                     allow_new_buys=True,
                     reason="Seed fast profile allows stronger combined exposure when candidate breadth and quality are good.",
                 )
-            return MarketRegimeProfile(
+            return profile(
                 name="good",
                 target_investment_ratio=0.78,
                 target_position_count=9,
@@ -211,9 +587,15 @@ class RiskService:
                 allow_new_buys=True,
                 reason="Candidate breadth and quality are strong enough to expand deployed capital and press the best intraday setups.",
             )
-        if actionables >= 2 and score >= 63.0 and daily_realized_pnl > -(effective_daily_loss_limit * 0.45):
+        neutral_context = market_risk <= 55.0 and breadth_weakness <= 60.0 and context_weakness <= 65.0
+        if (
+            actionables >= 2
+            and score >= 63.0
+            and daily_realized_pnl > -(effective_daily_loss_limit * 0.45)
+            and neutral_context
+        ):
             if fast_seed_profile:
-                return MarketRegimeProfile(
+                return profile(
                     name="neutral",
                     target_investment_ratio=0.50,
                     target_position_count=9,
@@ -221,7 +603,7 @@ class RiskService:
                     allow_new_buys=True,
                     reason="Seed fast profile deploys toward nine positions when breadth is acceptable.",
                 )
-            return MarketRegimeProfile(
+            return profile(
                 name="neutral",
                 target_investment_ratio=0.36,
                 target_position_count=5,
@@ -230,7 +612,7 @@ class RiskService:
                 reason="Candidate breadth is acceptable, but deployed capital stays moderate until the session proves stronger.",
             )
         if fast_seed_profile:
-            return MarketRegimeProfile(
+            return profile(
                 name="defensive",
                 target_investment_ratio=0.30,
                 target_position_count=6,
@@ -238,7 +620,7 @@ class RiskService:
                 allow_new_buys=True,
                 reason="Seed fast profile targets about 30 percent combined exposure in defensive mode.",
             )
-        return MarketRegimeProfile(
+        return profile(
             name="defensive",
             target_investment_ratio=0.18,
             target_position_count=3,
@@ -502,6 +884,9 @@ class RiskService:
             daily_loss_limit=profile.daily_loss_limit,
             capital_deployment_profile=capital_deployment_profile,
             capital_profile_name=profile.name,
+            market_risk_off_score=market_risk_off_score,
+            group_breadth_weakness_score=group_breadth_weakness_score,
+            context_weakening_score=context_weakening_score,
         )
         loss_reassessment = self.assess_loss_reassessment(
             consecutive_stop_losses=consecutive_stop_losses,
@@ -562,7 +947,10 @@ class RiskService:
             blockers.append("Available cash is too low for one share.")
         if float(suggested_position_pct or 0.0) <= 0:
             blockers.append("Suggested position size is not available.")
-        if risk_reward_1 is None or float(risk_reward_1) < 1.5:
+        if (
+            risk_reward_1 is None
+            or float(risk_reward_1) < float(self.config.minimum_risk_reward)
+        ):
             blockers.append("Risk/reward is below the minimum threshold.")
 
         stop_width_pct = compute_stop_width_pct(current_price=float(current_price or 0.0), stop_loss=stop_loss)
@@ -581,6 +969,26 @@ class RiskService:
         )
         if not target_ok and target_reason:
             blockers.append(target_reason)
+
+        loss_blocks_new_buys = not loss_reassessment.allow_new_buys
+        effective_regime_allows_buys = bool(
+            market_regime.allow_new_buys and not loss_blocks_new_buys
+        )
+        effective_daily_target_krw = (
+            market_regime.daily_new_buy_target_krw
+            if effective_regime_allows_buys
+            else 0.0
+        )
+        effective_daily_cap_krw = (
+            market_regime.daily_new_buy_cap_krw
+            if effective_regime_allows_buys
+            else 0.0
+        )
+        effective_cycle_limit = (
+            market_regime.max_new_buys_per_cycle
+            if effective_regime_allows_buys
+            else 0
+        )
 
         return {
             "ok": len(blockers) == 0,
@@ -619,9 +1027,15 @@ class RiskService:
                 "name": market_regime.name,
                 "target_investment_ratio": round(market_regime.target_investment_ratio, 4),
                 "target_position_count": int(market_regime.target_position_count),
-                "max_new_buys_per_cycle": int(market_regime.max_new_buys_per_cycle),
-                "allow_new_buys": bool(market_regime.allow_new_buys),
+                "max_new_buys_per_cycle": int(effective_cycle_limit),
+                "allow_new_buys": effective_regime_allows_buys,
                 "reason": market_regime.reason,
+                "daily_new_buy_target_krw": round(effective_daily_target_krw, 4),
+                "daily_new_buy_cap_krw": round(effective_daily_cap_krw, 4),
+                "effective_minimum_order_notional_krw": round(
+                    market_regime.effective_minimum_order_notional_krw,
+                    4,
+                ),
             },
             "loss_reassessment": {
                 "state": loss_reassessment.state,

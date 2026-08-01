@@ -3,10 +3,10 @@ param(
     [string]$ApiBase = "http://127.0.0.1:8100",
     [ValidateSet("preview", "production")]
     [string]$DeploymentMode = "production",
-    [int]$StockDetailLimit = 948,
+    [int]$StockDetailLimit = 0,
     [int]$ChartPeriod = 120,
-    [int]$MinScanRows = 900,
-    [int]$ExpectedStockCount = 948,
+    [int]$MinScanRows = 0,
+    [int]$ExpectedStockCount = 0,
     [switch]$SkipApiEnsure,
     [switch]$AllowPartialStockDetails,
     [switch]$AllowStaleScanSnapshot
@@ -22,11 +22,25 @@ if (-not $ProjectRoot) {
 
 $publicRoot = Join-Path $ProjectRoot "public-web\public"
 $publicDataRoot = Join-Path $publicRoot "data"
+$activeScanPath = Join-Path $publicDataRoot "scan-snapshot.json"
+$activeStockCount = 0
+if (Test-Path -LiteralPath $activeScanPath -PathType Leaf) {
+    $activeScanSnapshot = Get-Content -LiteralPath $activeScanPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $activeStockCount = @($activeScanSnapshot.rows).Count
+}
+if ($ExpectedStockCount -le 0) { $ExpectedStockCount = $activeStockCount }
+if ($StockDetailLimit -le 0) { $StockDetailLimit = $ExpectedStockCount }
+if ($MinScanRows -le 0) { $MinScanRows = $ExpectedStockCount }
+if ($ExpectedStockCount -le 0) {
+    throw "ExpectedStockCount must be supplied or resolved from a non-empty active scanner snapshot."
+}
 $runId = [System.Guid]::NewGuid().ToString("N")
 $stagingDataRoot = Join-Path $publicRoot (".data-staging-" + $runId)
 $backupDataRoot = Join-Path $publicRoot (".data-backup-" + $runId)
 $stockDataRoot = Join-Path $stagingDataRoot "stocks"
 $ensurePublicApiScript = Join-Path $ProjectRoot "scripts\ensure_public_api_server.ps1"
+$parameterDefaultsExporter = Join-Path $PSScriptRoot "export_trading_parameter_defaults.py"
+$workspacePython = Join-Path (Split-Path -Parent $PSScriptRoot) ".venv\Scripts\python.exe"
 $publicWebValidatorScript = Join-Path $ProjectRoot ".workbench\sites\kiwom-public-web\validators\validate_public_web_service.ps1"
 $tmpRoot = Join-Path $ProjectRoot "tmp"
 $statusPath = Join-Path $tmpRoot "public_web_refresh.last.json"
@@ -37,14 +51,11 @@ $anomalyMaxAsOfAgeDays = 10
 $anomalyMinShortCoverageRatio = 0.90
 
 if ($DeploymentMode -eq "production") {
-    if ($MinScanRows -lt 900) {
-        throw "Production exports require MinScanRows >= 900."
-    }
     if ($StockDetailLimit -ne $ExpectedStockCount) {
         throw "Production exports require StockDetailLimit to equal the common-core cap."
     }
-    if ($ExpectedStockCount -lt 900 -or $ExpectedStockCount -gt 948) {
-        throw "Production exports require ExpectedStockCount within 900..948."
+    if ($activeStockCount -gt 0 -and $ExpectedStockCount -ne $activeStockCount) {
+        throw "Production exports require ExpectedStockCount to equal the active scanner count."
     }
     if ($AllowPartialStockDetails.IsPresent) {
         throw "Production exports require AllowPartialStockDetails=0."
@@ -249,9 +260,16 @@ function Assert-ExactPropertySet([object]$Payload, [string[]]$ExpectedFields, [s
 }
 
 function Assert-AnomalySummaryPayload([object]$Payload, [int]$ExpectedUniverseCount) {
+    $calculationVersion = [string]$Payload.snapshot.calculation_version
+    $isV2 = $calculationVersion -ceq "kiwoom-rest-anomaly-v2"
+    $rootFields = if ($isV2) {
+        @("snapshot", "loan_pressure", "short_pressure", "risk_pressure")
+    } else {
+        @("snapshot", "loan_pressure", "short_pressure")
+    }
     Assert-ExactPropertySet `
         -Payload $Payload `
-        -ExpectedFields @("snapshot", "loan_pressure", "short_pressure") `
+        -ExpectedFields $rootFields `
         -Label "anomaly summary"
 
     $snapshot = $Payload.snapshot
@@ -267,6 +285,9 @@ function Assert-AnomalySummaryPayload([object]$Payload, [int]$ExpectedUniverseCo
         "excluded_count",
         "calculation_version"
     )
+    if ($isV2) {
+        $snapshotFields += @("snapshot_id", "universe_fingerprint")
+    }
     Assert-ExactPropertySet -Payload $snapshot -ExpectedFields $snapshotFields -Label "anomaly snapshot"
 
     foreach ($field in @("as_of_date", "collected_at", "source_note", "source", "freshness_status", "calculation_version")) {
@@ -280,7 +301,7 @@ function Assert-AnomalySummaryPayload([object]$Payload, [int]$ExpectedUniverseCo
     if ([string]$snapshot.freshness_status -cne "fresh") {
         throw "anomaly snapshot freshness_status must be fresh. actual=$($snapshot.freshness_status)"
     }
-    if ([string]$snapshot.calculation_version -cne "kiwoom-rest-anomaly-v1") {
+    if ([string]$snapshot.calculation_version -cnotin @("kiwoom-rest-anomaly-v1", "kiwoom-rest-anomaly-v2")) {
         throw "anomaly snapshot calculation_version is unsupported. actual=$($snapshot.calculation_version)"
     }
     $sourceApiIds = @($snapshot.source_api_ids | ForEach-Object { ([string]$_).Trim() })
@@ -337,15 +358,29 @@ function Assert-AnomalySummaryPayload([object]$Payload, [int]$ExpectedUniverseCo
         throw "anomaly as_of_date is stale. age_days=$asOfAgeDays max=$anomalyMaxAsOfAgeDays"
     }
 
+    $loanFields = @("code", "name", "loan_balance", "loan_change_5d_pct", "loan_repayment_qty", "price_change_5d_pct", "status", "summary_line")
+    $shortFields = @("code", "name", "short_trade_qty", "short_trade_ratio", "volume_ratio", "price_change_5d_pct", "status", "summary_line")
+    if ($isV2) {
+        $riskDisplayFields = @(
+            "risk_policy_version",
+            "anomaly_risk_score",
+            "anomaly_risk_coverage_ratio",
+            "anomaly_risk_confidence",
+            "net_short_component_status"
+        )
+        $loanFields += $riskDisplayFields
+        $shortFields += @("short_trade_ratio_5d", "short_trade_ratio_20d")
+        $shortFields += $riskDisplayFields
+    }
     $rowContracts = @(
         [pscustomobject]@{
             Name = "loan_pressure"
-            Fields = @("code", "name", "loan_balance", "loan_change_5d_pct", "loan_repayment_qty", "price_change_5d_pct", "status", "summary_line")
+            Fields = $loanFields
             NumericFields = @("loan_balance", "loan_change_5d_pct", "loan_repayment_qty", "price_change_5d_pct")
         },
         [pscustomobject]@{
             Name = "short_pressure"
-            Fields = @("code", "name", "short_trade_qty", "short_trade_ratio", "volume_ratio", "price_change_5d_pct", "status", "summary_line")
+            Fields = $shortFields
             NumericFields = @("short_trade_qty", "short_trade_ratio", "volume_ratio", "price_change_5d_pct")
         }
     )
@@ -371,6 +406,52 @@ function Assert-AnomalySummaryPayload([object]$Payload, [int]$ExpectedUniverseCo
                 if ($null -ne $value -and -not (Test-JsonNumber $value)) {
                     throw "anomaly summary $($contract.Name) row field '$field' must be numeric or null."
                 }
+            }
+        }
+    }
+    if ($isV2) {
+        $riskFields = @(
+            "code",
+            "name",
+            "anomaly_risk_score",
+            "anomaly_risk_coverage_ratio",
+            "anomaly_risk_confidence",
+            "short_component_status",
+            "short_trade_ratio",
+            "short_trade_ratio_5d",
+            "short_trade_ratio_20d",
+            "short_trade_qty",
+            "net_short_balance_ratio",
+            "net_short_balance_change_5d_pct",
+            "net_short_component_status",
+            "loan_component_status",
+            "loan_balance",
+            "loan_change_5d_pct",
+            "risk_policy_version",
+            "status",
+            "summary_line"
+        )
+        $riskRows = @($Payload.risk_pressure)
+        if ($riskRows.Count -ne $ExpectedUniverseCount) {
+            throw "anomaly v2 risk_pressure must match the common universe count."
+        }
+        $riskCodes = New-Object System.Collections.Generic.HashSet[string]
+        foreach ($row in $riskRows) {
+            Assert-ExactPropertySet -Payload $row -ExpectedFields $riskFields -Label "anomaly risk_pressure row"
+            $code = ([string]$row.code).Trim()
+            if ($code -notmatch '^[0-9]{6}$' -or -not $riskCodes.Add($code)) {
+                throw "anomaly risk_pressure contains an invalid or duplicate stock code: $code"
+            }
+            $shortStatus = [string]$row.short_component_status
+            $scoreMissing = $null -eq $row.anomaly_risk_score
+            if ($shortStatus -cnotin @("observed", "missing") -or $scoreMissing -ne ($shortStatus -ceq "missing")) {
+                throw "anomaly risk_pressure score and short component status are inconsistent."
+            }
+            if ([string]$row.loan_component_status -cnotin @("observed", "not_collected")) {
+                throw "anomaly risk_pressure loan component status is invalid."
+            }
+            if ([string]$row.net_short_component_status -cnotin @("observed", "not_collected")) {
+                throw "anomaly risk_pressure net short component status is invalid."
             }
         }
     }
@@ -732,6 +813,24 @@ try {
             Copy-Item -LiteralPath $_.FullName -Destination $stagingDataRoot -Recurse -Force
         }
     }
+    if (-not (Test-Path -LiteralPath $parameterDefaultsExporter -PathType Leaf)) {
+        throw "parameter defaults exporter was not found: $parameterDefaultsExporter"
+    }
+    $pythonCommand = if (Test-Path -LiteralPath $workspacePython -PathType Leaf) {
+        $workspacePython
+    } else {
+        (Get-Command python -ErrorAction Stop).Source
+    }
+    $parameterDefaultsOutput = Join-Path $stagingDataRoot "parameter-defaults.json"
+    $runtimeParameterProfile = Join-Path $ProjectRoot "cache\active_trading_parameter_profile.json"
+    & $pythonCommand $parameterDefaultsExporter `
+        --output $parameterDefaultsOutput `
+        --runtime-profile-path $runtimeParameterProfile
+    $parameterDefaultsExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+    if ($parameterDefaultsExitCode -ne 0) {
+        throw "parameter defaults export failed. exit_code=$parameterDefaultsExitCode"
+    }
+    $parameterDefaults = Get-Content -LiteralPath $parameterDefaultsOutput -Raw -Encoding UTF8 | ConvertFrom-Json
     $simulationDataRoot = Join-Path $stagingDataRoot "simulation"
     if (Test-Path -LiteralPath $simulationDataRoot -PathType Container) {
         Remove-Item -LiteralPath $simulationDataRoot -Recurse -Force
@@ -755,7 +854,13 @@ try {
         }
     }
 
-    $exports = @()
+    $exports = @(
+        [ordered]@{
+            path = "config/premarket_parameter_policy.json"
+            output = "data/parameter-defaults.json"
+            bytes = (Get-Item -LiteralPath $parameterDefaultsOutput).Length
+        }
+    )
     $scanOutput = Join-Path $stagingDataRoot "scan-snapshot.json"
     $scanExport = Save-JsonEndpoint -Path "/api/scan/snapshot" -OutputPath $scanOutput
     $scanExport.output = "data/scan-snapshot.json"
@@ -945,7 +1050,19 @@ try {
             execution_price_basis = "next_session_open"
             anomaly_history_mode = "unavailable_not_scored"
             fees_slippage_included = $false
-            live_weight_promotion_eligible = $false
+            research_only = $true
+            live_authority = $false
+            candidate_score_source = "public_3m_research_replay"
+        }
+        parameter_profile = [ordered]@{
+            schema_version = [int]$parameterDefaults.schema_version
+            profile_id = [string]$parameterDefaults.profile_id
+            config_fingerprint = [string]$parameterDefaults.config_fingerprint
+            effective_profile_id = [string]$parameterDefaults.selection.effective_profile_id
+            selection_status = [string]$parameterDefaults.selection.status
+            public_artifact = "data/parameter-defaults.json"
+            account_values_included = $false
+            live_order_controls_included = $false
         }
     }
     $manifest = [ordered]@{

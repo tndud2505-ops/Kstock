@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import tempfile
 import unittest
@@ -14,6 +15,7 @@ from scripts import run_linux_autotrade_scheduler as scheduler_module
 
 KST = timezone(timedelta(hours=9))
 REQUIRED_STAGES = (
+    "rest_anomaly_core",
     "rest_scan_core",
     "public_static_export",
     "public_web_build",
@@ -56,7 +58,35 @@ def _write_pipeline_artifacts(root: Path, status_path: Path, finished_at: dateti
     status_path.write_text(json.dumps(payload), encoding="utf-8")
     scan_path = root / "cache" / "latest_scan.json"
     scan_path.parent.mkdir(parents=True, exist_ok=True)
-    scan_path.write_text(json.dumps({"scanned_at": finished_at.isoformat()}), encoding="utf-8")
+    active_codes = ["005930"]
+    scan_path.write_text(
+        json.dumps({"scanned_at": finished_at.isoformat(), "items": [{"code": code} for code in active_codes]}),
+        encoding="utf-8",
+    )
+    fingerprint = hashlib.sha256("\n".join(sorted(active_codes)).encode("ascii")).hexdigest()
+    snapshot_id = "test-anomaly-v2"
+    risk_rows = [{"code": code, "risk_policy_version": "short-loan-composite-risk-v2"} for code in active_codes]
+    public_anomaly = {
+        "snapshot": {
+            "collected_at": finished_at.isoformat(),
+            "calculation_version": "kiwoom-rest-anomaly-v2",
+            "universe_count": len(active_codes),
+            "snapshot_id": snapshot_id,
+            "universe_fingerprint": fingerprint,
+        },
+        "risk_pressure": risk_rows,
+    }
+    scoring_anomaly = {
+        "snapshot": {
+            "calculation_version": "kiwoom-rest-anomaly-v2",
+            "scoring_row_count": len(active_codes),
+            "snapshot_id": snapshot_id,
+            "universe_fingerprint": fingerprint,
+        },
+        "rows": risk_rows,
+    }
+    (root / "cache" / "public_anomaly_summary.json").write_text(json.dumps(public_anomaly), encoding="utf-8")
+    (root / "cache" / "anomaly_scoring_latest.json").write_text(json.dumps(scoring_anomaly), encoding="utf-8")
     return payload
 
 

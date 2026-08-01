@@ -42,7 +42,13 @@ def _args(root: Path) -> Namespace:
 def _write_ready_pipeline(root: Path, now: datetime, *, event: str = "morning") -> None:
     stages = {
         name: {"exit_code": 0}
-        for name in ("rest_scan_core", "public_static_export", "public_web_build", "public_bundle_quality")
+        for name in (
+            "rest_anomaly_core",
+            "rest_scan_core",
+            "public_static_export",
+            "public_web_build",
+            "public_bundle_quality",
+        )
     }
     status_path = root / "tmp" / f"linux_pipeline_{event}.last.json"
     status_path.parent.mkdir(parents=True, exist_ok=True)
@@ -59,10 +65,65 @@ def _write_ready_pipeline(root: Path, now: datetime, *, event: str = "morning") 
     )
     scan_path = root / "cache" / "latest_scan.json"
     scan_path.parent.mkdir(parents=True, exist_ok=True)
-    scan_path.write_text(json.dumps({"scanned_at": now.isoformat()}), encoding="utf-8")
+    scan_path.write_text(
+        json.dumps({"scanned_at": now.isoformat(), "items": [{"code": "000001"}]}),
+        encoding="utf-8",
+    )
+    snapshot = {
+        "as_of_date": now.date().isoformat(),
+        "collected_at": now.isoformat(),
+        "calculation_version": "kiwoom-rest-anomaly-v2",
+        "snapshot_id": "test-snapshot",
+        "universe_fingerprint": "a7fda0b61e2047f0f1057d1f5f064c272fd5d490961c531f4df64b0dd354683a",
+        "universe_count": 1,
+        "scoring_row_count": 1,
+    }
+    (root / "cache" / "public_anomaly_summary.json").write_text(
+        json.dumps(
+            {
+                "snapshot": snapshot,
+                "risk_pressure": [
+                    {"code": "000001", "risk_policy_version": "short-loan-composite-risk-v2"}
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (root / "cache" / "anomaly_scoring_latest.json").write_text(
+        json.dumps(
+            {
+                "snapshot": snapshot,
+                "rows": [
+                    {"code": "000001", "risk_policy_version": "short-loan-composite-risk-v2"}
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
 
 
 class LinuxAutotradeSchedulerTests(unittest.TestCase):
+    def test_public_scheduler_reports_only_effective_embedded_autotrade_authority(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+            now = datetime(2026, 7, 20, 6, 0, tzinfo=KST)
+
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "KIWOM_LINUX_AUTOTRADE_ENABLED": "1",
+                    "KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE": "1",
+                    "KIWOM_LINUX_EMBEDDED_TRADING_EVENTS_ENABLED": "0",
+                },
+                clear=False,
+            ):
+                payload = scheduler._status_payload(now)
+
+            self.assertFalse(payload["embedded_trading_events_enabled"])
+            self.assertFalse(payload["autotrade_enabled"])
+            self.assertFalse(payload["live_confirmation_enabled"])
+
     def test_heartbeat_refresh_preserves_active_pipeline_status(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -211,15 +272,8 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 if not success:
                     status.update({"failed_stage": "rest_scan_core", "error": "stage failed: rest_scan_core"})
                 else:
-                    status["stages"] = {
-                        name: {"exit_code": 0}
-                        for name in ("rest_scan_core", "public_static_export", "public_web_build", "public_bundle_quality")
-                    }
-                    (root / "cache").mkdir(parents=True, exist_ok=True)
-                    (root / "cache" / "latest_scan.json").write_text(
-                        json.dumps({"scanned_at": second.isoformat()}),
-                        encoding="utf-8",
-                    )
+                    _write_ready_pipeline(root, second, event=event)
+                    status = json.loads(status_path.read_text(encoding="utf-8"))
                 status_path.parent.mkdir(parents=True, exist_ok=True)
                 status_path.write_text(json.dumps(status), encoding="utf-8")
                 return success, status
@@ -535,6 +589,23 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             )
             self.assertFalse(ready)
             self.assertIn("required pipeline stage", reason)
+
+    def test_pipeline_gate_requires_matching_v2_anomaly_artifacts(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 7, 20, 8, 40, tzinfo=KST)
+            _write_ready_pipeline(root, now)
+            (root / "cache" / "anomaly_scoring_latest.json").unlink()
+
+            ready, reason, _ = scheduler_module._pipeline_success(
+                root / "tmp" / "linux_pipeline_morning.last.json",
+                root / "cache" / "latest_scan.json",
+                now=now,
+                max_age_minutes=240,
+            )
+
+            self.assertFalse(ready)
+            self.assertIn("anomaly scoring snapshot is missing", reason)
 
     def test_autotrade_stays_blocked_without_explicit_live_confirmation(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -898,25 +969,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             startup_marker = scheduler_module._marker_path(root, "startup", now)
             startup_marker.parent.mkdir(parents=True, exist_ok=True)
             startup_marker.write_text("done\n", encoding="utf-8")
-            status_path = root / "tmp" / "linux_pipeline_startup.last.json"
-            status_path.parent.mkdir(parents=True, exist_ok=True)
-            status_path.write_text(
-                json.dumps(
-                    {
-                        "ok": True,
-                        "status": "ok",
-                        "finished_at": now.isoformat(),
-                        "stages": {
-                            name: {"exit_code": 0}
-                            for name in ("rest_scan_core", "public_static_export", "public_web_build", "public_bundle_quality")
-                        },
-                    }
-                ),
-                encoding="utf-8",
-            )
-            scan_path = root / "cache" / "latest_scan.json"
-            scan_path.parent.mkdir(parents=True, exist_ok=True)
-            scan_path.write_text(json.dumps({"scanned_at": now.isoformat()}), encoding="utf-8")
+            _write_ready_pipeline(root, now, event="startup")
 
             self.assertFalse(scheduler._pipeline_due("startup", now))
 

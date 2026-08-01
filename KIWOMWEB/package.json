@@ -10,6 +10,7 @@
     "lint:css": "stylelint \"src/**/*.css\"",
     "lint:ts": "eslint src --ext .ts,.tsx",
     "preview": "vite preview",
+    "test:strategy": "node --test tests/strategy/*.test.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

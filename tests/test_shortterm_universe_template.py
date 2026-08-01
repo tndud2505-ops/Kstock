@@ -28,11 +28,6 @@ class ShortTermUniverseTemplateTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "tradable core missing"):
                 template.build_default_universe()
 
-    def test_build_master_universe_keeps_reference_master_available(self) -> None:
-        manual = [SymbolMeta(code="000001", name="Master", group_key="other")]
-        with mock.patch.object(template, "_load_manual_universe", return_value=manual):
-            universe = template.build_master_universe()
-        self.assertEqual([meta.code for meta in universe], ["000001"])
 
 
 if __name__ == "__main__":

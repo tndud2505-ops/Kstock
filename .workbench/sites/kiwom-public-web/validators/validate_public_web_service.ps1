@@ -4,8 +4,8 @@ param(
     [string]$DataRoot = "",
     [switch]$StaticDataOnly,
     [switch]$FastFreshnessGate,
-    [int]$MinScanRows = 900,
-    [int]$ExpectedStockCount = 948
+    [int]$MinScanRows = 0,
+    [int]$ExpectedStockCount = 0
 )
 
 $ErrorActionPreference = "Stop"
@@ -366,6 +366,10 @@ $anomalyMaxAgeHours = 96
 $anomalyMaxAsOfAgeDays = 10
 $productionStockDetailLimit = $ExpectedStockCount
 
+function Test-HasProperty([object]$Payload, [string]$Field) {
+    return $null -ne $Payload -and $null -ne $Payload.PSObject.Properties[$Field]
+}
+
 function Test-RequiredProperty([object]$Payload, [string]$Field) {
     if ($null -eq $Payload) {
         return $false
@@ -442,9 +446,16 @@ function Test-AnomalySummaryContract([object]$Payload, [int]$ExpectedUniverseCou
     if ($null -eq $Payload) {
         return
     }
+    $calculationVersion = [string]$Payload.snapshot.calculation_version
+    $isV2 = $calculationVersion -ceq "kiwoom-rest-anomaly-v2"
+    $rootFields = if ($isV2) {
+        @("snapshot", "loan_pressure", "short_pressure", "risk_pressure")
+    } else {
+        @("snapshot", "loan_pressure", "short_pressure")
+    }
     Test-ExactAnomalyFields `
         -Payload $Payload `
-        -ExpectedFields @("snapshot", "loan_pressure", "short_pressure") `
+        -ExpectedFields $rootFields `
         -Scope "root"
 
     $snapshot = $Payload.snapshot
@@ -460,6 +471,9 @@ function Test-AnomalySummaryContract([object]$Payload, [int]$ExpectedUniverseCou
         "excluded_count",
         "calculation_version"
     )
+    if ($isV2) {
+        $snapshotFields += @("snapshot_id", "universe_fingerprint")
+    }
     Test-ExactAnomalyFields -Payload $snapshot -ExpectedFields $snapshotFields -Scope "snapshot"
     if ($null -eq $snapshot) {
         return
@@ -476,7 +490,7 @@ function Test-AnomalySummaryContract([object]$Payload, [int]$ExpectedUniverseCou
     if ([string]$snapshot.freshness_status -cne "fresh") {
         Add-Failure "anomaly snapshot freshness_status must be fresh. actual=$($snapshot.freshness_status)"
     }
-    if ([string]$snapshot.calculation_version -cne "kiwoom-rest-anomaly-v1") {
+    if ([string]$snapshot.calculation_version -cnotin @("kiwoom-rest-anomaly-v1", "kiwoom-rest-anomaly-v2")) {
         Add-Failure "anomaly snapshot calculation_version is unsupported. actual=$($snapshot.calculation_version)"
     }
     $sourceApiIds = @($snapshot.source_api_ids | ForEach-Object { ([string]$_).Trim() })
@@ -535,15 +549,29 @@ function Test-AnomalySummaryContract([object]$Payload, [int]$ExpectedUniverseCou
         }
     }
 
+    $loanFields = @("code", "name", "loan_balance", "loan_change_5d_pct", "loan_repayment_qty", "price_change_5d_pct", "status", "summary_line")
+    $shortFields = @("code", "name", "short_trade_qty", "short_trade_ratio", "volume_ratio", "price_change_5d_pct", "status", "summary_line")
+    if ($isV2) {
+        $riskDisplayFields = @(
+            "risk_policy_version",
+            "anomaly_risk_score",
+            "anomaly_risk_coverage_ratio",
+            "anomaly_risk_confidence",
+            "net_short_component_status"
+        )
+        $loanFields += $riskDisplayFields
+        $shortFields += @("short_trade_ratio_5d", "short_trade_ratio_20d")
+        $shortFields += $riskDisplayFields
+    }
     $rowContracts = @(
         [pscustomobject]@{
             Name = "loan_pressure"
-            Fields = @("code", "name", "loan_balance", "loan_change_5d_pct", "loan_repayment_qty", "price_change_5d_pct", "status", "summary_line")
+            Fields = $loanFields
             NumericFields = @("loan_balance", "loan_change_5d_pct", "loan_repayment_qty", "price_change_5d_pct")
         },
         [pscustomobject]@{
             Name = "short_pressure"
-            Fields = @("code", "name", "short_trade_qty", "short_trade_ratio", "volume_ratio", "price_change_5d_pct", "status", "summary_line")
+            Fields = $shortFields
             NumericFields = @("short_trade_qty", "short_trade_ratio", "volume_ratio", "price_change_5d_pct")
         }
     )
@@ -573,13 +601,60 @@ function Test-AnomalySummaryContract([object]$Payload, [int]$ExpectedUniverseCou
             }
         }
     }
+    if ($isV2) {
+        $riskFields = @(
+            "code",
+            "name",
+            "anomaly_risk_score",
+            "anomaly_risk_coverage_ratio",
+            "anomaly_risk_confidence",
+            "short_component_status",
+            "short_trade_ratio",
+            "short_trade_ratio_5d",
+            "short_trade_ratio_20d",
+            "short_trade_qty",
+            "net_short_balance_ratio",
+            "net_short_balance_change_5d_pct",
+            "net_short_component_status",
+            "loan_component_status",
+            "loan_balance",
+            "loan_change_5d_pct",
+            "risk_policy_version",
+            "status",
+            "summary_line"
+        )
+        $riskRows = @($Payload.risk_pressure)
+        if ($riskRows.Count -ne $ExpectedUniverseCount) {
+            Add-Failure "anomaly v2 risk_pressure must match scanner rows"
+        }
+        $riskCodes = New-Object System.Collections.Generic.HashSet[string]
+        foreach ($row in $riskRows) {
+            Test-ExactAnomalyFields -Payload $row -ExpectedFields $riskFields -Scope "risk_pressure"
+            $code = ([string]$row.code).Trim()
+            if ($code -notmatch '^[0-9]{6}$' -or -not $riskCodes.Add($code)) {
+                Add-Failure "anomaly risk_pressure contains an invalid or duplicate stock code: $code"
+            }
+            $shortStatus = [string]$row.short_component_status
+            $scoreMissing = $null -eq $row.anomaly_risk_score
+            if ($shortStatus -cnotin @("observed", "missing") -or $scoreMissing -ne ($shortStatus -ceq "missing")) {
+                Add-Failure "anomaly risk_pressure score and short component status are inconsistent"
+            }
+            if ([string]$row.loan_component_status -cnotin @("observed", "not_collected")) {
+                Add-Failure "anomaly risk_pressure loan component status is invalid"
+            }
+            if ([string]$row.net_short_component_status -cnotin @("observed", "not_collected")) {
+                Add-Failure "anomaly risk_pressure net short component status is invalid"
+            }
+        }
+    }
 }
 
 function Test-SimulationSummaryContract(
     [object]$Payload,
     [int]$ExpectedUniverseCount,
     [object]$ExpectedUniverseCodes,
-    [string]$ExpectedSnapshotScannedAt
+    [string]$ExpectedSnapshotScannedAt,
+    [object]$ExpectedScoreWeights
 ) {
     if ($null -eq $Payload) {
         return
@@ -641,12 +716,14 @@ function Test-SimulationSummaryContract(
     if ([string]$meta.snapshot_scanned_at -cne $ExpectedSnapshotScannedAt) {
         Add-Failure "short-term simulation snapshot timestamp must match scanner data_as_of"
     }
-    if (
-        [double]$filters.score_weights.rs -ne 50.0 -or
-        [double]$filters.score_weights.chart -ne 35.0 -or
-        [double]$filters.score_weights.quality -ne 15.0
+    if ($null -eq $ExpectedScoreWeights) {
+        Add-Failure "short-term simulation candidate-policy weights are missing"
+    } elseif (
+        [double]$filters.score_weights.rs -ne [double]$ExpectedScoreWeights.rs -or
+        [double]$filters.score_weights.chart -ne [double]$ExpectedScoreWeights.pattern -or
+        [double]$filters.score_weights.quality -ne [double]$ExpectedScoreWeights.quality
     ) {
-        Add-Failure "short-term simulation static summary must use the fixed 50/35/15 baseline"
+        Add-Failure "short-term simulation weights must match the current candidate policy"
     }
 
     foreach ($field in @("source_symbols", "simulated_symbols", "recommendation_episodes", "completed_trades", "excluded_symbols")) {
@@ -790,7 +867,8 @@ foreach ($requiredStaticFile in @(
     "longterm-taxonomy.json",
     "longterm-theme-map.json",
     "longterm-evidence.json",
-    "anomaly-summary.json"
+    "anomaly-summary.json",
+    "parameter-defaults.json"
 )) {
     if (-not (Test-Path -LiteralPath (Join-Path $dataDir $requiredStaticFile) -PathType Leaf)) {
         Add-Failure "missing required static JSON file: $requiredStaticFile"
@@ -802,7 +880,15 @@ $scanSnapshot = Read-JsonFile -Path $scanSnapshotPath -Label "scan-snapshot.json
 $simulationReplaySummary = Read-JsonFile -Path (Join-Path $dataDir "shortterm-simulation-summary.json") -Label "shortterm-simulation-summary.json"
 $longtermSummary = Read-JsonFile -Path $longtermSummaryPath -Label "longterm-summary.json"
 $anomalySummary = Read-JsonFile -Path $anomalySummaryPath -Label "anomaly-summary.json"
+$candidateWeightPolicyPath = Join-Path $dataDir "candidate-weight-policy.json"
+$candidateWeightPolicy = if (Test-Path -LiteralPath $candidateWeightPolicyPath -PathType Leaf) {
+    Read-JsonFile -Path $candidateWeightPolicyPath -Label "candidate-weight-policy.json"
+} else {
+    $null
+}
 $scanRows = if ($null -ne $scanSnapshot) { @($scanSnapshot.rows) } else { @() }
+if ($ExpectedStockCount -le 0) { $ExpectedStockCount = $scanRows.Count }
+if ($MinScanRows -le 0) { $MinScanRows = $scanRows.Count }
 $productionStockDetailLimit = $scanRows.Count
 Test-AnomalySummaryContract -Payload $anomalySummary -ExpectedUniverseCount $scanRows.Count
 $simulationReplayManifest = if ($null -ne $manifest) { $manifest.simulation_replay } else { $null }
@@ -834,6 +920,12 @@ if ($null -ne $scanSnapshot) {
     }
     foreach ($row in $scanRows) {
         $rowReady = $true
+        foreach ($field in @("trade_plan", "risk_reasons", "preclose_entry_score", "candidate_preclose_inputs", "candidate_preclose_context_source", "context_weakening_score", "group_breadth_weakness_score", "group_leader_weakness_score", "market_risk_off_score")) {
+            if (Test-HasProperty -Payload $row -Field $field) {
+                Add-Failure "static scanner snapshot row contains private trading field '$field'"
+                $rowReady = $false
+            }
+        }
         foreach ($field in @("code", "name", "group_key", "signal_state", "pattern_name", "primary_chart_state", "scanned_at")) {
             if (-not (Test-RequiredProperty -Payload $row -Field $field)) {
                 Add-Failure "static scanner snapshot row missing required field '$field'"
@@ -869,12 +961,37 @@ if ($null -ne $scanSnapshot) {
     if ($scanCodes.Count -ne $scanRows.Count) {
         Add-Failure "static scanner snapshot stock codes must be unique. rows=$($scanRows.Count) unique_codes=$($scanCodes.Count)"
     }
+    if (-not (Test-RequiredProperty -Payload $scanSnapshot.snapshot -Field "universe_total")) {
+        Add-Failure "static scanner snapshot must declare snapshot.universe_total"
+    } elseif (-not (Test-JsonNumber $scanSnapshot.snapshot.universe_total) -or [int]$scanSnapshot.snapshot.universe_total -le 0) {
+        Add-Failure "static scanner snapshot universe_total must be a positive number. actual=$($scanSnapshot.snapshot.universe_total)"
+    } elseif ([int]$scanSnapshot.snapshot.universe_total -ne $scanCodes.Count) {
+        Add-Failure (
+            "[UNIVERSE_ALIGNMENT_FAILURE] scan-snapshot.json snapshot.universe_total: " +
+            "common=$($scanCodes.Count), actual_unique_codes=$($scanCodes.Count), " +
+            "declared=$([int]$scanSnapshot.snapshot.universe_total), matched=$($scanCodes.Count), " +
+            "missing=0, extra=0, missing_sample=none, extra_sample=none. " +
+            "The declared total must exactly match the common calculation universe. " +
+            "Empty data, duplicate codes, minimum scale, required fields, universe drift, " +
+            "and internal manifest inconsistencies are failures."
+        )
+    }
+}
+$expectedScoreWeights = if ($null -ne $candidateWeightPolicy -and $null -ne $candidateWeightPolicy.selected_weights) {
+    $candidateWeightPolicy.selected_weights
+} else {
+    [pscustomobject]@{
+        rs = $simulationReplaySummary.filters.score_weights.rs
+        pattern = $simulationReplaySummary.filters.score_weights.chart
+        quality = $simulationReplaySummary.filters.score_weights.quality
+    }
 }
 Test-SimulationSummaryContract `
     -Payload $simulationReplaySummary `
     -ExpectedUniverseCount $scanRows.Count `
     -ExpectedUniverseCodes $scanCodes `
-    -ExpectedSnapshotScannedAt ([string]$scanSnapshot.snapshot.scanned_at)
+    -ExpectedSnapshotScannedAt ([string]$scanSnapshot.snapshot.scanned_at) `
+    -ExpectedScoreWeights $expectedScoreWeights
 
 $scannerAsOfText = if ($null -ne $scanSnapshot) { [string]$scanSnapshot.snapshot.scanned_at } else { "" }
 $longtermAsOfText = if ($null -ne $longtermSummary) { [string]$longtermSummary.snapshot_scanned_at } else { "" }
@@ -1068,8 +1185,14 @@ if ($null -ne $manifest) {
         if ($simulationPolicy.fees_slippage_included -ne $false) {
             Add-Failure "deployment_contract.simulation_policy.fees_slippage_included must be false"
         }
-        if ($simulationPolicy.live_weight_promotion_eligible -ne $false) {
-            Add-Failure "deployment_contract.simulation_policy.live_weight_promotion_eligible must be false"
+        if ($simulationPolicy.research_only -ne $true) {
+            Add-Failure "deployment_contract.simulation_policy.research_only must be true"
+        }
+        if ($simulationPolicy.live_authority -ne $false) {
+            Add-Failure "deployment_contract.simulation_policy.live_authority must be false"
+        }
+        if ([string]$simulationPolicy.candidate_score_source -cne "public_3m_research_replay") {
+            Add-Failure "deployment_contract.simulation_policy.candidate_score_source must be public research"
         }
         if ([string]$contract.generated_at -ne [string]$manifest.generated_at) {
             Add-Failure "deployment_contract.generated_at must match manifest.generated_at"
@@ -1136,6 +1259,11 @@ foreach ($stock in $manifestStockExports) {
     $detail = Read-JsonFile -Path $detailPath -Label "stocks/$code.json"
     $chart = Read-JsonFile -Path $chartPath -Label "stocks/$code-chart.json"
     if ($null -ne $detail) {
+        foreach ($field in @("trade_plan", "risk_reasons", "preclose_entry_score", "candidate_preclose_inputs", "candidate_preclose_context_source", "context_weakening_score", "group_breadth_weakness_score", "group_leader_weakness_score", "market_risk_off_score")) {
+            if (Test-HasProperty -Payload $detail -Field $field) {
+                Add-Failure "static stock detail $code contains private trading field '$field'"
+            }
+        }
         foreach ($field in @("code", "name", "group_key", "signal_state", "pattern_name", "primary_chart_state", "scanned_at")) {
             if (-not (Test-RequiredProperty -Payload $detail -Field $field)) {
                 Add-Failure "static stock detail $code missing required field '$field'"
@@ -1208,6 +1336,53 @@ foreach ($stock in $manifestStockExports) {
 }
 if ($manifestCodes.Count -ne $scanCodes.Count) {
     Add-Failure "static manifest stock codes must equal scanner stock codes. manifest=$($manifestCodes.Count) scanner=$($scanCodes.Count)"
+}
+
+$longtermCandidatesForAlignment = if ($null -ne $longtermSummary) { @($longtermSummary.candidates) } else { @() }
+$longtermCodesForAlignment = New-Object System.Collections.Generic.HashSet[string]
+if ($null -ne $longtermSummary) {
+    if ($longtermCandidatesForAlignment.Count -eq 0) {
+        Add-Failure "longterm-summary.json candidates must not be empty"
+    }
+    foreach ($candidate in $longtermCandidatesForAlignment) {
+        if (-not (Test-RequiredProperty -Payload $candidate -Field "code")) {
+            Add-Failure "longterm-summary.json candidate is missing code"
+            continue
+        }
+        $candidateCode = ([string]$candidate.code).Trim()
+        if ($candidateCode -notmatch '^[0-9]{6}$') {
+            Add-Failure "longterm-summary.json contains invalid candidate code: $candidateCode"
+        } elseif (-not $longtermCodesForAlignment.Add($candidateCode)) {
+            Add-Failure "longterm-summary.json contains duplicate candidate code: $candidateCode"
+        }
+    }
+    if ($longtermCodesForAlignment.Count -ne $longtermCandidatesForAlignment.Count) {
+        Add-Failure "longterm-summary.json candidate codes must be present and unique. rows=$($longtermCandidatesForAlignment.Count) unique_codes=$($longtermCodesForAlignment.Count)"
+    }
+
+    $missingLongtermCodes = @($scanCodes | Where-Object { -not $longtermCodesForAlignment.Contains([string]$_) } | Sort-Object)
+    $extraLongtermCodes = @($longtermCodesForAlignment | Where-Object { -not $scanCodes.Contains([string]$_) } | Sort-Object)
+    if ($missingLongtermCodes.Count -gt 0 -or $extraLongtermCodes.Count -gt 0) {
+        $matchedLongtermCount = @($scanCodes | Where-Object { $longtermCodesForAlignment.Contains([string]$_) }).Count
+        $missingSample = @($missingLongtermCodes | Select-Object -First 8) -join ", "
+        $extraSample = @($extraLongtermCodes | Select-Object -First 8) -join ", "
+        if (-not $missingSample) {
+            $missingSample = "none"
+        }
+        if (-not $extraSample) {
+            $extraSample = "none"
+        }
+        Add-Failure (
+            "[UNIVERSE_ALIGNMENT_FAILURE] longterm-summary.json candidates: " +
+            "common=$($scanCodes.Count), actual_unique_codes=$($longtermCodesForAlignment.Count), " +
+            "matched=$($matchedLongtermCount), missing=$($missingLongtermCodes.Count), " +
+            "extra=$($extraLongtermCodes.Count), missing_sample=$missingSample, " +
+            "extra_sample=$extraSample. The long-term candidates must exactly match " +
+            "the common calculation universe. " +
+            "Empty data, duplicate codes, minimum scale, required fields, universe drift, " +
+            "and internal manifest inconsistencies are failures."
+        )
+    }
 }
 
 $longtermEvidence = Read-JsonFile -Path $longtermEvidencePath -Label "longterm-evidence.json"

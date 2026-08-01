@@ -57,6 +57,25 @@ class LongTermApiContractTest(unittest.TestCase):
                 return_value=anomaly_risk,
                 create=True,
             ) as risk_loader,
+            mock.patch.object(
+                api_server,
+                "load_runtime_profile",
+                return_value={"lanes": {"longterm": {"profile": {
+                    "profile_id": "long-anomaly-candidate",
+                    "max_penalty": 7,
+                    "anomaly_parameters": {
+                        "short_window_weights": {
+                            "today": 60,
+                            "five_day": 30,
+                            "twenty_day": 10,
+                        },
+                        "composite_weights": {
+                            "short_flow": 90,
+                            "loan_balance": 10,
+                        },
+                    },
+                }}}},
+            ),
         ):
             rows, scanned_at = api_server._longterm_rows_from_latest_snapshot()
 
@@ -71,6 +90,12 @@ class LongTermApiContractTest(unittest.TestCase):
         )
         self.assertEqual(rows[0].anomaly_as_of_date, "2026-07-28")
         risk_loader.assert_called_once()
+        self.assertEqual(
+            risk_loader.call_args.kwargs["score_parameters"][
+                "short_window_weights"
+            ]["today"],
+            60,
+        )
 
     def test_longterm_state_endpoint_wraps_engine_state_with_operator_scope(self) -> None:
         class FakeService:
@@ -222,7 +247,7 @@ class LongTermApiContractTest(unittest.TestCase):
                         "universe_id": "public_scan_common_equity_v1",
                         "common_universe_count": 1,
                         "membership_fingerprint": "fixture",
-                        "reference_master_source": "manual_universe_kr.json",
+                        "reference_master_source": "tradable_core_reference_kr.json",
                     },
                 ) as source_loader,
             ):
@@ -318,7 +343,7 @@ class LongTermApiContractTest(unittest.TestCase):
                         "universe_id": "public_scan_common_equity_v1",
                         "common_universe_count": 1,
                         "membership_fingerprint": "fixture",
-                        "reference_master_source": "manual_universe_kr.json",
+                        "reference_master_source": "tradable_core_reference_kr.json",
                     },
                 ),
             ):
@@ -329,7 +354,7 @@ class LongTermApiContractTest(unittest.TestCase):
         self.assertEqual(payload["item_count"], 1)
         self.assertEqual(payload["items"][0]["code"], "000020")
         self.assertEqual(payload["items"][0]["universe_source"], "shared_tradable_core")
-        self.assertEqual(payload["items"][0]["taxonomy_resolution_method"], "manual_reference_master")
+        self.assertEqual(payload["items"][0]["taxonomy_resolution_method"], "tradable_core_reference")
         self.assertNotIn("expansion_count", payload)
         self.assertNotIn("current_universe_count", payload)
 
@@ -337,7 +362,7 @@ class LongTermApiContractTest(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             (tmp_path / "data").mkdir()
-            (tmp_path / "data" / "manual_universe_kr.json").write_text(
+            (tmp_path / "data" / "tradable_core_reference_kr.json").write_text(
                 json.dumps(
                     [
                         {

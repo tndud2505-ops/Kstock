@@ -211,6 +211,7 @@ export function PublicStockDetailWorkspace({
   if (!code) {
     return (
       <div className="page-grid">
+        {actions ? <div className="toolbar stock-detail-toolbar">{actions}</div> : null}
         <EmptyState title="선택한 종목이 없습니다" description="종목 검색에서 먼저 종목을 선택해 주세요." />
       </div>
     );
@@ -219,6 +220,7 @@ export function PublicStockDetailWorkspace({
   if (detailError) {
     return (
       <div className="page-grid">
+        {actions ? <div className="toolbar stock-detail-toolbar">{actions}</div> : null}
         <EmptyState title="종목 정보를 불러오지 못했습니다" description="공개 상세 자료가 준비된 종목인지 확인해 주세요." />
       </div>
     );

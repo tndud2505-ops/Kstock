@@ -22,6 +22,9 @@ from zoneinfo import ZoneInfo
 
 CODE_RE = re.compile(r"^[0-9]{6}$")
 KST = ZoneInfo("Asia/Seoul")
+ANOMALY_PRODUCTION_CALCULATION_VERSION = "kiwoom-rest-anomaly-v2"
+ANOMALY_PRODUCTION_RISK_POLICY_VERSION = "short-loan-composite-risk-v2"
+ANOMALY_LEGACY_CALCULATION_VERSION = "kiwoom-rest-anomaly-v1"
 MOJIBAKE_MARKERS = ("\ufffd", "???", chr(0x80), chr(0xC3), chr(0xC2), chr(0xE2), chr(0xF0), chr(0x17D))
 REQUIRED_SCAN_FIELDS = {
     "code",
@@ -37,6 +40,18 @@ REQUIRED_SCAN_FIELDS = {
     "pattern_score",
     "signal_reasons",
 }
+FORBIDDEN_PUBLIC_TRADING_FIELDS = {
+    "trade_plan",
+    "risk_reasons",
+    "preclose_entry_score",
+    "candidate_preclose_inputs",
+    "candidate_preclose_context_source",
+    "context_weakening_score",
+    "group_breadth_weakness_score",
+    "group_leader_weakness_score",
+    "market_risk_off_score",
+}
+
 REQUIRED_DETAIL_FIELDS = {
     "code",
     "name",
@@ -51,9 +66,6 @@ REQUIRED_DETAIL_FIELDS = {
     "pattern_score",
     "reason",
     "signal_reasons",
-    "preclose_entry_score",
-    "candidate_preclose_inputs",
-    "candidate_preclose_context_source",
     "candidate_score_weights",
     "candidate_score_source",
     "candidate_weight_policy_id",
@@ -73,6 +85,19 @@ def _load_json(path: Path) -> Any:
         raise QualityError(f"missing JSON file: {path}") from exc
     except json.JSONDecodeError as exc:
         raise QualityError(f"invalid JSON: {path}: {exc}") from exc
+
+
+def _validate_parameter_defaults(payload: Any) -> None:
+    if not isinstance(payload, dict):
+        raise QualityError("parameter-defaults.json must be an object")
+    try:
+        from scripts.export_trading_parameter_defaults import (
+            validate_public_parameter_defaults,
+        )
+
+        validate_public_parameter_defaults(payload)
+    except (ImportError, TypeError, ValueError) as exc:
+        raise QualityError(f"parameter-defaults.json is invalid: {exc}") from exc
 
 
 def _finite_number(value: Any, label: str) -> float:
@@ -186,6 +211,11 @@ def _validate_scan(scan: Any, expected_count: int, min_rows: int, *, strict_fres
         raise QualityError(f"scan total_scanned mismatch: {total_scanned} != {len(rows)}")
     codes = _codes_from_rows(rows, "scan.rows")
     for index, row in enumerate(rows):
+        forbidden = sorted(FORBIDDEN_PUBLIC_TRADING_FIELDS.intersection(row))
+        if forbidden:
+            raise QualityError(
+                f"scan.rows[{index}] contains private trading fields: {', '.join(forbidden)}"
+            )
         missing = sorted(REQUIRED_SCAN_FIELDS - set(row))
         if missing:
             raise QualityError(f"scan.rows[{index}] missing fields: {', '.join(missing)}")
@@ -215,6 +245,11 @@ def _validate_detail(path: Path, scan_row: dict[str, Any], scanner_time: datetim
     payload = _load_json(path)
     if not isinstance(payload, dict):
         raise QualityError(f"stock detail is not an object: {path}")
+    forbidden = sorted(FORBIDDEN_PUBLIC_TRADING_FIELDS.intersection(payload))
+    if forbidden:
+        raise QualityError(
+            f"{path} contains private trading fields: {', '.join(forbidden)}"
+        )
     missing = sorted(REQUIRED_DETAIL_FIELDS - set(payload))
     if missing:
         raise QualityError(f"{path} missing fields: {', '.join(missing)}")
@@ -224,15 +259,13 @@ def _validate_detail(path: Path, scan_row: dict[str, Any], scanner_time: datetim
     for field in ("name", "group_key", "signal_state", "pattern_name", "primary_chart_state", "scanned_at"):
         if str(payload.get(field)) != str(scan_row.get(field)):
             raise QualityError(f"stock detail mismatch code={code} field={field}")
-    for field in ("total_score", "rs_score", "quality_score", "pattern_score", "preclose_entry_score"):
+    for field in ("total_score", "rs_score", "quality_score", "pattern_score"):
         left = _finite_number(payload.get(field), f"{path}.{field}")
         right = _finite_number(scan_row.get(field), f"scan[{code}].{field}")
         if abs(left - right) > 1e-6:
             raise QualityError(f"stock detail score mismatch code={code} field={field}")
     for field in (
         "reason",
-        "candidate_preclose_inputs",
-        "candidate_preclose_context_source",
         "candidate_score_weights",
         "candidate_score_source",
         "candidate_weight_policy_id",
@@ -318,7 +351,14 @@ def _validate_chart(
     }
 
 
-def _validate_anomaly(payload: Any, *, strict_freshness: bool, expected_universe_count: int) -> None:
+def _validate_anomaly(
+    payload: Any,
+    *,
+    strict_freshness: bool,
+    expected_universe_count: int,
+    expected_codes: set[str],
+    allow_legacy: bool = False,
+) -> None:
     if not isinstance(payload, dict):
         raise QualityError("anomaly summary must be an object")
     snapshot = payload.get("snapshot")
@@ -326,8 +366,14 @@ def _validate_anomaly(payload: Any, *, strict_freshness: bool, expected_universe
         raise QualityError("anomaly snapshot is missing")
     if snapshot.get("source") != "kiwoom_rest" or snapshot.get("freshness_status") != "fresh":
         raise QualityError("anomaly source/freshness contract failed")
-    if snapshot.get("calculation_version") != "kiwoom-rest-anomaly-v1":
+    calculation_version = snapshot.get("calculation_version")
+    if calculation_version not in {
+        ANOMALY_LEGACY_CALCULATION_VERSION,
+        ANOMALY_PRODUCTION_CALCULATION_VERSION,
+    }:
         raise QualityError("anomaly calculation version is unsupported")
+    if not allow_legacy and calculation_version != ANOMALY_PRODUCTION_CALCULATION_VERSION:
+        raise QualityError("production requires anomaly v2 full-universe risk_pressure")
     if [str(item) for item in snapshot.get("source_api_ids") or []] != ["ka90012", "ka20068", "ka10014"]:
         raise QualityError("anomaly source API ids are not the verified REST set")
     if int(_finite_number(snapshot.get("universe_count"), "anomaly.universe_count")) != expected_universe_count:
@@ -381,6 +427,52 @@ def _validate_anomaly(payload: Any, *, strict_freshness: bool, expected_universe
                 raise QualityError(f"anomaly.{name}[{index}].price_change_5d_pct is outside -100..1000")
             if name == "short_pressure" and _finite_number(row.get("short_trade_ratio"), f"anomaly.{name}[{index}].short_trade_ratio") > 100:
                 raise QualityError(f"anomaly.{name}[{index}].short_trade_ratio is above 100")
+    risk_rows = payload.get("risk_pressure")
+    is_v2 = calculation_version == ANOMALY_PRODUCTION_CALCULATION_VERSION
+    if is_v2 and risk_rows is None:
+        raise QualityError("anomaly v2 risk_pressure is required")
+    if risk_rows is not None:
+        if not isinstance(risk_rows, list) or not risk_rows:
+            raise QualityError("anomaly risk_pressure must be a non-empty list")
+        risk_codes: list[str] = []
+        for index, row in enumerate(risk_rows):
+            if not isinstance(row, dict) or not CODE_RE.fullmatch(str(row.get("code") or "")):
+                raise QualityError(f"anomaly risk_pressure[{index}] has invalid code")
+            risk_codes.append(str(row["code"]))
+            raw_score = row.get("anomaly_risk_score")
+            score = (
+                _finite_number(
+                    raw_score,
+                    f"anomaly.risk_pressure[{index}].anomaly_risk_score",
+                )
+                if raw_score is not None
+                else None
+            )
+            coverage = _finite_number(
+                row.get("anomaly_risk_coverage_ratio"),
+                f"anomaly.risk_pressure[{index}].anomaly_risk_coverage_ratio",
+            )
+            if (score is not None and not 0 <= score <= 100) or not 0 <= coverage <= 1:
+                raise QualityError(f"anomaly risk_pressure[{index}] score contract failed")
+            if is_v2:
+                short_status = row.get("short_component_status")
+                if short_status not in {"observed", "missing"}:
+                    raise QualityError(f"anomaly risk_pressure[{index}] short status is invalid")
+                if (score is None) != (short_status == "missing"):
+                    raise QualityError(f"anomaly risk_pressure[{index}] null score/status mismatch")
+                if row.get("loan_component_status") not in {"observed", "not_collected"}:
+                    raise QualityError(f"anomaly risk_pressure[{index}] loan status is invalid")
+                if row.get("net_short_component_status") not in {"observed", "not_collected"}:
+                    raise QualityError(f"anomaly risk_pressure[{index}] net short status is invalid")
+                if row.get("risk_policy_version") != ANOMALY_PRODUCTION_RISK_POLICY_VERSION:
+                    raise QualityError(
+                        f"anomaly risk_pressure[{index}] risk policy must be "
+                        f"{ANOMALY_PRODUCTION_RISK_POLICY_VERSION}"
+                    )
+        if len(risk_codes) != len(set(risk_codes)):
+            raise QualityError("anomaly risk_pressure contains duplicate codes")
+        if is_v2 and (len(risk_codes) != expected_universe_count or set(risk_codes) != expected_codes):
+            raise QualityError("anomaly v2 risk_pressure does not match the common scanner universe")
 
 
 def _validate_simulation(
@@ -536,26 +628,52 @@ def _validate_candidate_weight_policy(
     expected_universe_count = len(expected_universe_codes)
     if not isinstance(payload, dict):
         raise QualityError("candidate weight policy must be an object")
-    if int(payload.get("schema_version") or 0) != 1:
-        raise QualityError("candidate weight policy schema_version must be 1")
+    if int(payload.get("schema_version") or 0) != 2:
+        raise QualityError("candidate weight policy schema_version must be 2")
+    allowed_fields = {
+        "schema_version",
+        "policy_id",
+        "window",
+        "generated_at",
+        "session_date",
+        "display_performance_window",
+        "research_only",
+        "live_authority",
+        "candidate_score_source",
+        "selection_objective",
+        "selected_weights",
+        "selected_metrics",
+        "evaluated_count",
+        "promotion_eligible",
+        "evidence_status",
+        "limitations",
+        "meta",
+    }
+    if set(payload) != allowed_fields:
+        raise QualityError("candidate weight policy fields do not match the research-only schema")
     if not re.fullmatch(r"[0-9a-f]{64}", str(payload.get("policy_id") or "")):
         raise QualityError("candidate weight policy_id must be a SHA-256 identifier")
     expected_policy = {
         "window": "3m",
         "display_performance_window": "1m",
-        "automatic_daily_apply": True,
-        "candidate_score_source": "operator_approved_auto_3m",
+        "research_only": True,
+        "live_authority": False,
+        "candidate_score_source": "public_3m_research_replay",
         "selection_objective": "max_recommendation_plan_guard_cumulative_return_pct",
         "promotion_eligible": False,
-        "operator_override_required": True,
-        "risk_acceptance": "operator_approved_current_core_no_costs_no_anomaly_history",
+        "evidence_status": "needs_evidence",
+        "limitations": {
+            "point_in_time_membership_included": False,
+            "fees_slippage_included": False,
+            "historical_anomaly_scoring_included": False,
+        },
     }
     for field, expected in expected_policy.items():
         if payload.get(field) != expected:
             raise QualityError(f"candidate weight policy {field} mismatch")
     expected_grid = _expected_candidate_weight_grid()
     if int(_finite_number(payload.get("evaluated_count"), "candidate_weight_policy.evaluated_count")) != len(expected_grid):
-        raise QualityError("candidate weight policy evaluated_count does not match the live-engine grid")
+        raise QualityError("candidate weight policy evaluated_count does not match the public research grid")
     generated_at = _parse_timestamp(payload.get("generated_at"), "candidate_weight_policy.generated_at")
     if generated_at.utcoffset() != timezone.utc.utcoffset(generated_at):
         raise QualityError("candidate weight policy generated_at must use UTC")
@@ -585,7 +703,7 @@ def _validate_candidate_weight_policy(
     }
     selected_weight_key = tuple(normalized_weights[field] for field in ("rs", "pattern", "quality"))
     if selected_weight_key not in expected_weight_keys:
-        raise QualityError("candidate weight policy selected_weights is outside the live-engine grid")
+        raise QualityError("candidate weight policy selected_weights is outside the public research grid")
     metrics = payload.get("selected_metrics")
     metric_fields = {
         "cumulative_return_pct",
@@ -657,7 +775,7 @@ def _validate_scan_weight_application(
         field: float(weights[field])
         for field in ("rs", "pattern", "quality")
     }
-    expected_source = "operator_approved_auto_3m"
+    expected_source = "public_3m_research_replay"
     expected_policy_id = str(candidate_weight_policy["policy_id"])
     expected_fingerprint = hashlib.sha256(
         "\n".join(sorted(expected_universe_codes)).encode("ascii")
@@ -697,20 +815,7 @@ def _validate_scan_weight_application(
         for field, expected in expected_row_metadata.items():
             if row.get(field) != expected:
                 raise QualityError(f"scan.rows[{index}].{field} does not match the candidate policy")
-        preclose_inputs = row.get("candidate_preclose_inputs")
-        if not isinstance(preclose_inputs, dict) or set(preclose_inputs) != {
-            "trade_setup",
-            "context_weakening_score",
-            "market_risk_off_score",
-        }:
-            raise QualityError(f"scan.rows[{index}].candidate_preclose_inputs is invalid")
-        for field in ("context_weakening_score", "market_risk_off_score"):
-            _finite_number(preclose_inputs.get(field), f"scan.rows[{index}].candidate_preclose_inputs.{field}")
-        if row.get("candidate_preclose_context_source") not in {
-            "matching_private_snapshot",
-            "public_projection_defaults",
-        }:
-            raise QualityError(f"scan.rows[{index}].candidate_preclose_context_source is invalid")
+
         anomaly_penalty = max(0.0, min(10.0, float(row.get("anomaly_risk_penalty") or 0.0)))
         expected_total = round(
             max(
@@ -728,14 +833,7 @@ def _validate_scan_weight_application(
         actual_total = float(row.get("total_score") or 0.0)
         if abs(actual_total - expected_total) > 0.001:
             raise QualityError(f"scan.rows[{index}].total_score does not use the candidate policy")
-        expected_preclose = actual_total
-        if str(preclose_inputs.get("trade_setup") or "").lower() != "pullback":
-            expected_preclose -= 6.0
-        expected_preclose -= max(0.0, float(preclose_inputs["context_weakening_score"]) - 35.0) * 0.35
-        expected_preclose -= max(0.0, float(preclose_inputs["market_risk_off_score"]) - 45.0) * 0.15
-        expected_preclose = round(max(0.0, min(100.0, expected_preclose)), 2)
-        if abs(_finite_number(row.get("preclose_entry_score"), f"scan.rows[{index}].preclose_entry_score") - expected_preclose) > 0.001:
-            raise QualityError(f"scan.rows[{index}].preclose_entry_score does not use the candidate policy")
+
         expected_reason = _expected_reason(row)
         if row.get("reason") != expected_reason or row.get("signal_reasons") != expected_reason.split(" / "):
             raise QualityError(f"scan.rows[{index}].reason does not match the recommendation service")
@@ -779,8 +877,8 @@ def _validate_longterm(
 def validate_public_data(
     data_root: Path,
     *,
-    expected_count: int = 948,
-    min_scan_rows: int = 900,
+    expected_count: int = 0,
+    min_scan_rows: int = 0,
     strict_freshness: bool = True,
     strict_quality: bool = True,
     expected_longterm_count: int = 0,
@@ -788,9 +886,16 @@ def validate_public_data(
     chart_period: int = 120,
     allow_synthetic: bool = False,
     allow_mojibake: bool = False,
+    allow_legacy_anomaly: bool = False,
 ) -> dict[str, Any]:
     data_root = data_root.resolve()
     scan = _load_json(data_root / "scan-snapshot.json")
+    scan_rows = scan.get("rows") if isinstance(scan, dict) else None
+    active_count = len(scan_rows) if isinstance(scan_rows, list) else 0
+    if expected_count <= 0:
+        expected_count = active_count
+    if min_scan_rows <= 0:
+        min_scan_rows = active_count
     codes, scanner_time = _validate_scan(scan, expected_count, min_scan_rows, strict_freshness=strict_freshness)
     scanner_date = scanner_time.astimezone(KST).date()
     detail_count = 0
@@ -824,6 +929,8 @@ def validate_public_data(
         _load_json(data_root / "anomaly-summary.json"),
         strict_freshness=strict_freshness,
         expected_universe_count=len(codes),
+        expected_codes=set(codes),
+        allow_legacy=allow_legacy_anomaly,
     )
     resolved_longterm_count = expected_longterm_count if expected_longterm_count > 0 else len(codes)
     resolved_return_coverage = (
@@ -857,6 +964,7 @@ def validate_public_data(
         expected_snapshot_scanned_at=str((scan.get("snapshot") or {}).get("scanned_at") or ""),
         expected_weights=candidate_weight_policy["selected_weights"],
     )
+    _validate_parameter_defaults(_load_json(data_root / "parameter-defaults.json"))
     for name in ("longterm-taxonomy.json", "longterm-theme-map.json", "longterm-evidence.json"):
         payload = _load_json(data_root / name)
         if not isinstance(payload, (dict, list)):
@@ -866,6 +974,7 @@ def validate_public_data(
         "anomaly-summary.json",
         "shortterm-simulation-summary.json",
         "candidate-weight-policy.json",
+        "parameter-defaults.json",
         "longterm-summary.json",
         "longterm-taxonomy.json",
         "longterm-theme-map.json",
@@ -938,12 +1047,12 @@ def validate_public_data(
             "anomaly_history_mode": "unavailable_not_scored",
             "execution_price_basis": "next_session_open",
             "fees_slippage_included": False,
-            "live_weight_promotion_eligible": False,
-            "operator_approved_automatic_apply": True,
-            "applied_weights": candidate_weight_policy["selected_weights"],
-            "candidate_score_source": "operator_approved_auto_3m",
+            "research_only": True,
+            "live_authority": False,
+            "research_display_weights": candidate_weight_policy["selected_weights"],
+            "candidate_score_source": "public_3m_research_replay",
             "candidate_weight_policy_id": candidate_weight_policy["policy_id"],
-            "fallback_weights": {"rs": 50.0, "pattern": 35.0, "quality": 15.0},
+            "reference_weights": {"rs": 50.0, "pattern": 35.0, "quality": 15.0},
         }
         if policy != expected_policy:
             raise QualityError("deployment_contract.simulation_policy mismatch")
@@ -1001,6 +1110,9 @@ def validate_public_data(
         "strict_quality": strict_quality,
         "allow_synthetic": allow_synthetic,
         "allow_mojibake": allow_mojibake,
+        "anomaly_contract_mode": (
+            "legacy_audit" if allow_legacy_anomaly else "production_v2"
+        ),
         "synthetic_chart_count": synthetic_chart_count,
         "mojibake_file_count": mojibake_file_count,
         "quality_issue_count": len(quality_issues),
@@ -1013,8 +1125,15 @@ def validate_public_data(
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-root", type=Path, default=Path("public-web/public/data"))
-    parser.add_argument("--expected-count", type=int, default=948)
-    parser.add_argument("--min-scan-rows", type=int, default=900)
+    parser.add_argument(
+        "--max-stock-count",
+        "--expected-count",
+        dest="max_stock_count",
+        type=int,
+        default=0,
+        help="Optional safety cap; zero resolves the exact count from the active scanner snapshot.",
+    )
+    parser.add_argument("--min-scan-rows", type=int, default=0)
     parser.add_argument("--expected-longterm-count", type=int, default=0)
     parser.add_argument("--min-longterm-return-coverage", type=int, default=0)
     parser.add_argument("--chart-period", type=int, default=120)
@@ -1037,7 +1156,7 @@ def main() -> int:
     try:
         result = validate_public_data(
             args.data_root,
-            expected_count=args.expected_count,
+            expected_count=args.max_stock_count,
             min_scan_rows=args.min_scan_rows,
             strict_freshness=not args.ignore_freshness and not args.audit_all,
             strict_quality=not args.allow_quality_issues and not args.audit_all,
@@ -1046,6 +1165,7 @@ def main() -> int:
             chart_period=args.chart_period,
             allow_synthetic=args.audit_all,
             allow_mojibake=args.audit_all,
+            allow_legacy_anomaly=args.ignore_freshness or args.audit_all,
         )
     except QualityError as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))

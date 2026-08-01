@@ -1,8 +1,92 @@
 from __future__ import annotations
 
+from dataclasses import dataclass, field, fields
+from typing import Any, Mapping
+
 from shared.analysis.price_features import compute_feature_bundle, compute_ma_status
 from shared.analysis.signal_helpers import is_nan
 from shared.models import AnalysisResult, CollectedSymbolData
+
+
+@dataclass(frozen=True)
+class PatternScoringParameters:
+    """Numeric parameters used after a chart pattern has been classified."""
+
+    slope20_cap: float = 0.20
+    slope20_weight: float = 22.0
+    slope60_cap: float = 0.12
+    slope60_weight: float = 13.0
+    gap20_min: float = -2.0
+    gap20_max: float = 6.0
+    gap20_ideal: float = 1.5
+    gap20_distance: float = 6.0
+    gap20_weight: float = 12.0
+    gap60_min: float = -3.0
+    gap60_weight: float = 8.0
+    pullback_min: float = 3.0
+    pullback_max: float = 15.0
+    pullback_weight: float = 10.0
+    rebound_min: float = 5.0
+    rebound_cap: float = 15.0
+    rebound_weight: float = 10.0
+    atr_min: float = 0.0
+    atr_max: float = 3.0
+    atr_weight: float = 15.0
+    volume_full_min: float = 0.9
+    volume_full_max: float = 1.8
+    volume_partial_low_min: float = 0.7
+    volume_partial_high_max: float = 2.5
+    volume_full_weight: float = 10.0
+    volume_partial_weight: float = 6.0
+    pattern_adjustments: Mapping[str, float] = field(
+        default_factory=lambda: {
+            "EARLY_TURN": 8.0,
+            "TIGHT_BASE": 10.0,
+            "UP_CHANNEL": 6.0,
+            "BREAKOUT_READY": 8.0,
+            "WEAK_MIXED": -10.0,
+            "EXTENDED": -20.0,
+            "NONE": -15.0,
+        }
+    )
+    mixed_ma_adjustment: float = -3.0
+    score_min: float = 0.0
+    score_max: float = 100.0
+
+
+DEFAULT_PATTERN_SCORING_PARAMETERS = PatternScoringParameters()
+
+
+def _resolve_pattern_scoring_parameters(
+    value: PatternScoringParameters | Mapping[str, Any] | None,
+) -> PatternScoringParameters:
+    if value is None:
+        return DEFAULT_PATTERN_SCORING_PARAMETERS
+    if isinstance(value, PatternScoringParameters):
+        return value
+    if not isinstance(value, Mapping):
+        raise TypeError("pattern scoring parameters must be a mapping or PatternScoringParameters")
+
+    payload = dict(value)
+    valid_fields = {item.name for item in fields(PatternScoringParameters)}
+    unknown = set(payload) - valid_fields
+    if unknown:
+        raise ValueError(f"unknown pattern scoring parameters: {sorted(unknown)}")
+    supplied_adjustments = payload.pop("pattern_adjustments", None)
+    adjustments = dict(DEFAULT_PATTERN_SCORING_PARAMETERS.pattern_adjustments)
+    if supplied_adjustments is not None:
+        if not isinstance(supplied_adjustments, Mapping):
+            raise TypeError("pattern_adjustments must be a mapping")
+        adjustments.update(
+            {
+                str(key): float(adjustment)
+                for key, adjustment in supplied_adjustments.items()
+            }
+        )
+    return PatternScoringParameters(
+        **payload,
+        pattern_adjustments=adjustments,
+    )
 
 
 def classify_pattern(
@@ -121,46 +205,87 @@ def score_pattern(
     pullback_from_20d_high_pct: float,
     rebound_from_20d_low_pct: float,
     vol_ratio_5_20: float,
+    parameters: PatternScoringParameters | Mapping[str, Any] | None = None,
 ) -> float:
+    config = _resolve_pattern_scoring_parameters(parameters)
     score = 0.0
-    score += max(0.0, min(slope20, 0.20)) / 0.20 * 22.0
-    score += max(0.0, min(slope60, 0.12)) / 0.12 * 13.0
-    if not is_nan(gap_ma20_pct) and -2.0 <= gap_ma20_pct <= 6.0:
-        ideal_gap = abs(gap_ma20_pct - 1.5)
-        score += max(0.0, 1.0 - ideal_gap / 6.0) * 12.0
-    if not is_nan(gap_ma60_pct) and gap_ma60_pct >= -3.0:
-        score += 8.0
-    if not is_nan(pullback_from_20d_high_pct) and 3.0 <= pullback_from_20d_high_pct <= 15.0:
-        score += 10.0
-    if not is_nan(rebound_from_20d_low_pct) and rebound_from_20d_low_pct >= 5.0:
-        score += min(rebound_from_20d_low_pct, 15.0) / 15.0 * 10.0
-    if not is_nan(atr) and 0.0 < atr < 3.0:
-        score += max(0.0, 1.0 - atr / 3.0) * 15.0
+    if config.slope20_cap > 0.0:
+        score += (
+            max(0.0, min(slope20, config.slope20_cap))
+            / config.slope20_cap
+            * config.slope20_weight
+        )
+    if config.slope60_cap > 0.0:
+        score += (
+            max(0.0, min(slope60, config.slope60_cap))
+            / config.slope60_cap
+            * config.slope60_weight
+        )
+    if (
+        not is_nan(gap_ma20_pct)
+        and config.gap20_min <= gap_ma20_pct <= config.gap20_max
+        and config.gap20_distance > 0.0
+    ):
+        ideal_gap = abs(gap_ma20_pct - config.gap20_ideal)
+        score += (
+            max(0.0, 1.0 - ideal_gap / config.gap20_distance)
+            * config.gap20_weight
+        )
+    if not is_nan(gap_ma60_pct) and gap_ma60_pct >= config.gap60_min:
+        score += config.gap60_weight
+    if (
+        not is_nan(pullback_from_20d_high_pct)
+        and config.pullback_min
+        <= pullback_from_20d_high_pct
+        <= config.pullback_max
+    ):
+        score += config.pullback_weight
+    if (
+        not is_nan(rebound_from_20d_low_pct)
+        and rebound_from_20d_low_pct >= config.rebound_min
+        and config.rebound_cap > 0.0
+    ):
+        score += (
+            min(rebound_from_20d_low_pct, config.rebound_cap)
+            / config.rebound_cap
+            * config.rebound_weight
+        )
+    if (
+        not is_nan(atr)
+        and config.atr_min < atr < config.atr_max
+        and config.atr_max > 0.0
+    ):
+        score += max(0.0, 1.0 - atr / config.atr_max) * config.atr_weight
     if not is_nan(vol_ratio_5_20):
-        if 0.9 <= vol_ratio_5_20 <= 1.8:
-            score += 10.0
-        elif 0.7 <= vol_ratio_5_20 < 0.9:
-            score += 6.0
-        elif 1.8 < vol_ratio_5_20 <= 2.5:
-            score += 6.0
-    score += {
-        "EARLY_TURN": 8.0,
-        "TIGHT_BASE": 10.0,
-        "UP_CHANNEL": 6.0,
-        "BREAKOUT_READY": 8.0,
-        "WEAK_MIXED": -10.0,
-        "EXTENDED": -20.0,
-        "NONE": -15.0,
-    }.get(pattern_name, 0.0)
+        if config.volume_full_min <= vol_ratio_5_20 <= config.volume_full_max:
+            score += config.volume_full_weight
+        elif (
+            config.volume_partial_low_min
+            <= vol_ratio_5_20
+            < config.volume_full_min
+        ):
+            score += config.volume_partial_weight
+        elif (
+            config.volume_full_max
+            < vol_ratio_5_20
+            <= config.volume_partial_high_max
+        ):
+            score += config.volume_partial_weight
+    score += float(config.pattern_adjustments.get(pattern_name, 0.0))
     if ma_status == "MIXED":
-        score -= 3.0
-    return round(min(100.0, max(0.0, score)), 2)
+        score += config.mixed_ma_adjustment
+    score_low = min(config.score_min, config.score_max)
+    score_high = max(config.score_min, config.score_max)
+    return round(min(score_high, max(score_low, score)), 2)
 
 
 def analyze_collected(
     collected: CollectedSymbolData,
     *,
     current_price: int | None = None,
+    pattern_scoring_parameters: (
+        PatternScoringParameters | Mapping[str, Any] | None
+    ) = None,
 ) -> AnalysisResult:
     df = collected.daily_df
     feature_dict: dict[str, object] = {}
@@ -216,6 +341,7 @@ def analyze_collected(
                     pullback_from_20d_high_pct=float(pullback),
                     rebound_from_20d_low_pct=float(rebound),
                     vol_ratio_5_20=vol_r,
+                    parameters=pattern_scoring_parameters,
                 )
                 feature_dict["pattern_name"] = pattern_name
                 feature_dict["primary_chart_state"] = pattern_name

@@ -21,7 +21,7 @@ The KIWOM knowledge system has three layers.
 
 ## 1. Internal Vault
 
-Path: `C:\DeVelop\Stock_Trading`
+Path: repository root (current checkout: `C:\DeVelop\Kstock`)
 
 Use it for:
 
@@ -77,7 +77,7 @@ Durable notes should link to this layer, not copy its raw contents into project 
 
 ## Support Layer
 
-Path: `C:\DeVelop\Stock_Trading\.workbench`
+Path: `<repository-root>\.workbench`
 
 Use it for:
 

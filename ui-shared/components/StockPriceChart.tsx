@@ -21,6 +21,7 @@ const VOLUME_HEIGHT = 78;
 const MIN_RENDERABLE_CANDLES = 20;
 const MIN_VISIBLE = 18;
 const DEFAULT_VISIBLE = 54;
+const DEFAULT_AVAILABLE_WINDOWS = [60, 120, 240];
 const DEFAULT_INDICATOR_TOGGLES: Record<IndicatorToggleKey, boolean> = {
   ma5: true,
   ma20: true,
@@ -185,7 +186,7 @@ export function StockPriceChart({
   chart,
   activePeriod,
   onPeriodChange,
-  availableWindows = [60, 120, 240],
+  availableWindows = DEFAULT_AVAILABLE_WINDOWS,
 }: {
   chart: PublicStockChart | null | undefined;
   activePeriod: number;
@@ -195,6 +196,12 @@ export function StockPriceChart({
   const candles = chart?.candles || [];
   const totalCandles = completeCandles(candles).length;
   const chartDataReady = totalCandles >= MIN_RENDERABLE_CANDLES;
+  const supportedWindows = useMemo(
+    () => Array.from(new Set(availableWindows.filter((period) => (
+      Number.isFinite(period) && period > 0 && (!chart?.static_fallback || period <= totalCandles)
+    )))),
+    [availableWindows, chart?.static_fallback, totalCandles],
+  );
   const [visibleCount, setVisibleCount] = useState(DEFAULT_VISIBLE);
   const [offsetFromEnd, setOffsetFromEnd] = useState(0);
   const [indicatorToggles, setIndicatorToggles] = useState(DEFAULT_INDICATOR_TOGGLES);
@@ -227,6 +234,12 @@ export function StockPriceChart({
     setVisibleCount(Math.max(MIN_VISIBLE, Math.min(totalCandles || DEFAULT_VISIBLE, activePeriod || DEFAULT_VISIBLE)));
     setOffsetFromEnd(0);
   }, [activePeriod, totalCandles]);
+
+  useEffect(() => {
+    if (!chartDataReady || !chart?.static_fallback || supportedWindows.includes(activePeriod)) return;
+    const largestSupportedWindow = supportedWindows[supportedWindows.length - 1];
+    if (largestSupportedWindow) onPeriodChange(largestSupportedWindow);
+  }, [activePeriod, chart?.static_fallback, chartDataReady, onPeriodChange, supportedWindows]);
 
   useEffect(() => {
     const element = chartContainerRef.current;
@@ -362,10 +375,12 @@ export function StockPriceChart({
         </div>
         <div className="chart-controls">
           <div className="segmented-control" role="tablist" aria-label="차트 구간">
-            {availableWindows.map((period) => (
+            {supportedWindows.map((period) => (
               <button
                 key={period}
                 type="button"
+                role="tab"
+                aria-selected={period === activePeriod}
                 className={period === activePeriod ? "is-active" : ""}
                 onClick={() => onPeriodChange(period)}
               >
@@ -430,7 +445,6 @@ export function StockPriceChart({
         onPointerMove={handlePointerMove}
         onPointerUp={stopDrag}
         onPointerCancel={stopDrag}
-        role="application"
         aria-label="캔들 차트. 마우스휠로 확대 축소, 드래그로 좌우 이동할 수 있습니다."
       >
         {chartView ? (

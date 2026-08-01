@@ -16,6 +16,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+from copy import deepcopy
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -23,7 +24,13 @@ from typing import Any
 
 from common.debug_utils import append_jsonl_debug
 from domains.analysis_gateway.view_models_domain import AutoTradeCandidateView
-from domains.anomaly.scoring_policy import load_anomaly_risk_by_code
+from domains.anomaly.scoring_policy import (
+    ANOMALY_RISK_SCORING_VERSION,
+    compute_anomaly_risk_penalty,
+    compute_anomaly_risk_score,
+    load_anomaly_risk_by_code,
+    normalize_anomaly_risk_weights,
+)
 from domains.execution.account_service_application import AccountService, AccountSnapshot
 from domains.execution.order_logic_domain import compute_stop_width_pct
 from domains.execution.autotrade_state_store_infra import AutoTradeStateStore
@@ -47,13 +54,27 @@ from domains.recommendation.query_service_application import (
     get_top_recommendations,
 )
 from domains.recommendation.recommendation_service_application import RecommendationService
-from domains.recommendation.scoring_logic_domain import compute_total_score
+from domains.recommendation.scoring_logic_domain import (
+    compute_quality_score,
+    compute_total_score,
+)
 from domains.recommendation.strategy_runtime_version import next_runtime_generation, runtime_metadata, strategy_code_version
 from domains.universe.tradable_core import load_tradable_core_codes, tradable_core_count
 from domains.risk.risk_service_application import RiskService
+from domains.risk.daily_buy_budget_policy import daily_buy_budget_usage_today
+from domains.risk.premarket_parameter_policy import (
+    build_premarket_parameter_policy,
+    derive_market_strength,
+)
+from domains.rs.rs_logic_domain import LaggardConfig
 from domains.rs.rs_service_application import RSService
 from domains.scan.market_data_collector_infra import MarketDataCollector
 from domains.scan.scan_service_application import ScanService
+from domains.strategy_parameters.runtime_profile import (
+    lane_profile,
+    load_runtime_profile,
+    validate_runtime_profile,
+)
 from domains.watchlist.watchlist_store_infra import WatchlistStore
 from kiwoom_client import KiwoomClient
 from shared.config.presets import FILTER_PRESETS, WEIGHT_PRESETS
@@ -100,6 +121,9 @@ _SIMULATION_SERVER_MESSAGE = (
 )
 _WORKSPACE_ROOT = Path(__file__).resolve().parents[2]
 _UNIVERSE_CACHE_PATH = _WORKSPACE_ROOT / "cache" / "universe_today.json"
+_ACTIVE_RUNTIME_PARAMETER_PROFILE_PATH = (
+    _WORKSPACE_ROOT / "cache" / "active_trading_parameter_profile.json"
+)
 
 _PUBLIC_WEB_MANIFEST_PATH = _WORKSPACE_ROOT / "public-web" / "public" / "data" / "manifest.json"
 _PRECLOSE_SNAPSHOT_PATH = DEFAULT_SNAPSHOT_PATH.with_name(f"{DEFAULT_SNAPSHOT_PATH.stem}_preclose{DEFAULT_SNAPSHOT_PATH.suffix}")
@@ -253,6 +277,19 @@ def _default_candidate_score_weights() -> dict[str, float]:
     return {"rs": 50.0, "pattern": 35.0, "quality": 15.0}
 
 
+def _default_anomaly_risk_weights() -> dict[str, float]:
+    return normalize_anomaly_risk_weights(None)
+
+
+def _anomaly_risk_weights_from_state(state: dict[str, Any] | None) -> dict[str, float]:
+    try:
+        return normalize_anomaly_risk_weights(
+            (state or {}).get("anomaly_risk_weights")
+        )
+    except ValueError:
+        return _default_anomaly_risk_weights()
+
+
 def _candidate_weight_simulation_window() -> str:
     configured = str(os.getenv("KIWOM_CANDIDATE_WEIGHT_WINDOW") or "3m").strip().lower()
     if configured != "3m":
@@ -266,12 +303,6 @@ def _candidate_weight_simulation_timeout_seconds() -> float:
     except (TypeError, ValueError) as exc:
         raise RuntimeError("KIWOM_CANDIDATE_WEIGHT_TIMEOUT_SECONDS must be numeric.") from exc
     return max(300.0, min(configured, 3600.0))
-
-
-def _operator_approved_3m_weight_override_enabled() -> bool:
-    return str(os.getenv("KIWOM_OPERATOR_APPROVED_3M_WEIGHT_OVERRIDE") or "").strip().lower() in {
-        "1", "true", "yes", "on"
-    }
 
 
 def _normalize_candidate_score_weights(value: Any | None) -> dict[str, float]:
@@ -303,13 +334,6 @@ def _normalize_candidate_score_weights(value: Any | None) -> dict[str, float]:
         raise ValueError("score_weights must sum to 100.")
     return normalized
 
-
-
-def _candidate_weight_policy_path() -> Path:
-    configured = str(os.getenv("KIWOM_CANDIDATE_WEIGHT_POLICY_PATH") or "").strip()
-    return Path(configured or "/app/public-web/public/data/candidate-weight-policy.json")
-
-
 def _candidate_weight_policy_id(
     *,
     window: str,
@@ -327,125 +351,6 @@ def _candidate_weight_policy_id(
         json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
 
-
-def _candidate_weight_public_policy_for_result(
-    result: Any | None,
-) -> tuple[dict[str, Any] | None, str | None]:
-    if not _operator_approved_3m_weight_override_enabled():
-        return None, "operator_approved_3m_override_disabled"
-    if not isinstance(result, dict):
-        return None, "candidate_weight_result_missing"
-
-    path = _candidate_weight_policy_path()
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8-sig"))
-        file_modified_at = datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc).astimezone(_KST)
-    except (OSError, ValueError, TypeError, json.JSONDecodeError):
-        return None, "candidate_weight_policy_unreadable"
-    if not isinstance(payload, dict):
-        return None, "candidate_weight_policy_invalid"
-
-    meta = payload.get("meta") if isinstance(payload.get("meta"), dict) else None
-    selected_weights = payload.get("selected_weights")
-    if meta is None or not isinstance(selected_weights, dict):
-        return None, "candidate_weight_policy_contract_missing"
-    if set(selected_weights) != {"rs", "pattern", "quality"}:
-        return None, "candidate_weight_policy_weights_invalid"
-
-    current = _now_kst()
-    if file_modified_at.date() != current.date():
-        return None, "candidate_weight_policy_file_not_from_current_session"
-    generated_at_text = str(payload.get("generated_at") or "")
-    policy_session_date = str(payload.get("session_date") or "")
-    try:
-        generated_at_dt = datetime.fromisoformat(generated_at_text)
-    except (TypeError, ValueError):
-        return None, "candidate_weight_policy_generated_at_invalid"
-    if generated_at_dt.tzinfo is None or generated_at_dt.utcoffset() is None:
-        return None, "candidate_weight_policy_generated_at_invalid"
-    generated_at_kst = generated_at_dt.astimezone(_KST)
-    if generated_at_kst.date() != current.date():
-        return None, "candidate_weight_policy_not_generated_for_current_session"
-    if policy_session_date != current.date().isoformat():
-        return None, "candidate_weight_policy_session_date_mismatch"
-    policy_snapshot_at = str(meta.get("snapshot_scanned_at") or "")
-    result_snapshot_at = str(result.get("snapshot_scanned_at") or "")
-    try:
-        parsed_policy_snapshot = datetime.fromisoformat(policy_snapshot_at)
-    except (TypeError, ValueError):
-        return None, "candidate_weight_policy_snapshot_invalid"
-    if parsed_policy_snapshot.tzinfo is None or parsed_policy_snapshot.utcoffset() is None:
-        return None, "candidate_weight_policy_snapshot_invalid"
-    policy_snapshot_dt = parsed_policy_snapshot.astimezone(_KST)
-    if policy_snapshot_dt.date() != current.date():
-        return None, "candidate_weight_policy_snapshot_not_from_current_session"
-    if policy_snapshot_at != result_snapshot_at:
-        return None, "candidate_weight_policy_snapshot_mismatch"
-
-    try:
-        normalized_policy_weights = _normalize_candidate_score_weights(selected_weights)
-        normalized_result_weights = _normalize_candidate_score_weights(result.get("selected_weights"))
-        result_universe_count = int(result.get("universe_count") or 0)
-        policy_universe_count = int(meta.get("universe_count") or 0)
-        calculated_result_policy_id = _candidate_weight_policy_id(
-            window=str(result.get("window") or ""),
-            base_id=str(result.get("base_id") or ""),
-            membership_fingerprint=str(result.get("membership_fingerprint") or ""),
-            selected_weights=normalized_result_weights,
-        )
-        calculated_public_policy_id = _candidate_weight_policy_id(
-            window=str(payload.get("window") or ""),
-            base_id=str(meta.get("base_id") or ""),
-            membership_fingerprint=str(meta.get("membership_fingerprint") or ""),
-            selected_weights=normalized_policy_weights,
-        )
-    except (TypeError, ValueError):
-        return None, "candidate_weight_policy_identity_invalid"
-
-    if str(result.get("window") or "") != str(payload.get("window") or ""):
-        return None, "candidate_weight_policy_window_mismatch"
-    expected_contract = {
-        "schema_version": 1,
-        "window": "3m",
-        "automatic_daily_apply": True,
-        "candidate_score_source": "operator_approved_auto_3m",
-        "promotion_eligible": False,
-        "operator_override_required": True,
-        "risk_acceptance": "operator_approved_current_core_no_costs_no_anomaly_history",
-    }
-    if any(payload.get(field) != expected for field, expected in expected_contract.items()):
-        return None, "candidate_weight_policy_approval_contract_mismatch"
-    expected_meta = {
-        "universe_id": "public_scan_common_equity_v1",
-        "membership_mode": "current_core_replayed",
-        "selection_mode": "date_local_full_universe",
-        "signal_price_cutoff": "close",
-        "simulation_logic_version": "shortterm-pit-next-open-v1",
-        "rs_scoring_version": "group-laggard-follow-pit-v1",
-        "anomaly_history_mode": "unavailable_not_scored",
-        "price_basis": "next_session_open",
-        "fees_slippage_included": False,
-    }
-    if any(meta.get(field) != expected for field, expected in expected_meta.items()):
-        return None, "candidate_weight_policy_calculation_contract_mismatch"
-    if str(result.get("base_id") or "") != str(meta.get("base_id") or ""):
-        return None, "candidate_weight_policy_base_id_mismatch"
-    if str(result.get("membership_fingerprint") or "") != str(meta.get("membership_fingerprint") or ""):
-        return None, "candidate_weight_policy_fingerprint_mismatch"
-    if result_universe_count != policy_universe_count:
-        return None, "candidate_weight_policy_universe_count_mismatch"
-    if normalized_result_weights != normalized_policy_weights:
-        return None, "candidate_weight_policy_selected_weights_mismatch"
-
-    public_policy_id = str(payload.get("policy_id") or "").strip().lower()
-    result_policy_id = str(result.get("policy_id") or "").strip().lower()
-    if not re.fullmatch(r"[0-9a-f]{64}", public_policy_id):
-        return None, "candidate_weight_policy_id_invalid"
-    if public_policy_id != calculated_public_policy_id:
-        return None, "candidate_weight_policy_id_contents_mismatch"
-    if result_policy_id != calculated_result_policy_id or result_policy_id != public_policy_id:
-        return None, "candidate_weight_policy_id_engine_mismatch"
-    return payload, None
 
 def _candidate_weight_result_matches_current_core(result: dict[str, Any]) -> bool:
     try:
@@ -468,7 +373,7 @@ def _candidate_weight_result_is_live_eligible(result: Any | None) -> bool:
         and str(result.get("window") or "") == "3m"
         and str(result.get("base_id") or "").strip()
         and str(result.get("universe_id") or "") == "public_scan_common_equity_v1"
-        and 900 <= int(result.get("universe_count") or 0) <= 948
+        and int(result.get("universe_count") or 0) > 0
         and bool(re.fullmatch(r"[0-9a-f]{64}", str(result.get("membership_fingerprint") or "")))
         and _candidate_weight_result_matches_current_core(result)
         and result.get("fees_slippage_included") is True
@@ -481,76 +386,34 @@ def _candidate_weight_result_is_live_eligible(result: Any | None) -> bool:
     )
 
 
-def _candidate_weight_result_is_operator_approved_3m_override(result: Any | None) -> bool:
-    if not _operator_approved_3m_weight_override_enabled() or not isinstance(result, dict):
-        return False
-    try:
-        contract_matches = bool(
-            result.get("ok") is True
-            and str(result.get("window") or "") == "3m"
-            and bool(re.fullmatch(r"[0-9a-f]{64}", str(result.get("base_id") or "")))
-            and str(result.get("universe_id") or "") == "public_scan_common_equity_v1"
-            and 900 <= int(result.get("universe_count") or 0) <= 948
-            and bool(re.fullmatch(r"[0-9a-f]{64}", str(result.get("membership_fingerprint") or "")))
-            and _candidate_weight_result_matches_current_core(result)
-            and str(result.get("membership_mode") or "") == "current_core_replayed"
-            and str(result.get("selection_mode") or "") == "date_local_full_universe"
-            and str(result.get("signal_price_cutoff") or "") == "close"
-            and result.get("fees_slippage_included") is False
-            and str(result.get("price_basis") or "") == "next_session_open"
-            and str(result.get("simulation_logic_version") or "") == "shortterm-pit-next-open-v1"
-            and str(result.get("rs_scoring_version") or "") == "group-laggard-follow-pit-v1"
-            and str(result.get("anomaly_history_mode") or "") == "unavailable_not_scored"
-        )
-    except (TypeError, ValueError):
-        return False
-    if not contract_matches:
-        return False
-    policy, _reason = _candidate_weight_public_policy_for_result(result)
-    return policy is not None
-
-
 def _candidate_weight_state_is_live_eligible(state: Any | None) -> bool:
     if not isinstance(state, dict):
         return False
     source = str(state.get("candidate_score_source") or "").strip()
-    if source.startswith("fixed_safety"):
-        return True
-    if source == "operator_manual_override":
-        return bool(
-            _same_kst_trading_date(state.get("candidate_score_manual_approved_at"), now=_now_kst())
-            and str(state.get("candidate_score_manual_approved_at") or "")
-            == str(state.get("candidate_score_weights_applied_at") or "")
-        )
-    if source == "operator_approved_auto_3m":
-        if str(state.get("last_candidate_weight_optimization_status") or "").lower() != "ok":
-            return False
-        if not _same_kst_trading_date(state.get("candidate_score_weights_applied_at"), now=_now_kst()):
-            return False
-        result = state.get("last_candidate_weight_optimization_result")
-        if not _candidate_weight_result_is_operator_approved_3m_override(result):
-            return False
-        try:
-            stored = _normalize_candidate_score_weights(state.get("candidate_score_weights"))
-            selected = _normalize_candidate_score_weights(result.get("selected_weights"))
-        except ValueError:
-            return False
-        return stored == selected
-    if source != "auto_simulation_best":
-        return False
-    if str(state.get("last_candidate_weight_optimization_status") or "").lower() != "ok":
+    if not source.startswith("runtime_profile:"):
         return False
     if not _same_kst_trading_date(state.get("candidate_score_weights_applied_at"), now=_now_kst()):
         return False
-    result = state.get("last_candidate_weight_optimization_result")
-    if not _candidate_weight_result_is_live_eligible(result):
+    profile = state.get("active_runtime_parameter_profile")
+    if not isinstance(profile, dict):
         return False
     try:
+        validated = validate_runtime_profile(
+            profile,
+            expected_session_date=_now_kst().date(),
+        )
+        shortterm = lane_profile(validated, "shortterm")
         stored = _normalize_candidate_score_weights(state.get("candidate_score_weights"))
-        selected = _normalize_candidate_score_weights(result.get("selected_weights"))
-    except ValueError:
+        selected = _normalize_candidate_score_weights(
+            shortterm.get("outer_weights")
+        )
+    except (TypeError, ValueError):
         return False
-    return stored == selected
+    return bool(
+        stored == selected
+        and str(state.get("runtime_parameter_profile_fingerprint") or "")
+        == str(validated.get("profile_fingerprint") or "")
+    )
 
 def _candidate_weight_state_is_ready_for_current_session(state: Any | None) -> bool:
     if not isinstance(state, dict):
@@ -560,24 +423,7 @@ def _candidate_weight_state_is_ready_for_current_session(state: Any | None) -> b
     if not _candidate_weight_state_is_live_eligible(state):
         return False
 
-    status = str(state.get("last_candidate_weight_optimization_status") or "").strip().lower()
-    source = str(state.get("candidate_score_source") or "").strip()
-    if source == "operator_manual_override":
-        return True
-    if status == "ok":
-        return not source.startswith("fixed_safety")
-    if status != "held_fixed" or not source.startswith("fixed_safety"):
-        return False
-
-    result = state.get("last_candidate_weight_optimization_result")
-    if not isinstance(result, dict) or result.get("session_ready") is not True:
-        return False
-    try:
-        stored = _normalize_candidate_score_weights(state.get("candidate_score_weights"))
-        selected = _normalize_candidate_score_weights(result.get("selected_weights"))
-    except ValueError:
-        return False
-    return stored == _default_candidate_score_weights() and selected == stored
+    return True
 
 
 
@@ -598,6 +444,178 @@ def _candidate_score_weights_from_state(state: dict[str, Any] | None) -> dict[st
 def _candidate_score_weights_model(weights: dict[str, float]) -> RecommendationWeights:
     safe = _normalize_candidate_score_weights(weights)
     return RecommendationWeights(rs=safe["rs"], pattern=safe["pattern"], quality=safe["quality"])
+
+
+def _load_current_runtime_parameter_profile(
+    *,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    current = (now or _now_kst()).astimezone(_KST)
+    return load_runtime_profile(
+        path=_ACTIVE_RUNTIME_PARAMETER_PROFILE_PATH,
+        expected_session_date=current.date(),
+    )
+
+
+def _bounded_runtime_shortterm_profile(
+    profile: dict[str, Any],
+) -> dict[str, Any]:
+    shortterm = deepcopy(profile)
+
+    def bounded_number(
+        key: str,
+        *,
+        fallback: float,
+        minimum: float,
+        maximum: float,
+    ) -> float:
+        try:
+            parsed = float(shortterm.get(key, fallback))
+        except (TypeError, ValueError):
+            parsed = float(fallback)
+        if not math.isfinite(parsed):
+            parsed = float(fallback)
+        return max(minimum, min(maximum, parsed))
+
+    def bounded_count(
+        key: str,
+        *,
+        fallback: int,
+        maximum: int,
+    ) -> int:
+        return max(
+            1,
+            min(
+                maximum,
+                int(
+                    bounded_number(
+                        key,
+                        fallback=float(fallback),
+                        minimum=1.0,
+                        maximum=float(maximum),
+                    )
+                ),
+            ),
+        )
+
+    # Runtime consumers share one bounded trade contract. The lower RR bound
+    # is the configured simulation search floor, while counts keep the
+    # pre-existing hard execution ceilings.
+    shortterm["minimum_total_score"] = bounded_number(
+        "minimum_total_score",
+        fallback=55.0,
+        minimum=50.0,
+        maximum=70.0,
+    )
+    shortterm["minimum_risk_reward"] = bounded_number(
+        "minimum_risk_reward",
+        fallback=1.5,
+        minimum=1.3,
+        maximum=2.2,
+    )
+    shortterm["wait_now_tolerance_pct"] = bounded_number(
+        "wait_now_tolerance_pct",
+        fallback=0.0,
+        minimum=0.0,
+        maximum=1.0,
+    )
+    shortterm["maximum_positions"] = bounded_count(
+        "maximum_positions",
+        fallback=12,
+        maximum=12,
+    )
+    shortterm["maximum_new_buys_per_day"] = bounded_count(
+        "maximum_new_buys_per_day",
+        fallback=8,
+        maximum=8,
+    )
+    shortterm["maximum_new_buys_per_cycle"] = bounded_count(
+        "maximum_new_buys_per_cycle",
+        fallback=4,
+        maximum=4,
+    )
+    return shortterm
+
+
+def _runtime_parameter_context(
+    runtime_profile: dict[str, Any],
+) -> dict[str, Any]:
+    shortterm = _bounded_runtime_shortterm_profile(
+        lane_profile(runtime_profile, "shortterm")
+    )
+    longterm = lane_profile(runtime_profile, "longterm")
+    lanes = (
+        runtime_profile.get("lanes")
+        if isinstance(runtime_profile.get("lanes"), dict)
+        else {}
+    )
+    shortterm_lane = (
+        lanes.get("shortterm")
+        if isinstance(lanes.get("shortterm"), dict)
+        else {}
+    )
+    candidate_score_weights = _normalize_candidate_score_weights(
+        shortterm.get("outer_weights")
+    )
+    anomaly_risk_weights = normalize_anomaly_risk_weights(
+        {"max_penalty": shortterm.get("max_penalty")}
+    )
+    anomaly_parameters = deepcopy(
+        shortterm.get("anomaly_parameters") or {}
+    )
+    anomaly_parameters["max_penalty"] = anomaly_risk_weights[
+        "max_penalty"
+    ]
+    return {
+        "runtime_profile": deepcopy(runtime_profile),
+        "profile_status": str(runtime_profile.get("status") or ""),
+        "profile_fingerprint": str(
+            runtime_profile.get("profile_fingerprint") or ""
+        ),
+        "fallback_used": bool(runtime_profile.get("fallback_used")),
+        "fallback_reasons": [
+            str(reason)
+            for reason in list(
+                runtime_profile.get("fallback_reasons") or []
+            )
+            if str(reason)
+        ],
+        "candidate_score_source": (
+            "runtime_profile:"
+            + str(shortterm_lane.get("source") or "checked_in_default")
+        ),
+        "candidate_score_weights": candidate_score_weights,
+        "anomaly_risk_weights": anomaly_risk_weights,
+        "anomaly_parameters": anomaly_parameters,
+        "shortterm_profile": shortterm,
+        "longterm_profile": longterm,
+    }
+
+
+def _apply_runtime_anomaly_parameters(
+    rows: dict[str, dict[str, Any]],
+    *,
+    anomaly_parameters: dict[str, Any],
+    anomaly_risk_weights: dict[str, float],
+) -> dict[str, dict[str, Any]]:
+    output: dict[str, dict[str, Any]] = {}
+    for code, source in rows.items():
+        item = dict(source)
+        scored = compute_anomaly_risk_score(
+            short_trade_ratio=item.get("short_trade_ratio"),
+            short_trade_ratio_5d=item.get("short_trade_ratio_5d"),
+            short_trade_ratio_20d=item.get("short_trade_ratio_20d"),
+            loan_change_5d_pct=item.get("loan_change_5d_pct"),
+            parameters=anomaly_parameters,
+        )
+        item.update(scored)
+        item["anomaly_risk_penalty"] = compute_anomaly_risk_penalty(
+            anomaly_risk_score=scored.get("anomaly_risk_score"),
+            weights=anomaly_risk_weights,
+            horizon="shortterm",
+        )
+        output[code] = item
+    return output
 
 
 def _candidate_weight_optimization_grid() -> list[dict[str, float]]:
@@ -1830,10 +1848,21 @@ def _recommendation_to_dict(row: Any) -> dict[str, Any]:
         "quality_score": _safe_number(getattr(row, "quality_score", None), 2),
         "short_sale_risk_score": _safe_number(getattr(row, "short_sale_risk_score", None), 2),
         "loan_risk_score": _safe_number(getattr(row, "loan_risk_score", None), 2),
+        "anomaly_risk_score": _safe_number(getattr(row, "anomaly_risk_score", None), 2),
+        "anomaly_risk_coverage_ratio": _safe_number(getattr(row, "anomaly_risk_coverage_ratio", None), 4),
+        "anomaly_risk_confidence": getattr(row, "anomaly_risk_confidence", None),
         "anomaly_risk_penalty": _safe_number(getattr(row, "anomaly_risk_penalty", None), 2),
         "anomaly_risk_flags": list(getattr(row, "anomaly_risk_flags", []) or []),
         "short_trade_ratio": _safe_number(getattr(row, "short_trade_ratio", None), 2),
+        "short_trade_ratio_5d": _safe_number(getattr(row, "short_trade_ratio_5d", None), 2),
+        "short_trade_ratio_20d": _safe_number(getattr(row, "short_trade_ratio_20d", None), 2),
+        "net_short_balance_ratio": _safe_number(getattr(row, "net_short_balance_ratio", None), 4),
+        "net_short_balance_change_5d_pct": _safe_number(getattr(row, "net_short_balance_change_5d_pct", None), 2),
+        "net_short_as_of_date": getattr(row, "net_short_as_of_date", None),
         "loan_change_5d_pct": _safe_number(getattr(row, "loan_change_5d_pct", None), 2),
+        "short_component_status": getattr(row, "short_component_status", None),
+        "net_short_component_status": getattr(row, "net_short_component_status", None),
+        "loan_component_status": getattr(row, "loan_component_status", None),
         "anomaly_as_of_date": getattr(row, "anomaly_as_of_date", None),
         "anomaly_risk_scoring_version": getattr(row, "anomaly_risk_scoring_version", None),
         "total_score": _safe_number(getattr(row, "total_score", None), 2),
@@ -1842,7 +1871,12 @@ def _recommendation_to_dict(row: Any) -> dict[str, Any]:
     }
 
 
-def _candidate_block_reason(row: Any) -> str | None:
+def _candidate_block_reason(
+    row: Any,
+    *,
+    minimum_total_score: float = 55.0,
+    minimum_risk_reward: float = 1.5,
+) -> str | None:
     trade_plan = getattr(row, "trade_plan", None)
     trade_setup = str(getattr(trade_plan, "trade_setup", "none") or "none")
     execution_status = str(getattr(trade_plan, "execution_status", "wait") or "wait")
@@ -1857,9 +1891,12 @@ def _candidate_block_reason(row: Any) -> str | None:
         return "unsupported trade setup"
     if execution_status not in {"now", "wait"}:
         return "execution status blocked"
-    if total_score < 55.0:
+    if total_score < float(minimum_total_score):
         return "score below threshold"
-    if risk_reward_1 is None or risk_reward_1 < 1.5:
+    if (
+        risk_reward_1 is None
+        or risk_reward_1 < float(minimum_risk_reward)
+    ):
         return "risk/reward below threshold"
     if pattern_name == "EXTENDED":
         return "extended pattern blocked"
@@ -1891,6 +1928,9 @@ def _autotrade_candidate_to_dict(
     *,
     snapshot_scanned_at: str | None = None,
     snapshot_built_at: str | None = None,
+    minimum_total_score: float = 55.0,
+    minimum_risk_reward: float = 1.5,
+    wait_now_tolerance_pct: float = 0.0,
 ) -> dict[str, Any]:
     trade_plan = getattr(row, "trade_plan", None)
     current_price = _safe_number(_derive_snapshot_price(row), 2)
@@ -1949,16 +1989,31 @@ def _autotrade_candidate_to_dict(
         context_weakening_score=_safe_number(getattr(row, "context_weakening_score", None), 2),
         short_sale_risk_score=_safe_number(getattr(row, "short_sale_risk_score", None), 2),
         loan_risk_score=_safe_number(getattr(row, "loan_risk_score", None), 2),
+        anomaly_risk_score=_safe_number(getattr(row, "anomaly_risk_score", None), 2),
+        anomaly_risk_coverage_ratio=_safe_number(getattr(row, "anomaly_risk_coverage_ratio", None), 4),
+        anomaly_risk_confidence=getattr(row, "anomaly_risk_confidence", None),
         anomaly_risk_penalty=_safe_number(getattr(row, "anomaly_risk_penalty", None), 2),
         anomaly_risk_flags=list(getattr(row, "anomaly_risk_flags", []) or []),
         short_trade_ratio=_safe_number(getattr(row, "short_trade_ratio", None), 2),
+        short_trade_ratio_5d=_safe_number(getattr(row, "short_trade_ratio_5d", None), 2),
+        short_trade_ratio_20d=_safe_number(getattr(row, "short_trade_ratio_20d", None), 2),
+        net_short_balance_ratio=_safe_number(getattr(row, "net_short_balance_ratio", None), 4),
+        net_short_balance_change_5d_pct=_safe_number(getattr(row, "net_short_balance_change_5d_pct", None), 2),
+        net_short_as_of_date=getattr(row, "net_short_as_of_date", None),
         loan_change_5d_pct=_safe_number(getattr(row, "loan_change_5d_pct", None), 2),
+        short_component_status=getattr(row, "short_component_status", None),
+        net_short_component_status=getattr(row, "net_short_component_status", None),
+        loan_component_status=getattr(row, "loan_component_status", None),
         anomaly_as_of_date=getattr(row, "anomaly_as_of_date", None),
         anomaly_risk_scoring_version=getattr(row, "anomaly_risk_scoring_version", None),
         preclose_entry_score=_safe_number(getattr(row, "preclose_entry_score", None), 2),
         preclose_entry_ready=False,
         warning_text=str(getattr(trade_plan, "warning_text", "") or ""),
-        block_reason=_candidate_block_reason(row),
+        block_reason=_candidate_block_reason(
+            row,
+            minimum_total_score=minimum_total_score,
+            minimum_risk_reward=minimum_risk_reward,
+        ),
         snapshot_price=current_price,
         current_price=current_price,
         latest_price=current_price,
@@ -1986,6 +2041,12 @@ def _autotrade_candidate_to_dict(
     payload["preclose_price"] = _safe_number(getattr(row, "preclose_price", None), 4)
     payload["preclose_price_at"] = getattr(row, "preclose_price_at", None)
     payload["preclose_price_source"] = getattr(row, "preclose_price_source", None)
+    payload["minimum_total_score"] = float(minimum_total_score)
+    payload["minimum_risk_reward"] = float(minimum_risk_reward)
+    payload["wait_now_tolerance_pct"] = max(
+        0.0,
+        float(wait_now_tolerance_pct),
+    )
     payload["candidate_tier"] = "monitor" if payload.get("block_reason") is None else "blocked"
     return payload
 
@@ -2241,6 +2302,10 @@ class WebShellService:
         self._autotrade_summary_cache_expires_at: float = 0.0
         self._start_scan_refresh_lock = threading.Lock()
         self._engine_start_lock = threading.Lock()
+        self._runtime_profile_lock = threading.Lock()
+        # Runtime risk/execution settings live in memory and must be restored
+        # after every process restart even when today's profile is persisted.
+        self._runtime_parameter_consumer_policy_id: str | None = None
         self._context_live_price_history: dict[str, deque[dict[str, Any]]] = {}
 
     def _is_engine_active_state(self, state: str | None) -> bool:
@@ -3373,15 +3438,19 @@ class WebShellService:
 
     def _load_candidate_snapshot(self, *, limit: int = 50, force: bool = False) -> dict[str, Any]:
         state = self.state_store.load()
-        candidate_score_weights = _candidate_score_weights_from_state(state)
-        stored_weight_source = str(state.get("candidate_score_source") or "").strip()
-        candidate_score_source = (
-            stored_weight_source
-            if stored_weight_source
-            and not stored_weight_source.startswith("fixed_safety")
-            and _candidate_weight_state_is_live_eligible(state)
-            else "fixed_safety_default"
+        runtime_context = self._runtime_context_for_consumers(state)
+        shortterm_profile = runtime_context["shortterm_profile"]
+        candidate_score_weights = runtime_context[
+            "candidate_score_weights"
+        ]
+        anomaly_risk_weights = (
+            _anomaly_risk_weights_from_state(state)
+            if _candidate_weight_state_is_live_eligible(state)
+            else runtime_context["anomaly_risk_weights"]
         )
+        candidate_score_source = runtime_context[
+            "candidate_score_source"
+        ]
         cached = state.get("candidate_snapshot")
         snapshot_path = self._active_runtime_snapshot_path()
         meta = get_snapshot_meta(path=snapshot_path)
@@ -3414,6 +3483,10 @@ class WebShellService:
             or cached.get("scanned_at") != scanned_at
             or str(cached.get("source_path") or "") != str(snapshot_path)
             or cached.get("candidate_score_weights") != candidate_score_weights
+            or cached.get("anomaly_risk_weights") != anomaly_risk_weights
+            or cached.get("runtime_parameter_profile_fingerprint")
+            != runtime_context["profile_fingerprint"]
+            or cached.get("anomaly_risk_scoring_version") != ANOMALY_RISK_SCORING_VERSION
             or legacy_warning_block_cache
             or missing_context_contract_cache
         )
@@ -3424,6 +3497,20 @@ class WebShellService:
         rows = get_top_recommendations(n=candidate_limit, signal_filter="bullish", path=snapshot_path)
         weights_model = _candidate_score_weights_model(candidate_score_weights)
         for row in rows:
+            row.quality_score = compute_quality_score(
+                atr=getattr(row, "atr", None),
+                gap20=getattr(row, "gap20", None),
+                gap60=getattr(row, "gap60", None),
+                vol_ratio=getattr(row, "vol_ratio", None),
+                parameters=shortterm_profile.get("quality_parameters"),
+            )
+            row.anomaly_risk_penalty = compute_anomaly_risk_penalty(
+                getattr(row, "short_sale_risk_score", None),
+                getattr(row, "loan_risk_score", None),
+                anomaly_risk_score=getattr(row, "anomaly_risk_score", None),
+                weights=anomaly_risk_weights,
+                horizon="shortterm",
+            )
             row.total_score = compute_total_score(
                 rs_score=getattr(row, "rs_score", None),
                 pattern_score=getattr(row, "pattern_score", None),
@@ -3442,6 +3529,18 @@ class WebShellService:
                 row,
                 snapshot_scanned_at=scanned_at,
                 snapshot_built_at=built_at,
+                minimum_total_score=float(
+                    shortterm_profile.get("minimum_total_score", 55.0)
+                ),
+                minimum_risk_reward=float(
+                    shortterm_profile.get("minimum_risk_reward", 1.5)
+                ),
+                wait_now_tolerance_pct=float(
+                    shortterm_profile.get(
+                        "wait_now_tolerance_pct",
+                        0.0,
+                    )
+                ),
             )
             for row in rows
         ]
@@ -3454,8 +3553,23 @@ class WebShellService:
             "source_stale": bool(source_age_minutes is None or source_age_minutes >= float(self.risk_service.config.snapshot_refresh_minutes)),
             "refresh_minutes": _SNAPSHOT_REFRESH_MINUTES,
             "candidate_score_weights": candidate_score_weights,
+            "anomaly_risk_weights": anomaly_risk_weights,
+            "anomaly_risk_scoring_version": ANOMALY_RISK_SCORING_VERSION,
             "candidate_score_weights_applied_at": state.get("candidate_score_weights_applied_at"),
             "candidate_score_source": candidate_score_source,
+            "runtime_parameter_profile_status": runtime_context[
+                "profile_status"
+            ],
+            "runtime_parameter_profile_fingerprint": runtime_context[
+                "profile_fingerprint"
+            ],
+            "runtime_parameter_profile_fallback_used": runtime_context[
+                "fallback_used"
+            ],
+            "runtime_parameter_profile_fallback_reasons": runtime_context[
+                "fallback_reasons"
+            ],
+            "shortterm_parameter_profile": shortterm_profile,
             "candidate_count": len(candidates),
             "candidates": candidates,
         }
@@ -3541,14 +3655,62 @@ class WebShellService:
 
         client = _ExistingSessionOnlyKiwoomClient(self.client)
         collector = MarketDataCollector(client)
-        rs_service = RSService()
-        recommendation_service = RecommendationService()
+        runtime_context = self._runtime_context_for_consumers()
+        shortterm_profile = runtime_context["shortterm_profile"]
+        rs_parameters = dict(
+            shortterm_profile.get("rs_parameters") or {}
+        )
+        rs_config = LaggardConfig(
+            w_gap=float(rs_parameters.get("gap_weight", 70.0)),
+            w_sim=float(
+                rs_parameters.get("similarity_weight", 30.0)
+            ),
+            score_max=float(
+                rs_parameters.get("score_max", 100.0)
+            ),
+        )
+        try:
+            rs_service = RSService(rs_config)
+        except TypeError:
+            rs_service = RSService()
+            setattr(rs_service, "cfg", rs_config)
+            setattr(rs_service, "config", rs_config)
+        try:
+            recommendation_service = RecommendationService(
+                quality_scoring_parameters=shortterm_profile.get(
+                    "quality_parameters"
+                )
+            )
+        except TypeError:
+            recommendation_service = RecommendationService()
+            setattr(
+                recommendation_service,
+                "quality_scoring_parameters",
+                shortterm_profile.get("quality_parameters"),
+            )
+        recommendation_weights = _candidate_score_weights_model(
+            runtime_context["candidate_score_weights"]
+        )
 
         default_universe = list(collector.build_default_universe())
         full_universe_size = len(default_universe)
+        state_store = getattr(self, "state_store", None)
+        state = state_store.load() if state_store is not None else {}
+        anomaly_risk_weights = (
+            _anomaly_risk_weights_from_state(state)
+            if _candidate_weight_state_is_live_eligible(state)
+            else runtime_context["anomaly_risk_weights"]
+        )
         anomaly_risk_by_code = load_anomaly_risk_by_code(
             expected_codes=[str(getattr(meta, "code", "") or "") for meta in default_universe],
-            path=_WORKSPACE_ROOT / "cache" / "public_anomaly_summary.json",
+            path=_WORKSPACE_ROOT / "cache" / "anomaly_scoring_latest.json",
+            weights=anomaly_risk_weights,
+            horizon="shortterm",
+        )
+        anomaly_risk_by_code = _apply_runtime_anomaly_parameters(
+            anomaly_risk_by_code,
+            anomaly_parameters=runtime_context["anomaly_parameters"],
+            anomaly_risk_weights=anomaly_risk_weights,
         )
         skipped_non_universe_codes: list[str] = []
         if scan_codes:
@@ -3590,11 +3752,36 @@ class WebShellService:
             preclose_mode=preclose_mode,
         )
         try:
-            scan_service = ScanService(client, collector=collector, interval_ms=scan_interval_ms)
+            scan_service = ScanService(
+                client,
+                collector=collector,
+                interval_ms=scan_interval_ms,
+                pattern_scoring_parameters=shortterm_profile.get(
+                    "pattern_parameters"
+                ),
+            )
         except TypeError:
-            scan_service = ScanService(client, collector=collector)
+            try:
+                scan_service = ScanService(
+                    client,
+                    collector=collector,
+                    interval_ms=scan_interval_ms,
+                )
+            except TypeError:
+                scan_service = ScanService(client, collector=collector)
             if hasattr(scan_service, "_interval_ms"):
                 setattr(scan_service, "_interval_ms", scan_interval_ms)
+            setattr(
+                scan_service,
+                "pattern_scoring_parameters",
+                shortterm_profile.get("pattern_parameters"),
+            )
+            if hasattr(scan_service, "stock_service"):
+                setattr(
+                    scan_service.stock_service,
+                    "pattern_scoring_parameters",
+                    shortterm_profile.get("pattern_parameters"),
+                )
         if hasattr(scan_service, "include_foreign_metrics"):
             setattr(scan_service, "include_foreign_metrics", False)
         if hasattr(scan_service, "stock_service"):
@@ -3790,6 +3977,7 @@ class WebShellService:
         preclose_price_at: str | None = None
         provisional_recs = recommendation_service.build_recommendations(
             all_main_rows,
+            weights=recommendation_weights,
             anomaly_risk_by_code=anomaly_risk_by_code,
         )
         try:
@@ -3842,6 +4030,7 @@ class WebShellService:
                 all_main_rows = scan_service.build_all_main_rows(scan_items_by_code, rs_results)
                 provisional_recs = recommendation_service.build_recommendations(
                     all_main_rows,
+                    weights=recommendation_weights,
                     anomaly_risk_by_code=anomaly_risk_by_code,
                 )
         if preclose_mode:
@@ -3871,6 +4060,7 @@ class WebShellService:
                     )
         recs = recommendation_service.build_recommendations(
             all_main_rows,
+            weights=recommendation_weights,
             anomaly_risk_by_code=anomaly_risk_by_code,
         )
         if preclose_mode:
@@ -3907,6 +4097,17 @@ class WebShellService:
             universe_size=len(universe),
             full_universe_size=full_universe_size,
             preclose_mode=preclose_mode,
+        )
+        self._save_state_patch(
+            last_real_scan_runtime_profile_fingerprint=runtime_context[
+                "profile_fingerprint"
+            ],
+            last_real_scan_runtime_profile_status=runtime_context[
+                "profile_status"
+            ],
+            last_real_scan_runtime_profile_source=runtime_context[
+                "candidate_score_source"
+            ],
         )
         public_web_refresh = _trigger_public_web_refresh(
             project_root=_WORKSPACE_ROOT,
@@ -3945,6 +4146,12 @@ class WebShellService:
             "collected": len(valid_collected_by_code),
             "pass": len(scan_service.collected_cache_pass),
             "scan_diagnostics": _scan_service_diagnostics(),
+            "runtime_parameter_profile_fingerprint": runtime_context[
+                "profile_fingerprint"
+            ],
+            "runtime_parameter_profile_status": runtime_context[
+                "profile_status"
+            ],
         }
 
     def _refresh_scan_before_real_start_if_needed(
@@ -3959,6 +4166,29 @@ class WebShellService:
             candidate_snapshot.get("scanned_at"),
             max_age_minutes=freshness_minutes,
         )
+        state = self.state_store.load()
+        active_profile_fingerprint = str(
+            candidate_snapshot.get(
+                "runtime_parameter_profile_fingerprint"
+            )
+            or state.get("runtime_parameter_profile_fingerprint")
+            or ""
+        )
+        profile_scan_refresh_due = bool(
+            active_profile_fingerprint
+            and str(
+                state.get(
+                    "last_real_scan_runtime_profile_fingerprint"
+                )
+                or ""
+            )
+            != active_profile_fingerprint
+        )
+        if profile_scan_refresh_due:
+            scan_fresh = False
+            scan_reason = (
+                "Candidate scan does not use the active runtime profile."
+            )
         now = _now_kst()
         preclose_refresh_minutes = _env_float(
             "KIWOM_PRECLOSE_SCAN_REFRESH_MAX_AGE_MINUTES",
@@ -4011,7 +4241,6 @@ class WebShellService:
             )
             return result
 
-        state = self.state_store.load()
         last_attempt_at = state.get("last_start_scan_refresh_attempt_at")
         last_attempt_age = _age_minutes(last_attempt_at)
         cooldown_minutes = _env_float(
@@ -4079,8 +4308,22 @@ class WebShellService:
 
         attempted_at = _now_iso()
         started = time.time()
-        refresh_mode = str(os.environ.get("KIWOM_START_SCAN_REFRESH_MODE", "append")).strip().lower() or "append"
-        scan_limit = _env_int("KIWOM_START_SCAN_REFRESH_LIMIT", 0)
+        refresh_mode = (
+            "full"
+            if profile_scan_refresh_due
+            else str(
+                os.environ.get(
+                    "KIWOM_START_SCAN_REFRESH_MODE",
+                    "append",
+                )
+            ).strip().lower()
+            or "append"
+        )
+        scan_limit = (
+            0
+            if profile_scan_refresh_due
+            else _env_int("KIWOM_START_SCAN_REFRESH_LIMIT", 0)
+        )
         timeout_sec = _env_float("KIWOM_START_SCAN_REFRESH_TIMEOUT_SEC", _START_SCAN_REFRESH_TIMEOUT_SEC)
         targeted_scan_codes: list[str] = []
         if not preclose_refresh_due and refresh_mode != "full":
@@ -4538,10 +4781,201 @@ class WebShellService:
         self._save_state_patch(preclose_rerank=result)
         return result
 
+    def _runtime_context_for_consumers(
+        self,
+        state: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        state_store = getattr(self, "state_store", None)
+        current_state = (
+            dict(state)
+            if isinstance(state, dict)
+            else (
+                state_store.load()
+                if state_store is not None
+                else {}
+            )
+        )
+        active_profile = current_state.get(
+            "active_runtime_parameter_profile"
+        )
+        engine_state = str(
+            current_state.get("engine_state") or "STOPPED"
+        ).upper()
+        if isinstance(active_profile, dict):
+            expected_session = (
+                str(active_profile.get("session_date") or "")
+                if self._is_engine_active_state(engine_state)
+                else _now_kst().date()
+            )
+            try:
+                validated = validate_runtime_profile(
+                    active_profile,
+                    expected_session_date=expected_session,
+                )
+                if (
+                    str(
+                        current_state.get(
+                            "runtime_parameter_profile_fingerprint"
+                        )
+                        or ""
+                    )
+                    == str(validated.get("profile_fingerprint") or "")
+                ):
+                    return _runtime_parameter_context(validated)
+            except (TypeError, ValueError):
+                pass
+        return _runtime_parameter_context(
+            _load_current_runtime_parameter_profile()
+        )
+
+    def _runtime_parameter_consumers_current(
+        self,
+        state: dict[str, Any] | None = None,
+    ) -> bool:
+        current_state = (
+            dict(state)
+            if isinstance(state, dict)
+            else self.state_store.load()
+        )
+        policy = current_state.get("premarket_parameter_policy")
+        if not isinstance(policy, dict):
+            return False
+        policy_id = str(policy.get("policy_id") or "")
+        policy_status = str(
+            current_state.get("premarket_parameter_policy_status") or ""
+        )
+        return bool(
+            policy_id
+            and str(policy.get("session_date") or "")
+            == _now_kst().date().isoformat()
+            and policy_status in {"ready", "fallback_ready"}
+            and str(
+                getattr(
+                    self,
+                    "_runtime_parameter_consumer_policy_id",
+                    "",
+                )
+                or ""
+            )
+            == policy_id
+        )
+
+    def _activate_runtime_parameter_profile(
+        self,
+        runtime_profile: dict[str, Any],
+        *,
+        applied_at: str | None = None,
+    ) -> dict[str, Any]:
+        validated = validate_runtime_profile(
+            runtime_profile,
+            expected_session_date=_now_kst().date(),
+        )
+        context = _runtime_parameter_context(validated)
+        effective_at = str(applied_at or _now_iso())
+        lock = getattr(self, "_runtime_profile_lock", None)
+        lock_context = lock if lock is not None else contextlib.nullcontext()
+        with lock_context:
+            self._save_state_patch(
+                active_runtime_parameter_profile=context[
+                    "runtime_profile"
+                ],
+                runtime_parameter_profile_status=context[
+                    "profile_status"
+                ],
+                runtime_parameter_profile_source=context[
+                    "candidate_score_source"
+                ],
+                runtime_parameter_profile_fingerprint=context[
+                    "profile_fingerprint"
+                ],
+                runtime_parameter_profile_fallback_used=context[
+                    "fallback_used"
+                ],
+                runtime_parameter_profile_fallback_reasons=context[
+                    "fallback_reasons"
+                ],
+                runtime_parameter_profile_applied_at=effective_at,
+                active_shortterm_parameter_profile=context[
+                    "shortterm_profile"
+                ],
+                active_longterm_parameter_profile=context[
+                    "longterm_profile"
+                ],
+                candidate_score_weights=context[
+                    "candidate_score_weights"
+                ],
+                candidate_score_weights_applied_at=effective_at,
+                candidate_score_source=context["candidate_score_source"],
+                candidate_score_manual_approved_at=None,
+                anomaly_risk_weights=context["anomaly_risk_weights"],
+                anomaly_risk_weights_applied_at=effective_at,
+                active_anomaly_parameters=context[
+                    "anomaly_parameters"
+                ],
+                pending_candidate_score_weights=None,
+                pending_runtime_parameter_profile=None,
+                last_candidate_weight_optimization_at=effective_at,
+                last_candidate_weight_optimization_status=(
+                    "runtime_profile_applied"
+                ),
+                last_candidate_weight_optimization_error=None,
+                last_candidate_weight_optimization_result={
+                    "ok": True,
+                    "status": "runtime_profile_applied",
+                    "session_ready": True,
+                    "profile_status": context["profile_status"],
+                    "profile_fingerprint": context[
+                        "profile_fingerprint"
+                    ],
+                    "fallback_used": context["fallback_used"],
+                    "fallback_reasons": context["fallback_reasons"],
+                    "selected_weights": context[
+                        "candidate_score_weights"
+                    ],
+                },
+                candidate_snapshot=None,
+            )
+        return context
+
+    def _stage_runtime_parameter_profile(
+        self,
+        runtime_profile: dict[str, Any],
+    ) -> dict[str, Any]:
+        validated = validate_runtime_profile(
+            runtime_profile,
+            expected_session_date=_now_kst().date(),
+        )
+        context = _runtime_parameter_context(validated)
+        staged_at = _now_iso()
+        self._save_state_patch(
+            pending_runtime_parameter_profile=context["runtime_profile"],
+            pending_runtime_parameter_profile_fingerprint=context[
+                "profile_fingerprint"
+            ],
+            pending_runtime_parameter_profile_staged_at=staged_at,
+            last_candidate_weight_optimization_at=staged_at,
+            last_candidate_weight_optimization_status=(
+                "pending_cycle_boundary"
+            ),
+            last_candidate_weight_optimization_error=None,
+            last_candidate_weight_optimization_result={
+                "ok": True,
+                "status": "staged",
+                "apply_status": "pending_cycle_boundary",
+                "profile_status": context["profile_status"],
+                "profile_fingerprint": context["profile_fingerprint"],
+                "fallback_used": context["fallback_used"],
+                "fallback_reasons": context["fallback_reasons"],
+                "selected_weights": context["candidate_score_weights"],
+            },
+        )
+        return context
+
     def refresh_candidate_scan(
         self,
         *,
         score_weights: dict[str, Any] | RecommendationWeights | None = None,
+        anomaly_risk_weights: dict[str, Any] | None = None,
         source: str = "api",
     ) -> dict[str, Any]:
         current_state = self.state_store.load()
@@ -4566,29 +5000,29 @@ class WebShellService:
                 "state": state,
             }
 
-        applied_weights = (
-            _normalize_candidate_score_weights(score_weights)
-            if score_weights is not None
-            else _candidate_score_weights_from_state(current_state)
+        if score_weights is not None:
+            raise ValueError(
+                "Manual recommendation score weights are disabled; "
+                "the current-session runtime profile is authoritative."
+            )
+        runtime_context = self._activate_runtime_parameter_profile(
+            _load_current_runtime_parameter_profile()
+        )
+        applied_weights = runtime_context["candidate_score_weights"]
+        applied_anomaly_risk_weights = (
+            normalize_anomaly_risk_weights(anomaly_risk_weights)
+            if anomaly_risk_weights is not None
+            else runtime_context["anomaly_risk_weights"]
         )
         applied_at = _now_iso()
-        requested_source = str(source or "api").strip()[:80] or "api"
-        if requested_source in {"auto_simulation_best", "operator_approved_auto_3m"}:
-            source_text = requested_source
-        elif score_weights is not None:
-            source_text = "operator_manual_override"
-        else:
-            source_text = (
-                str(current_state.get("candidate_score_source") or "")
-                if _candidate_weight_state_is_live_eligible(current_state)
-                else "fixed_safety_default"
-            )
-        manual_approved_at = applied_at if source_text == "operator_manual_override" else None
+        source_text = runtime_context["candidate_score_source"]
         self._save_state_patch(
             candidate_score_weights=applied_weights,
             candidate_score_weights_applied_at=applied_at,
             candidate_score_source=source_text,
-            candidate_score_manual_approved_at=manual_approved_at,
+            candidate_score_manual_approved_at=None,
+            anomaly_risk_weights=applied_anomaly_risk_weights,
+            anomaly_risk_weights_applied_at=applied_at,
             candidate_snapshot=None,
         )
         scan_result = self._refresh_scan_before_real_start_if_needed(ignore_cooldown=True)
@@ -4598,7 +5032,9 @@ class WebShellService:
             candidate_score_weights=applied_weights,
             candidate_score_weights_applied_at=applied_at,
             candidate_score_source=source_text,
-            candidate_score_manual_approved_at=manual_approved_at,
+            candidate_score_manual_approved_at=None,
+            anomaly_risk_weights=applied_anomaly_risk_weights,
+            anomaly_risk_weights_applied_at=applied_at,
             candidate_snapshot_scanned_at=candidate_snapshot_scanned_at,
             candidate_snapshot_count=int(candidate_snapshot.get("candidate_count", 0) or 0),
         )
@@ -4615,17 +5051,36 @@ class WebShellService:
             "candidate_score_weights": applied_weights,
             "candidate_score_weights_applied_at": applied_at,
             "candidate_score_source": source_text,
+            "runtime_parameter_profile_status": runtime_context[
+                "profile_status"
+            ],
+            "runtime_parameter_profile_fingerprint": runtime_context[
+                "profile_fingerprint"
+            ],
+            "runtime_parameter_profile_fallback_reasons": runtime_context[
+                "fallback_reasons"
+            ],
+            "anomaly_risk_weights": applied_anomaly_risk_weights,
+            "anomaly_risk_weights_applied_at": applied_at,
             "candidate_snapshot_scanned_at": candidate_snapshot_scanned_at,
             "candidate_snapshot_count": int(candidate_snapshot.get("candidate_count", 0) or 0),
             "state": state,
         }
 
-    def _run_shortterm_simulation_for_candidate_weights(self, weights: dict[str, float]) -> dict[str, Any]:
+    def _run_shortterm_simulation_for_candidate_weights(
+        self,
+        weights: dict[str, float],
+        anomaly_risk_weights: dict[str, float] | None = None,
+    ) -> dict[str, Any]:
         window = _candidate_weight_simulation_window()
+        resolved_anomaly_weights = normalize_anomaly_risk_weights(
+            anomaly_risk_weights
+            if anomaly_risk_weights is not None
+            else _anomaly_risk_weights_from_state(self.state_store.load())
+        )
         public_simulation_base = str(os.getenv("KIWOM_PUBLIC_SIMULATION_API_BASE") or "").strip().rstrip("/")
         if public_simulation_base:
-            query = urllib.parse.urlencode(
-                {
+            query_parameters = {
                     "window": window,
                     "industry": "all",
                     "top_n": 5,
@@ -4633,8 +5088,14 @@ class WebShellService:
                     "rs_weight": weights["rs"],
                     "chart_weight": weights["pattern"],
                     "quality_weight": weights["quality"],
+            }
+            query_parameters.update(
+                {
+                    f"anomaly_{key}": value
+                    for key, value in resolved_anomaly_weights.items()
                 }
             )
+            query = urllib.parse.urlencode(query_parameters)
             request = urllib.request.Request(
                 f"{public_simulation_base}/api/simulation/shortterm/summary?{query}",
                 headers={"Accept": "application/json"},
@@ -4662,14 +5123,24 @@ class WebShellService:
                 "quality": weights["quality"],
             },
             quality_weights=None,
+            anomaly_risk_weights=resolved_anomaly_weights,
         )
 
     def _run_shortterm_simulation_weight_grid(self) -> dict[str, Any]:
         window = _candidate_weight_simulation_window()
+        anomaly_risk_weights = _anomaly_risk_weights_from_state(
+            self.state_store.load()
+        )
+        anomaly_query = urllib.parse.urlencode(
+            {
+                f"anomaly_{key}": value
+                for key, value in anomaly_risk_weights.items()
+            }
+        )
         public_simulation_base = str(os.getenv("KIWOM_PUBLIC_SIMULATION_API_BASE") or "").strip().rstrip("/")
         if public_simulation_base:
             request = urllib.request.Request(
-                f"{public_simulation_base}/api/simulation/shortterm/weight-grid?window={window}",
+                f"{public_simulation_base}/api/simulation/shortterm/weight-grid?window={window}&{anomaly_query}",
                 headers={"Accept": "application/json"},
                 method="GET",
             )
@@ -4684,7 +5155,10 @@ class WebShellService:
 
         from api import public_api
 
-        return public_api._public_shortterm_weight_grid_payload(window=window)
+        return public_api._public_shortterm_weight_grid_payload(
+            window=window,
+            anomaly_risk_weights=anomaly_risk_weights,
+        )
 
     def _select_candidate_score_weights_from_simulation(self) -> dict[str, Any]:
         evaluated: list[dict[str, Any]] = []
@@ -4840,6 +5314,10 @@ class WebShellService:
             "simulation_logic_version": str(grid_meta.get("simulation_logic_version") or ""),
             "rs_scoring_version": str(grid_meta.get("rs_scoring_version") or ""),
             "anomaly_history_mode": str(grid_meta.get("anomaly_history_mode") or ""),
+            "anomaly_scoring_version": str(grid_meta.get("anomaly_scoring_version") or ""),
+            "anomaly_risk_weights": normalize_anomaly_risk_weights(
+                grid_payload.get("anomaly_risk_weights")
+            ),
             "promotion_eligible": bool(grid_payload.get("promotion_eligible")),
         }
 
@@ -4849,177 +5327,10 @@ class WebShellService:
         refresh_scan: bool = True,
         stage_for_cycle_boundary: bool = False,
     ) -> dict[str, Any]:
-        started_at = _now_iso()
-        self._save_state_patch(
-            last_candidate_weight_optimization_at=started_at,
-            last_candidate_weight_optimization_status="running",
-            last_candidate_weight_optimization_error=None,
-        )
-        try:
-            result = self._select_candidate_score_weights_from_simulation()
-            if not bool(result.get("ok")):
-                raise RuntimeError(str(result.get("error") or result.get("reason") or "simulation weight optimization failed"))
-            automatic_promotion = _candidate_weight_result_is_live_eligible(result)
-            _operator_policy, operator_policy_error = _candidate_weight_public_policy_for_result(result)
-            operator_override = _candidate_weight_result_is_operator_approved_3m_override(result)
-            if not automatic_promotion and not operator_override:
-                completed_at = _now_iso()
-                fixed_weights = _default_candidate_score_weights()
-                held_result = {
-                    **result,
-                    "ok": True,
-                    "status": "held_fixed",
-                    "session_ready": True,
-                    "apply_status": "not_applied",
-                    "started_at": started_at,
-                    "completed_at": completed_at,
-                    "reason": "simulation_not_eligible_for_live_weight_promotion",
-                    "proposed_weights": result.get("selected_weights"),
-                    "selected_weights": fixed_weights,
-                    "policy_validation_error": operator_policy_error,
-                    "candidate_weight_policy_path": str(_candidate_weight_policy_path()),
-                }
-                self._save_state_patch(
-                    candidate_score_weights=fixed_weights,
-                    candidate_score_weights_applied_at=completed_at,
-                    candidate_score_source="fixed_safety_default",
-                    candidate_score_manual_approved_at=None,
-                    pending_candidate_score_weights=None,
-                    last_candidate_weight_optimization_at=completed_at,
-                    last_candidate_weight_optimization_status="held_fixed",
-                    last_candidate_weight_optimization_error=None,
-                    last_candidate_weight_optimization_result=held_result,
-                    candidate_snapshot=None,
-                )
-                return held_result
-            selected_weights = _normalize_candidate_score_weights(result.get("selected_weights"))
-            selected_source = "operator_approved_auto_3m" if operator_override else "auto_simulation_best"
-            result = {
-                **result,
-                "operator_override": operator_override,
-                "candidate_score_source": selected_source,
-                "candidate_weight_policy_path": (
-                    str(_candidate_weight_policy_path()) if operator_override else None
-                ),
-                "risk_acceptance": (
-                    "operator_approved_current_core_no_costs_no_anomaly_history"
-                    if operator_override
-                    else None
-                ),
-            }
-            self._save_state_patch(
-                last_candidate_weight_optimization_status="ok",
-                last_candidate_weight_optimization_error=None,
-                last_candidate_weight_optimization_result=result,
-            )
-            if stage_for_cycle_boundary:
-                completed_at = _now_iso()
-                pending = {
-                    "weights": selected_weights,
-                    "source": selected_source,
-                    "target_session_date": _now_kst().date().isoformat(),
-                    "selected_at": completed_at,
-                    "optimization_result": result,
-                }
-                staged_result = {
-                    **result,
-                    "ok": True,
-                    "started_at": started_at,
-                    "completed_at": completed_at,
-                    "candidate_score_source": selected_source,
-                    "apply_status": "pending_cycle_boundary",
-                    "target_session_date": pending["target_session_date"],
-                }
-                self._save_state_patch(
-                    pending_candidate_score_weights=pending,
-                    last_candidate_weight_optimization_at=completed_at,
-                    last_candidate_weight_optimization_status="staged",
-                    last_candidate_weight_optimization_error=None,
-                    last_candidate_weight_optimization_result=staged_result,
-                )
-                return staged_result
-            if refresh_scan:
-                scan_result = self.refresh_candidate_scan(
-                    score_weights=selected_weights,
-                    source=selected_source,
-                )
-                if not bool(scan_result.get("ok")):
-                    raise RuntimeError(
-                        str(
-                            scan_result.get("message")
-                            or (scan_result.get("scan_refresh") or {}).get("error")
-                            or (scan_result.get("scan_refresh") or {}).get("reason")
-                            or "candidate scan refresh failed after simulation weight optimization"
-                        )
-                    )
-            else:
-                applied_at = _now_iso()
-                self._save_state_patch(
-                    candidate_score_weights=selected_weights,
-                    candidate_score_weights_applied_at=applied_at,
-                    candidate_score_source=selected_source,
-                    candidate_score_manual_approved_at=None,
-                )
-                candidate_snapshot = self._load_candidate_snapshot(limit=100, force=True)
-                scan_result = {
-                    "ok": True,
-                    "candidate_snapshot_scanned_at": candidate_snapshot.get("scanned_at"),
-                    "candidate_snapshot_count": candidate_snapshot.get("candidate_count"),
-                    "scan_refresh": {
-                        "reason": "weights_applied_to_existing_reference_snapshot",
-                    },
-                }
-            completed_at = _now_iso()
-            result = {
-                **result,
-                "ok": True,
-                "started_at": started_at,
-                "completed_at": completed_at,
-                "candidate_score_source": selected_source,
-                "scan_refresh": {
-                    "ok": scan_result.get("ok"),
-                    "reason": (scan_result.get("scan_refresh") or {}).get("reason"),
-                    "snapshot_scanned_at": scan_result.get("candidate_snapshot_scanned_at"),
-                    "candidate_snapshot_count": scan_result.get("candidate_snapshot_count"),
-                },
-            }
-            self._save_state_patch(
-                last_candidate_weight_optimization_at=completed_at,
-                last_candidate_weight_optimization_status="ok",
-                last_candidate_weight_optimization_error=None,
-                last_candidate_weight_optimization_result=result,
-            )
-            return result
-        except Exception as exc:
-            failed_at = _now_iso()
-            fixed_weights = _default_candidate_score_weights()
-            failure = {
-                "ok": True,
-                "calculation_ok": False,
-                "status": "held_fixed",
-                "session_ready": True,
-                "apply_status": "fixed_safety_applied",
-                "started_at": started_at,
-                "completed_at": failed_at,
-                "reason": "simulation_weight_optimization_failed",
-                "error": str(exc),
-                "proposed_weights": None,
-                "selected_weights": fixed_weights,
-                "promotion_eligible": False,
-            }
-            self._save_state_patch(
-                candidate_score_weights=fixed_weights,
-                candidate_score_weights_applied_at=failed_at,
-                candidate_score_source="fixed_safety_default",
-                candidate_score_manual_approved_at=None,
-                pending_candidate_score_weights=None,
-                last_candidate_weight_optimization_at=failed_at,
-                last_candidate_weight_optimization_status="held_fixed",
-                last_candidate_weight_optimization_error=str(exc),
-                last_candidate_weight_optimization_result=failure,
-                candidate_snapshot=None,
-            )
-            return failure
+        # Compatibility entrypoint only. Public simulation artifacts are
+        # research evidence and never authorize runtime scoring parameters.
+        del refresh_scan, stage_for_cycle_boundary
+        return self.optimize_candidate_weights_before_market()
 
     def _sanitize_candidate_weight_state(
         self,
@@ -5027,44 +5338,73 @@ class WebShellService:
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         current_state = dict(state) if isinstance(state, dict) else self.state_store.load()
         source = str(current_state.get("candidate_score_source") or "").strip()
-        managed_sources = {"auto_simulation_best", "operator_approved_auto_3m"}
-        if source not in managed_sources or _candidate_weight_state_is_live_eligible(current_state):
-            return current_state, {"remediated": False, "reason": "weight_state_eligible"}
+        if _candidate_weight_state_is_live_eligible(current_state):
+            if self._runtime_parameter_consumers_current(current_state):
+                return current_state, {
+                    "remediated": False,
+                    "reason": "weight_state_eligible",
+                }
+            context = self._runtime_context_for_consumers(current_state)
+            finalized = self._finalize_premarket_parameter_policy(
+                {
+                    "ok": True,
+                    "status": "ready",
+                    "phase": "runtime_consumer_restore",
+                    "apply_status": "runtime_consumers_restored",
+                },
+                runtime_profile=context["runtime_profile"],
+            )
+            return self.state_store.load(), {
+                "remediated": bool(finalized.get("ok")),
+                "reason": (
+                    "runtime_consumers_restored"
+                    if finalized.get("ok")
+                    else "runtime_consumer_restore_blocked"
+                ),
+                "apply_status": finalized.get("apply_status"),
+                "error": finalized.get(
+                    "premarket_parameter_policy_error"
+                ),
+            }
 
-        remediated_at = _now_iso()
         prior_weights = current_state.get("candidate_score_weights")
-        prior_result = (
-            dict(current_state.get("last_candidate_weight_optimization_result"))
-            if isinstance(current_state.get("last_candidate_weight_optimization_result"), dict)
-            else {}
+        context = self._activate_runtime_parameter_profile(
+            _load_current_runtime_parameter_profile(),
+            applied_at=_now_iso(),
         )
-        remediation = {
-            **prior_result,
-            "ok": True,
-            "status": "held_fixed",
-            "apply_status": "legacy_auto_weights_invalidated",
-            "completed_at": remediated_at,
-            "reason": "auto_simulation_provenance_not_live_eligible",
-            "proposed_weights": prior_weights,
-            "selected_weights": _default_candidate_score_weights(),
-            "promotion_eligible": False,
-        }
-        self._save_state_patch(
-            candidate_score_weights=_default_candidate_score_weights(),
-            candidate_score_weights_applied_at=remediated_at,
-            candidate_score_source="fixed_safety_default",
-            pending_candidate_score_weights=None,
-            last_candidate_weight_optimization_at=remediated_at,
-            last_candidate_weight_optimization_status="held_fixed",
-            last_candidate_weight_optimization_error=None,
-            last_candidate_weight_optimization_result=remediation,
-            candidate_snapshot=None,
+        finalized = self._finalize_premarket_parameter_policy(
+            {
+                "ok": True,
+                "status": "ready",
+                "phase": "runtime_profile_remediation",
+                "apply_status": "runtime_profile_applied",
+            },
+            runtime_profile=context["runtime_profile"],
         )
+        if not finalized.get("ok"):
+            self._save_state_patch(
+                pending_runtime_parameter_profile=context[
+                    "runtime_profile"
+                ],
+                pending_runtime_parameter_profile_fingerprint=context[
+                    "profile_fingerprint"
+                ],
+            )
         return self.state_store.load(), {
             "remediated": True,
-            "reason": remediation["reason"],
+            "reason": (
+                "non_runtime_score_state_replaced"
+                if finalized.get("ok")
+                else "runtime_profile_remediation_blocked"
+            ),
+            "prior_source": source or None,
             "prior_weights": prior_weights,
-            "effective_weights": _default_candidate_score_weights(),
+            "effective_weights": context["candidate_score_weights"],
+            "profile_fingerprint": context["profile_fingerprint"],
+            "apply_status": finalized.get("apply_status"),
+            "error": finalized.get(
+                "premarket_parameter_policy_error"
+            ),
         }
 
     def _apply_pending_candidate_weights_at_cycle_boundary(
@@ -5072,201 +5412,562 @@ class WebShellService:
         state: dict[str, Any] | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         current_state = dict(state) if isinstance(state, dict) else self.state_store.load()
-        pending = current_state.get("pending_candidate_score_weights")
+        pending = current_state.get(
+            "pending_runtime_parameter_profile"
+        )
         if not isinstance(pending, dict):
-            return current_state, {"applied": False, "reason": "no_pending_weights"}
-        target_session_date = str(pending.get("target_session_date") or "").strip()
-        current_session_date = _now_kst().date().isoformat()
-        if target_session_date != current_session_date:
+            if isinstance(
+                current_state.get("pending_candidate_score_weights"),
+                dict,
+            ):
+                self._save_state_patch(
+                    pending_candidate_score_weights=None,
+                )
+                return self.state_store.load(), {
+                    "applied": False,
+                    "reason": "legacy_pending_weights_removed",
+                }
             return current_state, {
                 "applied": False,
-                "reason": "pending_weights_target_session_mismatch",
-                "target_session_date": target_session_date or None,
-                "current_session_date": current_session_date,
+                "reason": "no_pending_runtime_profile",
             }
+        try:
+            context = self._activate_runtime_parameter_profile(
+                pending,
+                applied_at=_now_iso(),
+            )
+        except (TypeError, ValueError) as exc:
+            self._save_state_patch(
+                pending_runtime_parameter_profile=None,
+                pending_runtime_parameter_profile_fingerprint=None,
+                last_candidate_weight_optimization_status=(
+                    "pending_runtime_profile_rejected"
+                ),
+                last_candidate_weight_optimization_error=str(exc),
+            )
+            return self.state_store.load(), {
+                "applied": False,
+                "reason": "pending_runtime_profile_invalid",
+                "error": str(exc),
+            }
+        finalized = self._finalize_premarket_parameter_policy(
+            {
+                "ok": True,
+                "status": "ready",
+                "phase": "cycle_boundary_profile_apply",
+                "apply_status": "runtime_profile_applied",
+            },
+            runtime_profile=context["runtime_profile"],
+        )
+        if not finalized.get("ok"):
+            self._save_state_patch(
+                pending_runtime_parameter_profile=pending,
+                pending_runtime_parameter_profile_fingerprint=context[
+                    "profile_fingerprint"
+                ],
+                last_candidate_weight_optimization_status=(
+                    str(finalized.get("apply_status") or "apply_blocked")
+                ),
+                last_candidate_weight_optimization_error=(
+                    finalized.get("premarket_parameter_policy_error")
+                ),
+            )
+            return self.state_store.load(), {
+                "applied": False,
+                "reason": str(
+                    finalized.get("apply_status") or "apply_blocked"
+                ),
+                "error": finalized.get(
+                    "premarket_parameter_policy_error"
+                ),
+                "profile_fingerprint": context["profile_fingerprint"],
+            }
+        return self.state_store.load(), {
+            "applied": True,
+            "applied_at": _now_iso(),
+            "profile_fingerprint": context["profile_fingerprint"],
+            "weights": context["candidate_score_weights"],
+            "consumer_application": finalized.get(
+                "runtime_parameter_consumer_application"
+            ),
+        }
 
-        optimization_result = (
-            dict(pending.get("optimization_result"))
-            if isinstance(pending.get("optimization_result"), dict)
+    def _finalize_premarket_parameter_policy(
+        self,
+        payload: dict[str, Any],
+        *,
+        runtime_profile: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        state = self.state_store.load()
+        effective_runtime_profile = (
+            runtime_profile
+            if isinstance(runtime_profile, dict)
+            else (
+                state.get("active_runtime_parameter_profile")
+                if isinstance(
+                    state.get("active_runtime_parameter_profile"),
+                    dict,
+                )
+                else _load_current_runtime_parameter_profile()
+            )
+        )
+        runtime_context = _runtime_parameter_context(
+            effective_runtime_profile
+        )
+        selected_weights = runtime_context["candidate_score_weights"]
+        candidate_score_source = runtime_context[
+            "candidate_score_source"
+        ]
+        last_cycle_summary = (
+            state.get("last_cycle_summary")
+            if isinstance(state.get("last_cycle_summary"), dict)
             else {}
         )
-        if (
-            str(pending.get("source") or "") == "auto_simulation_best"
-            and not _candidate_weight_result_is_live_eligible(optimization_result)
-        ):
-            invalidated_at = _now_iso()
-            self._save_state_patch(
-                candidate_score_weights=_default_candidate_score_weights(),
-                candidate_score_weights_applied_at=invalidated_at,
-                candidate_score_source="fixed_safety_default",
-                pending_candidate_score_weights=None,
-                last_candidate_weight_optimization_at=invalidated_at,
-                last_candidate_weight_optimization_status="held_fixed",
-                last_candidate_weight_optimization_error=None,
-                last_candidate_weight_optimization_result={
-                    **optimization_result,
-                    "ok": True,
-                    "status": "held_fixed",
-                    "apply_status": "pending_weights_invalidated",
-                    "completed_at": invalidated_at,
-                    "reason": "pending_auto_weights_not_live_eligible",
-                    "proposed_weights": pending.get("weights"),
-                    "selected_weights": _default_candidate_score_weights(),
-                    "promotion_eligible": False,
-                },
-                candidate_snapshot=None,
-            )
-            return self.state_store.load(), {
-                "applied": False,
-                "reason": "pending_auto_weights_not_live_eligible",
-                "effective_weights": _default_candidate_score_weights(),
-            }
-        if (
-            str(pending.get("source") or "") == "operator_approved_auto_3m"
-            and not _candidate_weight_result_is_operator_approved_3m_override(optimization_result)
-        ):
-            invalidated_at = _now_iso()
-            self._save_state_patch(
-                candidate_score_weights=_default_candidate_score_weights(),
-                candidate_score_weights_applied_at=invalidated_at,
-                candidate_score_source="fixed_safety_default",
-                candidate_score_manual_approved_at=None,
-                pending_candidate_score_weights=None,
-                last_candidate_weight_optimization_at=invalidated_at,
-                last_candidate_weight_optimization_status="held_fixed",
-                last_candidate_weight_optimization_error=None,
-                last_candidate_weight_optimization_result={
-                    **optimization_result,
-                    "ok": True,
-                    "status": "held_fixed",
-                    "apply_status": "pending_weights_invalidated",
-                    "completed_at": invalidated_at,
-                    "reason": "pending_operator_approved_3m_weights_not_eligible",
-                    "proposed_weights": pending.get("weights"),
-                    "selected_weights": _default_candidate_score_weights(),
-                    "promotion_eligible": False,
-                },
-                candidate_snapshot=None,
-            )
-            return self.state_store.load(), {
-                "applied": False,
-                "reason": "pending_operator_approved_3m_weights_not_eligible",
-                "effective_weights": _default_candidate_score_weights(),
-            }
-        selected_weights = _normalize_candidate_score_weights(pending.get("weights"))
-        applied_at = _now_iso()
-        pending_source = str(pending.get("source") or "auto_simulation_best")
-        applied_result = {
-            **optimization_result,
-            "ok": True,
-            "completed_at": applied_at,
-            "candidate_score_source": pending_source,
-            "apply_status": "applied_at_cycle_boundary",
-            "target_session_date": target_session_date,
-        }
-        self._save_state_patch(
-            candidate_score_weights=selected_weights,
-            candidate_score_weights_applied_at=applied_at,
-            candidate_score_source=pending_source,
-            candidate_score_manual_approved_at=(
-                applied_at if pending_source == "operator_manual_override" else None
-            ),
-            pending_candidate_score_weights=None,
-            last_candidate_weight_optimization_at=applied_at,
-            last_candidate_weight_optimization_status="ok",
-            last_candidate_weight_optimization_error=None,
-            last_candidate_weight_optimization_result=applied_result,
+        now_kst = _now_kst()
+        market_regime = (
+            last_cycle_summary.get("market_regime")
+            if isinstance(last_cycle_summary.get("market_regime"), dict)
+            else {}
         )
-        updated_state = self.state_store.load()
-        return updated_state, {
-            "applied": True,
-            "applied_at": applied_at,
-            "weights": selected_weights,
-            "target_session_date": target_session_date,
+        selected_regime = str(market_regime.get("name") or "defensive")
+        last_cycle_at = _parse_iso_datetime(state.get("last_cycle_at"))
+        market_age_days = (
+            (now_kst.date() - last_cycle_at.astimezone(_KST).date()).days
+            if last_cycle_at is not None
+            else None
+        )
+        market_inputs_ready = all(
+            market_regime.get(key) is not None
+            for key in (
+                "market_risk_off_score",
+                "group_breadth_weakness_score",
+                "context_weakening_score",
+            )
+        )
+        market_data_fresh = bool(
+            market_inputs_ready
+            and market_age_days is not None
+            and 0 <= market_age_days <= 4
+        )
+        market_strength = (
+            derive_market_strength(
+                market_risk_off_score=market_regime.get(
+                    "market_risk_off_score"
+                ),
+                breadth_weakness_score=market_regime.get(
+                    "group_breadth_weakness_score"
+                ),
+                context_weakness_score=market_regime.get(
+                    "context_weakening_score"
+                ),
+            )
+            if market_inputs_ready
+            else None
+        )
+        position_service = getattr(self, "position_service", None)
+        try:
+            positions = (
+                position_service.list_positions()
+                if position_service is not None
+                else []
+            )
+            position_snapshot_ready = bool(
+                position_service is not None
+                and isinstance(positions, list)
+            )
+        except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+            positions = []
+            position_snapshot_ready = False
+        mode = str(state.get("mode") or "paper").strip().lower()
+        try:
+            account_payload = self._cached_account_payload()
+        except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+            account_payload = None
+        cash_balance = float(state.get("paper_cash_balance") or 0.0)
+        if mode == "real":
+            cash_balance = float(
+                self._available_cash_from_account(account_payload)
+            )
+        account_equity = self._account_equity(
+            account_payload,
+            cash_balance=cash_balance,
+        )
+        if mode != "real":
+            account_equity = max(
+                account_equity,
+                cash_balance
+                + sum(
+                    max(0, _safe_int(row.get("qty"), 0))
+                    * float(_safe_number(row.get("avg_price"), 4) or 0.0)
+                    for row in positions
+                ),
+            )
+        account_equity_ready = bool(account_equity > 0.0)
+        if mode == "real":
+            account_equity_ready = bool(
+                account_equity_ready
+                and _financial_snapshot_ready(account_payload)
+                and not self._background_account_refresh_due(
+                    account_payload
+                )
+            )
+            position_snapshot_ready = bool(
+                position_snapshot_ready
+                and _live_sync_context_is_fresh(
+                    _normalized_live_sync_context(state)
+                )
+            )
+        previous_policy = (
+            state.get("premarket_parameter_policy")
+            if isinstance(state.get("premarket_parameter_policy"), dict)
+            else None
+        )
+        sessions_in_regime = max(
+            0,
+            int(state.get("premarket_profile_sessions_in_regime") or 0),
+        )
+        previous_session = (
+            str(previous_policy.get("session_date") or "")
+            if previous_policy
+            else ""
+        )
+        generated_at = _now_iso()
+        try:
+            policy = build_premarket_parameter_policy(
+                runtime_profile=effective_runtime_profile,
+                candidate_score_weights=selected_weights,
+                anomaly_risk_weights=(
+                    _anomaly_risk_weights_from_state(state)
+                    if _candidate_weight_state_is_live_eligible(state)
+                    else runtime_context["anomaly_risk_weights"]
+                ),
+                account_equity_krw=(
+                    account_equity
+                    if account_equity > 0.0
+                    else None
+                ),
+                market_strength=market_strength,
+                selected_regime=selected_regime,
+                readiness={
+                    "profile_fresh": bool(
+                        runtime_context["profile_fingerprint"]
+                    ),
+                    "market_data_fresh": market_data_fresh,
+                    "account_equity_ready": account_equity_ready,
+                    "position_snapshot_ready": position_snapshot_ready,
+                },
+                previous_policy=previous_policy,
+                sessions_in_regime=sessions_in_regime,
+                candidate_score_source=candidate_score_source,
+                session_date=now_kst.date(),
+                generated_at=generated_at,
+            )
+        except (TypeError, ValueError, OSError) as exc:
+            error_text = str(exc)
+            self._save_state_patch(
+                premarket_parameter_policy_status="config_error",
+                premarket_parameter_policy_error=error_text,
+                premarket_parameter_policy_generated_at=generated_at,
+            )
+            return {
+                **payload,
+                "premarket_parameter_policy": None,
+                "premarket_parameter_policy_status": "config_error",
+                "premarket_parameter_policy_error": error_text,
+            }
+        current_regime = str(policy.get("selected_regime") or "defensive")
+        previous_regime = (
+            str(previous_policy.get("selected_regime") or "")
+            if previous_policy
+            else ""
+        )
+        next_sessions_in_regime = (
+            sessions_in_regime
+            if previous_session == now_kst.date().isoformat()
+            else (
+                sessions_in_regime + 1
+                if previous_regime == current_regime
+                else 0
+            )
+        )
+        policy_status = (
+            "fallback_ready"
+            if policy.get("fallback_used")
+            else "ready"
+        )
+        atomic_application = (
+            policy.get("atomic_application")
+            if isinstance(policy.get("atomic_application"), dict)
+            else {}
+        )
+        readiness_state = (
+            atomic_application.get("readiness")
+            if isinstance(
+                atomic_application.get("readiness"),
+                dict,
+            )
+            else {}
+        )
+        required_readiness = [
+            str(key)
+            for key in list(
+                atomic_application.get("required_readiness") or []
+            )
+            if str(key)
+        ]
+        readiness_blockers = [
+            key
+            for key in required_readiness
+            if readiness_state.get(key) is not True
+        ]
+        real_readiness_blocked = bool(
+            mode == "real" and readiness_blockers
+        )
+        requested_status = str(payload.get("status") or "")
+        policy_shortterm = (
+            policy.get("shortterm", {}).get("effective_profile")
+            if isinstance(policy.get("shortterm"), dict)
+            else None
+        )
+        if not isinstance(policy_shortterm, dict):
+            policy_shortterm = runtime_context["shortterm_profile"]
+        policy_shortterm = _bounded_runtime_shortterm_profile(
+            policy_shortterm
+        )
+        active_allocation = (
+            deepcopy(policy.get("active_allocation_parameters"))
+            if isinstance(
+                policy.get("active_allocation_parameters"),
+                dict,
+            )
+            else {}
+        )
+        consumer_result: dict[str, Any] | None = None
+        consumer_error: str | None = None
+        if requested_status != "staged":
+            try:
+                execution_apply = getattr(
+                    getattr(self, "execution_service", None),
+                    "apply_runtime_parameters",
+                    None,
+                )
+                risk_apply = getattr(
+                    getattr(self, "risk_service", None),
+                    "apply_runtime_parameters",
+                    None,
+                )
+                if callable(execution_apply):
+                    consumer_result = execution_apply(
+                        shortterm_profile=policy_shortterm,
+                        active_allocation_parameters=active_allocation,
+                    )
+                elif callable(risk_apply):
+                    consumer_result = risk_apply(
+                        shortterm_profile=policy_shortterm,
+                        active_allocation_parameters=active_allocation,
+                    )
+                else:
+                    raise RuntimeError(
+                        "runtime parameter trade consumer is unavailable"
+                    )
+                if not isinstance(consumer_result, dict) or (
+                    consumer_result.get("applied") is not True
+                ):
+                    raise RuntimeError(
+                        "runtime parameter trade consumer did not apply"
+                    )
+                if consumer_result.get("orders_authorized") is True or int(
+                    consumer_result.get("orders_submitted") or 0
+                ) != 0:
+                    raise RuntimeError(
+                        "parameter application must not authorize or submit orders"
+                    )
+            except (
+                AttributeError,
+                KeyError,
+                OSError,
+                RuntimeError,
+                TypeError,
+                ValueError,
+            ) as exc:
+                consumer_error = str(exc)
+        consumer_apply_blocked = bool(
+            requested_status != "staged" and consumer_error
+        )
+        application_blocked = bool(
+            real_readiness_blocked or consumer_apply_blocked
+        )
+        blocked_error = (
+            "missing readiness: " + ", ".join(readiness_blockers)
+            if real_readiness_blocked
+            else consumer_error
+        )
+        if requested_status != "staged":
+            self._runtime_parameter_consumer_policy_id = (
+                str(policy.get("policy_id") or "")
+                if not application_blocked
+                else None
+            )
+        if application_blocked:
+            policy_status = (
+                "blocked_readiness"
+                if real_readiness_blocked
+                else "consumer_apply_failed"
+            )
+            self._save_state_patch(
+                premarket_parameter_policy=None,
+                premarket_parameter_policy_status=policy_status,
+                premarket_parameter_policy_error=blocked_error,
+                premarket_parameter_policy_generated_at=generated_at,
+                premarket_parameter_policy_readiness_blockers=(
+                    readiness_blockers
+                ),
+                runtime_parameter_consumer_application=consumer_result,
+                runtime_parameter_consumer_error=consumer_error,
+            )
+        elif requested_status != "staged":
+            self._save_state_patch(
+                premarket_parameter_policy=policy,
+                premarket_parameter_policy_status=policy_status,
+                premarket_parameter_policy_error=None,
+                premarket_parameter_policy_generated_at=generated_at,
+                premarket_profile_sessions_in_regime=(
+                    next_sessions_in_regime
+                ),
+                runtime_parameter_consumer_application=consumer_result,
+                runtime_parameter_consumer_error=None,
+            )
+        return {
+            **payload,
+            "ok": (
+                False
+                if application_blocked
+                else bool(payload.get("ok"))
+            ),
+            "status": (
+                "blocked"
+                if application_blocked
+                else payload.get("status")
+            ),
+            "apply_status": (
+                (
+                    "readiness_blocked"
+                    if real_readiness_blocked
+                    else "consumer_apply_failed"
+                )
+                if application_blocked
+                else payload.get("apply_status")
+            ),
+            "premarket_parameter_policy": policy,
+            "premarket_parameter_policy_status": (
+                "staged"
+                if requested_status == "staged"
+                and not application_blocked
+                else policy_status
+            ),
+            "premarket_parameter_policy_error": blocked_error,
+            "premarket_parameter_policy_readiness_blockers": (
+                readiness_blockers
+            ),
+            "runtime_parameter_profile_status": runtime_context[
+                "profile_status"
+            ],
+            "runtime_parameter_profile_source": runtime_context[
+                "candidate_score_source"
+            ],
+            "runtime_parameter_profile_fingerprint": runtime_context[
+                "profile_fingerprint"
+            ],
+            "runtime_parameter_profile_fallback_used": runtime_context[
+                "fallback_used"
+            ],
+            "runtime_parameter_profile_fallback_reasons": runtime_context[
+                "fallback_reasons"
+            ],
+            "shortterm_parameter_profile": policy_shortterm,
+            "longterm_parameter_profile": runtime_context[
+                "longterm_profile"
+            ],
+            "runtime_parameter_consumer_application": consumer_result,
+            "runtime_parameter_consumer_error": consumer_error,
         }
 
     def optimize_candidate_weights_before_market(self) -> dict[str, Any]:
         state = self.state_store.load()
         engine_state = str(state.get("engine_state") or "STOPPED").upper()
-        if _candidate_weight_state_is_ready_for_current_session(state):
-            previous_result = (
-                dict(state.get("last_candidate_weight_optimization_result"))
-                if isinstance(state.get("last_candidate_weight_optimization_result"), dict)
-                else {}
-            )
-            return {
-                **previous_result,
-                "ok": True,
-                "status": "ready",
-                "phase": "premarket_weights",
-                "apply_status": "already_applied",
-            }
-
-        pending = state.get("pending_candidate_score_weights")
-        pending_source = str((pending or {}).get("source") or "") if isinstance(pending, dict) else ""
-        pending_result = pending.get("optimization_result") if isinstance(pending, dict) else None
-        pending_provenance_eligible = bool(
-            _candidate_weight_result_is_live_eligible(pending_result)
-            if pending_source == "auto_simulation_best"
-            else (
-                _candidate_weight_result_is_operator_approved_3m_override(pending_result)
-                if pending_source == "operator_approved_auto_3m"
-                else True
-            )
+        runtime_profile = _load_current_runtime_parameter_profile()
+        runtime_context = _runtime_parameter_context(runtime_profile)
+        active_fingerprint = str(
+            state.get("runtime_parameter_profile_fingerprint") or ""
         )
-        pending_for_today = bool(
-            isinstance(pending, dict)
-            and str(pending.get("target_session_date") or "").strip() == _now_kst().date().isoformat()
-            and pending_provenance_eligible
-        )
+        requested_fingerprint = runtime_context["profile_fingerprint"]
         if self._is_engine_active_state(engine_state):
-            if pending_for_today:
-                previous_result = (
-                    dict(state.get("last_candidate_weight_optimization_result"))
-                    if isinstance(state.get("last_candidate_weight_optimization_result"), dict)
-                    else {}
+            if (
+                active_fingerprint == requested_fingerprint
+                and _candidate_weight_state_is_live_eligible(state)
+            ):
+                return self._finalize_premarket_parameter_policy(
+                    {
+                    "ok": True,
+                    "status": "ready",
+                    "phase": "premarket_weights",
+                    "apply_status": "already_active_profile",
+                    "selected_weights": runtime_context[
+                        "candidate_score_weights"
+                    ],
+                    "candidate_score_source": runtime_context[
+                        "candidate_score_source"
+                    ],
+                    "runtime_profile": runtime_profile,
+                    "profile_status": runtime_context["profile_status"],
+                    "profile_fingerprint": requested_fingerprint,
+                    "fallback_used": runtime_context["fallback_used"],
+                    "fallback_reasons": runtime_context[
+                        "fallback_reasons"
+                    ],
+                    },
+                    runtime_profile=runtime_profile,
                 )
-                return {
-                    **previous_result,
+            self._stage_runtime_parameter_profile(runtime_profile)
+            return self._finalize_premarket_parameter_policy(
+                {
                     "ok": True,
                     "status": "staged",
                     "phase": "premarket_weights",
                     "apply_status": "pending_cycle_boundary",
-                }
-            result = self._auto_optimize_candidate_weights_before_start(
-                refresh_scan=False,
-                stage_for_cycle_boundary=True,
+                    "selected_weights": runtime_context[
+                        "candidate_score_weights"
+                    ],
+                    "candidate_score_source": runtime_context[
+                        "candidate_score_source"
+                    ],
+                    "runtime_profile": runtime_profile,
+                    "profile_status": runtime_context["profile_status"],
+                    "profile_fingerprint": requested_fingerprint,
+                    "fallback_used": runtime_context["fallback_used"],
+                    "fallback_reasons": runtime_context[
+                        "fallback_reasons"
+                    ],
+                },
+                runtime_profile=runtime_profile,
             )
-            if str(result.get("status") or "") == "held_fixed":
-                return {
-                    **result,
-                    "status": "ready",
-                    "phase": "premarket_weights",
-                    "apply_status": "fixed_safety_applied",
-                }
-            return {
-                **result,
-                "status": "staged",
-                "phase": "premarket_weights",
-            }
-        if pending_for_today:
-            _updated_state, apply_result = self._apply_pending_candidate_weights_at_cycle_boundary(state)
-            return {
-                "ok": bool(apply_result.get("applied")),
-                "status": "ready" if apply_result.get("applied") else "blocked",
-                "phase": "premarket_weights",
-                "apply_status": (
-                    "applied_without_active_engine"
-                    if apply_result.get("applied")
-                    else str(apply_result.get("reason") or "pending_apply_failed")
-                ),
-            }
-        result = self._auto_optimize_candidate_weights_before_start(refresh_scan=False)
-        return {
-            **result,
+
+        applied = self._activate_runtime_parameter_profile(
+            runtime_profile
+        )
+        return self._finalize_premarket_parameter_policy({
+            "ok": True,
             "status": "ready",
             "phase": "premarket_weights",
-        }
+            "apply_status": "runtime_profile_applied",
+            "selected_weights": applied["candidate_score_weights"],
+            "candidate_score_source": applied["candidate_score_source"],
+            "runtime_profile": applied["runtime_profile"],
+            "profile_status": applied["profile_status"],
+            "profile_fingerprint": applied["profile_fingerprint"],
+            "fallback_used": applied["fallback_used"],
+            "fallback_reasons": applied["fallback_reasons"],
+        })
 
     def _buy_window_status(self) -> tuple[bool, str | None]:
         return self.risk_service.buy_window_status(now=_now_kst())
@@ -5287,15 +5988,36 @@ class WebShellService:
             return "wait"
         if current_price is None or entry_min is None or entry_max is None:
             return base_status
-        if current_price < entry_min:
-            return "wait"
-        if current_price > (entry_max * 1.01):
+        wait_tolerance_pct = max(
+            0.0,
+            float(
+                _safe_number(
+                    payload.get("wait_now_tolerance_pct"),
+                    4,
+                )
+                or 0.0
+            ),
+        )
+        distance_to_entry_pct = _distance_to_entry_pct_v2(
+            current_price=current_price,
+            entry_min=entry_min,
+            entry_max=entry_max,
+        )
+        within_wait_tolerance = bool(
+            base_status == "wait"
+            and distance_to_entry_pct is not None
+            and distance_to_entry_pct <= wait_tolerance_pct
+        )
+        if (
+            current_price > entry_max
+            and not within_wait_tolerance
+        ):
             return "chase_forbidden"
         if effective_context_weakening >= 70.0:
             return "wait"
         if effective_context_weakening >= 58.0 and trade_setup in {"breakout", "rebound"}:
             return "wait"
-        if entry_min <= current_price <= entry_max:
+        if entry_min <= current_price <= entry_max or within_wait_tolerance:
             return "now"
         return "wait"
 
@@ -8865,6 +9587,9 @@ class WebShellService:
         gateway_max_order_qty = execution_limits.get("max_buy_qty")
         gateway_max_order_value = execution_limits.get("max_buy_notional")
         state_new_buys_paused, state_new_buy_block_reason = self._new_buys_paused_context(state)
+        runtime_consumers_ready = (
+            self._runtime_parameter_consumers_current(state)
+        )
         cycle_started_at = _now_iso()
         self._set_engine_state("INIT_DATA_LOADING", cycle_started_at=cycle_started_at)
         buy_window_open, buy_gate_reason = self._buy_window_status()
@@ -9212,6 +9937,18 @@ class WebShellService:
         buy_actions: list[dict[str, Any]] = []
         skipped_buys: list[dict[str, Any]] = []
         actionable_top_score = max((float(item.get("runtime_total_score") or item.get("total_score") or 0.0) for item in actionable), default=0.0)
+        actionable_market_risk_off_score = max(
+            (float(item.get("market_risk_off_score") or 0.0) for item in actionable),
+            default=0.0,
+        )
+        actionable_group_breadth_weakness_score = max(
+            (float(item.get("group_breadth_weakness_score") or 0.0) for item in actionable),
+            default=0.0,
+        )
+        actionable_context_weakening_score = max(
+            (float(item.get("effective_context_weakening_score") or item.get("context_weakening_score") or 0.0) for item in actionable),
+            default=0.0,
+        )
         capital_profile = self.risk_service.build_capital_profile(
             account_equity=float(account_equity),
             available_cash=float(cash_balance),
@@ -9224,6 +9961,9 @@ class WebShellService:
             daily_loss_limit=capital_profile.daily_loss_limit,
             capital_deployment_profile=capital_deployment_profile,
             capital_profile_name=capital_profile.name,
+            market_risk_off_score=actionable_market_risk_off_score,
+            group_breadth_weakness_score=actionable_group_breadth_weakness_score,
+            context_weakening_score=actionable_context_weakening_score,
         )
         cycle_buy_cap = min(
             int(self.execution_service.config.max_new_buys_per_cycle),
@@ -9271,6 +10011,14 @@ class WebShellService:
                     }
                 )
                 break
+            if not runtime_consumers_ready:
+                skipped_buys.append(
+                    {
+                        "code": str(item.get("code") or "").upper(),
+                        "reason": "runtime_parameter_consumers_not_ready",
+                    }
+                )
+                continue
             if cycle_buy_cap <= 0:
                 skipped_buys.append({"code": str(item.get("code") or "").upper(), "reason": market_regime.reason})
                 continue
@@ -9326,6 +10074,12 @@ class WebShellService:
                         "blockers": list(result.get("blockers") or []),
                     }
                 )
+
+        if not runtime_consumers_ready and not cycle_new_buys_paused:
+            cycle_new_buys_paused = True
+            new_buy_block_reason = (
+                "runtime_parameter_consumers_not_ready"
+            )
 
         if preclose_snapshot_active and preclose_decision is not None and preclose_order_attempt_codes:
             previous_attempt_codes = [
@@ -9399,6 +10153,26 @@ class WebShellService:
             for row in _safe_list_recent_orders(self.order_store, 1000)
             if str(row.get("ts") or "").startswith(today_prefix)
         ]
+        regime_name = str(market_regime.name or "defensive")
+        daily_buy_target_krw = float(market_regime.daily_new_buy_target_krw)
+        daily_buy_cap_krw = float(market_regime.daily_new_buy_cap_krw)
+        daily_buy_usage = daily_buy_budget_usage_today(orders_today, now=_now_kst())
+        daily_buy_budget = {
+            "policy_version": "shared-daily-new-buy-budget-v1",
+            "regime_name": regime_name,
+            "target_krw": round(max(0.0, daily_buy_target_krw), 4),
+            "cap_krw": round(max(0.0, daily_buy_cap_krw), 4),
+            "filled_krw": daily_buy_usage["filled_krw"],
+            "reserved_krw": daily_buy_usage["reserved_krw"],
+            "committed_krw": daily_buy_usage["committed_krw"],
+            "remaining_krw": round(
+                max(0.0, daily_buy_cap_krw - daily_buy_usage["committed_krw"]),
+                4,
+            ),
+            "shared_scopes": ["shortterm", "longterm"],
+            "target_is_mandatory": False,
+            "reason": str(market_regime.reason or "No fresh cycle regime; defensive budget is used."),
+        }
         position_management_metrics = _position_management_metrics(
             positions=current_positions,
             orders_today=orders_today,
@@ -9490,7 +10264,14 @@ class WebShellService:
                 "max_new_buys_per_cycle": int(market_regime.max_new_buys_per_cycle),
                 "allow_new_buys": bool(market_regime.allow_new_buys),
                 "reason": market_regime.reason,
+                "daily_new_buy_target_krw": round(float(market_regime.daily_new_buy_target_krw), 4),
+                "daily_new_buy_cap_krw": round(float(market_regime.daily_new_buy_cap_krw), 4),
+                "effective_minimum_order_notional_krw": round(
+                    float(market_regime.effective_minimum_order_notional_krw),
+                    4,
+                ),
             },
+            "daily_buy_budget": daily_buy_budget,
             "capital_deployment_trace": capital_deployment_trace,
             "cycle_buy_cap": cycle_buy_cap,
             "preclose_rerank": (
@@ -9572,6 +10353,18 @@ class WebShellService:
                     "max_new_buys_per_cycle": int(market_regime.max_new_buys_per_cycle),
                     "allow_new_buys": bool(market_regime.allow_new_buys),
                     "reason": market_regime.reason,
+                    "market_risk_off_score": round(
+                        actionable_market_risk_off_score,
+                        4,
+                    ),
+                    "group_breadth_weakness_score": round(
+                        actionable_group_breadth_weakness_score,
+                        4,
+                    ),
+                    "context_weakening_score": round(
+                        actionable_context_weakening_score,
+                        4,
+                    ),
                 },
                 "capital_deployment_trace": capital_deployment_trace,
                 "cycle_buy_cap": cycle_buy_cap,
@@ -9922,8 +10715,25 @@ class WebShellService:
                 optimization_ready_today = _candidate_weight_state_is_ready_for_current_session(
                     optimization_state
                 )
-                if not optimization_ready_today:
-                    self._auto_optimize_candidate_weights_before_start()
+                runtime_consumers_ready = (
+                    self._runtime_parameter_consumers_current(
+                        optimization_state
+                    )
+                )
+                if not optimization_ready_today or not runtime_consumers_ready:
+                    optimization_result = (
+                        self._auto_optimize_candidate_weights_before_start()
+                    )
+                    if not bool(optimization_result.get("ok")):
+                        raise RuntimeError(
+                            str(
+                                optimization_result.get(
+                                    "premarket_parameter_policy_error"
+                                )
+                                or optimization_result.get("error")
+                                or "Runtime parameter profile is not ready."
+                            )
+                        )
                 current_candidate_snapshot = self._load_candidate_snapshot(limit=100, force=False)
             if not defer_scan_refresh_until_buy_window and not ((not buy_window_open) and premarket_start_window_ready):
                 scan_refresh = self._refresh_scan_before_real_start_if_needed()
@@ -10393,6 +11203,242 @@ class WebShellService:
             for row in _safe_list_recent_orders(self.order_store, 1000)
             if str(row.get("ts") or "").startswith(today_prefix)
         ]
+        last_cycle_at = _parse_iso_datetime(state.get("last_cycle_at"))
+        last_cycle_is_today = bool(
+            last_cycle_at is not None
+            and last_cycle_at.astimezone(_KST).date() == _now_kst().date()
+        )
+        last_cycle_age_days = (
+            (_now_kst().date() - last_cycle_at.astimezone(_KST).date()).days
+            if last_cycle_at is not None
+            else None
+        )
+        last_market_regime = (
+            (last_cycle_summary or {}).get("market_regime")
+            if last_cycle_age_days is not None
+            and 0 <= last_cycle_age_days <= 4
+            and isinstance((last_cycle_summary or {}).get("market_regime"), dict)
+            else {}
+        )
+        regime_name = str(last_market_regime.get("name") or "defensive")
+        preview_market_inputs_ready = all(
+            last_market_regime.get(key) is not None
+            for key in (
+                "market_risk_off_score",
+                "group_breadth_weakness_score",
+                "context_weakening_score",
+            )
+        )
+        preview_market_strength = (
+            derive_market_strength(
+                market_risk_off_score=last_market_regime.get(
+                    "market_risk_off_score"
+                ),
+                breadth_weakness_score=last_market_regime.get(
+                    "group_breadth_weakness_score"
+                ),
+                context_weakness_score=last_market_regime.get(
+                    "context_weakening_score"
+                ),
+            )
+            if preview_market_inputs_ready
+            else None
+        )
+        preview_account_equity = max(
+            float(_safe_number(overview.get("total_eval_amount"), 4) or 0.0),
+            float(_safe_number(state.get("paper_cash_balance"), 4) or 0.0)
+            + sum(
+                max(0, _safe_int(pos.get("qty"), 0))
+                * float(_safe_number(pos.get("avg_price"), 4) or 0.0)
+                for pos in positions
+            ),
+        )
+        stored_premarket_policy = (
+            state.get("premarket_parameter_policy")
+            if isinstance(state.get("premarket_parameter_policy"), dict)
+            else None
+        )
+        premarket_parameter_policy_status = str(
+            state.get("premarket_parameter_policy_status") or ""
+        )
+        premarket_parameter_policy_error = (
+            str(state.get("premarket_parameter_policy_error") or "").strip() or None
+        )
+        if (
+            stored_premarket_policy is not None
+            and str(stored_premarket_policy.get("session_date") or "")
+            == _now_kst().date().isoformat()
+        ):
+            premarket_parameter_policy = dict(stored_premarket_policy)
+        else:
+            try:
+                preview_runtime_context = (
+                    self._runtime_context_for_consumers(state)
+                )
+                premarket_parameter_policy = build_premarket_parameter_policy(
+                    runtime_profile=preview_runtime_context[
+                        "runtime_profile"
+                    ],
+                    candidate_score_weights=preview_runtime_context[
+                        "candidate_score_weights"
+                    ],
+                    anomaly_risk_weights=(
+                        _anomaly_risk_weights_from_state(state)
+                        if _candidate_weight_state_is_live_eligible(
+                            state
+                        )
+                        else preview_runtime_context[
+                            "anomaly_risk_weights"
+                        ]
+                    ),
+                    account_equity_krw=(
+                        preview_account_equity
+                        if preview_account_equity > 0.0
+                        else None
+                    ),
+                    market_strength=preview_market_strength,
+                    selected_regime=regime_name,
+                    readiness={
+                        "profile_fresh": bool(
+                            preview_runtime_context[
+                                "profile_fingerprint"
+                            ]
+                        ),
+                        "market_data_fresh": bool(
+                            preview_market_inputs_ready
+                        ),
+                        "account_equity_ready": (
+                            preview_account_equity > 0.0
+                        ),
+                        "position_snapshot_ready": isinstance(
+                            positions,
+                            list,
+                        ),
+                    },
+                    previous_policy=stored_premarket_policy,
+                    sessions_in_regime=max(
+                        0,
+                        int(
+                            state.get(
+                                "premarket_profile_sessions_in_regime"
+                            )
+                            or 0
+                        ),
+                    ),
+                    candidate_score_source=str(
+                        state.get("candidate_score_source")
+                        or "fixed_safety_default"
+                    ),
+                    session_date=_now_kst().date(),
+                    generated_at=_now_iso(),
+                )
+                premarket_parameter_policy_status = (
+                    "fallback_preview"
+                    if premarket_parameter_policy.get("fallback_used")
+                    else "automatic_preview"
+                )
+                premarket_parameter_policy_error = None
+            except (TypeError, ValueError, OSError) as exc:
+                premarket_parameter_policy = None
+                premarket_parameter_policy_status = "config_error"
+                premarket_parameter_policy_error = str(exc)
+        active_regime_parameters = (
+            premarket_parameter_policy.get("active_allocation_parameters")
+            if isinstance(premarket_parameter_policy, dict)
+            and isinstance(
+                premarket_parameter_policy.get(
+                    "active_allocation_parameters"
+                ),
+                dict,
+            )
+            else {}
+        )
+        consumer_application = (
+            state.get("runtime_parameter_consumer_application")
+            if isinstance(
+                state.get("runtime_parameter_consumer_application"),
+                dict,
+            )
+            else {}
+        )
+        runtime_policy_applied = bool(
+            self._runtime_parameter_consumers_current(state)
+            and consumer_application.get("applied") is True
+            and consumer_application.get("orders_authorized") is not True
+            and int(consumer_application.get("orders_submitted") or 0) == 0
+        )
+        regime_deployment_policy_preview = {
+            "policy_id": (
+                premarket_parameter_policy.get("policy_key")
+                if isinstance(premarket_parameter_policy, dict)
+                else None
+            ),
+            "shadow_only": False,
+            "live_applied": runtime_policy_applied,
+            "active_regime": str(
+                active_regime_parameters.get("regime") or regime_name
+            ),
+            "parameters": active_regime_parameters,
+            "reason": (
+                "Market strength and account equity set gradual BUY caps "
+                "automatically. Targets never force a BUY or SELL."
+            ),
+        }
+        if runtime_policy_applied:
+            target_value = _safe_number(
+                active_regime_parameters.get("daily_new_buy_soft_krw")
+            )
+            cap_value = _safe_number(
+                active_regime_parameters.get("daily_new_buy_hard_krw")
+            )
+            daily_budget_reason = (
+                "Current-session automatic premarket allocation is applied."
+            )
+        elif premarket_parameter_policy_status == "blocked_readiness":
+            target_value = 0.0
+            cap_value = 0.0
+            daily_budget_reason = (
+                premarket_parameter_policy_error
+                or "Automatic premarket allocation is blocked by readiness."
+            )
+        else:
+            target_value = _safe_number(
+                last_market_regime.get("daily_new_buy_target_krw")
+            )
+            cap_value = _safe_number(
+                last_market_regime.get("daily_new_buy_cap_krw")
+            )
+            daily_budget_reason = str(
+                last_market_regime.get("reason")
+                or "No applied current-session policy; defensive budget is shown."
+            )
+        daily_buy_target_krw = max(
+            0.0,
+            200_000.0 if target_value is None else target_value,
+        )
+        daily_buy_cap_krw = max(
+            0.0,
+            300_000.0 if cap_value is None else cap_value,
+        )
+        daily_buy_usage = daily_buy_budget_usage_today(orders_today, now=_now_kst())
+        daily_buy_budget = {
+            "policy_version": "shared-daily-new-buy-budget-v1",
+            "regime_name": str(
+                active_regime_parameters.get("regime") or regime_name
+            ),
+            "target_krw": round(daily_buy_target_krw, 4),
+            "cap_krw": round(daily_buy_cap_krw, 4),
+            "filled_krw": daily_buy_usage["filled_krw"],
+            "reserved_krw": daily_buy_usage["reserved_krw"],
+            "committed_krw": daily_buy_usage["committed_krw"],
+            "remaining_krw": round(
+                max(0.0, daily_buy_cap_krw - daily_buy_usage["committed_krw"]),
+                4,
+            ),
+            "shared_scopes": ["shortterm", "longterm"],
+            "target_is_mandatory": False,
+            "reason": daily_budget_reason,
+        }
         equity_base_for_metrics = max(
             float(_safe_number(overview.get("total_eval_amount"), 4) or 0.0),
             float(_safe_number(state.get("paper_cash_balance"), 4) or 0.0) + sum(
@@ -10495,6 +11541,15 @@ class WebShellService:
                 "minimum_order_notional_krw": round(float(minimum_order_notional_krw), 4),
                 "rollback_profile": "current_safe",
             },
+            "daily_buy_budget": daily_buy_budget,
+            "regime_deployment_policy_preview": regime_deployment_policy_preview,
+            "premarket_parameter_policy": premarket_parameter_policy,
+            "premarket_parameter_policy_status": premarket_parameter_policy_status,
+            "premarket_parameter_policy_error": premarket_parameter_policy_error,
+            "runtime_parameter_consumer_application": consumer_application,
+            "runtime_parameter_consumers_current": bool(
+                self._runtime_parameter_consumers_current(state)
+            ),
             "execution_limits": execution_limits,
             "operator_runtime_warning": operator_runtime_warning,
             "last_updated_at": state.get("last_updated_at"),
@@ -10578,6 +11633,8 @@ class WebShellService:
             "snapshot_source_path": candidate_snapshot.get("source_path"),
             "snapshot_source_kind": candidate_snapshot.get("source_kind") or self._snapshot_source_kind(candidate_snapshot.get("source_path")),
             "candidate_score_weights": candidate_snapshot.get("candidate_score_weights") or _candidate_score_weights_from_state(state),
+            "anomaly_risk_weights": candidate_snapshot.get("anomaly_risk_weights") or _anomaly_risk_weights_from_state(state),
+            "anomaly_risk_weights_applied_at": state.get("anomaly_risk_weights_applied_at"),
             "candidate_score_weights_applied_at": (
                 candidate_snapshot.get("candidate_score_weights_applied_at")
                 or state.get("candidate_score_weights_applied_at")

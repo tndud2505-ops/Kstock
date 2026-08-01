@@ -434,8 +434,17 @@ class KiwoomRestTransport:
         try:
             payload = response.json()
         except Exception as exc:
+            headers = getattr(response, "headers", {}) or {}
+            content_type = str(
+                headers.get("Content-Type")
+                if hasattr(headers, "get")
+                else ""
+            )[:80]
+            body = getattr(response, "content", b"") or b""
             raise KiwoomRestHttpError(
-                f"Kiwoom REST response was not valid JSON (status={getattr(response, 'status_code', 'unknown')})"
+                "Kiwoom REST response was not valid JSON "
+                f"(status={getattr(response, 'status_code', 'unknown')} "
+                f"content_type={content_type or 'unknown'} bytes={len(body)})"
             ) from exc
         if not isinstance(payload, dict):
             raise KiwoomRestHttpError("Kiwoom REST response JSON must be an object")

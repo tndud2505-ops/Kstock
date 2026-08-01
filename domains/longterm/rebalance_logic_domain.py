@@ -1,7 +1,12 @@
 from __future__ import annotations
 
 import math
+from datetime import datetime, timedelta
 from typing import Any
+
+from domains.risk.premarket_parameter_policy import (
+    interpolate_allocation_parameters,
+)
 
 from .execution_policy_domain import (
     LONGTERM_STRATEGY_SCOPE,
@@ -38,12 +43,142 @@ def _primary_scenario(board: dict[str, Any]) -> dict[str, Any]:
     return scenarios[0] if scenarios else {}
 
 
+def _checked_in_longterm_budget_ratio() -> float:
+    allocation = interpolate_allocation_parameters(25.0)
+    return max(
+        0.0,
+        float(allocation["target_exposure_ratio"])
+        * float(allocation["longterm_share_ratio"]),
+    )
+
+
+def holding_sessions_for_position(
+    position: dict[str, Any],
+    *,
+    as_of: Any,
+) -> int | None:
+    for key in ("holding_sessions", "held_sessions"):
+        try:
+            value = position.get(key)
+            if value not in (None, ""):
+                return max(0, int(float(value)))
+        except (TypeError, ValueError):
+            return None
+    opened_at = str(position.get("opened_at") or "").strip()
+    if not opened_at:
+        return None
+    try:
+        opened = datetime.fromisoformat(opened_at.replace("Z", "+00:00"))
+        current = datetime.fromisoformat(str(as_of or "").replace("Z", "+00:00"))
+        if opened.tzinfo is None and current.tzinfo is not None:
+            opened = opened.replace(tzinfo=current.tzinfo)
+        if current.tzinfo is None and opened.tzinfo is not None:
+            current = current.replace(tzinfo=opened.tzinfo)
+        cursor = opened.date()
+        end = current.date()
+        sessions = 0
+        while cursor < end:
+            cursor += timedelta(days=1)
+            if cursor.weekday() < 5:
+                sessions += 1
+        return sessions
+    except (TypeError, ValueError):
+        return None
+
+
+def _sell_guard_snapshot(
+    *,
+    position: dict[str, Any],
+    candidate: dict[str, Any],
+    trade_decision: str,
+    minimum_holding_sessions: int,
+    as_of: Any,
+) -> dict[str, Any]:
+    explicit_state = trade_decision in {
+        TRADE_DECISION_TRIM_HOLD,
+        TRADE_DECISION_EXIT,
+    }
+    held_sessions = holding_sessions_for_position(position, as_of=as_of)
+    state_price = (
+        price_or_none(candidate.get("close"))
+        or price_or_none(candidate.get("current_price"))
+    )
+    holding_price = price_or_none(position.get("current_price"))
+    holding_period_met = bool(
+        held_sessions is not None
+        and held_sessions >= minimum_holding_sessions
+    )
+    price_confirmed = bool(
+        state_price is not None
+        and holding_price is not None
+    )
+    price_trigger_key = (
+        "price_trim_confirmed"
+        if trade_decision == TRADE_DECISION_TRIM_HOLD
+        else "price_exit_confirmed"
+    )
+    price_trigger_confirmed = bool(candidate.get(price_trigger_key) is True)
+    return {
+        "explicit_trim_or_exit": explicit_state,
+        "trade_decision": trade_decision,
+        "holding_sessions": held_sessions,
+        "minimum_holding_sessions": minimum_holding_sessions,
+        "minimum_holding_period_met": holding_period_met,
+        "plan_state_price": state_price,
+        "plan_holding_price": holding_price,
+        "plan_price_confirmed": price_confirmed,
+        "plan_price_trigger_key": price_trigger_key,
+        "plan_price_trigger_confirmed": price_trigger_confirmed,
+        "score_only_sell_allowed": False,
+        "eligible": bool(
+            explicit_state
+            and holding_period_met
+            and price_confirmed
+            and price_trigger_confirmed
+        ),
+    }
+
+
+def _state_sell_guard(
+    *,
+    position: dict[str, Any],
+    candidate: dict[str, Any],
+    trade_decision: str,
+    minimum_holding_sessions: int,
+    as_of: Any,
+) -> tuple[bool, str]:
+    guard = _sell_guard_snapshot(
+        position=position,
+        candidate=candidate,
+        trade_decision=trade_decision,
+        minimum_holding_sessions=minimum_holding_sessions,
+        as_of=as_of,
+    )
+    if not guard["explicit_trim_or_exit"]:
+        return False, "score_or_target_change_cannot_sell"
+    if guard["holding_sessions"] is None:
+        return False, "minimum_holding_evidence_missing"
+    if not guard["minimum_holding_period_met"]:
+        return False, "minimum_holding_period_not_met"
+    if not guard["plan_price_trigger_confirmed"]:
+        return False, f"{guard['plan_price_trigger_key']}_not_confirmed"
+    if not guard["plan_price_confirmed"]:
+        return False, "price_confirmed_state_missing"
+    return True, (
+        "state_trim_reduce"
+        if trade_decision == TRADE_DECISION_TRIM_HOLD
+        else "state_exit"
+    )
+
+
 def build_rebalance_plan(
     *,
     board: dict[str, Any],
     positions: list[dict[str, Any]],
     total_equity_krw: float,
     available_cash_krw: float,
+    engine_budget_ratio: float | None = None,
+    minimum_holding_sessions: int | None = None,
 ) -> dict[str, Any]:
     scenario = _primary_scenario(board)
     candidate_by_code = _candidate_lookup(board)
@@ -62,8 +197,32 @@ def build_rebalance_plan(
     }
     allocations = [item for item in list(scenario.get("allocations") or []) if isinstance(item, dict)]
     max_single_weight_pct = float(scenario.get("max_single_weight_pct") or 10.0)
-    engine_budget_pct = float(scenario.get("engine_budget_pct") or 35.0)
-    budget_krw = max(0.0, float(total_equity_krw or 0.0) * engine_budget_pct / 100.0)
+    resolved_budget_ratio = max(
+        0.0,
+        min(
+            1.0,
+            float(
+                engine_budget_ratio
+                if engine_budget_ratio is not None
+                else scenario.get("engine_budget_ratio")
+                or _checked_in_longterm_budget_ratio()
+            ),
+        ),
+    )
+    engine_budget_pct = resolved_budget_ratio * 100.0
+    budget_krw = max(
+        0.0,
+        float(total_equity_krw or 0.0) * resolved_budget_ratio,
+    )
+    resolved_minimum_holding_sessions = max(
+        0,
+        int(
+            minimum_holding_sessions
+            if minimum_holding_sessions is not None
+            else scenario.get("minimum_holding_sessions")
+            or 20
+        ),
+    )
     actions: list[dict[str, Any]] = []
     target_codes: set[str] = set()
 
@@ -127,19 +286,51 @@ def build_rebalance_plan(
         current_qty = current_holding_qty(held_row)
         raw_trade_decision = allocation.get("trade_decision") or candidate.get("trade_decision")
         trade_decision = normalize_trade_decision(raw_trade_decision) if raw_trade_decision else ""
+        portfolio_score_action = str(
+            allocation.get("portfolio_score_action")
+            or candidate.get("portfolio_score_action")
+            or ""
+        ).strip().lower()
+        sell_guard = _sell_guard_snapshot(
+            position=held_row,
+            candidate=candidate,
+            trade_decision=trade_decision,
+            minimum_holding_sessions=resolved_minimum_holding_sessions,
+            as_of=board.get("generated_at"),
+        )
         delta_qty = desired_qty - current_qty
         action = "HOLD"
         qty = 0
         reason = ""
-        if delta_qty > 0 and current_qty <= 0 and trade_decision and not trade_decision_allows_new_buy(trade_decision):
+        if delta_qty > 0 and portfolio_score_action and portfolio_score_action != "add":
+            action = "SKIP" if current_qty <= 0 else "HOLD_NO_ADD"
+            desired_qty = current_qty
+            reason = "portfolio_score_blocks_new_buy"
+        elif delta_qty > 0 and current_qty <= 0 and trade_decision and not trade_decision_allows_new_buy(trade_decision):
             action = "SKIP"
             reason = "state_blocks_new_buy"
         elif delta_qty > 0:
             action = "BUY"
             qty = delta_qty
         elif delta_qty < 0:
-            action = "SELL"
-            qty = abs(delta_qty)
+            sell_allowed, sell_reason = _state_sell_guard(
+                position=held_row,
+                candidate=candidate,
+                trade_decision=trade_decision,
+                minimum_holding_sessions=resolved_minimum_holding_sessions,
+                as_of=board.get("generated_at"),
+            )
+            if sell_allowed:
+                action = "SELL"
+                qty = abs(delta_qty)
+                if trade_decision == TRADE_DECISION_TRIM_HOLD:
+                    qty = min(qty, trim_sell_qty(current_qty))
+                reason = sell_reason
+            else:
+                action = "HOLD_NO_ADD"
+                qty = 0
+                desired_qty = current_qty
+                reason = sell_reason
         actions.append(
             {
                 "action": action,
@@ -158,6 +349,9 @@ def build_rebalance_plan(
                 "review_bucket": allocation.get("review_bucket") or candidate.get("review_bucket"),
                 "risk_flags": list(allocation.get("risk_flags") or candidate.get("risk_flags") or []),
                 "trade_decision": trade_decision,
+                "portfolio_score_action": portfolio_score_action,
+                "minimum_holding_sessions": resolved_minimum_holding_sessions,
+                "sell_guard": sell_guard,
                 "industry_state": allocation.get("industry_state") or candidate.get("industry_state"),
                 "stock_state": allocation.get("stock_state") or candidate.get("stock_state"),
                 "reason": reason,
@@ -172,21 +366,41 @@ def build_rebalance_plan(
             continue
         candidate = candidate_by_code.get(code)
         trade_decision = normalize_trade_decision(candidate.get("trade_decision")) if isinstance(candidate, dict) else ""
-        action = "SELL"
-        sell_qty = int(qty)
-        reason = "not_in_target_allocations"
+        portfolio_score_action = str(
+            (candidate or {}).get("portfolio_score_action") or ""
+        ).strip().lower()
+        sell_guard = _sell_guard_snapshot(
+            position=held_row,
+            candidate=candidate or {},
+            trade_decision=trade_decision,
+            minimum_holding_sessions=resolved_minimum_holding_sessions,
+            as_of=board.get("generated_at"),
+        )
+        action = "HOLD_NO_ADD"
+        sell_qty = 0
+        reason = "not_in_target_allocations_hold_no_add"
         if trade_decision == TRADE_DECISION_WATCH_ONLY:
-            action = "HOLD"
-            sell_qty = 0
+            action = "HOLD_NO_ADD"
             reason = "watch_only_state"
-        elif trade_decision == TRADE_DECISION_TRIM_HOLD:
-            action = "SELL"
-            sell_qty = trim_sell_qty(qty)
-            reason = "state_trim_reduce"
-        elif trade_decision == TRADE_DECISION_EXIT:
-            action = "SELL"
-            sell_qty = int(qty)
-            reason = "state_exit"
+        elif trade_decision in {
+            TRADE_DECISION_TRIM_HOLD,
+            TRADE_DECISION_EXIT,
+        }:
+            sell_allowed, sell_reason = _state_sell_guard(
+                position=held_row,
+                candidate=candidate or {},
+                trade_decision=trade_decision,
+                minimum_holding_sessions=resolved_minimum_holding_sessions,
+                as_of=board.get("generated_at"),
+            )
+            if sell_allowed:
+                action = "SELL"
+                sell_qty = (
+                    trim_sell_qty(qty)
+                    if trade_decision == TRADE_DECISION_TRIM_HOLD
+                    else int(qty)
+                )
+            reason = sell_reason
         actions.append(
             {
                 "action": action,
@@ -205,6 +419,9 @@ def build_rebalance_plan(
                 "review_bucket": (candidate or {}).get("review_bucket") or held_row.get("review_bucket"),
                 "risk_flags": list((candidate or {}).get("risk_flags") or []),
                 "trade_decision": trade_decision,
+                "portfolio_score_action": portfolio_score_action,
+                "minimum_holding_sessions": resolved_minimum_holding_sessions,
+                "sell_guard": sell_guard,
                 "industry_state": (candidate or {}).get("industry_state"),
                 "stock_state": (candidate or {}).get("stock_state"),
                 "reason": reason,
@@ -219,11 +436,17 @@ def build_rebalance_plan(
         "generated_at": board.get("generated_at"),
         "strategy_scope": LONGTERM_STRATEGY_SCOPE,
         "engine_budget_pct": round(engine_budget_pct, 4),
+        "engine_budget_ratio": round(resolved_budget_ratio, 6),
         "budget_krw": round(budget_krw, 4),
         "available_cash_krw": round(max(0.0, float(available_cash_krw or 0.0)), 4),
         "scenario_id": str(scenario.get("scenario_id") or ""),
         "scenario_label": str(scenario.get("label") or scenario.get("scenario_id") or ""),
         "rebalance_interval": str(scenario.get("rebalance_interval") or ""),
+        "rebalance_sessions": max(
+            1,
+            int(scenario.get("rebalance_sessions") or 20),
+        ),
+        "minimum_holding_sessions": resolved_minimum_holding_sessions,
         "action_count": len(actions),
         "actionable_count": len(actionable),
         "actions": actions,

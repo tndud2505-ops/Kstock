@@ -1,4 +1,4 @@
-"""Verify the local autotrade score-basis UI and API contract.
+"""Verify the automatic premarket profile and anomaly-control UI contract.
 
 This harness is intentionally read-only. It may start the local operator API
 and KIWOMWEB dev server when requested, but it does not start autotrade, enable
@@ -198,34 +198,49 @@ def run_browser_checks(ui_url: str, result: HarnessResult) -> None:
 
             inputs = page.locator(".autotrade-score-weight-control input")
             input_count = inputs.count()
-            result.add("score_weight_input_count", input_count == 3, {"count": input_count})
+            result.add(
+                "anomaly_max_penalty_input_count",
+                input_count == 1,
+                {"count": input_count},
+            )
 
-            apply_button = page.locator("button.primary-button", has_text="가중치 적용해 후보 갱신").first
-            result.add("apply_button_present", apply_button.count() == 1)
+            apply_button = page.locator(
+                "button.primary-button",
+                has_text="최대 감점 저장",
+            ).first
+            result.add("max_penalty_save_button_present", apply_button.count() == 1)
 
             body_text = page.locator("body").inner_text()
-            result.add("simulation_panel_present", "최근 시뮬레이션" in body_text)
+            result.add("selected_profile_present", "선택 프로필" in body_text)
+            result.add(
+                "automatic_premarket_simulation_present",
+                "장전 자동 시뮬레이션" in body_text,
+            )
+            result.add(
+                "integrated_short_loan_risk_present",
+                "공매도·대차 통합 위험점수" in body_text,
+            )
             result.add("no_json_parse_toast", "Unexpected end of JSON input" not in body_text)
 
             disabled_values = [inputs.nth(i).is_disabled() for i in range(input_count)]
             if any(disabled_values):
                 result.add(
-                    "engine_active_locks_score_basis",
+                    "engine_active_locks_anomaly_penalty",
                     all(disabled_values) and apply_button.is_disabled(),
                     {"inputs_disabled": disabled_values, "apply_disabled": apply_button.is_disabled()},
                 )
             else:
-                inputs.nth(0).fill("55")
+                inputs.nth(0).fill("11")
                 page.wait_for_timeout(250)
                 result.add(
-                    "invalid_weight_sum_blocks_apply",
+                    "invalid_max_penalty_11_blocks_save",
                     apply_button.is_disabled(),
                     {"title": apply_button.get_attribute("title")},
                 )
-                inputs.nth(1).fill("30")
+                inputs.nth(0).fill("8")
                 page.wait_for_timeout(250)
                 result.add(
-                    "valid_dirty_weight_enables_apply",
+                    "valid_max_penalty_8_enables_save",
                     not apply_button.is_disabled(),
                     {"title": apply_button.get_attribute("title")},
                 )
@@ -243,7 +258,9 @@ def run_browser_checks(ui_url: str, result: HarnessResult) -> None:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Verify the autotrade score-basis UI harness.")
+    parser = argparse.ArgumentParser(
+        description="Verify the automatic premarket profile UI harness."
+    )
     parser.add_argument("--api-url", default=DEFAULT_API_URL)
     parser.add_argument("--ui-url", default=DEFAULT_UI_URL)
     parser.add_argument("--start-api", action="store_true", help="Start the local API with ensure_api_server.ps1 if needed.")

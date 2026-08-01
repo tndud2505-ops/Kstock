@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { PageMeta } from "../../app/PageMeta";
 import { fetchAnomalySummary } from "../../api/anomalyApi";
 import { fetchScannerSnapshot } from "../../api/signalsApi";
+import { loadStaticParameterDefaults } from "../../api/staticFallback";
 
 const LABEL_PAGE_TITLE = "\uACF5\uB9E4\uB3C4 | K Stock";
 const LABEL_PAGE_DESCRIPTION = "\uC804\uC77C \uAE30\uC900 \uB300\uCC28\uC794\uACE0\uC640 \uACF5\uB9E4\uB3C4 \uAC70\uB798 \uD750\uB984\uC744 \uC815\uB9AC\uD55C \uC77D\uAE30 \uC804\uC6A9 \uD654\uBA74";
@@ -19,6 +20,12 @@ export function AnomalyPage() {
     queryKey: ["public", "scan", "snapshot"],
     queryFn: fetchScannerSnapshot,
   });
+  const parameterDefaultsQuery = useQuery({
+    queryKey: ["public", "parameter-defaults"],
+    queryFn: loadStaticParameterDefaults,
+    staleTime: Infinity,
+    retry: false,
+  });
   const detailCodes = new Set((scannerQuery.data?.rows || []).map((row) => row.code));
 
   return (
@@ -26,6 +33,8 @@ export function AnomalyPage() {
       <PageMeta title={LABEL_PAGE_TITLE} description={LABEL_PAGE_DESCRIPTION} />
       <PublicAnomalyWorkspace
         summary={summaryQuery.data}
+        universeRows={scannerQuery.data?.rows || []}
+        maxPenalty={parameterDefaultsQuery.data?.anomaly.max_penalty}
         isLoading={summaryQuery.isLoading}
         isError={summaryQuery.isError}
         errorDescription={LABEL_ERROR_DESCRIPTION}

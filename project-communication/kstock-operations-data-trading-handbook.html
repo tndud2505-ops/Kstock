@@ -5,9 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="KSTOCK 서버 운영, 데이터 수집·복구·배포, 단기·장기 자동매매 전략과 42개 운영 시나리오를 설명하는 종합 안내서"
+      content="KSTOCK 서버 운영, 데이터 수집·복구·배포, 단기·장기 자동매매 전략과 43개 운영 시나리오를 설명하는 종합 안내서"
     />
     <title>KSTOCK 운영·데이터·매매 전략 핸드북</title>
+    <link rel="icon" href="data:," />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@6.0.1/dist/reveal.css" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@6.0.1/dist/theme/white.css" id="theme" />
     <style>
@@ -71,6 +72,9 @@
       }
       .lead { max-width: 930px; margin: 0.2rem 0 0; color: var(--muted); font-size: 0.7em; }
       .tiny { color: var(--muted); font-size: 0.36em; }
+      .doc-status { margin: 0.52rem 0 0; color: var(--muted); font-size: 0.36em; }
+      .doc-status strong { color: var(--blue); }
+      .doc-status a { color: inherit; }
       .accent { color: var(--blue); }
       .ok-text { color: var(--green); }
       .warn-text { color: var(--amber); }
@@ -212,6 +216,11 @@
         .slide-sidebar { display: none; }
         .reveal { width: 100%; }
         .reveal .slides { width: 100%; margin-right: 0; }
+        .reveal .slides section { height: 100%; overflow-y: auto !important; padding: 18px 16px; }
+        .metric-row, .grid-2, .grid-3, .grid-4, .flow, .flow.four, .flow.six, .split, .trust-grid { grid-template-columns: minmax(0, 1fr); }
+        .flow-step { min-height: 0; }
+        .flow-step:not(:last-child)::after { content: none; }
+        table { display: block; width: 100%; overflow-x: auto; }
         .controls { right: 14px !important; }
         .progress { width: 100% !important; }
       }
@@ -233,11 +242,12 @@
           <div class="eyebrow">KSTOCK / Operations & Strategy</div>
           <h1>서버는 데이터를 만들고,<br /><span class="accent">엔진은 조건을 통과한 주문만 실행한다.</span></h1>
           <p class="lead">AWS 단독 실전 실행, 로컬 중복 차단, Kiwoom REST 수집, 데이터 복구, Cloudflare 배포, 단기·장기 자동매매를 하나의 흐름으로 설명하는 운영자용 정본입니다. 세부 단기 규칙은 <a href="kiwom-shortterm-autotrade-strategy-operator-guide.html">단기 전략 가이드</a>, 증거 검토법은 <a href="kiwom-trading-review-agent-guide.html">거래 리뷰 가이드</a>를 함께 봅니다.</p>
+          <p class="doc-status"><strong>현재 종합 가이드</strong> · 최종 검토 2026-08-01 · 정본 계층: <code>AGENTS.md</code> → <code>AI_CONTEXT.md</code> → <code>docs/project-map.md</code> → <code>docs/process/operating-system.md</code></p>
           <div class="metric-row">
-            <div class="metric"><span>공통 계산 종목</span><strong>900~948종목</strong><small>현재 스냅샷 946 · 일봉 append/repair</small></div>
+            <div class="metric"><span>공통 계산 종목</span><strong>활성 목록 수</strong><small>장전 로드한 활성 목록에서 동적 산출 · 일봉 append/repair</small></div>
             <div class="metric"><span>동일 종목 계약</span><strong>전 기능 공통</strong><small>단기·장기·RS·공매도·시뮬레이션</small></div>
             <div class="metric"><span>정적 배포</span><strong>Cloudflare</strong><small>AWS 중단 중에도 마지막 정상본 유지</small></div>
-            <div class="metric"><span>운영 시나리오</span><strong>42개</strong><small>정상·실패·복구·매매</small></div>
+            <div class="metric"><span>운영 시나리오</span><strong>43개</strong><small>정상·실패·복구·매매</small></div>
           </div>
         </section>
 
@@ -270,7 +280,7 @@
           <h2>하루 운영은 데이터 준비, 거래, 장후 정리 순서로 반복된다</h2>
           <div class="clock">
             <div class="clock-time">06:20</div><div class="clock-event"><strong>아침 파이프라인</strong>최신 장 데이터·공개 스냅샷 확인, 부족하면 수집·계산·배포</div>
-            <div class="clock-time">08:20</div><div class="clock-event"><strong>3개월 가중치 자동 갱신</strong>공통 전체 종목의 최근 3개월을 다시 계산하고 출처·종목수·지문을 통과한 값만 당일 실매매에 적용</div>
+            <div class="clock-time">08:20</div><div class="clock-event"><strong>장전 자동 파라미터 준비</strong>증거 fingerprint가 같고 주간 캐시가 7일 미만이면 재사용한다. 7일째이거나 fingerprint가 바뀌면 단기·장기 전체 탐색을 다시 실행한다. 승격 실패 시 전체 checked-in fallback을 적용하며 주문 권한은 열지 않는다.</div>
             <div class="clock-time">08:40</div><div class="clock-event"><strong>단기 엔진 시작</strong>계좌·잔고·미체결 동기화와 실행 준비 확인</div>
             <div class="clock-time">09:01</div><div class="clock-event"><strong>장기 다음 세션 실행</strong>별도 이중 승인 시에만 현재가 지정가·계획 ID·중복방지 게이트로 제출</div>
             <div class="clock-time">09:15</div><div class="clock-event"><strong>단기 신규매수 시작</strong>당일 신선 데이터와 live quote가 있어야 신규매수 허용</div>
@@ -290,9 +300,9 @@
           <table>
             <thead><tr><th>데이터</th><th>규모·출처</th><th>서버 내부 사용</th><th>공개 출력</th></tr></thead>
             <tbody>
-              <tr><td>일봉</td><td>공통 900~948종목 · Kiwoom REST</td><td>스캔·장기·차트·복구 기준</td><td>필요한 차트와 계산 결과만</td></tr>
+              <tr><td>일봉</td><td>장전 로드한 활성 공통 목록 · Kiwoom REST</td><td>스캔·장기·차트·복구 기준</td><td>필요한 차트와 계산 결과만</td></tr>
               <tr><td>공개 스캐너</td><td>동일 공통 종목 집합</td><td>패턴·RS·품질·CTX 계산</td><td>제외 반영 유효 종목만, 최소 900종목</td></tr>
-              <tr><td>대차·공매도</td><td>동일 공통 종목 집합</td><td>압력·증감·수집률·최대 10점 위험감점</td><td>상위 20개와 종목별 감점 근거</td></tr>
+              <tr><td>대차·공매도</td><td>공매도는 활성 전 종목 조회 · 대차 현재잔고는 시장 스냅샷 · 대차 5일 추이는 상위 200개</td><td>압력·증감·수집률·최대 10점 위험감점</td><td>누락 상태를 포함한 전 종목 통합표·검색·열 정렬</td></tr>
               <tr><td>장기 연구</td><td>동일 공통 종목 + 수동 산업분류</td><td>산업 상태·종목 회복·공매도/대차 리스크</td><td>연구용 산업·종목 비교</td></tr>
               <tr><td>계좌·주문</td><td>private REST/API</td><td>잔고·미체결·체결·포지션</td><td><span class="stop-text">공개하지 않음</span></td></tr>
             </tbody>
@@ -304,7 +314,7 @@
           <h2>한 단계가 실패하면 뒤 단계로 넘어가지 않는다</h2>
           <div class="flow six">
             <div class="flow-step"><strong>1. Daily</strong>공통 종목 일봉 append/repair</div>
-            <div class="flow-step"><strong>2. Anomaly</strong>같은 종목의 대차·공매도 수집</div>
+            <div class="flow-step"><strong>2. Anomaly</strong>활성 전 종목 공매도 조회와 대차 스냅샷·상위 200개 추이 수집</div>
             <div class="flow-step"><strong>3. Scan</strong>위험감점을 포함한 패턴·추천·RS 계산</div>
             <div class="flow-step"><strong>4. Long-term</strong>동일 위험감점으로 산업·종목 연구 재계산</div>
             <div class="flow-step"><strong>5. Export</strong>공개 JSON·차트 생성</div>
@@ -349,7 +359,7 @@
               <tr><td>최신 유효 일봉</td><td><code>reused</code></td><td>계산에 사용</td></tr>
               <tr><td>일봉 결측·부족</td><td><code>insufficient_history</code></td><td>공개 스캔·신규매수 후보 제외</td></tr>
               <tr><td>파일 손상</td><td><code>quarantined_corrupt</code></td><td>격리 후 부분 재수집</td></tr>
-              <tr><td>공매도 행 없음</td><td>판단 불가</td><td>공매도 순위 제외, 대차 목록은 별도 가능</td></tr>
+              <tr><td>공매도 행 없음</td><td>판단 불가</td><td>전 종목 표에는 남기고 점수와 공매도 값은 미집계</td></tr>
               <tr><td>공매도 최신 행 0</td><td>정상 0값</td><td>계산 포함, 압력이 낮아 상위에 거의 없음</td></tr>
               <tr><td>분류 신뢰도 부족</td><td><code>data_check</code></td><td>장기 점수 상한·랭킹 차단</td></tr>
               <tr><td>당일 API·이력 부족</td><td>일시 제외</td><td>다음 수집에서 자동 재시도, 영구 차단으로 승격하지 않음</td></tr>
@@ -362,11 +372,14 @@
           <div class="eyebrow">09 · Anomaly</div>
           <h2>이상징후는 하락 확정 신호가 아니라 대차·공매도 압력의 우선 확인 목록이다</h2>
           <div class="grid-3">
-            <div class="panel"><h3>대차 입력</h3><p><code>ka90012</code> 시장 스냅샷과 <code>ka20068</code> 종목 추이로 잔고, 5일 증감, 상환량을 계산합니다.</p></div>
+            <div class="panel"><h3>대차 입력</h3><p><code>ka90012</code> 시장 스냅샷으로 현재잔고를 읽고, <code>ka20068</code> 5일 종목 추이는 잔고 상위 200개만 보조 수집합니다.</p></div>
             <div class="panel"><h3>공매도 입력</h3><p><code>ka10014</code>로 수량, 거래비중, 최근 평균 대비 거래배수, 5일 가격 변화를 계산합니다.</p></div>
-            <div class="panel"><h3>공개 방식</h3><p>각 항목 상위 20개만 공개합니다. 수집률이 90% 미만이면 전체 배포를 중단합니다.</p></div>
+            <div class="panel"><h3>공개 통합표</h3><p>사이트는 공통 종목 전체의 통합 위험점수·적용 감점·데이터 상태를 검색하고 정렬합니다. 내부 기간 비중과 private 이력은 공개 조절값이 아닙니다.</p></div>
           </div>
-          <div class="formula">정책 전환 전 2026-07-22 기록: <code>2,000 요청 → 1,870 유효 → 130 제외</code>. 이 수치는 과거 수집 증거이며 현재 계산 범위가 아닙니다. 현재는 공통 900~948종목의 정확한 일치와 90% 이상 수집률을 요구합니다.</div>
+          <div class="rule warn"><strong>위험 감점</strong><p>공매도·대차는 하락 예측이 아니라 하나의 0~100 방어 점수입니다. 기본값은 오늘·5일·20일 공매도 흐름 50:30:20, 공매도 흐름·대차 85:15입니다. 이 내부 비중과 변환범위는 주간 연구 대상이고, 운영자·사이트 UI가 조절하는 값은 최대 감점 0~10점 하나뿐입니다. 공매도·대차만으로 매도하지 않습니다.</p></div>
+          <div class="rule warn"><strong>대차 해석</strong><p>대차잔고는 실제 공매도 물량이 아닙니다. 그래서 공매도 확인 신호가 없으면 대차잔고 5일 변화가 단독으로 위험점수를 만들지 못합니다. 현재 Kiwoom REST 수집에는 공매도 순보유잔고가 없어 계산과 조절 화면에서 제외하며, 결측 기간은 관측값을 100점으로 부풀리지 않도록 고정 분모를 유지합니다.</p></div>
+          <div class="rule stop"><strong>실매매 입력 계약</strong><p><code>cache/anomaly_scoring_latest.json</code>의 exact universe fingerprint, paired snapshot ID, 출처, 수집시각, 수집률을 통과해야 합니다. 다음 정상 수집 전에는 새 private overlay가 중립으로 남습니다.</p></div>
+          <div class="formula">현재 계산 시작점은 <code>장전 로드한 활성 공통 목록</code> 하나입니다. 종목 수는 이 목록에서 동적으로 정해집니다. RS·추천·공매도·대차·장기·매매·시뮬레이션이 같은 목록을 사용하며, 이후 줄어드는 수는 조건 통과 결과입니다. 과거 2,000종목 목록은 복구 전용 보관본이며 계산·배포·테스트에서 읽지 않습니다.</div>
         </section>
 
         <section data-group="배포" data-tab="공개 JSON">
@@ -425,7 +438,7 @@
           <div class="flow six">
             <div class="flow-step"><strong>스캔</strong>차트·패턴·RS·CTX</div>
             <div class="flow-step"><strong>추천</strong>총점과 setup 생성</div>
-            <div class="flow-step"><strong>후보</strong>55점·손익비·지원 setup</div>
+            <div class="flow-step"><strong>후보</strong>활성 프로필 점수·손익비·지원 setup <small>(현재 기본값 55점)</small></div>
             <div class="flow-step"><strong>런타임</strong>live quote·시간·신선도</div>
             <div class="flow-step"><strong>리스크</strong>현금·노출·손실·미체결</div>
             <div class="flow-step"><strong>주문</strong>제출 후 체결 동기화</div>
@@ -435,28 +448,29 @@
 
         <section data-group="단기" data-tab="단기 점수">
           <div class="eyebrow">14 · Short Score</div>
-          <h2>단기 총점은 RS 50%, 패턴 35%, 품질 15%에서 공매도·대차 위험감점을 뺀다</h2>
-          <div class="formula"><code>total_score = RS × 0.50 + pattern × 0.35 + quality × 0.15 - short/loan penalty(최대 10)</code></div>
+          <h2>단기 총점은 RS·패턴·품질 가중합에서 공매도·대차 위험감점을 뺀다</h2>
+          <div class="formula"><code>total_score = RS × w₁ + pattern × w₂ + quality × w₃ - short/loan penalty</code> · <code>w₁+w₂+w₃=100%</code> · 위험감점 최대 10점</div>
           <div class="grid-3">
-            <div class="panel"><h3>RS</h3><p>산업 리더와의 격차·유사성으로 상대적 강도를 봅니다. 단순 추세 점수와는 분리됩니다.</p></div>
+            <div class="panel"><h3>RS</h3><p>산업 리더와의 gap·유사성·점수 상한으로 상대적 강도를 봅니다. 기존 <code>trend_score</code> 입력은 호환용 no-op이며 가중치가 아닙니다.</p></div>
             <div class="panel"><h3>Pattern</h3><p>TIGHT_BASE, UP_CHANNEL, BREAKOUT_READY, EARLY_TURN 등 차트 구조의 준비도를 봅니다.</p></div>
             <div class="panel"><h3>Quality</h3><p>ATR, 20·60일 이격, 거래량 과열을 이용해 진입 품질과 변동 위험을 봅니다.</p></div>
           </div>
+          <div class="rule warn"><strong>점수 축 분리</strong><p>RS·패턴·품질은 후보 순위를 만드는 양의 점수입니다. 공매도·대차는 네 번째 양의 가중치가 아니라 별도 방어 점수입니다. 내부 구성은 주간 워크포워드 연구 대상이고, 운영 화면과 공개 화면은 최대 감점 하나만 조절합니다.</p></div>
           <div class="rule warn"><strong>장마감 점수</strong><p><code>preclose_entry_score</code>는 총점에서 non-pullback, CTX 35 초과, risk-off 45 초과 패널티를 뺀 0~100 점수입니다.</p></div>
         </section>
 
         <section data-group="단기" data-tab="점수 가중치 선택">
-          <div class="eyebrow">15 · Runtime Weight Selection</div>
-          <h2>매 거래일 최근 3개월을 다시 계산하고, 검증된 가중치만 실매매에 자동 적용한다</h2>
+          <div class="eyebrow">15 · Weekly Profile / Daily Selection</div>
+          <h2>찾는 값과 매일 계산하는 값을 분리해야 과최적화를 줄일 수 있다</h2>
           <div class="flow four">
-            <div class="flow-step"><strong>격자 생성</strong>RS 30~70·품질 10/15/20·패턴 잔여 비중</div>
-            <div class="flow-step"><strong>3개월 리플레이</strong>각 날짜의 공통 전체 종목을 그날 데이터로 다시 순위화</div>
-            <div class="flow-step"><strong>제안</strong>신호일 종가 판단·다음 세션 시가 실행 결과 비교</div>
-            <div class="flow-step"><strong>자동 적용</strong><code>operator_approved_auto_3m</code>으로 당일 값과 근거를 함께 기록</div>
+            <div class="flow-step"><strong>주간 단기</strong>RS gap·유사도·상한, 패턴 8요소·가감점·범위, 품질 4요소·범위, 바깥 가중치, 진입점수·손익비·WAIT·종목 수</div>
+            <div class="flow-step"><strong>주간 장기</strong>산업전환·종목회복·유동성 내부값과 바깥 가중치, watch/core/add/hold/trim/exit, 종목·섹터·보유·리밸런싱 한도</div>
+            <div class="flow-step"><strong>주간 이상징후</strong>공매도 50:30:20, 공매도·대차 85:15, 위험 변환범위와 최대 감점 후보를 검증. UI는 최대 감점만 노출</div>
+            <div class="flow-step"><strong>매일 고정정책 계산</strong>시장·breadth·CTX, 순자산, 연속 배분곡선, 5일 EMA·일변경 2.5%p·60세션 ramp를 적용</div>
           </div>
           <div class="split">
-            <div class="rule warn"><strong>운영자 승인 예외</strong><p>현재 리플레이는 오늘의 공통 종목을 과거에 재사용하며 수수료·슬리피지와 당시 공매도·대차 이력이 없습니다. 운영자가 이 한계를 승인한 3개월 정책만 자동 적용하고 결과에 한계를 명시합니다.</p></div>
-            <div class="rule stop"><strong>실패 시 안전값</strong><p>공통 종목 수·멤버십 지문·다음날 시가 체결 기준·로직 버전 중 하나라도 다르면 자동값을 쓰지 않습니다. 08:20 실패는 50·35·15 복귀로 기록하며 계좌·기존 포지션·미체결 감시는 계속합니다.</p></div>
+            <div class="rule warn"><strong>선택 원리와 현재 증거</strong><p>과거수익 1등을 바로 고르지 않습니다. 검증 근접 후보를 미사용 구간의 순수익·낙폭·안정성·활동량·비용으로 다시 비교합니다. 현재 429/368개 프로필, 단기 17,821행·7 fold 중 유효 3개(최소 5), 합의 0.333, OOS -35.016, 장기 결과 0건, 단기 dead 49·장기 untested 68이라 승격은 <code>rejected</code>입니다.</p></div>
+            <div class="rule stop"><strong>고정 기준과 차단</strong><p>비교 중 진입은 다음 거래가능 가격, rank TOP-3, equal-risk, 기존 stop·trailing·target을 고정합니다. 아직 계좌 현금·미체결·체결·포지션 lifecycle 전체 replay는 아닙니다. allocation curve와 60세션 ramp도 현재 탐색하지 않는 고정정책입니다. readiness 실패 시 BUY cap 0·consumer marker 해제·실계좌 시작 차단이며 <code>live_apply_allowed=false</code>라 checked-in fallback을 사용합니다.</p></div>
           </div>
         </section>
 
@@ -484,7 +498,7 @@
           </div>
           <div class="rule stop"><strong>Risk-off</strong><p>시장 상태가 <code>risk_off</code>이면 신규매수를 막습니다. 기존 포지션의 매도 감시는 계속합니다.</p></div>
           <div class="rule warn"><strong>장마감 기준 통일</strong><p>현재가 재평가의 최종 CTX 기준은 58 미만입니다. 58 이상이면 장마감 live 선택에서도 대기하며, watch용 50 표시는 관찰 우선순위일 뿐 주문 기준이 아닙니다.</p></div>
-          <div class="rule"><strong>실주문 종목도 공통 코어에서 파생</strong><p>일반 신규매수 허용목록은 공개 스캔과 같은 공통 900~948종목에서 정확히 파생하며 전체 허용 스위치는 사용하지 않습니다. 운영자 차단·유동성·계좌·금액·수량·결정 ID·멱등 키는 별도 안전장치로 계속 적용합니다. 실제 보유종목 매도와 확인된 미체결 취소는 진입 제한과 분리하되, 실계좌 보호 매도 제출은 09:00~15:20에만 허용합니다.</p></div>
+          <div class="rule"><strong>실주문 종목도 공통 코어에서 파생</strong><p>일반 신규매수 허용목록은 공개 스캔과 같은 장전 로드한 활성 공통 목록에서 정확히 파생하며 전체 허용 스위치는 사용하지 않습니다. 운영자 차단·유동성·계좌·금액·수량·결정 ID·멱등 키는 별도 안전장치로 계속 적용합니다. 실제 보유종목 매도와 확인된 미체결 취소는 진입 제한과 분리하되, 실계좌 보호 매도 제출은 09:00~15:20에만 허용합니다.</p></div>
           <div class="rule warn"><strong>watch_level의 의미</strong><p><code>FAST</code>·<code>MEDIUM</code>·<code>SLOW</code>·<code>WATCH_EXIT</code>은 관찰 우선순위이지 주문 신호가 아닙니다. 실제 주문은 setup·가격·계좌·risk·시간 게이트를 별도로 통과해야 합니다.</p></div>
         </section>
 
@@ -499,20 +513,36 @@
           <div class="rule warn"><strong>같은 날 normal 복귀</strong><p>당일 손절 횟수가 2회 이상이면 loss pressure가 유지되므로 조건이 좋아져도 곧바로 normal이 되지는 않습니다. actionable 전환은 가능하지만 normal은 손절 카운트가 해소된 뒤 가능합니다.</p></div>
         </section>
 
+        <section data-group="단기" data-tab="하루 신규매수 예산">
+          <div class="eyebrow">18 · Shared Daily BUY Budget</div>
+          <h2>readiness가 통과하면 fallback profile도 연속 배분을 적용하며, 아래 고정표는 runtime 비활성 fallback이다</h2>
+          <table>
+            <thead><tr><th>runtime 비활성 fallback</th><th>목표</th><th>절대 상한</th><th>유효 주문 최소금액</th></tr></thead>
+            <tbody>
+              <tr><td>risk_off</td><td>0원</td><td>0원</td><td>0원</td></tr>
+              <tr><td>defensive</td><td>20만원</td><td>30만원</td><td>10만원</td></tr>
+              <tr><td>neutral</td><td>40만원</td><td>50만원</td><td>20만원</td></tr>
+              <tr><td>good</td><td>70만원</td><td>90만원</td><td>30만원</td></tr>
+            </tbody>
+          </table>
+          <div class="rule stop"><strong>현재 profile은 연속 배분</strong><p>readiness가 통과하면 <code>fallback_applied</code>도 장세강도 0/25/50/75/100의 목표비중 10/15/35/55/70%와 순자산 비율 한도를 execution→risk에 적용합니다. 고정표는 runtime allocation이 꺼졌을 때만 사용되며 자동 rollback이 아닙니다. 2천만원 기준 강도 25/75/100의 전체 하루 hard cap은 20/60/80만원, 단기 몫 cap은 7/33/48만원입니다. 실제 매수는 0원일 수 있고, 좋은 날 70만원은 의무 목표가 아닙니다.</p></div>
+          <div class="rule warn"><strong>예약 포함·계좌 비례</strong><p>단기와 장기의 체결·제출·접수·미체결 BUY를 함께 셉니다. 당일 매도해도 이미 쓴 BUY 예산은 복원하지 않으며 SELL·취소는 이 예산으로 막지 않습니다. 장기 BUY도 고정 30만원이 아니라 같은 순자산 비율 한도와 장기 lane 몫을 사용합니다.</p></div>
+        </section>
+
         <section data-group="단기" data-tab="매수 전 게이트">
-          <div class="eyebrow">18 · Preflight</div>
+          <div class="eyebrow">19 · Preflight</div>
           <h2>가격이 좋아 보여도 계좌·시간·위험 조건 하나가 틀리면 주문하지 않는다</h2>
           <div class="grid-3">
-            <div class="panel"><h3>데이터</h3><p>신선한 scan, live quote, 진입가·손절가·목표가, 손익비 1.5 이상</p></div>
+            <div class="panel"><h3>데이터</h3><p>신선한 scan, live quote, 진입가·손절가·목표가, 활성 프로필 손익비 이상 <small>(현재 기본값 1.5)</small></p></div>
             <div class="panel"><h3>계좌</h3><p>잔고·미체결 동기화, 현금, 기존 보유·pending 중복 없음</p></div>
             <div class="panel"><h3>위험</h3><p>일손실·거래 횟수·종목 횟수·포지션·그룹 노출·연속 손절 한도</p></div>
           </div>
-          <div class="formula">주문 수량 = <code>min(현금/배분 한도, 손절폭 기반 위험 한도, 실행 어댑터 hard cap)</code>. hard cap은 Gateway 또는 REST provider별 수량·금액 한도이며, 계산 결과가 0이면 주문하지 않습니다.</div>
+          <div class="formula">주문 수량 = <code>min(현금/배분 한도, 손절폭 기반 위험 한도, 남은 하루 BUY 예산, 실행 어댑터 hard cap)</code>. 한 주 가격이 남은 하루 예산보다 크거나 계산 결과가 0이면 주문하지 않습니다.</div>
           <div class="rule warn"><strong>추가 감액</strong><p>종목별 하루 매수 1회 제한 외에도 ATR≥3이면 0.8배, 손익비&lt;2이면 0.85배, 같은 그룹이면 0.65배, 거래량 과열이면 0.7배 또는 0.5배 등 여러 감액이 겹칠 수 있습니다. 그래서 목표 투입률보다 실제 주문이 작을 수 있습니다.</p></div>
         </section>
 
         <section data-group="단기" data-tab="매도 원리">
-          <div class="eyebrow">19 · Exit</div>
+          <div class="eyebrow">20 · Exit</div>
           <h2>매도는 추천 순위가 아니라 보유 포지션의 가격과 위험 수준으로 실행한다</h2>
           <div class="flow four">
             <div class="flow-step"><strong>1. 위험 매도</strong>원 손절·본전·trailing stop 중 가장 높은 dynamic stop</div>
@@ -532,23 +562,26 @@
             <div class="flow-step"><strong>산업 상태</strong>5일·1·3·6·12개월, breadth, MA120</div>
             <div class="flow-step"><strong>종목 상태</strong>산업 동행, 최근 수익률, 변동성·낙폭</div>
             <div class="flow-step"><strong>거래 결정</strong>buy/hold, small buy, add, watch, trim, exit</div>
-            <div class="flow-step"><strong>장후 계획</strong>로컬 trading scheduler가 18:05에 다음 세션 rebalance 생성</div>
+            <div class="flow-step"><strong>장후 계획</strong>private <code>trading-scheduler</code>가 18:05에 다음 세션 rebalance 생성</div>
             <div class="flow-step"><strong>다음 세션</strong>09:01~09:10에 이중 승인·현재가·계획일·중복·미체결 게이트 확인</div>
           </div>
-          <div class="rule stop"><strong>현재 실행 경계</strong><p>로컬 REST general 장기 submitter와 독립 스케줄은 승인·활성화되어 있습니다. 그래도 stable plan/action ID, 계획 세션, 현재가 상한, 중복·미체결, 이중 승인 게이트를 모두 통과한 정확한 계획만 주문할 수 있습니다.</p></div>
+          <div class="rule stop"><strong>현재 실행 경계</strong><p>private REST general 장기 submitter와 독립 스케줄의 코드 경로는 구현되어 있습니다. AWS의 연속 자동 실행과 주문 성공은 아직 증명되지 않았으며, stable plan/action ID, 계획 세션, 현재가 상한, 중복·미체결, 이중 승인 게이트를 모두 통과한 정확한 계획만 주문할 수 있습니다.</p></div>
           <div class="rule warn"><strong>개장 가격 보호</strong><p>BUY는 계획 기준가의 103%를 넘으면 차단하고 live 현재가 지정가로 제출합니다. stable plan/action ID, 동일 주문 방지, working order 확인, 모호 응답 재정합성이 적용됩니다.</p></div>
+          <div class="rule warn"><strong>개장 BUY 예산</strong><p>09:01 장기 신규 BUY는 단기와 같은 계좌 원장을 쓰되 장세강도·순자산·장기 lane 비율로 계산한 현재 세션 한도를 넘지 않습니다. allocation profile이 없거나 오래됐으면 장기 BUY 한도는 0이며, 매도 판단은 이 BUY 예산과 분리됩니다.</p></div>
+          <div class="rule stop"><strong>현재 장기 SELL 경계</strong><p>장기 엔진은 가격으로 확인된 stop·target·trailing 신호와 계획가·현재가·최소 보유기간이 모두 있어야 SELL할 수 있습니다. 현재 production에는 이 가격 트리거 생산자가 없으므로 자동 SELL은 활성화하지 않고 <code>HOLD_NO_ADD</code>로 유지합니다.</p></div>
         </section>
 
         <section data-group="장기" data-tab="장기 점수">
           <div class="eyebrow">21 · Long Score</div>
-          <h2>장기 점수는 산업 전환 60%, 종목 회복 25%, 유동성·위험 15%다</h2>
-          <div class="formula"><code>longterm_score = industry_turnaround × 0.60 + stock_recovery × 0.25 + liquidity_risk × 0.15</code></div>
+          <h2>장기 점수의 현재 기본값은 산업 전환 60%, 종목 회복 25%, 유동성·위험 15%다</h2>
+          <div class="formula"><code>longterm_score = industry_turnaround × 0.60 + stock_recovery × 0.25 + liquidity_risk × 0.15 - integrated anomaly deduction</code></div>
           <div class="grid-3">
             <div class="panel"><h3>산업 전환</h3><p>3·6·12개월 수익률, 최근 가속·둔화, 양수 종목 비율, MA120 상회 비율, RS를 반영합니다.</p></div>
             <div class="panel"><h3>종목 회복</h3><p>3·6·12개월 회복, MA120 상회, early turn 보너스, 과열 momentum 패널티를 반영합니다.</p></div>
             <div class="panel"><h3>유동성·위험</h3><p>거래량 비율, ATR, 20일 거래대금을 사용합니다. 변동성·낙폭은 별도 risk flag로도 작동합니다.</p></div>
           </div>
           <div class="rule stop"><strong>점수 제외</strong><p>뉴스·루머·AI 설명, 공식 이벤트 점수, 분류품질 점수는 현재 핵심 가중치 0입니다. 분류 신뢰도 0.70 미만은 오히려 점수 진입을 차단합니다.</p></div>
+          <div class="rule warn"><strong>보유종목 매도 경계</strong><p>순위 탈락, 목표배분 제외, 업종 한도, 공매도·대차 압력만으로는 기존 보유를 팔지 않고 <code>HOLD_NO_ADD</code>로 둡니다. 명시적인 <code>trim_hold</code> 또는 <code>exit</code>과 가격 확인이 있을 때만 SELL 후보가 됩니다.</p></div>
         </section>
 
         <section data-group="장기" data-tab="장기 상태 결정">
@@ -588,6 +621,7 @@
               <tr><td>핵심 신호</td><td>pullback·breakout·rebound + live gate</td><td>industry_state + stock_state</td></tr>
               <tr><td>청산</td><td>손절·trailing·목표 1/2</td><td>watch·trim·exit 상태</td></tr>
               <tr><td>소유권</td><td><code>strategy_scope=shortterm</code></td><td><code>strategy_scope=longterm</code></td></tr>
+              <tr><td>하루 신규 BUY 예산</td><td colspan="2">체결·미체결을 합산한 공용 원장 사용. 장세강도와 순자산 비율로 전체·단기·장기 한도를 연속 계산</td></tr>
               <tr><td>동일 종목</td><td colspan="2">다른 전략이 이미 보유하면 장기 신규매수를 건너뛰어 중복 적재 방지</td></tr>
             </tbody>
           </table>
@@ -623,20 +657,20 @@
           <div class="eyebrow">Scenarios 13–18 · Anomaly</div>
           <h2>대차·공매도 데이터</h2>
           <table class="scenario-table"><thead><tr><th>#</th><th>상황</th><th>시스템 동작</th><th>운영자 확인</th></tr></thead><tbody>
-            <tr><td>13</td><td>공매도 기록 행 없음</td><td>0으로 꾸미지 않고 공매도 순위에서 제외</td><td>missing_or_stale reason</td></tr>
+            <tr><td>13</td><td>공매도 기록 행 없음</td><td>전 종목 표에는 유지하고 0점이 아닌 미집계로 표시</td><td>missing_or_stale reason</td></tr>
             <tr><td>14</td><td>최신 행의 공매도 수량 0</td><td>정상 데이터로 포함하되 압력이 낮게 계산</td><td>latest date·qty=0</td></tr>
             <tr><td>15</td><td>공매도 데이터가 4일 초과</td><td>stale로 제외</td><td>as_of와 latest row date</td></tr>
-            <tr><td>16</td><td>공매도 130건 제외</td><td>내부 보고서에 코드·API·사유·재시도 저장</td><td>excluded 130개 필드 완전성</td></tr>
+            <tr><td>16</td><td>공매도 N건 최종 미집계</td><td>해당 종목만 1회 재수집한 뒤 코드·API·사유·재시도를 저장</td><td>excluded N개 필드 완전성</td></tr>
             <tr><td>17</td><td>유효 수집률 90% 미만</td><td>품질 실패로 공개 배포 중단</td><td>coverage ratio</td></tr>
-            <tr><td>18</td><td>공매도 누락, 대차 정상</td><td>공매도 목록에서는 제외되지만 대차 상위 목록에는 나올 수 있음</td><td>두 섹션을 별도 확인</td></tr>
+            <tr><td>18</td><td>공매도 누락, 대차 정상</td><td>통합점수는 미집계, 대차잔고만 관측값으로 표시</td><td>데이터 충족도 열 확인</td></tr>
           </tbody></table>
         </section>
 
-        <section data-group="시나리오" data-tab="배포 시나리오 19–24">
-          <div class="eyebrow">Scenarios 19–24 · Publish</div>
+        <section data-group="시나리오" data-tab="배포 시나리오 19–25">
+          <div class="eyebrow">Scenarios 19–25 · Publish</div>
           <h2>정적 빌드와 Cloudflare</h2>
           <table class="scenario-table"><thead><tr><th>#</th><th>상황</th><th>시스템 동작</th><th>운영자 확인</th></tr></thead><tbody>
-            <tr><td>19</td><td>원본 계약 948, 현재 제외 반영 947</td><td>동적 maximum과 최소 900을 만족하면 실제 유효 종목 수만큼 상세·차트를 빌드</td><td>snapshot·manifest parity</td></tr>
+            <tr><td>19</td><td>장전 활성 목록 N, 제외 후 N-k</td><td>안전범위를 만족하면 실제 유효 종목 수만큼 상세·차트를 빌드</td><td>snapshot·manifest parity</td></tr>
             <tr><td>20</td><td>유효 스캔 899</td><td>최소 행 조건 실패로 배포 차단</td><td>quality error</td></tr>
             <tr><td>21</td><td>상세 JSON 한 개 누락</td><td>스캔·상세·차트 코드 불일치로 빌드 실패</td><td>누락 code</td></tr>
             <tr><td>22</td><td>Cloudflare token 오류</td><td>기존 사이트 유지, deploy 단계만 실패 기록</td><td>Wrangler error</td></tr>
@@ -646,42 +680,42 @@
           </tbody></table>
         </section>
 
-        <section data-group="시나리오" data-tab="단기 매수 시나리오 25–30">
-          <div class="eyebrow">Scenarios 25–30 · Short Entry</div>
+        <section data-group="시나리오" data-tab="단기 매수 시나리오 26–31">
+          <div class="eyebrow">Scenarios 26–31 · Short Entry</div>
           <h2>단기 신규매수</h2>
           <table class="scenario-table"><thead><tr><th>#</th><th>상황</th><th>시스템 동작</th><th>운영자 확인</th></tr></thead><tbody>
-            <tr><td>25</td><td>08:40 전일 종가 스냅샷</td><td>엔진 모니터링 시작 가능, 당일 신규매수는 09:15 이후 fresh scan 필요</td><td>premarket reference</td></tr>
-            <tr><td>26</td><td>Pullback 가격 진입</td><td>setup·live quote·risk·계좌 게이트를 통과하면 주문 수량 계산</td><td>actionable=true</td></tr>
-            <tr><td>27</td><td>Breakout인데 CTX 55</td><td>다른 게이트가 맞으면 최종 runtime은 now가 될 수 있음; CTX 58부터 wait</td><td>runtime execution status</td></tr>
-            <tr><td>28</td><td>Rebound 고변동</td><td>사이즈 0.45배 또는 chase_forbidden</td><td>ATR·gap20</td></tr>
-            <tr><td>29</td><td>14:50 제한 pullback</td><td>preclose score와 가격·손절 조건 통과 시 0.5배 예외 진입</td><td>preclose_entry_ready</td></tr>
-            <tr><td>30</td><td>시장 risk_off</td><td>신규매수 0건, 기존 포지션 매도 감시는 유지</td><td>market regime</td></tr>
+            <tr><td>26</td><td>08:40 전일 종가 스냅샷</td><td>엔진 모니터링 시작 가능, 당일 신규매수는 09:15 이후 fresh scan 필요</td><td>premarket reference</td></tr>
+            <tr><td>27</td><td>Pullback 가격 진입</td><td>setup·live quote·risk·계좌 게이트를 통과하면 주문 수량 계산</td><td>actionable=true</td></tr>
+            <tr><td>28</td><td>Breakout인데 CTX 55</td><td>다른 게이트가 맞으면 최종 runtime은 now가 될 수 있음; CTX 58부터 wait</td><td>runtime execution status</td></tr>
+            <tr><td>29</td><td>Rebound 고변동</td><td>사이즈 0.45배 또는 chase_forbidden</td><td>ATR·gap20</td></tr>
+            <tr><td>30</td><td>14:50 제한 pullback</td><td>preclose score와 가격·손절 조건 통과 시 0.5배 예외 진입</td><td>preclose_entry_ready</td></tr>
+            <tr><td>31</td><td>시장 risk_off</td><td>신규매수 0건, 기존 포지션 매도 감시는 유지</td><td>market regime</td></tr>
           </tbody></table>
         </section>
 
-        <section data-group="시나리오" data-tab="체결·매도 시나리오 31–36">
-          <div class="eyebrow">Scenarios 31–36 · Execution</div>
+        <section data-group="시나리오" data-tab="체결·매도 시나리오 32–37">
+          <div class="eyebrow">Scenarios 32–37 · Execution</div>
           <h2>주문, 체결, 포지션 관리</h2>
           <table class="scenario-table"><thead><tr><th>#</th><th>상황</th><th>시스템 동작</th><th>운영자 확인</th></tr></thead><tbody>
-            <tr><td>31</td><td>같은 종목 pending BUY</td><td>중복 신규 주문 차단</td><td>working order</td></tr>
-            <tr><td>32</td><td>BUY ack, 체결 미확인</td><td>주문만 기록하고 로컬 포지션은 아직 만들지 않음</td><td>fill_pending</td></tr>
-            <tr><td>33</td><td>손절가 도달</td><td>목표가보다 위험 매도를 먼저 평가</td><td>sell reason</td></tr>
-            <tr><td>34</td><td>목표 1 도달</td><td>절반 부분익절 후 본전·trailing 보호</td><td>partial_taken</td></tr>
-            <tr><td>35</td><td>위험 매도 180초 미체결</td><td>취소 확인 후 시장가성 재주문, 최대 2회</td><td>reprice count</td></tr>
-            <tr><td>36</td><td>보유 종목 live price 없음</td><td>포지션을 임의로 닫지 않고 SELL_SKIPPED를 기록</td><td>price source·skip reason</td></tr>
+            <tr><td>32</td><td>같은 종목 pending BUY</td><td>중복 신규 주문 차단</td><td>working order</td></tr>
+            <tr><td>33</td><td>BUY ack, 체결 미확인</td><td>주문만 기록하고 로컬 포지션은 아직 만들지 않음</td><td>fill_pending</td></tr>
+            <tr><td>34</td><td>손절가 도달</td><td>목표가보다 위험 매도를 먼저 평가</td><td>sell reason</td></tr>
+            <tr><td>35</td><td>목표 1 도달</td><td>절반 부분익절 후 본전·trailing 보호</td><td>partial_taken</td></tr>
+            <tr><td>36</td><td>위험 매도 180초 미체결</td><td>취소 확인 후 시장가성 재주문, 최대 2회</td><td>reprice count</td></tr>
+            <tr><td>37</td><td>보유 종목 live price 없음</td><td>포지션을 임의로 닫지 않고 SELL_SKIPPED를 기록</td><td>price source·skip reason</td></tr>
           </tbody></table>
         </section>
 
-        <section data-group="시나리오" data-tab="장기·복구 시나리오 37–42">
-          <div class="eyebrow">Scenarios 37–42 · Long & Recovery</div>
+        <section data-group="시나리오" data-tab="장기·복구 시나리오 38–43">
+          <div class="eyebrow">Scenarios 38–43 · Long & Recovery</div>
           <h2>장기 계획과 운영 복구</h2>
           <table class="scenario-table"><thead><tr><th>#</th><th>상황</th><th>시스템 동작</th><th>운영자 확인</th></tr></thead><tbody>
-            <tr><td>37</td><td>산업 uptrend + 종목 strong</td><td>buy_or_hold 후보, 다음 세션 계획에 포함 가능</td><td>industry/stock state</td></tr>
-            <tr><td>38</td><td>turnaround 초기 회복</td><td>small_new_buy, 목표 가중치 0.5배</td><td>trade multiplier</td></tr>
-            <tr><td>39</td><td>산업 cooling</td><td>약화 종목은 trim_hold, 나머지는 watch</td><td>rebalance action</td></tr>
-            <tr><td>40</td><td>다른 전략이 동일 종목 보유</td><td>장기 신규 BUY를 건너뛰어 scope 중복 방지</td><td>strategy ownership</td></tr>
-            <tr><td>41</td><td>서버 재기동 시 포지션 존재</td><td>신규 후보 최적화보다 잔고·미체결·포지션 감시 복구 우선</td><td>live sync·engine state</td></tr>
-            <tr><td>42</td><td>계좌 동기화 실패</td><td>실주문 준비 실패, 재시도 cooldown 후 다시 연결</td><td>private API error·retry</td></tr>
+            <tr><td>38</td><td>산업 uptrend + 종목 strong</td><td>buy_or_hold 후보, 다음 세션 계획에 포함 가능</td><td>industry/stock state</td></tr>
+            <tr><td>39</td><td>turnaround 초기 회복</td><td>small_new_buy, 목표 가중치 0.5배</td><td>trade multiplier</td></tr>
+            <tr><td>40</td><td>산업 cooling</td><td>약화 종목은 trim_hold, 나머지는 watch</td><td>rebalance action</td></tr>
+            <tr><td>41</td><td>다른 전략이 동일 종목 보유</td><td>장기 신규 BUY를 건너뛰어 scope 중복 방지</td><td>strategy ownership</td></tr>
+            <tr><td>42</td><td>서버 재기동 시 포지션 존재</td><td>신규 후보 최적화보다 잔고·미체결·포지션 감시 복구 우선</td><td>live sync·engine state</td></tr>
+            <tr><td>43</td><td>계좌 동기화 실패</td><td>실주문 준비 실패, 재시도 cooldown 후 다시 연결</td><td>private API error·retry</td></tr>
           </tbody></table>
         </section>
 
@@ -711,16 +745,16 @@
           <p class="lead">Docker의 <code>healthy</code>만으로는 충분하지 않습니다. <code>cycle_stalled</code>, 실계좌 동기화 시각, 보유·미체결 수, 주문 저널, configured/deployed commit까지 한 하네스에서 대조합니다.</p>
         </section>
 
-        <section data-group="운영" data-tab="현재 검증 상태">
-          <div class="eyebrow">26 · Verified Snapshot</div>
-          <h2>2026-07-27 전환 뒤 AWS가 유일한 실전 실행 소유자다</h2>
+        <section data-group="운영" data-tab="2026-08-01 AWS 점검">
+          <div class="eyebrow">26 · Current AWS Inspection</div>
+          <h2>2026-08-01 점검에서는 자동 실매매가 아직 증명되지 않았다</h2>
           <div class="metric-row">
-            <div class="metric"><span>AWS Docker</span><strong>4 healthy</strong><small>systemd enabled·active</small></div>
-            <div class="metric"><span>로컬 실행 권한</span><strong>Docker off</strong><small>중복 주문 소유권 차단</small></div>
-            <div class="metric"><span>실계좌 동기화</span><strong>보유 3 · 미체결 0</strong><small>인증 ready · 동기화 최신</small></div>
-            <div class="metric"><span>Strict audit</span><strong>critical 0</strong><small>실행 커밋 bdd1fb9d 일치</small></div>
+            <div class="metric"><span>공개 API</span><strong>healthy</strong><small>정적·공개 데이터 서비스</small></div>
+            <div class="metric"><span>Private API</span><strong>healthy</strong><small>프로세스 health 기준</small></div>
+            <div class="metric"><span>거래 스케줄러</span><strong>healthy</strong><small>heartbeat 기준</small></div>
+            <div class="metric"><span>장전 파이프라인</span><strong>unhealthy</strong><small>기존 health 소유권 오류</small></div>
           </div>
-          <div class="rule warn"><strong>상태의 의미</strong><p>장후 <code>PAUSED</code>와 CTX <code>STALE/OFF</code>는 신규 매수 시간이 끝난 상태입니다. AWS strict audit 통과와 8단계 파이프라인 성공은 준비·데이터 증거이며 실제 주문·체결·수익 증거는 아닙니다. 다음 운영일에는 08:20 가중치, 08:40 단기 시작, CTX, 09:01 장기 계획을 다시 확인합니다.</p></div>
+          <div class="rule stop"><strong>현재 차단 사실</strong><p>broker 응답이 유효 JSON이 아니었고 account auth도 ready가 아니었습니다. 장전 공개 파이프라인은 embedded trading event가 꺼져 있는데도 private auth 상태를 소유한 것처럼 검사해 unhealthy가 됐습니다. 이 소유권 수정과 공매도 정책 수정은 로컬 변경 뒤 AWS 재배포·시나리오 검증 전이므로, heartbeat나 저장된 profile만으로 자동 주문·체결이 된다고 판단하면 안 됩니다.</p></div>
         </section>
 
         <section data-group="마무리" data-tab="오해하지 말 것">
@@ -728,7 +762,7 @@
           <h2>이 시스템이 하는 일과 아직 증명하지 못한 일을 분리한다</h2>
           <div class="split">
             <div class="rule ok"><h3>코드로 구현된 일</h3><ul><li>실제 시장데이터 수집·정적 배포</li><li>부분 복구·결측 제외·실패 차단</li><li>게이트 통과 시 단기 long-only 주문 제출</li><li>장기 상태 기반 다음 세션 계획 생성</li><li>계좌·미체결·포지션 동기화</li></ul></div>
-            <div class="rule stop"><h3>아직 운영일 실증이 부족한 일</h3><ul><li>실제 주문·체결·취소의 반복 증거</li><li>승인 배포 다음 날 08:20·08:40·09:01 연속 실행</li><li>추천점수만으로 수익 보장</li><li>이상징후만으로 하락 확정</li><li>AI·뉴스 단독 주문</li><li>실시간 short-selling·브로커 native OCO</li></ul></div>
+            <div class="rule stop"><h3>아직 운영일 실증이 부족한 일</h3><ul><li>실제 주문·체결·취소의 반복 증거</li><li>08:20·08:40·09:01 자동 연속 실행</li><li>현재 71종목 단기·0건 장기 자료로 최대수익 주장</li><li>장기 stop·target·trailing 가격 트리거 생산</li><li>추천점수만으로 수익 보장</li><li>이상징후·AI·뉴스 단독 주문</li><li>실시간 short-selling·브로커 native OCO</li></ul></div>
           </div>
         </section>
 
@@ -741,7 +775,7 @@
             <div class="flow-step"><strong>3. 전략</strong>점수보다 setup·상태·위험을 함께 판단</div>
             <div class="flow-step"><strong>4. 실행</strong>계좌 사실과 live gate 통과 후 주문</div>
           </div>
-          <p class="lead">이 문서는 운영과 전략을 설명하는 안내서입니다. 현재 실시간 상태의 최종 판단은 AWS strict audit, trading scheduler, private 계좌 동기화, 4개 컨테이너 건강, 로컬 Docker 중단을 함께 기준으로 합니다.</p>
+          <p class="lead">이 문서는 운영과 전략을 설명하는 안내서입니다. 현재 실시간 상태의 최종 판단은 AWS strict audit, 공개·private health 소유권, trading scheduler, broker 인증·계좌 동기화, 배포 커밋, 로컬 중복 실행 차단을 함께 기준으로 합니다.</p>
         </section>
       </div>
     </div>
@@ -753,11 +787,11 @@
         hash: true,
         controls: true,
         progress: true,
-        center: true,
+        center: !narrowLayout,
         scrollActivationWidth: null,
         transition: "slide",
-        width: narrowLayout ? 760 : 1120,
-        height: narrowLayout ? 900 : 760,
+        width: narrowLayout ? 390 : 1120,
+        height: narrowLayout ? 844 : 760,
         margin: 0.045,
       }).then(() => {
         const sections = Array.from(document.querySelectorAll(".slides > section"));
@@ -784,7 +818,12 @@
         const updateTabs = () => {
           const current = Reveal.getIndices().h || 0;
           const buttons = Array.from(tabsRoot.querySelectorAll(".slide-tab"));
-          buttons.forEach((button, index) => button.classList.toggle("active", index === current));
+          buttons.forEach((button, index) => {
+            const active = index === current;
+            button.classList.toggle("active", active);
+            if (active) button.setAttribute("aria-current", "page");
+            else button.removeAttribute("aria-current");
+          });
           buttons[current]?.scrollIntoView({ block: "nearest" });
         };
         Reveal.on("slidechanged", updateTabs);

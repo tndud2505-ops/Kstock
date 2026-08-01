@@ -1,0 +1,686 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from copy import deepcopy
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+from domains.risk.premarket_parameter_policy import (
+    load_premarket_parameter_config,
+    load_premarket_parameter_config_from_payload,
+)
+from domains.strategy_parameters.profile_search import (
+    build_default_longterm_profile,
+    build_default_shortterm_profile,
+    build_longterm_search_profiles,
+    build_shortterm_search_profiles,
+    _profile_constraints_hold,
+)
+
+
+KST = timezone(timedelta(hours=9))
+ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_ACTIVE_PROFILE_PATH = ROOT / "cache" / "active_trading_parameter_profile.json"
+
+
+def _canonical_fingerprint(value: Any) -> str:
+    return hashlib.sha256(
+        json.dumps(
+            value,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    ).hexdigest()
+
+
+def _iso(value: str | datetime | None, *, fallback: datetime) -> str:
+    if isinstance(value, datetime):
+        resolved = value
+    elif value:
+        try:
+            resolved = datetime.fromisoformat(str(value))
+        except ValueError:
+            resolved = fallback
+    else:
+        resolved = fallback
+    if resolved.tzinfo is None or resolved.utcoffset() is None:
+        resolved = resolved.replace(tzinfo=KST)
+    return resolved.astimezone(KST).isoformat(timespec="seconds")
+
+
+def _session_date(value: str | date | None, *, now: datetime) -> str:
+    if isinstance(value, date):
+        return value.isoformat()
+    text = str(value or "").strip()
+    if text:
+        try:
+            return date.fromisoformat(text).isoformat()
+        except ValueError:
+            pass
+    return now.astimezone(KST).date().isoformat()
+
+
+def _resolved_config(config: dict[str, Any] | None) -> dict[str, Any]:
+    return (
+        load_premarket_parameter_config()
+        if config is None
+        else load_premarket_parameter_config_from_payload(config)
+    )
+
+
+def profile_fingerprint(profile: dict[str, Any]) -> str:
+    if not isinstance(profile, dict):
+        raise ValueError("runtime parameter profile must be an object.")
+    return _canonical_fingerprint(profile)
+
+
+def config_fingerprint(config: dict[str, Any]) -> str:
+    return _canonical_fingerprint(config)
+
+
+def _default_lane(
+    *,
+    lane: str,
+    config: dict[str, Any],
+    reasons: list[str],
+) -> dict[str, Any]:
+    profile = (
+        build_default_shortterm_profile(config)
+        if lane == "shortterm"
+        else build_default_longterm_profile(config)
+    )
+    return {
+        "lane": lane,
+        "source": "checked_in_default",
+        "auto_validation_eligible": False,
+        "profile_id": str(profile.get("profile_id") or ""),
+        "profile_fingerprint": profile_fingerprint(profile),
+        "profile": profile,
+        "fallback_reasons": list(reasons),
+    }
+
+
+def build_checked_in_runtime_profile(
+    *,
+    config: dict[str, Any] | None = None,
+    session_date: str | date | None = None,
+    generated_at: str | datetime | None = None,
+    fallback_reasons: list[str] | None = None,
+    source_report: str | None = None,
+) -> dict[str, Any]:
+    resolved = _resolved_config(config)
+    now = datetime.now(KST)
+    reasons = [
+        str(reason)
+        for reason in list(fallback_reasons or ["automatic_validation_not_passed"])
+        if str(reason)
+    ]
+    lanes = {
+        lane: _default_lane(lane=lane, config=resolved, reasons=reasons)
+        for lane in ("shortterm", "longterm")
+    }
+    identity = {
+        "session_date": _session_date(session_date, now=now),
+        "config_fingerprint": config_fingerprint(resolved),
+        "evidence_fingerprint": None,
+        "lanes": {
+            lane: item["profile_fingerprint"]
+            for lane, item in lanes.items()
+        },
+    }
+    return {
+        "schema_version": 1,
+        "status": "fallback_applied",
+        "session_date": identity["session_date"],
+        "generated_at": _iso(generated_at, fallback=now),
+        "config_policy_key": str(resolved.get("policy_key") or ""),
+        "config_fingerprint": identity["config_fingerprint"],
+        "evidence_fingerprint": None,
+        "profile_fingerprint": _canonical_fingerprint(identity),
+        "source_report": source_report,
+        "automatic_validation": {
+            "status": "rejected",
+            "live_apply_allowed": False,
+            "blockers": list(reasons),
+            "applied_lanes": [],
+            "fallback_lanes": ["shortterm", "longterm"],
+        },
+        "fallback_used": True,
+        "fallback_reasons": list(reasons),
+        "applied_lanes": [],
+        "fallback_lanes": ["shortterm", "longterm"],
+        "lanes": lanes,
+        "atomic_application": {
+            "status": "fallback_applied",
+            "partial_lane_profile_allowed": False,
+            "all_runtime_parameters_present": True,
+            "applied_lanes": [],
+            "fallback_lanes": ["shortterm", "longterm"],
+        },
+        "safety": {
+            "broker_live_authority_unchanged": True,
+            "order_preflight_unchanged": True,
+            "sell_requires_price_evidence": True,
+            "target_forced_buy_enabled": False,
+            "anomaly_forced_sell_enabled": False,
+        },
+    }
+
+
+def _promotion_lane(
+    promotion: dict[str, Any],
+    lane: str,
+) -> dict[str, Any]:
+    lanes = promotion.get("lanes")
+    if not isinstance(lanes, dict):
+        return {}
+    value = lanes.get(lane)
+    return dict(value) if isinstance(value, dict) else {}
+
+
+def _lane_from_promotion(
+    *,
+    lane: str,
+    promotion: dict[str, Any],
+    config: dict[str, Any],
+    global_blockers: list[str],
+) -> dict[str, Any]:
+    promoted = _promotion_lane(promotion, lane)
+    eligible = bool(promoted.get("eligible"))
+    candidate = promoted.get("selected_profile")
+    expected_fingerprint = str(
+        promoted.get("selected_profile_fingerprint") or ""
+    ).strip().lower()
+    lane_blockers = [
+        str(item)
+        for item in list(promoted.get("blockers") or [])
+        if str(item)
+    ]
+    if not eligible:
+        return _default_lane(
+            lane=lane,
+            config=config,
+            reasons=lane_blockers or global_blockers or [f"{lane}_not_eligible"],
+        )
+    if not isinstance(candidate, dict):
+        return _default_lane(
+            lane=lane,
+            config=config,
+            reasons=[f"{lane}_selected_profile_missing"],
+        )
+    actual_fingerprint = profile_fingerprint(candidate)
+    if (
+        len(expected_fingerprint) != 64
+        or expected_fingerprint != actual_fingerprint
+    ):
+        return _default_lane(
+            lane=lane,
+            config=config,
+            reasons=[f"{lane}_selected_profile_fingerprint_mismatch"],
+        )
+    if not str(candidate.get("profile_id") or "").strip():
+        return _default_lane(
+            lane=lane,
+            config=config,
+            reasons=[f"{lane}_selected_profile_id_missing"],
+        )
+    return {
+        "lane": lane,
+        "source": "auto_validated_walk_forward",
+        "auto_validation_eligible": True,
+        "profile_id": str(candidate["profile_id"]),
+        "profile_fingerprint": actual_fingerprint,
+        "profile": deepcopy(candidate),
+        "fallback_reasons": [],
+    }
+
+
+def build_runtime_profile_from_harness(
+    report: dict[str, Any],
+    *,
+    config: dict[str, Any] | None = None,
+    session_date: str | date | None = None,
+    generated_at: str | datetime | None = None,
+    source_report: str | None = None,
+) -> dict[str, Any]:
+    resolved = _resolved_config(config)
+    now = datetime.now(KST)
+    if not isinstance(report, dict):
+        return build_checked_in_runtime_profile(
+            config=resolved,
+            session_date=session_date,
+            generated_at=generated_at,
+            fallback_reasons=["parameter_harness_report_invalid"],
+            source_report=source_report,
+        )
+    promotion = report.get("automatic_promotion")
+    if not isinstance(promotion, dict):
+        return build_checked_in_runtime_profile(
+            config=resolved,
+            session_date=session_date,
+            generated_at=generated_at,
+            fallback_reasons=["automatic_promotion_contract_missing"],
+            source_report=source_report,
+        )
+    expected_config_fingerprint = config_fingerprint(resolved)
+    report_config_fingerprint = str(
+        promotion.get("config_fingerprint")
+        or report.get("config_fingerprint")
+        or ""
+    ).strip().lower()
+    if report_config_fingerprint != expected_config_fingerprint:
+        return build_checked_in_runtime_profile(
+            config=resolved,
+            session_date=session_date,
+            generated_at=generated_at,
+            fallback_reasons=["parameter_config_fingerprint_mismatch"],
+            source_report=source_report,
+        )
+
+    blockers = [
+        str(item.get("code") if isinstance(item, dict) else item)
+        for item in list(promotion.get("blockers") or [])
+        if str(item)
+    ]
+    live_apply_allowed = promotion.get("live_apply_allowed") is True
+    promotion_lanes = promotion.get("lanes")
+    both_lanes_eligible = bool(
+        isinstance(promotion_lanes, dict)
+        and all(
+            isinstance(promotion_lanes.get(lane), dict)
+            and promotion_lanes[lane].get("eligible") is True
+            for lane in ("shortterm", "longterm")
+        )
+    )
+    if not live_apply_allowed or not both_lanes_eligible:
+        lane_reasons = [
+            str(item.get("code") if isinstance(item, dict) else item)
+            for lane in ("shortterm", "longterm")
+            for item in list(
+                (
+                    promotion_lanes.get(lane, {}).get("blockers")
+                    if isinstance(promotion_lanes, dict)
+                    and isinstance(promotion_lanes.get(lane), dict)
+                    else []
+                )
+                or []
+            )
+            if str(item)
+        ]
+        return build_checked_in_runtime_profile(
+            config=resolved,
+            session_date=session_date,
+            generated_at=generated_at,
+            fallback_reasons=sorted(
+                set(
+                    blockers
+                    + lane_reasons
+                    + ["atomic_automatic_promotion_not_eligible"]
+                )
+            ),
+            source_report=source_report,
+        )
+
+    evidence_fingerprint = str(
+        promotion.get("evidence_fingerprint") or ""
+    ).strip().lower()
+    if (
+        len(evidence_fingerprint) != 64
+        or any(
+            character not in "0123456789abcdef"
+            for character in evidence_fingerprint
+        )
+    ):
+        return build_checked_in_runtime_profile(
+            config=resolved,
+            session_date=session_date,
+            generated_at=generated_at,
+            fallback_reasons=["evidence_fingerprint_invalid"],
+            source_report=source_report,
+        )
+
+    lanes = {
+        lane: _lane_from_promotion(
+            lane=lane,
+            promotion=promotion,
+            config=resolved,
+            global_blockers=blockers,
+        )
+        for lane in ("shortterm", "longterm")
+    }
+    fallback_reasons = sorted(
+        {
+            reason
+            for item in lanes.values()
+            for reason in item.get("fallback_reasons") or []
+            if reason
+        }
+    )
+    if fallback_reasons or any(
+        item["source"] != "auto_validated_walk_forward"
+        for item in lanes.values()
+    ):
+        return build_checked_in_runtime_profile(
+            config=resolved,
+            session_date=session_date,
+            generated_at=generated_at,
+            fallback_reasons=(
+                fallback_reasons
+                or ["atomic_promoted_profile_validation_failed"]
+            ),
+            source_report=source_report,
+        )
+    resolved_session = _session_date(session_date, now=now)
+    identity = {
+        "session_date": resolved_session,
+        "config_fingerprint": expected_config_fingerprint,
+        "evidence_fingerprint": evidence_fingerprint or None,
+        "lanes": {
+            lane: item["profile_fingerprint"]
+            for lane, item in lanes.items()
+        },
+    }
+    return {
+        "schema_version": 1,
+        "status": "auto_validated_applied",
+        "session_date": resolved_session,
+        "generated_at": _iso(generated_at, fallback=now),
+        "config_policy_key": str(resolved.get("policy_key") or ""),
+        "config_fingerprint": expected_config_fingerprint,
+        "evidence_fingerprint": evidence_fingerprint or None,
+        "profile_fingerprint": _canonical_fingerprint(identity),
+        "source_report": source_report,
+        "automatic_validation": {
+            "status": str(promotion.get("status") or "rejected"),
+            "live_apply_allowed": True,
+            "blockers": blockers,
+            "applied_lanes": ["shortterm", "longterm"],
+            "fallback_lanes": [],
+        },
+        "fallback_used": False,
+        "fallback_reasons": [],
+        "applied_lanes": ["shortterm", "longterm"],
+        "fallback_lanes": [],
+        "lanes": lanes,
+        "atomic_application": {
+            "status": "applied",
+            "partial_lane_profile_allowed": False,
+            "all_runtime_parameters_present": True,
+            "applied_lanes": ["shortterm", "longterm"],
+            "fallback_lanes": [],
+        },
+        "safety": {
+            "broker_live_authority_unchanged": True,
+            "order_preflight_unchanged": True,
+            "sell_requires_price_evidence": True,
+            "target_forced_buy_enabled": False,
+            "anomaly_forced_sell_enabled": False,
+        },
+    }
+
+
+_SEMANTIC_PROFILE_VALUE_CACHE: dict[
+    tuple[str, str],
+    dict[str, set[str]],
+] = {}
+
+
+def _flatten_profile_values(
+    value: Any,
+    *,
+    prefix: str = "",
+) -> dict[str, Any]:
+    if isinstance(value, dict):
+        flattened: dict[str, Any] = {}
+        for key, item in value.items():
+            if not prefix and key in {"profile_id", "mutation_paths", "search_kind", "interaction_dimension_count"}:
+                continue
+            path = f"{prefix}.{key}" if prefix else str(key)
+            flattened.update(_flatten_profile_values(item, prefix=path))
+        return flattened
+    return {prefix: value}
+
+
+def _semantic_value_key(value: Any) -> str:
+    if isinstance(value, bool):
+        return f"bool:{str(value).lower()}"
+    if isinstance(value, (int, float)) and math.isfinite(float(value)):
+        return f"number:{format(float(value), '.15g')}"
+    return _canonical_fingerprint(value)
+
+
+def _allowed_semantic_profile_values(
+    config: dict[str, Any],
+    *,
+    lane: str,
+) -> dict[str, set[str]]:
+    cache_key = (config_fingerprint(config), lane)
+    cached = _SEMANTIC_PROFILE_VALUE_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    profiles = (
+        build_shortterm_search_profiles(config)
+        if lane == "shortterm"
+        else build_longterm_search_profiles(config)
+    )
+    allowed: dict[str, set[str]] = {}
+    for profile in profiles:
+        for path, value in _flatten_profile_values(profile).items():
+            allowed.setdefault(path, set()).add(_semantic_value_key(value))
+    _SEMANTIC_PROFILE_VALUE_CACHE[cache_key] = allowed
+    return allowed
+
+
+def _validate_lane_profile_semantics(
+    profile: dict[str, Any],
+    *,
+    config: dict[str, Any],
+    lane: str,
+) -> None:
+    if not _profile_constraints_hold(profile, lane=lane):
+        raise ValueError(
+            f"runtime parameter {lane} profile violates cross-field constraints."
+        )
+    allowed = _allowed_semantic_profile_values(config, lane=lane)
+    actual = _flatten_profile_values(profile)
+    missing = sorted(set(allowed) - set(actual))
+    unknown = sorted(set(actual) - set(allowed))
+    if missing or unknown:
+        raise ValueError(
+            f"runtime parameter {lane} profile fields are invalid: "
+            f"missing={missing}, unknown={unknown}"
+        )
+    invalid = [
+        path
+        for path, value in actual.items()
+        if _semantic_value_key(value) not in allowed[path]
+    ]
+    if invalid:
+        raise ValueError(
+            f"runtime parameter {lane} profile values are outside "
+            f"the configured search domain: {sorted(invalid)}"
+        )
+
+
+def validate_runtime_profile(
+    payload: dict[str, Any],
+    *,
+    config: dict[str, Any] | None = None,
+    expected_session_date: str | date | None = None,
+) -> dict[str, Any]:
+    resolved = _resolved_config(config)
+    if not isinstance(payload, dict) or int(payload.get("schema_version") or 0) != 1:
+        raise ValueError("runtime parameter profile schema is invalid.")
+    if str(payload.get("config_fingerprint") or "") != config_fingerprint(resolved):
+        raise ValueError("runtime parameter config fingerprint does not match.")
+    now = datetime.now(KST)
+    expected_session = _session_date(expected_session_date, now=now)
+    if str(payload.get("session_date") or "") != expected_session:
+        raise ValueError("runtime parameter profile is not from the current session.")
+    generated_at = datetime.fromisoformat(str(payload.get("generated_at") or ""))
+    if generated_at.tzinfo is None or generated_at.utcoffset() is None:
+        raise ValueError("runtime parameter profile generated_at must be timezone-aware.")
+    lanes = payload.get("lanes")
+    if not isinstance(lanes, dict):
+        raise ValueError("runtime parameter profile lanes are missing.")
+    lane_fingerprints: dict[str, str] = {}
+    lane_sources: dict[str, str] = {}
+    for lane in ("shortterm", "longterm"):
+        item = lanes.get(lane)
+        if not isinstance(item, dict) or not isinstance(item.get("profile"), dict):
+            raise ValueError(f"runtime parameter {lane} profile is missing.")
+        actual = profile_fingerprint(item["profile"])
+        if str(item.get("profile_fingerprint") or "") != actual:
+            raise ValueError(f"runtime parameter {lane} profile fingerprint does not match.")
+        _validate_lane_profile_semantics(
+            item["profile"],
+            config=resolved,
+            lane=lane,
+        )
+        lane_fingerprints[lane] = actual
+        lane_sources[lane] = str(item.get("source") or "")
+
+    lane_order = ["shortterm", "longterm"]
+    auto_sources = {
+        lane
+        for lane, source in lane_sources.items()
+        if source == "auto_validated_walk_forward"
+    }
+    fallback_sources = {
+        lane
+        for lane, source in lane_sources.items()
+        if source == "checked_in_default"
+    }
+    if auto_sources == set(lane_order):
+        expected_status = "auto_validated_applied"
+        expected_fallback_used = False
+        expected_applied_lanes = lane_order
+        expected_fallback_lanes: list[str] = []
+        expected_atomic_status = "applied"
+    elif fallback_sources == set(lane_order):
+        expected_status = "fallback_applied"
+        expected_fallback_used = True
+        expected_applied_lanes = []
+        expected_fallback_lanes = lane_order
+        expected_atomic_status = "fallback_applied"
+    else:
+        raise ValueError(
+            "runtime parameter profile violates the all-lane promotion gate."
+        )
+
+    automatic_validation = payload.get("automatic_validation")
+    atomic_application = payload.get("atomic_application")
+    if not isinstance(automatic_validation, dict) or not isinstance(
+        atomic_application,
+        dict,
+    ):
+        raise ValueError("runtime parameter application metadata is missing.")
+    expected_lane_metadata = (
+        expected_applied_lanes,
+        expected_fallback_lanes,
+    )
+    if (
+        str(payload.get("status") or "") != expected_status
+        or payload.get("fallback_used") is not expected_fallback_used
+        or payload.get("applied_lanes") != expected_lane_metadata[0]
+        or payload.get("fallback_lanes") != expected_lane_metadata[1]
+        or automatic_validation.get("live_apply_allowed")
+        is not (not expected_fallback_used)
+        or automatic_validation.get("applied_lanes")
+        != expected_lane_metadata[0]
+        or automatic_validation.get("fallback_lanes")
+        != expected_lane_metadata[1]
+        or str(atomic_application.get("status") or "")
+        != expected_atomic_status
+        or atomic_application.get("partial_lane_profile_allowed") is not False
+        or atomic_application.get("all_runtime_parameters_present") is not True
+        or atomic_application.get("applied_lanes")
+        != expected_lane_metadata[0]
+        or atomic_application.get("fallback_lanes")
+        != expected_lane_metadata[1]
+    ):
+        raise ValueError(
+            "runtime parameter lane application metadata is inconsistent."
+        )
+    identity = {
+        "session_date": expected_session,
+        "config_fingerprint": str(payload["config_fingerprint"]),
+        "evidence_fingerprint": payload.get("evidence_fingerprint"),
+        "lanes": lane_fingerprints,
+    }
+    if str(payload.get("profile_fingerprint") or "") != _canonical_fingerprint(identity):
+        raise ValueError("runtime parameter profile identity fingerprint does not match.")
+    return deepcopy(payload)
+
+
+def write_runtime_profile_atomic(
+    payload: dict[str, Any],
+    *,
+    path: str | Path = DEFAULT_ACTIVE_PROFILE_PATH,
+    config: dict[str, Any] | None = None,
+) -> Path:
+    validated = validate_runtime_profile(
+        payload,
+        config=config,
+        expected_session_date=str(payload.get("session_date") or ""),
+    )
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_suffix(f"{target.suffix}.tmp")
+    temporary.write_text(
+        json.dumps(validated, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    temporary.replace(target)
+    return target
+
+
+def load_runtime_profile(
+    *,
+    path: str | Path = DEFAULT_ACTIVE_PROFILE_PATH,
+    config: dict[str, Any] | None = None,
+    expected_session_date: str | date | None = None,
+) -> dict[str, Any]:
+    resolved = _resolved_config(config)
+    target = Path(path)
+    try:
+        payload = json.loads(target.read_text(encoding="utf-8-sig"))
+        return validate_runtime_profile(
+            payload,
+            config=resolved,
+            expected_session_date=expected_session_date,
+        )
+    except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError) as exc:
+        return build_checked_in_runtime_profile(
+            config=resolved,
+            session_date=expected_session_date,
+            fallback_reasons=[
+                f"active_runtime_profile_unavailable:{type(exc).__name__}"
+            ],
+            source_report=str(target),
+        )
+
+
+def lane_profile(
+    runtime_profile: dict[str, Any],
+    lane: str,
+) -> dict[str, Any]:
+    lanes = runtime_profile.get("lanes")
+    if not isinstance(lanes, dict):
+        raise ValueError("runtime parameter profile lanes are missing.")
+    item = lanes.get(lane)
+    if not isinstance(item, dict) or not isinstance(item.get("profile"), dict):
+        raise ValueError(f"runtime parameter {lane} profile is missing.")
+    return deepcopy(item["profile"])
+
+
+def finite_number(value: Any, *, default: float) -> float:
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return float(default)
+    return parsed if math.isfinite(parsed) else float(default)

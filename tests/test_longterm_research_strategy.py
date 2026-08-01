@@ -84,7 +84,7 @@ class LongTermResearchStrategyTest(unittest.TestCase):
         self.assertEqual(payload["universe_policy"], "shared_tradable_core")
         self.assertEqual(payload["universe_id"], "public_scan_common_equity_v1")
         self.assertEqual(payload["items"][0]["universe_source"], "shared_tradable_core")
-        self.assertEqual(payload["items"][0]["taxonomy_resolution_method"], "manual_reference_master")
+        self.assertEqual(payload["items"][0]["taxonomy_resolution_method"], "tradable_core_reference")
         self.assertTrue(payload["items"][0]["daily_cache_ready"])
 
     def test_listing_type_heuristics_still_separate_common_equity_from_products(self) -> None:

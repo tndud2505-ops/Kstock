@@ -83,6 +83,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             calls: list[str] = []
 
             def fake_http(method: str, url: str, **_kwargs):
+                self.assertTrue(scheduler.active_profile_path.is_file())
                 calls.append(f"{method} {url}")
                 return {"data": {"ok": True, "status": "ready"}}
 
@@ -98,6 +99,19 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 calls,
                 ["POST http://trading-api:8200/api/autotrade/premarket/weights"],
             )
+            self.assertEqual(
+                payload["last_premarket_weights"][
+                    "automatic_simulation_status"
+                ],
+                "skipped_no_inputs",
+            )
+            self.assertTrue(payload["last_premarket_weights"]["fallback_used"])
+            self.assertEqual(
+                len(payload["last_premarket_weights"]["profile_fingerprint"]),
+                64,
+            )
+            self.assertTrue(scheduler.harness_report_path.is_file())
+            self.assertTrue(scheduler.promotion_artifact_path.is_file())
 
     def test_premarket_weights_retry_until_staged_weights_are_applied(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -130,6 +144,194 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             self.assertTrue(applied["last_premarket_weights"]["ok"])
             self.assertEqual(applied["last_premarket_weights"]["status"], "ready")
             self.assertTrue(marker_after_ready)
+            self.assertTrue(
+                applied["last_premarket_weights"]["runtime_profile"]["reused"]
+            )
+
+    def test_premarket_runs_harness_when_full_input_exists_and_saves_rejected_fallback(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            scheduler.harness_input_path.parent.mkdir(
+                parents=True,
+                exist_ok=True,
+            )
+            harness_payload = {
+                "shortterm_observations": [],
+                "longterm_observations": [],
+            }
+            scheduler.harness_input_path.write_text(
+                json.dumps(harness_payload),
+                encoding="utf-8",
+            )
+            now = datetime(2026, 7, 20, 8, 20, tzinfo=KST)
+            rejected = scheduler._rejected_harness_report(
+                now=now,
+                reason="test_insufficient_evidence",
+                simulation_status="needs_evidence",
+            )
+
+            with mock.patch.dict(
+                os.environ,
+                {"KIWOM_LINUX_AUTOTRADE_ENABLED": "1"},
+                clear=False,
+            ), mock.patch.object(
+                scheduler_module,
+                "run_harness",
+                return_value=rejected,
+            ) as run_harness, mock.patch.object(
+                scheduler_module.base,
+                "_http_json",
+                return_value={"data": {"ok": True, "status": "ready"}},
+            ):
+                payload = scheduler.run_once(now)
+
+            run_harness.assert_called_once_with(
+                harness_payload,
+                shortterm_base_path=None,
+            )
+            result = payload["last_premarket_weights"]
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["profile_status"], "fallback_applied")
+            self.assertTrue(result["fallback_used"])
+            self.assertIn(
+                "test_insufficient_evidence",
+                result["fallback_reasons"],
+            )
+            persisted = json.loads(
+                scheduler.active_profile_path.read_text(encoding="utf-8")
+            )
+            self.assertEqual(
+                persisted["profile_fingerprint"],
+                result["profile_fingerprint"],
+            )
+
+    def test_premarket_harness_exception_still_applies_atomic_fallback_before_marker(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            scheduler.harness_input_path.parent.mkdir(
+                parents=True,
+                exist_ok=True,
+            )
+            scheduler.harness_input_path.write_text(
+                "{invalid-json",
+                encoding="utf-8",
+            )
+            now = datetime(2026, 7, 20, 8, 20, tzinfo=KST)
+            marker = scheduler._marker("premarket_weights", now)
+
+            def fake_http(method: str, url: str, **_kwargs):
+                self.assertTrue(scheduler.active_profile_path.is_file())
+                return {"data": {"ok": True, "status": "ready"}}
+
+            with mock.patch.dict(
+                os.environ,
+                {"KIWOM_LINUX_AUTOTRADE_ENABLED": "1"},
+                clear=False,
+            ), mock.patch.object(
+                scheduler_module.base,
+                "_http_json",
+                side_effect=fake_http,
+            ):
+                payload = scheduler.run_once(now)
+
+            result = payload["last_premarket_weights"]
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["automatic_simulation_status"], "failed")
+            self.assertEqual(result["profile_status"], "fallback_applied")
+            self.assertIn(
+                "parameter_harness_execution_failed",
+                result["fallback_reasons"],
+            )
+            self.assertTrue(marker.is_file())
+
+    def test_weekly_profile_is_reused_daily_and_refreshed_after_seven_days(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            monday = datetime(2026, 7, 20, 8, 20, tzinfo=KST)
+            first = _scheduler(root)._prepare_premarket_runtime_profile(
+                monday
+            )
+            tuesday = _scheduler(root)._prepare_premarket_runtime_profile(
+                monday + timedelta(days=1)
+            )
+            next_monday = _scheduler(
+                root
+            )._prepare_premarket_runtime_profile(
+                monday + timedelta(days=7)
+            )
+
+            self.assertEqual(
+                first["parameter_refresh_mode"],
+                "full_search",
+            )
+            self.assertEqual(
+                tuesday["parameter_refresh_mode"],
+                "weekly_reused",
+            )
+            self.assertEqual(tuesday["weekly_search_date"], "2026-07-20")
+            self.assertEqual(
+                next_monday["parameter_refresh_mode"],
+                "full_search",
+            )
+            self.assertEqual(
+                next_monday["weekly_search_date"],
+                "2026-07-27",
+            )
+            active = json.loads(
+                (root / "cache" / "active_trading_parameter_profile.json")
+                .read_text(encoding="utf-8")
+            )
+            self.assertEqual(active["session_date"], "2026-07-27")
+
+    def test_evidence_fingerprint_change_forces_full_search_midweek(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            monday = datetime(2026, 7, 20, 8, 20, tzinfo=KST)
+            first_scheduler = _scheduler(root)
+            first_scheduler._prepare_premarket_runtime_profile(monday)
+            input_path = (
+                root / "cache" / "trading_parameter_harness_input.json"
+            )
+            input_path.write_text(
+                json.dumps(
+                    {
+                        "shortterm_observations": [],
+                        "longterm_observations": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            wednesday = monday + timedelta(days=2)
+            scheduler = _scheduler(root)
+            rejected = scheduler._rejected_harness_report(
+                now=wednesday,
+                reason="test_changed_evidence",
+                simulation_status="needs_evidence",
+            )
+
+            with mock.patch.object(
+                scheduler_module,
+                "run_harness",
+                return_value=rejected,
+            ) as run_harness:
+                result = scheduler._prepare_premarket_runtime_profile(
+                    wednesday
+                )
+
+            run_harness.assert_called_once()
+            self.assertEqual(
+                result["parameter_refresh_mode"],
+                "full_search",
+            )
+            self.assertEqual(result["weekly_search_date"], "2026-07-22")
 
     def test_longterm_open_requires_both_flags_and_uses_only_longterm_endpoint(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

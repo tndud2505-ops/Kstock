@@ -12,6 +12,7 @@ from domains.execution.order_logic_domain import build_order_plan, in_entry_rang
 from domains.execution.order_store_infra import OrderStore
 from domains.longterm.execution_policy_domain import is_shortterm_owned
 from domains.position.position_service_application import PositionService
+from domains.risk.daily_buy_budget_policy import shared_buy_budget_limits
 from domains.risk.risk_service_application import RiskService
 
 _KST = timezone(timedelta(hours=9))
@@ -87,9 +88,48 @@ class ExecutionService:
         self.order_store = order_store or OrderStore()
         self.state_store = state_store or AutoTradeStateStore()
         self.config = config or EngineConfig()
+        self._hard_max_new_buys_per_cycle = min(
+            4,
+            max(1, int(self.config.max_new_buys_per_cycle)),
+        )
+        self.config.max_new_buys_per_cycle = self._hard_max_new_buys_per_cycle
         initial_state = self.state_store.load()
         self._engine_state = str(initial_state.get("engine_state") or "STOPPED").upper()
         self.broker.set_mode(self._normalize_mode(str(initial_state.get("mode") or self.broker.mode or "paper")))
+
+    def apply_runtime_parameters(
+        self,
+        *,
+        shortterm_profile: dict[str, Any] | None,
+        active_allocation_parameters: dict[str, Any] | None,
+    ) -> dict[str, Any]:
+        """Apply validated parameters without authorizing or submitting orders."""
+
+        risk_result = self.risk_service.apply_runtime_parameters(
+            shortterm_profile=shortterm_profile,
+            active_allocation_parameters=active_allocation_parameters,
+        )
+        self.config.max_new_buys_per_cycle = min(
+            self._hard_max_new_buys_per_cycle,
+            max(
+                1,
+                int(
+                    risk_result.get("maximum_new_buys_per_cycle")
+                    or self._hard_max_new_buys_per_cycle
+                ),
+            ),
+        )
+        return {
+            "applied": True,
+            "orders_authorized": False,
+            "orders_submitted": 0,
+            "execution": {
+                "maximum_new_buys_per_cycle": int(
+                    self.config.max_new_buys_per_cycle
+                ),
+            },
+            "risk": risk_result,
+        }
 
     def _normalize_mode(self, mode: str) -> str:
         normalized = str(mode or "paper").strip().lower()
@@ -973,6 +1013,83 @@ class ExecutionService:
         regime_info = preflight.get("market_regime") if isinstance(preflight.get("market_regime"), dict) else {}
         loss_reassessment = preflight.get("loss_reassessment") if isinstance(preflight.get("loss_reassessment"), dict) else {}
         loss_position_scale = float(loss_reassessment.get("position_scale") or 1.0)
+        runtime_allocation_active = bool(
+            self.risk_service.config.runtime_allocation_active
+        )
+        daily_buy_cap_krw = max(
+            0.0,
+            float(
+                self.risk_service.config.runtime_total_daily_new_buy_cap_krw
+                if runtime_allocation_active
+                else regime_info.get("daily_new_buy_cap_krw") or 0.0
+            ),
+        )
+        budget_limits = shared_buy_budget_limits(
+            self.order_store.list_recent(2000),
+            daily_cap_krw=daily_buy_cap_krw,
+            rolling_5_session_cap_krw=(
+                self.risk_service.config.runtime_rolling_5_session_buy_cap_krw
+                if runtime_allocation_active
+                else None
+            ),
+            rolling_20_session_cap_krw=(
+                self.risk_service.config.runtime_rolling_20_session_buy_cap_krw
+                if runtime_allocation_active
+                else None
+            ),
+            now=now,
+            strategy_scope="shortterm" if runtime_allocation_active else None,
+            strategy_share_ratio=(
+                self.risk_service.config.runtime_shortterm_share_ratio
+                if runtime_allocation_active
+                else None
+            ),
+        )
+        daily_period = dict(
+            budget_limits.get("periods", {}).get("daily") or {}
+        )
+        committed_buy_notional_krw = float(
+            daily_period.get(
+                "lane_committed_krw"
+                if runtime_allocation_active
+                else "total_committed_krw"
+            )
+            or 0.0
+        )
+        remaining_daily_buy_budget_krw = float(
+            budget_limits.get("effective_remaining_krw") or 0.0
+        )
+        daily_buy_budget = {
+            **budget_limits,
+            "target_krw": round(float(regime_info.get("daily_new_buy_target_krw") or 0.0), 4),
+            "cap_krw": round(
+                float(
+                    daily_period.get("lane_cap_krw")
+                    if runtime_allocation_active
+                    else daily_buy_cap_krw
+                ),
+                4,
+            ),
+            "committed_krw": round(committed_buy_notional_krw, 4),
+            "remaining_krw": round(remaining_daily_buy_budget_krw, 4),
+            "strategy_scope": "shortterm",
+        }
+        preflight["daily_buy_budget"] = daily_buy_budget
+        if remaining_daily_buy_budget_krw < float(current_price):
+            return {
+                "ok": False,
+                "reason": "Shared BUY hard caps have no room for one share.",
+                "preflight": preflight,
+                "daily_buy_budget": daily_buy_budget,
+                "loss_reassessment": loss_reassessment,
+                "stop_loss_summary": stop_loss_summary,
+                "negative_position_ratio": negative_position_ratio,
+            }
+        configured_minimum_notional = max(0.0, float(minimum_order_notional or 0.0))
+        effective_minimum_order_notional = configured_minimum_notional
+        effective_max_order_value = remaining_daily_buy_budget_krw
+        if max_order_value is not None and float(max_order_value) > 0.0:
+            effective_max_order_value = min(effective_max_order_value, float(max_order_value))
 
         order_plan = build_order_plan(
             available_cash=float(available_cash),
@@ -995,10 +1112,16 @@ class ExecutionService:
             target_investment_ratio=regime_info.get("target_investment_ratio"),
             target_position_count=regime_info.get("target_position_count"),
             current_open_positions=preflight_open_positions,
-            minimum_order_notional=None if existing_top_up_allowed else minimum_order_notional,
+            minimum_order_notional=None if existing_top_up_allowed else effective_minimum_order_notional,
             max_order_qty=max_order_qty,
-            max_order_value=max_order_value,
+            max_order_value=effective_max_order_value,
         )
+        order_plan = {
+            **order_plan,
+            "daily_buy_budget": daily_buy_budget,
+            "configured_minimum_order_notional": round(configured_minimum_notional, 4),
+            "effective_minimum_order_notional": round(effective_minimum_order_notional, 4),
+        }
         if (
             str(order_plan.get("capped_by") or "") == "minimum_notional_uplift"
             and str(loss_reassessment.get("state") or "normal") != "normal"
@@ -1011,11 +1134,17 @@ class ExecutionService:
         if existing_top_up_allowed:
             order_plan = dict(order_plan)
             needed_qty = int(top_up_context.get("minimum_position_top_up_qty") or 0)
+            needed_notional = float(needed_qty) * float(current_price)
             if needed_qty <= 0:
                 qty = 0
                 order_plan["qty"] = 0
                 order_plan["notional"] = 0.0
                 order_plan["capped_by"] = "minimum_position_notional"
+            elif needed_notional > remaining_daily_buy_budget_krw:
+                qty = 0
+                order_plan["qty"] = 0
+                order_plan["notional"] = 0.0
+                order_plan["capped_by"] = "shared_daily_buy_budget"
             elif int(order_plan.get("cash_qty") or 0) < needed_qty:
                 qty = 0
                 order_plan["qty"] = 0
@@ -1047,9 +1176,9 @@ class ExecutionService:
         if is_preclose_entry and qty > 0:
             original_qty_before_preclose_scale = qty
             qty = max(1, int(qty * float(self.config.preclose_entry_position_scale)))
-            if minimum_order_notional is not None and float(minimum_order_notional or 0.0) > 0.0:
+            if effective_minimum_order_notional > 0.0:
                 scaled_notional = float(qty) * float(current_price)
-                if scaled_notional < float(minimum_order_notional):
+                if scaled_notional < effective_minimum_order_notional:
                     order_plan = dict(order_plan)
                     minimum_qty = int(order_plan.get("minimum_notional_qty") or 0)
                     if minimum_qty > 0 and int(order_plan.get("risk_qty") or 0) >= minimum_qty and int(order_plan.get("cash_qty") or 0) >= minimum_qty:
@@ -1074,10 +1203,11 @@ class ExecutionService:
                 "minimum_notional_uplift_loss_reassessment": "Minimum order notional uplift is blocked during loss reassessment.",
                 "gateway_max_quantity_below_minimum_notional": "Gateway max order quantity is below the minimum order notional.",
                 "gateway_max_value_below_minimum_notional": "Gateway max order value is below the minimum order notional.",
+                "shared_daily_buy_budget": "Shared daily new-buy budget is below the required position top-up.",
             }
             capped_by = str(order_plan.get("capped_by") or "")
             if capped_by in minimum_block_reasons:
-                minimum_text = int(float(minimum_order_notional or 0.0))
+                minimum_text = int(effective_minimum_order_notional)
                 return {
                     "ok": False,
                     "reason": minimum_block_reasons[capped_by].format(minimum=minimum_text),

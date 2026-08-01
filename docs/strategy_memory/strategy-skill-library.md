@@ -1,12 +1,18 @@
 # Strategy Skill Library
 
-## Strategy Skill Library
+status: `retired_reference`
 
-This file stores reusable review procedures, adapted from Voyager's skill
-library pattern.
+This file is retained for historical compatibility only. It is not the current
+review workflow or strategy authority. New and repeated review procedures must
+be maintained in
+`.agents/skills/kiwom-trading-review-agent/SKILL.md` and the reviewer lenses in
+`docs/process/operating-system.md`.
 
-A skill is not a conclusion. A skill is a repeatable way for the review agent to
-inspect evidence and produce a useful judgment.
+The procedures below may help interpret old reviews, but their
+`Last confirmed` fields show they were never promoted. Do not add new active
+skills here.
+
+## Historical Template
 
 ### Skill Template
 
@@ -18,7 +24,7 @@ inspect evidence and produce a useful judgment.
 - Failure signal:
 - Last confirmed:
 
-### Active Skills
+## Historical Procedures
 
 #### Stale Scan Damage Review
 

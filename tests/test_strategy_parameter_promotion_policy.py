@@ -1,0 +1,268 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from domains.strategy_parameters.promotion_policy import (
+    build_atomic_promotion_decision,
+    canonical_fingerprint,
+    evaluate_lane_promotion,
+    write_json_atomic,
+)
+
+
+def _walk_forward(
+    *,
+    scope: str,
+    folds: int = 5,
+    selected_return: float = 3.0,
+    baseline_return: float = 1.0,
+    latest_return: float | None = None,
+    drawdown: float = -5.0,
+) -> dict:
+    profile = {
+        "profile_id": f"{scope}-candidate",
+        "mutation_paths": [f"{scope}.candidate"],
+        "parameter": 2,
+    }
+    baseline = {
+        "profile_id": f"{scope}-default",
+        "mutation_paths": [],
+        "parameter": 1,
+    }
+    rows: list[dict] = []
+    for index in range(folds):
+        selected = (
+            latest_return
+            if latest_return is not None and index == folds - 1
+            else selected_return
+        )
+        if scope == "shortterm":
+            selected_test = {
+                "cumulative_return_pct": selected,
+                "max_drawdown_pct": drawdown,
+            }
+            baseline_test = {
+                "cumulative_return_pct": baseline_return,
+                "max_drawdown_pct": drawdown,
+            }
+        else:
+            selected_test = {
+                "average_net_return_pct": {"1m": selected, "3m": selected, "6m": selected},
+                "average_benchmark_excess_return_pct": {"1m": 2.0, "3m": 2.0, "6m": 2.0},
+                "candidate_count_by_horizon": {"1m": 20, "3m": 20, "6m": 20},
+                "benchmark_count_by_horizon": {"1m": 20, "3m": 20, "6m": 20},
+                "max_drawdown_pct": drawdown,
+            }
+            baseline_test = {
+                "average_net_return_pct": {"1m": baseline_return, "3m": baseline_return, "6m": baseline_return},
+                "average_benchmark_excess_return_pct": {"1m": 0.5, "3m": 0.5, "6m": 0.5},
+                "candidate_count_by_horizon": {"1m": 20, "3m": 20, "6m": 20},
+                "benchmark_count_by_horizon": {"1m": 20, "3m": 20, "6m": 20},
+                "max_drawdown_pct": drawdown,
+            }
+        rows.append(
+            {
+                "fold": index + 1,
+                "status": "evaluated",
+                "test": selected_test,
+                "consensus_test": selected_test,
+                "consensus_test_evidence_count": 30,
+                "consensus_test_eligible": True,
+                "baseline_test": baseline_test,
+            }
+        )
+    return {
+        "folds": rows,
+        "evaluated_fold_count": folds,
+        "consensus_profile_id": profile["profile_id"],
+        "consensus_profile_payload": profile,
+        "consensus_profile_fingerprint": canonical_fingerprint(profile),
+        "consensus_ratio": 1.0,
+        "baseline_profile_id": baseline["profile_id"],
+        "baseline_profile_payload": baseline,
+        "baseline_profile_fingerprint": canonical_fingerprint(baseline),
+    }
+
+
+def _effectiveness() -> dict:
+    return {
+        "status": "effective",
+        "dead_parameter_paths": [],
+        "untested_parameter_paths": [],
+    }
+
+
+def _coverage(scope: str, count: int = 100) -> dict:
+    if scope == "longterm":
+        return {"observations": count}
+    return {
+        "rs_raw_components": {"complete_observations": count},
+        "pattern_raw_components": {"complete_observations": count},
+        "quality_raw_components": {"complete_observations": count},
+        "anomaly_raw_components": {"complete_observations": count},
+        "wait_distance": {"complete_observations": count},
+    }
+
+
+def _provenance() -> dict:
+    return {
+        "point_in_time_membership": True,
+        "fees_slippage_included": True,
+        "point_in_time_anomaly": True,
+        "lookahead_free": True,
+        "config_fingerprint": "a" * 64,
+        "evidence_fingerprint": "b" * 64,
+    }
+
+
+def _lane(scope: str, **walk_overrides) -> dict:
+    return evaluate_lane_promotion(
+        scope=scope,
+        walk_forward=_walk_forward(scope=scope, **walk_overrides),
+        effectiveness=_effectiveness(),
+        observation_count=100,
+        input_coverage=_coverage(scope),
+        provenance=_provenance(),
+    )
+
+
+def test_five_stable_positive_oos_folds_are_auto_live_eligible() -> None:
+    short = _lane("shortterm")
+    long = _lane("longterm")
+
+    assert short["status"] == "auto_live_eligible"
+    assert short["auto_live_allowed"] is True
+    assert short["metrics"]["paired_delta_lower_bound_pct"] > 0
+    assert long["status"] == "auto_live_eligible"
+    assert long["metrics"]["average_benchmark_excess_return_pct"] > 0
+
+
+def test_longterm_missing_horizon_evidence_rejects_auto_live() -> None:
+    walk = _walk_forward(scope="longterm")
+    for fold in walk["folds"]:
+        fold["test"]["candidate_count_by_horizon"]["6m"] = 0
+    result = evaluate_lane_promotion(
+        scope="longterm",
+        walk_forward=walk,
+        effectiveness=_effectiveness(),
+        observation_count=100,
+        input_coverage=_coverage("longterm"),
+        provenance=_provenance(),
+    )
+
+    assert result["auto_live_allowed"] is False
+    assert any(row["code"] == "longterm_horizon_evidence_missing" for row in result["blockers"])
+
+
+def test_promotion_uses_consensus_profile_oos_not_fold_selected_profiles() -> None:
+    walk = _walk_forward(scope="shortterm")
+    for fold in walk["folds"]:
+        fold["consensus_test"] = {
+            "cumulative_return_pct": -3.0,
+            "max_drawdown_pct": -8.0,
+        }
+    result = evaluate_lane_promotion(
+        scope="shortterm",
+        walk_forward=walk,
+        effectiveness=_effectiveness(),
+        observation_count=100,
+        input_coverage=_coverage("shortterm"),
+        provenance=_provenance(),
+    )
+
+    assert result["auto_live_allowed"] is False
+    assert any(row["code"] == "shortterm_oos_net_return_not_positive" for row in result["blockers"])
+
+
+def test_three_good_folds_are_shadow_only() -> None:
+    result = _lane("shortterm", folds=3)
+
+    assert result["status"] == "shadow_eligible"
+    assert result["shadow_eligible"] is True
+    assert result["auto_live_allowed"] is False
+    assert result["auto_live_blockers"][0]["code"] == (
+        "shortterm_insufficient_auto_live_folds"
+    )
+
+
+def test_negative_latest_fold_and_large_drawdown_reject() -> None:
+    result = _lane(
+        "shortterm",
+        latest_return=-2.0,
+        drawdown=-25.0,
+    )
+    codes = {row["code"] for row in result["blockers"]}
+
+    assert result["status"] == "rejected"
+    assert "shortterm_latest_fold_negative" in codes
+    assert "shortterm_maximum_drawdown_exceeded" in codes
+
+
+def test_missing_effectiveness_coverage_and_provenance_reject() -> None:
+    result = evaluate_lane_promotion(
+        scope="shortterm",
+        walk_forward=_walk_forward(scope="shortterm"),
+        effectiveness={
+            "status": "dead_parameters_detected",
+            "dead_parameter_paths": ["shortterm.dead"],
+            "untested_parameter_paths": [],
+        },
+        observation_count=100,
+        input_coverage={
+            "rs_raw_components": {"complete_observations": 0},
+        },
+        provenance={},
+    )
+    codes = {row["code"] for row in result["blockers"]}
+
+    assert "shortterm_parameter_effectiveness_incomplete" in codes
+    assert "shortterm_incomplete_raw_input_coverage" in codes
+    assert "shortterm_provenance_not_ready" in codes
+
+
+def test_profile_fingerprint_mismatch_rejects() -> None:
+    walk = _walk_forward(scope="shortterm")
+    walk["consensus_profile_fingerprint"] = "0" * 64
+    result = evaluate_lane_promotion(
+        scope="shortterm",
+        walk_forward=walk,
+        effectiveness=_effectiveness(),
+        observation_count=100,
+        input_coverage=_coverage("shortterm"),
+        provenance=_provenance(),
+    )
+
+    assert any(
+        row["code"] == "shortterm_consensus_profile_fingerprint_mismatch"
+        for row in result["blockers"]
+    )
+
+
+def test_atomic_decision_requires_both_lanes() -> None:
+    short = _lane("shortterm")
+    long = _lane("longterm", latest_return=-2.0)
+    result = build_atomic_promotion_decision(
+        policy_key="policy-v1",
+        generated_at="2026-07-31T08:20:00+09:00",
+        config_fingerprint="a" * 64,
+        shortterm=short,
+        longterm=long,
+    )
+
+    assert result["status"] == "rejected"
+    assert result["live_apply_allowed"] is False
+    assert result["atomic_application"]["partial_apply_allowed"] is False
+    assert len(result["artifact_fingerprint"]) == 64
+
+
+def test_atomic_json_write_replaces_complete_payload(tmp_path: Path) -> None:
+    target = tmp_path / "promotion.json"
+    write_json_atomic(target, {"version": 1})
+    write_json_atomic(target, {"version": 2, "complete": True})
+
+    assert json.loads(target.read_text(encoding="utf-8")) == {
+        "version": 2,
+        "complete": True,
+    }
+    assert list(tmp_path.glob("*.tmp")) == []

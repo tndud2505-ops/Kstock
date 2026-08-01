@@ -47,7 +47,7 @@ class ApiExternalGatewayStartupTests(unittest.TestCase):
             api_server._web_shell_service = None
             api_server._web_shell_service_error = None
             api_server._main_thread_kiwoom_proxy = None
-            with mock.patch.dict(os.environ, {"KIWOM_SESSION_GATEWAY_URL": "http://127.0.0.1:9"}):
+            with mock.patch.dict(os.environ, {"KIWOM_SESSION_GATEWAY_URL": "http://127.0.0.1:9", "KIWOM_RESEARCH_ONLY_API": "0"}):
                 with mock.patch.object(api_server, "KiwoomClient", RaisingKiwoomClient):
                     service = api_server._get_web_shell_service()
         finally:
@@ -66,7 +66,7 @@ class ApiExternalGatewayStartupTests(unittest.TestCase):
             api_server._web_shell_service = None
             api_server._web_shell_service_error = None
             api_server._main_thread_kiwoom_proxy = stale_proxy
-            with mock.patch.dict(os.environ, {"KIWOM_SESSION_GATEWAY_URL": "http://127.0.0.1:9"}):
+            with mock.patch.dict(os.environ, {"KIWOM_SESSION_GATEWAY_URL": "http://127.0.0.1:9", "KIWOM_RESEARCH_ONLY_API": "0"}):
                 service = api_server._get_web_shell_service()
         finally:
             api_server._web_shell_service = old_service

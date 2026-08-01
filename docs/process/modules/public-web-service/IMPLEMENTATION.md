@@ -73,13 +73,16 @@ the public long-term product.
 - Backend owns collection, scan calculation, score generation, long-term
   research projection, cache generation, and public read-only API responses.
 - `domains/universe/tradable_core.py` owns
-  `public_scan_common_equity_v1`, the shared fail-closed 900..948-code
-  calculation universe. The current checked-in snapshot contains 946 codes.
-  Short-term scan/recommendation, RS, simulation, long-term research, and
-  short-sale/lending use that same code set. The Pages bundle must publish an
-  exact matching scanner/detail/chart set plus aggregate anomaly, simulation,
-  and long-term projections. The 2,000-code manual master is taxonomy/reference
-  metadata only and must not silently expand runtime calculation.
+  `public_scan_common_equity_v1`, the shared active calculation universe.
+  Its current membership and count are derived from the active snapshot; the
+  production size range is only a fail-closed data-quality bound, not a target.
+  Short-term scan/recommendation, RS, simulation, short-sale/lending, trading
+  candidates, and long-term research all start from the same active code set
+  within one run. Filtering may produce fewer eligible candidates, but it must
+  not change the calculation universe. Scanner, long-term, anomaly, detail,
+  chart, and simulation membership drift is a static-readiness failure. The
+  retired 2,000-code list is restoration-only under `data/reference/` and must
+  never be loaded by runtime, public export, or test fixtures.
 - Read-only collection defaults to the provider returned by
   `domains/market_data/provider_factory.py`, which defaults to Kiwoom REST.
   `domains/market_data/kiwoom_rest_client.py` allows only the stock-list,
@@ -100,7 +103,7 @@ the public long-term product.
   `scripts/refresh_public_longterm_research.py`. It consumes local market-data
   caches under forced research-only mode and rejects execution-eligible output.
   A clean server seeds the engine from the common-core rows, while
-  `data/manual_universe_kr.json` only supplies metadata for those codes. The
+  `data/tradable_core_reference_kr.json` supplies metadata for exactly those codes. The
   ignored `cache/universe_today.json` is not a deployment prerequisite. It does
   not invent return values for insufficient histories.
 - Build `cache/public_anomaly_summary.json` with
@@ -127,12 +130,31 @@ the public long-term product.
     `volume_ratio` is the latest total trading volume divided by the mean of the
     previous five rows, and `price_change_5d_pct` compares the latest close with
     the sixth most recent close.
-  - The published lending table is the top 20 by five-day lending-balance
-    change; the short-sale table is the top 20 by latest short-sale trading
-    ratio. These are descriptive rankings, not forecasts or trade signals.
+  - The public anomaly workspace is one searchable, sortable full-common-
+    universe table. `risk_pressure` contains one row per common-universe code;
+    missing short-sale observations remain null and sort after observed values
+    instead of being converted to zero.
+  - `loan_pressure` and `short_pressure` remain top-20 compatibility
+    projections. The table uses the full risk projection first and merges the
+    compatibility rows only for legacy v1 fallback.
+  - Current lending balance comes from the `ka90012` market snapshot when
+    available across the common universe. Five-day lending change remains
+    limited to the `ka20068` detail-query set of up to 200 lending-balance
+    leaders, and the UI marks the remaining component as uncollected.
+    These fields are descriptive observations, not forecasts or trade signals.
   - Lending balance is not short-sale waiting volume. Lending can support uses
     other than short selling, and the public payload intentionally excludes
     short-position balance because this collector does not provide it.
+  - The scoring consumer contract is `short-loan-composite-risk-v2`: today/
+    5-session/20-session short-sale windows use fixed 50/30/20 weights, and
+    final short-flow/lending weights are 85/15. Lending contributes only with
+    observed short-flow confirmation; net short balance remains disabled.
+  - `max_penalty` from 0 to 10 is the only operator control. The score is a
+    defensive recommendation/research deduction, not a SELL trigger or a price
+    forecast. Missing periods keep their denominator share.
+  - The collector source policy and an older checked-in static artifact may
+    still identify v1. They do not prove v2 publication; a fresh full-universe
+    export must pass the v2 validator before being described as current.
 - The older `refresh_public_scan_via_gateway.py` and
   `refresh_public_longterm_daily_via_gateway.py` scripts remain explicit
   legacy rollback paths. Provider construction narrows both the Gateway and
@@ -154,6 +176,12 @@ the public long-term product.
 - Scanner rows, exported stock details, exported stock charts, and manifest
   counts must be equal for the full public universe. Each published stock needs
   required identity/score fields and at least 20 valid candles.
+- Cross-surface universe alignment is exact. Scanner metadata, long-term
+  candidates, anomaly metadata, stock details, charts, and simulation must use
+  the same common-universe membership and count. Validation reports overlap,
+  missing, and extra samples for diagnosis, then fails promotion. Eligible or
+  bullish candidate counts may be smaller because they are filter results, not
+  separate calculation universes.
 - Scanner data older than 72 hours and long-term data older than seven days
   block a build or deploy. A partial or mismatched manifest also blocks it.
 - Anomaly collection older than 96 hours, a market as-of date older than ten
@@ -238,7 +266,7 @@ Shorter runtime documents link here instead of restating it.
 Run the deterministic policy harness without REST, Docker, or broker access:
 
 ```bash
-python3 scripts/verify_market_data_lifecycle.py --project-root /app/Stock_Trading
+python3 scripts/verify_market_data_lifecycle.py --project-root /app
 ```
 
 ## Unattended Windows Morning Pipeline
@@ -317,7 +345,7 @@ Run the deployable path on an AWS Linux host with:
 ```bash
 bash scripts/prepare_linux_server.sh
 # Fill the public files. Keep execution disabled until the REST general path is verified.
-python3 scripts/verify_docker_stack.py --project-root /app/Stock_Trading
+python3 scripts/verify_docker_stack.py --project-root /app
 bash deployment/install_kstock_service.sh
 ```
 

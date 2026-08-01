@@ -2171,6 +2171,7 @@ function manualTabId(itemId: string) {
 
 export function MethodologyPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const detailPanelRef = useRef<HTMLElement | null>(null);
   const activeView = methodologyViewFromUrl(searchParams.get("view"));
   const isIndustryGuide = activeView === "industry";
   const selectedFilterParam = searchParams.get("filter");
@@ -2185,13 +2186,24 @@ export function MethodologyPage() {
     setSelectedItemId(filterItemIdFromUrl(selectedFilterParam, activeView));
   }, [activeView, selectedFilterParam]);
 
-  const selectManualItem = (itemId: string) => {
+  const selectManualItem = (itemId: string, { revealDetail = false }: { revealDetail?: boolean } = {}) => {
     setSelectedItemId(itemId);
     const nextParams = new URLSearchParams();
     if (activeView === "industry") nextParams.set("view", "industry");
     else if (activeView !== "scanner") nextParams.set("view", activeView);
     nextParams.set("filter", itemId);
     setSearchParams(nextParams, { replace: true });
+    if (revealDetail && window.matchMedia("(max-width: 720px)").matches) {
+      window.requestAnimationFrame(() => {
+        const panel = detailPanelRef.current;
+        if (!panel) return;
+        panel.focus({ preventScroll: true });
+        panel.scrollIntoView({
+          behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+          block: "start",
+        });
+      });
+    }
   };
   const handleManualTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, itemId: string) => {
     const currentIndex = activeFilterItems.findIndex((item) => item.id === itemId);
@@ -2273,7 +2285,7 @@ export function MethodologyPage() {
                           aria-selected={isSelected}
                           aria-controls="methodology-detail-panel"
                           tabIndex={isSelected ? 0 : -1}
-                          onClick={() => selectManualItem(item.id)}
+                          onClick={() => selectManualItem(item.id, { revealDetail: true })}
                           onKeyDown={(event) => handleManualTabKeyDown(event, item.id)}
                         >
                           {item.label}
@@ -2286,6 +2298,7 @@ export function MethodologyPage() {
             </div>
 
             <aside
+              ref={detailPanelRef}
               id="methodology-detail-panel"
               className="filter-detail-panel"
               role="tabpanel"

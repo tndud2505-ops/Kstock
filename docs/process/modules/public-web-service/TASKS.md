@@ -1,4 +1,6 @@
 # Public Web Service Task Queue
+Status: active direction; dated gates are historical evidence only.
+Last reviewed: 2026-07-31
 
 ## Current Direction
 
@@ -17,18 +19,30 @@ Move `public-web` from a technical scaffold into a usable public product:
 
 - Short-term scanner/recommendation, RS, simulation, long-term research,
   anomaly, site export, and live candidate preparation use one
-  `public_scan_common_equity_v1` stock set. The allowed size is 900..948 and
-  the current checked-in set has 946 codes.
-- The 2,000-code master is reference metadata only. The dated 2026-07-15 gates
+  `public_scan_common_equity_v1` stock set. Its current count and membership are
+  derived from the active snapshot; production bounds are safety checks only.
+- The 2,000-code list is restoration-only under `data/reference/`; runtime,
+  export, and tests use only the common core. The dated 2026-07-15 gates
   below are retained as historical deployment evidence, not current count or
   route policy.
-- A fresh common-core anomaly snapshot may subtract at most 10 points from
-  recommendation and long-term scores. It does not directly block BUY.
+- A fresh common-core anomaly snapshot feeds
+  `short-loan-composite-risk-v2`: short-sale windows 50/30/20, final short-flow/
+  lending weights 85/15, lending gated by observed short-flow confirmation, and
+  reported net short balance excluded. The one operator control is
+  `max_penalty=0..10`; it does not directly block BUY or trigger SELL.
 - Simulation defaults to the recent month and reranks every historical date's
   full common core. Current-core survivorship, no fees/slippage, and unavailable
-  historical anomaly scoring keep automatic 08:20 live-weight promotion off.
-- A fresh full static export and production harness pass are required before
-  deployment. Until then the previous deployed site remains unchanged.
+  historical anomaly scoring prevent a proven automatic promotion claim.
+  Current WebShell, Linux premarket preparation, and deploy verification use
+  `runtime_profile:*`, and focused tests agree. The 2026-07-29 decision still
+  describes `operator_approved_auto_3m`. Align that authority record and keep
+  the fail-closed readiness consumer-marker contract regression-tested before a
+  non-fallback private live-ready claim. The
+  checked-in runtime-profile fallback remains 50/35/15.
+- The v2 code/export contract requires one `risk_pressure` row per common-core
+  code. A checked-in v1 artifact remains historical evidence until a fresh v2
+  collection/export and production harness pass. Until then the previous
+  deployed site remains unchanged.
 
 ## Historical 2026-07-15 Local Gate
 
@@ -70,6 +84,8 @@ Move `public-web` from a technical scaffold into a usable public product:
 
 ## Next Useful Tasks
 
+- Refresh and validate a genuine full-universe v2 `risk_pressure` artifact
+  before describing the checked-in anomaly data as current.
 - Confirm canonical, robots, and real-404 behavior in Search Console before
   requesting core-page indexing and AdSense re-review.
 - Keep `/anomaly` read-only and source/freshness gated. Keep `/news` disabled

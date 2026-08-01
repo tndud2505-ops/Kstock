@@ -27,9 +27,9 @@ from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from domains.recommendation.recommendation_service_application import _compute_preclose_entry_score  # noqa: E402
 from domains.recommendation.scoring_logic_domain import build_reason, compute_total_score  # noqa: E402
 from scripts.verify_public_data_quality import QualityError, validate_public_data  # noqa: E402
+from scripts.export_trading_parameter_defaults import export_parameter_defaults  # noqa: E402
 from shared.models import RecommendationWeights  # noqa: E402
 
 
@@ -43,7 +43,7 @@ _PRESERVED_PUBLIC_EVENT_FIELDS = (
     "top_catalysts",
     "event_payload",
 )
-_CANDIDATE_SCORE_SOURCE = "operator_approved_auto_3m"
+_PUBLIC_RESEARCH_SCORE_SOURCE = "public_3m_research_replay"
 _KST = ZoneInfo("Asia/Seoul")
 
 
@@ -88,32 +88,6 @@ def _expected_candidate_weight_grid() -> list[dict[str, float]]:
     return combinations
 
 
-def _load_private_scan_context(project_root: Path, scan: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    expected_scanned_at = str((scan.get("snapshot") or {}).get("scanned_at") or "")
-    expected_codes = {str(row.get("code") or "") for row in scan.get("rows") or [] if isinstance(row, dict)}
-    for name in ("latest_scan.json", "latest_scan_preclose.json"):
-        path = project_root / "cache" / name
-        if not path.is_file():
-            continue
-        try:
-            payload = json.loads(path.read_text(encoding="utf-8-sig"))
-        except (OSError, UnicodeError, json.JSONDecodeError):
-            continue
-        if not isinstance(payload, dict) or str(payload.get("scanned_at") or "") != expected_scanned_at:
-            continue
-        items = payload.get("items")
-        if not isinstance(items, list):
-            continue
-        by_code = {
-            str(item.get("code") or ""): item
-            for item in items
-            if isinstance(item, dict) and str(item.get("code") or "")
-        }
-        if expected_codes.issubset(by_code):
-            return by_code
-    return {}
-
-
 def _normalized_policy_weights(policy: dict[str, Any]) -> dict[str, float]:
     selected = policy.get("selected_weights")
     if not isinstance(selected, dict):
@@ -128,8 +102,6 @@ def _normalized_policy_weights(policy: dict[str, Any]) -> dict[str, float]:
 def _apply_candidate_weight_policy_to_scan(
     scan: dict[str, Any],
     policy: dict[str, Any],
-    *,
-    private_context_by_code: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     rows = scan.get("rows")
     if not isinstance(rows, list):
@@ -150,24 +122,7 @@ def _apply_candidate_weight_policy_to_scan(
             weights=weights_model,
             anomaly_risk_penalty=row.get("anomaly_risk_penalty"),
         )
-        private_context = (private_context_by_code or {}).get(str(row.get("code") or ""), raw_row)
-        trade_plan = private_context.get("trade_plan") if isinstance(private_context.get("trade_plan"), dict) else {}
-        trade_setup = str(trade_plan.get("trade_setup") or private_context.get("trade_setup") or "none")
-        preclose_inputs = {
-            "trade_setup": trade_setup,
-            "context_weakening_score": float(private_context.get("context_weakening_score") or 0.0),
-            "market_risk_off_score": float(private_context.get("market_risk_off_score") or 0.0),
-        }
-        row["preclose_entry_score"] = _compute_preclose_entry_score(
-            total_score=row["total_score"],
-            context_weakening_score=preclose_inputs["context_weakening_score"],
-            market_risk_off_score=preclose_inputs["market_risk_off_score"],
-            trade_setup=preclose_inputs["trade_setup"],
-        )
-        row["candidate_preclose_inputs"] = preclose_inputs
-        row["candidate_preclose_context_source"] = (
-            "matching_private_snapshot" if private_context is not raw_row else "public_projection_defaults"
-        )
+
         row["reason"] = build_reason(
             SimpleNamespace(
                 signal_state=str(row.get("signal_state") or ""),
@@ -183,7 +138,7 @@ def _apply_candidate_weight_policy_to_scan(
         )
         row["signal_reasons"] = row["reason"].split(" / ")
         row["candidate_score_weights"] = dict(weights)
-        row["candidate_score_source"] = _CANDIDATE_SCORE_SOURCE
+        row["candidate_score_source"] = _PUBLIC_RESEARCH_SCORE_SOURCE
         row["candidate_weight_policy_id"] = policy_id
         row["candidate_weight_window"] = "3m"
         applied_rows.append(row)
@@ -194,12 +149,19 @@ def _apply_candidate_weight_policy_to_scan(
     applied_scan = dict(scan)
     applied_scan["rows"] = applied_rows
     snapshot = dict(scan.get("snapshot") or {})
+    for runtime_field in (
+        "snapshot_is_stale",
+        "snapshot_age_minutes",
+        "snapshot_stale_delta_minutes",
+        "snapshot_stale_guard_active",
+    ):
+        snapshot.pop(runtime_field, None)
     snapshot.update(
         {
             "weights": dict(weights),
             "candidate_score_weights": dict(weights),
             "candidate_score_weights_applied_at": applied_at,
-            "candidate_score_source": _CANDIDATE_SCORE_SOURCE,
+            "candidate_score_source": _PUBLIC_RESEARCH_SCORE_SOURCE,
             "candidate_weight_policy_id": policy_id,
             "candidate_weight_window": "3m",
             "membership_fingerprint": policy.get("meta", {}).get("membership_fingerprint"),
@@ -355,7 +317,7 @@ def _build_candidate_weight_policy(payload: Any, *, expected_universe_codes: set
             raise RuntimeError(f"candidate weight grid row {index} metrics contain a non-finite value")
         evaluated.append({"weights": normalized, "metrics": metrics})
     if len(results) != len(expected_grid) or seen_keys != expected_keys or len(evaluated) != len(expected_grid):
-        raise RuntimeError("candidate weight grid does not contain the exact live-engine combinations")
+        raise RuntimeError("candidate weight grid does not contain the exact public research combinations")
     evaluated.sort(
         key=lambda item: (
             item["metrics"]["cumulative_return_pct"],
@@ -377,21 +339,26 @@ def _build_candidate_weight_policy(payload: Any, *, expected_universe_codes: set
         "selected_weights": selected["weights"],
     }
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "policy_id": hashlib.sha256(json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest(),
         "window": "3m",
         "generated_at": generated_at,
         "session_date": session_date,
         "display_performance_window": "1m",
-        "automatic_daily_apply": True,
-        "candidate_score_source": _CANDIDATE_SCORE_SOURCE,
+        "research_only": True,
+        "live_authority": False,
+        "candidate_score_source": _PUBLIC_RESEARCH_SCORE_SOURCE,
         "selection_objective": "max_recommendation_plan_guard_cumulative_return_pct",
         "selected_weights": selected["weights"],
         "selected_metrics": selected["metrics"],
         "evaluated_count": len(evaluated),
-        "promotion_eligible": bool(payload.get("promotion_eligible")),
-        "operator_override_required": True,
-        "risk_acceptance": "operator_approved_current_core_no_costs_no_anomaly_history",
+        "promotion_eligible": False,
+        "evidence_status": "needs_evidence",
+        "limitations": {
+            "point_in_time_membership_included": False,
+            "fees_slippage_included": False,
+            "historical_anomaly_scoring_included": False,
+        },
         "meta": {
             field: meta.get(field)
             for field in (
@@ -510,16 +477,21 @@ def export_bundle(
             weight_grid,
             expected_universe_codes=expected_universe_codes,
         )
-        private_context_by_code = _load_private_scan_context(project_root, scan)
         scan = _apply_candidate_weight_policy_to_scan(
             scan,
             candidate_weight_policy,
-            private_context_by_code=private_context_by_code,
         )
         rows = scan["rows"]
         _json_write(staging / "scan-snapshot.json", scan)
         weight_policy_path = staging / "candidate-weight-policy.json"
         _json_write(weight_policy_path, candidate_weight_policy)
+        parameter_defaults_path = staging / "parameter-defaults.json"
+        parameter_defaults = export_parameter_defaults(
+            parameter_defaults_path,
+            runtime_profile_path=(
+                project_root / "cache" / "active_trading_parameter_profile.json"
+            ),
+        )
 
         endpoint_files = {
             "/api/anomaly/summary": "anomaly-summary.json",
@@ -533,7 +505,12 @@ def export_bundle(
                 "path": weight_grid_endpoint,
                 "output": "data/candidate-weight-policy.json",
                 "bytes": weight_policy_path.stat().st_size,
-            }
+            },
+            {
+                "path": "config/premarket_parameter_policy.json",
+                "output": "data/parameter-defaults.json",
+                "bytes": parameter_defaults_path.stat().st_size,
+            },
         ]
         selected_weights = _normalized_policy_weights(candidate_weight_policy)
         simulation_endpoint = "/api/simulation/shortterm/summary?" + urlencode(
@@ -721,12 +698,24 @@ def export_bundle(
                     "execution_price_basis": "next_session_open",
                     "anomaly_history_mode": "unavailable_not_scored",
                     "fees_slippage_included": False,
-                    "live_weight_promotion_eligible": False,
-                    "operator_approved_automatic_apply": True,
-                    "applied_weights": selected_weights,
-                    "candidate_score_source": _CANDIDATE_SCORE_SOURCE,
+                    "research_only": True,
+                    "live_authority": False,
+                    "research_display_weights": selected_weights,
+                    "candidate_score_source": _PUBLIC_RESEARCH_SCORE_SOURCE,
                     "candidate_weight_policy_id": candidate_weight_policy["policy_id"],
-                    "fallback_weights": {"rs": 50.0, "pattern": 35.0, "quality": 15.0},
+                    "reference_weights": {"rs": 50.0, "pattern": 35.0, "quality": 15.0},
+                },
+                "parameter_profile": {
+                    "schema_version": parameter_defaults["schema_version"],
+                    "profile_id": parameter_defaults["profile_id"],
+                    "config_fingerprint": parameter_defaults["config_fingerprint"],
+                    "effective_profile_id": parameter_defaults["selection"][
+                        "effective_profile_id"
+                    ],
+                    "selection_status": parameter_defaults["selection"]["status"],
+                    "public_artifact": "data/parameter-defaults.json",
+                    "account_values_included": False,
+                    "live_order_controls_included": False,
                 },
             },
         }
@@ -850,10 +839,10 @@ def main() -> int:
     parser.add_argument("--project-root", type=Path, default=ROOT)
     parser.add_argument("--api-base", default="http://127.0.0.1:8100")
     parser.add_argument("--deployment-mode", choices=("preview", "production"), default="production")
-    parser.add_argument("--stock-detail-limit", type=int, default=948)
+    parser.add_argument("--stock-detail-limit", type=int, default=0)
     parser.add_argument("--chart-period", type=int, default=120)
     parser.add_argument("--min-scan-rows", type=int, default=900)
-    parser.add_argument("--expected-stock-count", type=int, default=948)
+    parser.add_argument("--expected-stock-count", type=int, default=0)
     parser.add_argument("--timeout", type=int, default=1800)
     parser.add_argument("--max-workers", type=int, default=8)
     parser.add_argument("--progress-every", type=int, default=100)
@@ -869,8 +858,10 @@ def main() -> int:
         help="Allow a Windows-only file-by-file promotion when directory rename is locked.",
     )
     args = parser.parse_args()
-    if not 900 <= int(args.expected_stock_count) <= 948:
-        parser.error("--expected-stock-count must be within the common-core contract 900..948")
+    if int(args.expected_stock_count) <= 0:
+        parser.error("--expected-stock-count must be the positive count resolved from the active scanner snapshot")
+    if int(args.stock_detail_limit) <= 0:
+        parser.error("--stock-detail-limit must be the positive active scanner count")
     if args.deployment_mode == "production" and int(args.stock_detail_limit) != int(args.expected_stock_count):
         parser.error("production --stock-detail-limit must equal --expected-stock-count")
     snapshot_retries = max(0, int(args.snapshot_retries))

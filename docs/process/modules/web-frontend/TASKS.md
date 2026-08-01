@@ -1,4 +1,6 @@
 # Web Frontend Task Queue
+Status: active direction; dated gates are historical evidence only.
+Last reviewed: 2026-07-31
 
 ## Current Direction
 

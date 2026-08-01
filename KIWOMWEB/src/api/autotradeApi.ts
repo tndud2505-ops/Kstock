@@ -1,5 +1,12 @@
 import { apiRequest } from "./client";
-import type { AutoTradeControlResult, AutoTradeScanRefreshResult, AutoTradeState, AutoTradeSummary, AutoTradeScoreWeights } from "../types/autotrade";
+import type {
+  AutoTradeAnomalyRiskWeights,
+  AutoTradeControlResult,
+  AutoTradeScanRefreshResult,
+  AutoTradeState,
+  AutoTradeSummary,
+  AutoTradeScoreWeights,
+} from "../types/autotrade";
 
 type AutoTradeModePayload = {
   mode: "real";
@@ -29,11 +36,16 @@ export function startAutoTrade(mode: "real", options?: { confirmLive?: boolean }
   });
 }
 
-export function refreshAutoTradeScan(options?: { scoreWeights?: AutoTradeScoreWeights; source?: string }) {
+export function refreshAutoTradeScan(options?: {
+  scoreWeights?: AutoTradeScoreWeights;
+  anomalyRiskWeights?: AutoTradeAnomalyRiskWeights;
+  source?: string;
+}) {
   return apiRequest<AutoTradeScanRefreshResult>("/api/autotrade/refresh-scan", {
     method: "POST",
     body: JSON.stringify({
       score_weights: options?.scoreWeights,
+      anomaly_risk_weights: options?.anomalyRiskWeights,
       source: options?.source || "web_autotrade_page",
     }),
   });

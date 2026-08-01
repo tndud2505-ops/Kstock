@@ -56,7 +56,6 @@ services:
       KIWOM_PUBLIC_API_HOST: "0.0.0.0"
       KIWOM_PUBLIC_API_PORT: "8200"
       KIWOM_PUBLIC_SIMULATION_API_BASE: "http://public-api:8100"
-      KIWOM_CANDIDATE_WEIGHT_POLICY_PATH: "/app/public-web/public/data/candidate-weight-policy.json"
       KIWOOM_REST_TRADING_BUY_BRAKE_FILE: "/app/tmp/live_new_buys.paused"
       # Public export/deploy belongs to morning-pipeline. The private trading
       # API must not invoke the Windows PowerShell refresh helper on Linux.
@@ -191,11 +190,13 @@ services:
       test:
         - CMD
         - python
-        - -c
-        - >-
-          import pathlib,time;
-          path=pathlib.Path('/app/tmp/linux_trading_orchestrator.last.json');
-          raise SystemExit(0 if path.is_file() and time.time()-path.stat().st_mtime < 180 else 1)
+        - scripts/check_linux_pipeline_health.py
+        - --status-path
+        - /app/tmp/linux_trading_orchestrator.last.json
+        - --max-age-hours
+        - "96"
+        - --trading-api-base
+        - http://trading-api:8200
       interval: 60s
       timeout: 10s
       retries: 3

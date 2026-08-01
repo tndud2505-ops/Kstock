@@ -22,6 +22,29 @@ extend-exclude = [
 "tests/*.py" = ["E402"]
 "tests/**/*.py" = ["E402"]
 
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers"]
+norecursedirs = [
+  ".git",
+  ".venv*",
+  ".workbench",
+  "cache",
+  "node_modules",
+  "output",
+  "outputs",
+  "tmp",
+]
+markers = [
+  "safety: broker, account, order, execution, risk, and autotrade safety behavior",
+  "strategy: scan, recommendation, scoring, replay, and strategy behavior",
+  "contract: API, snapshot, persistence, data-shape, and boundary contracts",
+  "ui: frontend structure, copy, route, and shared-UI contracts",
+  "ops: startup, scheduler, deployment, credential, and runtime operations",
+  "tooling: repository tooling, wiki, workbench, encoding, and fixture utilities",
+  "slow: measured process-heavy tests kept outside normal feedback loops",
+]
+
 [tool.vulture]
 exclude = [
   ".venv/",

@@ -100,14 +100,17 @@ export function computeUserScore(row: PublicSignalRow, scoring: Pick<PublicUserS
   return Math.round(total * 100) / 100;
 }
 
-export function createDefaultUserScoreState(mainWeights: PublicUserScoreWeights = DEFAULT_MAIN_WEIGHTS): PublicUserScoreState {
+export function createDefaultUserScoreState(
+  mainWeights: PublicUserScoreWeights = DEFAULT_MAIN_WEIGHTS,
+  qualityWeights: PublicQualityDetailWeights = DEFAULT_QUALITY_WEIGHTS,
+): PublicUserScoreState {
   return {
     preset: "default",
     panelOpen: false,
     qualityDetailOpen: false,
     customActive: false,
     mainWeights,
-    qualityWeights: DEFAULT_QUALITY_WEIGHTS,
+    qualityWeights,
   };
 }
 

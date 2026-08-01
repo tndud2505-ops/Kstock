@@ -1,0 +1,421 @@
+from __future__ import annotations
+
+from dataclasses import replace
+
+import pandas as pd
+import pytest
+
+from domains.recommendation.scoring_logic_domain import (
+    DEFAULT_QUALITY_SCORING_PARAMETERS,
+    QualityScoringParameters,
+    compute_quality_score,
+)
+from domains.recommendation.recommendation_service_application import (
+    RecommendationService,
+)
+from domains.rs.rs_logic_domain import (
+    LaggardConfig,
+    compute_rs_follow_score,
+    compute_rs_groups,
+)
+from domains.scan.analysis_logic_domain import (
+    DEFAULT_PATTERN_SCORING_PARAMETERS,
+    PatternScoringParameters,
+    analyze_collected,
+    score_pattern,
+)
+from domains.scan.scan_service_application import ScanService
+from domains.scan.stock_service_application import StockService
+from shared.models import CollectedSymbolData, MainRowData, SymbolMeta
+
+
+PATTERN_INPUTS = {
+    "pattern_name": "TIGHT_BASE",
+    "ma_status": "BULLISH",
+    "slope20": 0.10,
+    "slope60": 0.06,
+    "gap_ma20_pct": 1.5,
+    "gap_ma60_pct": 2.0,
+    "atr": 1.5,
+    "pullback_from_20d_high_pct": 5.0,
+    "rebound_from_20d_low_pct": 10.0,
+    "vol_ratio_5_20": 1.2,
+}
+
+QUALITY_INPUTS = {
+    "atr": 1.5,
+    "gap20": 3.5,
+    "gap60": 4.0,
+    "vol_ratio": 1.5,
+}
+
+
+class _NoopClient:
+    pass
+
+
+class _EmptyWatchlist:
+    def get_watchlist(self, _user_id: str):
+        return []
+
+
+def _service_collected_data() -> CollectedSymbolData:
+    dates = pd.bdate_range("2026-01-01", periods=80)
+    closes = [100.0 + index * 0.1 for index in range(80)]
+    return CollectedSymbolData(
+        code="000001",
+        name="Parameter Test",
+        meta=SymbolMeta(code="000001", name="Parameter Test", group_key="test"),
+        daily_df=pd.DataFrame(
+            {
+                "date": dates,
+                "open": closes,
+                "high": [value * 1.01 for value in closes],
+                "low": [value * 0.99 for value in closes],
+                "close": closes,
+                "volume": [100_000 for _ in closes],
+            }
+        ),
+        ok=True,
+    )
+
+
+def test_default_parameters_preserve_existing_scores() -> None:
+    assert compute_rs_follow_score(
+        rs_gap=10.0,
+        similarity=0.8,
+        trend_score=1.0,
+    ) == 31.0
+    assert score_pattern(**PATTERN_INPUTS) == 81.67
+    assert compute_quality_score(
+        atr=1.5,
+        gap20=1.5,
+        gap60=2.0,
+        vol_ratio=1.2,
+    ) == 87.5
+
+
+def test_rs_weights_and_score_max_change_the_result() -> None:
+    baseline = compute_rs_follow_score(rs_gap=10.0, similarity=0.8)
+    gap_only = compute_rs_follow_score(
+        rs_gap=10.0,
+        similarity=0.8,
+        gap_weight=100.0,
+        similarity_weight=0.0,
+    )
+    similarity_only = compute_rs_follow_score(
+        rs_gap=10.0,
+        similarity=0.8,
+        gap_weight=0.0,
+        similarity_weight=100.0,
+    )
+    capped = compute_rs_follow_score(
+        rs_gap=10.0,
+        similarity=0.8,
+        score_max=20.0,
+    )
+
+    assert baseline == 31.0
+    assert gap_only == 10.0
+    assert similarity_only == 80.0
+    assert capped == 20.0
+
+
+def test_laggard_config_score_max_is_consumed_by_group_scoring() -> None:
+    dates = pd.date_range("2026-01-01", periods=30, freq="D")
+    price_map = {
+        "AAA": pd.DataFrame(
+            {"date": dates, "close": [100.0 + index for index in range(30)]}
+        ),
+        "BBB": pd.DataFrame(
+            {"date": dates, "close": [100.0 + index * 0.5 for index in range(30)]}
+        ),
+    }
+    meta_map = {
+        "AAA": SymbolMeta(code="AAA", name="Leader", group_key="steel"),
+        "BBB": SymbolMeta(code="BBB", name="Follower", group_key="steel"),
+    }
+
+    [group] = compute_rs_groups(
+        price_map,
+        meta_map,
+        config=LaggardConfig(score_max=10.0),
+    )
+
+    scores = [
+        float(item.total_score)
+        for item in group.items
+        if item.total_score is not None
+    ]
+    assert scores
+    assert max(scores) <= 10.0
+
+
+def test_rs_trend_is_an_explicit_compatibility_no_op() -> None:
+    assert not hasattr(LaggardConfig(), "w_trend")
+    assert compute_rs_follow_score(
+        rs_gap=10.0,
+        similarity=0.8,
+        trend_score=0.0,
+    ) == compute_rs_follow_score(
+        rs_gap=10.0,
+        similarity=0.8,
+        trend_score=1.0,
+    )
+
+
+@pytest.mark.parametrize(
+    "field_name",
+    [
+        "slope20_weight",
+        "slope60_weight",
+        "gap20_weight",
+        "gap60_weight",
+        "pullback_weight",
+        "rebound_weight",
+        "atr_weight",
+        "volume_full_weight",
+    ],
+)
+def test_each_pattern_component_weight_changes_the_score(field_name: str) -> None:
+    baseline = score_pattern(**PATTERN_INPUTS)
+    mutated = score_pattern(
+        **PATTERN_INPUTS,
+        parameters=replace(
+            DEFAULT_PATTERN_SCORING_PARAMETERS,
+            **{field_name: 0.0},
+        ),
+    )
+
+    assert mutated != baseline
+
+
+def test_pattern_adjustments_and_mixed_adjustment_change_the_score() -> None:
+    baseline = score_pattern(**PATTERN_INPUTS)
+    without_pattern_bonus = score_pattern(
+        **PATTERN_INPUTS,
+        parameters=replace(
+            DEFAULT_PATTERN_SCORING_PARAMETERS,
+            pattern_adjustments={
+                **DEFAULT_PATTERN_SCORING_PARAMETERS.pattern_adjustments,
+                "TIGHT_BASE": 0.0,
+            },
+        ),
+    )
+    mixed_inputs = {**PATTERN_INPUTS, "ma_status": "MIXED"}
+    mixed_baseline = score_pattern(**mixed_inputs)
+    without_mixed_adjustment = score_pattern(
+        **mixed_inputs,
+        parameters=replace(
+            DEFAULT_PATTERN_SCORING_PARAMETERS,
+            mixed_ma_adjustment=0.0,
+        ),
+    )
+
+    assert without_pattern_bonus == baseline - 10.0
+    assert without_mixed_adjustment == mixed_baseline + 3.0
+
+
+def test_pattern_parameter_mapping_is_accepted_and_validated() -> None:
+    baseline = score_pattern(**PATTERN_INPUTS)
+    mutated = score_pattern(
+        **PATTERN_INPUTS,
+        parameters={
+            "slope20_weight": 0.0,
+            "pattern_adjustments": {"TIGHT_BASE": 0.0},
+        },
+    )
+
+    assert mutated < baseline
+    with pytest.raises(ValueError, match="unknown pattern scoring parameters"):
+        score_pattern(**PATTERN_INPUTS, parameters={"unused_weight": 1.0})
+
+
+def test_analyze_collected_consumes_pattern_scoring_parameters() -> None:
+    dates = pd.bdate_range("2026-01-01", periods=80)
+    closes = [100.0 + index * 0.1 for index in range(80)]
+    frame = pd.DataFrame(
+        {
+            "date": dates,
+            "open": closes,
+            "high": [value * 1.01 for value in closes],
+            "low": [value * 0.99 for value in closes],
+            "close": closes,
+            "volume": [100_000 for _ in closes],
+        }
+    )
+    collected = CollectedSymbolData(
+        code="000001",
+        name="Parameter Test",
+        meta=SymbolMeta(code="000001", name="Parameter Test", group_key="test"),
+        daily_df=frame,
+        ok=True,
+    )
+    zeroed = replace(
+        DEFAULT_PATTERN_SCORING_PARAMETERS,
+        slope20_weight=0.0,
+        slope60_weight=0.0,
+        gap20_weight=0.0,
+        gap60_weight=0.0,
+        pullback_weight=0.0,
+        rebound_weight=0.0,
+        atr_weight=0.0,
+        volume_full_weight=0.0,
+        volume_partial_weight=0.0,
+        pattern_adjustments={
+            key: 0.0
+            for key in DEFAULT_PATTERN_SCORING_PARAMETERS.pattern_adjustments
+        },
+        mixed_ma_adjustment=0.0,
+    )
+
+    baseline = analyze_collected(collected)
+    mutated = analyze_collected(
+        collected,
+        pattern_scoring_parameters=zeroed,
+    )
+
+    assert baseline.pattern_score > 0.0
+    assert mutated.pattern_score == 0.0
+
+
+@pytest.mark.parametrize(
+    ("field_name", "mutated_value"),
+    [
+        ("atr_weight", 0.0),
+        ("gap20_weight", 0.0),
+        ("gap60_weight", 0.0),
+        ("volume_weight", 0.0),
+        ("atr_min", 2.0),
+        ("atr_max", 6.0),
+        ("gap20_ideal", 3.5),
+        ("gap20_distance", 4.0),
+        ("gap60_min", 5.0),
+        ("gap60_max", 3.0),
+        ("gap60_ideal", 4.0),
+        ("gap60_distance", 5.0),
+        ("volume_min", 2.0),
+        ("volume_max", 1.4),
+        ("volume_ideal", 1.5),
+        ("volume_distance", 0.6),
+        ("score_min", 80.0),
+        ("score_max", 60.0),
+    ],
+)
+def test_each_quality_weight_and_range_changes_the_score(
+    field_name: str,
+    mutated_value: float,
+) -> None:
+    baseline = compute_quality_score(**QUALITY_INPUTS)
+    mutated = compute_quality_score(
+        **QUALITY_INPUTS,
+        parameters=replace(
+            DEFAULT_QUALITY_SCORING_PARAMETERS,
+            **{field_name: mutated_value},
+        ),
+    )
+
+    assert mutated != baseline
+
+
+def test_quality_parameter_mapping_changes_observed_component_weighting() -> None:
+    baseline = compute_quality_score(**QUALITY_INPUTS)
+    mutated = compute_quality_score(
+        **QUALITY_INPUTS,
+        parameters={
+            "atr_weight": 10.0,
+            "gap20_weight": 1.0,
+            "gap60_weight": 1.0,
+            "volume_weight": 1.0,
+        },
+    )
+
+    assert mutated != baseline
+    with pytest.raises(ValueError, match="unknown quality scoring parameters"):
+        compute_quality_score(**QUALITY_INPUTS, parameters={"unused_weight": 1.0})
+
+
+def test_zero_quality_weights_fail_closed_to_zero() -> None:
+    parameters = QualityScoringParameters(
+        atr_weight=0.0,
+        gap20_weight=0.0,
+        gap60_weight=0.0,
+        volume_weight=0.0,
+    )
+
+    assert compute_quality_score(**QUALITY_INPUTS, parameters=parameters) == 0.0
+
+
+def test_stock_service_forwards_pattern_scoring_parameters() -> None:
+    collected = _service_collected_data()
+    baseline = StockService(
+        _NoopClient(),
+        include_foreign_metrics=False,
+    ).analyze_cached(collected)
+    mutated = StockService(
+        _NoopClient(),
+        include_foreign_metrics=False,
+        pattern_scoring_parameters={"score_max": 0.0},
+    ).analyze_cached(collected)
+
+    assert baseline.pattern_score > 0.0
+    assert mutated.pattern_score == 0.0
+
+
+def test_scan_service_forwards_pattern_parameters_to_all_analysis_paths() -> None:
+    collected = _service_collected_data()
+    baseline_service = ScanService(
+        _NoopClient(),
+        include_foreign_metrics=False,
+    )
+    mutated_service = ScanService(
+        _NoopClient(),
+        include_foreign_metrics=False,
+        pattern_scoring_parameters={"score_max": 0.0},
+    )
+
+    baseline_item = baseline_service.build_scan_item_result(collected)
+    mutated_item = mutated_service.build_scan_item_result(collected)
+    mutated_intraday_row = mutated_service._build_row(
+        baseline_item,
+        rs_data=None,
+        current_price=float(collected.daily_df["close"].iloc[-1]),
+    )
+
+    assert baseline_item.pattern_score > 0.0
+    assert mutated_item.pattern_score == 0.0
+    assert mutated_intraday_row.pattern_score == 0.0
+
+
+def test_recommendation_service_forwards_quality_scoring_parameters() -> None:
+    row = MainRowData(
+        code="000001",
+        name="Parameter Test",
+        group_key="test",
+        signal_state="BULLISH_CANDIDATE",
+        ma_status="BULLISH",
+        pattern_name="TIGHT_BASE",
+        pattern_score=80.0,
+        rs_score=80.0,
+        atr=1.5,
+        gap20=1.5,
+        gap60=2.0,
+        vol_ratio=1.2,
+    )
+    baseline = RecommendationService(
+        watchlist_store=_EmptyWatchlist(),
+    ).build_recommendations([row])[0]
+    mutated = RecommendationService(
+        watchlist_store=_EmptyWatchlist(),
+        quality_scoring_parameters={"score_max": 0.0},
+    ).build_recommendations([row])[0]
+
+    assert baseline.quality_score == compute_quality_score(
+        atr=row.atr,
+        gap20=row.gap20,
+        gap60=row.gap60,
+        vol_ratio=row.vol_ratio,
+    )
+    assert baseline.quality_score > 0.0
+    assert mutated.quality_score == 0.0
+    assert mutated.total_score < baseline.total_score

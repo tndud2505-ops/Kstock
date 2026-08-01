@@ -8,9 +8,10 @@
   hosted public API exists.
 - Public UI copy must avoid sounding like live trading, recommendations, or
   execution advice.
-- Search over the shared 900..948-code tradable core is feasible in the browser
+- Search over the dynamically counted active common tradable core is feasible in the browser
   after the backend has produced compact rows. Heavy collection and scoring
-  must remain on the backend. The 2,000-code master is reference metadata only.
+  must remain on the backend. The retired 2,000-code list is restoration-only
+  and is not a calculation, export, or test input.
 
 ## Must Not Regress
 
@@ -22,7 +23,10 @@
 - No public route for incomplete anomaly or news content.
 - No Cloudflare Pages build that depends on local operator-only runtime state.
 - No catch-all `200` rewrite that turns unknown URLs into soft 404 pages.
-- No production deploy with stale, partial, or mismatched static data.
+- No production deploy with stale, partial, or internally inconsistent
+  scanner/detail/chart manifest data. Scanner, long-term, anomaly, stock-detail,
+  chart, and simulation membership must exactly match the common calculation
+  universe; drift is a deployment failure.
 
 ## Review Checklist
 

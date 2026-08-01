@@ -1,10 +1,49 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-07-29
+Last updated: 2026-08-01
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- 2026-08-01: Reworked the public and local shared `/anomaly` view into a
+  searchable/sortable full-universe table with visible score bands, 50/30/20
+  short-sale windows, 85/15 short-flow/lending mix, observation coverage, and
+  raw short-sale/lending fields. The sole 0..10 display deduction control is
+  explicit about its non-execution boundary. When the static snapshot lacks
+  full-universe `risk_pressure`, the UI reports score unavailability rather
+  than zero and defaults to observed short-sale-ratio sorting. No deployment
+  or live-order behavior changed.
+
+- 2026-08-01: Unified scanner, recommendation, RS, short-sale/lending risk,
+  long-term research, trading-candidate evaluation, and simulation on one exact
+  active membership with a dynamically derived count. Smaller counts remain
+  filter results. Removed active 2,000-code tooling/tests, kept one
+  restoration-only archive, optimized point-in-time RS replay, and made public
+  membership drift blocking. Strict static validation, 188 focused tests, and
+  the canonical pre-deploy harness passed; no deployment or live-order behavior
+  change was performed.
+
+- 2026-08-01: Reverified the updated runtime-profile contract. Semantic,
+  configured-domain, cross-field, current-session, and all-lane validation now
+  pass; the active artifact directly validates as all-lane `fallback_applied`.
+  Focused verification passed 126 tests plus three subtests. Non-fallback live
+  promotion remains blocked by evidence and the unamended authority record.
+
+- 2026-07-31: Finalized `short-loan-composite-risk-v2` with 50/30/20
+  short-sale windows, 85/15 short-flow/lending weights, short-confirmed lending,
+  no net-short component, and one `max_penalty 0..10` control. The anomaly UI
+  uses one searchable/sortable full-common-universe table; the checked-in v1
+  static artifact still requires a fresh v2 refresh. Also added shadow
+  market/parameter research and a categorized fast-default test runner.
+  Scanner-versus-long-term universe drift now emits a detailed warning while
+  internal manifest and data-integrity failures remain blocking. No direct SELL
+  rule or live order authority was added.
+
+- 2026-07-30: Verified an 08:20 `operator_approved_auto_3m` application at
+  RS 65 / chart 15 / quality 20 for the 946-code common core. This remains an
+  explicit operator-approved path with 50/35/15 fallback, not proof of unbiased
+  automatic promotion.
 
 - 2026-07-29: Added the operator-approved recurring three-month 08:20 weight
   policy, exact common-core provenance and 50/35/15 fallback, common-core live
@@ -252,29 +291,23 @@ Use this index before reading individual daily files.
 
 ## Open Follow-Ups
 
-- Verify CTX value after snapshot save/load and API reload paths.
-- Keep trimming remaining `/autotrade` jargon if newly visible browser states
-  surface internal/debug wording again.
-- Review preclose entry next-session outcomes.
-- Confirm future agents introduce strategy and agent catalogs proactively.
-- Try the review-board structure on the next UI, strategy, recommendation, or
-  execution request and prune any role that adds noise.
-- Verify the first live weekday fallback run produces the expected `08:40 ->
-  09:05 -> 09:08 -> 09:12 -> 09:15` chain evidence without reopening the old
-  stale Windows task path.
-- Confirm the 2026-06-11 owner cleanup leaves only the repo-local Startup +
-  forever-loop chain active at the next weekday open.
-- Before the next live session, intentionally arm Gateway live-submit only if
-  real orders are wanted, refresh candidate scan/live quotes, and rerun
-  `scripts\today_real_trade_check.py`; current 2026-06-13 readiness is blocked
-  by disabled live-submit and stale scan, not by a live working order.
-- Investigate the 2026-06-19 scheduled-task mismatch: registration logs say the
-  daily tasks were registered, but `Get-ScheduledTask` reports them as
-  `MISSING` after access-denied output.
-- Decide whether the Gateway `max_order_value=1500000` cap should stay as the
-  current live hard stop for high-priced pullback names like `003650`, now that
-  preview-blocked attempts no longer hide behind the per-symbol daily buy
-  limiter.
+- Refresh and validate a genuine full-universe
+  `short-loan-composite-risk-v2` static artifact before describing checked-in
+  anomaly data as current or deploying it.
+- Explicitly ratify the implemented 08:20 runtime-profile authority or restore
+  the approved `operator_approved_auto_3m` lane in decision history. Runtime,
+  deploy verification, and focused tests already use the profile contract.
+- Retain configured-domain, lane-semantic, cross-field, current-session, and
+  atomic all-lane validation. Keep the readiness failure contract explicit and
+  tested: zero BUY caps, clear policy/consumer marker, block real start, and
+  never treat stored candidate profile data as live application.
+- Calibrate the continuous BUY curve against the operator's weak/good-market
+  intent with replay evidence. At 20,000,000 KRW, strength 75 has a 600,000 KRW
+  total hard cap and the 700,000 KRW level appears only near maximum strength;
+  never lower candidate or RR gates merely to manufacture spend.
+- Review preclose entry next-session outcomes with dated evidence.
+- Keep Windows Discord/Gateway documents in rollback/diagnostic status unless
+  an operator explicitly selects that lane.
 - Keep this index current with weekly summaries so agents do not need to read
   every daily file.
 
@@ -326,11 +359,20 @@ Use this index before reading individual daily files.
 - `docs/daily_history/2026-07-06.md`
 - `docs/daily_history/2026-07-07.md`
 - `docs/daily_history/2026-07-09.md`
+- `docs/daily_history/2026-07-10.md`
 - `docs/daily_history/2026-07-15.md`
 - `docs/daily_history/2026-07-16.md`
 - `docs/daily_history/2026-07-17.md`
 - `docs/daily_history/2026-07-18.md`
+- `docs/daily_history/2026-07-19.md`
+- `docs/daily_history/2026-07-20.md`
+- `docs/daily_history/2026-07-21.md`
 - `docs/daily_history/2026-07-22.md`
 - `docs/daily_history/2026-07-23.md`
 - `docs/daily_history/2026-07-24.md`
 - `docs/daily_history/2026-07-27.md`
+- `docs/daily_history/2026-07-28.md`
+- `docs/daily_history/2026-07-29.md`
+- `docs/daily_history/2026-07-30.md`
+- `docs/daily_history/2026-07-31.md`
+- `docs/daily_history/2026-08-01.md`

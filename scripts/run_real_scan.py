@@ -15,7 +15,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from domains.recommendation.recommendation_service_application import RecommendationService
-from domains.anomaly.scoring_policy import load_anomaly_risk_by_code
+from domains.anomaly.scoring_policy import (
+    load_anomaly_risk_by_code,
+    normalize_anomaly_risk_weights,
+)
+from domains.execution.autotrade_state_store_infra import AutoTradeStateStore
 from domains.market_data.provider_factory import create_market_data_client
 from domains.rs.rs_service_application import RSService
 from domains.scan.market_data_collector_infra import MarketDataCollector
@@ -265,9 +269,16 @@ def main() -> int:
 
     default_universe = collector.build_default_universe()
     full_universe_size = len(default_universe)
+    anomaly_risk_weights = normalize_anomaly_risk_weights(
+        AutoTradeStateStore(ROOT / "cache" / "autotrade_state.json")
+        .load()
+        .get("anomaly_risk_weights")
+    )
     anomaly_risk_by_code = load_anomaly_risk_by_code(
         expected_codes=[str(getattr(meta, "code", "") or "") for meta in default_universe],
-        path=ROOT / "cache" / "public_anomaly_summary.json",
+        path=ROOT / "cache" / "anomaly_scoring_latest.json",
+        weights=anomaly_risk_weights,
+        horizon="shortterm",
     )
     skipped_non_universe_codes: list[str] = []
     if args.codes:

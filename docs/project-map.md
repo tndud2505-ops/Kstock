@@ -1,6 +1,6 @@
 # KIWOM Project Map
 
-Last updated: 2026-07-28
+Last updated: 2026-07-31
 
 Use this map to avoid blind repository-wide exploration. Start with the task
 type, read the listed docs, then inspect only the relevant code paths.
@@ -24,6 +24,14 @@ type, read the listed docs, then inspect only the relevant code paths.
   index. Use it to distinguish current guides from historical change decks or
   UX concept boards before trusting an HTML asset as current truth.
 - `docs/process/task-validation-matrix.md`: scenario-to-verification matrix.
+- `scripts/run_test_suite.py`: categorized test entrypoint. It defaults to the
+  fast curated core and exposes `safety`, `strategy`, `contract`, `ui`, `ops`,
+  `tooling`, `slow`, and `full` lanes.
+- `shared/testing/suite_catalog.py` and `tests/conftest.py`: explicit
+  one-primary-lane test catalog plus pytest marker enforcement. New, renamed,
+  or deleted tests must keep this catalog aligned.
+- `requirements-dev.txt`: reproducible local test dependency entrypoint layered
+  over the runtime requirements.
 - `scripts/run_wiki_code_rag.py`: wiki-seeded code GraphRAG MVP. It reads the
   current docs route, classifies the task, and returns likely code/tests/scripts
   for the next inspection step. When a static graph index exists, it also uses
@@ -86,7 +94,8 @@ type, read the listed docs, then inspect only the relevant code paths.
   safety gates.
   Public collection and deployment stay in the morning/post-close orchestrator.
   The independent trading scheduler owns exact private clocks so a multi-hour
-  collection cannot delay 08:20 weights, 09:01 long-term, 13:50 preparation,
+  collection cannot delay the 08:20 runtime-parameter profile, 09:01 long-term,
+  13:50 preparation,
   or 14:40 rerank. Private account/order/position state stays out of public
   JSON. Failed or stale runs make the relevant scheduler unhealthy without
   replacing the last good deployment.
@@ -145,12 +154,12 @@ type, read the listed docs, then inspect only the relevant code paths.
   through `public-web/.env.example` / `VITE_API_BASE`. Long-term public routes
   consume only the reduced research-only projection exposed by
   `platform/api/public_api.py`. Scheduled collection uses
-  `domains/universe/tradable_core.py` as the shared 900..948-code contract for
-  short-term scan, RS, simulation, long-term research, and short-sale/lending.
-  It refreshes daily histories, collects anomaly inputs before recommendation
-  scoring, replaces `cache/latest_scan.json`, and rebuilds the research-only
-  board from the same codes. The tracked 2,000-code manual universe remains
-  reference metadata only. The older Gateway refresh
+  `domains/universe/tradable_core.py` as the shared active contract for
+  short-term scan, RS, simulation, short-sale/lending, trading candidates, and
+  long-term research. All lanes start from the same exact membership; smaller
+  counts are filter results. Cross-surface membership drift blocks static
+  promotion. The retired 2,000-code list is restoration-only under
+  `data/reference/` and is not loaded by runtime, export, or tests. The older Gateway refresh
   scripts remain manual rollback paths. Insufficient source history is not
   synthesized. Public API launchers force
   `KIWOM_RESEARCH_ONLY_API=1`; account, order, and autotrade paths remain on the
@@ -169,7 +178,10 @@ type, read the listed docs, then inspect only the relevant code paths.
   short-term simulation replay, manual guidance, long-term industry
   exploration, and the public-safe stock chart; app containers own route
   policy and chart-window limits.
-- `tests/`: unit and strategy regression tests.
+- `tests/`: Python unit, regression, contract, UI-source, operations, and
+  tooling tests. Use `scripts/run_test_suite.py`; do not use broad
+  `unittest discover` as the repository-wide gate because it misses
+  pytest-style function tests.
 - `scripts/`: operational, readiness, scan, and fixture scripts.
 - `cache/`: generated runtime state and snapshots; not durable docs.
 - `output/`: generated run outputs; not a knowledge base.
@@ -204,8 +216,8 @@ type, read the listed docs, then inspect only the relevant code paths.
 Read first:
 
 - `AI_CONTEXT.md`
-- `docs/process/modules/scan-analysis/role.md`
-- `docs/process/modules/scan-analysis/implementation.md`
+- `docs/process/modules/scan-analysis/ROLE.md`
+- `docs/process/modules/scan-analysis/IMPLEMENTATION.md`
 
 Likely code:
 
@@ -221,7 +233,7 @@ Read first:
 - `docs/strategy_memory/shortterm-autotrade-runtime-guide.md`
 - `docs/strategy_memory/trading-operations-strategy.md`
 - `docs/process/aws-operations-strategy.md`
-- `docs/process/modules/decisioning-trading/role.md`
+- `docs/process/modules/decisioning-trading/ROLE.md`
 - `docs/process/operating-system.md`
 
 Likely code:
@@ -238,7 +250,7 @@ Read first:
 
 - `docs/strategy_memory/shortterm-autotrade-runtime-guide.md`
 - `docs/strategy_memory/strategy-catalog.md`
-- `docs/process/modules/web-frontend/role.md`
+- `docs/process/modules/web-frontend/ROLE.md`
 - `docs/process/modules/public-web-service/IMPLEMENTATION.md`
 
 Likely code:
@@ -295,8 +307,9 @@ Rules:
   fail before collection or publication when the IP preflight does not match.
 - The exact flow is common-core daily histories (append/repair by default; see
   `docs/process/modules/public-web-service/IMPLEMENTATION.md`) -> common-core
-  short-sale/lending snapshot -> common-core scanner and long-term research ->
-  public API/static export/build/deploy.
+  short-sale/lending snapshot -> common-core scanner -> long-term research
+  projection over the exact common universe -> public
+  API/static export/build/deploy.
 - Pipeline stage order is `rest_daily_core` -> `rest_anomaly_core` ->
   `rest_scan_core` -> `longterm_research` -> `public_api_ready` ->
   `public_bundle` -> `public_deploy`.
@@ -308,7 +321,7 @@ Rules:
   path. Legacy provider clients must stay behind `ReadOnlyMarketDataAdapter`
   when used by scanner paths.
 - The long-term research stage seeds from tracked
-  `data/manual_universe_kr.json`; ignored `cache/universe_today.json` state is
+  `data/tradable_core_reference_kr.json`; ignored `cache/universe_today.json` state is
   not a clean-server prerequisite.
 
 ### Autotrade / Execution / Broker / Risk
@@ -381,8 +394,8 @@ Rules:
 
 Read first:
 
-- `docs/process/modules/web-frontend/role.md`
-- `docs/process/modules/web-frontend/implementation.md`
+- `docs/process/modules/web-frontend/ROLE.md`
+- `docs/process/modules/web-frontend/IMPLEMENTATION.md`
 - For Cloudflare Pages/public-service work, also read
   `docs/process/modules/public-web-service/ROLE.md` and
   `docs/process/modules/public-web-service/IMPLEMENTATION.md`.
@@ -552,6 +565,34 @@ Rules:
   plan/spec artifact instead of keeping a second source of truth.
 - Keep `docs/daily_history/daily-history-index.md` updated so daily history
   remains navigable as the file count grows.
+
+### Test Maintenance / Verification
+
+Read first:
+
+- `docs/process/task-validation-matrix.md`
+- `docs/process/operating-system.md`
+- the task-specific section above for the behavior being verified
+
+Likely code:
+
+- `shared/testing/suite_catalog.py`
+- `tests/conftest.py`
+- `tests/test_suite_catalog.py`
+
+Useful review tools:
+
+- `scripts/run_test_suite.py`
+
+Rules:
+
+- Use quick for the everyday feedback loop, then the changed behavior's primary
+  lane. Use `slow` or `full` when the touched path reaches those checks.
+- Keep one explicit primary lane per Python test file. `slow` is a measured
+  secondary marker, not a substitute for safety, strategy, contract, UI,
+  operations, or tooling ownership.
+- Do not weaken a failing money-safety, fail-closed publication, or
+  data-integrity test merely to make a broad suite green.
 
 ### Trading / Strategy Review Agent
 
