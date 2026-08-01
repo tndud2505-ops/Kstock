@@ -107,6 +107,13 @@ class _StaleLendingMetricClient(_FakeAnomalyClient):
         return rows
 
 
+class _ZeroBaselineLendingMetricClient(_FakeAnomalyClient):
+    def get_lending_trend(self, code: str, start_date: str, end_date: str) -> list[dict]:
+        rows = super().get_lending_trend(code, start_date, end_date)
+        rows[-1] = {**rows[-1], "rmnd": "0"}
+        return rows
+
+
 class _PartialLendingSnapshotClient(_FakeAnomalyClient):
     def get_lending_market_snapshot(self, date: str, market_type: str) -> list[dict]:
         rows = super().get_lending_market_snapshot(date, market_type)
@@ -501,6 +508,75 @@ class RestAnomalySummaryTest(unittest.TestCase):
                 symbols,
                 end_date="20260715",
                 policy=_policy(2, max_source_row_age_calendar_days=4),
+            )
+
+    def test_zero_lending_baseline_keeps_observed_balance_with_undefined_change(self) -> None:
+        symbols = [
+            SymbolMeta(code="000000", name="Test 0", market="KOSPI"),
+            SymbolMeta(code="000001", name="Test 1", market="KOSDAQ"),
+        ]
+        scoring_snapshots: list[dict] = []
+
+        summary = build_rest_anomaly_summary(
+            _ZeroBaselineLendingMetricClient(),
+            symbols,
+            end_date="20260715",
+            policy=_policy(2),
+            scoring_snapshot_callback=scoring_snapshots.append,
+        )
+
+        self.assertTrue(
+            all(row["loan_component_status"] == "observed" for row in summary["risk_pressure"])
+        )
+        self.assertTrue(all(row["loan_balance"] == 1500 for row in summary["risk_pressure"]))
+        self.assertTrue(all(row["loan_change_5d_pct"] is None for row in summary["risk_pressure"]))
+        validate_anomaly_summary(summary, expected_universe_count=2)
+
+        scoring = scoring_snapshots[0]
+        self.assertTrue(all(row["loan_component_status"] == "observed" for row in scoring["rows"]))
+        self.assertTrue(all(row["loan_change_5d_pct"] is None for row in scoring["rows"]))
+        validate_anomaly_scoring_snapshot(
+            scoring,
+            expected_codes={"000000", "000001"},
+        )
+        runtime_risk = build_anomaly_risk_by_code(
+            scoring,
+            expected_codes={"000000", "000001"},
+            today=date(2026, 7, 15),
+        )
+        self.assertTrue(all(row["loan_risk_score"] == 0.0 for row in runtime_risk.values()))
+        self.assertTrue(
+            all("loan_balance_pressure" not in row["anomaly_risk_flags"] for row in runtime_risk.values())
+        )
+
+    def test_v2_validator_rejects_inconsistent_loan_component_values(self) -> None:
+        symbols = [
+            SymbolMeta(code="000000", name="Test 0", market="KOSPI"),
+            SymbolMeta(code="000001", name="Test 1", market="KOSDAQ"),
+        ]
+        scoring_snapshots: list[dict] = []
+        summary = build_rest_anomaly_summary(
+            _FakeAnomalyClient(),
+            symbols,
+            end_date="20260715",
+            policy=_policy(2),
+            scoring_snapshot_callback=scoring_snapshots.append,
+        )
+
+        summary["risk_pressure"][0]["loan_component_status"] = "not_collected"
+        with self.assertRaisesRegex(ValueError, "must not contain five-day change"):
+            validate_anomaly_summary(summary, expected_universe_count=2)
+
+        summary["risk_pressure"][0]["loan_component_status"] = "observed"
+        summary["risk_pressure"][0]["loan_balance"] = None
+        with self.assertRaisesRegex(ValueError, "requires a non-negative balance"):
+            validate_anomaly_summary(summary, expected_universe_count=2)
+
+        scoring_snapshots[0]["rows"][0]["loan_component_status"] = "not_collected"
+        with self.assertRaisesRegex(ValueError, "must not contain five-day change"):
+            validate_anomaly_scoring_snapshot(
+                scoring_snapshots[0],
+                expected_codes={"000000", "000001"},
             )
 
     def test_duplicate_or_wrong_sized_universe_fails_before_rest_calls(self) -> None:

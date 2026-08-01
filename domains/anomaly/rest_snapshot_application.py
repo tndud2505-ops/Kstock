@@ -880,6 +880,13 @@ def validate_anomaly_scoring_snapshot(
             raise ValueError("anomaly scoring snapshot short component status is invalid")
         if row.get("loan_component_status") not in allowed_statuses:
             raise ValueError("anomaly scoring snapshot loan component status is invalid")
+        if (
+            row.get("loan_component_status") in {"missing", "not_collected"}
+            and row.get("loan_change_5d_pct") is not None
+        ):
+            raise ValueError(
+                "anomaly scoring snapshot unavailable loan component must not contain five-day change"
+            )
         if is_v2 and row.get("net_short_component_status") not in allowed_statuses:
             raise ValueError("anomaly scoring snapshot net short component status is invalid")
         if is_v2 and row.get("risk_policy_version") not in SUPPORTED_RISK_POLICY_VERSIONS:
@@ -1159,8 +1166,16 @@ def validate_anomaly_summary(
                         or row.get("net_short_balance_change_5d_pct") is not None
                     ):
                         raise ValueError("anomaly summary uncollected net short values must be null")
-                    if loan_status == "observed" and row.get("loan_change_5d_pct") is None:
-                        raise ValueError("anomaly summary observed loan component requires five-day change")
+                    if loan_status == "observed" and (
+                        row.get("loan_balance") is None or row["loan_balance"] < 0
+                    ):
+                        raise ValueError(
+                            "anomaly summary observed loan component requires a non-negative balance"
+                        )
+                    if loan_status == "not_collected" and row.get("loan_change_5d_pct") is not None:
+                        raise ValueError(
+                            "anomaly summary uncollected loan component must not contain five-day change"
+                        )
             if not str(row.get("status") or "").strip() or not str(row.get("summary_line") or "").strip():
                 raise ValueError(f"anomaly summary {section} status and summary_line are required")
             if any(token in str(row.get("summary_line") or "") for token in banned_summary_tokens):
