@@ -1,7 +1,7 @@
 {
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
   "last_completed_review_date": "2026-08-01",
-  "last_run_status": "automatic_premarket_aws_verification_needs_evidence",
+  "last_run_status": "aws_stage_verified_automatic_activation_scheduled_needs_evidence",
   "review_run_count": 22,
   "current_contract": {
     "universe": "public_scan_common_equity_v1; active count is derived from the current reference; all score, research, trading-candidate, and simulation lanes use the same start membership; the 2,000-symbol archive is restoration-only",
@@ -13,6 +13,7 @@
   },
   "active_review_task": "Build point-in-time common-universe score/anomaly evidence and an account-ledger simulator that replays fills, stops, targets, trailing exits, cash, reservations, positions, rolling budgets, and allocation ramp before allowing a non-default automatic profile.",
   "completed_review_tasks": [
+    "Staged commit 49e76dfe on all four healthy AWS services behind three verified BUY brakes, with zero new orders, and scheduled post-maintenance collection, weekly precompute, and idempotent Monday activation attempts.",
     "Removed the remaining fixed 900-row deployment examples and enforced exact canonical/runtime/anomaly/simulation/execution-allowlist membership parity, including same-count membership mismatch rejection.",
     "Rejected incomplete, ambiguous, and overflowing anomaly subprofiles before promotion and converted invalid stored or harness profiles to the complete checked-in fallback.",
     "Removed fixed morning row-count gating, normalized long-term internal weights, enforced one cross-lane anomaly subprofile, classified label-only parameter effects as non-material, added same-session missed-premarket fallback, and required profile fingerprint parity through the API consumer.",
@@ -49,7 +50,7 @@
   "recent_run_ledger": [
     {
       "date": "2026-08-01",
-      "summary": "Deployed source a450a158 to the healthy AWS public services, rejected the non-JSON OAuth response after bounded retries with a fresh failed diagnostic, and retained private images and all new-BUY brakes. Dynamic exact-membership and malformed-profile fail-closed gates are verified.",
+      "summary": "Staged source 49e76dfe on all four healthy AWS services with the engine stopped, three BUY brakes retained, and zero new orders. Post-maintenance collection, Sunday precompute, and idempotent Monday activation are scheduled; activation still requires every evidence gate.",
       "review_path": "docs/strategy_reviews/2026-08-01-automatic-premarket-aws-verification.md"
     },
     {
@@ -70,7 +71,7 @@
   ],
   "daily_project_history": {
     "path": "docs/daily_history/2026-08-01.md",
-    "last_entry": "Deployed a450a158 to AWS public services; OAuth still returned non-JSON HTML, so the new diagnostic failed correctly and private activation plus all new-BUY brakes remained blocked."
+    "last_entry": "Staged 49e76dfe across all AWS services with zero new orders and three BUY brakes; automatic collection, weekly precompute, and gated Monday activation are scheduled."
   },
   "critic_verification": {
     "last_task_answered": "Automatically simulate and set short/long score and trade parameters before market without a manual parameter approval switch.",

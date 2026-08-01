@@ -69,19 +69,24 @@ passes.
 
 ## Current AWS State
 
-- AWS source is now `a450a158`; the public-api and morning-pipeline were rebuilt
-  from that source and are healthy.
-- New public-api and morning-pipeline images are healthy on the inspected AWS
-  host.
-- Private trading-api and trading-scheduler remain on the previous image.
-- OAuth blocked anomaly v2 collection before symbol requests. The new collector
-  made four bounded attempts. A later no-redirect probe proved the original
-  response was HTTP 302 to Kiwoom's 2026-08-01 13:00-22:00 KST maintenance page;
-  the earlier HTTP 200 `text/html` with 13,564 bytes was the followed page. The
-  collector replaced the stale success diagnostic with `status=failed,
-  phase=oauth`.
-- Scheduler pause, durable new-BUY pause, and API new-BUY pause remain engaged.
-- Current-session submitted orders observed during the inspection: zero.
+- AWS source and all four service containers now run
+  `49e76dfe20b7fa7b3b57bd1a694d2de001b049ff`; public API, morning pipeline,
+  trading API, and trading scheduler are healthy.
+- Private deployment completed in `stage-only` mode. The engine is `STOPPED`,
+  and the stage-owned scheduler pause, durable file BUY brake, and API BUY pause
+  remain engaged. The rollback-required marker was cleared only after the
+  verified stage succeeded.
+- OAuth collection was blocked during Kiwoom's 2026-08-01 13:00-22:00 KST
+  all-service maintenance window. Redirects are now classified as
+  `oauth_protocol_redirect` and are never followed into an HTML success.
+- The stage submitted zero orders; the 2026-08-01 journal also contains zero
+  newly submitted orders.
+- Post-maintenance refresh is scheduled for 22:10 KST with a 03:30 KST retry.
+  Weekly precompute is scheduled for Sunday 07:00 KST. Idempotent staged
+  activation attempts are scheduled for Monday 08:30, 08:38, and 08:50 KST;
+  any failed gate retains all BUY brakes.
+- The inspected execution allowlist contained 946 symbols, but that value is an
+  observed dynamic membership result, not a configured count or test target.
 
 ## Release Gate
 
@@ -91,8 +96,9 @@ current-session all-lane profile with four-way fingerprint parity, account and
 working-order reconciliation, and a clean strict AWS audit. No fixed count,
 spending target, score target, or stored profile may bypass these gates.
 
-Final local verification after these corrections: 1,464 Python tests, 109
-subtests, and two RS Node tests passed; both web applications passed TypeScript
-checking. The real harness still rejected promotion: 429 short profiles over
+Final local verification before the recovery-only deployment hardening: 1,485
+Python tests and 114 subtests passed; the final recovery patch then passed 122
+focused tests and shell syntax checks. Two RS Node tests and both web
+applications' TypeScript checks also passed. The real harness still rejected promotion: 429 short profiles over
 237,214 observations produced 0.166667 consensus and -19.72955% average OOS net
 return, while 396 long profiles had zero long-term observations.

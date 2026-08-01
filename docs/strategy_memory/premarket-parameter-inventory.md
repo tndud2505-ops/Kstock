@@ -2,7 +2,7 @@
 
 Last updated: 2026-08-01 KST
 
-status: `weekly_precompute_daily_apply_fail_closed_aws_stage_pending`
+status: `weekly_precompute_daily_apply_aws_staged_activation_scheduled`
 
 ## Operating Meaning
 
@@ -308,11 +308,33 @@ of maximum or near-maximum profit.
   expected execution-commit mismatch because private containers remain on the
   prior image. Current-session submitted orders were zero at the audit.
 
-The private deployment may continue only after OAuth returns valid JSON, the
-dynamic full-universe public/private v2 artifacts match, the current-session
-automatic profile validates, and the paused full deploy audit passes. A stored
-profile, healthy heartbeat, or checked-out source commit alone is not proof of
-automatic trading or a fill.
+That state was superseded by the staged deployment below. BUY activation still
+requires valid OAuth JSON, matching dynamic public/private v2 artifacts, a
+current-session automatic profile, account reconciliation, and the strict
+activation audit. A stored profile, healthy heartbeat, or checked-out source
+commit alone is not proof of automatic trading or a fill.
+
+## AWS Staged Runtime And Automatic Recovery
+
+- Commit `49e76dfe20b7fa7b3b57bd1a694d2de001b049ff` is staged on AWS. Public API,
+  morning pipeline, trading API, and trading scheduler containers are healthy
+  and run the same commit.
+- The private engine is `STOPPED`. Scheduler pause, durable file BUY brake, and
+  API BUY pause remain engaged. The stage submitted zero orders, and the
+  2026-08-01 journal contains zero newly submitted orders.
+- The first stage attempt exposed two recovery defects: Docker health depended
+  on OAuth during maintenance, and rollback read an unbound commit variable.
+  Paused-safe health now requires five independent brake proofs, and rollback
+  reads the validated backup commit. Recovery staging is allowed only behind
+  a stage-owned scheduler pause and durable file brake.
+- Post-maintenance collection is scheduled for 2026-08-01 22:10 KST with a
+  2026-08-02 03:30 KST retry. Weekly parameter precompute remains scheduled for
+  Sunday 07:00 KST.
+- Staged activation is scheduled for 2026-08-03 at 08:30, 08:38, and 08:50 KST.
+  The first successful run writes an idempotent receipt; later runs become
+  verified no-ops. Any failed evidence gate retains every BUY brake.
+- The active common-universe size observed during staging was 946, but the
+  membership and fingerprint are derived dynamically and no count is fixed.
 
 ## Promotion And Rollback
 
