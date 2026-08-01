@@ -215,6 +215,15 @@ the full regression suite, but keeps credential, Compose, exact-commit, pause,
 health, reconciliation, and final-audit gates. A failed private deployment
 leaves the pause marker in place.
 
+`stage-only` rebuilds and force-recreates all four Python runtimes because the
+public API, trading API, collection scheduler, and trading scheduler share the
+same baked source tree. The engine and every new-BUY brake remain stopped or
+engaged. The morning scheduler remains active: it may collect evidence and run
+the separately quality-gated public deployment path, but it has no order
+authority. The staged postcheck requires all four healthy containers to use
+the exact same immutable image ID. A failed stage restores and verifies each
+previous service image before rollback can be reported as successful.
+
 The first production `quick private --require-live-orders` run completed on
 2026-07-24:
 

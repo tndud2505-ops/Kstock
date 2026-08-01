@@ -88,7 +88,14 @@ elif [[ "$SCOPE" == "public" ]]; then
   services=(public-api morning-pipeline)
 else
   private_scope=1
-  services=(trading-api trading-scheduler)
+  if [[ "$MODE" == "stage-only" ]]; then
+    # The public collection scheduler executes the same baked Python source as
+    # the private API/scheduler. Stage it with them so collector fixes cannot
+    # leave the long-running morning-pipeline container on the prior image.
+    services=(public-api trading-api morning-pipeline trading-scheduler)
+  else
+    services=(trading-api trading-scheduler)
+  fi
 fi
 
 if [[ "$private_scope" -eq 1 ]]; then
@@ -509,7 +516,23 @@ private_container_ids_unchanged() {
   local current_trading_id current_scheduler_id
   read -r current_trading_id current_scheduler_id < <(current_private_container_ids) || return 1
   [[ "$current_trading_id" == "$expected_trading_id" \
-    && "$current_scheduler_id" == "$expected_scheduler_id" ]]
+    && "$current_scheduler_id" == "$expected_scheduler_id" ]] \
+    && staged_runtime_image_identity_matches
+}
+
+staged_runtime_image_identity_matches() {
+  local service container image_id expected_image_id=""
+  for service in trading-api trading-scheduler public-api morning-pipeline; do
+    container="$(docker compose ps -q "$service")"
+    [[ -n "$container" ]] || return 1
+    image_id="$(docker inspect --format '{{.Image}}' "$container")"
+    [[ -n "$image_id" ]] || return 1
+    if [[ -z "$expected_image_id" ]]; then
+      expected_image_id="$image_id"
+    elif [[ "$image_id" != "$expected_image_id" ]]; then
+      return 1
+    fi
+  done
 }
 
 verify_current_private_identity() {
@@ -576,16 +599,17 @@ verify_stage_only_runtime() {
   local require_inactive="${1:-1}"
   local expected_trading_id="${2:-}" expected_scheduler_id="${3:-}"
   local service container health submitted_after submitted_delta expected_container
-  local verified_trading_id=""
-  for service in trading-api trading-scheduler; do
+  local container_image_id expected_image_id="" verified_trading_id=""
+  for service in trading-api trading-scheduler public-api morning-pipeline; do
     container="$(docker compose ps -q "$service")"
     [[ -n "$container" ]] || {
       echo "stage-only verification failed: $service container is missing" >&2
       return 1
     }
+    expected_container=""
     if [[ "$service" == "trading-api" ]]; then
       expected_container="$expected_trading_id"
-    else
+    elif [[ "$service" == "trading-scheduler" ]]; then
       expected_container="$expected_scheduler_id"
     fi
     if [[ -n "$expected_container" && "$container" != "$expected_container" ]]; then
@@ -593,6 +617,13 @@ verify_stage_only_runtime() {
       return 1
     fi
     [[ "$service" != "trading-api" ]] || verified_trading_id="$container"
+    container_image_id="$(docker inspect --format '{{.Image}}' "$container")"
+    if [[ "$service" == "trading-api" ]]; then
+      expected_image_id="$container_image_id"
+    elif [[ -z "$expected_image_id" || "$container_image_id" != "$expected_image_id" ]]; then
+      echo "stage-only verification failed: $service runtime image identity does not match trading-api" >&2
+      return 1
+    fi
     health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container")"
     [[ "$health" == "healthy" ]] || {
       echo "stage-only verification failed: $service is $health" >&2
@@ -739,6 +770,8 @@ PY
 capture_previous_private_runtime() {
   local trading_container scheduler_container old_commit rollback_source source_autocrlf
   local rollback_trading_image rollback_scheduler_image
+  local public_container old_public_image_id rollback_public_image
+  local morning_container old_morning_image_id rollback_morning_image
   trading_container="$(docker compose ps -aq trading-api)"
   scheduler_container="$(docker compose ps -aq trading-scheduler)"
   [[ -n "$trading_container" && -n "$scheduler_container" ]] || {
@@ -766,6 +799,28 @@ capture_previous_private_runtime() {
   rollback_scheduler_image="kstock-rollback-scheduler:${STAMP}"
   docker image tag "$old_trading_image_id" "$rollback_trading_image"
   docker image tag "$old_scheduler_image_id" "$rollback_scheduler_image"
+  if [[ "$stage_only" -eq 1 ]]; then
+    public_container="$(docker compose ps -aq public-api)"
+    morning_container="$(docker compose ps -aq morning-pipeline)"
+    [[ -n "$public_container" && -n "$morning_container" ]] || {
+      echo "Private deploy refused: prior public runtime containers are required for rollback." >&2
+      return 1
+    }
+    docker inspect "$public_container" >"$backup_path/public-api.inspect.json"
+    docker inspect "$morning_container" >"$backup_path/morning-pipeline.inspect.json"
+    old_public_image_id="$(docker inspect --format '{{.Image}}' "$public_container")"
+    old_morning_image_id="$(docker inspect --format '{{.Image}}' "$morning_container")"
+    [[ -n "$old_public_image_id" && -n "$old_morning_image_id" ]] || {
+      echo "Private deploy refused: prior public runtime image identity is incomplete." >&2
+      return 1
+    }
+    docker image inspect "$old_public_image_id" >/dev/null
+    docker image inspect "$old_morning_image_id" >/dev/null
+    rollback_public_image="kstock-rollback-public:${STAMP}"
+    rollback_morning_image="kstock-rollback-morning:${STAMP}"
+    docker image tag "$old_public_image_id" "$rollback_public_image"
+    docker image tag "$old_morning_image_id" "$rollback_morning_image"
+  fi
   rollback_source="$backup_path/rollback-source"
   git clone --quiet --no-hardlinks --no-checkout "$PROJECT_ROOT" "$rollback_source"
   source_autocrlf="$(git -C "$PROJECT_ROOT" config --get core.autocrlf || true)"
@@ -792,6 +847,18 @@ services:
       - path: "$backup_path/trading-scheduler.container.env"
         required: true
 EOF
+  if [[ "$stage_only" -eq 1 ]]; then
+    cat >>"$rollback_override_path" <<EOF
+  public-api:
+    image: "$rollback_public_image"
+    pull_policy: never
+  morning-pipeline:
+    image: "$rollback_morning_image"
+    pull_policy: never
+EOF
+    printf '%s\n' "$old_public_image_id" >"$backup_path/public-api.image-id"
+    printf '%s\n' "$old_morning_image_id" >"$backup_path/morning-pipeline.image-id"
+  fi
   docker compose -f compose.yaml -f "$rollback_override_path" config --quiet
   printf '%s\n' "$old_trading_image_id" >"$backup_path/trading-api.image-id"
   printf '%s\n' "$old_scheduler_image_id" >"$backup_path/trading-scheduler.image-id"
@@ -800,7 +867,8 @@ EOF
 }
 
 rollback_private_runtime() {
-  local rollback_commit
+  local rollback_commit service container actual_image expected_image
+  local -a rollback_services
   [[ "$rollback_ready" -eq 1 && -f "$rollback_override_path" ]] || return 1
   [[ -f "$backup_path/trading-api.commit" ]] || {
     echo "Private rollback refused: saved execution commit is missing." >&2
@@ -811,30 +879,51 @@ rollback_private_runtime() {
     echo "Private rollback refused: saved execution commit is invalid." >&2
     return 1
   }
-  engage_file_brake "$durable_buy_brake_path"
-  engage_file_brake "$pause_path"
+  engage_file_brake "$durable_buy_brake_path" || return 1
+  engage_file_brake "$pause_path" || return 1
   install -m 600 "$backup_path/kiwoom.rest.execution.env" \
-    "$PROJECT_ROOT/kiwoom.rest.execution.env"
+    "$PROJECT_ROOT/kiwoom.rest.execution.env" || return 1
   for config_name in kiwoom.rest.execution.allowlist.env linux_autotrade.env; do
     if [[ -f "$backup_path/$config_name" ]]; then
-      install -m 600 "$backup_path/$config_name" "$PROJECT_ROOT/$config_name"
+      install -m 600 "$backup_path/$config_name" "$PROJECT_ROOT/$config_name" || return 1
     elif [[ -f "$backup_path/$config_name.absent" ]]; then
-      rm -f -- "$PROJECT_ROOT/$config_name"
+      rm -f -- "$PROJECT_ROOT/$config_name" || return 1
     fi
   done
   if [[ -f "$backup_path/runtime.env" ]]; then
-    install -m 600 "$backup_path/runtime.env" "$RUNTIME_ENV_FILE"
+    install -m 600 "$backup_path/runtime.env" "$RUNTIME_ENV_FILE" || return 1
   fi
-  docker compose -f compose.yaml -f "$rollback_override_path" up -d --no-build --force-recreate --no-deps --wait trading-api
-  set_current_new_buys_pause true aws_deploy_rollback
+  if [[ "$stage_only" -eq 1 ]]; then
+    docker compose -f compose.yaml -f "$rollback_override_path" up -d --no-build --force-recreate --no-deps --wait public-api \
+      || return 1
+  fi
+  docker compose -f compose.yaml -f "$rollback_override_path" up -d --no-build --force-recreate --no-deps --wait trading-api \
+    || return 1
+  set_current_new_buys_pause true aws_deploy_rollback || return 1
   if [[ "$stage_only" -eq 0 ]]; then
     docker compose -f compose.yaml -f "$rollback_override_path" exec -T trading-api \
       python scripts/today_real_trade_check.py --base-url http://127.0.0.1:8200 --timeout 30 \
-      >"$backup_path/rollback-account-prepare.log" 2>&1
-    grep -q -- "- OK account_prepare:" "$backup_path/rollback-account-prepare.log"
-    grep -q -- "- OK account_auth_status:" "$backup_path/rollback-account-prepare.log"
+      >"$backup_path/rollback-account-prepare.log" 2>&1 || return 1
+    grep -q -- "- OK account_prepare:" "$backup_path/rollback-account-prepare.log" || return 1
+    grep -q -- "- OK account_auth_status:" "$backup_path/rollback-account-prepare.log" || return 1
   fi
-  docker compose -f compose.yaml -f "$rollback_override_path" up -d --no-build --force-recreate --no-deps --wait trading-scheduler
+  docker compose -f compose.yaml -f "$rollback_override_path" up -d --no-build --force-recreate --no-deps --wait trading-scheduler \
+    || return 1
+  if [[ "$stage_only" -eq 1 ]]; then
+    docker compose -f compose.yaml -f "$rollback_override_path" up -d --no-build --force-recreate --no-deps --wait morning-pipeline \
+      || return 1
+  fi
+  rollback_services=(trading-api trading-scheduler)
+  if [[ "$stage_only" -eq 1 ]]; then
+    rollback_services=(public-api trading-api trading-scheduler morning-pipeline)
+  fi
+  for service in "${rollback_services[@]}"; do
+    container="$(docker compose ps -q "$service")"
+    [[ -n "$container" ]] || return 1
+    actual_image="$(docker inspect --format '{{.Image}}' "$container")"
+    expected_image="$(tr -d '[:space:]' <"$backup_path/$service.image-id")"
+    [[ -n "$expected_image" && "$actual_image" == "$expected_image" ]] || return 1
+  done
   printf '%s\n' \
     "rollback_commit=$rollback_commit" \
     "rollback_override=$rollback_override_path" \
@@ -892,6 +981,7 @@ if [[ "$activate_staged" -eq 1 ]]; then
       && verify_current_private_identity \
         "$activation_trading_container_id" "$activation_scheduler_container_id" \
         >>"$LOG_PATH" 2>&1 \
+      && staged_runtime_image_identity_matches >>"$LOG_PATH" 2>&1 \
       && verify_activation_brakes_released \
         "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
       deploy_succeeded=1
@@ -1032,8 +1122,10 @@ echo "deploy=${MODE} scope=${SCOPE} phase=activate"
 if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
   rollback_needed=1
   initial_services=(trading-api)
-  [[ "$SCOPE" == "all" ]] && initial_services=(public-api trading-api)
-  if ! docker compose up -d --no-build --wait "${initial_services[@]}" >>"$LOG_PATH" 2>&1; then
+  if [[ "$SCOPE" == "all" || "$stage_only" -eq 1 ]]; then
+    initial_services=(public-api trading-api)
+  fi
+  if ! docker compose up -d --no-build --force-recreate --wait "${initial_services[@]}" >>"$LOG_PATH" 2>&1; then
     echo "deploy=failed phase=activate-trading-api log=$LOG_PATH" >&2
     exit 1
   fi
@@ -1053,12 +1145,19 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
     fi
   fi
 
-  if ! docker compose up -d --no-build --wait trading-scheduler >>"$LOG_PATH" 2>&1; then
+  if ! docker compose up -d --no-build --force-recreate --wait trading-scheduler >>"$LOG_PATH" 2>&1; then
     echo "deploy=failed phase=activate-trading-scheduler log=$LOG_PATH" >&2
     exit 1
   fi
   if [[ "$stage_only" -eq 0 && "$pause_was_present" -eq 0 ]]; then
     release_transient_deploy_pause >>"$LOG_PATH" 2>&1
+  fi
+  if [[ "$stage_only" -eq 1 ]]; then
+    if ! docker compose up -d --no-build --force-recreate --wait morning-pipeline >>"$LOG_PATH" 2>&1; then
+      echo "deploy=failed phase=activate-morning-pipeline log=$LOG_PATH" >&2
+      exit 1
+    fi
+    echo "stage_public_runtime=active collection_and_gated_public_deploy=enabled" >>"$LOG_PATH"
   fi
   sleep 5
   if [[ "$stage_only" -eq 1 ]]; then

@@ -69,6 +69,75 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         stage_verify = content[content.index("verify_stage_only_runtime()") : content.index("ensure_guarded_position_monitoring()")]
         self.assertIn("urllib.request.urlopen(url, timeout=60)", stage_verify)
 
+    def test_stage_only_rebuilds_recreates_and_verifies_each_staged_runtime(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn(
+            "services=(public-api trading-api morning-pipeline trading-scheduler)",
+            content,
+        )
+        morning_activation = content.index(
+            'docker compose up -d --no-build --force-recreate --wait morning-pipeline'
+        )
+        stage_postcheck = content.index(
+            'if ! verify_stage_only_runtime >>"$LOG_PATH" 2>&1',
+            morning_activation,
+        )
+        self.assertLess(morning_activation, stage_postcheck)
+        self.assertIn(
+            'for service in trading-api trading-scheduler public-api morning-pipeline; do',
+            content,
+        )
+        stage_verify = content[
+            content.index("verify_stage_only_runtime()") : content.index(
+                "ensure_guarded_position_monitoring()"
+            )
+        ]
+        self.assertIn("expected_image_id", stage_verify)
+        self.assertIn("container_image_id", stage_verify)
+        self.assertIn("runtime image identity does not match", stage_verify)
+        self.assertIn(
+            'elif [[ "$service" == "trading-scheduler" ]]; then',
+            stage_verify,
+        )
+        self.assertIn(
+            'docker image tag "$old_public_image_id" "$rollback_public_image"',
+            content,
+        )
+        self.assertIn(
+            'docker image tag "$old_morning_image_id" "$rollback_morning_image"',
+            content,
+        )
+        self.assertIn('image: "$rollback_public_image"', content)
+        self.assertIn('image: "$rollback_morning_image"', content)
+        self.assertIn(
+            "--force-recreate --no-deps --wait public-api",
+            content,
+        )
+        self.assertIn(
+            "--force-recreate --no-deps --wait morning-pipeline",
+            content,
+        )
+        self.assertIn("staged_runtime_image_identity_matches", content)
+        self.assertIn(
+            "stage_public_runtime=active collection_and_gated_public_deploy=enabled",
+            content,
+        )
+
+        rollback = content.split("rollback_private_runtime() {", 1)[1].split(
+            "\n}\n\ncleanup()", 1
+        )[0]
+        self.assertIn('rollback_services=(public-api trading-api trading-scheduler morning-pipeline)', rollback)
+        self.assertIn('actual_image="$(docker inspect --format', rollback)
+        self.assertIn('expected_image="$(tr -d', rollback)
+        self.assertIn('|| return 1', rollback)
+        self.assertLess(
+            rollback.index('[[ -n "$expected_image" && "$actual_image" == "$expected_image" ]]'),
+            rollback.index("rollback_succeeded=1"),
+        )
+
     def test_stage_only_installs_durable_premarket_activation_timer(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"
@@ -143,7 +212,9 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         )
         self.assertLess(
             post_activate,
-            content.index("docker compose up -d --no-build --wait trading-scheduler"),
+            content.index(
+                "docker compose up -d --no-build --force-recreate --wait trading-scheduler"
+            ),
         )
 
     def test_stage_only_pause_provenance_never_claims_manual_pause(self) -> None:
