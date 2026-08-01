@@ -617,7 +617,11 @@ import urllib.request
 
 
 def read_json(url):
-    with urllib.request.urlopen(url, timeout=30) as response:
+    # Cold-start state assembly can exceed 30 seconds while the rebuilt API
+    # reconciles broker/account snapshots. Keep this bounded, but above the
+    # observed 34-36 second startup latency so a healthy staged deploy is not
+    # reported as failed.
+    with urllib.request.urlopen(url, timeout=60) as response:
         envelope = json.loads(response.read().decode("utf-8"))
     return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
 

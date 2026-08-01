@@ -81,6 +81,11 @@ trading-session outcomes must accumulate before long-term promotion can pass.
   Kiwoom OAuth redirected to `http://api.kiwoom.com/start.html`.
 - No partial v2 pair, immutable archive, or ready receipt was published. The
   02:00 and 03:30 retries and Sunday 07:00 weekly run remain scheduled.
+- Private staged rebuild reached exact commit `cf6c2ef7`; all four containers
+  were healthy, the engine and BUY brakes remained stopped/engaged, and daily
+  orders remained zero. Cold autotrade state assembly took 34–36 seconds, so
+  the 30-second staged verification timed out safely. The verification-only
+  bound was raised to 60 seconds before the final rerun.
 
 ## Decision
 

@@ -66,6 +66,8 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertIn('SCOPE="private"', content)
         self.assertIn('if [[ "$stage_only" -eq 0 ]]; then', content)
         self.assertIn("verify_stage_only_runtime", content)
+        stage_verify = content[content.index("verify_stage_only_runtime()") : content.index("ensure_guarded_position_monitoring()")]
+        self.assertIn("urllib.request.urlopen(url, timeout=60)", stage_verify)
 
     def test_stage_only_installs_durable_premarket_activation_timer(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
