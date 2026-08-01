@@ -688,6 +688,20 @@ function Test-SimulationSummaryContract(
     if ([string]$methodology.membership_mode -cne "current_core_replayed") {
         Add-Failure "short-term simulation must disclose current-core survivorship bias"
     }
+    $anomalyHistoryMode = [string]$meta.anomaly_history_mode
+    if ($anomalyHistoryMode -cnotin @("unavailable_not_scored", "derived_unverified_scored")) {
+        Add-Failure "short-term simulation meta.anomaly_history_mode is unsupported"
+    }
+    if ([string]$methodology.anomaly_history_mode -cne $anomalyHistoryMode) {
+        Add-Failure "short-term simulation methodology and meta anomaly_history_mode differ"
+    }
+    if ([string]$meta.anomaly_scoring_version -cne "short-loan-composite-risk-v2") {
+        Add-Failure "short-term simulation meta.anomaly_scoring_version mismatch"
+    }
+    $anomalyHistoryRowCount = [int]$meta.anomaly_history_row_count
+    if ($anomalyHistoryRowCount -lt 0 -or (($anomalyHistoryMode -ceq "derived_unverified_scored") -ne ($anomalyHistoryRowCount -gt 0))) {
+        Add-Failure "short-term simulation meta.anomaly_history_row_count mismatch"
+    }
 
     $metaContract = [ordered]@{
         universe_id = "public_scan_common_equity_v1"
@@ -695,7 +709,6 @@ function Test-SimulationSummaryContract(
         selection_mode = "date_local_full_universe"
         signal_price_cutoff = "close"
         execution_price_basis = "next_session_open"
-        anomaly_history_mode = "unavailable_not_scored"
         simulation_logic_version = "shortterm-pit-next-open-v1"
         rs_scoring_version = "group-laggard-follow-pit-v1"
     }
@@ -1122,6 +1135,8 @@ if ($null -ne $manifest) {
             "membership_mode",
             "selection_mode",
             "anomaly_history_mode",
+            "anomaly_scoring_version",
+            "anomaly_history_row_count",
             "snapshot_scanned_at"
         )) {
             if ([string]$simulationProvenance.$field -cne [string]$simulationMeta.$field) {
@@ -1174,7 +1189,9 @@ if ($null -ne $manifest) {
             window = "1m"
             selection_mode = "date_local_full_universe"
             membership_mode = "current_core_replayed"
-            anomaly_history_mode = "unavailable_not_scored"
+            anomaly_history_mode = [string]$simulationReplaySummary.meta.anomaly_history_mode
+            anomaly_scoring_version = [string]$simulationReplaySummary.meta.anomaly_scoring_version
+            anomaly_history_row_count = [int]$simulationReplaySummary.meta.anomaly_history_row_count
             execution_price_basis = "next_session_open"
         }
         foreach ($entry in $expectedSimulationPolicy.GetEnumerator()) {

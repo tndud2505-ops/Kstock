@@ -487,13 +487,26 @@ function Assert-SimulationSummaryPayload(
     if ([string]$Payload.methodology.membership_mode -cne "current_core_replayed") {
         throw "short-term simulation must disclose current-core survivorship bias."
     }
+    $anomalyHistoryMode = [string]$Payload.meta.anomaly_history_mode
+    if ($anomalyHistoryMode -cnotin @("unavailable_not_scored", "derived_unverified_scored")) {
+        throw "short-term simulation meta.anomaly_history_mode is unsupported."
+    }
+    if ([string]$Payload.methodology.anomaly_history_mode -cne $anomalyHistoryMode) {
+        throw "short-term simulation methodology and meta anomaly_history_mode differ."
+    }
+    if ([string]$Payload.meta.anomaly_scoring_version -cne "short-loan-composite-risk-v2") {
+        throw "short-term simulation meta.anomaly_scoring_version is unsupported."
+    }
+    $anomalyHistoryRowCount = [int]$Payload.meta.anomaly_history_row_count
+    if ($anomalyHistoryRowCount -lt 0 -or (($anomalyHistoryMode -ceq "derived_unverified_scored") -ne ($anomalyHistoryRowCount -gt 0))) {
+        throw "short-term simulation meta.anomaly_history_row_count is inconsistent."
+    }
     $metaContract = [ordered]@{
         universe_id = "public_scan_common_equity_v1"
         membership_mode = "current_core_replayed"
         selection_mode = "date_local_full_universe"
         signal_price_cutoff = "close"
         execution_price_basis = "next_session_open"
-        anomaly_history_mode = "unavailable_not_scored"
         simulation_logic_version = "shortterm-pit-next-open-v1"
         rs_scoring_version = "group-laggard-follow-pit-v1"
     }
@@ -1048,7 +1061,9 @@ try {
             selection_mode = "date_local_full_universe"
             membership_mode = "current_core_replayed"
             execution_price_basis = "next_session_open"
-            anomaly_history_mode = "unavailable_not_scored"
+            anomaly_history_mode = [string]$simulationSummary.meta.anomaly_history_mode
+            anomaly_scoring_version = [string]$simulationSummary.meta.anomaly_scoring_version
+            anomaly_history_row_count = [int]$simulationSummary.meta.anomaly_history_row_count
             fees_slippage_included = $false
             research_only = $true
             live_authority = $false
@@ -1079,6 +1094,8 @@ try {
             membership_mode = [string]$simulationSummary.meta.membership_mode
             selection_mode = [string]$simulationSummary.meta.selection_mode
             anomaly_history_mode = [string]$simulationSummary.meta.anomaly_history_mode
+            anomaly_scoring_version = [string]$simulationSummary.meta.anomaly_scoring_version
+            anomaly_history_row_count = [int]$simulationSummary.meta.anomaly_history_row_count
             snapshot_scanned_at = [string]$simulationSummary.meta.snapshot_scanned_at
             window = [string]$simulationSummary.filters.window
             score_weights = $simulationSummary.filters.score_weights

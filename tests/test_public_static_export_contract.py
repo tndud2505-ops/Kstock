@@ -135,7 +135,12 @@ def _anomaly_fixture(
     }
 
 
-def _simulation_summary_fixture(scanned_at: str, codes: tuple[str, ...] = ("000001", "000002")) -> dict[str, object]:
+def _simulation_summary_fixture(
+    scanned_at: str,
+    codes: tuple[str, ...] = ("000001", "000002"),
+    *,
+    anomaly_history_mode: str = "unavailable_not_scored",
+) -> dict[str, object]:
     universe_count = len(codes)
     base_id = "a" * 64
     membership_fingerprint = hashlib.sha256("\n".join(sorted(codes)).encode("ascii")).hexdigest()
@@ -150,7 +155,11 @@ def _simulation_summary_fixture(scanned_at: str, codes: tuple[str, ...] = ("0000
         "selection_mode": "date_local_full_universe",
         "signal_price_cutoff": "close",
         "execution_price_basis": "next_session_open",
-        "anomaly_history_mode": "unavailable_not_scored",
+        "anomaly_history_mode": anomaly_history_mode,
+        "anomaly_scoring_version": "short-loan-composite-risk-v2",
+        "anomaly_history_row_count": (
+            12 if anomaly_history_mode == "derived_unverified_scored" else 0
+        ),
         "snapshot_scanned_at": scanned_at,
         "simulation_filter_version": 3,
         "raw_row_count": universe_count,
@@ -209,7 +218,7 @@ def _simulation_summary_fixture(scanned_at: str, codes: tuple[str, ...] = ("0000
             "fees_slippage_included": False,
             "selection_mode": "date_local_full_universe",
             "membership_mode": "current_core_replayed",
-            "anomaly_history_mode": "unavailable_not_scored",
+            "anomaly_history_mode": anomaly_history_mode,
         },
         "meta": meta,
     }
@@ -235,8 +244,17 @@ def _candidate_grid_weights() -> list[dict[str, float]]:
     return combinations
 
 
-def _weight_grid_fixture(scanned_at: str, codes: tuple[str, ...]) -> dict[str, object]:
-    summary = _simulation_summary_fixture(scanned_at, codes)
+def _weight_grid_fixture(
+    scanned_at: str,
+    codes: tuple[str, ...],
+    *,
+    anomaly_history_mode: str = "unavailable_not_scored",
+) -> dict[str, object]:
+    summary = _simulation_summary_fixture(
+        scanned_at,
+        codes,
+        anomaly_history_mode=anomaly_history_mode,
+    )
     meta = {
         **dict(summary["meta"]),
         "fees_slippage_included": False,
@@ -264,8 +282,17 @@ def _weight_grid_fixture(scanned_at: str, codes: tuple[str, ...]) -> dict[str, o
     }
 
 
-def _candidate_weight_policy_fixture(scanned_at: str, codes: tuple[str, ...]) -> dict[str, object]:
-    grid = _weight_grid_fixture(scanned_at, codes)
+def _candidate_weight_policy_fixture(
+    scanned_at: str,
+    codes: tuple[str, ...],
+    *,
+    anomaly_history_mode: str = "unavailable_not_scored",
+) -> dict[str, object]:
+    grid = _weight_grid_fixture(
+        scanned_at,
+        codes,
+        anomaly_history_mode=anomaly_history_mode,
+    )
     meta = dict(grid["meta"])
     selected_weights = {"rs": 50.0, "pattern": 35.0, "quality": 15.0}
     generated_at_dt = datetime.now(timezone.utc)
@@ -286,6 +313,8 @@ def _candidate_weight_policy_fixture(scanned_at: str, codes: tuple[str, ...]) ->
         "simulation_logic_version",
         "rs_scoring_version",
         "anomaly_history_mode",
+        "anomaly_scoring_version",
+        "anomaly_history_row_count",
         "price_basis",
         "fees_slippage_included",
         "base_id",
@@ -313,7 +342,9 @@ def _candidate_weight_policy_fixture(scanned_at: str, codes: tuple[str, ...]) ->
         "limitations": {
             "point_in_time_membership_included": False,
             "fees_slippage_included": False,
-            "historical_anomaly_scoring_included": False,
+            "historical_anomaly_scoring_included": (
+                anomaly_history_mode == "derived_unverified_scored"
+            ),
         },
         "meta": {field: meta.get(field) for field in policy_meta_fields},
     }
@@ -326,12 +357,17 @@ def _write_static_fixture(
     scanner_is_stale: bool = False,
     longterm_freshness_status: str = "fresh",
     chart_latest_age_days: int = 0,
+    anomaly_history_mode: str = "unavailable_not_scored",
 ) -> None:
     now = datetime.now(timezone.utc).astimezone()
     scanner_as_of = (now - timedelta(hours=scanner_age_hours)).isoformat()
     longterm_as_of = (now - timedelta(days=longterm_age_days)).isoformat()
     codes = ("000001", "000002")
-    candidate_weight_policy = _candidate_weight_policy_fixture(scanner_as_of, codes)
+    candidate_weight_policy = _candidate_weight_policy_fixture(
+        scanner_as_of,
+        codes,
+        anomaly_history_mode=anomaly_history_mode,
+    )
     applied_weights = dict(candidate_weight_policy["selected_weights"])
     rows = [
         {
@@ -414,7 +450,11 @@ def _write_static_fixture(
     )
     _write_json(data_root / "longterm-theme-map.json", {"themes": []})
     _write_json(data_root / "longterm-taxonomy.json", {})
-    simulation_summary = _simulation_summary_fixture(scanner_as_of, codes)
+    simulation_summary = _simulation_summary_fixture(
+        scanner_as_of,
+        codes,
+        anomaly_history_mode=anomaly_history_mode,
+    )
     simulation_meta = simulation_summary["meta"]
     _write_json(data_root / "shortterm-simulation-summary.json", simulation_summary)
     _write_json(data_root / "anomaly-summary.json", _anomaly_fixture())
@@ -484,7 +524,9 @@ def _write_static_fixture(
             "weight_selection_window": "3m",
             "selection_mode": "date_local_full_universe",
             "membership_mode": "current_core_replayed",
-            "anomaly_history_mode": "unavailable_not_scored",
+            "anomaly_history_mode": anomaly_history_mode,
+            "anomaly_scoring_version": simulation_meta["anomaly_scoring_version"],
+            "anomaly_history_row_count": simulation_meta["anomaly_history_row_count"],
             "execution_price_basis": "next_session_open",
             "fees_slippage_included": False,
             "research_only": True,
@@ -511,6 +553,8 @@ def _write_static_fixture(
                 "membership_mode": simulation_meta["membership_mode"],
                 "selection_mode": simulation_meta["selection_mode"],
                 "anomaly_history_mode": simulation_meta["anomaly_history_mode"],
+                "anomaly_scoring_version": simulation_meta["anomaly_scoring_version"],
+                "anomaly_history_row_count": simulation_meta["anomaly_history_row_count"],
                 "snapshot_scanned_at": simulation_meta["snapshot_scanned_at"],
                 "window": "1m",
                 "score_weights": {"rs": 50.0, "chart": 35.0, "quality": 15.0},
@@ -906,7 +950,12 @@ def test_linux_export_keeps_full_simulation_replay_server_side(tmp_path: Path) -
     spec.loader.exec_module(module)
     scanned_at = "2025-07-03T18:00:00+09:00"
     codes = ("000001", "000002")
-    simulation_summary = _simulation_summary_fixture(scanned_at, codes)
+    anomaly_history_mode = "derived_unverified_scored"
+    simulation_summary = _simulation_summary_fixture(
+        scanned_at,
+        codes,
+        anomaly_history_mode=anomaly_history_mode,
+    )
     simulation_meta = simulation_summary["meta"]
     simulation_base = {
         "schema_version": 2,
@@ -960,7 +1009,11 @@ def test_linux_export_keeps_full_simulation_replay_server_side(tmp_path: Path) -
         if endpoint.startswith("/api/simulation/shortterm/summary?"):
             return simulation_summary
         if endpoint == "/api/simulation/shortterm/weight-grid?window=3m":
-            return _weight_grid_fixture(scanned_at, codes)
+            return _weight_grid_fixture(
+                scanned_at,
+                codes,
+                anomaly_history_mode=anomaly_history_mode,
+            )
         if endpoint == "/api/simulation/shortterm/replay-base":
             return simulation_base
         if endpoint == "/api/longterm/summary":
@@ -1001,6 +1054,14 @@ def test_linux_export_keeps_full_simulation_replay_server_side(tmp_path: Path) -
     assert all(
         item["path"] != "/api/simulation/shortterm/replay-base"
         for item in result["manifest"]["exports"]
+    )
+    candidate_policy = result["manifest"]["candidate_weight_policy"]
+    assert candidate_policy["meta"]["anomaly_history_mode"] == anomaly_history_mode
+    assert candidate_policy["limitations"]["historical_anomaly_scoring_included"] is True
+    assert result["manifest"]["simulation_provenance"]["anomaly_history_mode"] == anomaly_history_mode
+    assert (
+        result["manifest"]["deployment_contract"]["simulation_policy"]["anomaly_history_mode"]
+        == anomaly_history_mode
     )
 
 
@@ -1115,6 +1176,29 @@ def test_candidate_weight_grid_rejects_partial_duplicate_unexpected_and_nonfinit
             pass
         else:
             raise AssertionError(f"invalid candidate grid was accepted: {case}")
+
+
+def test_candidate_weight_grid_rejects_unknown_anomaly_history_mode() -> None:
+    spec = importlib.util.spec_from_file_location(
+        "public_static_weight_grid_anomaly_mode_test",
+        PYTHON_EXPORT_SCRIPT,
+    )
+    assert spec is not None and spec.loader is not None
+    exporter = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(exporter)
+    codes = ("000001", "000002")
+    grid = _weight_grid_fixture(_iso_now(), codes)
+    grid["meta"]["anomaly_history_mode"] = "invented_mode"
+
+    try:
+        exporter._build_candidate_weight_policy(
+            grid,
+            expected_universe_codes=set(codes),
+        )
+    except RuntimeError as exc:
+        assert str(exc) == "candidate weight grid metadata mismatch: anomaly_history_mode"
+    else:
+        raise AssertionError("unknown anomaly history mode was accepted")
 
 
 def test_candidate_weight_policy_id_is_stable_across_generation_times() -> None:
@@ -1389,6 +1473,18 @@ def test_cli_retries_once_when_scan_snapshot_changes_during_export(monkeypatch, 
 def test_validator_accepts_complete_fresh_contract_and_normal_double_hyphen(tmp_path: Path) -> None:
     data_root = tmp_path / "data"
     _write_static_fixture(data_root)
+
+    result = _run_validator(data_root)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_validator_accepts_derived_unverified_anomaly_history_identity(tmp_path: Path) -> None:
+    data_root = tmp_path / "data"
+    _write_static_fixture(
+        data_root,
+        anomaly_history_mode="derived_unverified_scored",
+    )
 
     result = _run_validator(data_root)
 

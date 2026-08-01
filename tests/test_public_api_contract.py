@@ -236,6 +236,15 @@ class PublicApiContractTest(unittest.TestCase):
         module._load_static_public_shortterm_simulation_base = lambda *args, **kwargs: None
         module._load_static_public_shortterm_simulation_summary = lambda *args, **kwargs: None
         module._write_public_shortterm_simulation_base = lambda payload: None
+        module._anomaly_history_source = lambda expected_codes: {
+            "history_by_code": {},
+            "mode": "unavailable_not_scored",
+            "row_count": 0,
+            "scoring_version": "short-loan-composite-risk-v2",
+            "snapshot_id": "",
+            "universe_fingerprint": "",
+            "artifact_fingerprint": "",
+        }
         module._load_operator_api = lambda: type(
             "FakeOperatorApi",
             (),
@@ -266,6 +275,9 @@ class PublicApiContractTest(unittest.TestCase):
                 "meta": {
                     "universe_count": 1,
                     "membership_fingerprint": identity["fingerprint"],
+                    "anomaly_history_mode": "unavailable_not_scored",
+                    "anomaly_history_row_count": 0,
+                    "anomaly_scoring_version": "short-loan-composite-risk-v2",
                 },
             }
 
@@ -491,10 +503,104 @@ class PublicApiContractTest(unittest.TestCase):
                     "raw_row_count": 3,
                 },
                 membership_identity=expected,
+                anomaly_source={
+                    "mode": "unavailable_not_scored",
+                    "row_count": 0,
+                    "scoring_version": "short-loan-composite-risk-v2",
+                    "snapshot_id": "",
+                    "universe_fingerprint": "",
+                    "artifact_fingerprint": "",
+                },
                 required_window="1m",
             )
 
             self.assertIsNone(loaded)
+
+    def test_public_simulation_base_rejects_changed_anomaly_snapshot_identity(self) -> None:
+        spec = spec_from_file_location(
+            "kiwom_public_api_contract_anomaly_cache_identity",
+            PUBLIC_API_PATH,
+        )
+        assert spec is not None and spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+        membership = module._public_simulation_membership_identity(
+            [{"code": "000001"}, {"code": "000002"}]
+        )
+        first_source = {
+            "mode": "derived_unverified_scored",
+            "row_count": 12,
+            "scoring_version": "short-loan-composite-risk-v2",
+            "snapshot_id": "a" * 64,
+            "universe_fingerprint": membership["fingerprint"],
+            "artifact_fingerprint": "b" * 64,
+        }
+        payload = {
+            "symbol_meta": [{"code": code} for code in membership["codes"]],
+            "replays": [
+                {"code": code, "rows": [{"date": "20260731"}]}
+                for code in membership["codes"]
+            ],
+            "meta": {
+                "universe_count": membership["count"],
+                "membership_fingerprint": membership["fingerprint"],
+                "anomaly_history_mode": first_source["mode"],
+                "anomaly_history_row_count": first_source["row_count"],
+                "anomaly_scoring_version": first_source["scoring_version"],
+                "anomaly_snapshot_id": first_source["snapshot_id"],
+                "anomaly_snapshot_universe_fingerprint": first_source["universe_fingerprint"],
+                "anomaly_snapshot_artifact_fingerprint": first_source["artifact_fingerprint"],
+            },
+        }
+
+        self.assertTrue(
+            module._public_simulation_base_matches_membership(
+                payload,
+                membership,
+                first_source,
+            )
+        )
+        changed_source = {
+            **first_source,
+            "snapshot_id": "c" * 64,
+            "artifact_fingerprint": "d" * 64,
+            "row_count": 13,
+        }
+        self.assertFalse(
+            module._public_simulation_base_matches_membership(
+                payload,
+                membership,
+                changed_source,
+            )
+        )
+        self.assertFalse(
+            module._public_simulation_base_matches_membership(
+                payload,
+                membership,
+                {**first_source, "mode": "derived_unverified_scored", "row_count": 0},
+            )
+        )
+
+    def test_invalid_anomaly_scoring_snapshot_is_not_silently_downgraded(self) -> None:
+        spec = spec_from_file_location(
+            "kiwom_public_api_contract_invalid_anomaly_history",
+            PUBLIC_API_PATH,
+        )
+        assert spec is not None and spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "anomaly-scoring.json"
+            path.write_text("{not-json", encoding="utf-8")
+            module._ANOMALY_SCORING_SNAPSHOT_PATH = path
+            module._ANOMALY_HISTORY_SOURCE_CACHE.clear()
+
+            with self.assertRaises(module.ApiError) as raised:
+                module._anomaly_history_source({"000001"})
+
+        self.assertEqual(raised.exception.status_code, 503)
+        self.assertEqual(raised.exception.error, "invalid_anomaly_history")
 
     def test_public_longterm_summary_is_sanitized(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_longterm_summary", PUBLIC_API_PATH)

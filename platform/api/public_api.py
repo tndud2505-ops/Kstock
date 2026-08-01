@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import hashlib
 import json
 import math
 import re
@@ -34,6 +35,11 @@ _PUBLIC_SHORTTERM_SIMULATION_FILTER_VERSION = 5
 _PUBLIC_SIMULATION_BASE_SCHEMA_VERSION = 4
 _SUPPORTED_PUBLIC_SIMULATION_BASE_SCHEMA_VERSIONS = {3, 4}
 _PUBLIC_WEIGHT_GRID_VERSION = "candidate-main-v1"
+_SUPPORTED_ANOMALY_HISTORY_MODES = {
+    "unavailable_not_scored",
+    "derived_unverified_scored",
+}
+_ANOMALY_HISTORY_SOURCE_CACHE: dict[tuple[Any, ...], dict[str, Any]] = {}
 _PUBLIC_SIMULATION_WINDOW_BARS = {
     "1m": 21,
     "3m": 63,
@@ -198,19 +204,87 @@ def _public_anomaly_summary_payload() -> dict[str, Any]:
     return _repair_public_payload(payload)
 
 
-def _anomaly_history_by_code(expected_codes: set[str]) -> dict[str, list[dict[str, Any]]]:
+def _anomaly_history_source(expected_codes: set[str]) -> dict[str, Any]:
+    expected_fingerprint = hashlib.sha256(
+        "\n".join(sorted(expected_codes)).encode("ascii")
+    ).hexdigest()
     try:
-        payload = json.loads(
-            _ANOMALY_SCORING_SNAPSHOT_PATH.read_text(encoding="utf-8-sig")
+        before_stat = _ANOMALY_SCORING_SNAPSHOT_PATH.stat()
+        cache_key = (
+            str(_ANOMALY_SCORING_SNAPSHOT_PATH),
+            before_stat.st_size,
+            before_stat.st_mtime_ns,
+            before_stat.st_ctime_ns,
+            expected_fingerprint,
         )
+        cached = _ANOMALY_HISTORY_SOURCE_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
+        raw = _ANOMALY_SCORING_SNAPSHOT_PATH.read_bytes()
+    except FileNotFoundError:
+        _ANOMALY_HISTORY_SOURCE_CACHE.clear()
+        return {
+            "history_by_code": {},
+            "mode": "unavailable_not_scored",
+            "row_count": 0,
+            "scoring_version": "short-loan-composite-risk-v2",
+            "snapshot_id": "",
+            "universe_fingerprint": "",
+            "artifact_fingerprint": "",
+        }
+    except OSError as exc:
+        raise ApiError(
+            503,
+            "invalid_anomaly_history",
+            "anomaly scoring snapshot could not be read",
+        ) from exc
+    try:
+        after_stat = _ANOMALY_SCORING_SNAPSHOT_PATH.stat()
+    except OSError as exc:
+        raise ApiError(
+            503,
+            "invalid_anomaly_history",
+            "anomaly scoring snapshot changed while it was being read",
+        ) from exc
+    if (
+        before_stat.st_size,
+        before_stat.st_mtime_ns,
+        before_stat.st_ctime_ns,
+    ) != (
+        after_stat.st_size,
+        after_stat.st_mtime_ns,
+        after_stat.st_ctime_ns,
+    ):
+        raise ApiError(
+            503,
+            "invalid_anomaly_history",
+            "anomaly scoring snapshot changed while it was being read",
+        )
+    try:
+        payload = json.loads(raw.decode("utf-8-sig"))
         from domains.anomaly.rest_snapshot_application import (
             validate_anomaly_scoring_snapshot,
         )
 
-        validate_anomaly_scoring_snapshot(payload)
-    except (OSError, UnicodeError, ValueError, TypeError, ImportError):
-        return {}
+        validate_anomaly_scoring_snapshot(payload, expected_codes=expected_codes)
+    except (UnicodeError, json.JSONDecodeError, ValueError, TypeError, ImportError) as exc:
+        raise ApiError(
+            503,
+            "invalid_anomaly_history",
+            "anomaly scoring snapshot is invalid for the current simulation universe",
+        ) from exc
     result: dict[str, list[dict[str, Any]]] = {}
+    scoring_versions = {
+        str(row.get("risk_policy_version") or "")
+        for row in payload.get("rows") or []
+        if isinstance(row, dict) and str(row.get("risk_policy_version") or "")
+    }
+    if len(scoring_versions) != 1:
+        raise ApiError(
+            503,
+            "invalid_anomaly_history",
+            "anomaly scoring snapshot has inconsistent risk policy versions",
+        )
     for raw in payload.get("rows") or []:
         if not isinstance(raw, dict):
             continue
@@ -218,7 +292,40 @@ def _anomaly_history_by_code(expected_codes: set[str]) -> dict[str, list[dict[st
         history = raw.get("history")
         if code in expected_codes and isinstance(history, list) and history:
             result[code] = [item for item in history if isinstance(item, dict)]
-    return result
+    row_count = sum(len(rows) for rows in result.values())
+    snapshot = payload.get("snapshot") if isinstance(payload.get("snapshot"), dict) else {}
+    snapshot_id = str(snapshot.get("snapshot_id") or "")
+    universe_fingerprint = str(snapshot.get("universe_fingerprint") or "")
+    if not re.fullmatch(r"[0-9a-f]{64}", snapshot_id):
+        raise ApiError(503, "invalid_anomaly_history", "anomaly snapshot_id is invalid")
+    if universe_fingerprint != expected_fingerprint:
+        raise ApiError(
+            503,
+            "invalid_anomaly_history",
+            "anomaly universe fingerprint does not match the simulation universe",
+        )
+    if row_count <= 0:
+        raise ApiError(
+            503,
+            "invalid_anomaly_history",
+            "present anomaly scoring snapshot must contain historical rows",
+        )
+    source = {
+        "history_by_code": result,
+        "mode": "derived_unverified_scored",
+        "row_count": row_count,
+        "scoring_version": next(iter(scoring_versions)),
+        "snapshot_id": snapshot_id,
+        "universe_fingerprint": universe_fingerprint,
+        "artifact_fingerprint": hashlib.sha256(raw).hexdigest(),
+    }
+    _ANOMALY_HISTORY_SOURCE_CACHE.clear()
+    _ANOMALY_HISTORY_SOURCE_CACHE[cache_key] = source
+    return source
+
+
+def _anomaly_history_by_code(expected_codes: set[str]) -> dict[str, list[dict[str, Any]]]:
+    return dict(_anomaly_history_source(expected_codes)["history_by_code"])
 
 
 def _snapshot_codes(snapshot: Any) -> set[str]:
@@ -661,7 +768,7 @@ def _snapshot_scanned_at(snapshot: Any) -> datetime | None:
 
 _PUBLIC_DAILY_RETURN_CACHE: dict[str, tuple[int, dict[str, float | None]]] = {}
 _PUBLIC_SHORTTERM_SIMULATION_CACHE: dict[tuple[Any, ...], dict[str, Any]] = {}
-_PUBLIC_SHORTTERM_SIMULATION_BASE_CACHE: dict[tuple[str, int, int, int], dict[str, Any]] = {}
+_PUBLIC_SHORTTERM_SIMULATION_BASE_CACHE: dict[tuple[Any, ...], dict[str, Any]] = {}
 
 
 def _public_daily_return_metrics(code: str) -> dict[str, float | None]:
@@ -818,6 +925,7 @@ def _public_simulation_membership_identity(
 def _public_simulation_base_matches_membership(
     payload: Any,
     membership_identity: dict[str, Any],
+    anomaly_source: dict[str, Any] | None = None,
 ) -> bool:
     if not isinstance(payload, dict):
         return False
@@ -844,13 +952,92 @@ def _public_simulation_base_matches_membership(
         meta_count = int(meta.get("universe_count") or 0)
     except (RuntimeError, TypeError, ValueError):
         return False
-    return bool(
+    membership_matches = bool(
         symbol_identity["codes"] == membership_identity["codes"]
         and replay_identity["codes"] == membership_identity["codes"]
         and meta_count == membership_identity["count"]
         and str(meta.get("membership_fingerprint") or "")
         == membership_identity["fingerprint"]
     )
+    if not membership_matches or anomaly_source is None:
+        return membership_matches
+    return _anomaly_metadata_matches_source(meta, anomaly_source)
+
+
+def _anomaly_metadata_matches_source(
+    meta: dict[str, Any],
+    anomaly_source: dict[str, Any],
+) -> bool:
+    try:
+        row_count = int(meta.get("anomaly_history_row_count") or 0)
+    except (TypeError, ValueError):
+        return False
+    if (
+        str(meta.get("anomaly_history_mode") or "")
+        != str(anomaly_source.get("mode") or "")
+        or row_count != int(anomaly_source.get("row_count") or 0)
+    ):
+        return False
+    mode = str(anomaly_source.get("mode") or "")
+    if mode not in _SUPPORTED_ANOMALY_HISTORY_MODES:
+        return False
+    if (mode == "derived_unverified_scored") != (row_count > 0):
+        return False
+    expected_scoring_version = str(anomaly_source.get("scoring_version") or "")
+    if str(meta.get("anomaly_scoring_version") or "") != expected_scoring_version:
+        return False
+    expected_snapshot_id = str(anomaly_source.get("snapshot_id") or "")
+    expected_fingerprint = str(anomaly_source.get("universe_fingerprint") or "")
+    expected_artifact_fingerprint = str(anomaly_source.get("artifact_fingerprint") or "")
+    if not expected_snapshot_id and not expected_fingerprint:
+        return not str(meta.get("anomaly_snapshot_id") or "") and not str(
+            meta.get("anomaly_snapshot_universe_fingerprint") or ""
+        ) and not str(meta.get("anomaly_snapshot_artifact_fingerprint") or "")
+    return bool(
+        str(meta.get("anomaly_snapshot_id") or "") == expected_snapshot_id
+        and str(meta.get("anomaly_snapshot_universe_fingerprint") or "")
+        == expected_fingerprint
+        and str(meta.get("anomaly_snapshot_artifact_fingerprint") or "")
+        == expected_artifact_fingerprint
+    )
+
+
+def _anomaly_source_cache_identity(source: dict[str, Any]) -> tuple[str, str, str, str, str, int]:
+    return (
+        str(source.get("mode") or ""),
+        str(source.get("snapshot_id") or ""),
+        str(source.get("universe_fingerprint") or ""),
+        str(source.get("artifact_fingerprint") or ""),
+        str(source.get("scoring_version") or ""),
+        int(source.get("row_count") or 0),
+    )
+
+
+def _attach_anomaly_source_identity(
+    payload: dict[str, Any],
+    source: dict[str, Any],
+) -> dict[str, Any]:
+    meta = dict(payload.get("meta") or {})
+    if (
+        str(meta.get("anomaly_history_mode") or "")
+        != str(source.get("mode") or "")
+        or int(meta.get("anomaly_history_row_count") or 0)
+        != int(source.get("row_count") or 0)
+    ):
+        raise ApiError(
+            503,
+            "invalid_anomaly_history",
+            "simulation anomaly history metadata does not match its source snapshot",
+        )
+    meta["anomaly_snapshot_id"] = str(source.get("snapshot_id") or "")
+    meta["anomaly_snapshot_universe_fingerprint"] = str(
+        source.get("universe_fingerprint") or ""
+    )
+    meta["anomaly_snapshot_artifact_fingerprint"] = str(
+        source.get("artifact_fingerprint") or ""
+    )
+    payload["meta"] = meta
+    return payload
 
 
 def _load_static_public_shortterm_simulation_base(
@@ -858,6 +1045,7 @@ def _load_static_public_shortterm_simulation_base(
     *,
     source_meta: dict[str, int],
     membership_identity: dict[str, Any],
+    anomaly_source: dict[str, Any],
     required_window: str = "1m",
 ) -> dict[str, Any] | None:
     if not scanned_at or not _PUBLIC_SHORTTERM_SIMULATION_BASE_PATH.is_file():
@@ -892,6 +1080,7 @@ def _load_static_public_shortterm_simulation_base(
     if not _public_simulation_base_matches_membership(
         payload,
         membership_identity,
+        anomaly_source,
     ):
         return None
     return payload
@@ -1166,6 +1355,9 @@ def _serialize_public_shortterm_simulation_base(
                     "anomaly_history_mode",
                     "anomaly_scoring_version",
                     "anomaly_history_row_count",
+                    "anomaly_snapshot_id",
+                    "anomaly_snapshot_universe_fingerprint",
+                    "anomaly_snapshot_artifact_fingerprint",
                 }
             },
             "snapshot_scanned_at": scanned_at,
@@ -1187,6 +1379,7 @@ def _public_shortterm_simulation_replay_base_payload() -> dict[str, Any]:
     raw_rows = _slice_public_scan_rows(snapshot_rows, effective_snapshot_meta)
     rows, source_meta = _filter_public_simulation_rows(raw_rows)
     membership_identity = _public_simulation_membership_identity(rows)
+    anomaly_source = _anomaly_history_source(set(membership_identity["codes"]))
     scanned_at = str(snapshot_meta.get("scanned_at") or "")
     if not scanned_at:
         raise ApiError(503, "invalid_simulation_base", "public simulation snapshot timestamp is missing")
@@ -1196,6 +1389,7 @@ def _public_shortterm_simulation_replay_base_payload() -> dict[str, Any]:
         source_meta["included_row_count"],
         source_meta["included_bullish_count"],
         membership_identity["fingerprint"],
+        *_anomaly_source_cache_identity(anomaly_source),
     )
     base_payload = _PUBLIC_SHORTTERM_SIMULATION_BASE_CACHE.get(base_cache_key)
     if (
@@ -1206,6 +1400,7 @@ def _public_shortterm_simulation_replay_base_payload() -> dict[str, Any]:
         or not _public_simulation_base_matches_membership(
             base_payload,
             membership_identity,
+            anomaly_source,
         )
     ):
         base_payload = None
@@ -1214,6 +1409,7 @@ def _public_shortterm_simulation_replay_base_payload() -> dict[str, Any]:
             scanned_at,
             source_meta=source_meta,
             membership_identity=membership_identity,
+            anomaly_source=anomaly_source,
             required_window="1y",
         )
     if base_payload is None:
@@ -1223,10 +1419,9 @@ def _public_shortterm_simulation_replay_base_payload() -> dict[str, Any]:
             snapshot_rows=rows,
             load_daily_df=lambda code: operator_api._load_daily_cache_df(code),
             max_window="1y",
-            anomaly_history_by_code=_anomaly_history_by_code(
-                {str(row.get("code") or "").strip() for row in rows}
-            ),
+            anomaly_history_by_code=anomaly_source["history_by_code"],
         )
+        _attach_anomaly_source_identity(base_payload, anomaly_source)
         base_payload["meta"] = {
             **dict(base_payload.get("meta") or {}),
             "snapshot_scanned_at": scanned_at,
@@ -1236,6 +1431,7 @@ def _public_shortterm_simulation_replay_base_payload() -> dict[str, Any]:
         if not _public_simulation_base_matches_membership(
             base_payload,
             membership_identity,
+            anomaly_source,
         ):
             raise ApiError(
                 503,
@@ -1257,6 +1453,7 @@ def _load_static_public_shortterm_simulation_summary(
     scanned_at: str,
     *,
     membership_identity: dict[str, Any],
+    anomaly_source: dict[str, Any],
     window: str,
     industry: str,
     top_n: int,
@@ -1308,6 +1505,8 @@ def _load_static_public_shortterm_simulation_summary(
         != str(membership_identity["fingerprint"])
     ):
         return None
+    if not _anomaly_metadata_matches_source(meta, anomaly_source):
+        return None
     if "excluded_bullish_count" not in meta:
         return None
     if not isinstance(payload.get("models"), dict):
@@ -1344,6 +1543,7 @@ def _public_shortterm_simulation_payload(
     raw_rows = _slice_public_scan_rows(snapshot_rows, effective_snapshot_meta)
     rows, source_meta = _filter_public_simulation_rows(raw_rows)
     membership_identity = _public_simulation_membership_identity(rows)
+    anomaly_source = _anomaly_history_source(set(membership_identity["codes"]))
     scanned_at = str(snapshot_meta.get("scanned_at") or "")
     cache_key = (
         scanned_at,
@@ -1362,6 +1562,7 @@ def _public_shortterm_simulation_payload(
         json.dumps(anomaly_score_parameters or {}, sort_keys=True, ensure_ascii=False),
         str(score_preset or "default"),
         membership_identity["fingerprint"],
+        *_anomaly_source_cache_identity(anomaly_source),
     )
     cached = _PUBLIC_SHORTTERM_SIMULATION_CACHE.get(cache_key)
     if cached is not None:
@@ -1373,6 +1574,7 @@ def _public_shortterm_simulation_payload(
         source_meta["included_row_count"],
         source_meta["included_bullish_count"],
         membership_identity["fingerprint"],
+        *_anomaly_source_cache_identity(anomaly_source),
     )
     base_payload = _PUBLIC_SHORTTERM_SIMULATION_BASE_CACHE.get(base_cache_key)
     if (
@@ -1383,6 +1585,7 @@ def _public_shortterm_simulation_payload(
         or not _public_simulation_base_matches_membership(
             base_payload,
             membership_identity,
+            anomaly_source,
         )
     ):
         base_payload = None
@@ -1391,6 +1594,7 @@ def _public_shortterm_simulation_payload(
             scanned_at,
             source_meta=source_meta,
             membership_identity=membership_identity,
+            anomaly_source=anomaly_source,
             required_window=window,
         )
         if base_payload is not None:
@@ -1400,6 +1604,7 @@ def _public_shortterm_simulation_payload(
     static_payload = _load_static_public_shortterm_simulation_summary(
         scanned_at,
         membership_identity=membership_identity,
+        anomaly_source=anomaly_source,
         window=window,
         industry=industry,
         top_n=top_n,
@@ -1440,10 +1645,9 @@ def _public_shortterm_simulation_payload(
             snapshot_rows=rows,
             load_daily_df=lambda code: operator_api._load_daily_cache_df(code),
             max_window=window,
-            anomaly_history_by_code=_anomaly_history_by_code(
-                {str(row.get("code") or "").strip() for row in rows}
-            ),
+            anomaly_history_by_code=anomaly_source["history_by_code"],
         )
+        _attach_anomaly_source_identity(base_payload, anomaly_source)
         base_payload["meta"] = {
             **dict(base_payload.get("meta") or {}),
             "snapshot_scanned_at": snapshot_meta.get("scanned_at"),
@@ -1453,6 +1657,7 @@ def _public_shortterm_simulation_payload(
         if not _public_simulation_base_matches_membership(
             base_payload,
             membership_identity,
+            anomaly_source,
         ):
             raise ApiError(
                 503,
@@ -1500,6 +1705,9 @@ def _public_shortterm_simulation_payload(
                 "anomaly_history_mode",
                 "anomaly_scoring_version",
                 "anomaly_history_row_count",
+                "anomaly_snapshot_id",
+                "anomaly_snapshot_universe_fingerprint",
+                "anomaly_snapshot_artifact_fingerprint",
             }
         },
         "snapshot_scanned_at": snapshot_meta.get("scanned_at"),

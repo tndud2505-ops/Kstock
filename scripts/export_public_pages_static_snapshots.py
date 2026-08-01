@@ -44,6 +44,10 @@ _PRESERVED_PUBLIC_EVENT_FIELDS = (
     "event_payload",
 )
 _PUBLIC_RESEARCH_SCORE_SOURCE = "public_3m_research_replay"
+_SUPPORTED_ANOMALY_HISTORY_MODES = {
+    "unavailable_not_scored",
+    "derived_unverified_scored",
+}
 _KST = ZoneInfo("Asia/Seoul")
 
 
@@ -176,6 +180,9 @@ def _assert_simulation_contract(
     *,
     expected_universe_codes: set[str],
     expected_weights: dict[str, float],
+    expected_anomaly_history_mode: str,
+    expected_anomaly_scoring_version: str,
+    expected_anomaly_history_row_count: int,
 ) -> None:
     if not isinstance(payload, dict):
         raise RuntimeError("public simulation summary must be an object")
@@ -194,6 +201,7 @@ def _assert_simulation_contract(
         "price_basis": "next_session_open",
         "selection_mode": "date_local_full_universe",
         "membership_mode": "current_core_replayed",
+        "anomaly_history_mode": expected_anomaly_history_mode,
     }
     for field, expected in expected_methodology.items():
         if methodology.get(field) != expected:
@@ -204,7 +212,9 @@ def _assert_simulation_contract(
         "selection_mode": "date_local_full_universe",
         "signal_price_cutoff": "close",
         "execution_price_basis": "next_session_open",
-        "anomaly_history_mode": "unavailable_not_scored",
+        "anomaly_history_mode": expected_anomaly_history_mode,
+        "anomaly_scoring_version": expected_anomaly_scoring_version,
+        "anomaly_history_row_count": expected_anomaly_history_row_count,
         "simulation_logic_version": "shortterm-pit-next-open-v1",
         "rs_scoring_version": "group-laggard-follow-pit-v1",
     }
@@ -251,6 +261,21 @@ def _build_candidate_weight_policy(payload: Any, *, expected_universe_codes: set
     results = payload.get("results")
     if payload.get("window") != "3m" or not isinstance(meta, dict) or not isinstance(results, list):
         raise RuntimeError("candidate weight grid must use the 3m window")
+    anomaly_history_mode = str(meta.get("anomaly_history_mode") or "")
+    if anomaly_history_mode not in _SUPPORTED_ANOMALY_HISTORY_MODES:
+        raise RuntimeError("candidate weight grid metadata mismatch: anomaly_history_mode")
+    anomaly_scoring_version = str(meta.get("anomaly_scoring_version") or "")
+    if anomaly_scoring_version != "short-loan-composite-risk-v2":
+        raise RuntimeError("candidate weight grid metadata mismatch: anomaly_scoring_version")
+    anomaly_history_row_count = meta.get("anomaly_history_row_count")
+    if (
+        isinstance(anomaly_history_row_count, bool)
+        or not isinstance(anomaly_history_row_count, int)
+        or anomaly_history_row_count < 0
+        or (anomaly_history_mode == "derived_unverified_scored")
+        != (anomaly_history_row_count > 0)
+    ):
+        raise RuntimeError("candidate weight grid metadata mismatch: anomaly_history_row_count")
     expected_meta = {
         "universe_id": "public_scan_common_equity_v1",
         "universe_count": expected_universe_count,
@@ -259,7 +284,9 @@ def _build_candidate_weight_policy(payload: Any, *, expected_universe_codes: set
         "signal_price_cutoff": "close",
         "simulation_logic_version": "shortterm-pit-next-open-v1",
         "rs_scoring_version": "group-laggard-follow-pit-v1",
-        "anomaly_history_mode": "unavailable_not_scored",
+        "anomaly_history_mode": anomaly_history_mode,
+        "anomaly_scoring_version": anomaly_scoring_version,
+        "anomaly_history_row_count": anomaly_history_row_count,
         "price_basis": "next_session_open",
         "fees_slippage_included": False,
     }
@@ -357,7 +384,9 @@ def _build_candidate_weight_policy(payload: Any, *, expected_universe_codes: set
         "limitations": {
             "point_in_time_membership_included": False,
             "fees_slippage_included": False,
-            "historical_anomaly_scoring_included": False,
+            "historical_anomaly_scoring_included": (
+                anomaly_history_mode == "derived_unverified_scored"
+            ),
         },
         "meta": {
             field: meta.get(field)
@@ -551,6 +580,15 @@ def export_bundle(
             simulation_summary,
             expected_universe_codes=expected_universe_codes,
             expected_weights=selected_weights,
+            expected_anomaly_history_mode=str(
+                candidate_weight_policy["meta"]["anomaly_history_mode"]
+            ),
+            expected_anomaly_scoring_version=str(
+                candidate_weight_policy["meta"]["anomaly_scoring_version"]
+            ),
+            expected_anomaly_history_row_count=int(
+                candidate_weight_policy["meta"]["anomaly_history_row_count"]
+            ),
         )
         if stock_detail_limit < len(rows):
             raise RuntimeError(
@@ -636,6 +674,12 @@ def export_bundle(
                 "membership_mode": simulation_summary_meta.get("membership_mode"),
                 "selection_mode": simulation_summary_meta.get("selection_mode"),
                 "anomaly_history_mode": simulation_summary_meta.get("anomaly_history_mode"),
+                "anomaly_scoring_version": simulation_summary_meta.get(
+                    "anomaly_scoring_version"
+                ),
+                "anomaly_history_row_count": simulation_summary_meta.get(
+                    "anomaly_history_row_count"
+                ),
                 "snapshot_scanned_at": simulation_summary_meta.get("snapshot_scanned_at"),
                 "window": simulation_summary.get("filters", {}).get("window"),
                 "score_weights": simulation_summary.get("filters", {}).get("score_weights"),
@@ -696,7 +740,15 @@ def export_bundle(
                     "selection_mode": "date_local_full_universe",
                     "membership_mode": "current_core_replayed",
                     "execution_price_basis": "next_session_open",
-                    "anomaly_history_mode": "unavailable_not_scored",
+                    "anomaly_history_mode": simulation_summary_meta.get(
+                        "anomaly_history_mode"
+                    ),
+                    "anomaly_scoring_version": simulation_summary_meta.get(
+                        "anomaly_scoring_version"
+                    ),
+                    "anomaly_history_row_count": simulation_summary_meta.get(
+                        "anomaly_history_row_count"
+                    ),
                     "fees_slippage_included": False,
                     "research_only": True,
                     "live_authority": False,

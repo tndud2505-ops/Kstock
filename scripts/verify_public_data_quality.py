@@ -25,6 +25,10 @@ KST = ZoneInfo("Asia/Seoul")
 ANOMALY_PRODUCTION_CALCULATION_VERSION = "kiwoom-rest-anomaly-v2"
 ANOMALY_PRODUCTION_RISK_POLICY_VERSION = "short-loan-composite-risk-v2"
 ANOMALY_LEGACY_CALCULATION_VERSION = "kiwoom-rest-anomaly-v1"
+SUPPORTED_ANOMALY_HISTORY_MODES = {
+    "unavailable_not_scored",
+    "derived_unverified_scored",
+}
 MOJIBAKE_MARKERS = ("\ufffd", "???", chr(0x80), chr(0xC3), chr(0xC2), chr(0xE2), chr(0xF0), chr(0x17D))
 REQUIRED_SCAN_FIELDS = {
     "code",
@@ -510,13 +514,32 @@ def _validate_simulation(
         raise QualityError("short-term simulation must rerank the full common universe on each date")
     if methodology.get("membership_mode") != "current_core_replayed":
         raise QualityError("short-term simulation must disclose current-core survivorship bias")
+    anomaly_history_mode = str(meta.get("anomaly_history_mode") or "")
+    if anomaly_history_mode not in SUPPORTED_ANOMALY_HISTORY_MODES:
+        raise QualityError("simulation.meta.anomaly_history_mode mismatch")
+    if methodology.get("anomaly_history_mode") != anomaly_history_mode:
+        raise QualityError("simulation methodology and meta anomaly_history_mode differ")
+    anomaly_scoring_version = str(meta.get("anomaly_scoring_version") or "")
+    if anomaly_scoring_version != "short-loan-composite-risk-v2":
+        raise QualityError("simulation.meta.anomaly_scoring_version mismatch")
+    anomaly_history_row_count = meta.get("anomaly_history_row_count")
+    if (
+        isinstance(anomaly_history_row_count, bool)
+        or not isinstance(anomaly_history_row_count, int)
+        or anomaly_history_row_count < 0
+        or (anomaly_history_mode == "derived_unverified_scored")
+        != (anomaly_history_row_count > 0)
+    ):
+        raise QualityError("simulation.meta.anomaly_history_row_count mismatch")
     expected_meta = {
         "universe_id": "public_scan_common_equity_v1",
         "membership_mode": "current_core_replayed",
         "selection_mode": "date_local_full_universe",
         "signal_price_cutoff": "close",
         "execution_price_basis": "next_session_open",
-        "anomaly_history_mode": "unavailable_not_scored",
+        "anomaly_history_mode": anomaly_history_mode,
+        "anomaly_scoring_version": anomaly_scoring_version,
+        "anomaly_history_row_count": anomaly_history_row_count,
         "simulation_logic_version": "shortterm-pit-next-open-v1",
         "rs_scoring_version": "group-laggard-follow-pit-v1",
     }
@@ -662,11 +685,6 @@ def _validate_candidate_weight_policy(
         "selection_objective": "max_recommendation_plan_guard_cumulative_return_pct",
         "promotion_eligible": False,
         "evidence_status": "needs_evidence",
-        "limitations": {
-            "point_in_time_membership_included": False,
-            "fees_slippage_included": False,
-            "historical_anomaly_scoring_included": False,
-        },
     }
     for field, expected in expected_policy.items():
         if payload.get(field) != expected:
@@ -721,6 +739,30 @@ def _validate_candidate_weight_policy(
     meta = payload.get("meta")
     if not isinstance(meta, dict):
         raise QualityError("candidate weight policy meta is missing")
+    anomaly_history_mode = str(meta.get("anomaly_history_mode") or "")
+    if anomaly_history_mode not in SUPPORTED_ANOMALY_HISTORY_MODES:
+        raise QualityError("candidate weight policy meta.anomaly_history_mode mismatch")
+    anomaly_scoring_version = str(meta.get("anomaly_scoring_version") or "")
+    if anomaly_scoring_version != "short-loan-composite-risk-v2":
+        raise QualityError("candidate weight policy meta.anomaly_scoring_version mismatch")
+    anomaly_history_row_count = meta.get("anomaly_history_row_count")
+    if (
+        isinstance(anomaly_history_row_count, bool)
+        or not isinstance(anomaly_history_row_count, int)
+        or anomaly_history_row_count < 0
+        or (anomaly_history_mode == "derived_unverified_scored")
+        != (anomaly_history_row_count > 0)
+    ):
+        raise QualityError("candidate weight policy meta.anomaly_history_row_count mismatch")
+    expected_limitations = {
+        "point_in_time_membership_included": False,
+        "fees_slippage_included": False,
+        "historical_anomaly_scoring_included": (
+            anomaly_history_mode == "derived_unverified_scored"
+        ),
+    }
+    if payload.get("limitations") != expected_limitations:
+        raise QualityError("candidate weight policy limitations mismatch")
     expected_meta = {
         "universe_id": "public_scan_common_equity_v1",
         "universe_count": expected_universe_count,
@@ -729,7 +771,9 @@ def _validate_candidate_weight_policy(
         "signal_price_cutoff": "close",
         "simulation_logic_version": "shortterm-pit-next-open-v1",
         "rs_scoring_version": "group-laggard-follow-pit-v1",
-        "anomaly_history_mode": "unavailable_not_scored",
+        "anomaly_history_mode": anomaly_history_mode,
+        "anomaly_scoring_version": anomaly_scoring_version,
+        "anomaly_history_row_count": anomaly_history_row_count,
         "price_basis": "next_session_open",
         "fees_slippage_included": False,
     }
@@ -739,6 +783,11 @@ def _validate_candidate_weight_policy(
     summary_meta = simulation_summary.get("meta") if isinstance(simulation_summary, dict) else None
     if not isinstance(summary_meta, dict):
         raise QualityError("simulation summary meta is missing for candidate weight policy")
+    if anomaly_history_mode != summary_meta.get("anomaly_history_mode"):
+        raise QualityError("candidate weight policy and simulation anomaly_history_mode differ")
+    for field in ("anomaly_scoring_version", "anomaly_history_row_count"):
+        if meta.get(field) != summary_meta.get(field):
+            raise QualityError(f"candidate weight policy and simulation {field} differ")
     for field in ("base_id", "membership_fingerprint"):
         if not re.fullmatch(r"[0-9a-f]{64}", str(meta.get(field) or "")):
             raise QualityError(f"candidate weight policy meta.{field} must be SHA-256")
@@ -1012,6 +1061,8 @@ def validate_public_data(
             "membership_mode",
             "selection_mode",
             "anomaly_history_mode",
+            "anomaly_scoring_version",
+            "anomaly_history_row_count",
             "snapshot_scanned_at",
         ):
             if provenance.get(field) != simulation_meta.get(field):
@@ -1044,7 +1095,9 @@ def validate_public_data(
             "weight_selection_window": "3m",
             "selection_mode": "date_local_full_universe",
             "membership_mode": "current_core_replayed",
-            "anomaly_history_mode": "unavailable_not_scored",
+            "anomaly_history_mode": simulation_meta.get("anomaly_history_mode"),
+            "anomaly_scoring_version": simulation_meta.get("anomaly_scoring_version"),
+            "anomaly_history_row_count": simulation_meta.get("anomaly_history_row_count"),
             "execution_price_basis": "next_session_open",
             "fees_slippage_included": False,
             "research_only": True,
