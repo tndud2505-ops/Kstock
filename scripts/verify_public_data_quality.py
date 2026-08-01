@@ -413,22 +413,38 @@ def _validate_anomaly(
             missing = sorted(set(anomaly_fields[name]) - set(row))
             if missing:
                 raise QualityError(f"anomaly {name}[{index}] missing fields: {', '.join(missing)}")
-            non_negative_fields = (
-                ("loan_balance", "loan_repayment_qty")
+            required_non_negative_fields = (
+                ("loan_balance",)
                 if name == "loan_pressure"
-                else ("short_trade_qty", "short_trade_ratio", "volume_ratio")
+                else ("short_trade_qty", "short_trade_ratio")
             )
-            for field in non_negative_fields:
+            optional_non_negative_fields = (
+                ("loan_repayment_qty",)
+                if name == "loan_pressure"
+                else ("volume_ratio",)
+            )
+            for field in required_non_negative_fields:
                 value = _finite_number(row.get(field), f"anomaly.{name}[{index}].{field}")
                 if value < 0:
                     raise QualityError(f"anomaly.{name}[{index}].{field} is negative")
+            for field in optional_non_negative_fields:
+                raw_value = row.get(field)
+                if raw_value is None:
+                    continue
+                value = _finite_number(raw_value, f"anomaly.{name}[{index}].{field}")
+                if value < 0:
+                    raise QualityError(f"anomaly.{name}[{index}].{field} is negative")
             if name == "loan_pressure":
-                loan_change = _finite_number(row.get("loan_change_5d_pct"), f"anomaly.{name}[{index}].loan_change_5d_pct")
-                if loan_change < -100 or loan_change > 1000:
-                    raise QualityError(f"anomaly.{name}[{index}].loan_change_5d_pct is outside -100..1000")
-            price_change = _finite_number(row.get("price_change_5d_pct"), f"anomaly.{name}[{index}].price_change_5d_pct")
-            if price_change < -100 or price_change > 1000:
-                raise QualityError(f"anomaly.{name}[{index}].price_change_5d_pct is outside -100..1000")
+                raw_loan_change = row.get("loan_change_5d_pct")
+                if raw_loan_change is not None:
+                    loan_change = _finite_number(raw_loan_change, f"anomaly.{name}[{index}].loan_change_5d_pct")
+                    if loan_change < -100 or loan_change > 1000:
+                        raise QualityError(f"anomaly.{name}[{index}].loan_change_5d_pct is outside -100..1000")
+            raw_price_change = row.get("price_change_5d_pct")
+            if raw_price_change is not None:
+                price_change = _finite_number(raw_price_change, f"anomaly.{name}[{index}].price_change_5d_pct")
+                if price_change < -100 or price_change > 1000:
+                    raise QualityError(f"anomaly.{name}[{index}].price_change_5d_pct is outside -100..1000")
             if name == "short_pressure" and _finite_number(row.get("short_trade_ratio"), f"anomaly.{name}[{index}].short_trade_ratio") > 100:
                 raise QualityError(f"anomaly.{name}[{index}].short_trade_ratio is above 100")
     risk_rows = payload.get("risk_pressure")

@@ -1656,6 +1656,61 @@ def test_validator_blocks_old_anomaly_market_date(tmp_path: Path) -> None:
     assert "anomaly as_of_date is stale" in result.stdout + result.stderr
 
 
+def test_python_quality_allows_null_optional_anomaly_metrics() -> None:
+    validator_path = ROOT / "scripts" / "verify_public_data_quality.py"
+    spec = importlib.util.spec_from_file_location(
+        "nullable_anomaly_metric_quality_test",
+        validator_path,
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    payload = _anomaly_fixture()
+    payload["loan_pressure"][0]["loan_change_5d_pct"] = None  # type: ignore[index]
+    payload["loan_pressure"][0]["loan_repayment_qty"] = None  # type: ignore[index]
+    payload["loan_pressure"][0]["price_change_5d_pct"] = None  # type: ignore[index]
+    payload["short_pressure"][0]["volume_ratio"] = None  # type: ignore[index]
+    payload["short_pressure"][0]["price_change_5d_pct"] = None  # type: ignore[index]
+
+    module._validate_anomaly(
+        payload,
+        strict_freshness=False,
+        expected_universe_count=2,
+        expected_codes={"000001", "000002"},
+    )
+
+
+def test_python_quality_rejects_invalid_non_null_anomaly_price_change() -> None:
+    validator_path = ROOT / "scripts" / "verify_public_data_quality.py"
+    spec = importlib.util.spec_from_file_location(
+        "invalid_anomaly_price_change_quality_test",
+        validator_path,
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    cases = (
+        ("loan_pressure", "not-a-number", "must be numeric"),
+        ("short_pressure", float("inf"), "must be finite"),
+        ("loan_pressure", 1001.0, "is outside -100..1000"),
+    )
+    for section, value, expected_message in cases:
+        payload = _anomaly_fixture()
+        payload[section][0]["price_change_5d_pct"] = value  # type: ignore[index]
+        try:
+            module._validate_anomaly(
+                payload,
+                strict_freshness=False,
+                expected_universe_count=2,
+                expected_codes={"000001", "000002"},
+            )
+        except module.QualityError as exc:
+            assert expected_message in str(exc)
+        else:
+            raise AssertionError(f"{section} accepted invalid price_change_5d_pct={value!r}")
+
+
 def test_validator_blocks_non_rest_anomaly_source(tmp_path: Path) -> None:
     data_root = tmp_path / "data"
     _write_static_fixture(data_root)
