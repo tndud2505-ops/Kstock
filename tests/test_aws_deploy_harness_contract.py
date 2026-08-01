@@ -524,6 +524,27 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertIn('"rollback_commit=$rollback_commit"', rollback_body)
         self.assertNotIn("$old_commit", rollback_body)
 
+    def test_execution_commit_is_read_without_awk_state_or_duplicate_expansion(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        private_preflight = content.split('if [[ "$private_scope" -eq 1 ]]; then', 1)[
+            1
+        ].split("echo \"deploy=", 1)[0]
+        capture_body = content.split("capture_previous_private_runtime() {", 1)[
+            1
+        ].split("\n}", 1)[0]
+
+        extraction = "sed -n 's/^KIWOM_REST_TRADING_COMMIT_HASH=//p'"
+        self.assertIn(extraction, private_preflight)
+        self.assertIn("| head -n 1", private_preflight)
+        self.assertIn(extraction, capture_body)
+        self.assertIn("| head -n 1", capture_body)
+        self.assertNotIn(
+            "awk -F= '$1 == \"KIWOM_REST_TRADING_COMMIT_HASH\"",
+            content,
+        )
+
     def test_verified_stage_clears_only_the_stale_rollback_marker(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"

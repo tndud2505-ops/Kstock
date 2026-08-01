@@ -93,8 +93,8 @@ fi
 
 if [[ "$private_scope" -eq 1 ]]; then
   configured_commit="$(
-    awk -F= '$1 == "KIWOOM_REST_TRADING_COMMIT_HASH" {sub(/^[^=]*=/, ""); print; exit}' \
-      "$PROJECT_ROOT/kiwoom.rest.execution.env"
+    sed -n 's/^KIWOM_REST_TRADING_COMMIT_HASH=//p' \
+      "$PROJECT_ROOT/kiwoom.rest.execution.env" | head -n 1
   )"
   deployed_commit="$(git rev-parse HEAD)"
   if [[ -z "$configured_commit" || "$configured_commit" != "$deployed_commit" ]]; then
@@ -748,7 +748,10 @@ capture_previous_private_runtime() {
   docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$scheduler_container" >"$backup_path/trading-scheduler.container.env"
   old_trading_image_id="$(docker inspect --format '{{.Image}}' "$trading_container")"
   old_scheduler_image_id="$(docker inspect --format '{{.Image}}' "$scheduler_container")"
-  old_commit="$(awk -F= '$1 == "KIWOOM_REST_TRADING_COMMIT_HASH" {sub(/^[^=]*=/, ""); print; exit}' "$backup_path/trading-api.container.env")"
+  old_commit="$(
+    sed -n 's/^KIWOM_REST_TRADING_COMMIT_HASH=//p' \
+      "$backup_path/trading-api.container.env" | head -n 1
+  )"
   [[ -n "$old_trading_image_id" && -n "$old_scheduler_image_id" && -n "$old_commit" ]] || {
     echo "Private deploy refused: prior image/config identity is incomplete." >&2
     return 1
