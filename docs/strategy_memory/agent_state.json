@@ -1,7 +1,7 @@
 {
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
   "last_completed_review_date": "2026-08-02",
-  "last_run_status": "sealed_holdout_and_daily_longterm_pit_ready_0030_oauth_redirect_retries_pending",
+  "last_run_status": "sealed_holdout_and_daily_longterm_pit_staged_aws_harness_passed_retries_pending",
   "review_run_count": 23,
   "current_contract": {
     "universe": "public_scan_common_equity_v1; active count is derived from the current reference; all score, research, trading-candidate, and simulation lanes use the same start membership; the 2,000-symbol archive is restoration-only",
@@ -55,7 +55,7 @@
   "recent_run_ledger": [
     {
       "date": "2026-08-02",
-      "summary": "Added sealed final-holdout promotion, independent full-dynamic-eligible long-term PIT capture, and deployed-profile RS/status UI wiring. AWS 00:30 collection failed closed on Kiwoom OAuth redirect with zero orders and no partial publication.",
+      "summary": "Added sealed final-holdout promotion, independent full-dynamic-eligible long-term PIT capture, and deployed-profile RS/status UI wiring. AWS staged-only harness passed on 87fa75bc with four healthy containers, all BUY brakes retained, and zero orders; 00:30 collection failed closed on Kiwoom OAuth redirect and retries remain pending.",
       "review_path": "docs/strategy_reviews/2026-08-02-parameter-evidence-and-aws-status.md"
     },
     {
@@ -81,7 +81,7 @@
   ],
   "daily_project_history": {
     "path": "docs/daily_history/2026-08-02.md",
-    "last_entry": "Sealed the final holdout, automated strict long-term PIT capture, fixed public RS profile consumption, and retained all AWS BUY brakes after the 00:30 OAuth-blocked collection retry."
+    "last_entry": "Sealed the final holdout, automated strict long-term PIT capture, fixed public RS profile consumption, and passed the AWS staged-only harness on 87fa75bc with all BUY brakes retained and zero orders."
   },
   "critic_verification": {
     "last_task_answered": "Automatically simulate and set short/long score and trade parameters before market without a manual parameter approval switch.",

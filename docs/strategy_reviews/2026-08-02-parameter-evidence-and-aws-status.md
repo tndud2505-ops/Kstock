@@ -86,6 +86,11 @@ trading-session outcomes must accumulate before long-term promotion can pass.
   orders remained zero. Cold autotrade state assembly took 34–36 seconds, so
   the 30-second staged verification timed out safely. The verification-only
   bound was raised to 60 seconds before the final rerun.
+- The original staged-only AWS harness then exited 0 on `87fa75bc`. Host,
+  execution commit pin, and trading container matched exactly; all four
+  containers were healthy, the engine was stopped, every BUY brake was present,
+  the scheduler was in `weekend_wait`, and the daily order count was zero.
+  Public deployment remained blocked by stale scanner evidence.
 
 ## Decision
 
