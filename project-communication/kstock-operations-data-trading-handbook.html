@@ -754,7 +754,7 @@
             <div class="metric"><span>거래 스케줄러</span><strong>구버전 유지</strong><small>신규 BUY 브레이크 유지</small></div>
             <div class="metric"><span>장전 파이프라인</span><strong>healthy</strong><small>신규 공개 이미지 기준</small></div>
           </div>
-          <div class="rule stop"><strong>현재 차단 사실</strong><p>공개 API와 장전 파이프라인 신규 이미지는 올라갔지만, OAuth가 HTTP 200의 빈 HTML을 반환해 v2 공매도 public/private 쌍과 당일 자동 프로필을 만들지 못했습니다. Private API·거래 스케줄러는 구버전을 유지했고, scheduler pause·신규 BUY pause·API 신규매수 pause를 모두 유지했습니다. 현재 세션 주문은 0건이며, 인증·동적 membership parity·프로필 fingerprint·strict audit가 모두 통과하기 전에는 해제하지 않습니다.</p></div>
+          <div class="rule stop"><strong>현재 차단 사실</strong><p>AWS source <code>a450a158</code>과 공개 API·장전 파이프라인 신규 이미지는 올라갔지만, OAuth가 4회 모두 HTTP 200의 HTML 13,564바이트를 반환해 v2 공매도 public/private 쌍과 당일 자동 프로필을 만들지 못했습니다. 진단은 이전 성공 대신 <code>failed / oauth</code>로 갱신됐습니다. Private API·거래 스케줄러는 구버전을 유지했고, scheduler pause와 신규 BUY pause를 유지했습니다. 현재 세션 주문은 0건이며, 인증·동적 membership parity·프로필 fingerprint·strict audit가 모두 통과하기 전에는 해제하지 않습니다.</p></div>
         </section>
 
         <section data-group="마무리" data-tab="오해하지 말 것">

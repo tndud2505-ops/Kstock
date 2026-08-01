@@ -69,10 +69,14 @@ passes.
 
 ## Current AWS State
 
+- AWS source is now `a450a158`; the public-api and morning-pipeline were rebuilt
+  from that source and are healthy.
 - New public-api and morning-pipeline images are healthy on the inspected AWS
   host.
 - Private trading-api and trading-scheduler remain on the previous image.
-- OAuth blocked anomaly v2 collection before symbol requests.
+- OAuth blocked anomaly v2 collection before symbol requests. The new collector
+  made four bounded attempts, recorded HTTP 200 `text/html` with 13,564 bytes,
+  and replaced the stale success diagnostic with `status=failed, phase=oauth`.
 - Scheduler pause, durable new-BUY pause, and API new-BUY pause remain engaged.
 - Current-session submitted orders observed during the inspection: zero.
 

@@ -49,7 +49,7 @@
   "recent_run_ledger": [
     {
       "date": "2026-08-01",
-      "summary": "Reverified dynamic-universe parameter governance and guarded AWS activation. Long internal weights are normalized, anomaly parameters are shared across lanes, label-only effects cannot promote, missed premarket uses a safe same-session fallback, and OAuth/anomaly/profile failures retain all new-BUY brakes.",
+      "summary": "Deployed source a450a158 to the healthy AWS public services, rejected the non-JSON OAuth response after bounded retries with a fresh failed diagnostic, and retained private images and all new-BUY brakes. Dynamic exact-membership and malformed-profile fail-closed gates are verified.",
       "review_path": "docs/strategy_reviews/2026-08-01-automatic-premarket-aws-verification.md"
     },
     {
@@ -70,7 +70,7 @@
   ],
   "daily_project_history": {
     "path": "docs/daily_history/2026-08-01.md",
-    "last_entry": "Removed the final fixed 900-row deployment examples, enforced exact membership parity through simulation and execution allowlists, and made malformed anomaly profiles fall back atomically; AWS new-BUY brakes remain engaged pending evidence."
+    "last_entry": "Deployed a450a158 to AWS public services; OAuth still returned non-JSON HTML, so the new diagnostic failed correctly and private activation plus all new-BUY brakes remained blocked."
   },
   "critic_verification": {
     "last_task_answered": "Automatically simulate and set short/long score and trade parameters before market without a manual parameter approval switch.",

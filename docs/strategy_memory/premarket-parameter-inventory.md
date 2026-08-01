@@ -280,11 +280,11 @@ Verdict remains `needs_evidence`. The framework is automatic and fail-closed,
 but the current evidence does not support a non-default live profile or a claim
 of maximum or near-maximum profit.
 
-## AWS Runtime Evidence At 2026-08-01 Inspection
+## AWS Runtime Evidence At 2026-08-01 Final Deployment Check
 
-- Source `649da532` was fast-forwarded onto the AWS checkout after preserving
-  the 1,903 generated public-data changes in
-  `predeploy-generated-data-2026-08-01-649da532`.
+- Source `a450a158` was fast-forwarded onto the AWS checkout through a verified
+  SHA-256 Git bundle; the previous runtime is retained on
+  `backup/pre-dynamic-premarket-20260801`.
 - New `public-api` and `morning-pipeline` images are healthy. The current active
   scan and common-universe membership both contain 946 symbols with the same
   SHA-256 fingerprint; 946 is the observed result, not a configured limit.
@@ -292,12 +292,16 @@ of maximum or near-maximum profit.
   live synchronization, and execution-commit identity were not ready.
 - A full v2 anomaly collection stopped at OAuth before any symbol request. The
   official token endpoint returned HTTP 200 with `Content-Type: text/html` and
-  a zero-byte body instead of the documented JSON token response.
+  13,564 body bytes instead of the documented JSON token response. Four bounded
+  attempts were made, and the current diagnostic now says `status=failed` and
+  `phase=oauth` rather than retaining the prior successful marker.
 - New private `trading-api` and `trading-scheduler` images were not activated.
   No new-format `cache/active_trading_parameter_profile.json` exists on AWS.
   The old scheduler heartbeat is not proof of the new automatic profile path.
-- `linux_autotrade.paused`, the durable BUY brake, and the API new-BUY pause
-  remain engaged. Current-session submitted orders were zero at the audit.
+- `linux_autotrade.paused` and the durable BUY brake remain engaged; the strict
+  audit also reports account authentication not ready, stale live sync, and
+  expected execution-commit mismatch because private containers remain on the
+  prior image. Current-session submitted orders were zero at the audit.
 
 The private deployment may continue only after OAuth returns valid JSON, the
 dynamic full-universe public/private v2 artifacts match, the current-session
