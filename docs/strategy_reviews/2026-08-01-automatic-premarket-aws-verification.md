@@ -91,17 +91,25 @@ passes.
     and ceiling room.
     For 20,000,000 KRW from zero exposure, strengths 25/75/100 begin at about
     50,000/183,333/233,333 KRW rather than 200,000/600,000/800,000 KRW.
-18. Staged activation now writes a durable in-progress guard before releasing
-    brakes. Durable and scheduler brakes are released before an atomic receipt;
-    the API BUY pause is released last. Failure or termination re-engages all
-    three brakes, and a surviving guard makes the next timer perform full
-    validation again. Receipt no-op is allowed only when container identity and
-    all three released-brake states are verified.
+18. Staged activation now writes a durable in-progress guard and a
+    `release_ready` receipt before releasing the durable brake. The engine stays
+    stopped through validation, then starts in real mode only while the API BUY
+    pause is engaged. After an `activated` receipt is written, the guard is
+    cleared and the API pause is released last. systemd `ExecStopPost` restores
+    the durable brake when SIGKILL/OOM leaves the guard; a retry repeats every
+    gate. A receipt no-op requires current commit/container identity and real
+    released-brake state.
+19. Anomaly collection defaults to the latest completed KRX session rather
+    than the calendar date. An atomic premarket receipt binds the public/private
+    v2 pair to exact membership, snapshot identity, policy versions, and file
+    hashes. A valid Friday receipt lets Monday 06:20 skip only the expensive
+    anomaly recollection; the current scan, export, build, and quality gates
+    still run.
 
 ## Current AWS State
 
 - AWS source is fast-forwarded to
-  `1132d58669b5355bcadf11cecd6752b33126c77c`. Trading API and scheduler were
+  `eebe578f84d4d12af9344ec7e8769f7a59b723cf`. Trading API and scheduler were
   verified directly on that commit; public API and morning pipeline were
   rebuilt from the same checkout and contain the new archive/collection code.
   All four containers are healthy.
@@ -138,8 +146,10 @@ current-session all-lane profile with four-way fingerprint parity, account and
 working-order reconciliation, and a clean strict AWS audit. No fixed count,
 spending target, score target, or stored profile may bypass these gates.
 
-Final verification passed 1,554 Python tests plus 114 subtests, a 200-test
-focused strategy/deployment run, both web applications' TypeScript checks,
+Final verification passed 1,561 Python tests plus 114 subtests. Two legacy
+day-cycle fixtures initially lacked the new receipt; after they were corrected,
+the affected 92-test set and the clean full rerun passed. The prior verification
+also passed both web applications' TypeScript checks,
 the operator production build, and HTML validation. The public production
 bundle compiled, but route-shell publication correctly rejected stale scanner
 data. The real harness still

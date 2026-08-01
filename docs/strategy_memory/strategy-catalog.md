@@ -329,9 +329,11 @@ need post-market review evidence.
 - Confirmed implementation:
   - Values between anchors are interpolated and amounts scale from account net
     equity. At 20,000,000 KRW, strength 25 targets 3,000,000 KRW and strength
-    100 targets 14,000,000 KRW. Total daily hard caps at strengths 25/75/100 are
-    200,000/600,000/800,000 KRW; short-term caps are
-    70,000/330,000/480,000 KRW after the configured share.
+    100 targets 14,000,000 KRW. The curve's uncapped limits at strengths
+    25/75/100 are 200,000/600,000/800,000 KRW, while executable 60-session caps
+    from cash are about 50,000/183,333/233,333 KRW before the short/long split.
+    Holdings, working BUY reservations, remaining target gap, and ceiling room
+    can reduce the actual amount to zero.
   - The allocation curve and default 60-session ramp are fixed runtime policy.
     The config retains 20/40/60/80 candidate metadata, but the current harness
     does not enumerate or evaluate allocation/ramp candidates.
@@ -345,10 +347,12 @@ need post-market review evidence.
     legacy `trend_score` is an explicit compatibility no-op, not a hidden RS
     weight.
   - At 08:20, a weekly result younger than seven days is reused only when its
-    evidence fingerprint is unchanged. The seventh day or any midweek evidence
-    fingerprint change forces a full search. Daily preparation then validates
-    the dated profile, activates it while stopped or stages it for the next
-    cycle, and falls back as a whole profile.
+    evidence fingerprint is unchanged. If it is stale or a midweek evidence
+    fingerprint changes, daily preparation immediately applies the complete
+    checked-in fallback; it does not run the expensive search in the market
+    start path. Full search remains owned by the Sunday 07:00 window. Daily
+    preparation validates the dated profile, activates it while stopped or
+    stages it for the next cycle, and falls back as a whole profile.
   - Candidate score weights, quality/anomaly inputs, minimum score, minimum RR,
     and WAIT tolerance consume the active profile.
   - Each parameter group has a setting-to-consumer trace and mutation/effect

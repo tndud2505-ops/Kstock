@@ -302,8 +302,8 @@
             <thead><tr><th>데이터</th><th>규모·출처</th><th>서버 내부 사용</th><th>공개 출력</th></tr></thead>
             <tbody>
               <tr><td>일봉</td><td>장전 로드한 활성 공통 목록 · Kiwoom REST</td><td>스캔·장기·차트·복구 기준</td><td>필요한 차트와 계산 결과만</td></tr>
-              <tr><td>공개 스캐너</td><td>동일 공통 종목 집합</td><td>패턴·RS·품질·CTX 계산</td><td>제외 반영 유효 종목만, 최소 900종목</td></tr>
-              <tr><td>대차·공매도</td><td>공매도는 활성 전 종목 조회 · 대차 현재잔고는 시장 스냅샷 · 대차 5일 추이는 상위 200개</td><td>압력·증감·수집률·최대 10점 위험감점</td><td>누락 상태를 포함한 전 종목 통합표·검색·열 정렬</td></tr>
+              <tr><td>공개 스캐너</td><td>동일 동적 공통 종목 집합</td><td>패턴·RS·품질·CTX 계산</td><td>고정 개수 없이 그 실행의 정확한 membership·fingerprint 검증</td></tr>
+              <tr><td>대차·공매도</td><td>공매도·대차 모두 실행 시점의 활성 공통 종목 전체에 요청</td><td>압력·증감·수집률·최대 10점 위험감점</td><td>실패 종목도 누락 사유와 함께 전 종목 통합표에 유지</td></tr>
               <tr><td>장기 연구</td><td>동일 공통 종목 + 수동 산업분류</td><td>산업 상태·종목 회복·공매도/대차 리스크</td><td>연구용 산업·종목 비교</td></tr>
               <tr><td>계좌·주문</td><td>private REST/API</td><td>잔고·미체결·체결·포지션</td><td><span class="stop-text">공개하지 않음</span></td></tr>
             </tbody>
@@ -315,13 +315,13 @@
           <h2>한 단계가 실패하면 뒤 단계로 넘어가지 않는다</h2>
           <div class="flow six">
             <div class="flow-step"><strong>1. Daily</strong>공통 종목 일봉 append/repair</div>
-            <div class="flow-step"><strong>2. Anomaly</strong>활성 전 종목 공매도 조회와 대차 스냅샷·상위 200개 추이 수집</div>
+            <div class="flow-step"><strong>2. Anomaly</strong>같은 활성 membership 전체의 공매도·대차 이력을 수집하고 90% 구성요소 coverage를 검증</div>
             <div class="flow-step"><strong>3. Scan</strong>위험감점을 포함한 패턴·추천·RS 계산</div>
             <div class="flow-step"><strong>4. Long-term</strong>동일 위험감점으로 산업·종목 연구 재계산</div>
             <div class="flow-step"><strong>5. Export</strong>공개 JSON·차트 생성</div>
             <div class="flow-step"><strong>6. Build/Deploy</strong>React 검증 후 Pages</div>
           </div>
-          <div class="rule ok"><strong>성공 원칙</strong><p>스캔 행·상세 JSON·차트·manifest 종목코드는 정확히 같아야 하며, 최대 종목 수보다 적더라도 최소 900개 이상이고 제외 사유가 검증되면 배포할 수 있습니다.</p></div>
+          <div class="rule ok"><strong>성공 원칙</strong><p>장전 활성 공통 목록을 한 번 확정하고 스캔 행·상세 JSON·차트·manifest·추천·수급·매매·시뮬레이션의 종목코드와 지문이 정확히 같아야 합니다. 종목 수 자체에는 고정 최소·최대값을 두지 않습니다.</p></div>
         </section>
 
         <section data-group="데이터" data-tab="append와 복구">
@@ -373,7 +373,7 @@
           <div class="eyebrow">09 · Anomaly</div>
           <h2>이상징후는 하락 확정 신호가 아니라 대차·공매도 압력의 우선 확인 목록이다</h2>
           <div class="grid-3">
-            <div class="panel"><h3>대차 입력</h3><p><code>ka90012</code> 시장 스냅샷으로 현재잔고를 읽고, <code>ka20068</code> 5일 종목 추이는 잔고 상위 200개만 보조 수집합니다.</p></div>
+            <div class="panel"><h3>대차 입력</h3><p><code>ka90012</code> 시장 스냅샷과 <code>ka20068</code> 종목별 추이를 활성 공통 목록 전체에 수집합니다. 일부 상위표는 화면 표시용일 뿐 계산 범위를 줄이지 않습니다.</p></div>
             <div class="panel"><h3>공매도 입력</h3><p><code>ka10014</code>로 수량, 거래비중, 최근 평균 대비 거래배수, 5일 가격 변화를 계산합니다.</p></div>
             <div class="panel"><h3>공개 통합표</h3><p>사이트는 공통 종목 전체의 통합 위험점수·적용 감점·데이터 상태를 검색하고 정렬합니다. 내부 기간 비중과 private 이력은 공개 조절값이 아닙니다.</p></div>
           </div>
@@ -402,7 +402,7 @@
    └─ stocks/
       ├─ 005930.json
       └─ 005930-chart.json · 공개 차트 120봉</code></pre>
-            <div class="panel"><h3>배포 전 검사</h3><ul><li>scanner ≤ 동적 최대 계약, ≥ 900</li><li>핵심 JSON 8개와 상세·차트·manifest 코드 완전 일치, extra 파일 없음</li><li>차트 최소 20봉, scanner 72시간 이내</li><li>anomaly 수집 96시간·기준일 최대 10일, long-term 7일 이내</li><li>simulation 거래·모델·수익곡선 정합성과 비용 미포함 표시</li><li>한글 인코딩, branch <code>main</code>, 허용된 변경만 존재</li></ul></div>
+            <div class="panel"><h3>배포 전 검사</h3><ul><li>장전 활성 목록·scanner·execution allowlist·수급·추천·시뮬레이션의 정확한 membership/fingerprint 일치</li><li>핵심 JSON 8개와 상세·차트·manifest 코드 완전 일치, extra 파일 없음</li><li>차트 최소 20봉, 당일 scanner freshness 충족</li><li>공매도·대차는 최근 완료 KRX 거래일·v2 쌍·파일 해시 receipt 일치, long-term 7일 이내</li><li>simulation 거래·모델·수익곡선 정합성과 비용 미포함 표시</li><li>한글 인코딩, branch <code>main</code>, 허용된 변경만 존재</li></ul></div>
           </div>
           <div class="rule warn"><strong>신선도는 목적별로 다름</strong><p>자동매매 시작은 같은 KST 날짜이면서 기본 240분 이내인 성공 파이프라인을 요구합니다. 읽기 전용 runtime audit의 공개 사이트 기준은 기본 96시간이라 더 느슨하므로, audit 통과만으로 신규매수 신선도를 대신할 수 없습니다.</p></div>
         </section>
@@ -750,12 +750,12 @@
           <div class="eyebrow">26 · Current AWS Inspection</div>
           <h2>코드는 단계 배포됐고, 다음 장의 자동 실행 증거는 아직 남아 있다</h2>
           <div class="metric-row">
-            <div class="metric"><span>공개 API</span><strong>healthy</strong><small>49e76dfe 단계 배포</small></div>
+            <div class="metric"><span>AWS 네 서비스</span><strong>healthy</strong><small>eebe578f 안전 단계 배포</small></div>
             <div class="metric"><span>Private API</span><strong>healthy</strong><small>엔진 STOPPED</small></div>
             <div class="metric"><span>거래 스케줄러</span><strong>healthy</strong><small>세 BUY 브레이크 유지</small></div>
             <div class="metric"><span>장전 파이프라인</span><strong>healthy</strong><small>점검 종료 후 자동 수집 예약</small></div>
           </div>
-          <div class="rule stop"><strong>현재 차단 사실</strong><p>AWS 네 서비스는 <code>49e76dfe</code> 기준으로 healthy지만, 키움의 13:00~22:00 전체 점검 때문에 새 공매도 public/private v2 쌍과 당일 프로필은 아직 만들어지지 않았습니다. 22:10 전체 동적 유니버스 수집과 03:30 재시도, 일요일 07:00 주간 탐색, 월요일 08:30·08:38·08:50 단계 활성화가 예약돼 있습니다. 다음 단계 배포는 재부팅에도 남는 평일 활성화 타이머를 설치합니다. scheduler pause·durable file BUY brake·API BUY pause는 유지 중이며, 모든 증거 게이트를 통과할 때만 자동 해제합니다.</p></div>
+          <div class="rule stop"><strong>현재 차단 사실</strong><p>AWS 네 서비스는 <code>eebe578f</code> 코드로 healthy이며, 엔진은 STOPPED이고 scheduler pause·durable file BUY brake·API BUY pause가 유지됩니다. 22:10 전체 동적 유니버스 수집과 03:30 재시도, 일요일 07:00 주간 탐색, 월요일 08:20 당일 적용과 08:30·08:38·08:50 단계 활성화가 예약돼 있습니다. 성공한 수급 v2 쌍은 최근 완료 KRX 거래일·정확한 종목 구성·두 파일 해시 receipt로 묶여 월요일 장전에 재사용됩니다. OAuth·동적 membership·수급 receipt·당일 profile·계좌 동기화·strict audit 중 하나라도 실패하면 자동 거래는 열리지 않습니다.</p></div>
         </section>
 
         <section data-group="마무리" data-tab="오해하지 말 것">

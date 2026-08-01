@@ -74,7 +74,7 @@ valid. Consumers still clamp their own safety limits as a second boundary.
 | Short | Final recommendation | RS/pattern/quality outer weights, integrated anomaly deduction | recommendation and research evaluator |
 | Short | Entry/activity | minimum total score, minimum RR, WAIT-to-NOW tolerance, maximum positions, daily/cycle new-BUY counts | short-term research evaluator |
 | Anomaly | Integrated risk | today/5-session/20-session short flow, short-flow/lending mix, conversion ranges | `compute_anomaly_risk_score` |
-| Anomaly | Operator/public control | maximum deduction 0-10 only | read-only score display and dynamic short-term simulation only |
+| Anomaly | Operator/public control | maximum deduction 0-10 only | current short-term candidate ranking, long-term research score, read-only display, and simulation; never direct order/SELL authority |
 | Long | Industry turnaround | fallback weights, return ranges/multipliers, acceleration/slowdown, breadth/MA/RS adjustments | `compute_industry_turnaround_score` |
 | Long | Stock recovery | return ranges/multipliers, MA120/cycle bonuses, overheat penalty, fallback weights | `compute_stock_recovery_score` |
 | Long | Liquidity/stability | volume and ATR thresholds/bonuses/penalties, trading-value confirmation | `compute_liquidity_risk_score` |
@@ -310,61 +310,37 @@ Verdict remains `needs_evidence`. The framework is automatic and fail-closed,
 but the current evidence does not support a non-default live profile or a claim
 of maximum or near-maximum profit.
 
-## AWS Runtime Evidence At 2026-08-01 Final Deployment Check
+## AWS Staged Runtime And Automatic Recovery At 2026-08-01
 
-- Source `a450a158` was fast-forwarded onto the AWS checkout through a verified
-  SHA-256 Git bundle; the previous runtime is retained on
-  `backup/pre-dynamic-premarket-20260801`.
-- New `public-api` and `morning-pipeline` images are healthy. The current active
-  scan and common-universe membership both contain 946 symbols with the same
-  SHA-256 fingerprint; 946 is the observed result, not a configured limit.
-- The final public-scope audit still failed because private authentication,
-  live synchronization, and execution-commit identity were not ready.
-- A full v2 anomaly collection stopped at OAuth before any symbol request. A
-  no-redirect probe proved that the endpoint returned HTTP 302 to Kiwoom's
-  maintenance page. The same response for valid and synthetic credentials,
-  together with the visible 2026-08-01 13:00-22:00 KST all-service maintenance
-  notice, makes this a maintenance-window failure rather than credential proof.
-  OAuth redirects are now classified as `oauth_protocol_redirect`, retried only
-  once for confirmation, and never followed into an HTML 200 response.
-- New private `trading-api` and `trading-scheduler` images were not activated.
-  No new-format `cache/active_trading_parameter_profile.json` exists on AWS.
-  The old scheduler heartbeat is not proof of the new automatic profile path.
-- `linux_autotrade.paused` and the durable BUY brake remain engaged; the strict
-  audit also reports account authentication not ready, stale live sync, and
-  expected execution-commit mismatch because private containers remain on the
-  prior image. Current-session submitted orders were zero at the audit.
-
-That state was superseded by the staged deployment below. BUY activation still
-requires valid OAuth JSON, matching dynamic public/private v2 artifacts, a
-current-session automatic profile, account reconciliation, and the strict
-activation audit. A stored profile, healthy heartbeat, or checked-out source
-commit alone is not proof of automatic trading or a fill.
-
-## AWS Staged Runtime And Automatic Recovery
-
-- Commit `49e76dfe20b7fa7b3b57bd1a694d2de001b049ff` is staged on AWS. Public API,
-  morning pipeline, trading API, and trading scheduler containers are healthy
-  and run the same commit.
-- The private engine is `STOPPED`. Scheduler pause, durable file BUY brake, and
-  API BUY pause remain engaged. The stage submitted zero orders, and the
-  2026-08-01 journal contains zero newly submitted orders.
-- The first stage attempt exposed two recovery defects: Docker health depended
-  on OAuth during maintenance, and rollback read an unbound commit variable.
-  Paused-safe health now requires five independent brake proofs, and rollback
-  reads the validated backup commit. Recovery staging is allowed only behind
-  a stage-owned scheduler pause and durable file brake.
+- Commit `eebe578f84d4d12af9344ec7e8769f7a59b723cf` is staged on all four AWS
+  services. The containers are healthy, the private engine is `STOPPED`, and
+  scheduler pause, durable file BUY brake, and API BUY pause remain engaged.
+  Stage deployment submitted zero orders.
+- The active common universe is never authorized by a fixed count. Canonical
+  reference, current scan, anomaly pair, recommendation/simulation inputs, and
+  execution allowlist must have the exact same membership and SHA-256
+  fingerprint. The count observed in this staging run is evidence only.
+- Full short-sale and lending collection defaults to the latest completed KRX
+  session, not the calendar date. A successful public/private v2 pair writes an
+  atomic `premarket_data_ready` receipt bound to the exact membership,
+  snapshot ID, policy versions, and both file hashes. Friday data can therefore
+  be reused before Monday open only when every identity remains unchanged.
+- The 06:20 pipeline still refreshes the current scan, static export, build, and
+  quality gates. It skips only the expensive full anomaly recollection when the
+  completed-session receipt remains valid.
+- Staged activation uses a two-state receipt. It keeps the engine stopped and
+  every BUY path blocked through validation, starts the real engine only while
+  the API BUY pause is still engaged, records `activated`, clears the unfinished
+  guard, and releases the API pause last. systemd `OOMPolicy=stop` and
+  `ExecStopPost` restore the durable brake if SIGKILL/OOM leaves the guard.
 - Post-maintenance collection is scheduled for 2026-08-01 22:10 KST with a
-  2026-08-02 03:30 KST retry. Weekly parameter precompute remains scheduled for
-  Sunday 07:00 KST.
-- Staged activation is scheduled for 2026-08-03 at 08:30, 08:38, and 08:50 KST.
-  The first successful run writes an idempotent receipt; later runs become
-  verified no-ops. Any failed evidence gate retains every BUY brake.
-- Stage-only deployment installs a durable weekday activation timer with the
-  same three attempts, so a host reboot does not erase future staged
-  activation. It intentionally has no late catch-up after the trading window.
-- The active common-universe size observed during staging was 946, but the
-  membership and fingerprint are derived dynamically and no count is fixed.
+  2026-08-02 03:30 retry. Weekly parameter precompute remains Sunday 07:00;
+  Monday applies the current-session profile at 08:20 and retries staged
+  activation at 08:30, 08:38, and 08:50.
+- OAuth, completed-session anomaly receipt, exact dynamic membership, current
+  profile, account reconciliation, container identity, or strict audit failure
+  retains every BUY brake. A healthy container, checked-out commit, or stored
+  candidate profile alone is not evidence of automatic trading or a fill.
 
 ## Promotion And Rollback
 

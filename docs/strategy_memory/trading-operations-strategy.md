@@ -158,13 +158,14 @@ quota. Market strength is continuous; regime names are compatibility labels.
 - Values between anchors are linearly interpolated.
 - For 20,000,000 KRW, strength 25 targets 3,000,000 KRW and strength 100
   targets 14,000,000 KRW.
-- At that equity, total daily hard caps at strengths 25/75/100 are
-  200,000/600,000/800,000 KRW; short-term caps after the 35%/55%/60% share are
-  70,000/330,000/480,000 KRW. Actual BUY can be lower or zero, so 700,000 KRW
-  is not a good-day minimum and is reached only as a near-maximum-strength total
-  hard ceiling.
-- The default destination period is 60 trading sessions; 20/40/60/80 are
-  simulation candidates.
+- At that equity, the curve's uncapped limits at strengths 25/75/100 are
+  200,000/600,000/800,000 KRW. Executable 60-session caps from cash are about
+  50,000/183,333/233,333 KRW before the short/long split. The actual cap is the
+  minimum of the curve limit, target notional divided by ramp sessions,
+  remaining target gap, and ceiling room. Actual BUY can be lower or zero, so
+  700,000 KRW is not a good-day minimum.
+- The default destination period is 60 trading sessions. The 20/40/60/80 list
+  is reserved configuration metadata and is not an active harness search axis.
 - Existing holdings above a ceiling cause new-BUY capacity to become zero;
   market strength and target gaps never force a SELL.
 - The replay is not promotion-ready until it models raw score inputs, cash,

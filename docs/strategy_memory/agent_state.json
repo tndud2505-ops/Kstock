@@ -1,7 +1,7 @@
 {
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
   "last_completed_review_date": "2026-08-01",
-  "last_run_status": "dynamic_premarket_controls_deployed_stage_only_scheduled_evidence_pending",
+  "last_run_status": "completed_session_receipt_and_crash_safe_activation_deployed_evidence_pending",
   "review_run_count": 22,
   "current_contract": {
     "universe": "public_scan_common_equity_v1; active count is derived from the current reference; all score, research, trading-candidate, and simulation lanes use the same start membership; the 2,000-symbol archive is restoration-only",
@@ -9,10 +9,11 @@
     "anomaly": "short-loan-composite-risk-v2; live fallback uses short windows 50/30/20 and short-flow/lending 85/15; loan needs short-flow confirmation; net short excluded. Public and operator UI expose only the integrated maximum deduction; internal mix, window weights, and conversion ranges remain research parameters. The public table starts from the full dynamic common universe.",
     "allocation": "The weekly profile is the scoring anchor. A fingerprinted daily overlay tightens entry thresholds/counts immediately in worsening markets and relaxes only in bounded daily steps. Equity-proportional BUY capacity subtracts conservatively valued holdings and working BUY reservations from target/ceiling gaps. Current-session readiness and consumer application are required; targets and ramps never force a BUY or SELL.",
     "longterm": "09:01-09:10 broker-live-opt-in current-price limit BUY with 103% reference guard and account-proportional daily/5/20-session caps. Missing premarket policy blocks BUY. Long-term SELL requires an explicit price trigger, which has no production producer yet, so HOLD_NO_ADD remains the safe result.",
-    "live_trust": "recommendation and research scores are not orders; broker, account, price, working-order, risk, authority, idempotency, and reconciliation gates remain mandatory. Staged activation uses a durable in-progress guard, atomic receipt, API pause as the final release, and fail-closed retry after interruption."
+    "live_trust": "recommendation and research scores are not orders; broker, account, price, working-order, risk, authority, idempotency, and reconciliation gates remain mandatory. Staged activation keeps the engine stopped through validation, starts it only behind the API BUY pause, records activated, clears the unfinished guard, and releases the API pause last. systemd restores the durable brake after SIGKILL/OOM when a guard remains."
   },
   "active_review_task": "Collect the first full dynamic-universe public/private anomaly v2 pair and immutable publication archive on AWS, run Sunday weekly precompute, and prove Monday current-session daily overlay/account-gap activation without releasing BUY brakes on any failed gate.",
   "completed_review_tasks": [
+    "Deployed eebe578f with latest-completed-KRX-session anomaly dating, an exact membership/file-hash premarket receipt, Friday-to-Monday reuse of only the expensive anomaly stage, and SIGKILL/OOM-safe staged activation while retaining all three AWS BUY brakes and zero orders.",
     "Made AWS staged activation interruption-safe with a durable guard, atomic receipt, API BUY pause released last, fail-closed brake restoration, retryable systemd conditions, rename-claimed pause ownership, and timer-install rollback.",
     "Implemented a fingerprinted daily score/count overlay, recommendation-cache consumption, gap-aware equity-proportional allocation, conservative missing-valuation handling, complete dynamic-universe lending collection, and immutable paired anomaly publication archives.",
     "Added a deterministic research account ledger and optional evaluation objective for cash, reservations, pending/fills, concurrent positions, costs, stop, partial target 1, target 2, trailing, max holding, and rolling committed-BUY caps; ledger completeness alone never permits a near-maximum-profit claim without exhaustive bounded-search and independent-holdout evidence.",
@@ -53,7 +54,7 @@
   "recent_run_ledger": [
     {
       "date": "2026-08-01",
-      "summary": "Staged source 1132d586 on four healthy AWS services with the engine stopped, three BUY brakes retained, and zero new orders. Daily overlays, linear gap-aware allocation, full dynamic-universe lending, immutable archives, account-ledger evaluation, and interruption-safe activation are deployed; scheduled runtime evidence is pending.",
+      "summary": "Staged source eebe578f on four healthy AWS services with the engine stopped, three BUY brakes retained, and zero new orders. Completed-session anomaly receipts and SIGKILL/OOM-safe activation are deployed; full collection, weekly search, daily apply, and Monday activation evidence remain pending.",
       "review_path": "docs/strategy_reviews/2026-08-01-automatic-premarket-aws-verification.md"
     },
     {
@@ -74,7 +75,7 @@
   ],
   "daily_project_history": {
     "path": "docs/daily_history/2026-08-01.md",
-    "last_entry": "Deployed commit 1132d586 with daily score/count overlays, linear gap-aware allocation, full dynamic-universe lending, immutable archives, account-ledger evaluation, and interruption-safe staged activation while retaining all AWS BUY brakes pending scheduled evidence."
+    "last_entry": "Deployed commit eebe578f with completed-session anomaly receipts and SIGKILL/OOM-safe staged activation while retaining all AWS BUY brakes and zero orders pending scheduled runtime evidence."
   },
   "critic_verification": {
     "last_task_answered": "Automatically simulate and set short/long score and trade parameters before market without a manual parameter approval switch.",

@@ -71,9 +71,11 @@ Code and explicit user-approved decisions win when a document disagrees.
 - `fallback_applied` still activates continuous net-equity allocation when
   readiness passes; fixed defensive/neutral/good KRW bands are used only when
   runtime allocation is inactive. At 20,000,000 KRW, strengths 25/75/100 have
-  total daily hard caps 200,000/600,000/800,000 KRW and short-term caps
-  70,000/330,000/480,000 KRW. Actual spend can be lower or zero; 700,000 KRW is
-  not a guaranteed good-day spend.
+  uncapped curve limits of 200,000/600,000/800,000 KRW, but executable
+  60-session caps from cash are about 50,000/183,333/233,333 KRW. The actual
+  cap is the minimum of that ramp amount, the curve limit, remaining target
+  gap, and ceiling room. Actual spend can be lower or zero; 700,000 KRW is not
+  a guaranteed good-day spend.
 - Market regime, short-sale/lending pressure, recommendation rank, or research
   state must not force a SELL. Short-term exits remain owned by explicit stop,
   target, trailing, or break-even rules. Long-term trim/exit also requires an
