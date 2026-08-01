@@ -43,6 +43,10 @@ class ApiRestExecutionStartupTests(unittest.TestCase):
         self.assertIn("/app/tmp/linux_trading_orchestrator.last.json", scheduler_block)
         self.assertIn("--trading-api-base", scheduler_block)
         self.assertIn("http://trading-api:8200", scheduler_block)
+        self.assertIn("--scheduler-pause-path", scheduler_block)
+        self.assertIn("/app/tmp/linux_autotrade.paused", scheduler_block)
+        self.assertIn("--durable-buy-brake-path", scheduler_block)
+        self.assertIn("/app/tmp/live_new_buys.paused", scheduler_block)
 
     def test_rest_execution_factory_receives_read_only_market_data_delegate(self) -> None:
         market_data_client = object()

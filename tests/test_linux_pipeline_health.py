@@ -170,6 +170,105 @@ class LinuxPipelineHealthTests(unittest.TestCase):
         self.assertEqual(result["status"], "authenticated_autotrade_failed")
         self.assertIn("account_auth_not_ready", result["failures"])
 
+    def test_paused_stage_is_healthy_only_when_every_buy_brake_is_proven(self) -> None:
+        payload = {
+            "status": "running",
+            "ok": True,
+            "started_at": (self.now - timedelta(minutes=5)).isoformat(),
+            "now": self.now.isoformat(),
+            "autotrade_enabled": True,
+        }
+        private_runtime = {
+            "gateway_status": {
+                "connected": False,
+                "account_resolved": False,
+                "financial_snapshot_ready": False,
+                "last_gateway_error": "oauth unavailable",
+                "durable_buy_brake_engaged": True,
+            },
+            "gateway_status_error": None,
+            "strategy_state": {
+                "engine_state": "STOPPED",
+                "mode": "real",
+                "is_engine_active": False,
+                "new_buys_paused": True,
+            },
+            "strategy_state_error": None,
+        }
+
+        code, result = evaluate_health(
+            payload,
+            max_age_hours=96,
+            now=self.now,
+            private_runtime=private_runtime,
+            scheduler_pause_engaged=True,
+            durable_buy_brake_file_engaged=True,
+        )
+
+        self.assertEqual(code, 0)
+        self.assertEqual(result["status"], "paused_safe")
+        self.assertTrue(result["paused_safety"]["ok"])
+        self.assertFalse(result["account_auth_required"])
+
+    def test_paused_stage_stays_unhealthy_when_any_brake_or_inactivity_proof_is_missing(self) -> None:
+        payload = {
+            "status": "running",
+            "ok": True,
+            "started_at": (self.now - timedelta(minutes=5)).isoformat(),
+            "now": self.now.isoformat(),
+            "autotrade_enabled": True,
+        }
+        complete_runtime = {
+            "gateway_status": {
+                "connected": False,
+                "account_resolved": False,
+                "financial_snapshot_ready": False,
+                "last_gateway_error": "oauth unavailable",
+                "durable_buy_brake_engaged": True,
+            },
+            "gateway_status_error": None,
+            "strategy_state": {
+                "engine_state": "STOPPED",
+                "mode": "real",
+                "is_engine_active": False,
+                "new_buys_paused": True,
+            },
+            "strategy_state_error": None,
+        }
+        cases = {
+            "scheduler_pause": ({}, False, True),
+            "durable_file": ({}, True, False),
+            "api_pause": (
+                {"strategy_state": {**complete_runtime["strategy_state"], "new_buys_paused": False}},
+                True,
+                True,
+            ),
+            "durable_backend": (
+                {"gateway_status": {**complete_runtime["gateway_status"], "durable_buy_brake_engaged": False}},
+                True,
+                True,
+            ),
+            "engine_inactive": (
+                {"strategy_state": {**complete_runtime["strategy_state"], "is_engine_active": True}},
+                True,
+                True,
+            ),
+        }
+
+        for label, (runtime_patch, scheduler_pause, durable_file) in cases.items():
+            with self.subTest(label=label):
+                runtime = {**complete_runtime, **runtime_patch}
+                code, result = evaluate_health(
+                    payload,
+                    max_age_hours=96,
+                    now=self.now,
+                    private_runtime=runtime,
+                    scheduler_pause_engaged=scheduler_pause,
+                    durable_buy_brake_file_engaged=durable_file,
+                )
+                self.assertEqual(code, 1)
+                self.assertEqual(result["status"], "authenticated_autotrade_failed")
+
     def test_enabled_autotrade_surfaces_last_direct_state_endpoint_failure(self) -> None:
         code, result = evaluate_health(
             {

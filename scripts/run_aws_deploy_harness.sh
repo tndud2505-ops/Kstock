@@ -49,6 +49,17 @@ LOG_DIR="${KSTOCK_DEPLOY_LOG_DIR:-/tmp}"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 LOG_PATH="$LOG_DIR/kstock-deploy.${MODE}.${SCOPE}.${STAMP}.log"
 mkdir -p -- "$LOG_DIR"
+mkdir -p -- "$PROJECT_ROOT/tmp"
+deploy_lock_path="$PROJECT_ROOT/tmp/aws_deploy_harness.lock"
+command -v flock >/dev/null 2>&1 || {
+  echo "Deploy refused: flock is required for exclusive deployment control." >&2
+  exit 1
+}
+exec {deploy_lock_fd}>"$deploy_lock_path"
+if ! flock -n "$deploy_lock_fd"; then
+  echo "Deploy refused: another AWS deploy harness is already running." >&2
+  exit 1
+fi
 
 if [[ -z "${KSTOCK_KIWOOM_REST_ENV_FILE:-}" ]]; then
   [[ -f "$RUNTIME_ENV_FILE" ]] || {
@@ -118,6 +129,8 @@ rollback_override_path=""
 rollback_ready=0
 rollback_needed=0
 rollback_succeeded=0
+activation_trading_container_id=""
+activation_scheduler_container_id=""
 
 engage_file_brake() {
   local target="$1"
@@ -231,8 +244,10 @@ current_private_container_ids() {
 }
 
 activation_receipt_matches_current() {
-  local trading_id scheduler_id
-  read -r trading_id scheduler_id < <(current_private_container_ids) || return 1
+  local trading_id="${1:-}" scheduler_id="${2:-}"
+  if [[ -z "$trading_id" || -z "$scheduler_id" ]]; then
+    read -r trading_id scheduler_id < <(current_private_container_ids) || return 1
+  fi
   python3 scripts/deploy_pause_provenance.py receipt-matches \
     --receipt-path "$activation_receipt_path" \
     --commit "$deployed_commit" \
@@ -241,8 +256,10 @@ activation_receipt_matches_current() {
 }
 
 write_current_activation_receipt() {
-  local trading_id scheduler_id
-  read -r trading_id scheduler_id < <(current_private_container_ids)
+  local trading_id="${1:-}" scheduler_id="${2:-}"
+  if [[ -z "$trading_id" || -z "$scheduler_id" ]]; then
+    read -r trading_id scheduler_id < <(current_private_container_ids)
+  fi
   python3 scripts/deploy_pause_provenance.py write-receipt \
     --receipt-path "$activation_receipt_path" \
     --commit "$deployed_commit" \
@@ -250,15 +267,32 @@ write_current_activation_receipt() {
     --scheduler-container-id "$scheduler_id"
 }
 
+private_container_ids_unchanged() {
+  local expected_trading_id="$1" expected_scheduler_id="$2"
+  local current_trading_id current_scheduler_id
+  read -r current_trading_id current_scheduler_id < <(current_private_container_ids) || return 1
+  [[ "$current_trading_id" == "$expected_trading_id" \
+    && "$current_scheduler_id" == "$expected_scheduler_id" ]]
+}
+
 verify_current_private_identity() {
-  local service container health
+  local trading_id="${1:-}" scheduler_id="${2:-}"
+  local service container health expected_container
+  if [[ -z "$trading_id" || -z "$scheduler_id" ]]; then
+    read -r trading_id scheduler_id < <(current_private_container_ids) || return 1
+  fi
   for service in trading-api trading-scheduler; do
+    if [[ "$service" == "trading-api" ]]; then
+      expected_container="$trading_id"
+    else
+      expected_container="$scheduler_id"
+    fi
     container="$(docker compose ps -q "$service")"
-    [[ -n "$container" ]] || return 1
-    health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container")"
+    [[ -n "$container" && "$container" == "$expected_container" ]] || return 1
+    health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$expected_container")"
     [[ "$health" == "healthy" ]] || return 1
   done
-  docker compose exec -T trading-api python - "$deployed_commit" <<'PY'
+  docker exec -i "$trading_id" python - "$deployed_commit" <<'PY'
 import subprocess
 import sys
 
@@ -282,8 +316,12 @@ PY
 }
 
 set_current_new_buys_pause() {
-  local enabled="$1" reason="$2"
-  docker compose exec -T trading-api python -c '
+  local enabled="$1" reason="$2" trading_container_id="${3:-}"
+  local -a exec_prefix=(docker compose exec -T trading-api)
+  if [[ -n "$trading_container_id" ]]; then
+    exec_prefix=(docker exec -i "$trading_container_id")
+  fi
+  "${exec_prefix[@]}" python -c '
 import json,sys,urllib.request
 enabled=sys.argv[1].lower()=="true"
 body=json.dumps({"enabled":enabled,"reason":sys.argv[2],"source":"aws_deploy_harness"}).encode("utf-8")
@@ -299,13 +337,25 @@ print(json.dumps({"ok":True,"new_buys_paused":enabled,"reason":payload.get("new_
 
 verify_stage_only_runtime() {
   local require_inactive="${1:-1}"
-  local service container health submitted_after submitted_delta
+  local expected_trading_id="${2:-}" expected_scheduler_id="${3:-}"
+  local service container health submitted_after submitted_delta expected_container
+  local verified_trading_id=""
   for service in trading-api trading-scheduler; do
     container="$(docker compose ps -q "$service")"
     [[ -n "$container" ]] || {
       echo "stage-only verification failed: $service container is missing" >&2
       return 1
     }
+    if [[ "$service" == "trading-api" ]]; then
+      expected_container="$expected_trading_id"
+    else
+      expected_container="$expected_scheduler_id"
+    fi
+    if [[ -n "$expected_container" && "$container" != "$expected_container" ]]; then
+      echo "stage-only verification failed: $service container identity changed" >&2
+      return 1
+    fi
+    [[ "$service" != "trading-api" ]] || verified_trading_id="$container"
     health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container")"
     [[ "$health" == "healthy" ]] || {
       echo "stage-only verification failed: $service is $health" >&2
@@ -322,7 +372,7 @@ verify_stage_only_runtime() {
     echo "stage-only verification failed: $submitted_delta orders were submitted" >&2
     return 1
   }
-  docker compose exec -T trading-api python - "$deployed_commit" "$require_inactive" <<'PY'
+  docker exec -i "$verified_trading_id" python - "$deployed_commit" "$require_inactive" <<'PY'
 import json
 import subprocess
 import sys
@@ -502,7 +552,17 @@ EOF
 }
 
 rollback_private_runtime() {
+  local rollback_commit
   [[ "$rollback_ready" -eq 1 && -f "$rollback_override_path" ]] || return 1
+  [[ -f "$backup_path/trading-api.commit" ]] || {
+    echo "Private rollback refused: saved execution commit is missing." >&2
+    return 1
+  }
+  rollback_commit="$(tr -d '[:space:]' <"$backup_path/trading-api.commit")"
+  [[ "$rollback_commit" =~ ^[0-9a-f]{40}$ ]] || {
+    echo "Private rollback refused: saved execution commit is invalid." >&2
+    return 1
+  }
   engage_file_brake "$durable_buy_brake_path"
   engage_file_brake "$pause_path"
   install -m 600 "$backup_path/kiwoom.rest.execution.env" \
@@ -528,7 +588,7 @@ rollback_private_runtime() {
   fi
   docker compose -f compose.yaml -f "$rollback_override_path" up -d --no-build --force-recreate --no-deps --wait trading-scheduler
   printf '%s\n' \
-    "rollback_commit=$old_commit" \
+    "rollback_commit=$rollback_commit" \
     "rollback_override=$rollback_override_path" \
     "new_buy_brakes=retained" \
     >"$PROJECT_ROOT/tmp/private_runtime_rollback.required"
@@ -554,9 +614,17 @@ cleanup() {
 trap cleanup EXIT
 
 if [[ "$activate_staged" -eq 1 ]]; then
+  if ! read -r activation_trading_container_id activation_scheduler_container_id \
+    < <(current_private_container_ids); then
+    echo "deploy=failed phase=activate-staged-container-identity-missing safety=fail-closed" >&2
+    exit 1
+  fi
   if [[ -f "$activation_receipt_path" ]]; then
     if ! activation_receipt_matches_current \
-      || ! verify_current_private_identity >>"$LOG_PATH" 2>&1; then
+        "$activation_trading_container_id" "$activation_scheduler_container_id" \
+      || ! verify_current_private_identity \
+        "$activation_trading_container_id" "$activation_scheduler_container_id" \
+        >>"$LOG_PATH" 2>&1; then
       echo "deploy=failed phase=activate-staged-receipt-mismatch safety=fail-closed" >&2
       exit 1
     fi
@@ -571,14 +639,17 @@ if [[ "$activate_staged" -eq 1 ]]; then
   stage_only_submitted_before="$(submitted_order_count)"
   claim_stage_only_pause
   engage_file_brake "$durable_buy_brake_path"
-  set_current_new_buys_pause true aws_activate_staged >>"$LOG_PATH" 2>&1
+  set_current_new_buys_pause true aws_activate_staged \
+    "$activation_trading_container_id" >>"$LOG_PATH" 2>&1
   new_buys_pause_engaged=1
-  if ! verify_stage_only_runtime 0 >>"$LOG_PATH" 2>&1; then
+  if ! verify_stage_only_runtime 0 \
+      "$activation_trading_container_id" "$activation_scheduler_container_id" \
+      >>"$LOG_PATH" 2>&1; then
     echo "deploy=failed phase=verify-staged-runtime log=$LOG_PATH" >&2
     exit 1
   fi
   prepare_log="$LOG_DIR/kstock-account-prepare.${STAMP}.log"
-  docker compose exec -T trading-api \
+  docker exec -i "$activation_trading_container_id" \
     python scripts/today_real_trade_check.py \
     --base-url http://127.0.0.1:8200 --timeout 30 \
     >"$prepare_log" 2>&1 || true
@@ -710,6 +781,7 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
       echo "deploy=failed phase=verify-stage-only log=$LOG_PATH" >&2
       exit 1
     fi
+    rm -f -- "$PROJECT_ROOT/tmp/private_runtime_rollback.required"
     deploy_succeeded=1
     echo "deploy=${MODE} scope=${SCOPE} result=staged orders_submitted=0 engine_active=false brakes=retained backup=$backup_path log=$LOG_PATH"
     exit 0
@@ -786,7 +858,14 @@ PY
     exit 1
   fi
 
+  if [[ "$activate_staged" -eq 1 ]] \
+    && ! private_container_ids_unchanged \
+      "$activation_trading_container_id" "$activation_scheduler_container_id"; then
+    echo "deploy=failed phase=activate-staged-container-identity-changed safety=brakes-retained" >&2
+    exit 1
+  fi
   set_current_new_buys_pause false aws_deploy_verified \
+    "$activation_trading_container_id" \
     >>"$LOG_PATH" 2>&1
   new_buys_pause_engaged=0
   sleep 35
@@ -799,8 +878,18 @@ if ! ./scripts/run_real_kstock_harness.sh "${audit_args[@]}"; then
 fi
 
 if [[ "$private_scope" -eq 1 ]]; then
+  if [[ "$activate_staged" -eq 1 ]] \
+    && ! private_container_ids_unchanged \
+      "$activation_trading_container_id" "$activation_scheduler_container_id"; then
+    echo "deploy=failed phase=activate-staged-container-identity-changed safety=brakes-retained" >&2
+    exit 1
+  fi
   sudo rm -- "$durable_buy_brake_path"
-  docker compose exec -T trading-api python -c '
+  durable_check_prefix=(docker compose exec -T trading-api)
+  if [[ "$activate_staged" -eq 1 ]]; then
+    durable_check_prefix=(docker exec -i "$activation_trading_container_id")
+  fi
+  "${durable_check_prefix[@]}" python -c '
 import json,urllib.request
 with urllib.request.urlopen("http://127.0.0.1:8200/api/gateway/status",timeout=30) as response:
     envelope=json.loads(response.read().decode("utf-8"))
@@ -813,12 +902,26 @@ if payload.get("durable_buy_brake_engaged") is not False:
   if [[ "$stage_owned_pause_at_start" -eq 1 ]] \
     && { [[ "$activate_staged" -eq 1 ]] \
       || { [[ "$MODE" == "quick" ]] && [[ "$SCOPE" == "private" ]]; }; }; then
+    if [[ "$activate_staged" -eq 1 ]] \
+      && ! private_container_ids_unchanged \
+        "$activation_trading_container_id" "$activation_scheduler_container_id"; then
+      echo "deploy=failed phase=activate-staged-container-identity-changed safety=brakes-retained" >&2
+      exit 1
+    fi
     release_stage_owned_pause >>"$LOG_PATH" 2>&1
     if [[ -e "$pause_path" || -e "$stage_only_pause_marker_path" ]]; then
       echo "deploy=failed phase=release-stage-owned-pause safety=brakes-retained" >&2
       exit 1
     fi
-    write_current_activation_receipt >>"$LOG_PATH" 2>&1
+    if [[ "$activate_staged" -eq 1 ]] \
+      && ! private_container_ids_unchanged \
+        "$activation_trading_container_id" "$activation_scheduler_container_id"; then
+      echo "deploy=failed phase=activate-staged-container-identity-changed safety=brakes-retained" >&2
+      exit 1
+    fi
+    write_current_activation_receipt \
+      "$activation_trading_container_id" "$activation_scheduler_container_id" \
+      >>"$LOG_PATH" 2>&1
   fi
 fi
 

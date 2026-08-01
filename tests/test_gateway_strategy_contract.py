@@ -1055,12 +1055,19 @@ class GatewayStrategyContractTests(unittest.TestCase):
         self.assertEqual(payload["server_mode"], "simulation")
 
     def test_strategy_health_is_state_only_contract(self):
-        payload = WebShellService.get_strategy_health(self._service())
+        service = self._service()
+        state = service.state_store.load()
+        state["new_buys_paused"] = True
+        state["new_buys_paused_reason"] = "aws_deploy_stage_only"
+        service.state_store.save(state)
+        payload = WebShellService.get_strategy_health(service)
 
         self.assertEqual(payload["engine_state"], "STOPPED")
         self.assertEqual(payload["mode"], "real")
         self.assertTrue(payload["buy_window_open"])
         self.assertTrue(payload["context_brake_enabled"])
+        self.assertTrue(payload["new_buys_paused"])
+        self.assertEqual(payload["new_buys_paused_reason"], "aws_deploy_stage_only")
         self.assertEqual(payload["readiness"]["source"], "strategy_state_only")
 
     def test_strategy_health_prefers_current_live_watch_set_feed_status(self):

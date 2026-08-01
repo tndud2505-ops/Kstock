@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -16,6 +17,16 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class AwsDeployHarnessContractTests(unittest.TestCase):
+    def test_deploy_harness_has_valid_bash_syntax(self) -> None:
+        result = subprocess.run(
+            ["bash", "-n", "scripts/run_aws_deploy_harness.sh"],
+            capture_output=True,
+            text=True,
+            check=False,
+            cwd=ROOT,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_docker_smoke_tracks_and_health_checks_private_scheduler(self) -> None:
         content = (ROOT / ".github" / "workflows" / "docker-smoke.yml").read_text(
             encoding="utf-8"
@@ -128,6 +139,34 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
             activate_body.index("pause_owned_by_stage_only"),
             activate_body.index('engage_file_brake "$durable_buy_brake_path"'),
         )
+        self.assertIn(
+            "activation_trading_container_id activation_scheduler_container_id",
+            activate_body,
+        )
+        self.assertIn(
+            '"$activation_trading_container_id" "$activation_scheduler_container_id"',
+            activate_body,
+        )
+
+    def test_deploy_is_exclusive_and_activation_rechecks_captured_container_ids(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("aws_deploy_harness.lock", content)
+        self.assertIn('flock -n "$deploy_lock_fd"', content)
+        self.assertLess(
+            content.index('flock -n "$deploy_lock_fd"'),
+            content.index("manage_kiwoom_credentials.py verify"),
+        )
+        self.assertIn("private_container_ids_unchanged()", content)
+        self.assertGreaterEqual(
+            content.count(
+                'private_container_ids_unchanged \\\n'
+                '      "$activation_trading_container_id" "$activation_scheduler_container_id"'
+            ),
+            2,
+        )
 
     def test_activate_staged_release_order_is_timer_safe(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
@@ -221,6 +260,25 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         )[0]
         self.assertIn('if [[ "$stage_only" -eq 0 ]]; then', rollback_body)
         self.assertIn("today_real_trade_check.py", rollback_body)
+        self.assertIn("local rollback_commit", rollback_body)
+        self.assertIn('"$backup_path/trading-api.commit"', rollback_body)
+        self.assertIn('[[ "$rollback_commit" =~ ^[0-9a-f]{40}$ ]]', rollback_body)
+        self.assertIn('"rollback_commit=$rollback_commit"', rollback_body)
+        self.assertNotIn("$old_commit", rollback_body)
+
+    def test_verified_stage_clears_only_the_stale_rollback_marker(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        stage_success = content.split('if [[ "$stage_only" -eq 1 ]]; then', 2)[2]
+        verify_index = stage_success.index("verify_stage_only_runtime")
+        clear_index = stage_success.index(
+            'rm -f -- "$PROJECT_ROOT/tmp/private_runtime_rollback.required"'
+        )
+        result_index = stage_success.index("result=staged")
+
+        self.assertLess(verify_index, clear_index)
+        self.assertLess(clear_index, result_index)
 
     def test_activation_receipt_is_atomic_and_bound_to_both_containers(self) -> None:
         with TemporaryDirectory() as temporary:

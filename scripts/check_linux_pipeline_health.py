@@ -64,6 +64,8 @@ def evaluate_health(
     max_heartbeat_age_minutes: float = 3.0,
     now: datetime | None = None,
     private_runtime: dict[str, Any] | None = None,
+    scheduler_pause_engaged: bool = False,
+    durable_buy_brake_file_engaged: bool = False,
 ) -> tuple[int, dict]:
     """Evaluate scheduler state for Docker healthcheck purposes.
 
@@ -79,6 +81,31 @@ def evaluate_health(
         runtime = private_runtime if isinstance(private_runtime, dict) else {}
         gateway_status = runtime.get("gateway_status")
         strategy_state = runtime.get("strategy_state")
+        paused_safety = {
+            "scheduler_pause_engaged": scheduler_pause_engaged is True,
+            "api_new_buys_paused": bool(
+                isinstance(strategy_state, dict)
+                and strategy_state.get("new_buys_paused") is True
+            ),
+            "durable_buy_brake_file_engaged": (
+                durable_buy_brake_file_engaged is True
+            ),
+            "durable_buy_brake_backend_engaged": bool(
+                isinstance(gateway_status, dict)
+                and gateway_status.get("durable_buy_brake_engaged") is True
+            ),
+            "engine_inactive": bool(
+                isinstance(strategy_state, dict)
+                and strategy_state.get("is_engine_active") is False
+            ),
+        }
+        paused_safety["ok"] = all(paused_safety.values())
+        if paused_safety["ok"]:
+            checked = dict(result)
+            checked["status"] = "paused_safe"
+            checked["paused_safety"] = paused_safety
+            checked["account_auth_required"] = False
+            return 0, checked
         failures: list[str] = []
         last_autotrade = payload.get("last_autotrade")
         if (
@@ -275,6 +302,8 @@ def main() -> int:
     parser.add_argument("--max-age-hours", type=float, default=96.0)
     parser.add_argument("--max-heartbeat-age-minutes", type=float, default=3.0)
     parser.add_argument("--trading-api-base", default="http://trading-api:8200")
+    parser.add_argument("--scheduler-pause-path", type=Path)
+    parser.add_argument("--durable-buy-brake-path", type=Path)
     args = parser.parse_args()
     path = args.status_path.resolve()
     if not path.is_file():
@@ -294,6 +323,12 @@ def main() -> int:
         max_age_hours=args.max_age_hours,
         max_heartbeat_age_minutes=args.max_heartbeat_age_minutes,
         private_runtime=private_runtime,
+        scheduler_pause_engaged=bool(
+            args.scheduler_pause_path and args.scheduler_pause_path.is_file()
+        ),
+        durable_buy_brake_file_engaged=bool(
+            args.durable_buy_brake_path and args.durable_buy_brake_path.is_file()
+        ),
     )
     print(json.dumps(result))
     return exit_code

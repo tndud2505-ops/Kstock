@@ -8700,6 +8700,8 @@ class WebShellService:
             "reload_allowed": not reload_blockers,
             "reload_blockers": reload_blockers,
             "is_engine_active": engine_state in _ACTIVE_ENGINE_STATES,
+            "new_buys_paused": state.get("new_buys_paused") is True,
+            "new_buys_paused_reason": state.get("new_buys_paused_reason"),
             "last_cycle_status": state.get("last_cycle_status"),
             "last_cycle_error": state.get("last_cycle_error"),
             "last_cycle_at": state.get("last_cycle_at"),
