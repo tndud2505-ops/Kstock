@@ -57,6 +57,7 @@ _PRIMARY_SUITE_STEMS = {
         "test_longterm_manual_group_lock",
         "test_longterm_parameter_policy",
         "test_longterm_research_strategy",
+        "test_longterm_review_snapshot_pit_contract",
         "test_longterm_shared_grouping_domain",
         "test_longterm_state_cycle_contract",
         "test_market_context_review",
@@ -147,6 +148,7 @@ _PRIMARY_SUITE_STEMS = {
     },
     "tooling": {
         "test_account_ledger_replay",
+        "test_build_trading_parameter_harness_input",
         "test_code_graph_index",
         "test_encoding_guard",
         "test_review_longterm_strategy_status",

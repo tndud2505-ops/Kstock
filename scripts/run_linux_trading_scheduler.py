@@ -33,6 +33,9 @@ from domains.strategy_parameters.runtime_profile import (
     validate_runtime_profile,
     write_runtime_profile_atomic,
 )
+from scripts.build_trading_parameter_harness_input import (
+    build_and_write_trading_parameter_harness_input,
+)
 from scripts import run_linux_autotrade_scheduler as base
 from scripts.run_trading_parameter_harness import run_harness
 
@@ -458,6 +461,41 @@ class LinuxTradingScheduler:
         """Run the expensive search outside the market-start critical path."""
 
         current = (now or self.now()).astimezone(base.KST)
+        input_builder: dict[str, Any]
+        try:
+            built_input = build_and_write_trading_parameter_harness_input(
+                output_path=self.harness_input_path,
+                shortterm_base_path=self.shortterm_base_path,
+                longterm_review_log_path=self.root
+                / "cache"
+                / "longterm_review_log.json",
+                daily_cache_dir=self.root / "cache" / "daily",
+                orders_path=self.root / "cache" / "orders.json",
+                positions_path=self.root / "cache" / "positions.json",
+                embed_shortterm_observations=False,
+            )
+            builder_evidence = (
+                built_input.get("builder_evidence")
+                if isinstance(built_input.get("builder_evidence"), dict)
+                else {}
+            )
+            input_builder = {
+                "status": str(built_input.get("status") or "unknown"),
+                "observation_counts": dict(
+                    builder_evidence.get("observation_counts") or {}
+                ),
+                "blocker_count": len(
+                    list(builder_evidence.get("blockers") or [])
+                ),
+                "shortterm_observations_embedded": bool(
+                    builder_evidence.get("shortterm_observations_embedded")
+                ),
+            }
+        except Exception as exc:
+            input_builder = {
+                "status": "failed",
+                "reason": f"{type(exc).__name__}: {str(exc)[:400]}",
+            }
         scheduler_inputs = self._current_scheduler_inputs()
         if not force:
             reusable = self._reusable_weekly_report(
@@ -484,7 +522,16 @@ class LinuxTradingScheduler:
 
         harness_input_exists = bool(scheduler_inputs["harness_input_used"])
         shortterm_base_exists = bool(scheduler_inputs["shortterm_base_used"])
-        if not harness_input_exists and not shortterm_base_exists:
+        weekly_run_failed = False
+        if input_builder["status"] == "failed":
+            weekly_run_failed = True
+            report = self._rejected_harness_report(
+                now=current,
+                reason="parameter_harness_input_build_failed",
+                simulation_status="failed_input_build",
+                detail=str(input_builder.get("reason") or ""),
+            )
+        elif not harness_input_exists and not shortterm_base_exists:
             report = self._rejected_harness_report(
                 now=current,
                 reason="parameter_harness_inputs_missing",
@@ -502,6 +549,9 @@ class LinuxTradingScheduler:
                     shortterm_base_path=(
                         self.shortterm_base_path
                         if shortterm_base_exists
+                        and not input_builder.get(
+                            "shortterm_observations_embedded"
+                        )
                         else None
                     ),
                 )
@@ -509,6 +559,7 @@ class LinuxTradingScheduler:
                     report.get("status") or "unknown"
                 )
             except Exception as exc:
+                weekly_run_failed = True
                 report = self._rejected_harness_report(
                     now=current,
                     reason="parameter_harness_execution_failed",
@@ -518,6 +569,7 @@ class LinuxTradingScheduler:
 
         promotion_artifact = report.get("promotion_artifact")
         if not isinstance(promotion_artifact, dict):
+            weekly_run_failed = True
             report = self._rejected_harness_report(
                 now=current,
                 reason="parameter_promotion_artifact_missing",
@@ -529,17 +581,23 @@ class LinuxTradingScheduler:
         report["scheduler_weekly_search_date"] = current.date().isoformat()
         report["scheduler_refresh_mode"] = "weekly_precomputed"
         report["scheduler_inputs"] = scheduler_inputs
+        report["scheduler_input_builder"] = input_builder
         write_json_atomic(self.harness_report_path, report)
         write_json_atomic(self.promotion_artifact_path, promotion_artifact)
+        input_build_ok = (
+            input_builder["status"] != "failed"
+            and not weekly_run_failed
+        )
         return {
-            "ok": True,
-            "status": "computed",
+            "ok": input_build_ok,
+            "status": "computed" if input_build_ok else "failed",
             "weekly_search_date": current.date().isoformat(),
             "simulation_status": str(
                 report.get("scheduler_simulation_status")
                 or report.get("status")
                 or "unknown"
             ),
+            "input_builder": input_builder,
             "harness_report_path": str(self.harness_report_path),
             "promotion_artifact_path": str(self.promotion_artifact_path),
         }

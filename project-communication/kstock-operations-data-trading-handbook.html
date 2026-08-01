@@ -470,8 +470,8 @@
             <div class="flow-step"><strong>매일 진입 강도 계산</strong>시장·breadth·CTX, 순자산, 보유·미체결, 연속 배분곡선을 반영. 약세는 즉시 강화하고 강세 완화는 하루씩 제한</div>
           </div>
           <div class="split">
-            <div class="rule warn"><strong>선택 원리와 현재 증거</strong><p>과거수익 1등을 바로 고르지 않습니다. training·validation 근접 후보를 안정적으로 선택한 뒤 unseen test를 평가합니다. 현재 429/396개 프로필, 단기 237,214행·7 fold 중 유효 6개, 합의 0.166667, 평균 OOS -19.72955%, 최신·최악 낙폭 -51.4336%, 장기 결과 0건, 단기 dead 13·장기 untested 72라 승격은 <code>rejected</code>입니다.</p></div>
-            <div class="rule stop"><strong>평가 기준과 차단</strong><p>기존 가격 어댑터 외에 현금·예약금·미체결·동시 포지션·비용·stop·부분익절·target 2·trailing을 재현하는 계좌 원장이 추가됐습니다. 완전한 원장만으로는 최대수익 근접 주장을 허용하지 않습니다. 제한된 탐색공간 전수평가·regret 상한·프로필 지문·독립 홀드아웃까지 통과해야 그 탐색공간 안에서만 자격을 얻습니다. allocation curve와 60세션 ramp는 현재 탐색하지 않는 고정정책입니다. readiness 실패 시 BUY cap 0·consumer marker 해제·실계좌 시작 차단이며 <code>live_apply_allowed=false</code>라 checked-in fallback을 사용합니다.</p></div>
+            <div class="rule warn"><strong>선택 원리와 현재 증거</strong><p>과거수익 1등을 바로 고르지 않습니다. training·validation 근접 후보를 안정적으로 선택한 뒤 unseen test를 평가합니다. 일요일 실행 전에 입력을 자동 생성하고, 실패하면 과거 입력을 재사용하지 않습니다. 현재 429/396개 프로필, 단기 237,214행·7 fold 중 유효 6개, 합의 0.166667, 평균 OOS -19.72955%, 최신·최악 낙폭 -51.4336%, 장기 결과 0건, 단기 dead 13·장기 untested 72라 승격은 <code>rejected</code>입니다.</p></div>
+            <div class="rule stop"><strong>평가 기준과 차단</strong><p>현금·예약금·미체결·동시 포지션·비용·stop·부분익절·target 2·trailing을 재현할 계좌 원장 계약은 있지만, 현재 입력에는 후보별 원장과 독립 홀드아웃이 없습니다. 전역 주문·보유 스냅샷은 진단값으로만 기록하며 같은 입력 JSON이 완료라고 주장해도 신뢰하지 않습니다. 제한된 탐색공간 전수평가·regret 상한·프로필 지문·별도 생성된 독립 홀드아웃까지 통과해야 그 탐색공간 안에서만 최대수익 근접 자격을 얻습니다. 장기 결과는 시점 보존 원시값과 동일 거래일 벤치마크의 +21·+63·+126세션이 모두 있어야 하며 현재는 0건입니다. allocation curve와 60세션 ramp는 현재 탐색하지 않는 고정정책입니다. readiness 실패 시 BUY cap 0·consumer marker 해제·실계좌 시작 차단이며 <code>live_apply_allowed=false</code>라 checked-in fallback을 사용합니다.</p></div>
           </div>
         </section>
 

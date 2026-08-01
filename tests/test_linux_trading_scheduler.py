@@ -29,6 +29,197 @@ def _scheduler(root: Path) -> scheduler_module.LinuxTradingScheduler:
 
 
 class LinuxTradingSchedulerTests(unittest.TestCase):
+    def test_weekly_cache_builds_fresh_input_before_running_harness(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            scheduler.shortterm_base_path.parent.mkdir(parents=True, exist_ok=True)
+            scheduler.shortterm_base_path.write_text("{}", encoding="utf-8")
+            built_payload = {
+                "status": "needs_evidence",
+                "shortterm_observations": [],
+                "longterm_observations": [],
+                "builder_evidence": {
+                    "observation_counts": {"shortterm": 0, "longterm": 0},
+                    "blockers": [{"code": "fixture_incomplete"}],
+                    "shortterm_observations_embedded": False,
+                },
+            }
+
+            def fake_build(**kwargs):
+                output = Path(kwargs["output_path"])
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(json.dumps(built_payload), encoding="utf-8")
+                return built_payload
+
+            with mock.patch.object(
+                scheduler_module,
+                "build_and_write_trading_parameter_harness_input",
+                side_effect=fake_build,
+            ) as builder, mock.patch.object(
+                scheduler_module,
+                "run_harness",
+                return_value=scheduler._rejected_harness_report(
+                    now=datetime(2026, 7, 19, 7, 0, tzinfo=KST),
+                    reason="fixture_incomplete",
+                    simulation_status="needs_evidence",
+                ),
+            ) as harness:
+                result = scheduler.prepare_weekly_parameter_cache(
+                    datetime(2026, 7, 19, 7, 0, tzinfo=KST),
+                    force=True,
+                )
+
+            builder.assert_called_once()
+            harness.assert_called_once()
+            self.assertEqual(
+                harness.call_args.kwargs["shortterm_base_path"],
+                scheduler.shortterm_base_path,
+            )
+            self.assertEqual(result["input_builder"]["status"], "needs_evidence")
+            self.assertEqual(result["input_builder"]["blocker_count"], 1)
+            report = json.loads(
+                scheduler.harness_report_path.read_text(encoding="utf-8")
+            )
+            self.assertEqual(
+                report["scheduler_input_builder"]["status"],
+                "needs_evidence",
+            )
+
+    def test_weekly_cache_never_reuses_old_input_after_builder_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            scheduler.harness_input_path.parent.mkdir(parents=True, exist_ok=True)
+            scheduler.harness_input_path.write_text(
+                json.dumps({"shortterm_observations": [{"session": "old"}]}),
+                encoding="utf-8",
+            )
+
+            with mock.patch.object(
+                scheduler_module,
+                "build_and_write_trading_parameter_harness_input",
+                side_effect=RuntimeError("builder failed"),
+            ), mock.patch.object(scheduler_module, "run_harness") as harness:
+                result = scheduler.prepare_weekly_parameter_cache(
+                    datetime(2026, 7, 19, 7, 0, tzinfo=KST),
+                    force=True,
+                )
+
+            harness.assert_not_called()
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["status"], "failed")
+            self.assertEqual(result["simulation_status"], "failed_input_build")
+            self.assertEqual(result["input_builder"]["status"], "failed")
+            report = json.loads(
+                scheduler.harness_report_path.read_text(encoding="utf-8")
+            )
+            self.assertFalse(report["live_apply_allowed"])
+            self.assertEqual(
+                report["promotion_blockers"][0]["code"],
+                "parameter_harness_input_build_failed",
+            )
+
+    def test_weekly_tick_retries_when_input_builder_failed(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            now = datetime(2026, 7, 19, 7, 0, tzinfo=KST)
+            marker = scheduler._marker("weekly_parameter_cache", now)
+            with mock.patch.object(
+                scheduler,
+                "prepare_weekly_parameter_cache",
+                return_value={"ok": False, "status": "failed"},
+            ):
+                scheduler._weekly_parameter_cache_tick(now)
+
+            self.assertFalse(marker.exists())
+            self.assertEqual(
+                scheduler.runtime_status["last_weekly_parameter_cache"]["status"],
+                "failed",
+            )
+
+    def test_weekly_cache_reports_failure_when_harness_raises(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            built_payload = {
+                "status": "needs_evidence",
+                "shortterm_observations": [],
+                "longterm_observations": [],
+                "builder_evidence": {
+                    "observation_counts": {"shortterm": 0, "longterm": 0},
+                    "blockers": [],
+                    "shortterm_observations_embedded": True,
+                },
+            }
+
+            def fake_build(**kwargs):
+                output = Path(kwargs["output_path"])
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(json.dumps(built_payload), encoding="utf-8")
+                return built_payload
+
+            with mock.patch.object(
+                scheduler_module,
+                "build_and_write_trading_parameter_harness_input",
+                side_effect=fake_build,
+            ), mock.patch.object(
+                scheduler_module,
+                "run_harness",
+                side_effect=RuntimeError("harness failed"),
+            ):
+                result = scheduler.prepare_weekly_parameter_cache(
+                    datetime(2026, 7, 19, 7, 0, tzinfo=KST),
+                    force=True,
+                )
+
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["status"], "failed")
+            self.assertEqual(result["simulation_status"], "failed")
+            report = json.loads(
+                scheduler.harness_report_path.read_text(encoding="utf-8")
+            )
+            self.assertFalse(report["live_apply_allowed"])
+            self.assertEqual(
+                report["promotion_blockers"][0]["code"],
+                "parameter_harness_execution_failed",
+            )
+
+    def test_weekly_cache_reports_failure_without_promotion_artifact(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            built_payload = {
+                "status": "needs_evidence",
+                "shortterm_observations": [],
+                "longterm_observations": [],
+                "builder_evidence": {
+                    "observation_counts": {"shortterm": 0, "longterm": 0},
+                    "blockers": [],
+                    "shortterm_observations_embedded": True,
+                },
+            }
+
+            def fake_build(**kwargs):
+                output = Path(kwargs["output_path"])
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(json.dumps(built_payload), encoding="utf-8")
+                return built_payload
+
+            with mock.patch.object(
+                scheduler_module,
+                "build_and_write_trading_parameter_harness_input",
+                side_effect=fake_build,
+            ), mock.patch.object(
+                scheduler_module,
+                "run_harness",
+                return_value={"status": "validated"},
+            ):
+                result = scheduler.prepare_weekly_parameter_cache(
+                    datetime(2026, 7, 19, 7, 0, tzinfo=KST),
+                    force=True,
+                )
+
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["status"], "failed")
+            self.assertEqual(result["simulation_status"], "failed_contract")
+
     def test_heartbeat_refresh_preserves_runtime_evidence_during_long_event(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             scheduler = _scheduler(Path(temp_dir))
@@ -470,6 +661,20 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             )
 
             with mock.patch.object(
+                scheduler_module,
+                "build_and_write_trading_parameter_harness_input",
+                return_value={
+                    **harness_payload,
+                    "status": "needs_evidence",
+                    "builder_evidence": {
+                        "observation_counts": {
+                            "shortterm": 0,
+                            "longterm": 0,
+                        },
+                        "blockers": [],
+                    },
+                },
+            ), mock.patch.object(
                 scheduler_module,
                 "run_harness",
                 return_value=rejected,

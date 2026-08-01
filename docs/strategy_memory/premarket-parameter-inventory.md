@@ -310,6 +310,21 @@ Verdict remains `needs_evidence`. The framework is automatic and fail-closed,
 but the current evidence does not support a non-default live profile or a claim
 of maximum or near-maximum profit.
 
+The weekly input is now generated automatically before the Sunday search. Its
+scheduled representation keeps the short-term replay base by fingerprinted
+reference instead of embedding 237,214 rows a second time. Long-term
+observations require point-in-time membership, features, signal price, full raw
+score inputs, an explicit benchmark, and exact +21/+63/+126 benchmark-market
+sessions. The current review log contains no eligible rows. Candidate-specific
+account ledger replay and independent optimizer holdout results are also still
+missing, so automatic promotion remains closed.
+
+The production long-term writer now captures this point-in-time contract for
+new reviews and recalculates its membership, feature, price, and source identity
+before marking the snapshot verified. It also stores every raw scoring input,
+the signal close/date, and the selected benchmark. This enables future evidence
+to mature without making existing legacy reviews eligible retroactively.
+
 ## AWS Staged Runtime And Automatic Recovery At 2026-08-01
 
 - Commit `eebe578f84d4d12af9344ec7e8769f7a59b723cf` is staged on all four AWS

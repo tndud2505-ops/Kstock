@@ -1,11 +1,99 @@
 from __future__ import annotations
 
 import json
+import pickle
+from datetime import date, timedelta
 from pathlib import Path
 
 from domains.strategy_parameters.evidence_adapters import (
+    build_longterm_point_in_time_evidence,
+    load_longterm_point_in_time_observations,
     load_shortterm_public_base_observations,
 )
+
+
+class _Column:
+    def __init__(self, values: list[object]) -> None:
+        self._values = values
+
+    def tolist(self) -> list[object]:
+        return list(self._values)
+
+
+class _Frame:
+    def __init__(self, rows: list[dict[str, object]]) -> None:
+        self.columns = ["date", "close"]
+        self._rows = rows
+
+    def __getitem__(self, key: str) -> _Column:
+        return _Column([row[key] for row in self._rows])
+
+
+def _write_prices(
+    directory: Path,
+    code: str,
+    closes: list[float],
+    *,
+    start: date = date(2026, 1, 2),
+) -> None:
+    directory.mkdir(parents=True, exist_ok=True)
+    rows = [
+        {
+            "date": (start + timedelta(days=index)).isoformat(),
+            "close": close,
+        }
+        for index, close in enumerate(closes)
+    ]
+    with (directory / f"{code}.pkl").open("wb") as target:
+        pickle.dump(_Frame(rows), target)
+
+
+def _longterm_candidate(**overrides: object) -> dict[str, object]:
+    candidate: dict[str, object] = {
+        "code": "000001",
+        "sector": "semiconductor",
+        "price_as_of_date": "2026-01-02",
+        "base_close": 100.0,
+        "industry_return_3m": 4.0,
+        "industry_return_6m": 7.0,
+        "industry_return_12m": 10.0,
+        "industry_breadth_positive": 60.0,
+        "industry_long_ma_above": 55.0,
+        "industry_rs_score": 65.0,
+        "stock_return_3m": 5.0,
+        "stock_return_6m": 8.0,
+        "stock_return_12m": 12.0,
+        "above_ma120": True,
+        "cycle_phase": "early_recovery",
+        "stock_rs_score": 62.0,
+        "gap20": 2.0,
+        "gap60": 4.0,
+        "vol_ratio": 1.2,
+        "atr": 2.5,
+        "has_average_trading_value": True,
+    }
+    candidate.update(overrides)
+    return candidate
+
+
+def _longterm_review_log(candidate: dict[str, object]) -> dict[str, object]:
+    return {
+        "schema_version": 1,
+        "reviews": [
+            {
+                "created_at": "2026-01-02T16:00:00+09:00",
+                "snapshot_scanned_at": "2026-01-02T15:45:00+09:00",
+                "provenance": {
+                    "point_in_time_membership": True,
+                    "point_in_time_features": True,
+                    "point_in_time_price": True,
+                    "lookahead_free": True,
+                },
+                "outcome_policy": {"benchmark_code": "KOSPI"},
+                "candidates": [candidate],
+            }
+        ],
+    }
 
 
 def test_public_shortterm_base_adapter_uses_next_open_and_intraday_target(
@@ -213,3 +301,207 @@ def test_public_shortterm_base_adapter_derives_pattern_and_quality_not_rs(
     assert observation["rs_gap"] is None
     assert observation["similarity"] is None
     assert observation["anomaly_raw_components_available"] is False
+
+
+def test_longterm_adapter_builds_exact_1m_3m_6m_and_benchmark_outcomes(
+    tmp_path: Path,
+) -> None:
+    cache_dir = tmp_path / "daily"
+    _write_prices(cache_dir, "000001", [100.0 + index for index in range(127)])
+    _write_prices(cache_dir, "KOSPI", [200.0 + index for index in range(127)])
+    source = tmp_path / "reviews.json"
+    source.write_text(
+        json.dumps(_longterm_review_log(_longterm_candidate())),
+        encoding="utf-8",
+    )
+
+    artifact = build_longterm_point_in_time_evidence(
+        source,
+        daily_cache_dir=cache_dir,
+    )
+
+    assert artifact["status"] == "ready"
+    assert artifact["observation_count"] == 1
+    assert artifact["partial_horizon_counts"] == {"1m": 1, "3m": 1, "6m": 1}
+    row = artifact["observations"][0]
+    assert row["session"] == "2026-01-02"
+    assert row["future_return_1m_pct"] == 21.0
+    assert row["future_return_3m_pct"] == 63.0
+    assert row["future_return_6m_pct"] == 126.0
+    assert row["benchmark_return_1m_pct"] == 10.5
+    assert row["benchmark_return_3m_pct"] == 31.5
+    assert row["benchmark_return_6m_pct"] == 63.0
+    assert row["outcome_contract"] == "exact_future_trading_session_close"
+    assert row["lookahead_free"] is True
+    assert load_longterm_point_in_time_observations(
+        source,
+        daily_cache_dir=cache_dir,
+    ) == artifact["observations"]
+
+    assert {
+        "industry_return_3m",
+        "industry_return_6m",
+        "industry_return_12m",
+        "stock_return_3m",
+        "stock_return_6m",
+        "stock_return_12m",
+        "future_return_1m_pct",
+        "future_return_3m_pct",
+        "future_return_6m_pct",
+        "benchmark_return_1m_pct",
+        "benchmark_return_3m_pct",
+        "benchmark_return_6m_pct",
+    }.issubset(row)
+
+
+def test_longterm_adapter_never_accepts_unconfirmed_point_in_time_provenance(
+    tmp_path: Path,
+) -> None:
+    cache_dir = tmp_path / "daily"
+    _write_prices(cache_dir, "000001", [100.0 + index for index in range(127)])
+    _write_prices(cache_dir, "KOSPI", [200.0 + index for index in range(127)])
+    payload = _longterm_review_log(_longterm_candidate())
+    payload["reviews"][0]["provenance"]["point_in_time_membership"] = False
+    source = tmp_path / "reviews.json"
+    source.write_text(json.dumps(payload), encoding="utf-8")
+
+    artifact = build_longterm_point_in_time_evidence(
+        source,
+        daily_cache_dir=cache_dir,
+    )
+
+    assert artifact["status"] == "needs_evidence"
+    assert artifact["observations"] == []
+    blockers = {row["code"] for row in artifact["blockers"]}
+    assert "provenance_not_confirmed:point_in_time_membership" in blockers
+
+
+def test_longterm_adapter_blocks_missing_raw_parameter_input(
+    tmp_path: Path,
+) -> None:
+    cache_dir = tmp_path / "daily"
+    _write_prices(cache_dir, "000001", [100.0 + index for index in range(127)])
+    _write_prices(cache_dir, "KOSPI", [200.0 + index for index in range(127)])
+    source = tmp_path / "reviews.json"
+    source.write_text(
+        json.dumps(
+            _longterm_review_log(
+                _longterm_candidate(industry_breadth_positive=None)
+            )
+        ),
+        encoding="utf-8",
+    )
+
+    artifact = build_longterm_point_in_time_evidence(
+        source,
+        daily_cache_dir=cache_dir,
+    )
+
+    assert artifact["observations"] == []
+    blockers = {row["code"] for row in artifact["blockers"]}
+    assert "raw_score_field_missing:industry_breadth_positive" in blockers
+    assert "longterm_no_complete_1m_3m_6m_observations" in blockers
+
+
+def test_longterm_adapter_reports_partial_maturity_without_zero_filling(
+    tmp_path: Path,
+) -> None:
+    cache_dir = tmp_path / "daily"
+    _write_prices(cache_dir, "000001", [100.0 + index for index in range(70)])
+    _write_prices(cache_dir, "KOSPI", [200.0 + index for index in range(70)])
+    source = tmp_path / "reviews.json"
+    source.write_text(
+        json.dumps(_longterm_review_log(_longterm_candidate())),
+        encoding="utf-8",
+    )
+
+    artifact = build_longterm_point_in_time_evidence(
+        source,
+        daily_cache_dir=cache_dir,
+    )
+
+    assert artifact["observations"] == []
+    assert artifact["partial_horizon_counts"] == {"1m": 1, "3m": 1, "6m": 0}
+    blocker_counts = {
+        row["code"]: row["count"]
+        for row in artifact["blockers"]
+    }
+    assert blocker_counts[
+        "future_horizon_unavailable_or_not_mature:6m"
+    ] == 1
+
+
+def test_longterm_adapter_uses_benchmark_calendar_not_stock_bar_count(
+    tmp_path: Path,
+) -> None:
+    cache_dir = tmp_path / "daily"
+    cache_dir.mkdir(parents=True)
+    start = date(2026, 1, 2)
+    stock_rows = [
+        {
+            "date": (start + timedelta(days=index)).isoformat(),
+            "close": 100.0 + index,
+        }
+        for index in range(127)
+        if index != 21
+    ]
+    with (cache_dir / "000001.pkl").open("wb") as target:
+        pickle.dump(_Frame(stock_rows), target)
+    _write_prices(cache_dir, "KOSPI", [200.0 + index for index in range(127)])
+    source = tmp_path / "reviews.json"
+    source.write_text(
+        json.dumps(_longterm_review_log(_longterm_candidate())),
+        encoding="utf-8",
+    )
+
+    artifact = build_longterm_point_in_time_evidence(
+        source,
+        daily_cache_dir=cache_dir,
+    )
+
+    assert artifact["observations"] == []
+    blockers = {row["code"] for row in artifact["blockers"]}
+    assert "candidate_horizon_price_missing:1m" in blockers
+
+
+def test_longterm_adapter_rejects_rewritten_point_in_time_base_close(
+    tmp_path: Path,
+) -> None:
+    cache_dir = tmp_path / "daily"
+    _write_prices(cache_dir, "000001", [101.0 + index for index in range(127)])
+    _write_prices(cache_dir, "KOSPI", [200.0 + index for index in range(127)])
+    source = tmp_path / "reviews.json"
+    source.write_text(
+        json.dumps(_longterm_review_log(_longterm_candidate(base_close=100.0))),
+        encoding="utf-8",
+    )
+
+    artifact = build_longterm_point_in_time_evidence(
+        source,
+        daily_cache_dir=cache_dir,
+    )
+
+    assert artifact["observations"] == []
+    blockers = {row["code"] for row in artifact["blockers"]}
+    assert "point_in_time_base_close_mismatch" in blockers
+
+
+def test_longterm_adapter_exposes_empty_review_log_as_explicit_blocker(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "reviews.json"
+    source.write_text(
+        json.dumps({"schema_version": 1, "reviews": []}),
+        encoding="utf-8",
+    )
+
+    artifact = build_longterm_point_in_time_evidence(
+        source,
+        daily_cache_dir=tmp_path / "daily",
+    )
+
+    assert artifact["status"] == "needs_evidence"
+    assert artifact["observation_count"] == 0
+    assert artifact["blockers"] == [
+        {"code": "longterm_review_log_empty", "count": 1}
+    ]

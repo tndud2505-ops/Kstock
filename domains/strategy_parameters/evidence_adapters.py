@@ -1,12 +1,47 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import math
+import pickle
+from collections import Counter
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 
 DEFAULT_MAXIMUM_HOLDING_SESSIONS = 1
+
+LONGTERM_OUTCOME_HORIZONS: dict[str, int] = {
+    "1m": 21,
+    "3m": 63,
+    "6m": 126,
+}
+LONGTERM_POINT_IN_TIME_PROVENANCE_FIELDS = (
+    "point_in_time_membership",
+    "point_in_time_features",
+    "point_in_time_price",
+    "lookahead_free",
+)
+LONGTERM_RAW_SCORE_FIELDS = (
+    "industry_return_3m",
+    "industry_return_6m",
+    "industry_return_12m",
+    "industry_breadth_positive",
+    "industry_long_ma_above",
+    "industry_rs_score",
+    "stock_return_3m",
+    "stock_return_6m",
+    "stock_return_12m",
+    "above_ma120",
+    "cycle_phase",
+    "stock_rs_score",
+    "gap20",
+    "gap60",
+    "vol_ratio",
+    "atr",
+    "has_average_trading_value",
+)
 
 
 def _number(value: Any) -> float | None:
@@ -353,3 +388,401 @@ def load_shortterm_public_base_observations(
                 }
             )
     return observations
+
+
+def _normalized_code(value: Any) -> str:
+    code = str(value or "").strip().upper()
+    return code.zfill(6) if code.isdigit() and len(code) <= 6 else code
+
+
+def _sha256_file(path: Path) -> str | None:
+    try:
+        digest = hashlib.sha256()
+        with path.open("rb") as source:
+            while chunk := source.read(1024 * 1024):
+                digest.update(chunk)
+        return digest.hexdigest()
+    except OSError:
+        return None
+
+
+def _price_points_from_pickle(path: Path) -> list[tuple[str, float]]:
+    try:
+        with path.open("rb") as source:
+            frame = pickle.load(source)
+    except (
+        OSError,
+        pickle.PickleError,
+        EOFError,
+        AttributeError,
+        ImportError,
+        ValueError,
+    ):
+        return []
+    if not hasattr(frame, "columns"):
+        return []
+    columns = {str(column).strip().lower(): column for column in frame.columns}
+    date_column = next(
+        (
+            columns[name]
+            for name in ("date", "일자")
+            if name in columns
+        ),
+        None,
+    )
+    close_column = next(
+        (
+            columns[name]
+            for name in ("close", "종가", "현재가")
+            if name in columns
+        ),
+        None,
+    )
+    if date_column is None or close_column is None:
+        return []
+    try:
+        dates = frame[date_column].tolist()
+        closes = frame[close_column].tolist()
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return []
+    by_session: dict[str, float] = {}
+    for raw_date, raw_close in zip(dates, closes):
+        session = _session(raw_date)
+        close = _number(raw_close)
+        if len(session) != 10 or close is None or close <= 0.0:
+            continue
+        by_session[session] = abs(float(close))
+    return sorted(by_session.items())
+
+
+def _snapshot_session(review: Mapping[str, Any], candidate: Mapping[str, Any]) -> str:
+    explicit = candidate.get("price_as_of_date") or review.get("price_as_of_date")
+    if explicit:
+        return _session(explicit)
+    observed_at = review.get("snapshot_scanned_at")
+    if not observed_at:
+        return ""
+    try:
+        parsed = datetime.fromisoformat(str(observed_at).replace("Z", "+00:00"))
+    except ValueError:
+        return ""
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(timezone(timedelta(hours=9)))
+    # A scan timestamp can name that session only after the Korean close. An
+    # overnight/weekend timestamp still fails later because an exact price
+    # session is required; the adapter never guesses the preceding session.
+    if parsed.hour < 15 or (parsed.hour == 15 and parsed.minute < 30):
+        return ""
+    return parsed.date().isoformat()
+
+
+def _longterm_raw_inputs(candidate: Mapping[str, Any]) -> dict[str, Any]:
+    raw = {
+        field: candidate.get(field)
+        for field in LONGTERM_RAW_SCORE_FIELDS
+    }
+    for horizon in ("3m", "6m", "12m"):
+        stock_key = f"stock_return_{horizon}"
+        stock_return = candidate.get(stock_key)
+        if stock_return is None:
+            stock_return = candidate.get(f"return_{horizon}_pct")
+        raw[stock_key] = stock_return
+        industry_key = f"industry_return_{horizon}"
+        if raw.get(industry_key) is None:
+            excess = candidate.get(f"industry_excess_return_{horizon}_pct")
+            stock_value = _number(stock_return)
+            excess_value = _number(excess)
+            if stock_value is not None and excess_value is not None:
+                raw[industry_key] = round(stock_value - excess_value, 6)
+    if raw.get("has_average_trading_value") is None:
+        average_trading_value = _number(candidate.get("avg_trading_value_20"))
+        if average_trading_value is not None:
+            raw["has_average_trading_value"] = average_trading_value > 0.0
+    return raw
+
+
+def _invalid_longterm_raw_fields(raw: Mapping[str, Any]) -> list[str]:
+    boolean_fields = {"above_ma120", "has_average_trading_value"}
+    invalid: list[str] = []
+    for field in LONGTERM_RAW_SCORE_FIELDS:
+        value = raw.get(field)
+        if field in boolean_fields:
+            valid = isinstance(value, bool)
+        elif field == "cycle_phase":
+            valid = bool(str(value or "").strip())
+        else:
+            valid = _number(value) is not None
+        if not valid:
+            invalid.append(field)
+    return invalid
+
+
+def build_longterm_point_in_time_evidence(
+    review_log_path: str | Path,
+    *,
+    daily_cache_dir: str | Path,
+    horizon_sessions: Mapping[str, int] | None = None,
+) -> dict[str, Any]:
+    """Build fully matured long-term optimizer observations.
+
+    This adapter deliberately accepts only evidence captured before outcomes:
+    exact point-in-time membership/features/price provenance, the exact signal
+    close preserved in the review, and later closes from the local daily cache.
+    It does not reconstruct old rankings from today's universe or taxonomy.
+    """
+
+    source = Path(review_log_path)
+    cache_root = Path(daily_cache_dir)
+    horizons = {
+        str(label): max(1, int(sessions))
+        for label, sessions in (
+            horizon_sessions or LONGTERM_OUTCOME_HORIZONS
+        ).items()
+    }
+    blocker_counts: Counter[str] = Counter()
+    try:
+        payload = json.loads(source.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        payload = {}
+        blocker_counts["longterm_review_log_unreadable"] += 1
+    reviews = payload.get("reviews") if isinstance(payload, dict) else None
+    if not isinstance(reviews, list):
+        reviews = []
+        if not blocker_counts:
+            blocker_counts["longterm_review_log_schema_invalid"] += 1
+    if not reviews:
+        blocker_counts["longterm_review_log_empty"] += 1
+
+    price_cache: dict[str, list[tuple[str, float]]] = {}
+
+    def points(code: str) -> list[tuple[str, float]]:
+        normalized = _normalized_code(code)
+        if normalized not in price_cache:
+            price_cache[normalized] = _price_points_from_pickle(
+                cache_root / f"{normalized}.pkl"
+            )
+        return price_cache[normalized]
+
+    observations: list[dict[str, Any]] = []
+    partial_horizon_counts: Counter[str] = Counter()
+    seen: set[tuple[str, str]] = set()
+    reviewed_candidate_count = 0
+    provenance_ready_review_count = 0
+    for review in reviews:
+        if not isinstance(review, dict):
+            blocker_counts["review_entry_not_object"] += 1
+            continue
+        provenance = {
+            **(
+                payload.get("provenance")
+                if isinstance(payload.get("provenance"), dict)
+                else {}
+            ),
+            **(
+                review.get("provenance")
+                if isinstance(review.get("provenance"), dict)
+                else {}
+            ),
+        }
+        missing_provenance = [
+            field
+            for field in LONGTERM_POINT_IN_TIME_PROVENANCE_FIELDS
+            if provenance.get(field) is not True
+        ]
+        if missing_provenance:
+            for field in missing_provenance:
+                blocker_counts[f"provenance_not_confirmed:{field}"] += 1
+            continue
+        provenance_ready_review_count += 1
+        candidates = review.get("candidates")
+        if not isinstance(candidates, list):
+            blocker_counts["review_candidates_missing"] += 1
+            continue
+        outcome_policy = (
+            review.get("outcome_policy")
+            if isinstance(review.get("outcome_policy"), dict)
+            else {}
+        )
+        default_benchmark = _normalized_code(
+            outcome_policy.get("benchmark_code")
+        )
+        for candidate in candidates:
+            if not isinstance(candidate, dict):
+                blocker_counts["candidate_not_object"] += 1
+                continue
+            reviewed_candidate_count += 1
+            if (
+                candidate.get("score_input_ready") is False
+                or candidate.get("data_ready") is False
+                or candidate.get("score_blocked") is True
+                or candidate.get("rank_eligible") is False
+            ):
+                blocker_counts["candidate_not_score_input_ready"] += 1
+                continue
+            code = _normalized_code(candidate.get("code"))
+            session = _snapshot_session(review, candidate)
+            if not code:
+                blocker_counts["candidate_code_missing"] += 1
+                continue
+            if not session:
+                blocker_counts["point_in_time_price_session_missing"] += 1
+                continue
+            key = (session, code)
+            if key in seen:
+                blocker_counts["duplicate_session_code"] += 1
+                continue
+            seen.add(key)
+            raw_inputs = _longterm_raw_inputs(candidate)
+            missing_raw = _invalid_longterm_raw_fields(raw_inputs)
+            if missing_raw:
+                for field in missing_raw:
+                    blocker_counts[f"raw_score_field_missing:{field}"] += 1
+                continue
+            base_close = _number(candidate.get("base_close"))
+            if base_close is None or base_close <= 0.0:
+                blocker_counts["point_in_time_base_close_missing"] += 1
+                continue
+            candidate_points = points(code)
+            if not candidate_points:
+                blocker_counts["candidate_daily_cache_missing_or_unreadable"] += 1
+                continue
+            sessions = [item[0] for item in candidate_points]
+            try:
+                base_index = sessions.index(session)
+            except ValueError:
+                blocker_counts["signal_session_not_in_candidate_cache"] += 1
+                continue
+            cached_base_close = candidate_points[base_index][1]
+            if not math.isclose(
+                cached_base_close,
+                base_close,
+                rel_tol=1e-6,
+                abs_tol=1e-6,
+            ):
+                blocker_counts["point_in_time_base_close_mismatch"] += 1
+                continue
+            benchmark_code = _normalized_code(
+                candidate.get("benchmark_code") or default_benchmark
+            )
+            if not benchmark_code:
+                blocker_counts["benchmark_code_missing"] += 1
+                continue
+            benchmark_points = points(benchmark_code)
+            benchmark_by_session = dict(benchmark_points)
+            benchmark_base = benchmark_by_session.get(session)
+            if benchmark_base is None:
+                blocker_counts["benchmark_signal_price_missing"] += 1
+                continue
+            benchmark_sessions = [item[0] for item in benchmark_points]
+            benchmark_base_index = benchmark_sessions.index(session)
+            candidate_by_session = dict(candidate_points)
+
+            outcome_values: dict[str, float] = {}
+            complete = True
+            for label, holding_sessions in horizons.items():
+                target_index = benchmark_base_index + holding_sessions
+                if target_index >= len(benchmark_points):
+                    blocker_counts[
+                        f"future_horizon_unavailable_or_not_mature:{label}"
+                    ] += 1
+                    complete = False
+                    continue
+                target_session, benchmark_target = benchmark_points[target_index]
+                target_close = candidate_by_session.get(target_session)
+                if target_close is None:
+                    blocker_counts[f"candidate_horizon_price_missing:{label}"] += 1
+                    complete = False
+                    continue
+                outcome_values[f"future_return_{label}_pct"] = round(
+                    (target_close / base_close - 1.0) * 100.0,
+                    6,
+                )
+                outcome_values[f"benchmark_return_{label}_pct"] = round(
+                    (benchmark_target / benchmark_base - 1.0) * 100.0,
+                    6,
+                )
+                partial_horizon_counts[label] += 1
+            if not complete:
+                continue
+            observations.append(
+                {
+                    "session": session,
+                    "code": code,
+                    "sector": candidate.get("sector")
+                    or candidate.get("industry")
+                    or candidate.get("group_key")
+                    or "UNKNOWN",
+                    **raw_inputs,
+                    **outcome_values,
+                    "anomaly_risk_penalty": _number(
+                        candidate.get("anomaly_risk_penalty")
+                    )
+                    or 0.0,
+                    "held": bool(candidate.get("held")),
+                    "holding_sessions": int(
+                        _number(candidate.get("holding_sessions")) or 0
+                    ),
+                    "price_exit_confirmed": bool(
+                        candidate.get("price_exit_confirmed")
+                    ),
+                    "price_trim_confirmed": bool(
+                        candidate.get("price_trim_confirmed")
+                    ),
+                    "score_input_ready": True,
+                    "data_ready": True,
+                    "benchmark_code": benchmark_code,
+                    "evidence_source": str(source),
+                    "evidence_source_sha256": _sha256_file(source),
+                    "fill_contract": "point_in_time_snapshot_close",
+                    "outcome_contract": "exact_future_trading_session_close",
+                    "point_in_time_membership": True,
+                    "point_in_time_features": True,
+                    "point_in_time_price": True,
+                    "lookahead_free": True,
+                }
+            )
+
+    status = "ready" if observations else "needs_evidence"
+    if reviewed_candidate_count and not observations:
+        blocker_counts["longterm_no_complete_1m_3m_6m_observations"] += 1
+    return {
+        "schema_version": 1,
+        "status": status,
+        "source": str(source),
+        "source_sha256": _sha256_file(source),
+        "daily_cache_dir": str(cache_root),
+        "source_review_count": len(reviews),
+        "provenance_ready_review_count": provenance_ready_review_count,
+        "reviewed_candidate_count": reviewed_candidate_count,
+        "observation_count": len(observations),
+        "partial_horizon_counts": {
+            label: int(partial_horizon_counts.get(label, 0))
+            for label in horizons
+        },
+        "horizon_sessions": horizons,
+        "blockers": [
+            {"code": code, "count": count}
+            for code, count in sorted(blocker_counts.items())
+        ],
+        "observations": observations,
+        "contract": {
+            "signal_price": "exact preserved snapshot close",
+            "outcome_price": "close on exact +21/+63/+126 benchmark market session",
+            "benchmark": "explicit snapshot benchmark on identical sessions",
+            "membership_and_features": "captured before outcomes",
+            "missing_data_policy": "exclude; never zero-fill or infer prior membership",
+        },
+    }
+
+
+def load_longterm_point_in_time_observations(
+    review_log_path: str | Path,
+    *,
+    daily_cache_dir: str | Path,
+    horizon_sessions: Mapping[str, int] | None = None,
+) -> list[dict[str, Any]]:
+    return build_longterm_point_in_time_evidence(
+        review_log_path,
+        daily_cache_dir=daily_cache_dir,
+        horizon_sessions=horizon_sessions,
+    )["observations"]

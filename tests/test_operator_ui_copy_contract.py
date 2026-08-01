@@ -211,7 +211,8 @@ class OperatorUiCopyContractTests(unittest.TestCase):
             '"성과 지표는 장전 검증 보고서 기준"',
             "displayedOptimizationWeights",
             "runtimeProfileReference",
-            '"자동 검증 통과 · 전체 파라미터 런타임 적용"',
+            '"자동 검증 통과 · 단기·장기 점수·진입 프로필 적용"',
+            "주간 탐색: 점수·진입 기준 · 매일 조정: 장세·계좌 한도 · 배분곡선·ramp: 검증 기본값",
         ):
             self.assertIn(token, page)
 
@@ -728,5 +729,3 @@ class OperatorUiCopyContractTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-

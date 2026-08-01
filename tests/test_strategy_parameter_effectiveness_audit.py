@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+import scripts.run_trading_parameter_harness as harness_module
 from domains.strategy_parameters.effectiveness_audit import (
     audit_profile_effects,
     build_consumer_trace,
@@ -160,3 +162,200 @@ def test_harness_cli_bootstraps_repository_imports_without_pythonpath() -> None:
 
     assert result.returncode == 0, result.stderr
     assert "--shortterm-base" in result.stdout
+
+
+def test_harness_rejects_duplicate_shortterm_observation_sources(tmp_path) -> None:
+    base = tmp_path / "base.json"
+    base.write_text("{}", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="either the harness input"):
+        run_harness(
+            {"shortterm_observations": [{"session": "2026-01-02"}]},
+            shortterm_base_path=base,
+        )
+
+
+def _complete_account_ledger() -> dict:
+    return {
+        "completeness": True,
+        "blockers": [],
+        "initial_cash": 1_000,
+        "ending_equity": 1_010,
+        "processed_session_count": 1,
+        "equity_curve": [1_010],
+    }
+
+
+def _complete_optimizer_evidence(profile_id: str) -> dict:
+    return {
+        "search_space_bounded": True,
+        "bounded_candidate_count": 1,
+        "evaluated_candidate_count": 1,
+        "best_observed_objective": 1.0,
+        "selected_objective": 1.0,
+        "maximum_allowed_regret": 0.0,
+        "holdout_is_independent": True,
+        "independent_holdout_passed": True,
+        "independent_holdout_observation_count": 1,
+        "holdout_selected_objective": 1.0,
+        "holdout_baseline_objective": 0.0,
+        "minimum_holdout_delta": 0.0,
+        "selected_profile_fingerprint": profile_id,
+        "holdout_profile_fingerprint": profile_id,
+    }
+
+
+def _stub_harness_search_and_promotion(monkeypatch, captured: list[dict]) -> None:
+    monkeypatch.setattr(
+        harness_module,
+        "build_shortterm_search_profiles",
+        lambda _config: [{"profile_id": "short-profile", "mutation_paths": []}],
+    )
+    monkeypatch.setattr(
+        harness_module,
+        "build_longterm_search_profiles",
+        lambda _config: [{"profile_id": "long-profile", "mutation_paths": []}],
+    )
+
+    def fake_search(**kwargs):
+        profile = kwargs["profiles"][0]
+        fingerprint = harness_module.canonical_fingerprint(profile)
+        evaluated = kwargs["evaluator"]([], profile)
+        optimizer = kwargs.get("optimizer_coverage_evidence")
+        captured.append(
+            {
+                "profile_id": profile["profile_id"],
+                "account": evaluated["account_replay_evidence"],
+                "optimizer": optimizer,
+            }
+        )
+        evidence_complete = (
+            evaluated["account_replay_evidence"].get("completeness") is True
+            and isinstance(optimizer, dict)
+            and optimizer.get("independent_holdout_passed") is True
+            and optimizer.get("holdout_is_independent") is True
+        )
+        return {
+            "status": "validated",
+            "selected_profile_id": profile["profile_id"],
+            "selected_profile_payload": profile,
+            "selected_profile_fingerprint": fingerprint,
+            "consensus_profile_id": profile["profile_id"],
+            "consensus_profile_payload": profile,
+            "consensus_profile_fingerprint": fingerprint,
+            "baseline_profile_id": profile["profile_id"],
+            "baseline_profile_fingerprint": fingerprint,
+            "folds": [],
+            "account_replay_evidence": {
+                "status": "complete" if evidence_complete else "incomplete",
+                "complete_result_count": 1 if evidence_complete else 0,
+                "evaluated_result_count": 1,
+                "blockers": [] if evidence_complete else ["ledger_incomplete"],
+            },
+            "near_maximum_profit_claim": {
+                "eligible": evidence_complete,
+                "blockers": [] if evidence_complete else ["evidence_incomplete"],
+            },
+        }
+
+    monkeypatch.setattr(harness_module, "run_walk_forward_search", fake_search)
+    monkeypatch.setattr(
+        harness_module,
+        "audit_profile_effects",
+        lambda **_kwargs: {
+            "status": "effective",
+            "dead_parameter_paths": [],
+            "non_material_parameter_paths": [],
+            "untested_parameter_paths": [],
+        },
+    )
+
+    def fake_lane(*, scope, walk_forward, **_kwargs):
+        profile = walk_forward["consensus_profile_payload"]
+        fingerprint = harness_module.canonical_fingerprint(profile)
+        return {
+            "scope": scope,
+            "status": "auto_live_eligible",
+            "shadow_eligible": True,
+            "auto_live_allowed": True,
+            "blockers": [],
+            "auto_live_blockers": [],
+            "profile_id": profile["profile_id"],
+            "profile_payload": profile,
+            "profile_fingerprint": fingerprint,
+            "baseline_profile_id": profile["profile_id"],
+            "baseline_profile_fingerprint": fingerprint,
+            "metrics": {},
+            "provenance": {},
+        }
+
+    monkeypatch.setattr(harness_module, "evaluate_lane_promotion", fake_lane)
+
+
+def test_weekly_harness_rejects_self_declared_complete_ledgers_and_holdouts(
+    monkeypatch,
+) -> None:
+    captured: list[dict] = []
+    _stub_harness_search_and_promotion(monkeypatch, captured)
+    short_optimizer = _complete_optimizer_evidence("short-profile")
+    long_optimizer = _complete_optimizer_evidence("long-profile")
+
+    report = run_harness(
+        {
+            "account_replay_evidence": {
+                "shortterm": _complete_account_ledger(),
+                "longterm": _complete_account_ledger(),
+            },
+            "optimizer_coverage_evidence": {
+                "shortterm": short_optimizer,
+                "longterm": long_optimizer,
+            },
+        }
+    )
+
+    assert [row["profile_id"] for row in captured] == [
+        "short-profile",
+        "long-profile",
+    ]
+    assert all(row["account"]["completeness"] is False for row in captured)
+    assert all(
+        "externally_supplied_account_completion_not_trusted"
+        in row["account"]["blockers"]
+        for row in captured
+    )
+    assert captured[0]["optimizer"]["independent_holdout_passed"] is False
+    assert captured[1]["optimizer"]["independent_holdout_passed"] is False
+    assert report["evidence_contract"]["shortterm"]["complete"] is False
+    assert report["evidence_contract"]["longterm"]["complete"] is False
+    assert report["automatic_promotion"]["lanes"]["shortterm"]["eligible"] is False
+    assert report["automatic_promotion"]["lanes"]["longterm"]["eligible"] is False
+
+
+def test_weekly_harness_blocks_promotion_without_both_complete_evidence_lanes(
+    monkeypatch,
+) -> None:
+    captured: list[dict] = []
+    _stub_harness_search_and_promotion(monkeypatch, captured)
+
+    report = run_harness(
+        {
+            "account_replay_evidence": {
+                "shortterm": _complete_account_ledger(),
+            },
+            "optimizer_coverage_evidence": {
+                "shortterm": _complete_optimizer_evidence("short-profile"),
+            },
+        }
+    )
+
+    assert report["status"] == "needs_evidence"
+    assert report["promotion_allowed"] is False
+    assert report["live_apply_allowed"] is False
+    assert report["evidence_contract"]["shortterm"]["complete"] is False
+    assert report["evidence_contract"]["longterm"]["complete"] is False
+    long_codes = {
+        row["code"]
+        for row in report["automatic_promotion"]["lanes"]["longterm"]["blockers"]
+    }
+    assert "longterm_account_ledger_replay_incomplete" in long_codes
+    assert "longterm_near_maximum_profit_evidence_incomplete" in long_codes

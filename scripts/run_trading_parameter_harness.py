@@ -62,6 +62,58 @@ def _rows(payload: dict[str, Any], key: str) -> list[dict[str, Any]]:
     return [dict(row) for row in value]
 
 
+def _lane_evidence(
+    payload: dict[str, Any],
+    key: str,
+    scope: str,
+) -> dict[str, Any] | None:
+    root = payload.get(key)
+    if not isinstance(root, dict):
+        return None
+    lane = root.get(scope)
+    if not isinstance(lane, dict):
+        return None
+    result = dict(lane)
+    blockers = [
+        str(item)
+        for item in list(result.get("blockers") or [])
+        if str(item)
+    ]
+    if key == "account_replay_evidence" and (
+        result.get("completeness") is True
+        or result.get("account_pnl_evaluable") is True
+    ):
+        result.update(
+            {
+                "status": "incomplete",
+                "completeness": False,
+                "account_pnl_evaluable": False,
+            }
+        )
+        blockers.append("externally_supplied_account_completion_not_trusted")
+    evaluated_candidate_count = result.get("evaluated_candidate_count")
+    has_evaluated_candidates = bool(
+        isinstance(evaluated_candidate_count, (int, float))
+        and not isinstance(evaluated_candidate_count, bool)
+        and evaluated_candidate_count > 0
+    )
+    if key == "optimizer_coverage_evidence" and (
+        result.get("independent_holdout_passed") is True
+        or has_evaluated_candidates
+    ):
+        result.update(
+            {
+                "status": "incomplete",
+                "evaluated_candidate_count": 0,
+                "independent_holdout_passed": False,
+                "holdout_is_independent": False,
+            }
+        )
+        blockers.append("externally_supplied_optimizer_completion_not_trusted")
+    result["blockers"] = sorted(set(blockers))
+    return result
+
+
 def _complete_field_count(
     rows: list[dict[str, Any]],
     fields: tuple[str, ...],
@@ -225,6 +277,89 @@ def _apply_shortterm_replay_gate(
     return lane
 
 
+def _apply_required_evidence_gate(
+    *,
+    scope: str,
+    lane: dict[str, Any],
+    walk_forward: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    account = (
+        walk_forward.get("account_replay_evidence")
+        if isinstance(walk_forward.get("account_replay_evidence"), dict)
+        else {}
+    )
+    claim = (
+        walk_forward.get("near_maximum_profit_claim")
+        if isinstance(walk_forward.get("near_maximum_profit_claim"), dict)
+        else {}
+    )
+    evaluated_results = max(
+        0,
+        int(account.get("evaluated_result_count") or 0),
+    )
+    complete_results = max(
+        0,
+        int(account.get("complete_result_count") or 0),
+    )
+    account_complete = bool(
+        account.get("status") == "complete"
+        and evaluated_results > 0
+        and complete_results == evaluated_results
+    )
+    near_maximum_complete = claim.get("eligible") is True
+    evidence_blockers: list[dict[str, Any]] = []
+    if not account_complete:
+        evidence_blockers.append(
+            {
+                "code": f"{scope}_account_ledger_replay_incomplete",
+                "status": account.get("status") or "unavailable",
+                "complete_result_count": complete_results,
+                "evaluated_result_count": evaluated_results,
+                "evidence_blockers": [
+                    str(item)
+                    for item in list(account.get("blockers") or [])
+                    if str(item)
+                ],
+            }
+        )
+    if not near_maximum_complete:
+        evidence_blockers.append(
+            {
+                "code": f"{scope}_near_maximum_profit_evidence_incomplete",
+                "claim_status": claim.get("status") or "blocked",
+                "evidence_blockers": [
+                    str(item)
+                    for item in list(claim.get("blockers") or [])
+                    if str(item)
+                ],
+            }
+        )
+    if evidence_blockers:
+        existing_codes = {
+            str(row.get("code") or "")
+            for row in list(lane.get("blockers") or [])
+            if isinstance(row, dict)
+        }
+        lane["blockers"] = [
+            *list(lane.get("blockers") or []),
+            *[
+                blocker
+                for blocker in evidence_blockers
+                if str(blocker.get("code") or "") not in existing_codes
+            ],
+        ]
+        lane["status"] = "rejected"
+        lane["shadow_eligible"] = False
+        lane["auto_live_allowed"] = False
+    return lane, {
+        "complete": account_complete and near_maximum_complete,
+        "account_ledger_replay_complete": account_complete,
+        "independent_holdout_and_optimizer_complete": near_maximum_complete,
+        "account_replay": dict(account),
+        "near_maximum_profit_claim": dict(claim),
+    }
+
+
 def _lane_provenance(
     payload: dict[str, Any],
     *,
@@ -281,6 +416,11 @@ def run_harness(
     )
     short_observations = _rows(payload, "shortterm_observations")
     if shortterm_base_path is not None:
+        if short_observations:
+            raise ValueError(
+                "shortterm observations must come from either the harness "
+                "input or shortterm_base_path, not both."
+            )
         research_contract = (
             config.get("shortterm", {})
             .get("trade", {})
@@ -295,29 +435,69 @@ def run_harness(
                 )
             ),
         )
-        short_observations.extend(
-            load_shortterm_public_base_observations(
-                shortterm_base_path,
-                maximum_holding_sessions=maximum_holding_sessions,
-            )
+        short_observations = load_shortterm_public_base_observations(
+            shortterm_base_path,
+            maximum_holding_sessions=maximum_holding_sessions,
         )
     long_observations = _rows(payload, "longterm_observations")
+    short_account_evidence = _lane_evidence(
+        payload,
+        "account_replay_evidence",
+        "shortterm",
+    )
+    long_account_evidence = _lane_evidence(
+        payload,
+        "account_replay_evidence",
+        "longterm",
+    )
+    short_optimizer_evidence = _lane_evidence(
+        payload,
+        "optimizer_coverage_evidence",
+        "shortterm",
+    )
+    long_optimizer_evidence = _lane_evidence(
+        payload,
+        "optimizer_coverage_evidence",
+        "longterm",
+    )
     short_profiles = build_shortterm_search_profiles(config)
     long_profiles = build_longterm_search_profiles(config)
+
+    def short_evaluator(
+        observations: list[dict[str, Any]],
+        profile: dict[str, Any],
+    ) -> dict[str, Any]:
+        return evaluate_shortterm_profile(
+            observations,
+            profile,
+            account_replay_evidence=short_account_evidence,
+        )
+
+    def long_evaluator(
+        observations: list[dict[str, Any]],
+        profile: dict[str, Any],
+    ) -> dict[str, Any]:
+        return evaluate_longterm_profile(
+            observations,
+            profile,
+            account_replay_evidence=long_account_evidence,
+        )
+
     short_result = run_walk_forward_search(
         observations=short_observations,
         profiles=short_profiles,
-        evaluator=evaluate_shortterm_profile,
+        evaluator=short_evaluator,
         training_sessions=short_folds["training_sessions"],
         validation_sessions=short_folds["validation_sessions"],
         test_sessions=short_folds["test_sessions"],
         minimum_folds=short_folds["minimum_folds"],
         minimum_evidence_count=evaluation["shortterm"]["minimum_trade_count"],
+        optimizer_coverage_evidence=short_optimizer_evidence,
     )
     long_result = run_walk_forward_search(
         observations=long_observations,
         profiles=long_profiles,
-        evaluator=evaluate_longterm_profile,
+        evaluator=long_evaluator,
         training_sessions=long_folds["training_sessions"],
         validation_sessions=long_folds["validation_sessions"],
         test_sessions=long_folds["test_sessions"],
@@ -325,20 +505,33 @@ def run_harness(
         minimum_evidence_count=evaluation["longterm"][
             "minimum_candidate_count"
         ],
+        optimizer_coverage_evidence=long_optimizer_evidence,
     )
     short_effects = audit_profile_effects(
         observations=short_observations,
         profiles=short_profiles,
-        evaluator=evaluate_shortterm_profile,
+        evaluator=short_evaluator,
     )
     long_effects = audit_profile_effects(
         observations=long_observations,
         profiles=long_profiles,
-        evaluator=evaluate_longterm_profile,
+        evaluator=long_evaluator,
     )
     config_fingerprint = canonical_fingerprint(config)
-    short_evidence_fingerprint = canonical_fingerprint(short_observations)
-    long_evidence_fingerprint = canonical_fingerprint(long_observations)
+    short_evidence_fingerprint = canonical_fingerprint(
+        {
+            "observations": short_observations,
+            "account_replay_evidence": short_account_evidence,
+            "optimizer_coverage_evidence": short_optimizer_evidence,
+        }
+    )
+    long_evidence_fingerprint = canonical_fingerprint(
+        {
+            "observations": long_observations,
+            "account_replay_evidence": long_account_evidence,
+            "optimizer_coverage_evidence": long_optimizer_evidence,
+        }
+    )
     evidence_fingerprint = canonical_fingerprint(
         {
             "shortterm": short_evidence_fingerprint,
@@ -367,6 +560,11 @@ def run_harness(
         short_promotion,
         short_replay_limitations,
     )
+    short_promotion, short_evidence_contract = _apply_required_evidence_gate(
+        scope="shortterm",
+        lane=short_promotion,
+        walk_forward=short_result,
+    )
     long_promotion = evaluate_lane_promotion(
         scope="longterm",
         walk_forward=long_result,
@@ -379,6 +577,11 @@ def run_harness(
             config_fingerprint=config_fingerprint,
             evidence_fingerprint=long_evidence_fingerprint,
         ),
+    )
+    long_promotion, long_evidence_contract = _apply_required_evidence_gate(
+        scope="longterm",
+        lane=long_promotion,
+        walk_forward=long_result,
     )
     generated_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     promotion_artifact = build_atomic_promotion_decision(
@@ -484,6 +687,10 @@ def run_harness(
         "evidence_limitations": {
             "shortterm": short_replay_limitations,
             "longterm": [],
+        },
+        "evidence_contract": {
+            "shortterm": short_evidence_contract,
+            "longterm": long_evidence_contract,
         },
         "promotion_blockers": automatic_promotion["blockers"],
         "automatic_promotion": automatic_promotion,

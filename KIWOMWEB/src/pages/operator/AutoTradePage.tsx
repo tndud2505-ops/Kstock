@@ -2205,11 +2205,11 @@ export function AutoTradePage() {
     : runtimeProfileApplied
       ? runtimeProfileFallbackUsed
         ? `자동 검증 미통과 · 안전 기본값 적용${premarketFallbackReasonText ? ` · ${premarketFallbackReasonText}` : ""}`
-        : "자동 검증 통과 · 전체 파라미터 런타임 적용"
+        : "자동 검증 통과 · 단기·장기 점수·진입 프로필 적용"
       : premarketParameterPolicy?.fallback_used
         ? `자동 검증 미통과 · 안전 기본값 적용${premarketFallbackReasonText ? ` · ${premarketFallbackReasonText}` : ""}`
         : premarketParameterPolicy?.atomic_application?.all_required_parameters_present
-          ? "자동 검증 통과 · 전체 파라미터를 하나의 프로필로 설정"
+          ? "자동 검증 통과 · 단기·장기 점수·진입 프로필 설정"
           : "자동 검증 상태 확인 중";
   const premarketPolicyHasIssue = Boolean(
     currentState.premarket_parameter_policy_error
@@ -3295,6 +3295,9 @@ export function AutoTradePage() {
                     <p className={`autotrade-section-meta-support${premarketPolicyHasIssue ? " is-warning" : ""}`}>
                       {premarketValidationText}
                     </p>
+                    <p className="autotrade-section-meta-support">
+                      주간 탐색: 점수·진입 기준 · 매일 조정: 장세·계좌 한도 · 배분곡선·ramp: 검증 기본값
+                    </p>
                   </div>
 
                   <div className="autotrade-score-basis-simulation">
@@ -3737,4 +3740,3 @@ export function AutoTradePage() {
     </div>
   );
 }
-

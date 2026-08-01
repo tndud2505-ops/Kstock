@@ -143,6 +143,46 @@ passes.
   retries were added for 22:30 and 23:30 while the existing 03:30 retry remains.
   The pipeline lock prevents overlapping full runs.
 
+## Automatic Weekly Evidence Input
+
+- The Sunday scheduler now rebuilds `cache/trading_parameter_harness_input.json`
+  from the current short-term replay base, the long-term point-in-time review
+  log, daily price caches, and account snapshot artifacts before it runs the
+  weekly harness. A builder exception rejects the weekly result; an older input
+  is never reused after that failure.
+- Active membership remains data-derived. The current local source happened to
+  contain 946 codes and produced 237,214 short observations, but neither value
+  is a configured requirement.
+- The scheduled form records source hashes, observation counts, provenance,
+  and blockers while referencing the short-term base directly. It does not
+  duplicate the observations into the input JSON; the resulting local input
+  was 6,168 bytes.
+- Long-term promotion remains unavailable: the review log has zero point-in-time
+  reviews, and the required benchmark caches and fully matured +21/+63/+126
+  session outcomes do not exist. The adapter excludes missing, partial, or
+  rewritten evidence rather than filling it with zeroes or present-day fields.
+- New long-term review snapshots now preserve and re-verify the exact source
+  membership, feature, price, and source-snapshot fingerprints, all raw scoring
+  inputs, signal close/date, and benchmark identity. Existing reviews are not
+  retroactively upgraded; future snapshots can mature into valid 1/3/6-month
+  observations.
+- Candidate-specific account replay and independent optimizer holdout evidence
+  also remain unavailable. Global order and position snapshots are diagnostic
+  only, so the builder explicitly writes `needs_evidence`, zero evaluated
+  optimizer candidates, and a closed promotion gate.
+- A completed account or optimizer claim supplied inside the same harness input
+  is treated as untrusted and downgraded to incomplete. The current code has no
+  normal promotion path until an internal candidate-specific replay and
+  independently produced holdout artifact are implemented.
+- A builder exception now returns `ok=false`; the Sunday marker is not written,
+  so the bounded 07:00-12:00 retry window remains available. CLI use also
+  rejects simultaneous embedded short observations and a short-term base path.
+- A harness exception or missing promotion artifact follows the same failure
+  contract and cannot create the Sunday success marker.
+- The operator UI now says that the automatic profile covers short/long score
+  and entry parameters. It no longer describes the allocation curve or ramp as
+  searched parameters; those remain validated checked-in defaults.
+
 ## Release Gate
 
 Private activation and BUY-pause release require, in order: valid OAuth JSON,
@@ -161,3 +201,7 @@ data. The real harness still
 rejected promotion: 429 short profiles over 237,214 observations produced
 0.166667 consensus and -19.72955% average OOS net return, while 396 long
 profiles had zero long-term observations.
+
+The later automatic-input and point-in-time writer changes passed a clean
+1,584-test regression plus 114 subtests. The operator TypeScript check, HTML
+validation, Python compilation, and whitespace checks also passed.

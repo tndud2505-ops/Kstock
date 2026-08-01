@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-import math
+import hashlib
 import json
+import math
 import pickle
 import re
 from datetime import datetime, timedelta, timezone
@@ -168,6 +169,25 @@ COST_STRESS_MULTIPLIER = 3.0
 DEFAULT_OUTCOME_BENCHMARK_CODE = "KOSPI"
 DEFAULT_OUTCOME_BENCHMARK_LABEL = "KOSPI"
 DEFAULT_OUTCOME_EXCESS_HURDLE_PCT = {"1m": 0.5, "3m": 1.5, "6m": 3.0}
+LONGTERM_POINT_IN_TIME_RAW_FIELDS = (
+    "industry_return_3m",
+    "industry_return_6m",
+    "industry_return_12m",
+    "industry_breadth_positive",
+    "industry_long_ma_above",
+    "industry_rs_score",
+    "stock_return_3m",
+    "stock_return_6m",
+    "stock_return_12m",
+    "above_ma120",
+    "cycle_phase",
+    "stock_rs_score",
+    "gap20",
+    "gap60",
+    "vol_ratio",
+    "atr",
+    "has_average_trading_value",
+)
 DEFAULT_SOURCE_CLASSES = ("official_policy", "official_contract", "issuer_event", "sector_news", "rumor_watch")
 DEFAULT_MAPPING_TIERS = ("direct_beneficiary", "value_chain_beneficiary", "reference_only")
 SECTOR_OUTCOME_BENCHMARKS = {
@@ -188,6 +208,29 @@ SECTOR_OUTCOME_BENCHMARKS = {
 
 def _now_iso(now_provider: Callable[[], datetime]) -> str:
     return now_provider().astimezone(KST).isoformat(timespec="seconds")
+
+
+def _canonical_fingerprint(value: Any) -> str:
+    def normalize(item: Any) -> Any:
+        if isinstance(item, dict):
+            return {
+                str(key): normalize(nested)
+                for key, nested in item.items()
+            }
+        if isinstance(item, (list, tuple)):
+            return [normalize(nested) for nested in item]
+        if isinstance(item, float) and not math.isfinite(item):
+            return None
+        return item
+
+    body = json.dumps(
+        normalize(value),
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 
 def _normalize_legacy_longterm_text(value: Any) -> str:
@@ -817,6 +860,15 @@ class LongTermResearchService:
         if excluded_counts and "outcome_excluded_data_check_candidates" not in warnings:
             warnings.append("outcome_excluded_data_check_candidates")
         review_id = f"{created_at[:7]}-{created_at.replace(':', '').replace('-', '').replace('+', '')}"
+        candidate_snapshots = [
+            self._review_candidate_snapshot(candidate)
+            for candidate in candidates
+            if isinstance(candidate, dict)
+        ]
+        provenance = self._verified_review_point_in_time_provenance(
+            normalized,
+            review_created_at=created_at,
+        )
         entry = {
             "schema_version": 1,
             "review_id": review_id,
@@ -835,6 +887,7 @@ class LongTermResearchService:
             "snapshot_scanned_at": normalized.get("snapshot_scanned_at"),
             "research_stale": bool(normalized.get("research_stale")),
             "snapshot_stale": bool(normalized.get("snapshot_stale")),
+            "provenance": provenance,
             "capture_policy": "outcome_ready_candidates_only",
             "board_candidate_count": len(all_candidates),
             "eligible_candidate_count": len(eligible_candidates),
@@ -846,7 +899,7 @@ class LongTermResearchService:
             "portfolio_review": normalized.get("portfolio_review") or {},
             "benchmark_readiness": self._review_benchmark_readiness_snapshot(normalized.get("benchmark_readiness")),
             "capture_readiness": self._capture_readiness_snapshot(normalized.get("capture_readiness")),
-            "candidates": [self._review_candidate_snapshot(candidate) for candidate in candidates if isinstance(candidate, dict)],
+            "candidates": candidate_snapshots,
             "outcome_policy": {
                 "horizons": {"1m": 21, "3m": 63, "6m": 126},
                 "benchmark": DEFAULT_OUTCOME_BENCHMARK_LABEL,
@@ -856,6 +909,15 @@ class LongTermResearchService:
                 "order_link": "none",
             },
         }
+        entry["review_snapshot_fingerprint"] = _canonical_fingerprint(
+            {
+                "created_at": created_at,
+                "review_id": review_id,
+                "provenance": provenance,
+                "outcome_policy": entry["outcome_policy"],
+                "candidates": candidate_snapshots,
+            }
+        )
         (journal or LongTermReviewJournal()).append(entry)
         return entry
 
@@ -1602,6 +1664,274 @@ class LongTermResearchService:
             "warnings": warnings,
         }
 
+    @staticmethod
+    def _point_in_time_candidate_payloads(
+        candidates: list[dict[str, Any]],
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+        eligible_candidates = [
+            candidate
+            for candidate in candidates
+            if candidate.get("rank_eligible") is not False
+            and candidate.get("score_blocked") is not True
+        ]
+        feature_payload = [
+            {
+                "code": _normalize_code(str(candidate.get("code") or "")),
+                "feature_as_of_date": candidate.get("feature_as_of_date"),
+                **{
+                    field: candidate.get(field)
+                    for field in LONGTERM_POINT_IN_TIME_RAW_FIELDS
+                },
+            }
+            for candidate in eligible_candidates
+        ]
+        price_payload = [
+            {
+                "code": _normalize_code(str(candidate.get("code") or "")),
+                "price_as_of_date": candidate.get("price_as_of_date"),
+                "base_close": candidate.get("close"),
+            }
+            for candidate in eligible_candidates
+        ]
+        return eligible_candidates, feature_payload, price_payload
+
+    @classmethod
+    def _board_point_in_time_provenance(
+        cls,
+        *,
+        rows: list[RecommendationRowData],
+        candidates: list[dict[str, Any]],
+        generated_at: str,
+        snapshot_scanned_at: str | None,
+    ) -> dict[str, Any]:
+        captured_at = _parse_datetime(generated_at)
+        source_snapshot_at = _parse_datetime(snapshot_scanned_at)
+        row_codes = [
+            _normalize_code(row.code)
+            for row in rows
+            if _normalize_code(row.code)
+        ]
+        row_times = [
+            _parse_datetime(row.scanned_at)
+            for row in rows
+        ]
+        membership_ready = bool(
+            captured_at is not None
+            and source_snapshot_at is not None
+            and source_snapshot_at <= captured_at
+            and row_codes
+            and len(row_codes) == len(set(row_codes))
+            and all(
+                row_time is not None
+                and row_time == source_snapshot_at
+                for row_time in row_times
+            )
+        )
+        membership_fingerprint = hashlib.sha256(
+            "\n".join(sorted(row_codes)).encode("utf-8")
+        ).hexdigest() if row_codes else None
+        eligible_candidates, feature_payload, price_payload = (
+            cls._point_in_time_candidate_payloads(candidates)
+        )
+        feature_dates = [
+            _parse_datetime(str(candidate.get("feature_as_of_date") or ""))
+            for candidate in eligible_candidates
+        ]
+        price_dates = [
+            _parse_datetime(str(candidate.get("price_as_of_date") or ""))
+            for candidate in eligible_candidates
+        ]
+        point_in_time_features = bool(
+            membership_ready
+            and eligible_candidates
+            and all(
+                value is not None and value <= captured_at
+                for value in feature_dates
+            )
+        )
+        point_in_time_price = bool(
+            membership_ready
+            and eligible_candidates
+            and all(
+                value is not None
+                and value <= captured_at
+                and _safe_float(candidate.get("close")) is not None
+                and float(candidate.get("close")) > 0.0
+                for value, candidate in zip(price_dates, eligible_candidates)
+            )
+        )
+        feature_fingerprint = (
+            _canonical_fingerprint(feature_payload)
+            if feature_payload
+            else None
+        )
+        price_fingerprint = (
+            _canonical_fingerprint(price_payload)
+            if price_payload
+            else None
+        )
+        source_snapshot_fingerprint = _canonical_fingerprint(
+            {
+                "created_at": generated_at,
+                "snapshot_scanned_at": snapshot_scanned_at,
+                "membership_fingerprint": membership_fingerprint,
+                "feature_snapshot_fingerprint": feature_fingerprint,
+                "price_snapshot_fingerprint": price_fingerprint,
+            }
+        )
+        return {
+            "schema_version": 1,
+            "source_kind": "longterm_board_point_in_time_v1",
+            "created_at": generated_at,
+            "snapshot_scanned_at": snapshot_scanned_at,
+            "membership_count": len(row_codes),
+            "membership_fingerprint": membership_fingerprint,
+            "feature_snapshot_fingerprint": feature_fingerprint,
+            "price_snapshot_fingerprint": price_fingerprint,
+            "source_snapshot_fingerprint": source_snapshot_fingerprint,
+            "point_in_time_membership": membership_ready,
+            "point_in_time_features": point_in_time_features,
+            "point_in_time_price": point_in_time_price,
+            "lookahead_free": bool(
+                membership_ready
+                and point_in_time_features
+                and point_in_time_price
+            ),
+        }
+
+    @classmethod
+    def _verified_review_point_in_time_provenance(
+        cls,
+        board: dict[str, Any],
+        *,
+        review_created_at: str,
+    ) -> dict[str, Any]:
+        source = (
+            board.get("point_in_time_provenance")
+            if isinstance(board.get("point_in_time_provenance"), dict)
+            else {}
+        )
+        candidates = [
+            candidate
+            for candidate in board.get("candidates") or []
+            if isinstance(candidate, dict)
+        ]
+        candidate_codes = [
+            _normalize_code(str(candidate.get("code") or ""))
+            for candidate in candidates
+            if _normalize_code(str(candidate.get("code") or ""))
+        ]
+        membership_fingerprint = (
+            hashlib.sha256(
+                "\n".join(sorted(candidate_codes)).encode("utf-8")
+            ).hexdigest()
+            if candidate_codes
+            else None
+        )
+        _, feature_payload, price_payload = (
+            cls._point_in_time_candidate_payloads(candidates)
+        )
+        feature_fingerprint = (
+            _canonical_fingerprint(feature_payload)
+            if feature_payload
+            else None
+        )
+        price_fingerprint = (
+            _canonical_fingerprint(price_payload)
+            if price_payload
+            else None
+        )
+        expected_source_fingerprint = _canonical_fingerprint(
+            {
+                "created_at": source.get("created_at"),
+                "snapshot_scanned_at": source.get("snapshot_scanned_at"),
+                "membership_fingerprint": source.get("membership_fingerprint"),
+                "feature_snapshot_fingerprint": source.get(
+                    "feature_snapshot_fingerprint"
+                ),
+                "price_snapshot_fingerprint": source.get(
+                    "price_snapshot_fingerprint"
+                ),
+            }
+        )
+        source_created_at = _parse_datetime(str(source.get("created_at") or ""))
+        source_snapshot_at = _parse_datetime(
+            str(source.get("snapshot_scanned_at") or "")
+        )
+        captured_at = _parse_datetime(review_created_at)
+        source_time_valid = bool(
+            source_created_at is not None
+            and source_snapshot_at is not None
+            and captured_at is not None
+            and source_snapshot_at <= source_created_at <= captured_at
+        )
+        source_kind_valid = (
+            str(source.get("source_kind") or "")
+            == "longterm_board_point_in_time_v1"
+        )
+        membership_ready = bool(
+            source_kind_valid
+            and source_time_valid
+            and source.get("point_in_time_membership") is True
+            and candidate_codes
+            and len(candidate_codes) == len(set(candidate_codes))
+            and int(_safe_float(source.get("membership_count")) or -1)
+            == len(candidate_codes)
+            and source.get("membership_fingerprint")
+            == membership_fingerprint
+        )
+        features_ready = bool(
+            membership_ready
+            and source.get("point_in_time_features") is True
+            and source.get("feature_snapshot_fingerprint")
+            == feature_fingerprint
+        )
+        price_ready = bool(
+            membership_ready
+            and source.get("point_in_time_price") is True
+            and source.get("price_snapshot_fingerprint")
+            == price_fingerprint
+        )
+        source_identity_ready = bool(
+            re.fullmatch(
+                r"[0-9a-f]{64}",
+                str(source.get("source_snapshot_fingerprint") or ""),
+            )
+            and source.get("source_snapshot_fingerprint")
+            == expected_source_fingerprint
+        )
+        lookahead_free = bool(
+            membership_ready
+            and features_ready
+            and price_ready
+            and source_identity_ready
+            and source.get("lookahead_free") is True
+        )
+        return {
+            "schema_version": 1,
+            "source_kind": source.get("source_kind"),
+            "created_at": source.get("created_at"),
+            "snapshot_scanned_at": source.get("snapshot_scanned_at"),
+            "membership_count": source.get("membership_count"),
+            "membership_fingerprint": source.get("membership_fingerprint"),
+            "feature_snapshot_fingerprint": source.get(
+                "feature_snapshot_fingerprint"
+            ),
+            "price_snapshot_fingerprint": source.get(
+                "price_snapshot_fingerprint"
+            ),
+            "source_snapshot_fingerprint": source.get(
+                "source_snapshot_fingerprint"
+            ),
+            "point_in_time_membership": membership_ready,
+            "point_in_time_features": features_ready,
+            "point_in_time_price": price_ready,
+            "lookahead_free": lookahead_free,
+            "verification_status": (
+                "verified" if lookahead_free else "fail_closed"
+            ),
+        }
+
     def build_board(
         self,
         *,
@@ -1618,6 +1948,12 @@ class LongTermResearchService:
         sectors = self._build_sectors(rows, metrics_by_code, evidence, classification_by_code)
         sector_lookup = {item["sector"]: item for item in sectors}
         candidates = self._build_candidates(rows, metrics_by_code, sector_lookup, evidence, classification_by_code)
+        point_in_time_provenance = self._board_point_in_time_provenance(
+            rows=rows,
+            candidates=candidates,
+            generated_at=generated_at,
+            snapshot_scanned_at=snapshot_scanned_at,
+        )
         themes = self._build_themes(evidence)
         taxonomy = self._taxonomy_payload(candidates=candidates, themes=themes)
         theme_map = self._build_theme_map(themes, candidates)
@@ -1636,6 +1972,7 @@ class LongTermResearchService:
                     self.runtime_profile_metadata.get("profile_fingerprint")
                 ),
                 "snapshot_scanned_at": snapshot_scanned_at,
+                "point_in_time_provenance": point_in_time_provenance,
                 "research_updated_at": research_time,
                 "refresh_policy": {
                     "research_interval_days": RESEARCH_INTERVAL_DAYS,
@@ -2194,8 +2531,12 @@ class LongTermResearchService:
             return "data_check"
         return "watch_only"
 
-    @staticmethod
-    def _review_candidate_snapshot(candidate: dict[str, Any]) -> dict[str, Any]:
+    def _review_candidate_snapshot(self, candidate: dict[str, Any]) -> dict[str, Any]:
+        benchmark = self._benchmark_for_candidate(
+            candidate,
+            default_benchmark_code=DEFAULT_OUTCOME_BENCHMARK_CODE,
+            default_benchmark_label=DEFAULT_OUTCOME_BENCHMARK_LABEL,
+        )
         snapshot = {
             "strategy_scope": STRATEGY_SCOPE,
             "research_only": True,
@@ -2225,6 +2566,11 @@ class LongTermResearchService:
             "official_mapping_tier": candidate.get("official_mapping_tier"),
             "watch_evidence_count": candidate.get("watch_evidence_count"),
             "base_close": candidate.get("close"),
+            "price_as_of_date": candidate.get("price_as_of_date"),
+            "feature_as_of_date": candidate.get("feature_as_of_date"),
+            "benchmark_code": benchmark["code"],
+            "benchmark_label": benchmark["label"],
+            "benchmark_source": benchmark["source"],
             "longterm_score": candidate.get("longterm_score"),
             "review_bucket": candidate.get("review_bucket"),
             "risk_flags": list(candidate.get("risk_flags") or []),
@@ -2233,6 +2579,10 @@ class LongTermResearchService:
             "return_3m_pct": candidate.get("return_3m_pct"),
             "return_6m_pct": candidate.get("return_6m_pct"),
             "return_12m_pct": candidate.get("return_12m_pct"),
+            **{
+                field: candidate.get(field)
+                for field in LONGTERM_POINT_IN_TIME_RAW_FIELDS
+            },
             "data_quality": candidate.get("data_quality"),
             "industry_state": candidate.get("industry_state"),
             "industry_state_label": candidate.get("industry_state_label"),
@@ -3405,6 +3755,18 @@ class LongTermResearchService:
             return {"available": False, "reason": "daily_cache_too_short"}
 
         current = closes[-1]
+        price_as_of_date = None
+        if date_col is not None:
+            for raw_date, raw_close in reversed(
+                list(zip(df[date_col].tolist(), df[close_col].tolist()))
+            ):
+                close_value = _safe_float(raw_close)
+                if close_value is None:
+                    continue
+                parsed_date = _coerce_datetime(raw_date)
+                if parsed_date is not None:
+                    price_as_of_date = parsed_date.date().isoformat()
+                break
 
         def pct_change(days: int) -> float | None:
             if len(closes) <= days or closes[-days - 1] == 0:
@@ -3428,6 +3790,7 @@ class LongTermResearchService:
         return {
             "available": True,
             "close": _round(current, 4),
+            "price_as_of_date": price_as_of_date,
             "history_bar_count": len(closes),
             "horizon_availability": {
                 "5d": len(closes) > 5,
@@ -3799,6 +4162,26 @@ class LongTermResearchService:
                     "classification_confidence": _round(classification.get("confidence")),
                     "classification_review_reason": str(classification.get("review_reason") or ""),
                     "cycle_phase": industry_state,
+                    "feature_as_of_date": metrics.get("price_as_of_date"),
+                    "price_as_of_date": metrics.get("price_as_of_date"),
+                    "industry_return_3m": sector_metrics.get("return_3m_pct"),
+                    "industry_return_6m": sector_metrics.get("return_6m_pct"),
+                    "industry_return_12m": sector_metrics.get("return_12m_pct"),
+                    "industry_breadth_positive": sector_metrics.get(
+                        "breadth_positive_pct"
+                    ),
+                    "industry_long_ma_above": sector_metrics.get(
+                        "long_ma_above_pct"
+                    ),
+                    "industry_rs_score": sector_metrics.get("rs_score"),
+                    "stock_return_3m": metrics.get("return_3m_pct"),
+                    "stock_return_6m": metrics.get("return_6m_pct"),
+                    "stock_return_12m": metrics.get("return_12m_pct"),
+                    "stock_rs_score": _round(row.rs_score),
+                    "has_average_trading_value": bool(
+                        (_safe_float(metrics.get("avg_trading_value_20")) or 0.0)
+                        > 0.0
+                    ),
                     "return_5d_pct": metrics.get("return_5d_pct"),
                     "return_1m_pct": metrics.get("return_1m_pct"),
                     "return_3m_pct": metrics.get("return_3m_pct"),
