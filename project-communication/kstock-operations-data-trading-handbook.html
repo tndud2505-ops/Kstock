@@ -280,7 +280,7 @@
           <h2>하루 운영은 데이터 준비, 거래, 장후 정리 순서로 반복된다</h2>
           <div class="clock">
             <div class="clock-time">06:20</div><div class="clock-event"><strong>아침 파이프라인</strong>최신 장 데이터·공개 스냅샷 확인, 부족하면 수집·계산·배포</div>
-            <div class="clock-time">일 07:00</div><div class="clock-event"><strong>주간 파라미터 전체 탐색</strong>단기·장기 점수와 매매 후보를 워크포워드로 비교해 주간 캐시를 만든다. 승격 증거가 부족하면 전체 checked-in fallback을 선택한다.</div>
+            <div class="clock-time">일 07:00</div><div class="clock-event"><strong>주간 제한공간 탐색</strong>정해진 범위의 단기·장기 점수와 매매 후보를 워크포워드로 비교해 주간 캐시를 만든다. 승격 증거가 부족하면 전체 checked-in fallback을 선택한다.</div>
             <div class="clock-time">08:20</div><div class="clock-event"><strong>장전 자동 적용</strong>7일 미만이고 증거 fingerprint가 같은 주간 결과만 즉시 적용한다. 캐시가 없거나 오래됐거나 입력이 바뀌면 장 시작을 긴 탐색으로 지연하지 않고 전체 fallback을 적용한다. 어느 경우도 주문 권한을 단독으로 열지 않는다.</div>
             <div class="clock-time">08:40</div><div class="clock-event"><strong>단기 엔진 시작</strong>계좌·잔고·미체결 동기화와 실행 준비 확인</div>
             <div class="clock-time">09:01</div><div class="clock-event"><strong>장기 다음 세션 실행</strong>별도 이중 승인 시에만 현재가 지정가·계획 ID·중복방지 게이트로 제출</div>
@@ -288,7 +288,7 @@
             <div class="clock-time">13:50</div><div class="clock-event"><strong>장마감 재평가 준비</strong>전체 후보 기반을 read-only로 갱신하며 주문은 하지 않음</div>
             <div class="clock-time">14:40</div><div class="clock-event"><strong>현재가 재등급</strong>전체 실행 후보의 live 가격을 다시 받아 순위를 만들고 15:15 전 선별 매수</div>
             <div class="clock-time">16:20</div><div class="clock-event"><strong>장후 파이프라인</strong>당일 종가 반영, 공개 JSON·사이트 재생성·배포만 수행하며 매수하지 않음</div>
-            <div class="clock-time">18:05</div><div class="clock-event"><strong>장기 close cycle</strong>산업·종목 상태를 다시 계산하고 다음 세션 계획 생성</div>
+            <div class="clock-time">18:05</div><div class="clock-event"><strong>장기 증거·close cycle</strong>주문 권한과 무관하게 전체 동적 적격 후보의 시점 보존 증거를 기록하고 다음 세션 계획을 생성</div>
             <div class="clock-time">20:30</div><div class="clock-event"><strong>익일 결과 수집</strong>장마감 선택·차단 후보의 gap·수익률·MFE·MAE·체결 증거 기록</div>
           </div>
           <div class="rule warn"><strong>두 스케줄러 분리</strong><p><code>morning-pipeline</code>은 공개 수집·배포, <code>trading-scheduler</code>는 private 거래 시계를 담당합니다. 긴 공개 수집이 거래 시간을 늦추지 않습니다.</p></div>
@@ -470,8 +470,8 @@
             <div class="flow-step"><strong>매일 진입 강도 계산</strong>시장·breadth·CTX, 순자산, 보유·미체결, 연속 배분곡선을 반영. 약세는 즉시 강화하고 강세 완화는 하루씩 제한</div>
           </div>
           <div class="split">
-            <div class="rule warn"><strong>선택 원리와 현재 증거</strong><p>과거수익 1등을 바로 고르지 않습니다. training·validation 근접 후보를 안정적으로 선택한 뒤 unseen test를 평가합니다. 일요일 실행 전에 입력을 자동 생성하고, 실패하면 과거 입력을 재사용하지 않습니다. 현재 429/396개 프로필, 단기 237,214행·7 fold 중 유효 6개, 합의 0.166667, 평균 OOS -19.72955%, 최신·최악 낙폭 -51.4336%, 장기 결과 0건, 단기 dead 13·장기 untested 72라 승격은 <code>rejected</code>입니다.</p></div>
-            <div class="rule stop"><strong>평가 기준과 차단</strong><p>현금·예약금·미체결·동시 포지션·비용·stop·부분익절·target 2·trailing을 재현할 계좌 원장 계약은 있지만, 현재 입력에는 후보별 원장과 독립 홀드아웃이 없습니다. 전역 주문·보유 스냅샷은 진단값으로만 기록하며 같은 입력 JSON이 완료라고 주장해도 신뢰하지 않습니다. 제한된 탐색공간 전수평가·regret 상한·프로필 지문·별도 생성된 독립 홀드아웃까지 통과해야 그 탐색공간 안에서만 최대수익 근접 자격을 얻습니다. 장기 결과는 시점 보존 원시값과 동일 거래일 벤치마크의 +21·+63·+126세션이 모두 있어야 하며 현재는 0건입니다. allocation curve와 60세션 ramp는 현재 탐색하지 않는 고정정책입니다. readiness 실패 시 BUY cap 0·consumer marker 해제·실계좌 시작 차단이며 <code>live_apply_allowed=false</code>라 checked-in fallback을 사용합니다.</p></div>
+            <div class="rule warn"><strong>선택 원리와 현재 증거</strong><p>과거수익 1등을 바로 고르지 않습니다. training·validation 근접 후보를 안정적으로 선택하고 개발 fold에서 합의 프로필을 정한 뒤, 마지막 봉인 구간에서 그 프로필을 한 번만 평가합니다. 일요일 실행 전에 입력을 자동 생성하고 실패하면 과거 입력을 재사용하지 않습니다. 직전 429/396개 프로필·단기 237,214행 산출물은 봉인 final holdout 도입 전 결과라 새 OOS 증거로 인정하지 않습니다. 장기 결과도 0건이므로 현재 승격은 <code>rejected</code>입니다.</p></div>
+            <div class="rule stop"><strong>평가 기준과 차단</strong><p>현금·예약금·미체결·동시 포지션·비용·stop·부분익절·target 2·trailing을 재현할 계좌 원장 계약은 있지만, 현재 입력에는 후보별 원장이 없습니다. 새 하네스는 마지막 test 구간을 모든 개발 fold에서 먼저 제외하고 consensus를 한 번만 평가하며, 이 <code>final_holdout</code>이 없는 기존 산출물은 자동 폐기합니다. 제한된 탐색공간 전수평가·regret 상한·프로필 지문·별도 독립 검증까지 통과해야 그 탐색공간 안에서만 최대수익 근접 자격을 얻습니다. 장기 결과는 시점 보존 원시값, 실제 보유·가격확인·리밸런싱 상태, 동일 거래일 벤치마크의 +21·+63·+126세션이 모두 있어야 하며 현재는 0건입니다. allocation curve와 60세션 ramp는 현재 탐색하지 않는 고정정책입니다. readiness 실패 시 BUY cap 0·consumer marker 해제·실계좌 시작 차단이며 <code>live_apply_allowed=false</code>라 checked-in fallback을 사용합니다.</p></div>
           </div>
         </section>
 
@@ -526,7 +526,7 @@
               <tr><td>good</td><td>70만원</td><td>90만원</td><td>30만원</td></tr>
             </tbody>
           </table>
-          <div class="rule stop"><strong>현재 profile은 목표 간격 기반 연속 배분</strong><p>readiness가 통과하면 <code>fallback_applied</code>도 장세강도 0/25/50/75/100의 목표비중 10/15/35/55/70%를 적용합니다. 매일 현재 보유 평가액과 미체결 BUY 예약액을 목표에서 먼저 뺍니다. 실제 하루 상한은 정책상 hard cap·목표금액÷60세션·남은 목표 간격·ceiling 여유 중 최솟값입니다. 2천만원을 전혀 보유하지 않은 경우 강도 25/75/100의 상한은 약 5만/18.3만/23.3만원이며, 마지막 날에는 남은 간격만 허용합니다. 장세와 계좌가 일정하면 현금에서 목표까지 60거래일 안에 접근하며, 목표 이상이면 신규매수는 0원이지만 강제매도는 없습니다.</p></div>
+          <div class="rule stop"><strong>현재 profile은 목표 간격 기반 연속 배분</strong><p>readiness가 통과하면 <code>fallback_applied</code>도 장세강도 0/25/50/75/100의 목표비중 10/15/35/55/70%를 적용합니다. 매일 현재 보유 평가액과 미체결 BUY 예약액을 목표에서 먼저 뺍니다. 실제 하루 상한은 정책상 hard cap·목표금액÷60세션·남은 목표 간격·ceiling 여유 중 최솟값입니다. 2천만원을 전혀 보유하지 않은 경우 강도 25/75/100의 상한은 약 5만/18.3만/23.3만원이며, 마지막 날에는 남은 간격만 허용합니다. readiness와 유효 후보가 계속 통과할 때만 60세션 기준으로 분할 접근하며, 목표 이상이면 신규매수는 0원이지만 강제매도는 없습니다.</p></div>
           <div class="rule warn"><strong>예약 포함·계좌 비례</strong><p>단기와 장기의 체결·제출·접수·미체결 BUY를 함께 셉니다. 가격을 알 수 없는 보유나 working BUY가 있으면 계좌 평가액만큼 예약한 것으로 보수 처리합니다. 당일 매도해도 이미 쓴 BUY 예산은 복원하지 않으며 SELL·취소는 이 예산으로 막지 않습니다.</p></div>
         </section>
 
@@ -750,12 +750,12 @@
           <div class="eyebrow">26 · Current AWS Inspection</div>
           <h2>코드는 단계 배포됐고, 다음 장의 자동 실행 증거는 아직 남아 있다</h2>
           <div class="metric-row">
-            <div class="metric"><span>AWS 네 서비스</span><strong>healthy</strong><small>eebe578f 안전 단계 배포</small></div>
+            <div class="metric"><span>AWS 네 서비스</span><strong>healthy</strong><small>b0995d5b 안전 단계 배포</small></div>
             <div class="metric"><span>Private API</span><strong>healthy</strong><small>엔진 STOPPED</small></div>
             <div class="metric"><span>거래 스케줄러</span><strong>healthy</strong><small>세 BUY 브레이크 유지</small></div>
-            <div class="metric"><span>장전 파이프라인</span><strong>healthy</strong><small>점검 종료 후 자동 수집 예약</small></div>
+            <div class="metric"><span>장전 파이프라인</span><strong>차단 유지</strong><small>Kiwoom OAuth 재시도 예약</small></div>
           </div>
-          <div class="rule stop"><strong>현재 차단 사실</strong><p>AWS 네 서비스는 <code>eebe578f</code> 코드로 healthy이며, 엔진은 STOPPED이고 scheduler pause·durable file BUY brake·API BUY pause가 유지됩니다. 22:10 수집은 OAuth 점검 리다이렉트로 종목 요청 전에 중단됐고 22:30·23:30·03:30 재시도, 일요일 07:00 주간 탐색, 월요일 08:20 당일 적용과 08:30·08:38·08:50 단계 활성화가 예약돼 있습니다. 성공한 수급 v2 쌍은 최근 완료 KRX 거래일·정확한 종목 구성·두 파일 해시 receipt로 묶여 월요일 장전에 재사용됩니다. OAuth·동적 membership·수급 receipt·당일 profile·계좌 동기화·strict audit 중 하나라도 실패하면 자동 거래는 열리지 않습니다.</p></div>
+          <div class="rule stop"><strong>현재 차단 사실</strong><p>AWS 네 서비스는 <code>b0995d5b</code> 코드로 healthy이며, 엔진은 STOPPED이고 scheduler pause·durable file BUY brake·API BUY pause가 유지됩니다. 00:30 수집은 OAuth 점검 리다이렉트로 종목 요청 전에 중단됐고 02:00·03:30 재시도, 일요일 07:00 제한공간 탐색, 월요일 08:20 당일 적용과 08:30·08:38·08:50 단계 활성화가 예약돼 있습니다. 성공한 수급 v2 쌍은 최근 완료 KRX 거래일·정확한 종목 구성·두 파일 해시 receipt로 묶여 월요일 장전에 재사용됩니다. OAuth·동적 membership·수급 receipt·당일 profile·계좌 동기화·strict audit 중 하나라도 실패하면 자동 거래는 열리지 않습니다.</p></div>
         </section>
 
         <section data-group="마무리" data-tab="오해하지 말 것">

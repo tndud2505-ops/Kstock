@@ -71,6 +71,13 @@ def _longterm_candidate(**overrides: object) -> dict[str, object]:
         "vol_ratio": 1.2,
         "atr": 2.5,
         "has_average_trading_value": True,
+        "position_engine_context_ready": True,
+        "held": False,
+        "holding_sessions": 0,
+        "price_exit_confirmed": False,
+        "price_trim_confirmed": False,
+        "rebalance_due": False,
+        "sessions_since_rebalance": 5,
     }
     candidate.update(overrides)
     return candidate
@@ -333,6 +340,12 @@ def test_longterm_adapter_builds_exact_1m_3m_6m_and_benchmark_outcomes(
     assert row["benchmark_return_6m_pct"] == 63.0
     assert row["outcome_contract"] == "exact_future_trading_session_close"
     assert row["lookahead_free"] is True
+    assert row["held"] is False
+    assert row["holding_sessions"] == 0
+    assert row["price_exit_confirmed"] is False
+    assert row["price_trim_confirmed"] is False
+    assert row["rebalance_due"] is False
+    assert row["sessions_since_rebalance"] == 5
     assert load_longterm_point_in_time_observations(
         source,
         daily_cache_dir=cache_dir,
@@ -401,6 +414,35 @@ def test_longterm_adapter_blocks_missing_raw_parameter_input(
     blockers = {row["code"] for row in artifact["blockers"]}
     assert "raw_score_field_missing:industry_breadth_positive" in blockers
     assert "longterm_no_complete_1m_3m_6m_observations" in blockers
+
+
+def test_longterm_adapter_blocks_missing_position_engine_context_without_defaults(
+    tmp_path: Path,
+) -> None:
+    cache_dir = tmp_path / "daily"
+    _write_prices(cache_dir, "000001", [100.0 + index for index in range(127)])
+    _write_prices(cache_dir, "KOSPI", [200.0 + index for index in range(127)])
+    source = tmp_path / "reviews.json"
+    source.write_text(
+        json.dumps(
+            _longterm_review_log(
+                _longterm_candidate(
+                    position_engine_context_ready=False,
+                    sessions_since_rebalance=None,
+                )
+            )
+        ),
+        encoding="utf-8",
+    )
+
+    artifact = build_longterm_point_in_time_evidence(
+        source,
+        daily_cache_dir=cache_dir,
+    )
+
+    assert artifact["observations"] == []
+    blockers = {row["code"] for row in artifact["blockers"]}
+    assert "position_engine_context_not_confirmed" in blockers
 
 
 def test_longterm_adapter_reports_partial_maturity_without_zero_filling(

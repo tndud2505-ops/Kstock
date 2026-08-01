@@ -1,8 +1,14 @@
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { PageMeta } from "../../app/PageMeta";
 import { fetchScannerSnapshot } from "../../api/signalsApi";
+import { loadStaticParameterDefaults } from "../../api/staticFallback";
 import { RsLeaderboardWorkspace } from "@shared/components/RsLeaderboardWorkspace";
+import {
+  DEFAULT_RS_SCORE_SETTINGS,
+  normalizeRsScoreSettings,
+} from "@shared/utils/rsScoreSettings";
 
 export function RsLeaderboardPage() {
   const [searchParams] = useSearchParams();
@@ -11,6 +17,24 @@ export function RsLeaderboardPage() {
     queryKey: ["public", "rs", "snapshot"],
     queryFn: fetchScannerSnapshot,
   });
+  const parameterDefaultsQuery = useQuery({
+    queryKey: ["public", "parameter-defaults"],
+    queryFn: loadStaticParameterDefaults,
+    staleTime: Infinity,
+    retry: false,
+  });
+  const deployedRsDefaults = useMemo(
+    () => normalizeRsScoreSettings({
+      gapWeight: parameterDefaultsQuery.data?.shortterm.score.rs?.gap_weight
+        ?? DEFAULT_RS_SCORE_SETTINGS.gapWeight,
+      similarityWeight: parameterDefaultsQuery.data?.shortterm.score.rs?.similarity_weight
+        ?? DEFAULT_RS_SCORE_SETTINGS.similarityWeight,
+    }),
+    [
+      parameterDefaultsQuery.data?.shortterm.score.rs?.gap_weight,
+      parameterDefaultsQuery.data?.shortterm.score.rs?.similarity_weight,
+    ],
+  );
 
   return (
     <div className="page-grid">
@@ -23,6 +47,7 @@ export function RsLeaderboardPage() {
         snapshotMeta={snapshotQuery.data?.snapshot ?? null}
         isLoading={snapshotQuery.isLoading}
         initialSearch={initialSearch}
+        defaultRsSettings={deployedRsDefaults}
         detailHrefBuilder={(row) => `/stocks/${row.code}`}
       />
     </div>

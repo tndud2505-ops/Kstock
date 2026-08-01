@@ -17,6 +17,8 @@ from shared.models.recommendation import RecommendationRowData
 from .research_models import ResearchEvidence
 from .research_policy_domain import is_score_eligible, normalize_source_tier, normalize_theme_type, strict_bool, theme_risk
 from .research_store_infra import LongTermResearchStore, LongTermReviewJournal
+from .execution_policy_domain import current_holding_qty, is_longterm_owned
+from .rebalance_logic_domain import holding_sessions_for_position
 from .scoring_policy import (
     DEFAULT_LONGTERM_PORTFOLIO_PROFILE,
     DEFAULT_LONGTERM_SCORE_PROFILE,
@@ -347,6 +349,23 @@ def _coerce_datetime(value: Any) -> datetime | None:
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=KST)
     return parsed.astimezone(KST)
+
+
+def _business_sessions_between_dates(start: str, end: str) -> int | None:
+    try:
+        start_date = datetime.fromisoformat(str(start)[:10]).date()
+        end_date = datetime.fromisoformat(str(end)[:10]).date()
+    except (TypeError, ValueError):
+        return None
+    if end_date < start_date:
+        return None
+    cursor = start_date
+    sessions = 0
+    while cursor < end_date:
+        cursor += timedelta(days=1)
+        if cursor.weekday() < 5:
+            sessions += 1
+    return sessions
 
 
 class LongTermResearchService:
@@ -837,19 +856,241 @@ class LongTermResearchService:
         self.store.save(board)
         return board
 
+    @staticmethod
+    def _review_evidence_session_date(
+        candidates: list[dict[str, Any]],
+    ) -> str | None:
+        sessions = {
+            str(candidate.get("price_as_of_date") or "").strip()[:10]
+            for candidate in candidates
+            if str(candidate.get("price_as_of_date") or "").strip()
+        }
+        return next(iter(sessions)) if len(sessions) == 1 else None
+
+    def _review_position_engine_context(
+        self,
+        *,
+        candidate: dict[str, Any],
+        positions: list[dict[str, Any]] | None,
+        engine_context: dict[str, Any] | None,
+        as_of: str,
+    ) -> dict[str, Any]:
+        normalized_code = _normalize_code(str(candidate.get("code") or ""))
+        positions_ready = isinstance(positions, list)
+        longterm_positions = [
+            row
+            for row in list(positions or [])
+            if isinstance(row, dict)
+            and is_longterm_owned(row)
+            and current_holding_qty(row) > 0
+        ]
+        held_position = next(
+            (
+                row
+                for row in longterm_positions
+                if _normalize_code(str(row.get("code") or ""))
+                == normalized_code
+            ),
+            None,
+        )
+        held = bool(positions_ready and held_position is not None)
+
+        engine = engine_context if isinstance(engine_context, dict) else {}
+        cycle_summary = (
+            engine.get("last_cycle_summary")
+            if isinstance(engine.get("last_cycle_summary"), dict)
+            else {}
+        )
+        cadence = next(
+            (
+                value
+                for value in (
+                    engine.get("rebalance_cadence"),
+                    engine.get("last_rebalance_cadence"),
+                    cycle_summary.get("rebalance_cadence"),
+                )
+                if isinstance(value, dict)
+            ),
+            {},
+        )
+        plan = (
+            engine.get("last_rebalance_plan")
+            if isinstance(engine.get("last_rebalance_plan"), dict)
+            else {}
+        )
+        candidate_session = str(
+            candidate.get("price_as_of_date") or ""
+        ).strip()[:10]
+        plan_session = str(
+            plan.get("source_session_date")
+            or plan.get("generated_at")
+            or ""
+        ).strip()[:10]
+        plan_is_current = bool(
+            candidate_session
+            and plan_session
+            and candidate_session == plan_session
+        )
+        action = next(
+            (
+                row
+                for row in list(plan.get("actions") or [])
+                if isinstance(row, dict)
+                and _normalize_code(str(row.get("code") or ""))
+                == normalized_code
+            ),
+            None,
+        ) if plan_is_current else None
+        sell_guard = (
+            action.get("sell_guard")
+            if isinstance(action, dict)
+            and isinstance(action.get("sell_guard"), dict)
+            else {}
+        )
+
+        holding_sessions = (
+            holding_sessions_for_position(held_position, as_of=as_of)
+            if held_position is not None
+            else (0 if positions_ready else None)
+        )
+        trade_decision = normalize_trade_decision(
+            candidate.get("trade_decision")
+        )
+
+        def price_trigger(field: str, active_decision: str) -> bool | None:
+            explicit = candidate.get(field)
+            if isinstance(explicit, bool):
+                return explicit
+            if positions_ready and not held:
+                return False
+            guard_key = str(sell_guard.get("plan_price_trigger_key") or "")
+            if guard_key == field and isinstance(
+                sell_guard.get("plan_price_trigger_confirmed"), bool
+            ):
+                return bool(sell_guard["plan_price_trigger_confirmed"])
+            if held and action is not None and trade_decision != active_decision:
+                return False
+            return None
+
+        price_exit_confirmed = price_trigger("price_exit_confirmed", "exit")
+        price_trim_confirmed = price_trigger(
+            "price_trim_confirmed", "trim_hold"
+        )
+        rebalance_due = cadence.get("rebalance_due")
+        sessions_since_rebalance = cadence.get("sessions_since_rebalance")
+        try:
+            raw_sessions_since_rebalance = float(
+                sessions_since_rebalance
+            )
+            parsed_sessions_since_rebalance = (
+                int(raw_sessions_since_rebalance)
+                if math.isfinite(raw_sessions_since_rebalance)
+                and raw_sessions_since_rebalance >= 0
+                and raw_sessions_since_rebalance.is_integer()
+                else None
+            )
+        except (TypeError, ValueError):
+            parsed_sessions_since_rebalance = None
+        previous_rebalance_session = str(
+            engine.get("last_rebalance_session_date")
+            or cadence.get("previous_rebalance_session_date")
+            or ""
+        ).strip()
+        evidence_session = str(
+            candidate.get("price_as_of_date") or ""
+        ).strip()
+        derived_sessions = _business_sessions_between_dates(
+            previous_rebalance_session,
+            evidence_session,
+        )
+        if derived_sessions is not None:
+            parsed_sessions_since_rebalance = derived_sessions
+            rebalance_sessions = int(
+                _safe_float(cadence.get("rebalance_sessions"))
+                or _safe_float(
+                    (
+                        engine.get("portfolio_parameters")
+                        if isinstance(
+                            engine.get("portfolio_parameters"), dict
+                        )
+                        else {}
+                    ).get("rebalance_sessions")
+                )
+                or self.portfolio_profile.rebalance_sessions
+            )
+            rebalance_due = derived_sessions >= max(
+                1, rebalance_sessions
+            )
+            cadence = {
+                **cadence,
+                "cadence_basis": (
+                    "derived_from_engine_last_rebalance_session"
+                ),
+            }
+
+        blockers: list[str] = []
+        if not positions_ready:
+            blockers.append("position_snapshot_missing")
+        if held and holding_sessions is None:
+            blockers.append("holding_sessions_missing")
+        if not isinstance(price_exit_confirmed, bool):
+            blockers.append("price_exit_confirmation_missing")
+        if not isinstance(price_trim_confirmed, bool):
+            blockers.append("price_trim_confirmation_missing")
+        if not isinstance(rebalance_due, bool):
+            blockers.append("rebalance_due_missing")
+        if parsed_sessions_since_rebalance is None:
+            blockers.append("sessions_since_rebalance_missing")
+        return {
+            "held": held if positions_ready else None,
+            "holding_sessions": holding_sessions,
+            "price_exit_confirmed": price_exit_confirmed,
+            "price_trim_confirmed": price_trim_confirmed,
+            "rebalance_due": rebalance_due if isinstance(rebalance_due, bool) else None,
+            "sessions_since_rebalance": parsed_sessions_since_rebalance,
+            "position_engine_context_ready": not blockers,
+            "position_engine_context_blockers": blockers,
+            "position_engine_context_source": {
+                "positions": (
+                    "web_shell_position_service"
+                    if positions_ready
+                    else "missing"
+                ),
+                "engine": (
+                    "longterm_engine_state" if engine else "missing"
+                ),
+                "cadence_basis": cadence.get("cadence_basis"),
+                "action_id": (
+                    action.get("action_id")
+                    if isinstance(action, dict)
+                    else None
+                ),
+                "plan_session_date": plan_session or None,
+                "plan_is_current": plan_is_current,
+            },
+        }
+
     def capture_review_snapshot(
         self,
         *,
         board: dict[str, Any],
         journal: LongTermReviewJournal | None = None,
         note: str = "",
-        max_candidates: int = 30,
+        max_candidates: int | None = 30,
+        positions: list[dict[str, Any]] | None = None,
+        engine_context: dict[str, Any] | None = None,
+        review_mode: str = "manual_monthly_review_only",
+        deduplicate_evidence_session: bool = False,
     ) -> dict[str, Any]:
         normalized = self._with_staleness(board)
         created_at = _now_iso(self.now_provider)
         all_candidates = [item for item in normalized.get("candidates") or [] if isinstance(item, dict)]
         eligible_candidates = [candidate for candidate in all_candidates if self._is_outcome_eligible_candidate(candidate)]
-        candidates = eligible_candidates[: max(0, int(max_candidates))]
+        candidates = (
+            eligible_candidates
+            if max_candidates is None
+            else eligible_candidates[: max(0, int(max_candidates))]
+        )
         excluded_counts = Counter(
             self._outcome_exclusion_reason(candidate)
             for candidate in all_candidates
@@ -860,11 +1101,88 @@ class LongTermResearchService:
         if excluded_counts and "outcome_excluded_data_check_candidates" not in warnings:
             warnings.append("outcome_excluded_data_check_candidates")
         review_id = f"{created_at[:7]}-{created_at.replace(':', '').replace('-', '').replace('+', '')}"
-        candidate_snapshots = [
-            self._review_candidate_snapshot(candidate)
-            for candidate in candidates
-            if isinstance(candidate, dict)
-        ]
+        candidate_snapshots = []
+        for candidate in candidates:
+            if not isinstance(candidate, dict):
+                continue
+            snapshot = self._review_candidate_snapshot(candidate)
+            position_engine_context = self._review_position_engine_context(
+                candidate=candidate,
+                positions=positions,
+                engine_context=engine_context,
+                as_of=str(normalized.get("generated_at") or created_at),
+            )
+            snapshot.update(position_engine_context)
+            context_ready = bool(
+                position_engine_context["position_engine_context_ready"]
+            )
+            raw_score_inputs_ready = all(
+                snapshot.get(field) is not None
+                for field in LONGTERM_POINT_IN_TIME_RAW_FIELDS
+            )
+            price_identity_ready = bool(
+                _safe_float(snapshot.get("base_close"))
+                and str(snapshot.get("price_as_of_date") or "").strip()
+                and str(snapshot.get("feature_as_of_date") or "").strip()
+            )
+            original_data_ready = candidate.get("data_ready")
+            original_score_input_ready = candidate.get("score_input_ready")
+            snapshot["data_ready"] = bool(
+                context_ready
+                and raw_score_inputs_ready
+                and price_identity_ready
+                and original_data_ready is not False
+            )
+            snapshot["score_input_ready"] = bool(
+                snapshot["data_ready"]
+                and original_score_input_ready is not False
+                and candidate.get("score_blocked") is not True
+                and candidate.get("rank_eligible") is not False
+            )
+            candidate_snapshots.append(snapshot)
+        evidence_session_date = self._review_evidence_session_date(
+            candidate_snapshots
+        )
+        effective_journal = journal or LongTermReviewJournal()
+        if deduplicate_evidence_session and evidence_session_date:
+            existing = next(
+                (
+                    item
+                    for item in effective_journal.load().get("reviews", [])
+                    if isinstance(item, dict)
+                    and str(item.get("evidence_session_date") or "")
+                    == evidence_session_date
+                    and str(item.get("review_mode") or "")
+                    == str(review_mode or "")
+                    and (
+                        item.get("provenance")
+                        if isinstance(item.get("provenance"), dict)
+                        else {}
+                    ).get("lookahead_free")
+                    is True
+                    and int(
+                        _safe_float(
+                            item.get("position_engine_context_blocked_count")
+                        )
+                        or 0
+                    )
+                    == 0
+                    and int(
+                        _safe_float(
+                            item.get("evidence_blocked_candidate_count")
+                        )
+                        or 0
+                    )
+                    == 0
+                ),
+                None,
+            )
+            if existing is not None:
+                return {
+                    **existing,
+                    "deduplicated": True,
+                    "duplicate_evidence_session_date": evidence_session_date,
+                }
         provenance = self._verified_review_point_in_time_provenance(
             normalized,
             review_created_at=created_at,
@@ -874,7 +1192,8 @@ class LongTermResearchService:
             "review_id": review_id,
             "created_at": created_at,
             "review_month": created_at[:7],
-            "review_mode": "manual_monthly_review_only",
+            "review_mode": str(review_mode or "manual_monthly_review_only"),
+            "evidence_session_date": evidence_session_date,
             "strategy_scope": STRATEGY_SCOPE,
             "research_only": True,
             "paper_only": True,
@@ -888,12 +1207,52 @@ class LongTermResearchService:
             "research_stale": bool(normalized.get("research_stale")),
             "snapshot_stale": bool(normalized.get("snapshot_stale")),
             "provenance": provenance,
-            "capture_policy": "outcome_ready_candidates_only",
+            "capture_policy": (
+                "all_dynamic_outcome_eligible_candidates"
+                if max_candidates is None
+                else "bounded_outcome_ready_candidates"
+            ),
             "board_candidate_count": len(all_candidates),
             "eligible_candidate_count": len(eligible_candidates),
             "outcome_excluded_count": sum(excluded_counts.values()),
             "outcome_excluded_counts": dict(excluded_counts),
             "candidate_count": len(candidates),
+            "captured_eligible_membership_count": len(candidate_snapshots),
+            "captured_eligible_membership_fingerprint": (
+                hashlib.sha256(
+                    "\n".join(
+                        sorted(
+                            _normalize_code(str(item.get("code") or ""))
+                            for item in candidate_snapshots
+                            if _normalize_code(str(item.get("code") or ""))
+                        )
+                    ).encode("utf-8")
+                ).hexdigest()
+                if candidate_snapshots
+                else None
+            ),
+            "position_engine_context_ready_count": sum(
+                1
+                for item in candidate_snapshots
+                if item.get("position_engine_context_ready") is True
+            ),
+            "position_engine_context_blocked_count": sum(
+                1
+                for item in candidate_snapshots
+                if item.get("position_engine_context_ready") is not True
+            ),
+            "evidence_ready_candidate_count": sum(
+                1
+                for item in candidate_snapshots
+                if item.get("data_ready") is True
+                and item.get("score_input_ready") is True
+            ),
+            "evidence_blocked_candidate_count": sum(
+                1
+                for item in candidate_snapshots
+                if item.get("data_ready") is not True
+                or item.get("score_input_ready") is not True
+            ),
             "source_quality": dict((normalized.get("portfolio_review") or {}).get("source_quality") or {}),
             "warnings": warnings,
             "portfolio_review": normalized.get("portfolio_review") or {},
@@ -918,11 +1277,17 @@ class LongTermResearchService:
                 "candidates": candidate_snapshots,
             }
         )
-        (journal or LongTermReviewJournal()).append(entry)
+        effective_journal.append(entry)
         return entry
 
     @staticmethod
     def _outcome_exclusion_reason(candidate: dict[str, Any]) -> str:
+        if candidate.get("position_engine_context_ready") is False:
+            return "position_engine_context_not_ready"
+        if candidate.get("data_ready") is False:
+            return "candidate_data_not_ready"
+        if candidate.get("score_input_ready") is False:
+            return "candidate_score_input_not_ready"
         if strict_bool(candidate.get("score_blocked")):
             return str(candidate.get("score_block_reason") or "score_blocked")
         if candidate.get("rank_eligible") is not None and not strict_bool(candidate.get("rank_eligible")):

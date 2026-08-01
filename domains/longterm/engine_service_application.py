@@ -533,21 +533,32 @@ class LongTermEngineService:
             if previous_rebalance_session and source_session_date
             else None
         )
+        rebalance_cadence = {
+            "rebalance_sessions": rebalance_sessions,
+            "previous_rebalance_session_date": previous_rebalance_session or None,
+            "current_source_session_date": source_session_date,
+            "sessions_since_rebalance": sessions_since_rebalance,
+            "remaining_sessions": (
+                None
+                if sessions_since_rebalance is None
+                else max(0, rebalance_sessions - sessions_since_rebalance)
+            ),
+            "rebalance_due": bool(
+                sessions_since_rebalance is None
+                or sessions_since_rebalance >= rebalance_sessions
+            ),
+            "cadence_evidence_ready": sessions_since_rebalance is not None,
+            "cadence_basis": (
+                "business_sessions_since_previous_rebalance"
+                if sessions_since_rebalance is not None
+                else "initial_rebalance_without_previous_session"
+            ),
+            "target_or_score_change_forced_sell": False,
+        }
         if (
             sessions_since_rebalance is not None
             and sessions_since_rebalance < rebalance_sessions
         ):
-            cadence = {
-                "rebalance_sessions": rebalance_sessions,
-                "previous_rebalance_session_date": previous_rebalance_session,
-                "current_source_session_date": source_session_date,
-                "sessions_since_rebalance": sessions_since_rebalance,
-                "remaining_sessions": max(
-                    0,
-                    rebalance_sessions - sessions_since_rebalance,
-                ),
-                "target_or_score_change_forced_sell": False,
-            }
             saved = self._save_state(
                 {
                     **self._load_state(),
@@ -565,7 +576,7 @@ class LongTermEngineService:
                         "board_generated_at": board.get("generated_at"),
                         "freshness_status": board.get("freshness_status"),
                         "rebalance_deferred": True,
-                        "rebalance_cadence": cadence,
+                        "rebalance_cadence": rebalance_cadence,
                         "allocation_profile": allocation_profile,
                         "runtime_parameter_profile": board.get(
                             "runtime_parameter_profile"
@@ -577,7 +588,7 @@ class LongTermEngineService:
                 **saved,
                 "ran": False,
                 "reason": "rebalance_interval_not_reached",
-                "rebalance_cadence": cadence,
+                "rebalance_cadence": rebalance_cadence,
                 "readiness": readiness,
             }
         plan = self._identify_plan(
@@ -607,6 +618,7 @@ class LongTermEngineService:
             "actionable_count": int(plan.get("actionable_count") or 0),
             "scenario_id": plan.get("scenario_id"),
             "rebalance_sessions": rebalance_sessions,
+            "rebalance_cadence": rebalance_cadence,
             "freshness_status": board.get("freshness_status"),
             "allocation_profile": allocation_profile,
             "runtime_parameter_profile": board.get(
@@ -623,6 +635,7 @@ class LongTermEngineService:
                 "last_cycle_error": None,
                 "last_cycle_summary": summary,
                 "last_rebalance_plan": plan,
+                "last_rebalance_cadence": rebalance_cadence,
                 "runtime_parameter_profile": board.get(
                     "runtime_parameter_profile"
                 ),
@@ -630,7 +643,13 @@ class LongTermEngineService:
                 "allocation_profile": allocation_profile,
             }
         )
-        return {**saved, "ran": True, "rebalance_plan": plan, "readiness": readiness}
+        return {
+            **saved,
+            "ran": True,
+            "rebalance_plan": plan,
+            "rebalance_cadence": rebalance_cadence,
+            "readiness": readiness,
+        }
 
     def run_next_session_orders(self) -> dict[str, Any]:
         state = self._load_state()

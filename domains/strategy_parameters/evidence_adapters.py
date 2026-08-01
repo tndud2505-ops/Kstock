@@ -631,12 +631,51 @@ def build_longterm_point_in_time_evidence(
             if key in seen:
                 blocker_counts["duplicate_session_code"] += 1
                 continue
-            seen.add(key)
             raw_inputs = _longterm_raw_inputs(candidate)
             missing_raw = _invalid_longterm_raw_fields(raw_inputs)
             if missing_raw:
                 for field in missing_raw:
                     blocker_counts[f"raw_score_field_missing:{field}"] += 1
+                continue
+            if candidate.get("position_engine_context_ready") is not True:
+                blocker_counts[
+                    "position_engine_context_not_confirmed"
+                ] += 1
+                continue
+            invalid_context_fields: list[str] = []
+            for field in (
+                "held",
+                "price_exit_confirmed",
+                "price_trim_confirmed",
+                "rebalance_due",
+            ):
+                if not isinstance(candidate.get(field), bool):
+                    invalid_context_fields.append(field)
+            holding_sessions_value = _number(
+                candidate.get("holding_sessions")
+            )
+            if (
+                holding_sessions_value is None
+                or holding_sessions_value < 0
+                or not float(holding_sessions_value).is_integer()
+            ):
+                invalid_context_fields.append("holding_sessions")
+            sessions_since_rebalance_value = _number(
+                candidate.get("sessions_since_rebalance")
+            )
+            if (
+                sessions_since_rebalance_value is None
+                or sessions_since_rebalance_value < 0
+                or not float(sessions_since_rebalance_value).is_integer()
+            ):
+                invalid_context_fields.append(
+                    "sessions_since_rebalance"
+                )
+            if invalid_context_fields:
+                for field in invalid_context_fields:
+                    blocker_counts[
+                        f"position_engine_context_field_missing_or_invalid:{field}"
+                    ] += 1
                 continue
             base_close = _number(candidate.get("base_close"))
             if base_close is None or base_close <= 0.0:
@@ -704,6 +743,7 @@ def build_longterm_point_in_time_evidence(
                 partial_horizon_counts[label] += 1
             if not complete:
                 continue
+            seen.add(key)
             observations.append(
                 {
                     "session": session,
@@ -718,15 +758,17 @@ def build_longterm_point_in_time_evidence(
                         candidate.get("anomaly_risk_penalty")
                     )
                     or 0.0,
-                    "held": bool(candidate.get("held")),
-                    "holding_sessions": int(
-                        _number(candidate.get("holding_sessions")) or 0
-                    ),
-                    "price_exit_confirmed": bool(
-                        candidate.get("price_exit_confirmed")
-                    ),
-                    "price_trim_confirmed": bool(
-                        candidate.get("price_trim_confirmed")
+                    "held": candidate["held"],
+                    "holding_sessions": int(holding_sessions_value),
+                    "price_exit_confirmed": candidate[
+                        "price_exit_confirmed"
+                    ],
+                    "price_trim_confirmed": candidate[
+                        "price_trim_confirmed"
+                    ],
+                    "rebalance_due": candidate["rebalance_due"],
+                    "sessions_since_rebalance": int(
+                        sessions_since_rebalance_value
                     ),
                     "score_input_ready": True,
                     "data_ready": True,

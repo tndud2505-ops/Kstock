@@ -50,11 +50,7 @@ def _walk_forward(
     }
     rows: list[dict] = []
     for index in range(folds):
-        selected = (
-            latest_return
-            if latest_return is not None and index == folds - 1
-            else selected_return
-        )
+        selected = selected_return
         if scope == "shortterm":
             selected_test = {
                 "cumulative_return_pct": selected,
@@ -84,12 +80,50 @@ def _walk_forward(
                 "fold": index + 1,
                 "status": "evaluated",
                 "test": selected_test,
-                "consensus_test": selected_test,
-                "consensus_test_evidence_count": 30,
-                "consensus_test_eligible": True,
                 "baseline_test": baseline_test,
             }
         )
+    holdout_return = latest_return if latest_return is not None else selected_return
+    if scope == "shortterm":
+        holdout_test = {
+            "cumulative_return_pct": holdout_return,
+            "max_drawdown_pct": drawdown,
+        }
+        holdout_baseline = {
+            "cumulative_return_pct": baseline_return,
+            "max_drawdown_pct": drawdown,
+        }
+    else:
+        holdout_test = {
+            "average_net_return_pct": {
+                "1m": holdout_return,
+                "3m": holdout_return,
+                "6m": holdout_return,
+            },
+            "average_benchmark_excess_return_pct": {
+                "1m": 2.0,
+                "3m": 2.0,
+                "6m": 2.0,
+            },
+            "candidate_count_by_horizon": {"1m": 20, "3m": 20, "6m": 20},
+            "benchmark_count_by_horizon": {"1m": 20, "3m": 20, "6m": 20},
+            "max_drawdown_pct": drawdown,
+        }
+        holdout_baseline = {
+            "average_net_return_pct": {
+                "1m": baseline_return,
+                "3m": baseline_return,
+                "6m": baseline_return,
+            },
+            "average_benchmark_excess_return_pct": {
+                "1m": 0.5,
+                "3m": 0.5,
+                "6m": 0.5,
+            },
+            "candidate_count_by_horizon": {"1m": 20, "3m": 20, "6m": 20},
+            "benchmark_count_by_horizon": {"1m": 20, "3m": 20, "6m": 20},
+            "max_drawdown_pct": drawdown,
+        }
     return {
         "folds": rows,
         "evaluated_fold_count": folds,
@@ -100,6 +134,17 @@ def _walk_forward(
         "baseline_profile_id": baseline["profile_id"],
         "baseline_profile_payload": baseline,
         "baseline_profile_fingerprint": canonical_fingerprint(baseline),
+        "final_holdout": {
+            "status": "evaluated",
+            "sessions": ["2026-07-31"],
+            "profile_id": profile["profile_id"],
+            "profile_fingerprint": canonical_fingerprint(profile),
+            "test": holdout_test,
+            "baseline_test": holdout_baseline,
+            "evidence_count": 30,
+            "minimum_evidence_count": 20,
+            "eligible": True,
+        },
     }
 
 
@@ -158,8 +203,7 @@ def test_five_stable_positive_oos_folds_are_auto_live_eligible() -> None:
 
 def test_longterm_missing_horizon_evidence_rejects_auto_live() -> None:
     walk = _walk_forward(scope="longterm")
-    for fold in walk["folds"]:
-        fold["test"]["candidate_count_by_horizon"]["6m"] = 0
+    walk["final_holdout"]["test"]["candidate_count_by_horizon"]["6m"] = 0
     result = evaluate_lane_promotion(
         scope="longterm",
         walk_forward=walk,
@@ -175,11 +219,10 @@ def test_longterm_missing_horizon_evidence_rejects_auto_live() -> None:
 
 def test_promotion_uses_consensus_profile_oos_not_fold_selected_profiles() -> None:
     walk = _walk_forward(scope="shortterm")
-    for fold in walk["folds"]:
-        fold["consensus_test"] = {
-            "cumulative_return_pct": -3.0,
-            "max_drawdown_pct": -8.0,
-        }
+    walk["final_holdout"]["test"] = {
+        "cumulative_return_pct": -3.0,
+        "max_drawdown_pct": -8.0,
+    }
     result = evaluate_lane_promotion(
         scope="shortterm",
         walk_forward=walk,
@@ -191,6 +234,26 @@ def test_promotion_uses_consensus_profile_oos_not_fold_selected_profiles() -> No
 
     assert result["auto_live_allowed"] is False
     assert any(row["code"] == "shortterm_oos_net_return_not_positive" for row in result["blockers"])
+
+
+def test_promotion_rejects_legacy_walk_forward_without_final_holdout() -> None:
+    walk = _walk_forward(scope="shortterm")
+    walk.pop("final_holdout")
+
+    result = evaluate_lane_promotion(
+        scope="shortterm",
+        walk_forward=walk,
+        effectiveness=_effectiveness(),
+        observation_count=100,
+        input_coverage=_coverage("shortterm"),
+        provenance=_provenance(),
+    )
+
+    assert result["auto_live_allowed"] is False
+    assert any(
+        row["code"] == "shortterm_final_holdout_missing"
+        for row in result["blockers"]
+    )
 
 
 def test_three_good_folds_are_shadow_only() -> None:
@@ -213,7 +276,7 @@ def test_negative_latest_fold_and_large_drawdown_reject() -> None:
     codes = {row["code"] for row in result["blockers"]}
 
     assert result["status"] == "rejected"
-    assert "shortterm_latest_fold_negative" in codes
+    assert "shortterm_final_holdout_negative" in codes
     assert "shortterm_maximum_drawdown_exceeded" in codes
 
 

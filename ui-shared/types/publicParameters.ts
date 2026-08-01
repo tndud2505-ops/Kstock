@@ -6,12 +6,19 @@ export type PublicParameterDefaults = {
   selection: {
     requested_profile_id: string;
     effective_profile_id: string;
-    status: string;
+    status:
+      | "validated_runtime_profile_automatically_applied"
+      | "checked_in_fallback_automatically_applied";
     fallback_profile_id: string;
     source: string;
   };
   shortterm: {
     score: {
+      rs: {
+        gap_weight: number;
+        similarity_weight: number;
+        score_max: number;
+      };
       outer: {
         rs: number;
         pattern: number;

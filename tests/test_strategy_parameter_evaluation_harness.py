@@ -541,7 +541,7 @@ def test_complete_replay_evidence_does_not_add_a_gate() -> None:
 
 
 def test_walk_forward_selects_on_validation_and_reports_unseen_test() -> None:
-    sessions = [f"2026-01-{day:02d}" for day in range(1, 13)]
+    sessions = [f"2026-01-{day:02d}" for day in range(1, 17)]
     rows: list[dict] = []
     for index, session in enumerate(sessions):
         rows.append(
@@ -601,6 +601,55 @@ def test_walk_forward_selects_on_validation_and_reports_unseen_test() -> None:
     assert result["selected_profile_payload"] == profiles[0]
     assert result["consensus_ratio"] == 1.0
     assert result["folds"][0]["test"]["cumulative_return_pct"] < 0
+    assert result["final_holdout"]["sessions"] == sessions[-4:]
+    assert result["final_holdout"]["eligible"] is True
+    assert "consensus_test" not in result["folds"][0]
+
+
+def test_walk_forward_seals_final_holdout_and_evaluates_consensus_once() -> None:
+    sessions = [f"2026-02-{day:02d}" for day in range(1, 9)]
+    observations = [{"session": session} for session in sessions]
+    profiles = [
+        {"profile_id": "baseline", "mutation_paths": []},
+        {"profile_id": "candidate", "mutation_paths": ["candidate.weight"]},
+    ]
+    holdout_calls: list[str] = []
+
+    def evaluator(rows: list[dict], profile: dict) -> dict:
+        row_sessions = [row["session"] for row in rows]
+        if row_sessions == sessions[-2:]:
+            holdout_calls.append(profile["profile_id"])
+        objective = 2.0 if profile["profile_id"] == "candidate" else 1.0
+        return {
+            "objective": objective,
+            "trade_count": len(rows),
+            "cumulative_return_pct": objective,
+            "max_drawdown_pct": 0.0,
+        }
+
+    result = run_walk_forward_search(
+        observations=observations,
+        profiles=profiles,
+        evaluator=evaluator,
+        training_sessions=2,
+        validation_sessions=2,
+        test_sessions=2,
+        minimum_folds=1,
+    )
+
+    assert result["status"] == "validated"
+    assert result["consensus_profile_id"] == "candidate"
+    assert result["final_holdout"]["sessions"] == sessions[-2:]
+    assert holdout_calls.count("candidate") == 1
+    assert holdout_calls.count("baseline") == 1
+    development_fold_sessions = {
+        session
+        for fold in result["folds"]
+        for phase_sessions in fold["sessions"].values()
+        for session in phase_sessions
+    }
+    assert development_fold_sessions.isdisjoint(result["final_holdout"]["sessions"])
+    assert all("consensus_test" not in fold for fold in result["folds"])
 
 
 def test_walk_forward_uses_training_confirmed_profile_within_near_best_band() -> None:
@@ -608,6 +657,7 @@ def test_walk_forward_uses_training_confirmed_profile_within_near_best_band() ->
         {"session": "2026-01-01", "phase": "training"},
         {"session": "2026-01-02", "phase": "validation"},
         {"session": "2026-01-03", "phase": "test"},
+        {"session": "2026-01-04", "phase": "holdout"},
     ]
     profiles = [
         {
@@ -627,9 +677,19 @@ def test_walk_forward_uses_training_confirmed_profile_within_near_best_band() ->
     def evaluator(rows: list[dict], profile: dict) -> dict:
         phase = rows[0]["phase"]
         if profile["profile_id"] == "validation-spike":
-            objective = {"training": 1.0, "validation": 10.0, "test": -2.0}[phase]
+            objective = {
+                "training": 1.0,
+                "validation": 10.0,
+                "test": -2.0,
+                "holdout": -3.0,
+            }[phase]
         else:
-            objective = {"training": 8.0, "validation": 9.9, "test": 3.0}[phase]
+            objective = {
+                "training": 8.0,
+                "validation": 9.9,
+                "test": 3.0,
+                "holdout": 4.0,
+            }[phase]
         return {
             "objective": objective,
             "trade_count": 1,
@@ -653,6 +713,7 @@ def test_walk_forward_uses_training_confirmed_profile_within_near_best_band() ->
     assert fold["selection_policy"]["near_best_candidate_count"] == 2
     assert result["account_replay_evidence"]["status"] == "unavailable"
     assert result["near_maximum_profit_claim"]["eligible"] is False
+    assert result["final_holdout"]["test"]["objective"] == 4.0
 
 
 def test_complete_account_replay_alone_does_not_allow_near_maximum_profit_claim() -> None:
@@ -660,6 +721,7 @@ def test_complete_account_replay_alone_does_not_allow_near_maximum_profit_claim(
         {"session": "2026-01-01", "phase": "training"},
         {"session": "2026-01-02", "phase": "validation"},
         {"session": "2026-01-03", "phase": "test"},
+        {"session": "2026-01-04", "phase": "holdout"},
     ]
     complete_account = {
         "status": "complete",
@@ -701,6 +763,7 @@ def test_walk_forward_near_maximum_profit_claim_requires_optimizer_and_holdout_p
         {"session": "2026-01-01"},
         {"session": "2026-01-02"},
         {"session": "2026-01-03"},
+        {"session": "2026-01-04"},
     ]
     profile = {"profile_id": "complete", "mutation_paths": []}
     complete_account = {
@@ -742,6 +805,7 @@ def test_optimizer_claim_blocks_partial_search_excess_regret_and_nonindependent_
         {"session": "2026-01-01"},
         {"session": "2026-01-02"},
         {"session": "2026-01-03"},
+        {"session": "2026-01-04"},
     ]
     profile = {"profile_id": "complete", "mutation_paths": []}
     complete_account = {
@@ -789,6 +853,7 @@ def test_walk_forward_rejects_fold_with_insufficient_unseen_test_evidence() -> N
         {"session": "2026-01-01", "phase": "training"},
         {"session": "2026-01-02", "phase": "validation"},
         {"session": "2026-01-03", "phase": "test"},
+        {"session": "2026-01-04", "phase": "holdout"},
     ]
 
     def evaluator(rows: list[dict], profile: dict) -> dict:

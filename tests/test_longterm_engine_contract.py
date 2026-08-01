@@ -746,6 +746,10 @@ class LongTermEngineContractTests(unittest.TestCase):
             deferred["rebalance_cadence"]["sessions_since_rebalance"],
             1,
         )
+        self.assertFalse(deferred["rebalance_cadence"]["rebalance_due"])
+        self.assertTrue(
+            deferred["rebalance_cadence"]["cadence_evidence_ready"]
+        )
         self.assertEqual(
             deferred["last_rebalance_plan"]["plan_id"],
             first_plan_id,
@@ -755,6 +759,11 @@ class LongTermEngineContractTests(unittest.TestCase):
         due = service.run_close_cycle()
 
         self.assertTrue(due["ran"])
+        self.assertTrue(due["rebalance_cadence"]["rebalance_due"])
+        self.assertEqual(
+            due["rebalance_cadence"]["sessions_since_rebalance"],
+            2,
+        )
         self.assertNotEqual(due["rebalance_plan"]["plan_id"], first_plan_id)
         self.assertEqual(due["last_rebalance_session_date"], "2026-07-02")
 

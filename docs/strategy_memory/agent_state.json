@@ -1,18 +1,19 @@
 {
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
-  "last_completed_review_date": "2026-08-01",
-  "last_run_status": "completed_session_and_crash_safe_code_deployed_2210_oauth_redirect_retries_pending",
-  "review_run_count": 22,
+  "last_completed_review_date": "2026-08-02",
+  "last_run_status": "sealed_holdout_and_daily_longterm_pit_ready_0030_oauth_redirect_retries_pending",
+  "review_run_count": 23,
   "current_contract": {
     "universe": "public_scan_common_equity_v1; active count is derived from the current reference; all score, research, trading-candidate, and simulation lanes use the same start membership; the 2,000-symbol archive is restoration-only",
-    "premarket": "The expensive all-lane search is precomputed automatically on Sunday at 07:00 KST. The 08:20 market-start path only applies a reusable weekly result or immediately applies the complete checked-in fallback when the cache is missing, stale, or evidence-mismatched. It never blocks market start with the multi-minute search and parameter application grants no order authority.",
+    "premarket": "The expensive all-lane bounded search is precomputed automatically on Sunday at 07:00 KST. Development folds exclude a sealed final period; the exact consensus profile is evaluated there once, and legacy results without final_holdout are rejected. The 08:20 market-start path only applies a reusable weekly result or immediately applies the complete checked-in fallback when the cache is missing, stale, or evidence-mismatched. It never blocks market start with the multi-minute search and parameter application grants no order authority.",
     "anomaly": "short-loan-composite-risk-v2; live fallback uses short windows 50/30/20 and short-flow/lending 85/15; loan needs short-flow confirmation; net short excluded. Public and operator UI expose only the integrated maximum deduction; internal mix, window weights, and conversion ranges remain research parameters. The public table starts from the full dynamic common universe.",
     "allocation": "The weekly profile is the scoring anchor. A fingerprinted daily overlay tightens entry thresholds/counts immediately in worsening markets and relaxes only in bounded daily steps. Equity-proportional BUY capacity subtracts conservatively valued holdings and working BUY reservations from target/ceiling gaps. Current-session readiness and consumer application are required; targets and ramps never force a BUY or SELL.",
-    "longterm": "09:01-09:10 broker-live-opt-in current-price limit BUY with 103% reference guard and account-proportional daily/5/20-session caps. Missing premarket policy blocks BUY. Long-term SELL requires an explicit price trigger, which has no production producer yet, so HOLD_NO_ADD remains the safe result.",
+    "longterm": "At 18:05, point-in-time evidence for the full dynamically eligible set is captured independently from engine/order activation and requires real holding, price-trigger, and rebalance context. At 09:01-09:10, broker-live-opt-in current-price limit BUY uses a 103% reference guard and account-proportional daily/5/20-session caps. Missing premarket policy blocks BUY. Long-term SELL requires an explicit price trigger, which has no production producer yet, so HOLD_NO_ADD remains the safe result.",
     "live_trust": "recommendation and research scores are not orders; broker, account, price, working-order, risk, authority, idempotency, and reconciliation gates remain mandatory. Staged activation keeps the engine stopped through validation, starts it only behind the API BUY pause, records activated, clears the unfinished guard, and releases the API pause last. systemd restores the durable brake after SIGKILL/OOM when a guard remains."
   },
-  "active_review_task": "Collect the first full dynamic-universe public/private anomaly v2 pair and immutable publication archive on AWS, run Sunday weekly precompute, and prove Monday current-session daily overlay/account-gap activation without releasing BUY brakes on any failed gate.",
+  "active_review_task": "Collect the first full dynamic-universe public/private anomaly v2 pair and immutable publication archive on AWS, run the new sealed-holdout Sunday weekly precompute, accumulate benchmark-aligned long-term PIT reviews, and prove Monday current-session daily overlay/account-gap activation without releasing BUY brakes on any failed gate.",
   "completed_review_tasks": [
+    "Sealed the final holdout before all walk-forward development, rejected legacy promotion evidence without it, added independent full-dynamic-eligible 18:05 long-term PIT capture with strict position/rebalance context, and connected public RS defaults/status labels to the deployed profile.",
     "Deployed eebe578f with latest-completed-KRX-session anomaly dating, an exact membership/file-hash premarket receipt, Friday-to-Monday reuse of only the expensive anomaly stage, and SIGKILL/OOM-safe staged activation while retaining all three AWS BUY brakes and zero orders.",
     "Made AWS staged activation interruption-safe with a durable guard, atomic receipt, API BUY pause released last, fail-closed brake restoration, retryable systemd conditions, rename-claimed pause ownership, and timer-install rollback.",
     "Implemented a fingerprinted daily score/count overlay, recommendation-cache consumption, gap-aware equity-proportional allocation, conservative missing-valuation handling, complete dynamic-universe lending collection, and immutable paired anomaly publication archives.",
@@ -28,7 +29,7 @@
     "Hardened long-term and preclose execution with exact plan/decision identity, current-price and time gates, shared BUY budget, durable journal, and reconciliation boundaries."
   ],
   "failed_review_tasks": [
-    "Parameter promotion is blocked: 237,214 short observations produced six evaluated folds out of seven, but exact-profile consensus is 0.166667, average OOS net return is -19.72955%, the latest/worst drawdown is -51.4336%, raw RS/anomaly/WAIT inputs are incomplete, and long-term observations are zero.",
+    "Parameter promotion is blocked: the 2026-08-01 result predates the sealed final_holdout contract and is rejected; raw RS/anomaly/WAIT inputs are incomplete, candidate-specific account replay is absent, and long-term observations are zero.",
     "Maximum or near-maximum profit is not established: the current bounded 429/396-profile search is not a global optimizer, and the canonical historical evidence adapter has not yet supplied the implemented account ledger with complete cash, fills, positions, reservations, and aligned equity curves."
   ],
   "open_hypotheses": [
@@ -53,6 +54,11 @@
   "recent_preset_adjustments": [],
   "recent_run_ledger": [
     {
+      "date": "2026-08-02",
+      "summary": "Added sealed final-holdout promotion, independent full-dynamic-eligible long-term PIT capture, and deployed-profile RS/status UI wiring. AWS 00:30 collection failed closed on Kiwoom OAuth redirect with zero orders and no partial publication.",
+      "review_path": "docs/strategy_reviews/2026-08-02-parameter-evidence-and-aws-status.md"
+    },
+    {
       "date": "2026-08-01",
       "summary": "Staged source eebe578f on four healthy AWS services with the engine stopped, three BUY brakes retained, and zero new orders. Completed-session anomaly receipts and SIGKILL/OOM-safe activation are deployed; full collection, weekly search, daily apply, and Monday activation evidence remain pending.",
       "review_path": "docs/strategy_reviews/2026-08-01-automatic-premarket-aws-verification.md"
@@ -74,14 +80,14 @@
     }
   ],
   "daily_project_history": {
-    "path": "docs/daily_history/2026-08-01.md",
-    "last_entry": "Deployed commit eebe578f with completed-session anomaly receipts and SIGKILL/OOM-safe staged activation while retaining all AWS BUY brakes and zero orders pending scheduled runtime evidence."
+    "path": "docs/daily_history/2026-08-02.md",
+    "last_entry": "Sealed the final holdout, automated strict long-term PIT capture, fixed public RS profile consumption, and retained all AWS BUY brakes after the 00:30 OAuth-blocked collection retry."
   },
   "critic_verification": {
     "last_task_answered": "Automatically simulate and set short/long score and trade parameters before market without a manual parameter approval switch.",
-    "last_critique": "The automatic framework is fail-closed and now has an account-ledger replay foundation, but maximum or near-maximum profit is unproven: exact-consensus OOS is negative, raw inputs and long outcomes are missing, and the canonical evidence adapter has not populated a complete account lifecycle."
+    "last_critique": "The automatic framework is fail-closed and now seals a final holdout and captures future long-term PIT state, but maximum or near-maximum profit is unproven: the prior result lacks the new holdout, raw inputs and long outcomes are missing, and the canonical evidence adapter has not populated a complete account lifecycle."
   },
-  "last_review_path": "docs/strategy_reviews/2026-08-01-automatic-premarket-aws-verification.md",
-  "last_memory_update_date": "2026-08-01",
+  "last_review_path": "docs/strategy_reviews/2026-08-02-parameter-evidence-and-aws-status.md",
+  "last_memory_update_date": "2026-08-02",
   "notes": "Compact continuity only. Put detailed evidence and completed history in dated strategy reviews and their index."
 }

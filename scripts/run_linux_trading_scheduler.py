@@ -124,6 +124,7 @@ class LinuxTradingScheduler:
             "started_at": self.now().isoformat(timespec="seconds"),
             "last_premarket_weights": None,
             "last_weekly_parameter_cache": None,
+            "last_longterm_review_capture": None,
             "last_longterm_close": None,
             "last_longterm_open": None,
             "last_preclose_outcome": None,
@@ -837,6 +838,99 @@ class LinuxTradingScheduler:
             < _clock_minutes(self.args.longterm_close_window_end)
         ):
             return
+        review_marker = self._marker("longterm_review_capture", now)
+        if not review_marker.is_file() and self._retry_due(
+            "longterm_review_capture", now
+        ):
+            try:
+                review_capture = base._response_data(
+                    base._http_json(
+                        "POST",
+                        self._api_url("api/longterm/reviews/capture"),
+                        payload={
+                            "note": "scheduled close-cycle PIT evidence",
+                            "capture_all_eligible": True,
+                            "scheduled_auto_capture": True,
+                            "force_refresh_board": True,
+                        },
+                        timeout_seconds=float(
+                            self.args.longterm_close_timeout_seconds
+                        ),
+                    )
+                )
+                provenance = (
+                    review_capture.get("provenance")
+                    if isinstance(review_capture.get("provenance"), dict)
+                    else {}
+                )
+                candidate_count = int(
+                    review_capture.get("candidate_count") or 0
+                )
+                eligible_candidate_count = int(
+                    review_capture.get("eligible_candidate_count") or 0
+                )
+                captured_membership_count = int(
+                    review_capture.get(
+                        "captured_eligible_membership_count"
+                    )
+                    or 0
+                )
+                evidence_ready_candidate_count = int(
+                    review_capture.get("evidence_ready_candidate_count")
+                    or 0
+                )
+                capture_ok = bool(
+                    provenance.get("verification_status") == "verified"
+                    and provenance.get("lookahead_free") is True
+                    and review_capture.get("snapshot_stale") is False
+                    and str(
+                        review_capture.get("evidence_session_date") or ""
+                    ).strip()
+                    and review_capture.get("capture_policy")
+                    == "all_dynamic_outcome_eligible_candidates"
+                    and candidate_count > 0
+                    and candidate_count == eligible_candidate_count
+                    and candidate_count == captured_membership_count
+                    and candidate_count == evidence_ready_candidate_count
+                    and int(
+                        review_capture.get(
+                            "position_engine_context_blocked_count"
+                        )
+                        or 0
+                    )
+                    == 0
+                    and int(
+                        review_capture.get(
+                            "evidence_blocked_candidate_count"
+                        )
+                        or 0
+                    )
+                    == 0
+                )
+                self.runtime_status["last_longterm_review_capture"] = {
+                    "ok": capture_ok,
+                    "at": now.isoformat(timespec="seconds"),
+                    "status": (
+                        "captured" if capture_ok else "evidence_blocked"
+                    ),
+                    "response": review_capture,
+                }
+                if capture_ok:
+                    review_marker.parent.mkdir(
+                        parents=True, exist_ok=True
+                    )
+                    review_marker.write_text(
+                        f"{now.isoformat(timespec='seconds')}\n",
+                        encoding="utf-8",
+                    )
+            except Exception as exc:
+                self.runtime_status["last_longterm_review_capture"] = {
+                    "ok": False,
+                    "at": now.isoformat(timespec="seconds"),
+                    "status": "failed",
+                    "reason": str(exc)[:500],
+                }
+
         marker = self._marker("longterm_close", now)
         if marker.is_file() or not self._retry_due("longterm_close", now):
             return
@@ -859,12 +953,28 @@ class LinuxTradingScheduler:
                     timeout_seconds=float(self.args.longterm_close_timeout_seconds),
                 )
             )
-            ok = bool(payload.get("ran")) and str(payload.get("engine_state") or "") == "READY_FOR_NEXT_SESSION"
+            close_completed = bool(
+                (
+                    payload.get("ran")
+                    and str(payload.get("engine_state") or "")
+                    == "READY_FOR_NEXT_SESSION"
+                )
+                or (
+                    not payload.get("ran")
+                    and str(payload.get("reason") or "")
+                    == "rebalance_interval_not_reached"
+                    and str(payload.get("engine_state") or "") == "RUNNING"
+                )
+            )
+            ok = close_completed
             result = {
                 "ok": ok,
                 "at": now.isoformat(timespec="seconds"),
                 "status": payload.get("engine_state"),
                 "response": payload,
+                "review_capture": self.runtime_status.get(
+                    "last_longterm_review_capture"
+                ),
             }
             self.runtime_status["last_longterm_close"] = result
             if ok:

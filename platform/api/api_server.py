@@ -7651,6 +7651,9 @@ class _LongTermBatchExportLogBody(BaseModel):
 class _LongTermReviewCaptureBody(BaseModel):
     note: str = ""
     max_candidates: int = 30
+    capture_all_eligible: bool = False
+    scheduled_auto_capture: bool = False
+    force_refresh_board: bool = False
 
 
 class _LongTermSharedGroupUpsertBody(BaseModel):
@@ -8193,18 +8196,36 @@ def longterm_reviews():
 @app.post("/api/longterm/reviews/capture", summary="Capture a manual long-term review snapshot")
 def longterm_review_capture(body: _LongTermReviewCaptureBody | None = None):
     service = _build_longterm_service()
-    board = service.load_cached_board()
+    body = body or _LongTermReviewCaptureBody()
+    board = (
+        _load_or_build_longterm_board(service, force_refresh=True)
+        if body.force_refresh_board
+        else service.load_cached_board()
+    )
     if board is None:
         rows, scanned_at = _longterm_rows_from_latest_snapshot(force_refresh=True)
         evidence_items = _longterm_evidence_from_config_file() or _default_longterm_evidence_items()
         board = service.build_board(rows=rows, evidence_items=evidence_items, snapshot_scanned_at=scanned_at)
     journal = _build_longterm_review_journal()
-    body = body or _LongTermReviewCaptureBody()
+    positions = _get_web_shell_service().position_service.list_positions()
+    engine_context = _get_longterm_engine_service().get_state()
     entry = service.capture_review_snapshot(
         board=board,
         journal=journal,
         note=body.note,
-        max_candidates=max(1, min(100, int(body.max_candidates or 30))),
+        max_candidates=(
+            None
+            if body.capture_all_eligible
+            else max(1, min(100, int(body.max_candidates or 30)))
+        ),
+        positions=positions,
+        engine_context=engine_context,
+        review_mode=(
+            "scheduled_daily_close_evidence"
+            if body.scheduled_auto_capture
+            else "manual_monthly_review_only"
+        ),
+        deduplicate_evidence_session=body.scheduled_auto_capture,
     )
     return _ok(_with_longterm_safety(entry))
 

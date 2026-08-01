@@ -213,8 +213,8 @@ def run_browser_checks(ui_url: str, result: HarnessResult) -> None:
             body_text = page.locator("body").inner_text()
             result.add("selected_profile_present", "선택 프로필" in body_text)
             result.add(
-                "automatic_premarket_simulation_present",
-                "장전 자동 시뮬레이션" in body_text,
+                "weekly_search_premarket_apply_present",
+                "주간 탐색·장전 적용" in body_text,
             )
             result.add(
                 "integrated_short_loan_risk_present",

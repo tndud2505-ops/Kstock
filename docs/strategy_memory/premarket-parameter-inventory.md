@@ -1,8 +1,8 @@
 # Premarket Trading Parameter Inventory
 
-Last updated: 2026-08-01 KST
+Last updated: 2026-08-02 KST
 
-status: `weekly_precompute_daily_apply_aws_staged_activation_scheduled`
+status: `sealed_holdout_and_daily_longterm_evidence_ready_aws_collection_blocked`
 
 ## Operating Meaning
 
@@ -36,8 +36,9 @@ when stopped, stages it at the cycle boundary when running, and uses its
 short-term score weights, score internals, anomaly parameters, minimum score,
 minimum RR, and WAIT tolerance. The locally validated fallback artifact is
 `fallback_applied`, not an evidence-approved profile. The AWS private scheduler
-has not yet generated the new-format active profile because broker
-authentication is blocked. Parameter application still reports
+has not yet produced a promotable new-format profile; the Sunday 07:00 run is
+still pending and the current short-sale/lending refresh is blocked by Kiwoom
+OAuth maintenance redirects. Parameter application still reports
 `orders_authorized=false` and does not grant broker authority.
 
 ## Current Automatic Authority And Remaining Evidence Gap
@@ -117,10 +118,10 @@ coefficients.
 |---|---|---|
 | 1. Fixed research baseline | Next-session open entry, rank then TOP 3, a 40 bps short-term cost proxy, stop or target 1, then at most one-session close are held constant | Position sizing, cash, pending orders, concurrent positions, trailing exits, target 2, and partial exits are not reproduced by the current adapter |
 | 2. Candidate generation | Checked-in defaults, one-coordinate mutations, and deterministic multi-parameter interactions are generated within the configured domains | The harness does not enumerate every mathematical combination or claim a global optimum |
-| 3. Time split | Each profile is evaluated on chronological training, validation, and unseen test windows | Test-period results are not used to fit the same fold |
+| 3. Time split | The final test-sized segment is sealed first; the remaining chronology forms training, validation, and fold-test windows | The sealed final holdout is never used to choose a fold winner or the consensus profile |
 | 4. Robust fold selection | Profiles within 2% or 0.25 objective points of the best validation result enter the near-best set; the winner maximizes the weaker of training/validation, then minimizes their gap | The single highest validation return is not automatically selected |
-| 5. Cross-fold consensus | The most frequently selected exact profile is re-run on every fold's unseen test segment and compared with the checked-in baseline | Similar-looking profiles are not blended into a new untested profile |
-| 6. Atomic promotion | Both short and long lanes must pass at least five folds, 60% consensus, positive OOS and baseline deltas, drawdown, raw-input, provenance, effectiveness, and long benchmark gates | One successful lane cannot be partially promoted; failure applies the whole checked-in fallback |
+| 5. Cross-fold consensus and sealed holdout | The most frequently selected exact profile is fixed from development folds, then evaluated once against the checked-in baseline on the sealed final holdout | The consensus profile is not retroactively replayed on fold tests that helped select it |
+| 6. Atomic promotion | Both short and long lanes must pass at least five folds, 60% consensus, a positive sealed-holdout result and baseline delta, fold-selection stability, drawdown, raw-input, provenance, effectiveness, and long benchmark gates | One successful lane cannot be partially promoted; a legacy result without `final_holdout` is rejected and failure applies the whole checked-in fallback |
 | 7. Daily allocation | Current net equity and smoothed 0-100 market strength interpolate exposure, short/long share, and daily/5/20-session BUY limits | The target is not mandatory spend and never forces a BUY or SELL |
 
 The short objective is net return after the configured cost proxy minus
@@ -157,8 +158,9 @@ internals, entry thresholds, position limits, and long portfolio limits. The
 allocation curve, market-strength formula, and 60-session ramp are fixed runtime
 policy today. Although the config keeps allocation/ramp candidate metadata for
 future research, the current harness does not enumerate or evaluate those
-values. Selection uses training/validation/test walk-forward folds, and the
-exact consensus profile is re-evaluated on every unseen test segment.
+values. Selection uses training/validation/test development folds after first
+removing the final test-sized segment from all development. The exact consensus
+profile is then evaluated once on that sealed final holdout.
 
 The goal is not the single highest historical return. Candidate choice uses
 training and validation only: a near-best validation set is narrowed by the
@@ -292,9 +294,11 @@ The latest real 2026-08-01 harness used
 - 237,214 short observations across the complete available replay base; the
   active membership happened to contain 946 symbols for this run, but the
   count is derived dynamically and is not a target
-- seven short folds, six with enough unseen-test evidence, consensus 0.166667
-- exact-consensus average OOS net return -19.72955%, latest fold -51.4336%,
-  and worst drawdown -51.4336%
+- seven short folds, six with enough fold-test evidence, consensus 0.166667
+- the previously reported exact-consensus average -19.72955%, latest
+  -51.4336%, and worst drawdown -51.4336% came from the superseded
+  consensus-on-fold-test calculation; they are rejection history, not sealed
+  final-holdout OOS evidence
 - zero long-term observations and therefore zero long-term folds; 72 long-term
   parameter paths were untested
 - raw coverage: RS 0, pattern 121,310, quality 231,314, point-in-time anomaly
@@ -316,18 +320,24 @@ reference instead of embedding 237,214 rows a second time. Long-term
 observations require point-in-time membership, features, signal price, full raw
 score inputs, an explicit benchmark, and exact +21/+63/+126 benchmark-market
 sessions. The current review log contains no eligible rows. Candidate-specific
-account ledger replay and independent optimizer holdout results are also still
-missing, so automatic promotion remains closed.
+account ledger replay is still missing. The current code now creates a sealed
+final holdout, but the 2026-08-01 artifact predates that contract and is rejected
+until the harness is rerun, so automatic promotion remains closed.
 
 The production long-term writer now captures this point-in-time contract for
 new reviews and recalculates its membership, feature, price, and source identity
-before marking the snapshot verified. It also stores every raw scoring input,
-the signal close/date, and the selected benchmark. This enables future evidence
-to mature without making existing legacy reviews eligible retroactively.
+before marking the snapshot verified. At 18:05 the scheduler refreshes and
+captures every dynamically eligible candidate independently from engine/order
+activation. The snapshot also requires actual held state, holding sessions,
+price-exit/trim confirmation, rebalance due state, and sessions since rebalance;
+missing context or zero candidates cannot create the success marker. It stores
+every raw scoring input, signal close/date, and selected benchmark. This enables
+future evidence to mature without making existing legacy reviews eligible
+retroactively.
 
-## AWS Staged Runtime And Automatic Recovery At 2026-08-01
+## AWS Staged Runtime And Automatic Recovery At 2026-08-02
 
-- Commit `eebe578f84d4d12af9344ec7e8769f7a59b723cf` is staged on all four AWS
+- Commit `b0995d5b54ec106f19a9e85927d3ffdb536f3c79` is staged on all four AWS
   services. The containers are healthy, the private engine is `STOPPED`, and
   scheduler pause, durable file BUY brake, and API BUY pause remain engaged.
   Stage deployment submitted zero orders.
@@ -348,9 +358,10 @@ to mature without making existing legacy reviews eligible retroactively.
   the API BUY pause is still engaged, records `activated`, clears the unfinished
   guard, and releases the API pause last. systemd `OOMPolicy=stop` and
   `ExecStopPost` restore the durable brake if SIGKILL/OOM leaves the guard.
-- The 22:10 post-maintenance attempt still received an OAuth maintenance-page
-  redirect and failed before any symbol request. Read-only retries remain at
-  22:30, 23:30, and 03:30. Weekly parameter precompute remains Sunday 07:00;
+- The 00:30 KST retry still received an OAuth maintenance-page redirect and
+  failed before any symbol request. No partial v2 pair/archive/receipt was
+  published. Read-only retries remain at 02:00 and 03:30. Weekly parameter
+  precompute remains Sunday 07:00;
   Monday applies the current-session profile at 08:20 and retries staged
   activation at 08:30, 08:38, and 08:50.
 - OAuth, completed-session anomaly receipt, exact dynamic membership, current
@@ -368,9 +379,9 @@ Promotion requires:
 4. account-ledger replay with cash, marks, quantities, pending BUY reservations,
    short/long exposure, costs, and rolling limits
 5. no unexplained dead parameter
-6. the exact consensus profile re-evaluated on every outer OOS test segment,
-   aligned validators/tests, and verified atomic consumption across scoring and
-   execution/risk
+6. the exact consensus profile evaluated once on a final holdout sealed before
+   all development folds, aligned validators/tests, and verified atomic
+   consumption across scoring and execution/risk
 
 Rollback is the checked-in fallback plus current live order gates: outer
 weights 50/35/15, minimum score 55, `short-loan-composite-risk-v2` maximum

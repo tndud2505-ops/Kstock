@@ -3285,7 +3285,7 @@ export function AutoTradePage() {
 
                   <div className="autotrade-score-basis-status">
                     <p className="autotrade-section-meta-line">
-                      <small>장전 자동 시뮬레이션</small>
+                      <small>주간 탐색·장전 적용</small>
                       <strong>{weightOptimizationStatusText}</strong>
                       <span>{formatDateTime(currentState.last_candidate_weight_optimization_at)}</span>
                     </p>

@@ -96,6 +96,17 @@ def _longterm_review_log() -> dict:
             {
                 "created_at": "2026-01-02T16:00:00+09:00",
                 "snapshot_scanned_at": "2026-01-02T15:45:00+09:00",
+                "review_mode": "scheduled_daily_close_evidence",
+                "evidence_session_date": "2026-01-02",
+                "capture_policy": "all_dynamic_outcome_eligible_candidates",
+                "board_candidate_count": 1,
+                "eligible_candidate_count": 1,
+                "candidate_count": 1,
+                "captured_eligible_membership_count": 1,
+                "position_engine_context_ready_count": 1,
+                "position_engine_context_blocked_count": 0,
+                "evidence_ready_candidate_count": 1,
+                "evidence_blocked_candidate_count": 0,
                 "provenance": {
                     "point_in_time_membership": True,
                     "point_in_time_features": True,
@@ -126,6 +137,15 @@ def _longterm_review_log() -> dict:
                         "vol_ratio": 1.2,
                         "atr": 2.5,
                         "has_average_trading_value": True,
+                        "position_engine_context_ready": True,
+                        "held": False,
+                        "holding_sessions": 0,
+                        "price_exit_confirmed": False,
+                        "price_trim_confirmed": False,
+                        "rebalance_due": False,
+                        "sessions_since_rebalance": 5,
+                        "data_ready": True,
+                        "score_input_ready": True,
                     }
                 ],
             }

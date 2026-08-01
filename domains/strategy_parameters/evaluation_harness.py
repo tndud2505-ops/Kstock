@@ -1300,8 +1300,12 @@ def run_walk_forward_search(
         str(row.get("session") or row.get("date") or "")
         for row in observations
     ]
+    ordered_sessions = sorted({session for session in sessions if session})
+    final_holdout_size = max(1, int(test_sessions))
+    final_holdout_sessions = ordered_sessions[-final_holdout_size:]
+    development_sessions = ordered_sessions[:-final_holdout_size]
     folds = build_walk_forward_folds(
-        sessions,
+        development_sessions,
         training_sessions=training_sessions,
         validation_sessions=validation_sessions,
         test_sessions=test_sessions,
@@ -1482,18 +1486,14 @@ def run_walk_forward_search(
             }
         )
     evaluated = [row for row in results if row.get("status") == "evaluated"]
-    test_objectives = [
-        _number(row.get("test", {}).get("objective"))
-        for row in evaluated
-    ]
-    status = (
+    fold_status = (
         "validated"
         if len(evaluated) >= max(1, int(minimum_folds))
         else "needs_evidence"
     )
     selected_profile_id = (
         selected_ids.most_common(1)[0][0]
-        if selected_ids and status == "validated"
+        if selected_ids and fold_status == "validated"
         else None
     )
     consensus_profile_id = (
@@ -1511,35 +1511,82 @@ def run_walk_forward_search(
         if consensus_profile_id is not None
         else 0
     )
-    if consensus_profile is not None:
-        for fold_result in evaluated:
-            consensus_test_rows = _rows_for_sessions(
-                observations,
-                set(fold_result.get("sessions", {}).get("test") or []),
+    final_holdout: dict[str, Any] = {
+        "status": "unavailable",
+        "sessions": final_holdout_sessions,
+        "profile_id": consensus_profile_id,
+        "profile_fingerprint": (
+            _profile_fingerprint(consensus_profile)
+            if consensus_profile is not None
+            else None
+        ),
+        "test": None,
+        "baseline_test": None,
+        "evidence_count": 0,
+        "minimum_evidence_count": minimum_evidence_count,
+        "eligible": False,
+        "paired_objective_delta": None,
+    }
+    if consensus_profile is not None and final_holdout_sessions:
+        final_holdout_rows = _rows_for_sessions(
+            observations,
+            set(final_holdout_sessions),
+        )
+        final_holdout_test = evaluator(final_holdout_rows, consensus_profile)
+        final_holdout_baseline = None
+        if baseline_profile is not None:
+            final_holdout_baseline = (
+                deepcopy(final_holdout_test)
+                if _profile_fingerprint(baseline_profile)
+                == _profile_fingerprint(consensus_profile)
+                else evaluator(final_holdout_rows, baseline_profile)
             )
-            consensus_test = evaluator(consensus_test_rows, consensus_profile)
-            consensus_evidence_count = _result_evidence_count(consensus_test)
-            fold_result["consensus_test"] = consensus_test
-            fold_result["consensus_test_evidence_count"] = consensus_evidence_count
-            fold_result["consensus_test_eligible"] = bool(
-                consensus_evidence_count >= minimum_evidence_count
-            )
-            fold_result["consensus_paired_test_objective_delta"] = round(
-                _number(consensus_test.get("objective"))
-                - _number((fold_result.get("baseline_test") or {}).get("objective")),
-                6,
-            )
-    consensus_test_objectives = [
-        _number(row.get("consensus_test", {}).get("objective"))
-        for row in evaluated
-        if isinstance(row.get("consensus_test"), dict)
-    ]
+        final_holdout_evidence_count = _result_evidence_count(final_holdout_test)
+        final_holdout_eligible = bool(
+            final_holdout_evidence_count >= minimum_evidence_count
+        )
+        final_holdout.update(
+            {
+                "status": (
+                    "evaluated"
+                    if final_holdout_eligible
+                    else "insufficient_evidence"
+                ),
+                "test": final_holdout_test,
+                "baseline_test": final_holdout_baseline,
+                "evidence_count": final_holdout_evidence_count,
+                "eligible": final_holdout_eligible,
+                "paired_objective_delta": (
+                    round(
+                        _number(final_holdout_test.get("objective"))
+                        - _number(final_holdout_baseline.get("objective")),
+                        6,
+                    )
+                    if final_holdout_baseline is not None
+                    else None
+                ),
+            }
+        )
+    status = (
+        "validated"
+        if fold_status == "validated" and final_holdout.get("eligible") is True
+        else "needs_evidence"
+    )
+    if status != "validated":
+        selected_profile_id = None
+    consensus_test_objectives = (
+        [_number(final_holdout.get("test", {}).get("objective"))]
+        if isinstance(final_holdout.get("test"), Mapping)
+        else []
+    )
     claim_results: list[Mapping[str, Any]] = []
     for row in evaluated:
-        for key in ("training", "validation", "test", "consensus_test"):
+        for key in ("training", "validation", "test"):
             result = row.get(key)
             if isinstance(result, Mapping):
                 claim_results.append(result)
+    if isinstance(final_holdout.get("test"), Mapping):
+        claim_results.append(final_holdout["test"])
     near_maximum_profit_claim = _near_maximum_profit_claim(
         claim_results,
         optimizer_coverage_evidence=optimizer_coverage_evidence,
@@ -1620,6 +1667,8 @@ def run_walk_forward_search(
         "fold_count": len(folds),
         "evaluated_fold_count": len(evaluated),
         "minimum_folds": max(1, int(minimum_folds)),
+        "development_session_count": len(development_sessions),
+        "final_holdout": final_holdout,
         "out_of_sample_objective_mean": (
             round(mean(consensus_test_objectives), 6)
             if consensus_test_objectives
@@ -1630,7 +1679,7 @@ def run_walk_forward_search(
             if len(consensus_test_objectives) > 1
             else 0.0
         ),
-        "out_of_sample_metrics_profile": "consensus_profile",
+        "out_of_sample_metrics_profile": "consensus_profile_final_holdout",
         "account_replay_evidence": {
             "status": account_replay_status,
             "evaluated_result_count": len(claim_results),

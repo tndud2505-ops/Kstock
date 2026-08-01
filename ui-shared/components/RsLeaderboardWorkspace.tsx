@@ -7,6 +7,7 @@ import { formatPublicIndustryLabel } from "../utils/publicLabels";
 import {
   DEFAULT_RS_SCORE_SETTINGS,
   clampRsWeight,
+  normalizeRsScoreSettings,
   readSharedRsScoreSettings,
   writeSharedRsScoreSettings,
 } from "../utils/rsScoreSettings";
@@ -134,12 +135,14 @@ export function RsLeaderboardWorkspace({
   snapshotMeta,
   isLoading,
   initialSearch = "",
+  defaultRsSettings,
   detailHrefBuilder,
 }: {
   rows: PublicSignalRow[];
   snapshotMeta?: PublicSnapshotMeta | null;
   isLoading?: boolean;
   initialSearch?: string;
+  defaultRsSettings?: PublicRsScoreSettings | null;
   detailHrefBuilder: (row: Pick<PublicSignalRow, "code">) => string;
 }) {
   const [search, setSearch] = useState(initialSearch);
@@ -150,6 +153,13 @@ export function RsLeaderboardWorkspace({
   const [groupSortDirection, setGroupSortDirection] = useState<RsSortDirection>("desc");
   const [memberSortKey, setMemberSortKey] = useState<RsMemberSortKey>("rs");
   const [memberSortDirection, setMemberSortDirection] = useState<RsSortDirection>("desc");
+  const resolvedDefaultRsSettings = useMemo(
+    () => normalizeRsScoreSettings(defaultRsSettings || DEFAULT_RS_SCORE_SETTINGS),
+    [
+      defaultRsSettings?.gapWeight,
+      defaultRsSettings?.similarityWeight,
+    ],
+  );
 
   useEffect(() => {
     setSearch(initialSearch);
@@ -217,7 +227,7 @@ export function RsLeaderboardWorkspace({
   }, [filteredGroups, selectedGroupKey]);
 
   const resetRsSettings = () => {
-    setRsSettings((prev) => ({ ...DEFAULT_RS_SCORE_SETTINGS, panelOpen: prev.panelOpen }));
+    setRsSettings((prev) => ({ ...resolvedDefaultRsSettings, panelOpen: prev.panelOpen }));
   };
 
   const updateRsSetting = (key: "gapWeight" | "similarityWeight", value: number) => {
@@ -333,7 +343,7 @@ export function RsLeaderboardWorkspace({
               <button type="button" className="scanner-user-score-reset" onClick={resetRsSettings}>
                 초기화
               </button>
-              <span>기본값은 갭 70%, 유사도 30%입니다.</span>
+              <span>{`배포 기본값: 갭 ${Math.round(resolvedDefaultRsSettings.gapWeight)}%, 유사도 ${Math.round(resolvedDefaultRsSettings.similarityWeight)}%`}</span>
             </div>
           </div>
         </details>

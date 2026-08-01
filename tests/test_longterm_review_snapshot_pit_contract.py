@@ -57,6 +57,36 @@ class _Journal:
         self.entries.append(entry)
         return {"schema_version": 1, "reviews": list(self.entries)}
 
+    def load(self) -> dict[str, Any]:
+        return {"schema_version": 1, "reviews": list(self.entries)}
+
+
+def _engine_context(*, sessions_since_rebalance: int = 5) -> dict[str, Any]:
+    return {
+        "engine_state": "RUNNING",
+        "last_rebalance_cadence": {
+            "rebalance_due": False,
+            "sessions_since_rebalance": sessions_since_rebalance,
+            "cadence_basis": "business_sessions_since_previous_rebalance",
+        },
+        "last_rebalance_plan": {"actions": []},
+    }
+
+
+def _capture(
+    service: LongTermResearchService,
+    board: dict[str, Any],
+    journal: _Journal | None = None,
+    **kwargs: Any,
+) -> dict[str, Any]:
+    return service.capture_review_snapshot(
+        board=board,
+        journal=journal or _Journal(),
+        positions=[],
+        engine_context=_engine_context(),
+        **kwargs,
+    )
+
 
 def _write_daily_cache(path: Path, code: str) -> None:
     path.mkdir(parents=True, exist_ok=True)
@@ -150,7 +180,7 @@ def test_board_and_review_writer_preserve_verified_point_in_time_identity(
         assert len(source[key]) == 64
 
     journal = _Journal()
-    entry = service.capture_review_snapshot(board=board, journal=journal)
+    entry = _capture(service, board, journal)
 
     assert entry["provenance"]["verification_status"] == "verified"
     assert entry["provenance"]["lookahead_free"] is True
@@ -161,6 +191,13 @@ def test_board_and_review_writer_preserve_verified_point_in_time_identity(
     assert candidate["feature_as_of_date"] == "2026-01-02"
     assert candidate["base_close"] > 0
     assert candidate["benchmark_code"] == "KOSPI"
+    assert candidate["held"] is False
+    assert candidate["holding_sessions"] == 0
+    assert candidate["price_exit_confirmed"] is False
+    assert candidate["price_trim_confirmed"] is False
+    assert candidate["rebalance_due"] is False
+    assert candidate["sessions_since_rebalance"] == 5
+    assert candidate["position_engine_context_ready"] is True
     assert all(field in candidate for field in LONGTERM_POINT_IN_TIME_RAW_FIELDS)
     assert all(
         candidate[field] is not None
@@ -175,7 +212,7 @@ def test_review_writer_recomputes_fingerprints_and_rejects_tampering(
     board["candidates"][0]["close"] = 1.0
     board["candidates"][0]["industry_return_3m"] = 999.0
 
-    entry = service.capture_review_snapshot(board=board, journal=_Journal())
+    entry = _capture(service, board)
 
     assert entry["provenance"]["point_in_time_membership"] is True
     assert entry["provenance"]["point_in_time_features"] is False
@@ -195,7 +232,7 @@ def test_review_writer_never_promotes_self_declared_booleans_without_identity(
         "lookahead_free": True,
     }
 
-    entry = service.capture_review_snapshot(board=board, journal=_Journal())
+    entry = _capture(service, board)
 
     assert entry["provenance"]["point_in_time_membership"] is False
     assert entry["provenance"]["point_in_time_features"] is False
@@ -216,7 +253,7 @@ def test_writer_entry_is_consumed_by_longterm_evidence_adapter_end_to_end(
     tmp_path: Path,
 ) -> None:
     service, board = _build_board(tmp_path)
-    entry = service.capture_review_snapshot(board=board, journal=_Journal())
+    entry = _capture(service, board)
     review_log = tmp_path / "longterm_review_log.json"
     review_log.write_text(
         json.dumps({"schema_version": 1, "reviews": [entry]}),
@@ -264,3 +301,147 @@ def test_writer_entry_is_consumed_by_longterm_evidence_adapter_end_to_end(
     for horizon in ("1m", "3m", "6m"):
         assert observation[f"future_return_{horizon}_pct"] is not None
         assert observation[f"benchmark_return_{horizon}_pct"] is not None
+
+
+def test_scheduled_capture_uses_full_dynamic_eligible_membership_and_deduplicates(
+    tmp_path: Path,
+) -> None:
+    service, board = _build_board(tmp_path)
+    template = dict(board["candidates"][0])
+    board["candidates"] = [
+        {**template, "code": f"{index:06d}", "rank": index}
+        for index in range(1, 102)
+    ]
+    first = _capture(
+        service,
+        board,
+        max_candidates=None,
+        review_mode="scheduled_daily_close_evidence",
+    )
+
+    assert first["capture_policy"] == "all_dynamic_outcome_eligible_candidates"
+    assert first["candidate_count"] == 101
+    assert first["captured_eligible_membership_count"] == 101
+    assert len(first["captured_eligible_membership_fingerprint"]) == 64
+
+    dedupe_service, dedupe_board = _build_board(tmp_path / "dedupe")
+    journal = _Journal()
+    original = _capture(
+        dedupe_service,
+        dedupe_board,
+        journal,
+        max_candidates=None,
+        review_mode="scheduled_daily_close_evidence",
+        deduplicate_evidence_session=True,
+    )
+    second = _capture(
+        dedupe_service,
+        dedupe_board,
+        journal,
+        max_candidates=None,
+        review_mode="scheduled_daily_close_evidence",
+        deduplicate_evidence_session=True,
+    )
+
+    assert original["provenance"]["lookahead_free"] is True
+    assert len(journal.entries) == 1
+    assert second["deduplicated"] is True
+
+
+def test_missing_position_or_engine_context_blocks_candidate_evidence(
+    tmp_path: Path,
+) -> None:
+    service, board = _build_board(tmp_path)
+
+    entry = service.capture_review_snapshot(
+        board=board,
+        journal=_Journal(),
+        positions=None,
+        engine_context={},
+    )
+
+    candidate = entry["candidates"][0]
+    assert candidate["position_engine_context_ready"] is False
+    assert candidate["data_ready"] is False
+    assert candidate["score_input_ready"] is False
+    assert "position_snapshot_missing" in candidate[
+        "position_engine_context_blockers"
+    ]
+    assert "sessions_since_rebalance_missing" in candidate[
+        "position_engine_context_blockers"
+    ]
+
+
+def test_engine_last_rebalance_session_derives_zero_without_treating_none_as_zero(
+    tmp_path: Path,
+) -> None:
+    service, board = _build_board(tmp_path)
+
+    entry = service.capture_review_snapshot(
+        board=board,
+        journal=_Journal(),
+        positions=[],
+        engine_context={
+            "last_rebalance_session_date": "2026-01-02",
+            "portfolio_parameters": {"rebalance_sessions": 20},
+            "last_rebalance_cadence": {
+                "sessions_since_rebalance": None,
+                "rebalance_due": True,
+                "cadence_basis": "initial_rebalance_without_previous_session",
+            },
+            "last_rebalance_plan": {"actions": []},
+        },
+    )
+
+    candidate = entry["candidates"][0]
+    assert candidate["sessions_since_rebalance"] == 0
+    assert candidate["rebalance_due"] is False
+    assert candidate["position_engine_context_ready"] is True
+    assert candidate["position_engine_context_source"]["cadence_basis"] == (
+        "derived_from_engine_last_rebalance_session"
+    )
+
+
+def test_held_candidate_preserves_position_and_engine_price_trigger_context(
+    tmp_path: Path,
+) -> None:
+    service, board = _build_board(tmp_path)
+    board["candidates"][0]["trade_decision"] = "exit"
+    engine_context = _engine_context(sessions_since_rebalance=20)
+    engine_context["last_rebalance_cadence"]["rebalance_due"] = True
+    engine_context["last_rebalance_plan"] = {
+        "source_session_date": "2026-01-02",
+        "actions": [
+            {
+                "code": "005930",
+                "action_id": "plan:005930:SELL",
+                "sell_guard": {
+                    "plan_price_trigger_key": "price_exit_confirmed",
+                    "plan_price_trigger_confirmed": True,
+                },
+            }
+        ]
+    }
+
+    entry = service.capture_review_snapshot(
+        board=board,
+        journal=_Journal(),
+        positions=[
+            {
+                "code": "005930",
+                "qty": 7,
+                "strategy_scope": "longterm",
+                "holding_sessions": 12,
+            }
+        ],
+        engine_context=engine_context,
+    )
+
+    candidate = entry["candidates"][0]
+    assert candidate["held"] is True
+    assert candidate["holding_sessions"] == 12
+    assert candidate["price_exit_confirmed"] is True
+    assert candidate["price_trim_confirmed"] is False
+    assert candidate["rebalance_due"] is True
+    assert candidate["sessions_since_rebalance"] == 20
+    assert candidate["position_engine_context_ready"] is True

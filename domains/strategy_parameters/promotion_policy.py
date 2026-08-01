@@ -339,44 +339,50 @@ def evaluate_lane_promotion(
     selected_net_returns: list[float] = []
     baseline_net_returns: list[float] = []
     paired_deltas: list[float] = []
+    fold_selection_paired_deltas: list[float] = []
     drawdowns: list[float] = []
     benchmark_excess: list[float] = []
-    for fold in evaluated:
-        selected_test = (
-            fold.get("consensus_test")
-            if isinstance(fold.get("consensus_test"), dict)
-            else {}
+    final_holdout = (
+        walk_forward.get("final_holdout")
+        if isinstance(walk_forward.get("final_holdout"), dict)
+        else {}
+    )
+    selected_test = (
+        final_holdout.get("test")
+        if isinstance(final_holdout.get("test"), dict)
+        else {}
+    )
+    baseline_test = (
+        final_holdout.get("baseline_test")
+        if isinstance(final_holdout.get("baseline_test"), dict)
+        else {}
+    )
+    if not final_holdout:
+        blockers.append({"code": f"{scope}_final_holdout_missing"})
+    elif not selected_test:
+        blockers.append({"code": f"{scope}_final_holdout_test_missing"})
+    elif final_holdout.get("eligible") is not True:
+        blockers.append(
+            {
+                "code": f"{scope}_final_holdout_evidence_insufficient",
+                "evidence_count": final_holdout.get("evidence_count"),
+            }
         )
-        if not selected_test:
+    holdout_fingerprint = str(final_holdout.get("profile_fingerprint") or "")
+    if final_holdout and holdout_fingerprint != consensus_fingerprint:
+        blockers.append(
+            {"code": f"{scope}_final_holdout_profile_fingerprint_mismatch"}
+        )
+    if scope == "longterm" and selected_test:
+        missing_horizons = _missing_longterm_horizons(selected_test)
+        if missing_horizons:
             blockers.append(
                 {
-                    "code": f"{scope}_consensus_profile_test_missing",
-                    "fold": fold.get("fold"),
+                    "code": "longterm_horizon_evidence_missing",
+                    "missing_horizons": missing_horizons,
                 }
             )
-        elif fold.get("consensus_test_eligible") is not True:
-            blockers.append(
-                {
-                    "code": f"{scope}_consensus_profile_test_evidence_insufficient",
-                    "fold": fold.get("fold"),
-                    "evidence_count": fold.get("consensus_test_evidence_count"),
-                }
-            )
-        baseline_test = (
-            fold.get("baseline_test")
-            if isinstance(fold.get("baseline_test"), dict)
-            else {}
-        )
-        if scope == "longterm":
-            missing_horizons = _missing_longterm_horizons(selected_test)
-            if missing_horizons:
-                blockers.append(
-                    {
-                        "code": "longterm_horizon_evidence_missing",
-                        "fold": fold.get("fold"),
-                        "missing_horizons": missing_horizons,
-                    }
-                )
+    if selected_test:
         selected_net = _scope_net_return(scope, selected_test)
         baseline_net = _scope_net_return(scope, baseline_test)
         selected_net_returns.append(selected_net)
@@ -386,6 +392,20 @@ def evaluate_lane_promotion(
         excess = _scope_benchmark_excess(scope, selected_test)
         if excess is not None:
             benchmark_excess.append(excess)
+    for fold in evaluated:
+        fold_selected_test = (
+            fold.get("test") if isinstance(fold.get("test"), dict) else {}
+        )
+        fold_baseline_test = (
+            fold.get("baseline_test")
+            if isinstance(fold.get("baseline_test"), dict)
+            else {}
+        )
+        if fold_selected_test and fold_baseline_test:
+            fold_selection_paired_deltas.append(
+                _scope_net_return(scope, fold_selected_test)
+                - _scope_net_return(scope, fold_baseline_test)
+            )
 
     average_net = (
         round(mean(selected_net_returns), 6)
@@ -402,11 +422,14 @@ def evaluate_lane_promotion(
         if paired_deltas
         else None
     )
-    lower_bound = _conservative_lower_bound(paired_deltas)
+    lower_bound = _conservative_lower_bound(fold_selection_paired_deltas)
     latest_net = selected_net_returns[-1] if selected_net_returns else None
     worst_drawdown = min(drawdowns) if drawdowns else None
-    all_paired_positive = bool(paired_deltas) and all(
-        value > 0.0 for value in paired_deltas
+    all_paired_positive = (
+        bool(paired_deltas)
+        and all(value > 0.0 for value in paired_deltas)
+        and bool(fold_selection_paired_deltas)
+        and all(value > 0.0 for value in fold_selection_paired_deltas)
     )
 
     if average_net is None or average_net <= 0.0:
@@ -420,7 +443,12 @@ def evaluate_lane_promotion(
         blockers.append(
             {
                 "code": f"{scope}_baseline_pair_not_positive",
-                "paired_deltas": [round(value, 6) for value in paired_deltas],
+                "final_holdout_paired_deltas": [
+                    round(value, 6) for value in paired_deltas
+                ],
+                "fold_selection_paired_deltas": [
+                    round(value, 6) for value in fold_selection_paired_deltas
+                ],
             }
         )
     if lower_bound is None or lower_bound <= 0.0:
@@ -433,8 +461,8 @@ def evaluate_lane_promotion(
     if latest_net is None or latest_net < 0.0:
         blockers.append(
             {
-                "code": f"{scope}_latest_fold_negative",
-                "latest_net_return_pct": latest_net,
+                "code": f"{scope}_final_holdout_negative",
+                "final_holdout_net_return_pct": latest_net,
             }
         )
     drawdown_cap = abs(float(maximum_drawdown_pct))
@@ -497,9 +525,12 @@ def evaluate_lane_promotion(
             "average_oos_net_return_pct": average_net,
             "average_baseline_net_return_pct": average_baseline,
             "average_paired_delta_pct": average_delta,
+            "final_holdout_paired_delta_pct": (
+                round(paired_deltas[0], 6) if paired_deltas else None
+            ),
             "paired_delta_lower_bound_pct": lower_bound,
             "all_paired_deltas_positive": all_paired_positive,
-            "latest_fold_net_return_pct": latest_net,
+            "final_holdout_net_return_pct": latest_net,
             "worst_max_drawdown_pct": worst_drawdown,
             "average_benchmark_excess_return_pct": average_excess,
         },

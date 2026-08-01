@@ -34,6 +34,7 @@ import {
   DEFAULT_RS_SCORE_SETTINGS,
   buildRsDisplayScoreMap,
   clampRsWeight,
+  normalizeRsScoreSettings,
   readSharedRsScoreSettings,
   writeSharedRsScoreSettings,
 } from "@shared/utils/rsScoreSettings";
@@ -52,6 +53,12 @@ const INDUSTRY_COLLAPSED_LIMIT = 6;
 const PRIMARY_SORT_KEYS = ["total_score", "rs_score", "quality_score", "pattern_score"] as const;
 const SCANNER_PARAMETER_PROFILE_STORAGE_KEY = "kstock.public.scannerParameterProfile.v1";
 const DEFAULT_ANOMALY_MAX_PENALTY = 10;
+
+function parameterEvidenceLabel(status?: string | null) {
+  return status === "validated_runtime_profile_automatically_applied"
+    ? "주간 검증값"
+    : "검증 기본값";
+}
 
 type NumericField =
   | "pattern_score"
@@ -526,6 +533,7 @@ export function ScannerPage() {
   const snapshotMeta = snapshotQuery.data?.snapshot;
   const filters = snapshotQuery.data?.filters;
   const parameterDefaults = parameterDefaultsQuery.data ?? null;
+  const parameterProfileLabel = parameterEvidenceLabel(parameterDefaults?.selection.status);
   const hasDataConnectionIssue = snapshotQuery.isError && rows.length === 0;
   const baselineWeights = useMemo<PublicUserScoreWeights>(
     () => ({
@@ -554,6 +562,18 @@ export function ScannerPage() {
       parameterDefaults?.shortterm.score.quality.component_weights.gap20,
       parameterDefaults?.shortterm.score.quality.component_weights.gap60,
       parameterDefaults?.shortterm.score.quality.component_weights.volume,
+    ],
+  );
+  const baselineRsSettings = useMemo<PublicRsScoreSettings>(
+    () => normalizeRsScoreSettings({
+      gapWeight: parameterDefaults?.shortterm.score.rs?.gap_weight
+        ?? DEFAULT_RS_SCORE_SETTINGS.gapWeight,
+      similarityWeight: parameterDefaults?.shortterm.score.rs?.similarity_weight
+        ?? DEFAULT_RS_SCORE_SETTINGS.similarityWeight,
+    }),
+    [
+      parameterDefaults?.shortterm.score.rs?.gap_weight,
+      parameterDefaults?.shortterm.score.rs?.similarity_weight,
     ],
   );
   const rsDisplayScoreByCode = useMemo(() => buildRsDisplayScoreMap(rows, rsSettings), [rows, rsSettings]);
@@ -675,6 +695,7 @@ export function ScannerPage() {
       parameterDefaults.profile_id,
       parameterDefaults.config_fingerprint,
       parameterDefaults.selection.effective_profile_id,
+      parameterDefaults.selection.status,
     ].join(":");
     if (parameterProfileVersion === nextProfileVersion) return;
 
@@ -688,6 +709,10 @@ export function ScannerPage() {
         ...DEFAULT_ANOMALY_SIMULATION_SETTINGS,
         maxPenalty: parameterDefaults.anomaly.max_penalty,
       }));
+      setRsSettings((previous) => ({
+        ...baselineRsSettings,
+        panelOpen: previous.panelOpen,
+      }));
     } else {
       setAnomalySettings(readAnomalySimulationSettings({
         ...DEFAULT_ANOMALY_SIMULATION_SETTINGS,
@@ -698,6 +723,7 @@ export function ScannerPage() {
     setParameterProfileVersion(nextProfileVersion);
   }, [
     baselineQualityWeights,
+    baselineRsSettings,
     baselineWeights,
     parameterDefaults,
     parameterProfileVersion,
@@ -889,7 +915,7 @@ export function ScannerPage() {
   };
 
   const resetRsSettings = () => {
-    setRsSettings((prev) => ({ ...DEFAULT_RS_SCORE_SETTINGS, panelOpen: prev.panelOpen }));
+    setRsSettings((prev) => ({ ...baselineRsSettings, panelOpen: prev.panelOpen }));
     setSortBy("total_score");
   };
 
@@ -1210,7 +1236,7 @@ export function ScannerPage() {
                     <button type="button" className="scanner-user-score-reset" onClick={resetRsSettings}>
                       초기화
                     </button>
-                    <span>기본값은 갭 70%, 유사도 30%입니다.</span>
+                    <span>{`${parameterProfileLabel}: 갭 ${Math.round(baselineRsSettings.gapWeight)}%, 유사도 ${Math.round(baselineRsSettings.similarityWeight)}%`}</span>
                   </div>
                 </div>
               </section>
@@ -1222,7 +1248,7 @@ export function ScannerPage() {
                   </div>
                   <div className="scanner-user-score-copy">
                     <p>{userScore.customActive ? "사용자 기준 점수 순서로 다시 보고 있습니다." : "기본 점수 순서를 그대로 보고 있습니다."}</p>
-                    <span>{`현재 기준: ${currentPrimaryScoreLabel}`}</span>
+                    <span>{`${parameterProfileLabel} · 현재 기준: ${currentPrimaryScoreLabel}`}</span>
                   </div>
                   <div className="scanner-preset-row" aria-label="사용자 기준 프리셋">
                     {USER_SCORE_PRESETS.map((preset) => {

@@ -782,6 +782,25 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                     return {"data": {"is_active": True, "engine_state": "SCHEDULED"}}
                 if url.endswith("/api/longterm/run-close-cycle"):
                     return {"data": {"ran": True, "engine_state": "READY_FOR_NEXT_SESSION"}}
+                if url.endswith("/api/longterm/reviews/capture"):
+                    return {
+                        "data": {
+                            "review_mode": "scheduled_daily_close_evidence",
+                            "capture_policy": "all_dynamic_outcome_eligible_candidates",
+                            "candidate_count": 17,
+                            "eligible_candidate_count": 17,
+                            "captured_eligible_membership_count": 17,
+                            "evidence_ready_candidate_count": 17,
+                            "evidence_blocked_candidate_count": 0,
+                            "evidence_session_date": "2026-07-20",
+                            "snapshot_stale": False,
+                            "position_engine_context_blocked_count": 0,
+                            "provenance": {
+                                "verification_status": "verified",
+                                "lookahead_free": True,
+                            },
+                        }
+                    }
                 raise AssertionError(url)
 
             with mock.patch.dict(
@@ -799,10 +818,180 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             self.assertEqual(
                 calls,
                 [
+                    "POST http://trading-api:8200/api/longterm/reviews/capture",
                     "GET http://trading-api:8200/api/longterm/state",
                     "POST http://trading-api:8200/api/longterm/start",
                     "POST http://trading-api:8200/api/longterm/run-close-cycle",
                 ],
+            )
+            self.assertEqual(
+                payload["last_longterm_close"]["review_capture"]["response"]["candidate_count"],
+                17,
+            )
+
+    def test_longterm_close_deferred_cadence_still_captures_daily_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            calls: list[tuple[str, str, dict]] = []
+
+            def fake_http(method: str, url: str, **kwargs):
+                calls.append((method, url, dict(kwargs.get("payload") or {})))
+                if url.endswith("/api/longterm/state"):
+                    return {"data": {"is_active": True}}
+                if url.endswith("/api/longterm/run-close-cycle"):
+                    return {
+                        "data": {
+                            "ran": False,
+                            "engine_state": "RUNNING",
+                            "reason": "rebalance_interval_not_reached",
+                            "rebalance_cadence": {
+                                "rebalance_due": False,
+                                "sessions_since_rebalance": 3,
+                            },
+                        }
+                    }
+                if url.endswith("/api/longterm/reviews/capture"):
+                    return {
+                        "data": {
+                            "candidate_count": 23,
+                            "eligible_candidate_count": 23,
+                            "captured_eligible_membership_count": 23,
+                            "evidence_ready_candidate_count": 23,
+                            "evidence_blocked_candidate_count": 0,
+                            "evidence_session_date": "2026-07-21",
+                            "capture_policy": "all_dynamic_outcome_eligible_candidates",
+                            "deduplicated": False,
+                            "snapshot_stale": False,
+                            "position_engine_context_blocked_count": 0,
+                            "provenance": {
+                                "verification_status": "verified",
+                                "lookahead_free": True,
+                            },
+                        }
+                    }
+                raise AssertionError(url)
+
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "KIWOM_LINUX_AUTOTRADE_ENABLED": "0",
+                    "KIWOM_LONGTERM_SCHEDULER_ENABLED": "1",
+                },
+                clear=False,
+            ), mock.patch.object(
+                scheduler_module.base, "_http_json", side_effect=fake_http
+            ):
+                payload = scheduler.run_once(
+                    datetime(2026, 7, 21, 18, 5, tzinfo=KST)
+                )
+
+            self.assertTrue(payload["last_longterm_close"]["ok"])
+            capture_call = next(
+                item for item in calls if item[1].endswith("/reviews/capture")
+            )
+            self.assertTrue(capture_call[2]["capture_all_eligible"])
+            self.assertTrue(capture_call[2]["scheduled_auto_capture"])
+            self.assertTrue(capture_call[2]["force_refresh_board"])
+            self.assertNotIn("max_candidates", capture_call[2])
+
+    def test_longterm_evidence_capture_is_independent_from_engine_start_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+
+            def fake_http(method: str, url: str, **_kwargs):
+                if url.endswith("/api/longterm/reviews/capture"):
+                    return {
+                        "data": {
+                            "candidate_count": 9,
+                            "eligible_candidate_count": 9,
+                            "captured_eligible_membership_count": 9,
+                            "evidence_ready_candidate_count": 9,
+                            "evidence_blocked_candidate_count": 0,
+                            "evidence_session_date": "2026-07-22",
+                            "capture_policy": "all_dynamic_outcome_eligible_candidates",
+                            "snapshot_stale": False,
+                            "position_engine_context_blocked_count": 0,
+                            "provenance": {
+                                "verification_status": "verified",
+                                "lookahead_free": True,
+                            },
+                        }
+                    }
+                if url.endswith("/api/longterm/state"):
+                    return {"data": {"is_active": False}}
+                if url.endswith("/api/longterm/start"):
+                    raise RuntimeError("engine readiness failed")
+                raise AssertionError(url)
+
+            now = datetime(2026, 7, 22, 18, 5, tzinfo=KST)
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "KIWOM_LINUX_AUTOTRADE_ENABLED": "0",
+                    "KIWOM_LONGTERM_SCHEDULER_ENABLED": "1",
+                },
+                clear=False,
+            ), mock.patch.object(
+                scheduler_module.base, "_http_json", side_effect=fake_http
+            ):
+                payload = scheduler.run_once(now)
+
+            self.assertTrue(payload["last_longterm_review_capture"]["ok"])
+            self.assertTrue(
+                scheduler._marker("longterm_review_capture", now).is_file()
+            )
+            self.assertFalse(payload["last_longterm_close"]["ok"])
+            self.assertFalse(scheduler._marker("longterm_close", now).exists())
+
+    def test_longterm_zero_candidate_capture_never_writes_success_marker(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+
+            def fake_http(method: str, url: str, **_kwargs):
+                if url.endswith("/api/longterm/reviews/capture"):
+                    return {
+                        "data": {
+                            "candidate_count": 0,
+                            "eligible_candidate_count": 0,
+                            "captured_eligible_membership_count": 0,
+                            "evidence_ready_candidate_count": 0,
+                            "evidence_blocked_candidate_count": 0,
+                            "evidence_session_date": None,
+                            "capture_policy": "all_dynamic_outcome_eligible_candidates",
+                            "snapshot_stale": False,
+                            "position_engine_context_blocked_count": 0,
+                            "provenance": {
+                                "verification_status": "verified",
+                                "lookahead_free": True,
+                            },
+                        }
+                    }
+                if url.endswith("/api/longterm/state"):
+                    return {"data": {"is_active": False}}
+                if url.endswith("/api/longterm/start"):
+                    raise RuntimeError("engine unavailable")
+                raise AssertionError(url)
+
+            now = datetime(2026, 7, 23, 18, 5, tzinfo=KST)
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "KIWOM_LINUX_AUTOTRADE_ENABLED": "0",
+                    "KIWOM_LONGTERM_SCHEDULER_ENABLED": "1",
+                },
+                clear=False,
+            ), mock.patch.object(
+                scheduler_module.base, "_http_json", side_effect=fake_http
+            ):
+                payload = scheduler.run_once(now)
+
+            self.assertFalse(payload["last_longterm_review_capture"]["ok"])
+            self.assertEqual(
+                payload["last_longterm_review_capture"]["status"],
+                "evidence_blocked",
+            )
+            self.assertFalse(
+                scheduler._marker("longterm_review_capture", now).exists()
             )
 
     def test_1620_never_invokes_preclose_endpoint(self) -> None:

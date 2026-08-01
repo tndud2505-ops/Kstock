@@ -294,6 +294,15 @@ def test_public_ui_consumes_profile_defaults_with_safe_fallbacks() -> None:
     scanner = (
         ROOT / "public-web" / "src" / "pages" / "public" / "ScannerPage.tsx"
     ).read_text(encoding="utf-8")
+    public_parameter_types = (
+        ROOT / "ui-shared" / "types" / "publicParameters.ts"
+    ).read_text(encoding="utf-8")
+    rs_page = (
+        ROOT / "public-web" / "src" / "pages" / "public" / "RsLeaderboardPage.tsx"
+    ).read_text(encoding="utf-8")
+    rs_workspace = (
+        ROOT / "ui-shared" / "components" / "RsLeaderboardWorkspace.tsx"
+    ).read_text(encoding="utf-8")
 
     assert 'fetchStaticJson<PublicParameterDefaults>("/data/parameter-defaults.json")' in static_fallback
     assert "parameterDefaults.shortterm.score.outer.rs" in simulation
@@ -304,6 +313,25 @@ def test_public_ui_consumes_profile_defaults_with_safe_fallbacks() -> None:
     assert "parameterDefaults.profile_id" in scanner
     assert "parameterDefaults.config_fingerprint" in scanner
     assert "parameterDefaults.selection.effective_profile_id" in scanner
+    assert "parameterDefaults.selection.status" in scanner
+    assert "parameterDefaults?.shortterm.score.rs?.gap_weight" in scanner
+    assert "parameterDefaults?.shortterm.score.rs?.similarity_weight" in scanner
+    assert "...baselineRsSettings" in scanner
+    assert "주간 검증값" in scanner
+    assert "검증 기본값" in scanner
+    assert "기본값은 갭 70%, 유사도 30%입니다." not in scanner
+    assert "주간 검증값" in simulation
+    assert "검증 기본값" in simulation
+    assert "validated_runtime_profile_automatically_applied" in public_parameter_types
+    assert "gap_weight: number;" in public_parameter_types
+    assert "similarity_weight: number;" in public_parameter_types
+    assert "loadStaticParameterDefaults" in rs_page
+    assert "parameterDefaultsQuery.data?.shortterm.score.rs?.gap_weight" in rs_page
+    assert "parameterDefaultsQuery.data?.shortterm.score.rs?.similarity_weight" in rs_page
+    assert "defaultRsSettings={deployedRsDefaults}" in rs_page
+    assert "...resolvedDefaultRsSettings" in rs_workspace
+    assert "배포 기본값: 갭" in rs_workspace
+    assert "기본값은 갭 70%, 유사도 30%입니다." not in rs_workspace
     assert "SCANNER_PARAMETER_PROFILE_STORAGE_KEY" in scanner
     assert "?? snapshotMeta?.weights?.rs ?? 50" in scanner
 

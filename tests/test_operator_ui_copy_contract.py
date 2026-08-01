@@ -143,7 +143,7 @@ class OperatorUiCopyContractTests(unittest.TestCase):
 
         for token in (
             "<small>선택 프로필</small>",
-            "<small>장전 자동 시뮬레이션</small>",
+            "<small>주간 탐색·장전 적용</small>",
             "자동 검증 미통과 · 안전 기본값 적용",
             "자동 승격 상태 미제공 · 안전 기준 유지",
             "premarketFallbackReasonText",
@@ -177,7 +177,7 @@ class OperatorUiCopyContractTests(unittest.TestCase):
             "input_count == 1",
             'has_text="최대 감점 저장"',
             '"선택 프로필" in body_text',
-            '"장전 자동 시뮬레이션" in body_text',
+            '"주간 탐색·장전 적용" in body_text',
             '"공매도·대차 통합 위험점수" in body_text',
             'inputs.nth(0).fill("11")',
             'inputs.nth(0).fill("8")',

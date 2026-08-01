@@ -29,6 +29,12 @@ const DEFAULT_TOP_N = 5;
 const DEFAULT_MIN_TOTAL_SCORE = 55;
 const DEFAULT_MAIN_WEIGHTS: PublicUserScoreWeights = { rs: 50, chart: 35, quality: 15 };
 const DEFAULT_QUALITY_WEIGHTS: PublicQualityDetailWeights = { atr: 25, gap20: 25, gap60: 25, vol_ratio: 25 };
+
+function parameterEvidenceLabel(status?: string | null) {
+  return status === "validated_runtime_profile_automatically_applied"
+    ? "주간 검증값"
+    : "검증 기본값";
+}
 const RANGE_PRESET_CONFIG = [
   { key: "1m", label: "1M", span: 20 },
   { key: "3m", label: "3M", span: 60 },
@@ -345,6 +351,7 @@ export function SimulationPage() {
   });
   const parameterDefaults = parameterDefaultsQuery.data ?? null;
   const candidatePolicy = candidatePolicyQuery.data ?? null;
+  const parameterProfileLabel = parameterEvidenceLabel(parameterDefaults?.selection.status);
   const policyAppliedRef = useRef(false);
   const [window] = useState(DEFAULT_WINDOW);
   const [industry, setIndustry] = useState(DEFAULT_INDUSTRY);
@@ -793,11 +800,11 @@ export function SimulationPage() {
           ) : null}
           {candidatePolicy ? (
             <p className="simulation-v2-title-meta">
-              {`3개월 연구 재생값 · 실매매 미적용 · RS ${Math.round(candidatePolicy.selected_weights.rs)} / 차트 ${Math.round(candidatePolicy.selected_weights.pattern)} / 품질 ${Math.round(candidatePolicy.selected_weights.quality)}`}
+              {`${parameterProfileLabel}과 별도 · 3개월 연구 재생값 · 실매매 미적용 · RS ${Math.round(candidatePolicy.selected_weights.rs)} / 차트 ${Math.round(candidatePolicy.selected_weights.pattern)} / 품질 ${Math.round(candidatePolicy.selected_weights.quality)}`}
             </p>
           ) : parameterDefaults ? (
             <p className="simulation-v2-title-meta">
-              {`배포 기본값 · RS ${Math.round(parameterDefaults.shortterm.score.outer.rs)} / 차트 ${Math.round(parameterDefaults.shortterm.score.outer.pattern)} / 품질 ${Math.round(parameterDefaults.shortterm.score.outer.quality)}`}
+              {`${parameterProfileLabel} · RS ${Math.round(parameterDefaults.shortterm.score.outer.rs)} / 차트 ${Math.round(parameterDefaults.shortterm.score.outer.pattern)} / 품질 ${Math.round(parameterDefaults.shortterm.score.outer.quality)}`}
             </p>
           ) : null}
         </header>
