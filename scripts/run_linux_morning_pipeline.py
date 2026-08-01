@@ -33,7 +33,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from domains.universe.symbol_exclusion_policy import filter_public_codes, public_data_exclusion_codes
-from domains.universe.tradable_core import tradable_core_count
+from domains.universe.tradable_core import load_tradable_core_codes, tradable_core_count
+from domains.anomaly.premarket_readiness import (
+    validate_anomaly_premarket_data,
+    write_anomaly_premarket_receipt,
+)
 KST = ZoneInfo("Asia/Seoul")
 REST_CREDENTIAL_ALIASES = (
     ("KIWOOM_REST_APP_KEY", "KIWOM_REST_APP_KEY"),
@@ -517,7 +521,65 @@ def run_pipeline(args: argparse.Namespace) -> int:
         print(json.dumps(status, ensure_ascii=False, indent=2))
         return 0
 
+    active_codes = filter_public_codes(
+        load_tradable_core_codes(
+            project_root / "public-web" / "public" / "data" / "scan-snapshot.json"
+        )
+    )
+    if len(active_codes) != expected_scan_count:
+        raise RuntimeError(
+            "The active public scan membership changed while the pipeline was starting"
+        )
+    closed_dates = [
+        value.strip()
+        for value in str(environment.get("KIWOM_KRX_MARKET_CLOSED_DATES") or "").split(",")
+        if value.strip()
+    ]
+    anomaly_reuse: dict[str, object] | None = None
+    try:
+        anomaly_reuse = validate_anomaly_premarket_data(
+            project_root,
+            active_codes=active_codes,
+            now=datetime.now(KST),
+            require_receipt=True,
+            closed_dates=closed_dates,
+        )
+    except RuntimeError as exc:
+        status["anomaly_reuse"] = {
+            "ready": False,
+            "reason": str(exc)[:500],
+        }
+    else:
+        status["anomaly_reuse"] = {
+            "ready": True,
+            "as_of_date": anomaly_reuse["as_of_date"],
+            "snapshot_id": anomaly_reuse["snapshot_id"],
+            "universe_count": anomaly_reuse["universe_count"],
+            "universe_fingerprint": anomaly_reuse["universe_fingerprint"],
+        }
+    _write_status(status_path, status)
+
     for name, command in commands:
+        if name == "rest_anomaly_core" and anomaly_reuse is not None:
+            completed_at = datetime.now(timezone.utc).isoformat()
+            status.setdefault("stages", {})[name] = {
+                "started_at": completed_at,
+                "finished_at": completed_at,
+                "exit_code": 0,
+                "reused": True,
+                "as_of_date": anomaly_reuse["as_of_date"],
+                "snapshot_id": anomaly_reuse["snapshot_id"],
+                "universe_count": anomaly_reuse["universe_count"],
+                "universe_fingerprint": anomaly_reuse["universe_fingerprint"],
+            }
+            _append_stage_log(
+                log_path,
+                f"\n[{completed_at}] REUSE rest_anomaly_core "
+                f"as_of_date={anomaly_reuse['as_of_date']} "
+                f"snapshot_id={anomaly_reuse['snapshot_id']}\n",
+            )
+            _write_status(status_path, status)
+            continue
         if args.reuse_current_cache and name == "rest_daily_core":
             command.append("--reuse-current-cache")
         stage_environment = environment if name in {"rest_daily_core", "rest_scan_core", "rest_anomaly_core"} else _without_secrets(environment)
@@ -534,6 +596,21 @@ def run_pipeline(args: argparse.Namespace) -> int:
             timeout_seconds=stage_timeout_seconds,
             log_path=log_path,
         )
+        if name == "rest_anomaly_core":
+            receipt = write_anomaly_premarket_receipt(
+                project_root,
+                active_codes=active_codes,
+                now=datetime.now(KST),
+                closed_dates=closed_dates,
+            )
+            status["anomaly_reuse"] = {
+                "ready": True,
+                "created": True,
+                "as_of_date": receipt["as_of_date"],
+                "snapshot_id": receipt["snapshot_id"],
+                "universe_count": receipt["universe_count"],
+                "universe_fingerprint": receipt["universe_fingerprint"],
+            }
         status.pop("current_stage", None)
         status.pop("current_stage_started_at", None)
         _write_status(status_path, status)

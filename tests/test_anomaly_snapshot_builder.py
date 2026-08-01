@@ -3,6 +3,7 @@ from __future__ import annotations
 import tempfile
 import unittest
 import json
+import sys
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
@@ -206,6 +207,17 @@ def _valid_summary_payload() -> dict:
 
 
 class RestAnomalySummaryTest(unittest.TestCase):
+    def test_cli_defaults_to_latest_completed_krx_session(self) -> None:
+        with mock.patch.object(sys, "argv", ["refresh_public_anomaly_via_rest.py"]), mock.patch.object(
+            anomaly_refresh,
+            "latest_completed_session_date",
+            return_value="20260731",
+        ) as latest_session:
+            args = anomaly_refresh.parse_args()
+
+        self.assertEqual(args.end_date, "20260731")
+        latest_session.assert_called_once()
+
     def test_summary_uses_only_verified_rest_fields(self) -> None:
         symbols = [
             SymbolMeta(code="000000", name="테스트0", market="KOSPI"),

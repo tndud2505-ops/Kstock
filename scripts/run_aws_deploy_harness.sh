@@ -274,7 +274,7 @@ current_private_container_ids() {
 }
 
 activation_receipt_matches_current() {
-  local trading_id="${1:-}" scheduler_id="${2:-}"
+  local required_state="${1:-activated}" trading_id="${2:-}" scheduler_id="${3:-}"
   if [[ -z "$trading_id" || -z "$scheduler_id" ]]; then
     read -r trading_id scheduler_id < <(current_private_container_ids) || return 1
   fi
@@ -282,11 +282,12 @@ activation_receipt_matches_current() {
     --receipt-path "$activation_receipt_path" \
     --commit "$deployed_commit" \
     --trading-container-id "$trading_id" \
-    --scheduler-container-id "$scheduler_id"
+    --scheduler-container-id "$scheduler_id" \
+    --state "$required_state"
 }
 
 write_current_activation_receipt() {
-  local trading_id="${1:-}" scheduler_id="${2:-}"
+  local state="${1:-activated}" trading_id="${2:-}" scheduler_id="${3:-}"
   if [[ -z "$trading_id" || -z "$scheduler_id" ]]; then
     read -r trading_id scheduler_id < <(current_private_container_ids)
   fi
@@ -294,7 +295,8 @@ write_current_activation_receipt() {
     --receipt-path "$activation_receipt_path" \
     --commit "$deployed_commit" \
     --trading-container-id "$trading_id" \
-    --scheduler-container-id "$scheduler_id"
+    --scheduler-container-id "$scheduler_id" \
+    --state "$state"
 }
 
 arm_activation_guard() {
@@ -359,10 +361,146 @@ def read(url):
 
 state = read("http://127.0.0.1:8200/api/autotrade/state")
 gateway = read("http://127.0.0.1:8200/api/gateway/status")
+if state.get("is_engine_active") is not True:
+    raise SystemExit("activation receipt exists but the real engine is not active")
+if str(state.get("mode") or "").lower() != "real":
+    raise SystemExit("activation receipt exists but the engine is not in real mode")
 if state.get("new_buys_paused") is not False:
     raise SystemExit("activation receipt exists but API BUY pause is still engaged")
 if gateway.get("durable_buy_brake_engaged") is not False:
     raise SystemExit("activation receipt exists but durable BUY brake is still engaged")
+PY
+}
+
+stop_current_autotrade_engine() {
+  local trading_container_id="$1"
+  docker exec -i "$trading_container_id" python - <<'PY'
+import json
+import time
+import urllib.request
+
+
+def request(path, body=None):
+    call = urllib.request.Request(
+        "http://127.0.0.1:8200" + path,
+        data=(json.dumps(body).encode("utf-8") if body is not None else None),
+        headers={"Content-Type": "application/json"},
+        method="POST" if body is not None else "GET",
+    )
+    with urllib.request.urlopen(call, timeout=30) as response:
+        envelope = json.loads(response.read().decode("utf-8"))
+    return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
+
+
+state = request("/api/autotrade/state")
+if state.get("is_engine_active") is True:
+    request(
+        "/api/autotrade/stop",
+        {
+            "source": "aws_deploy_harness",
+            "reason": "staged_activation_atomic_release",
+        },
+    )
+deadline = time.monotonic() + 90
+while time.monotonic() < deadline:
+    state = request("/api/autotrade/state")
+    if state.get("is_engine_active") is False and str(
+        state.get("engine_state") or ""
+    ).upper() == "STOPPED":
+        print(json.dumps({"ok": True, "engine_state": "STOPPED"}))
+        raise SystemExit(0)
+    time.sleep(2)
+raise SystemExit("staged activation could not confirm a stopped engine")
+PY
+}
+
+verify_activation_release_ready() {
+  local trading_container_id="$1"
+  [[ -e "$activation_guard_path" \
+    && -e "$pause_path" \
+    && -e "$stage_only_pause_marker_path" \
+    && ! -e "$durable_buy_brake_path" ]] || return 1
+  activation_receipt_matches_current release_ready \
+    "$activation_trading_container_id" "$activation_scheduler_container_id" \
+    || return 1
+  docker exec -i "$trading_container_id" python - <<'PY'
+import json
+import urllib.request
+
+
+def read(path):
+    with urllib.request.urlopen("http://127.0.0.1:8200" + path, timeout=30) as response:
+        envelope = json.loads(response.read().decode("utf-8"))
+    return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
+
+
+state = read("/api/autotrade/state")
+gateway = read("/api/gateway/status")
+if state.get("is_engine_active") is not False:
+    raise SystemExit("release-ready activation requires a stopped engine")
+if state.get("new_buys_paused") is not True:
+    raise SystemExit("release-ready activation requires the API BUY pause")
+if gateway.get("durable_buy_brake_engaged") is not False:
+    raise SystemExit("release-ready activation did not release the durable brake")
+PY
+}
+
+start_current_real_engine_while_api_paused() {
+  local trading_container_id="$1"
+  [[ -e "$activation_guard_path" \
+    && -e "$pause_path" \
+    && -e "$stage_only_pause_marker_path" ]] || return 1
+  docker exec -i "$trading_container_id" python - <<'PY'
+import json
+import time
+import urllib.request
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+
+def request(path, body=None):
+    call = urllib.request.Request(
+        "http://127.0.0.1:8200" + path,
+        data=(json.dumps(body).encode("utf-8") if body is not None else None),
+        headers={"Content-Type": "application/json"},
+        method="POST" if body is not None else "GET",
+    )
+    with urllib.request.urlopen(call, timeout=30) as response:
+        envelope = json.loads(response.read().decode("utf-8"))
+    return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
+
+
+state = request("/api/autotrade/state")
+if state.get("new_buys_paused") is not True:
+    raise SystemExit("refusing guarded engine start without the API BUY pause")
+policy = state.get("premarket_parameter_policy")
+today = datetime.now(ZoneInfo("Asia/Seoul")).date().isoformat()
+if not isinstance(policy, dict) or str(policy.get("session_date") or "") != today:
+    raise SystemExit("refusing guarded engine start without a current-session policy")
+if str(state.get("premarket_parameter_policy_status") or "") not in {
+    "ready",
+    "fallback_ready",
+}:
+    raise SystemExit("refusing guarded engine start without a ready policy")
+if policy.get("live_applied") is not True or policy.get("orders_ready") is not True:
+    raise SystemExit("refusing guarded engine start without applied policy readiness")
+consumer = state.get("runtime_parameter_consumer_application")
+if not isinstance(consumer, dict) or consumer.get("applied") is not True:
+    raise SystemExit("refusing guarded engine start without current runtime consumers")
+if state.get("is_engine_active") is not True:
+    request("/api/autotrade/start", {"mode": "real", "confirm_live": True})
+deadline = time.monotonic() + 90
+while time.monotonic() < deadline:
+    state = request("/api/autotrade/state")
+    if state.get("is_engine_active") is True and str(
+        state.get("mode") or ""
+    ).lower() == "real":
+        if state.get("new_buys_paused") is not True:
+            raise SystemExit("engine start unexpectedly released the API BUY pause")
+        print(json.dumps({"ok": True, "engine_state": state.get("engine_state")}))
+        raise SystemExit(0)
+    time.sleep(2)
+raise SystemExit("guarded real engine did not become active within 90 seconds")
 PY
 }
 
@@ -699,10 +837,11 @@ cleanup() {
   if [[ "$exit_code" -ne 0 && "$private_scope" -eq 1 ]]; then
     set +e
     engage_file_brake "$durable_buy_brake_path" >>"$LOG_PATH" 2>&1
-    if [[ "$activate_staged" -eq 1 ]] \
-      && { [[ "$activation_guard_armed" -eq 1 ]] \
-        || [[ -e "$activation_guard_path" ]]; }; then
-      claim_stage_only_pause >>"$LOG_PATH" 2>&1
+    if [[ "$activate_staged" -eq 1 ]]; then
+      if [[ "$activation_guard_armed" -eq 1 ]] \
+        || [[ -e "$activation_guard_path" ]]; then
+        claim_stage_only_pause >>"$LOG_PATH" 2>&1
+      fi
       rm -f -- "$activation_receipt_path"
     fi
     engage_file_brake "$pause_path" >>"$LOG_PATH" 2>&1
@@ -737,7 +876,7 @@ if [[ "$activate_staged" -eq 1 ]]; then
       >>"$LOG_PATH"
   fi
   if [[ -f "$activation_receipt_path" ]]; then
-    if activation_receipt_matches_current \
+    if activation_receipt_matches_current activated \
         "$activation_trading_container_id" "$activation_scheduler_container_id" \
       && verify_current_private_identity \
         "$activation_trading_container_id" "$activation_scheduler_container_id" \
@@ -767,7 +906,9 @@ if [[ "$activate_staged" -eq 1 ]]; then
   set_current_new_buys_pause true aws_activate_staged \
     "$activation_trading_container_id" >>"$LOG_PATH" 2>&1
   new_buys_pause_engaged=1
-  if ! verify_stage_only_runtime 0 \
+  stop_current_autotrade_engine "$activation_trading_container_id" \
+    >>"$LOG_PATH" 2>&1
+  if ! verify_stage_only_runtime 1 \
       "$activation_trading_container_id" "$activation_scheduler_container_id" \
       >>"$LOG_PATH" 2>&1; then
     echo "deploy=failed phase=verify-staged-runtime log=$LOG_PATH" >&2
@@ -941,8 +1082,12 @@ if [[ "$MODE" == "full" ]]; then
 fi
 
 if [[ "$private_scope" -eq 1 ]]; then
-  # Engine cycles and position monitoring run behind the independent durable BUY brake.
-  ensure_guarded_position_monitoring >>"$LOG_PATH" 2>&1
+  # Normal deploys keep position monitoring alive behind the durable BUY
+  # brake. Staged activation deliberately keeps the engine STOPPED until all
+  # current-session gates pass and the release transaction begins below.
+  if [[ "$activate_staged" -eq 0 ]]; then
+    ensure_guarded_position_monitoring >>"$LOG_PATH" 2>&1
+  fi
   if ! python3 scripts/live_deploy_control.py verify-execution-universe \
     --canonical-snapshot-path "$PROJECT_ROOT/public-web/public/data/scan-snapshot.json" \
     --runtime-scan-path "$PROJECT_ROOT/cache/latest_scan.json" \
@@ -1024,6 +1169,9 @@ if [[ "$private_scope" -eq 1 ]]; then
   fi
   if [[ "$activate_staged" -eq 1 ]]; then
     arm_activation_guard >>"$LOG_PATH" 2>&1
+    write_current_activation_receipt release_ready \
+      "$activation_trading_container_id" "$activation_scheduler_container_id" \
+      >>"$LOG_PATH" 2>&1
   fi
   sudo rm -- "$durable_buy_brake_path"
   durable_check_prefix=(docker compose exec -T trading-api)
@@ -1038,6 +1186,29 @@ payload=envelope.get("data",envelope) if isinstance(envelope,dict) else {}
 if payload.get("durable_buy_brake_engaged") is not False:
     raise SystemExit("execution adapter did not confirm durable BUY brake release")
 ' >>"$LOG_PATH" 2>&1
+  if [[ "$activate_staged" -eq 1 ]]; then
+    if ! verify_activation_release_ready \
+        "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
+      echo "deploy=failed phase=verify-activation-release-ready safety=fail-closed" >&2
+      exit 1
+    fi
+    if ! start_current_real_engine_while_api_paused \
+        "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
+      echo "deploy=failed phase=start-current-real-engine-guarded safety=fail-closed" >&2
+      exit 1
+    fi
+    write_current_activation_receipt activated \
+      "$activation_trading_container_id" "$activation_scheduler_container_id" \
+      >>"$LOG_PATH" 2>&1
+    # This is the key SIGKILL invariant: the unfinished guard disappears
+    # before the final API BUY authority is released. Until this point the API
+    # pause is still true; after this point no unfinished guard can coexist
+    # with live BUY authority.
+    clear_activation_guard
+    set_current_new_buys_pause false aws_deploy_verified \
+      "$activation_trading_container_id" >>"$LOG_PATH" 2>&1
+    new_buys_pause_engaged=0
+  fi
   # A Friday stage-only pause may be released by Monday 08:30 quick private
   # only after account, profile, universe, audit, and both BUY-brake gates pass.
   if [[ "$stage_owned_pause_at_start" -eq 1 ]] \
@@ -1060,19 +1231,16 @@ if payload.get("durable_buy_brake_engaged") is not False:
       echo "deploy=failed phase=activate-staged-container-identity-changed safety=brakes-retained" >&2
       exit 1
     fi
-    write_current_activation_receipt \
-      "$activation_trading_container_id" "$activation_scheduler_container_id" \
-      >>"$LOG_PATH" 2>&1
-    if [[ "$activate_staged" -eq 1 ]]; then
-      set_current_new_buys_pause false aws_deploy_verified \
-        "$activation_trading_container_id" >>"$LOG_PATH" 2>&1
-      new_buys_pause_engaged=0
+    if [[ "$activate_staged" -eq 0 ]]; then
+      write_current_activation_receipt activated \
+        "$activation_trading_container_id" "$activation_scheduler_container_id" \
+        >>"$LOG_PATH" 2>&1
+    else
       if ! verify_activation_brakes_released \
           "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
         echo "deploy=failed phase=verify-activation-brakes-released safety=fail-closed" >&2
         exit 1
       fi
-      clear_activation_guard
     fi
   fi
 fi

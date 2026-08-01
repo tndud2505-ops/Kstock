@@ -11,7 +11,9 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from unittest import mock
 
+from domains.anomaly.premarket_readiness import write_anomaly_premarket_receipt
 from scripts import run_linux_autotrade_scheduler as scheduler_module
+from scripts.market_data_lifecycle import latest_completed_session_date
 
 
 KST = timezone(timedelta(hours=9))
@@ -68,8 +70,11 @@ def _valid_v2_anomaly_artifacts(active_codes: list[str], now: datetime) -> tuple
             "summary_line": "Verified test observation",
         }
 
+    completed_session = datetime.strptime(
+        latest_completed_session_date(now), "%Y%m%d"
+    ).date().isoformat()
     snapshot = {
-        "as_of_date": now.date().isoformat(),
+        "as_of_date": completed_session,
         "collected_at": now.isoformat(),
         "source_note": "test fixture",
         "source": "kiwoom_rest",
@@ -207,6 +212,11 @@ def _write_ready_pipeline(
     (root / "cache" / "anomaly_scoring_latest.json").write_text(
         json.dumps(scoring_anomaly),
         encoding="utf-8",
+    )
+    write_anomaly_premarket_receipt(
+        root,
+        active_codes=codes,
+        now=now,
     )
 
 
@@ -714,6 +724,54 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
 
             self.assertFalse(ready)
             self.assertIn("anomaly scoring snapshot is missing", reason)
+
+    def test_pipeline_gate_reuses_friday_anomaly_receipt_before_monday_open(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            friday = datetime(2026, 7, 17, 18, 0, tzinfo=KST)
+            monday = datetime(2026, 7, 20, 8, 40, tzinfo=KST)
+            _write_ready_pipeline(root, friday)
+            status_path = root / "tmp" / "linux_pipeline_morning.last.json"
+            status = json.loads(status_path.read_text(encoding="utf-8"))
+            status["finished_at"] = monday.isoformat()
+            status_path.write_text(json.dumps(status), encoding="utf-8")
+            scan_path = root / "cache" / "latest_scan.json"
+            scan = json.loads(scan_path.read_text(encoding="utf-8"))
+            scan["scanned_at"] = monday.isoformat()
+            scan_path.write_text(json.dumps(scan), encoding="utf-8")
+
+            ready, reason, _ = scheduler_module._pipeline_success(
+                status_path,
+                scan_path,
+                now=monday,
+                max_age_minutes=240,
+            )
+
+            self.assertTrue(ready, reason)
+            receipt = json.loads(
+                (root / "cache" / "premarket_data_ready.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(receipt["as_of_date"], "2026-07-17")
+
+    def test_pipeline_gate_rejects_tampered_anomaly_after_receipt(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 7, 20, 8, 40, tzinfo=KST)
+            _write_ready_pipeline(root, now)
+            scoring_path = root / "cache" / "anomaly_scoring_latest.json"
+            scoring = json.loads(scoring_path.read_text(encoding="utf-8"))
+            scoring["rows"][0]["anomaly_risk_score"] = 99.0
+            scoring_path.write_text(json.dumps(scoring), encoding="utf-8")
+
+            ready, reason, _ = scheduler_module._pipeline_success(
+                root / "tmp" / "linux_pipeline_morning.last.json",
+                root / "cache" / "latest_scan.json",
+                now=now,
+                max_age_minutes=240,
+            )
+
+            self.assertFalse(ready)
+            self.assertIn("premarket data receipt mismatch: scoring_sha256", reason)
 
     def test_pipeline_gate_rejects_same_count_different_canonical_membership(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

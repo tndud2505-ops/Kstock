@@ -10,7 +10,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
+from domains.anomaly.premarket_readiness import write_anomaly_premarket_receipt
 from scripts import run_linux_autotrade_scheduler as scheduler_module
+from scripts.market_data_lifecycle import latest_completed_session_date
 
 
 KST = timezone(timedelta(hours=9))
@@ -73,8 +75,11 @@ def _write_pipeline_artifacts(root: Path, status_path: Path, finished_at: dateti
     snapshot_id = "test-anomaly-v2"
     policy_version = "short-loan-composite-risk-v2"
     code = active_codes[0]
+    completed_session = datetime.strptime(
+        latest_completed_session_date(finished_at), "%Y%m%d"
+    ).date().isoformat()
     snapshot = {
-        "as_of_date": finished_at.date().isoformat(),
+        "as_of_date": completed_session,
         "collected_at": finished_at.isoformat(),
         "source_note": "test fixture",
         "source": "kiwoom_rest",
@@ -165,6 +170,11 @@ def _write_pipeline_artifacts(root: Path, status_path: Path, finished_at: dateti
     }
     (root / "cache" / "public_anomaly_summary.json").write_text(json.dumps(public_anomaly), encoding="utf-8")
     (root / "cache" / "anomaly_scoring_latest.json").write_text(json.dumps(scoring_anomaly), encoding="utf-8")
+    write_anomaly_premarket_receipt(
+        root,
+        active_codes=active_codes,
+        now=finished_at,
+    )
     return payload
 
 

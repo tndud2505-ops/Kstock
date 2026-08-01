@@ -93,6 +93,10 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
             "ConditionPathExists=|/home/ubuntu/Kstock/tmp/staged_activation.in-progress.json",
             service,
         )
+        self.assertIn("OOMPolicy=stop", service)
+        self.assertIn("ExecStopPost=/bin/bash -c", service)
+        self.assertIn("staged_activation.in-progress.json", service)
+        self.assertIn("live_new_buys.paused", service)
         self.assertIn("TimeoutStartSec=1h", service)
         self.assertIn("User=ubuntu", service)
         self.assertIn("Persistent=false", timer)
@@ -194,7 +198,8 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         ].split('\nfi\n\nif [[ "$private_scope"', 1)[0]
         self.assertNotIn("docker compose build", activate_body)
         self.assertNotIn("docker compose up", activate_body)
-        self.assertIn("verify_stage_only_runtime 0", activate_body)
+        self.assertIn("stop_current_autotrade_engine", activate_body)
+        self.assertIn("verify_stage_only_runtime 1", activate_body)
         self.assertIn("today_real_trade_check.py", activate_body)
         self.assertIn("activate-staged-provenance-missing", activate_body)
         self.assertIn(
@@ -253,24 +258,119 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         durable_release = content.index(
             'sudo rm -- "$durable_buy_brake_path"', activation_release
         )
-        scheduler_release = content.index(
-            "release_stage_owned_pause >>", durable_release
+        release_ready_check = content.index(
+            "verify_activation_release_ready", durable_release
+        )
+        guarded_start = content.index(
+            "start_current_real_engine_while_api_paused", release_ready_check
         )
         receipt_write = content.index(
-            "write_current_activation_receipt", scheduler_release
+            "write_current_activation_receipt activated", guarded_start
         )
+        guard_clear = content.index("clear_activation_guard", receipt_write)
         api_release = content.index(
-            "set_current_new_buys_pause false aws_deploy_verified", receipt_write
+            "set_current_new_buys_pause false aws_deploy_verified", guard_clear
         )
-        guard_clear = content.index("clear_activation_guard", api_release)
+        scheduler_release = content.index(
+            "release_stage_owned_pause >>", api_release
+        )
 
         self.assertLess(activation_release, durable_release)
-        self.assertLess(durable_release, scheduler_release)
-        self.assertLess(scheduler_release, receipt_write)
-        self.assertLess(receipt_write, api_release)
-        self.assertLess(api_release, guard_clear)
+        self.assertLess(durable_release, release_ready_check)
+        self.assertLess(release_ready_check, guarded_start)
+        self.assertLess(guarded_start, receipt_write)
+        self.assertLess(receipt_write, guard_clear)
+        self.assertLess(guard_clear, api_release)
+        self.assertLess(api_release, scheduler_release)
         self.assertIn('if pause_owned_by_stage_only; then', content)
         self.assertIn('if ! pause_owned_by_stage_only; then', content)
+
+    def test_sigkill_never_leaves_live_buy_release_behind_unfinished_guard(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        activation_release = content.index("arm_activation_guard >>")
+        activation_tail = content[activation_release:]
+        guard_clear = activation_tail.index("clear_activation_guard")
+        api_release = activation_tail.index(
+            "set_current_new_buys_pause false aws_deploy_verified"
+        )
+        self.assertLess(guard_clear, api_release)
+        self.assertNotIn(
+            "set_current_new_buys_pause false",
+            activation_tail[:guard_clear],
+        )
+        self.assertIn(
+            'if [[ "$activate_staged" -eq 0 ]]; then\n'
+            '    ensure_guarded_position_monitoring',
+            content,
+        )
+
+    def test_failure_injection_at_every_activation_release_boundary_is_safe(self) -> None:
+        """Model SIGKILL after every durable state change in the shell contract."""
+
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        tail = content[content.index("arm_activation_guard >>") :]
+        operations = (
+            ("guard_on", "arm_activation_guard >>"),
+            ("receipt_release_ready", "write_current_activation_receipt release_ready"),
+            ("durable_off", 'sudo rm -- "$durable_buy_brake_path"'),
+            ("engine_guarded_start", "start_current_real_engine_while_api_paused"),
+            ("receipt_activated", "write_current_activation_receipt activated"),
+            ("guard_off", "clear_activation_guard"),
+            ("api_pause_off", "set_current_new_buys_pause false aws_deploy_verified"),
+            ("scheduler_pause_off", "release_stage_owned_pause >>"),
+        )
+        offsets = [tail.index(token) for _name, token in operations]
+        self.assertEqual(offsets, sorted(offsets))
+
+        state = {
+            "guard": False,
+            "durable_brake": True,
+            "api_pause": True,
+            "scheduler_pause": True,
+            "engine_active": False,
+            "receipt": None,
+        }
+        for name, _token in operations:
+            if name == "guard_on":
+                state["guard"] = True
+            elif name == "receipt_release_ready":
+                state["receipt"] = "release_ready"
+            elif name == "durable_off":
+                state["durable_brake"] = False
+            elif name == "engine_guarded_start":
+                state["engine_active"] = True
+            elif name == "receipt_activated":
+                state["receipt"] = "activated"
+            elif name == "guard_off":
+                state["guard"] = False
+            elif name == "api_pause_off":
+                state["api_pause"] = False
+            elif name == "scheduler_pause_off":
+                state["scheduler_pause"] = False
+
+            live_buy_possible = bool(
+                state["engine_active"]
+                and not state["durable_brake"]
+                and not state["api_pause"]
+            )
+            self.assertFalse(
+                live_buy_possible and state["guard"],
+                f"SIGKILL after {name} leaves live BUY authority with an unfinished guard",
+            )
+            complete = bool(
+                live_buy_possible
+                and not state["scheduler_pause"]
+                and state["receipt"] == "activated"
+            )
+            if not complete and not state["guard"]:
+                self.assertTrue(
+                    state["scheduler_pause"],
+                    f"SIGKILL after {name} loses the automatic retry marker",
+                )
 
     def test_activation_interruption_relocks_and_retries_full_validation(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
@@ -473,6 +573,36 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
                 )
             )
             self.assertEqual(list(receipt_path.parent.glob(f".{receipt_path.name}.*")), [])
+
+    def test_activation_receipt_state_prevents_release_ready_from_claiming_live(self) -> None:
+        with TemporaryDirectory() as temporary:
+            receipt_path = Path(temporary) / "staged_activation.receipt.json"
+            write_activation_receipt_atomic(
+                receipt_path=receipt_path,
+                commit="abc123",
+                trading_container_id="trading-1",
+                scheduler_container_id="scheduler-1",
+                state="release_ready",
+            )
+
+            self.assertTrue(
+                activation_receipt_matches(
+                    receipt_path=receipt_path,
+                    commit="abc123",
+                    trading_container_id="trading-1",
+                    scheduler_container_id="scheduler-1",
+                    required_state="release_ready",
+                )
+            )
+            self.assertFalse(
+                activation_receipt_matches(
+                    receipt_path=receipt_path,
+                    commit="abc123",
+                    trading_container_id="trading-1",
+                    scheduler_container_id="scheduler-1",
+                    required_state="activated",
+                )
+            )
 
     def test_private_activation_is_paused_and_failure_keeps_pause(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(

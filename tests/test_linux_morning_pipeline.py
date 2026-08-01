@@ -181,6 +181,27 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 return_value=(937, 937, 937),
             ), mock.patch.object(
                 pipeline,
+                "load_tradable_core_codes",
+                return_value=[f"{index:06d}" for index in range(937)],
+            ), mock.patch.object(
+                pipeline,
+                "filter_public_codes",
+                side_effect=lambda codes: list(codes),
+            ), mock.patch.object(
+                pipeline,
+                "validate_anomaly_premarket_data",
+                side_effect=RuntimeError("receipt missing"),
+            ), mock.patch.object(
+                pipeline,
+                "write_anomaly_premarket_receipt",
+                return_value={
+                    "as_of_date": "2026-07-17",
+                    "snapshot_id": "snapshot",
+                    "universe_count": 937,
+                    "universe_fingerprint": "fingerprint",
+                },
+            ), mock.patch.object(
+                pipeline,
                 "_run_stage",
             ) as run_stage, mock.patch.object(
                 pipeline,
@@ -201,6 +222,57 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 command = commands_by_stage[stage_name]
                 minimum_index = command.index("--min-scan-rows")
                 self.assertEqual(command[minimum_index + 1], "937")
+
+    def test_valid_completed_session_receipt_skips_only_remote_anomaly_stage(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            rest_env = root / "kiwoom.rest.env"
+            pipeline_env = root / "public_pipeline.env"
+            rest_env.write_text("", encoding="utf-8")
+            pipeline_env.write_text("", encoding="utf-8")
+            args = argparse.Namespace(
+                project_root=root,
+                rest_env_file=rest_env,
+                pipeline_env_file=pipeline_env,
+                public_api_base="http://127.0.0.1:8100",
+                deployment_mode="production",
+                status_path=root / "status.json",
+                reuse_current_cache=False,
+                skip_deploy=True,
+                dry_run=False,
+            )
+            receipt = {
+                "as_of_date": "2026-07-17",
+                "snapshot_id": "snapshot",
+                "universe_count": 1,
+                "universe_fingerprint": "fingerprint",
+            }
+            with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(
+                pipeline, "_validate_runtime_environment", return_value=120
+            ), mock.patch.object(
+                pipeline, "_validate_secret_file"
+            ), mock.patch.object(
+                pipeline, "_fixed_ip_preflight", return_value="127.0.0.1"
+            ), mock.patch.object(
+                pipeline, "_public_effective_counts", return_value=(1, 1, 1)
+            ), mock.patch.object(
+                pipeline, "load_tradable_core_codes", return_value=["000001"]
+            ), mock.patch.object(
+                pipeline, "filter_public_codes", side_effect=lambda codes: list(codes)
+            ), mock.patch.object(
+                pipeline, "validate_anomaly_premarket_data", return_value=receipt
+            ), mock.patch.object(
+                pipeline, "_run_stage"
+            ) as run_stage:
+                self.assertEqual(pipeline.run_pipeline(args), 0)
+
+            called_stages = [call.args[0] for call in run_stage.call_args_list]
+            self.assertNotIn("rest_anomaly_core", called_stages)
+            self.assertIn("rest_daily_core", called_stages)
+            self.assertIn("rest_scan_core", called_stages)
+            payload = json.loads(args.status_path.read_text(encoding="utf-8"))
+            self.assertTrue(payload["stages"]["rest_anomaly_core"]["reused"])
+            self.assertEqual(payload["stages"]["rest_anomaly_core"]["universe_count"], 1)
 
     def test_pipeline_rejects_empty_dynamic_active_membership(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

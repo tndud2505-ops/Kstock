@@ -16,7 +16,6 @@ The scheduler is fail-closed:
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import subprocess
@@ -34,11 +33,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from domains.anomaly.rest_snapshot_application import (  # noqa: E402
-    CALCULATION_VERSION as ANOMALY_CALCULATION_VERSION,
-    RISK_POLICY_VERSION as ANOMALY_RISK_POLICY_VERSION,
-    validate_anomaly_scoring_snapshot,
-    validate_anomaly_summary,
+from domains.anomaly.premarket_readiness import (  # noqa: E402
+    DEFAULT_MAX_WALL_AGE_MINUTES as ANOMALY_MAX_WALL_AGE_MINUTES,
+    validate_anomaly_premarket_data,
 )
 from domains.universe.tradable_core import (  # noqa: E402
     load_tradable_core_codes,
@@ -186,80 +183,24 @@ def _anomaly_artifacts_ready(
     now: datetime,
     max_age_minutes: float,
 ) -> tuple[bool, str]:
-    summary_path = project_root / "cache" / "public_anomaly_summary.json"
-    scoring_path = project_root / "cache" / "anomaly_scoring_latest.json"
-    summary = _json_load(summary_path)
-    if not summary:
-        return False, f"anomaly public snapshot is missing: {summary_path}"
-    scoring = _json_load(scoring_path)
-    if not scoring:
-        return False, f"anomaly scoring snapshot is missing: {scoring_path}"
-
     try:
-        validate_anomaly_summary(
-            summary,
-            expected_universe_count=len(active_codes),
+        ready = validate_anomaly_premarket_data(
+            project_root,
+            active_codes=active_codes,
+            now=now,
+            # The scan/pipeline status remains same-day and uses the caller's
+            # tighter limit. The immutable anomaly pair may legitimately be
+            # collected after Friday close and reused before Monday open.
+            max_wall_age_minutes=max(float(max_age_minutes), ANOMALY_MAX_WALL_AGE_MINUTES),
+            require_receipt=True,
         )
-        validate_anomaly_scoring_snapshot(
-            scoring,
-            expected_codes=set(active_codes),
-        )
-    except (TypeError, ValueError, OverflowError) as exc:
-        return False, f"anomaly artifact schema validation failed: {str(exc)[:500]}"
-
-    public_snapshot = summary.get("snapshot") if isinstance(summary.get("snapshot"), dict) else {}
-    scoring_snapshot = scoring.get("snapshot") if isinstance(scoring.get("snapshot"), dict) else {}
-    risk_rows = summary.get("risk_pressure") if isinstance(summary.get("risk_pressure"), list) else []
-    scoring_rows = scoring.get("rows") if isinstance(scoring.get("rows"), list) else []
-    collected_at = public_snapshot.get("collected_at")
-    age = _age_minutes(collected_at, now=now)
-    if age is None or age > max_age_minutes or not _same_kst_date(collected_at, now):
-        return False, f"anomaly snapshot is stale: age_minutes={age}"
-    if public_snapshot.get("calculation_version") != ANOMALY_CALCULATION_VERSION:
-        return False, "anomaly public snapshot is not calculation v2"
-
-    try:
-        universe_count = int(public_snapshot.get("universe_count") or 0)
-        scoring_row_count = int(scoring_snapshot.get("scoring_row_count") or 0)
-    except (TypeError, ValueError):
-        return False, "anomaly snapshot row counts are invalid"
-    if universe_count <= 0 or len(risk_rows) != universe_count:
-        return False, "anomaly public snapshot does not cover the full active membership"
-    if scoring_row_count != universe_count or len(scoring_rows) != universe_count:
-        return False, "anomaly scoring snapshot does not cover the full active membership"
-
-    public_codes = [str(row.get("code") or "") for row in risk_rows if isinstance(row, dict)]
-    scoring_codes = [str(row.get("code") or "") for row in scoring_rows if isinstance(row, dict)]
-    if (
-        len(public_codes) != universe_count
-        or len(set(public_codes)) != universe_count
-        or set(public_codes) != set(scoring_codes)
-    ):
-        return False, "anomaly public and scoring memberships do not match"
-    if (
-        len(active_codes) != universe_count
-        or len(set(active_codes)) != universe_count
-        or set(active_codes) != set(public_codes)
-    ):
-        return False, "anomaly membership does not match the active scan membership"
-    active_fingerprint = hashlib.sha256(
-        "\n".join(sorted(active_codes)).encode("ascii")
-    ).hexdigest()
-    if public_snapshot.get("universe_fingerprint") != active_fingerprint:
-        return False, "anomaly universe fingerprint does not match the active scan"
-    if any(
-        not isinstance(row, dict)
-        or row.get("risk_policy_version") != ANOMALY_RISK_POLICY_VERSION
-        for row in (*risk_rows, *scoring_rows)
-    ):
-        return False, "anomaly rows are not risk policy v2"
-    for identity_field in ("snapshot_id", "universe_fingerprint"):
-        value = public_snapshot.get(identity_field)
-        if not value or scoring_snapshot.get(identity_field) != value:
-            return False, f"anomaly snapshot identity mismatch: {identity_field}"
-    if scoring_snapshot.get("calculation_version") != public_snapshot.get("calculation_version"):
-        return False, "anomaly calculation version mismatch"
-    return True, "fresh matching v2 anomaly snapshots are ready"
+    except RuntimeError as exc:
+        return False, str(exc)[:500]
+    return (
+        True,
+        "matching v2 anomaly receipt is ready for completed KRX session "
+        f"{ready['as_of_date']}",
+    )
 
 
 def _pipeline_success(status_path: Path, scan_path: Path, *, now: datetime, max_age_minutes: float) -> tuple[bool, str, dict[str, Any]]:

@@ -11,5 +11,12 @@ User=ubuntu
 Group=ubuntu
 WorkingDirectory=/home/ubuntu/Kstock
 Environment=HOME=/home/ubuntu
+UMask=0077
+OOMPolicy=stop
 ExecStart=/bin/bash ./scripts/run_aws_deploy_harness.sh activate-staged
+# An abnormal service death cannot run the shell EXIT trap. If the activation
+# guard still exists, restore the adapter-level BUY brake before systemd marks
+# the attempt finished. A completed activation clears the guard first, so this
+# never re-brakes a successfully activated engine.
+ExecStopPost=/bin/bash -c 'if test -e /home/ubuntu/Kstock/tmp/staged_activation.in-progress.json; then /usr/bin/install -m 600 /dev/null /home/ubuntu/Kstock/tmp/live_new_buys.paused; fi'
 TimeoutStartSec=1h

@@ -84,6 +84,7 @@ def activation_receipt_matches(
     commit: str,
     trading_container_id: str,
     scheduler_container_id: str,
+    required_state: str = "activated",
 ) -> bool:
     try:
         payload = json.loads(receipt_path.read_text(encoding="utf-8"))
@@ -91,7 +92,8 @@ def activation_receipt_matches(
         return False
     return bool(
         isinstance(payload, dict)
-        and payload.get("version") == "kstock-staged-activation-v1"
+        and payload.get("version") == "kstock-staged-activation-v2"
+        and payload.get("state") == required_state
         and payload.get("commit") == commit
         and payload.get("trading_api_container_id") == trading_container_id
         and payload.get("trading_scheduler_container_id") == scheduler_container_id
@@ -104,10 +106,14 @@ def write_activation_receipt_atomic(
     commit: str,
     trading_container_id: str,
     scheduler_container_id: str,
+    state: str = "activated",
 ) -> None:
+    if state not in {"release_ready", "activated"}:
+        raise ValueError("activation receipt state must be release_ready or activated")
     receipt_path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
-        "version": "kstock-staged-activation-v1",
+        "version": "kstock-staged-activation-v2",
+        "state": state,
         "commit": commit,
         "trading_api_container_id": trading_container_id,
         "trading_scheduler_container_id": scheduler_container_id,
@@ -143,6 +149,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--commit")
     parser.add_argument("--trading-container-id")
     parser.add_argument("--scheduler-container-id")
+    parser.add_argument(
+        "--state",
+        choices=("release_ready", "activated"),
+        default="activated",
+    )
     return parser.parse_args(argv)
 
 
@@ -164,12 +175,14 @@ def main(argv: list[str] | None = None) -> int:
                 commit=args.commit,
                 trading_container_id=args.trading_container_id,
                 scheduler_container_id=args.scheduler_container_id,
+                required_state=args.state,
             ) else 1
         write_activation_receipt_atomic(
             receipt_path=args.receipt_path,
             commit=args.commit,
             trading_container_id=args.trading_container_id,
             scheduler_container_id=args.scheduler_container_id,
+            state=args.state,
         )
         return 0
     if not all((args.pause_path, args.marker_path, args.prefix)):

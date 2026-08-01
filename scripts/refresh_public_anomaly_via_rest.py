@@ -23,6 +23,7 @@ from domains.anomaly.rest_snapshot_application import (
 from domains.anomaly.point_in_time_archive import archive_anomaly_snapshot
 from domains.market_data.provider_factory import create_market_data_client
 from domains.universe.symbol_exclusion_policy import filter_public_rows
+from scripts.market_data_lifecycle import latest_completed_session_date
 from universe_kr_template import build_default_universe
 
 
@@ -36,7 +37,17 @@ POINT_IN_TIME_ARCHIVE_ROOT = ROOT / "cache" / "anomaly_point_in_time"
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Build the public short-selling summary from verified Kiwoom REST TRs.")
     parser.add_argument("--env-file", type=Path, default=ROOT / "kiwoom.rest.env")
-    parser.add_argument("--end-date", default=datetime.now(KST).strftime("%Y%m%d"))
+    parser.add_argument(
+        "--end-date",
+        default="",
+        help="Completed KRX session in YYYYMMDD; defaults to the latest completed session.",
+    )
+    parser.add_argument(
+        "--market-closed-date",
+        action="append",
+        default=[],
+        help="Exceptional KRX closure in YYYYMMDD form; may be supplied more than once.",
+    )
     parser.add_argument("--expected-count", type=int, default=EXPECTED_PRODUCTION_UNIVERSE_COUNT)
     parser.add_argument("--limit", type=int, default=0, help="Read-only smoke-test limit; zero uses the complete universe")
     parser.add_argument("--top-n", type=int, default=20)
@@ -64,7 +75,21 @@ def parse_args() -> argparse.Namespace:
         default=POINT_IN_TIME_ARCHIVE_ROOT,
         help="Immutable production archive root for the observed public/private pair",
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.end_date:
+        try:
+            datetime.strptime(str(args.end_date), "%Y%m%d")
+        except ValueError:
+            parser.error("--end-date must use YYYYMMDD")
+    else:
+        try:
+            args.end_date = latest_completed_session_date(
+                datetime.now(KST),
+                closed_dates=args.market_closed_date,
+            )
+        except ValueError as exc:
+            parser.error(str(exc))
+    return args
 
 
 def _validate_universe(symbols, expected_count: int) -> None:
