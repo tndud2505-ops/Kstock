@@ -545,6 +545,22 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
             content,
         )
 
+    def test_private_runtime_mounts_authority_file_and_preserves_checkout_eol_policy(self) -> None:
+        compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
+        harness = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn(
+            "./kiwoom.rest.execution.allowlist.env:/app/kiwoom.rest.execution.allowlist.env:ro",
+            compose,
+        )
+        capture_body = harness.split("capture_previous_private_runtime() {", 1)[
+            1
+        ].split("\n}", 1)[0]
+        self.assertIn('config --get core.autocrlf', capture_body)
+        self.assertIn('config core.autocrlf "$source_autocrlf"', capture_body)
+
     def test_verified_stage_clears_only_the_stale_rollback_marker(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"

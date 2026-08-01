@@ -47,6 +47,7 @@ from domains.universe.symbol_exclusion_policy import (
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_EXECUTION_ENV_PATH = ROOT / "kiwoom.rest.execution.env"
+DEFAULT_EXECUTION_ALLOWLIST_ENV_PATH = ROOT / "kiwoom.rest.execution.allowlist.env"
 DEFAULT_MARKET_ENV_PATH = ROOT / "kiwoom.rest.env"
 ORDER_JOURNAL_SCHEMA_VERSION = 1
 ORDER_JOURNAL_TABLE = "rest_pilot_order_intents"
@@ -1620,8 +1621,14 @@ def build_kiwoom_rest_execution_client(
 
     project_root = Path(root or ROOT).resolve()
     if environ is None:
-        if DEFAULT_EXECUTION_ENV_PATH.is_file():
-            load_key_value_env(DEFAULT_EXECUTION_ENV_PATH, required=True)
+        execution_env_path = project_root / DEFAULT_EXECUTION_ENV_PATH.name
+        allowlist_env_path = project_root / DEFAULT_EXECUTION_ALLOWLIST_ENV_PATH.name
+        if execution_env_path.is_file():
+            load_key_value_env(execution_env_path, required=True)
+        if allowlist_env_path.is_file():
+            # The deploy harness atomically replaces this immutable authority
+            # file for each commit. It must win over stale process values.
+            load_key_value_env(allowlist_env_path, required=True, override=True)
         env: dict[str, str] = dict(os.environ)
     else:
         env = dict(environ)
@@ -1676,7 +1683,14 @@ def build_kiwoom_rest_execution_client(
             else "KIWOOM_REST_TRADING_COMMIT_HASH"
         )
     )
-    commit = _text(runtime_commit_hash) or expected_commit
+    # Production must measure the mounted repository HEAD. The optional value
+    # is an explicit verified-runtime injection used by isolated tests/tools;
+    # the configured expected commit is never accepted as proof of itself.
+    commit = _text(runtime_commit_hash)
+    if config.live_orders_enabled and not commit:
+        commit = _runtime_commit(project_root)
+    elif not commit:
+        commit = expected_commit
     if config.live_orders_enabled:
         if not commit:
             commit = _runtime_commit(project_root)

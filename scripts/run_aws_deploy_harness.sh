@@ -733,7 +733,7 @@ PY
 }
 
 capture_previous_private_runtime() {
-  local trading_container scheduler_container old_commit rollback_source
+  local trading_container scheduler_container old_commit rollback_source source_autocrlf
   local rollback_trading_image rollback_scheduler_image
   trading_container="$(docker compose ps -aq trading-api)"
   scheduler_container="$(docker compose ps -aq trading-scheduler)"
@@ -764,6 +764,10 @@ capture_previous_private_runtime() {
   docker image tag "$old_scheduler_image_id" "$rollback_scheduler_image"
   rollback_source="$backup_path/rollback-source"
   git clone --quiet --no-hardlinks --no-checkout "$PROJECT_ROOT" "$rollback_source"
+  source_autocrlf="$(git -C "$PROJECT_ROOT" config --get core.autocrlf || true)"
+  if [[ -n "$source_autocrlf" ]]; then
+    git -C "$rollback_source" config core.autocrlf "$source_autocrlf"
+  fi
   git -C "$rollback_source" checkout --quiet --detach "$old_commit"
   rollback_override_path="$backup_path/rollback.compose.yaml"
   cat >"$rollback_override_path" <<EOF

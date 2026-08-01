@@ -9,6 +9,8 @@ import sqlite3
 
 import pytest
 
+import domains.execution.kiwoom_rest_execution_factory as execution_factory
+
 from domains.execution.kiwoom_rest_execution_adapter import (
     KiwoomRestOrderIntent,
     KiwoomRestPilotOrderContext,
@@ -116,6 +118,52 @@ def _empty_state() -> RestLivePilotState:
         query_complete=True,
         reconciliation_required=False,
     )
+
+
+def test_live_builder_measures_runtime_commit_instead_of_trusting_expected_value(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(execution_factory, "_runtime_commit", lambda root: "different")
+
+    with pytest.raises(RuntimeError, match="commit does not match the runtime commit"):
+        build_kiwoom_rest_execution_client(
+            environ=_general_env(tmp_path, live=True),
+            session=_QueueSession(),
+            market_data_client=None,
+            root=tmp_path,
+            host_id=HOST,
+            worktree_clean=True,
+            now=lambda: NOW,
+        )
+
+
+def test_live_builder_loads_atomic_allowlist_file_over_stale_process_values(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env = _general_env(tmp_path, live=True)
+    env["KIWOOM_REST_TRADING_ALLOWLIST_SOURCE_COMMIT"] = "stale"
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    (tmp_path / "kiwoom.rest.execution.allowlist.env").write_text(
+        f"KIWOOM_REST_TRADING_ALLOWLIST_SOURCE_COMMIT={COMMIT}\n",
+        encoding="utf-8",
+    )
+
+    client = build_kiwoom_rest_execution_client(
+        session=_QueueSession(),
+        market_data_client=None,
+        root=tmp_path,
+        runtime_commit_hash=COMMIT,
+        host_id=HOST,
+        worktree_clean=True,
+        now=lambda: NOW,
+    )
+    try:
+        assert client.symbol_allowlist_source_commit == COMMIT
+    finally:
+        client._runtime_lock.release()
 
 
 def _live_client(
