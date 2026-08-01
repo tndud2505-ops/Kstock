@@ -236,11 +236,22 @@ engaged. The morning scheduler remains active: it may collect evidence and run
 the separately quality-gated public deployment path, but it has no order
 authority. The staged postcheck requires all four healthy containers to use
 the exact deployed Git commit recorded in the OCI image revision label and the
-image-owned source-commit file. BuildKit may assign different image IDs to
+image-owned `/opt/kstock/source-commit` file outside `/app`'s Git worktree.
+This keeps clean-worktree verification exact without a provenance-file exclude.
+BuildKit may assign different image IDs to
 service-specific builds, so cross-service image-ID equality is not a valid
 source-lineage check. A failed stage still restores and verifies each service
 against its own saved prior image ID before rollback can be reported as
 successful.
+
+Execution cleanliness is content-based. A rollback mounts Git metadata from a
+separate checkout, so its read-only index stat cache can have different mtimes
+from byte-identical files in the saved image. Porcelain stat records are not an
+execution gate. Tracked working content is checked with `git diff --quiet`,
+staged content is checked against `HEAD`, and untracked files are listed with
+`git ls-files --others --exclude-standard`, retaining only the narrow existing
+non-runtime path exclusions. Modified, deleted, staged, and untracked runtime
+source still fails closed without treating index metadata as source changes.
 
 Before any new `stage-only` runtime mutation or build, the staged-activation
 timer and service are disabled. They are installed and enabled again only after

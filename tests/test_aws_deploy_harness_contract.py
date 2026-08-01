@@ -101,7 +101,16 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertIn("embedded_source_commit", stage_verify)
         self.assertIn("source commit identity does not match", stage_verify)
         self.assertIn("org.opencontainers.image.revision", stage_verify)
-        self.assertIn("/app/.kstock-source-commit", stage_verify)
+        self.assertIn("/opt/kstock/source-commit", stage_verify)
+        self.assertIn('["git", "diff", "--quiet", "--", *scope]', stage_verify)
+        self.assertIn(
+            '["git", "diff", "--cached", "--quiet", "HEAD", "--", *scope]',
+            stage_verify,
+        )
+        self.assertIn(
+            '["git", "ls-files", "--others", "--exclude-standard", "--", *scope]',
+            stage_verify,
+        )
         self.assertNotIn("expected_image_id", stage_verify)
         self.assertNotIn("container_image_id", stage_verify)
         self.assertIn(
@@ -135,7 +144,12 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
             'LABEL org.opencontainers.image.revision="${KSTOCK_SOURCE_COMMIT}"',
             dockerfile,
         )
-        self.assertIn('/app/.kstock-source-commit', dockerfile)
+        self.assertIn('/opt/kstock/source-commit', dockerfile)
+        self.assertNotIn('/app/.kstock-source-commit', dockerfile)
+        self.assertNotIn('/app/.kstock-source-commit', content)
+        self.assertNotIn(':(exclude).kstock-source-commit', content)
+        self.assertNotIn('"git", "status", "--porcelain"', content)
+        self.assertEqual(content.count('["git", "diff", "--quiet", "--", *scope]'), 2)
         self.assertEqual(
             compose.count('KSTOCK_SOURCE_COMMIT: "${KSTOCK_SOURCE_COMMIT:-unknown}"'),
             4,

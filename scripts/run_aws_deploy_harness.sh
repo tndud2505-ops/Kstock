@@ -551,7 +551,7 @@ staged_runtime_source_identity_matches() {
     container="$(docker compose ps -q "$service" 2>/dev/null || true)"
     [[ -n "$container" ]] || return 1
     container_source_commit="$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$container")"
-    embedded_source_commit="$(docker exec -i "$container" sh -c "tr -d '[:space:]' < /app/.kstock-source-commit")"
+    embedded_source_commit="$(docker exec -i "$container" sh -c "tr -d '[:space:]' < /opt/kstock/source-commit")"
     [[ "$container_source_commit" == "$deployed_commit" \
       && "$embedded_source_commit" == "$deployed_commit" ]] || return 1
   done
@@ -585,14 +585,25 @@ commit = subprocess.run(
 ).stdout.strip()
 if commit != expected_commit:
     raise SystemExit("execution commit does not match activation receipt")
-worktree = subprocess.run(
-    [
-        "git", "status", "--porcelain", "--untracked-files=normal", "--", ".",
-        ":(exclude)docs", ":(exclude).workbench", ":(exclude)public-web/public/data",
-    ],
-    cwd="/app", capture_output=True, text=True, check=True, timeout=15,
-).stdout.strip()
-if worktree:
+scope = [
+    ".", ":(exclude)docs", ":(exclude).workbench",
+    ":(exclude)public-web/public/data",
+]
+tracked = subprocess.run(
+    ["git", "diff", "--quiet", "--", *scope],
+    cwd="/app", capture_output=True, text=True, check=False, timeout=15,
+)
+staged = subprocess.run(
+    ["git", "diff", "--cached", "--quiet", "HEAD", "--", *scope],
+    cwd="/app", capture_output=True, text=True, check=False, timeout=15,
+)
+untracked = subprocess.run(
+    ["git", "ls-files", "--others", "--exclude-standard", "--", *scope],
+    cwd="/app", capture_output=True, text=True, check=False, timeout=15,
+)
+if tracked.returncode not in {0, 1} or staged.returncode not in {0, 1} or untracked.returncode != 0:
+    raise SystemExit("unable to verify execution worktree")
+if tracked.returncode == 1 or staged.returncode == 1 or untracked.stdout.strip():
     raise SystemExit("execution worktree is dirty")
 PY
 }
@@ -640,7 +651,7 @@ verify_stage_only_runtime() {
     fi
     [[ "$service" != "trading-api" ]] || verified_trading_id="$container"
     container_source_commit="$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$container")"
-    embedded_source_commit="$(docker exec -i "$container" sh -c "tr -d '[:space:]' < /app/.kstock-source-commit")"
+    embedded_source_commit="$(docker exec -i "$container" sh -c "tr -d '[:space:]' < /opt/kstock/source-commit")"
     if [[ "$container_source_commit" != "$deployed_commit" \
         || "$embedded_source_commit" != "$deployed_commit" ]]; then
       echo "stage-only verification failed: $service source commit identity does not match $deployed_commit" >&2
@@ -699,18 +710,25 @@ commit = subprocess.run(
 ).stdout.strip()
 if commit != expected_commit:
     raise SystemExit(f"stage-only verification failed: execution commit {commit} != {expected_commit}")
-worktree = subprocess.run(
-    [
-        "git", "status", "--porcelain", "--untracked-files=normal", "--", ".",
-        ":(exclude)docs", ":(exclude).workbench", ":(exclude)public-web/public/data",
-    ],
-    cwd="/app",
-    capture_output=True,
-    text=True,
-    check=True,
-    timeout=15,
-).stdout.strip()
-if worktree:
+scope = [
+    ".", ":(exclude)docs", ":(exclude).workbench",
+    ":(exclude)public-web/public/data",
+]
+tracked = subprocess.run(
+    ["git", "diff", "--quiet", "--", *scope],
+    cwd="/app", capture_output=True, text=True, check=False, timeout=15,
+)
+staged = subprocess.run(
+    ["git", "diff", "--cached", "--quiet", "HEAD", "--", *scope],
+    cwd="/app", capture_output=True, text=True, check=False, timeout=15,
+)
+untracked = subprocess.run(
+    ["git", "ls-files", "--others", "--exclude-standard", "--", *scope],
+    cwd="/app", capture_output=True, text=True, check=False, timeout=15,
+)
+if tracked.returncode not in {0, 1} or staged.returncode not in {0, 1} or untracked.returncode != 0:
+    raise SystemExit("stage-only verification failed: unable to verify execution worktree")
+if tracked.returncode == 1 or staged.returncode == 1 or untracked.stdout.strip():
     raise SystemExit("stage-only verification failed: execution worktree is dirty")
 print(json.dumps({
     "ok": True,

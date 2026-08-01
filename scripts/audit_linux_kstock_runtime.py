@@ -224,8 +224,16 @@ def _git_summary(project_root: Path) -> dict[str, Any]:
             "execution_critical": [],
             "other_source_changes": [],
         }
-    status = run("status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all")
-    if status.returncode != 0:
+    # Runtime rollback can mount an index created by a separate checkout. Its
+    # stat cache then reports false porcelain modifications against identical
+    # image content, especially when the metadata mount is read-only. Derive
+    # changed paths from content diffs plus an explicit untracked listing.
+    unstaged = run("diff", "--name-only", "-z", "--no-renames", "--", ".")
+    staged = run(
+        "diff", "--cached", "--name-only", "-z", "--no-renames", "HEAD", "--", "."
+    )
+    untracked = run("ls-files", "--others", "--exclude-standard", "-z", "--", ".")
+    if any(result.returncode != 0 for result in (unstaged, staged, untracked)):
         return {
             "available": False,
             "error": "unable to inspect deployed Git worktree",
@@ -241,10 +249,13 @@ def _git_summary(project_root: Path) -> dict[str, Any]:
     site_or_operator_surface: list[str] = []
     execution_critical: list[str] = []
     other_source_changes: list[str] = []
-    for record in status.stdout.split("\0"):
-        if len(record) < 4:
-            continue
-        path = record[3:].strip().replace("\\", "/")
+    changed_paths = {
+        record.strip().replace("\\", "/")
+        for result in (unstaged, staged, untracked)
+        for record in result.stdout.split("\0")
+        if record.strip()
+    }
+    for path in sorted(changed_paths):
         if not path:
             continue
         if path.startswith("public-web/public/data/"):

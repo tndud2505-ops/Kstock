@@ -44,7 +44,8 @@ RUN cd public-web && npm ci --no-audit --no-fund
 
 COPY . .
 
-RUN printf '%s\n' "$KSTOCK_SOURCE_COMMIT" > /app/.kstock-source-commit
+RUN install -d /opt/kstock \
+    && printf '%s\n' "$KSTOCK_SOURCE_COMMIT" > /opt/kstock/source-commit
 
 RUN python -m compileall -q public_api.py platform domains scripts \
     && node --version \

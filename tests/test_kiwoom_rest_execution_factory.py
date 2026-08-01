@@ -5,7 +5,9 @@ from pathlib import Path
 from typing import Any
 import hashlib
 import json
+import os
 import sqlite3
+import subprocess
 
 import pytest
 
@@ -30,6 +32,78 @@ SYMBOL = "005930"
 OTHER_SYMBOL = "000660"
 COMMIT = "abc123"
 NOW = datetime(2026, 7, 16, 10, 0, tzinfo=KST)
+
+
+def test_worktree_clean_check_uses_content_and_explicit_untracked_files(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "runtime"
+    root.mkdir()
+    tracked_path = root / "runtime.py"
+    tracked_path.write_text("value = 1\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    subprocess.run(["git", "add", "runtime.py"], cwd=root, check=True)
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=KSTOCK Test",
+            "-c",
+            "user.email=kstock-test@example.invalid",
+            "commit",
+            "-qm",
+            "fixture",
+        ],
+        cwd=root,
+        check=True,
+    )
+
+    # Simulate rollback metadata captured in a separate checkout: the index is
+    # read-only and its cached file stat no longer matches otherwise identical
+    # image content.
+    original_stat = tracked_path.stat()
+    os.utime(
+        tracked_path,
+        (original_stat.st_atime + 120, original_stat.st_mtime + 120),
+    )
+    index_path = root / ".git" / "index"
+    original_index_mode = index_path.stat().st_mode
+    os.chmod(index_path, original_index_mode & ~0o222)
+    try:
+        assert execution_factory._worktree_is_clean(root) is True
+    finally:
+        os.chmod(index_path, original_index_mode)
+
+    docs_path = root / "docs" / "note.md"
+    docs_path.parent.mkdir()
+    docs_path.write_text("non-runtime\n", encoding="utf-8")
+    assert execution_factory._worktree_is_clean(root) is True
+
+    untracked_path = root / "runtime.local.py"
+    untracked_path.write_text("value = 2\n", encoding="utf-8")
+    assert execution_factory._worktree_is_clean(root) is False
+    untracked_path.unlink()
+
+    tracked_path.write_text("value = 2\n", encoding="utf-8")
+    assert execution_factory._worktree_is_clean(root) is False
+    subprocess.run(["git", "add", "runtime.py"], cwd=root, check=True)
+    assert execution_factory._worktree_is_clean(root) is False
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=KSTOCK Test",
+            "-c",
+            "user.email=kstock-test@example.invalid",
+            "commit",
+            "-qm",
+            "update fixture",
+        ],
+        cwd=root,
+        check=True,
+    )
+    tracked_path.unlink()
+    assert execution_factory._worktree_is_clean(root) is False
 
 
 class _Response:

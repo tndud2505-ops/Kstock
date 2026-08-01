@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import subprocess
 import tempfile
@@ -813,6 +814,46 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
             ],
         )
         self.assertEqual(result["other_source_changes"], ["scripts/runtime.py"])
+
+    def test_git_probe_ignores_stale_read_only_index_stat_for_equal_content(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        tracked = root / "domains" / "execution" / "runtime.py"
+        tracked.parent.mkdir(parents=True)
+        tracked.write_text("value = 1\n", encoding="utf-8")
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+        subprocess.run(["git", "add", "."], cwd=root, check=True)
+        subprocess.run(
+            [
+                "git",
+                "-c",
+                "user.name=KSTOCK Test",
+                "-c",
+                "user.email=kstock-test@example.invalid",
+                "commit",
+                "-qm",
+                "fixture",
+            ],
+            cwd=root,
+            check=True,
+        )
+        original_stat = tracked.stat()
+        os.utime(
+            tracked,
+            (original_stat.st_atime + 120, original_stat.st_mtime + 120),
+        )
+        index_path = root / ".git" / "index"
+        original_index_mode = index_path.stat().st_mode
+        os.chmod(index_path, original_index_mode & ~0o222)
+        try:
+            result = _git_summary(root)
+        finally:
+            os.chmod(index_path, original_index_mode)
+
+        self.assertTrue(result["available"])
+        self.assertEqual(result["execution_critical"], [])
+        self.assertEqual(result["other_source_changes"], [])
 
     def test_journal_probe_reads_counts_without_order_details(self) -> None:
         temporary = tempfile.TemporaryDirectory()

@@ -142,33 +142,45 @@ def _runtime_commit(root: Path) -> str:
 
 
 def _worktree_is_clean(root: Path) -> bool:
-    result = subprocess.run(
-        [
-            "git",
-            "status",
-            "--porcelain",
-            "--untracked-files=normal",
-            "--",
-            ".",
-            ":(exclude)docs",
-            ":(exclude).workbench",
-            ":(exclude)public-web/public/data",
-        ],
-        cwd=root,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=15,
-        check=False,
-    )
-    if result.returncode != 0:
-        raise RuntimeError("unable to verify the REST pilot worktree")
+    scope = [
+        ".",
+        ":(exclude)docs",
+        ":(exclude).workbench",
+        ":(exclude)public-web/public/data",
+    ]
+
+    def run(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["git", *args],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=15,
+            check=False,
+        )
+
+    # A rollback mounts Git metadata captured in a separate checkout. Its index
+    # stat cache therefore has different mtimes from the identical files baked
+    # into the image, and the read-only mount cannot refresh that cache. Compare
+    # content instead of trusting porcelain's stat-only M records.
+    tracked = run("diff", "--quiet", "--", *scope)
+    staged = run("diff", "--cached", "--quiet", "HEAD", "--", *scope)
+    untracked = run("ls-files", "--others", "--exclude-standard", "--", *scope)
+    if tracked.returncode not in {0, 1} or staged.returncode not in {0, 1}:
+        raise RuntimeError("unable to verify the REST pilot tracked worktree")
+    if untracked.returncode != 0:
+        raise RuntimeError("unable to verify the REST pilot untracked worktree")
     # Documentation, rendered-review assets, and generated public data are
     # not runtime source. Excluding those paths keeps the commit/worktree gate
     # portable across Windows case-insensitive checkouts and Linux containers
     # while still requiring all code, config, and deployment paths to be clean.
-    return not bool(result.stdout.strip())
+    return bool(
+        tracked.returncode == 0
+        and staged.returncode == 0
+        and not untracked.stdout.strip()
+    )
 
 
 class _NoRetryRateLimitedSession:
