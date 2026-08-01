@@ -333,8 +333,9 @@ of maximum or near-maximum profit.
   the API BUY pause is still engaged, records `activated`, clears the unfinished
   guard, and releases the API pause last. systemd `OOMPolicy=stop` and
   `ExecStopPost` restore the durable brake if SIGKILL/OOM leaves the guard.
-- Post-maintenance collection is scheduled for 2026-08-01 22:10 KST with a
-  2026-08-02 03:30 retry. Weekly parameter precompute remains Sunday 07:00;
+- The 22:10 post-maintenance attempt still received an OAuth maintenance-page
+  redirect and failed before any symbol request. Read-only retries remain at
+  22:30, 23:30, and 03:30. Weekly parameter precompute remains Sunday 07:00;
   Monday applies the current-session profile at 08:20 and retries staged
   activation at 08:30, 08:38, and 08:50.
 - OAuth, completed-session anomaly receipt, exact dynamic membership, current

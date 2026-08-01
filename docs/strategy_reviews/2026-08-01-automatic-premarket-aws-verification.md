@@ -123,8 +123,8 @@ passes.
 - The new stage submitted zero orders; the 2026-08-01 journal also contains
   zero newly submitted orders. A semantic fingerprint of the deployed public
   parameter defaults matches the checked-in artifact.
-- Post-maintenance refresh is scheduled for 22:10 KST with a 03:30 KST retry.
-  Weekly precompute is scheduled for Sunday 07:00 KST. Idempotent staged
+- Post-maintenance refresh first ran at 22:10 KST; retries remain at 22:30,
+  23:30, and 03:30. Weekly precompute is scheduled for Sunday 07:00 KST. Idempotent staged
   activation attempts are scheduled for Monday 08:30, 08:38, and 08:50 KST;
   any failed gate retains all BUY brakes.
 - The one-off collection/retry units have three-hour timeouts and the activation
@@ -137,6 +137,11 @@ passes.
   staged activation rather than authorizing a BUY.
 - The inspected execution allowlist contained 946 symbols, but that value is an
   observed dynamic membership result, not a configured count or test target.
+- The 22:10 timer fired, but OAuth still returned a maintenance-page HTTP 302.
+  Bounded confirmation failed in `rest_daily_core` before any symbol request;
+  no v2 pair, archive, receipt, or partial publication was created. Read-only
+  retries were added for 22:30 and 23:30 while the existing 03:30 retry remains.
+  The pipeline lock prevents overlapping full runs.
 
 ## Release Gate
 
