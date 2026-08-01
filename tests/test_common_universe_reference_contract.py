@@ -77,8 +77,10 @@ def test_production_paths_do_not_fix_the_active_universe_count() -> None:
         ROOT / "scripts" / "run_rest_morning_pipeline.py",
         ROOT / "scripts" / "run_linux_morning_pipeline.py",
         ROOT / "scripts" / "export_public_pages_static_snapshots.py",
+        ROOT / "platform" / "api" / "public_api.py",
         ROOT / "public_pages.deploy.env.example",
         ROOT / "deployment" / "public_pages.deploy.env.example",
+        ROOT / "deployment" / "index.html",
         ROOT / "public-web" / "scripts" / "generate-route-shells.mjs",
         ROOT / "public-web" / "src" / "api" / "staticFallback.ts",
     )

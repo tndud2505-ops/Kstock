@@ -75,8 +75,11 @@ passes.
   host.
 - Private trading-api and trading-scheduler remain on the previous image.
 - OAuth blocked anomaly v2 collection before symbol requests. The new collector
-  made four bounded attempts, recorded HTTP 200 `text/html` with 13,564 bytes,
-  and replaced the stale success diagnostic with `status=failed, phase=oauth`.
+  made four bounded attempts. A later no-redirect probe proved the original
+  response was HTTP 302 to Kiwoom's 2026-08-01 13:00-22:00 KST maintenance page;
+  the earlier HTTP 200 `text/html` with 13,564 bytes was the followed page. The
+  collector replaced the stale success diagnostic with `status=failed,
+  phase=oauth`.
 - Scheduler pause, durable new-BUY pause, and API new-BUY pause remain engaged.
 - Current-session submitted orders observed during the inspection: zero.
 

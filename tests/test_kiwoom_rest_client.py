@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import io
 import os
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pandas as pd
 
@@ -14,8 +16,11 @@ from domains.market_data.kiwoom_rest_client import (
     KiwoomRestConfig,
     KiwoomRestMarketDataClient,
     KiwoomRestNetworkError,
+    KiwoomRestProtocolRedirectError,
     KiwoomRestReadOnlyViolation,
     KiwoomRestTransport,
+    _NoRedirectHandler,
+    _UrllibSession,
 )
 from domains.market_data.provider_factory import load_key_value_env
 from domains.market_data.provider_factory import create_market_data_client
@@ -70,6 +75,132 @@ def _config() -> KiwoomRestConfig:
 
 
 class KiwoomRestTransportTest(unittest.TestCase):
+    def test_urllib_transport_preserves_302_instead_of_following_to_html(self) -> None:
+        location = "http://api.kiwoom.com/start.html?secret=query-value"
+        redirect_error = urllib.error.HTTPError(
+            "https://api.kiwoom.com/oauth2/token",
+            302,
+            "Found",
+            {"Location": location, "Content-Type": "text/html"},
+            io.BytesIO(b"redirect body"),
+        )
+        opener = Mock()
+        opener.open.side_effect = redirect_error
+
+        with (
+            patch("urllib.request.build_opener", return_value=opener) as build_opener,
+            patch("urllib.request.urlopen") as legacy_urlopen,
+        ):
+            response = _UrllibSession().request(
+                method="POST",
+                url="https://api.kiwoom.com/oauth2/token",
+                headers={"Content-Type": "application/json"},
+                json={"secretkey": "test-app-secret-value"},
+                timeout=3.0,
+                allow_redirects=False,
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers["Location"], location)
+        self.assertTrue(any(isinstance(arg, _NoRedirectHandler) for arg in build_opener.call_args.args))
+        legacy_urlopen.assert_not_called()
+
+    def test_oauth_protocol_redirect_retries_once_and_sanitizes_location(self) -> None:
+        redirect = lambda: _FakeResponse(
+            {},
+            status_code=302,
+            headers={
+                "Location": (
+                    "http://test-app-key-value:test-app-secret-value@api.kiwoom.com/"
+                    "start/test-app-secret-value?secret=test-app-secret-value#private"
+                )
+            },
+            json_error=ValueError("redirect HTML"),
+            content=b"test-app-secret-value body must not be reported",
+        )
+        session = _FakeSession([redirect(), redirect(), redirect()])
+        sleeps: list[float] = []
+        transport = KiwoomRestTransport(_config(), session=session, sleeper=sleeps.append)
+
+        with self.assertRaises(KiwoomRestProtocolRedirectError) as raised:
+            transport.ensure_token()
+
+        error = raised.exception
+        self.assertEqual(error.classification, "oauth_protocol_redirect")
+        self.assertEqual(error.status_code, 302)
+        self.assertEqual(error.location_scheme, "http")
+        self.assertEqual(error.location_host, "api.kiwoom.com")
+        self.assertEqual(error.location_path, "/start/[redacted]")
+        self.assertEqual(len(session.calls), 2)
+        self.assertTrue(all(call["allow_redirects"] is False for call in session.calls))
+        self.assertEqual(sleeps, [0.5])
+        self.assertEqual(transport.retry_metrics()["by_api"], {"oauth2": 1})
+        message = str(error)
+        self.assertIn("oauth_protocol_redirect", message)
+        self.assertIn("location_scheme=http", message)
+        self.assertIn("location_host=api.kiwoom.com", message)
+        self.assertIn("location_path=/start/[redacted]", message)
+        self.assertNotIn("query-value", message)
+        self.assertNotIn("secret=", message)
+        self.assertNotIn("private", message)
+        self.assertNotIn("body must not be reported", message)
+        self.assertNotIn("test-app-key-value", message)
+        self.assertNotIn("test-app-secret-value", message)
+
+    def test_oauth_protocol_redirect_can_recover_on_single_confirmation(self) -> None:
+        session = _FakeSession(
+            [
+                _FakeResponse(
+                    {},
+                    status_code=302,
+                    headers={"Location": "http://api.kiwoom.com/start.html"},
+                ),
+                _FakeResponse(
+                    {
+                        "return_code": 0,
+                        "token": "access-token",
+                        "token_type": "bearer",
+                        "expires_dt": "20991231235959",
+                    }
+                ),
+            ]
+        )
+        transport = KiwoomRestTransport(_config(), session=session, sleeper=lambda _: None)
+
+        self.assertEqual(transport.ensure_token(), "access-token")
+        self.assertEqual(len(session.calls), 2)
+        self.assertEqual(transport.retry_metrics()["by_api"], {"oauth2": 1})
+
+    def test_oauth_rate_limit_and_server_error_keep_existing_retry_policy(self) -> None:
+        session = _FakeSession(
+            [
+                _FakeResponse(
+                    {"return_code": 1700, "return_msg": "rate limited"},
+                    status_code=429,
+                    headers={"Retry-After": "0.25"},
+                ),
+                _FakeResponse(
+                    {"return_code": -1, "return_msg": "temporary upstream error"},
+                    status_code=503,
+                ),
+                _FakeResponse(
+                    {
+                        "return_code": 0,
+                        "token": "access-token",
+                        "token_type": "bearer",
+                        "expires_dt": "20991231235959",
+                    }
+                ),
+            ]
+        )
+        sleeps: list[float] = []
+        transport = KiwoomRestTransport(_config(), session=session, sleeper=sleeps.append)
+
+        self.assertEqual(transport.ensure_token(), "access-token")
+        self.assertEqual(sleeps, [0.25, 1.0])
+        self.assertEqual(transport.retry_metrics()["by_api"], {"oauth2": 2})
+        self.assertTrue(all(call["allow_redirects"] is False for call in session.calls))
+
     def test_oauth_and_read_only_headers_are_applied_without_secret_repr(self) -> None:
         session = _FakeSession(
             [

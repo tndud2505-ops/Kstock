@@ -56,6 +56,21 @@ def _minutes_now(now: datetime) -> int:
     return current.hour * 60 + current.minute
 
 
+def _next_weekly_clock(now: datetime, weekday: int, value: str) -> datetime:
+    current = now.astimezone(base.KST)
+    hour, minute = base._parse_clock(value)
+    days_ahead = (weekday - current.weekday()) % 7
+    candidate = (current + timedelta(days=days_ahead)).replace(
+        hour=hour,
+        minute=minute,
+        second=0,
+        microsecond=0,
+    )
+    if candidate <= current:
+        candidate += timedelta(days=7)
+    return candidate
+
+
 class LinuxTradingScheduler:
     def __init__(self, args: argparse.Namespace) -> None:
         self.args = args
@@ -105,6 +120,7 @@ class LinuxTradingScheduler:
             "ok": True,
             "started_at": self.now().isoformat(timespec="seconds"),
             "last_premarket_weights": None,
+            "last_weekly_parameter_cache": None,
             "last_longterm_close": None,
             "last_longterm_open": None,
             "last_preclose_outcome": None,
@@ -416,14 +432,9 @@ class LinuxTradingScheduler:
                 and str(prior_inputs.get("evidence_fingerprint") or "")
                 == str(scheduler_inputs.get("evidence_fingerprint") or "")
             )
-            monday_refresh_due = (
-                now.weekday() == 0
-                and weekly_search_date != now.date()
-            )
             if (
                 age_days < 0
                 or age_days >= 7
-                or monday_refresh_due
                 or not same_evidence
                 or not isinstance(report.get("promotion_artifact"), dict)
             ):
@@ -437,6 +448,101 @@ class LinuxTradingScheduler:
         ):
             return None
         return report
+
+    def prepare_weekly_parameter_cache(
+        self,
+        now: datetime | None = None,
+        *,
+        force: bool = False,
+    ) -> dict[str, Any]:
+        """Run the expensive search outside the market-start critical path."""
+
+        current = (now or self.now()).astimezone(base.KST)
+        scheduler_inputs = self._current_scheduler_inputs()
+        if not force:
+            reusable = self._reusable_weekly_report(
+                now=current,
+                scheduler_inputs=scheduler_inputs,
+            )
+            if reusable is not None:
+                return {
+                    "ok": True,
+                    "status": "reused",
+                    "weekly_search_date": str(
+                        reusable.get("scheduler_weekly_search_date") or ""
+                    ),
+                    "simulation_status": str(
+                        reusable.get("scheduler_simulation_status")
+                        or reusable.get("status")
+                        or "unknown"
+                    ),
+                    "harness_report_path": str(self.harness_report_path),
+                    "promotion_artifact_path": str(
+                        self.promotion_artifact_path
+                    ),
+                }
+
+        harness_input_exists = bool(scheduler_inputs["harness_input_used"])
+        shortterm_base_exists = bool(scheduler_inputs["shortterm_base_used"])
+        if not harness_input_exists and not shortterm_base_exists:
+            report = self._rejected_harness_report(
+                now=current,
+                reason="parameter_harness_inputs_missing",
+                simulation_status="skipped_no_inputs",
+            )
+        else:
+            try:
+                harness_payload = (
+                    self._read_object(self.harness_input_path)
+                    if harness_input_exists
+                    else {}
+                )
+                report = run_harness(
+                    harness_payload,
+                    shortterm_base_path=(
+                        self.shortterm_base_path
+                        if shortterm_base_exists
+                        else None
+                    ),
+                )
+                report["scheduler_simulation_status"] = str(
+                    report.get("status") or "unknown"
+                )
+            except Exception as exc:
+                report = self._rejected_harness_report(
+                    now=current,
+                    reason="parameter_harness_execution_failed",
+                    simulation_status="failed",
+                    detail=f"{type(exc).__name__}: {str(exc)[:400]}",
+                )
+
+        promotion_artifact = report.get("promotion_artifact")
+        if not isinstance(promotion_artifact, dict):
+            report = self._rejected_harness_report(
+                now=current,
+                reason="parameter_promotion_artifact_missing",
+                simulation_status="failed_contract",
+            )
+            promotion_artifact = report["promotion_artifact"]
+
+        report["scheduler_session_date"] = current.date().isoformat()
+        report["scheduler_weekly_search_date"] = current.date().isoformat()
+        report["scheduler_refresh_mode"] = "weekly_precomputed"
+        report["scheduler_inputs"] = scheduler_inputs
+        write_json_atomic(self.harness_report_path, report)
+        write_json_atomic(self.promotion_artifact_path, promotion_artifact)
+        return {
+            "ok": True,
+            "status": "computed",
+            "weekly_search_date": current.date().isoformat(),
+            "simulation_status": str(
+                report.get("scheduler_simulation_status")
+                or report.get("status")
+                or "unknown"
+            ),
+            "harness_report_path": str(self.harness_report_path),
+            "promotion_artifact_path": str(self.promotion_artifact_path),
+        }
 
     def _prepare_premarket_runtime_profile(
         self,
@@ -454,63 +560,38 @@ class LinuxTradingScheduler:
             now=now,
             scheduler_inputs=scheduler_inputs,
         )
-        refresh_mode = "weekly_reused" if report is not None else "full_search"
+        refresh_mode = (
+            "weekly_reused"
+            if report is not None
+            else "premarket_safe_fallback"
+        )
         if report is None:
-            harness_input_exists = bool(
-                scheduler_inputs["harness_input_used"]
+            config = load_premarket_parameter_config()
+            profile = build_checked_in_runtime_profile(
+                config=config,
+                session_date=now.date(),
+                generated_at=now,
+                fallback_reasons=[
+                    "weekly_parameter_cache_missing_stale_or_changed"
+                ],
             )
-            shortterm_base_exists = bool(
-                scheduler_inputs["shortterm_base_used"]
+            profile["parameter_refresh_mode"] = refresh_mode
+            profile["weekly_search_date"] = ""
+            write_runtime_profile_atomic(
+                profile,
+                path=self.active_profile_path,
             )
-            if not harness_input_exists and not shortterm_base_exists:
-                report = self._rejected_harness_report(
-                    now=now,
-                    reason="parameter_harness_inputs_missing",
-                    simulation_status="skipped_no_inputs",
-                )
-            else:
-                try:
-                    harness_payload = (
-                        self._read_object(self.harness_input_path)
-                        if harness_input_exists
-                        else {}
-                    )
-                    report = run_harness(
-                        harness_payload,
-                        shortterm_base_path=(
-                            self.shortterm_base_path
-                            if shortterm_base_exists
-                            else None
-                        ),
-                    )
-                    report["scheduler_simulation_status"] = str(
-                        report.get("status") or "unknown"
-                    )
-                except Exception as exc:
-                    report = self._rejected_harness_report(
-                        now=now,
-                        reason="parameter_harness_execution_failed",
-                        simulation_status="failed",
-                        detail=f"{type(exc).__name__}: {str(exc)[:400]}",
-                    )
-
-            promotion_artifact = report.get("promotion_artifact")
-            if not isinstance(promotion_artifact, dict):
-                report = self._rejected_harness_report(
-                    now=now,
-                    reason="parameter_promotion_artifact_missing",
-                    simulation_status="failed_contract",
-                )
-                promotion_artifact = report["promotion_artifact"]
-
-            report["scheduler_session_date"] = now.date().isoformat()
-            report["scheduler_weekly_search_date"] = now.date().isoformat()
-            report["scheduler_refresh_mode"] = "full_search"
-            report["scheduler_inputs"] = scheduler_inputs
-            write_json_atomic(self.harness_report_path, report)
-            write_json_atomic(
-                self.promotion_artifact_path,
-                promotion_artifact,
+            return self._profile_preparation_summary(
+                report={
+                    "status": "needs_evidence",
+                    "scheduler_simulation_status": (
+                        "skipped_no_reusable_weekly_cache"
+                    ),
+                    "scheduler_inputs": scheduler_inputs,
+                },
+                profile=profile,
+                reused=False,
+                refresh_mode=refresh_mode,
             )
 
         profile = build_runtime_profile_from_harness(
@@ -567,6 +648,42 @@ class LinuxTradingScheduler:
             reused=False,
             refresh_mode=refresh_mode,
         )
+
+    def _weekly_parameter_cache_tick(self, now: datetime) -> None:
+        if now.astimezone(base.KST).weekday() != 6:
+            return
+        current_minute = _minutes_now(now)
+        if not (
+            _clock_minutes(self.args.weekly_parameter_search_at)
+            <= current_minute
+            < _clock_minutes(self.args.weekly_parameter_search_window_end)
+        ):
+            return
+        marker = self._marker("weekly_parameter_cache", now)
+        if marker.is_file() or not self._retry_due(
+            "weekly_parameter_cache",
+            now,
+        ):
+            return
+        try:
+            result = self.prepare_weekly_parameter_cache(now, force=True)
+            self.runtime_status["last_weekly_parameter_cache"] = {
+                **result,
+                "at": now.isoformat(timespec="seconds"),
+            }
+            if bool(result.get("ok")):
+                marker.parent.mkdir(parents=True, exist_ok=True)
+                marker.write_text(
+                    f"{now.isoformat(timespec='seconds')}\n",
+                    encoding="utf-8",
+                )
+        except Exception as exc:
+            self.runtime_status["last_weekly_parameter_cache"] = {
+                "ok": False,
+                "status": "failed",
+                "at": now.isoformat(timespec="seconds"),
+                "reason": str(exc)[:500],
+            }
 
     def _premarket_weights_tick(self, now: datetime) -> None:
         if not base._truthy(os.environ.get("KIWOM_LINUX_AUTOTRADE_ENABLED")):
@@ -816,6 +933,11 @@ class LinuxTradingScheduler:
                 os.environ.get("KIWOM_LONGTERM_CONFIRM_LIVE")
             ),
             "next_events": {
+                "weekly_parameter_search": _next_weekly_clock(
+                    current,
+                    6,
+                    self.args.weekly_parameter_search_at,
+                ).isoformat(timespec="seconds"),
                 "premarket_weights": base._next_kst_clock(current, self.args.premarket_weights_at).isoformat(timespec="seconds"),
                 "longterm_open": base._next_kst_clock(current, self.args.longterm_open_at).isoformat(timespec="seconds"),
                 "preclose_prepare": base._next_kst_clock(current, self.args.preclose_prepare_at).isoformat(timespec="seconds"),
@@ -828,6 +950,7 @@ class LinuxTradingScheduler:
     def run_once(self, now: datetime | None = None) -> dict[str, Any]:
         current = (now or self.now()).astimezone(base.KST)
         self._write_status(self._status_payload(current))
+        self._weekly_parameter_cache_tick(current)
         if current.weekday() < 5:
             self._premarket_weights_tick(current)
             self._longterm_open_tick(current)
@@ -920,6 +1043,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         ),
     )
     parser.add_argument("--premarket-weights-at", default=os.environ.get("KIWOM_LINUX_PREMARKET_WEIGHTS_AT", "08:20"))
+    parser.add_argument("--weekly-parameter-search-at", default=os.environ.get("KIWOM_WEEKLY_PARAMETER_SEARCH_AT", "07:00"))
+    parser.add_argument("--weekly-parameter-search-window-end", default=os.environ.get("KIWOM_WEEKLY_PARAMETER_SEARCH_WINDOW_END", "12:00"))
     parser.add_argument("--autotrade-start-at", default=os.environ.get("KIWOM_LINUX_AUTOTRADE_START_AT", "08:40"))
     parser.add_argument("--autotrade-start-window-end", default=os.environ.get("KIWOM_LINUX_AUTOTRADE_START_WINDOW_END", "15:45"))
     parser.add_argument("--longterm-open-at", default=os.environ.get("KIWOM_LONGTERM_OPEN_AT", "09:01"))
@@ -937,12 +1062,22 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--longterm-close-timeout-seconds", type=float, default=float(os.environ.get("KIWOM_LONGTERM_CLOSE_TIMEOUT_SECONDS", "1800")))
     parser.add_argument("--poll-seconds", type=int, default=int(os.environ.get("KIWOM_LINUX_TRADING_POLL_SECONDS", "30")))
     parser.add_argument("--once", action="store_true")
+    parser.add_argument(
+        "--prepare-weekly-parameter-cache",
+        action="store_true",
+        help=(
+            "run the expensive weekly parameter search and exit without "
+            "calling trading APIs or starting the scheduler"
+        ),
+    )
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     for clock in (
+        args.weekly_parameter_search_at,
+        args.weekly_parameter_search_window_end,
         args.premarket_weights_at,
         args.autotrade_start_at,
         args.autotrade_start_window_end,
@@ -960,6 +1095,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.retry_seconds <= 0 or args.poll_seconds <= 0:
         raise SystemExit("scheduler retry and poll settings must be positive")
     scheduler = LinuxTradingScheduler(args)
+    if args.prepare_weekly_parameter_cache:
+        print(
+            json.dumps(
+                scheduler.prepare_weekly_parameter_cache(force=True),
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 0
     if args.once:
         print(json.dumps(scheduler.run_once(), ensure_ascii=False, indent=2))
         return 0

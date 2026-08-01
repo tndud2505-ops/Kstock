@@ -1599,7 +1599,6 @@ def _public_shortterm_weight_grid_payload(
             and shared_meta.get("fees_slippage_included") is True
             and shared_meta.get("price_basis") == "next_session_open"
             and shared_meta.get("universe_id") == "public_scan_common_equity_v1"
-            and int(shared_meta.get("universe_count") or 0) >= 900
             and int(shared_meta.get("universe_count") or 0) > 0
             and bool(re.fullmatch(r"[0-9a-f]{64}", str(shared_meta.get("membership_fingerprint") or "")))
             and shared_meta.get("simulation_logic_version") == "shortterm-pit-next-open-v1"

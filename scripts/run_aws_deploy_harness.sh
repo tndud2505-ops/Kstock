@@ -4,6 +4,8 @@ set -euo pipefail
 MODE="${1:-}"
 SCOPE="${2:-}"
 LIVE_REQUIREMENT="${3:-}"
+stage_only=0
+activate_staged=0
 if [[ "$MODE" == "full" ]]; then
   if [[ -n "$SCOPE" && "$SCOPE" != "--require-live-orders" ]]; then
     echo "Usage: $0 full [--require-live-orders]" >&2
@@ -16,8 +18,22 @@ elif [[ "$MODE" == "quick" ]]; then
     echo "Usage: $0 quick {public|private} [--require-live-orders]" >&2
     exit 2
   fi
+elif [[ "$MODE" == "stage-only" ]]; then
+  if [[ -n "$SCOPE" || -n "$LIVE_REQUIREMENT" ]]; then
+    echo "Usage: $0 stage-only" >&2
+    exit 2
+  fi
+  stage_only=1
+  SCOPE="private"
+elif [[ "$MODE" == "activate-staged" ]]; then
+  if [[ -n "$SCOPE" || -n "$LIVE_REQUIREMENT" ]]; then
+    echo "Usage: $0 activate-staged" >&2
+    exit 2
+  fi
+  activate_staged=1
+  SCOPE="private"
 else
-  echo "Usage: $0 {full [--require-live-orders]|quick {public|private} [--require-live-orders]}" >&2
+  echo "Usage: $0 {full [--require-live-orders]|quick {public|private} [--require-live-orders]|stage-only|activate-staged}" >&2
   exit 2
 fi
 if [[ -n "$LIVE_REQUIREMENT" && "$LIVE_REQUIREMENT" != "--require-live-orders" ]]; then
@@ -45,10 +61,12 @@ if [[ -z "${KSTOCK_KIWOOM_REST_ENV_FILE:-}" ]]; then
   export KSTOCK_KIWOOM_REST_ENV_FILE
 fi
 
-python3 scripts/manage_kiwoom_credentials.py verify \
-  --secret-file "$KSTOCK_KIWOOM_REST_ENV_FILE" \
-  --runtime-env-file "$RUNTIME_ENV_FILE" \
-  --project-root "$PROJECT_ROOT" >/dev/null
+if [[ "$stage_only" -eq 0 ]]; then
+  python3 scripts/manage_kiwoom_credentials.py verify \
+    --secret-file "$KSTOCK_KIWOOM_REST_ENV_FILE" \
+    --runtime-env-file "$RUNTIME_ENV_FILE" \
+    --project-root "$PROJECT_ROOT" >/dev/null
+fi
 
 private_scope=0
 services=()
@@ -85,9 +103,14 @@ if [[ "$MODE" == "full" ]]; then
 fi
 
 pause_path="$PROJECT_ROOT/tmp/linux_autotrade.paused"
+stage_only_pause_marker_path="$PROJECT_ROOT/tmp/linux_autotrade.paused.stage-only-owned"
+transient_pause_marker_path="$PROJECT_ROOT/tmp/linux_autotrade.paused.deploy-owned"
+activation_receipt_path="$PROJECT_ROOT/tmp/staged_activation.receipt.json"
 durable_buy_brake_path="$PROJECT_ROOT/tmp/live_new_buys.paused"
 authority_env_path="$PROJECT_ROOT/kiwoom.rest.execution.allowlist.env"
 pause_was_present=0
+stage_owned_pause_at_start=0
+stage_only_submitted_before=0
 deploy_succeeded=0
 new_buys_pause_engaged=0
 backup_path=""
@@ -99,6 +122,163 @@ rollback_succeeded=0
 engage_file_brake() {
   local target="$1"
   [[ -e "$target" ]] || sudo install -m 600 -o "$(id -un)" -g "$(id -gn)" /dev/null "$target"
+}
+
+pause_owned_by_stage_only() {
+  python3 scripts/deploy_pause_provenance.py matches \
+    --pause-path "$pause_path" \
+    --marker-path "$stage_only_pause_marker_path" \
+    --prefix "kstock-stage-only-pause-v1:"
+}
+
+claim_stage_only_pause() {
+  local token token_path
+  if [[ -e "$pause_path" ]]; then
+    if pause_owned_by_stage_only; then
+      stage_owned_pause_at_start=1
+    else
+      echo "scheduler_pause=manual-retained" >>"$LOG_PATH"
+    fi
+    return 0
+  fi
+  token="kstock-stage-only-pause-v1:${deployed_commit}:${STAMP}"
+  token_path="$PROJECT_ROOT/tmp/.stage-only-pause-token.${STAMP}"
+  printf '%s\n' "$token" >"$token_path"
+  chmod 600 "$token_path"
+  sudo install -m 600 -o "$(id -un)" -g "$(id -gn)" "$token_path" "$pause_path"
+  install -m 600 "$token_path" "$stage_only_pause_marker_path"
+  rm -f -- "$token_path"
+  stage_owned_pause_at_start=1
+}
+
+release_stage_owned_pause() {
+  local result
+  result="$(python3 scripts/deploy_pause_provenance.py release \
+    --pause-path "$pause_path" \
+    --marker-path "$stage_only_pause_marker_path" \
+    --prefix "kstock-stage-only-pause-v1:")"
+  if [[ "$result" != "released" ]]; then
+    echo "scheduler_pause=manual-retained"
+    return 0
+  fi
+  echo "scheduler_pause=stage-only-released"
+}
+
+transient_pause_owned_by_deploy() {
+  python3 scripts/deploy_pause_provenance.py matches \
+    --pause-path "$pause_path" \
+    --marker-path "$transient_pause_marker_path" \
+    --prefix "kstock-deploy-pause-v1:"
+}
+
+claim_transient_deploy_pause() {
+  local token token_path
+  [[ ! -e "$pause_path" ]] || return 0
+  token="kstock-deploy-pause-v1:${deployed_commit}:${STAMP}"
+  token_path="$PROJECT_ROOT/tmp/.deploy-pause-token.${STAMP}"
+  printf '%s\n' "$token" >"$token_path"
+  chmod 600 "$token_path"
+  sudo install -m 600 -o "$(id -un)" -g "$(id -gn)" "$token_path" "$pause_path"
+  install -m 600 "$token_path" "$transient_pause_marker_path"
+  rm -f -- "$token_path"
+}
+
+release_transient_deploy_pause() {
+  local result
+  result="$(python3 scripts/deploy_pause_provenance.py release \
+    --pause-path "$pause_path" \
+    --marker-path "$transient_pause_marker_path" \
+    --prefix "kstock-deploy-pause-v1:")"
+  if [[ "$result" != "released" ]]; then
+    echo "scheduler_pause=manual-retained"
+    return 0
+  fi
+  echo "scheduler_pause=deploy-released"
+}
+
+submitted_order_count() {
+  python3 - "$PROJECT_ROOT/cache/rest_live_orders.sqlite3" <<'PY'
+import sqlite3
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+if not path.is_file():
+    print(0)
+    raise SystemExit(0)
+connection = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=30)
+try:
+    table = connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='rest_pilot_order_intents'"
+    ).fetchone()
+    if table is None:
+        raise SystemExit("order journal schema is missing")
+    row = connection.execute(
+        "SELECT COUNT(*) FROM rest_pilot_order_intents WHERE status='SUBMITTED'"
+    ).fetchone()
+    print(int(row[0] if row else 0))
+finally:
+    connection.close()
+PY
+}
+
+current_private_container_ids() {
+  local trading_id scheduler_id
+  trading_id="$(docker compose ps -q trading-api)"
+  scheduler_id="$(docker compose ps -q trading-scheduler)"
+  [[ -n "$trading_id" && -n "$scheduler_id" ]] || return 1
+  printf '%s %s\n' "$trading_id" "$scheduler_id"
+}
+
+activation_receipt_matches_current() {
+  local trading_id scheduler_id
+  read -r trading_id scheduler_id < <(current_private_container_ids) || return 1
+  python3 scripts/deploy_pause_provenance.py receipt-matches \
+    --receipt-path "$activation_receipt_path" \
+    --commit "$deployed_commit" \
+    --trading-container-id "$trading_id" \
+    --scheduler-container-id "$scheduler_id"
+}
+
+write_current_activation_receipt() {
+  local trading_id scheduler_id
+  read -r trading_id scheduler_id < <(current_private_container_ids)
+  python3 scripts/deploy_pause_provenance.py write-receipt \
+    --receipt-path "$activation_receipt_path" \
+    --commit "$deployed_commit" \
+    --trading-container-id "$trading_id" \
+    --scheduler-container-id "$scheduler_id"
+}
+
+verify_current_private_identity() {
+  local service container health
+  for service in trading-api trading-scheduler; do
+    container="$(docker compose ps -q "$service")"
+    [[ -n "$container" ]] || return 1
+    health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container")"
+    [[ "$health" == "healthy" ]] || return 1
+  done
+  docker compose exec -T trading-api python - "$deployed_commit" <<'PY'
+import subprocess
+import sys
+
+expected_commit = sys.argv[1]
+commit = subprocess.run(
+    ["git", "rev-parse", "HEAD"], cwd="/app", capture_output=True,
+    text=True, check=True, timeout=15,
+).stdout.strip()
+if commit != expected_commit:
+    raise SystemExit("execution commit does not match activation receipt")
+worktree = subprocess.run(
+    [
+        "git", "status", "--porcelain", "--untracked-files=normal", "--", ".",
+        ":(exclude)docs", ":(exclude).workbench", ":(exclude)public-web/public/data",
+    ],
+    cwd="/app", capture_output=True, text=True, check=True, timeout=15,
+).stdout.strip()
+if worktree:
+    raise SystemExit("execution worktree is dirty")
+PY
 }
 
 set_current_new_buys_pause() {
@@ -115,6 +295,93 @@ if bool(payload.get("new_buys_paused")) is not enabled:
     raise SystemExit("trading API did not confirm the requested new-buy pause state")
 print(json.dumps({"ok":True,"new_buys_paused":enabled,"reason":payload.get("new_buys_paused_reason")}))
 ' "$enabled" "$reason"
+}
+
+verify_stage_only_runtime() {
+  local require_inactive="${1:-1}"
+  local service container health submitted_after submitted_delta
+  for service in trading-api trading-scheduler; do
+    container="$(docker compose ps -q "$service")"
+    [[ -n "$container" ]] || {
+      echo "stage-only verification failed: $service container is missing" >&2
+      return 1
+    }
+    health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container")"
+    [[ "$health" == "healthy" ]] || {
+      echo "stage-only verification failed: $service is $health" >&2
+      return 1
+    }
+  done
+  [[ -e "$pause_path" && -e "$durable_buy_brake_path" ]] || {
+    echo "stage-only verification failed: file brakes are not both engaged" >&2
+    return 1
+  }
+  submitted_after="$(submitted_order_count)"
+  submitted_delta=$((submitted_after - stage_only_submitted_before))
+  [[ "$submitted_delta" -eq 0 ]] || {
+    echo "stage-only verification failed: $submitted_delta orders were submitted" >&2
+    return 1
+  }
+  docker compose exec -T trading-api python - "$deployed_commit" "$require_inactive" <<'PY'
+import json
+import subprocess
+import sys
+import urllib.request
+
+
+def read_json(url):
+    with urllib.request.urlopen(url, timeout=30) as response:
+        envelope = json.loads(response.read().decode("utf-8"))
+    return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
+
+
+expected_commit = sys.argv[1]
+require_inactive = sys.argv[2] == "1"
+state = read_json("http://127.0.0.1:8200/api/autotrade/state")
+gateway = read_json("http://127.0.0.1:8200/api/gateway/status")
+if require_inactive and state.get("is_engine_active") is not False:
+    raise SystemExit("stage-only verification failed: engine inactivity was not confirmed")
+if state.get("new_buys_paused") is not True:
+    raise SystemExit("stage-only verification failed: API new-BUY pause is not engaged")
+if gateway.get("durable_buy_brake_engaged") is not True:
+    raise SystemExit("stage-only verification failed: durable BUY brake is not engaged")
+commit = subprocess.run(
+    ["git", "rev-parse", "HEAD"],
+    cwd="/app",
+    capture_output=True,
+    text=True,
+    check=True,
+    timeout=15,
+).stdout.strip()
+if commit != expected_commit:
+    raise SystemExit(f"stage-only verification failed: execution commit {commit} != {expected_commit}")
+worktree = subprocess.run(
+    [
+        "git", "status", "--porcelain", "--untracked-files=normal", "--", ".",
+        ":(exclude)docs", ":(exclude).workbench", ":(exclude)public-web/public/data",
+    ],
+    cwd="/app",
+    capture_output=True,
+    text=True,
+    check=True,
+    timeout=15,
+).stdout.strip()
+if worktree:
+    raise SystemExit("stage-only verification failed: execution worktree is dirty")
+print(json.dumps({
+    "ok": True,
+    "execution_commit": commit,
+    "worktree_clean": True,
+    "engine_active": bool(state.get("is_engine_active")),
+    "new_buys_paused": True,
+    "durable_buy_brake_engaged": True,
+}))
+PY
+  if [[ "$require_inactive" -eq 1 ]]; then
+    echo "orders_submitted=0 engine_active=false brakes=retained"
+  else
+    echo "orders_submitted=0 brakes=retained"
+  fi
 }
 
 ensure_guarded_position_monitoring() {
@@ -252,11 +519,13 @@ rollback_private_runtime() {
   fi
   docker compose -f compose.yaml -f "$rollback_override_path" up -d --no-build --force-recreate --no-deps --wait trading-api
   set_current_new_buys_pause true aws_deploy_rollback
-  docker compose -f compose.yaml -f "$rollback_override_path" exec -T trading-api \
-    python scripts/today_real_trade_check.py --base-url http://127.0.0.1:8200 --timeout 30 \
-    >"$backup_path/rollback-account-prepare.log" 2>&1
-  grep -q -- "- OK account_prepare:" "$backup_path/rollback-account-prepare.log"
-  grep -q -- "- OK account_auth_status:" "$backup_path/rollback-account-prepare.log"
+  if [[ "$stage_only" -eq 0 ]]; then
+    docker compose -f compose.yaml -f "$rollback_override_path" exec -T trading-api \
+      python scripts/today_real_trade_check.py --base-url http://127.0.0.1:8200 --timeout 30 \
+      >"$backup_path/rollback-account-prepare.log" 2>&1
+    grep -q -- "- OK account_prepare:" "$backup_path/rollback-account-prepare.log"
+    grep -q -- "- OK account_auth_status:" "$backup_path/rollback-account-prepare.log"
+  fi
   docker compose -f compose.yaml -f "$rollback_override_path" up -d --no-build --force-recreate --no-deps --wait trading-scheduler
   printf '%s\n' \
     "rollback_commit=$old_commit" \
@@ -284,7 +553,43 @@ cleanup() {
 }
 trap cleanup EXIT
 
-if [[ "$private_scope" -eq 1 ]]; then
+if [[ "$activate_staged" -eq 1 ]]; then
+  if [[ -f "$activation_receipt_path" ]]; then
+    if ! activation_receipt_matches_current \
+      || ! verify_current_private_identity >>"$LOG_PATH" 2>&1; then
+      echo "deploy=failed phase=activate-staged-receipt-mismatch safety=fail-closed" >&2
+      exit 1
+    fi
+    deploy_succeeded=1
+    echo "deploy=${MODE} scope=${SCOPE} result=already-activated action=no-op brakes=unchanged log=$LOG_PATH"
+    exit 0
+  fi
+  if ! pause_owned_by_stage_only; then
+    echo "deploy=failed phase=activate-staged-provenance-missing safety=brakes-retained" >&2
+    exit 1
+  fi
+  stage_only_submitted_before="$(submitted_order_count)"
+  claim_stage_only_pause
+  engage_file_brake "$durable_buy_brake_path"
+  set_current_new_buys_pause true aws_activate_staged >>"$LOG_PATH" 2>&1
+  new_buys_pause_engaged=1
+  if ! verify_stage_only_runtime 0 >>"$LOG_PATH" 2>&1; then
+    echo "deploy=failed phase=verify-staged-runtime log=$LOG_PATH" >&2
+    exit 1
+  fi
+  prepare_log="$LOG_DIR/kstock-account-prepare.${STAMP}.log"
+  docker compose exec -T trading-api \
+    python scripts/today_real_trade_check.py \
+    --base-url http://127.0.0.1:8200 --timeout 30 \
+    >"$prepare_log" 2>&1 || true
+  if ! grep -q -- "- OK account_prepare:" "$prepare_log" \
+    || ! grep -q -- "- OK account_auth_status:" "$prepare_log"; then
+    echo "deploy=failed phase=account-reconcile log=$prepare_log" >&2
+    exit 1
+  fi
+fi
+
+if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
   backup_root="${KSTOCK_DEPLOY_BACKUP_ROOT:-$HOME/kstock-deploy-backups}"
   backup_path="$backup_root/deploy-${STAMP}"
   install -d -m 700 "$backup_path"
@@ -301,14 +606,31 @@ if [[ "$private_scope" -eq 1 ]]; then
   if [[ -f "$RUNTIME_ENV_FILE" ]]; then
     install -m 600 "$RUNTIME_ENV_FILE" "$backup_path/runtime.env"
   fi
-  capture_previous_private_runtime >>"$LOG_PATH" 2>&1
   if [[ -e "$pause_path" ]]; then
     pause_was_present=1
   fi
-  engage_file_brake "$pause_path"
-  engage_file_brake "$durable_buy_brake_path"
-  set_current_new_buys_pause true aws_deploy_prebuild >>"$LOG_PATH" 2>&1
-  new_buys_pause_engaged=1
+  if pause_owned_by_stage_only; then
+    stage_owned_pause_at_start=1
+  fi
+  if [[ "$stage_only" -eq 1 ]]; then
+    stage_only_submitted_before="$(submitted_order_count)"
+    engage_file_brake "$durable_buy_brake_path"
+    set_current_new_buys_pause true aws_deploy_stage_only >>"$LOG_PATH" 2>&1
+    new_buys_pause_engaged=1
+    claim_stage_only_pause
+    rm -f -- "$activation_receipt_path"
+  fi
+  capture_previous_private_runtime >>"$LOG_PATH" 2>&1
+  if [[ "$stage_only" -eq 0 ]]; then
+    if [[ "$pause_was_present" -eq 0 ]]; then
+      claim_transient_deploy_pause
+    else
+      engage_file_brake "$pause_path"
+    fi
+    engage_file_brake "$durable_buy_brake_path"
+    set_current_new_buys_pause true aws_deploy_prebuild >>"$LOG_PATH" 2>&1
+    new_buys_pause_engaged=1
+  fi
 
   if [[ -f "$PROJECT_ROOT/cache/rest_live_orders.sqlite3" ]]; then
     python3 - "$PROJECT_ROOT/cache/rest_live_orders.sqlite3" "$backup_path/rest_live_orders.forensic.sqlite3" <<'PY'
@@ -342,14 +664,16 @@ fi
 
 docker compose config --quiet
 
-# Live entry is fenced before any image build; position monitoring remains on the old service.
-if ! docker compose build "${services[@]}" >>"$LOG_PATH" 2>&1; then
-  echo "deploy=failed phase=build log=$LOG_PATH" >&2
-  exit 1
+if [[ "$activate_staged" -eq 0 ]]; then
+  # Live entry is fenced before any image build; position monitoring remains on the old service.
+  if ! docker compose build "${services[@]}" >>"$LOG_PATH" 2>&1; then
+    echo "deploy=failed phase=build log=$LOG_PATH" >&2
+    exit 1
+  fi
 fi
 
 echo "deploy=${MODE} scope=${SCOPE} phase=activate"
-if [[ "$private_scope" -eq 1 ]]; then
+if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
   rollback_needed=1
   initial_services=(trading-api)
   [[ "$SCOPE" == "all" ]] && initial_services=(public-api trading-api)
@@ -360,32 +684,43 @@ if [[ "$private_scope" -eq 1 ]]; then
   set_current_new_buys_pause true aws_deploy_postactivate \
     >>"$LOG_PATH" 2>&1
   new_buys_pause_engaged=1
-  prepare_log="$LOG_DIR/kstock-account-prepare.${STAMP}.log"
-  docker compose exec -T trading-api \
-    python scripts/today_real_trade_check.py \
-    --base-url http://127.0.0.1:8200 --timeout 30 \
-    >"$prepare_log" 2>&1 || true
-  if ! grep -q -- "- OK account_prepare:" "$prepare_log" \
-    || ! grep -q -- "- OK account_auth_status:" "$prepare_log"; then
-    echo "deploy=failed phase=account-reconcile log=$prepare_log" >&2
-    exit 1
+  if [[ "$stage_only" -eq 0 ]]; then
+    prepare_log="$LOG_DIR/kstock-account-prepare.${STAMP}.log"
+    docker compose exec -T trading-api \
+      python scripts/today_real_trade_check.py \
+      --base-url http://127.0.0.1:8200 --timeout 30 \
+      >"$prepare_log" 2>&1 || true
+    if ! grep -q -- "- OK account_prepare:" "$prepare_log" \
+      || ! grep -q -- "- OK account_auth_status:" "$prepare_log"; then
+      echo "deploy=failed phase=account-reconcile log=$prepare_log" >&2
+      exit 1
+    fi
   fi
 
   if ! docker compose up -d --no-build --wait trading-scheduler >>"$LOG_PATH" 2>&1; then
     echo "deploy=failed phase=activate-trading-scheduler log=$LOG_PATH" >&2
     exit 1
   fi
-  if [[ "$pause_was_present" -eq 0 ]]; then
-    sudo rm -- "$pause_path"
+  if [[ "$stage_only" -eq 0 && "$pause_was_present" -eq 0 ]]; then
+    release_transient_deploy_pause >>"$LOG_PATH" 2>&1
   fi
   sleep 5
+  if [[ "$stage_only" -eq 1 ]]; then
+    if ! verify_stage_only_runtime >>"$LOG_PATH" 2>&1; then
+      echo "deploy=failed phase=verify-stage-only log=$LOG_PATH" >&2
+      exit 1
+    fi
+    deploy_succeeded=1
+    echo "deploy=${MODE} scope=${SCOPE} result=staged orders_submitted=0 engine_active=false brakes=retained backup=$backup_path log=$LOG_PATH"
+    exit 0
+  fi
   if [[ "$SCOPE" == "all" ]]; then
     if ! docker compose up -d --no-build --wait morning-pipeline >>"$LOG_PATH" 2>&1; then
       echo "deploy=failed phase=activate-morning-pipeline log=$LOG_PATH" >&2
       exit 1
     fi
   fi
-else
+elif [[ "$private_scope" -eq 0 ]]; then
   if ! docker compose up -d --no-build --wait "${services[@]}" >>"$LOG_PATH" 2>&1; then
     echo "deploy=failed phase=activate log=$LOG_PATH" >&2
     exit 1
@@ -473,6 +808,18 @@ payload=envelope.get("data",envelope) if isinstance(envelope,dict) else {}
 if payload.get("durable_buy_brake_engaged") is not False:
     raise SystemExit("execution adapter did not confirm durable BUY brake release")
 ' >>"$LOG_PATH" 2>&1
+  # A Friday stage-only pause may be released by Monday 08:30 quick private
+  # only after account, profile, universe, audit, and both BUY-brake gates pass.
+  if [[ "$stage_owned_pause_at_start" -eq 1 ]] \
+    && { [[ "$activate_staged" -eq 1 ]] \
+      || { [[ "$MODE" == "quick" ]] && [[ "$SCOPE" == "private" ]]; }; }; then
+    release_stage_owned_pause >>"$LOG_PATH" 2>&1
+    if [[ -e "$pause_path" || -e "$stage_only_pause_marker_path" ]]; then
+      echo "deploy=failed phase=release-stage-owned-pause safety=brakes-retained" >&2
+      exit 1
+    fi
+    write_current_activation_receipt >>"$LOG_PATH" 2>&1
+  fi
 fi
 
 deploy_succeeded=1

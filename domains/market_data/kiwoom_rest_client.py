@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import pandas as pd
 
@@ -37,6 +37,32 @@ class KiwoomRestError(RuntimeError):
 
 class KiwoomRestAuthenticationError(KiwoomRestError):
     pass
+
+
+class KiwoomRestProtocolRedirectError(KiwoomRestAuthenticationError):
+    classification = "oauth_protocol_redirect"
+
+    def __init__(
+        self,
+        *,
+        status_code: int,
+        location_scheme: str,
+        location_host: str,
+        location_path: str,
+        attempts: int,
+    ) -> None:
+        self.status_code = int(status_code)
+        self.location_scheme = str(location_scheme)
+        self.location_host = str(location_host)
+        self.location_path = str(location_path)
+        self.attempts = int(attempts)
+        super().__init__(
+            "Kiwoom REST OAuth protocol failure "
+            f"(classification={self.classification} status={self.status_code} "
+            f"location_scheme={self.location_scheme} "
+            f"location_host={self.location_host} "
+            f"location_path={self.location_path} attempts={self.attempts})"
+        )
 
 
 class KiwoomRestHttpError(KiwoomRestError):
@@ -148,6 +174,19 @@ class _UrllibResponse:
         return payload
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Mapping[str, str],
+        newurl: str,
+    ) -> None:
+        return None
+
+
 class _UrllibSession:
     def request(
         self,
@@ -157,11 +196,15 @@ class _UrllibSession:
         headers: Mapping[str, str],
         json: Mapping[str, Any],
         timeout: float,
+        allow_redirects: bool = False,
     ) -> _UrllibResponse:
+        if allow_redirects:
+            raise KiwoomRestHttpError("Kiwoom REST redirects must remain disabled")
         encoded = json_module_dumps(json).encode("utf-8")
         request = urllib.request.Request(url=url, data=encoded, headers=dict(headers), method=method)
+        opener = urllib.request.build_opener(_NoRedirectHandler())
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
+            with opener.open(request, timeout=timeout) as response:
                 return _UrllibResponse(response.status, response.headers, response.read())
         except urllib.error.HTTPError as exc:
             return _UrllibResponse(exc.code, exc.headers or {}, exc.read())
@@ -191,6 +234,20 @@ def _header(headers: Mapping[str, Any], name: str) -> str | None:
             text = str(value or "").strip()
             return text or None
     return None
+
+
+def _redirect_location_parts(value: Any) -> tuple[str, str, str]:
+    raw_location = str(value or "").strip()
+    if not raw_location:
+        return "unknown", "unknown", "unknown"
+    try:
+        parsed = urlsplit(raw_location)
+        scheme = str(parsed.scheme or "relative").lower()
+        host = str(parsed.hostname or "relative").lower()
+        path = unquote(parsed.path or "/")
+    except (UnicodeError, ValueError):
+        return "invalid", "invalid", "invalid"
+    return scheme[:16], host[:253], path[:300]
 
 
 class KiwoomRestTransport:
@@ -239,6 +296,7 @@ class KiwoomRestTransport:
             self._token_expires_at = None
             response = None
             payload: dict[str, Any] = {}
+            redirect_confirmations = 0
             for attempt in range(self.config.max_retries + 1):
                 try:
                     response = self._session.request(
@@ -251,6 +309,7 @@ class KiwoomRestTransport:
                             "secretkey": self.config.app_secret,
                         },
                         timeout=self.config.timeout_seconds,
+                        allow_redirects=False,
                     )
                 except KiwoomRestNetworkError as exc:
                     if attempt >= self.config.max_retries:
@@ -260,6 +319,26 @@ class KiwoomRestTransport:
                     self._record_retry("oauth2")
                     self._sleeper(self._retry_delay({}, attempt))
                     continue
+                try:
+                    response_status = int(getattr(response, "status_code", 0) or 0)
+                except (TypeError, ValueError):
+                    response_status = 0
+                if 300 <= response_status < 400:
+                    if redirect_confirmations < 1 and attempt < self.config.max_retries:
+                        redirect_confirmations += 1
+                        self._record_retry("oauth2")
+                        self._sleeper(self._retry_delay(response.headers, attempt))
+                        continue
+                    location_scheme, location_host, location_path = _redirect_location_parts(
+                        _header(getattr(response, "headers", {}) or {}, "Location")
+                    )
+                    raise KiwoomRestProtocolRedirectError(
+                        status_code=response_status,
+                        location_scheme=self._safe_message(location_scheme),
+                        location_host=self._safe_message(location_host),
+                        location_path=self._safe_message(location_path),
+                        attempts=attempt + 1,
+                    )
                 try:
                     payload = self._safe_json(response)
                 except KiwoomRestHttpError as exc:
@@ -347,6 +426,7 @@ class KiwoomRestTransport:
                     headers=headers,
                     json=dict(body),
                     timeout=self.config.timeout_seconds,
+                    allow_redirects=False,
                 )
             except KiwoomRestNetworkError:
                 if retry_count >= self.config.max_retries:

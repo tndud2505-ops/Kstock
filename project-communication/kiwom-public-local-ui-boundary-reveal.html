@@ -403,7 +403,7 @@
             신선한 아침 scan이 없으면 private 자동매매 엔진도 시작하지 않는다.
           </p>
           <div class="flow">
-            <div class="flow-step"><strong>06:20 · 아침 수집</strong>고정 IP에서 REST 토큰 발급, 공통 900~948종목 일봉과 이전 정상 스냅샷 점검</div>
+            <div class="flow-step"><strong>06:20 · 아침 수집</strong>고정 IP에서 REST 토큰 발급, 당일 공통 종목 집합의 일봉과 이전 정상 스냅샷 점검</div>
             <div class="flow-step"><strong>수집</strong>같은 공통 종목의 일봉을 갱신한 뒤 대차·공매도 원천값을 먼저 수집</div>
             <div class="flow-step"><strong>내부 규칙</strong>동일 종목 기준으로 스캐너·RS·롱텀과 최대 10점 위험감점 계산</div>
             <div class="flow-step"><strong>검증</strong>수량·신선도·허용 필드·성공률 검사</div>
@@ -439,7 +439,7 @@
             매매 계좌·주문 상태는 private <code>trading-api</code>와 <code>cache/tmp</code>에만 둔다.
           </p>
           <div class="flow">
-            <div class="flow-step"><strong>1 · 원본 수집</strong>키움 REST로 공통 900~948종목의 일봉과 대차·공매도 원천값을 읽고, 정확히 같은 종목 집합인지 검증한다.</div>
+            <div class="flow-step"><strong>1 · 원본 수집</strong>키움 REST로 당일 공통 종목 집합의 일봉과 대차·공매도 원천값을 읽고, 정확히 같은 종목 집합인지 검증한다.</div>
             <div class="flow-step"><strong>2 · 서버 계산</strong>같은 종목으로 추천점수·차트·RS·산업분류·공매도/대차 위험감점·장기 연구를 계산한다.</div>
             <div class="flow-step"><strong>3 · 공개 JSON</strong><code>public-web/public/data</code>에 검증된 read-only 결과만 쓴다.</div>
             <div class="flow-step"><strong>4 · 정적 번들</strong>유효 스캔이 최소 900종목이면 같은 종목 집합의 상세/차트 JSON과 React 화면을 <code>dist</code>에 함께 넣는다.</div>

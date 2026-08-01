@@ -149,7 +149,7 @@ KIWOM_PUBLIC_PAGES_SKIP_API_CHECKS=1
 KIWOM_PUBLIC_PAGES_REFRESH_STATIC_SNAPSHOTS=0
 KIWOM_PUBLIC_PAGES_STOCK_DETAIL_LIMIT=0
 KIWOM_PUBLIC_PAGES_CHART_PERIOD=120
-KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS=900
+KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS=0
 KIWOM_PUBLIC_PAGES_ALLOW_PARTIAL_STOCK_DETAILS=0
 CLOUDFLARE_API_TOKEN=</code></pre>
           <div class="notice safe">이 설정은 기존 공개 JSON을 사용합니다. 배포 스크립트가 Kiwoom 데이터 수집이나 API 서버 시작을 수행하지 않습니다.</div>
@@ -259,7 +259,7 @@ KIWOOM_REST_TRADING_LIVE_ORDERS=0</code></pre>
           <div class="tree-row"><strong>data / stocks</strong><span>사용자에게 공개할 수 있도록 계산된 JSON</span></div>
         </div>
       </div>
-      <div class="notice warn">공개 스캐너가 최소 900행보다 적거나, 스냅샷·상세·차트·manifest 개수가 서로 맞지 않거나, 데이터가 오래됐으면 배포가 중단됩니다. 공급자가 제공하지 않는 종목은 최대 계약 범위에서 제외할 수 있지만 산출물 내부 개수는 정확히 일치해야 합니다. 기존 Cloudflare 사이트는 유지됩니다.</div>
+      <div class="notice warn">공개 스캐너가 현재 공통 유니버스보다 적거나, 스냅샷·상세·차트·manifest의 종목 집합이 서로 다르거나, 데이터가 오래됐으면 배포가 중단됩니다. 종목 수 자체는 고정하지 않고 그날 확정된 동일 종목 집합을 끝까지 대조합니다. 기존 Cloudflare 사이트는 유지됩니다.</div>
     </section>
 
     <section id="deploy" class="section">

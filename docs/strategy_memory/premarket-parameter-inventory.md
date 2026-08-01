@@ -2,7 +2,7 @@
 
 Last updated: 2026-08-01 KST
 
-status: `automatic_premarket_fallback_fail_closed_aws_auth_blocked`
+status: `weekly_precompute_daily_apply_fail_closed_aws_stage_pending`
 
 ## Operating Meaning
 
@@ -144,10 +144,13 @@ research search, not “find the largest historical profit and deploy it.”
 
 ### Weekly validated profile
 
-At 08:20 the scheduler either runs the weekly research lane or reuses its
-validated cache. The cache is reused for less than seven days only while its
-evidence fingerprint is unchanged; the seventh day or any midweek evidence
-fingerprint change forces a full search.
+The expensive research lane runs automatically on Sunday at 07:00 KST and can
+also be invoked with `--prepare-weekly-parameter-cache`. It never calls the
+trading API or starts an engine. At 08:20 on each trading day the scheduler only
+applies a reusable weekly result. A missing, seven-day-old, or evidence-mismatched
+cache causes an immediate complete checked-in fallback; it never starts the
+multi-minute search in the market-start critical path. A Sunday cache remains
+valid on Monday when its evidence fingerprint is unchanged.
 
 The weekly search covers short and long score internals, outer weights, anomaly
 internals, entry thresholds, position limits, and long portfolio limits. The
@@ -290,11 +293,13 @@ of maximum or near-maximum profit.
   SHA-256 fingerprint; 946 is the observed result, not a configured limit.
 - The final public-scope audit still failed because private authentication,
   live synchronization, and execution-commit identity were not ready.
-- A full v2 anomaly collection stopped at OAuth before any symbol request. The
-  official token endpoint returned HTTP 200 with `Content-Type: text/html` and
-  13,564 body bytes instead of the documented JSON token response. Four bounded
-  attempts were made, and the current diagnostic now says `status=failed` and
-  `phase=oauth` rather than retaining the prior successful marker.
+- A full v2 anomaly collection stopped at OAuth before any symbol request. A
+  no-redirect probe proved that the endpoint returned HTTP 302 to Kiwoom's
+  maintenance page. The same response for valid and synthetic credentials,
+  together with the visible 2026-08-01 13:00-22:00 KST all-service maintenance
+  notice, makes this a maintenance-window failure rather than credential proof.
+  OAuth redirects are now classified as `oauth_protocol_redirect`, retried only
+  once for confirmation, and never followed into an HTML 200 response.
 - New private `trading-api` and `trading-scheduler` images were not activated.
   No new-format `cache/active_trading_parameter_profile.json` exists on AWS.
   The old scheduler heartbeat is not proof of the new automatic profile path.

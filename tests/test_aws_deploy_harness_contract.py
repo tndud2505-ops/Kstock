@@ -2,6 +2,14 @@ from __future__ import annotations
 
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from scripts.deploy_pause_provenance import (
+    activation_receipt_matches,
+    pause_is_owned,
+    release_owned_pause,
+    write_activation_receipt_atomic,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,6 +42,221 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertIn("services=(public-api morning-pipeline)", content)
         self.assertIn("services=(trading-api trading-scheduler)", content)
         self.assertIn("python3 -m unittest", content)
+
+    def test_stage_only_is_a_private_non_activation_mode(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn('elif [[ "$MODE" == "stage-only" ]]', content)
+        self.assertIn('stage_only=1', content)
+        self.assertIn('SCOPE="private"', content)
+        self.assertIn('if [[ "$stage_only" -eq 0 ]]; then', content)
+        self.assertIn("verify_stage_only_runtime", content)
+        self.assertIn('orders_submitted=0', content)
+        self.assertIn('engine_active=false', content)
+        self.assertIn('brakes=retained', content)
+
+        stage_success = content.index('result=staged')
+        self.assertLess(stage_success, content.index("ensure_guarded_position_monitoring >>"))
+        self.assertLess(stage_success, content.index("verify-automatic-premarket"))
+        self.assertLess(stage_success, content.index("set_current_new_buys_pause false"))
+
+    def test_stage_only_pause_provenance_never_claims_manual_pause(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("linux_autotrade.paused.stage-only-owned", content)
+        self.assertIn("claim_stage_only_pause", content)
+        self.assertIn("pause_owned_by_stage_only", content)
+        self.assertIn("release_stage_owned_pause", content)
+        self.assertIn("claim_transient_deploy_pause", content)
+        self.assertIn("release_transient_deploy_pause", content)
+        self.assertIn('if [[ -e "$pause_path" ]]; then', content)
+        self.assertIn('stage_owned_pause_at_start=1', content)
+        self.assertIn('scheduler_pause=manual-retained', content)
+
+        claim_body = content.split("claim_stage_only_pause() {", 1)[1].split(
+            "\n}", 1
+        )[0]
+        self.assertLess(
+            claim_body.index('if [[ -e "$pause_path" ]]'),
+            claim_body.index('stage-only-pause-v1:'),
+        )
+
+    def test_quick_private_releases_only_auto_owned_pause_after_all_gates(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+
+        release = content.index("release_stage_owned_pause >>")
+        self.assertGreater(release, content.index("paused-live-audit"))
+        self.assertGreater(release, content.index("aws_deploy_verified"))
+        self.assertGreater(release, content.index("durable BUY brake release"))
+        self.assertIn('"$stage_owned_pause_at_start" -eq 1', content)
+        self.assertIn('[[ "$MODE" == "quick" ]]', content)
+        self.assertIn('[[ "$SCOPE" == "private" ]]', content)
+        self.assertIn("Monday 08:30", content)
+
+    def test_activate_staged_revalidates_without_build_or_container_replacement(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn('elif [[ "$MODE" == "activate-staged" ]]', content)
+        self.assertIn('activate_staged=1', content)
+        self.assertIn(
+            'if [[ "$activate_staged" -eq 0 ]]; then\n'
+            '  # Live entry is fenced before any image build',
+            content,
+        )
+        activate_body = content.split('if [[ "$activate_staged" -eq 1 ]]; then', 1)[
+            1
+        ].split('\nfi\n\nif [[ "$private_scope"', 1)[0]
+        self.assertNotIn("docker compose build", activate_body)
+        self.assertNotIn("docker compose up", activate_body)
+        self.assertIn("verify_stage_only_runtime 0", activate_body)
+        self.assertIn("today_real_trade_check.py", activate_body)
+        self.assertIn("activate-staged-provenance-missing", activate_body)
+        self.assertIn("result=already-activated action=no-op brakes=unchanged", activate_body)
+        self.assertLess(
+            activate_body.index("activation_receipt_matches_current"),
+            activate_body.index('engage_file_brake "$durable_buy_brake_path"'),
+        )
+        self.assertLess(
+            activate_body.index("pause_owned_by_stage_only"),
+            activate_body.index('engage_file_brake "$durable_buy_brake_path"'),
+        )
+
+    def test_activate_staged_release_order_is_timer_safe(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertLess(
+            content.index("set_current_new_buys_pause false aws_deploy_verified"),
+            content.index('sudo rm -- "$durable_buy_brake_path"'),
+        )
+        self.assertLess(
+            content.index('sudo rm -- "$durable_buy_brake_path"'),
+            content.index("release_stage_owned_pause >>"),
+        )
+        self.assertIn('if pause_owned_by_stage_only; then', content)
+        self.assertIn('if ! pause_owned_by_stage_only; then', content)
+
+    def test_normal_private_pause_release_rechecks_exact_ownership(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+
+        release_body = content.split("release_transient_deploy_pause() {", 1)[
+            1
+        ].split("\n}", 1)[0]
+        self.assertIn("deploy_pause_provenance.py release", release_body)
+        self.assertIn("scheduler_pause=manual-retained", release_body)
+
+    def test_manual_pause_replacement_is_retained_by_executable_release(self) -> None:
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            pause_path = root / "linux_autotrade.paused"
+            marker_path = root / "linux_autotrade.paused.deploy-owned"
+            token = "kstock-deploy-pause-v1:abc:20260803T083000Z\n"
+            pause_path.write_text(token, encoding="utf-8")
+            marker_path.write_text(token, encoding="utf-8")
+            self.assertTrue(
+                pause_is_owned(
+                    pause_path=pause_path,
+                    marker_path=marker_path,
+                    prefix="kstock-deploy-pause-v1:",
+                )
+            )
+
+            pause_path.write_text("operator-manual-pause\n", encoding="utf-8")
+            result = release_owned_pause(
+                pause_path=pause_path,
+                marker_path=marker_path,
+                prefix="kstock-deploy-pause-v1:",
+            )
+
+            self.assertEqual(result, "manual-retained")
+            self.assertTrue(pause_path.is_file())
+            self.assertEqual(
+                pause_path.read_text(encoding="utf-8"),
+                "operator-manual-pause\n",
+            )
+
+    def test_exact_owned_pause_is_released_by_executable_release(self) -> None:
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            pause_path = root / "linux_autotrade.paused"
+            marker_path = root / "linux_autotrade.paused.stage-only-owned"
+            token = "kstock-stage-only-pause-v1:abc:20260803T083000Z\n"
+            pause_path.write_text(token, encoding="utf-8")
+            marker_path.write_text(token, encoding="utf-8")
+
+            result = release_owned_pause(
+                pause_path=pause_path,
+                marker_path=marker_path,
+                prefix="kstock-stage-only-pause-v1:",
+            )
+
+            self.assertEqual(result, "released")
+            self.assertFalse(pause_path.exists())
+            self.assertFalse(marker_path.exists())
+
+    def test_activation_failure_retains_all_brakes_and_stage_rollback_skips_account(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        cleanup_body = content.split("cleanup() {", 1)[1].split(
+            "\n}\ntrap cleanup EXIT", 1
+        )[0]
+        self.assertIn('engage_file_brake "$durable_buy_brake_path"', cleanup_body)
+        self.assertIn('engage_file_brake "$pause_path"', cleanup_body)
+        self.assertIn("set_current_new_buys_pause true aws_deploy_failure", cleanup_body)
+
+        rollback_body = content.split("rollback_private_runtime() {", 1)[1].split(
+            "\n}\n\ncleanup()", 1
+        )[0]
+        self.assertIn('if [[ "$stage_only" -eq 0 ]]; then', rollback_body)
+        self.assertIn("today_real_trade_check.py", rollback_body)
+
+    def test_activation_receipt_is_atomic_and_bound_to_both_containers(self) -> None:
+        with TemporaryDirectory() as temporary:
+            receipt_path = Path(temporary) / "staged_activation.receipt.json"
+            write_activation_receipt_atomic(
+                receipt_path=receipt_path,
+                commit="abc123",
+                trading_container_id="trading-1",
+                scheduler_container_id="scheduler-1",
+            )
+
+            self.assertTrue(
+                activation_receipt_matches(
+                    receipt_path=receipt_path,
+                    commit="abc123",
+                    trading_container_id="trading-1",
+                    scheduler_container_id="scheduler-1",
+                )
+            )
+            self.assertFalse(
+                activation_receipt_matches(
+                    receipt_path=receipt_path,
+                    commit="abc123",
+                    trading_container_id="trading-2",
+                    scheduler_container_id="scheduler-1",
+                )
+            )
+            self.assertFalse(
+                activation_receipt_matches(
+                    receipt_path=receipt_path,
+                    commit="different",
+                    trading_container_id="trading-1",
+                    scheduler_container_id="scheduler-1",
+                )
+            )
+            self.assertEqual(list(receipt_path.parent.glob(f".{receipt_path.name}.*")), [])
 
     def test_private_activation_is_paused_and_failure_keeps_pause(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
