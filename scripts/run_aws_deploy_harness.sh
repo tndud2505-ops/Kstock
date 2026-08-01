@@ -382,7 +382,6 @@ fi
 if [[ "$private_scope" -eq 1 ]]; then
   # Engine cycles and position monitoring run behind the independent durable BUY brake.
   ensure_guarded_position_monitoring >>"$LOG_PATH" 2>&1
-
   if ! python3 - <<'PY' >>"$LOG_PATH" 2>&1
 from datetime import datetime
 from pathlib import Path
