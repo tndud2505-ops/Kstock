@@ -98,12 +98,21 @@ else
   fi
 fi
 
+deployed_commit="$(git rev-parse HEAD)"
+if [[ ! "$deployed_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "Deploy refused: HEAD is not an exact Git commit." >&2
+  exit 1
+fi
+# Every service is built separately by BuildKit and can therefore have a
+# different image ID even when all four images contain the same source. Stamp
+# and verify the immutable source revision instead of comparing image IDs.
+export KSTOCK_SOURCE_COMMIT="$deployed_commit"
+
 if [[ "$private_scope" -eq 1 ]]; then
   configured_commit="$(
     sed -n 's/^KIWOOM_REST_TRADING_COMMIT_HASH=//p' \
       "$PROJECT_ROOT/kiwoom.rest.execution.env" | head -n 1
   )"
-  deployed_commit="$(git rev-parse HEAD)"
   if [[ -z "$configured_commit" || "$configured_commit" != "$deployed_commit" ]]; then
     echo "Private deploy refused: execution commit does not match HEAD." >&2
     exit 1
@@ -128,6 +137,7 @@ transient_pause_marker_path="$PROJECT_ROOT/tmp/linux_autotrade.paused.deploy-own
 activation_receipt_path="$PROJECT_ROOT/tmp/staged_activation.receipt.json"
 activation_guard_path="$PROJECT_ROOT/tmp/staged_activation.in-progress.json"
 durable_buy_brake_path="$PROJECT_ROOT/tmp/live_new_buys.paused"
+rollback_retry_marker_path="$PROJECT_ROOT/tmp/private_runtime_rollback.required"
 authority_env_path="$PROJECT_ROOT/kiwoom.rest.execution.allowlist.env"
 pause_was_present=0
 stage_owned_pause_at_start=0
@@ -141,6 +151,21 @@ rollback_staged_activation_timer_install() {
   sudo systemctl daemon-reload
   sudo systemctl reset-failed kstock-staged-activation.service \
     kstock-staged-activation.timer >/dev/null 2>&1 || true
+}
+
+disable_staged_activation_timer_for_restage() {
+  # A previously armed timer must never race a new stage or retry activation
+  # against a partially replaced runtime. Failure leaves it disabled; only a
+  # fully verified stage installs and enables it again.
+  sudo systemctl disable --now kstock-staged-activation.timer >/dev/null 2>&1 || true
+  sudo systemctl stop kstock-staged-activation.service >/dev/null 2>&1 || true
+  if systemctl is-enabled --quiet kstock-staged-activation.timer \
+      || systemctl is-active --quiet kstock-staged-activation.timer \
+      || systemctl is-active --quiet kstock-staged-activation.service; then
+    echo "Staged activation timer/service could not be disabled before restaging." >&2
+    return 1
+  fi
+  echo "staged_activation_timer=disabled_for_restage"
 }
 
 install_staged_activation_timer() {
@@ -517,21 +542,18 @@ private_container_ids_unchanged() {
   read -r current_trading_id current_scheduler_id < <(current_private_container_ids) || return 1
   [[ "$current_trading_id" == "$expected_trading_id" \
     && "$current_scheduler_id" == "$expected_scheduler_id" ]] \
-    && staged_runtime_image_identity_matches
+    && staged_runtime_source_identity_matches
 }
 
-staged_runtime_image_identity_matches() {
-  local service container image_id expected_image_id=""
+staged_runtime_source_identity_matches() {
+  local service container container_source_commit embedded_source_commit
   for service in trading-api trading-scheduler public-api morning-pipeline; do
-    container="$(docker compose ps -q "$service")"
+    container="$(docker compose ps -q "$service" 2>/dev/null || true)"
     [[ -n "$container" ]] || return 1
-    image_id="$(docker inspect --format '{{.Image}}' "$container")"
-    [[ -n "$image_id" ]] || return 1
-    if [[ -z "$expected_image_id" ]]; then
-      expected_image_id="$image_id"
-    elif [[ "$image_id" != "$expected_image_id" ]]; then
-      return 1
-    fi
+    container_source_commit="$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$container")"
+    embedded_source_commit="$(docker exec -i "$container" sh -c "tr -d '[:space:]' < /app/.kstock-source-commit")"
+    [[ "$container_source_commit" == "$deployed_commit" \
+      && "$embedded_source_commit" == "$deployed_commit" ]] || return 1
   done
 }
 
@@ -599,7 +621,7 @@ verify_stage_only_runtime() {
   local require_inactive="${1:-1}"
   local expected_trading_id="${2:-}" expected_scheduler_id="${3:-}"
   local service container health submitted_after submitted_delta expected_container
-  local container_image_id expected_image_id="" verified_trading_id=""
+  local container_source_commit embedded_source_commit verified_trading_id=""
   for service in trading-api trading-scheduler public-api morning-pipeline; do
     container="$(docker compose ps -q "$service")"
     [[ -n "$container" ]] || {
@@ -617,11 +639,11 @@ verify_stage_only_runtime() {
       return 1
     fi
     [[ "$service" != "trading-api" ]] || verified_trading_id="$container"
-    container_image_id="$(docker inspect --format '{{.Image}}' "$container")"
-    if [[ "$service" == "trading-api" ]]; then
-      expected_image_id="$container_image_id"
-    elif [[ -z "$expected_image_id" || "$container_image_id" != "$expected_image_id" ]]; then
-      echo "stage-only verification failed: $service runtime image identity does not match trading-api" >&2
+    container_source_commit="$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$container")"
+    embedded_source_commit="$(docker exec -i "$container" sh -c "tr -d '[:space:]' < /app/.kstock-source-commit")"
+    if [[ "$container_source_commit" != "$deployed_commit" \
+        || "$embedded_source_commit" != "$deployed_commit" ]]; then
+      echo "stage-only verification failed: $service source commit identity does not match $deployed_commit" >&2
       return 1
     fi
     health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container")"
@@ -866,9 +888,63 @@ EOF
   rollback_ready=1
 }
 
+write_rollback_retry_marker() {
+  local status="$1" rollback_commit="$2" failed_steps="${3:-}"
+  local marker_path="${4:-$rollback_retry_marker_path}"
+  local service container actual_image expected_image marker_tmp marker_dir marker_name
+  local -a marker_services=(trading-api trading-scheduler)
+  if [[ "$stage_only" -eq 1 ]]; then
+    marker_services=(public-api trading-api trading-scheduler morning-pipeline)
+  fi
+  marker_dir="$(dirname -- "$marker_path")"
+  marker_name="$(basename -- "$marker_path")"
+  marker_tmp="$marker_dir/.${marker_name}.${STAMP}.$$.tmp"
+  {
+    printf '%s\n' \
+      "rollback_status=$status" \
+      "rollback_commit=$rollback_commit" \
+      "rollback_backup=$backup_path" \
+      "rollback_override=$rollback_override_path" \
+      "failed_steps=$failed_steps" \
+      "new_buy_brakes=retained" \
+      "staged_activation_timer=disabled"
+    for service in "${marker_services[@]}"; do
+      expected_image=""
+      actual_image=""
+      if [[ -f "$backup_path/$service.image-id" ]]; then
+        expected_image="$(tr -d '[:space:]' <"$backup_path/$service.image-id")"
+      fi
+      container="$(docker compose ps -aq "$service" 2>/dev/null || true)"
+      if [[ -n "$container" ]]; then
+        actual_image="$(docker inspect --format '{{.Image}}' "$container" 2>/dev/null || true)"
+      fi
+      printf '%s\n' \
+        "service.$service.expected_image=$expected_image" \
+        "service.$service.actual_image=$actual_image"
+    done
+  } >"$marker_tmp"
+  chmod 600 "$marker_tmp"
+  mv -f -- "$marker_tmp" "$marker_path"
+}
+
+persist_rollback_retry_marker() {
+  local status="$1" rollback_commit="$2" failed_steps="${3:-}"
+  local fallback_marker="$backup_path/private_runtime_rollback.required"
+  if write_rollback_retry_marker "$status" "$rollback_commit" "$failed_steps"; then
+    return 0
+  fi
+  if write_rollback_retry_marker \
+      "$status" "$rollback_commit" "$failed_steps" "$fallback_marker"; then
+    echo "Primary rollback marker failed; durable fallback=$fallback_marker" >&2
+    return 0
+  fi
+  echo "Rollback marker persistence failed at primary and fallback paths." >&2
+  return 1
+}
+
 rollback_private_runtime() {
-  local rollback_commit service container actual_image expected_image
-  local -a rollback_services
+  local rollback_commit service container actual_image expected_image failed_steps
+  local -a rollback_services rollback_failures=()
   [[ "$rollback_ready" -eq 1 && -f "$rollback_override_path" ]] || return 1
   [[ -f "$backup_path/trading-api.commit" ]] || {
     echo "Private rollback refused: saved execution commit is missing." >&2
@@ -879,56 +955,107 @@ rollback_private_runtime() {
     echo "Private rollback refused: saved execution commit is invalid." >&2
     return 1
   }
-  engage_file_brake "$durable_buy_brake_path" || return 1
-  engage_file_brake "$pause_path" || return 1
-  install -m 600 "$backup_path/kiwoom.rest.execution.env" \
-    "$PROJECT_ROOT/kiwoom.rest.execution.env" || return 1
-  for config_name in kiwoom.rest.execution.allowlist.env linux_autotrade.env; do
-    if [[ -f "$backup_path/$config_name" ]]; then
-      install -m 600 "$backup_path/$config_name" "$PROJECT_ROOT/$config_name" || return 1
-    elif [[ -f "$backup_path/$config_name.absent" ]]; then
-      rm -f -- "$PROJECT_ROOT/$config_name" || return 1
-    fi
-  done
-  if [[ -f "$backup_path/runtime.env" ]]; then
-    install -m 600 "$backup_path/runtime.env" "$RUNTIME_ENV_FILE" || return 1
-  fi
-  if [[ "$stage_only" -eq 1 ]]; then
-    docker compose -f compose.yaml -f "$rollback_override_path" up -d --no-build --force-recreate --no-deps --wait public-api \
-      || return 1
-  fi
-  docker compose -f compose.yaml -f "$rollback_override_path" up -d --no-build --force-recreate --no-deps --wait trading-api \
-    || return 1
-  set_current_new_buys_pause true aws_deploy_rollback || return 1
-  if [[ "$stage_only" -eq 0 ]]; then
-    docker compose -f compose.yaml -f "$rollback_override_path" exec -T trading-api \
-      python scripts/today_real_trade_check.py --base-url http://127.0.0.1:8200 --timeout 30 \
-      >"$backup_path/rollback-account-prepare.log" 2>&1 || return 1
-    grep -q -- "- OK account_prepare:" "$backup_path/rollback-account-prepare.log" || return 1
-    grep -q -- "- OK account_auth_status:" "$backup_path/rollback-account-prepare.log" || return 1
-  fi
-  docker compose -f compose.yaml -f "$rollback_override_path" up -d --no-build --force-recreate --no-deps --wait trading-scheduler \
-    || return 1
-  if [[ "$stage_only" -eq 1 ]]; then
-    docker compose -f compose.yaml -f "$rollback_override_path" up -d --no-build --force-recreate --no-deps --wait morning-pipeline \
-      || return 1
-  fi
   rollback_services=(trading-api trading-scheduler)
   if [[ "$stage_only" -eq 1 ]]; then
     rollback_services=(public-api trading-api trading-scheduler morning-pipeline)
   fi
+  persist_rollback_retry_marker "in_progress" "$rollback_commit" "" || true
+
+  engage_file_brake "$durable_buy_brake_path" \
+    || rollback_failures+=("engage_durable_buy_brake")
+  engage_file_brake "$pause_path" \
+    || rollback_failures+=("engage_scheduler_pause")
+  if ! python3 scripts/live_deploy_control.py rewrite-env-commit \
+      --source-env-path "$backup_path/kiwoom.rest.execution.env" \
+      --output-env-path "$PROJECT_ROOT/kiwoom.rest.execution.env" \
+      --key KIWOOM_REST_TRADING_COMMIT_HASH \
+      --commit "$rollback_commit"; then
+    rollback_failures+=("restore_execution_env_commit")
+  fi
+  if [[ -f "$backup_path/kiwoom.rest.execution.allowlist.env" ]]; then
+    if ! python3 scripts/live_deploy_control.py rewrite-env-commit \
+        --source-env-path "$backup_path/kiwoom.rest.execution.allowlist.env" \
+        --output-env-path "$authority_env_path" \
+        --key KIWOOM_REST_TRADING_ALLOWLIST_SOURCE_COMMIT \
+        --commit "$rollback_commit"; then
+      rollback_failures+=("restore_allowlist_env_commit")
+    fi
+  elif [[ -f "$backup_path/kiwoom.rest.execution.allowlist.env.absent" ]]; then
+    rm -f -- "$authority_env_path" \
+      || rollback_failures+=("restore_allowlist_env_absence")
+  else
+    rollback_failures+=("missing_allowlist_env_backup_state")
+  fi
+  if [[ -f "$backup_path/linux_autotrade.env" ]]; then
+    install -m 600 "$backup_path/linux_autotrade.env" \
+      "$PROJECT_ROOT/linux_autotrade.env" \
+      || rollback_failures+=("restore_scheduler_env")
+  elif [[ -f "$backup_path/linux_autotrade.env.absent" ]]; then
+    rm -f -- "$PROJECT_ROOT/linux_autotrade.env" \
+      || rollback_failures+=("restore_scheduler_env_absence")
+  else
+    rollback_failures+=("missing_scheduler_env_backup_state")
+  fi
+  if [[ -f "$backup_path/runtime.env" ]]; then
+    install -m 600 "$backup_path/runtime.env" "$RUNTIME_ENV_FILE" \
+      || rollback_failures+=("restore_runtime_env")
+  fi
+
   for service in "${rollback_services[@]}"; do
-    container="$(docker compose ps -q "$service")"
-    [[ -n "$container" ]] || return 1
-    actual_image="$(docker inspect --format '{{.Image}}' "$container")"
-    expected_image="$(tr -d '[:space:]' <"$backup_path/$service.image-id")"
-    [[ -n "$expected_image" && "$actual_image" == "$expected_image" ]] || return 1
+    if ! docker compose -f compose.yaml -f "$rollback_override_path" \
+        up -d --no-build --force-recreate --no-deps --wait "$service"; then
+      rollback_failures+=("restore_service:$service")
+    fi
+    if [[ "$service" == "trading-api" ]]; then
+      if ! set_current_new_buys_pause true aws_deploy_rollback; then
+        rollback_failures+=("restore_api_buy_pause")
+      fi
+      if [[ "$stage_only" -eq 0 ]]; then
+        if ! docker compose -f compose.yaml -f "$rollback_override_path" exec -T trading-api \
+            python scripts/today_real_trade_check.py --base-url http://127.0.0.1:8200 --timeout 30 \
+            >"$backup_path/rollback-account-prepare.log" 2>&1; then
+          rollback_failures+=("rollback_account_prepare")
+        elif ! grep -q -- "- OK account_prepare:" "$backup_path/rollback-account-prepare.log" \
+            || ! grep -q -- "- OK account_auth_status:" "$backup_path/rollback-account-prepare.log"; then
+          rollback_failures+=("rollback_account_auth")
+        fi
+      fi
+    fi
+    failed_steps="$(IFS=,; echo "${rollback_failures[*]}")"
+    persist_rollback_retry_marker "in_progress" "$rollback_commit" "$failed_steps" || true
   done
-  printf '%s\n' \
-    "rollback_commit=$rollback_commit" \
-    "rollback_override=$rollback_override_path" \
-    "new_buy_brakes=retained" \
-    >"$PROJECT_ROOT/tmp/private_runtime_rollback.required"
+
+  for service in "${rollback_services[@]}"; do
+    container="$(docker compose ps -q "$service" 2>/dev/null || true)"
+    if [[ -z "$container" ]]; then
+      rollback_failures+=("verify_container_missing:$service")
+      continue
+    fi
+    actual_image="$(docker inspect --format '{{.Image}}' "$container" 2>/dev/null || true)"
+    if [[ ! -f "$backup_path/$service.image-id" ]]; then
+      rollback_failures+=("verify_expected_image_missing:$service")
+      continue
+    fi
+    expected_image="$(tr -d '[:space:]' <"$backup_path/$service.image-id")"
+    if [[ -z "$expected_image" || "$actual_image" != "$expected_image" ]]; then
+      rollback_failures+=("verify_image_mismatch:$service")
+    fi
+  done
+  failed_steps="$(IFS=,; echo "${rollback_failures[*]}")"
+  if [[ "${#rollback_failures[@]}" -ne 0 ]]; then
+    if ! persist_rollback_retry_marker \
+        "retry_required" "$rollback_commit" "$failed_steps"; then
+      echo "Private rollback incomplete and durable retry marker unavailable: $failed_steps" >&2
+      return 1
+    fi
+    echo "Private rollback incomplete: $failed_steps" >&2
+    return 1
+  fi
+  if ! persist_rollback_retry_marker \
+      "restored_brakes_retained" "$rollback_commit" ""; then
+    echo "Private rollback restored but durable status marker could not be written." >&2
+    return 1
+  fi
   rollback_succeeded=1
 }
 
@@ -958,6 +1085,13 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' HUP INT TERM
 
+if [[ "$stage_only" -eq 1 ]]; then
+  if ! disable_staged_activation_timer_for_restage >>"$LOG_PATH" 2>&1; then
+    echo "deploy=failed phase=disable-staged-activation-timer safety=brakes-retained" >&2
+    exit 1
+  fi
+fi
+
 if [[ "$activate_staged" -eq 1 ]]; then
   if ! read -r activation_trading_container_id activation_scheduler_container_id \
     < <(current_private_container_ids); then
@@ -981,7 +1115,7 @@ if [[ "$activate_staged" -eq 1 ]]; then
       && verify_current_private_identity \
         "$activation_trading_container_id" "$activation_scheduler_container_id" \
         >>"$LOG_PATH" 2>&1 \
-      && staged_runtime_image_identity_matches >>"$LOG_PATH" 2>&1 \
+      && staged_runtime_source_identity_matches >>"$LOG_PATH" 2>&1 \
       && verify_activation_brakes_released \
         "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
       deploy_succeeded=1
@@ -1067,6 +1201,10 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
     rm -f -- "$activation_receipt_path"
   fi
   capture_previous_private_runtime >>"$LOG_PATH" 2>&1
+  # From this point on, any failure must restore the captured runtime and its
+  # exact old commit-pinned host configuration. The authority env is mutated
+  # below before the image build starts.
+  rollback_needed=1
   if [[ "$stage_only" -eq 0 ]]; then
     if [[ "$pause_was_present" -eq 0 ]]; then
       claim_transient_deploy_pause
@@ -1120,7 +1258,6 @@ fi
 
 echo "deploy=${MODE} scope=${SCOPE} phase=activate"
 if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
-  rollback_needed=1
   initial_services=(trading-api)
   if [[ "$SCOPE" == "all" || "$stage_only" -eq 1 ]]; then
     initial_services=(public-api trading-api)
@@ -1169,7 +1306,7 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
       echo "deploy=failed phase=install-staged-activation-timer log=$LOG_PATH" >&2
       exit 1
     fi
-    rm -f -- "$PROJECT_ROOT/tmp/private_runtime_rollback.required"
+    rm -f -- "$rollback_retry_marker_path"
     deploy_succeeded=1
     echo "deploy=${MODE} scope=${SCOPE} result=staged orders_submitted=0 engine_active=false brakes=retained backup=$backup_path log=$LOG_PATH"
     exit 0

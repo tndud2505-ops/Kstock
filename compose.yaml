@@ -3,6 +3,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        KSTOCK_SOURCE_COMMIT: "${KSTOCK_SOURCE_COMMIT:-unknown}"
     restart: unless-stopped
     environment:
       KIWOM_RESEARCH_ONLY_API: "1"
@@ -44,6 +46,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        KSTOCK_SOURCE_COMMIT: "${KSTOCK_SOURCE_COMMIT:-unknown}"
     restart: unless-stopped
     env_file:
       - path: ./kiwoom.rest.execution.env
@@ -108,6 +112,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        KSTOCK_SOURCE_COMMIT: "${KSTOCK_SOURCE_COMMIT:-unknown}"
     restart: unless-stopped
     depends_on:
       public-api:
@@ -173,6 +179,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        KSTOCK_SOURCE_COMMIT: "${KSTOCK_SOURCE_COMMIT:-unknown}"
     restart: unless-stopped
     depends_on:
       trading-api:

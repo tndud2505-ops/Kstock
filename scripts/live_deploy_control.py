@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 from datetime import datetime, timedelta, timezone
@@ -32,6 +33,10 @@ KST = ZoneInfo("Asia/Seoul")
 SCHEDULER_HEARTBEAT_MAX_AGE = timedelta(minutes=3)
 SCHEDULER_FUTURE_TOLERANCE = timedelta(minutes=1)
 NEXT_PREMARKET_MAX_HORIZON = timedelta(days=7)
+DEPLOY_COMMIT_ENV_KEYS = {
+    "KIWOOM_REST_TRADING_COMMIT_HASH",
+    "KIWOOM_REST_TRADING_ALLOWLIST_SOURCE_COMMIT",
+}
 
 
 def _unwrap(payload: Any) -> Any:
@@ -461,6 +466,48 @@ def freeze_execution_authority(
     }
 
 
+def rewrite_deploy_env_commit(
+    *,
+    source_env_path: Path,
+    output_env_path: Path,
+    key: str,
+    commit: str,
+) -> dict[str, Any]:
+    commit_text = str(commit or "").strip()
+    if not re.fullmatch(r"[0-9a-f]{40}", commit_text):
+        raise RuntimeError("rollback commit must be an exact 40-character Git hash")
+    if key not in DEPLOY_COMMIT_ENV_KEYS:
+        raise RuntimeError("unsupported deploy commit environment key")
+    try:
+        lines = source_env_path.read_text(encoding="utf-8-sig").splitlines()
+    except (OSError, UnicodeError) as exc:
+        raise RuntimeError("rollback environment backup is unreadable") from exc
+    matching_indexes = [
+        index for index, line in enumerate(lines) if line.startswith(f"{key}=")
+    ]
+    if len(matching_indexes) != 1:
+        raise RuntimeError(f"rollback environment must contain exactly one {key}")
+    lines[matching_indexes[0]] = f"{key}={commit_text}"
+    output_env_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = output_env_path.with_name(
+        f".{output_env_path.name}.{os.getpid()}.tmp"
+    )
+    try:
+        temporary.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        if os.name != "nt":
+            os.chmod(temporary, 0o600)
+        os.replace(temporary, output_env_path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return {
+        "ok": True,
+        "action": "rewrite_deploy_env_commit",
+        "key": key,
+        "commit": commit_text,
+        "output": str(output_env_path),
+    }
+
+
 def verify_execution_universe_parity(
     *,
     canonical_snapshot_path: Path,
@@ -572,6 +619,16 @@ def main() -> int:
     freeze_parser.add_argument("--output-env-path", type=Path, required=True)
     freeze_parser.add_argument("--commit", required=True)
 
+    rewrite_parser = subparsers.add_parser("rewrite-env-commit")
+    rewrite_parser.add_argument("--source-env-path", type=Path, required=True)
+    rewrite_parser.add_argument("--output-env-path", type=Path, required=True)
+    rewrite_parser.add_argument(
+        "--key",
+        choices=tuple(sorted(DEPLOY_COMMIT_ENV_KEYS)),
+        required=True,
+    )
+    rewrite_parser.add_argument("--commit", required=True)
+
     parity_parser = subparsers.add_parser("verify-execution-universe")
     parity_parser.add_argument("--canonical-snapshot-path", type=Path, required=True)
     parity_parser.add_argument("--runtime-scan-path", type=Path, required=True)
@@ -590,6 +647,13 @@ def main() -> int:
             result = freeze_execution_authority(
                 snapshot_path=args.snapshot_path,
                 output_env_path=args.output_env_path,
+                commit=args.commit,
+            )
+        elif args.command == "rewrite-env-commit":
+            result = rewrite_deploy_env_commit(
+                source_env_path=args.source_env_path,
+                output_env_path=args.output_env_path,
+                key=args.key,
                 commit=args.commit,
             )
         elif args.command == "verify-execution-universe":

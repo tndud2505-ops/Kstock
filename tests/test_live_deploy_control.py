@@ -378,6 +378,63 @@ def test_freeze_execution_authority_writes_allowlist_and_commit_only(
     assert len(artifact.strip().splitlines()) == 5
 
 
+def test_rewrite_deploy_env_commit_reconstructs_old_commit_without_copying_new_pin(
+    tmp_path: Path,
+) -> None:
+    module = _load_module()
+    new_commit = "a" * 40
+    old_commit = "b" * 40
+    source_path = tmp_path / "new.execution.env"
+    output_path = tmp_path / "rollback.execution.env"
+    source_path.write_text(
+        "KIWOOM_REST_TRADING_LIVE_ORDERS=1\n"
+        f"KIWOOM_REST_TRADING_COMMIT_HASH={new_commit}\n"
+        "KIWOOM_REST_TRADING_MODE=general\n",
+        encoding="utf-8",
+    )
+
+    result = module.rewrite_deploy_env_commit(
+        source_env_path=source_path,
+        output_env_path=output_path,
+        key="KIWOOM_REST_TRADING_COMMIT_HASH",
+        commit=old_commit,
+    )
+
+    restored = output_path.read_text(encoding="utf-8")
+    assert result["commit"] == old_commit
+    assert f"KIWOOM_REST_TRADING_COMMIT_HASH={old_commit}" in restored
+    assert new_commit not in restored
+    assert "KIWOOM_REST_TRADING_LIVE_ORDERS=1" in restored
+    assert "KIWOOM_REST_TRADING_MODE=general" in restored
+
+
+def test_rewrite_deploy_env_commit_rejects_duplicate_or_invalid_commit_pin(
+    tmp_path: Path,
+) -> None:
+    module = _load_module()
+    source_path = tmp_path / "duplicate.env"
+    source_path.write_text(
+        "KIWOOM_REST_TRADING_COMMIT_HASH=" + "a" * 40 + "\n"
+        "KIWOOM_REST_TRADING_COMMIT_HASH=" + "b" * 40 + "\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(RuntimeError, match="exactly one"):
+        module.rewrite_deploy_env_commit(
+            source_env_path=source_path,
+            output_env_path=tmp_path / "output.env",
+            key="KIWOOM_REST_TRADING_COMMIT_HASH",
+            commit="c" * 40,
+        )
+    with pytest.raises(RuntimeError, match="exact 40-character"):
+        module.rewrite_deploy_env_commit(
+            source_env_path=source_path,
+            output_env_path=tmp_path / "output.env",
+            key="KIWOOM_REST_TRADING_COMMIT_HASH",
+            commit="not-a-commit",
+        )
+
+
 def test_execution_universe_parity_uses_exact_arbitrary_membership(
     tmp_path: Path,
 ) -> None:

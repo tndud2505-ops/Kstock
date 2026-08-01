@@ -73,6 +73,8 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"
         )
+        dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+        compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
 
         self.assertIn(
             "services=(public-api trading-api morning-pipeline trading-scheduler)",
@@ -95,9 +97,13 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
                 "ensure_guarded_position_monitoring()"
             )
         ]
-        self.assertIn("expected_image_id", stage_verify)
-        self.assertIn("container_image_id", stage_verify)
-        self.assertIn("runtime image identity does not match", stage_verify)
+        self.assertIn("container_source_commit", stage_verify)
+        self.assertIn("embedded_source_commit", stage_verify)
+        self.assertIn("source commit identity does not match", stage_verify)
+        self.assertIn("org.opencontainers.image.revision", stage_verify)
+        self.assertIn("/app/.kstock-source-commit", stage_verify)
+        self.assertNotIn("expected_image_id", stage_verify)
+        self.assertNotIn("container_image_id", stage_verify)
         self.assertIn(
             'elif [[ "$service" == "trading-scheduler" ]]; then',
             stage_verify,
@@ -113,14 +119,27 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertIn('image: "$rollback_public_image"', content)
         self.assertIn('image: "$rollback_morning_image"', content)
         self.assertIn(
-            "--force-recreate --no-deps --wait public-api",
+            "rollback_services=(public-api trading-api trading-scheduler morning-pipeline)",
             content,
         )
+        self.assertIn('--force-recreate --no-deps --wait "$service"', content)
+        self.assertIn("staged_runtime_source_identity_matches", content)
+        self.assertNotIn("staged_runtime_image_identity_matches", content)
+        self.assertIn('export KSTOCK_SOURCE_COMMIT="$deployed_commit"', content)
+        self.assertLess(
+            content.index('export KSTOCK_SOURCE_COMMIT="$deployed_commit"'),
+            content.index('docker compose build "${services[@]}"'),
+        )
+        self.assertIn("ARG KSTOCK_SOURCE_COMMIT=unknown", dockerfile)
         self.assertIn(
-            "--force-recreate --no-deps --wait morning-pipeline",
-            content,
+            'LABEL org.opencontainers.image.revision="${KSTOCK_SOURCE_COMMIT}"',
+            dockerfile,
         )
-        self.assertIn("staged_runtime_image_identity_matches", content)
+        self.assertIn('/app/.kstock-source-commit', dockerfile)
+        self.assertEqual(
+            compose.count('KSTOCK_SOURCE_COMMIT: "${KSTOCK_SOURCE_COMMIT:-unknown}"'),
+            4,
+        )
         self.assertIn(
             "stage_public_runtime=active collection_and_gated_public_deploy=enabled",
             content,
@@ -134,9 +153,10 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertIn('expected_image="$(tr -d', rollback)
         self.assertIn('|| return 1', rollback)
         self.assertLess(
-            rollback.index('[[ -n "$expected_image" && "$actual_image" == "$expected_image" ]]'),
+            rollback.index('[[ -z "$expected_image" || "$actual_image" != "$expected_image" ]]'),
             rollback.index("rollback_succeeded=1"),
         )
+        self.assertNotIn("org.opencontainers.image.revision", rollback)
 
     def test_stage_only_installs_durable_premarket_activation_timer(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
@@ -575,6 +595,37 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertIn("systemctl daemon-reload", rollback_body)
         self.assertIn("rollback_staged_activation_timer_install", install_body)
 
+    def test_restage_disables_activation_timer_before_runtime_mutation(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        disable_call = content.index(
+            'disable_staged_activation_timer_for_restage >>"$LOG_PATH" 2>&1'
+        )
+        capture_call = content.index(
+            'capture_previous_private_runtime >>"$LOG_PATH" 2>&1'
+        )
+        build_call = content.index('docker compose build "${services[@]}"')
+        install_call = content.rindex(
+            'install_staged_activation_timer >>"$LOG_PATH" 2>&1'
+        )
+        verify_call = content.rindex(
+            'if ! verify_stage_only_runtime >>"$LOG_PATH" 2>&1'
+        )
+
+        self.assertLess(disable_call, capture_call)
+        self.assertLess(disable_call, build_call)
+        self.assertLess(verify_call, install_call)
+        self.assertIn(
+            "systemctl disable --now kstock-staged-activation.timer",
+            content,
+        )
+        self.assertIn(
+            "systemctl is-enabled --quiet kstock-staged-activation.timer",
+            content,
+        )
+        self.assertIn("systemctl stop kstock-staged-activation.service", content)
+
     def test_activation_failure_retains_all_brakes_and_stage_rollback_skips_account(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"
@@ -594,8 +645,75 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertIn("local rollback_commit", rollback_body)
         self.assertIn('"$backup_path/trading-api.commit"', rollback_body)
         self.assertIn('[[ "$rollback_commit" =~ ^[0-9a-f]{40}$ ]]', rollback_body)
-        self.assertIn('"rollback_commit=$rollback_commit"', rollback_body)
+        self.assertIn('persist_rollback_retry_marker "in_progress"', rollback_body)
+        self.assertIn('"retry_required" "$rollback_commit" "$failed_steps"', rollback_body)
+        self.assertIn('if ! persist_rollback_retry_marker', rollback_body)
         self.assertNotIn("$old_commit", rollback_body)
+
+    def test_private_mutation_arms_rollback_before_authority_env_and_build(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        capture_call = content.index(
+            'capture_previous_private_runtime >>"$LOG_PATH" 2>&1'
+        )
+        rollback_arm = content.index("rollback_needed=1", capture_call)
+        authority_mutation = content.index(
+            "python3 scripts/live_deploy_control.py freeze-execution-authority",
+            rollback_arm,
+        )
+        build_call = content.index('docker compose build "${services[@]}"')
+
+        self.assertLess(capture_call, rollback_arm)
+        self.assertLess(rollback_arm, authority_mutation)
+        self.assertLess(rollback_arm, build_call)
+
+    def test_retry_required_marker_has_durable_backup_and_is_not_ignored(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        persist_body = content.split("persist_rollback_retry_marker() {", 1)[
+            1
+        ].split("\n}\n\nrollback_private_runtime()", 1)[0]
+        rollback_body = content.split("rollback_private_runtime() {", 1)[1].split(
+            "\n}\n\ncleanup()", 1
+        )[0]
+
+        self.assertIn(
+            'fallback_marker="$backup_path/private_runtime_rollback.required"',
+            persist_body,
+        )
+        self.assertGreaterEqual(persist_body.count("write_rollback_retry_marker"), 2)
+        retry_block = rollback_body.split(
+            '"retry_required" "$rollback_commit" "$failed_steps"', 1
+        )[0].rsplit("if ! persist_rollback_retry_marker", 1)[1]
+        self.assertNotIn("|| true", retry_block)
+
+    def test_rollback_reconstructs_old_commit_and_attempts_every_service(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        rollback_body = content.split("rollback_private_runtime() {", 1)[1].split(
+            "\n}\n\ncleanup()", 1
+        )[0]
+
+        self.assertIn("rewrite-env-commit", rollback_body)
+        self.assertIn("KIWOOM_REST_TRADING_COMMIT_HASH", rollback_body)
+        self.assertIn("KIWOOM_REST_TRADING_ALLOWLIST_SOURCE_COMMIT", rollback_body)
+        self.assertIn('--commit "$rollback_commit"', rollback_body)
+        self.assertIn(
+            "rollback_services=(public-api trading-api trading-scheduler morning-pipeline)",
+            rollback_body,
+        )
+        restore_loop = rollback_body.split(
+            'for service in "${rollback_services[@]}"; do', 1
+        )[1].split("\n  done", 1)[0]
+        self.assertIn('--wait "$service"', restore_loop)
+        self.assertIn('rollback_failures+=("restore_service:$service")', restore_loop)
+        self.assertNotIn('|| return 1', restore_loop)
+        self.assertIn("failed_steps=", content)
+        self.assertIn("service.$service.expected_image=", content)
+        self.assertIn("service.$service.actual_image=", content)
 
     def test_execution_commit_is_read_without_awk_state_or_duplicate_expansion(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
@@ -641,7 +759,7 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         stage_success = content.split('if [[ "$stage_only" -eq 1 ]]; then', 2)[2]
         verify_index = stage_success.index("verify_stage_only_runtime")
         clear_index = stage_success.index(
-            'rm -f -- "$PROJECT_ROOT/tmp/private_runtime_rollback.required"'
+            'rm -f -- "$rollback_retry_marker_path"'
         )
         result_index = stage_success.index("result=staged")
 
@@ -779,10 +897,8 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         )
         self.assertIn('image: "$rollback_trading_image"', content)
         self.assertIn('image: "$rollback_scheduler_image"', content)
-        self.assertIn(
-            'install -m 600 "$backup_path/kiwoom.rest.execution.env"',
-            content,
-        )
+        self.assertIn('rewrite-env-commit', content)
+        self.assertIn('--source-env-path "$backup_path/kiwoom.rest.execution.env"', content)
         self.assertIn(
             '"$PROJECT_ROOT/tmp/private_runtime_rollback.required"',
             content,

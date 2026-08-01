@@ -119,6 +119,20 @@ commit/override identity. A later ordinary rebuild must not be treated as
 reactivation: source/commit alignment and read-only reconciliation are required
 before that marker or any BUY brake is removed.
 
+The rollback environment is reconstructed with the commit captured from the
+prior trading container. It must not combine an old image with the new deploy's
+execution or allowlist commit pin. Service restoration is best-effort across
+the complete affected set: one failed API pause or container recreation must
+not prevent attempts to restore the remaining services. The durable rollback
+marker records status, failed steps, backup/override paths, and each service's
+expected and observed image ID. Only complete per-service image verification
+may record rollback success; incomplete rollback remains `retry_required` with
+all BUY brakes retained. Rollback is armed immediately after the prior runtime
+is captured, before the authority environment or build can change. If the
+primary marker path cannot be written, the same atomic marker is persisted in
+the owner-only rollback backup directory; failure of both paths is a hard
+deployment error and must never be reported as a clean rollback.
+
 ## Source-Lineage Recovery
 
 The current AWS checkout has no configured Git remote and its historical
@@ -221,8 +235,17 @@ same baked source tree. The engine and every new-BUY brake remain stopped or
 engaged. The morning scheduler remains active: it may collect evidence and run
 the separately quality-gated public deployment path, but it has no order
 authority. The staged postcheck requires all four healthy containers to use
-the exact same immutable image ID. A failed stage restores and verifies each
-previous service image before rollback can be reported as successful.
+the exact deployed Git commit recorded in the OCI image revision label and the
+image-owned source-commit file. BuildKit may assign different image IDs to
+service-specific builds, so cross-service image-ID equality is not a valid
+source-lineage check. A failed stage still restores and verifies each service
+against its own saved prior image ID before rollback can be reported as
+successful.
+
+Before any new `stage-only` runtime mutation or build, the staged-activation
+timer and service are disabled. They are installed and enabled again only after
+the new four-service stage passes all source, health, engine, order, and brake
+checks. Any failed restage leaves automatic activation disabled.
 
 The first production `quick private --require-live-orders` run completed on
 2026-07-24:
