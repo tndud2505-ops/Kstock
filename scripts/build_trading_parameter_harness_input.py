@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import tempfile
+from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -24,6 +25,7 @@ from domains.strategy_parameters.evidence_adapters import (
     load_shortterm_public_base_observations,
 )
 from domains.strategy_parameters.profile_search import (
+    build_allocation_search_profiles,
     build_longterm_search_profiles,
     build_shortterm_search_profiles,
 )
@@ -35,6 +37,9 @@ DEFAULT_LONGTERM_REVIEW_LOG = ROOT / "cache" / "longterm_review_log.json"
 DEFAULT_DAILY_CACHE = ROOT / "cache" / "daily"
 DEFAULT_ORDERS = ROOT / "cache" / "orders.json"
 DEFAULT_POSITIONS = ROOT / "cache" / "positions.json"
+DEFAULT_SHARED_ACCOUNT_JOURNAL_ROOT = (
+    ROOT / "cache" / "strategy_parameter_research_journal"
+)
 DEFAULT_OUTPUT = ROOT / "cache" / "trading_parameter_harness_input.json"
 
 
@@ -105,6 +110,130 @@ def _read_json_object(path: Path) -> dict[str, Any] | None:
     except (OSError, UnicodeError, json.JSONDecodeError):
         return None
     return value if isinstance(value, dict) else None
+
+
+def _shared_account_replay_evidence_from_path(
+    path: Path,
+    *,
+    test_only_allow_direct_file: bool = False,
+) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    directory_mode = path.is_dir()
+    if path.is_file() and not test_only_allow_direct_file:
+        return None, {
+            "kind": "shared_account_research_journal",
+            "path": str(path),
+            "exists": True,
+            "sha256": _file_evidence(path).get("sha256"),
+            "scanned_file_count": 1,
+            "accepted_file_count": 0,
+            "exact_window_count": 0,
+            "status": "needs_evidence",
+            "blockers": [
+                "direct_shared_account_evidence_disallowed_in_production"
+            ],
+        }
+    files = [path] if path.is_file() else sorted(path.glob("*/*.json"))
+    windows: list[dict[str, Any]] = []
+    accepted_files: list[dict[str, Any]] = []
+    for item in files:
+        payload = _read_json_object(item)
+        if not isinstance(payload, dict):
+            continue
+        if directory_mode:
+            if (
+                str(payload.get("schema") or "")
+                != "kiwom.shared-account-research-journal.v1"
+                or payload.get("status") != "complete"
+                or not isinstance(payload.get("completeness"), dict)
+                or payload["completeness"].get("complete") is not True
+            ):
+                continue
+            entry_fingerprint = str(payload.get("entry_fingerprint") or "")
+            entry_body = deepcopy(payload)
+            entry_body.pop("entry_fingerprint", None)
+            if entry_fingerprint != canonical_fingerprint(entry_body):
+                continue
+            window = payload.get("account_replay_window")
+            if not isinstance(window, dict) or window.get("status") != "complete":
+                continue
+            window_fingerprint = str(
+                window.get("window_fingerprint")
+                or window.get("fingerprint")
+                or ""
+            )
+            window_body = deepcopy(window)
+            window_body.pop("window_fingerprint", None)
+            window_body.pop("fingerprint", None)
+            if window_fingerprint != canonical_fingerprint(window_body):
+                continue
+            if not isinstance(window.get("replay_input"), dict):
+                continue
+            window_body["source_window_fingerprint"] = window_fingerprint
+            window_body["source_entry_fingerprint"] = entry_fingerprint
+            windows.append(deepcopy(window_body))
+            accepted_files.append(_file_evidence(item))
+            continue
+        candidate = payload.get("shared_account_replay_evidence")
+        if not isinstance(candidate, dict):
+            candidate = payload
+        candidate_windows = candidate.get("windows")
+        if isinstance(candidate_windows, list):
+            windows.extend(
+                deepcopy(dict(window))
+                for window in candidate_windows
+                if isinstance(window, dict)
+                and isinstance(window.get("replay_input"), dict)
+            )
+        elif isinstance(candidate.get("account_replay_window"), dict):
+            window = candidate["account_replay_window"]
+            if isinstance(window.get("replay_input"), dict):
+                windows.append(deepcopy(dict(window)))
+        elif isinstance(candidate.get("replay_input"), dict):
+            windows.append(deepcopy(dict(candidate)))
+        else:
+            continue
+        accepted_files.append(_file_evidence(item))
+    deduplicated: dict[str, dict[str, Any]] = {}
+    for window in windows:
+        replay_input = window.get("replay_input")
+        sessions = (
+            replay_input.get("sessions")
+            if isinstance(replay_input, dict)
+            else None
+        )
+        dates = [
+            str(row.get("date") or "")
+            for row in list(sessions or [])
+            if isinstance(row, dict)
+        ]
+        if dates and len(dates) == len(list(sessions or [])):
+            deduplication_key = canonical_fingerprint(
+                {"dates": dates, "window": window}
+            )
+            deduplicated[deduplication_key] = window
+    evidence = (
+        {
+            "windows": list(deduplicated.values()),
+            "source": "canonical_research_journal",
+            "source_file_fingerprints": [
+                row["sha256"] for row in accepted_files if row.get("sha256")
+            ],
+        }
+        if deduplicated
+        else None
+    )
+    return evidence, {
+        "kind": "shared_account_research_journal",
+        "path": str(path),
+        "exists": path.exists(),
+        "sha256": (
+            canonical_fingerprint(accepted_files) if path.exists() else None
+        ),
+        "scanned_file_count": len(files),
+        "accepted_file_count": len(accepted_files),
+        "exact_window_count": len(deduplicated),
+        "status": "usable" if evidence is not None else "needs_evidence",
+    }
 
 
 def _source_codes(payload: dict[str, Any] | None) -> set[str]:
@@ -247,6 +376,7 @@ def build_trading_parameter_harness_input(
     daily_cache_dir: str | Path = DEFAULT_DAILY_CACHE,
     orders_path: str | Path = DEFAULT_ORDERS,
     positions_path: str | Path = DEFAULT_POSITIONS,
+    shared_account_evidence_path: str | Path = DEFAULT_SHARED_ACCOUNT_JOURNAL_ROOT,
     embed_shortterm_observations: bool = True,
 ) -> dict[str, Any]:
     shortterm_path = Path(shortterm_base_path)
@@ -254,12 +384,17 @@ def build_trading_parameter_harness_input(
     daily_path = Path(daily_cache_dir)
     orders_source = Path(orders_path)
     positions_source = Path(positions_path)
+    shared_account_source = Path(shared_account_evidence_path)
+    shared_account_evidence, shared_account_source_diagnostic = (
+        _shared_account_replay_evidence_from_path(shared_account_source)
+    )
     sources = {
         "shortterm_public_base": _file_evidence(shortterm_path),
         "longterm_review_log": _file_evidence(longterm_path),
         "longterm_daily_cache": _directory_evidence(daily_path),
         "order_snapshot": _file_evidence(orders_source),
         "position_snapshot": _file_evidence(positions_source),
+        "shared_account_research_journal": shared_account_source_diagnostic,
     }
     blockers: list[dict[str, Any]] = []
 
@@ -347,7 +482,7 @@ def build_trading_parameter_harness_input(
     )
     blockers.extend(
         {
-            "scope": "all",
+            "scope": "shortterm_and_longterm_lane_diagnostic",
             "code": code,
         }
         for code in account_diagnostic["blockers"]
@@ -356,11 +491,19 @@ def build_trading_parameter_harness_input(
     config = load_premarket_parameter_config()
     short_profile_count = len(build_shortterm_search_profiles(config))
     long_profile_count = len(build_longterm_search_profiles(config))
-    short_optimizer = _incomplete_optimizer_evidence(short_profile_count)
-    long_optimizer = _incomplete_optimizer_evidence(long_profile_count)
-    blockers.append(
-        {"scope": "all", "code": "independent_optimizer_holdout_unavailable"}
-    )
+    shared_profile_count = len(build_allocation_search_profiles(config))
+    optimizer_identity = {
+        "shortterm": {"bounded_candidate_count": short_profile_count},
+        "longterm": {"bounded_candidate_count": long_profile_count},
+        "shared_allocation": {"bounded_candidate_count": shared_profile_count},
+    }
+    if shared_account_evidence is None:
+        blockers.append(
+            {
+                "scope": "shared_allocation",
+                "code": "shared_account_replay_exact_windows_unavailable",
+            }
+        )
 
     short_meta = (
         shortterm_payload.get("meta")
@@ -423,13 +566,30 @@ def build_trading_parameter_harness_input(
         "shortterm_observations": embedded_shortterm_observations,
         "longterm_observations": longterm_observations,
         "account_replay_evidence": {
-            "shortterm": _incomplete_account_evidence(account_diagnostic),
-            "longterm": _incomplete_account_evidence(account_diagnostic),
+            "shortterm": (
+                deepcopy(shared_account_evidence)
+                if shared_account_evidence is not None
+                else _incomplete_account_evidence(account_diagnostic)
+            ),
+            "longterm": (
+                deepcopy(shared_account_evidence)
+                if shared_account_evidence is not None
+                else _incomplete_account_evidence(account_diagnostic)
+            ),
+            "shared_allocation": (
+                shared_account_evidence
+                if shared_account_evidence is not None
+                else {
+                    "status": "incomplete",
+                    "completeness": False,
+                    "candidate_specific": False,
+                    "blockers": [
+                        "shared_account_replay_exact_windows_unavailable"
+                    ],
+                }
+            ),
         },
-        "optimizer_coverage_evidence": {
-            "shortterm": short_optimizer,
-            "longterm": long_optimizer,
-        },
+        "optimizer_coverage_evidence": optimizer_identity,
         "provenance": {
             "shortterm": {
                 "point_in_time_membership": short_point_in_time,
@@ -497,8 +657,9 @@ def build_trading_parameter_harness_input(
             "optimizer_diagnostic": {
                 "shortterm_profile_count": short_profile_count,
                 "longterm_profile_count": long_profile_count,
+                "shared_profile_count": shared_profile_count,
                 "candidate_specific_account_objective": False,
-                "independent_holdout_available": False,
+                "optimizer_proof_source": "internal_walk_forward_search",
             },
             "blockers": blockers,
         },
@@ -519,6 +680,7 @@ def build_and_write_trading_parameter_harness_input(
     daily_cache_dir: str | Path = DEFAULT_DAILY_CACHE,
     orders_path: str | Path = DEFAULT_ORDERS,
     positions_path: str | Path = DEFAULT_POSITIONS,
+    shared_account_evidence_path: str | Path = DEFAULT_SHARED_ACCOUNT_JOURNAL_ROOT,
     embed_shortterm_observations: bool = True,
 ) -> dict[str, Any]:
     payload = build_trading_parameter_harness_input(
@@ -527,6 +689,7 @@ def build_and_write_trading_parameter_harness_input(
         daily_cache_dir=daily_cache_dir,
         orders_path=orders_path,
         positions_path=positions_path,
+        shared_account_evidence_path=shared_account_evidence_path,
         embed_shortterm_observations=embed_shortterm_observations,
     )
     _atomic_write_json(Path(output_path), payload)
@@ -546,6 +709,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--daily-cache-dir", type=Path, default=DEFAULT_DAILY_CACHE)
     parser.add_argument("--orders", type=Path, default=DEFAULT_ORDERS)
     parser.add_argument("--positions", type=Path, default=DEFAULT_POSITIONS)
+    parser.add_argument(
+        "--shared-account-evidence",
+        type=Path,
+        default=DEFAULT_SHARED_ACCOUNT_JOURNAL_ROOT,
+    )
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument(
         "--reference-shortterm-base",
@@ -563,6 +731,7 @@ def main(argv: list[str] | None = None) -> int:
         daily_cache_dir=args.daily_cache_dir,
         orders_path=args.orders,
         positions_path=args.positions,
+        shared_account_evidence_path=args.shared_account_evidence,
         output_path=args.output,
         embed_shortterm_observations=not args.reference_shortterm_base,
     )

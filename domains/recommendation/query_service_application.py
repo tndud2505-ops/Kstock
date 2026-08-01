@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 from pathlib import Path
 from typing import Any
 
@@ -94,13 +96,37 @@ def get_stock_detail(code: str, *, path: str | Path = DEFAULT_SNAPSHOT_PATH) -> 
 def get_snapshot_meta(path: str | Path = DEFAULT_SNAPSHOT_PATH) -> dict[str, Any]:
     snap = load_snapshot_json(path)
     if snap is None:
-        return {"scanned_at": None, "total_items": 0, "signal_counts": {}}
+        return {
+            "scanned_at": None,
+            "total_items": 0,
+            "signal_counts": {},
+            "universe_fingerprint": None,
+            "scan_fingerprint": None,
+        }
 
     counts: dict[str, int] = {}
     for row in snap.items:
         counts[row.signal_state] = counts.get(row.signal_state, 0) + 1
+    codes = sorted(str(row.code) for row in snap.items)
+    universe_fingerprint = hashlib.sha256(
+        "\n".join(codes).encode("ascii")
+    ).hexdigest()
+    scan_identity = {
+        "scanned_at": snap.scanned_at,
+        "total_items": len(snap.items),
+        "signal_counts": counts,
+        "universe_fingerprint": universe_fingerprint,
+    }
     return {
         "scanned_at": snap.scanned_at,
         "total_items": len(snap.items),
         "signal_counts": counts,
+        "universe_fingerprint": universe_fingerprint,
+        "scan_fingerprint": hashlib.sha256(
+            json.dumps(
+                scan_identity,
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest(),
     }

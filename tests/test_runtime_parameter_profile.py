@@ -12,6 +12,7 @@ from domains.risk.premarket_parameter_policy import (
 from domains.strategy_parameters.runtime_profile import (
     build_checked_in_runtime_profile,
     build_runtime_profile_from_harness,
+    build_shared_promotion_metadata,
     config_fingerprint,
     lane_profile,
     load_runtime_profile,
@@ -40,6 +41,10 @@ def _promotion_report(*, short_eligible: bool, long_eligible: bool) -> dict:
     short_profile["minimum_total_score"] = 54
     long_profile["profile_id"] = "long-auto"
     long_profile["watch_score"] = 56
+    shared_metadata = build_shared_promotion_metadata(
+        short_profile,
+        long_profile,
+    )
     return {
         "automatic_promotion": {
             "status": (
@@ -50,6 +55,7 @@ def _promotion_report(*, short_eligible: bool, long_eligible: bool) -> dict:
             "live_apply_allowed": short_eligible and long_eligible,
             "config_fingerprint": config_fingerprint(config),
             "evidence_fingerprint": "a" * 64,
+            **shared_metadata,
             "blockers": [],
             "lanes": {
                 "shortterm": {
@@ -71,6 +77,15 @@ def _promotion_report(*, short_eligible: bool, long_eligible: bool) -> dict:
             },
         }
     }
+
+
+def _refresh_report_shared_metadata(report: dict) -> None:
+    promotion = report["automatic_promotion"]
+    shortterm = promotion["lanes"]["shortterm"]["selected_profile"]
+    longterm = promotion["lanes"]["longterm"]["selected_profile"]
+    promotion.update(
+        build_shared_promotion_metadata(shortterm, longterm)
+    )
 
 
 def test_checked_in_runtime_profile_is_complete_atomic_fallback() -> None:
@@ -152,6 +167,38 @@ def test_both_validated_lanes_apply_atomically() -> None:
     assert payload["lanes"]["longterm"]["source"] == (
         "auto_validated_walk_forward"
     )
+
+
+def test_missing_top_level_shared_required_metadata_falls_back() -> None:
+    report = _promotion_report(short_eligible=True, long_eligible=True)
+    report["automatic_promotion"].pop(
+        "shared_deployment_profile_required"
+    )
+
+    payload = build_runtime_profile_from_harness(
+        report,
+        session_date="2026-07-31",
+        generated_at="2026-07-31T08:20:00+09:00",
+    )
+
+    assert payload["status"] == "fallback_applied"
+    assert "atomic_shared_profile_metadata_missing_or_mismatch" in payload[
+        "fallback_reasons"
+    ]
+
+
+def test_persisted_runtime_missing_shared_required_metadata_is_rejected() -> None:
+    payload = build_checked_in_runtime_profile(
+        session_date="2026-07-31",
+        generated_at="2026-07-31T08:20:00+09:00",
+    )
+    payload.pop("shared_allocation_profile_required")
+
+    with pytest.raises(ValueError, match="shared allocation"):
+        validate_runtime_profile(
+            payload,
+            expected_session_date="2026-07-31",
+        )
 
 
 def test_mismatched_promoted_anomaly_profiles_fall_back_both_lanes() -> None:
@@ -242,6 +289,7 @@ def test_complete_legacy_anomaly_window_aliases_remain_compatible() -> None:
         promoted["selected_profile_fingerprint"] = profile_fingerprint(
             promoted["selected_profile"]
         )
+    _refresh_report_shared_metadata(report)
 
     payload = build_runtime_profile_from_harness(
         report,

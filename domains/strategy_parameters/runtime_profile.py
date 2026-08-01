@@ -11,8 +11,11 @@ from typing import Any
 from domains.risk.premarket_parameter_policy import (
     load_premarket_parameter_config,
     load_premarket_parameter_config_from_payload,
+    normalize_allocation_parameters,
+    normalize_daily_overlay_parameters,
 )
 from domains.strategy_parameters.profile_search import (
+    build_allocation_search_profiles,
     build_default_longterm_profile,
     build_default_shortterm_profile,
     build_longterm_search_profiles,
@@ -143,6 +146,118 @@ def _shared_anomaly_profile_fingerprint(
     return fingerprints["shortterm"]
 
 
+def _allocation_subprofile(profile: dict[str, Any]) -> dict[str, Any]:
+    try:
+        return normalize_allocation_parameters(
+            profile.get("allocation_parameters")
+        )
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("runtime parameter allocation profile is invalid.") from exc
+
+
+def _shared_allocation_profile_fingerprint(
+    profiles: dict[str, dict[str, Any]],
+) -> str:
+    fingerprints = {
+        lane: _canonical_fingerprint(_allocation_subprofile(profile))
+        for lane, profile in profiles.items()
+    }
+    if len(fingerprints) != 2 or len(set(fingerprints.values())) != 1:
+        raise ValueError(
+            "runtime parameter lanes must use one shared allocation profile."
+        )
+    return fingerprints["shortterm"]
+
+
+def _daily_overlay_subprofile(profile: dict[str, Any]) -> dict[str, Any]:
+    try:
+        return normalize_daily_overlay_parameters(
+            profile.get("daily_overlay_parameters")
+        )
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(
+            "runtime parameter daily overlay profile is invalid."
+        ) from exc
+
+
+def _shared_daily_overlay_profile_fingerprint(
+    profiles: dict[str, dict[str, Any]],
+) -> str:
+    fingerprints = {
+        lane: _canonical_fingerprint(_daily_overlay_subprofile(profile))
+        for lane, profile in profiles.items()
+    }
+    if len(fingerprints) != 2 or len(set(fingerprints.values())) != 1:
+        raise ValueError(
+            "runtime parameter lanes must use one shared daily overlay profile."
+        )
+    return fingerprints["shortterm"]
+
+
+def _shared_deployment_metadata(
+    profiles: dict[str, dict[str, Any]],
+    *,
+    shared_profile_fingerprint: str | None = None,
+) -> tuple[dict[str, str], str]:
+    lane_fingerprints = {
+        lane: profile_fingerprint(profile)
+        for lane, profile in profiles.items()
+    }
+    if set(lane_fingerprints) != {"shortterm", "longterm"}:
+        raise ValueError("runtime shared deployment requires both lanes.")
+    shared_token = str(shared_profile_fingerprint or "")
+    if len(shared_token) != 64:
+        shared_token = _canonical_fingerprint(
+            {
+                "allocation_parameters": _allocation_subprofile(
+                    profiles["shortterm"]
+                ),
+                "daily_overlay_parameters": _daily_overlay_subprofile(
+                    profiles["shortterm"]
+                ),
+            }
+        )
+    components = {
+        "shortterm_profile_fingerprint": lane_fingerprints["shortterm"],
+        "longterm_profile_fingerprint": lane_fingerprints["longterm"],
+        "shared_profile_fingerprint": shared_token,
+    }
+    return components, _canonical_fingerprint(components)
+
+
+def build_shared_promotion_metadata(
+    shortterm_profile: dict[str, Any],
+    longterm_profile: dict[str, Any],
+    *,
+    shared_profile_fingerprint: str | None = None,
+) -> dict[str, Any]:
+    profiles = {
+        "shortterm": shortterm_profile,
+        "longterm": longterm_profile,
+    }
+    components, deployment_fingerprint = _shared_deployment_metadata(
+        profiles,
+        shared_profile_fingerprint=shared_profile_fingerprint,
+    )
+    return {
+        "shared_anomaly_profile_required": True,
+        "shared_anomaly_profile_fingerprint": (
+            _shared_anomaly_profile_fingerprint(profiles)
+        ),
+        "shared_allocation_profile_required": True,
+        "shared_allocation_profile_fingerprint": (
+            _shared_allocation_profile_fingerprint(profiles)
+        ),
+        "shared_daily_overlay_profile_required": True,
+        "shared_daily_overlay_profile_fingerprint": (
+            _shared_daily_overlay_profile_fingerprint(profiles)
+        ),
+        "shared_deployment_profile_required": True,
+        "shared_deployment_profile_fingerprint": deployment_fingerprint,
+        "shared_deployment_components": components,
+    }
+
+
 def _default_lane(
     *,
     lane: str,
@@ -196,6 +311,19 @@ def build_checked_in_runtime_profile(
     shared_anomaly_fingerprint = _shared_anomaly_profile_fingerprint(
         {lane: item["profile"] for lane, item in lanes.items()}
     )
+    shared_allocation_fingerprint = _shared_allocation_profile_fingerprint(
+        {lane: item["profile"] for lane, item in lanes.items()}
+    )
+    shared_daily_overlay_fingerprint = (
+        _shared_daily_overlay_profile_fingerprint(
+            {lane: item["profile"] for lane, item in lanes.items()}
+        )
+    )
+    shared_deployment_components, shared_deployment_fingerprint = (
+        _shared_deployment_metadata(
+            {lane: item["profile"] for lane, item in lanes.items()}
+        )
+    )
     return {
         "schema_version": 1,
         "status": "fallback_applied",
@@ -205,7 +333,19 @@ def build_checked_in_runtime_profile(
         "config_fingerprint": identity["config_fingerprint"],
         "evidence_fingerprint": None,
         "profile_fingerprint": _canonical_fingerprint(identity),
+        "shared_anomaly_profile_required": True,
         "shared_anomaly_profile_fingerprint": shared_anomaly_fingerprint,
+        "shared_allocation_profile_required": True,
+        "shared_allocation_profile_fingerprint": (
+            shared_allocation_fingerprint
+        ),
+        "shared_daily_overlay_profile_fingerprint": (
+            shared_daily_overlay_fingerprint
+        ),
+        "shared_daily_overlay_profile_required": True,
+        "shared_deployment_profile_required": True,
+        "shared_deployment_profile_fingerprint": shared_deployment_fingerprint,
+        "shared_deployment_components": shared_deployment_components,
         "source_report": source_report,
         "automatic_validation": {
             "status": "rejected",
@@ -227,6 +367,18 @@ def build_checked_in_runtime_profile(
             "fallback_lanes": ["shortterm", "longterm"],
             "shared_anomaly_profile_required": True,
             "shared_anomaly_profile_fingerprint": shared_anomaly_fingerprint,
+            "shared_allocation_profile_required": True,
+            "shared_allocation_profile_fingerprint": (
+                shared_allocation_fingerprint
+            ),
+            "shared_daily_overlay_profile_required": True,
+            "shared_daily_overlay_profile_fingerprint": (
+                shared_daily_overlay_fingerprint
+            ),
+            "shared_deployment_profile_required": True,
+            "shared_deployment_profile_fingerprint": (
+                shared_deployment_fingerprint
+            ),
         },
         "safety": {
             "broker_live_authority_unchanged": True,
@@ -441,9 +593,12 @@ def build_runtime_profile_from_harness(
             ),
             source_report=source_report,
         )
+    promoted_profiles = {
+        lane: item["profile"] for lane, item in lanes.items()
+    }
     try:
         shared_anomaly_fingerprint = _shared_anomaly_profile_fingerprint(
-            {lane: item["profile"] for lane, item in lanes.items()}
+            promoted_profiles
         )
     except (TypeError, ValueError, OverflowError):
         return build_checked_in_runtime_profile(
@@ -451,6 +606,77 @@ def build_runtime_profile_from_harness(
             session_date=session_date,
             generated_at=generated_at,
             fallback_reasons=["atomic_shared_anomaly_profile_mismatch"],
+            source_report=source_report,
+        )
+    try:
+        shared_allocation_fingerprint = (
+            _shared_allocation_profile_fingerprint(promoted_profiles)
+        )
+    except (TypeError, ValueError, OverflowError):
+        return build_checked_in_runtime_profile(
+            config=resolved,
+            session_date=session_date,
+            generated_at=generated_at,
+            fallback_reasons=["atomic_shared_allocation_profile_mismatch"],
+            source_report=source_report,
+        )
+    try:
+        shared_daily_overlay_fingerprint = (
+            _shared_daily_overlay_profile_fingerprint(promoted_profiles)
+        )
+    except (TypeError, ValueError, OverflowError):
+        return build_checked_in_runtime_profile(
+            config=resolved,
+            session_date=session_date,
+            generated_at=generated_at,
+            fallback_reasons=[
+                "atomic_shared_daily_overlay_profile_mismatch"
+            ],
+            source_report=source_report,
+        )
+    declared_shared_components = promotion.get("shared_deployment_components")
+    try:
+        shared_deployment_components, shared_deployment_fingerprint = (
+            _shared_deployment_metadata(
+                promoted_profiles,
+                shared_profile_fingerprint=(
+                    str(declared_shared_components.get("shared_profile_fingerprint") or "")
+                    if isinstance(declared_shared_components, dict)
+                    else None
+                ),
+            )
+        )
+    except (TypeError, ValueError, OverflowError):
+        return build_checked_in_runtime_profile(
+            config=resolved,
+            session_date=session_date,
+            generated_at=generated_at,
+            fallback_reasons=["atomic_shared_deployment_profile_mismatch"],
+            source_report=source_report,
+        )
+    required_shared_metadata = {
+        "shared_anomaly_profile_required": shared_anomaly_fingerprint,
+        "shared_allocation_profile_required": shared_allocation_fingerprint,
+        "shared_daily_overlay_profile_required": shared_daily_overlay_fingerprint,
+        "shared_deployment_profile_required": shared_deployment_fingerprint,
+    }
+    metadata_valid = all(
+        promotion.get(required_field) is True
+        and str(
+            promotion.get(
+                required_field.replace("_required", "_fingerprint")
+            )
+            or ""
+        )
+        == expected_fingerprint
+        for required_field, expected_fingerprint in required_shared_metadata.items()
+    ) and declared_shared_components == shared_deployment_components
+    if not metadata_valid:
+        return build_checked_in_runtime_profile(
+            config=resolved,
+            session_date=session_date,
+            generated_at=generated_at,
+            fallback_reasons=["atomic_shared_profile_metadata_missing_or_mismatch"],
             source_report=source_report,
         )
     resolved_session = _session_date(session_date, now=now)
@@ -472,7 +698,19 @@ def build_runtime_profile_from_harness(
         "config_fingerprint": expected_config_fingerprint,
         "evidence_fingerprint": evidence_fingerprint or None,
         "profile_fingerprint": _canonical_fingerprint(identity),
+        "shared_anomaly_profile_required": True,
         "shared_anomaly_profile_fingerprint": shared_anomaly_fingerprint,
+        "shared_allocation_profile_required": True,
+        "shared_allocation_profile_fingerprint": (
+            shared_allocation_fingerprint
+        ),
+        "shared_daily_overlay_profile_fingerprint": (
+            shared_daily_overlay_fingerprint
+        ),
+        "shared_daily_overlay_profile_required": True,
+        "shared_deployment_profile_required": True,
+        "shared_deployment_profile_fingerprint": shared_deployment_fingerprint,
+        "shared_deployment_components": shared_deployment_components,
         "source_report": source_report,
         "automatic_validation": {
             "status": str(promotion.get("status") or "rejected"),
@@ -494,6 +732,18 @@ def build_runtime_profile_from_harness(
             "fallback_lanes": [],
             "shared_anomaly_profile_required": True,
             "shared_anomaly_profile_fingerprint": shared_anomaly_fingerprint,
+            "shared_allocation_profile_required": True,
+            "shared_allocation_profile_fingerprint": (
+                shared_allocation_fingerprint
+            ),
+            "shared_daily_overlay_profile_required": True,
+            "shared_daily_overlay_profile_fingerprint": (
+                shared_daily_overlay_fingerprint
+            ),
+            "shared_deployment_profile_required": True,
+            "shared_deployment_profile_fingerprint": (
+                shared_deployment_fingerprint
+            ),
         },
         "safety": {
             "broker_live_authority_unchanged": True,
@@ -522,6 +772,12 @@ def _flatten_profile_values(
             if not prefix and key in {"profile_id", "mutation_paths", "search_kind", "interaction_dimension_count"}:
                 continue
             path = f"{prefix}.{key}" if prefix else str(key)
+            flattened.update(_flatten_profile_values(item, prefix=path))
+        return flattened
+    if isinstance(value, list):
+        flattened: dict[str, Any] = {}
+        for index, item in enumerate(value):
+            path = f"{prefix}[{index}]"
             flattened.update(_flatten_profile_values(item, prefix=path))
         return flattened
     return {prefix: value}
@@ -554,6 +810,20 @@ def _allowed_semantic_profile_values(
         if lane == "shortterm"
         else build_longterm_search_profiles(config)
     )
+    lane_default = (
+        build_default_shortterm_profile(config)
+        if lane == "shortterm"
+        else build_default_longterm_profile(config)
+    )
+    for shared in build_allocation_search_profiles(config):
+        combined = deepcopy(lane_default)
+        combined["allocation_parameters"] = deepcopy(
+            shared["allocation_parameters"]
+        )
+        combined["daily_overlay_parameters"] = deepcopy(
+            shared["daily_overlay_parameters"]
+        )
+        profiles.append(combined)
     allowed: dict[str, set[str]] = {}
     for profile in profiles:
         for path, value in _flatten_profile_values(profile).items():
@@ -646,12 +916,61 @@ def validate_runtime_profile(
         "shared_anomaly_profile_fingerprint"
     )
     if (
-        declared_shared_anomaly_fingerprint is not None
-        and str(declared_shared_anomaly_fingerprint)
+        payload.get("shared_anomaly_profile_required") is not True
+        or str(declared_shared_anomaly_fingerprint or "")
         != shared_anomaly_fingerprint
     ):
         raise ValueError(
             "runtime parameter shared anomaly profile fingerprint does not match."
+        )
+    shared_allocation_fingerprint = _shared_allocation_profile_fingerprint(
+        lane_profiles
+    )
+    declared_shared_allocation_fingerprint = payload.get(
+        "shared_allocation_profile_fingerprint"
+    )
+    if (
+        payload.get("shared_allocation_profile_required") is not True
+        or str(declared_shared_allocation_fingerprint or "")
+        != shared_allocation_fingerprint
+    ):
+        raise ValueError(
+            "runtime parameter shared allocation profile fingerprint does not match."
+        )
+    shared_daily_overlay_fingerprint = (
+        _shared_daily_overlay_profile_fingerprint(lane_profiles)
+    )
+    declared_shared_daily_overlay_fingerprint = payload.get(
+        "shared_daily_overlay_profile_fingerprint"
+    )
+    if (
+        payload.get("shared_daily_overlay_profile_required") is not True
+        or str(declared_shared_daily_overlay_fingerprint or "")
+        != shared_daily_overlay_fingerprint
+    ):
+        raise ValueError(
+            "runtime parameter shared daily overlay profile fingerprint does not match."
+        )
+    declared_deployment_components = payload.get("shared_deployment_components")
+    shared_profile_token = (
+        str(declared_deployment_components.get("shared_profile_fingerprint") or "")
+        if isinstance(declared_deployment_components, dict)
+        else None
+    )
+    shared_deployment_components, shared_deployment_fingerprint = (
+        _shared_deployment_metadata(
+            lane_profiles,
+            shared_profile_fingerprint=shared_profile_token,
+        )
+    )
+    if (
+        payload.get("shared_deployment_profile_required") is not True
+        or str(payload.get("shared_deployment_profile_fingerprint") or "")
+        != shared_deployment_fingerprint
+        or declared_deployment_components != shared_deployment_components
+    ):
+        raise ValueError(
+            "runtime parameter shared deployment profile metadata does not match."
         )
 
     lane_order = ["shortterm", "longterm"]
@@ -712,10 +1031,18 @@ def validate_runtime_profile(
         != expected_lane_metadata[0]
         or atomic_application.get("fallback_lanes")
         != expected_lane_metadata[1]
-        or atomic_application.get("shared_anomaly_profile_required")
-        not in {None, True}
+        or atomic_application.get("shared_anomaly_profile_required") is not True
         or atomic_application.get("shared_anomaly_profile_fingerprint")
-        not in {None, shared_anomaly_fingerprint}
+        != shared_anomaly_fingerprint
+        or atomic_application.get("shared_allocation_profile_required") is not True
+        or atomic_application.get("shared_allocation_profile_fingerprint")
+        != shared_allocation_fingerprint
+        or atomic_application.get("shared_daily_overlay_profile_required") is not True
+        or atomic_application.get("shared_daily_overlay_profile_fingerprint")
+        != shared_daily_overlay_fingerprint
+        or atomic_application.get("shared_deployment_profile_required") is not True
+        or atomic_application.get("shared_deployment_profile_fingerprint")
+        != shared_deployment_fingerprint
     ):
         raise ValueError(
             "runtime parameter lane application metadata is inconsistent."

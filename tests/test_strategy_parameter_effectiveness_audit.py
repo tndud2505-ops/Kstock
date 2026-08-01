@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,11 @@ import scripts.run_trading_parameter_harness as harness_module
 from domains.strategy_parameters.effectiveness_audit import (
     audit_profile_effects,
     build_consumer_trace,
+)
+from domains.strategy_parameters.profile_search import (
+    build_default_allocation_profile,
+    build_default_longterm_profile,
+    build_default_shortterm_profile,
 )
 from scripts.run_trading_parameter_harness import run_harness
 
@@ -24,6 +30,210 @@ def _evaluator(
     multiplier = float(profile.get("multiplier", 1))
     total = sum(float(row["value"]) for row in observations) * multiplier
     return {"objective": total, "trade_count": len(observations)}
+
+
+def test_candidate_wide_audits_cannot_see_or_react_to_sealed_holdout() -> None:
+    profiles = [
+        {"profile_id": "baseline", "mutation_paths": [], "multiplier": 1},
+        {
+            "profile_id": "pace",
+            "mutation_paths": ["allocation.curve.buy_pace_anchors"],
+            "multiplier": 2,
+        },
+    ]
+    walk_forward = {
+        "final_holdout": {
+            "sessions": ["2026-01-03"],
+            "paired_objective_delta": 1.0,
+        }
+    }
+    first = [
+        {"session": "2026-01-01", "value": 1},
+        {"session": "2026-01-02", "value": 2},
+        {"session": "2026-01-03", "value": 10},
+    ]
+    changed_holdout = deepcopy(first)
+    changed_holdout[-1]["value"] = -10_000
+
+    first_development = harness_module._development_only_observations(
+        first,
+        walk_forward,
+    )
+    changed_development = harness_module._development_only_observations(
+        changed_holdout,
+        walk_forward,
+    )
+    assert first_development == changed_development == first[:2]
+
+    first_effects = audit_profile_effects(
+        observations=first_development,
+        profiles=profiles,
+        evaluator=_evaluator,
+    )
+    changed_effects = audit_profile_effects(
+        observations=changed_development,
+        profiles=profiles,
+        evaluator=_evaluator,
+    )
+    assert first_effects == changed_effects
+
+    def rolling_evaluator(observations: list[dict], profile: dict) -> dict:
+        multiplier = float(profile.get("multiplier", 1))
+        base = sum(float(row["value"]) for row in observations)
+        return {
+            "objective": base * multiplier,
+            "rolling_cap_evidence": {
+                "status": "candidate_specific_account_replay",
+                "session_caps": [
+                    {
+                        "rolling_5_sessions": base * multiplier,
+                        "rolling_20_sessions": base * multiplier * 2,
+                    }
+                ],
+                "block_counts": {"pace": int(multiplier)},
+            },
+        }
+
+    first_rolling = harness_module._shared_rolling_cap_effectiveness(
+        observations=first_development,
+        profiles=profiles,
+        evaluator=rolling_evaluator,
+    )
+    changed_rolling = harness_module._shared_rolling_cap_effectiveness(
+        observations=changed_development,
+        profiles=profiles,
+        evaluator=rolling_evaluator,
+    )
+    assert first_rolling == changed_rolling
+    assert first_rolling["complete"] is True
+
+    exact = {"fingerprint": "exact"}
+    positive = harness_module._shared_exact_holdout_gate(
+        shared_result={"final_holdout": {"paired_objective_delta": 1.0}},
+        final_test={
+            "objective": 1.0,
+            "max_drawdown_pct": -1.0,
+            "exact_deployment_profile_fingerprint": "exact",
+            "exact_lane_profile_fingerprints": {},
+            "shared_profile_fingerprint": None,
+        },
+        exact_deployment={
+            **exact,
+            "lane_fingerprints": {},
+            "components": {"shared_profile_fingerprint": None},
+        },
+    )
+    negative = harness_module._shared_exact_holdout_gate(
+        shared_result={"final_holdout": {"paired_objective_delta": -1.0}},
+        final_test={
+            "objective": -1.0,
+            "max_drawdown_pct": -1.0,
+            "exact_deployment_profile_fingerprint": "exact",
+            "exact_lane_profile_fingerprints": {},
+            "shared_profile_fingerprint": None,
+        },
+        exact_deployment={
+            **exact,
+            "lane_fingerprints": {},
+            "components": {"shared_profile_fingerprint": None},
+        },
+    )
+    assert positive["performance_ready"] is True
+    assert negative["performance_ready"] is False
+
+
+def test_shared_base_selection_excludes_every_sealed_holdout_session() -> None:
+    profiles = [
+        {"profile_id": "safe"},
+        {"profile_id": "leaked"},
+    ]
+    walk_forward = {
+        "folds": [
+            {
+                "status": "evaluated",
+                "selected_profile_id": "safe",
+                "sessions": {
+                    "training": ["2026-01-01"],
+                    "validation": ["2026-01-02"],
+                    "test": ["2026-01-03"],
+                },
+            },
+            {
+                "status": "evaluated",
+                "selected_profile_id": "leaked",
+                "sessions": {
+                    "training": ["2026-01-04"],
+                    "validation": ["2026-01-05"],
+                    "test": ["2026-02-01"],
+                },
+            },
+        ]
+    }
+
+    selected, evidence = harness_module._shared_base_profile_from_development_folds(
+        walk_forward,
+        profiles,
+        sealed_sessions={"2026-02-01", "2026-02-02"},
+    )
+
+    assert selected == {"profile_id": "safe"}
+    assert evidence["complete"] is True
+    assert evidence["eligible_fold_count"] == 1
+    assert evidence["sealed_sessions"] == ["2026-02-01", "2026-02-02"]
+
+
+def test_shared_exact_holdout_requires_same_profile_and_positive_baseline_delta() -> None:
+    shortterm = harness_module.build_default_shortterm_profile()
+    longterm = harness_module.build_default_longterm_profile()
+    shortterm["minimum_total_score"] = 53
+    longterm["watch_score"] = 57
+    shared = harness_module.build_allocation_search_profiles()[0]
+    exact = harness_module._exact_shared_deployment_profiles(
+        shortterm_base=shortterm,
+        longterm_base=longterm,
+        shared_profile=shared,
+    )
+    assert exact["lanes"]["shortterm"]["minimum_total_score"] == 53
+    assert exact["lanes"]["longterm"]["watch_score"] == 57
+    final_test = {
+        "objective": 2.0,
+        "max_drawdown_pct": -4.0,
+        "exact_deployment_profile_fingerprint": exact["fingerprint"],
+        "exact_lane_profile_fingerprints": exact["lane_fingerprints"],
+        "shared_profile_fingerprint": exact["components"][
+            "shared_profile_fingerprint"
+        ],
+    }
+    positive = harness_module._shared_exact_holdout_gate(
+        shared_result={
+            "final_holdout": {"paired_objective_delta": 0.5}
+        },
+        final_test=final_test,
+        exact_deployment=exact,
+    )
+    equal_baseline = harness_module._shared_exact_holdout_gate(
+        shared_result={
+            "final_holdout": {"paired_objective_delta": 0.0}
+        },
+        final_test=final_test,
+        exact_deployment=exact,
+    )
+    mismatched = harness_module._shared_exact_holdout_gate(
+        shared_result={
+            "final_holdout": {"paired_objective_delta": 0.5}
+        },
+        final_test={
+            **final_test,
+            "exact_deployment_profile_fingerprint": "f" * 64,
+        },
+        exact_deployment=exact,
+    )
+
+    assert positive["ready"] is True
+    assert equal_baseline["ready"] is False
+    assert equal_baseline["performance_ready"] is False
+    assert mismatched["ready"] is False
+    assert mismatched["identity_ready"] is False
 
 
 def test_effectiveness_audit_detects_changed_and_dead_paths() -> None:
@@ -316,19 +526,54 @@ def test_weekly_harness_rejects_self_declared_complete_ledgers_and_holdouts(
     assert [row["profile_id"] for row in captured] == [
         "short-profile",
         "long-profile",
+        "weekly-validated-daily-selected-parameters-v3:allocation:default",
     ]
     assert all(row["account"]["completeness"] is False for row in captured)
     assert all(
         "externally_supplied_account_completion_not_trusted"
         in row["account"]["blockers"]
-        for row in captured
+        for row in captured[:2]
     )
-    assert captured[0]["optimizer"]["independent_holdout_passed"] is False
-    assert captured[1]["optimizer"]["independent_holdout_passed"] is False
+    assert "shared_candidate_account_replay_unavailable" in captured[2]["account"][
+        "blockers"
+    ]
+    assert captured[0]["optimizer"] == {
+        "bounded_candidate_count": 1,
+        "selected_profile_fingerprint": "short-profile",
+        "holdout_profile_fingerprint": "short-profile",
+        "blockers": [],
+    }
+    assert captured[1]["optimizer"] == {
+        "bounded_candidate_count": 1,
+        "selected_profile_fingerprint": "long-profile",
+        "holdout_profile_fingerprint": "long-profile",
+        "blockers": [],
+    }
+    assert captured[2]["optimizer"] is None
     assert report["evidence_contract"]["shortterm"]["complete"] is False
     assert report["evidence_contract"]["longterm"]["complete"] is False
     assert report["automatic_promotion"]["lanes"]["shortterm"]["eligible"] is False
     assert report["automatic_promotion"]["lanes"]["longterm"]["eligible"] is False
+    assert report["shared_allocation"]["promotion_ready"] is False
+    assert any(
+        row["code"]
+        == "shared_allocation_account_or_holdout_evidence_incomplete"
+        for row in report["shared_allocation"]["promotion_blockers"]
+    )
+    assert any(
+        row["code"]
+        == "shared_market_strength_weights_not_evaluated_from_raw_components"
+        for row in report["shared_allocation"]["promotion_blockers"]
+    )
+    assert any(
+        row["code"]
+        == "shared_candidate_specific_account_objective_incomplete"
+        for row in report["shared_allocation"]["promotion_blockers"]
+    )
+    assert any(
+        row["code"] == "shared_rolling_5_20_cap_effect_not_materially_verified"
+        for row in report["shared_allocation"]["promotion_blockers"]
+    )
 
 
 def test_weekly_harness_blocks_promotion_without_both_complete_evidence_lanes(
@@ -359,3 +604,201 @@ def test_weekly_harness_blocks_promotion_without_both_complete_evidence_lanes(
     }
     assert "longterm_account_ledger_replay_incomplete" in long_codes
     assert "longterm_near_maximum_profit_evidence_incomplete" in long_codes
+
+
+def test_internal_optimizer_can_reach_atomic_live_apply_without_external_success_claim(
+    monkeypatch,
+) -> None:
+    config = deepcopy(harness_module.load_premarket_parameter_config())
+    for lane in ("shortterm", "longterm"):
+        config["evaluation"]["walk_forward"][lane] = {
+            "training_sessions": 1,
+            "validation_sessions": 1,
+            "test_sessions": 1,
+            "minimum_folds": 1,
+        }
+    config["evaluation"]["shortterm"]["minimum_trade_count"] = 1
+    config["evaluation"]["longterm"]["minimum_candidate_count"] = 1
+    monkeypatch.setattr(
+        harness_module,
+        "load_premarket_parameter_config",
+        lambda: deepcopy(config),
+    )
+    short_profile = build_default_shortterm_profile(config)
+    long_profile = build_default_longterm_profile(config)
+    baseline = build_default_allocation_profile(config)
+    candidate = deepcopy(baseline)
+    candidate["profile_id"] = "shared-profitable"
+    candidate["mutation_paths"] = ["allocation.curve.buy_pace_anchors"]
+    monkeypatch.setattr(
+        harness_module,
+        "build_shortterm_search_profiles",
+        lambda _config: [deepcopy(short_profile)],
+    )
+    monkeypatch.setattr(
+        harness_module,
+        "build_longterm_search_profiles",
+        lambda _config: [deepcopy(long_profile)],
+    )
+    monkeypatch.setattr(
+        harness_module,
+        "build_allocation_search_profiles",
+        lambda _config: [deepcopy(baseline), deepcopy(candidate)],
+    )
+    complete_account = {
+        "status": "complete",
+        "completeness": True,
+        "blockers": [],
+        "initial_equity": 1_000,
+        "ending_equity": 1_020,
+        "net_return_pct": 2.0,
+        "max_drawdown_pct": -1.0,
+        "account_pnl_evaluable": True,
+        "candidate_specific": True,
+        "session_cap_overrides_applied": True,
+        "session_cap_ratio_overrides_applied": True,
+    }
+
+    def lane_result(rows, profile, **_kwargs):
+        return {
+            "profile_id": profile["profile_id"],
+            "objective": 1.0,
+            "trade_count": max(1, len(rows)),
+            "candidate_count": max(1, len(rows)),
+            "minimum_horizon_evidence_count": max(1, len(rows)),
+            "account_replay_evidence": deepcopy(complete_account),
+        }
+
+    monkeypatch.setattr(harness_module, "evaluate_shortterm_profile", lane_result)
+    monkeypatch.setattr(harness_module, "evaluate_longterm_profile", lane_result)
+
+    def shared_result(rows, profile, *, shortterm_profile, longterm_profile, **_kwargs):
+        exact = harness_module._exact_shared_deployment_profiles(
+            shortterm_base=shortterm_profile,
+            longterm_base=longterm_profile,
+            shared_profile=profile,
+        )
+        profitable = profile["profile_id"] == "shared-profitable"
+        return {
+            "profile_id": profile["profile_id"],
+            "objective": 3.0 if profitable else 1.0,
+            "trade_count": max(1, len(rows)),
+            "minimum_horizon_evidence_count": max(1, len(rows)),
+            "max_drawdown_pct": -1.0,
+            "account_objective": {"status": "applied", "value": 3.0},
+            "account_replay_evidence": deepcopy(complete_account),
+            "market_strength_weight_evidence": {
+                "status": "candidate_weights_evaluated",
+                "complete": True,
+                "evaluated_session_count": max(1, len(rows)),
+            },
+            "rolling_cap_evidence": {
+                "status": "candidate_specific_account_replay",
+                "session_caps": [],
+                "block_counts": {},
+            },
+            "overlay_state_replay": {"status": "sequential_runtime_equivalent"},
+            "exact_deployment_profile_fingerprint": exact["fingerprint"],
+            "exact_lane_profile_fingerprints": exact["lane_fingerprints"],
+            "shared_profile_fingerprint": exact["components"][
+                "shared_profile_fingerprint"
+            ],
+            "shortterm": {"trade_count": 1},
+            "longterm": {"minimum_horizon_evidence_count": 1},
+        }
+
+    monkeypatch.setattr(
+        harness_module,
+        "evaluate_shared_deployment_profile",
+        shared_result,
+    )
+    audited_sessions: list[list[str]] = []
+
+    def effective_audit(**kwargs):
+        audited_sessions.append(
+            [
+                str(row.get("session") or row.get("date") or "")
+                for row in kwargs["observations"]
+            ]
+        )
+        return {
+            "status": "effective",
+            "dead_parameter_paths": [],
+            "non_material_parameter_paths": [],
+            "untested_parameter_paths": [],
+        }
+
+    monkeypatch.setattr(
+        harness_module,
+        "audit_profile_effects",
+        effective_audit,
+    )
+    rolling_sessions: list[str] = []
+
+    def effective_rolling(**kwargs):
+        rolling_sessions.extend(
+            str(row.get("session") or row.get("date") or "")
+            for row in kwargs["observations"]
+        )
+        return {
+            "status": "effective",
+            "complete": True,
+            "parameter_path": "allocation.curve.buy_pace_anchors",
+        }
+
+    monkeypatch.setattr(
+        harness_module,
+        "_shared_rolling_cap_effectiveness",
+        effective_rolling,
+    )
+    monkeypatch.setattr(
+        harness_module,
+        "_apply_shortterm_replay_gate",
+        lambda promotion, _limitations: promotion,
+    )
+
+    def eligible_lane(*, scope, walk_forward, **_kwargs):
+        profile = deepcopy(walk_forward["consensus_profile_payload"])
+        return {
+            "scope": scope,
+            "status": "auto_live_eligible",
+            "shadow_eligible": True,
+            "auto_live_allowed": True,
+            "blockers": [],
+            "auto_live_blockers": [],
+            "profile_id": profile["profile_id"],
+            "profile_payload": profile,
+            "profile_fingerprint": harness_module.canonical_fingerprint(profile),
+            "baseline_profile_id": profile["profile_id"],
+            "baseline_profile_fingerprint": harness_module.canonical_fingerprint(profile),
+            "metrics": {},
+            "provenance": {},
+        }
+
+    monkeypatch.setattr(harness_module, "evaluate_lane_promotion", eligible_lane)
+    observations = [{"session": f"2026-01-0{index}"} for index in range(1, 5)]
+
+    report = run_harness(
+        {
+            "shortterm_observations": observations,
+            "longterm_observations": observations,
+            "optimizer_coverage_evidence": {
+                "shortterm": {"bounded_candidate_count": 1},
+                "longterm": {"bounded_candidate_count": 1},
+                "shared_allocation": {"bounded_candidate_count": 2},
+            },
+        }
+    )
+
+    assert report["shared_allocation"]["optimizer_coverage_evidence"][
+        "evidence_source"
+    ] == "walk_forward_internal_bounded_search"
+    assert report["shared_allocation"]["optimizer_coverage_evidence"][
+        "holdout_objective_delta"
+    ] == 2.0
+    assert report["shared_allocation"]["promotion_ready"] is True
+    assert report["automatic_promotion"]["live_apply_allowed"] is True
+    assert report["live_apply_allowed"] is True
+    assert len(audited_sessions) == 3
+    assert all("2026-01-04" not in sessions for sessions in audited_sessions)
+    assert "2026-01-04" not in rolling_sessions

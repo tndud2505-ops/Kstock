@@ -15,10 +15,12 @@ import math
 import pickle
 import hashlib
 import importlib.util
+import re
 import subprocess
 import sys
 import threading
 from collections import Counter
+from copy import deepcopy
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Any, Optional
@@ -8912,6 +8914,233 @@ def autotrade_candidates(
 ):
     rows = _get_web_shell_service().list_autotrade_candidates(limit=limit, allow_live_prices=True)
     return _ok(rows, total=len(rows))
+
+
+@app.get(
+    "/api/research/strategy-parameters/shortterm-candidates",
+    summary="Complete read-only short-term candidate research snapshot",
+)
+def strategy_parameter_shortterm_candidates():
+    try:
+        payload = _get_web_shell_service().get_shortterm_candidate_research_snapshot()
+    except ValueError as exc:
+        raise _err(
+            503,
+            "SHORTTERM_CANDIDATE_RESEARCH_SNAPSHOT_NOT_READY",
+            str(exc),
+        ) from exc
+    return _ok(payload, total=int(payload["candidate_count"]))
+
+
+def _strategy_parameter_longterm_candidate_snapshot(
+    service: LongTermResearchService | None = None,
+) -> dict[str, Any]:
+    """Read the complete cached long-term eligible set without refreshing it."""
+
+    def fingerprint(value: Any) -> str:
+        try:
+            body = json.dumps(
+                value,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+                allow_nan=False,
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Current long-term candidate board is not canonicalizable.") from exc
+        return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+    def normalized_code(value: Any) -> str:
+        token = str(value or "").strip().upper()
+        if token.startswith("A"):
+            token = token[1:]
+        return token
+
+    research_service = service or _build_longterm_service()
+    board = research_service.load_cached_board()
+    if not isinstance(board, dict):
+        raise ValueError("Current long-term candidate board is missing.")
+    if (
+        board.get("research_stale") is not False
+        or board.get("snapshot_stale") is not False
+        or board.get("freshness_status") != "fresh"
+    ):
+        raise ValueError("Current long-term candidate board is stale.")
+
+    raw_universe_candidates = board.get("candidates")
+    diagnostics = board.get("diagnostics")
+    provenance = board.get("point_in_time_provenance")
+    if (
+        not isinstance(raw_universe_candidates, list)
+        or not isinstance(diagnostics, dict)
+        or not isinstance(provenance, dict)
+        or any(not isinstance(row, dict) for row in raw_universe_candidates)
+    ):
+        raise ValueError("Current long-term candidate board is incomplete.")
+
+    universe_codes = [
+        normalized_code(row.get("code")) for row in raw_universe_candidates
+    ]
+    if (
+        not universe_codes
+        or any(not re.fullmatch(r"\d{6}", code) for code in universe_codes)
+        or len(universe_codes) != len(set(universe_codes))
+    ):
+        raise ValueError("Current long-term source universe is invalid.")
+    sorted_universe_codes = sorted(universe_codes)
+    universe_membership_fingerprint = hashlib.sha256(
+        "\n".join(sorted_universe_codes).encode("ascii")
+    ).hexdigest()
+    try:
+        input_rows = int(diagnostics.get("input_rows"))
+        computed_candidates = int(diagnostics.get("candidate_count"))
+        provenance_membership_count = int(provenance.get("membership_count"))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Current long-term source counts are invalid.") from exc
+    if (
+        input_rows != len(raw_universe_candidates)
+        or computed_candidates != len(raw_universe_candidates)
+        or provenance.get("source_kind") != "longterm_board_point_in_time_v1"
+        or provenance.get("point_in_time_membership") is not True
+        or provenance_membership_count != len(raw_universe_candidates)
+        or provenance.get("membership_fingerprint")
+        != universe_membership_fingerprint
+    ):
+        raise ValueError("Current long-term full-universe computation is incomplete.")
+
+    expected_source_scan_fingerprint = fingerprint(
+        {
+            "created_at": provenance.get("created_at"),
+            "snapshot_scanned_at": provenance.get("snapshot_scanned_at"),
+            "membership_fingerprint": provenance.get("membership_fingerprint"),
+            "feature_snapshot_fingerprint": provenance.get(
+                "feature_snapshot_fingerprint"
+            ),
+            "price_snapshot_fingerprint": provenance.get(
+                "price_snapshot_fingerprint"
+            ),
+        }
+    )
+    if provenance.get("source_snapshot_fingerprint") != expected_source_scan_fingerprint:
+        raise ValueError("Current long-term source scan fingerprint is invalid.")
+
+    eligible_candidates = [
+        deepcopy(row)
+        for row in raw_universe_candidates
+        if row.get("rank_eligible") is True and row.get("score_blocked") is not True
+    ]
+    eligible_codes = [normalized_code(row.get("code")) for row in eligible_candidates]
+    if (
+        any(not re.fullmatch(r"\d{6}", code) for code in eligible_codes)
+        or len(eligible_codes) != len(set(eligible_codes))
+        or not set(eligible_codes).issubset(set(sorted_universe_codes))
+    ):
+        raise ValueError("Current long-term eligible membership is invalid.")
+    if eligible_candidates and provenance.get("lookahead_free") is not True:
+        raise ValueError("Current long-term eligible candidates lack point-in-time proof.")
+
+    generated_at = str(board.get("generated_at") or "").strip()
+    snapshot_scanned_at = str(board.get("snapshot_scanned_at") or "").strip()
+    research_updated_at = str(board.get("research_updated_at") or "").strip()
+    if not generated_at or not snapshot_scanned_at or not research_updated_at:
+        raise ValueError("Current long-term candidate freshness timestamps are missing.")
+    try:
+        generated_time = datetime.fromisoformat(generated_at)
+        snapshot_time = datetime.fromisoformat(snapshot_scanned_at)
+        research_time = datetime.fromisoformat(research_updated_at)
+    except ValueError as exc:
+        raise ValueError("Current long-term candidate freshness timestamps are invalid.") from exc
+    if any(value.tzinfo is None or value.utcoffset() is None for value in (
+        generated_time,
+        snapshot_time,
+        research_time,
+    )):
+        raise ValueError("Current long-term candidate freshness timestamps lack timezone proof.")
+    current_time = datetime.now(_KST)
+    if (
+        snapshot_time > generated_time
+        or generated_time > current_time + timedelta(minutes=1)
+        or research_time > current_time + timedelta(minutes=1)
+        or provenance.get("created_at") != generated_at
+        or provenance.get("snapshot_scanned_at") != snapshot_scanned_at
+    ):
+        raise ValueError("Current long-term candidate point-in-time ordering is invalid.")
+
+    sorted_eligible_codes = sorted(eligible_codes)
+    eligible_membership_fingerprint = hashlib.sha256(
+        "\n".join(sorted_eligible_codes).encode("ascii")
+    ).hexdigest()
+    candidate_payload_fingerprint = fingerprint(eligible_candidates)
+    point_in_time_status = (
+        "verified"
+        if provenance.get("lookahead_free") is True
+        else "membership_verified_empty_candidate_set"
+    )
+    source = {
+        "generated_at": generated_at,
+        "snapshot_scanned_at": snapshot_scanned_at,
+        "research_updated_at": research_updated_at,
+        "source_scan_status": "complete",
+        "source_universe_count": len(sorted_universe_codes),
+        "source_universe_codes": sorted_universe_codes,
+        "source_universe_membership_fingerprint": universe_membership_fingerprint,
+        "source_scan_fingerprint": expected_source_scan_fingerprint,
+        "runtime_parameter_profile_fingerprint": board.get(
+            "score_calculation_profile_fingerprint"
+        ),
+        "candidate_payload_fingerprint": candidate_payload_fingerprint,
+    }
+    return {
+        "schema": "kiwom.strategy-parameter-longterm-candidates.v1",
+        "schema_version": 1,
+        "status": "complete",
+        "research_only": True,
+        "eligibility_scope": "current_rank_eligible_longterm_board",
+        "candidate_count": len(eligible_candidates),
+        "membership_codes": sorted_eligible_codes,
+        "membership_fingerprint": eligible_membership_fingerprint,
+        "candidate_payload_fingerprint": candidate_payload_fingerprint,
+        "source_fingerprint": fingerprint(source),
+        "source": source,
+        "freshness": {
+            "status": "fresh",
+            "generated_at": generated_at,
+            "snapshot_scanned_at": snapshot_scanned_at,
+            "research_updated_at": research_updated_at,
+        },
+        "point_in_time": {
+            "status": point_in_time_status,
+            "membership_verified": True,
+            "features_verified": provenance.get("point_in_time_features") is True,
+            "price_verified": provenance.get("point_in_time_price") is True,
+            "lookahead_free": provenance.get("lookahead_free") is True,
+            "source_scan_fingerprint": expected_source_scan_fingerprint,
+        },
+        "candidates": eligible_candidates,
+        "safety": {
+            "state_mutated": False,
+            "broker_read_performed": False,
+            "broker_write_authority": False,
+            "orders_authorized": False,
+            "orders_submitted": 0,
+        },
+    }
+
+
+@app.get(
+    "/api/research/strategy-parameters/longterm-candidates",
+    summary="Complete read-only long-term candidate research snapshot",
+)
+def strategy_parameter_longterm_candidates():
+    try:
+        payload = _strategy_parameter_longterm_candidate_snapshot()
+    except ValueError as exc:
+        raise _err(
+            503,
+            "LONGTERM_CANDIDATE_RESEARCH_SNAPSHOT_NOT_READY",
+            str(exc),
+        ) from exc
+    return _ok(payload, total=int(payload["candidate_count"]))
 
 
 @app.get("/api/autotrade/positions", summary="List autotrade positions")

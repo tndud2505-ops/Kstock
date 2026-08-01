@@ -3,6 +3,8 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections import Counter
+from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -24,10 +26,14 @@ from domains.strategy_parameters.evidence_adapters import (
 )
 from domains.strategy_parameters.evaluation_harness import (
     evaluate_longterm_profile,
+    evaluate_shared_deployment_profile,
     evaluate_shortterm_profile,
     run_walk_forward_search,
 )
 from domains.strategy_parameters.profile_search import (
+    build_allocation_search_profiles,
+    build_default_longterm_profile,
+    build_default_shortterm_profile,
     build_longterm_search_profiles,
     build_shortterm_search_profiles,
     searched_parameter_paths,
@@ -91,25 +97,20 @@ def _lane_evidence(
             }
         )
         blockers.append("externally_supplied_account_completion_not_trusted")
-    evaluated_candidate_count = result.get("evaluated_candidate_count")
-    has_evaluated_candidates = bool(
-        isinstance(evaluated_candidate_count, (int, float))
-        and not isinstance(evaluated_candidate_count, bool)
-        and evaluated_candidate_count > 0
-    )
-    if key == "optimizer_coverage_evidence" and (
-        result.get("independent_holdout_passed") is True
-        or has_evaluated_candidates
-    ):
-        result.update(
-            {
-                "status": "incomplete",
-                "evaluated_candidate_count": 0,
-                "independent_holdout_passed": False,
-                "holdout_is_independent": False,
-            }
-        )
-        blockers.append("externally_supplied_optimizer_completion_not_trusted")
+    if key == "optimizer_coverage_evidence":
+        # The search builds coverage, regret, and sealed-holdout proof itself.
+        # External rows are retained only as optional candidate/profile identity
+        # assertions and never override internally observed optimizer success.
+        result = {
+            field: result.get(field)
+            for field in (
+                "bounded_candidate_count",
+                "selected_profile_fingerprint",
+                "holdout_profile_fingerprint",
+            )
+            if result.get(field) is not None
+        }
+        blockers = []
     result["blockers"] = sorted(set(blockers))
     return result
 
@@ -123,6 +124,278 @@ def _complete_field_count(
         for row in rows
         if all(row.get(field) is not None for field in fields)
     )
+
+
+def _shared_base_profile_from_development_folds(
+    walk_forward: dict[str, Any],
+    profiles: list[dict[str, Any]],
+    *,
+    sealed_sessions: set[str],
+) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    profile_by_id = {
+        str(profile.get("profile_id") or "unnamed"): profile
+        for profile in profiles
+    }
+    selected: Counter[str] = Counter()
+    eligible_folds = 0
+    for fold in list(walk_forward.get("folds") or []):
+        if not isinstance(fold, dict) or fold.get("status") != "evaluated":
+            continue
+        sessions = fold.get("sessions")
+        if not isinstance(sessions, dict):
+            continue
+        used_sessions = {
+            str(session)
+            for phase in ("training", "validation", "test")
+            for session in list(sessions.get(phase) or [])
+            if str(session)
+        }
+        if used_sessions & sealed_sessions:
+            continue
+        profile_id = str(fold.get("selected_profile_id") or "")
+        if profile_id not in profile_by_id:
+            continue
+        selected[profile_id] += 1
+        eligible_folds += 1
+    selected_id = selected.most_common(1)[0][0] if selected else None
+    return (
+        deepcopy(profile_by_id[selected_id]) if selected_id is not None else None,
+        {
+            "status": (
+                "selected_without_shared_holdout"
+                if selected_id is not None
+                else "insufficient_prefinal_folds"
+            ),
+            "complete": selected_id is not None,
+            "selected_profile_id": selected_id,
+            "eligible_fold_count": eligible_folds,
+            "sealed_sessions": sorted(sealed_sessions),
+        },
+    )
+
+
+def _shared_rolling_cap_effectiveness(
+    *,
+    observations: list[dict[str, Any]],
+    profiles: list[dict[str, Any]],
+    evaluator: Any,
+) -> dict[str, Any]:
+    path = "allocation.curve.buy_pace_anchors"
+    baseline = next(
+        (profile for profile in profiles if not profile.get("mutation_paths")),
+        None,
+    )
+    candidates = [
+        profile
+        for profile in profiles
+        if list(profile.get("mutation_paths") or []) == [path]
+    ]
+    evaluated_profiles = ([baseline] if baseline is not None else []) + candidates
+    rows: list[dict[str, Any]] = []
+    for candidate in evaluated_profiles:
+        result = evaluator(observations, candidate)
+        evidence = result.get("rolling_cap_evidence")
+        session_caps = (
+            list(evidence.get("session_caps") or [])
+            if isinstance(evidence, dict)
+            else []
+        )
+        rows.append(
+            {
+                "profile_id": candidate.get("profile_id"),
+                "status": evidence.get("status") if isinstance(evidence, dict) else None,
+                "rolling_5_caps": [
+                    item.get("rolling_5_sessions")
+                    for item in session_caps
+                    if isinstance(item, dict)
+                ],
+                "rolling_20_caps": [
+                    item.get("rolling_20_sessions")
+                    for item in session_caps
+                    if isinstance(item, dict)
+                ],
+                "objective": result.get("objective"),
+                "block_counts": (
+                    dict(evidence.get("block_counts") or {})
+                    if isinstance(evidence, dict)
+                    else {}
+                ),
+            }
+        )
+    applied = bool(rows) and all(
+        row["status"] == "candidate_specific_account_replay" for row in rows
+    )
+    rolling_5_varied = len(
+        {json.dumps(row["rolling_5_caps"], sort_keys=True) for row in rows}
+    ) > 1
+    rolling_20_varied = len(
+        {json.dumps(row["rolling_20_caps"], sort_keys=True) for row in rows}
+    ) > 1
+    outcome_varied = len(
+        {
+            json.dumps(
+                {
+                    "objective": row["objective"],
+                    "block_counts": row["block_counts"],
+                },
+                sort_keys=True,
+            )
+            for row in rows
+        }
+    ) > 1
+    complete = bool(
+        baseline is not None
+        and candidates
+        and applied
+        and rolling_5_varied
+        and rolling_20_varied
+        and outcome_varied
+    )
+    return {
+        "status": "effective" if complete else "needs_evidence",
+        "complete": complete,
+        "parameter_path": path,
+        "candidate_count": len(candidates),
+        "candidate_specific_replay_applied": applied,
+        "rolling_5_caps_varied": rolling_5_varied,
+        "rolling_20_caps_varied": rolling_20_varied,
+        "account_outcome_varied": outcome_varied,
+        "profiles": rows,
+    }
+
+
+def _development_only_observations(
+    observations: list[dict[str, Any]],
+    walk_forward: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Exclude the sealed final holdout from every candidate-wide audit.
+
+    ``run_walk_forward_search`` owns the only final-holdout evaluation: the
+    exact selected profile against its baseline.  Effectiveness and rolling-cap
+    coverage inspect every candidate, so allowing those audits to see the
+    sealed sessions would leak final evidence back into the promotion gate.
+    """
+
+    final_holdout = (
+        walk_forward.get("final_holdout")
+        if isinstance(walk_forward.get("final_holdout"), dict)
+        else {}
+    )
+    sealed_sessions = {
+        str(session)
+        for session in list(final_holdout.get("sessions") or [])
+        if str(session)
+    }
+    if not sealed_sessions:
+        return list(observations)
+    return [
+        row
+        for row in observations
+        if str(row.get("session") or row.get("date") or "")
+        not in sealed_sessions
+    ]
+
+
+def _exact_shared_deployment_profiles(
+    *,
+    shortterm_base: dict[str, Any],
+    longterm_base: dict[str, Any],
+    shared_profile: dict[str, Any],
+) -> dict[str, Any]:
+    lanes = {
+        "shortterm": deepcopy(shortterm_base),
+        "longterm": deepcopy(longterm_base),
+    }
+    for payload in lanes.values():
+        payload["allocation_parameters"] = deepcopy(
+            shared_profile["allocation_parameters"]
+        )
+        payload["daily_overlay_parameters"] = deepcopy(
+            shared_profile["daily_overlay_parameters"]
+        )
+    lane_fingerprints = {
+        lane: canonical_fingerprint(payload)
+        for lane, payload in lanes.items()
+    }
+    components = {
+        "shortterm_profile_fingerprint": lane_fingerprints["shortterm"],
+        "longterm_profile_fingerprint": lane_fingerprints["longterm"],
+        "shared_profile_fingerprint": canonical_fingerprint(shared_profile),
+    }
+    return {
+        "lanes": lanes,
+        "lane_fingerprints": lane_fingerprints,
+        "components": components,
+        "fingerprint": canonical_fingerprint(components),
+    }
+
+
+def _shared_exact_holdout_gate(
+    *,
+    shared_result: dict[str, Any],
+    final_test: dict[str, Any] | None,
+    exact_deployment: dict[str, Any] | None,
+    maximum_drawdown_pct: float = 20.0,
+) -> dict[str, Any]:
+    final_holdout = (
+        shared_result.get("final_holdout")
+        if isinstance(shared_result.get("final_holdout"), dict)
+        else {}
+    )
+    objective = (
+        float(final_test.get("objective"))
+        if isinstance(final_test, dict)
+        and isinstance(final_test.get("objective"), (int, float))
+        else None
+    )
+    paired_delta = (
+        float(final_holdout.get("paired_objective_delta"))
+        if isinstance(final_holdout.get("paired_objective_delta"), (int, float))
+        else None
+    )
+    drawdown = (
+        float(final_test.get("max_drawdown_pct"))
+        if isinstance(final_test, dict)
+        and isinstance(final_test.get("max_drawdown_pct"), (int, float))
+        else None
+    )
+    identity_ready = bool(
+        isinstance(exact_deployment, dict)
+        and isinstance(final_test, dict)
+        and final_test.get("exact_deployment_profile_fingerprint")
+        == exact_deployment["fingerprint"]
+        and final_test.get("exact_lane_profile_fingerprints")
+        == exact_deployment["lane_fingerprints"]
+        and final_test.get("shared_profile_fingerprint")
+        == exact_deployment["components"]["shared_profile_fingerprint"]
+    )
+    performance_ready = bool(
+        objective is not None
+        and objective > 0.0
+        and paired_delta is not None
+        and paired_delta > 0.0
+        and drawdown is not None
+        and drawdown >= -abs(float(maximum_drawdown_pct))
+    )
+    return {
+        "ready": identity_ready and performance_ready,
+        "identity_ready": identity_ready,
+        "performance_ready": performance_ready,
+        "objective": objective,
+        "paired_objective_delta": paired_delta,
+        "max_drawdown_pct": drawdown,
+        "maximum_drawdown_pct": abs(float(maximum_drawdown_pct)),
+        "exact_deployment_profile_fingerprint": (
+            exact_deployment.get("fingerprint")
+            if isinstance(exact_deployment, dict)
+            else None
+        ),
+        "observed_deployment_profile_fingerprint": (
+            final_test.get("exact_deployment_profile_fingerprint")
+            if isinstance(final_test, dict)
+            else None
+        ),
+    }
 
 
 def _shortterm_input_coverage(
@@ -460,8 +733,19 @@ def run_harness(
         "optimizer_coverage_evidence",
         "longterm",
     )
+    shared_account_evidence = _lane_evidence(
+        payload,
+        "account_replay_evidence",
+        "shared_allocation",
+    )
+    shared_optimizer_evidence = _lane_evidence(
+        payload,
+        "optimizer_coverage_evidence",
+        "shared_allocation",
+    )
     short_profiles = build_shortterm_search_profiles(config)
     long_profiles = build_longterm_search_profiles(config)
+    shared_profiles = build_allocation_search_profiles(config)
 
     def short_evaluator(
         observations: list[dict[str, Any]],
@@ -507,15 +791,99 @@ def run_harness(
         ],
         optimizer_coverage_evidence=long_optimizer_evidence,
     )
+    shared_session_dates = sorted(
+        {
+            str(row.get("session") or row.get("date") or "")
+            for row in [*short_observations, *long_observations]
+            if str(row.get("session") or row.get("date") or "")
+        }
+    )
+    shared_sealed_sessions = set(
+        shared_session_dates[-int(long_folds["test_sessions"]) :]
+    )
+    short_shared_base, short_shared_base_evidence = (
+        _shared_base_profile_from_development_folds(
+            short_result,
+            short_profiles,
+            sealed_sessions=shared_sealed_sessions,
+        )
+    )
+    long_shared_base, long_shared_base_evidence = (
+        _shared_base_profile_from_development_folds(
+            long_result,
+            long_profiles,
+            sealed_sessions=shared_sealed_sessions,
+        )
+    )
+    if short_shared_base is None:
+        short_shared_base = build_default_shortterm_profile(config)
+    if long_shared_base is None:
+        long_shared_base = build_default_longterm_profile(config)
+    shared_observations = [
+        {**row, "_deployment_lane": "shortterm"}
+        for row in short_observations
+    ] + [
+        {**row, "_deployment_lane": "longterm"}
+        for row in long_observations
+    ]
+
+    def shared_evaluator(
+        observations: list[dict[str, Any]],
+        profile: dict[str, Any],
+    ) -> dict[str, Any]:
+        return evaluate_shared_deployment_profile(
+            observations,
+            profile,
+            shortterm_profile=short_shared_base,
+            longterm_profile=long_shared_base,
+            account_replay_evidence=shared_account_evidence,
+        )
+
+    shared_result = run_walk_forward_search(
+        observations=shared_observations,
+        profiles=shared_profiles,
+        evaluator=shared_evaluator,
+        training_sessions=long_folds["training_sessions"],
+        validation_sessions=long_folds["validation_sessions"],
+        test_sessions=long_folds["test_sessions"],
+        minimum_folds=long_folds["minimum_folds"],
+        minimum_evidence_count=max(
+            evaluation["shortterm"]["minimum_trade_count"],
+            evaluation["longterm"]["minimum_candidate_count"],
+        ),
+        optimizer_coverage_evidence=shared_optimizer_evidence,
+    )
+    short_development_observations = _development_only_observations(
+        short_observations,
+        short_result,
+    )
+    long_development_observations = _development_only_observations(
+        long_observations,
+        long_result,
+    )
+    shared_development_observations = _development_only_observations(
+        shared_observations,
+        shared_result,
+    )
     short_effects = audit_profile_effects(
-        observations=short_observations,
+        observations=short_development_observations,
         profiles=short_profiles,
         evaluator=short_evaluator,
     )
     long_effects = audit_profile_effects(
-        observations=long_observations,
+        observations=long_development_observations,
         profiles=long_profiles,
         evaluator=long_evaluator,
+    )
+    shared_effects = audit_profile_effects(
+        observations=shared_development_observations,
+        profiles=shared_profiles,
+        evaluator=shared_evaluator,
+    )
+    shared_rolling_cap_effects = _shared_rolling_cap_effectiveness(
+        observations=shared_development_observations,
+        profiles=shared_profiles,
+        evaluator=shared_evaluator,
     )
     config_fingerprint = canonical_fingerprint(config)
     short_evidence_fingerprint = canonical_fingerprint(
@@ -583,6 +951,206 @@ def run_harness(
         lane=long_promotion,
         walk_forward=long_result,
     )
+    shared_selected = shared_result.get("consensus_profile_payload")
+    shared_claim = (
+        shared_result.get("near_maximum_profit_claim")
+        if isinstance(shared_result.get("near_maximum_profit_claim"), dict)
+        else {}
+    )
+    shared_final_test = (
+        shared_result.get("final_holdout", {}).get("test")
+        if isinstance(shared_result.get("final_holdout"), dict)
+        else None
+    )
+    exact_shared_deployment = (
+        _exact_shared_deployment_profiles(
+            shortterm_base=short_shared_base,
+            longterm_base=long_shared_base,
+            shared_profile=shared_selected,
+        )
+        if isinstance(shared_selected, dict)
+        else None
+    )
+    shared_exact_gate = _shared_exact_holdout_gate(
+        shared_result=shared_result,
+        final_test=shared_final_test,
+        exact_deployment=exact_shared_deployment,
+    )
+    shared_final_objective = shared_exact_gate["objective"]
+    shared_final_delta = shared_exact_gate["paired_objective_delta"]
+    shared_final_drawdown = shared_exact_gate["max_drawdown_pct"]
+    shared_exact_identity_ready = shared_exact_gate["identity_ready"]
+    shared_positive_holdout_ready = shared_exact_gate["performance_ready"]
+    shared_weight_evidence = (
+        shared_final_test.get("market_strength_weight_evidence")
+        if isinstance(shared_final_test, dict)
+        and isinstance(
+            shared_final_test.get("market_strength_weight_evidence"),
+            dict,
+        )
+        else {}
+    )
+    shared_weights_ready = bool(
+        shared_weight_evidence.get("status")
+        == "candidate_weights_evaluated"
+        and shared_weight_evidence.get("complete") is True
+        and int(shared_weight_evidence.get("evaluated_session_count") or 0)
+        > 0
+    )
+    shared_bases_ready = bool(
+        short_shared_base_evidence.get("complete") is True
+        and long_shared_base_evidence.get("complete") is True
+    )
+    shared_account_objective_ready = bool(
+        isinstance(shared_final_test, dict)
+        and shared_final_test.get("account_objective", {}).get("status")
+        == "applied"
+        and shared_final_test.get("account_replay_evidence", {}).get(
+            "candidate_specific"
+        )
+        is True
+        and shared_final_test.get("rolling_cap_evidence", {}).get("status")
+        == "candidate_specific_account_replay"
+        and shared_final_test.get("overlay_state_replay", {}).get("status")
+        == "sequential_runtime_equivalent"
+    )
+    rolling_cap_path = "allocation.curve.buy_pace_anchors"
+    shared_rolling_cap_effect_ready = bool(
+        shared_rolling_cap_effects.get("complete") is True
+    )
+    shared_ready = bool(
+        shared_result.get("status") == "validated"
+        and isinstance(shared_selected, dict)
+        and shared_claim.get("eligible") is True
+        and shared_weights_ready
+        and shared_bases_ready
+        and shared_account_objective_ready
+        and shared_rolling_cap_effect_ready
+        and shared_exact_identity_ready
+        and shared_positive_holdout_ready
+        and all(
+            isinstance(lane.get("profile_payload"), dict)
+            for lane in (short_promotion, long_promotion)
+        )
+    )
+    shared_blockers: list[dict[str, Any]] = []
+    if shared_result.get("status") != "validated":
+        shared_blockers.append(
+            {"code": "shared_allocation_walk_forward_not_validated"}
+        )
+    if not isinstance(shared_selected, dict):
+        shared_blockers.append(
+            {"code": "shared_allocation_consensus_profile_missing"}
+        )
+    if shared_claim.get("eligible") is not True:
+        shared_blockers.append(
+            {
+                "code": "shared_allocation_account_or_holdout_evidence_incomplete",
+                "evidence_blockers": list(shared_claim.get("blockers") or []),
+            }
+        )
+    if not shared_weights_ready:
+        shared_blockers.append(
+            {
+                "code": "shared_market_strength_weights_not_evaluated_from_raw_components",
+                "evidence": shared_weight_evidence,
+            }
+        )
+    if not shared_bases_ready:
+        shared_blockers.append(
+            {
+                "code": "shared_upstream_base_profile_holdout_isolation_incomplete",
+                "shortterm": short_shared_base_evidence,
+                "longterm": long_shared_base_evidence,
+            }
+        )
+    if not shared_account_objective_ready:
+        shared_blockers.append(
+            {
+                "code": "shared_candidate_specific_account_objective_incomplete",
+                "account_objective": (
+                    shared_final_test.get("account_objective")
+                    if isinstance(shared_final_test, dict)
+                    else None
+                ),
+            }
+        )
+    if not shared_rolling_cap_effect_ready:
+        shared_blockers.append(
+            {
+                "code": "shared_rolling_5_20_cap_effect_not_materially_verified",
+                "parameter_path": rolling_cap_path,
+                "evidence": shared_rolling_cap_effects,
+            }
+        )
+    if not shared_exact_identity_ready:
+        shared_blockers.append(
+            {
+                "code": "shared_exact_deployment_profile_identity_mismatch",
+                "expected_fingerprint": (
+                    exact_shared_deployment.get("fingerprint")
+                    if isinstance(exact_shared_deployment, dict)
+                    else None
+                ),
+                "observed_fingerprint": (
+                    shared_final_test.get("exact_deployment_profile_fingerprint")
+                    if isinstance(shared_final_test, dict)
+                    else None
+                ),
+            }
+        )
+    if not shared_positive_holdout_ready:
+        shared_blockers.append(
+            {
+                "code": "shared_exact_final_holdout_not_positive_or_not_better",
+                "objective": shared_final_objective,
+                "paired_objective_delta": shared_final_delta,
+                "max_drawdown_pct": shared_final_drawdown,
+                "maximum_drawdown_pct": 20.0,
+            }
+        )
+    for lane in (short_promotion, long_promotion):
+        if shared_ready:
+            scope = str(lane.get("scope") or "")
+            lane["profile_payload"] = deepcopy(
+                exact_shared_deployment["lanes"][scope]
+            )
+            lane["profile_id"] = (
+                f"{lane['profile_payload'].get('profile_id') or scope}"
+                f"+{shared_selected.get('profile_id') or 'shared'}"
+            )
+            lane["profile_fingerprint"] = exact_shared_deployment[
+                "lane_fingerprints"
+            ][scope]
+            lane["shared_deployment_profile_fingerprint"] = (
+                exact_shared_deployment["fingerprint"]
+            )
+            lane["shared_deployment_components"] = deepcopy(
+                exact_shared_deployment["components"]
+            )
+            lane["metrics"] = {
+                **dict(lane.get("metrics") or {}),
+                "profile_identity": "exact_shared_sealed_holdout_profile",
+                "exact_profile_fingerprint": lane["profile_fingerprint"],
+                "shared_final_holdout_objective": shared_final_objective,
+                "shared_final_holdout_paired_objective_delta": shared_final_delta,
+                "shared_final_holdout_max_drawdown_pct": shared_final_drawdown,
+                "shared_lane_metrics": deepcopy(
+                    shared_final_test.get(scope) or {}
+                ),
+            }
+        else:
+            lane["auto_live_allowed"] = False
+            lane["shadow_eligible"] = False
+            lane["status"] = "rejected"
+            lane["blockers"] = [
+                *list(lane.get("blockers") or []),
+                *shared_blockers,
+            ]
+            lane["auto_live_blockers"] = [
+                *list(lane.get("auto_live_blockers") or []),
+                *shared_blockers,
+            ]
     generated_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     promotion_artifact = build_atomic_promotion_decision(
         policy_key=config["policy_key"],
@@ -602,6 +1170,33 @@ def run_harness(
         ],
         "config_fingerprint": config_fingerprint,
         "evidence_fingerprint": evidence_fingerprint,
+        "shared_anomaly_profile_required": promotion_artifact[
+            "shared_anomaly_profile_required"
+        ],
+        "shared_anomaly_profile_fingerprint": promotion_artifact[
+            "shared_anomaly_profile_fingerprint"
+        ],
+        "shared_allocation_profile_required": promotion_artifact[
+            "shared_allocation_profile_required"
+        ],
+        "shared_allocation_profile_fingerprint": promotion_artifact[
+            "shared_allocation_profile_fingerprint"
+        ],
+        "shared_daily_overlay_profile_required": promotion_artifact[
+            "shared_daily_overlay_profile_required"
+        ],
+        "shared_daily_overlay_profile_fingerprint": promotion_artifact[
+            "shared_daily_overlay_profile_fingerprint"
+        ],
+        "shared_deployment_profile_required": promotion_artifact[
+            "shared_deployment_profile_required"
+        ],
+        "shared_deployment_profile_fingerprint": promotion_artifact[
+            "shared_deployment_profile_fingerprint"
+        ],
+        "shared_deployment_components": promotion_artifact[
+            "shared_deployment_components"
+        ],
         "lanes": {
             scope: {
                 "eligible": bool(lane["auto_live_allowed"]),
@@ -645,6 +1240,7 @@ def run_harness(
         "profile_counts": {
             "shortterm": len(short_profiles),
             "longterm": len(long_profiles),
+            "shared_allocation": len(shared_profiles),
         },
         "search_strategy": {
             "mode": "coordinate_plus_deterministic_interaction",
@@ -675,6 +1271,21 @@ def run_harness(
                     == "deterministic_interaction"
                 ),
             },
+            "shared_allocation": {
+                "coordinate_profiles": sum(
+                    1
+                    for profile in shared_profiles
+                    if profile.get("search_kind")
+                    != "deterministic_interaction"
+                ),
+                "interaction_profiles": sum(
+                    1
+                    for profile in shared_profiles
+                    if profile.get("search_kind")
+                    == "deterministic_interaction"
+                ),
+                "selection": "combined_shortterm_longterm_objective",
+            },
         },
         "evidence_counts": {
             "shortterm_observations": len(short_observations),
@@ -700,9 +1311,20 @@ def run_harness(
         "parameter_effectiveness": {
             "shortterm": short_effects,
             "longterm": long_effects,
+            "shared_allocation": shared_effects,
+            "shared_rolling_caps": shared_rolling_cap_effects,
         },
         "shortterm": short_result,
         "longterm": long_result,
+        "shared_allocation": {
+            **shared_result,
+            "promotion_ready": shared_ready,
+            "promotion_blockers": shared_blockers,
+            "upstream_base_profile_evidence": {
+                "shortterm": short_shared_base_evidence,
+                "longterm": long_shared_base_evidence,
+            },
+        },
         "safety": {
             "real_account_touched": False,
             "orders_sent": False,

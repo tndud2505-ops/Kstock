@@ -174,6 +174,151 @@ def test_initial_pending_buy_reserves_cash_and_cancel_does_not_restore_committed
     assert result["events"][-1]["reason"] == "rolling_5_session_committed_buy_cap"
 
 
+def test_ratio_caps_follow_prior_ending_equity_sequentially() -> None:
+    sessions = [
+        {
+            "date": "2026-07-01",
+            "bars": [],
+            "buy_orders": [
+                _buy(
+                    "A-1",
+                    "000001",
+                    1,
+                    100,
+                    status="filled",
+                    fill_price=100,
+                    stop_loss=1,
+                    target_1=1_000,
+                    target_2=2_000,
+                )
+            ],
+        },
+        {
+            "date": "2026-07-02",
+            "bars": [_bar("000001", 100, 200, 100, 200)],
+            "buy_orders": [],
+        },
+        {
+            "date": "2026-07-03",
+            "bars": [_bar("000001", 200, 200, 200, 200)],
+            "buy_orders": [
+                _buy(
+                    "B-1",
+                    "000002",
+                    1,
+                    105,
+                    status="filled",
+                    fill_price=105,
+                )
+            ],
+        },
+    ]
+    ratios = {
+        session["date"]: {
+            "daily_committed_buy_cap_ratio": 0.10,
+            "rolling_5_session_committed_buy_cap_ratio": 1.0,
+            "rolling_20_session_committed_buy_cap_ratio": 1.0,
+        }
+        for session in sessions
+    }
+
+    result = replay_account_ledger(
+        initial_cash=1_000,
+        sessions=sessions,
+        policy=_policy(
+            daily_committed_buy_cap=100,
+            rolling_5_session_committed_buy_cap=1_000,
+            rolling_20_session_committed_buy_cap=1_000,
+            buy_cost_bps=0,
+            sell_cost_bps=0,
+        ),
+        session_cap_ratio_overrides=ratios,
+    )
+
+    assert result["completeness"] is True
+    assert [row["starting_equity"] for row in result["sessions"]] == [
+        1_000,
+        1_000,
+        1_100,
+    ]
+    assert result["sessions"][2]["committed_buy_caps"]["daily"] == 110
+    assert any(
+        event["event"] == "buy_fill" and event["order_id"] == "B-1"
+        for event in result["events"]
+    )
+    assert result["session_cap_ratio_overrides_applied"] is True
+
+
+def test_allocation_caps_follow_candidate_starting_exposure_not_static_snapshot() -> None:
+    sessions = [
+        {
+            "date": "2026-07-01",
+            "bars": [],
+            "buy_orders": [
+                _buy(
+                    "A-1",
+                    "000001",
+                    3,
+                    100,
+                    status="filled",
+                    fill_price=100,
+                )
+            ],
+        },
+        {
+            "date": "2026-07-02",
+            "bars": [_bar("000001", 100, 101, 99, 100)],
+            "buy_orders": [
+                _buy(
+                    "B-1",
+                    "000002",
+                    1,
+                    100,
+                    status="filled",
+                    fill_price=100,
+                )
+            ],
+        },
+    ]
+    allocation = {
+        session["date"]: {
+            "target_exposure_ratio": 0.30,
+            "ceiling_ratio": 0.35,
+            "daily_hard_buy_ratio": 0.30,
+            "rolling_5_buy_ratio": 0.50,
+            "rolling_20_buy_ratio": 0.80,
+            "ramp_sessions": 1,
+        }
+        for session in sessions
+    }
+
+    result = replay_account_ledger(
+        initial_cash=1_000,
+        sessions=sessions,
+        policy=_policy(
+            daily_committed_buy_cap=1_000,
+            rolling_5_session_committed_buy_cap=1_000,
+            rolling_20_session_committed_buy_cap=1_000,
+            buy_cost_bps=0,
+            sell_cost_bps=0,
+        ),
+        session_allocation_overrides=allocation,
+    )
+
+    assert result["completeness"] is True
+    assert result["session_allocation_overrides_applied"] is True
+    second = result["sessions"][1]["allocation_cap_evidence"]
+    assert second["starting_committed_exposure"] == 300
+    assert second["starting_exposure_ratio"] == 0.3
+    assert second["available_exposure_gap_ratio"] == 0
+    assert any(
+        event["event"] == "buy_blocked"
+        and event["order_id"] == "B-1"
+        and event["reason"] == "daily_committed_buy_cap"
+        for event in result["events"]
+    )
+
+
 def test_stop_targets_trailing_and_max_hold_apply_costs_deterministically() -> None:
     positions = [
         _position("000001", quantity=2),

@@ -11,8 +11,12 @@ import argparse
 import hashlib
 import json
 import os
+import pickle
+import subprocess
+import sys
 import threading
 import time
+from copy import deepcopy
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -33,10 +37,26 @@ from domains.strategy_parameters.runtime_profile import (
     validate_runtime_profile,
     write_runtime_profile_atomic,
 )
+from domains.strategy_parameters.weekly_search_catchup import (
+    WeeklySearchCatchupCoordinator,
+    WeeklySearchCatchupPolicy,
+)
+from domains.strategy_parameters.research_journal import (
+    canonical_journal_path,
+    canonical_fingerprint as research_fingerprint,
+    membership_fingerprint,
+    produce_research_journal_capture,
+)
+from domains.universe.tradable_core import load_tradable_core_codes
 from scripts.build_trading_parameter_harness_input import (
     build_and_write_trading_parameter_harness_input,
+    build_trading_parameter_harness_input,
 )
 from scripts import run_linux_autotrade_scheduler as base
+from scripts.market_data_lifecycle import (
+    latest_completed_session_date,
+    parse_closed_dates,
+)
 from scripts.run_trading_parameter_harness import run_harness
 
 
@@ -47,6 +67,7 @@ DEFAULT_SHORTTERM_BASE_NAME = "public_shortterm_simulation_base.json"
 DEFAULT_HARNESS_REPORT_NAME = "trading_parameter_harness_latest.json"
 DEFAULT_PROMOTION_ARTIFACT_NAME = "trading_parameter_promotion_latest.json"
 DEFAULT_ACTIVE_PROFILE_NAME = "active_trading_parameter_profile.json"
+DEFAULT_RESEARCH_JOURNAL_DIR = "strategy_parameter_research_journal"
 
 
 def _clock_minutes(value: str) -> int:
@@ -72,6 +93,610 @@ def _next_weekly_clock(now: datetime, weekday: int, value: str) -> datetime:
     if candidate <= current:
         candidate += timedelta(days=7)
     return candidate
+
+
+def _is_first_krx_trading_session_of_week(
+    now: datetime,
+    *,
+    closed_dates: frozenset[str],
+) -> bool:
+    current = now.astimezone(base.KST)
+    monday = current.date() - timedelta(days=current.weekday())
+    candidate = monday
+    for _ in range(5):
+        if (
+            candidate.weekday() < 5
+            and candidate.strftime("%Y%m%d") not in closed_dates
+        ):
+            return current.date() == candidate
+        candidate += timedelta(days=1)
+    return False
+
+
+def _response_value(payload: dict[str, Any]) -> Any:
+    return payload.get("data") if "data" in payload else payload
+
+
+def _number(value: Any) -> float | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed == parsed and abs(parsed) != float("inf") else None
+
+
+def _source_as_of(payload: Any, *candidates: Any) -> str:
+    values = [
+        *candidates,
+        payload.get("generated_at") if isinstance(payload, dict) else None,
+        payload.get("snapshot_at") if isinstance(payload, dict) else None,
+        payload.get("scanned_at") if isinstance(payload, dict) else None,
+        payload.get("last_updated_at") if isinstance(payload, dict) else None,
+    ]
+    for value in values:
+        token = str(value or "").strip()
+        if not token:
+            continue
+        try:
+            parsed = datetime.fromisoformat(token.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if parsed.tzinfo is not None and parsed.utcoffset() is not None:
+            return parsed.isoformat(timespec="seconds")
+    return ""
+
+
+def _source_fingerprint(
+    payload: Any,
+    *,
+    as_of: str,
+    maximum_age_seconds: int,
+) -> dict[str, Any]:
+    return {
+        "fingerprint": research_fingerprint(payload),
+        "as_of": as_of,
+        "maximum_age_seconds": int(maximum_age_seconds),
+    }
+
+
+def _working_buy_reservations(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    working_statuses = {"SUBMITTED", "PARTIAL", "ACCEPTED", "PENDING", "WORKING"}
+    output: list[dict[str, Any]] = []
+    for row in rows:
+        side = str(row.get("side") or row.get("action") or "").upper()
+        source_status = str(row.get("status") or row.get("order_status") or "").upper()
+        if side != "BUY":
+            continue
+        status = source_status if source_status in working_statuses else "WORKING"
+        quantity = _number(row.get("remaining_qty"))
+        if quantity is None or quantity <= 0:
+            quantity = _number(
+                row.get("qty") or row.get("quantity") or row.get("order_qty")
+            )
+        price = _number(
+            row.get("submitted_price")
+            or row.get("limit_price")
+            or row.get("price")
+        )
+        notional = _number(row.get("reserved_notional_krw"))
+        if notional is None and quantity is not None and price is not None:
+            notional = quantity * price
+        output.append(
+            {
+                "order_id": str(
+                    row.get("order_id")
+                    or row.get("broker_order_no")
+                    or row.get("order_no")
+                    or row.get("id")
+                    or ""
+                ),
+                "code": str(row.get("code") or "").strip(),
+                "side": "BUY",
+                "status": status,
+                "source_status": source_status or None,
+                "quantity": quantity,
+                "limit_price": price,
+                "reserved_notional_krw": notional,
+                "strategy_scope": str(
+                    row.get("strategy_scope") or row.get("lane") or ""
+                ),
+                "submitted_at": row.get("submitted_at") or row.get("ts"),
+                "source_row_fingerprint": research_fingerprint(row),
+            }
+        )
+    return output
+
+
+def _validated_shortterm_research_candidates(
+    value: Any,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Validate the unpaginated research candidate contract fail closed."""
+
+    if not isinstance(value, dict):
+        return [], ["shortterm_research_candidate_contract_missing"]
+    blockers: list[str] = []
+    if value.get("schema") != "kiwom.strategy-parameter-shortterm-candidates.v1":
+        blockers.append("shortterm_research_candidate_schema_mismatch")
+    if value.get("schema_version") != 1:
+        blockers.append("shortterm_research_candidate_schema_version_mismatch")
+    if value.get("status") != "complete" or value.get("research_only") is not True:
+        blockers.append("shortterm_research_candidate_status_incomplete")
+    raw_candidates = value.get("candidates")
+    candidates = (
+        [dict(row) for row in raw_candidates if isinstance(row, dict)]
+        if isinstance(raw_candidates, list)
+        else []
+    )
+    try:
+        declared_count = int(value.get("candidate_count"))
+    except (TypeError, ValueError, OverflowError):
+        declared_count = -1
+    complete_zero = bool(
+        declared_count == 0
+        and not candidates
+        and isinstance(value.get("source"), dict)
+        and value["source"].get("source_scan_complete") is True
+        and int(value["source"].get("source_universe_count") or 0) > 0
+        and len(str(value["source"].get("source_universe_membership_fingerprint") or ""))
+        == 64
+        and len(str(value["source"].get("source_scan_fingerprint") or "")) == 64
+    )
+    if declared_count < 0 or (declared_count == 0 and not complete_zero):
+        blockers.append("shortterm_research_candidate_zero_without_complete_scan")
+    if declared_count != len(candidates) or (
+        isinstance(raw_candidates, list) and len(candidates) != len(raw_candidates)
+    ):
+        blockers.append("shortterm_research_candidate_count_mismatch")
+
+    codes = [str(row.get("code") or "").strip().removeprefix("A") for row in candidates]
+    if any(len(code) != 6 or not code.isdigit() for code in codes):
+        blockers.append("shortterm_research_candidate_code_invalid")
+    expected_codes = sorted(codes)
+    declared_codes = value.get("membership_codes")
+    if not isinstance(declared_codes, list) or [str(code) for code in declared_codes] != expected_codes:
+        blockers.append("shortterm_research_candidate_membership_codes_mismatch")
+    if len(set(codes)) != len(codes):
+        blockers.append("shortterm_research_candidate_membership_duplicate")
+    if str(value.get("membership_fingerprint") or "") != membership_fingerprint(codes):
+        blockers.append("shortterm_research_candidate_membership_fingerprint_mismatch")
+    if str(value.get("candidate_payload_fingerprint") or "") != research_fingerprint(
+        candidates
+    ):
+        blockers.append("shortterm_research_candidate_payload_fingerprint_mismatch")
+    source = value.get("source")
+    if not isinstance(source, dict) or str(value.get("source_fingerprint") or "") != research_fingerprint(
+        source if isinstance(source, dict) else {}
+    ):
+        blockers.append("shortterm_research_candidate_source_fingerprint_mismatch")
+    if (
+        not isinstance(source, dict)
+        or str(source.get("candidate_payload_fingerprint") or "")
+        != str(value.get("candidate_payload_fingerprint") or "")
+    ):
+        blockers.append("shortterm_research_candidate_source_payload_mismatch")
+    freshness = value.get("freshness")
+    scan_age = _number(freshness.get("scan_age_minutes")) if isinstance(freshness, dict) else None
+    maximum_scan_age = (
+        _number(freshness.get("maximum_scan_age_minutes"))
+        if isinstance(freshness, dict)
+        else None
+    )
+    if (
+        not isinstance(freshness, dict)
+        or freshness.get("status") != "fresh"
+        or not str(freshness.get("scanned_at") or "")
+        or not str(freshness.get("built_at") or "")
+        or scan_age is None
+        or maximum_scan_age is None
+        or scan_age < 0
+        or maximum_scan_age <= 0
+        or scan_age > maximum_scan_age
+    ):
+        blockers.append("shortterm_research_candidate_freshness_invalid")
+    if (
+        not isinstance(source, dict)
+        or not isinstance(freshness, dict)
+        or str(source.get("scanned_at") or "")
+        != str(freshness.get("scanned_at") or "")
+        or str(source.get("built_at") or "")
+        != str(freshness.get("built_at") or "")
+    ):
+        blockers.append("shortterm_research_candidate_freshness_source_mismatch")
+    safety = value.get("safety")
+    if not isinstance(safety, dict) or any(
+        (
+            safety.get("state_mutated") is not False,
+            safety.get("broker_read_performed") is not False,
+            safety.get("broker_write_authority") is not False,
+            safety.get("orders_authorized") is not False,
+            safety.get("orders_submitted") != 0,
+        )
+    ):
+        blockers.append("shortterm_research_candidate_safety_contract_invalid")
+    return candidates, sorted(set(blockers))
+
+
+def _validated_longterm_research_candidates(
+    value: Any,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Validate the full-board point-in-time long-term contract fail closed."""
+
+    prefix = "longterm_research_candidate"
+    if not isinstance(value, dict):
+        return [], [f"{prefix}_contract_missing"]
+    blockers: list[str] = []
+    if value.get("schema") != "kiwom.strategy-parameter-longterm-candidates.v1":
+        blockers.append(f"{prefix}_schema_mismatch")
+    if value.get("schema_version") != 1:
+        blockers.append(f"{prefix}_schema_version_mismatch")
+    if value.get("status") != "complete" or value.get("research_only") is not True:
+        blockers.append(f"{prefix}_status_incomplete")
+
+    raw_candidates = value.get("candidates")
+    candidates = (
+        [dict(row) for row in raw_candidates if isinstance(row, dict)]
+        if isinstance(raw_candidates, list)
+        else []
+    )
+    try:
+        declared_count = int(value.get("candidate_count"))
+    except (TypeError, ValueError, OverflowError):
+        declared_count = -1
+    if declared_count < 0 or declared_count != len(candidates) or (
+        isinstance(raw_candidates, list) and len(candidates) != len(raw_candidates)
+    ):
+        blockers.append(f"{prefix}_count_mismatch")
+
+    codes = [str(row.get("code") or "").strip().removeprefix("A") for row in candidates]
+    if any(len(code) != 6 or not code.isdigit() for code in codes):
+        blockers.append(f"{prefix}_code_invalid")
+    declared_codes = value.get("membership_codes")
+    if not isinstance(declared_codes, list) or [str(code) for code in declared_codes] != sorted(codes):
+        blockers.append(f"{prefix}_membership_codes_mismatch")
+    if len(set(codes)) != len(codes):
+        blockers.append(f"{prefix}_membership_duplicate")
+    if str(value.get("membership_fingerprint") or "") != membership_fingerprint(codes):
+        blockers.append(f"{prefix}_membership_fingerprint_mismatch")
+    if str(value.get("candidate_payload_fingerprint") or "") != research_fingerprint(candidates):
+        blockers.append(f"{prefix}_payload_fingerprint_mismatch")
+
+    source = value.get("source")
+    if not isinstance(source, dict) or str(value.get("source_fingerprint") or "") != research_fingerprint(
+        source if isinstance(source, dict) else {}
+    ):
+        blockers.append(f"{prefix}_source_fingerprint_mismatch")
+    source_codes = (
+        [str(code).strip().removeprefix("A") for code in source.get("source_universe_codes", [])]
+        if isinstance(source, dict) and isinstance(source.get("source_universe_codes"), list)
+        else []
+    )
+    try:
+        source_count = int(source.get("source_universe_count")) if isinstance(source, dict) else 0
+    except (TypeError, ValueError, OverflowError):
+        source_count = 0
+    source_membership_fingerprint = membership_fingerprint(source_codes)
+    if (
+        not isinstance(source, dict)
+        or source.get("source_scan_status") != "complete"
+        or source_count <= 0
+        or source_count != len(source_codes)
+        or len(set(source_codes)) != len(source_codes)
+        or any(len(code) != 6 or not code.isdigit() for code in source_codes)
+        or str(source.get("source_universe_membership_fingerprint") or "")
+        != source_membership_fingerprint
+        or len(str(source.get("source_scan_fingerprint") or "")) != 64
+        or not set(codes).issubset(set(source_codes))
+    ):
+        blockers.append(f"{prefix}_full_board_proof_invalid")
+    if (
+        not isinstance(source, dict)
+        or str(source.get("candidate_payload_fingerprint") or "")
+        != str(value.get("candidate_payload_fingerprint") or "")
+    ):
+        blockers.append(f"{prefix}_source_payload_mismatch")
+
+    freshness = value.get("freshness")
+    freshness_fields = (
+        "generated_at",
+        "snapshot_scanned_at",
+        "research_updated_at",
+    )
+    parsed_freshness: dict[str, datetime] = {}
+    if isinstance(freshness, dict):
+        for field in freshness_fields:
+            try:
+                parsed = datetime.fromisoformat(
+                    str(freshness.get(field) or "").replace("Z", "+00:00")
+                )
+            except ValueError:
+                continue
+            if parsed.tzinfo is not None and parsed.utcoffset() is not None:
+                parsed_freshness[field] = parsed
+    if (
+        not isinstance(freshness, dict)
+        or freshness.get("status") != "fresh"
+        or len(parsed_freshness) != len(freshness_fields)
+        or not isinstance(source, dict)
+        or any(str(source.get(field) or "") != str(freshness.get(field) or "") for field in freshness_fields)
+        or (
+            len(parsed_freshness) == len(freshness_fields)
+            and parsed_freshness["snapshot_scanned_at"] > parsed_freshness["generated_at"]
+        )
+    ):
+        blockers.append(f"{prefix}_freshness_invalid")
+
+    point_in_time = value.get("point_in_time")
+    valid_zero = declared_count == 0 and not candidates
+    if (
+        not isinstance(point_in_time, dict)
+        or point_in_time.get("membership_verified") is not True
+        or str(point_in_time.get("source_scan_fingerprint") or "")
+        != str(source.get("source_scan_fingerprint") or "")
+        or (
+            not valid_zero
+            and (
+                point_in_time.get("status") != "verified"
+                or point_in_time.get("features_verified") is not True
+                or point_in_time.get("price_verified") is not True
+                or point_in_time.get("lookahead_free") is not True
+            )
+        )
+        or (
+            valid_zero
+            and point_in_time.get("status")
+            != "membership_verified_empty_candidate_set"
+        )
+    ):
+        blockers.append(f"{prefix}_point_in_time_invalid")
+
+    safety = value.get("safety")
+    if not isinstance(safety, dict) or any(
+        (
+            safety.get("state_mutated") is not False,
+            safety.get("broker_read_performed") is not False,
+            safety.get("broker_write_authority") is not False,
+            safety.get("orders_authorized") is not False,
+            safety.get("orders_submitted") != 0,
+        )
+    ):
+        blockers.append(f"{prefix}_safety_contract_invalid")
+    return candidates, sorted(set(blockers))
+
+
+def _candidate_templates(
+    rows: list[dict[str, Any]],
+    *,
+    lane: str,
+    longterm_actions: dict[str, dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    output: list[dict[str, Any]] = []
+    action_by_code = longterm_actions or {}
+    for index, row in enumerate(rows):
+        code = str(row.get("code") or "").strip()
+        explicit_template = next(
+            (
+                row.get(key)
+                for key in (
+                    "order_template",
+                    "trade_plan",
+                    "order_plan",
+                    "next_session_order",
+                )
+                if isinstance(row.get(key), dict)
+            ),
+            None,
+        )
+        if lane == "longterm":
+            explicit_template = action_by_code.get(code) or explicit_template
+        if explicit_template is None:
+            explicit_template = {
+                "action": "NO_ORDER",
+                "reason": "candidate_has_no_planned_order",
+            }
+        raw_template = deepcopy(explicit_template)
+        explicit_action = str(raw_template.get("action") or "").upper()
+        execution_status = str(
+            raw_template.get("execution_status")
+            or row.get("runtime_execution_status")
+            or row.get("execution_status")
+            or ""
+        ).upper()
+        trade_side = str(
+            raw_template.get("trade_side") or row.get("trade_side") or ""
+        ).upper()
+        if not explicit_action:
+            explicit_action = (
+                "BUY"
+                if lane == "shortterm"
+                and execution_status == "NOW"
+                and trade_side not in {"AVOID", "SHORT", "SELL"}
+                else "NO_ORDER"
+            )
+        if explicit_action not in {"BUY", "ADD"}:
+            explicit_template = {
+                **raw_template,
+                "action": "NO_ORDER",
+                "replay_eligible": False,
+                "reason": str(
+                    raw_template.get("reason")
+                    or f"non_buy_action_or_status:{explicit_action or execution_status or 'missing'}"
+                ),
+            }
+        else:
+            explicit_template = {
+                "action": "RESEARCH_BUY_INTENT",
+                "requested_action": explicit_action,
+                "replay_eligible": True,
+                "hypothetical": True,
+                "broker_order": False,
+                "broker_order_status": None,
+                "entry_min": _row_value(raw_template, "entry_min"),
+                "entry_max": _row_value(
+                    raw_template,
+                    "entry_max",
+                    "limit_price",
+                    "submitted_price",
+                    "price",
+                ),
+                "stop_loss": raw_template.get("stop_loss"),
+                "signal_quantity": _row_value(
+                    raw_template,
+                    "quantity",
+                    "qty",
+                    "order_qty",
+                ),
+                "execution_status": execution_status or None,
+                "trade_side": trade_side or None,
+                "source_intent": raw_template,
+            }
+        output.append(
+            {
+                "lane": lane,
+                "code": code,
+                "rank": row.get("rank") or row.get("watch_rank") or index + 1,
+                "score": row.get("runtime_total_score")
+                or row.get("total_score")
+                or row.get("score"),
+                "order_template": deepcopy(explicit_template),
+                "order_template_fingerprint": research_fingerprint(
+                    explicit_template
+                ),
+                "candidate": deepcopy(row),
+                "candidate_fingerprint": research_fingerprint(row),
+            }
+        )
+    return output
+
+
+def _row_value(row: dict[str, Any], *keys: str) -> Any:
+    for key in keys:
+        value = row.get(key)
+        if value not in (None, ""):
+            return value
+    return None
+
+
+def _normalized_session_token(value: Any) -> str:
+    token = str(value or "").strip().replace("-", "")[:8]
+    return token if len(token) == 8 and token.isdigit() else ""
+
+
+def _daily_frame_rows(path: Path) -> list[dict[str, Any]]:
+    try:
+        with path.open("rb") as source:
+            frame = pickle.load(source)
+    except (
+        OSError,
+        pickle.PickleError,
+        EOFError,
+        AttributeError,
+        ImportError,
+        ValueError,
+    ):
+        return []
+    if not hasattr(frame, "columns") or not hasattr(frame, "to_dict"):
+        return []
+    try:
+        return [dict(row) for row in frame.to_dict(orient="records")]
+    except (TypeError, ValueError):
+        return []
+
+
+def _session_bar_from_cache(
+    cache_root: Path,
+    *,
+    code: str,
+    session_date: str,
+) -> dict[str, Any] | None:
+    target = session_date.replace("-", "")
+    for row in _daily_frame_rows(cache_root / f"{code}.pkl"):
+        if _normalized_session_token(_row_value(row, "date", "Date")) != target:
+            continue
+        bar = {
+            "code": code,
+            "open": _number(_row_value(row, "open", "Open")),
+            "high": _number(_row_value(row, "high", "High")),
+            "low": _number(_row_value(row, "low", "Low")),
+            "close": _number(_row_value(row, "close", "Close")),
+        }
+        values = [bar[field] for field in ("open", "high", "low", "close")]
+        if any(value is None or value <= 0 for value in values):
+            return None
+        if bar["low"] > min(bar["open"], bar["close"]):
+            return None
+        if bar["high"] < max(bar["open"], bar["close"]):
+            return None
+        bar["source_fingerprint"] = research_fingerprint(row)
+        return bar
+    return None
+
+
+def _prior_session_dates_from_cache(
+    cache_root: Path,
+    *,
+    codes: list[str],
+    session_date: str,
+    count: int = 20,
+) -> list[str]:
+    target = session_date.replace("-", "")
+    for code in codes:
+        dates = sorted(
+            {
+                _normalized_session_token(_row_value(row, "date", "Date"))
+                for row in _daily_frame_rows(cache_root / f"{code}.pkl")
+            }
+            - {""}
+        )
+        prior = [value for value in dates if value < target]
+        if len(prior) >= count:
+            return [f"{value[:4]}-{value[4:6]}-{value[6:]}" for value in prior[-count:]]
+    return []
+
+
+def _order_identifier(row: dict[str, Any]) -> str:
+    return str(
+        _row_value(row, "order_id", "broker_order_no", "order_no", "id") or ""
+    ).strip()
+
+
+def _order_session(row: dict[str, Any]) -> str:
+    token = str(_row_value(row, "submitted_at", "created_at", "ts", "date") or "")
+    return token[:10]
+
+
+def _prior_committed_buys(
+    orders: list[dict[str, Any]],
+    *,
+    prior_session_dates: list[str],
+) -> tuple[list[dict[str, Any]], list[str]]:
+    amounts = {session: 0.0 for session in prior_session_dates}
+    blockers: list[str] = []
+    excluded = {"CANCELLED", "CANCELED", "REJECTED", "FAILED"}
+    for row in orders:
+        if str(_row_value(row, "side", "action") or "").upper() != "BUY":
+            continue
+        session = _order_session(row)
+        if session not in amounts:
+            continue
+        if str(_row_value(row, "status", "order_status") or "").upper() in excluded:
+            continue
+        quantity = _number(_row_value(row, "qty", "quantity", "order_qty"))
+        price = _number(
+            _row_value(row, "submitted_price", "limit_price", "price")
+        )
+        if quantity is None or quantity <= 0 or price is None or price <= 0:
+            blockers.append(f"prior_committed_order_incomplete:{_order_identifier(row)}")
+            continue
+        amounts[session] += quantity * price
+    return (
+        [
+            {"date": session, "amount": round(amounts[session], 4)}
+            for session in prior_session_dates
+        ],
+        blockers,
+    )
 
 
 class LinuxTradingScheduler:
@@ -115,6 +740,14 @@ class LinuxTradingScheduler:
             args.active_parameter_profile,
             DEFAULT_ACTIVE_PROFILE_NAME,
         )
+        self.research_journal_root = self._configured_directory(
+            args.research_journal_root,
+            DEFAULT_RESEARCH_JOURNAL_DIR,
+        )
+        self.weekly_catchup = WeeklySearchCatchupCoordinator(
+            state_root=self.root / "cache" / "weekly_search_catchup",
+            policy=WeeklySearchCatchupPolicy(),
+        )
         self.now = lambda: datetime.now(base.KST)
         self._status_lock = threading.Lock()
         self.runtime_status: dict[str, Any] = {
@@ -124,14 +757,27 @@ class LinuxTradingScheduler:
             "started_at": self.now().isoformat(timespec="seconds"),
             "last_premarket_weights": None,
             "last_weekly_parameter_cache": None,
+            "last_weekly_parameter_catchup": None,
             "last_longterm_review_capture": None,
             "last_longterm_close": None,
             "last_longterm_open": None,
             "last_preclose_outcome": None,
+            "last_research_journal_premarket": None,
+            "last_research_journal_close": None,
             "event_attempts": {},
         }
 
     def _configured_path(
+        self,
+        configured: Path | None,
+        default_name: str,
+    ) -> Path:
+        if configured is None:
+            return self.root / "cache" / default_name
+        path = Path(configured)
+        return path if path.is_absolute() else self.root / path
+
+    def _configured_directory(
         self,
         configured: Path | None,
         default_name: str,
@@ -180,6 +826,1045 @@ class LinuxTradingScheduler:
         if isinstance(attempts, dict):
             attempts[event] = now.isoformat(timespec="seconds")
         return True
+
+    def _research_api_get(self, path: str, *, timeout_seconds: float = 30.0) -> tuple[Any, dict[str, Any]]:
+        response = base._http_json(
+            "GET",
+            self._api_url(path),
+            timeout_seconds=timeout_seconds,
+        )
+        return _response_value(response), response
+
+    def _previous_research_overlay_state(
+        self,
+        *,
+        session_date: str,
+        expected_previous_session: str,
+    ) -> tuple[dict[str, Any] | None, str | None]:
+        if not expected_previous_session or not expected_previous_session < session_date:
+            return None, "expected_previous_completed_session_invalid"
+        path = (
+            self.research_journal_root
+            / expected_previous_session
+            / "close.json"
+        )
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            return None, "expected_previous_close_journal_missing"
+        if not isinstance(payload, dict) or payload.get("status") != "complete":
+            return None, "expected_previous_close_journal_incomplete"
+        declared = str(payload.get("entry_fingerprint") or "")
+        body = deepcopy(payload)
+        body.pop("entry_fingerprint", None)
+        if declared != research_fingerprint(body):
+            return None, "expected_previous_close_journal_fingerprint_mismatch"
+        source_session = expected_previous_session
+        state = {
+            "source_session_date": source_session,
+            "source_window_end": source_session,
+            "source_entry_fingerprint": payload.get("entry_fingerprint"),
+            "overlay_state": deepcopy(payload.get("overlay_state") or {}),
+        }
+        state["source_fingerprint"] = research_fingerprint(state)
+        return state, None
+
+    def _previous_research_universe_transition(
+        self,
+        *,
+        session_date: str,
+        target_membership_fingerprint: str,
+        observed_at: str,
+        expected_previous_session: str,
+    ) -> dict[str, Any] | None:
+        if not expected_previous_session or not expected_previous_session < session_date:
+            return None
+        source_session = expected_previous_session
+        path = self.research_journal_root / source_session / "close.json"
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            return None
+        if isinstance(payload, dict) and payload.get("status") == "complete":
+            declared_entry = str(payload.get("entry_fingerprint") or "")
+            entry_body = deepcopy(payload)
+            entry_body.pop("entry_fingerprint", None)
+            if declared_entry != research_fingerprint(entry_body):
+                return None
+            window = payload.get("account_replay_window")
+            if not isinstance(window, dict) or window.get("status") != "complete":
+                return None
+            declared_window = str(window.get("window_fingerprint") or "")
+            window_body = deepcopy(window)
+            window_body.pop("window_fingerprint", None)
+            if declared_window != research_fingerprint(window_body):
+                return None
+            if str(window.get("session_date") or "") != source_session:
+                return None
+            source_membership = str(
+                window.get("end_universe_membership_fingerprint") or ""
+            )
+            if len(source_membership) != 64:
+                return None
+            transition = {
+                        "source_session_date": source_session,
+                        "target_session_date": session_date,
+                        "source_membership_fingerprint": source_membership,
+                        "target_membership_fingerprint": target_membership_fingerprint,
+                        "source_window_fingerprint": declared_window,
+                        "source_entry_fingerprint": declared_entry,
+                        "observed_at": observed_at,
+                        "no_hindsight": True,
+                    }
+        else:
+            return None
+        transition["transition_fingerprint"] = research_fingerprint(transition)
+        return transition
+
+    def _bootstrap_research_overlay_state(
+        self,
+        *,
+        policy: dict[str, Any],
+        effective: dict[str, Any],
+        session_date: str,
+        expected_previous_session: str,
+    ) -> tuple[dict[str, Any] | None, str | None]:
+        if any(self.research_journal_root.glob("*/close.json")):
+            return None, "expected_previous_close_journal_missing"
+        source_session = str(policy.get("session_date") or "")
+        as_of = str(policy.get("generated_at") or "")
+        try:
+            parsed_as_of = datetime.fromisoformat(as_of)
+        except ValueError:
+            return None, "bootstrap_runtime_overlay_as_of_invalid"
+        try:
+            current_session_start = datetime.fromisoformat(
+                f"{session_date}T00:00:00+09:00"
+            )
+        except ValueError:
+            return None, "bootstrap_runtime_overlay_current_session_invalid"
+        if (
+            source_session != expected_previous_session
+            or parsed_as_of.tzinfo is None
+            or parsed_as_of.astimezone(base.KST).date().isoformat()
+            != expected_previous_session
+            or parsed_as_of.astimezone(base.KST) >= current_session_start
+            or not expected_previous_session < session_date
+        ):
+            return None, "bootstrap_runtime_overlay_not_prior_completed_session"
+        effective_profile_fp = str(
+            effective.get("runtime_profile_fingerprint") or ""
+        )
+        policy_effective = (
+            policy.get("effective")
+            if isinstance(policy.get("effective"), dict)
+            else {}
+        )
+        policy_profile_fp = str(
+            policy_effective.get("runtime_profile_fingerprint") or ""
+        )
+        if (
+            len(effective_profile_fp) != 64
+            or effective_profile_fp != policy_profile_fp
+        ):
+            return None, "bootstrap_runtime_profile_fingerprint_mismatch"
+        stability = (
+            effective.get("market_strength_stability")
+            if isinstance(effective.get("market_strength_stability"), dict)
+            else {}
+        )
+        smoothed_market_strength = stability.get("smoothed_market_strength")
+        if smoothed_market_strength is None:
+            smoothed_market_strength = effective.get("market_strength")
+        overlay_payload = {
+            "smoothed_market_strength": smoothed_market_strength,
+            "shortterm": deepcopy(effective.get("shortterm_profile") or {}),
+            "longterm": deepcopy(effective.get("longterm_profile") or {}),
+            "daily_overlay": deepcopy(effective.get("daily_overlay") or {}),
+        }
+        bootstrap_source = {
+            "source_session_date": source_session,
+            "as_of": as_of,
+            "policy_id": policy.get("policy_id"),
+            "runtime_profile_fingerprint": effective_profile_fp,
+            "overlay_payload_fingerprint": research_fingerprint(overlay_payload),
+        }
+        bootstrap_source_fingerprint = research_fingerprint(bootstrap_source)
+        state = {
+            "source_session_date": source_session,
+            "source_window_end": source_session,
+            "source_entry_fingerprint": bootstrap_source_fingerprint,
+            "overlay_state": overlay_payload,
+            "bootstrap": True,
+            "bootstrap_as_of": as_of,
+            "bootstrap_profile_fingerprint": effective_profile_fp,
+            "bootstrap_source": bootstrap_source,
+            "bootstrap_source_fingerprint": bootstrap_source_fingerprint,
+        }
+        state["source_fingerprint"] = research_fingerprint(state)
+        return state, None
+
+    @staticmethod
+    def _ledger_policy(
+        *,
+        effective: dict[str, Any],
+    ) -> tuple[dict[str, Any], list[str]]:
+        blockers: list[str] = []
+        short_profile = (
+            effective.get("shortterm_profile")
+            if isinstance(effective.get("shortterm_profile"), dict)
+            else {}
+        )
+        allocation = (
+            effective.get("allocation")
+            if isinstance(effective.get("allocation"), dict)
+            else {}
+        )
+        policy = {
+            "max_positions": int(short_profile.get("maximum_positions") or 0),
+            "daily_committed_buy_cap": _number(
+                allocation.get("effective_ramp_daily_buy_cap_krw")
+                or allocation.get("daily_new_buy_hard_krw")
+            ),
+            "rolling_5_session_committed_buy_cap": _number(
+                allocation.get("rolling_5_session_buy_cap_krw")
+            ),
+            "rolling_20_session_committed_buy_cap": _number(
+                allocation.get("rolling_20_session_buy_cap_krw")
+            ),
+            "buy_cost_bps": 0.0,
+            "sell_cost_bps": 0.0,
+            "target_1_sell_fraction": 0.5,
+        }
+        if policy["max_positions"] <= 0:
+            blockers.append("replay_policy_max_positions_missing")
+        caps = [
+            policy["daily_committed_buy_cap"],
+            policy["rolling_5_session_committed_buy_cap"],
+            policy["rolling_20_session_committed_buy_cap"],
+        ]
+        if any(value is None or value <= 0 for value in caps):
+            blockers.append("replay_policy_buy_caps_missing")
+        elif not caps[0] <= caps[1] <= caps[2]:
+            blockers.append("replay_policy_buy_caps_nonmonotonic")
+        return policy, blockers
+
+    @staticmethod
+    def _ledger_position_rows(
+        rows: list[dict[str, Any]],
+    ) -> tuple[list[dict[str, Any]], list[str]]:
+        required = (
+            "code",
+            "quantity",
+            "avg_price",
+            "stop_loss",
+            "target_1",
+            "target_2",
+            "trailing_stop_pct",
+            "max_holding_sessions",
+            "opened_on",
+        )
+        output: list[dict[str, Any]] = []
+        blockers: list[str] = []
+        for row in rows:
+            normalized = deepcopy(row)
+            normalized["quantity"] = _row_value(row, "quantity", "qty")
+            opened = str(_row_value(row, "opened_on", "opened_at") or "")[:10]
+            normalized["opened_on"] = opened
+            normalized.setdefault("holding_sessions", 0)
+            normalized.setdefault("highest_price", normalized.get("avg_price"))
+            normalized.setdefault("partial_taken", False)
+            normalized.setdefault("remaining_buy_cost", 0)
+            missing = [field for field in required if normalized.get(field) in (None, "")]
+            if missing:
+                blockers.append(
+                    f"initial_position_replay_fields_missing:{normalized.get('code')}:{','.join(missing)}"
+                )
+            output.append(normalized)
+        return output, blockers
+
+    @staticmethod
+    def _ledger_buy_orders(
+        templates: dict[str, list[dict[str, Any]]],
+        *,
+        session_date: str,
+    ) -> tuple[list[dict[str, Any]], list[str]]:
+        output: list[dict[str, Any]] = []
+        blockers: list[str] = []
+        for lane in ("shortterm", "longterm"):
+            for index, row in enumerate(templates.get(lane) or []):
+                template = row.get("order_template")
+                if not isinstance(template, dict):
+                    blockers.append(f"buy_order_template_missing:{lane}:{index}")
+                    continue
+                action = str(template.get("action") or "NO_ORDER").upper()
+                if action in {
+                    "NO_ORDER",
+                    "HOLD",
+                    "WAIT",
+                    "SKIP",
+                    "RESEARCH_BUY_INTENT",
+                }:
+                    continue
+                if action not in {"BUY", "ADD"}:
+                    continue
+                if template.get("replay_eligible") is not True:
+                    blockers.append(f"buy_order_template_not_normalized:{lane}:{index}")
+                    continue
+                code = str(row.get("code") or "")
+                order = {
+                    "order_id": str(
+                        template.get("order_id")
+                        or f"journal:{session_date}:{lane}:{code}"
+                    ),
+                    "code": code,
+                    "quantity": _row_value(
+                        template,
+                        "quantity",
+                        "qty",
+                        "order_qty",
+                    ),
+                    "limit_price": _row_value(
+                        template,
+                        "limit_price",
+                        "submitted_price",
+                        "price",
+                        "entry_max",
+                    ),
+                    "stop_loss": template.get("stop_loss"),
+                    "target_1": template.get("target_1"),
+                    "target_2": template.get("target_2"),
+                    "trailing_stop_pct": template.get("trailing_stop_pct"),
+                    "max_holding_sessions": template.get("max_holding_sessions"),
+                    "status": str(template.get("status") or "pending").lower(),
+                    "priority": int(row.get("rank") or index),
+                }
+                missing = [
+                    field
+                    for field in (
+                        "quantity",
+                        "limit_price",
+                        "stop_loss",
+                        "target_1",
+                        "target_2",
+                        "trailing_stop_pct",
+                        "max_holding_sessions",
+                    )
+                    if order.get(field) in (None, "")
+                ]
+                if missing:
+                    blockers.append(
+                        f"buy_order_replay_fields_missing:{lane}:{code}:{','.join(missing)}"
+                    )
+                output.append(order)
+        return output, blockers
+
+    @staticmethod
+    def _initial_pending_buys(
+        reservations: list[dict[str, Any]],
+        orders: list[dict[str, Any]],
+        *,
+        session_date: str,
+    ) -> tuple[list[dict[str, Any]], list[str]]:
+        source_by_id = {_order_identifier(row): row for row in orders}
+        output: list[dict[str, Any]] = []
+        blockers: list[str] = []
+        for reservation in reservations:
+            order_id = str(reservation.get("order_id") or "")
+            source = source_by_id.get(order_id, {})
+            merged = {**source, **reservation}
+            normalized = {
+                **merged,
+                "order_id": order_id,
+                "code": str(merged.get("code") or ""),
+                "quantity": _row_value(merged, "quantity", "qty", "order_qty"),
+                "limit_price": _row_value(
+                    merged,
+                    "limit_price",
+                    "submitted_price",
+                    "price",
+                ),
+                "submitted_on": _order_session(merged) or session_date,
+                "status": "pending",
+                "priority": int(merged.get("priority") or 0),
+            }
+            missing = [
+                field
+                for field in (
+                    "order_id",
+                    "code",
+                    "quantity",
+                    "limit_price",
+                    "stop_loss",
+                    "target_1",
+                    "target_2",
+                    "trailing_stop_pct",
+                    "max_holding_sessions",
+                )
+                if normalized.get(field) in (None, "")
+            ]
+            if missing:
+                blockers.append(
+                    f"initial_pending_replay_fields_missing:{order_id}:{','.join(missing)}"
+                )
+            output.append(normalized)
+        return output, blockers
+
+    @staticmethod
+    def _pending_updates(
+        initial_pending: list[dict[str, Any]],
+        close_orders: list[dict[str, Any]],
+    ) -> tuple[list[dict[str, Any]], list[str]]:
+        close_by_id = {_order_identifier(row): row for row in close_orders}
+        updates: list[dict[str, Any]] = []
+        blockers: list[str] = []
+        for initial in initial_pending:
+            order_id = str(initial.get("order_id") or "")
+            current = close_by_id.get(order_id)
+            if current is None:
+                blockers.append(f"pending_order_close_state_missing:{order_id}")
+                continue
+            status = str(_row_value(current, "status", "order_status") or "").upper()
+            if status in {"FILLED", "COMPLETED", "EXECUTED"}:
+                fill_price = _number(
+                    _row_value(current, "fill_price", "executed_price", "price")
+                )
+                if fill_price is None or fill_price <= 0:
+                    blockers.append(f"pending_fill_price_missing:{order_id}")
+                else:
+                    updates.append(
+                        {"order_id": order_id, "status": "filled", "fill_price": fill_price}
+                    )
+            elif status in {"CANCELLED", "CANCELED", "REJECTED", "FAILED"}:
+                updates.append({"order_id": order_id, "status": "cancelled"})
+            elif status not in {"SUBMITTED", "PARTIAL", "ACCEPTED", "PENDING", "WORKING"}:
+                blockers.append(f"pending_order_close_status_unknown:{order_id}:{status}")
+        return updates, blockers
+
+    def _build_research_journal_capture(
+        self,
+        *,
+        phase: str,
+        now: datetime,
+    ) -> dict[str, Any]:
+        captured_at = now.astimezone(base.KST).isoformat(timespec="seconds")
+        session_date = now.astimezone(base.KST).date().isoformat()
+        expected_previous_session = datetime.strptime(
+            latest_completed_session_date(
+                now,
+                closed_dates=parse_closed_dates(),
+            ),
+            "%Y%m%d",
+        ).date().isoformat()
+        state_value, state_response = self._research_api_get("api/autotrade/state")
+        account_value, account_response = self._research_api_get("api/account/overview")
+        gateway_value, gateway_response = self._research_api_get(
+            "api/gateway/account-snapshot"
+        )
+        positions_value, positions_response = self._research_api_get(
+            "api/autotrade/positions"
+        )
+        orders_value, orders_response = self._research_api_get(
+            "api/autotrade/orders?limit=200"
+        )
+        short_value, short_response = self._research_api_get(
+            "api/research/strategy-parameters/shortterm-candidates",
+            timeout_seconds=60,
+        )
+        long_value, long_response = self._research_api_get(
+            "api/research/strategy-parameters/longterm-candidates",
+            timeout_seconds=60,
+        )
+
+        blockers: list[str] = []
+        state = state_value if isinstance(state_value, dict) else {}
+        account_overview = account_value if isinstance(account_value, dict) else {}
+        gateway = gateway_value if isinstance(gateway_value, dict) else {}
+        positions = (
+            [dict(row) for row in positions_value if isinstance(row, dict)]
+            if isinstance(positions_value, list)
+            else []
+        )
+        orders = (
+            [dict(row) for row in orders_value if isinstance(row, dict)]
+            if isinstance(orders_value, list)
+            else []
+        )
+        short_candidates, short_contract_blockers = (
+            _validated_shortterm_research_candidates(short_value)
+        )
+        long_candidates, long_contract_blockers = (
+            _validated_longterm_research_candidates(long_value)
+        )
+        if not isinstance(state_value, dict):
+            blockers.append("autotrade_state_missing")
+        if not isinstance(account_value, dict):
+            blockers.append("account_overview_missing")
+        if not isinstance(gateway_value, dict):
+            blockers.append("gateway_account_snapshot_missing")
+        if not isinstance(positions_value, list):
+            blockers.append("positions_missing")
+        if not isinstance(orders_value, list):
+            blockers.append("orders_missing")
+        blockers.extend(short_contract_blockers)
+        blockers.extend(long_contract_blockers)
+        if len(orders) >= 200:
+            blockers.append("order_page_may_be_truncated")
+        if gateway.get("stale") is True:
+            blockers.append("gateway_account_snapshot_stale")
+        if gateway.get("holdings_available") is not True:
+            blockers.append("gateway_holdings_unavailable")
+        if gateway.get("open_orders_available") is not True:
+            blockers.append("gateway_open_orders_unavailable")
+        sync_errors = [str(item) for item in list(gateway.get("sync_errors") or []) if str(item)]
+        blockers.extend(f"gateway_sync_error:{item}" for item in sync_errors)
+
+        gateway_holdings = gateway.get("holdings")
+        if isinstance(gateway_holdings, list):
+            position_codes = sorted(
+                str(row.get("code") or "").strip().removeprefix("A")
+                for row in positions
+                if isinstance(row, dict)
+            )
+            gateway_holding_codes = sorted(
+                str(row.get("code") or "").strip().removeprefix("A")
+                for row in gateway_holdings
+                if isinstance(row, dict)
+            )
+            if (
+                len(gateway_holdings) != len(positions)
+                or not all(code.isdigit() and len(code) == 6 for code in position_codes)
+                or position_codes != gateway_holding_codes
+            ):
+                blockers.append("position_membership_or_count_mismatch")
+        gateway_open_orders = gateway.get("open_orders")
+        authoritative_orders = (
+            [dict(row) for row in gateway_open_orders if isinstance(row, dict)]
+            if isinstance(gateway_open_orders, list)
+            else orders
+        )
+        reservations = _working_buy_reservations(authoritative_orders)
+
+        universe_codes = load_tradable_core_codes()
+        normalized_universe_codes = sorted(
+            {str(code).strip() for code in universe_codes if str(code).strip()}
+        )
+        if not normalized_universe_codes:
+            blockers.append("active_universe_zero")
+        current_universe_fingerprint = membership_fingerprint(
+            normalized_universe_codes
+        )
+        universe_transition = self._previous_research_universe_transition(
+            session_date=session_date,
+            target_membership_fingerprint=current_universe_fingerprint,
+            observed_at=captured_at,
+            expected_previous_session=expected_previous_session,
+        )
+
+        longterm_state = state.get("longterm") if isinstance(state.get("longterm"), dict) else {}
+        rebalance_plan = (
+            longterm_state.get("last_rebalance_plan")
+            if isinstance(longterm_state.get("last_rebalance_plan"), dict)
+            else {}
+        )
+        longterm_actions = {
+            str(row.get("code") or "").strip(): dict(row)
+            for row in list(rebalance_plan.get("actions") or [])
+            if isinstance(row, dict) and str(row.get("code") or "").strip()
+        }
+
+        cycle_summary = (
+            state.get("last_cycle_summary")
+            if isinstance(state.get("last_cycle_summary"), dict)
+            else {}
+        )
+        market_regime = (
+            cycle_summary.get("market_regime")
+            if isinstance(cycle_summary.get("market_regime"), dict)
+            else {}
+        )
+        market_as_of = _source_as_of(
+            market_regime,
+            state.get("last_cycle_at"),
+            state.get("snapshot_scanned_at"),
+        )
+        market_context = {
+            "market_risk_off_score": market_regime.get("market_risk_off_score"),
+            "breadth_weakness_score": market_regime.get(
+                "group_breadth_weakness_score"
+            ),
+            "context_weakness_score": market_regime.get(
+                "context_weakening_score"
+            ),
+            "regime": market_regime.get("name"),
+            "as_of": market_as_of,
+            "raw": deepcopy(market_regime),
+        }
+
+        policy = (
+            state.get("premarket_parameter_policy")
+            if isinstance(state.get("premarket_parameter_policy"), dict)
+            else {}
+        )
+        effective = policy.get("effective") if isinstance(policy.get("effective"), dict) else {}
+        stability = (
+            effective.get("market_strength_stability")
+            if isinstance(effective.get("market_strength_stability"), dict)
+            else {}
+        )
+        overlay_as_of = _source_as_of(policy, policy.get("generated_at"), state.get("generated_at"))
+        overlay_identity = {
+            "runtime_profile_fingerprint": effective.get("runtime_profile_fingerprint"),
+            "shortterm": effective.get("shortterm_profile"),
+            "longterm": effective.get("longterm_profile"),
+            "daily_overlay": effective.get("daily_overlay"),
+        }
+        overlay_profile_fingerprint = str(
+            effective.get("runtime_profile_fingerprint")
+            or policy.get("runtime_profile_fingerprint")
+            or research_fingerprint(overlay_identity)
+        )
+        overlay_state = {
+            "source": str(policy.get("policy_id") or ""),
+            "profile_fingerprint": overlay_profile_fingerprint,
+            "smoothed_market_strength": stability.get(
+                "smoothed_market_strength",
+                effective.get("market_strength"),
+            ),
+            "shortterm": deepcopy(effective.get("shortterm_profile") or {}),
+            "longterm": deepcopy(effective.get("longterm_profile") or {}),
+            "daily_overlay": deepcopy(effective.get("daily_overlay") or {}),
+            "as_of": overlay_as_of,
+            "policy_id": policy.get("policy_id"),
+            "policy_session_date": policy.get("session_date"),
+        }
+
+        templates = {
+            "shortterm": _candidate_templates(
+                short_candidates,
+                lane="shortterm",
+            ),
+            "longterm": _candidate_templates(
+                long_candidates,
+                lane="longterm",
+                longterm_actions=longterm_actions,
+            ),
+        }
+        candidate_scan_proof: dict[str, dict[str, Any]] = {}
+        for lane, contract, response in (
+            ("shortterm", short_value, short_response),
+            ("longterm", long_value, long_response),
+        ):
+            contract_value = contract if isinstance(contract, dict) else {}
+            source_value = (
+                contract_value.get("source")
+                if isinstance(contract_value.get("source"), dict)
+                else {}
+            )
+            candidate_scan_proof[lane] = {
+                "status": "complete",
+                "candidate_count": int(contract_value.get("candidate_count") or 0),
+                "membership_fingerprint": contract_value.get(
+                    "membership_fingerprint"
+                ),
+                "candidate_payload_fingerprint": contract_value.get(
+                    "candidate_payload_fingerprint"
+                ),
+                "source_fingerprint": contract_value.get("source_fingerprint"),
+                "contract_fingerprint": research_fingerprint(contract_value),
+                "response_fingerprint": research_fingerprint(response),
+                "source_scan_complete": bool(
+                    source_value.get("source_scan_complete") is True
+                    or source_value.get("source_scan_status") == "complete"
+                ),
+                "source_universe_count": int(
+                    source_value.get("source_universe_count") or 0
+                ),
+                "source_universe_membership_fingerprint": source_value.get(
+                    "source_universe_membership_fingerprint"
+                ),
+                "source_scan_fingerprint": source_value.get(
+                    "source_scan_fingerprint"
+                ),
+            }
+
+        cash = _number(account_overview.get("orderable_cash"))
+        deposit = _number(account_overview.get("deposit")) or 0.0
+        evaluated = _number(account_overview.get("total_eval_amount")) or 0.0
+        equity = max(cash or 0.0, deposit + evaluated, evaluated)
+        account_as_of = _source_as_of(
+            account_overview,
+            gateway.get("snapshot_at"),
+            state.get("last_account_sync_at"),
+        )
+        if cash is None:
+            blockers.append("account_orderable_cash_missing")
+        if equity <= 0.0:
+            blockers.append("account_equity_missing_or_zero")
+        account = {
+            "equity_krw": equity,
+            "cash_krw": cash,
+            "deposit_krw": deposit,
+            "position_evaluation_krw": evaluated,
+            "as_of": account_as_of,
+            "source": str(gateway.get("source") or "account_overview_and_gateway_snapshot"),
+            "mode": state.get("mode"),
+        }
+
+        short_as_of = _source_as_of(
+            short_value if isinstance(short_value, dict) else {},
+            (
+                short_value.get("freshness", {}).get("scanned_at")
+                if isinstance(short_value, dict)
+                and isinstance(short_value.get("freshness"), dict)
+                else None
+            ),
+        )
+        long_as_of = _source_as_of(
+            long_value if isinstance(long_value, dict) else {},
+            (
+                long_value.get("freshness", {}).get("generated_at")
+                if isinstance(long_value, dict)
+                and isinstance(long_value.get("freshness"), dict)
+                else None
+            ),
+        )
+        # Friday close remains valid for Monday premarket, while older candidate
+        # and market snapshots fail closed instead of silently becoming backfill.
+        freshness = 259_200
+        shortterm_maximum_age_seconds = max(
+            1.0,
+            float(
+                _number(
+                    (
+                        short_value.get("freshness", {}).get(
+                            "maximum_scan_age_minutes"
+                        )
+                        if isinstance(short_value, dict)
+                        and isinstance(short_value.get("freshness"), dict)
+                        else None
+                    )
+                )
+                or 0.0
+            )
+            * 60.0,
+        )
+        account_freshness = 1_800
+        sources = {
+            "account": _source_fingerprint(
+                account_response,
+                as_of=account_as_of,
+                maximum_age_seconds=account_freshness,
+            ),
+            "positions": _source_fingerprint(
+                positions_response,
+                as_of=_source_as_of(gateway, gateway.get("snapshot_at")),
+                maximum_age_seconds=account_freshness,
+            ),
+            "pending_orders": _source_fingerprint(
+                orders_response,
+                as_of=_source_as_of(gateway, gateway.get("snapshot_at")),
+                maximum_age_seconds=account_freshness,
+            ),
+            "shortterm_candidates": _source_fingerprint(
+                short_response,
+                as_of=short_as_of,
+                maximum_age_seconds=shortterm_maximum_age_seconds,
+            ),
+            "longterm_candidates": _source_fingerprint(
+                long_response,
+                as_of=long_as_of,
+                maximum_age_seconds=freshness,
+            ),
+            "market_context": _source_fingerprint(
+                market_context,
+                as_of=market_as_of,
+                maximum_age_seconds=freshness,
+            ),
+            "overlay_state": _source_fingerprint(
+                policy,
+                as_of=overlay_as_of,
+                maximum_age_seconds=freshness,
+            ),
+            "universe": _source_fingerprint(
+                normalized_universe_codes,
+                as_of=captured_at,
+                maximum_age_seconds=300,
+            ),
+        }
+        replay_seed: dict[str, Any] | None = None
+        close_replay_evidence: dict[str, Any] | None = None
+        if phase == "premarket":
+            seed_blockers: list[str] = []
+            replay_positions, position_blockers = self._ledger_position_rows(positions)
+            seed_blockers.extend(position_blockers)
+            initial_pending, pending_blockers = self._initial_pending_buys(
+                reservations,
+                orders,
+                session_date=session_date,
+            )
+            seed_blockers.extend(pending_blockers)
+            buy_orders, buy_order_blockers = self._ledger_buy_orders(
+                templates,
+                session_date=session_date,
+            )
+            seed_blockers.extend(buy_order_blockers)
+            ledger_policy, policy_blockers = self._ledger_policy(effective=effective)
+            seed_blockers.extend(policy_blockers)
+            overlay_prior, overlay_blocker = self._previous_research_overlay_state(
+                session_date=session_date,
+                expected_previous_session=expected_previous_session,
+            )
+            if overlay_prior is None and overlay_blocker == "expected_previous_close_journal_missing":
+                overlay_prior, overlay_blocker = self._bootstrap_research_overlay_state(
+                    policy=policy,
+                    effective=effective,
+                    session_date=session_date,
+                    expected_previous_session=expected_previous_session,
+                )
+            if overlay_blocker:
+                seed_blockers.append(overlay_blocker)
+            candidate_codes = [
+                str(row.get("code") or "")
+                for lane in ("shortterm", "longterm")
+                for row in templates[lane]
+            ]
+            prior_sessions = _prior_session_dates_from_cache(
+                self.root / "cache" / "daily",
+                codes=candidate_codes,
+                session_date=session_date,
+            )
+            if len(prior_sessions) != 20:
+                seed_blockers.append("prior_committed_session_window_incomplete")
+            prior_committed, prior_blockers = _prior_committed_buys(
+                orders,
+                prior_session_dates=prior_sessions,
+            )
+            seed_blockers.extend(prior_blockers)
+            replay_seed = {
+                "status": "ready" if not seed_blockers else "incomplete",
+                "blockers": sorted(set(seed_blockers)),
+                "initial_cash": cash,
+                "initial_positions": replay_positions,
+                "initial_pending_buys": initial_pending,
+                "prior_committed_buys": prior_committed,
+                "prior_committed_session_membership_fingerprint": research_fingerprint(
+                    prior_sessions
+                ),
+                "buy_orders": buy_orders,
+                "candidate_template_fingerprint": research_fingerprint(templates),
+                "policy": ledger_policy,
+                "policy_fingerprint": research_fingerprint(ledger_policy),
+                "initial_overlay_state": overlay_prior,
+            }
+        else:
+            evidence_blockers: list[str] = []
+            premarket_path = canonical_journal_path(
+                self.research_journal_root,
+                session_date=session_date,
+                capture_phase="premarket",
+            )
+            try:
+                premarket_entry = json.loads(
+                    premarket_path.read_text(encoding="utf-8-sig")
+                )
+            except (OSError, UnicodeError, json.JSONDecodeError):
+                premarket_entry = {}
+                evidence_blockers.append("premarket_anchor_unreadable")
+            premarket_templates = (
+                premarket_entry.get("candidate_order_templates")
+                if isinstance(premarket_entry, dict)
+                and isinstance(premarket_entry.get("candidate_order_templates"), dict)
+                else {}
+            )
+            premarket_seed = (
+                premarket_entry.get("replay_seed")
+                if isinstance(premarket_entry, dict)
+                and isinstance(premarket_entry.get("replay_seed"), dict)
+                else {}
+            )
+            required_codes = sorted(
+                {
+                    str(row.get("code") or "")
+                    for lane in ("shortterm", "longterm")
+                    for row in list(premarket_templates.get(lane) or [])
+                    if isinstance(row, dict) and str(row.get("code") or "")
+                }
+                | {
+                    str(row.get("code") or "")
+                    for key in ("initial_positions", "initial_pending_buys")
+                    for row in list(premarket_seed.get(key) or [])
+                    if isinstance(row, dict) and str(row.get("code") or "")
+                }
+            )
+            bars: list[dict[str, Any]] = []
+            for code in required_codes:
+                bar = _session_bar_from_cache(
+                    self.root / "cache" / "daily",
+                    code=code,
+                    session_date=session_date,
+                )
+                if bar is None:
+                    evidence_blockers.append(f"session_bar_missing:{code}")
+                else:
+                    bars.append(bar)
+            pending_updates, update_blockers = self._pending_updates(
+                list(premarket_seed.get("initial_pending_buys") or []),
+                orders,
+            )
+            evidence_blockers.extend(update_blockers)
+            close_replay_evidence = {
+                "session_bars": bars,
+                "pending_updates": pending_updates,
+                "bar_membership_fingerprint": membership_fingerprint(
+                    [str(row.get("code") or "") for row in bars]
+                ),
+                "blockers": sorted(set(evidence_blockers)),
+            }
+        return {
+            "session_date": session_date,
+            "capture_phase": phase,
+            "captured_at": captured_at,
+            "source_fingerprints": sources,
+            "universe_identity": {
+                "count": len(normalized_universe_codes),
+                "codes": normalized_universe_codes,
+                "membership_fingerprint": current_universe_fingerprint,
+                "source": "domains.universe.tradable_core",
+            },
+            **(
+                {"universe_transition": universe_transition}
+                if universe_transition is not None
+                else {}
+            ),
+            "account": account,
+            "positions": positions,
+            "pending_buy_reservations": reservations,
+            "candidate_order_templates": templates,
+            "candidate_scan_proof": candidate_scan_proof,
+            "market_context": market_context,
+            "overlay_state": overlay_state,
+            **({"replay_seed": replay_seed} if replay_seed is not None else {}),
+            **(
+                {"close_replay_evidence": close_replay_evidence}
+                if close_replay_evidence is not None
+                else {}
+            ),
+            "provenance": {
+                "capture_mode": "read_only",
+                "producer": "linux_trading_scheduler",
+                "api_methods": [
+                    "GET /api/autotrade/state",
+                    "GET /api/account/overview",
+                    "GET /api/gateway/account-snapshot",
+                    "GET /api/autotrade/positions",
+                    "GET /api/autotrade/orders?limit=200",
+                    "GET /api/research/strategy-parameters/shortterm-candidates",
+                    "GET /api/research/strategy-parameters/longterm-candidates",
+                ],
+                "broker_write_authority": False,
+                "orders_authorized": False,
+                "orders_submitted": 0,
+                "fabricated_backfill": False,
+            },
+            "collection_blockers": blockers,
+        }
+
+    def _research_journal_tick(self, *, phase: str, now: datetime) -> None:
+        event = f"research_journal_{phase}"
+        marker = self._marker(event, now)
+        session_date = now.astimezone(base.KST).date().isoformat()
+        canonical = canonical_journal_path(
+            self.research_journal_root,
+            session_date=session_date,
+            capture_phase=phase,
+        )
+        def validated_canonical_entry() -> dict[str, Any] | None:
+            if not canonical.is_file():
+                return None
+            try:
+                candidate = json.loads(canonical.read_text(encoding="utf-8-sig"))
+            except (OSError, UnicodeError, json.JSONDecodeError):
+                return None
+            if isinstance(candidate, dict) and candidate.get("status") == "complete":
+                declared = str(candidate.get("entry_fingerprint") or "")
+                body = deepcopy(candidate)
+                body.pop("entry_fingerprint", None)
+                if declared == research_fingerprint(body):
+                    return candidate
+            return None
+
+        canonical_entry = validated_canonical_entry()
+        if canonical_entry is not None:
+            recovered = {
+                "ok": True,
+                "status": "complete",
+                "phase": phase,
+                "at": now.isoformat(timespec="seconds"),
+                "read_only": True,
+                "orders_submitted": 0,
+                "recovered_from_canonical": True,
+                "entry_fingerprint": canonical_entry.get("entry_fingerprint"),
+            }
+            self.runtime_status[f"last_research_journal_{phase}"] = recovered
+            base._write_json_atomic(marker, recovered)
+            return
+        if marker.is_file():
+            marker.unlink(missing_ok=True)
+        if canonical.is_file():
+            quarantine = canonical.with_name(
+                f"{canonical.name}.invalid-{int(now.timestamp())}"
+            )
+            canonical.replace(quarantine)
+        if not self._retry_due(event, now):
+            return
+        status_key = f"last_research_journal_{phase}"
+        try:
+            capture = self._build_research_journal_capture(phase=phase, now=now)
+            result = produce_research_journal_capture(
+                capture,
+                journal_root=self.research_journal_root,
+                now=now,
+            )
+            result = {
+                **result,
+                "phase": phase,
+                "at": now.isoformat(timespec="seconds"),
+                "read_only": True,
+                "orders_submitted": 0,
+            }
+            self.runtime_status[status_key] = result
+            if (
+                result.get("ok") is True
+                and result.get("status") == "complete"
+            ):
+                written_entry = validated_canonical_entry()
+                if written_entry is None:
+                    result = {
+                        **result,
+                        "ok": False,
+                        "status": "capture_failed",
+                        "blockers": sorted(
+                            {
+                                *list(result.get("blockers") or []),
+                                "canonical_journal_missing_or_invalid_after_capture",
+                            }
+                        ),
+                    }
+                    self.runtime_status[status_key] = result
+                    marker.unlink(missing_ok=True)
+                else:
+                    base._write_json_atomic(marker, result)
+        except Exception as exc:
+            self.runtime_status[status_key] = {
+                "ok": False,
+                "status": "capture_failed",
+                "phase": phase,
+                "at": now.isoformat(timespec="seconds"),
+                "reason": f"{type(exc).__name__}: {str(exc)[:500]}",
+                "read_only": True,
+                "orders_submitted": 0,
+            }
 
     @staticmethod
     def _read_object(path: Path) -> dict[str, Any]:
@@ -290,9 +1975,22 @@ class LinuxTradingScheduler:
             return f"unreadable:{type(exc).__name__}"
         return digest.hexdigest()
 
+    @staticmethod
+    def _harness_input_semantic_fingerprint(payload: Any) -> str | None:
+        if not isinstance(payload, dict):
+            return None
+        stable = deepcopy(payload)
+        stable.pop("generated_at", None)
+        return canonical_fingerprint(stable)
+
     def _current_scheduler_inputs(self) -> dict[str, Any]:
-        harness_fingerprint = self._file_fingerprint(
-            self.harness_input_path
+        harness_file_fingerprint = self._file_fingerprint(self.harness_input_path)
+        try:
+            harness_payload = self._read_object(self.harness_input_path)
+        except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError):
+            harness_payload = None
+        harness_fingerprint = self._harness_input_semantic_fingerprint(
+            harness_payload
         )
         shortterm_fingerprint = self._file_fingerprint(
             self.shortterm_base_path
@@ -301,6 +1999,7 @@ class LinuxTradingScheduler:
             "harness_input_used": harness_fingerprint is not None,
             "shortterm_base_used": shortterm_fingerprint is not None,
             "harness_input_fingerprint": harness_fingerprint,
+            "harness_input_file_fingerprint": harness_file_fingerprint,
             "shortterm_base_fingerprint": shortterm_fingerprint,
             "evidence_fingerprint": canonical_fingerprint(
                 {
@@ -744,6 +2443,141 @@ class LinuxTradingScheduler:
                 "reason": str(exc)[:500],
             }
 
+    def _weekly_parameter_catchup_tick(self, now: datetime) -> None:
+        current = now.astimezone(base.KST)
+        closed_dates = parse_closed_dates()
+        trading_day = bool(
+            current.weekday() < 5
+            and current.strftime("%Y%m%d") not in closed_dates
+        )
+        if not trading_day or not _is_first_krx_trading_session_of_week(
+            current,
+            closed_dates=closed_dates,
+        ):
+            return
+        current_minute = _minutes_now(current)
+        if not (
+            _clock_minutes(self.weekly_catchup.policy.start_at)
+            <= current_minute
+            < _clock_minutes(self.weekly_catchup.policy.hard_cutoff_at)
+        ):
+            return
+        try:
+            built_input = build_trading_parameter_harness_input(
+                shortterm_base_path=self.shortterm_base_path,
+                longterm_review_log_path=self.root / "cache" / "longterm_review_log.json",
+                daily_cache_dir=self.root / "cache" / "daily",
+                orders_path=self.root / "cache" / "orders.json",
+                positions_path=self.root / "cache" / "positions.json",
+                embed_shortterm_observations=False,
+            )
+            if not isinstance(built_input, dict):
+                raise RuntimeError("weekly catch-up input builder returned no payload")
+            candidate_fingerprint = self._harness_input_semantic_fingerprint(
+                built_input
+            )
+            try:
+                existing_input = self._read_object(self.harness_input_path)
+            except (
+                OSError,
+                UnicodeError,
+                json.JSONDecodeError,
+                TypeError,
+                ValueError,
+            ):
+                existing_input = None
+            existing_fingerprint = self._harness_input_semantic_fingerprint(
+                existing_input
+            )
+            if candidate_fingerprint != existing_fingerprint:
+                write_json_atomic(self.harness_input_path, built_input)
+            scheduler_inputs = self._current_scheduler_inputs()
+            expected_fingerprint = str(
+                scheduler_inputs.get("evidence_fingerprint") or ""
+            )
+            owner_id = f"linux-trading-scheduler:{os.getpid()}"
+            decision = self.weekly_catchup.claim(
+                now=current,
+                trading_day=True,
+                expected_evidence_fingerprint=expected_fingerprint,
+                report_path=self.harness_report_path,
+                promotion_artifact_path=self.promotion_artifact_path,
+                owner_id=owner_id,
+            )
+            if decision.get("launch") is not True:
+                self.runtime_status["last_weekly_parameter_catchup"] = {
+                    **decision,
+                    "at": current.isoformat(timespec="seconds"),
+                    "orders_authorized": False,
+                }
+                return
+
+            deadline = datetime.fromisoformat(
+                str(decision.get("state", {}).get("deadline_at") or "")
+            )
+            timeout_seconds = max(
+                1.0,
+                (deadline.astimezone(base.KST) - current).total_seconds(),
+            )
+            command = [
+                sys.executable,
+                str(Path(__file__).resolve()),
+                "--project-root",
+                str(self.root),
+                "--parameter-harness-input",
+                str(self.harness_input_path),
+                "--shortterm-simulation-base",
+                str(self.shortterm_base_path),
+                "--parameter-harness-report",
+                str(self.harness_report_path),
+                "--parameter-promotion-artifact",
+                str(self.promotion_artifact_path),
+                "--prepare-weekly-parameter-cache",
+            ]
+            process = subprocess.Popen(
+                command,
+                cwd=str(self.root),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            failure_reason: str | None = None
+            try:
+                return_code = process.wait(timeout=timeout_seconds)
+                search_succeeded = return_code == 0
+                if not search_succeeded:
+                    failure_reason = f"harness subprocess exited {return_code}"
+            except subprocess.TimeoutExpired:
+                process.terminate()
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=10)
+                search_succeeded = False
+                failure_reason = "harness subprocess timed out"
+            finished = self.weekly_catchup.finish(
+                now=self.now().astimezone(base.KST),
+                expected_evidence_fingerprint=expected_fingerprint,
+                report_path=self.harness_report_path,
+                promotion_artifact_path=self.promotion_artifact_path,
+                owner_id=owner_id,
+                search_succeeded=search_succeeded,
+                failure_reason=failure_reason,
+            )
+            self.runtime_status["last_weekly_parameter_catchup"] = {
+                **finished,
+                "at": self.now().astimezone(base.KST).isoformat(timespec="seconds"),
+                "orders_authorized": False,
+            }
+        except Exception as exc:
+            self.runtime_status["last_weekly_parameter_catchup"] = {
+                "status": "failed",
+                "at": current.isoformat(timespec="seconds"),
+                "reason": f"{type(exc).__name__}: {str(exc)[:500]}",
+                "fallback_available": True,
+                "orders_authorized": False,
+            }
+
     def _premarket_weights_tick(self, now: datetime) -> None:
         if not base._truthy(os.environ.get("KIWOM_LINUX_AUTOTRADE_ENABLED")):
             return
@@ -1106,11 +2940,19 @@ class LinuxTradingScheduler:
                     6,
                     self.args.weekly_parameter_search_at,
                 ).isoformat(timespec="seconds"),
+                "research_journal_premarket": base._next_kst_clock(
+                    current,
+                    self.args.research_journal_premarket_at,
+                ).isoformat(timespec="seconds"),
                 "premarket_weights": base._next_kst_clock(current, self.args.premarket_weights_at).isoformat(timespec="seconds"),
                 "longterm_open": base._next_kst_clock(current, self.args.longterm_open_at).isoformat(timespec="seconds"),
                 "preclose_prepare": base._next_kst_clock(current, self.args.preclose_prepare_at).isoformat(timespec="seconds"),
                 "preclose_rerank": base._next_kst_clock(current, self.args.preclose_rerank_at).isoformat(timespec="seconds"),
                 "longterm_close": base._next_kst_clock(current, self.args.longterm_close_at).isoformat(timespec="seconds"),
+                "research_journal_close": base._next_kst_clock(
+                    current,
+                    self.args.research_journal_close_at,
+                ).isoformat(timespec="seconds"),
                 "preclose_outcome": base._next_kst_clock(current, self.args.preclose_outcome_at).isoformat(timespec="seconds"),
             },
         }
@@ -1119,7 +2961,14 @@ class LinuxTradingScheduler:
         current = (now or self.now()).astimezone(base.KST)
         self._write_status(self._status_payload(current))
         self._weekly_parameter_cache_tick(current)
+        self._weekly_parameter_catchup_tick(current)
         if current.weekday() < 5:
+            if (
+                _clock_minutes(self.args.research_journal_premarket_at)
+                <= _minutes_now(current)
+                < _clock_minutes(self.args.premarket_weights_at)
+            ):
+                self._research_journal_tick(phase="premarket", now=current)
             self._premarket_weights_tick(current)
             self._longterm_open_tick(current)
             if (
@@ -1135,6 +2984,12 @@ class LinuxTradingScheduler:
             ):
                 self.delegate._run_preclose_event("rerank", current)
             self._longterm_close_tick(current)
+            if (
+                _clock_minutes(self.args.research_journal_close_at)
+                <= _minutes_now(current)
+                < _clock_minutes(self.args.research_journal_close_window_end)
+            ):
+                self._research_journal_tick(phase="close", now=current)
             self._preclose_outcome_tick(current)
         self.delegate._autotrade_tick(current)
         payload = self._status_payload(current)
@@ -1210,6 +3065,27 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             else None
         ),
     )
+    parser.add_argument(
+        "--research-journal-root",
+        type=Path,
+        default=(
+            Path(os.environ["KIWOM_STRATEGY_RESEARCH_JOURNAL_ROOT"])
+            if os.environ.get("KIWOM_STRATEGY_RESEARCH_JOURNAL_ROOT")
+            else None
+        ),
+    )
+    parser.add_argument(
+        "--research-journal-premarket-at",
+        default=os.environ.get("KIWOM_RESEARCH_JOURNAL_PREMARKET_AT", "08:10"),
+    )
+    parser.add_argument(
+        "--research-journal-close-at",
+        default=os.environ.get("KIWOM_RESEARCH_JOURNAL_CLOSE_AT", "18:10"),
+    )
+    parser.add_argument(
+        "--research-journal-close-window-end",
+        default=os.environ.get("KIWOM_RESEARCH_JOURNAL_CLOSE_WINDOW_END", "23:00"),
+    )
     parser.add_argument("--premarket-weights-at", default=os.environ.get("KIWOM_LINUX_PREMARKET_WEIGHTS_AT", "08:20"))
     parser.add_argument("--weekly-parameter-search-at", default=os.environ.get("KIWOM_WEEKLY_PARAMETER_SEARCH_AT", "07:00"))
     parser.add_argument("--weekly-parameter-search-window-end", default=os.environ.get("KIWOM_WEEKLY_PARAMETER_SEARCH_WINDOW_END", "12:00"))
@@ -1246,6 +3122,7 @@ def main(argv: list[str] | None = None) -> int:
     for clock in (
         args.weekly_parameter_search_at,
         args.weekly_parameter_search_window_end,
+        args.research_journal_premarket_at,
         args.premarket_weights_at,
         args.autotrade_start_at,
         args.autotrade_start_window_end,
@@ -1255,6 +3132,8 @@ def main(argv: list[str] | None = None) -> int:
         args.preclose_rerank_at,
         args.preclose_submit_deadline,
         args.longterm_close_at,
+        args.research_journal_close_at,
+        args.research_journal_close_window_end,
         args.longterm_close_window_end,
         args.preclose_outcome_at,
         args.preclose_outcome_window_end,
@@ -1262,6 +3141,14 @@ def main(argv: list[str] | None = None) -> int:
         base._parse_clock(clock)
     if args.retry_seconds <= 0 or args.poll_seconds <= 0:
         raise SystemExit("scheduler retry and poll settings must be positive")
+    if _clock_minutes(args.research_journal_premarket_at) >= _clock_minutes(
+        args.premarket_weights_at
+    ):
+        raise SystemExit("research journal premarket capture must run before premarket weights")
+    if _clock_minutes(args.research_journal_close_at) >= _clock_minutes(
+        args.research_journal_close_window_end
+    ):
+        raise SystemExit("research journal close capture window is invalid")
     scheduler = LinuxTradingScheduler(args)
     if args.prepare_weekly_parameter_cache:
         print(

@@ -4,11 +4,15 @@ import json
 import os
 import tempfile
 import unittest
+from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
 from scripts import run_linux_trading_scheduler as scheduler_module
+from domains.risk.premarket_parameter_policy import (
+    build_premarket_parameter_policy,
+)
 
 
 KST = timezone(timedelta(hours=9))
@@ -1028,6 +1032,1127 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
 
             collect.assert_called_once()
             self.assertEqual(payload["last_preclose_outcome"]["status"], "complete")
+
+    def test_research_journal_tick_collects_only_read_only_sources_and_writes_marker(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            now = datetime(2026, 8, 3, 8, 10, tzinfo=KST)
+            as_of = now.isoformat(timespec="seconds")
+            positions = [
+                {
+                    "code": "005930",
+                    "qty": 1,
+                    "avg_price": 70_000,
+                    "stop_loss": 66_000,
+                    "target_1": 75_000,
+                    "target_2": 80_000,
+                    "trailing_stop_pct": 5,
+                    "max_holding_sessions": 10,
+                    "opened_on": "2026-07-31",
+                    "holding_sessions": 1,
+                    "highest_price": 72_000,
+                }
+            ]
+            open_orders = [
+                {
+                    "order_id": "B1",
+                    "code": "000660",
+                    "side": "BUY",
+                    "status": "SUBMITTED",
+                    "qty": 1,
+                    "limit_price": 190_000,
+                    "submitted_at": "2026-07-31T15:00:00+09:00",
+                    "stop_loss": 180_000,
+                    "target_1": 205_000,
+                    "target_2": 220_000,
+                    "trailing_stop_pct": 5,
+                    "max_holding_sessions": 20,
+                }
+            ]
+            bootstrap_policy = build_premarket_parameter_policy(
+                session_date="2026-07-31",
+                generated_at="2026-07-31T18:00:00+09:00",
+                account_equity_krw=20_000_000,
+                market_strength=55,
+            )
+            state = {
+                "generated_at": as_of,
+                "mode": "real",
+                "candidate_count": 1,
+                "snapshot_scanned_at": as_of,
+                "last_account_sync_at": as_of,
+                "last_cycle_at": as_of,
+                "last_cycle_summary": {
+                    "market_regime": {
+                        "name": "neutral",
+                        "market_risk_off_score": 30,
+                        "group_breadth_weakness_score": 40,
+                        "context_weakening_score": 20,
+                    }
+                },
+                "premarket_parameter_policy": bootstrap_policy,
+                "longterm": {
+                    "last_close_cycle_at": as_of,
+                    "last_rebalance_plan": {
+                        "actions": [
+                            {"code": "000660", "action": "BUY", "qty": 1}
+                        ]
+                    },
+                },
+            }
+            research_short_candidates = [
+                {
+                    "code": "005930",
+                    "total_score": 67,
+                    "trade_plan": {
+                        "entry_min": 69_000,
+                        "entry_max": 71_000,
+                        "stop_loss": 66_000,
+                    },
+                }
+            ]
+            research_short_source = {
+                "scanned_at": as_of,
+                "built_at": as_of,
+                "source_path": "cache/shortterm.json",
+                "candidate_payload_fingerprint": scheduler_module.research_fingerprint(
+                    research_short_candidates
+                ),
+            }
+            research_short_contract = {
+                "schema": "kiwom.strategy-parameter-shortterm-candidates.v1",
+                "schema_version": 1,
+                "status": "complete",
+                "research_only": True,
+                "candidate_count": 1,
+                "membership_codes": ["005930"],
+                "membership_fingerprint": scheduler_module.membership_fingerprint(
+                    ["005930"]
+                ),
+                "candidate_payload_fingerprint": scheduler_module.research_fingerprint(
+                    research_short_candidates
+                ),
+                "source": research_short_source,
+                "source_fingerprint": scheduler_module.research_fingerprint(
+                    research_short_source
+                ),
+                "freshness": {
+                    "status": "fresh",
+                    "scanned_at": as_of,
+                    "built_at": as_of,
+                    "scan_age_minutes": 0,
+                    "maximum_scan_age_minutes": 180,
+                },
+                "candidates": research_short_candidates,
+                "safety": {
+                    "state_mutated": False,
+                    "broker_read_performed": False,
+                    "broker_write_authority": False,
+                    "orders_authorized": False,
+                    "orders_submitted": 0,
+                },
+            }
+            research_long_candidates = [{"code": "000660", "score": 75}]
+            research_long_payload_fingerprint = (
+                scheduler_module.research_fingerprint(research_long_candidates)
+            )
+            research_long_source = {
+                "generated_at": as_of,
+                "snapshot_scanned_at": as_of,
+                "research_updated_at": as_of,
+                "source_scan_status": "complete",
+                "source_universe_count": 2,
+                "source_universe_codes": ["000660", "005930"],
+                "source_universe_membership_fingerprint": (
+                    scheduler_module.membership_fingerprint(["000660", "005930"])
+                ),
+                "source_scan_fingerprint": "c" * 64,
+                "candidate_payload_fingerprint": research_long_payload_fingerprint,
+            }
+            research_long_contract = {
+                "schema": "kiwom.strategy-parameter-longterm-candidates.v1",
+                "schema_version": 1,
+                "status": "complete",
+                "research_only": True,
+                "candidate_count": 1,
+                "membership_codes": ["000660"],
+                "membership_fingerprint": scheduler_module.membership_fingerprint(
+                    ["000660"]
+                ),
+                "candidate_payload_fingerprint": research_long_payload_fingerprint,
+                "source": research_long_source,
+                "source_fingerprint": scheduler_module.research_fingerprint(
+                    research_long_source
+                ),
+                "freshness": {
+                    "status": "fresh",
+                    "generated_at": as_of,
+                    "snapshot_scanned_at": as_of,
+                    "research_updated_at": as_of,
+                },
+                "point_in_time": {
+                    "status": "verified",
+                    "membership_verified": True,
+                    "features_verified": True,
+                    "price_verified": True,
+                    "lookahead_free": True,
+                    "source_scan_fingerprint": "c" * 64,
+                },
+                "candidates": research_long_candidates,
+                "safety": {
+                    "state_mutated": False,
+                    "broker_read_performed": False,
+                    "broker_write_authority": False,
+                    "orders_authorized": False,
+                    "orders_submitted": 0,
+                },
+            }
+            responses = {
+                "api/autotrade/state": state,
+                "api/account/overview": {
+                    "generated_at": as_of,
+                    "orderable_cash": 5_000_000,
+                    "deposit": 1_000_000,
+                    "total_eval_amount": 19_000_000,
+                },
+                "api/gateway/account-snapshot": {
+                    "generated_at": as_of,
+                    "snapshot_at": as_of,
+                    "stale": False,
+                    "sync_errors": [],
+                    "holdings_available": True,
+                    "open_orders_available": True,
+                    "holdings": positions,
+                    "open_orders": open_orders,
+                    "source": "external_session_gateway",
+                },
+                "api/autotrade/positions": positions,
+                "api/autotrade/orders?limit=200": open_orders,
+                "api/research/strategy-parameters/shortterm-candidates": (
+                    research_short_contract
+                ),
+                "api/research/strategy-parameters/longterm-candidates": (
+                    research_long_contract
+                ),
+            }
+            calls: list[str] = []
+            prior_sessions = [
+                f"2026-07-{day:02d}" for day in range(11, 31)
+            ]
+
+            def fake_get(path: str, *, timeout_seconds: float = 30.0):
+                calls.append(path)
+                value = responses[path]
+                envelope = {"ok": True, "data": value}
+                if isinstance(value, list):
+                    envelope["total"] = len(value)
+                return value, envelope
+
+            with mock.patch.object(
+                scheduler,
+                "_research_api_get",
+                side_effect=fake_get,
+            ), mock.patch.object(
+                scheduler_module,
+                "load_tradable_core_codes",
+                return_value=["000660", "005930"],
+            ), mock.patch.object(
+                scheduler_module,
+                "_prior_session_dates_from_cache",
+                return_value=prior_sessions,
+            ):
+                scheduler._research_journal_tick(phase="premarket", now=now)
+                responses["api/gateway/account-snapshot"]["holdings"] = [
+                    {"code": "035420", "qty": 1, "avg_price": 70_000}
+                ]
+                scheduler._research_journal_tick(phase="close", now=now)
+
+            target = (
+                scheduler.research_journal_root
+                / "2026-08-03"
+                / "premarket.json"
+            )
+            self.assertTrue(
+                target.is_file(),
+                scheduler.runtime_status["last_research_journal_premarket"],
+            )
+            self.assertTrue(
+                scheduler._marker("research_journal_premarket", now).is_file()
+            )
+            payload = json.loads(target.read_text(encoding="utf-8"))
+            self.assertEqual(payload["status"], "complete")
+            self.assertEqual(payload["provenance"]["capture_mode"], "read_only")
+            self.assertFalse(payload["provenance"]["broker_write_authority"])
+            self.assertEqual(payload["provenance"]["orders_submitted"], 0)
+            self.assertEqual(
+                payload["pending_buy_reservations"][0]["reserved_notional_krw"],
+                190_000,
+            )
+            self.assertTrue(all(not call.startswith("POST ") for call in calls))
+            self.assertFalse(
+                (scheduler.research_journal_root / "2026-08-03" / "close.json").exists()
+            )
+            self.assertFalse(
+                scheduler._marker("research_journal_close", now).exists()
+            )
+            self.assertIn(
+                "collection_incomplete:position_membership_or_count_mismatch",
+                scheduler.runtime_status["last_research_journal_close"]["blockers"],
+            )
+
+    def test_research_journal_rejection_never_writes_success_marker(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            now = datetime(2026, 8, 3, 18, 10, tzinfo=KST)
+            with mock.patch.object(
+                scheduler,
+                "_build_research_journal_capture",
+                return_value={
+                    "session_date": "2026-08-03",
+                    "capture_phase": "close",
+                    "captured_at": now.isoformat(timespec="seconds"),
+                    "collection_blockers": ["account_equity_missing_or_zero"],
+                },
+            ):
+                scheduler._research_journal_tick(phase="close", now=now)
+
+            self.assertFalse(
+                scheduler._marker("research_journal_close", now).exists()
+            )
+            self.assertFalse(
+                (scheduler.research_journal_root / "2026-08-03" / "close.json").exists()
+            )
+            self.assertFalse(scheduler.runtime_status["last_research_journal_close"]["ok"])
+
+    def test_research_journal_noncomplete_success_never_writes_marker(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            now = datetime(2026, 8, 3, 8, 10, tzinfo=KST)
+            with mock.patch.object(
+                scheduler,
+                "_build_research_journal_capture",
+                return_value={"capture_phase": "premarket"},
+            ), mock.patch.object(
+                scheduler_module,
+                "produce_research_journal_capture",
+                return_value={"ok": True, "status": "written"},
+            ):
+                scheduler._research_journal_tick(phase="premarket", now=now)
+
+            self.assertFalse(
+                scheduler._marker("research_journal_premarket", now).exists()
+            )
+            self.assertEqual(
+                scheduler.runtime_status["last_research_journal_premarket"][
+                    "status"
+                ],
+                "written",
+            )
+
+    def test_research_journal_recovers_marker_only_from_valid_canonical_entry(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            now = datetime(2026, 8, 3, 8, 10, tzinfo=KST)
+            canonical = (
+                scheduler.research_journal_root / "2026-08-03" / "premarket.json"
+            )
+            canonical.parent.mkdir(parents=True, exist_ok=True)
+            entry = {"status": "complete", "capture_phase": "premarket"}
+            entry["entry_fingerprint"] = scheduler_module.research_fingerprint(entry)
+            canonical.write_text(json.dumps(entry), encoding="utf-8")
+
+            with mock.patch.object(
+                scheduler,
+                "_build_research_journal_capture",
+                side_effect=AssertionError("valid canonical must be recovered"),
+            ):
+                scheduler._research_journal_tick(phase="premarket", now=now)
+
+            marker = scheduler._marker("research_journal_premarket", now)
+            self.assertTrue(marker.is_file())
+            status = scheduler.runtime_status["last_research_journal_premarket"]
+            self.assertTrue(status["recovered_from_canonical"])
+            self.assertEqual(status["entry_fingerprint"], entry["entry_fingerprint"])
+
+    def test_research_journal_removes_stale_marker_and_never_recreates_it_without_canonical(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            now = datetime(2026, 8, 3, 8, 10, tzinfo=KST)
+            marker = scheduler._marker("research_journal_premarket", now)
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text('{"ok":true,"status":"complete"}', encoding="utf-8")
+
+            with mock.patch.object(
+                scheduler,
+                "_build_research_journal_capture",
+                return_value={"capture_phase": "premarket"},
+            ), mock.patch.object(
+                scheduler_module,
+                "produce_research_journal_capture",
+                return_value={"ok": True, "status": "complete"},
+            ):
+                scheduler._research_journal_tick(phase="premarket", now=now)
+
+            self.assertFalse(marker.exists())
+            status = scheduler.runtime_status["last_research_journal_premarket"]
+            self.assertFalse(status["ok"])
+            self.assertIn(
+                "canonical_journal_missing_or_invalid_after_capture",
+                status["blockers"],
+            )
+
+    def test_bootstrap_overlay_requires_exact_prior_session_and_profile_identity(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            policy = build_premarket_parameter_policy(
+                session_date="2026-07-31",
+                generated_at="2026-07-31T18:00:00+09:00",
+                account_equity_krw=20_000_000,
+                market_strength=55,
+            )
+            effective = dict(policy["effective"])
+            profile_fingerprint = str(effective["runtime_profile_fingerprint"])
+
+            state, blocker = scheduler._bootstrap_research_overlay_state(
+                policy=policy,
+                effective=effective,
+                session_date="2026-08-03",
+                expected_previous_session="2026-07-31",
+            )
+            self.assertIsNone(blocker)
+            assert state is not None
+            self.assertTrue(state["bootstrap"])
+            self.assertEqual(state["source_session_date"], "2026-07-31")
+            self.assertEqual(
+                state["source_entry_fingerprint"],
+                state["bootstrap_source_fingerprint"],
+            )
+            declared = state["source_fingerprint"]
+            body = deepcopy(state)
+            body.pop("source_fingerprint")
+            self.assertEqual(declared, scheduler_module.research_fingerprint(body))
+
+            stale_policy = deepcopy(policy)
+            stale_policy["session_date"] = "2026-07-30"
+            rejected, rejected_blocker = scheduler._bootstrap_research_overlay_state(
+                policy=stale_policy,
+                effective=effective,
+                session_date="2026-08-03",
+                expected_previous_session="2026-07-31",
+            )
+            self.assertIsNone(rejected)
+            self.assertEqual(
+                rejected_blocker,
+                "bootstrap_runtime_overlay_not_prior_completed_session",
+            )
+
+            mismatch = deepcopy(policy)
+            mismatch["effective"]["runtime_profile_fingerprint"] = "b" * 64
+            rejected, rejected_blocker = scheduler._bootstrap_research_overlay_state(
+                policy=mismatch,
+                effective=effective,
+                session_date="2026-08-03",
+                expected_previous_session="2026-07-31",
+            )
+            self.assertIsNone(rejected)
+            self.assertEqual(
+                rejected_blocker,
+                "bootstrap_runtime_profile_fingerprint_mismatch",
+            )
+
+            current_session_policy = build_premarket_parameter_policy(
+                session_date="2026-08-03",
+                generated_at="2026-08-03T08:00:00+09:00",
+                account_equity_krw=20_000_000,
+                market_strength=55,
+            )
+            rejected, rejected_blocker = scheduler._bootstrap_research_overlay_state(
+                policy=current_session_policy,
+                effective=dict(current_session_policy["effective"]),
+                session_date="2026-08-03",
+                expected_previous_session="2026-07-31",
+            )
+            self.assertIsNone(rejected)
+            self.assertEqual(
+                rejected_blocker,
+                "bootstrap_runtime_overlay_not_prior_completed_session",
+            )
+
+            future_policy = build_premarket_parameter_policy(
+                session_date="2026-08-04",
+                generated_at="2026-08-04T08:00:00+09:00",
+                account_equity_krw=20_000_000,
+                market_strength=55,
+            )
+            rejected, rejected_blocker = scheduler._bootstrap_research_overlay_state(
+                policy=future_policy,
+                effective=dict(future_policy["effective"]),
+                session_date="2026-08-03",
+                expected_previous_session="2026-07-31",
+            )
+            self.assertIsNone(rejected)
+            self.assertEqual(
+                rejected_blocker,
+                "bootstrap_runtime_overlay_not_prior_completed_session",
+            )
+
+    def test_research_candidates_are_hypothetical_intents_not_broker_orders(self) -> None:
+        full_plan = {
+            "execution_status": "NOW",
+            "trade_side": "LONG",
+            "quantity": 1,
+            "entry_max": 71_000,
+            "stop_loss": 66_000,
+            "target_1": 75_000,
+            "target_2": 80_000,
+            "trailing_stop_pct": 5,
+            "max_holding_sessions": 10,
+        }
+        short_templates = scheduler_module._candidate_templates(
+            [
+                {"code": "005930", "trade_plan": full_plan},
+                {
+                    "code": "000001",
+                    "trade_plan": {**full_plan, "execution_status": "WAIT"},
+                },
+                {
+                    "code": "000002",
+                    "trade_plan": {
+                        key: value
+                        for key, value in full_plan.items()
+                        if key != "execution_status"
+                    },
+                },
+            ],
+            lane="shortterm",
+        )
+        long_templates = scheduler_module._candidate_templates(
+            [{"code": "000660", "score": 75}],
+            lane="longterm",
+            longterm_actions={
+                "000660": {"action": "BUY", "qty": 1}
+            },
+        )
+        templates = {
+            "shortterm": short_templates,
+            "longterm": long_templates,
+        }
+
+        orders, blockers = scheduler_module.LinuxTradingScheduler._ledger_buy_orders(
+            templates,
+            session_date="2026-08-03",
+        )
+
+        self.assertEqual(orders, [])
+        self.assertEqual(blockers, [])
+        self.assertEqual(
+            short_templates[0]["order_template"]["action"],
+            "RESEARCH_BUY_INTENT",
+        )
+        self.assertTrue(short_templates[0]["order_template"]["replay_eligible"])
+        self.assertTrue(short_templates[0]["order_template"]["hypothetical"])
+        self.assertFalse(short_templates[0]["order_template"]["broker_order"])
+        self.assertEqual(short_templates[1]["order_template"]["action"], "NO_ORDER")
+        self.assertEqual(short_templates[2]["order_template"]["action"], "NO_ORDER")
+        self.assertEqual(
+            long_templates[0]["order_template"]["action"],
+            "RESEARCH_BUY_INTENT",
+        )
+
+    def test_shortterm_research_candidate_contract_fails_closed_on_zero_stale_or_mismatch(self) -> None:
+        candidates = [
+            {"code": f"{index:06d}", "total_score": 67}
+            for index in range(1, 138)
+        ]
+        membership_codes = sorted(row["code"] for row in candidates)
+        source = {
+            "scanned_at": "2026-08-03T08:00:00+09:00",
+            "built_at": "2026-08-03T08:00:00+09:00",
+            "candidate_payload_fingerprint": scheduler_module.research_fingerprint(
+                candidates
+            ),
+        }
+        valid = {
+            "schema": "kiwom.strategy-parameter-shortterm-candidates.v1",
+            "schema_version": 1,
+            "status": "complete",
+            "research_only": True,
+            "candidate_count": len(candidates),
+            "membership_codes": membership_codes,
+            "membership_fingerprint": scheduler_module.membership_fingerprint(
+                membership_codes
+            ),
+            "candidate_payload_fingerprint": scheduler_module.research_fingerprint(
+                candidates
+            ),
+            "source": source,
+            "source_fingerprint": scheduler_module.research_fingerprint(source),
+            "freshness": {
+                "status": "fresh",
+                "scanned_at": source["scanned_at"],
+                "built_at": source["built_at"],
+                "scan_age_minutes": 0,
+                "maximum_scan_age_minutes": 180,
+            },
+            "candidates": candidates,
+            "safety": {
+                "state_mutated": False,
+                "broker_read_performed": False,
+                "broker_write_authority": False,
+                "orders_authorized": False,
+                "orders_submitted": 0,
+            },
+        }
+
+        rows, blockers = scheduler_module._validated_shortterm_research_candidates(
+            valid
+        )
+        self.assertEqual(len(rows), 137)
+        self.assertEqual(rows, candidates)
+        self.assertEqual(blockers, [])
+
+        zero = deepcopy(valid)
+        zero["candidate_count"] = 0
+        zero["candidates"] = []
+        zero["membership_codes"] = []
+        zero["membership_fingerprint"] = scheduler_module.membership_fingerprint([])
+        zero["candidate_payload_fingerprint"] = scheduler_module.research_fingerprint([])
+        _, zero_blockers = scheduler_module._validated_shortterm_research_candidates(
+            zero
+        )
+        self.assertIn(
+            "shortterm_research_candidate_zero_without_complete_scan",
+            zero_blockers,
+        )
+
+        complete_zero = deepcopy(zero)
+        complete_zero["source"].update(
+            {
+                "candidate_payload_fingerprint": complete_zero[
+                    "candidate_payload_fingerprint"
+                ],
+                "source_scan_complete": True,
+                "source_universe_count": len(candidates),
+                "source_universe_membership_fingerprint": "a" * 64,
+                "source_scan_fingerprint": "b" * 64,
+            }
+        )
+        complete_zero["source_fingerprint"] = scheduler_module.research_fingerprint(
+            complete_zero["source"]
+        )
+        zero_rows, complete_zero_blockers = (
+            scheduler_module._validated_shortterm_research_candidates(
+                complete_zero
+            )
+        )
+        self.assertEqual(zero_rows, [])
+        self.assertEqual(complete_zero_blockers, [])
+
+        stale = deepcopy(valid)
+        stale["freshness"]["status"] = "stale"
+        _, stale_blockers = scheduler_module._validated_shortterm_research_candidates(
+            stale
+        )
+        self.assertIn(
+            "shortterm_research_candidate_freshness_invalid",
+            stale_blockers,
+        )
+
+        mismatch = deepcopy(valid)
+        mismatch["membership_fingerprint"] = "f" * 64
+        _, mismatch_blockers = (
+            scheduler_module._validated_shortterm_research_candidates(mismatch)
+        )
+        self.assertIn(
+            "shortterm_research_candidate_membership_fingerprint_mismatch",
+            mismatch_blockers,
+        )
+
+    def test_longterm_research_candidate_contract_accepts_proven_complete_zero_only(self) -> None:
+        generated_at = "2026-08-03T08:00:00+09:00"
+        candidates = [{"code": "000660", "score": 75, "rank_eligible": True}]
+        payload_fingerprint = scheduler_module.research_fingerprint(candidates)
+        source = {
+            "generated_at": generated_at,
+            "snapshot_scanned_at": generated_at,
+            "research_updated_at": generated_at,
+            "source_scan_status": "complete",
+            "source_universe_count": 2,
+            "source_universe_codes": ["000660", "005930"],
+            "source_universe_membership_fingerprint": (
+                scheduler_module.membership_fingerprint(["000660", "005930"])
+            ),
+            "source_scan_fingerprint": "a" * 64,
+            "candidate_payload_fingerprint": payload_fingerprint,
+        }
+        valid = {
+            "schema": "kiwom.strategy-parameter-longterm-candidates.v1",
+            "schema_version": 1,
+            "status": "complete",
+            "research_only": True,
+            "candidate_count": 1,
+            "membership_codes": ["000660"],
+            "membership_fingerprint": scheduler_module.membership_fingerprint(
+                ["000660"]
+            ),
+            "candidate_payload_fingerprint": payload_fingerprint,
+            "source": source,
+            "source_fingerprint": scheduler_module.research_fingerprint(source),
+            "freshness": {
+                "status": "fresh",
+                "generated_at": generated_at,
+                "snapshot_scanned_at": generated_at,
+                "research_updated_at": generated_at,
+            },
+            "point_in_time": {
+                "status": "verified",
+                "membership_verified": True,
+                "features_verified": True,
+                "price_verified": True,
+                "lookahead_free": True,
+                "source_scan_fingerprint": "a" * 64,
+            },
+            "candidates": candidates,
+            "safety": {
+                "state_mutated": False,
+                "broker_read_performed": False,
+                "broker_write_authority": False,
+                "orders_authorized": False,
+                "orders_submitted": 0,
+            },
+        }
+
+        rows, blockers = scheduler_module._validated_longterm_research_candidates(
+            valid
+        )
+        self.assertEqual(rows, candidates)
+        self.assertEqual(blockers, [])
+
+        complete_zero = deepcopy(valid)
+        complete_zero["candidate_count"] = 0
+        complete_zero["candidates"] = []
+        complete_zero["membership_codes"] = []
+        complete_zero["membership_fingerprint"] = (
+            scheduler_module.membership_fingerprint([])
+        )
+        complete_zero["candidate_payload_fingerprint"] = (
+            scheduler_module.research_fingerprint([])
+        )
+        complete_zero["source"]["candidate_payload_fingerprint"] = complete_zero[
+            "candidate_payload_fingerprint"
+        ]
+        complete_zero["source_fingerprint"] = scheduler_module.research_fingerprint(
+            complete_zero["source"]
+        )
+        complete_zero["point_in_time"].update(
+            {
+                "status": "membership_verified_empty_candidate_set",
+                "features_verified": False,
+                "price_verified": False,
+                "lookahead_free": False,
+            }
+        )
+        zero_rows, zero_blockers = (
+            scheduler_module._validated_longterm_research_candidates(complete_zero)
+        )
+        self.assertEqual(zero_rows, [])
+        self.assertEqual(zero_blockers, [])
+
+        incomplete_zero = deepcopy(complete_zero)
+        incomplete_zero["source"]["source_universe_codes"] = []
+        incomplete_zero["source"]["source_universe_count"] = 0
+        incomplete_zero["source"]["source_universe_membership_fingerprint"] = (
+            scheduler_module.membership_fingerprint([])
+        )
+        incomplete_zero["source_fingerprint"] = scheduler_module.research_fingerprint(
+            incomplete_zero["source"]
+        )
+        _, incomplete_blockers = (
+            scheduler_module._validated_longterm_research_candidates(incomplete_zero)
+        )
+        self.assertIn(
+            "longterm_research_candidate_full_board_proof_invalid",
+            incomplete_blockers,
+        )
+
+        stale = deepcopy(valid)
+        stale["freshness"]["status"] = "stale"
+        _, stale_blockers = scheduler_module._validated_longterm_research_candidates(
+            stale
+        )
+        self.assertIn(
+            "longterm_research_candidate_freshness_invalid",
+            stale_blockers,
+        )
+
+    def test_previous_close_produces_fingerprinted_universe_transition(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            prior_dir = scheduler.research_journal_root / "2026-07-31"
+            prior_dir.mkdir(parents=True, exist_ok=True)
+            window = {
+                "status": "complete",
+                "session_date": "2026-07-31",
+                "end_universe_membership_fingerprint": "a" * 64,
+            }
+            window["window_fingerprint"] = scheduler_module.research_fingerprint(
+                window
+            )
+            entry = {
+                "status": "complete",
+                "account_replay_window": window,
+            }
+            entry["entry_fingerprint"] = scheduler_module.research_fingerprint(
+                entry
+            )
+            (prior_dir / "close.json").write_text(
+                json.dumps(entry),
+                encoding="utf-8",
+            )
+
+            transition = scheduler._previous_research_universe_transition(
+                session_date="2026-08-03",
+                target_membership_fingerprint="b" * 64,
+                observed_at="2026-08-03T08:10:00+09:00",
+                expected_previous_session="2026-07-31",
+            )
+
+            self.assertIsNotNone(transition)
+            assert transition is not None
+            self.assertEqual(transition["source_session_date"], "2026-07-31")
+            self.assertEqual(
+                transition["source_membership_fingerprint"],
+                "a" * 64,
+            )
+            declared = transition["transition_fingerprint"]
+            body = deepcopy(transition)
+            body.pop("transition_fingerprint")
+            self.assertEqual(
+                declared,
+                scheduler_module.research_fingerprint(body),
+            )
+
+    def test_previous_session_resolution_handles_weekend_and_configured_holiday(self) -> None:
+        monday_premarket = datetime(2026, 8, 3, 8, 10, tzinfo=KST)
+        self.assertEqual(
+            scheduler_module.latest_completed_session_date(
+                monday_premarket,
+                closed_dates=frozenset(),
+            ),
+            "20260731",
+        )
+        tuesday_after_monday_holiday = datetime(2026, 8, 4, 8, 10, tzinfo=KST)
+        self.assertEqual(
+            scheduler_module.latest_completed_session_date(
+                tuesday_after_monday_holiday,
+                closed_dates={"20260803"},
+            ),
+            "20260731",
+        )
+
+    def test_previous_overlay_never_falls_back_past_missing_expected_session(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            friday = scheduler.research_journal_root / "2026-07-31" / "close.json"
+            friday.parent.mkdir(parents=True, exist_ok=True)
+            entry = {
+                "status": "complete",
+                "overlay_state": {"smoothed_market_strength": 50},
+            }
+            entry["entry_fingerprint"] = scheduler_module.research_fingerprint(entry)
+            friday.write_text(json.dumps(entry), encoding="utf-8")
+
+            state, blocker = scheduler._previous_research_overlay_state(
+                session_date="2026-08-04",
+                expected_previous_session="2026-08-03",
+            )
+            self.assertIsNone(state)
+            self.assertEqual(blocker, "expected_previous_close_journal_missing")
+
+            transition = scheduler._previous_research_universe_transition(
+                session_date="2026-08-04",
+                target_membership_fingerprint="b" * 64,
+                observed_at="2026-08-04T08:10:00+09:00",
+                expected_previous_session="2026-08-03",
+            )
+            self.assertIsNone(transition)
+
+    def test_weekly_catchup_launches_one_bounded_read_only_subprocess(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            now = datetime(2026, 8, 3, 5, 40, tzinfo=KST)
+            scheduler.now = lambda: datetime(2026, 8, 3, 6, 0, tzinfo=KST)
+            coordinator = mock.MagicMock()
+            coordinator.policy = scheduler_module.WeeklySearchCatchupPolicy()
+            coordinator.claim.return_value = {
+                "launch": True,
+                "status": "running",
+                "state": {"deadline_at": "2026-08-03T07:10:00+09:00"},
+            }
+            coordinator.finish.return_value = {
+                "launch": False,
+                "status": "complete",
+                "fallback_available": True,
+                "authority": {
+                    "orders_authorized": False,
+                    "broker_write_authority": False,
+                    "engine_start_authorized": False,
+                    "buy_pause_release_authorized": False,
+                },
+            }
+            scheduler.weekly_catchup = coordinator
+            process = mock.MagicMock()
+            process.wait.return_value = 0
+
+            with mock.patch.object(
+                scheduler_module,
+                "build_trading_parameter_harness_input",
+                return_value={"status": "ready"},
+            ), mock.patch.object(
+                scheduler,
+                "_current_scheduler_inputs",
+                return_value={"evidence_fingerprint": "e" * 64},
+            ), mock.patch.object(
+                scheduler_module.subprocess,
+                "Popen",
+                return_value=process,
+            ) as popen:
+                scheduler._weekly_parameter_catchup_tick(now)
+
+            popen.assert_called_once()
+            process.wait.assert_called_once()
+            coordinator.finish.assert_called_once()
+            finish_kwargs = coordinator.finish.call_args.kwargs
+            self.assertTrue(finish_kwargs["search_succeeded"])
+            self.assertFalse(
+                scheduler.runtime_status["last_weekly_parameter_catchup"][
+                    "orders_authorized"
+                ]
+            )
+
+    def test_weekly_catchup_terminates_timed_out_subprocess_and_keeps_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            now = datetime(2026, 8, 3, 5, 40, tzinfo=KST)
+            scheduler.now = lambda: datetime(2026, 8, 3, 7, 0, tzinfo=KST)
+            coordinator = mock.MagicMock()
+            coordinator.policy = scheduler_module.WeeklySearchCatchupPolicy()
+            coordinator.claim.return_value = {
+                "launch": True,
+                "status": "running",
+                "state": {"deadline_at": "2026-08-03T05:41:00+09:00"},
+            }
+            coordinator.finish.return_value = {
+                "launch": False,
+                "status": "failed",
+                "fallback_available": True,
+            }
+            scheduler.weekly_catchup = coordinator
+            process = mock.MagicMock()
+            process.wait.side_effect = [
+                scheduler_module.subprocess.TimeoutExpired("harness", 60),
+                0,
+            ]
+
+            with mock.patch.object(
+                scheduler_module,
+                "build_trading_parameter_harness_input",
+                return_value={"status": "ready"},
+            ), mock.patch.object(
+                scheduler,
+                "_current_scheduler_inputs",
+                return_value={"evidence_fingerprint": "e" * 64},
+            ), mock.patch.object(
+                scheduler_module.subprocess,
+                "Popen",
+                return_value=process,
+            ):
+                scheduler._weekly_parameter_catchup_tick(now)
+
+            process.terminate.assert_called_once()
+            finish_kwargs = coordinator.finish.call_args.kwargs
+            self.assertFalse(finish_kwargs["search_succeeded"])
+            self.assertEqual(
+                finish_kwargs["failure_reason"],
+                "harness subprocess timed out",
+            )
+            self.assertTrue(
+                scheduler.runtime_status["last_weekly_parameter_catchup"][
+                    "fallback_available"
+                ]
+            )
+
+    def test_weekly_catchup_identity_ignores_generated_at_only(self) -> None:
+        first = {
+            "generated_at": "2026-08-03T05:39:00+09:00",
+            "observations": [{"code": "005930", "score": 70}],
+            "source": {"fingerprint": "a" * 64},
+        }
+        second = deepcopy(first)
+        second["generated_at"] = "2026-08-03T05:40:00+09:00"
+        self.assertEqual(
+            scheduler_module.LinuxTradingScheduler._harness_input_semantic_fingerprint(
+                first
+            ),
+            scheduler_module.LinuxTradingScheduler._harness_input_semantic_fingerprint(
+                second
+            ),
+        )
+        second["source"]["fingerprint"] = "b" * 64
+        self.assertNotEqual(
+            scheduler_module.LinuxTradingScheduler._harness_input_semantic_fingerprint(
+                first
+            ),
+            scheduler_module.LinuxTradingScheduler._harness_input_semantic_fingerprint(
+                second
+            ),
+        )
+
+    def test_weekly_catchup_reuses_unchanged_semantic_input_without_rewrite_or_launch(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            now = datetime(2026, 8, 3, 5, 40, tzinfo=KST)
+            existing = {
+                "generated_at": "2026-08-03T05:39:00+09:00",
+                "status": "needs_evidence",
+                "source": {"fingerprint": "a" * 64},
+            }
+            scheduler.harness_input_path.parent.mkdir(parents=True, exist_ok=True)
+            scheduler.harness_input_path.write_text(
+                json.dumps(existing),
+                encoding="utf-8",
+            )
+            rebuilt = deepcopy(existing)
+            rebuilt["generated_at"] = "2026-08-03T05:40:00+09:00"
+            coordinator = mock.MagicMock()
+            coordinator.policy = scheduler_module.WeeklySearchCatchupPolicy()
+            coordinator.claim.return_value = {
+                "launch": False,
+                "status": "complete",
+                "fallback_available": True,
+                "authority": {"orders_authorized": False},
+            }
+            scheduler.weekly_catchup = coordinator
+
+            with mock.patch.object(
+                scheduler_module,
+                "build_trading_parameter_harness_input",
+                return_value=rebuilt,
+            ), mock.patch.object(
+                scheduler_module,
+                "write_json_atomic",
+            ) as writer, mock.patch.object(
+                scheduler_module.subprocess,
+                "Popen",
+            ) as popen:
+                scheduler._weekly_parameter_catchup_tick(now)
+
+            writer.assert_not_called()
+            popen.assert_not_called()
+            coordinator.claim.assert_called_once()
+
+    def test_weekly_catchup_material_source_change_rewrites_stable_input_identity(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            now = datetime(2026, 8, 3, 5, 40, tzinfo=KST)
+            existing = {
+                "generated_at": "2026-08-03T05:39:00+09:00",
+                "source": {"fingerprint": "a" * 64},
+            }
+            scheduler.harness_input_path.parent.mkdir(parents=True, exist_ok=True)
+            scheduler.harness_input_path.write_text(
+                json.dumps(existing),
+                encoding="utf-8",
+            )
+            changed = deepcopy(existing)
+            changed["generated_at"] = "2026-08-03T05:40:00+09:00"
+            changed["source"]["fingerprint"] = "b" * 64
+            coordinator = mock.MagicMock()
+            coordinator.policy = scheduler_module.WeeklySearchCatchupPolicy()
+            coordinator.claim.return_value = {
+                "launch": False,
+                "status": "running",
+                "fallback_available": True,
+            }
+            scheduler.weekly_catchup = coordinator
+
+            with mock.patch.object(
+                scheduler_module,
+                "build_trading_parameter_harness_input",
+                return_value=changed,
+            ), mock.patch.object(
+                scheduler_module,
+                "write_json_atomic",
+            ) as writer, mock.patch.object(
+                scheduler,
+                "_current_scheduler_inputs",
+                return_value={"evidence_fingerprint": "f" * 64},
+            ):
+                scheduler._weekly_parameter_catchup_tick(now)
+
+            writer.assert_called_once_with(scheduler.harness_input_path, changed)
+            self.assertEqual(
+                coordinator.claim.call_args.kwargs[
+                    "expected_evidence_fingerprint"
+                ],
+                "f" * 64,
+            )
+
+    def test_weekly_catchup_never_rebuilds_on_tuesday_through_friday(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            coordinator = mock.MagicMock()
+            coordinator.policy = scheduler_module.WeeklySearchCatchupPolicy()
+            scheduler.weekly_catchup = coordinator
+
+            with mock.patch.object(
+                scheduler_module,
+                "build_trading_parameter_harness_input",
+            ) as builder, mock.patch.object(
+                scheduler_module.subprocess,
+                "Popen",
+            ) as popen:
+                for day in range(4, 8):
+                    scheduler._weekly_parameter_catchup_tick(
+                        datetime(2026, 8, day, 5, 40, tzinfo=KST)
+                    )
+
+            builder.assert_not_called()
+            coordinator.claim.assert_not_called()
+            popen.assert_not_called()
+
+    def test_weekly_catchup_uses_tuesday_when_monday_is_market_holiday(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            coordinator = mock.MagicMock()
+            coordinator.policy = scheduler_module.WeeklySearchCatchupPolicy()
+            coordinator.claim.return_value = {
+                "launch": False,
+                "status": "complete",
+                "fallback_available": True,
+            }
+            scheduler.weekly_catchup = coordinator
+
+            with mock.patch.dict(
+                os.environ,
+                {"KIWOM_KRX_MARKET_CLOSED_DATES": "20260803"},
+            ), mock.patch.object(
+                scheduler_module,
+                "build_trading_parameter_harness_input",
+                return_value={"generated_at": "2026-08-04T05:40:00+09:00"},
+            ) as builder, mock.patch.object(
+                scheduler,
+                "_current_scheduler_inputs",
+                return_value={"evidence_fingerprint": "e" * 64},
+            ):
+                scheduler._weekly_parameter_catchup_tick(
+                    datetime(2026, 8, 4, 5, 40, tzinfo=KST)
+                )
+
+            builder.assert_called_once()
+            coordinator.claim.assert_called_once()
 
 
 if __name__ == "__main__":

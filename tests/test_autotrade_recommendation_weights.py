@@ -23,6 +23,7 @@ from domains.risk.premarket_parameter_policy import (
 from domains.strategy_parameters.runtime_profile import (
     build_checked_in_runtime_profile,
     build_runtime_profile_from_harness,
+    build_shared_promotion_metadata,
     config_fingerprint,
     lane_profile,
     profile_fingerprint,
@@ -144,6 +145,7 @@ def _runtime_profile(
             "live_apply_allowed": True,
             "config_fingerprint": config_fingerprint(config),
             "evidence_fingerprint": "a" * 64,
+            **build_shared_promotion_metadata(shortterm, longterm),
             "blockers": [],
             "lanes": {
                 "shortterm": {

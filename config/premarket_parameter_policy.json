@@ -298,6 +298,11 @@
       {"strength": 75, "target_exposure_ratio": 0.55, "ceiling_ratio": 0.65, "shortterm_share_ratio": 0.55, "daily_hard_buy_ratio": 0.030, "rolling_5_buy_ratio": 0.07, "rolling_20_buy_ratio": 0.12},
       {"strength": 100, "target_exposure_ratio": 0.70, "ceiling_ratio": 0.75, "shortterm_share_ratio": 0.60, "daily_hard_buy_ratio": 0.040, "rolling_5_buy_ratio": 0.10, "rolling_20_buy_ratio": 0.16}
     ],
+    "search": {
+      "target_exposure_scale": {"values": [0.85, 1.0, 1.15]},
+      "buy_pace_scale": {"values": [0.75, 1.0]},
+      "shortterm_share_shift": {"values": [-0.05, 0.0, 0.05]}
+    },
     "ramp": {
       "default_sessions": 60,
       "candidate_sessions": [20, 40, 60, 80],
@@ -312,7 +317,7 @@
   },
   "daily_overlay": {
     "schema_version": 1,
-    "weekly_search_enabled": false,
+    "weekly_search_enabled": true,
     "weekly_profile_contract": {
       "lane_field": "daily_overlay_parameters",
       "requires_matching_lane_payloads": true,
@@ -343,12 +348,21 @@
         },
         "protected_fields": ["hold_score", "trim_score", "exit_score"]
       }
+    },
+    "search": {
+      "shortterm_score_anchor_deviation": {"values": [1.0, 2.0]},
+      "shortterm_score_daily_relaxation": {"values": [0.5, 1.0]},
+      "shortterm_new_buy_anchor_strength": {"values": [40, 50, 60]},
+      "shortterm_new_buy_maximum_multiplier": {"values": [1.0, 1.125, 1.25]},
+      "longterm_entry_anchor_deviation": {"values": [0.5, 1.0]},
+      "longterm_entry_daily_relaxation": {"values": [0.25, 0.5]}
     }
   },
   "evaluation": {
     "search": {
-      "shortterm_interaction_profiles": 128,
-      "longterm_interaction_profiles": 128
+      "shortterm_interaction_profiles": 144,
+      "longterm_interaction_profiles": 144,
+      "shared_allocation_interaction_profiles": 64
     },
     "walk_forward": {
       "shortterm": {

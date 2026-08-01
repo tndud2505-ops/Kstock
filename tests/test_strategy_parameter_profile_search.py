@@ -2,7 +2,12 @@ from __future__ import annotations
 
 import math
 
+from domains.risk.premarket_parameter_policy import (
+    load_premarket_parameter_config,
+)
+
 from domains.strategy_parameters.profile_search import (
+    build_allocation_search_profiles,
     build_default_longterm_profile,
     build_default_shortterm_profile,
     build_longterm_coordinate_profiles,
@@ -46,6 +51,18 @@ def test_default_profiles_match_checked_in_policy() -> None:
         "industry_turnaround": 60,
         "stock_recovery": 25,
         "liquidity_stability": 15,
+    }
+    assert shortterm["allocation_parameters"] == longterm[
+        "allocation_parameters"
+    ]
+    assert shortterm["daily_overlay_parameters"] == longterm[
+        "daily_overlay_parameters"
+    ]
+    assert shortterm["allocation_parameters"]["ramp_sessions"] == 60
+    assert shortterm["allocation_parameters"]["market_strength_weights"] == {
+        "market_risk_weight": 40.0,
+        "breadth_weakness_weight": 30.0,
+        "context_weakness_weight": 30.0,
     }
 
 
@@ -112,6 +129,14 @@ def test_coordinate_search_covers_score_trade_anomaly_and_longterm_groups() -> N
     assert "longterm.portfolio.trim_score" in paths["longterm"]
     assert "longterm.portfolio.exit_score" in paths["longterm"]
     assert "longterm.portfolio.state_score_step" not in paths["longterm"]
+    shared = paths["shared_allocation"]
+    assert "allocation.market_strength.weights" in shared
+    assert "allocation.curve.target_exposure_anchors" in shared
+    assert "allocation.curve.buy_pace_anchors" in shared
+    assert "allocation.curve.shortterm_share_anchors" in shared
+    assert "allocation.ramp.sessions" in shared
+    assert "allocation.daily_overlay.shortterm.score_anchor_deviation" in shared
+    assert "allocation.daily_overlay.longterm.entry_daily_relaxation" in shared
 
 
 def test_all_generated_profiles_have_stable_unique_ids() -> None:
@@ -162,6 +187,17 @@ def test_search_profiles_include_deterministic_multi_parameter_interactions() ->
         for profile in long_interactions
         for path in profile["mutation_paths"]
     } == set(expected_paths["longterm"])
+    allocation_interactions = [
+        profile
+        for profile in build_allocation_search_profiles()
+        if profile.get("search_kind") == "deterministic_interaction"
+    ]
+    assert allocation_interactions
+    assert {
+        path
+        for profile in allocation_interactions
+        for path in profile["mutation_paths"]
+    } == set(expected_paths["shared_allocation"])
 
 
 def test_search_profiles_reject_incoherent_trade_and_score_hierarchies() -> None:
@@ -205,3 +241,65 @@ def test_longterm_internal_fallback_weight_groups_stay_normalized() -> None:
             weights = [float(scoring[section][field]) for field in fields]
             assert all(weight >= 0.0 for weight in weights)
             assert math.isclose(sum(weights), 1.0, abs_tol=1e-6)
+
+
+def test_allocation_search_profiles_are_bounded_and_keep_hard_ceilings() -> None:
+    assert load_premarket_parameter_config()["allocation"]["search"][
+        "buy_pace_scale"
+    ]["values"] == [0.75, 1.0]
+    for profiles in (build_allocation_search_profiles(),):
+        baseline = profiles[0]["allocation_parameters"]
+        baseline_overlay = profiles[0]["daily_overlay_parameters"]
+        baseline_ceilings = [
+            point["ceiling_ratio"] for point in baseline["curve"]
+        ]
+        observed_ramps = set()
+        observed_targets = set()
+        for profile in profiles:
+            allocation = profile["allocation_parameters"]
+            observed_ramps.add(int(allocation["ramp_sessions"]))
+            observed_targets.add(
+                tuple(point["target_exposure_ratio"] for point in allocation["curve"])
+            )
+            assert [point["ceiling_ratio"] for point in allocation["curve"]] == (
+                baseline_ceilings
+            )
+            assert all(
+                point["target_exposure_ratio"] <= point["ceiling_ratio"]
+                for point in allocation["curve"]
+            )
+            weights = allocation["market_strength_weights"]
+            assert math.isclose(sum(weights.values()), 100.0, abs_tol=1e-6)
+            assert all(20.0 <= value <= 60.0 for value in weights.values())
+            overlay = profile["daily_overlay_parameters"]
+            assert overlay["shortterm"]["minimum_total_score"][
+                "absolute_min"
+            ] == baseline_overlay["shortterm"]["minimum_total_score"][
+                "absolute_min"
+            ]
+            assert overlay["shortterm"]["minimum_total_score"][
+                "absolute_max"
+            ] == baseline_overlay["shortterm"]["minimum_total_score"][
+                "absolute_max"
+            ]
+            assert overlay["shortterm"]["new_buy_count"][
+                "maximum_daily_increase"
+            ] == 1
+            assert overlay["longterm"]["protected_fields"] == [
+                "hold_score",
+                "trim_score",
+                "exit_score",
+            ]
+        assert observed_ramps == {20, 40, 60, 80}
+        assert len(observed_targets) >= 3
+        for profile in profiles:
+            for index, point in enumerate(profile["allocation_parameters"]["curve"]):
+                assert point["daily_hard_buy_ratio"] <= baseline["curve"][index][
+                    "daily_hard_buy_ratio"
+                ]
+                assert point["rolling_5_buy_ratio"] <= baseline["curve"][index][
+                    "rolling_5_buy_ratio"
+                ]
+                assert point["rolling_20_buy_ratio"] <= baseline["curve"][index][
+                    "rolling_20_buy_ratio"
+                ]

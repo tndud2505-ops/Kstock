@@ -10,6 +10,8 @@ from typing import Any, Iterable
 from domains.risk.premarket_parameter_policy import (
     load_premarket_parameter_config,
     load_premarket_parameter_config_from_payload,
+    normalize_allocation_parameters,
+    normalize_daily_overlay_parameters,
 )
 
 
@@ -82,6 +84,28 @@ def _resolved_config(config: dict[str, Any] | None) -> dict[str, Any]:
         load_premarket_parameter_config()
         if config is None
         else load_premarket_parameter_config_from_payload(config)
+    )
+
+
+def _default_allocation_parameters(config: dict[str, Any]) -> dict[str, Any]:
+    allocation = config["allocation"]
+    return normalize_allocation_parameters(
+        {
+            "market_strength_weights": allocation["market_strength"][
+                "defaults"
+            ],
+            "curve": allocation["curve"],
+            "ramp_sessions": allocation["ramp"]["default_sessions"],
+        }
+    )
+
+
+def _default_daily_overlay_parameters(config: dict[str, Any]) -> dict[str, Any]:
+    return normalize_daily_overlay_parameters(
+        {
+            "schema_version": config["daily_overlay"]["schema_version"],
+            **deepcopy(config["daily_overlay"]["defaults"]),
+        }
     )
 
 
@@ -181,6 +205,10 @@ def build_default_shortterm_profile(
             }
         },
         "max_penalty": anomaly["max_penalty"],
+        "allocation_parameters": _default_allocation_parameters(resolved),
+        "daily_overlay_parameters": _default_daily_overlay_parameters(
+            resolved
+        ),
         "minimum_total_score": trade["defaults"]["minimum_total_score"],
         "minimum_risk_reward": trade["defaults"]["minimum_risk_reward"],
         "wait_now_tolerance_pct": trade["defaults"]["wait_now_tolerance_pct"],
@@ -313,6 +341,15 @@ def _profile_constraints_hold(
     *,
     lane: str,
 ) -> bool:
+    try:
+        normalize_allocation_parameters(profile.get("allocation_parameters"))
+        normalize_daily_overlay_parameters(
+            profile.get("daily_overlay_parameters")
+        )
+    except (TypeError, ValueError, OverflowError):
+        return False
+    if lane == "allocation":
+        return True
     if lane == "shortterm":
         positions = int(float(profile.get("maximum_positions") or 0))
         per_day = int(float(profile.get("maximum_new_buys_per_day") or 0))
@@ -380,6 +417,174 @@ def _profile_constraints_hold(
             profile.get("maximum_sector_ratio") or 0.0
         )
     raise ValueError("lane must be shortterm or longterm")
+
+
+def _allocation_coordinate_profiles(
+    base: dict[str, Any],
+    config: dict[str, Any],
+) -> list[dict[str, Any]]:
+    allocation = config["allocation"]
+    search = allocation["search"]
+    profiles: list[dict[str, Any]] = []
+    default_parameters = _default_allocation_parameters(config)
+    base_weights = default_parameters["market_strength_weights"]
+    weight_search = allocation["market_strength"]["search"][
+        "component_weight"
+    ]
+    for key in base_weights:
+        for value in _values(weight_search):
+            weights = _normalized_component_mutation(
+                base_weights,
+                key=key,
+                value=value,
+            )
+            profiles.append(
+                _with_mutation(
+                    base,
+                    mutation_path="allocation.market_strength.weights",
+                    apply=lambda profile, values=weights: profile[
+                        "allocation_parameters"
+                    ].update({"market_strength_weights": values}),
+                )
+            )
+
+    for scale in _values(search["target_exposure_scale"]):
+        def apply_target_scale(
+            profile: dict[str, Any],
+            value: float = scale,
+        ) -> None:
+            for point in profile["allocation_parameters"]["curve"]:
+                point["target_exposure_ratio"] = round(
+                    min(
+                        float(point["ceiling_ratio"]),
+                        float(point["target_exposure_ratio"]) * value,
+                    ),
+                    6,
+                )
+
+        profiles.append(
+            _with_mutation(
+                base,
+                mutation_path="allocation.curve.target_exposure_anchors",
+                apply=apply_target_scale,
+            )
+        )
+
+    for scale in _values(search["buy_pace_scale"]):
+        def apply_buy_pace_scale(
+            profile: dict[str, Any],
+            value: float = scale,
+        ) -> None:
+            for point in profile["allocation_parameters"]["curve"]:
+                for field in (
+                    "daily_hard_buy_ratio",
+                    "rolling_5_buy_ratio",
+                    "rolling_20_buy_ratio",
+                ):
+                    point[field] = round(
+                        min(
+                            float(point[field]),
+                            float(point[field]) * value,
+                        ),
+                        6,
+                    )
+
+        profiles.append(
+            _with_mutation(
+                base,
+                mutation_path="allocation.curve.buy_pace_anchors",
+                apply=apply_buy_pace_scale,
+            )
+        )
+
+    for shift in _values(search["shortterm_share_shift"]):
+        def apply_share_shift(
+            profile: dict[str, Any],
+            value: float = shift,
+        ) -> None:
+            for point in profile["allocation_parameters"]["curve"]:
+                point["shortterm_share_ratio"] = round(
+                    max(
+                        0.0,
+                        min(
+                            1.0,
+                            float(point["shortterm_share_ratio"]) + value,
+                        ),
+                    ),
+                    6,
+                )
+
+        profiles.append(
+            _with_mutation(
+                base,
+                mutation_path="allocation.curve.shortterm_share_anchors",
+                apply=apply_share_shift,
+            )
+        )
+
+    for sessions in allocation["ramp"]["candidate_sessions"]:
+        profiles.append(
+            _with_mutation(
+                base,
+                mutation_path="allocation.ramp.sessions",
+                apply=lambda profile, value=sessions: profile[
+                    "allocation_parameters"
+                ].update({"ramp_sessions": int(value)}),
+            )
+        )
+    return _deduplicated(profiles)
+
+
+def _daily_overlay_coordinate_profiles(
+    base: dict[str, Any],
+    config: dict[str, Any],
+) -> list[dict[str, Any]]:
+    search = config["daily_overlay"]["search"]
+    fields = {
+        "shortterm_score_anchor_deviation": (
+            "allocation.daily_overlay.shortterm.score_anchor_deviation",
+            ("shortterm", "minimum_total_score", "maximum_anchor_deviation"),
+        ),
+        "shortterm_score_daily_relaxation": (
+            "allocation.daily_overlay.shortterm.score_daily_relaxation",
+            ("shortterm", "minimum_total_score", "maximum_daily_relaxation"),
+        ),
+        "shortterm_new_buy_anchor_strength": (
+            "allocation.daily_overlay.shortterm.new_buy_anchor_strength",
+            ("shortterm", "new_buy_count", "anchor_market_strength"),
+        ),
+        "shortterm_new_buy_maximum_multiplier": (
+            "allocation.daily_overlay.shortterm.new_buy_maximum_multiplier",
+            ("shortterm", "new_buy_count", "maximum_multiplier"),
+        ),
+        "longterm_entry_anchor_deviation": (
+            "allocation.daily_overlay.longterm.entry_anchor_deviation",
+            ("longterm", "entry_score", "maximum_anchor_deviation"),
+        ),
+        "longterm_entry_daily_relaxation": (
+            "allocation.daily_overlay.longterm.entry_daily_relaxation",
+            ("longterm", "entry_score", "maximum_daily_relaxation"),
+        ),
+    }
+    profiles: list[dict[str, Any]] = []
+    for search_key, (mutation_path, path) in fields.items():
+        for value in _values(search[search_key]):
+            def apply_overlay(
+                profile: dict[str, Any],
+                keys: tuple[str, str, str] = path,
+                item: float = value,
+            ) -> None:
+                target = profile["daily_overlay_parameters"]
+                target[keys[0]][keys[1]][keys[2]] = item
+
+            profiles.append(
+                _with_mutation(
+                    base,
+                    mutation_path=mutation_path,
+                    apply=apply_overlay,
+                )
+            )
+    return _deduplicated(profiles)
 
 
 def _build_interaction_profiles(
@@ -863,6 +1068,10 @@ def build_default_longterm_profile(
             }
         },
         "max_penalty": anomaly["max_penalty"],
+        "allocation_parameters": _default_allocation_parameters(resolved),
+        "daily_overlay_parameters": _default_daily_overlay_parameters(
+            resolved
+        ),
         "minimum_score": portfolio["watch_score"],
         **deepcopy(portfolio),
         "round_trip_cost_bps": evaluation["longterm"]["round_trip_cost_bps"],
@@ -1053,11 +1262,62 @@ def build_longterm_search_profiles(
     return _deduplicated([*valid_coordinates, *interactions])
 
 
+def build_default_allocation_profile(
+    config: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    resolved = _resolved_config(config)
+    return {
+        "profile_id": f"{resolved['policy_key']}:allocation:default",
+        "mutation_paths": [],
+        "allocation_parameters": _default_allocation_parameters(resolved),
+        "daily_overlay_parameters": _default_daily_overlay_parameters(
+            resolved
+        ),
+        **deepcopy(resolved["evaluation"]["selection"]),
+    }
+
+
+def build_allocation_coordinate_profiles(
+    config: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    resolved = _resolved_config(config)
+    base = build_default_allocation_profile(resolved)
+    return _deduplicated(
+        [
+            base,
+            *_allocation_coordinate_profiles(base, resolved),
+            *_daily_overlay_coordinate_profiles(base, resolved),
+        ]
+    )
+
+
+def build_allocation_search_profiles(
+    config: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    resolved = _resolved_config(config)
+    coordinates = build_allocation_coordinate_profiles(resolved)
+    valid_coordinates = [
+        profile
+        for profile in coordinates
+        if _profile_constraints_hold(profile, lane="allocation")
+    ]
+    interactions = _build_interaction_profiles(
+        coordinates,
+        lane="allocation",
+        sample_count=_interaction_sample_count(
+            resolved,
+            lane="shared_allocation",
+        ),
+    )
+    return _deduplicated([*valid_coordinates, *interactions])
+
+
 def searched_parameter_paths(
     config: dict[str, Any] | None = None,
 ) -> dict[str, list[str]]:
     short_profiles = build_shortterm_coordinate_profiles(config)
     long_profiles = build_longterm_coordinate_profiles(config)
+    allocation_profiles = build_allocation_coordinate_profiles(config)
     return {
         "shortterm": sorted(
             {
@@ -1070,6 +1330,13 @@ def searched_parameter_paths(
             {
                 path
                 for profile in long_profiles
+                for path in profile.get("mutation_paths", [])
+            }
+        ),
+        "shared_allocation": sorted(
+            {
+                path
+                for profile in allocation_profiles
                 for path in profile.get("mutation_paths", [])
             }
         ),

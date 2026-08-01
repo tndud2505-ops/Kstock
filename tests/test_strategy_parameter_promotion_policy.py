@@ -3,6 +3,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from domains.risk.premarket_parameter_policy import (
+    load_premarket_parameter_config,
+)
 from domains.strategy_parameters.promotion_policy import (
     build_atomic_promotion_decision,
     canonical_fingerprint,
@@ -20,6 +23,7 @@ def _walk_forward(
     latest_return: float | None = None,
     drawdown: float = -5.0,
 ) -> dict:
+    allocation = load_premarket_parameter_config()["allocation"]
     profile = {
         "profile_id": f"{scope}-candidate",
         "mutation_paths": [f"{scope}.candidate"],
@@ -42,6 +46,17 @@ def _walk_forward(
             "net_short_balance_enabled": False,
         },
         "max_penalty": 10,
+        "allocation_parameters": {
+            "market_strength_weights": allocation["market_strength"][
+                "defaults"
+            ],
+            "curve": allocation["curve"],
+            "ramp_sessions": allocation["ramp"]["default_sessions"],
+        },
+        "daily_overlay_parameters": {
+            "schema_version": 1,
+            **load_premarket_parameter_config()["daily_overlay"]["defaults"],
+        },
     }
     baseline = {
         "profile_id": f"{scope}-default",
@@ -180,7 +195,7 @@ def _provenance() -> dict:
 
 
 def _lane(scope: str, **walk_overrides) -> dict:
-    return evaluate_lane_promotion(
+    lane = evaluate_lane_promotion(
         scope=scope,
         walk_forward=_walk_forward(scope=scope, **walk_overrides),
         effectiveness=_effectiveness(),
@@ -188,6 +203,45 @@ def _lane(scope: str, **walk_overrides) -> dict:
         input_coverage=_coverage(scope),
         provenance=_provenance(),
     )
+    short_profile = _walk_forward(scope="shortterm")[
+        "consensus_profile_payload"
+    ]
+    long_profile = _walk_forward(scope="longterm")[
+        "consensus_profile_payload"
+    ]
+    components = {
+        "shortterm_profile_fingerprint": canonical_fingerprint(short_profile),
+        "longterm_profile_fingerprint": canonical_fingerprint(long_profile),
+        "shared_profile_fingerprint": canonical_fingerprint(
+            {
+                "allocation_parameters": short_profile[
+                    "allocation_parameters"
+                ],
+                "daily_overlay_parameters": short_profile[
+                    "daily_overlay_parameters"
+                ],
+            }
+        ),
+    }
+    lane["shared_deployment_components"] = components
+    lane["shared_deployment_profile_fingerprint"] = canonical_fingerprint(
+        components
+    )
+    return lane
+
+
+def _refresh_deployment_metadata(short: dict, long: dict) -> None:
+    components = {
+        "shortterm_profile_fingerprint": short["profile_fingerprint"],
+        "longterm_profile_fingerprint": long["profile_fingerprint"],
+        "shared_profile_fingerprint": short["shared_deployment_components"][
+            "shared_profile_fingerprint"
+        ],
+    }
+    fingerprint = canonical_fingerprint(components)
+    for lane in (short, long):
+        lane["shared_deployment_components"] = dict(components)
+        lane["shared_deployment_profile_fingerprint"] = fingerprint
 
 
 def test_five_stable_positive_oos_folds_are_auto_live_eligible() -> None:
@@ -344,6 +398,7 @@ def test_atomic_decision_requires_one_shared_anomaly_subprofile() -> None:
     long["profile_fingerprint"] = canonical_fingerprint(
         long["profile_payload"]
     )
+    _refresh_deployment_metadata(short, long)
     matching = build_atomic_promotion_decision(
         policy_key="policy-v1",
         generated_at="2026-07-31T08:20:00+09:00",
@@ -377,6 +432,90 @@ def test_atomic_decision_requires_one_shared_anomaly_subprofile() -> None:
     assert any(
         blocker["code"] == "atomic_shared_anomaly_profile_mismatch"
         for blocker in mismatched["blockers"]
+    )
+
+
+def test_atomic_decision_requires_one_shared_allocation_subprofile() -> None:
+    short = _lane("shortterm")
+    long = _lane("longterm")
+    matching = build_atomic_promotion_decision(
+        policy_key="policy-v1",
+        generated_at="2026-07-31T08:20:00+09:00",
+        config_fingerprint="a" * 64,
+        shortterm=short,
+        longterm=long,
+    )
+
+    assert matching["live_apply_allowed"] is True
+    assert len(matching["shared_allocation_profile_fingerprint"]) == 64
+
+    long["profile_payload"]["allocation_parameters"]["ramp_sessions"] = 40
+    long["profile_fingerprint"] = canonical_fingerprint(
+        long["profile_payload"]
+    )
+    mismatched = build_atomic_promotion_decision(
+        policy_key="policy-v1",
+        generated_at="2026-07-31T08:20:00+09:00",
+        config_fingerprint="a" * 64,
+        shortterm=short,
+        longterm=long,
+    )
+
+    assert mismatched["live_apply_allowed"] is False
+    assert mismatched["shared_allocation_profile_fingerprint"] is None
+    assert any(
+        blocker["code"] == "atomic_shared_allocation_profile_mismatch"
+        for blocker in mismatched["blockers"]
+    )
+
+
+def test_atomic_decision_rejects_missing_exact_shared_deployment_metadata() -> None:
+    short = _lane("shortterm")
+    long = _lane("longterm")
+    short.pop("shared_deployment_profile_fingerprint")
+    short.pop("shared_deployment_components")
+
+    result = build_atomic_promotion_decision(
+        policy_key="policy-v1",
+        generated_at="2026-07-31T08:20:00+09:00",
+        config_fingerprint="a" * 64,
+        shortterm=short,
+        longterm=long,
+    )
+
+    assert result["live_apply_allowed"] is False
+    assert result["shared_deployment_profile_required"] is True
+    assert result["shared_deployment_profile_fingerprint"] is None
+    assert any(
+        blocker["code"]
+        == "atomic_shared_deployment_profile_metadata_missing_or_mismatch"
+        for blocker in result["blockers"]
+    )
+
+
+def test_atomic_decision_requires_one_shared_daily_overlay_subprofile() -> None:
+    short = _lane("shortterm")
+    long = _lane("longterm")
+    long["profile_payload"]["daily_overlay_parameters"]["shortterm"][
+        "minimum_total_score"
+    ]["maximum_daily_relaxation"] = 0.5
+    long["profile_fingerprint"] = canonical_fingerprint(
+        long["profile_payload"]
+    )
+
+    result = build_atomic_promotion_decision(
+        policy_key="policy-v1",
+        generated_at="2026-07-31T08:20:00+09:00",
+        config_fingerprint="a" * 64,
+        shortterm=short,
+        longterm=long,
+    )
+
+    assert result["live_apply_allowed"] is False
+    assert result["shared_daily_overlay_profile_fingerprint"] is None
+    assert any(
+        blocker["code"] == "atomic_shared_daily_overlay_profile_mismatch"
+        for blocker in result["blockers"]
     )
 
 

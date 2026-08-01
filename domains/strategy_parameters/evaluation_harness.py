@@ -5,8 +5,13 @@ import json
 import math
 from collections import Counter, defaultdict
 from copy import deepcopy
+from datetime import datetime
 from statistics import mean, pstdev
 from typing import Any, Callable, Iterable, Mapping
+
+from domains.risk.premarket_parameter_policy import (
+    normalize_allocation_parameters,
+)
 
 
 ProfileEvaluator = Callable[[list[dict[str, Any]], dict[str, Any]], dict[str, Any]]
@@ -183,10 +188,75 @@ def _account_replay_evidence(
         "blockers": blockers,
         "initial_equity": round(initial_equity, 6) if math.isfinite(initial_equity) else None,
         "ending_equity": round(ending_equity, 6) if math.isfinite(ending_equity) else None,
+        "processed_session_count": processed_sessions,
         "net_return_pct": net_return_pct,
         "max_drawdown_pct": max_drawdown_pct,
         "position_count": replay_result.get("position_count"),
         "pending_buy_count": replay_result.get("pending_buy_count"),
+        "reserved_cash": replay_result.get("reserved_cash"),
+        "available_cash": replay_result.get("available_cash"),
+        "realized_pnl": replay_result.get("realized_pnl"),
+        "costs": deepcopy(replay_result.get("costs")),
+        "candidate_specific": evidence.get("candidate_specific") is True,
+        "session_cap_overrides_applied": (
+            replay_result.get("session_cap_overrides_applied") is True
+        ),
+        "session_cap_ratio_overrides_applied": (
+            replay_result.get("session_cap_ratio_overrides_applied") is True
+        ),
+        "session_allocation_overrides_applied": (
+            replay_result.get("session_allocation_overrides_applied") is True
+        ),
+        "session_max_position_overrides_applied": (
+            replay_result.get("session_max_position_overrides_applied") is True
+        ),
+        "rolling_cap_block_counts": dict(
+            Counter(
+                str(event.get("reason"))
+                for event in list(replay_result.get("events") or [])
+                if isinstance(event, Mapping)
+                and str(event.get("reason") or "").startswith("rolling_")
+            )
+        ),
+        "session_committed_buy_caps": [
+            {
+                "date": str(row.get("date") or ""),
+                **deepcopy(dict(row.get("committed_buy_caps") or {})),
+            }
+            for row in list(replay_result.get("sessions") or [])
+            if isinstance(row, Mapping)
+            and isinstance(row.get("committed_buy_caps"), Mapping)
+        ],
+        "session_allocation_cap_evidence": [
+            {
+                "date": str(row.get("date") or ""),
+                **deepcopy(dict(row.get("allocation_cap_evidence") or {})),
+            }
+            for row in list(replay_result.get("sessions") or [])
+            if isinstance(row, Mapping)
+            and isinstance(row.get("allocation_cap_evidence"), Mapping)
+        ],
+        "research_hypothetical_trade_count": sum(
+            1
+            for event in list(replay_result.get("events") or [])
+            if isinstance(event, Mapping)
+            and event.get("event") == "buy_fill"
+            and event.get("research_hypothetical") is True
+        ),
+        "research_hypothetical_exit_count": sum(
+            1
+            for event in list(replay_result.get("events") or [])
+            if isinstance(event, Mapping)
+            and event.get("event") == "sell"
+            and str(event.get("code") or "")
+            in {
+                str(fill.get("code") or "")
+                for fill in list(replay_result.get("events") or [])
+                if isinstance(fill, Mapping)
+                and fill.get("event") == "buy_fill"
+                and fill.get("research_hypothetical") is True
+            }
+        ),
         "account_pnl_evaluable": complete,
     }
 
@@ -213,7 +283,11 @@ def _optimizer_coverage_evidence(
             "blockers": ["optimizer_coverage_evidence_must_be_mapping"],
         }
 
-    blockers: list[str] = []
+    blockers: list[str] = [
+        str(item)
+        for item in list(evidence.get("identity_validation_blockers") or [])
+        if str(item)
+    ]
     raw_bounded_count = _number(evidence.get("bounded_candidate_count"), math.nan)
     raw_evaluated_count = _number(evidence.get("evaluated_candidate_count"), math.nan)
     bounded_count = (
@@ -277,6 +351,8 @@ def _optimizer_coverage_evidence(
     holdout_fingerprint = str(evidence.get("holdout_profile_fingerprint") or "")
     if evidence.get("holdout_is_independent") is not True:
         blockers.append("optimizer_holdout_independence_not_proven")
+    if evidence.get("selection_completed_before_holdout_evaluation") is not True:
+        blockers.append("optimizer_selection_before_holdout_not_proven")
     if evidence.get("independent_holdout_passed") is not True:
         blockers.append("optimizer_independent_holdout_not_passed")
     if holdout_count <= 0:
@@ -331,6 +407,15 @@ def _optimizer_coverage_evidence(
         ),
         "selected_profile_fingerprint": selected_fingerprint or None,
         "holdout_profile_fingerprint": holdout_fingerprint or None,
+        "evidence_source": evidence.get("evidence_source"),
+        "selection_completed_before_holdout_evaluation": (
+            evidence.get("selection_completed_before_holdout_evaluation") is True
+        ),
+        "development_sessions": list(evidence.get("development_sessions") or []),
+        "holdout_sessions": list(evidence.get("holdout_sessions") or []),
+        "identity_validation_blockers": list(
+            evidence.get("identity_validation_blockers") or []
+        ),
     }
 
 
@@ -435,6 +520,162 @@ def _objective(
         - target_tracking_error * 100.0 * target_tracking_penalty,
         6,
     )
+
+
+def _profile_allocation_snapshot(
+    row: Mapping[str, Any],
+    profile: Mapping[str, Any],
+    *,
+    lane: str,
+    market_strength_override: float | None = None,
+    defer_exposure_to_account_ledger: bool = False,
+) -> dict[str, Any] | None:
+    raw = profile.get("allocation_parameters")
+    if not isinstance(raw, Mapping):
+        return None
+    try:
+        parameters = normalize_allocation_parameters(dict(raw))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    weights = parameters["market_strength_weights"]
+    component_fields = {
+        "market_risk_weight": "market_risk_off_score",
+        "breadth_weakness_weight": "group_breadth_weakness_score",
+        "context_weakness_weight": "context_weakening_score",
+    }
+    raw_components_ready = all(
+        row.get(field) is not None for field in component_fields.values()
+    )
+    if market_strength_override is not None:
+        strength = max(0.0, min(100.0, float(market_strength_override)))
+        strength_source = (
+            "sequential_stabilized_raw_components"
+            if raw_components_ready
+            else "sequential_stabilized_precomputed_fallback"
+        )
+    elif raw_components_ready:
+        weighted_risk = sum(
+            max(0.0, min(100.0, _number(row.get(field))))
+            * float(weights[weight_key])
+            for weight_key, field in component_fields.items()
+        ) / 100.0
+        strength = max(0.0, min(100.0, 100.0 - weighted_risk))
+        strength_source = "raw_components_reweighted"
+    elif row.get("market_strength") is not None:
+        strength = max(0.0, min(100.0, _number(row.get("market_strength"))))
+        strength_source = "precomputed_market_strength_fallback"
+    else:
+        return None
+    curve = parameters["curve"]
+    lower = curve[0]
+    upper = curve[-1]
+    for index in range(1, len(curve)):
+        if strength <= float(curve[index]["strength"]):
+            lower = curve[index - 1]
+            upper = curve[index]
+            break
+    span = float(upper["strength"]) - float(lower["strength"])
+    progress = 0.0 if span <= 0.0 else (
+        strength - float(lower["strength"])
+    ) / span
+
+    def interpolated(field: str) -> float:
+        return float(lower[field]) + (
+            float(upper[field]) - float(lower[field])
+        ) * progress
+
+    target = interpolated("target_exposure_ratio")
+    ceiling = interpolated("ceiling_ratio")
+    short_share = interpolated("shortterm_share_ratio")
+    lane_share = short_share if lane == "shortterm" else 1.0 - short_share
+    daily_hard = interpolated("daily_hard_buy_ratio")
+    rolling_5 = interpolated("rolling_5_buy_ratio")
+    rolling_20 = interpolated("rolling_20_buy_ratio")
+    ramp_cap = target / float(parameters["ramp_sessions"])
+    observed_committed = max(
+        0.0,
+        _number(
+            row.get(
+                "committed_exposure_ratio",
+                row.get("actual_exposure_ratio"),
+            ),
+            0.0,
+        ),
+    )
+    committed = 0.0 if defer_exposure_to_account_ledger else observed_committed
+    shared_cap = max(
+        0.0,
+        min(
+            daily_hard,
+            ramp_cap,
+            target - committed,
+            ceiling - committed,
+        ),
+    )
+    return {
+        "market_strength": round(strength, 6),
+        "market_strength_source": strength_source,
+        "candidate_weights_evaluated": raw_components_ready,
+        "target_exposure_ratio": round(target, 6),
+        "ceiling_ratio": round(ceiling, 6),
+        "observed_committed_exposure_ratio": round(observed_committed, 6),
+        "exposure_source": (
+            "candidate_account_ledger_deferred"
+            if defer_exposure_to_account_ledger
+            else "observation_snapshot"
+        ),
+        "daily_hard_buy_ratio": round(daily_hard, 6),
+        "rolling_5_buy_ratio": round(rolling_5, 6),
+        "rolling_20_buy_ratio": round(rolling_20, 6),
+        "lane_share_ratio": round(lane_share, 6),
+        "lane_daily_buy_cap_ratio": round(shared_cap * lane_share, 6),
+        "shared_daily_buy_cap_ratio": round(shared_cap, 6),
+        "shared_rolling_5_buy_cap_ratio": round(
+            min(rolling_5, max(0.0, target - committed), max(0.0, ceiling - committed)),
+            6,
+        ),
+        "shared_rolling_20_buy_cap_ratio": round(
+            min(rolling_20, max(0.0, target - committed), max(0.0, ceiling - committed)),
+            6,
+        ),
+        "ramp_sessions": float(parameters["ramp_sessions"]),
+    }
+
+
+def _market_strength_weight_evidence(
+    snapshots: list[dict[str, Any]],
+) -> dict[str, Any]:
+    raw_count = sum(
+        1
+        for snapshot in snapshots
+        if snapshot.get("candidate_weights_evaluated") is True
+    )
+    fallback_count = sum(
+        1
+        for snapshot in snapshots
+        if snapshot.get("market_strength_source")
+        == "precomputed_market_strength_fallback"
+    )
+    complete = bool(snapshots and raw_count == len(snapshots))
+    if complete:
+        status = "candidate_weights_evaluated"
+    elif raw_count:
+        status = "partial_candidate_weight_evidence"
+    elif fallback_count:
+        status = "untested_precomputed_market_strength_only"
+    else:
+        status = "untested_market_components_missing"
+    return {
+        "status": status,
+        "complete": complete,
+        "evaluated_session_count": raw_count,
+        "fallback_session_count": fallback_count,
+        "required_raw_fields": [
+            "market_risk_off_score",
+            "group_breadth_weakness_score",
+            "context_weakening_score",
+        ],
+    }
 
 
 def _short_component_scores(
@@ -631,6 +872,9 @@ def evaluate_shortterm_profile(
 
     selected: list[dict[str, Any]] = []
     exposure_errors: list[float] = []
+    allocation_snapshots: list[dict[str, Any]] = []
+    account_cap_snapshots: dict[str, dict[str, Any]] = {}
+    eligible_codes_by_session: dict[str, set[str]] = {}
     for session in sorted(grouped):
         candidates: list[tuple[float, dict[str, Any]]] = []
         for row in grouped[session]:
@@ -685,16 +929,54 @@ def evaluate_shortterm_profile(
             maximum_new_buys_per_day,
             capacity,
         )
+        representative = grouped[session][0]
+        allocation_snapshot = _profile_allocation_snapshot(
+            representative,
+            profile,
+            lane="shortterm",
+        )
+        if allocation_snapshot is not None:
+            allocation_snapshots.append(allocation_snapshot)
+        account_cap_snapshot = _profile_allocation_snapshot(
+            representative,
+            profile,
+            lane="shortterm",
+            defer_exposure_to_account_ledger=True,
+        )
+        if account_cap_snapshot is not None:
+            account_cap_snapshots[session] = account_cap_snapshot
         cycle_counts: Counter[str] = Counter()
         accepted = 0
+        accepted_notional_ratio = 0.0
         for total_score, row in candidates:
             if accepted >= daily_limit:
                 break
             cycle = str(row.get("cycle") or "session")
             if cycle_counts[cycle] >= maximum_new_buys_per_cycle:
                 continue
+            candidate_notional_ratio = max(
+                0.0,
+                _number(
+                    row.get(
+                        "candidate_notional_ratio",
+                        (
+                            _number(row.get("suggested_position_pct")) / 100.0
+                            if row.get("suggested_position_pct") is not None
+                            else 0.0
+                        ),
+                    )
+                ),
+            )
+            if (
+                allocation_snapshot is not None
+                and candidate_notional_ratio > 0.0
+                and accepted_notional_ratio + candidate_notional_ratio
+                > allocation_snapshot["lane_daily_buy_cap_ratio"] + 1e-12
+            ):
+                continue
             cycle_counts[cycle] += 1
             accepted += 1
+            accepted_notional_ratio += candidate_notional_ratio
             selected.append(
                 {
                     **row,
@@ -702,15 +984,24 @@ def evaluate_shortterm_profile(
                     "net_return_pct": _number(row.get("future_return_pct")) - cost_pct,
                 }
             )
-        representative = grouped[session][0]
+        eligible_codes_by_session[session] = {
+            str(row.get("code") or "")
+            for row in selected
+            if str(row.get("session") or row.get("date") or "") == session
+        }
+        target_exposure_ratio = (
+            allocation_snapshot["target_exposure_ratio"]
+            if allocation_snapshot is not None
+            else representative.get("target_exposure_ratio")
+        )
         if (
             representative.get("actual_exposure_ratio") is not None
-            and representative.get("target_exposure_ratio") is not None
+            and target_exposure_ratio is not None
         ):
             exposure_errors.append(
                 abs(
                     _number(representative.get("actual_exposure_ratio"))
-                    - _number(representative.get("target_exposure_ratio"))
+                    - _number(target_exposure_ratio)
                 )
             )
 
@@ -740,7 +1031,19 @@ def evaluate_shortterm_profile(
         ),
     )
     trade_level_objective = objective
-    account_diagnostic = _account_replay_evidence(account_replay_evidence)
+    account_diagnostic = (
+        _candidate_specific_shared_account_replay(
+            evidence=account_replay_evidence,
+            session_dates=sorted(grouped),
+            cap_snapshots=account_cap_snapshots,
+            eligible_codes=eligible_codes_by_session,
+            shortterm_profile=profile,
+            longterm_profile={},
+        )
+        if isinstance(account_replay_evidence, Mapping)
+        and isinstance(account_replay_evidence.get("windows"), list)
+        else _account_replay_evidence(account_replay_evidence)
+    )
     account_objective_enabled = bool(profile.get("use_account_replay_objective", False))
     account_objective_value = None
     account_objective_status = "diagnostic_only"
@@ -786,6 +1089,39 @@ def evaluate_shortterm_profile(
             "value": account_objective_value,
         },
         "account_replay_evidence": account_diagnostic,
+        "allocation_parameter_evidence": {
+            "status": (
+                "evaluated_from_market_context"
+                if allocation_snapshots
+                else "untested_market_context_missing"
+            ),
+            "evaluated_session_count": len(allocation_snapshots),
+            "market_strength_weights": _market_strength_weight_evidence(
+                allocation_snapshots
+            ),
+            "average_target_exposure_ratio": (
+                round(
+                    mean(
+                        row["target_exposure_ratio"]
+                        for row in allocation_snapshots
+                    ),
+                    6,
+                )
+                if allocation_snapshots
+                else None
+            ),
+            "average_lane_daily_buy_cap_ratio": (
+                round(
+                    mean(
+                        row["lane_daily_buy_cap_ratio"]
+                        for row in allocation_snapshots
+                    ),
+                    6,
+                )
+                if allocation_snapshots
+                else None
+            ),
+        },
         "outcome_evidence": _shortterm_outcome_evidence(observations),
         "limits": {
             "top_k": top_k,
@@ -960,6 +1296,9 @@ def evaluate_longterm_profile(
     action_counts: Counter[str] = Counter()
     exposure_errors: list[float] = []
     selected_scores: list[float] = []
+    allocation_snapshots: list[dict[str, Any]] = []
+    account_cap_snapshots: dict[str, dict[str, Any]] = {}
+    eligible_codes_by_session: dict[str, set[str]] = {}
     raw_anomaly_component_rows = 0
     fallback_anomaly_penalty_rows = 0
     for session in sorted(grouped):
@@ -1049,6 +1388,21 @@ def evaluate_longterm_profile(
             reverse=True,
         )
         representative = grouped[session][0]
+        allocation_snapshot = _profile_allocation_snapshot(
+            representative,
+            profile,
+            lane="longterm",
+        )
+        if allocation_snapshot is not None:
+            allocation_snapshots.append(allocation_snapshot)
+        account_cap_snapshot = _profile_allocation_snapshot(
+            representative,
+            profile,
+            lane="longterm",
+            defer_exposure_to_account_ledger=True,
+        )
+        if account_cap_snapshot is not None:
+            account_cap_snapshots[session] = account_cap_snapshot
         rebalance_due = representative.get("rebalance_due")
         if rebalance_due is None:
             sessions_since_rebalance = representative.get(
@@ -1064,27 +1418,50 @@ def evaluate_longterm_profile(
         )
         sector_counts: Counter[str] = Counter()
         selected: list[tuple[float, dict[str, Any]]] = []
+        accepted_new_notional_ratio = 0.0
         for score, row in candidates:
             if len(selected) >= maximum_positions:
                 break
             if not rebalance_due and not bool(row.get("held")):
+                continue
+            candidate_notional_ratio = max(
+                0.0,
+                _number(row.get("candidate_notional_ratio"), 0.0),
+            )
+            if (
+                allocation_snapshot is not None
+                and not bool(row.get("held"))
+                and candidate_notional_ratio > 0.0
+                and accepted_new_notional_ratio + candidate_notional_ratio
+                > allocation_snapshot["lane_daily_buy_cap_ratio"] + 1e-12
+            ):
                 continue
             sector = str(row.get("sector") or row.get("group_key") or "UNKNOWN")
             if sector_counts[sector] >= sector_limit:
                 continue
             sector_counts[sector] += 1
             selected.append((score, row))
+            if not bool(row.get("held")):
+                accepted_new_notional_ratio += candidate_notional_ratio
         memberships.append({str(row.get("code") or "") for _, row in selected})
+        eligible_codes_by_session[session] = {
+            str(row.get("code") or "") for _, row in selected
+        }
         selected_scores.extend(float(score) for score, _row in selected)
         effective_exposure = min(
             1.0,
             len(selected) * maximum_single_position_ratio,
         )
-        if representative.get("target_exposure_ratio") is not None:
+        target_exposure_ratio = (
+            allocation_snapshot["target_exposure_ratio"]
+            if allocation_snapshot is not None
+            else representative.get("target_exposure_ratio")
+        )
+        if target_exposure_ratio is not None:
             exposure_errors.append(
                 abs(
                     effective_exposure
-                    - _number(representative.get("target_exposure_ratio"))
+                    - _number(target_exposure_ratio)
                 )
             )
         for _, row in selected:
@@ -1156,7 +1533,19 @@ def evaluate_longterm_profile(
         6,
     )
     trade_level_objective = objective
-    account_diagnostic = _account_replay_evidence(account_replay_evidence)
+    account_diagnostic = (
+        _candidate_specific_shared_account_replay(
+            evidence=account_replay_evidence,
+            session_dates=sorted(grouped),
+            cap_snapshots=account_cap_snapshots,
+            eligible_codes=eligible_codes_by_session,
+            shortterm_profile={},
+            longterm_profile=profile,
+        )
+        if isinstance(account_replay_evidence, Mapping)
+        and isinstance(account_replay_evidence.get("windows"), list)
+        else _account_replay_evidence(account_replay_evidence)
+    )
     account_objective_enabled = bool(profile.get("use_account_replay_objective", False))
     account_objective_value = None
     account_objective_status = "diagnostic_only"
@@ -1197,8 +1586,44 @@ def evaluate_longterm_profile(
             "value": account_objective_value,
         },
         "account_replay_evidence": account_diagnostic,
+        "allocation_parameter_evidence": {
+            "status": (
+                "evaluated_from_market_context"
+                if allocation_snapshots
+                else "untested_market_context_missing"
+            ),
+            "evaluated_session_count": len(allocation_snapshots),
+            "market_strength_weights": _market_strength_weight_evidence(
+                allocation_snapshots
+            ),
+            "average_target_exposure_ratio": (
+                round(
+                    mean(
+                        row["target_exposure_ratio"]
+                        for row in allocation_snapshots
+                    ),
+                    6,
+                )
+                if allocation_snapshots
+                else None
+            ),
+            "average_lane_daily_buy_cap_ratio": (
+                round(
+                    mean(
+                        row["lane_daily_buy_cap_ratio"]
+                        for row in allocation_snapshots
+                    ),
+                    6,
+                )
+                if allocation_snapshots
+                else None
+            ),
+        },
         "action_counts": dict(action_counts),
         "selected_total_scores": selected_scores,
+        "selected_codes": (
+            sorted(set().union(*memberships)) if memberships else []
+        ),
         "anomaly_parameter_evidence": {
             "status": (
                 "recomputed_from_raw_components"
@@ -1312,6 +1737,8 @@ def run_walk_forward_search(
     )
     results: list[dict[str, Any]] = []
     selected_ids: Counter[str] = Counter()
+    evaluated_profile_fingerprints: set[str] = set()
+    development_objectives: dict[str, list[float]] = defaultdict(list)
     for index, fold in enumerate(folds, 1):
         training_rows = _rows_for_sessions(
             observations,
@@ -1329,9 +1756,14 @@ def run_walk_forward_search(
         for profile in profiles:
             training_result = evaluator(training_rows, profile)
             validation_result = evaluator(validation_rows, profile)
+            profile_fingerprint = _profile_fingerprint(profile)
+            evaluated_profile_fingerprints.add(profile_fingerprint)
             evidence_count = _result_evidence_count(validation_result)
             if evidence_count < minimum_evidence_count:
                 continue
+            development_objectives[profile_fingerprint].append(
+                _number(validation_result.get("objective"), -1e12)
+            )
             profile_id = str(profile.get("profile_id") or "unnamed")
             scored.append(
                 (
@@ -1465,15 +1897,6 @@ def run_walk_forward_search(
                         "maximin_training_validation_then_stability"
                     ),
                 },
-                "near_maximum_profit_claim": _near_maximum_profit_claim(
-                    [
-                        selection_evidence["training"],
-                        selection_evidence["validation"],
-                        test_result,
-                    ],
-                    optimizer_coverage_evidence=optimizer_coverage_evidence,
-                    expected_profile_fingerprint=_profile_fingerprint(selected_profile),
-                ),
                 "paired_test_objective_delta": (
                     round(
                         _number(test_result.get("objective"))
@@ -1567,6 +1990,130 @@ def run_walk_forward_search(
                 ),
             }
         )
+    bounded_profile_fingerprints = {
+        _profile_fingerprint(profile) for profile in profiles
+    }
+    aggregate_development_objectives = {
+        fingerprint: mean(values)
+        for fingerprint, values in development_objectives.items()
+        if values
+    }
+    consensus_fingerprint = (
+        _profile_fingerprint(consensus_profile)
+        if consensus_profile is not None
+        else ""
+    )
+    best_development_objective = (
+        max(aggregate_development_objectives.values())
+        if aggregate_development_objectives
+        else math.nan
+    )
+    selected_development_objective = aggregate_development_objectives.get(
+        consensus_fingerprint,
+        math.nan,
+    )
+    system_regret_bound = (
+        max(0.25, abs(best_development_objective) * 0.02)
+        if math.isfinite(best_development_objective)
+        else math.nan
+    )
+    holdout_selected_objective = _number(
+        (final_holdout.get("test") or {}).get("objective")
+        if isinstance(final_holdout.get("test"), Mapping)
+        else None,
+        math.nan,
+    )
+    holdout_baseline_objective = _number(
+        (final_holdout.get("baseline_test") or {}).get("objective")
+        if isinstance(final_holdout.get("baseline_test"), Mapping)
+        else None,
+        math.nan,
+    )
+    holdout_delta = (
+        holdout_selected_objective - holdout_baseline_objective
+        if math.isfinite(holdout_selected_objective)
+        and math.isfinite(holdout_baseline_objective)
+        else math.nan
+    )
+    identity_blockers: list[str] = []
+    if isinstance(optimizer_coverage_evidence, Mapping):
+        external_bounded_count = _number(
+            optimizer_coverage_evidence.get("bounded_candidate_count"),
+            math.nan,
+        )
+        if (
+            math.isfinite(external_bounded_count)
+            and int(external_bounded_count) != len(bounded_profile_fingerprints)
+        ):
+            identity_blockers.append(
+                "external_optimizer_bounded_candidate_identity_mismatch"
+            )
+        for field in (
+            "selected_profile_fingerprint",
+            "holdout_profile_fingerprint",
+        ):
+            external_fingerprint = str(
+                optimizer_coverage_evidence.get(field) or ""
+            )
+            if external_fingerprint and external_fingerprint != consensus_fingerprint:
+                identity_blockers.append(
+                    f"external_optimizer_{field}_mismatch"
+                )
+    internal_optimizer_evidence = {
+        "status": "internally_evaluated",
+        "evidence_source": "walk_forward_internal_bounded_search",
+        "search_space_bounded": bool(bounded_profile_fingerprints),
+        "bounded_candidate_count": len(bounded_profile_fingerprints),
+        "evaluated_candidate_count": len(evaluated_profile_fingerprints),
+        "best_observed_objective": (
+            round(best_development_objective, 6)
+            if math.isfinite(best_development_objective)
+            else None
+        ),
+        "selected_objective": (
+            round(selected_development_objective, 6)
+            if math.isfinite(selected_development_objective)
+            else None
+        ),
+        "maximum_allowed_regret": (
+            round(system_regret_bound, 6)
+            if math.isfinite(system_regret_bound)
+            else None
+        ),
+        "holdout_is_independent": bool(
+            final_holdout_sessions
+            and not (set(final_holdout_sessions) & set(development_sessions))
+        ),
+        "selection_completed_before_holdout_evaluation": bool(
+            consensus_profile is not None and development_sessions
+        ),
+        "independent_holdout_passed": bool(
+            final_holdout.get("eligible") is True
+            and math.isfinite(holdout_delta)
+            and holdout_delta >= 0.0
+        ),
+        "independent_holdout_observation_count": int(
+            final_holdout.get("evidence_count") or 0
+        ),
+        "holdout_selected_objective": (
+            round(holdout_selected_objective, 6)
+            if math.isfinite(holdout_selected_objective)
+            else None
+        ),
+        "holdout_baseline_objective": (
+            round(holdout_baseline_objective, 6)
+            if math.isfinite(holdout_baseline_objective)
+            else None
+        ),
+        "minimum_holdout_delta": 0.0,
+        "selected_profile_fingerprint": consensus_fingerprint or None,
+        "holdout_profile_fingerprint": (
+            str(final_holdout.get("profile_fingerprint") or "") or None
+        ),
+        "development_sessions": development_sessions,
+        "holdout_sessions": final_holdout_sessions,
+        "identity_validation_blockers": sorted(set(identity_blockers)),
+    }
     status = (
         "validated"
         if fold_status == "validated" and final_holdout.get("eligible") is True
@@ -1587,9 +2134,22 @@ def run_walk_forward_search(
                 claim_results.append(result)
     if isinstance(final_holdout.get("test"), Mapping):
         claim_results.append(final_holdout["test"])
+    for row in evaluated:
+        fold_claim_rows = [
+            row[key]
+            for key in ("training", "validation", "test")
+            if isinstance(row.get(key), Mapping)
+        ]
+        row["near_maximum_profit_claim"] = _near_maximum_profit_claim(
+            fold_claim_rows,
+            optimizer_coverage_evidence=internal_optimizer_evidence,
+            expected_profile_fingerprint=(
+                str(row.get("selected_profile_fingerprint") or "") or None
+            ),
+        )
     near_maximum_profit_claim = _near_maximum_profit_claim(
         claim_results,
-        optimizer_coverage_evidence=optimizer_coverage_evidence,
+        optimizer_coverage_evidence=internal_optimizer_evidence,
         expected_profile_fingerprint=(
             _profile_fingerprint(consensus_profile)
             if consensus_profile is not None
@@ -1689,6 +2249,9 @@ def run_walk_forward_search(
             "blockers": account_blockers,
         },
         "near_maximum_profit_claim": near_maximum_profit_claim,
+        "optimizer_coverage_evidence": _optimizer_coverage_evidence(
+            internal_optimizer_evidence
+        ),
         "selected_profile_counts": dict(selected_ids),
         "folds": results,
     }
@@ -1756,4 +2319,1012 @@ def evaluate_combined_metrics(
             if shortterm_result and longterm_result
             else "needs_evidence"
         ),
+    }
+
+
+def _overlay_score_target(
+    anchor: float,
+    strength: float,
+    neutral: float,
+    deviation: float,
+) -> float:
+    if strength < neutral:
+        return anchor + deviation * (neutral - strength) / neutral
+    return anchor - deviation * (strength - neutral) / (100.0 - neutral)
+
+
+def _valid_daily_universe_continuity(
+    previous: Mapping[str, Any],
+    current: Mapping[str, Any],
+) -> bool:
+    previous_end = str(
+        previous.get("end_universe_membership_fingerprint")
+        or previous.get("universe_membership_fingerprint")
+        or ""
+    )
+    current_start = str(
+        current.get("start_universe_membership_fingerprint")
+        or current.get("universe_membership_fingerprint")
+        or ""
+    )
+    if previous_end and previous_end == current_start:
+        return True
+    transition = current.get("universe_transition")
+    if not isinstance(transition, Mapping):
+        return False
+    previous_sessions = (previous.get("replay_input") or {}).get("sessions")
+    current_sessions = (current.get("replay_input") or {}).get("sessions")
+    if not (
+        isinstance(previous_sessions, list)
+        and len(previous_sessions) == 1
+        and isinstance(previous_sessions[0], Mapping)
+        and isinstance(current_sessions, list)
+        and len(current_sessions) == 1
+        and isinstance(current_sessions[0], Mapping)
+    ):
+        return False
+    source_session = str(previous_sessions[0].get("date") or "")
+    target_session = str(current_sessions[0].get("date") or "")
+    source_window_fingerprint = str(
+        previous.get("source_window_fingerprint") or ""
+    )
+    declared = str(transition.get("transition_fingerprint") or "")
+    body = deepcopy(dict(transition))
+    body.pop("transition_fingerprint", None)
+    source_entry_fingerprint = str(
+        transition.get("source_entry_fingerprint") or ""
+    )
+    previous_entry_fingerprint = str(
+        previous.get("source_entry_fingerprint") or ""
+    )
+    try:
+        observed_at = datetime.fromisoformat(str(transition.get("observed_at") or ""))
+        window_start = datetime.fromisoformat(str(current.get("window_start") or ""))
+        time_valid = (
+            observed_at.tzinfo is not None
+            and window_start.tzinfo is not None
+            and observed_at <= window_start
+        )
+    except ValueError:
+        time_valid = False
+    return bool(
+        previous_end
+        and current_start
+        and str(transition.get("source_session_date") or "") == source_session
+        and str(transition.get("target_session_date") or "") == target_session
+        and str(transition.get("source_membership_fingerprint") or "")
+        == previous_end
+        and str(transition.get("target_membership_fingerprint") or "")
+        == current_start
+        and len(source_window_fingerprint) == 64
+        and str(transition.get("source_window_fingerprint") or "")
+        == source_window_fingerprint
+        and len(previous_entry_fingerprint) == 64
+        and source_entry_fingerprint == previous_entry_fingerprint
+        and transition.get("no_hindsight") is True
+        and time_valid
+        and len(declared) == 64
+        and declared == _profile_fingerprint(body)
+    )
+
+
+def _valid_previous_session_contract(
+    previous: Mapping[str, Any],
+    current: Mapping[str, Any],
+) -> bool:
+    previous_sessions = (previous.get("replay_input") or {}).get("sessions")
+    if not (
+        isinstance(previous_sessions, list)
+        and len(previous_sessions) == 1
+        and isinstance(previous_sessions[0], Mapping)
+    ):
+        return False
+    previous_session = str(previous_sessions[0].get("date") or "")
+    state = current.get("initial_overlay_state")
+    if not isinstance(state, Mapping):
+        return False
+    declared = str(state.get("source_fingerprint") or "")
+    body = deepcopy(dict(state))
+    body.pop("source_fingerprint", None)
+    source_entry = str(state.get("source_entry_fingerprint") or "")
+    return bool(
+        previous_session
+        and str(current.get("prior_session_date") or "") == previous_session
+        and str(state.get("source_session_date") or "") == previous_session
+        and str(state.get("source_window_end") or "") == previous_session
+        and len(source_entry) == 64
+        and len(declared) == 64
+        and declared == _profile_fingerprint(body)
+    )
+
+
+def _shared_account_window(
+    evidence: Mapping[str, Any] | None,
+    session_dates: list[str],
+) -> tuple[dict[str, Any] | None, str | None]:
+    if not isinstance(evidence, Mapping):
+        return None, "shared_candidate_account_replay_unavailable"
+    candidates: list[Mapping[str, Any]] = []
+    test_only_direct_evidence = evidence.get("test_only_direct_evidence") is True
+    windows = evidence.get("windows")
+    if isinstance(windows, list):
+        candidates.extend(item for item in windows if isinstance(item, Mapping))
+    candidates.append(evidence)
+    for candidate in candidates:
+        replay_input = candidate.get("replay_input")
+        if not isinstance(replay_input, Mapping):
+            continue
+        replay_sessions = replay_input.get("sessions")
+        if not isinstance(replay_sessions, list):
+            continue
+        dates = [
+            str(item.get("date") or "")
+            for item in replay_sessions
+            if isinstance(item, Mapping)
+        ]
+        if dates == session_dates:
+            source_windows = candidate.get("source_window_fingerprints")
+            trusted_composed = bool(
+                candidate.get("source")
+                == "continuous_fingerprinted_daily_windows"
+                and isinstance(source_windows, list)
+                and len(source_windows) == len(session_dates)
+                and all(len(str(item or "")) == 64 for item in source_windows)
+            )
+            trusted_daily = bool(
+                len(session_dates) == 1
+                and len(str(candidate.get("source_window_fingerprint") or ""))
+                == 64
+                and len(str(candidate.get("source_entry_fingerprint") or ""))
+                == 64
+            )
+            if test_only_direct_evidence or trusted_composed or trusted_daily:
+                return deepcopy(dict(candidate)), None
+    daily_by_date: dict[str, Mapping[str, Any]] = {}
+    for candidate in candidates:
+        replay_input = candidate.get("replay_input")
+        replay_sessions = (
+            replay_input.get("sessions")
+            if isinstance(replay_input, Mapping)
+            else None
+        )
+        if (
+            candidate.get("status") == "complete"
+            and isinstance(replay_sessions, list)
+            and len(replay_sessions) == 1
+            and isinstance(replay_sessions[0], Mapping)
+        ):
+            session_date = str(replay_sessions[0].get("date") or "")
+            if session_date:
+                daily_by_date[session_date] = candidate
+    daily_windows = [daily_by_date.get(date) for date in session_dates]
+    if session_dates and all(isinstance(item, Mapping) for item in daily_windows):
+        typed_windows = [dict(item) for item in daily_windows if isinstance(item, Mapping)]
+        first = typed_windows[0]
+        first_input = deepcopy(dict(first["replay_input"]))
+        first_policy = first_input.get("policy")
+        dynamic_policy_fields = {
+            "max_positions",
+            "daily_committed_buy_cap",
+            "rolling_5_session_committed_buy_cap",
+            "rolling_20_session_committed_buy_cap",
+        }
+        immutable_policy_identity = (
+            {
+                key: deepcopy(value)
+                for key, value in first_policy.items()
+                if key not in dynamic_policy_fields
+            }
+            if isinstance(first_policy, Mapping)
+            else None
+        )
+        daily_cap_overrides: dict[str, dict[str, float]] = {}
+        daily_max_position_overrides: dict[str, int] = {}
+        dynamic_constraints_valid = immutable_policy_identity is not None
+        for window in typed_windows:
+            window_input = window.get("replay_input")
+            window_policy = (
+                window_input.get("policy")
+                if isinstance(window_input, Mapping)
+                else None
+            )
+            window_sessions = (
+                window_input.get("sessions")
+                if isinstance(window_input, Mapping)
+                else None
+            )
+            if not (
+                isinstance(window_policy, Mapping)
+                and isinstance(window_sessions, list)
+                and len(window_sessions) == 1
+                and isinstance(window_sessions[0], Mapping)
+            ):
+                dynamic_constraints_valid = False
+                break
+            session_date = str(window_sessions[0].get("date") or "")
+            immutable = {
+                key: deepcopy(value)
+                for key, value in window_policy.items()
+                if key not in dynamic_policy_fields
+            }
+            caps = [
+                _number(window_policy.get(field), math.nan)
+                for field in (
+                    "daily_committed_buy_cap",
+                    "rolling_5_session_committed_buy_cap",
+                    "rolling_20_session_committed_buy_cap",
+                )
+            ]
+            raw_max_positions = _number(
+                window_policy.get("max_positions"),
+                math.nan,
+            )
+            if not (
+                session_date
+                and immutable == immutable_policy_identity
+                and all(math.isfinite(value) and value >= 0.0 for value in caps)
+                and caps[0] <= caps[1] <= caps[2]
+                and math.isfinite(raw_max_positions)
+                and raw_max_positions > 0
+                and float(raw_max_positions).is_integer()
+            ):
+                dynamic_constraints_valid = False
+                break
+            daily_cap_overrides[session_date] = {
+                "daily_committed_buy_cap": caps[0],
+                "rolling_5_session_committed_buy_cap": caps[1],
+                "rolling_20_session_committed_buy_cap": caps[2],
+            }
+            daily_max_position_overrides[session_date] = int(raw_max_positions)
+        first_universe = str(first.get("universe_membership_fingerprint") or "")
+        chain_valid = bool(
+            isinstance(first_policy, Mapping)
+            and dynamic_constraints_valid
+            and first_universe
+            and all(
+                len(str(window.get("source_window_fingerprint") or "")) == 64
+                for window in typed_windows
+            )
+        )
+        for previous, current in zip(typed_windows, typed_windows[1:]):
+            previous_end_equity = _number(
+                (previous.get("account_end") or {}).get("equity_krw")
+                if isinstance(previous.get("account_end"), Mapping)
+                else None,
+                math.nan,
+            )
+            current_start_equity = _number(
+                (current.get("account_start") or {}).get("equity_krw")
+                if isinstance(current.get("account_start"), Mapping)
+                else None,
+                math.nan,
+            )
+            previous_end_cash = _number(
+                (previous.get("account_end") or {}).get("cash_krw")
+                if isinstance(previous.get("account_end"), Mapping)
+                else None,
+                math.nan,
+            )
+            current_start_cash = _number(
+                (current.get("account_start") or {}).get("cash_krw")
+                if isinstance(current.get("account_start"), Mapping)
+                else None,
+                math.nan,
+            )
+            current_input = current.get("replay_input")
+            chain_valid = bool(
+                chain_valid
+                and previous.get("end_position_membership_fingerprint")
+                == current.get("start_position_membership_fingerprint")
+                and previous.get("end_pending_membership_fingerprint")
+                == current.get("start_pending_membership_fingerprint")
+                and previous.get("end_position_state_fingerprint")
+                and previous.get("end_position_state_fingerprint")
+                == current.get("start_position_state_fingerprint")
+                and previous.get("end_pending_state_fingerprint")
+                and previous.get("end_pending_state_fingerprint")
+                == current.get("start_pending_state_fingerprint")
+                and _valid_previous_session_contract(previous, current)
+                and _valid_daily_universe_continuity(previous, current)
+                and isinstance(current_input, Mapping)
+                and math.isfinite(previous_end_equity)
+                and previous_end_equity == current_start_equity
+                and math.isfinite(previous_end_cash)
+                and previous_end_cash == current_start_cash
+            )
+            if not chain_valid:
+                break
+        if chain_valid:
+            composed_sessions: list[dict[str, Any]] = []
+            for window in typed_windows:
+                for session in list(window["replay_input"].get("sessions") or []):
+                    if not isinstance(session, Mapping):
+                        continue
+                    composed = deepcopy(dict(session))
+                    composed["research_candidate_templates"] = deepcopy(
+                        window.get("candidate_order_templates") or {}
+                    )
+                    composed_sessions.append(composed)
+            first_input["sessions"] = composed_sessions
+            first_input["session_cap_overrides"] = daily_cap_overrides
+            first_input["session_max_position_overrides"] = (
+                daily_max_position_overrides
+            )
+            return {
+                "status": "complete",
+                "source": "continuous_fingerprinted_daily_windows",
+                "prior_session_date": first.get("prior_session_date"),
+                "initial_overlay_state": deepcopy(
+                    first.get("initial_overlay_state")
+                ),
+                "replay_input": first_input,
+                "composed_session_dates": list(session_dates),
+                "source_window_fingerprints": [
+                    str(window.get("source_window_fingerprint") or "")
+                    for window in typed_windows
+                ],
+                "immutable_policy_identity": immutable_policy_identity,
+                "daily_dynamic_constraint_fingerprint": _profile_fingerprint(
+                    {
+                        "caps": daily_cap_overrides,
+                        "max_positions": daily_max_position_overrides,
+                    }
+                ),
+            }, None
+    return None, "shared_candidate_account_window_exact_match_missing"
+
+
+def _validated_initial_overlay_state(
+    window: Mapping[str, Any],
+    session_dates: list[str],
+) -> tuple[dict[str, Any] | None, str | None]:
+    state = window.get("initial_overlay_state")
+    if not isinstance(state, Mapping):
+        return None, "shared_candidate_initial_overlay_state_missing"
+    if not session_dates:
+        return None, "shared_candidate_overlay_window_sessions_missing"
+    source_session_date = str(state.get("source_session_date") or "")
+    source_window_end = str(state.get("source_window_end") or "")
+    prior_session_date = str(window.get("prior_session_date") or "")
+    if not source_session_date or not source_window_end or not prior_session_date:
+        return None, "shared_candidate_overlay_source_provenance_missing"
+    if not (
+        source_session_date == source_window_end == prior_session_date
+        and source_session_date < session_dates[0]
+        and source_session_date not in set(session_dates)
+    ):
+        return None, "shared_candidate_overlay_source_not_immediate_prior_session"
+    declared_fingerprint = str(state.get("source_fingerprint") or "")
+    fingerprint_payload = deepcopy(dict(state))
+    fingerprint_payload.pop("source_fingerprint", None)
+    observed_fingerprint = _profile_fingerprint(fingerprint_payload)
+    if (
+        len(declared_fingerprint) != 64
+        or declared_fingerprint != observed_fingerprint
+    ):
+        return None, "shared_candidate_overlay_source_fingerprint_mismatch"
+    nested_state = state.get("overlay_state")
+    if isinstance(nested_state, Mapping):
+        runtime_state = deepcopy(dict(nested_state))
+        normalized_source = "canonical_nested_account_replay_overlay"
+    else:
+        # Explicit compatibility path for legacy direct replay artifacts.  The
+        # fingerprint above is still checked against the original flat body.
+        runtime_state = deepcopy(dict(state))
+        normalized_source = str(state.get("source") or "legacy_flat_overlay")
+    normalized = {
+        **runtime_state,
+        "source": normalized_source,
+        "source_session_date": source_session_date,
+        "source_window_end": source_window_end,
+        "source_fingerprint": declared_fingerprint,
+        "source_entry_fingerprint": state.get("source_entry_fingerprint"),
+        "canonical_structure": (
+            "nested_overlay_state_v1"
+            if isinstance(nested_state, Mapping)
+            else "legacy_flat_compatibility"
+        ),
+    }
+    return normalized, None
+
+
+def _incomplete_shared_account_evidence(blocker: str) -> dict[str, Any]:
+    result = _unavailable_account_replay_evidence()
+    result.update(
+        {
+            "status": "incomplete",
+            "blockers": [blocker],
+            "candidate_specific": False,
+            "session_cap_overrides_applied": False,
+            "session_cap_ratio_overrides_applied": False,
+            "session_allocation_overrides_applied": False,
+            "rolling_cap_block_counts": {},
+        }
+    )
+    return result
+
+
+def _candidate_specific_shared_account_replay(
+    *,
+    evidence: Mapping[str, Any] | None,
+    session_dates: list[str],
+    cap_snapshots: Mapping[str, Mapping[str, Any]],
+    eligible_codes: Mapping[str, set[str]],
+    shortterm_profile: Mapping[str, Any],
+    longterm_profile: Mapping[str, Any],
+) -> dict[str, Any]:
+    window, blocker = _shared_account_window(evidence, session_dates)
+    if window is None:
+        return _incomplete_shared_account_evidence(str(blocker))
+    replay_input = deepcopy(dict(window["replay_input"]))
+    _initial_state, overlay_blocker = _validated_initial_overlay_state(
+        window,
+        session_dates,
+    )
+    if overlay_blocker is not None:
+        return _incomplete_shared_account_evidence(overlay_blocker)
+    replay_sessions = replay_input.get("sessions")
+    if not isinstance(replay_sessions, list):
+        return _incomplete_shared_account_evidence(
+            "shared_candidate_account_sessions_missing"
+        )
+    allocation_overrides: dict[str, dict[str, float]] = {}
+    excluded_pending_order_ids: set[str] = set()
+    research_intent_count = 0
+    for session in replay_sessions:
+        if not isinstance(session, dict):
+            return _incomplete_shared_account_evidence(
+                "shared_candidate_account_session_invalid"
+            )
+        session_date = str(session.get("date") or "")
+        snapshot = cap_snapshots.get(session_date)
+        if snapshot is None:
+            return _incomplete_shared_account_evidence(
+                "shared_candidate_market_context_missing"
+            )
+        allocation_overrides[session_date] = {
+            "target_exposure_ratio": float(snapshot["target_exposure_ratio"]),
+            "ceiling_ratio": float(snapshot["ceiling_ratio"]),
+            "daily_hard_buy_ratio": float(snapshot["daily_hard_buy_ratio"]),
+            "rolling_5_buy_ratio": float(snapshot["rolling_5_buy_ratio"]),
+            "rolling_20_buy_ratio": float(snapshot["rolling_20_buy_ratio"]),
+            "ramp_sessions": float(snapshot["ramp_sessions"]),
+        }
+        allowed = eligible_codes.get(session_date, set())
+        raw_templates = session.pop("research_candidate_templates", None)
+        if not isinstance(raw_templates, Mapping) and len(replay_sessions) == 1:
+            raw_templates = window.get("candidate_order_templates")
+        research_intents: list[dict[str, Any]] = []
+        if isinstance(raw_templates, Mapping):
+            for lane, lane_profile in (
+                ("shortterm", shortterm_profile),
+                ("longterm", longterm_profile),
+            ):
+                lane_rows = raw_templates.get(lane)
+                if not isinstance(lane_rows, list):
+                    continue
+                for index, candidate in enumerate(lane_rows):
+                    if not isinstance(candidate, Mapping):
+                        continue
+                    code = str(candidate.get("code") or "")
+                    template = candidate.get("order_template")
+                    if (
+                        code not in allowed
+                        or not isinstance(template, Mapping)
+                        or template.get("replay_eligible") is not True
+                        or str(template.get("action") or "").upper()
+                        != "RESEARCH_BUY_INTENT"
+                        or template.get("hypothetical") is not True
+                        or template.get("broker_order") is not False
+                    ):
+                        continue
+                    if lane == "shortterm":
+                        stop_pct = float(
+                            lane_profile.get("research_stop_loss_pct") or 7.0
+                        )
+                        target_1_r = max(
+                            1.0,
+                            float(lane_profile.get("minimum_risk_reward") or 1.5),
+                        )
+                        target_2_r = target_1_r + 1.0
+                        trailing_pct = float(
+                            lane_profile.get("research_trailing_stop_pct") or 7.0
+                        )
+                        max_holding = int(
+                            lane_profile.get("maximum_holding_sessions") or 10
+                        )
+                    else:
+                        stop_pct = float(
+                            lane_profile.get("research_stop_loss_pct") or 12.0
+                        )
+                        target_1_r = float(
+                            lane_profile.get("research_target_1_r_multiple")
+                            or 1.5
+                        )
+                        target_2_r = float(
+                            lane_profile.get("research_target_2_r_multiple")
+                            or 2.5
+                        )
+                        trailing_pct = float(
+                            lane_profile.get("research_trailing_stop_pct") or 10.0
+                        )
+                        max_holding = int(
+                            lane_profile.get("maximum_holding_sessions") or 120
+                        )
+                    research_intents.append(
+                        {
+                            "intent_id": f"research:{session_date}:{lane}:{code}",
+                            "code": code,
+                            "lane": lane,
+                            "action": "RESEARCH_BUY_INTENT",
+                            "hypothetical": True,
+                            "broker_order": False,
+                            "priority": int(candidate.get("rank") or index),
+                            "entry_max": template.get("entry_max"),
+                            "stop_loss": template.get("stop_loss"),
+                            "stop_loss_pct": stop_pct,
+                            "target_1_r_multiple": target_1_r,
+                            "target_2_r_multiple": target_2_r,
+                            "trailing_stop_pct": trailing_pct,
+                            "max_holding_sessions": max_holding,
+                        }
+                    )
+        session["research_intents"] = research_intents
+        research_intent_count += len(research_intents)
+        orders = session.get("buy_orders")
+        if not isinstance(orders, list):
+            return _incomplete_shared_account_evidence(
+                "shared_candidate_account_buy_orders_missing"
+            )
+        retained_orders = [
+            order
+            for order in orders
+            if isinstance(order, Mapping)
+            and str(order.get("code") or "") in allowed
+        ]
+        excluded_pending_order_ids.update(
+            str(order.get("order_id") or "")
+            for order in orders
+            if isinstance(order, Mapping)
+            and str(order.get("code") or "") not in allowed
+            and str(order.get("status") or "filled").lower() == "pending"
+            and str(order.get("order_id") or "")
+        )
+        session["buy_orders"] = retained_orders
+    excluded_pending_update_count = 0
+    for session in replay_sessions:
+        updates = session.get("pending_updates", [])
+        if not isinstance(updates, list):
+            return _incomplete_shared_account_evidence(
+                "shared_candidate_account_pending_updates_invalid"
+            )
+        retained_updates = [
+            update
+            for update in updates
+            if not (
+                isinstance(update, Mapping)
+                and str(update.get("order_id") or "")
+                in excluded_pending_order_ids
+            )
+        ]
+        excluded_pending_update_count += len(updates) - len(retained_updates)
+        session["pending_updates"] = retained_updates
+    policy = replay_input.get("policy")
+    if not isinstance(policy, Mapping):
+        return _incomplete_shared_account_evidence(
+            "shared_candidate_account_policy_missing"
+        )
+    replay_input["policy"] = dict(policy)
+    candidate_max_positions = int(
+        _number(shortterm_profile.get("maximum_positions"), policy.get("max_positions") or 1)
+    )
+    if candidate_max_positions <= 0:
+        return _incomplete_shared_account_evidence(
+            "shared_candidate_max_positions_invalid"
+        )
+    replay_input["policy"]["max_positions"] = candidate_max_positions
+    replay_input.pop("session_cap_ratio_overrides", None)
+    replay_input["session_allocation_overrides"] = allocation_overrides
+    result = _account_replay_evidence(
+        {
+            "replay_input": replay_input,
+            "candidate_specific": True,
+        }
+    )
+    result["excluded_pending_order_count"] = len(excluded_pending_order_ids)
+    result["excluded_pending_update_count"] = excluded_pending_update_count
+    result["research_candidate_intent_count"] = research_intent_count
+    return result
+
+
+def evaluate_shared_deployment_profile(
+    observations: list[dict[str, Any]],
+    profile: dict[str, Any],
+    *,
+    shortterm_profile: dict[str, Any],
+    longterm_profile: dict[str, Any],
+    account_replay_evidence: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Replay shared parameters sequentially and score the combined account."""
+
+    allocation = normalize_allocation_parameters(profile.get("allocation_parameters"))
+    from domains.risk.premarket_parameter_policy import (
+        load_premarket_parameter_config,
+        normalize_daily_overlay_parameters,
+    )
+
+    overlay = normalize_daily_overlay_parameters(profile.get("daily_overlay_parameters"))
+    grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for row in observations:
+        session = str(row.get("session") or row.get("date") or "")
+        if session:
+            grouped[session].append(row)
+    session_dates = sorted(grouped)
+    account_window, _account_window_blocker = _shared_account_window(
+        account_replay_evidence,
+        session_dates,
+    )
+    initial_overlay_state, initial_overlay_blocker = (
+        _validated_initial_overlay_state(account_window, session_dates)
+        if isinstance(account_window, Mapping)
+        else (None, _account_window_blocker)
+    )
+    initial_short_candidate = (
+        initial_overlay_state.get("shortterm")
+        if isinstance(initial_overlay_state, Mapping)
+        else None
+    )
+    initial_long_candidate = (
+        initial_overlay_state.get("longterm")
+        if isinstance(initial_overlay_state, Mapping)
+        else None
+    )
+    required_long_fields = list(overlay["longterm"]["entry_score"]["fields"])
+    initial_state_ready = bool(
+        isinstance(initial_overlay_state, Mapping)
+        and str(initial_overlay_state.get("source") or "")
+        and initial_overlay_state.get("smoothed_market_strength") is not None
+        and isinstance(initial_short_candidate, Mapping)
+        and all(
+            initial_short_candidate.get(field) is not None
+            for field in (
+                "minimum_total_score",
+                "maximum_new_buys_per_day",
+                "maximum_new_buys_per_cycle",
+            )
+        )
+        and isinstance(initial_long_candidate, Mapping)
+        and all(initial_long_candidate.get(field) is not None for field in required_long_fields)
+    )
+    ema_sessions = int(
+        load_premarket_parameter_config()["allocation"]["stability"][
+            "market_strength_ema_sessions"
+        ]
+    )
+    alpha = 2.0 / (max(1, ema_sessions) + 1.0)
+    previous_smoothed = (
+        _number(initial_overlay_state.get("smoothed_market_strength"))
+        if initial_state_ready
+        else None
+    )
+    initial_short_state = (
+        initial_overlay_state.get("shortterm")
+        if initial_state_ready
+        and isinstance(initial_overlay_state.get("shortterm"), Mapping)
+        else {}
+    )
+    previous_short_score = _number(
+        initial_short_state.get("minimum_total_score"),
+        float(shortterm_profile.get("minimum_total_score") or 55.0),
+    )
+    previous_day_count = int(
+        _number(
+            initial_short_state.get("maximum_new_buys_per_day"),
+            int(shortterm_profile.get("maximum_new_buys_per_day") or 0),
+        )
+    )
+    previous_cycle_count = int(
+        _number(
+            initial_short_state.get("maximum_new_buys_per_cycle"),
+            int(shortterm_profile.get("maximum_new_buys_per_cycle") or 0),
+        )
+    )
+    initial_long_state = (
+        initial_overlay_state.get("longterm")
+        if initial_state_ready
+        and isinstance(initial_overlay_state.get("longterm"), Mapping)
+        else {}
+    )
+    previous_long = {
+        field: _number(initial_long_state.get(field), float(longterm_profile[field]))
+        for field in overlay["longterm"]["entry_score"]["fields"]
+        if field in longterm_profile
+    }
+    raw_snapshots: list[dict[str, Any]] = []
+    cap_snapshots: dict[str, dict[str, Any]] = {}
+    eligible_codes: dict[str, set[str]] = {}
+    short_results: list[dict[str, Any]] = []
+    long_results: list[dict[str, Any]] = []
+    state_trace: list[dict[str, Any]] = []
+
+    for session_date in session_dates:
+        rows = grouped[session_date]
+        representative = rows[0]
+        raw_snapshot = _profile_allocation_snapshot(
+            representative,
+            {"allocation_parameters": allocation},
+            lane="shortterm",
+        )
+        raw_strength = (
+            float(raw_snapshot["market_strength"])
+            if raw_snapshot is not None
+            else 50.0
+        )
+        smoothed = (
+            raw_strength
+            if previous_smoothed is None
+            else previous_smoothed + alpha * (raw_strength - previous_smoothed)
+        )
+        strength = min(raw_strength, smoothed)
+        previous_smoothed = smoothed
+        if raw_snapshot is not None:
+            raw_snapshots.append(raw_snapshot)
+        cap_snapshot = _profile_allocation_snapshot(
+            representative,
+            {"allocation_parameters": allocation},
+            lane="shortterm",
+            market_strength_override=strength,
+            defer_exposure_to_account_ledger=True,
+        )
+        if cap_snapshot is not None:
+            cap_snapshots[session_date] = cap_snapshot
+
+        effective_short = deepcopy(shortterm_profile)
+        effective_long = deepcopy(longterm_profile)
+        for target in (effective_short, effective_long):
+            target["allocation_parameters"] = deepcopy(allocation)
+            target["daily_overlay_parameters"] = deepcopy(overlay)
+
+        score_parameters = overlay["shortterm"]["minimum_total_score"]
+        score_anchor = float(shortterm_profile.get("minimum_total_score") or 55.0)
+        score_target = _overlay_score_target(
+            score_anchor,
+            strength,
+            float(score_parameters["neutral_market_strength"]),
+            float(score_parameters["maximum_anchor_deviation"]),
+        )
+        score_target = max(
+            max(float(score_parameters["absolute_min"]), score_anchor - float(score_parameters["maximum_anchor_deviation"])),
+            min(
+                min(float(score_parameters["absolute_max"]), score_anchor + float(score_parameters["maximum_anchor_deviation"])),
+                score_target,
+            ),
+        )
+        effective_score = (
+            score_target
+            if score_target >= score_anchor
+            else max(
+                score_target,
+                previous_short_score
+                - float(score_parameters["maximum_daily_relaxation"]),
+            )
+        )
+        effective_short["minimum_total_score"] = effective_score
+        previous_short_score = effective_score
+
+        buy_parameters = overlay["shortterm"]["new_buy_count"]
+        zero_strength = float(buy_parameters["zero_count_market_strength"])
+        anchor_strength = float(buy_parameters["anchor_market_strength"])
+        maximum_multiplier = float(buy_parameters["maximum_multiplier"])
+        if strength <= anchor_strength:
+            multiplier = max(
+                0.0,
+                min(1.0, (strength - zero_strength) / max(1.0, anchor_strength - zero_strength)),
+            )
+        else:
+            multiplier = 1.0 + (maximum_multiplier - 1.0) * (
+                strength - anchor_strength
+            ) / max(1.0, 100.0 - anchor_strength)
+        target_day = min(
+            int(shortterm_profile.get("maximum_positions") or 0),
+            int(math.floor(int(shortterm_profile.get("maximum_new_buys_per_day") or 0) * multiplier + 1e-9)),
+        )
+        target_cycle = min(
+            target_day,
+            int(math.floor(int(shortterm_profile.get("maximum_new_buys_per_cycle") or 0) * multiplier + 1e-9)),
+        )
+        daily_increase = int(buy_parameters["maximum_daily_increase"])
+        effective_day = (
+            min(target_day, previous_day_count + daily_increase)
+            if target_day > previous_day_count
+            else target_day
+        )
+        effective_cycle = (
+            min(target_cycle, previous_cycle_count + daily_increase)
+            if target_cycle > previous_cycle_count
+            else target_cycle
+        )
+        effective_cycle = min(effective_day, effective_cycle)
+        effective_short["maximum_new_buys_per_day"] = effective_day
+        effective_short["maximum_new_buys_per_cycle"] = effective_cycle
+        previous_day_count = effective_day
+        previous_cycle_count = effective_cycle
+
+        long_parameters = overlay["longterm"]["entry_score"]
+        for field in long_parameters["fields"]:
+            if field not in effective_long:
+                continue
+            anchor = float(longterm_profile[field])
+            target = _overlay_score_target(
+                anchor,
+                strength,
+                float(long_parameters["neutral_market_strength"]),
+                float(long_parameters["maximum_anchor_deviation"]),
+            )
+            effective = (
+                target
+                if target >= anchor
+                else max(
+                    target,
+                    previous_long.get(field, anchor)
+                    - float(long_parameters["maximum_daily_relaxation"]),
+                )
+            )
+            effective_long[field] = effective
+            previous_long[field] = effective
+        effective_long["add_score"] = max(
+            float(effective_long["add_score"]),
+            float(longterm_profile["hold_score"]),
+        )
+        for field in overlay["longterm"]["protected_fields"]:
+            effective_long[field] = longterm_profile[field]
+
+        short_rows = [
+            row for row in rows
+            if str(row.get("_deployment_lane") or "") == "shortterm"
+        ]
+        long_rows = [
+            row for row in rows
+            if str(row.get("_deployment_lane") or "") == "longterm"
+        ]
+        short_result = evaluate_shortterm_profile(short_rows, effective_short)
+        long_result = evaluate_longterm_profile(long_rows, effective_long)
+        short_results.append(short_result)
+        long_results.append(long_result)
+        eligible_codes[session_date] = {
+            *[str(code) for code in short_result.get("selected_codes") or []],
+            *[str(code) for code in long_result.get("selected_codes") or []],
+        }
+        state_trace.append(
+            {
+                "session": session_date,
+                "raw_market_strength": round(raw_strength, 6),
+                "smoothed_market_strength": round(smoothed, 6),
+                "effective_market_strength": round(strength, 6),
+                "shortterm_minimum_total_score": round(effective_score, 6),
+                "shortterm_maximum_new_buys_per_day": effective_day,
+                "longterm_entry_scores": deepcopy(previous_long),
+            }
+        )
+
+    short_result = {
+        "trade_count": sum(int(item.get("trade_count") or 0) for item in short_results),
+        "selected_codes": [
+            code for item in short_results for code in list(item.get("selected_codes") or [])
+        ],
+        "objective": round(mean([float(item.get("objective") or 0.0) for item in short_results]), 6) if short_results else -1e12,
+        "max_drawdown_pct": min([float(item.get("max_drawdown_pct") or 0.0) for item in short_results], default=0.0),
+        "target_tracking_error": round(mean([float(item.get("target_tracking_error") or 0.0) for item in short_results]), 6) if short_results else 0.0,
+    }
+    long_result = {
+        "candidate_count": sum(int(item.get("candidate_count") or 0) for item in long_results),
+        "minimum_horizon_evidence_count": sum(int(item.get("minimum_horizon_evidence_count") or 0) for item in long_results),
+        "selected_codes": [
+            code for item in long_results for code in list(item.get("selected_codes") or [])
+        ],
+        "objective": round(mean([float(item.get("objective") or 0.0) for item in long_results]), 6) if long_results else -1e12,
+        "turnover_ratio": round(mean([float(item.get("turnover_ratio") or 0.0) for item in long_results]), 6) if long_results else 0.0,
+        "target_tracking_error": round(mean([float(item.get("target_tracking_error") or 0.0) for item in long_results]), 6) if long_results else 0.0,
+    }
+    account = _candidate_specific_shared_account_replay(
+        evidence=account_replay_evidence,
+        session_dates=session_dates,
+        cap_snapshots=cap_snapshots,
+        eligible_codes=eligible_codes,
+        shortterm_profile=shortterm_profile,
+        longterm_profile=longterm_profile,
+    )
+    account_complete = bool(
+        account.get("completeness") is True
+        and account.get("candidate_specific") is True
+        and account.get("session_cap_overrides_applied") is True
+        and account.get("session_allocation_overrides_applied") is True
+    )
+    objective = (
+        round(
+            float(account.get("net_return_pct") or 0.0)
+            - abs(float(account.get("max_drawdown_pct") or 0.0)) * 1.0,
+            6,
+        )
+        if account_complete
+        else -1e12
+    )
+    minimum_evidence = min(
+        int(short_result["trade_count"]),
+        int(long_result["minimum_horizon_evidence_count"]),
+    )
+    weight_evidence = _market_strength_weight_evidence(raw_snapshots)
+    exact_shortterm_profile = deepcopy(shortterm_profile)
+    exact_longterm_profile = deepcopy(longterm_profile)
+    for exact_profile in (exact_shortterm_profile, exact_longterm_profile):
+        exact_profile["allocation_parameters"] = deepcopy(allocation)
+        exact_profile["daily_overlay_parameters"] = deepcopy(overlay)
+    exact_lane_fingerprints = {
+        "shortterm": _profile_fingerprint(exact_shortterm_profile),
+        "longterm": _profile_fingerprint(exact_longterm_profile),
+    }
+    exact_deployment_fingerprint = _profile_fingerprint(
+        {
+            "shortterm_profile_fingerprint": exact_lane_fingerprints[
+                "shortterm"
+            ],
+            "longterm_profile_fingerprint": exact_lane_fingerprints[
+                "longterm"
+            ],
+            "shared_profile_fingerprint": _profile_fingerprint(profile),
+        }
+    )
+    return {
+        "profile_id": str(profile.get("profile_id") or "unnamed"),
+        "objective": objective,
+        "trade_level_objective": round(
+            mean([short_result["objective"], long_result["objective"]]), 6
+        ),
+        "account_objective": {
+            "status": "applied" if account_complete else "blocked_incomplete_evidence",
+            "value": objective if account_complete else None,
+        },
+        "trade_count": minimum_evidence,
+        "minimum_horizon_evidence_count": minimum_evidence,
+        "max_drawdown_pct": account.get("max_drawdown_pct") if account_complete else 0.0,
+        "turnover_ratio": float(long_result.get("turnover_ratio") or 0.0),
+        "target_tracking_error": round(
+            mean([float(short_result["target_tracking_error"]), float(long_result["target_tracking_error"])]),
+            6,
+        ),
+        "average_market_strength": round(mean([row["effective_market_strength"] for row in state_trace]), 6) if state_trace else 50.0,
+        "market_strength_weight_evidence": weight_evidence,
+        "exact_deployment_profile_fingerprint": exact_deployment_fingerprint,
+        "exact_lane_profile_fingerprints": exact_lane_fingerprints,
+        "shared_profile_fingerprint": _profile_fingerprint(profile),
+        "overlay_state_replay": {
+            "status": (
+                "sequential_runtime_equivalent"
+                if state_trace and initial_state_ready
+                else "initial_state_missing"
+                if state_trace
+                else "untested"
+            ),
+            "initial_state_source": (
+                str(initial_overlay_state.get("source"))
+                if initial_state_ready
+                else None
+            ),
+            "initial_state_blocker": (
+                initial_overlay_blocker if not initial_state_ready else None
+            ),
+            "ema_sessions": ema_sessions,
+            "sessions": state_trace,
+        },
+        "rolling_cap_evidence": {
+            "status": "candidate_specific_account_replay" if account_complete else "untested",
+            "session_count": len(cap_snapshots),
+            "block_counts": deepcopy(account.get("rolling_cap_block_counts") or {}),
+            "session_caps": deepcopy(
+                account.get("session_committed_buy_caps") or []
+            ),
+        },
+        "shortterm": short_result,
+        "longterm": long_result,
+        "account_replay_evidence": account,
     }

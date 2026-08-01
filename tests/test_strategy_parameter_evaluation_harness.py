@@ -2,20 +2,26 @@ from __future__ import annotations
 
 import hashlib
 import json
+from copy import deepcopy
 
 from domains.strategy_parameters.evaluation_harness import (
     build_walk_forward_folds,
     evaluate_combined_metrics,
     evaluate_longterm_profile,
+    evaluate_shared_deployment_profile,
     evaluate_shortterm_profile,
     run_walk_forward_search,
 )
 from domains.strategy_parameters.effectiveness_audit import audit_profile_effects
 from domains.strategy_parameters.profile_search import (
+    build_default_allocation_profile,
+    build_default_longterm_profile,
+    build_default_shortterm_profile,
     build_longterm_coordinate_profiles,
 )
 from scripts.run_trading_parameter_harness import (
     _apply_shortterm_replay_gate,
+    _shared_rolling_cap_effectiveness,
     _shortterm_replay_limitations,
 )
 
@@ -57,6 +63,17 @@ def _fingerprint(profile: dict) -> str:
     ).hexdigest()
 
 
+def _seal_overlay_source(window: dict, prior_session_date: str) -> dict:
+    window["test_only_direct_evidence"] = True
+    window["prior_session_date"] = prior_session_date
+    state = window["initial_overlay_state"]
+    state["source_session_date"] = prior_session_date
+    state["source_window_end"] = prior_session_date
+    state.setdefault("source_entry_fingerprint", "b" * 64)
+    state["source_fingerprint"] = _fingerprint(state)
+    return window
+
+
 def _optimizer_proof(profile: dict, **overrides) -> dict:
     fingerprint = _fingerprint(profile)
     evidence = {
@@ -67,6 +84,7 @@ def _optimizer_proof(profile: dict, **overrides) -> dict:
         "selected_objective": 9.9,
         "maximum_allowed_regret": 0.2,
         "holdout_is_independent": True,
+        "selection_completed_before_holdout_evaluation": True,
         "independent_holdout_passed": True,
         "independent_holdout_observation_count": 30,
         "holdout_selected_objective": 2.0,
@@ -336,6 +354,55 @@ def test_shortterm_harness_consumes_wait_and_trade_limits() -> None:
     assert limited["trade_count"] == 1
 
 
+def test_shortterm_harness_consumes_weekly_allocation_ramp_and_curve() -> None:
+    rows = [
+        {
+            **_short_row(
+                "2026-01-01",
+                code,
+                rs=90,
+                pattern=90,
+                quality=90,
+                result=1,
+            ),
+            "market_strength": 100,
+            "committed_exposure_ratio": 0,
+            "actual_exposure_ratio": 0,
+            "candidate_notional_ratio": 0.01,
+            "cycle": code,
+        }
+        for code in ("A", "B", "C")
+    ]
+    fast = build_default_shortterm_profile()
+    fast.update(
+        {
+            "minimum_total_score": 0,
+            "top_k": 3,
+            "maximum_new_buys_per_day": 3,
+            "maximum_new_buys_per_cycle": 3,
+            "round_trip_cost_bps": 0,
+            "inactivity_penalty": 0,
+        }
+    )
+    slow = deepcopy(fast)
+    fast["allocation_parameters"]["ramp_sessions"] = 20
+    slow["allocation_parameters"]["ramp_sessions"] = 80
+
+    fast_result = evaluate_shortterm_profile(rows, fast)
+    slow_result = evaluate_shortterm_profile(rows, slow)
+
+    assert fast_result["trade_count"] == 2
+    assert slow_result["trade_count"] == 0
+    assert fast_result["allocation_parameter_evidence"]["status"] == (
+        "evaluated_from_market_context"
+    )
+    assert fast_result["allocation_parameter_evidence"][
+        "average_lane_daily_buy_cap_ratio"
+    ] > slow_result["allocation_parameter_evidence"][
+        "average_lane_daily_buy_cap_ratio"
+    ]
+
+
 def test_shortterm_evaluation_reports_bounded_replay_limitations() -> None:
     row = {
         **_short_row(
@@ -374,6 +441,858 @@ def test_shortterm_evaluation_reports_bounded_replay_limitations() -> None:
             "portfolio_cash_pending_order_lifecycle_not_replayed"
         ],
     }
+
+
+def test_longterm_harness_consumes_weekly_allocation_weights_and_ramp() -> None:
+    rows = [
+        {
+            "session": "2026-01-01",
+            "code": code,
+            "sector": code,
+            "industry_turnaround_score": 90,
+            "stock_recovery_score": 90,
+            "liquidity_stability_score": 90,
+            "future_return_1m_pct": 2,
+            "future_return_3m_pct": 4,
+            "future_return_6m_pct": 6,
+            "benchmark_return_1m_pct": 0,
+            "benchmark_return_3m_pct": 0,
+            "benchmark_return_6m_pct": 0,
+            "score_input_ready": True,
+            "data_ready": True,
+            "market_risk_off_score": 10,
+            "group_breadth_weakness_score": 60,
+            "context_weakening_score": 60,
+            "market_strength": 99,
+            "committed_exposure_ratio": 0,
+            "candidate_notional_ratio": 0.003,
+            "rebalance_due": True,
+        }
+        for code in ("A", "B", "C")
+    ]
+    fast = build_default_longterm_profile()
+    fast["allocation_parameters"]["ramp_sessions"] = 20
+    slow = deepcopy(fast)
+    slow["allocation_parameters"]["ramp_sessions"] = 80
+    risk_weighted = deepcopy(fast)
+    risk_weighted["allocation_parameters"]["market_strength_weights"] = {
+        "market_risk_weight": 60,
+        "breadth_weakness_weight": 20,
+        "context_weakness_weight": 20,
+    }
+
+    fast_result = evaluate_longterm_profile(rows, fast)
+    slow_result = evaluate_longterm_profile(rows, slow)
+    weighted_result = evaluate_longterm_profile(rows, risk_weighted)
+
+    assert fast_result["candidate_count"] > slow_result["candidate_count"]
+    assert fast_result["allocation_parameter_evidence"][
+        "average_target_exposure_ratio"
+    ] != weighted_result["allocation_parameter_evidence"][
+        "average_target_exposure_ratio"
+    ]
+    assert fast_result["objective"] != weighted_result["objective"]
+    assert fast_result["allocation_parameter_evidence"][
+        "market_strength_weights"
+    ] == {
+        "status": "candidate_weights_evaluated",
+        "complete": True,
+        "evaluated_session_count": 1,
+        "fallback_session_count": 0,
+        "required_raw_fields": [
+            "market_risk_off_score",
+            "group_breadth_weakness_score",
+            "context_weakening_score",
+        ],
+    }
+
+
+def test_combined_deployment_evaluator_consumes_daily_overlay_relaxation() -> None:
+    short = build_default_shortterm_profile()
+    long = build_default_longterm_profile()
+    short["minimum_total_score"] = 55
+    short["round_trip_cost_bps"] = 0
+    long["round_trip_cost_bps"] = 0
+    profile = build_default_allocation_profile()
+    strict = deepcopy(profile)
+    strict["profile_id"] = "strict-overlay"
+    strict["daily_overlay_parameters"]["shortterm"][
+        "minimum_total_score"
+    ]["maximum_daily_relaxation"] = 0.5
+    relaxed = deepcopy(profile)
+    relaxed["profile_id"] = "relaxed-overlay"
+    relaxed["daily_overlay_parameters"]["shortterm"][
+        "minimum_total_score"
+    ]["maximum_daily_relaxation"] = 1.0
+    observations = [
+        {
+            **_short_row(
+                "2026-01-01",
+                "S",
+                rs=54.3,
+                pattern=54.3,
+                quality=54.3,
+                result=2,
+            ),
+            "_deployment_lane": "shortterm",
+            "market_strength": 100,
+        },
+        {
+            "_deployment_lane": "longterm",
+            "session": "2026-01-01",
+            "code": "L",
+            "sector": "L",
+            "industry_turnaround_score": 90,
+            "stock_recovery_score": 90,
+            "liquidity_stability_score": 90,
+            "future_return_1m_pct": 2,
+            "future_return_3m_pct": 4,
+            "future_return_6m_pct": 6,
+            "benchmark_return_1m_pct": 0,
+            "benchmark_return_3m_pct": 0,
+            "benchmark_return_6m_pct": 0,
+            "score_input_ready": True,
+            "data_ready": True,
+            "market_strength": 100,
+            "rebalance_due": True,
+        },
+    ]
+
+    strict_result = evaluate_shared_deployment_profile(
+        observations,
+        strict,
+        shortterm_profile=short,
+        longterm_profile=long,
+    )
+    relaxed_result = evaluate_shared_deployment_profile(
+        observations,
+        relaxed,
+        shortterm_profile=short,
+        longterm_profile=long,
+    )
+
+    assert strict_result["shortterm"]["trade_count"] == 0
+    assert relaxed_result["shortterm"]["trade_count"] == 1
+    assert strict_result["objective"] == -1e12
+    assert relaxed_result["objective"] == -1e12
+    assert strict_result["trade_level_objective"] != relaxed_result[
+        "trade_level_objective"
+    ]
+    assert strict_result["market_strength_weight_evidence"] == {
+        "status": "untested_precomputed_market_strength_only",
+        "complete": False,
+        "evaluated_session_count": 0,
+        "fallback_session_count": 1,
+        "required_raw_fields": [
+            "market_risk_off_score",
+            "group_breadth_weakness_score",
+            "context_weakening_score",
+        ],
+    }
+
+
+def _shared_long_row(session: str, code: str, risk: float) -> dict:
+    return {
+        "_deployment_lane": "longterm",
+        "session": session,
+        "code": code,
+        "sector": code,
+        "industry_turnaround_score": 90,
+        "stock_recovery_score": 90,
+        "liquidity_stability_score": 90,
+        "future_return_1m_pct": 2,
+        "future_return_3m_pct": 4,
+        "future_return_6m_pct": 6,
+        "benchmark_return_1m_pct": 0,
+        "benchmark_return_3m_pct": 0,
+        "benchmark_return_6m_pct": 0,
+        "score_input_ready": True,
+        "data_ready": True,
+        "market_risk_off_score": risk,
+        "group_breadth_weakness_score": risk,
+        "context_weakening_score": risk,
+        "rebalance_due": True,
+    }
+
+
+def _shared_short_row(session: str, code: str, risk: float) -> dict:
+    return {
+        **_short_row(session, code, rs=90, pattern=90, quality=90, result=2),
+        "_deployment_lane": "shortterm",
+        "market_risk_off_score": risk,
+        "group_breadth_weakness_score": risk,
+        "context_weakening_score": risk,
+        "candidate_notional_ratio": 0,
+        "cycle": code,
+    }
+
+
+def _buy_order(code: str, index: int) -> dict:
+    return {
+        "order_id": f"{code}-{index}",
+        "code": code,
+        "quantity": 1,
+        "limit_price": 30,
+        "fill_price": 30,
+        "status": "filled",
+        "stop_loss": 20,
+        "target_1": 40,
+        "target_2": 50,
+        "trailing_stop_pct": 10,
+        "max_holding_sessions": 1,
+    }
+
+
+def test_shared_overlay_replay_is_sequential_and_path_dependent() -> None:
+    short = build_default_shortterm_profile()
+    long = build_default_longterm_profile()
+    profile = build_default_allocation_profile()
+
+    def rows(risks: list[float]) -> list[dict]:
+        result: list[dict] = []
+        for index, risk in enumerate(risks, 1):
+            session = f"2026-01-0{index}"
+            result.extend(
+                [
+                    _shared_short_row(session, f"S{index}", risk),
+                    _shared_long_row(session, f"L{index}", risk),
+                ]
+            )
+        return result
+
+    strong_then_weak = evaluate_shared_deployment_profile(
+        rows([0, 100]),
+        profile,
+        shortterm_profile=short,
+        longterm_profile=long,
+    )
+    weak_then_strong = evaluate_shared_deployment_profile(
+        rows([100, 0]),
+        profile,
+        shortterm_profile=short,
+        longterm_profile=long,
+    )
+
+    first_trace = strong_then_weak["overlay_state_replay"]["sessions"]
+    second_trace = weak_then_strong["overlay_state_replay"]["sessions"]
+    assert first_trace[-1]["effective_market_strength"] == 0
+    assert second_trace[-1]["effective_market_strength"] > 0
+    assert first_trace[-1]["shortterm_minimum_total_score"] != second_trace[-1][
+        "shortterm_minimum_total_score"
+    ]
+
+
+def test_shared_objective_uses_candidate_ledger_and_rolling_caps() -> None:
+    short = build_default_shortterm_profile()
+    long = build_default_longterm_profile()
+    short["minimum_total_score"] = 0
+    short["maximum_new_buys_per_day"] = 8
+    short["maximum_new_buys_per_cycle"] = 4
+    loose = build_default_allocation_profile()
+    loose["allocation_parameters"]["ramp_sessions"] = 20
+    strict = deepcopy(loose)
+    strict["profile_id"] = "strict-rolling"
+    strict["mutation_paths"] = ["allocation.curve.buy_pace_anchors"]
+    for point in strict["allocation_parameters"]["curve"]:
+        point["rolling_5_buy_ratio"] = min(
+            float(point["rolling_5_buy_ratio"]),
+            0.05,
+        )
+        point["rolling_20_buy_ratio"] = min(
+            float(point["rolling_20_buy_ratio"]),
+            0.08,
+        )
+    observations: list[dict] = []
+    for index in range(1, 4):
+        session = f"2026-01-0{index}"
+        observations.extend(
+            [
+                _shared_short_row(session, f"S{index}", 0),
+                _shared_long_row(session, f"L{index}", 0),
+            ]
+        )
+    account = _seal_overlay_source({
+        "initial_overlay_state": {
+            "source": "verified_prior_session_policy",
+            "smoothed_market_strength": 100,
+            "shortterm": {
+                "minimum_total_score": 55,
+                "maximum_new_buys_per_day": 8,
+                "maximum_new_buys_per_cycle": 4,
+            },
+            "longterm": {
+                field: long[field]
+                for field in ("minimum_score", "watch_score", "core_score", "add_score")
+            },
+        },
+        "replay_input": {
+            "initial_cash": 1_000,
+            "sessions": [
+                {
+                    "date": "2026-01-01",
+                    "account_equity_before": 1_000,
+                    "bars": [],
+                    "buy_orders": [_buy_order("S1", 1)],
+                },
+                {
+                    "date": "2026-01-02",
+                    "account_equity_before": 1_000,
+                    "bars": [
+                        {"code": "S1", "open": 30, "high": 32, "low": 29, "close": 32}
+                    ],
+                    "buy_orders": [_buy_order("S2", 2)],
+                },
+                {
+                    "date": "2026-01-03",
+                    "account_equity_before": 1_000,
+                    "bars": [
+                        {"code": "S2", "open": 30, "high": 32, "low": 29, "close": 32}
+                    ],
+                    "buy_orders": [_buy_order("S3", 3)],
+                },
+            ],
+            "policy": {
+                "max_positions": 4,
+                "daily_committed_buy_cap": 100,
+                "rolling_5_session_committed_buy_cap": 200,
+                "rolling_20_session_committed_buy_cap": 400,
+                "buy_cost_bps": 0,
+                "sell_cost_bps": 0,
+            },
+        }
+    }, "2025-12-31")
+
+    loose_result = evaluate_shared_deployment_profile(
+        observations,
+        loose,
+        shortterm_profile=short,
+        longterm_profile=long,
+        account_replay_evidence=account,
+    )
+    strict_result = evaluate_shared_deployment_profile(
+        observations,
+        strict,
+        shortterm_profile=short,
+        longterm_profile=long,
+        account_replay_evidence=account,
+    )
+
+    assert loose_result["account_objective"]["status"] == "applied"
+    assert strict_result["account_objective"]["status"] == "applied"
+    assert loose_result["objective"] > strict_result["objective"]
+    assert strict_result["rolling_cap_evidence"]["block_counts"] == {
+        "rolling_5_session_committed_buy_cap": 2
+    }
+    assert loose_result["account_replay_evidence"]["candidate_specific"] is True
+    effects = audit_profile_effects(
+        observations=observations,
+        profiles=[loose, strict],
+        evaluator=lambda rows, candidate: evaluate_shared_deployment_profile(
+            rows,
+            candidate,
+            shortterm_profile=short,
+            longterm_profile=long,
+            account_replay_evidence=account,
+        ),
+    )
+    assert effects["paths"][0]["parameter_path"] == (
+        "allocation.curve.buy_pace_anchors"
+    )
+    assert effects["paths"][0]["status"] == "effective"
+    assert effects["paths"][0]["effect_level"] == "pnl_changed"
+    rolling_effects = _shared_rolling_cap_effectiveness(
+        observations=observations,
+        profiles=[loose, strict],
+        evaluator=lambda rows, candidate: evaluate_shared_deployment_profile(
+            rows,
+            candidate,
+            shortterm_profile=short,
+            longterm_profile=long,
+            account_replay_evidence=account,
+        ),
+    )
+    assert rolling_effects["complete"] is True
+    assert rolling_effects["rolling_5_caps_varied"] is True
+    assert rolling_effects["rolling_20_caps_varied"] is True
+
+
+def test_shared_profiles_use_candidate_ledger_exposure_and_candidate_caps() -> None:
+    short = build_default_shortterm_profile()
+    long = build_default_longterm_profile()
+    short["minimum_total_score"] = 0
+    short["maximum_new_buys_per_day"] = 8
+    short["maximum_new_buys_per_cycle"] = 4
+
+    low = build_default_allocation_profile()
+    low["profile_id"] = "low-dynamic-target"
+    low["allocation_parameters"]["ramp_sessions"] = 20
+    high = deepcopy(low)
+    high["profile_id"] = "high-dynamic-target"
+    for point in low["allocation_parameters"]["curve"]:
+        point.update(
+            {
+                "target_exposure_ratio": 0.03,
+                "ceiling_ratio": 0.04,
+                "daily_hard_buy_ratio": 0.03,
+                "rolling_5_buy_ratio": 0.08,
+                "rolling_20_buy_ratio": 0.12,
+            }
+        )
+    for point in high["allocation_parameters"]["curve"]:
+        point.update(
+            {
+                "target_exposure_ratio": 0.06,
+                "ceiling_ratio": 0.07,
+                "daily_hard_buy_ratio": 0.03,
+                "rolling_5_buy_ratio": 0.08,
+                "rolling_20_buy_ratio": 0.12,
+            }
+        )
+
+    observations = []
+    replay_sessions = []
+    open_codes: list[str] = []
+    for day in range(1, 22):
+        session = f"2026-01-{day:02d}"
+        code = f"S{day}"
+        observations.extend(
+            [
+                {
+                    **_shared_short_row(session, code, 0),
+                    # Historical exposure is verification-only. It must not
+                    # drive a candidate profile's next-session cap.
+                    "actual_exposure_ratio": 0.95,
+                },
+                _shared_long_row(session, f"L{day}", 0),
+            ]
+        )
+        replay_sessions.append(
+            {
+                "date": session,
+                "bars": [
+                    {
+                        "code": existing,
+                        "open": 1.5,
+                        "high": 1.5,
+                        "low": 1.5,
+                        "close": 1.5,
+                    }
+                    for existing in open_codes
+                ],
+                "buy_orders": [
+                    {
+                        "order_id": f"{code}-{day}",
+                        "code": code,
+                        "quantity": 1,
+                        "limit_price": 1.5,
+                        "fill_price": 1.5,
+                        "status": "filled",
+                        "stop_loss": 1,
+                        "target_1": 3,
+                        "target_2": 4,
+                        "trailing_stop_pct": 10,
+                        "max_holding_sessions": 40,
+                    }
+                ],
+            }
+        )
+        open_codes.append(code)
+    account = _seal_overlay_source(
+        {
+            "initial_overlay_state": {
+                "source": "verified_prior_session_policy",
+                "smoothed_market_strength": 100,
+                "shortterm": {
+                    "minimum_total_score": 55,
+                    "maximum_new_buys_per_day": 8,
+                    "maximum_new_buys_per_cycle": 4,
+                },
+                "longterm": {
+                    field: long[field]
+                    for field in (
+                        "minimum_score",
+                        "watch_score",
+                        "core_score",
+                        "add_score",
+                    )
+                },
+            },
+            "replay_input": {
+                "initial_cash": 1_000,
+                "sessions": replay_sessions,
+                "policy": {
+                    "max_positions": 50,
+                    "daily_committed_buy_cap": 1_000,
+                    "rolling_5_session_committed_buy_cap": 1_000,
+                    "rolling_20_session_committed_buy_cap": 1_000,
+                    "buy_cost_bps": 0,
+                    "sell_cost_bps": 0,
+                },
+            },
+        },
+        "2025-12-31",
+    )
+
+    low_result = evaluate_shared_deployment_profile(
+        observations,
+        low,
+        shortterm_profile=short,
+        longterm_profile=long,
+        account_replay_evidence=account,
+    )
+    high_result = evaluate_shared_deployment_profile(
+        observations,
+        high,
+        shortterm_profile=short,
+        longterm_profile=long,
+        account_replay_evidence=account,
+    )
+
+    low_caps = low_result["account_replay_evidence"][
+        "session_allocation_cap_evidence"
+    ]
+    high_caps = high_result["account_replay_evidence"][
+        "session_allocation_cap_evidence"
+    ]
+    assert low_caps[0]["starting_exposure_ratio"] == 0
+    assert low_caps[20]["starting_committed_exposure"] == 15
+    assert low_caps[20]["starting_exposure_ratio"] == 0.015
+    assert low_caps[20]["effective_daily_buy_cap_ratio"] == 0.0015
+    assert high_caps[20]["effective_daily_buy_cap_ratio"] == 0.003
+    assert low_result["account_replay_evidence"]["session_allocation_overrides_applied"] is True
+    assert high_result["account_replay_evidence"]["session_allocation_overrides_applied"] is True
+    assert low_caps[20]["target_exposure_ratio"] == 0.03
+    assert high_caps[20]["target_exposure_ratio"] == 0.06
+
+
+def test_shared_candidate_filter_removes_updates_for_excluded_pending_orders() -> None:
+    short = build_default_shortterm_profile()
+    long = build_default_longterm_profile()
+    profile = build_default_allocation_profile()
+    observations = [
+        _shared_short_row("2026-01-01", "S1", 0),
+        _shared_long_row("2026-01-01", "L1", 0),
+        _shared_short_row("2026-01-02", "S2", 0),
+        _shared_long_row("2026-01-02", "L2", 0),
+    ]
+    excluded = _buy_order("EXCLUDED", 1)
+    excluded["status"] = "pending"
+    combined_window = _seal_overlay_source(
+        {
+            "initial_overlay_state": {
+                "source": "verified_prior_session_policy",
+                "smoothed_market_strength": 50,
+                "shortterm": {
+                    "minimum_total_score": short["minimum_total_score"],
+                    "maximum_new_buys_per_day": short[
+                        "maximum_new_buys_per_day"
+                    ],
+                    "maximum_new_buys_per_cycle": short[
+                        "maximum_new_buys_per_cycle"
+                    ],
+                },
+                "longterm": {
+                    field: long[field]
+                    for field in (
+                        "minimum_score",
+                        "watch_score",
+                        "core_score",
+                        "add_score",
+                    )
+                },
+            },
+            "replay_input": {
+                "initial_cash": 1_000,
+                "sessions": [
+                    {
+                        "date": "2026-01-01",
+                        "bars": [],
+                        "buy_orders": [excluded],
+                    },
+                    {
+                        "date": "2026-01-02",
+                        "bars": [],
+                        "pending_updates": [
+                            {
+                                "order_id": excluded["order_id"],
+                                "status": "cancelled",
+                            }
+                        ],
+                        "buy_orders": [],
+                    },
+                ],
+                "policy": {
+                    "max_positions": 4,
+                    "daily_committed_buy_cap": 100,
+                    "rolling_5_session_committed_buy_cap": 200,
+                    "rolling_20_session_committed_buy_cap": 400,
+                    "buy_cost_bps": 0,
+                    "sell_cost_bps": 0,
+                },
+            },
+        },
+        "2025-12-31",
+    )
+    common_identity = {
+        "universe_membership_fingerprint": "1" * 64,
+        "start_position_membership_fingerprint": "2" * 64,
+        "end_position_membership_fingerprint": "2" * 64,
+        "start_position_state_fingerprint": "3" * 64,
+        "end_position_state_fingerprint": "3" * 64,
+        "source_window_fingerprint": "8" * 64,
+        "source_entry_fingerprint": "d" * 64,
+    }
+    first_window = {
+        **common_identity,
+        "status": "complete",
+        "prior_session_date": combined_window["prior_session_date"],
+        "initial_overlay_state": deepcopy(
+            combined_window["initial_overlay_state"]
+        ),
+        "start_pending_membership_fingerprint": "4" * 64,
+        "end_pending_membership_fingerprint": "5" * 64,
+        "start_pending_state_fingerprint": "6" * 64,
+        "end_pending_state_fingerprint": "7" * 64,
+        "account_start": {"equity_krw": 1_000, "cash_krw": 1_000},
+        "account_end": {"equity_krw": 1_000, "cash_krw": 1_000},
+        "replay_input": {
+            **deepcopy(combined_window["replay_input"]),
+            "sessions": [
+                deepcopy(combined_window["replay_input"]["sessions"][0])
+            ],
+        },
+    }
+    second_window = {
+        **common_identity,
+        "status": "complete",
+        "prior_session_date": "2026-01-01",
+        "initial_overlay_state": deepcopy(
+            combined_window["initial_overlay_state"]
+        ),
+        "start_pending_membership_fingerprint": "5" * 64,
+        "end_pending_membership_fingerprint": "4" * 64,
+        "start_pending_state_fingerprint": "7" * 64,
+        "end_pending_state_fingerprint": "6" * 64,
+        "account_start": {"equity_krw": 1_000, "cash_krw": 1_000},
+        "account_end": {"equity_krw": 1_000, "cash_krw": 1_000},
+        "replay_input": {
+            **deepcopy(combined_window["replay_input"]),
+            "sessions": [
+                deepcopy(combined_window["replay_input"]["sessions"][1])
+            ],
+        },
+    }
+    second_window["initial_overlay_state"]["source_session_date"] = "2026-01-01"
+    second_window["initial_overlay_state"]["source_window_end"] = "2026-01-01"
+    second_window["initial_overlay_state"]["source_entry_fingerprint"] = "c" * 64
+    second_window["initial_overlay_state"]["source_fingerprint"] = _fingerprint(
+        {
+            key: value
+            for key, value in second_window["initial_overlay_state"].items()
+            if key != "source_fingerprint"
+        }
+    )
+    account = {"windows": [first_window, second_window]}
+
+    result = evaluate_shared_deployment_profile(
+        observations,
+        profile,
+        shortterm_profile=short,
+        longterm_profile=long,
+        account_replay_evidence=account,
+    )
+
+    evidence = result["account_replay_evidence"]
+    assert evidence["completeness"] is True
+    assert evidence["excluded_pending_order_count"] == 1
+    assert evidence["excluded_pending_update_count"] == 1
+    assert not any("pending_update_unknown_order" in item for item in evidence["blockers"])
+
+    untrusted_direct = deepcopy(combined_window)
+    untrusted_direct.pop("test_only_direct_evidence", None)
+    untrusted_result = evaluate_shared_deployment_profile(
+        observations,
+        profile,
+        shortterm_profile=short,
+        longterm_profile=long,
+        account_replay_evidence=untrusted_direct,
+    )
+    assert untrusted_result["account_replay_evidence"]["blockers"] == [
+        "shared_candidate_account_window_exact_match_missing"
+    ]
+
+    broken_chain = deepcopy(account)
+    broken_chain["windows"][1]["start_position_state_fingerprint"] = "9" * 64
+    blocked = evaluate_shared_deployment_profile(
+        observations,
+        profile,
+        shortterm_profile=short,
+        longterm_profile=long,
+        account_replay_evidence=broken_chain,
+    )
+    assert blocked["account_replay_evidence"]["blockers"] == [
+        "shared_candidate_account_window_exact_match_missing"
+    ]
+
+    changed_universe = deepcopy(account)
+    changed_universe["windows"][1].update(
+        {
+            "universe_membership_fingerprint": "9" * 64,
+            "start_universe_membership_fingerprint": "9" * 64,
+            "end_universe_membership_fingerprint": "9" * 64,
+            "window_start": "2026-01-02T08:00:00+09:00",
+        }
+    )
+    missing_transition = evaluate_shared_deployment_profile(
+        observations,
+        profile,
+        shortterm_profile=short,
+        longterm_profile=long,
+        account_replay_evidence=changed_universe,
+    )
+    assert missing_transition["account_replay_evidence"]["blockers"] == [
+        "shared_candidate_account_window_exact_match_missing"
+    ]
+
+    transition = {
+        "source_session_date": "2026-01-01",
+        "target_session_date": "2026-01-02",
+        "source_membership_fingerprint": "1" * 64,
+        "target_membership_fingerprint": "9" * 64,
+        "source_window_fingerprint": "8" * 64,
+        "source_entry_fingerprint": "d" * 64,
+        "observed_at": "2026-01-02T08:00:00+09:00",
+        "no_hindsight": True,
+    }
+    transition["transition_fingerprint"] = _fingerprint(transition)
+    changed_universe["windows"][1]["universe_transition"] = transition
+    accepted_transition = evaluate_shared_deployment_profile(
+        observations,
+        profile,
+        shortterm_profile=short,
+        longterm_profile=long,
+        account_replay_evidence=changed_universe,
+    )
+    assert accepted_transition["account_replay_evidence"]["completeness"] is True
+
+    dynamic_daily_policy = deepcopy(account)
+    dynamic_daily_policy["windows"][1]["replay_input"]["policy"].update(
+        {
+            "max_positions": 3,
+            "daily_committed_buy_cap": 50,
+            "rolling_5_session_committed_buy_cap": 150,
+            "rolling_20_session_committed_buy_cap": 300,
+        }
+    )
+    accepted_dynamic_policy = evaluate_shared_deployment_profile(
+        observations,
+        profile,
+        shortterm_profile=short,
+        longterm_profile=long,
+        account_replay_evidence=dynamic_daily_policy,
+    )
+    dynamic_evidence = accepted_dynamic_policy["account_replay_evidence"]
+    assert dynamic_evidence["completeness"] is True
+    assert dynamic_evidence["session_cap_overrides_applied"] is True
+    assert dynamic_evidence["session_max_position_overrides_applied"] is True
+
+    changed_execution_identity = deepcopy(dynamic_daily_policy)
+    changed_execution_identity["windows"][1]["replay_input"]["policy"][
+        "sell_cost_bps"
+    ] = 1
+    rejected_execution_identity = evaluate_shared_deployment_profile(
+        observations,
+        profile,
+        shortterm_profile=short,
+        longterm_profile=long,
+        account_replay_evidence=changed_execution_identity,
+    )
+    assert rejected_execution_identity["account_replay_evidence"]["blockers"] == [
+        "shared_candidate_account_window_exact_match_missing"
+    ]
+
+
+def test_shared_overlay_source_from_first_or_holdout_session_is_blocked() -> None:
+    short = build_default_shortterm_profile()
+    long = build_default_longterm_profile()
+    profile = build_default_allocation_profile()
+    state = {
+        "source": "leaked_current_window_state",
+        "source_session_date": "2026-01-01",
+        "source_window_end": "2026-01-01",
+        "smoothed_market_strength": 50,
+        "shortterm": {
+            "minimum_total_score": short["minimum_total_score"],
+            "maximum_new_buys_per_day": short["maximum_new_buys_per_day"],
+            "maximum_new_buys_per_cycle": short["maximum_new_buys_per_cycle"],
+        },
+        "longterm": {
+            field: long[field]
+            for field in ("minimum_score", "watch_score", "core_score", "add_score")
+        },
+    }
+    state["source_fingerprint"] = _fingerprint(state)
+    account = {
+        "test_only_direct_evidence": True,
+        "prior_session_date": "2026-01-01",
+        "initial_overlay_state": state,
+        "replay_input": {
+            "initial_cash": 1_000,
+            "sessions": [
+                {"date": "2026-01-01", "bars": [], "buy_orders": []}
+            ],
+            "policy": {
+                "max_positions": 4,
+                "daily_committed_buy_cap": 100,
+                "rolling_5_session_committed_buy_cap": 200,
+                "rolling_20_session_committed_buy_cap": 400,
+                "buy_cost_bps": 0,
+                "sell_cost_bps": 0,
+            },
+        },
+    }
+
+    result = evaluate_shared_deployment_profile(
+        [
+            _shared_short_row("2026-01-01", "S1", 0),
+            _shared_long_row("2026-01-01", "L1", 0),
+        ],
+        profile,
+        shortterm_profile=short,
+        longterm_profile=long,
+        account_replay_evidence=account,
+    )
+
+    assert result["account_objective"]["status"] == "blocked_incomplete_evidence"
+    assert result["account_replay_evidence"]["blockers"] == [
+        "shared_candidate_overlay_source_not_immediate_prior_session"
+    ]
+    assert result["overlay_state_replay"]["initial_state_blocker"] == (
+        "shared_candidate_overlay_source_not_immediate_prior_session"
+    )
+
+    fingerprint_tampered = deepcopy(account)
+    fingerprint_tampered["prior_session_date"] = "2025-12-31"
+    fingerprint_tampered["initial_overlay_state"][
+        "source_session_date"
+    ] = "2025-12-31"
+    fingerprint_tampered["initial_overlay_state"][
+        "source_window_end"
+    ] = "2025-12-31"
+    fingerprint_tampered["initial_overlay_state"]["source_fingerprint"] = "f" * 64
+    tampered_result = evaluate_shared_deployment_profile(
+        [
+            _shared_short_row("2026-01-01", "S1", 0),
+            _shared_long_row("2026-01-01", "L1", 0),
+        ],
+        profile,
+        shortterm_profile=short,
+        longterm_profile=long,
+        account_replay_evidence=fingerprint_tampered,
+    )
+    assert tampered_result["account_replay_evidence"]["blockers"] == [
+        "shared_candidate_overlay_source_fingerprint_mismatch"
+    ]
 
 
 def test_effectiveness_audit_observes_pattern_parameter_through_raw_path() -> None:
@@ -716,7 +1635,7 @@ def test_walk_forward_uses_training_confirmed_profile_within_near_best_band() ->
     assert result["final_holdout"]["test"]["objective"] == 4.0
 
 
-def test_complete_account_replay_alone_does_not_allow_near_maximum_profit_claim() -> None:
+def test_walk_forward_builds_internal_optimizer_and_holdout_proof() -> None:
     observations = [
         {"session": "2026-01-01", "phase": "training"},
         {"session": "2026-01-02", "phase": "validation"},
@@ -753,9 +1672,18 @@ def test_complete_account_replay_alone_does_not_allow_near_maximum_profit_claim(
 
     assert result["status"] == "validated"
     assert result["account_replay_evidence"]["status"] == "complete"
-    assert result["near_maximum_profit_claim"]["eligible"] is False
-    assert "optimizer_coverage_evidence_unavailable" in result["near_maximum_profit_claim"]["blockers"]
-    assert result["folds"][0]["near_maximum_profit_claim"]["eligible"] is False
+    assert result["near_maximum_profit_claim"]["eligible"] is True
+    optimizer = result["optimizer_coverage_evidence"]
+    assert optimizer["bounded_candidate_count"] == 1
+    assert optimizer["evaluated_candidate_count"] == 1
+    assert optimizer["coverage_ratio"] == 1.0
+    assert optimizer["selection_completed_before_holdout_evaluation"] is True
+    assert result["final_holdout"]["sessions"] == ["2026-01-04"]
+    assert set(result["final_holdout"]["sessions"]).isdisjoint(
+        optimizer["development_sessions"]
+    )
+    assert optimizer["holdout_sessions"] == ["2026-01-04"]
+    assert result["folds"][0]["near_maximum_profit_claim"]["eligible"] is True
 
 
 def test_walk_forward_near_maximum_profit_claim_requires_optimizer_and_holdout_proof() -> None:
@@ -792,7 +1720,6 @@ def test_walk_forward_near_maximum_profit_claim_requires_optimizer_and_holdout_p
         validation_sessions=1,
         test_sessions=1,
         minimum_folds=1,
-        optimizer_coverage_evidence=_optimizer_proof(profile),
     )
 
     assert result["near_maximum_profit_claim"]["eligible"] is True
@@ -800,7 +1727,7 @@ def test_walk_forward_near_maximum_profit_claim_requires_optimizer_and_holdout_p
     assert result["near_maximum_profit_claim"]["optimizer_coverage_evidence"]["coverage_ratio"] == 1.0
 
 
-def test_optimizer_claim_blocks_partial_search_excess_regret_and_nonindependent_holdout() -> None:
+def test_external_optimizer_rows_only_validate_internal_candidate_identity() -> None:
     observations = [
         {"session": "2026-01-01"},
         {"session": "2026-01-02"},
@@ -842,10 +1769,10 @@ def test_optimizer_claim_blocks_partial_search_excess_regret_and_nonindependent_
 
     blockers = result["near_maximum_profit_claim"]["blockers"]
     assert result["near_maximum_profit_claim"]["eligible"] is False
-    assert "optimizer_bounded_search_coverage_incomplete" in blockers
-    assert "optimizer_observed_regret_exceeds_bound" in blockers
-    assert "optimizer_holdout_independence_not_proven" in blockers
-    assert "optimizer_selected_profile_identity_mismatch" in blockers
+    assert result["optimizer_coverage_evidence"]["coverage_ratio"] == 1.0
+    assert "external_optimizer_bounded_candidate_identity_mismatch" in blockers
+    assert "external_optimizer_selected_profile_fingerprint_mismatch" in blockers
+    assert "external_optimizer_holdout_profile_fingerprint_mismatch" in blockers
 
 
 def test_walk_forward_rejects_fold_with_insufficient_unseen_test_evidence() -> None:

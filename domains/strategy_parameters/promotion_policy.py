@@ -13,6 +13,10 @@ from domains.anomaly.scoring_policy import (
     normalize_anomaly_risk_weights,
     normalize_anomaly_score_parameters,
 )
+from domains.risk.premarket_parameter_policy import (
+    normalize_allocation_parameters,
+    normalize_daily_overlay_parameters,
+)
 
 
 LONGTERM_HORIZON_WEIGHTS = {"1m": 0.20, "3m": 0.50, "6m": 0.30}
@@ -182,6 +186,30 @@ def _anomaly_subprofile(lane: dict[str, Any]) -> dict[str, Any] | None:
     try:
         return normalize_complete_anomaly_subprofile(profile)
     except ValueError:
+        return None
+
+
+def _allocation_subprofile(lane: dict[str, Any]) -> dict[str, Any] | None:
+    profile = lane.get("profile_payload")
+    if not isinstance(profile, dict):
+        return None
+    try:
+        return normalize_allocation_parameters(
+            profile.get("allocation_parameters")
+        )
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _daily_overlay_subprofile(lane: dict[str, Any]) -> dict[str, Any] | None:
+    profile = lane.get("profile_payload")
+    if not isinstance(profile, dict):
+        return None
+    try:
+        return normalize_daily_overlay_parameters(
+            profile.get("daily_overlay_parameters")
+        )
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
@@ -571,14 +599,90 @@ def build_atomic_promotion_decision(
         if shared_anomaly_ready
         else None
     )
+    allocation_subprofiles = {
+        scope: _allocation_subprofile(lane)
+        for scope, lane in lanes.items()
+    }
+    allocation_fingerprints = {
+        scope: (
+            canonical_fingerprint(profile)
+            if profile is not None
+            else None
+        )
+        for scope, profile in allocation_subprofiles.items()
+    }
+    shared_allocation_ready = bool(
+        all(allocation_subprofiles.values())
+        and len(set(allocation_fingerprints.values())) == 1
+    )
+    shared_allocation_fingerprint = (
+        allocation_fingerprints["shortterm"]
+        if shared_allocation_ready
+        else None
+    )
+    daily_overlay_subprofiles = {
+        scope: _daily_overlay_subprofile(lane)
+        for scope, lane in lanes.items()
+    }
+    daily_overlay_fingerprints = {
+        scope: (
+            canonical_fingerprint(profile)
+            if profile is not None
+            else None
+        )
+        for scope, profile in daily_overlay_subprofiles.items()
+    }
+    shared_daily_overlay_ready = bool(
+        all(daily_overlay_subprofiles.values())
+        and len(set(daily_overlay_fingerprints.values())) == 1
+    )
+    shared_daily_overlay_fingerprint = (
+        daily_overlay_fingerprints["shortterm"]
+        if shared_daily_overlay_ready
+        else None
+    )
+    deployment_fingerprints = {
+        scope: str(lane.get("shared_deployment_profile_fingerprint") or "")
+        for scope, lane in lanes.items()
+    }
+    deployment_components = {
+        scope: lane.get("shared_deployment_components")
+        for scope, lane in lanes.items()
+    }
+    shared_deployment_ready = bool(
+        all(len(value) == 64 for value in deployment_fingerprints.values())
+        and len(set(deployment_fingerprints.values())) == 1
+        and all(isinstance(value, dict) for value in deployment_components.values())
+        and deployment_components["shortterm"] == deployment_components["longterm"]
+        and deployment_components["shortterm"].get(
+            "shortterm_profile_fingerprint"
+        )
+        == shortterm.get("profile_fingerprint")
+        and deployment_components["shortterm"].get(
+            "longterm_profile_fingerprint"
+        )
+        == longterm.get("profile_fingerprint")
+        and canonical_fingerprint(deployment_components["shortterm"])
+        == deployment_fingerprints["shortterm"]
+    )
+    shared_deployment_fingerprint = (
+        deployment_fingerprints["shortterm"]
+        if shared_deployment_ready
+        else None
+    )
+    shared_deployment_components = (
+        deployment_components["shortterm"]
+        if shared_deployment_ready
+        else None
+    )
     auto_live_allowed = all(
         bool(lane.get("auto_live_allowed"))
         for lane in lanes.values()
-    ) and shared_anomaly_ready
+    ) and shared_anomaly_ready and shared_allocation_ready and shared_daily_overlay_ready and shared_deployment_ready
     shadow_ready = all(
         bool(lane.get("shadow_eligible"))
         for lane in lanes.values()
-    ) and shared_anomaly_ready
+    ) and shared_anomaly_ready and shared_allocation_ready and shared_daily_overlay_ready and shared_deployment_ready
     blockers = [
         {
             "scope": scope,
@@ -597,6 +701,38 @@ def build_atomic_promotion_decision(
                     else "atomic_shared_anomaly_profile_missing"
                 ),
                 "lane_fingerprints": anomaly_fingerprints,
+            }
+        )
+    if not shared_allocation_ready:
+        blockers.append(
+            {
+                "scope": "atomic",
+                "code": (
+                    "atomic_shared_allocation_profile_mismatch"
+                    if all(allocation_subprofiles.values())
+                    else "atomic_shared_allocation_profile_missing"
+                ),
+                "lane_fingerprints": allocation_fingerprints,
+            }
+        )
+    if not shared_daily_overlay_ready:
+        blockers.append(
+            {
+                "scope": "atomic",
+                "code": (
+                    "atomic_shared_daily_overlay_profile_mismatch"
+                    if all(daily_overlay_subprofiles.values())
+                    else "atomic_shared_daily_overlay_profile_missing"
+                ),
+                "lane_fingerprints": daily_overlay_fingerprints,
+            }
+        )
+    if not shared_deployment_ready:
+        blockers.append(
+            {
+                "scope": "atomic",
+                "code": "atomic_shared_deployment_profile_metadata_missing_or_mismatch",
+                "lane_fingerprints": deployment_fingerprints,
             }
         )
     auto_live_blockers = [
@@ -627,12 +763,38 @@ def build_atomic_promotion_decision(
         "generated_at": str(generated_at),
         "config_fingerprint": str(config_fingerprint),
         "status": status,
+        "shared_anomaly_profile_required": True,
         "shared_anomaly_profile_fingerprint": shared_anomaly_fingerprint,
+        "shared_allocation_profile_required": True,
+        "shared_allocation_profile_fingerprint": (
+            shared_allocation_fingerprint
+        ),
+        "shared_daily_overlay_profile_fingerprint": (
+            shared_daily_overlay_fingerprint
+        ),
+        "shared_daily_overlay_profile_required": True,
+        "shared_deployment_profile_required": True,
+        "shared_deployment_profile_fingerprint": (
+            shared_deployment_fingerprint
+        ),
+        "shared_deployment_components": shared_deployment_components,
         "atomic_application": {
             "partial_apply_allowed": False,
             "all_lanes_required": True,
             "shared_anomaly_profile_required": True,
             "shared_anomaly_profile_fingerprint": shared_anomaly_fingerprint,
+            "shared_allocation_profile_required": True,
+            "shared_allocation_profile_fingerprint": (
+                shared_allocation_fingerprint
+            ),
+            "shared_daily_overlay_profile_required": True,
+            "shared_daily_overlay_profile_fingerprint": (
+                shared_daily_overlay_fingerprint
+            ),
+            "shared_deployment_profile_required": True,
+            "shared_deployment_profile_fingerprint": (
+                shared_deployment_fingerprint
+            ),
             "status": (
                 "ready"
                 if auto_live_allowed

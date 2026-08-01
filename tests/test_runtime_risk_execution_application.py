@@ -94,8 +94,39 @@ def test_validated_runtime_profile_changes_rr_positions_cycle_and_proportional_c
     assert regime.target_investment_ratio == 0.33
     assert regime.daily_new_buy_target_krw == 55_000.0
     assert regime.daily_new_buy_cap_krw == 440_000.0
+    assert regime.effective_minimum_order_notional_krw == 27_500.0
     assert _preflight(service, risk_reward=1.35)["ok"] is True
     assert _preflight(service, risk_reward=1.34)["ok"] is False
+
+
+def test_runtime_minimum_order_never_exceeds_available_daily_buy_budget() -> None:
+    service = RiskService()
+    allocation = _active_allocation()
+    allocation.update(
+        {
+            "daily_new_buy_soft_krw": 50_000.0,
+            "daily_new_buy_hard_krw": 50_000.0,
+            "shortterm_share_ratio": 1.0,
+        }
+    )
+    service.apply_runtime_parameters(
+        shortterm_profile={
+            "minimum_risk_reward": 1.35,
+            "maximum_positions": 6,
+            "maximum_new_buys_per_day": 2,
+            "maximum_new_buys_per_cycle": 1,
+        },
+        active_allocation_parameters=allocation,
+    )
+
+    regime = service.assess_market_regime(
+        actionable_candidates_count=1,
+        top_candidate_score=60.0,
+    )
+
+    assert regime.name == "defensive"
+    assert regime.daily_new_buy_cap_krw == 50_000.0
+    assert regime.effective_minimum_order_notional_krw == 50_000.0
 
 
 def test_runtime_parameters_cannot_exceed_hard_ceilings_or_search_rr_floor() -> None:

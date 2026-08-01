@@ -28,9 +28,23 @@ working BUY reservations.
 - Legacy results without `final_holdout` are rejected. Both short and long lanes
   must pass together; one lane cannot be promoted alone.
 - Daily preparation does not refit score weights. It derives market strength,
-  smooths regime movement, applies account-equity-proportional target/ceiling
-  and short/long share, subtracts committed exposure, and limits BUYs through a
-  60-session ramp. Targets never force a BUY or SELL.
+  smooths regime movement, applies the weekly-selected account-equity-
+  proportional target/ceiling curve, short/long share, and 20/40/60/80-session
+  ramp, subtracts committed exposure, and derives the bounded daily score/count
+  overlay. Targets never force a BUY or SELL.
+- A separate shared weekly search evaluates market-risk/breadth/CTX weights,
+  target-curve scale, defensive BUY-pace reductions, short/long share, ramp
+  sessions, and bounded daily score/count response on one candidate-specific
+  combined account ledger. It is promoted atomically with the exact short and
+  long score profiles that produced its replay evidence.
+- Complete immutable premarket and close journals are the only canonical source
+  for future account-replay windows. Raw snapshots are never combined after the
+  fact. Daily windows chain only when equity, cash, universe, policy, positions,
+  pending reservations, and their fingerprints are continuous.
+- The private clock captures the premarket anchor at 08:10 and the close replay
+  window at 18:10, after the independent 18:05 long-term PIT/close cycle. A
+  rejected diagnostic remains retryable; incomplete evidence never creates the
+  canonical file or success marker.
 
 ## Long-Term Evidence Repair
 
@@ -62,9 +76,24 @@ trading-session outcomes must accumulate before long-term promotion can pass.
 
 ## Verified Results
 
-- Full regression suite: 1,600 tests and 114 subtests passed.
-- Focused backend/UI contract suite: 306 tests and 3 subtests passed.
-- KIWOMWEB and public-web TypeScript checks and production bundles passed.
+- Full regression suite: 1,683 tests and 114 subtests passed.
+- Final read-only safety audit found no remaining P0/P1. Its focused
+  producer/journal/scheduler/promotion checks passed 149 tests and the final
+  scheduler/journal recheck passed 69 tests.
+- The internal bounded-search integration reaches
+  `automatic_promotion.live_apply_allowed=true` without accepting an external
+  success declaration. The final holdout remains selection-blind.
+- Real-shaped short and long research intents produce candidate-specific
+  hypothetical fills and ledger PnL without being represented as broker orders.
+  Complete zero-candidate sessions remain in the inactivity objective, and
+  production input rejects direct-file evidence that bypasses canonical journal
+  validation.
+- If the Sunday artifact is unavailable, the first KRX trading session may run
+  one 05:40 catch-up with a 07:20 cutoff. It never delays the 08:10 journal or
+  08:20 fallback, and it has no broker/order/engine authority.
+- KIWOMWEB TypeScript and production build passed. The public-web TypeScript and
+  Vite bundle passed, then the deployment shell generation correctly failed on
+  stale scanner evidence.
 - Desktop and 390px mobile rendered checks had no console warning/error or
   horizontal overflow in the modified score surfaces.
 - The canonical KSTOCK pre-deploy site harness correctly failed because the
@@ -73,14 +102,18 @@ trading-session outcomes must accumulate before long-term promotion can pass.
 
 ## AWS Runtime Evidence
 
-- Deployed staged runtime before this review: canonical commit
-  `b0995d5b54ec106f19a9e85927d3ffdb536f3c79`.
+- Deployed staged runtime before the current shared-search implementation:
+  canonical commit `87fa75bc`.
 - Four containers were healthy; engine `STOPPED`; API BUY pause, scheduler
   pause, and durable BUY brake present; no 2026-08-02 orders.
 - The 00:30 full short-sale/lending retry failed before symbol processing when
   Kiwoom OAuth redirected to `http://api.kiwoom.com/start.html`.
 - No partial v2 pair, immutable archive, or ready receipt was published. The
-  02:00 and 03:30 retries and Sunday 07:00 weekly run remain scheduled.
+  02:00 and 03:30 retries also failed before symbol processing on the same
+  maintenance redirect. Existing v1 files stayed byte-identical, daily orders
+  remained zero, and all BUY brakes remained present. A dated 05:30 post-
+  maintenance retry is scheduled; it does not create a permanent fixed-count
+  or duplicate-universe schedule.
 - Private staged rebuild reached exact commit `cf6c2ef7`; all four containers
   were healthy, the engine and BUY brakes remained stopped/engaged, and daily
   orders remained zero. Cold autotrade state assembly took 34–36 seconds, so
@@ -94,8 +127,10 @@ trading-session outcomes must accumulate before long-term promotion can pass.
 
 ## Decision
 
-Keep the automatic checked-in fallback and every broker/order gate. Do not
-describe the current profile as maximum or near-maximum profit, do not promote
-the legacy harness result, and do not deploy the public bundle until current
-data passes the canonical site harness. Code deployment may remain staged with
-BUY brakes retained; live behavior requires current-session runtime evidence.
+Keep the automatic checked-in fallback and every broker/order gate. The new
+path can select and atomically apply a validated profile, but no real profile is
+yet maximum or near-maximum-profit evidence because complete future journals
+and long-horizon outcomes have not accumulated. Do not promote the legacy
+harness result or deploy the public bundle until current data passes the
+canonical site harness. Code deployment may remain staged with BUY brakes
+retained; live behavior requires current-session runtime evidence.

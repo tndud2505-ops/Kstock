@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,7 @@ from domains.risk.premarket_parameter_policy import (
 )
 from domains.strategy_parameters.runtime_profile import (
     build_checked_in_runtime_profile,
+    build_shared_promotion_metadata,
     build_runtime_profile_from_harness,
     config_fingerprint,
     lane_profile,
@@ -23,7 +25,12 @@ from domains.strategy_parameters.runtime_profile import (
 )
 
 
-def _validated_runtime_profile(session_date: str = "2026-07-31") -> dict:
+def _validated_runtime_profile(
+    session_date: str = "2026-07-31",
+    *,
+    allocation_parameters: dict | None = None,
+    daily_overlay_parameters: dict | None = None,
+) -> dict:
     config = load_premarket_parameter_config()
     checked_in = build_checked_in_runtime_profile(
         config=config,
@@ -48,6 +55,17 @@ def _validated_runtime_profile(session_date: str = "2026-07-31") -> dict:
     longterm["watch_score"] = 56
     longterm["max_penalty"] = shortterm["max_penalty"]
     longterm["anomaly_parameters"] = dict(shortterm["anomaly_parameters"])
+    if allocation_parameters is not None:
+        shortterm["allocation_parameters"] = deepcopy(allocation_parameters)
+        longterm["allocation_parameters"] = deepcopy(allocation_parameters)
+    if daily_overlay_parameters is not None:
+        shortterm["daily_overlay_parameters"] = deepcopy(
+            daily_overlay_parameters
+        )
+        longterm["daily_overlay_parameters"] = deepcopy(
+            daily_overlay_parameters
+        )
+    shared_metadata = build_shared_promotion_metadata(shortterm, longterm)
     return build_runtime_profile_from_harness(
         {
             "automatic_promotion": {
@@ -55,6 +73,7 @@ def _validated_runtime_profile(session_date: str = "2026-07-31") -> dict:
                 "live_apply_allowed": True,
                 "config_fingerprint": config_fingerprint(config),
                 "evidence_fingerprint": "a" * 64,
+                **shared_metadata,
                 "blockers": [],
                 "lanes": {
                     "shortterm": {
@@ -371,6 +390,160 @@ def test_valid_same_session_runtime_profile_applies_full_profiles() -> None:
     assert "manual_live_approval_required" not in policy
 
 
+def test_promoted_allocation_profile_drives_market_strength_curve_and_ramp() -> None:
+    config = load_premarket_parameter_config()
+    allocation_parameters = {
+        "market_strength_weights": {
+            "market_risk_weight": 60,
+            "breadth_weakness_weight": 20,
+            "context_weakness_weight": 20,
+        },
+        "curve": deepcopy(config["allocation"]["curve"]),
+        "ramp_sessions": 40,
+    }
+    for point in allocation_parameters["curve"]:
+        point["target_exposure_ratio"] = round(
+            min(
+                point["ceiling_ratio"],
+                point["target_exposure_ratio"] * 1.15,
+            ),
+            6,
+        )
+    policy = build_premarket_parameter_policy(
+        runtime_profile=_validated_runtime_profile(
+            allocation_parameters=allocation_parameters
+        ),
+        account_equity_krw=20_000_000,
+        market_strength=60,
+        market_risk_off_score=10,
+        breadth_weakness_score=60,
+        context_weakness_score=60,
+        readiness={
+            "profile_fresh": True,
+            "market_data_fresh": True,
+            "account_equity_ready": True,
+            "position_snapshot_ready": True,
+        },
+        session_date="2026-07-31",
+    )
+
+    active = policy["active_allocation_parameters"]
+    assert policy["fallback_used"] is False
+    assert policy["requested"]["market_strength"] == 70.0
+    assert active["market_strength"] == 70.0
+    assert active["target_exposure_ratio"] == pytest.approx(0.5865)
+    assert active["ramp_sessions"] == 40
+    assert active["target_is_mandatory"] is False
+    assert active["forced_sell_to_target"] is False
+
+    compatibility = build_premarket_parameter_policy(
+        runtime_profile=_validated_runtime_profile(
+            allocation_parameters=allocation_parameters
+        ),
+        account_equity_krw=20_000_000,
+        market_strength=62,
+        readiness={
+            "profile_fresh": True,
+            "market_data_fresh": True,
+            "account_equity_ready": True,
+            "position_snapshot_ready": True,
+        },
+        session_date="2026-07-31",
+    )
+    assert compatibility["requested"]["market_strength"] == 62.0
+    assert compatibility["active_allocation_parameters"][
+        "market_strength"
+    ] == 62.0
+
+
+def test_promoted_lane_allocation_mismatch_falls_back_atomically() -> None:
+    config = load_premarket_parameter_config()
+    checked_in = build_checked_in_runtime_profile(
+        config=config,
+        session_date="2026-07-31",
+    )
+    shortterm = lane_profile(checked_in, "shortterm")
+    longterm = lane_profile(checked_in, "longterm")
+    shortterm["profile_id"] = "short-allocation"
+    longterm["profile_id"] = "long-allocation"
+    longterm["allocation_parameters"]["ramp_sessions"] = 40
+    runtime = build_runtime_profile_from_harness(
+        {
+            "automatic_promotion": {
+                "status": "auto_live_ready",
+                "live_apply_allowed": True,
+                "config_fingerprint": config_fingerprint(config),
+                "evidence_fingerprint": "b" * 64,
+                "blockers": [],
+                "lanes": {
+                    "shortterm": {
+                        "eligible": True,
+                        "selected_profile": shortterm,
+                        "selected_profile_fingerprint": profile_fingerprint(
+                            shortterm
+                        ),
+                        "blockers": [],
+                    },
+                    "longterm": {
+                        "eligible": True,
+                        "selected_profile": longterm,
+                        "selected_profile_fingerprint": profile_fingerprint(
+                            longterm
+                        ),
+                        "blockers": [],
+                    },
+                },
+            }
+        },
+        config=config,
+        session_date="2026-07-31",
+    )
+
+    assert runtime["fallback_used"] is True
+    assert "atomic_shared_allocation_profile_mismatch" in runtime[
+        "fallback_reasons"
+    ]
+
+
+def test_promoted_daily_overlay_profile_is_consumed_with_protected_exits() -> None:
+    config = load_premarket_parameter_config()
+    parameters = {
+        "schema_version": 1,
+        **deepcopy(config["daily_overlay"]["defaults"]),
+    }
+    parameters["shortterm"]["minimum_total_score"][
+        "maximum_daily_relaxation"
+    ] = 0.5
+    parameters["longterm"]["entry_score"][
+        "maximum_daily_relaxation"
+    ] = 0.25
+    policy = build_premarket_parameter_policy(
+        runtime_profile=_validated_runtime_profile(
+            daily_overlay_parameters=parameters
+        ),
+        account_equity_krw=20_000_000,
+        market_strength=100,
+        readiness={
+            "profile_fresh": True,
+            "market_data_fresh": True,
+            "account_equity_ready": True,
+            "position_snapshot_ready": True,
+        },
+        session_date="2026-07-31",
+    )
+
+    assert policy["daily_overlay"]["parameter_source"]["source"] == (
+        "weekly_fingerprinted_lane_profiles"
+    )
+    assert policy["effective"]["shortterm_profile"][
+        "minimum_total_score"
+    ] == 53.5
+    assert policy["effective"]["longterm_profile"]["watch_score"] == 55.75
+    assert policy["effective"]["longterm_profile"]["hold_score"] == 55
+    assert policy["effective"]["longterm_profile"]["trim_score"] == 48
+    assert policy["effective"]["longterm_profile"]["exit_score"] == 40
+
+
 def test_user_anomaly_payload_can_override_only_maximum_penalty() -> None:
     policy = build_premarket_parameter_policy(
         runtime_profile=_validated_runtime_profile(),
@@ -442,6 +615,21 @@ def test_market_strength_stability_uses_ema_change_cap_and_profile_hold() -> Non
         next_policy["active_allocation_parameters"]["target_exposure_krw"]
         == 3_500_000.0
     )
+
+
+def test_market_strength_stability_tightens_buy_target_immediately() -> None:
+    falling = stabilize_market_strength(
+        0,
+        previous_market_strength=100,
+        previous_target_exposure_ratio=0.70,
+        previous_regime="good",
+        sessions_in_regime=4,
+    )
+
+    assert falling["market_strength"] > 0.0
+    assert falling["target_market_strength"] == 0.0
+    assert falling["target_exposure_ratio"] == 0.10
+    assert falling["target_exposure_ratio"] < 0.675
 
 
 def test_daily_overlay_relaxes_gradually_but_tightens_immediately() -> None:

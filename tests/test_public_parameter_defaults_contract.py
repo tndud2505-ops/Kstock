@@ -15,6 +15,7 @@ from domains.strategy_parameters.profile_search import (
 )
 from domains.strategy_parameters.runtime_profile import (
     KST,
+    build_shared_promotion_metadata,
     build_runtime_profile_from_harness,
     config_fingerprint,
     profile_fingerprint,
@@ -95,6 +96,7 @@ def test_valid_automatic_runtime_profile_becomes_public_effective_defaults(
         "blockers": [],
         "config_fingerprint": config_fingerprint(config),
         "evidence_fingerprint": evidence_fingerprint,
+        **build_shared_promotion_metadata(shortterm, longterm),
         "lanes": {
             "shortterm": {
                 "eligible": True,
@@ -177,6 +179,7 @@ def test_same_config_with_different_runtime_profiles_changes_public_version(
             "blockers": [],
             "config_fingerprint": config_fingerprint(config),
             "evidence_fingerprint": "d" * 64,
+            **build_shared_promotion_metadata(shortterm, longterm),
             "lanes": {
                 "shortterm": {
                     "eligible": True,

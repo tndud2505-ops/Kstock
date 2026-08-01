@@ -5,7 +5,9 @@ import pickle
 from datetime import date, timedelta
 from pathlib import Path
 
+from domains.strategy_parameters.promotion_policy import canonical_fingerprint
 from scripts.build_trading_parameter_harness_input import (
+    _shared_account_replay_evidence_from_path,
     build_and_write_trading_parameter_harness_input,
     build_trading_parameter_harness_input,
 )
@@ -160,6 +162,8 @@ def _source_paths(tmp_path: Path) -> dict[str, Path]:
         "daily_cache_dir": tmp_path / "daily",
         "orders_path": tmp_path / "orders.json",
         "positions_path": tmp_path / "positions.json",
+        "shared_account_evidence_path": tmp_path
+        / "strategy_parameter_research_journal",
     }
     _write_json(paths["shortterm_base_path"], _shortterm_base())
     _write_json(paths["longterm_review_log_path"], _longterm_review_log())
@@ -208,14 +212,143 @@ def test_builder_never_fabricates_candidate_specific_ledger_or_holdout_proof(
         assert ledger["diagnostic_only"] is True
         assert ledger["candidate_specific"] is False
         assert "candidate_specific_account_replay_unavailable" in ledger["blockers"]
-        assert optimizer["independent_holdout_passed"] is False
-        assert optimizer["holdout_is_independent"] is False
-        assert optimizer["evaluated_candidate_count"] == 0
+        assert optimizer == {
+            "bounded_candidate_count": optimizer["bounded_candidate_count"]
+        }
+        assert optimizer["bounded_candidate_count"] > 0
+    assert payload["account_replay_evidence"]["shared_allocation"][
+        "completeness"
+    ] is False
     blocker_codes = {
         row["code"] for row in payload["builder_evidence"]["blockers"]
     }
     assert "candidate_specific_account_replay_unavailable" in blocker_codes
-    assert "independent_optimizer_holdout_unavailable" in blocker_codes
+    assert "shared_account_replay_exact_windows_unavailable" in blocker_codes
+
+
+def test_builder_consumes_canonical_shared_account_journal_windows(
+    tmp_path: Path,
+) -> None:
+    paths = _source_paths(tmp_path)
+    journal_root = tmp_path / "strategy_parameter_research_journal"
+    paths["shared_account_evidence_path"] = journal_root
+    journal_file = journal_root / "2026-01-02" / "premarket.json"
+    window = {
+        "status": "complete",
+        "prior_session_date": "2026-01-01",
+        "initial_overlay_state": {"source": "fixture"},
+        "replay_input": {
+            "initial_cash": 1_000,
+            "sessions": [
+                {"date": "2026-01-02", "bars": [], "buy_orders": []}
+            ],
+        },
+    }
+    persisted_window = {
+        **window,
+        "window_fingerprint": canonical_fingerprint(window),
+    }
+    journal_entry = {
+        "schema": "kiwom.shared-account-research-journal.v1",
+        "status": "complete",
+        "completeness": {"complete": True, "blockers": []},
+        "session_date": "2026-01-02",
+        "capture_phase": "premarket",
+        "account_replay_window": persisted_window,
+    }
+    journal_entry["entry_fingerprint"] = canonical_fingerprint(journal_entry)
+    _write_json(journal_file, journal_entry)
+
+    payload = build_trading_parameter_harness_input(
+        **paths,
+    )
+
+    shared = payload["account_replay_evidence"]["shared_allocation"]
+    assert shared["windows"][0] == {
+        **window,
+        "source_window_fingerprint": persisted_window["window_fingerprint"],
+        "source_entry_fingerprint": journal_entry["entry_fingerprint"],
+    }
+    diagnostic = payload["builder_evidence"]["source_artifacts"][
+        "shared_account_research_journal"
+    ]
+    assert diagnostic["status"] == "usable"
+    assert diagnostic["accepted_file_count"] == 1
+    assert diagnostic["exact_window_count"] == 1
+
+
+def test_builder_rejects_unfingerprinted_canonical_account_window(
+    tmp_path: Path,
+) -> None:
+    paths = _source_paths(tmp_path)
+    journal_root = tmp_path / "strategy_parameter_research_journal"
+    paths["shared_account_evidence_path"] = journal_root
+    journal_file = journal_root / "2026-01-02" / "premarket.json"
+    entry = {
+        "schema": "kiwom.shared-account-research-journal.v1",
+        "status": "complete",
+        "completeness": {"complete": True, "blockers": []},
+        "session_date": "2026-01-02",
+        "capture_phase": "premarket",
+        "account_replay_window": {
+            "status": "complete",
+            "replay_input": {
+                "initial_cash": 1_000,
+                "sessions": [
+                    {"date": "2026-01-02", "bars": [], "buy_orders": []}
+                ],
+            },
+        },
+    }
+    entry["entry_fingerprint"] = canonical_fingerprint(entry)
+    _write_json(journal_file, entry)
+
+    payload = build_trading_parameter_harness_input(
+        **paths,
+    )
+
+    assert payload["account_replay_evidence"]["shared_allocation"][
+        "completeness"
+    ] is False
+    diagnostic = payload["builder_evidence"]["source_artifacts"][
+        "shared_account_research_journal"
+    ]
+    assert diagnostic["accepted_file_count"] == 0
+    assert diagnostic["status"] == "needs_evidence"
+
+
+def test_builder_disallows_direct_account_evidence_without_test_only_opt_in(
+    tmp_path: Path,
+) -> None:
+    direct = tmp_path / "direct-account-evidence.json"
+    payload = {
+        "windows": [
+            {
+                "status": "complete",
+                "replay_input": {
+                    "initial_cash": 1_000,
+                    "sessions": [
+                        {"date": "2026-01-02", "bars": [], "buy_orders": []}
+                    ],
+                },
+            }
+        ]
+    }
+    _write_json(direct, payload)
+
+    evidence, diagnostic = _shared_account_replay_evidence_from_path(direct)
+    assert evidence is None
+    assert diagnostic["status"] == "needs_evidence"
+    assert diagnostic["blockers"] == [
+        "direct_shared_account_evidence_disallowed_in_production"
+    ]
+
+    test_evidence, test_diagnostic = _shared_account_replay_evidence_from_path(
+        direct,
+        test_only_allow_direct_file=True,
+    )
+    assert test_evidence is not None
+    assert test_diagnostic["status"] == "usable"
 
 
 def test_builder_can_reference_shortterm_base_without_embedding_rows(

@@ -259,6 +259,10 @@ def replay_account_ledger(
     initial_positions: Iterable[Mapping[str, Any]] = (),
     initial_pending_buys: Iterable[Mapping[str, Any]] = (),
     prior_committed_buys: Iterable[Mapping[str, Any]] = (),
+    session_cap_overrides: Mapping[str, Mapping[str, Any]] | None = None,
+    session_cap_ratio_overrides: Mapping[str, Mapping[str, Any]] | None = None,
+    session_allocation_overrides: Mapping[str, Mapping[str, Any]] | None = None,
+    session_max_position_overrides: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Replay a deterministic account ledger without touching production consumers.
 
@@ -270,6 +274,12 @@ def replay_account_ledger(
     including zero-BUY sessions, and excludes orders supplied separately in
     ``initial_pending_buys``. Active pending orders are added to the committed
     ledger from their own ``submitted_on`` date.
+
+    Ratio overrides are converted to money caps from each session's actual
+    starting equity. Allocation overrides additionally derive the effective
+    target/ceiling gap from the candidate ledger's positions and working BUY
+    reservations at the start of every session. That makes later caps follow
+    the candidate's own prior fills instead of a pre-supplied exposure ratio.
     """
 
     blockers: list[str] = []
@@ -302,6 +312,157 @@ def replay_account_ledger(
         session_inputs = list(sessions)
     except TypeError:
         return _incomplete_report(["sessions:must_be_iterable"], initial_cash=initial_cash)
+
+    normalized_cap_overrides: dict[str, dict[str, Decimal]] = {}
+    if session_cap_overrides is not None:
+        if not isinstance(session_cap_overrides, Mapping):
+            blockers.append("session_cap_overrides:must_be_mapping")
+        else:
+            for raw_date, raw_caps in session_cap_overrides.items():
+                try:
+                    cap_date = _iso_date(raw_date, "session_cap_overrides.date")
+                    if not isinstance(raw_caps, Mapping):
+                        raise _InputProblem(
+                            f"session_cap_overrides[{cap_date}]:must_be_mapping"
+                        )
+                    daily = _decimal(raw_caps.get("daily_committed_buy_cap"))
+                    rolling_5 = _decimal(
+                        raw_caps.get("rolling_5_session_committed_buy_cap")
+                    )
+                    rolling_20 = _decimal(
+                        raw_caps.get("rolling_20_session_committed_buy_cap")
+                    )
+                    if any(value < _ZERO for value in (daily, rolling_5, rolling_20)):
+                        raise _InputProblem(
+                            f"session_cap_overrides[{cap_date}]:caps_must_be_zero_or_positive"
+                        )
+                    if not daily <= rolling_5 <= rolling_20:
+                        raise _InputProblem(
+                            f"session_cap_overrides[{cap_date}]:caps_must_be_monotonic"
+                        )
+                    normalized_cap_overrides[cap_date] = {
+                        "daily_committed_buy_cap": daily,
+                        "rolling_5_session_committed_buy_cap": rolling_5,
+                        "rolling_20_session_committed_buy_cap": rolling_20,
+                    }
+                except _InputProblem as exc:
+                    blockers.append(str(exc))
+
+    normalized_cap_ratio_overrides: dict[str, dict[str, Decimal]] = {}
+    if session_cap_ratio_overrides is not None:
+        if not isinstance(session_cap_ratio_overrides, Mapping):
+            blockers.append("session_cap_ratio_overrides:must_be_mapping")
+        else:
+            for raw_date, raw_ratios in session_cap_ratio_overrides.items():
+                try:
+                    ratio_date = _iso_date(
+                        raw_date,
+                        "session_cap_ratio_overrides.date",
+                    )
+                    if not isinstance(raw_ratios, Mapping):
+                        raise _InputProblem(
+                            f"session_cap_ratio_overrides[{ratio_date}]:must_be_mapping"
+                        )
+                    daily = _decimal(raw_ratios.get("daily_committed_buy_cap_ratio"))
+                    rolling_5 = _decimal(
+                        raw_ratios.get("rolling_5_session_committed_buy_cap_ratio")
+                    )
+                    rolling_20 = _decimal(
+                        raw_ratios.get("rolling_20_session_committed_buy_cap_ratio")
+                    )
+                    if any(value < _ZERO for value in (daily, rolling_5, rolling_20)):
+                        raise _InputProblem(
+                            f"session_cap_ratio_overrides[{ratio_date}]:ratios_must_be_zero_or_positive"
+                        )
+                    if not daily <= rolling_5 <= rolling_20:
+                        raise _InputProblem(
+                            f"session_cap_ratio_overrides[{ratio_date}]:ratios_must_be_monotonic"
+                        )
+                    normalized_cap_ratio_overrides[ratio_date] = {
+                        "daily_committed_buy_cap_ratio": daily,
+                        "rolling_5_session_committed_buy_cap_ratio": rolling_5,
+                        "rolling_20_session_committed_buy_cap_ratio": rolling_20,
+                    }
+                except _InputProblem as exc:
+                    blockers.append(str(exc))
+
+    normalized_allocation_overrides: dict[str, dict[str, Decimal]] = {}
+    if session_allocation_overrides is not None:
+        if not isinstance(session_allocation_overrides, Mapping):
+            blockers.append("session_allocation_overrides:must_be_mapping")
+        else:
+            for raw_date, raw_allocation in session_allocation_overrides.items():
+                try:
+                    allocation_date = _iso_date(
+                        raw_date,
+                        "session_allocation_overrides.date",
+                    )
+                    if not isinstance(raw_allocation, Mapping):
+                        raise _InputProblem(
+                            f"session_allocation_overrides[{allocation_date}]:must_be_mapping"
+                        )
+                    fields = {
+                        field: _decimal(raw_allocation.get(field))
+                        for field in (
+                            "target_exposure_ratio",
+                            "ceiling_ratio",
+                            "daily_hard_buy_ratio",
+                            "rolling_5_buy_ratio",
+                            "rolling_20_buy_ratio",
+                            "ramp_sessions",
+                        )
+                    }
+                    ratio_fields = tuple(field for field in fields if field != "ramp_sessions")
+                    if any(
+                        fields[field] < _ZERO or fields[field] > Decimal("1")
+                        for field in ratio_fields
+                    ):
+                        raise _InputProblem(
+                            f"session_allocation_overrides[{allocation_date}]:ratios_must_be_between_zero_and_one"
+                        )
+                    if fields["ramp_sessions"] <= _ZERO:
+                        raise _InputProblem(
+                            f"session_allocation_overrides[{allocation_date}]:ramp_sessions_must_be_positive"
+                        )
+                    if fields["target_exposure_ratio"] > fields["ceiling_ratio"]:
+                        raise _InputProblem(
+                            f"session_allocation_overrides[{allocation_date}]:target_must_not_exceed_ceiling"
+                        )
+                    if not (
+                        fields["daily_hard_buy_ratio"]
+                        <= fields["rolling_5_buy_ratio"]
+                        <= fields["rolling_20_buy_ratio"]
+                    ):
+                        raise _InputProblem(
+                            f"session_allocation_overrides[{allocation_date}]:buy_ratios_must_be_monotonic"
+                        )
+                    normalized_allocation_overrides[allocation_date] = fields
+                except _InputProblem as exc:
+                    blockers.append(str(exc))
+
+    normalized_max_position_overrides: dict[str, int] = {}
+    if session_max_position_overrides is not None:
+        if not isinstance(session_max_position_overrides, Mapping):
+            blockers.append("session_max_position_overrides:must_be_mapping")
+        else:
+            for raw_date, raw_limit in session_max_position_overrides.items():
+                try:
+                    limit_date = _iso_date(
+                        raw_date,
+                        "session_max_position_overrides.date",
+                    )
+                    if isinstance(raw_limit, bool):
+                        raise _InputProblem(
+                            f"session_max_position_overrides[{limit_date}]:must_be_positive_integer"
+                        )
+                    limit = int(raw_limit)
+                    if limit <= 0 or float(raw_limit) != float(limit):
+                        raise _InputProblem(
+                            f"session_max_position_overrides[{limit_date}]:must_be_positive_integer"
+                        )
+                    normalized_max_position_overrides[limit_date] = limit
+                except (TypeError, ValueError, _InputProblem) as exc:
+                    blockers.append(str(exc))
 
     normalized_positions: dict[str, dict[str, Any]] = {}
     for index, raw in enumerate(position_inputs):
@@ -370,6 +531,78 @@ def replay_account_ledger(
                 _normalize_buy(order_raw, prefix=f"{prefix}.buy_orders[{order_index}]")
                 for order_index, order_raw in enumerate(raw.get("buy_orders", ()))
             ]
+            research_intents: list[dict[str, Any]] = []
+            for intent_index, intent_raw in enumerate(raw.get("research_intents", ())):
+                intent_prefix = f"{prefix}.research_intents[{intent_index}]"
+                if not isinstance(intent_raw, Mapping):
+                    raise _InputProblem(f"{intent_prefix}:must_be_mapping")
+                action = str(intent_raw.get("action") or "").upper()
+                if action != "RESEARCH_BUY_INTENT":
+                    raise _InputProblem(
+                        f"{intent_prefix}.action:must_be_research_buy_intent"
+                    )
+                if (
+                    intent_raw.get("hypothetical") is not True
+                    or intent_raw.get("broker_order") is not False
+                ):
+                    raise _InputProblem(
+                        f"{intent_prefix}:hypothetical_nonbroker_contract_required"
+                    )
+                lane = str(intent_raw.get("lane") or "").lower()
+                if lane not in {"shortterm", "longterm"}:
+                    raise _InputProblem(f"{intent_prefix}.lane:invalid")
+                normalized_intent = {
+                    "intent_id": _text(
+                        intent_raw.get("intent_id"),
+                        f"{intent_prefix}.intent_id",
+                    ),
+                    "code": _text(
+                        intent_raw.get("code"),
+                        f"{intent_prefix}.code",
+                    ),
+                    "lane": lane,
+                    "action": action,
+                    "hypothetical": True,
+                    "broker_order": False,
+                    "priority": int(intent_raw.get("priority") or 0),
+                    "entry_max": (
+                        _positive_decimal(
+                            intent_raw.get("entry_max"),
+                            f"{intent_prefix}.entry_max",
+                        )
+                        if intent_raw.get("entry_max") not in (None, "")
+                        else None
+                    ),
+                    "stop_loss": (
+                        _positive_decimal(
+                            intent_raw.get("stop_loss"),
+                            f"{intent_prefix}.stop_loss",
+                        )
+                        if intent_raw.get("stop_loss") not in (None, "")
+                        else None
+                    ),
+                    "stop_loss_pct": _positive_decimal(
+                        intent_raw.get("stop_loss_pct"),
+                        f"{intent_prefix}.stop_loss_pct",
+                    ),
+                    "target_1_r_multiple": _positive_decimal(
+                        intent_raw.get("target_1_r_multiple"),
+                        f"{intent_prefix}.target_1_r_multiple",
+                    ),
+                    "target_2_r_multiple": _positive_decimal(
+                        intent_raw.get("target_2_r_multiple"),
+                        f"{intent_prefix}.target_2_r_multiple",
+                    ),
+                    "trailing_stop_pct": _positive_decimal(
+                        intent_raw.get("trailing_stop_pct"),
+                        f"{intent_prefix}.trailing_stop_pct",
+                    ),
+                    "max_holding_sessions": _positive_int(
+                        intent_raw.get("max_holding_sessions"),
+                        f"{intent_prefix}.max_holding_sessions",
+                    ),
+                }
+                research_intents.append(normalized_intent)
             normalized_sessions.append(
                 {
                     "date": session_date,
@@ -379,6 +612,15 @@ def replay_account_ledger(
                         orders,
                         key=lambda item: (item["priority"], item["code"], item["order_id"]),
                     ),
+                    "research_intents": sorted(
+                        research_intents,
+                        key=lambda item: (
+                            item["priority"],
+                            item["lane"],
+                            item["code"],
+                            item["intent_id"],
+                        ),
+                    ),
                 }
             )
         except (AttributeError, TypeError, ValueError, _InputProblem) as exc:
@@ -386,6 +628,22 @@ def replay_account_ledger(
 
     if not normalized_sessions:
         blockers.append("sessions:at_least_one_complete_session_required")
+    unknown_ratio_dates = sorted(
+        set(normalized_cap_ratio_overrides)
+        - {item["date"] for item in normalized_sessions}
+    )
+    blockers.extend(
+        f"session_cap_ratio_overrides:unknown_session:{session_date}"
+        for session_date in unknown_ratio_dates
+    )
+    unknown_allocation_dates = sorted(
+        set(normalized_allocation_overrides)
+        - {item["date"] for item in normalized_sessions}
+    )
+    blockers.extend(
+        f"session_allocation_overrides:unknown_session:{session_date}"
+        for session_date in unknown_allocation_dates
+    )
 
     position_codes = set(normalized_positions)
     pending_code_list = [row["code"] for row in normalized_pending.values()]
@@ -395,11 +653,43 @@ def replay_account_ledger(
     duplicate_scope = position_codes & pending_codes
     if duplicate_scope:
         blockers.extend(f"initial_state:position_and_pending_overlap:{code}" for code in duplicate_scope)
-    if len(position_codes | pending_codes) > policy.max_positions:
+    first_session_date = (
+        normalized_sessions[0]["date"] if normalized_sessions else None
+    )
+    initial_max_positions = min(
+        policy.max_positions,
+        normalized_max_position_overrides.get(
+            first_session_date,
+            policy.max_positions,
+        ),
+    )
+    if len(position_codes | pending_codes) > initial_max_positions:
         blockers.append("initial_state:projected_position_count_exceeds_limit")
 
     buy_cost_bps = _decimal(policy.buy_cost_bps)
     sell_cost_bps = _decimal(policy.sell_cost_bps)
+
+    active_ratio_caps: dict[str, dict[str, Decimal]] = {}
+
+    def cap_for(session_date: str, field: str, default: float) -> Decimal:
+        dynamic = active_ratio_caps.get(session_date, {}).get(field)
+        safety = normalized_cap_overrides.get(session_date, {}).get(field)
+        if dynamic is not None and safety is not None:
+            return min(dynamic, safety)
+        if dynamic is not None:
+            return dynamic
+        if safety is not None:
+            return safety
+        return _decimal(default)
+
+    def max_positions_for(session_date: str) -> int:
+        return min(
+            policy.max_positions,
+            normalized_max_position_overrides.get(
+                session_date,
+                policy.max_positions,
+            ),
+        )
     for pending in normalized_pending.values():
         committed = pending["limit_price"] * pending["quantity"]
         committed_by_date[pending["submitted_on"]] = (
@@ -427,13 +717,25 @@ def replay_account_ledger(
             (committed_by_date[item] for item in committed_dates[max(0, index - 19) : index + 1]),
             _ZERO,
         )
-        if daily > _decimal(policy.daily_committed_buy_cap):
+        if daily > cap_for(
+            committed_date,
+            "daily_committed_buy_cap",
+            policy.daily_committed_buy_cap,
+        ):
             blockers.append(f"initial_state:daily_committed_buy_cap_exceeded:{committed_date}")
-        if rolling_5 > _decimal(policy.rolling_5_session_committed_buy_cap):
+        if rolling_5 > cap_for(
+            committed_date,
+            "rolling_5_session_committed_buy_cap",
+            policy.rolling_5_session_committed_buy_cap,
+        ):
             blockers.append(
                 f"initial_state:rolling_5_session_committed_buy_cap_exceeded:{committed_date}"
             )
-        if rolling_20 > _decimal(policy.rolling_20_session_committed_buy_cap):
+        if rolling_20 > cap_for(
+            committed_date,
+            "rolling_20_session_committed_buy_cap",
+            policy.rolling_20_session_committed_buy_cap,
+        ):
             blockers.append(
                 f"initial_state:rolling_20_session_committed_buy_cap_exceeded:{committed_date}"
             )
@@ -494,6 +796,87 @@ def replay_account_ledger(
     for session in normalized_sessions:
         session_date = session["date"]
         bars = session["bars"]
+        starting_market_value = sum(
+            (
+                position["mark_price"] * position["quantity"]
+                for position in positions.values()
+            ),
+            _ZERO,
+        )
+        starting_equity = cash + starting_market_value
+        starting_reserved_notional = sum(
+            (
+                pending["limit_price"] * pending["quantity"]
+                for pending in pending_buys.values()
+            ),
+            _ZERO,
+        )
+        starting_committed_exposure = (
+            starting_market_value + starting_reserved_notional
+        )
+        starting_exposure_ratio = (
+            starting_committed_exposure / starting_equity
+            if starting_equity > _ZERO
+            else Decimal("1") if starting_committed_exposure > _ZERO else _ZERO
+        )
+        allocation_override = normalized_allocation_overrides.get(session_date)
+        allocation_cap_evidence: dict[str, Any] | None = None
+        if allocation_override is not None:
+            target = allocation_override["target_exposure_ratio"]
+            ceiling = allocation_override["ceiling_ratio"]
+            exposure_gap = max(
+                _ZERO,
+                min(target - starting_exposure_ratio, ceiling - starting_exposure_ratio),
+            )
+            ramp_cap = target / allocation_override["ramp_sessions"]
+            effective_daily = min(
+                allocation_override["daily_hard_buy_ratio"],
+                ramp_cap,
+                exposure_gap,
+            )
+            effective_rolling_5 = min(
+                allocation_override["rolling_5_buy_ratio"],
+                exposure_gap,
+            )
+            effective_rolling_20 = min(
+                allocation_override["rolling_20_buy_ratio"],
+                exposure_gap,
+            )
+            active_ratio_caps[session_date] = {
+                "daily_committed_buy_cap": starting_equity * effective_daily,
+                "rolling_5_session_committed_buy_cap": (
+                    starting_equity * effective_rolling_5
+                ),
+                "rolling_20_session_committed_buy_cap": (
+                    starting_equity * effective_rolling_20
+                ),
+            }
+            allocation_cap_evidence = {
+                "starting_committed_exposure": _money(starting_committed_exposure),
+                "starting_exposure_ratio": float(starting_exposure_ratio),
+                "target_exposure_ratio": float(target),
+                "ceiling_ratio": float(ceiling),
+                "available_exposure_gap_ratio": float(exposure_gap),
+                "ramp_buy_cap_ratio": float(ramp_cap),
+                "effective_daily_buy_cap_ratio": float(effective_daily),
+                "effective_rolling_5_buy_cap_ratio": float(effective_rolling_5),
+                "effective_rolling_20_buy_cap_ratio": float(effective_rolling_20),
+            }
+        ratios = normalized_cap_ratio_overrides.get(session_date)
+        if ratios is not None and allocation_override is None:
+            active_ratio_caps[session_date] = {
+                "daily_committed_buy_cap": (
+                    starting_equity * ratios["daily_committed_buy_cap_ratio"]
+                ),
+                "rolling_5_session_committed_buy_cap": (
+                    starting_equity
+                    * ratios["rolling_5_session_committed_buy_cap_ratio"]
+                ),
+                "rolling_20_session_committed_buy_cap": (
+                    starting_equity
+                    * ratios["rolling_20_session_committed_buy_cap_ratio"]
+                ),
+            }
 
         missing_position_bars = sorted(code for code in positions if code not in bars)
         if missing_position_bars:
@@ -630,7 +1013,126 @@ def replay_account_ledger(
         if dynamic_blockers:
             break
 
-        for order in session["buy_orders"]:
+        candidate_orders = list(session["buy_orders"])
+        planned_research_committed = _ZERO
+        planned_research_reserved_cash = _ZERO
+        for intent_index, intent in enumerate(session["research_intents"]):
+            code = intent["code"]
+            bar = bars.get(code)
+            if bar is None:
+                dynamic_blockers.append(
+                    f"{session_date}:missing_bar_for_research_intent:{code}"
+                )
+                break
+            limit_price = intent["entry_max"] or bar["open"]
+            if bar["low"] > limit_price:
+                append_event(
+                    "research_intent_no_fill",
+                    session_date,
+                    intent_id=intent["intent_id"],
+                    code=code,
+                    lane=intent["lane"],
+                    limit_price=limit_price,
+                )
+                continue
+            fill_price = min(bar["open"], limit_price)
+            reserved_for_working = sum(
+                (
+                    item["limit_price"] * item["quantity"]
+                    + _cost(
+                        item["limit_price"] * item["quantity"],
+                        buy_cost_bps,
+                    )
+                    for item in pending_buys.values()
+                ),
+                _ZERO,
+            )
+            budget = max(
+                _ZERO,
+                min(
+                    cap_for(
+                        session_date,
+                        "daily_committed_buy_cap",
+                        policy.daily_committed_buy_cap,
+                    )
+                    - committed_by_date.get(session_date, _ZERO)
+                    - planned_research_committed,
+                    cap_for(
+                        session_date,
+                        "rolling_5_session_committed_buy_cap",
+                        policy.rolling_5_session_committed_buy_cap,
+                    )
+                    - rolling_committed(session_date, 5)
+                    - planned_research_committed,
+                    cap_for(
+                        session_date,
+                        "rolling_20_session_committed_buy_cap",
+                        policy.rolling_20_session_committed_buy_cap,
+                    )
+                    - rolling_committed(session_date, 20)
+                    - planned_research_committed,
+                    cash
+                    - reserved_for_working
+                    - planned_research_reserved_cash,
+                ),
+            )
+            remaining_intent_count = max(
+                1,
+                len(session["research_intents"]) - intent_index,
+            )
+            budget = budget / Decimal(remaining_intent_count)
+            unit_cash = fill_price + _cost(fill_price, buy_cost_bps)
+            quantity = int(budget // unit_cash) if unit_cash > _ZERO else 0
+            if quantity <= 0:
+                append_event(
+                    "research_intent_blocked",
+                    session_date,
+                    intent_id=intent["intent_id"],
+                    code=code,
+                    lane=intent["lane"],
+                    reason="candidate_account_or_cap_capacity",
+                )
+                continue
+            signal_stop = intent["stop_loss"]
+            stop_loss = (
+                signal_stop
+                if signal_stop is not None and signal_stop < fill_price
+                else fill_price
+                * (Decimal("1") - intent["stop_loss_pct"] / Decimal("100"))
+            )
+            risk = fill_price - stop_loss
+            candidate_orders.append(
+                {
+                    "order_id": f"research:{session_date}:{intent['lane']}:{code}",
+                    "code": code,
+                    "quantity": quantity,
+                    "limit_price": limit_price,
+                    "status": "filled",
+                    "fill_price": fill_price,
+                    "stop_loss": stop_loss,
+                    "target_1": fill_price
+                    + risk * intent["target_1_r_multiple"],
+                    "target_2": fill_price
+                    + risk * intent["target_2_r_multiple"],
+                    "trailing_stop_pct": intent["trailing_stop_pct"],
+                    "max_holding_sessions": intent["max_holding_sessions"],
+                    "submitted_on": session_date,
+                    "priority": intent["priority"],
+                    "research_hypothetical": True,
+                    "research_lane": intent["lane"],
+                    "intent_id": intent["intent_id"],
+                }
+            )
+            planned_committed = limit_price * quantity
+            planned_research_committed += planned_committed
+            planned_research_reserved_cash += planned_committed + _cost(
+                planned_committed,
+                buy_cost_bps,
+            )
+        if dynamic_blockers:
+            break
+
+        for order in candidate_orders:
             code = order["code"]
             order_id = order["order_id"]
             committed = order["limit_price"] * order["quantity"]
@@ -640,18 +1142,24 @@ def replay_account_ledger(
                 block_reason = "duplicate_order_id"
             elif code in projected_codes:
                 block_reason = "existing_or_pending_position"
-            elif len(projected_codes) >= policy.max_positions:
+            elif len(projected_codes) >= max_positions_for(session_date):
                 block_reason = "max_positions"
-            elif committed_by_date.get(session_date, _ZERO) + committed > _decimal(
-                policy.daily_committed_buy_cap
+            elif committed_by_date.get(session_date, _ZERO) + committed > cap_for(
+                session_date,
+                "daily_committed_buy_cap",
+                policy.daily_committed_buy_cap,
             ):
                 block_reason = "daily_committed_buy_cap"
-            elif rolling_committed(session_date, 5) + committed > _decimal(
-                policy.rolling_5_session_committed_buy_cap
+            elif rolling_committed(session_date, 5) + committed > cap_for(
+                session_date,
+                "rolling_5_session_committed_buy_cap",
+                policy.rolling_5_session_committed_buy_cap,
             ):
                 block_reason = "rolling_5_session_committed_buy_cap"
-            elif rolling_committed(session_date, 20) + committed > _decimal(
-                policy.rolling_20_session_committed_buy_cap
+            elif rolling_committed(session_date, 20) + committed > cap_for(
+                session_date,
+                "rolling_20_session_committed_buy_cap",
+                policy.rolling_20_session_committed_buy_cap,
             ):
                 block_reason = "rolling_20_session_committed_buy_cap"
             required_cash = committed + _cost(committed, buy_cost_bps)
@@ -705,7 +1213,12 @@ def replay_account_ledger(
                 "highest_price": fill_price,
                 "partial_taken": False,
                 "remaining_buy_cost": buy_cost,
-                "mark_price": fill_price,
+                "mark_price": (
+                    bars[code]["close"]
+                    if order.get("research_hypothetical") is True
+                    and code in bars
+                    else fill_price
+                ),
             }
             append_event(
                 "buy_fill",
@@ -716,7 +1229,16 @@ def replay_account_ledger(
                 price=fill_price,
                 committed_notional=committed,
                 cost=buy_cost,
-                source="new_order",
+                source=(
+                    "research_hypothetical_intent"
+                    if order.get("research_hypothetical") is True
+                    else "new_order"
+                ),
+                research_hypothetical=(
+                    order.get("research_hypothetical") is True
+                ),
+                research_lane=order.get("research_lane"),
+                intent_id=order.get("intent_id"),
             )
 
         reserved_cash = sum(
@@ -727,9 +1249,17 @@ def replay_account_ledger(
             ),
             _ZERO,
         )
+        session_market_value = sum(
+            (
+                position["mark_price"] * position["quantity"]
+                for position in positions.values()
+            ),
+            _ZERO,
+        )
         session_reports.append(
             {
                 "date": session_date,
+                "starting_equity": _money(starting_equity),
                 "cash": _money(cash),
                 "reserved_cash": _money(reserved_cash),
                 "available_cash": _money(cash - reserved_cash),
@@ -738,11 +1268,37 @@ def replay_account_ledger(
                     set(positions) | {item["code"] for item in pending_buys.values()}
                 ),
                 "pending_buy_count": len(pending_buys),
+                "market_value": _money(session_market_value),
+                "equity": _money(cash + session_market_value),
                 "committed_buy": {
                     "daily": _money(committed_by_date.get(session_date, _ZERO)),
                     "rolling_5_sessions": _money(rolling_committed(session_date, 5)),
                     "rolling_20_sessions": _money(rolling_committed(session_date, 20)),
                 },
+                "committed_buy_caps": {
+                    "daily": _money(
+                        cap_for(
+                            session_date,
+                            "daily_committed_buy_cap",
+                            policy.daily_committed_buy_cap,
+                        )
+                    ),
+                    "rolling_5_sessions": _money(
+                        cap_for(
+                            session_date,
+                            "rolling_5_session_committed_buy_cap",
+                            policy.rolling_5_session_committed_buy_cap,
+                        )
+                    ),
+                    "rolling_20_sessions": _money(
+                        cap_for(
+                            session_date,
+                            "rolling_20_session_committed_buy_cap",
+                            policy.rolling_20_session_committed_buy_cap,
+                        )
+                    ),
+                },
+                "allocation_cap_evidence": allocation_cap_evidence,
             }
         )
 
@@ -839,6 +1395,24 @@ def replay_account_ledger(
             {"date": session_date, "amount": _money(committed_by_date.get(session_date, _ZERO))}
             for session_date in session_calendar
         ],
+        "equity_curve": [
+            {"date": row["date"], "equity": row["equity"]}
+            for row in session_reports
+        ],
+        "session_cap_overrides_applied": bool(
+            normalized_cap_overrides
+            or normalized_cap_ratio_overrides
+            or normalized_allocation_overrides
+        ),
+        "session_cap_ratio_overrides_applied": bool(
+            normalized_cap_ratio_overrides
+        ),
+        "session_allocation_overrides_applied": bool(
+            normalized_allocation_overrides
+        ),
+        "session_max_position_overrides_applied": bool(
+            normalized_max_position_overrides
+        ),
         "events": events,
         "sessions": session_reports,
     }

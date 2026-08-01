@@ -131,6 +131,54 @@ def _validate_curve(value: Any) -> list[dict[str, float]]:
     return normalized
 
 
+def _normalize_market_strength_weights(value: Any) -> dict[str, float]:
+    if not isinstance(value, dict):
+        raise ValueError("allocation market-strength weights must be an object.")
+    fields = (
+        "market_risk_weight",
+        "breadth_weakness_weight",
+        "context_weakness_weight",
+    )
+    normalized = {
+        field: _finite_number(
+            value.get(field),
+            field=f"allocation.market_strength.weights.{field}",
+        )
+        for field in fields
+    }
+    if any(weight < 20.0 or weight > 60.0 for weight in normalized.values()):
+        raise ValueError(
+            "allocation market-strength weights must stay inside 20..60."
+        )
+    if not math.isclose(sum(normalized.values()), 100.0, abs_tol=0.001):
+        raise ValueError("allocation market-strength weights must sum to 100.")
+    return {field: round(weight, 6) for field, weight in normalized.items()}
+
+
+def normalize_allocation_parameters(value: Any) -> dict[str, Any]:
+    """Normalize the shared, weekly-searchable allocation subprofile."""
+
+    if not isinstance(value, dict):
+        raise ValueError("allocation_parameters must be an object.")
+    ramp_sessions = int(
+        _finite_number(
+            value.get("ramp_sessions"),
+            field="allocation_parameters.ramp_sessions",
+        )
+    )
+    if ramp_sessions not in {20, 40, 60, 80}:
+        raise ValueError(
+            "allocation_parameters.ramp_sessions must be 20, 40, 60, or 80."
+        )
+    return {
+        "market_strength_weights": _normalize_market_strength_weights(
+            value.get("market_strength_weights")
+        ),
+        "curve": _validate_curve(value.get("curve")),
+        "ramp_sessions": ramp_sessions,
+    }
+
+
 def _payload_fingerprint(value: Any) -> str:
     return hashlib.sha256(
         json.dumps(
@@ -266,6 +314,10 @@ def _normalize_daily_overlay_parameters(value: Any) -> dict[str, Any]:
     }
 
 
+def normalize_daily_overlay_parameters(value: Any) -> dict[str, Any]:
+    return _normalize_daily_overlay_parameters(value)
+
+
 def load_premarket_parameter_config_from_payload(
     payload: dict[str, Any],
 ) -> dict[str, Any]:
@@ -325,6 +377,33 @@ def load_premarket_parameter_config_from_payload(
             }
         )
     )
+    overlay_search = daily_overlay.get("search")
+    if not isinstance(overlay_search, dict):
+        raise ValueError("daily_overlay.search must be an object.")
+    overlay_search_bounds = {
+        "shortterm_score_anchor_deviation": (0.0, 2.0, 2.0),
+        "shortterm_score_daily_relaxation": (0.01, 1.0, 1.0),
+        "shortterm_new_buy_anchor_strength": (20.0, 80.0, 50.0),
+        "shortterm_new_buy_maximum_multiplier": (1.0, 1.5, 1.25),
+        "longterm_entry_anchor_deviation": (0.0, 1.0, 1.0),
+        "longterm_entry_daily_relaxation": (0.01, 0.5, 0.5),
+    }
+    for name, (minimum, maximum, default) in overlay_search_bounds.items():
+        spec = overlay_search.get(name)
+        values = list(spec.get("values") or []) if isinstance(spec, dict) else []
+        parsed = [
+            _finite_number(item, field=f"daily_overlay.search.{name}.values")
+            for item in values
+        ]
+        if (
+            not parsed
+            or default not in parsed
+            or any(item < minimum or item > maximum for item in parsed)
+        ):
+            raise ValueError(f"daily_overlay.search.{name} values are invalid.")
+        normalized["daily_overlay"]["search"][name]["values"] = sorted(
+            {round(item, 6) for item in parsed}
+        )
 
     final_defaults = shortterm["scoring"]["final"]["defaults"]
     normalized["shortterm"]["scoring"]["final"]["defaults"] = (
@@ -356,7 +435,39 @@ def load_premarket_parameter_config_from_payload(
         normalize_anomaly_risk_weights(anomaly["defaults"])["max_penalty"]
     )
 
+    market_strength_config = allocation.get("market_strength")
+    if not isinstance(market_strength_config, dict):
+        raise ValueError("allocation.market_strength must be an object.")
+    normalized["allocation"]["market_strength"]["defaults"] = (
+        _normalize_market_strength_weights(
+            market_strength_config.get("defaults")
+        )
+    )
     normalized["allocation"]["curve"] = _validate_curve(allocation.get("curve"))
+    allocation_search = allocation.get("search")
+    if not isinstance(allocation_search, dict):
+        raise ValueError("allocation.search must be an object.")
+    allocation_search_bounds = {
+        "target_exposure_scale": (0.75, 1.25, 1.0),
+        "buy_pace_scale": (0.5, 1.5, 1.0),
+        "shortterm_share_shift": (-0.1, 0.1, 0.0),
+    }
+    for name, (minimum, maximum, neutral) in allocation_search_bounds.items():
+        spec = allocation_search.get(name)
+        values = list(spec.get("values") or []) if isinstance(spec, dict) else []
+        parsed = [
+            _finite_number(item, field=f"allocation.search.{name}.values")
+            for item in values
+        ]
+        if (
+            not parsed
+            or neutral not in parsed
+            or any(item < minimum or item > maximum for item in parsed)
+        ):
+            raise ValueError(f"allocation.search.{name} values are invalid.")
+        normalized["allocation"]["search"][name]["values"] = sorted(
+            {round(item, 6) for item in parsed}
+        )
     ramp = allocation.get("ramp")
     if not isinstance(ramp, dict):
         raise ValueError("allocation.ramp must be an object.")
@@ -702,8 +813,12 @@ def stabilize_market_strength(
         if previous_strength is None
         else previous_strength + alpha * (raw - previous_strength)
     )
+    # A worsening market must reduce new-BUY room immediately. Improving
+    # markets still use the smoothed strength and the upward daily step cap.
+    # This never forces a sell; it only lowers the target gap used for BUYs.
+    target_market_strength = min(raw, smoothed)
     target = interpolate_allocation_parameters(
-        smoothed,
+        target_market_strength,
         config=resolved,
     )["target_exposure_ratio"]
     previous_target = (
@@ -725,10 +840,7 @@ def stabilize_market_strength(
         float(stability["maximum_daily_target_ratio_change"]),
     )
     if previous_target is not None:
-        target = max(
-            previous_target - maximum_change,
-            min(previous_target + maximum_change, target),
-        )
+        target = min(previous_target + maximum_change, target)
     requested_regime = _legacy_regime_name(smoothed)
     minimum_hold = max(
         0,
@@ -744,6 +856,7 @@ def stabilize_market_strength(
     return {
         "raw_market_strength": round(raw, 4),
         "market_strength": round(smoothed, 4),
+        "target_market_strength": round(target_market_strength, 4),
         "ema_sessions": ema_sessions,
         "target_exposure_ratio": round(target, 6),
         "maximum_daily_target_ratio_change": round(maximum_change, 6),
@@ -1284,6 +1397,7 @@ def _apply_daily_market_overlay(
         ),
         "anchor_fingerprint": anchor_fingerprint,
         "parameters_fingerprint": parameters_fingerprint,
+        "parameter_source": deepcopy(provenance),
         "provenance": provenance,
         "prior_day": {
             "compatible": prior_compatible,
@@ -1395,6 +1509,9 @@ def build_premarket_parameter_policy(
     current_invested_notional_krw: float = 0.0,
     pending_buy_notional_krw: float = 0.0,
     market_strength: float | None = None,
+    market_risk_off_score: float | None = None,
+    breadth_weakness_score: float | None = None,
+    context_weakness_score: float | None = None,
     selected_regime: str | None = None,
     ramp_sessions: int | None = None,
     readiness: dict[str, Any] | None = None,
@@ -1445,30 +1562,6 @@ def build_premarket_parameter_policy(
             0.0,
             min(100.0, _finite_number(market_strength, field="market_strength")),
         )
-    previous_allocation = (
-        previous_policy.get("active_allocation_parameters")
-        if isinstance(previous_policy, dict)
-        and isinstance(
-            previous_policy.get("active_allocation_parameters"),
-            dict,
-        )
-        else {}
-    )
-    stability = stabilize_market_strength(
-        requested_strength,
-        previous_market_strength=(
-            previous_policy.get("market_strength")
-            if isinstance(previous_policy, dict)
-            else None
-        ),
-        previous_target_exposure_ratio=previous_allocation.get(
-            "target_exposure_ratio"
-        ),
-        previous_regime=previous_allocation.get("regime"),
-        sessions_in_regime=sessions_in_regime,
-        config=resolved,
-    )
-
     required = list(resolved["premarket"]["required_readiness"])
     readiness_state, fallback_reasons = _readiness_status(
         readiness,
@@ -1497,6 +1590,65 @@ def build_premarket_parameter_policy(
         )
         if str(reason)
     ]
+    effective_allocation_config = deepcopy(resolved)
+    if not fallback_used:
+        short_allocation = normalize_allocation_parameters(
+            shortterm_profile.get("allocation_parameters")
+        )
+        long_allocation = normalize_allocation_parameters(
+            longterm_profile.get("allocation_parameters")
+        )
+        if _payload_fingerprint(short_allocation) != _payload_fingerprint(
+            long_allocation
+        ):
+            raise ValueError(
+                "runtime parameter lanes must share allocation parameters."
+            )
+        effective_allocation_config["allocation"]["market_strength"][
+            "defaults"
+        ] = deepcopy(short_allocation["market_strength_weights"])
+        effective_allocation_config["allocation"]["curve"] = deepcopy(
+            short_allocation["curve"]
+        )
+        effective_allocation_config["allocation"]["ramp"][
+            "default_sessions"
+        ] = int(short_allocation["ramp_sessions"])
+        requested_ramp = int(short_allocation["ramp_sessions"])
+    raw_market_components = (
+        market_risk_off_score,
+        breadth_weakness_score,
+        context_weakness_score,
+    )
+    if all(value is not None for value in raw_market_components):
+        requested_strength = derive_market_strength(
+            market_risk_off_score=market_risk_off_score,
+            breadth_weakness_score=breadth_weakness_score,
+            context_weakness_score=context_weakness_score,
+            config=effective_allocation_config,
+        )
+    previous_allocation = (
+        previous_policy.get("active_allocation_parameters")
+        if isinstance(previous_policy, dict)
+        and isinstance(
+            previous_policy.get("active_allocation_parameters"),
+            dict,
+        )
+        else {}
+    )
+    stability = stabilize_market_strength(
+        requested_strength,
+        previous_market_strength=(
+            previous_policy.get("market_strength")
+            if isinstance(previous_policy, dict)
+            else None
+        ),
+        previous_target_exposure_ratio=previous_allocation.get(
+            "target_exposure_ratio"
+        ),
+        previous_regime=previous_allocation.get("regime"),
+        sessions_in_regime=sessions_in_regime,
+        config=effective_allocation_config,
+    )
     effective_weights = _normalize_score_weights(
         shortterm_profile.get("outer_weights") or default_weights
     )
@@ -1566,7 +1718,7 @@ def build_premarket_parameter_policy(
         market_strength=effective_strength,
         equity_krw=equity,
         ramp_sessions=effective_ramp,
-        config=resolved,
+        config=effective_allocation_config,
         target_exposure_ratio_override=float(
             stability["target_exposure_ratio"]
         ),
@@ -1605,7 +1757,7 @@ def build_premarket_parameter_policy(
             market_strength=strength,
             equity_krw=equity,
             ramp_sessions=effective_ramp,
-            config=resolved,
+            config=effective_allocation_config,
         )
         for name, strength in LEGACY_REGIME_STRENGTH.items()
     }

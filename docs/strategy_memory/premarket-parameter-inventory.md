@@ -79,10 +79,11 @@ valid. Consumers still clamp their own safety limits as a second boundary.
 | Long | Industry turnaround | fallback weights, return ranges/multipliers, acceleration/slowdown, breadth/MA/RS adjustments | `compute_industry_turnaround_score` |
 | Long | Stock recovery | return ranges/multipliers, MA120/cycle bonuses, overheat penalty, fallback weights | `compute_stock_recovery_score` |
 | Long | Liquidity/stability | volume and ATR thresholds/bonuses/penalties, trading-value confirmation | `compute_liquidity_risk_score` |
-| Long | Final score | industry 60, stock recovery 25, liquidity/stability 15, integrated anomaly deduction | `compute_longterm_score` |
+| Long | Final score | checked-in defaults: industry 60, stock recovery 25, liquidity/stability 15; integrated anomaly deduction | `compute_longterm_score` |
 | Long | Portfolio | watch/core/add/hold/trim/exit scores, position/name/sector caps, rebalance and minimum holding sessions | long-term evaluator and rebalance plan |
-| Shared | Market strength | market risk 40, breadth weakness 30, context weakness 30 | `derive_market_strength` |
-| Shared | Allocation | fixed continuous curve, 60-session ramp, EMA, daily change cap, profile hold | premarket policy and deployment plan |
+| Shared | Market strength | checked-in defaults: market risk 40, breadth weakness 30, context weakness 30 | `derive_market_strength` |
+| Shared | Allocation | bounded target-curve anchors, market-strength weights, short/long split, BUY pace, and 20/40/60/80-session ramp | combined weekly evaluator, premarket policy, and deployment plan |
+| Shared | Daily response | short score relaxation, new-BUY response, and long entry/add relaxation within fixed safety bounds | combined weekly evaluator and daily premarket overlay |
 
 Every group above has a setting-to-consumer row in
 `domains/strategy_parameters/effectiveness_audit.py`. Mutation tests cover the
@@ -101,11 +102,26 @@ that cannot be exercised because the stored replay lacks their raw inputs.
 | Anomaly | short windows 30..70 / 20..50 / 10..40 with sum 100, short-flow share 75/80/85/90, range scale 0.8/1.0/1.2, maximum deduction 0..10 |
 | Long scoring | three outer weights 10..70 with sum 100, internal multiplier/adjustment scale 0.75/1.0/1.25, range scale 0.8/1.0/1.2 |
 | Long portfolio | six score thresholds, position count 6..16, name cap 5..12.5%, sector cap 20..35%, rebalance 5/10/20/40 sessions, hold 10/20/40/60 sessions |
+| Shared deployment | market-strength weights 20..60 with sum 100; target-anchor scale 0.85/1.0/1.15 below immutable ceilings; BUY pace baseline 1.0 or defensive 0.75 only; short-share shift -5/0/+5 points; ramp 20/40/60/80 sessions; bounded short/long daily entry-response parameters |
+| Shared daily response | short score anchor deviation 1/2 and daily relaxation 0.5/1; new-BUY anchor strength 40/50/60 and maximum multiplier 1/1.125/1.25; long entry anchor deviation 0.5/1 and daily relaxation 0.25/0.5 |
+
+The long internal scale groups mutate these named checked-in inputs together:
+industry 3/6/12-month return floors, ceilings, multipliers, overheat cap,
+acceleration/slowdown thresholds and adjustments, breadth/MA/RS centers and
+multipliers; stock-recovery 3/6/12-month ranges, multipliers, MA120/cycle
+bonuses, overheat penalty and RS/gap fallback weights; liquidity/stability
+volume and ATR thresholds, bonuses/penalties, and trading-value confirmation.
+The exact defaults and search domains in
+`config/premarket_parameter_policy.json` are the machine-readable source of
+truth; this table names every searched family without becoming a duplicate
+configuration file.
 
 This is a bounded coordinate-plus-interaction sample, not every mathematical
-combination. The checked-in defaults are always included. Allocation anchors,
-the market-strength 40/30/30 formula, EMA/change/hold stability values, and the
-60-session ramp are applied daily but are not current harness search axes.
+combination. The checked-in defaults are always included. Shared deployment is
+selected once from the combined short/long objective and then copied exactly to
+both lanes. EMA, maximum daily target movement, minimum profile hold, hard
+ceilings, loss/stop gates, and no-force-BUY/SELL rules remain fixed safety
+guards rather than search axes.
 
 ## How A Weight Is Chosen
 
@@ -121,7 +137,7 @@ coefficients.
 | 3. Time split | The final test-sized segment is sealed first; the remaining chronology forms training, validation, and fold-test windows | The sealed final holdout is never used to choose a fold winner or the consensus profile |
 | 4. Robust fold selection | Profiles within 2% or 0.25 objective points of the best validation result enter the near-best set; the winner maximizes the weaker of training/validation, then minimizes their gap | The single highest validation return is not automatically selected |
 | 5. Cross-fold consensus and sealed holdout | The most frequently selected exact profile is fixed from development folds, then evaluated once against the checked-in baseline on the sealed final holdout | The consensus profile is not retroactively replayed on fold tests that helped select it |
-| 6. Atomic promotion | Both short and long lanes must pass at least five folds, 60% consensus, a positive sealed-holdout result and baseline delta, fold-selection stability, drawdown, raw-input, provenance, effectiveness, and long benchmark gates | One successful lane cannot be partially promoted; a legacy result without `final_holdout` is rejected and failure applies the whole checked-in fallback |
+| 6. Atomic promotion | Both score lanes and the shared deployment search must pass walk-forward, account-ledger, bounded optimizer, and independent-holdout gates; one exact allocation/overlay payload is copied to both lanes | Independent short/long allocation winners, partial lane application, or missing shared evidence are rejected and apply the whole checked-in fallback |
 | 7. Daily allocation | Current net equity and smoothed 0-100 market strength interpolate exposure, short/long share, and daily/5/20-session BUY limits | The target is not mandatory spend and never forces a BUY or SELL |
 
 The short objective is net return after the configured cost proxy minus
@@ -135,10 +151,10 @@ research search, not “find the largest historical profit and deploy it.”
 
 | Class | Values |
 |---|---|
-| Weekly searched | short RS/pattern/quality internals and outer weights; anomaly internals and maximum deduction; minimum score/RR/WAIT and activity limits; long score internals/outer weights and portfolio thresholds/caps |
+| Weekly searched | short RS/pattern/quality internals and outer weights; anomaly internals and maximum deduction; minimum score/RR/WAIT and activity limits; long score internals/outer weights and portfolio thresholds/caps; one shared allocation/ramp/daily-response profile evaluated on the combined short/long objective |
 | Fixed during comparison | simplified next-open/stop/target-1/one-session-close outcome contract, TOP 3, cost assumptions, direct-SELL prohibition, broker/order gates |
 | Daily recalculated | evidence/profile freshness, account net equity, market strength, EMA/change/hold stability, exposure gap, and daily/5/20-session remaining BUY capacity |
-| Configured but not searched today | allocation curve anchors, market-strength 40/30/30 weights, 20/40/60/80 ramp candidates; runtime uses the checked-in curve and 60-session ramp |
+| Fixed safety envelope | allocation ceilings, checked-in maximum daily/5/20-session BUY ratios, EMA/change/hold smoothing, absolute score floors/ceilings, long hold/trim/exit thresholds, hard losses/stops, and no-force-BUY/SELL rules |
 | UI-adjustable | integrated anomaly maximum deduction 0-10 only; internal short-flow/lending weights and conversion ranges remain hidden research values |
 
 ## Weekly And Daily Cadence
@@ -153,14 +169,83 @@ cache causes an immediate complete checked-in fallback; it never starts the
 multi-minute search in the market-start critical path. A Sunday cache remains
 valid on Monday when its evidence fingerprint is unchanged.
 
+At 08:10 KST the private scheduler first writes the immutable premarket account
+research anchor. Only a complete candidate set, account/position/pending state,
+policy, prior overlay provenance, and exact fingerprints can create its success
+marker. The 08:20 apply step never substitutes for this evidence. At 18:10 KST,
+after the independent 18:05 long-term PIT/close cycle, the scheduler joins that
+unchanged premarket anchor to session outcomes and writes a close replay window.
+Either capture may retry within its configured window after a rejected
+diagnostic, but an incomplete file never becomes a canonical success marker.
+
+If the Sunday 07:00 result is unavailable, only the first KRX trading session
+of that week may launch one isolated catch-up at 05:40. The child process has a
+07:20 hard deadline and no broker, order, or engine authority; timeout or
+failure preserves the checked-in fallback and cannot delay 08:10/08:20. The
+semantic evidence identity excludes `generated_at`, and new Tuesday-Friday
+journal rows are inputs for the next weekly cycle rather than a reason to rerun
+the optimizer every day.
+
 The weekly search covers short and long score internals, outer weights, anomaly
-internals, entry thresholds, position limits, and long portfolio limits. The
-allocation curve, market-strength formula, and 60-session ramp are fixed runtime
-policy today. Although the config keeps allocation/ramp candidate metadata for
-future research, the current harness does not enumerate or evaluate those
-values. Selection uses training/validation/test development folds after first
+internals, entry thresholds, position limits, and long portfolio limits. A
+separate bounded shared-deployment search evaluates allocation anchors,
+market-strength weights, lane split, ramp, and daily entry response using the
+combined short/long objective. Its account-ledger and optimizer/independent-
+holdout evidence is mandatory; otherwise both lanes fall back. Selection uses
+the candidate market-strength weights only when every evaluated row provides
+raw market-risk, breadth-weakness, and CTX-weakness components. A precomputed
+market-strength fallback remains usable for curve replay but is explicitly
+weight-untested and cannot promote the shared deployment profile. Selection uses
+training/validation/test development folds after first
 removing the final test-sized segment from all development. The exact consensus
 profile is then evaluated once on that sealed final holdout.
+
+Optimizer completion is produced by this internal bounded search itself:
+bounded/evaluated candidate counts and the selected development objective are
+recorded before the final holdout runs, then the sealed selected/baseline
+objectives and delta are attached. External optimizer data may assert matching
+candidate/profile identity only; it cannot override the internal outcome.
+
+The shared holdout is also unavailable to upstream short/long base-profile
+selection. Shared evaluation replays the daily overlay chronologically from a
+verified prior state, including EMA smoothing, immediate defensive tightening,
+and bounded daily relaxation. Its objective comes only from an exact-window,
+candidate-specific combined account ledger. That replay filters verified order
+templates by the candidate's session decisions and applies daily, rolling-5,
+and rolling-20 BUY caps against each session's actual starting equity carried
+from the prior ending ledger state. Excluding a candidate pending BUY also
+excludes its later fill/cancel update. The initial overlay must identify the
+immediately preceding session and window end and match its source fingerprint;
+same-window or tampered state is rejected. Missing window, prior overlay state,
+equity, order lifecycle, cap materiality, costs, cash
+reservations, or equity-curve evidence rejects promotion; lane trade averages
+remain diagnostics and cannot select the deployed shared profile.
+
+The default input builder reads the canonical read-only research journal but
+accepts only a complete entry with a valid entry fingerprint and an embedded
+complete `account_replay_window` with its own valid fingerprint. Raw snapshots
+are never hindsight-composed into replay evidence. Multi-session windows are
+formed only from those verified daily windows when universe, policy, ending to
+next-start equity/cash, position-state fingerprints, and pending-state
+fingerprints are continuous; otherwise composition fails closed. Until future
+captures have enough exact windows, shared promotion remains fail-closed.
+
+The short and long research APIs are unpaginated and bind the full dynamic
+source universe, candidate membership, payload, freshness, and point-in-time
+source to exact fingerprints. A complete calculation that produces zero
+candidates remains a valid no-trade session so inactivity is not removed from
+the objective; an unproven or stale zero is rejected. Candidate signals become
+non-broker `RESEARCH_BUY_INTENT` rows. The evaluator derives hypothetical
+quantity and exit policy from the tested profile and sequential account state,
+while actual working orders keep their real pending/fill/cancel lifecycle.
+
+The promoted lane payloads are the exact prefinal short/long bases plus the
+selected shared profile that the sealed holdout evaluated. Their two lane
+fingerprints and the shared-profile fingerprint form one required deployment
+fingerprint at the promotion and runtime top levels. A missing or mismatched
+required flag/fingerprint, non-positive account objective, zero-or-negative
+paired baseline delta, or drawdown below -20% keeps the complete checked-in
+fallback. A baseline tie is not an optimization win.
 
 The goal is not the single highest historical return. Candidate choice uses
 training and validation only: a near-best validation set is narrowed by the
@@ -213,9 +298,10 @@ consumer marker/preview, not stored profile presence, as live-application truth.
 
 Values between rows are linearly interpolated. For 20,000,000 KRW, strength 25
 targets 3,000,000 KRW and strength 100 targets 14,000,000 KRW. These are
-portfolio destinations, not mandatory spend. The default ramp is 60 trading
-sessions. The 20/40/60/80 candidate list is reserved configuration metadata,
-not an active search axis in the current harness.
+portfolio destinations, not mandatory spend. The checked-in default ramp is 60
+trading sessions. The 20/40/60/80-session values are an active shared weekly
+search axis, evaluated with the target curve, BUY pace, lane split, and daily
+response on the same combined account ledger.
 
 At the same equity, the curve's uncapped policy limits are 200,000 / 600,000 /
 800,000 KRW at strengths 25 / 75 / 100. They are not the executable daily
@@ -304,9 +390,9 @@ The latest real 2026-08-01 harness used
 - raw coverage: RS 0, pattern 121,310, quality 231,314, point-in-time anomaly
   0, WAIT distance 0; 13 short parameter paths were dead
 - bounded price outcomes existed for 228,458 observations; the account replay
-  engine is now implemented, but that canonical run has not supplied its
-  required cash, pending-order, concurrent-position, fill, and equity-curve
-  evidence
+  engine and immutable daily-window producer are now implemented, but the
+  legacy canonical run did not supply its required cash, pending-order,
+  concurrent-position, fill, and equity-curve evidence
 - promotion status `rejected`, `live_apply_allowed=false`; both lanes therefore
   use the checked-in fallback automatically
 
@@ -320,9 +406,10 @@ reference instead of embedding 237,214 rows a second time. Long-term
 observations require point-in-time membership, features, signal price, full raw
 score inputs, an explicit benchmark, and exact +21/+63/+126 benchmark-market
 sessions. The current review log contains no eligible rows. Candidate-specific
-account ledger replay is still missing. The current code now creates a sealed
-final holdout, but the 2026-08-01 artifact predates that contract and is rejected
-until the harness is rerun, so automatic promotion remains closed.
+account-ledger replay is now reachable from future complete premarket/close
+journal windows. The 2026-08-01 artifact still predates both that contract and
+the sealed final holdout, so it remains rejected; the new automatic promotion
+path opens only for a newly generated complete run.
 
 The production long-term writer now captures this point-in-time contract for
 new reviews and recalculates its membership, feature, price, and source identity
@@ -337,7 +424,7 @@ retroactively.
 
 ## AWS Staged Runtime And Automatic Recovery At 2026-08-02
 
-- Commit `b0995d5b54ec106f19a9e85927d3ffdb536f3c79` is staged on all four AWS
+- Commit `87fa75bc` is staged on all four AWS
   services. The containers are healthy, the private engine is `STOPPED`, and
   scheduler pause, durable file BUY brake, and API BUY pause remain engaged.
   Stage deployment submitted zero orders.
@@ -358,10 +445,12 @@ retroactively.
   the API BUY pause is still engaged, records `activated`, clears the unfinished
   guard, and releases the API pause last. systemd `OOMPolicy=stop` and
   `ExecStopPost` restore the durable brake if SIGKILL/OOM leaves the guard.
-- The 00:30 KST retry still received an OAuth maintenance-page redirect and
-  failed before any symbol request. No partial v2 pair/archive/receipt was
-  published. Read-only retries remain at 02:00 and 03:30. Weekly parameter
-  precompute remains Sunday 07:00;
+- The 00:30, 02:00, and 03:30 KST retries received the same OAuth maintenance-
+  page redirect and failed before any symbol request. No partial v2 pair,
+  archive, or receipt was published; existing public files remained unchanged,
+  all BUY brakes remained present, and orders remained zero. A dated 05:30
+  post-maintenance read-only retry is waiting. Weekly parameter precompute
+  remains Sunday 07:00;
   Monday applies the current-session profile at 08:20 and retries staged
   activation at 08:30, 08:38, and 08:50.
 - OAuth, completed-session anomaly receipt, exact dynamic membership, current

@@ -512,6 +512,24 @@ class RiskService:
                     )
                 )
             )
+            configured_minimum_order_notional = float(
+                getattr(self.config, f"{name}_minimum_order_notional_krw")
+            )
+            if runtime_allocation_active:
+                per_order_budget = (
+                    effective_daily_target / max(1, effective_cycle_limit)
+                    if effective_daily_target > 0.0
+                    else effective_daily_cap / max(1, effective_cycle_limit)
+                )
+                effective_minimum_order_notional = min(
+                    configured_minimum_order_notional,
+                    effective_daily_cap,
+                    max(0.0, per_order_budget),
+                )
+            else:
+                effective_minimum_order_notional = (
+                    configured_minimum_order_notional
+                )
             return MarketRegimeProfile(
                 name=name,
                 target_investment_ratio=effective_target_ratio,
@@ -521,8 +539,8 @@ class RiskService:
                 reason=reason,
                 daily_new_buy_target_krw=effective_daily_target,
                 daily_new_buy_cap_krw=effective_daily_cap,
-                effective_minimum_order_notional_krw=float(
-                    getattr(self.config, f"{name}_minimum_order_notional_krw")
+                effective_minimum_order_notional_krw=(
+                    effective_minimum_order_notional
                 ),
             )
 

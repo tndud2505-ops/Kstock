@@ -3727,6 +3727,47 @@ class WebShellService:
         scanned_at = meta.get("scanned_at")
         signal_counts = meta.get("signal_counts") if isinstance(meta.get("signal_counts"), dict) else {}
         bullish_available = max(0, int(signal_counts.get("BULLISH_CANDIDATE", 0) or 0))
+        source_snapshot = load_snapshot_json(snapshot_path)
+        source_rows = list(getattr(source_snapshot, "items", []) or [])
+        source_universe_codes = [
+            _normalize_symbol_code(getattr(row, "code", ""))
+            for row in source_rows
+        ]
+        try:
+            active_universe_codes = sorted(
+                {_normalize_symbol_code(code) for code in load_tradable_core_codes()}
+            )
+        except (OSError, RuntimeError, TypeError, ValueError):
+            active_universe_codes = []
+        source_codes_valid = bool(
+            source_universe_codes
+            and all(re.fullmatch(r"\d{6}", code) for code in source_universe_codes)
+            and len(source_universe_codes) == len(set(source_universe_codes))
+        )
+        sorted_source_universe_codes = sorted(source_universe_codes) if source_codes_valid else []
+        source_universe_membership_fingerprint = (
+            hashlib.sha256(
+                "\n".join(sorted_source_universe_codes).encode("ascii")
+            ).hexdigest()
+            if sorted_source_universe_codes
+            else None
+        )
+        source_rows_match_scan_time = bool(
+            source_rows
+            and scanned_at
+            and all(str(getattr(row, "scanned_at", "") or "") == str(scanned_at) for row in source_rows)
+        )
+        source_scan_complete = bool(
+            source_snapshot is not None
+            and source_codes_valid
+            and active_universe_codes
+            and sorted_source_universe_codes == active_universe_codes
+            and int(meta.get("total_items") or 0) == len(sorted_source_universe_codes)
+            and source_rows_match_scan_time
+            and str(meta.get("universe_fingerprint") or "")
+            == source_universe_membership_fingerprint
+            and bool(re.fullmatch(r"[0-9a-f]{64}", str(meta.get("scan_fingerprint") or "")))
+        )
         now = _now_kst()
         cached_age = _age_minutes((cached or {}).get("built_at"), now=now) if isinstance(cached, dict) else None
         cached_candidates = list((cached or {}).get("candidates") or []) if isinstance(cached, dict) else []
@@ -3761,6 +3802,9 @@ class WebShellService:
             or cached.get("daily_overlay_fingerprint")
             != runtime_context.get("daily_overlay_fingerprint")
             or cached.get("anomaly_risk_scoring_version") != ANOMALY_RISK_SCORING_VERSION
+            or cached.get("source_scan_complete") is not source_scan_complete
+            or cached.get("source_universe_membership_fingerprint")
+            != source_universe_membership_fingerprint
             or legacy_warning_block_cache
             or missing_context_contract_cache
         )
@@ -3858,6 +3902,14 @@ class WebShellService:
             "shortterm_parameter_profile": shortterm_profile,
             "candidate_count": len(candidates),
             "candidates": candidates,
+            "source_scan_status": "complete" if source_scan_complete else "incomplete",
+            "source_scan_complete": source_scan_complete,
+            "source_candidate_signal_count": bullish_available,
+            "source_signal_counts": dict(signal_counts),
+            "source_universe_count": len(sorted_source_universe_codes),
+            "source_universe_codes": sorted_source_universe_codes,
+            "source_universe_membership_fingerprint": source_universe_membership_fingerprint,
+            "source_scan_fingerprint": meta.get("scan_fingerprint"),
         }
         self._save_state_patch(
             candidate_snapshot=payload,
@@ -5962,6 +6014,15 @@ class WebShellService:
                 current_invested_notional_krw=current_invested_notional,
                 pending_buy_notional_krw=pending_buy_notional,
                 market_strength=market_strength,
+                market_risk_off_score=market_regime.get(
+                    "market_risk_off_score"
+                ),
+                breadth_weakness_score=market_regime.get(
+                    "group_breadth_weakness_score"
+                ),
+                context_weakness_score=market_regime.get(
+                    "context_weakening_score"
+                ),
                 selected_regime=selected_regime,
                 readiness={
                     "profile_fresh": bool(
@@ -11422,6 +11483,181 @@ class WebShellService:
         )
         return candidates[:limit]
 
+    def get_shortterm_candidate_research_snapshot(self) -> dict[str, Any]:
+        """Return the complete cached candidate snapshot without side effects."""
+        state = self.state_store.load()
+        snapshot = state.get("candidate_snapshot") if isinstance(state, dict) else None
+        if not isinstance(snapshot, dict):
+            raise ValueError("Current short-term candidate snapshot is missing.")
+
+        raw_candidates = snapshot.get("candidates")
+        if not isinstance(raw_candidates, list):
+            raise ValueError("Current short-term candidate snapshot candidates are missing.")
+        if any(not isinstance(row, dict) for row in raw_candidates):
+            raise ValueError("Current short-term candidate snapshot contains an invalid candidate row.")
+
+        try:
+            declared_count = int(snapshot.get("candidate_count"))
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Current short-term candidate count is missing or invalid.") from exc
+        if declared_count != len(raw_candidates):
+            raise ValueError("Current short-term candidate snapshot is incomplete.")
+
+        source_universe_codes = snapshot.get("source_universe_codes")
+        if not isinstance(source_universe_codes, list):
+            raise ValueError("Current short-term snapshot source universe is missing.")
+        normalized_source_codes = [
+            _normalize_symbol_code(code) for code in source_universe_codes
+        ]
+        if (
+            not normalized_source_codes
+            or any(not re.fullmatch(r"\d{6}", code) for code in normalized_source_codes)
+            or len(normalized_source_codes) != len(set(normalized_source_codes))
+        ):
+            raise ValueError("Current short-term snapshot source universe is invalid.")
+        sorted_source_codes = sorted(normalized_source_codes)
+        try:
+            source_universe_count = int(snapshot.get("source_universe_count"))
+            source_candidate_signal_count = int(
+                snapshot.get("source_candidate_signal_count")
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Current short-term snapshot source counts are invalid.") from exc
+        expected_source_membership_fingerprint = hashlib.sha256(
+            "\n".join(sorted_source_codes).encode("ascii")
+        ).hexdigest()
+        source_signal_counts = snapshot.get("source_signal_counts")
+        if not isinstance(source_signal_counts, dict):
+            raise ValueError("Current short-term snapshot signal counts are missing.")
+        normalized_signal_counts: dict[str, int] = {}
+        try:
+            normalized_signal_counts = {
+                str(key): int(value) for key, value in source_signal_counts.items()
+            }
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Current short-term snapshot signal counts are invalid.") from exc
+        expected_source_scan_fingerprint = hashlib.sha256(
+            json.dumps(
+                {
+                    "scanned_at": snapshot.get("scanned_at"),
+                    "total_items": source_universe_count,
+                    "signal_counts": normalized_signal_counts,
+                    "universe_fingerprint": expected_source_membership_fingerprint,
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest()
+        if (
+            snapshot.get("source_scan_status") != "complete"
+            or snapshot.get("source_scan_complete") is not True
+            or source_universe_count != len(sorted_source_codes)
+            or source_candidate_signal_count != declared_count
+            or normalized_signal_counts.get("BULLISH_CANDIDATE", 0)
+            != source_candidate_signal_count
+            or snapshot.get("source_universe_membership_fingerprint")
+            != expected_source_membership_fingerprint
+            or snapshot.get("source_scan_fingerprint")
+            != expected_source_scan_fingerprint
+        ):
+            raise ValueError("Current short-term snapshot lacks complete scan proof.")
+
+        membership_codes: list[str] = []
+        for row in raw_candidates:
+            code = _normalize_symbol_code(row.get("code"))
+            if not re.fullmatch(r"\d{6}", code):
+                raise ValueError("Current short-term candidate snapshot contains an invalid code.")
+            membership_codes.append(code)
+        if len(set(membership_codes)) != len(membership_codes):
+            raise ValueError("Current short-term candidate snapshot contains duplicate codes.")
+        if not set(membership_codes).issubset(set(sorted_source_codes)):
+            raise ValueError("Current short-term candidates do not match the source universe.")
+
+        scanned_at = str(snapshot.get("scanned_at") or "").strip()
+        built_at = str(snapshot.get("built_at") or "").strip()
+        scan_age_minutes = _age_minutes(scanned_at)
+        built_age_minutes = _age_minutes(built_at)
+        if scan_age_minutes is None or built_age_minutes is None:
+            raise ValueError("Current short-term candidate snapshot freshness is unknown.")
+        if bool(snapshot.get("source_stale")) or scan_age_minutes > float(_REAL_SCAN_MAX_AGE_MINUTES):
+            raise ValueError("Current short-term candidate snapshot is stale.")
+
+        candidates = deepcopy(raw_candidates)
+
+        def _fingerprint(value: Any) -> str:
+            try:
+                canonical = json.dumps(
+                    value,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                    allow_nan=False,
+                )
+            except (TypeError, ValueError) as exc:
+                raise ValueError("Current short-term candidate snapshot is not canonicalizable.") from exc
+            return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+        sorted_membership = sorted(membership_codes)
+        membership_fingerprint = hashlib.sha256(
+            "\n".join(sorted_membership).encode("ascii")
+        ).hexdigest()
+        candidate_payload_fingerprint = _fingerprint(candidates)
+        source_identity = {
+            "scanned_at": scanned_at,
+            "built_at": built_at,
+            "source_path": snapshot.get("source_path"),
+            "source_kind": snapshot.get("source_kind"),
+            "runtime_parameter_profile_fingerprint": snapshot.get(
+                "runtime_parameter_profile_fingerprint"
+            ),
+            "daily_overlay_fingerprint": snapshot.get("daily_overlay_fingerprint"),
+            "candidate_score_weights": snapshot.get("candidate_score_weights"),
+            "anomaly_risk_weights": snapshot.get("anomaly_risk_weights"),
+            "anomaly_risk_scoring_version": snapshot.get(
+                "anomaly_risk_scoring_version"
+            ),
+            "candidate_payload_fingerprint": candidate_payload_fingerprint,
+            "source_scan_status": snapshot.get("source_scan_status"),
+            "source_scan_complete": snapshot.get("source_scan_complete") is True,
+            "source_candidate_signal_count": source_candidate_signal_count,
+            "source_signal_counts": normalized_signal_counts,
+            "source_universe_count": source_universe_count,
+            "source_universe_codes": sorted_source_codes,
+            "source_universe_membership_fingerprint": (
+                expected_source_membership_fingerprint
+            ),
+            "source_scan_fingerprint": expected_source_scan_fingerprint,
+        }
+        return {
+            "schema": "kiwom.strategy-parameter-shortterm-candidates.v1",
+            "schema_version": 1,
+            "status": "complete",
+            "research_only": True,
+            "eligibility_scope": "current_bullish_candidate_snapshot",
+            "candidate_count": len(candidates),
+            "membership_codes": sorted_membership,
+            "membership_fingerprint": membership_fingerprint,
+            "candidate_payload_fingerprint": candidate_payload_fingerprint,
+            "source_fingerprint": _fingerprint(source_identity),
+            "source": source_identity,
+            "freshness": {
+                "status": "fresh",
+                "scanned_at": scanned_at,
+                "built_at": built_at,
+                "scan_age_minutes": round(scan_age_minutes, 3),
+                "built_age_minutes": round(built_age_minutes, 3),
+                "maximum_scan_age_minutes": float(_REAL_SCAN_MAX_AGE_MINUTES),
+            },
+            "candidates": candidates,
+            "safety": {
+                "state_mutated": False,
+                "broker_read_performed": False,
+                "broker_write_authority": False,
+                "orders_authorized": False,
+                "orders_submitted": 0,
+            },
+        }
+
     def get_autotrade_state(self) -> dict[str, Any]:
         state = self.state_store.load()
         positions = self.position_service.list_positions()
@@ -11655,6 +11891,15 @@ class WebShellService:
                         preview_pending_buy_notional
                     ),
                     market_strength=preview_market_strength,
+                    market_risk_off_score=last_market_regime.get(
+                        "market_risk_off_score"
+                    ),
+                    breadth_weakness_score=last_market_regime.get(
+                        "group_breadth_weakness_score"
+                    ),
+                    context_weakness_score=last_market_regime.get(
+                        "context_weakening_score"
+                    ),
                     selected_regime=regime_name,
                     readiness={
                         "profile_fresh": bool(
