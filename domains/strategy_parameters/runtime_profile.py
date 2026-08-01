@@ -19,6 +19,9 @@ from domains.strategy_parameters.profile_search import (
     build_shortterm_search_profiles,
     _profile_constraints_hold,
 )
+from domains.strategy_parameters.promotion_policy import (
+    normalize_complete_anomaly_subprofile,
+)
 
 
 KST = timezone(timedelta(hours=9))
@@ -82,6 +85,64 @@ def config_fingerprint(config: dict[str, Any]) -> str:
     return _canonical_fingerprint(config)
 
 
+def _anomaly_subprofile(profile: dict[str, Any]) -> dict[str, Any]:
+    try:
+        return normalize_complete_anomaly_subprofile(profile)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("runtime parameter anomaly profile is invalid.") from exc
+
+
+def _canonical_runtime_anomaly_parameters(
+    profile: dict[str, Any],
+) -> tuple[dict[str, Any], float]:
+    normalized = _anomaly_subprofile(profile)
+    parameters = normalized["anomaly_parameters"]
+    windows = parameters["short_window_weights"]
+    return (
+        {
+            "short_window_weights": {
+                "today": windows["short_today"],
+                "five_day": windows["short_5d"],
+                "twenty_day": windows["short_20d"],
+            },
+            "composite_weights": deepcopy(parameters["composite_weights"]),
+            "short_ratio_risk_start_pct": parameters[
+                "short_ratio_risk_start_pct"
+            ],
+            "short_ratio_risk_full_pct": parameters[
+                "short_ratio_risk_full_pct"
+            ],
+            "loan_change_risk_start_pct": parameters[
+                "loan_change_risk_start_pct"
+            ],
+            "loan_change_risk_full_pct": parameters[
+                "loan_change_risk_full_pct"
+            ],
+            "loan_requires_short_confirmation": parameters[
+                "loan_requires_short_confirmation"
+            ],
+            "net_short_balance_enabled": parameters[
+                "net_short_balance_enabled"
+            ],
+        },
+        float(normalized["max_penalty"]),
+    )
+
+
+def _shared_anomaly_profile_fingerprint(
+    profiles: dict[str, dict[str, Any]],
+) -> str:
+    fingerprints = {
+        lane: _canonical_fingerprint(_anomaly_subprofile(profile))
+        for lane, profile in profiles.items()
+    }
+    if len(fingerprints) != 2 or len(set(fingerprints.values())) != 1:
+        raise ValueError(
+            "runtime parameter lanes must use one shared anomaly profile."
+        )
+    return fingerprints["shortterm"]
+
+
 def _default_lane(
     *,
     lane: str,
@@ -132,6 +193,9 @@ def build_checked_in_runtime_profile(
             for lane, item in lanes.items()
         },
     }
+    shared_anomaly_fingerprint = _shared_anomaly_profile_fingerprint(
+        {lane: item["profile"] for lane, item in lanes.items()}
+    )
     return {
         "schema_version": 1,
         "status": "fallback_applied",
@@ -141,6 +205,7 @@ def build_checked_in_runtime_profile(
         "config_fingerprint": identity["config_fingerprint"],
         "evidence_fingerprint": None,
         "profile_fingerprint": _canonical_fingerprint(identity),
+        "shared_anomaly_profile_fingerprint": shared_anomaly_fingerprint,
         "source_report": source_report,
         "automatic_validation": {
             "status": "rejected",
@@ -160,6 +225,8 @@ def build_checked_in_runtime_profile(
             "all_runtime_parameters_present": True,
             "applied_lanes": [],
             "fallback_lanes": ["shortterm", "longterm"],
+            "shared_anomaly_profile_required": True,
+            "shared_anomaly_profile_fingerprint": shared_anomaly_fingerprint,
         },
         "safety": {
             "broker_live_authority_unchanged": True,
@@ -374,6 +441,18 @@ def build_runtime_profile_from_harness(
             ),
             source_report=source_report,
         )
+    try:
+        shared_anomaly_fingerprint = _shared_anomaly_profile_fingerprint(
+            {lane: item["profile"] for lane, item in lanes.items()}
+        )
+    except (TypeError, ValueError, OverflowError):
+        return build_checked_in_runtime_profile(
+            config=resolved,
+            session_date=session_date,
+            generated_at=generated_at,
+            fallback_reasons=["atomic_shared_anomaly_profile_mismatch"],
+            source_report=source_report,
+        )
     resolved_session = _session_date(session_date, now=now)
     identity = {
         "session_date": resolved_session,
@@ -393,6 +472,7 @@ def build_runtime_profile_from_harness(
         "config_fingerprint": expected_config_fingerprint,
         "evidence_fingerprint": evidence_fingerprint or None,
         "profile_fingerprint": _canonical_fingerprint(identity),
+        "shared_anomaly_profile_fingerprint": shared_anomaly_fingerprint,
         "source_report": source_report,
         "automatic_validation": {
             "status": str(promotion.get("status") or "rejected"),
@@ -412,6 +492,8 @@ def build_runtime_profile_from_harness(
             "all_runtime_parameters_present": True,
             "applied_lanes": ["shortterm", "longterm"],
             "fallback_lanes": [],
+            "shared_anomaly_profile_required": True,
+            "shared_anomaly_profile_fingerprint": shared_anomaly_fingerprint,
         },
         "safety": {
             "broker_live_authority_unchanged": True,
@@ -448,8 +530,13 @@ def _flatten_profile_values(
 def _semantic_value_key(value: Any) -> str:
     if isinstance(value, bool):
         return f"bool:{str(value).lower()}"
-    if isinstance(value, (int, float)) and math.isfinite(float(value)):
-        return f"number:{format(float(value), '.15g')}"
+    if isinstance(value, (int, float)):
+        try:
+            parsed = float(value)
+        except (TypeError, ValueError, OverflowError):
+            return _canonical_fingerprint(value)
+        if math.isfinite(parsed):
+            return f"number:{format(parsed, '.15g')}"
     return _canonical_fingerprint(value)
 
 
@@ -481,12 +568,18 @@ def _validate_lane_profile_semantics(
     config: dict[str, Any],
     lane: str,
 ) -> None:
-    if not _profile_constraints_hold(profile, lane=lane):
+    semantic_profile = deepcopy(profile)
+    anomaly_parameters, max_penalty = _canonical_runtime_anomaly_parameters(
+        semantic_profile
+    )
+    semantic_profile["anomaly_parameters"] = anomaly_parameters
+    semantic_profile["max_penalty"] = max_penalty
+    if not _profile_constraints_hold(semantic_profile, lane=lane):
         raise ValueError(
             f"runtime parameter {lane} profile violates cross-field constraints."
         )
     allowed = _allowed_semantic_profile_values(config, lane=lane)
-    actual = _flatten_profile_values(profile)
+    actual = _flatten_profile_values(semantic_profile)
     missing = sorted(set(allowed) - set(actual))
     unknown = sorted(set(actual) - set(allowed))
     if missing or unknown:
@@ -529,6 +622,7 @@ def validate_runtime_profile(
         raise ValueError("runtime parameter profile lanes are missing.")
     lane_fingerprints: dict[str, str] = {}
     lane_sources: dict[str, str] = {}
+    lane_profiles: dict[str, dict[str, Any]] = {}
     for lane in ("shortterm", "longterm"):
         item = lanes.get(lane)
         if not isinstance(item, dict) or not isinstance(item.get("profile"), dict):
@@ -543,6 +637,22 @@ def validate_runtime_profile(
         )
         lane_fingerprints[lane] = actual
         lane_sources[lane] = str(item.get("source") or "")
+        lane_profiles[lane] = item["profile"]
+
+    shared_anomaly_fingerprint = _shared_anomaly_profile_fingerprint(
+        lane_profiles
+    )
+    declared_shared_anomaly_fingerprint = payload.get(
+        "shared_anomaly_profile_fingerprint"
+    )
+    if (
+        declared_shared_anomaly_fingerprint is not None
+        and str(declared_shared_anomaly_fingerprint)
+        != shared_anomaly_fingerprint
+    ):
+        raise ValueError(
+            "runtime parameter shared anomaly profile fingerprint does not match."
+        )
 
     lane_order = ["shortterm", "longterm"]
     auto_sources = {
@@ -602,6 +712,10 @@ def validate_runtime_profile(
         != expected_lane_metadata[0]
         or atomic_application.get("fallback_lanes")
         != expected_lane_metadata[1]
+        or atomic_application.get("shared_anomaly_profile_required")
+        not in {None, True}
+        or atomic_application.get("shared_anomaly_profile_fingerprint")
+        not in {None, shared_anomaly_fingerprint}
     ):
         raise ValueError(
             "runtime parameter lane application metadata is inconsistent."
@@ -654,7 +768,14 @@ def load_runtime_profile(
             config=resolved,
             expected_session_date=expected_session_date,
         )
-    except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError) as exc:
+    except (
+        OSError,
+        UnicodeError,
+        json.JSONDecodeError,
+        TypeError,
+        ValueError,
+        OverflowError,
+    ) as exc:
         return build_checked_in_runtime_profile(
             config=resolved,
             session_date=expected_session_date,

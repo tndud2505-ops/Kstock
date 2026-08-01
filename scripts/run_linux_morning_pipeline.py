@@ -465,6 +465,9 @@ def run_pipeline(args: argparse.Namespace) -> int:
         }
     )
     expected_longterm_count, source_scan_count, expected_scan_count = _public_effective_counts(project_root)
+    if expected_scan_count <= 0:
+        raise RuntimeError("The active public scan membership must be nonempty")
+    minimum_scan_rows = expected_scan_count
 
     status_path = args.status_path.resolve()
     log_path = status_path.with_suffix(".log")
@@ -498,10 +501,10 @@ def run_pipeline(args: argparse.Namespace) -> int:
         # Keep transport/auth/provider failures fail-closed. Symbols with no
         # usable daily cache are removed from the public scanner snapshot by
         # the REST refresh step; the remaining universe must still meet the
-        # 900-row minimum at export/quality validation.
+        # exact dynamic active-membership count at export/quality validation.
         ("rest_scan_core", [python, script("refresh_public_scan_via_rest.py"), "--env-file", rest_env, "--expected-count", str(source_scan_count), "--min-success-ratio", "1.0", "--progress-every", "100"]),
         ("longterm_research", [python, script("refresh_public_longterm_research.py"), "--expected-count", str(expected_longterm_count), "--min-return-coverage", str(max(1, expected_longterm_count - 10))]),
-        ("public_static_export", [python, script("export_public_pages_static_snapshots.py"), "--project-root", str(project_root), "--api-base", args.public_api_base, "--deployment-mode", args.deployment_mode, "--stock-detail-limit", str(expected_scan_count), "--chart-period", "120", "--min-scan-rows", "900", "--expected-stock-count", str(expected_scan_count), "--progress-every", "100", "--allow-in-place-fallback"]),
+        ("public_static_export", [python, script("export_public_pages_static_snapshots.py"), "--project-root", str(project_root), "--api-base", args.public_api_base, "--deployment-mode", args.deployment_mode, "--stock-detail-limit", str(expected_scan_count), "--chart-period", "120", "--min-scan-rows", str(minimum_scan_rows), "--expected-stock-count", str(expected_scan_count), "--progress-every", "100", "--allow-in-place-fallback"]),
     ]
     if args.dry_run:
         status["planned_stages"] = [name for name, _ in commands] + ["public_web_build", "public_bundle_quality"]
@@ -568,7 +571,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
             "--expected-count",
             str(expected_scan_count),
             "--min-scan-rows",
-            "900",
+            str(minimum_scan_rows),
             "--chart-period",
             "120",
             "--expected-longterm-count",

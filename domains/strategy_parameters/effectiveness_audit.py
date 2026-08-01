@@ -94,22 +94,8 @@ def build_consumer_trace() -> list[dict[str, str]]:
     return [dict(row) for row in CONSUMER_TRACE]
 
 
-def _signature(result: dict[str, Any]) -> str:
-    relevant = {
-        key: result.get(key)
-        for key in (
-            "objective",
-            "trade_count",
-            "candidate_count",
-            "selected_codes",
-            "selected_total_scores",
-            "average_net_return_pct",
-            "average_benchmark_excess_return_pct",
-            "turnover_ratio",
-            "action_counts",
-        )
-        if key in result
-    }
+def _signature(result: dict[str, Any], keys: tuple[str, ...]) -> str:
+    relevant = {key: result.get(key) for key in keys if key in result}
     return json.dumps(
         relevant,
         ensure_ascii=False,
@@ -128,6 +114,7 @@ def audit_profile_effects(
         return {
             "status": "no_profiles",
             "dead_parameter_paths": [],
+            "non_material_parameter_paths": [],
             "paths": [],
         }
     base = next(
@@ -149,6 +136,7 @@ def audit_profile_effects(
         return {
             "status": "needs_runtime_observations",
             "dead_parameter_paths": [],
+            "non_material_parameter_paths": [],
             "untested_parameter_paths": paths,
             "paths": [
                 {
@@ -158,8 +146,31 @@ def audit_profile_effects(
                 for path in paths
             ],
         }
-    baseline_signature = _signature(evaluator(observations, base))
-    signatures: dict[str, set[str]] = defaultdict(set)
+    baseline_result = evaluator(observations, base)
+    signature_keys = {
+        "pnl_changed": (
+            "objective",
+            "cumulative_return_pct",
+            "average_net_return_pct",
+            "average_benchmark_excess_return_pct",
+            "max_drawdown_pct",
+            "turnover_ratio",
+        ),
+        "selection_changed": (
+            "selected_codes",
+            "trade_count",
+            "candidate_count",
+        ),
+        "score_changed": ("selected_total_scores",),
+        "label_only": ("action_counts",),
+    }
+    baseline_signatures = {
+        level: _signature(baseline_result, keys)
+        for level, keys in signature_keys.items()
+    }
+    signatures: dict[str, dict[str, set[str]]] = defaultdict(
+        lambda: defaultdict(set)
+    )
     profile_counts: dict[str, int] = defaultdict(int)
     for profile in profiles:
         paths = [
@@ -171,32 +182,74 @@ def audit_profile_effects(
             continue
         if len(paths) != 1:
             continue
-        result_signature = _signature(evaluator(observations, profile))
+        result = evaluator(observations, profile)
         for path in paths:
             token = path
             profile_counts[token] += 1
-            signatures[token].add(result_signature)
+            for level, keys in signature_keys.items():
+                signatures[token][level].add(_signature(result, keys))
     rows: list[dict[str, Any]] = []
     dead: list[str] = []
+    non_material: list[str] = []
     for path in sorted(signatures):
-        changed = any(
-            signature != baseline_signature
-            for signature in signatures[path]
+        changed_by_level = {
+            level: any(
+                signature != baseline_signatures[level]
+                for signature in signatures[path][level]
+            )
+            for level in signature_keys
+        }
+        effect_level = next(
+            (
+                level
+                for level in (
+                    "pnl_changed",
+                    "selection_changed",
+                    "score_changed",
+                    "label_only",
+                )
+                if changed_by_level[level]
+            ),
+            "none",
         )
-        status = "effective" if changed else "no_observed_effect"
-        if not changed:
+        material = effect_level in {
+            "pnl_changed",
+            "selection_changed",
+            "score_changed",
+        }
+        status = (
+            "effective"
+            if material
+            else "non_material_effect"
+            if effect_level == "label_only"
+            else "no_observed_effect"
+        )
+        if effect_level == "none":
             dead.append(path)
+        elif not material:
+            non_material.append(path)
         rows.append(
             {
                 "parameter_path": path,
                 "status": status,
+                "effect_level": effect_level,
                 "candidate_profile_count": profile_counts[path],
-                "distinct_result_count": len(signatures[path]),
+                "distinct_result_count": max(
+                    (len(values) for values in signatures[path].values()),
+                    default=0,
+                ),
             }
         )
     return {
-        "status": "effective" if not dead else "dead_parameters_detected",
+        "status": (
+            "effective"
+            if not dead and not non_material
+            else "non_material_parameters_detected"
+            if non_material and not dead
+            else "dead_parameters_detected"
+        ),
         "dead_parameter_paths": dead,
+        "non_material_parameter_paths": non_material,
         "untested_parameter_paths": [],
         "paths": rows,
     }

@@ -15,6 +15,7 @@ from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from domains.universe.symbol_exclusion_policy import public_data_exclusion_codes
+from domains.universe.tradable_core import tradable_core_membership_identity
 
 _API_SERVER_PATH = Path(__file__).with_name("api_server.py")
 _PUBLIC_SCAN_SNAPSHOT_PATH = Path(__file__).resolve().parents[2] / "cache" / "public_scan_snapshot.json"
@@ -797,10 +798,66 @@ def _filter_public_simulation_rows(rows: list[dict[str, Any]]) -> tuple[list[dic
     }
 
 
+def _public_simulation_membership_identity(
+    rows: list[dict[str, Any]],
+) -> dict[str, Any]:
+    try:
+        return tradable_core_membership_identity(
+            str(row.get("code") or "")
+            for row in rows
+            if isinstance(row, dict)
+        )
+    except RuntimeError as exc:
+        raise ApiError(
+            503,
+            "invalid_simulation_membership",
+            str(exc),
+        ) from exc
+
+
+def _public_simulation_base_matches_membership(
+    payload: Any,
+    membership_identity: dict[str, Any],
+) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    symbol_meta = payload.get("symbol_meta")
+    replays = payload.get("replays")
+    meta = payload.get("meta")
+    if (
+        not isinstance(symbol_meta, list)
+        or not isinstance(replays, list)
+        or not isinstance(meta, dict)
+    ):
+        return False
+    try:
+        symbol_identity = tradable_core_membership_identity(
+            str(row.get("code") or "")
+            for row in symbol_meta
+            if isinstance(row, dict)
+        )
+        replay_identity = tradable_core_membership_identity(
+            str(row.get("code") or "")
+            for row in replays
+            if isinstance(row, dict)
+        )
+        meta_count = int(meta.get("universe_count") or 0)
+    except (RuntimeError, TypeError, ValueError):
+        return False
+    return bool(
+        symbol_identity["codes"] == membership_identity["codes"]
+        and replay_identity["codes"] == membership_identity["codes"]
+        and meta_count == membership_identity["count"]
+        and str(meta.get("membership_fingerprint") or "")
+        == membership_identity["fingerprint"]
+    )
+
+
 def _load_static_public_shortterm_simulation_base(
     scanned_at: str,
     *,
     source_meta: dict[str, int],
+    membership_identity: dict[str, Any],
     required_window: str = "1m",
 ) -> dict[str, Any] | None:
     if not scanned_at or not _PUBLIC_SHORTTERM_SIMULATION_BASE_PATH.is_file():
@@ -831,6 +888,11 @@ def _load_static_public_shortterm_simulation_base(
     if not isinstance(payload.get("replays"), list):
         return None
     if not _public_simulation_base_covers_window(payload, required_window=required_window):
+        return None
+    if not _public_simulation_base_matches_membership(
+        payload,
+        membership_identity,
+    ):
         return None
     return payload
 
@@ -952,6 +1014,7 @@ def _serialize_public_shortterm_simulation_base(
     *,
     scanned_at: str,
     source_meta: dict[str, int],
+    membership_identity: dict[str, Any],
 ) -> dict[str, Any]:
     """Project the replay cache through an explicit public field allowlist."""
     if int(payload.get("schema_version") or 0) not in _SUPPORTED_PUBLIC_SIMULATION_BASE_SCHEMA_VERSIONS:
@@ -1068,6 +1131,15 @@ def _serialize_public_shortterm_simulation_base(
 
     if len(symbols) != int(source_meta.get("included_row_count") or 0) or len(replays) != len(symbols):
         raise ApiError(503, "invalid_simulation_base", "simulation base coverage does not match the public snapshot")
+    if not _public_simulation_base_matches_membership(
+        {**payload, "symbol_meta": symbols, "replays": replays},
+        membership_identity,
+    ):
+        raise ApiError(
+            503,
+            "invalid_simulation_base",
+            "simulation base membership does not match the current public scanner",
+        )
     return {
         "schema_version": _PUBLIC_SIMULATION_BASE_SCHEMA_VERSION,
         "base_id": str(payload.get("base_id") or ""),
@@ -1114,6 +1186,7 @@ def _public_shortterm_simulation_replay_base_payload() -> dict[str, Any]:
     effective_snapshot_meta = _effective_public_scan_snapshot_meta(snapshot_rows, snapshot_meta)
     raw_rows = _slice_public_scan_rows(snapshot_rows, effective_snapshot_meta)
     rows, source_meta = _filter_public_simulation_rows(raw_rows)
+    membership_identity = _public_simulation_membership_identity(rows)
     scanned_at = str(snapshot_meta.get("scanned_at") or "")
     if not scanned_at:
         raise ApiError(503, "invalid_simulation_base", "public simulation snapshot timestamp is missing")
@@ -1122,14 +1195,25 @@ def _public_shortterm_simulation_replay_base_payload() -> dict[str, Any]:
         source_meta["raw_row_count"],
         source_meta["included_row_count"],
         source_meta["included_bullish_count"],
+        membership_identity["fingerprint"],
     )
     base_payload = _PUBLIC_SHORTTERM_SIMULATION_BASE_CACHE.get(base_cache_key)
-    if not _public_simulation_base_covers_window(base_payload, required_window="1y"):
+    if (
+        not _public_simulation_base_covers_window(
+            base_payload,
+            required_window="1y",
+        )
+        or not _public_simulation_base_matches_membership(
+            base_payload,
+            membership_identity,
+        )
+    ):
         base_payload = None
     if base_payload is None:
         base_payload = _load_static_public_shortterm_simulation_base(
             scanned_at,
             source_meta=source_meta,
+            membership_identity=membership_identity,
             required_window="1y",
         )
     if base_payload is None:
@@ -1149,6 +1233,15 @@ def _public_shortterm_simulation_replay_base_payload() -> dict[str, Any]:
             "simulation_filter_version": _PUBLIC_SHORTTERM_SIMULATION_FILTER_VERSION,
             **source_meta,
         }
+        if not _public_simulation_base_matches_membership(
+            base_payload,
+            membership_identity,
+        ):
+            raise ApiError(
+                503,
+                "invalid_simulation_base",
+                "rebuilt simulation base does not cover the current public scanner membership",
+            )
         _write_public_shortterm_simulation_base(base_payload)
     _PUBLIC_SHORTTERM_SIMULATION_BASE_CACHE.clear()
     _PUBLIC_SHORTTERM_SIMULATION_BASE_CACHE[base_cache_key] = base_payload
@@ -1156,12 +1249,14 @@ def _public_shortterm_simulation_replay_base_payload() -> dict[str, Any]:
         base_payload,
         scanned_at=scanned_at,
         source_meta=source_meta,
+        membership_identity=membership_identity,
     )
 
 
 def _load_static_public_shortterm_simulation_summary(
     scanned_at: str,
     *,
+    membership_identity: dict[str, Any],
     window: str,
     industry: str,
     top_n: int,
@@ -1206,6 +1301,13 @@ def _load_static_public_shortterm_simulation_summary(
         return None
     if str(meta.get("snapshot_scanned_at") or "") != scanned_at:
         return None
+    if (
+        int(meta.get("universe_count") or 0)
+        != int(membership_identity["count"])
+        or str(meta.get("membership_fingerprint") or "")
+        != str(membership_identity["fingerprint"])
+    ):
+        return None
     if "excluded_bullish_count" not in meta:
         return None
     if not isinstance(payload.get("models"), dict):
@@ -1241,6 +1343,7 @@ def _public_shortterm_simulation_payload(
     effective_snapshot_meta = _effective_public_scan_snapshot_meta(snapshot_rows, snapshot_meta)
     raw_rows = _slice_public_scan_rows(snapshot_rows, effective_snapshot_meta)
     rows, source_meta = _filter_public_simulation_rows(raw_rows)
+    membership_identity = _public_simulation_membership_identity(rows)
     scanned_at = str(snapshot_meta.get("scanned_at") or "")
     cache_key = (
         scanned_at,
@@ -1258,6 +1361,7 @@ def _public_shortterm_simulation_payload(
         json.dumps(anomaly_risk_weights or {}, sort_keys=True, ensure_ascii=False),
         json.dumps(anomaly_score_parameters or {}, sort_keys=True, ensure_ascii=False),
         str(score_preset or "default"),
+        membership_identity["fingerprint"],
     )
     cached = _PUBLIC_SHORTTERM_SIMULATION_CACHE.get(cache_key)
     if cached is not None:
@@ -1268,14 +1372,25 @@ def _public_shortterm_simulation_payload(
         source_meta["raw_row_count"],
         source_meta["included_row_count"],
         source_meta["included_bullish_count"],
+        membership_identity["fingerprint"],
     )
     base_payload = _PUBLIC_SHORTTERM_SIMULATION_BASE_CACHE.get(base_cache_key)
-    if not _public_simulation_base_covers_window(base_payload, required_window=window):
+    if (
+        not _public_simulation_base_covers_window(
+            base_payload,
+            required_window=window,
+        )
+        or not _public_simulation_base_matches_membership(
+            base_payload,
+            membership_identity,
+        )
+    ):
         base_payload = None
     if base_payload is None:
         base_payload = _load_static_public_shortterm_simulation_base(
             scanned_at,
             source_meta=source_meta,
+            membership_identity=membership_identity,
             required_window=window,
         )
         if base_payload is not None:
@@ -1284,6 +1399,7 @@ def _public_shortterm_simulation_payload(
 
     static_payload = _load_static_public_shortterm_simulation_summary(
         scanned_at,
+        membership_identity=membership_identity,
         window=window,
         industry=industry,
         top_n=top_n,
@@ -1334,6 +1450,15 @@ def _public_shortterm_simulation_payload(
             "simulation_filter_version": _PUBLIC_SHORTTERM_SIMULATION_FILTER_VERSION,
             **source_meta,
         }
+        if not _public_simulation_base_matches_membership(
+            base_payload,
+            membership_identity,
+        ):
+            raise ApiError(
+                503,
+                "invalid_simulation_base",
+                "rebuilt simulation base does not cover the current public scanner membership",
+            )
         _write_public_shortterm_simulation_base(base_payload)
         _PUBLIC_SHORTTERM_SIMULATION_BASE_CACHE.clear()
         _PUBLIC_SHORTTERM_SIMULATION_BASE_CACHE[base_cache_key] = base_payload

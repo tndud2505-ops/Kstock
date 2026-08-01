@@ -182,7 +182,7 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             ), mock.patch.object(
                 pipeline,
                 "_run_stage",
-            ), mock.patch.object(
+            ) as run_stage, mock.patch.object(
                 pipeline,
                 "_assert_production_source_ready",
                 side_effect=RuntimeError("production source changed during pipeline"),
@@ -193,6 +193,41 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             self.assertEqual(payload["failed_stage"], "public_deploy")
             self.assertNotIn("current_stage", payload)
             self.assertNotIn("current_stage_started_at", payload)
+            commands_by_stage = {
+                call.args[0]: call.args[1]
+                for call in run_stage.call_args_list
+            }
+            for stage_name in ("public_static_export", "public_bundle_quality"):
+                command = commands_by_stage[stage_name]
+                minimum_index = command.index("--min-scan-rows")
+                self.assertEqual(command[minimum_index + 1], "937")
+
+    def test_pipeline_rejects_empty_dynamic_active_membership(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            rest_env = root / "kiwoom.rest.env"
+            pipeline_env = root / "public_pipeline.env"
+            rest_env.write_text("", encoding="utf-8")
+            pipeline_env.write_text("", encoding="utf-8")
+            args = argparse.Namespace(
+                project_root=root,
+                rest_env_file=rest_env,
+                pipeline_env_file=pipeline_env,
+                public_api_base="http://127.0.0.1:8100",
+                deployment_mode="production",
+                status_path=root / "status.json",
+                reuse_current_cache=False,
+                skip_deploy=True,
+                dry_run=True,
+            )
+
+            with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(
+                pipeline,
+                "_public_effective_counts",
+                return_value=(0, 0, 0),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "active public scan membership must be nonempty"):
+                    pipeline.run_pipeline(args)
 
 
 if __name__ == "__main__":

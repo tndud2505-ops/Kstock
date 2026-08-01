@@ -30,8 +30,21 @@ from pathlib import Path
 from typing import Any, Mapping
 from zoneinfo import ZoneInfo
 
-
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from domains.anomaly.rest_snapshot_application import (  # noqa: E402
+    CALCULATION_VERSION as ANOMALY_CALCULATION_VERSION,
+    RISK_POLICY_VERSION as ANOMALY_RISK_POLICY_VERSION,
+    validate_anomaly_scoring_snapshot,
+    validate_anomaly_summary,
+)
+from domains.universe.tradable_core import (  # noqa: E402
+    load_tradable_core_codes,
+    require_exact_tradable_core_membership,
+)
+
 KST = ZoneInfo("Asia/Seoul")
 UTC = timezone.utc
 DEFAULT_STATUS_PATH = ROOT / "tmp" / "linux_orchestrator.last.json"
@@ -182,6 +195,18 @@ def _anomaly_artifacts_ready(
     if not scoring:
         return False, f"anomaly scoring snapshot is missing: {scoring_path}"
 
+    try:
+        validate_anomaly_summary(
+            summary,
+            expected_universe_count=len(active_codes),
+        )
+        validate_anomaly_scoring_snapshot(
+            scoring,
+            expected_codes=set(active_codes),
+        )
+    except (TypeError, ValueError, OverflowError) as exc:
+        return False, f"anomaly artifact schema validation failed: {str(exc)[:500]}"
+
     public_snapshot = summary.get("snapshot") if isinstance(summary.get("snapshot"), dict) else {}
     scoring_snapshot = scoring.get("snapshot") if isinstance(scoring.get("snapshot"), dict) else {}
     risk_rows = summary.get("risk_pressure") if isinstance(summary.get("risk_pressure"), list) else []
@@ -190,7 +215,7 @@ def _anomaly_artifacts_ready(
     age = _age_minutes(collected_at, now=now)
     if age is None or age > max_age_minutes or not _same_kst_date(collected_at, now):
         return False, f"anomaly snapshot is stale: age_minutes={age}"
-    if public_snapshot.get("calculation_version") != "kiwoom-rest-anomaly-v2":
+    if public_snapshot.get("calculation_version") != ANOMALY_CALCULATION_VERSION:
         return False, "anomaly public snapshot is not calculation v2"
 
     try:
@@ -224,7 +249,7 @@ def _anomaly_artifacts_ready(
         return False, "anomaly universe fingerprint does not match the active scan"
     if any(
         not isinstance(row, dict)
-        or row.get("risk_policy_version") != "short-loan-composite-risk-v2"
+        or row.get("risk_policy_version") != ANOMALY_RISK_POLICY_VERSION
         for row in (*risk_rows, *scoring_rows)
     ):
         return False, "anomaly rows are not risk policy v2"
@@ -277,6 +302,17 @@ def _pipeline_success(status_path: Path, scan_path: Path, *, now: datetime, max_
     if not active_codes or len(active_codes) != len(scan_items):
         return False, "latest scan active membership is missing or invalid", status
     project_root = status_path.parent.parent
+    try:
+        canonical_codes = load_tradable_core_codes(
+            project_root / "public-web" / "public" / "data" / "scan-snapshot.json"
+        )
+        require_exact_tradable_core_membership(
+            active_codes,
+            canonical_codes,
+            actual_label="latest scan membership",
+        )
+    except RuntimeError as exc:
+        return False, str(exc), status
     anomaly_ready, anomaly_reason = _anomaly_artifacts_ready(
         project_root,
         active_codes=active_codes,

@@ -24,6 +24,24 @@ def _walk_forward(
         "profile_id": f"{scope}-candidate",
         "mutation_paths": [f"{scope}.candidate"],
         "parameter": 2,
+        "anomaly_parameters": {
+            "short_window_weights": {
+                "today": 50,
+                "five_day": 30,
+                "twenty_day": 20,
+            },
+            "composite_weights": {
+                "short_flow": 85,
+                "loan_balance": 15,
+            },
+            "short_ratio_risk_start_pct": 10,
+            "short_ratio_risk_full_pct": 40,
+            "loan_change_risk_start_pct": 10,
+            "loan_change_risk_full_pct": 50,
+            "loan_requires_short_confirmation": True,
+            "net_short_balance_enabled": False,
+        },
+        "max_penalty": 10,
     }
     baseline = {
         "profile_id": f"{scope}-default",
@@ -254,6 +272,99 @@ def test_atomic_decision_requires_both_lanes() -> None:
     assert result["live_apply_allowed"] is False
     assert result["atomic_application"]["partial_apply_allowed"] is False
     assert len(result["artifact_fingerprint"]) == 64
+
+
+def test_atomic_decision_requires_one_shared_anomaly_subprofile() -> None:
+    short = _lane("shortterm")
+    long = _lane("longterm")
+    long["profile_payload"]["max_penalty"] = 10.0
+    long["profile_fingerprint"] = canonical_fingerprint(
+        long["profile_payload"]
+    )
+    matching = build_atomic_promotion_decision(
+        policy_key="policy-v1",
+        generated_at="2026-07-31T08:20:00+09:00",
+        config_fingerprint="a" * 64,
+        shortterm=short,
+        longterm=long,
+    )
+
+    assert matching["status"] == "auto_live_ready"
+    assert matching["live_apply_allowed"] is True
+    assert len(matching["shared_anomaly_profile_fingerprint"]) == 64
+
+    long["profile_payload"]["anomaly_parameters"]["composite_weights"] = {
+        "short_flow": 90,
+        "loan_balance": 10,
+    }
+    long["profile_fingerprint"] = canonical_fingerprint(
+        long["profile_payload"]
+    )
+    mismatched = build_atomic_promotion_decision(
+        policy_key="policy-v1",
+        generated_at="2026-07-31T08:20:00+09:00",
+        config_fingerprint="a" * 64,
+        shortterm=short,
+        longterm=long,
+    )
+
+    assert mismatched["status"] == "rejected"
+    assert mismatched["live_apply_allowed"] is False
+    assert mismatched["shared_anomaly_profile_fingerprint"] is None
+    assert any(
+        blocker["code"] == "atomic_shared_anomaly_profile_mismatch"
+        for blocker in mismatched["blockers"]
+    )
+
+
+def test_atomic_decision_rejects_incomplete_anomaly_subprofile() -> None:
+    short = _lane("shortterm")
+    long = _lane("longterm")
+    for lane in (short, long):
+        lane["profile_payload"]["anomaly_parameters"] = {}
+        lane["profile_fingerprint"] = canonical_fingerprint(
+            lane["profile_payload"]
+        )
+
+    result = build_atomic_promotion_decision(
+        policy_key="policy-v1",
+        generated_at="2026-07-31T08:20:00+09:00",
+        config_fingerprint="a" * 64,
+        shortterm=short,
+        longterm=long,
+    )
+
+    assert result["live_apply_allowed"] is False
+    assert any(
+        blocker["code"] == "atomic_shared_anomaly_profile_missing"
+        for blocker in result["blockers"]
+    )
+
+
+def test_atomic_decision_fails_closed_on_anomaly_numeric_overflow() -> None:
+    short = _lane("shortterm")
+    long = _lane("longterm")
+    for lane in (short, long):
+        lane["profile_payload"]["anomaly_parameters"][
+            "short_ratio_risk_start_pct"
+        ] = 10**400
+        lane["profile_fingerprint"] = canonical_fingerprint(
+            lane["profile_payload"]
+        )
+
+    result = build_atomic_promotion_decision(
+        policy_key="policy-v1",
+        generated_at="2026-07-31T08:20:00+09:00",
+        config_fingerprint="a" * 64,
+        shortterm=short,
+        longterm=long,
+    )
+
+    assert result["live_apply_allowed"] is False
+    assert any(
+        blocker["code"] == "atomic_shared_anomaly_profile_missing"
+        for blocker in result["blockers"]
+    )
 
 
 def test_atomic_json_write_replaces_complete_payload(tmp_path: Path) -> None:

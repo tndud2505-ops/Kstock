@@ -124,9 +124,6 @@ def main() -> int:
     if args.limit > 0:
         symbols = symbols[: args.limit]
 
-    client = create_market_data_client("rest", env_file=args.env_file.resolve())
-    client.ensure_login()
-
     progress_every = max(1, int(args.progress_every))
 
     def report_progress(stage: str, processed: int, total: int, failures: int) -> None:
@@ -151,7 +148,29 @@ def main() -> int:
     diagnostics: list[dict] = []
     scoring_snapshots: list[dict] = []
     started_at = datetime.now(KST).isoformat()
+    run_id = uuid.uuid4().hex
+    phase = "oauth"
+    client = None
+    _write_json_atomic(
+        args.diagnostics_report,
+        {
+            "ok": False,
+            "status": "running",
+            "run_id": run_id,
+            "phase": phase,
+            "started_at": started_at,
+            "finished_at": None,
+            "requested_end_date": args.end_date,
+            "universe_count": len(symbols),
+            "excluded_count": 0,
+            "excluded": [],
+            "retry_metrics": {"total": 0, "by_api": {}},
+        },
+    )
     try:
+        client = create_market_data_client("rest", env_file=args.env_file.resolve())
+        client.ensure_login()
+        phase = "collection"
         summary = build_rest_anomaly_summary(
             client,
             symbols,
@@ -170,11 +189,28 @@ def main() -> int:
             diagnostic_callback=diagnostics.append,
             scoring_snapshot_callback=scoring_snapshots.append,
         )
+        for section in ("loan_pressure", "short_pressure"):
+            rows = summary.get(section)
+            if isinstance(rows, list):
+                summary[section] = filter_public_rows(rows)
+        phase = "publish"
+        output_path = write_anomaly_summary_atomic(output_path, summary)
+        scoring_output_path = None
+        if is_production_output:
+            if len(scoring_snapshots) != 1:
+                raise RuntimeError("Production anomaly collection did not produce one scoring snapshot")
+            scoring_output_path = write_anomaly_scoring_snapshot_atomic(
+                SCORING_OUTPUT_PATH,
+                scoring_snapshots[0],
+            )
     except Exception as exc:
         _write_json_atomic(
             args.diagnostics_report,
             {
                 "ok": False,
+                "status": "failed",
+                "run_id": run_id,
+                "phase": phase,
                 "started_at": started_at,
                 "finished_at": datetime.now(KST).isoformat(),
                 "requested_end_date": args.end_date,
@@ -186,24 +222,14 @@ def main() -> int:
             },
         )
         raise
-    for section in ("loan_pressure", "short_pressure"):
-        rows = summary.get(section)
-        if isinstance(rows, list):
-            summary[section] = filter_public_rows(rows)
-    output_path = write_anomaly_summary_atomic(output_path, summary)
-    scoring_output_path = None
-    if is_production_output:
-        if len(scoring_snapshots) != 1:
-            raise RuntimeError("Production anomaly collection did not produce one scoring snapshot")
-        scoring_output_path = write_anomaly_scoring_snapshot_atomic(
-            SCORING_OUTPUT_PATH,
-            scoring_snapshots[0],
-        )
     snapshot = summary["snapshot"]
     _write_json_atomic(
         args.diagnostics_report,
         {
             "ok": True,
+            "status": "ok",
+            "run_id": run_id,
+            "phase": "complete",
             "started_at": started_at,
             "finished_at": datetime.now(KST).isoformat(),
             "requested_end_date": args.end_date,

@@ -9,6 +9,11 @@ from pathlib import Path
 from statistics import mean, pstdev
 from typing import Any
 
+from domains.anomaly.scoring_policy import (
+    normalize_anomaly_risk_weights,
+    normalize_anomaly_score_parameters,
+)
+
 
 LONGTERM_HORIZON_WEIGHTS = {"1m": 0.20, "3m": 0.50, "6m": 0.30}
 
@@ -21,6 +26,22 @@ REQUIRED_PROVENANCE_FLAGS = (
     "fees_slippage_included",
     "point_in_time_anomaly",
     "lookahead_free",
+)
+
+_ANOMALY_PARAMETER_FIELDS = {
+    "short_window_weights",
+    "composite_weights",
+    "short_ratio_risk_start_pct",
+    "short_ratio_risk_full_pct",
+    "loan_change_risk_start_pct",
+    "loan_change_risk_full_pct",
+    "loan_requires_short_confirmation",
+    "net_short_balance_enabled",
+}
+_ANOMALY_WINDOW_ALIASES = (
+    ("short_today", "today"),
+    ("short_5d", "five_day"),
+    ("short_20d", "twenty_day"),
 )
 
 
@@ -111,6 +132,57 @@ def _conservative_lower_bound(values: list[float]) -> float | None:
     average = mean(values)
     standard_error = pstdev(values) / math.sqrt(len(values))
     return round(average - 1.96 * standard_error, 6)
+
+
+def normalize_complete_anomaly_subprofile(
+    profile: dict[str, Any],
+) -> dict[str, Any]:
+    """Normalize only complete anomaly profiles, including legacy aliases."""
+
+    if not isinstance(profile, dict):
+        raise ValueError("anomaly profile must be an object.")
+    parameters = profile.get("anomaly_parameters")
+    if not isinstance(parameters, dict) or profile.get("max_penalty") is None:
+        raise ValueError("anomaly profile is missing.")
+    if set(parameters) != _ANOMALY_PARAMETER_FIELDS:
+        raise ValueError("anomaly parameter fields are incomplete or unknown.")
+    windows = parameters.get("short_window_weights")
+    if not isinstance(windows, dict) or len(windows) != 3:
+        raise ValueError("anomaly short window fields are incomplete.")
+    if any(
+        sum(alias in windows for alias in aliases) != 1
+        for aliases in _ANOMALY_WINDOW_ALIASES
+    ):
+        raise ValueError(
+            "anomaly short window aliases are incomplete or ambiguous."
+        )
+    composite = parameters.get("composite_weights")
+    if not isinstance(composite, dict) or set(composite) != {
+        "short_flow",
+        "loan_balance",
+    }:
+        raise ValueError("anomaly composite fields are incomplete or unknown.")
+    try:
+        return {
+            "anomaly_parameters": normalize_anomaly_score_parameters(
+                parameters
+            ),
+            "max_penalty": normalize_anomaly_risk_weights(
+                {"max_penalty": profile["max_penalty"]}
+            )["max_penalty"],
+        }
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("anomaly profile normalization failed.") from exc
+
+
+def _anomaly_subprofile(lane: dict[str, Any]) -> dict[str, Any] | None:
+    profile = lane.get("profile_payload")
+    if not isinstance(profile, dict):
+        return None
+    try:
+        return normalize_complete_anomaly_subprofile(profile)
+    except ValueError:
+        return None
 
 
 def _coverage_blockers(
@@ -235,6 +307,7 @@ def evaluate_lane_promotion(
     if (
         effectiveness.get("status") != "effective"
         or effectiveness.get("dead_parameter_paths")
+        or effectiveness.get("non_material_parameter_paths")
         or effectiveness.get("untested_parameter_paths")
     ):
         blockers.append(
@@ -243,6 +316,9 @@ def evaluate_lane_promotion(
                 "status": effectiveness.get("status"),
                 "dead_parameter_count": len(
                     effectiveness.get("dead_parameter_paths") or []
+                ),
+                "non_material_parameter_count": len(
+                    effectiveness.get("non_material_parameter_paths") or []
                 ),
                 "untested_parameter_count": len(
                     effectiveness.get("untested_parameter_paths") or []
@@ -443,14 +519,35 @@ def build_atomic_promotion_decision(
         "shortterm": shortterm,
         "longterm": longterm,
     }
+    anomaly_subprofiles = {
+        scope: _anomaly_subprofile(lane)
+        for scope, lane in lanes.items()
+    }
+    anomaly_fingerprints = {
+        scope: (
+            canonical_fingerprint(profile)
+            if profile is not None
+            else None
+        )
+        for scope, profile in anomaly_subprofiles.items()
+    }
+    shared_anomaly_ready = bool(
+        all(anomaly_subprofiles.values())
+        and len(set(anomaly_fingerprints.values())) == 1
+    )
+    shared_anomaly_fingerprint = (
+        anomaly_fingerprints["shortterm"]
+        if shared_anomaly_ready
+        else None
+    )
     auto_live_allowed = all(
         bool(lane.get("auto_live_allowed"))
         for lane in lanes.values()
-    )
+    ) and shared_anomaly_ready
     shadow_ready = all(
         bool(lane.get("shadow_eligible"))
         for lane in lanes.values()
-    )
+    ) and shared_anomaly_ready
     blockers = [
         {
             "scope": scope,
@@ -459,6 +556,18 @@ def build_atomic_promotion_decision(
         for scope, lane in lanes.items()
         for blocker in list(lane.get("blockers") or [])
     ]
+    if not shared_anomaly_ready:
+        blockers.append(
+            {
+                "scope": "atomic",
+                "code": (
+                    "atomic_shared_anomaly_profile_mismatch"
+                    if all(anomaly_subprofiles.values())
+                    else "atomic_shared_anomaly_profile_missing"
+                ),
+                "lane_fingerprints": anomaly_fingerprints,
+            }
+        )
     auto_live_blockers = [
         {
             "scope": scope,
@@ -487,9 +596,12 @@ def build_atomic_promotion_decision(
         "generated_at": str(generated_at),
         "config_fingerprint": str(config_fingerprint),
         "status": status,
+        "shared_anomaly_profile_fingerprint": shared_anomaly_fingerprint,
         "atomic_application": {
             "partial_apply_allowed": False,
             "all_lanes_required": True,
+            "shared_anomaly_profile_required": True,
+            "shared_anomaly_profile_fingerprint": shared_anomaly_fingerprint,
             "status": (
                 "ready"
                 if auto_live_allowed

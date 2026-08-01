@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+import json
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 from domains.anomaly.scoring_policy import build_anomaly_risk_by_code
 from domains.anomaly.rest_snapshot_application import (
@@ -438,6 +441,47 @@ class RestAnomalySummaryTest(unittest.TestCase):
             anomaly_refresh._resolve_output_path(smoke_output, limit=1),
             smoke_output.resolve(),
         )
+
+    def test_login_failure_replaces_stale_success_diagnostics(self) -> None:
+        class _LoginFailureClient:
+            def ensure_login(self) -> None:
+                raise RuntimeError("oauth unavailable")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            diagnostics_path = root / "diagnostics.json"
+            diagnostics_path.write_text(
+                json.dumps({"ok": True, "status": "ok", "run_id": "stale"}),
+                encoding="utf-8",
+            )
+            args = SimpleNamespace(
+                output=root / "smoke.json",
+                limit=1,
+                expected_count=1,
+                env_file=root / "kiwoom.rest.env",
+                progress_every=100,
+                loan_candidate_limit=1,
+                top_n=1,
+                end_date="20260715",
+                min_coverage_ratio=0.9,
+                min_loan_coverage_ratio=0.9,
+                diagnostics_report=diagnostics_path,
+            )
+            symbols = [SymbolMeta(code="000000", name="테스트0", market="KOSPI")]
+
+            with mock.patch.object(anomaly_refresh, "parse_args", return_value=args), mock.patch.object(
+                anomaly_refresh, "build_default_universe", return_value=symbols
+            ), mock.patch.object(
+                anomaly_refresh, "create_market_data_client", return_value=_LoginFailureClient()
+            ), self.assertRaisesRegex(RuntimeError, "oauth unavailable"):
+                anomaly_refresh.main()
+
+            payload = json.loads(diagnostics_path.read_text(encoding="utf-8"))
+            self.assertFalse(payload["ok"])
+            self.assertEqual(payload["status"], "failed")
+            self.assertEqual(payload["phase"], "oauth")
+            self.assertNotEqual(payload["run_id"], "stale")
+            self.assertEqual(payload["error"], "oauth unavailable")
 
     def test_atomic_write_does_not_replace_valid_file_on_validation_failure(self) -> None:
         valid = _valid_summary_payload()

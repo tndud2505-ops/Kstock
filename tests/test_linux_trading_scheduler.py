@@ -85,7 +85,16 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             def fake_http(method: str, url: str, **_kwargs):
                 self.assertTrue(scheduler.active_profile_path.is_file())
                 calls.append(f"{method} {url}")
-                return {"data": {"ok": True, "status": "ready"}}
+                profile = json.loads(
+                    scheduler.active_profile_path.read_text(encoding="utf-8")
+                )
+                return {
+                    "data": {
+                        "ok": True,
+                        "status": "ready",
+                        "profile_fingerprint": profile["profile_fingerprint"],
+                    }
+                }
 
             with mock.patch.dict(
                 os.environ,
@@ -117,12 +126,19 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             scheduler = _scheduler(Path(temp_dir))
             marker = scheduler._marker("premarket_weights", datetime(2026, 7, 20, 8, 20, tzinfo=KST))
-            responses = iter(
-                [
-                    {"data": {"ok": True, "status": "staged"}},
-                    {"data": {"ok": True, "status": "ready"}},
-                ]
-            )
+            statuses = iter(("staged", "ready"))
+
+            def fake_http(*_args, **_kwargs):
+                profile = json.loads(
+                    scheduler.active_profile_path.read_text(encoding="utf-8")
+                )
+                return {
+                    "data": {
+                        "ok": True,
+                        "status": next(statuses),
+                        "profile_fingerprint": profile["profile_fingerprint"],
+                    }
+                }
 
             with mock.patch.dict(
                 os.environ,
@@ -131,7 +147,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             ), mock.patch.object(
                 scheduler_module.base,
                 "_http_json",
-                side_effect=lambda *_args, **_kwargs: next(responses),
+                side_effect=fake_http,
             ):
                 staged = scheduler.run_once(datetime(2026, 7, 20, 8, 20, tzinfo=KST))
                 marker_after_staged = marker.is_file()
@@ -183,7 +199,17 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             ) as run_harness, mock.patch.object(
                 scheduler_module.base,
                 "_http_json",
-                return_value={"data": {"ok": True, "status": "ready"}},
+                side_effect=lambda *_args, **_kwargs: {
+                    "data": {
+                        "ok": True,
+                        "status": "ready",
+                        "profile_fingerprint": json.loads(
+                            scheduler.active_profile_path.read_text(
+                                encoding="utf-8"
+                            )
+                        )["profile_fingerprint"],
+                    }
+                },
             ):
                 payload = scheduler.run_once(now)
 
@@ -225,7 +251,16 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
 
             def fake_http(method: str, url: str, **_kwargs):
                 self.assertTrue(scheduler.active_profile_path.is_file())
-                return {"data": {"ok": True, "status": "ready"}}
+                profile = json.loads(
+                    scheduler.active_profile_path.read_text(encoding="utf-8")
+                )
+                return {
+                    "data": {
+                        "ok": True,
+                        "status": "ready",
+                        "profile_fingerprint": profile["profile_fingerprint"],
+                    }
+                }
 
             with mock.patch.dict(
                 os.environ,
@@ -247,6 +282,94 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 result["fallback_reasons"],
             )
             self.assertTrue(marker.is_file())
+
+    def test_missed_premarket_window_applies_safe_fallback_before_autotrade_start(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            now = datetime(2026, 7, 20, 8, 41, tzinfo=KST)
+            events: list[str] = []
+
+            def fake_http(*_args, **_kwargs):
+                events.append("profile_applied")
+                profile = json.loads(
+                    scheduler.active_profile_path.read_text(encoding="utf-8")
+                )
+                return {
+                    "data": {
+                        "ok": True,
+                        "status": "ready",
+                        "profile_fingerprint": profile["profile_fingerprint"],
+                    }
+                }
+
+            with mock.patch.dict(
+                os.environ,
+                {"KIWOM_LINUX_AUTOTRADE_ENABLED": "1"},
+                clear=False,
+            ), mock.patch.object(
+                scheduler_module,
+                "run_harness",
+            ) as run_harness, mock.patch.object(
+                scheduler_module.base,
+                "_http_json",
+                side_effect=fake_http,
+            ), mock.patch.object(
+                scheduler.delegate,
+                "_autotrade_tick",
+                side_effect=lambda _now: events.append("autotrade_start"),
+            ):
+                payload = scheduler.run_once(now)
+
+            result = payload["last_premarket_weights"]
+            self.assertEqual(events, ["profile_applied", "autotrade_start"])
+            self.assertTrue(result["ok"])
+            self.assertEqual(
+                result["automatic_simulation_status"],
+                "skipped_missed_window",
+            )
+            self.assertEqual(result["profile_status"], "fallback_applied")
+            self.assertEqual(
+                result["parameter_refresh_mode"],
+                "same_session_safe_fallback",
+            )
+            self.assertIn(
+                "premarket_event_missed_safe_fallback",
+                result["fallback_reasons"],
+            )
+            self.assertTrue(scheduler._marker("premarket_weights", now).is_file())
+            run_harness.assert_not_called()
+
+    def test_ready_api_fingerprint_mismatch_does_not_create_premarket_marker(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            now = datetime(2026, 7, 20, 8, 20, tzinfo=KST)
+
+            with mock.patch.dict(
+                os.environ,
+                {"KIWOM_LINUX_AUTOTRADE_ENABLED": "1"},
+                clear=False,
+            ), mock.patch.object(
+                scheduler_module.base,
+                "_http_json",
+                return_value={
+                    "data": {
+                        "ok": True,
+                        "status": "ready",
+                        "profile_fingerprint": "f" * 64,
+                    }
+                },
+            ):
+                payload = scheduler.run_once(now)
+
+            result = payload["last_premarket_weights"]
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["status"], "failed")
+            self.assertIn("fingerprint", result["reason"])
+            self.assertFalse(scheduler._marker("premarket_weights", now).exists())
 
     def test_weekly_profile_is_reused_daily_and_refreshed_after_seven_days(
         self,

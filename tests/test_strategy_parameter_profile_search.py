@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+
 from domains.strategy_parameters.profile_search import (
     build_default_longterm_profile,
     build_default_shortterm_profile,
@@ -39,6 +41,7 @@ def test_default_profiles_match_checked_in_policy() -> None:
         "loan_balance": 15,
     }
     assert longterm["max_penalty"] == 10
+    assert longterm["turnover_penalty"] == 0.25
     assert longterm["outer_weights"] == {
         "industry_turnaround": 60,
         "stock_recovery": 25,
@@ -180,3 +183,25 @@ def test_search_profiles_reject_incoherent_trade_and_score_hierarchies() -> None
             )
         ]
         assert scores == sorted(scores, reverse=True)
+
+
+def test_longterm_internal_fallback_weight_groups_stay_normalized() -> None:
+    groups = {
+        "industry": (
+            "fallback_rs_weight",
+            "fallback_breadth_weight",
+            "fallback_long_ma_weight",
+        ),
+        "stock_recovery": (
+            "fallback_rs_weight",
+            "fallback_gap20_weight",
+            "fallback_gap60_weight",
+        ),
+    }
+
+    for profile in build_longterm_search_profiles():
+        scoring = profile["longterm_scoring_parameters"]
+        for section, fields in groups.items():
+            weights = [float(scoring[section][field]) for field in fields]
+            assert all(weight >= 0.0 for weight in weights)
+            assert math.isclose(sum(weights), 1.0, abs_tol=1e-6)

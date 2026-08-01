@@ -100,6 +100,27 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         )
         self.assertIn('image: "$rollback_trading_image"', content)
         self.assertIn('image: "$rollback_scheduler_image"', content)
+        self.assertIn(
+            'install -m 600 "$backup_path/kiwoom.rest.execution.env"',
+            content,
+        )
+        self.assertIn(
+            '"$PROJECT_ROOT/tmp/private_runtime_rollback.required"',
+            content,
+        )
+        self.assertIn(
+            "live_deploy_control.py verify-execution-universe",
+            content,
+        )
+        self.assertIn(
+            '--runtime-scan-path "$PROJECT_ROOT/cache/latest_scan.json"',
+            content,
+        )
+        self.assertIn("new_buy_brakes=retained", content)
+        rollback_body = content.split("rollback_private_runtime() {", 1)[1].split(
+            "\n}\n\ncleanup()", 1
+        )[0]
+        self.assertNotIn('rm -f -- "$pause_path"', rollback_body)
         self.assertIn("ensure_guarded_position_monitoring()", content)
         self.assertIn(
             '"http://127.0.0.1:8200/api/autotrade/start"',

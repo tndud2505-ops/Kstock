@@ -63,27 +63,105 @@ def _write_pipeline_artifacts(root: Path, status_path: Path, finished_at: dateti
         json.dumps({"scanned_at": finished_at.isoformat(), "items": [{"code": code} for code in active_codes]}),
         encoding="utf-8",
     )
+    canonical_path = root / "public-web" / "public" / "data" / "scan-snapshot.json"
+    canonical_path.parent.mkdir(parents=True, exist_ok=True)
+    canonical_path.write_text(
+        json.dumps({"rows": [{"code": code} for code in active_codes]}),
+        encoding="utf-8",
+    )
     fingerprint = hashlib.sha256("\n".join(sorted(active_codes)).encode("ascii")).hexdigest()
     snapshot_id = "test-anomaly-v2"
-    risk_rows = [{"code": code, "risk_policy_version": "short-loan-composite-risk-v2"} for code in active_codes]
+    policy_version = "short-loan-composite-risk-v2"
+    code = active_codes[0]
+    snapshot = {
+        "as_of_date": finished_at.date().isoformat(),
+        "collected_at": finished_at.isoformat(),
+        "source_note": "test fixture",
+        "source": "kiwoom_rest",
+        "source_api_ids": ["ka90012", "ka20068", "ka10014"],
+        "freshness_status": "fresh",
+        "calculation_version": "kiwoom-rest-anomaly-v2",
+        "universe_count": len(active_codes),
+        "collected_count": len(active_codes),
+        "excluded_count": 0,
+        "snapshot_id": snapshot_id,
+        "universe_fingerprint": fingerprint,
+    }
     public_anomaly = {
-        "snapshot": {
-            "collected_at": finished_at.isoformat(),
-            "calculation_version": "kiwoom-rest-anomaly-v2",
-            "universe_count": len(active_codes),
-            "snapshot_id": snapshot_id,
-            "universe_fingerprint": fingerprint,
-        },
-        "risk_pressure": risk_rows,
+        "snapshot": snapshot,
+        "loan_pressure": [
+            {
+                "code": code,
+                "name": "Test stock",
+                "loan_balance": 1000,
+                "loan_change_5d_pct": 5.0,
+                "status": "observed",
+                "summary_line": "Verified test lending observation",
+                "risk_policy_version": policy_version,
+            }
+        ],
+        "short_pressure": [
+            {
+                "code": code,
+                "name": "Test stock",
+                "short_trade_qty": 100,
+                "short_trade_ratio": 4.0,
+                "status": "observed",
+                "summary_line": "Verified test short-sale observation",
+                "risk_policy_version": policy_version,
+            }
+        ],
+        "risk_pressure": [
+            {
+                "code": code,
+                "name": "Test stock",
+                "anomaly_risk_score": 25.0,
+                "anomaly_risk_coverage_ratio": 1.0,
+                "anomaly_risk_confidence": "observed",
+                "short_component_status": "observed",
+                "short_trade_ratio": 4.0,
+                "short_trade_ratio_5d": 3.5,
+                "short_trade_ratio_20d": 3.0,
+                "short_trade_qty": 100,
+                "net_short_balance_ratio": None,
+                "net_short_balance_change_5d_pct": None,
+                "net_short_component_status": "not_collected",
+                "loan_component_status": "observed",
+                "loan_balance": 1000,
+                "loan_change_5d_pct": 5.0,
+                "risk_policy_version": policy_version,
+                "status": "observed",
+                "summary_line": "Verified test observation",
+            }
+        ],
     }
     scoring_anomaly = {
         "snapshot": {
-            "calculation_version": "kiwoom-rest-anomaly-v2",
+            **snapshot,
             "scoring_row_count": len(active_codes),
-            "snapshot_id": snapshot_id,
-            "universe_fingerprint": fingerprint,
+            "loan_collected_count": len(active_codes),
         },
-        "rows": risk_rows,
+        "rows": [
+            {
+                "code": code,
+                "name": "Test stock",
+                "risk_policy_version": policy_version,
+                "short_component_status": "observed",
+                "loan_component_status": "observed",
+                "net_short_component_status": "not_collected",
+                "short_trade_ratio": 4.0,
+                "short_trade_ratio_5d": 3.5,
+                "short_trade_ratio_20d": 3.0,
+                "net_short_balance_ratio": None,
+                "net_short_balance_change_5d_pct": None,
+                "net_short_as_of_date": None,
+                "loan_change_5d_pct": 5.0,
+                "anomaly_risk_score": 25.0,
+                "anomaly_risk_coverage_ratio": 1.0,
+                "anomaly_risk_confidence": "observed",
+                "history": [],
+            }
+        ],
     }
     (root / "cache" / "public_anomaly_summary.json").write_text(json.dumps(public_anomaly), encoding="utf-8")
     (root / "cache" / "anomaly_scoring_latest.json").write_text(json.dumps(scoring_anomaly), encoding="utf-8")

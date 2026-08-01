@@ -19,6 +19,9 @@ from domains.strategy_parameters.runtime_profile import (
     validate_runtime_profile,
     write_runtime_profile_atomic,
 )
+from domains.strategy_parameters.profile_search import (
+    build_longterm_coordinate_profiles,
+)
 
 
 KST = timezone(timedelta(hours=9))
@@ -149,6 +152,149 @@ def test_both_validated_lanes_apply_atomically() -> None:
     assert payload["lanes"]["longterm"]["source"] == (
         "auto_validated_walk_forward"
     )
+
+
+def test_mismatched_promoted_anomaly_profiles_fall_back_both_lanes() -> None:
+    report = _promotion_report(short_eligible=True, long_eligible=True)
+    promoted_long = report["automatic_promotion"]["lanes"]["longterm"]
+    promoted_long["selected_profile"]["max_penalty"] = 9
+    promoted_long["selected_profile_fingerprint"] = profile_fingerprint(
+        promoted_long["selected_profile"]
+    )
+
+    payload = build_runtime_profile_from_harness(
+        report,
+        session_date="2026-07-31",
+        generated_at="2026-07-31T08:20:00+09:00",
+    )
+
+    assert payload["status"] == "fallback_applied"
+    assert payload["fallback_used"] is True
+    assert payload["lanes"]["shortterm"]["source"] == "checked_in_default"
+    assert payload["lanes"]["longterm"]["source"] == "checked_in_default"
+    assert "atomic_shared_anomaly_profile_mismatch" in payload[
+        "fallback_reasons"
+    ]
+
+
+def test_incomplete_promoted_anomaly_profiles_fall_back_both_lanes() -> None:
+    report = _promotion_report(short_eligible=True, long_eligible=True)
+    for lane in ("shortterm", "longterm"):
+        promoted = report["automatic_promotion"]["lanes"][lane]
+        promoted["selected_profile"]["anomaly_parameters"] = {}
+        promoted["selected_profile_fingerprint"] = profile_fingerprint(
+            promoted["selected_profile"]
+        )
+
+    payload = build_runtime_profile_from_harness(
+        report,
+        session_date="2026-07-31",
+        generated_at="2026-07-31T08:20:00+09:00",
+    )
+
+    assert payload["status"] == "fallback_applied"
+    assert payload["fallback_used"] is True
+    assert "atomic_shared_anomaly_profile_mismatch" in payload[
+        "fallback_reasons"
+    ]
+    validate_runtime_profile(
+        payload,
+        expected_session_date="2026-07-31",
+    )
+
+
+def test_promoted_anomaly_numeric_overflow_falls_back_both_lanes() -> None:
+    report = _promotion_report(short_eligible=True, long_eligible=True)
+    for lane in ("shortterm", "longterm"):
+        promoted = report["automatic_promotion"]["lanes"][lane]
+        promoted["selected_profile"]["anomaly_parameters"][
+            "short_ratio_risk_start_pct"
+        ] = 10**400
+        promoted["selected_profile_fingerprint"] = profile_fingerprint(
+            promoted["selected_profile"]
+        )
+
+    payload = build_runtime_profile_from_harness(
+        report,
+        session_date="2026-07-31",
+        generated_at="2026-07-31T08:20:00+09:00",
+    )
+
+    assert payload["status"] == "fallback_applied"
+    assert payload["fallback_used"] is True
+    validate_runtime_profile(
+        payload,
+        expected_session_date="2026-07-31",
+    )
+
+
+def test_complete_legacy_anomaly_window_aliases_remain_compatible() -> None:
+    report = _promotion_report(short_eligible=True, long_eligible=True)
+    for lane in ("shortterm", "longterm"):
+        promoted = report["automatic_promotion"]["lanes"][lane]
+        promoted["selected_profile"]["anomaly_parameters"][
+            "short_window_weights"
+        ] = {
+            "short_today": 50,
+            "short_5d": 30,
+            "short_20d": 20,
+        }
+        promoted["selected_profile_fingerprint"] = profile_fingerprint(
+            promoted["selected_profile"]
+        )
+
+    payload = build_runtime_profile_from_harness(
+        report,
+        session_date="2026-07-31",
+        generated_at="2026-07-31T08:20:00+09:00",
+    )
+
+    assert payload["status"] == "auto_validated_applied"
+    validate_runtime_profile(
+        payload,
+        expected_session_date="2026-07-31",
+    )
+
+
+def test_persisted_anomaly_numeric_overflow_loads_checked_in_fallback(
+    tmp_path,
+) -> None:
+    path = tmp_path / "active.json"
+    payload = build_runtime_profile_from_harness(
+        _promotion_report(short_eligible=True, long_eligible=True),
+        session_date="2026-07-31",
+        generated_at="2026-07-31T08:20:00+09:00",
+    )
+    for lane in ("shortterm", "longterm"):
+        payload["lanes"][lane]["profile"]["anomaly_parameters"][
+            "short_ratio_risk_start_pct"
+        ] = 10**400
+        payload["lanes"][lane]["profile_fingerprint"] = profile_fingerprint(
+            payload["lanes"][lane]["profile"]
+        )
+    payload["profile_fingerprint"] = profile_fingerprint(
+        {
+            "session_date": payload["session_date"],
+            "config_fingerprint": payload["config_fingerprint"],
+            "evidence_fingerprint": payload["evidence_fingerprint"],
+            "lanes": {
+                lane: payload["lanes"][lane]["profile_fingerprint"]
+                for lane in ("shortterm", "longterm")
+            },
+        }
+    )
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    loaded = load_runtime_profile(
+        path=path,
+        expected_session_date="2026-07-31",
+    )
+
+    assert loaded["status"] == "fallback_applied"
+    assert loaded["fallback_used"] is True
+    assert "active_runtime_profile_unavailable:ValueError" in loaded[
+        "fallback_reasons"
+    ]
 
 
 def test_invalid_evidence_fingerprint_falls_back_both_lanes() -> None:
@@ -288,6 +434,89 @@ def test_recomputed_fingerprints_do_not_allow_invalid_cross_field_limits() -> No
     )
 
     with pytest.raises(ValueError, match="cross-field constraints"):
+        validate_runtime_profile(
+            tampered,
+            expected_session_date="2026-07-31",
+        )
+
+
+def test_recomputed_fingerprints_do_not_allow_unnormalized_longterm_fallback_weights() -> None:
+    payload = build_runtime_profile_from_harness(
+        _promotion_report(short_eligible=True, long_eligible=True),
+        session_date="2026-07-31",
+        generated_at="2026-07-31T08:20:00+09:00",
+    )
+    coordinate_profiles = build_longterm_coordinate_profiles()
+    rs_variant = next(
+        profile
+        for profile in coordinate_profiles
+        if profile.get("mutation_paths")
+        == ["longterm.scoring.industry.fallback_rs_weight"]
+    )
+    breadth_variant = next(
+        profile
+        for profile in coordinate_profiles
+        if profile.get("mutation_paths")
+        == ["longterm.scoring.industry.fallback_breadth_weight"]
+    )
+    tampered = deepcopy(payload)
+    industry = tampered["lanes"]["longterm"]["profile"][
+        "longterm_scoring_parameters"
+    ]["industry"]
+    industry["fallback_rs_weight"] = rs_variant[
+        "longterm_scoring_parameters"
+    ]["industry"]["fallback_rs_weight"]
+    industry["fallback_breadth_weight"] = breadth_variant[
+        "longterm_scoring_parameters"
+    ]["industry"]["fallback_breadth_weight"]
+    for lane in ("shortterm", "longterm"):
+        tampered["lanes"][lane]["profile_fingerprint"] = profile_fingerprint(
+            tampered["lanes"][lane]["profile"]
+        )
+    tampered["profile_fingerprint"] = profile_fingerprint(
+        {
+            "session_date": tampered["session_date"],
+            "config_fingerprint": tampered["config_fingerprint"],
+            "evidence_fingerprint": tampered["evidence_fingerprint"],
+            "lanes": {
+                lane: tampered["lanes"][lane]["profile_fingerprint"]
+                for lane in ("shortterm", "longterm")
+            },
+        }
+    )
+
+    with pytest.raises(ValueError, match="cross-field constraints"):
+        validate_runtime_profile(
+            tampered,
+            expected_session_date="2026-07-31",
+        )
+
+
+def test_recomputed_fingerprints_do_not_allow_cross_lane_anomaly_mismatch() -> None:
+    payload = build_runtime_profile_from_harness(
+        _promotion_report(short_eligible=True, long_eligible=True),
+        session_date="2026-07-31",
+        generated_at="2026-07-31T08:20:00+09:00",
+    )
+    tampered = deepcopy(payload)
+    tampered["lanes"]["longterm"]["profile"]["max_penalty"] = 9
+    for lane in ("shortterm", "longterm"):
+        tampered["lanes"][lane]["profile_fingerprint"] = profile_fingerprint(
+            tampered["lanes"][lane]["profile"]
+        )
+    tampered["profile_fingerprint"] = profile_fingerprint(
+        {
+            "session_date": tampered["session_date"],
+            "config_fingerprint": tampered["config_fingerprint"],
+            "evidence_fingerprint": tampered["evidence_fingerprint"],
+            "lanes": {
+                lane: tampered["lanes"][lane]["profile_fingerprint"]
+                for lane in ("shortterm", "longterm")
+            },
+        }
+    )
+
+    with pytest.raises(ValueError, match="shared anomaly profile"):
         validate_runtime_profile(
             tampered,
             expected_session_date="2026-07-31",

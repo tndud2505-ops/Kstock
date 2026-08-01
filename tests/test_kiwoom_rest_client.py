@@ -10,6 +10,7 @@ from unittest.mock import patch
 import pandas as pd
 
 from domains.market_data.kiwoom_rest_client import (
+    KiwoomRestAuthenticationError,
     KiwoomRestConfig,
     KiwoomRestMarketDataClient,
     KiwoomRestNetworkError,
@@ -21,12 +22,24 @@ from domains.market_data.provider_factory import create_market_data_client
 
 
 class _FakeResponse:
-    def __init__(self, payload: dict, *, status_code: int = 200, headers: dict[str, str] | None = None) -> None:
+    def __init__(
+        self,
+        payload: dict,
+        *,
+        status_code: int = 200,
+        headers: dict[str, str] | None = None,
+        json_error: Exception | None = None,
+        content: bytes = b"",
+    ) -> None:
         self._payload = payload
         self.status_code = status_code
         self.headers = headers or {}
+        self._json_error = json_error
+        self.content = content
 
     def json(self) -> dict:
+        if self._json_error is not None:
+            raise self._json_error
         return self._payload
 
 
@@ -169,6 +182,61 @@ class KiwoomRestTransportTest(unittest.TestCase):
         self.assertGreaterEqual(sleeps.count(0.5), 2)
         self.assertEqual(transport.retry_metrics()["total"], 2)
         self.assertEqual(transport.retry_metrics()["by_api"], {"ka10099": 1, "oauth2": 1})
+
+    def test_oauth_retries_transient_non_json_success_response(self) -> None:
+        sleeps: list[float] = []
+        session = _FakeSession(
+            [
+                _FakeResponse(
+                    {},
+                    headers={"Content-Type": "text/html"},
+                    json_error=ValueError("empty HTML"),
+                ),
+                _FakeResponse(
+                    {
+                        "return_code": 0,
+                        "token": "access-token",
+                        "token_type": "bearer",
+                        "expires_dt": "20991231235959",
+                    }
+                ),
+            ]
+        )
+        transport = KiwoomRestTransport(
+            _config(),
+            session=session,
+            sleeper=sleeps.append,
+        )
+
+        self.assertEqual(transport.ensure_token(), "access-token")
+        self.assertEqual(len(session.calls), 2)
+        self.assertEqual(sleeps, [0.5])
+        self.assertEqual(transport.retry_metrics()["by_api"], {"oauth2": 1})
+
+    def test_oauth_non_json_response_fails_as_authentication_after_retry_limit(self) -> None:
+        response = lambda: _FakeResponse(
+            {},
+            headers={"Content-Type": "text/html"},
+            json_error=ValueError("empty HTML"),
+            content=b"<html></html>",
+        )
+        session = _FakeSession([response(), response(), response()])
+        transport = KiwoomRestTransport(
+            _config(),
+            session=session,
+            sleeper=lambda _: None,
+        )
+
+        with self.assertRaisesRegex(
+            KiwoomRestAuthenticationError,
+            "not valid JSON",
+        ) as raised:
+            transport.ensure_token()
+
+        self.assertEqual(len(session.calls), 3)
+        self.assertEqual(transport.retry_metrics()["by_api"], {"oauth2": 2})
+        self.assertIn("bytes=13", str(raised.exception))
+        self.assertNotIn("test-app-secret-value", str(raised.exception))
 
     def test_base_url_rejects_non_official_hosts_before_credentials_can_be_sent(self) -> None:
         with self.assertRaisesRegex(ValueError, "official Kiwoom HTTPS origin"):

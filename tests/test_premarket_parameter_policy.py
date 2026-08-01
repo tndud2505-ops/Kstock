@@ -44,6 +44,8 @@ def _validated_runtime_profile() -> dict:
     }
     longterm["profile_id"] = "longterm-auto-test"
     longterm["watch_score"] = 56
+    longterm["max_penalty"] = shortterm["max_penalty"]
+    longterm["anomaly_parameters"] = dict(shortterm["anomaly_parameters"])
     return build_runtime_profile_from_harness(
         {
             "automatic_promotion": {

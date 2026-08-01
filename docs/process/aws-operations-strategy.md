@@ -1,6 +1,6 @@
 # AWS Operations Strategy
 
-Last updated: 2026-07-24
+Last updated: 2026-08-01
 
 ## Purpose
 
@@ -34,6 +34,12 @@ from duplicating private trading events.
   exact file, preserve the last good public deployment, quarantine corrupt
   data, rebuild the smallest affected layer, and verify counts and timestamps.
 - A pipeline failure must not replace the last good Cloudflare Pages release.
+- The active universe count is read from the current common reference. Public
+  static scan, cache scan, anomaly public/private snapshots, and the execution
+  allowlist must have exact code membership and fingerprint parity; no fixed
+  count is a deployment contract.
+- Anomaly v2 publication is a paired contract. A partial public/private write
+  is not usable and keeps automatic BUY blocked.
 
 ## Kiwoom REST Token Policy
 
@@ -48,6 +54,10 @@ expiry timestamp says otherwise.
   durable order journal.
 - Authentication endpoints return a structured fail-closed response; token
   failure must not become an unclassified HTTP 500.
+- A successful HTTP status with an empty, HTML, or otherwise non-JSON token
+  body is an authentication protocol failure. Read-only OAuth retries are
+  bounded and diagnostics record only status/content type/body byte count,
+  never response content or credentials.
 
 ## Credential Persistence Policy
 
@@ -85,22 +95,29 @@ replacement is still required in that case.
    rollback commit.
 5. Build and start the services with the new code.
 6. Run the passive runtime audit against the already-running services.
-7. Verify public health, private health, scheduler heartbeat, token recovery,
+7. Verify exact dynamic universe membership across public/static/cache/anomaly/
+   allowlist and exact parameter-profile fingerprint across the active artifact,
+   scheduler result, API consumer, and deploy verifier.
+8. Verify public health, private health, scheduler heartbeat, token recovery,
    account reconciliation, live position count, working orders, and journal
    continuity using read-only requests.
    A passive gateway health read may use a cached financial snapshot only when
    the broker is currently connected and the cached account exactly matches the
    currently resolved account. It must not probe, reconnect, or refresh merely
    to make a container healthcheck pass.
-8. Remove the pause only after the audit is clean. Enable short-term and
+9. Remove the pause only after the audit is clean. Enable short-term and
    long-term authority independently; long-term remains off until its own
    evidence gate passes.
-9. Re-run the audit with live-order requirements only when live authority is
+10. Re-run the audit with live-order requirements only when live authority is
    intentionally enabled.
 
 Rollback is the reverse: restore the pause first, disable live flags, restore
-the prior environment backup and approved commit, recreate only affected
-services, then repeat read-only reconciliation.
+the prior execution, allowlist, scheduler, and host runtime environment backups,
+recreate only affected services from the tagged prior images, retain every
+new-BUY brake, and write `tmp/private_runtime_rollback.required` with the prior
+commit/override identity. A later ordinary rebuild must not be treated as
+reactivation: source/commit alignment and read-only reconciliation are required
+before that marker or any BUY brake is removed.
 
 ## Source-Lineage Recovery
 

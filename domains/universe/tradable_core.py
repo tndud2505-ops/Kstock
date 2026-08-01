@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Iterable
 
 if TYPE_CHECKING:
     from shared.models import SymbolMeta
@@ -14,6 +15,42 @@ TRADABLE_CORE_REFERENCE_PATH = ROOT / "data" / "tradable_core_reference_kr.json"
 TRADABLE_CORE_SNAPSHOT_PATH = ROOT / "public-web" / "public" / "data" / "scan-snapshot.json"
 
 TRADABLE_CORE_ID = "public_scan_common_equity_v1"
+
+
+def tradable_core_membership_identity(codes: Iterable[Any]) -> dict[str, Any]:
+    normalized = [str(code or "").strip() for code in codes]
+    if not normalized:
+        raise RuntimeError("Tradable-core membership must not be empty.")
+    if len(normalized) != len(set(normalized)):
+        raise RuntimeError("Tradable-core membership contains duplicate codes.")
+    if any(re.fullmatch(r"\d{6}", code) is None for code in normalized):
+        raise RuntimeError("Tradable-core membership contains an invalid stock code.")
+    ordered = tuple(sorted(normalized))
+    return {
+        "codes": ordered,
+        "count": len(ordered),
+        "fingerprint": hashlib.sha256(
+            "\n".join(ordered).encode("ascii")
+        ).hexdigest(),
+    }
+
+
+def require_exact_tradable_core_membership(
+    actual_codes: Iterable[Any],
+    expected_codes: Iterable[Any],
+    *,
+    actual_label: str,
+) -> dict[str, Any]:
+    actual = tradable_core_membership_identity(actual_codes)
+    expected = tradable_core_membership_identity(expected_codes)
+    if actual["codes"] != expected["codes"]:
+        raise RuntimeError(
+            f"{actual_label} does not match the exact active tradable-core membership. "
+            f"actual_count={actual['count']} expected_count={expected['count']}"
+        )
+    return expected
+
+
 def _read_json(path: Path) -> Any:
     try:
         return json.loads(Path(path).read_text(encoding="utf-8-sig"))

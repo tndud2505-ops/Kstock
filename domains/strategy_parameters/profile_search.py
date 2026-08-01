@@ -13,6 +13,20 @@ from domains.risk.premarket_parameter_policy import (
 )
 
 
+_LONGTERM_FALLBACK_WEIGHT_GROUPS: dict[str, tuple[str, ...]] = {
+    "industry": (
+        "fallback_rs_weight",
+        "fallback_breadth_weight",
+        "fallback_long_ma_weight",
+    ),
+    "stock_recovery": (
+        "fallback_rs_weight",
+        "fallback_gap20_weight",
+        "fallback_gap60_weight",
+    ),
+}
+
+
 def _values(spec: dict[str, Any]) -> list[float]:
     if isinstance(spec.get("values"), list):
         return [float(value) for value in spec["values"]]
@@ -43,14 +57,16 @@ def _normalized_component_mutation(
     *,
     key: str,
     value: float,
+    total: float = 100.0,
 ) -> dict[str, float]:
+    normalized_total = max(0.0, float(total))
     result = {name: max(0.0, float(weight)) for name, weight in weights.items()}
-    result[key] = max(0.0, min(100.0, float(value)))
+    result[key] = max(0.0, min(normalized_total, float(value)))
     other_keys = [name for name in result if name != key]
-    remainder = max(0.0, 100.0 - result[key])
+    remainder = max(0.0, normalized_total - result[key])
     other_total = sum(result[name] for name in other_keys)
     if not other_keys:
-        return {key: 100.0}
+        return {key: round(normalized_total, 6)}
     if other_total <= 0.0:
         each = remainder / len(other_keys)
         for name in other_keys:
@@ -328,6 +344,22 @@ def _profile_constraints_hold(
             for lower, upper in ordered_pairs
         )
     if lane == "longterm":
+        scoring = profile.get("longterm_scoring_parameters")
+        if not isinstance(scoring, dict):
+            return False
+        for section, fields in _LONGTERM_FALLBACK_WEIGHT_GROUPS.items():
+            values = scoring.get(section)
+            if not isinstance(values, dict):
+                return False
+            try:
+                weights = [float(values[field]) for field in fields]
+            except (KeyError, TypeError, ValueError):
+                return False
+            if (
+                any(not math.isfinite(weight) or weight < 0.0 for weight in weights)
+                or not math.isclose(sum(weights), 1.0, abs_tol=1e-6)
+            ):
+                return False
         ordered_scores = [
             float(profile.get(name) or 0.0)
             for name in (
@@ -834,6 +866,7 @@ def build_default_longterm_profile(
         "minimum_score": portfolio["watch_score"],
         **deepcopy(portfolio),
         "round_trip_cost_bps": evaluation["longterm"]["round_trip_cost_bps"],
+        "turnover_penalty": evaluation["longterm"]["turnover_penalty"],
         **deepcopy(evaluation["selection"]),
     }
 
@@ -883,15 +916,38 @@ def build_longterm_coordinate_profiles(
             else:
                 scale_spec = scoring_search["inner_range_scale"]
             for scale in _values(scale_spec):
+                weight_group = _LONGTERM_FALLBACK_WEIGHT_GROUPS.get(section)
+                if weight_group is not None and name in weight_group:
+                    base_weights = {
+                        field: float(
+                            base["longterm_scoring_parameters"][section][field]
+                        )
+                        for field in weight_group
+                    }
+                    normalized_weights = _normalized_component_mutation(
+                        base_weights,
+                        key=name,
+                        value=float(default_value) * scale,
+                        total=1.0,
+                    )
+                    apply = (
+                        lambda profile, key=section, values=normalized_weights: profile[
+                            "longterm_scoring_parameters"
+                        ][key].update(values)
+                    )
+                else:
+                    apply = (
+                        lambda profile, key=section, field=name, value=scale, default=default_value: profile[
+                            "longterm_scoring_parameters"
+                        ][key].update(
+                            {field: round(float(default) * value, 6)}
+                        )
+                    )
                 profiles.append(
                     _with_mutation(
                         base,
                         mutation_path=f"longterm.scoring.{section}.{name}",
-                        apply=lambda profile, key=section, field=name, value=scale, default=default_value: profile[
-                            "longterm_scoring_parameters"
-                        ][key].update(
-                            {field: round(float(default) * value, 6)}
-                        ),
+                        apply=apply,
                     )
                 )
     for name, spec in portfolio_search.items():

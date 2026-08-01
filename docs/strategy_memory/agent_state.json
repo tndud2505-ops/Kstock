@@ -1,18 +1,21 @@
 {
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
   "last_completed_review_date": "2026-08-01",
-  "last_run_status": "runtime_profile_contract_reverified",
-  "review_run_count": 21,
+  "last_run_status": "automatic_premarket_aws_verification_needs_evidence",
+  "review_run_count": 22,
   "current_contract": {
     "universe": "public_scan_common_equity_v1; active count is derived from the current reference; all score, research, trading-candidate, and simulation lanes use the same start membership; the 2,000-symbol archive is restoration-only",
     "premarket": "The implemented 08:20 scheduler automatically prepares a dated all-lane runtime_profile. Exact-consensus OOS promotion applies both lanes or both use the checked-in fallback. The current artifact is a directly validated fallback_applied profile and parameter application grants no order authority. The 2026-07-29 authority record still requires explicit alignment.",
-    "anomaly": "short-loan-composite-risk-v2; live fallback uses short windows 50/30/20 and short-flow/lending 85/15; loan needs short-flow confirmation; net short excluded. Public research/simulation shares a browser-local candidate profile (deduction cap, mix, today/5-session weights with 20-session remainder, range sensitivity); it never changes runtime, broker, or order authority; public table is full common universe.",
+    "anomaly": "short-loan-composite-risk-v2; live fallback uses short windows 50/30/20 and short-flow/lending 85/15; loan needs short-flow confirmation; net short excluded. Public and operator UI expose only the integrated maximum deduction; internal mix, window weights, and conversion ranges remain research parameters. The public table starts from the full dynamic common universe.",
     "allocation": "WebShell forwards effective short-term/allocation parameters through ExecutionService to RiskService without authorizing orders. Current-session readiness and consumer application are required; otherwise all short/long BUY caps are zero. Targets and ramps never force a BUY or SELL.",
     "longterm": "09:01-09:10 broker-live-opt-in current-price limit BUY with 103% reference guard and account-proportional daily/5/20-session caps. Missing premarket policy blocks BUY. Long-term SELL requires an explicit price trigger, which has no production producer yet, so HOLD_NO_ADD remains the safe result.",
     "live_trust": "recommendation and research scores are not orders; broker, account, price, working-order, risk, authority, idempotency, and reconciliation gates remain mandatory"
   },
   "active_review_task": "Build point-in-time common-universe score/anomaly evidence and an account-ledger simulator that replays fills, stops, targets, trailing exits, cash, reservations, positions, rolling budgets, and allocation ramp before allowing a non-default automatic profile.",
   "completed_review_tasks": [
+    "Removed the remaining fixed 900-row deployment examples and enforced exact canonical/runtime/anomaly/simulation/execution-allowlist membership parity, including same-count membership mismatch rejection.",
+    "Rejected incomplete, ambiguous, and overflowing anomaly subprofiles before promotion and converted invalid stored or harness profiles to the complete checked-in fallback.",
+    "Removed fixed morning row-count gating, normalized long-term internal weights, enforced one cross-lane anomaly subprofile, classified label-only parameter effects as non-material, added same-session missed-premarket fallback, and required profile fingerprint parity through the API consumer.",
     "Implemented automatic 08:20 all-lane parameter preparation, exact-consensus OOS replay, multi-horizon long evaluation, semantic profile validation, restart consumer restoration, account-proportional allocation, and zero-BUY fail-closed long-term policy; no live deployment occurred.",
     "Implemented short-loan-composite-risk-v2 with 50/30/20 short windows, 85/15 short-flow/lending defaults, a shared browser-local research/simulation candidate profile, full-common-universe public display, and no direct SELL.",
     "Recovered and verified the July 30 AWS runtime with exact 946-symbol identity, operator_approved_auto_3m weights RS 65 / pattern 15 / quality 20, three monitored positions, and zero manufactured orders.",
@@ -20,8 +23,8 @@
     "Hardened long-term and preclose execution with exact plan/decision identity, current-price and time gates, shared BUY budget, durable journal, and reconciliation boundaries."
   ],
   "failed_review_tasks": [
-    "Parameter promotion is blocked: 17,821 short observations come from only 71 current bullish symbols, only three of seven folds have enough OOS evidence, exact-consensus OOS objective is -35.016362, raw RS/pattern/anomaly/WAIT inputs are incomplete, and long-term observations are zero.",
-    "Maximum or near-maximum profit is not established: the current bounded 429/368-profile search is not a global optimizer and does not replay the real account position lifecycle, fills, stop/target/trailing exits, cash, reservations, or rolling budgets."
+    "Parameter promotion is blocked: 237,214 short observations produced six evaluated folds out of seven, but exact-profile consensus is 0.166667, average OOS net return is -19.72955%, the latest/worst drawdown is -51.4336%, raw RS/anomaly/WAIT inputs are incomplete, and long-term observations are zero.",
+    "Maximum or near-maximum profit is not established: the current bounded 429/396-profile search is not a global optimizer and does not replay account position sizing, fills, trailing/partial exits, cash, reservations, concurrent positions, or rolling budgets."
   ],
   "open_hypotheses": [
     "The continuous market-strength curve and 20/40/60/80-session ramps may reduce no-trade periods only if account-ledger walk-forward evidence shows no worse drawdown or forced activity.",
@@ -46,8 +49,8 @@
   "recent_run_ledger": [
     {
       "date": "2026-08-01",
-      "summary": "Reverified the updated runtime profile contract and added a shared public short-sale/lending research/simulation candidate profile. The profile is read-only, static historical fallback does not recompute it, and no runtime or broker authority changed; 55 focused anomaly/public contract tests and both web typechecks passed.",
-      "review_path": "docs/daily_history/2026-08-01.md"
+      "summary": "Reverified dynamic-universe parameter governance and guarded AWS activation. Long internal weights are normalized, anomaly parameters are shared across lanes, label-only effects cannot promote, missed premarket uses a safe same-session fallback, and OAuth/anomaly/profile failures retain all new-BUY brakes.",
+      "review_path": "docs/strategy_reviews/2026-08-01-automatic-premarket-aws-verification.md"
     },
     {
       "date": "2026-07-31",
@@ -67,13 +70,13 @@
   ],
   "daily_project_history": {
     "path": "docs/daily_history/2026-08-01.md",
-    "last_entry": "Added and verified the shared public short-sale/lending research/simulation candidate profile; dynamic simulation receives it, static history remains explicitly non-recomputed, and no live authority changed."
+    "last_entry": "Removed the final fixed 900-row deployment examples, enforced exact membership parity through simulation and execution allowlists, and made malformed anomaly profiles fall back atomically; AWS new-BUY brakes remain engaged pending evidence."
   },
   "critic_verification": {
     "last_task_answered": "Automatically simulate and set short/long score and trade parameters before market without a manual parameter approval switch.",
     "last_critique": "The automatic framework is fail-closed, but maximum or near-maximum profit is unproven: exact-consensus OOS is negative, raw inputs and long outcomes are missing, and the adapter does not replay the real account lifecycle."
   },
-  "last_review_path": "docs/strategy_reviews/2026-07-31-regime-deployment-calibration-review.md",
+  "last_review_path": "docs/strategy_reviews/2026-08-01-automatic-premarket-aws-verification.md",
   "last_memory_update_date": "2026-08-01",
   "notes": "Compact continuity only. Put detailed evidence and completed history in dated strategy reviews and their index."
 }

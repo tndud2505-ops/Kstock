@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
 
@@ -83,6 +84,10 @@ def test_valid_automatic_runtime_profile_becomes_public_effective_defaults(
     }
     longterm["watch_score"] = 56
     longterm["maximum_positions"] = 8
+    longterm["max_penalty"] = shortterm["max_penalty"]
+    longterm["anomaly_parameters"] = deepcopy(
+        shortterm["anomaly_parameters"]
+    )
     evidence_fingerprint = "e" * 64
     promotion = {
         "status": "accepted",

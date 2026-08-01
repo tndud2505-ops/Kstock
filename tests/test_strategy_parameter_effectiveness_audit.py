@@ -58,6 +58,37 @@ def test_effectiveness_audit_detects_changed_and_dead_paths() -> None:
     assert status_by_path["dead.path"] == "no_observed_effect"
 
 
+def test_label_only_change_is_reported_as_non_material() -> None:
+    def evaluator(_observations: list[dict], profile: dict) -> dict:
+        return {
+            "objective": 1.0,
+            "candidate_count": 1,
+            "selected_codes": ["A"],
+            "selected_total_scores": [70.0],
+            "action_counts": {str(profile.get("label") or "WATCH"): 1},
+        }
+
+    result = audit_profile_effects(
+        observations=[{"value": 1}],
+        profiles=[
+            {"profile_id": "base", "mutation_paths": [], "label": "WATCH"},
+            {
+                "profile_id": "label",
+                "mutation_paths": ["longterm.portfolio.core_score"],
+                "label": "CORE",
+            },
+        ],
+        evaluator=evaluator,
+    )
+
+    assert result["status"] == "non_material_parameters_detected"
+    assert result["dead_parameter_paths"] == []
+    assert result["non_material_parameter_paths"] == [
+        "longterm.portfolio.core_score"
+    ]
+    assert result["paths"][0]["effect_level"] == "label_only"
+
+
 def test_empty_evidence_is_unverified_not_a_false_dead_parameter() -> None:
     result = audit_profile_effects(
         observations=[],

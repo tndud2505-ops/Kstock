@@ -136,6 +136,11 @@ class _UrllibResponse:
         self.headers = dict(headers)
         self._body = body
 
+    @property
+    def content(self) -> bytes:
+        """Expose the raw body for sanitized protocol diagnostics."""
+        return self._body
+
     def json(self) -> dict[str, Any]:
         payload = json.loads(self._body.decode("utf-8-sig"))
         if not isinstance(payload, dict):
@@ -255,7 +260,33 @@ class KiwoomRestTransport:
                     self._record_retry("oauth2")
                     self._sleeper(self._retry_delay({}, attempt))
                     continue
-                payload = self._safe_json(response)
+                try:
+                    payload = self._safe_json(response)
+                except KiwoomRestHttpError as exc:
+                    try:
+                        malformed_status = int(
+                            getattr(response, "status_code", 0) or 0
+                        )
+                    except (TypeError, ValueError):
+                        malformed_status = 0
+                    retryable_malformed_response = (
+                        malformed_status < 400
+                        or malformed_status == 429
+                        or malformed_status >= 500
+                    )
+                    if (
+                        retryable_malformed_response
+                        and attempt < self.config.max_retries
+                    ):
+                        self._record_retry("oauth2")
+                        self._sleeper(
+                            self._retry_delay(response.headers, attempt)
+                        )
+                        continue
+                    raise KiwoomRestAuthenticationError(
+                        "Kiwoom REST token response was not valid JSON "
+                        f"after {attempt + 1} attempt(s): {exc}"
+                    ) from exc
                 code = _normalize_return_code(payload.get("return_code"))
                 if response.status_code not in {429} and response.status_code < 500 and code not in RATE_LIMIT_RETURN_CODES:
                     break

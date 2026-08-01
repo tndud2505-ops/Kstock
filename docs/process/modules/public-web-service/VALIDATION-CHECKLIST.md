@@ -11,7 +11,7 @@ disabled by default and requires its own explicit gates.
 
 | Gate | Current result |
 | --- | --- |
-| Active membership | PASS: all calculation lanes derive count and membership from the active common snapshot. The current run contains 946 codes, but 946 is not a fixed code/test constant; 900..948 is a fail-closed quality bound only. |
+| Active membership | PASS: all calculation lanes derive count and membership from the active common snapshot. The current run contains 946 codes, but 946 is observed evidence only; neither an exact count nor a numeric range is the runtime contract. |
 | Static parity | PASS: scanner, long-term candidates, anomaly declared universe, simulation metadata, candidate policy, details, charts, and manifest match the same active membership/fingerprint. |
 | Simulation/export | PASS: full 1-year current-membership replay completed in 1,058.31 seconds; 3-month research selected 65/15/20 with `needs_evidence`, `research_only=true`, and no live authority. |
 | Public boundary | PASS: private preclose score/context fields are absent from public scanner/detail JSON. Raw replay and account/order state are not published. |

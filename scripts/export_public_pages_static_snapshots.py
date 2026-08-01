@@ -841,7 +841,12 @@ def main() -> int:
     parser.add_argument("--deployment-mode", choices=("preview", "production"), default="production")
     parser.add_argument("--stock-detail-limit", type=int, default=0)
     parser.add_argument("--chart-period", type=int, default=120)
-    parser.add_argument("--min-scan-rows", type=int, default=900)
+    parser.add_argument(
+        "--min-scan-rows",
+        type=int,
+        default=0,
+        help="Minimum rows; zero derives the exact current expected stock count.",
+    )
     parser.add_argument("--expected-stock-count", type=int, default=0)
     parser.add_argument("--timeout", type=int, default=1800)
     parser.add_argument("--max-workers", type=int, default=8)
@@ -862,8 +867,12 @@ def main() -> int:
         parser.error("--expected-stock-count must be the positive count resolved from the active scanner snapshot")
     if int(args.stock_detail_limit) <= 0:
         parser.error("--stock-detail-limit must be the positive active scanner count")
+    if int(args.min_scan_rows) <= 0:
+        args.min_scan_rows = int(args.expected_stock_count)
     if args.deployment_mode == "production" and int(args.stock_detail_limit) != int(args.expected_stock_count):
         parser.error("production --stock-detail-limit must equal --expected-stock-count")
+    if args.deployment_mode == "production" and int(args.min_scan_rows) != int(args.expected_stock_count):
+        parser.error("production --min-scan-rows must equal --expected-stock-count")
     snapshot_retries = max(0, int(args.snapshot_retries))
     retry_count = 0
     while True:

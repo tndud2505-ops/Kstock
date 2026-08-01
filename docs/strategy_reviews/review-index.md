@@ -1,5 +1,9 @@
 # Strategy Review Index
 
+- `2026-08-01-automatic-premarket-aws-verification.md` — dynamic-universe,
+  parameter-governance, anomaly-v2, and guarded AWS activation review;
+  verdict `needs_evidence`.
+
 Last updated: 2026-07-31
 
 This is the compact router for trading evidence. It is not strategy policy or

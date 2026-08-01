@@ -469,8 +469,8 @@
             <div class="flow-step"><strong>매일 고정정책 계산</strong>시장·breadth·CTX, 순자산, 연속 배분곡선, 5일 EMA·일변경 2.5%p·60세션 ramp를 적용</div>
           </div>
           <div class="split">
-            <div class="rule warn"><strong>선택 원리와 현재 증거</strong><p>과거수익 1등을 바로 고르지 않습니다. 검증 근접 후보를 미사용 구간의 순수익·낙폭·안정성·활동량·비용으로 다시 비교합니다. 현재 429/368개 프로필, 단기 17,821행·7 fold 중 유효 3개(최소 5), 합의 0.333, OOS -35.016, 장기 결과 0건, 단기 dead 49·장기 untested 68이라 승격은 <code>rejected</code>입니다.</p></div>
-            <div class="rule stop"><strong>고정 기준과 차단</strong><p>비교 중 진입은 다음 거래가능 가격, rank TOP-3, equal-risk, 기존 stop·trailing·target을 고정합니다. 아직 계좌 현금·미체결·체결·포지션 lifecycle 전체 replay는 아닙니다. allocation curve와 60세션 ramp도 현재 탐색하지 않는 고정정책입니다. readiness 실패 시 BUY cap 0·consumer marker 해제·실계좌 시작 차단이며 <code>live_apply_allowed=false</code>라 checked-in fallback을 사용합니다.</p></div>
+            <div class="rule warn"><strong>선택 원리와 현재 증거</strong><p>과거수익 1등을 바로 고르지 않습니다. training·validation 근접 후보를 안정적으로 선택한 뒤 unseen test를 평가합니다. 현재 429/396개 프로필, 단기 237,214행·7 fold 중 유효 6개, 합의 0.166667, 평균 OOS -19.72955%, 최신·최악 낙폭 -51.4336%, 장기 결과 0건, 단기 dead 13·장기 untested 72라 승격은 <code>rejected</code>입니다.</p></div>
+            <div class="rule stop"><strong>고정 기준과 차단</strong><p>현재 연구 어댑터는 다음 세션 시가, rank TOP-3, stop 또는 target 1, 최대 1세션 종가 청산만 재현합니다. 포지션 크기·현금·미체결·동시 포지션·trailing·부분익절·target 2는 아직 재현하지 않습니다. allocation curve와 60세션 ramp도 현재 탐색하지 않는 고정정책입니다. readiness 실패 시 BUY cap 0·consumer marker 해제·실계좌 시작 차단이며 <code>live_apply_allowed=false</code>라 checked-in fallback을 사용합니다.</p></div>
           </div>
         </section>
 
@@ -671,7 +671,7 @@
           <h2>정적 빌드와 Cloudflare</h2>
           <table class="scenario-table"><thead><tr><th>#</th><th>상황</th><th>시스템 동작</th><th>운영자 확인</th></tr></thead><tbody>
             <tr><td>19</td><td>장전 활성 목록 N, 제외 후 N-k</td><td>안전범위를 만족하면 실제 유효 종목 수만큼 상세·차트를 빌드</td><td>snapshot·manifest parity</td></tr>
-            <tr><td>20</td><td>유효 스캔 899</td><td>최소 행 조건 실패로 배포 차단</td><td>quality error</td></tr>
+            <tr><td>20</td><td>활성 목록 수·구성이 변함</td><td>고정 숫자를 요구하지 않고 그 장의 공통 목록·스캔·공매도 public/private·실행 allowlist의 종목 코드와 fingerprint가 정확히 같을 때만 통과</td><td>membership·fingerprint parity</td></tr>
             <tr><td>21</td><td>상세 JSON 한 개 누락</td><td>스캔·상세·차트 코드 불일치로 빌드 실패</td><td>누락 code</td></tr>
             <tr><td>22</td><td>Cloudflare token 오류</td><td>기존 사이트 유지, deploy 단계만 실패 기록</td><td>Wrangler error</td></tr>
             <tr><td>23</td><td>배포만 재시도 가능</td><td>검증된 dist가 있으면 데이터 수집 없이 Pages 재시도</td><td>deploy retry stage</td></tr>
@@ -750,11 +750,11 @@
           <h2>2026-08-01 점검에서는 자동 실매매가 아직 증명되지 않았다</h2>
           <div class="metric-row">
             <div class="metric"><span>공개 API</span><strong>healthy</strong><small>정적·공개 데이터 서비스</small></div>
-            <div class="metric"><span>Private API</span><strong>healthy</strong><small>프로세스 health 기준</small></div>
-            <div class="metric"><span>거래 스케줄러</span><strong>healthy</strong><small>heartbeat 기준</small></div>
-            <div class="metric"><span>장전 파이프라인</span><strong>unhealthy</strong><small>기존 health 소유권 오류</small></div>
+            <div class="metric"><span>Private API</span><strong>구버전 유지</strong><small>인증 복구 전 교체 금지</small></div>
+            <div class="metric"><span>거래 스케줄러</span><strong>구버전 유지</strong><small>신규 BUY 브레이크 유지</small></div>
+            <div class="metric"><span>장전 파이프라인</span><strong>healthy</strong><small>신규 공개 이미지 기준</small></div>
           </div>
-          <div class="rule stop"><strong>현재 차단 사실</strong><p>broker 응답이 유효 JSON이 아니었고 account auth도 ready가 아니었습니다. 장전 공개 파이프라인은 embedded trading event가 꺼져 있는데도 private auth 상태를 소유한 것처럼 검사해 unhealthy가 됐습니다. 이 소유권 수정과 공매도 정책 수정은 로컬 변경 뒤 AWS 재배포·시나리오 검증 전이므로, heartbeat나 저장된 profile만으로 자동 주문·체결이 된다고 판단하면 안 됩니다.</p></div>
+          <div class="rule stop"><strong>현재 차단 사실</strong><p>공개 API와 장전 파이프라인 신규 이미지는 올라갔지만, OAuth가 HTTP 200의 빈 HTML을 반환해 v2 공매도 public/private 쌍과 당일 자동 프로필을 만들지 못했습니다. Private API·거래 스케줄러는 구버전을 유지했고, scheduler pause·신규 BUY pause·API 신규매수 pause를 모두 유지했습니다. 현재 세션 주문은 0건이며, 인증·동적 membership parity·프로필 fingerprint·strict audit가 모두 통과하기 전에는 해제하지 않습니다.</p></div>
         </section>
 
         <section data-group="마무리" data-tab="오해하지 말 것">
@@ -762,7 +762,7 @@
           <h2>이 시스템이 하는 일과 아직 증명하지 못한 일을 분리한다</h2>
           <div class="split">
             <div class="rule ok"><h3>코드로 구현된 일</h3><ul><li>실제 시장데이터 수집·정적 배포</li><li>부분 복구·결측 제외·실패 차단</li><li>게이트 통과 시 단기 long-only 주문 제출</li><li>장기 상태 기반 다음 세션 계획 생성</li><li>계좌·미체결·포지션 동기화</li></ul></div>
-            <div class="rule stop"><h3>아직 운영일 실증이 부족한 일</h3><ul><li>실제 주문·체결·취소의 반복 증거</li><li>08:20·08:40·09:01 자동 연속 실행</li><li>현재 71종목 단기·0건 장기 자료로 최대수익 주장</li><li>장기 stop·target·trailing 가격 트리거 생산</li><li>추천점수만으로 수익 보장</li><li>이상징후·AI·뉴스 단독 주문</li><li>실시간 short-selling·브로커 native OCO</li></ul></div>
+            <div class="rule stop"><h3>아직 운영일 실증이 부족한 일</h3><ul><li>실제 주문·체결·취소의 반복 증거</li><li>08:20·08:40·09:01 자동 연속 실행</li><li>장기 관측 0건과 불완전한 계좌 lifecycle로 최대수익 주장</li><li>장기 stop·target·trailing 가격 트리거 생산</li><li>추천점수만으로 수익 보장</li><li>이상징후·AI·뉴스 단독 주문</li><li>실시간 short-selling·브로커 native OCO</li></ul></div>
           </div>
         </section>
 

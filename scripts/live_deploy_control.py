@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import sys
@@ -20,7 +19,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from domains.universe.tradable_core import TRADABLE_CORE_ID, load_tradable_core_codes
+from domains.universe.tradable_core import (
+    TRADABLE_CORE_ID,
+    load_tradable_core_codes,
+    require_exact_tradable_core_membership,
+    tradable_core_membership_identity,
+)
 from domains.strategy_parameters.runtime_profile import validate_runtime_profile
 
 
@@ -318,21 +322,57 @@ def _automatic_premarket_snapshot(
     )
     status_payload = scheduler["payload"]
     last_premarket = status_payload.get("last_premarket_weights")
-    if (
-        isinstance(last_premarket, dict)
-        and _same_kst_session(last_premarket.get("at"), current)
+    if not isinstance(last_premarket, dict) or not _same_kst_session(
+        last_premarket.get("at"),
+        current,
     ):
-        if (
-            last_premarket.get("ok") is not True
-            or last_premarket.get("status") != "ready"
-            or last_premarket.get("profile_fingerprint")
-            != profile.get("profile_fingerprint")
-            or bool(last_premarket.get("fallback_used"))
-            is not bool(profile.get("fallback_used"))
-        ):
-            raise RuntimeError(
-                "scheduler premarket result does not match the active profile"
-            )
+        raise RuntimeError(
+            "scheduler current-session premarket result is missing or stale"
+        )
+    profile_fingerprint = str(profile.get("profile_fingerprint") or "")
+    if (
+        last_premarket.get("ok") is not True
+        or last_premarket.get("status") != "ready"
+        or str(last_premarket.get("profile_fingerprint") or "")
+        != profile_fingerprint
+        or bool(last_premarket.get("fallback_used"))
+        is not bool(profile.get("fallback_used"))
+    ):
+        raise RuntimeError(
+            "scheduler premarket result does not match the active profile"
+        )
+
+    response = last_premarket.get("response")
+    if not isinstance(response, dict):
+        raise RuntimeError("scheduler premarket API consumer result is missing")
+    api_consumer_fingerprint = str(
+        response.get("runtime_parameter_profile_fingerprint")
+        or response.get("profile_fingerprint")
+        or ""
+    )
+    scheduler_consumer_fingerprint = str(
+        last_premarket.get("consumer_profile_fingerprint") or ""
+    )
+    if (
+        api_consumer_fingerprint != profile_fingerprint
+        or scheduler_consumer_fingerprint != profile_fingerprint
+    ):
+        raise RuntimeError(
+            "scheduler premarket API consumer fingerprint does not match "
+            "the active profile"
+        )
+    consumer_application = response.get(
+        "runtime_parameter_consumer_application"
+    )
+    if (
+        not isinstance(consumer_application, dict)
+        or consumer_application.get("applied") is not True
+        or consumer_application.get("orders_authorized") is True
+        or int(consumer_application.get("orders_submitted") or 0) != 0
+    ):
+        raise RuntimeError(
+            "scheduler premarket API consumer application is not verified"
+        )
 
     return {
         "ok": True,
@@ -341,7 +381,8 @@ def _automatic_premarket_snapshot(
         "scheduler_heartbeat_at": scheduler["heartbeat_at"],
         "next_premarket_at": scheduler["next_premarket_at"],
         "profile_status": profile["status"],
-        "profile_fingerprint": profile["profile_fingerprint"],
+        "profile_fingerprint": profile_fingerprint,
+        "consumer_profile_fingerprint": api_consumer_fingerprint,
         "fallback_used": bool(profile.get("fallback_used")),
         "simulation_invoked": False,
     }
@@ -387,9 +428,8 @@ def freeze_execution_authority(
     commit: str,
 ) -> dict[str, Any]:
     codes = tuple(sorted(load_tradable_core_codes(snapshot_path)))
-    if not codes:
-        raise RuntimeError("execution authority snapshot contains no symbols")
-    fingerprint = hashlib.sha256("\n".join(codes).encode("ascii")).hexdigest()
+    identity = tradable_core_membership_identity(codes)
+    fingerprint = str(identity["fingerprint"])
     commit_text = str(commit or "").strip()
     if not commit_text:
         raise RuntimeError("execution authority requires a deployed commit")
@@ -418,6 +458,86 @@ def freeze_execution_authority(
         "allowlist_fingerprint": fingerprint,
         "source_commit": commit_text,
         "output": str(output_env_path),
+    }
+
+
+def verify_execution_universe_parity(
+    *,
+    canonical_snapshot_path: Path,
+    runtime_scan_path: Path,
+    authority_env_path: Path,
+) -> dict[str, Any]:
+    canonical_codes = load_tradable_core_codes(canonical_snapshot_path)
+    canonical_identity = tradable_core_membership_identity(canonical_codes)
+
+    try:
+        runtime_payload = json.loads(
+            runtime_scan_path.read_text(encoding="utf-8-sig")
+        )
+    except (OSError, ValueError, TypeError) as exc:
+        raise RuntimeError("runtime scan membership is unreadable") from exc
+    runtime_items = (
+        runtime_payload.get("items")
+        if isinstance(runtime_payload, dict)
+        else None
+    )
+    if not isinstance(runtime_items, list) or any(
+        not isinstance(item, dict) for item in runtime_items
+    ):
+        raise RuntimeError("runtime scan membership is missing or invalid")
+    runtime_codes = [str(item.get("code") or "") for item in runtime_items]
+    require_exact_tradable_core_membership(
+        runtime_codes,
+        canonical_codes,
+        actual_label="runtime scan membership",
+    )
+
+    try:
+        authority_lines = authority_env_path.read_text(
+            encoding="utf-8-sig"
+        ).splitlines()
+    except OSError as exc:
+        raise RuntimeError("execution authority allowlist is unreadable") from exc
+    authority = {
+        key.strip(): value.strip()
+        for raw in authority_lines
+        if raw.strip() and not raw.lstrip().startswith("#") and "=" in raw
+        for key, value in [raw.split("=", 1)]
+    }
+    authority_codes = [
+        code.strip()
+        for code in authority.get(
+            "KIWOOM_REST_TRADING_SYMBOL_ALLOWLIST",
+            "",
+        ).split(",")
+        if code.strip()
+    ]
+    require_exact_tradable_core_membership(
+        authority_codes,
+        canonical_codes,
+        actual_label="execution authority allowlist",
+    )
+    if authority.get("KIWOOM_REST_TRADING_SYMBOL_ALLOWLIST_ID") != TRADABLE_CORE_ID:
+        raise RuntimeError("execution authority allowlist id is not the active tradable core")
+    try:
+        authority_count = int(
+            authority.get("KIWOOM_REST_TRADING_SYMBOL_ALLOWLIST_COUNT") or 0
+        )
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError("execution authority allowlist count is invalid") from exc
+    if authority_count != int(canonical_identity["count"]):
+        raise RuntimeError("execution authority allowlist count does not match the active tradable core")
+    if (
+        authority.get("KIWOOM_REST_TRADING_SYMBOL_ALLOWLIST_FINGERPRINT")
+        != canonical_identity["fingerprint"]
+    ):
+        raise RuntimeError("execution authority allowlist fingerprint does not match the active tradable core")
+    return {
+        "ok": True,
+        "action": "verify_execution_universe_parity",
+        "universe_id": TRADABLE_CORE_ID,
+        "universe_count": canonical_identity["count"],
+        "membership_fingerprint": canonical_identity["fingerprint"],
     }
 
 
@@ -452,6 +572,11 @@ def main() -> int:
     freeze_parser.add_argument("--output-env-path", type=Path, required=True)
     freeze_parser.add_argument("--commit", required=True)
 
+    parity_parser = subparsers.add_parser("verify-execution-universe")
+    parity_parser.add_argument("--canonical-snapshot-path", type=Path, required=True)
+    parity_parser.add_argument("--runtime-scan-path", type=Path, required=True)
+    parity_parser.add_argument("--authority-env-path", type=Path, required=True)
+
     args = parser.parse_args()
     try:
         if args.command == "pause-new-buys":
@@ -466,6 +591,12 @@ def main() -> int:
                 snapshot_path=args.snapshot_path,
                 output_env_path=args.output_env_path,
                 commit=args.commit,
+            )
+        elif args.command == "verify-execution-universe":
+            result = verify_execution_universe_parity(
+                canonical_snapshot_path=args.canonical_snapshot_path,
+                runtime_scan_path=args.runtime_scan_path,
+                authority_env_path=args.authority_env_path,
             )
         else:
             result = verify_automatic_premarket(

@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "profile_id": "weekly-validated-daily-selected-parameters-v3",
-  "config_fingerprint": "6f7b10ee981bb7c1034f6093f4bb96a0afb0e7de0f5d13a38c54de65c30b37a9",
+  "config_fingerprint": "9242ebf14a6cdc94f2627c85f9b4ba1bd4d4cec61bdcff3436296dd4a0554fa9",
   "mode": "research_default",
   "selection": {
     "requested_profile_id": "weekly-validated-daily-selected-parameters-v3",

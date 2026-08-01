@@ -132,6 +132,10 @@ def _runtime_profile(
     longterm["profile_id"] = "test:auto:longterm"
     for key, value in dict(shortterm_updates or {}).items():
         shortterm[key] = deepcopy(value)
+    longterm["max_penalty"] = shortterm["max_penalty"]
+    longterm["anomaly_parameters"] = deepcopy(
+        shortterm["anomaly_parameters"]
+    )
     promotion = {
         "automatic_promotion": {
             "status": "auto_live_ready",

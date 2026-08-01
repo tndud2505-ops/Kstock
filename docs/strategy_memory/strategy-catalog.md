@@ -318,8 +318,8 @@ need post-market review evidence.
     The config retains 20/40/60/80 candidate metadata, but the current harness
     does not enumerate or evaluate allocation/ramp candidates.
   - Market strength uses market/breadth/context risk with a five-session EMA,
-    2.5 percentage-point daily target change cap, and three-session profile
-    hold.
+    2.5 percentage-point daily target change cap, and three-session minimum
+    hold for the displayed regime label.
   - Weekly coordinate profiles cover short RS/pattern/quality internals,
     anomaly internals, entry/activity controls, long industry/recovery/
     liquidity internals, and long portfolio thresholds/caps.
@@ -340,21 +340,22 @@ need post-market review evidence.
   - Long-term target/rank/sector exclusion becomes `HOLD_NO_ADD`; only explicit
     `trim_hold` or `exit` may produce SELL.
 - Current evidence:
-  - The bounded search evaluated 429 short and 368 long profiles; this is not a
+  - The bounded search evaluated 429 short and 396 long profiles; this is not a
     global maximum-profit search.
-  - 17,821 adapted short observations came from 71 bullish symbols in that run.
-    The active universe count was 946 for that snapshot only; it is dynamic.
-  - Seven short folds were built, but only three had sufficient unseen-test
-    evidence versus the required five. Consensus was 0.333333 and the exact
-    consensus profile's OOS objective mean was -35.016362.
+  - 237,214 adapted short observations were available. The active universe
+    count was 946 for that snapshot only; it is dynamic.
+  - Seven short folds were built and six had sufficient unseen-test evidence,
+    but exact-profile consensus was only 0.166667. Average OOS net return was
+    -19.72955% and the latest/worst drawdown was -51.4336%.
   - No long-term 1/3/6-month observation set is available: zero long outcomes,
-    zero long folds, and 68 untested long parameter paths.
-  - Raw RS gap/similarity, raw pattern inputs, point-in-time anomaly history,
-    and WAIT distance are missing from the stored replay. Forty-nine short
-    parameter paths were dead rather than proven effective.
-  - The current evaluation keeps next-price entry, TOP-3 rank selection,
-    equal-risk sizing, and existing price exits fixed; it is not a complete
-    account cash/order/fill/position lifecycle replay.
+    zero long folds, and 72 untested long parameter paths.
+  - Raw RS gap/similarity, point-in-time anomaly history, and WAIT distance are
+    absent; pattern inputs are partial. Thirteen short parameter paths were dead
+    rather than proven effective.
+  - The current evaluation keeps next-session open entry, TOP-3 selection,
+    stop/target-1 and at most one-session close fixed. It does not replay
+    position sizing, trailing/partial exits, target 2, account cash, pending
+    orders, fills, or concurrent position lifecycle.
   - Promotion is `rejected`, `live_apply_allowed=false`, so both lanes use the
     checked-in fallback.
   - Verdict remains `needs_evidence`.

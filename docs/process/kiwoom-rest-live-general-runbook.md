@@ -172,7 +172,7 @@ additional daily collection window.
 
 - Before 16:20 KST, a successful `startup` pipeline is reused as the same-day
   morning freshness source. The 06:20 catch-up does not collect the same
-  common 900..948-code tradable core again.
+  dynamically loaded common tradable core again.
 - A failed startup is not marked permanently complete. It retries after
   `KIWOM_LINUX_PIPELINE_RETRY_SECONDS`; a failed startup does not immediately
   launch a second morning collection in the same scheduler tick.

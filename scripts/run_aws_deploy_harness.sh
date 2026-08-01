@@ -238,6 +238,18 @@ rollback_private_runtime() {
   [[ "$rollback_ready" -eq 1 && -f "$rollback_override_path" ]] || return 1
   engage_file_brake "$durable_buy_brake_path"
   engage_file_brake "$pause_path"
+  install -m 600 "$backup_path/kiwoom.rest.execution.env" \
+    "$PROJECT_ROOT/kiwoom.rest.execution.env"
+  for config_name in kiwoom.rest.execution.allowlist.env linux_autotrade.env; do
+    if [[ -f "$backup_path/$config_name" ]]; then
+      install -m 600 "$backup_path/$config_name" "$PROJECT_ROOT/$config_name"
+    elif [[ -f "$backup_path/$config_name.absent" ]]; then
+      rm -f -- "$PROJECT_ROOT/$config_name"
+    fi
+  done
+  if [[ -f "$backup_path/runtime.env" ]]; then
+    install -m 600 "$backup_path/runtime.env" "$RUNTIME_ENV_FILE"
+  fi
   docker compose -f compose.yaml -f "$rollback_override_path" up -d --no-build --force-recreate --no-deps --wait trading-api
   set_current_new_buys_pause true aws_deploy_rollback
   docker compose -f compose.yaml -f "$rollback_override_path" exec -T trading-api \
@@ -245,10 +257,12 @@ rollback_private_runtime() {
     >"$backup_path/rollback-account-prepare.log" 2>&1
   grep -q -- "- OK account_prepare:" "$backup_path/rollback-account-prepare.log"
   grep -q -- "- OK account_auth_status:" "$backup_path/rollback-account-prepare.log"
-  if [[ "$pause_was_present" -eq 0 ]]; then
-    sudo rm -f -- "$pause_path"
-  fi
   docker compose -f compose.yaml -f "$rollback_override_path" up -d --no-build --force-recreate --no-deps --wait trading-scheduler
+  printf '%s\n' \
+    "rollback_commit=$old_commit" \
+    "rollback_override=$rollback_override_path" \
+    "new_buy_brakes=retained" \
+    >"$PROJECT_ROOT/tmp/private_runtime_rollback.required"
   rollback_succeeded=1
 }
 
@@ -279,6 +293,9 @@ if [[ "$private_scope" -eq 1 ]]; then
   for config_path in "$authority_env_path" "$PROJECT_ROOT/linux_autotrade.env"; do
     if [[ -f "$config_path" ]]; then
       install -m 600 "$config_path" "$backup_path/$(basename "$config_path")"
+    else
+      : >"$backup_path/$(basename "$config_path").absent"
+      chmod 600 "$backup_path/$(basename "$config_path").absent"
     fi
   done
   if [[ -f "$RUNTIME_ENV_FILE" ]]; then
@@ -382,6 +399,14 @@ fi
 if [[ "$private_scope" -eq 1 ]]; then
   # Engine cycles and position monitoring run behind the independent durable BUY brake.
   ensure_guarded_position_monitoring >>"$LOG_PATH" 2>&1
+  if ! python3 scripts/live_deploy_control.py verify-execution-universe \
+    --canonical-snapshot-path "$PROJECT_ROOT/public-web/public/data/scan-snapshot.json" \
+    --runtime-scan-path "$PROJECT_ROOT/cache/latest_scan.json" \
+    --authority-env-path "$authority_env_path" \
+    >>"$LOG_PATH" 2>&1; then
+    echo "deploy=failed phase=verify-execution-universe log=$LOG_PATH" >&2
+    exit 1
+  fi
   if ! python3 - <<'PY' >>"$LOG_PATH" 2>&1
 from datetime import datetime
 from pathlib import Path

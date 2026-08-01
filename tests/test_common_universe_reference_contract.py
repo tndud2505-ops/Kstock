@@ -75,10 +75,17 @@ def test_production_paths_do_not_fix_the_active_universe_count() -> None:
         ROOT / "scripts" / "build_public_pages_bundle.ps1",
         ROOT / "scripts" / "deploy_public_pages_bundle.ps1",
         ROOT / "scripts" / "run_rest_morning_pipeline.py",
+        ROOT / "scripts" / "run_linux_morning_pipeline.py",
+        ROOT / "scripts" / "export_public_pages_static_snapshots.py",
+        ROOT / "public_pages.deploy.env.example",
+        ROOT / "deployment" / "public_pages.deploy.env.example",
         ROOT / "public-web" / "scripts" / "generate-route-shells.mjs",
         ROOT / "public-web" / "src" / "api" / "staticFallback.ts",
     )
     for path in paths:
         content = path.read_text(encoding="utf-8-sig")
         assert "948" not in content, f"fixed active-universe count remains in {path}"
+        assert "946" not in content, f"observed active-universe count remains fixed in {path}"
+        assert 'default=900' not in content, f"fixed minimum row count remains in {path}"
+        assert "MIN_SCAN_ROWS=900" not in content, f"fixed minimum row count remains in {path}"
         assert "900..948" not in content, f"fixed active-universe range remains in {path}"

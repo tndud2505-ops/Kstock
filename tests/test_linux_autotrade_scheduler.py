@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -39,7 +40,125 @@ def _args(root: Path) -> Namespace:
     )
 
 
-def _write_ready_pipeline(root: Path, now: datetime, *, event: str = "morning") -> None:
+def _valid_v2_anomaly_artifacts(active_codes: list[str], now: datetime) -> tuple[dict, dict]:
+    fingerprint = hashlib.sha256("\n".join(sorted(active_codes)).encode("ascii")).hexdigest()
+    snapshot_id = f"test-anomaly-v2-{fingerprint[:12]}"
+    policy_version = "short-loan-composite-risk-v2"
+
+    def risk_row(code: str) -> dict:
+        return {
+            "code": code,
+            "name": f"Test {code}",
+            "anomaly_risk_score": 25.0,
+            "anomaly_risk_coverage_ratio": 1.0,
+            "anomaly_risk_confidence": "observed",
+            "short_component_status": "observed",
+            "short_trade_ratio": 4.0,
+            "short_trade_ratio_5d": 3.5,
+            "short_trade_ratio_20d": 3.0,
+            "short_trade_qty": 100,
+            "net_short_balance_ratio": None,
+            "net_short_balance_change_5d_pct": None,
+            "net_short_component_status": "not_collected",
+            "loan_component_status": "observed",
+            "loan_balance": 1000,
+            "loan_change_5d_pct": 5.0,
+            "risk_policy_version": policy_version,
+            "status": "observed",
+            "summary_line": "Verified test observation",
+        }
+
+    snapshot = {
+        "as_of_date": now.date().isoformat(),
+        "collected_at": now.isoformat(),
+        "source_note": "test fixture",
+        "source": "kiwoom_rest",
+        "source_api_ids": ["ka90012", "ka20068", "ka10014"],
+        "freshness_status": "fresh",
+        "universe_count": len(active_codes),
+        "collected_count": len(active_codes),
+        "excluded_count": 0,
+        "calculation_version": "kiwoom-rest-anomaly-v2",
+        "snapshot_id": snapshot_id,
+        "universe_fingerprint": fingerprint,
+    }
+    first_code = active_codes[0]
+    public = {
+        "snapshot": snapshot,
+        "loan_pressure": [
+            {
+                "code": first_code,
+                "name": f"Test {first_code}",
+                "loan_balance": 1000,
+                "loan_change_5d_pct": 5.0,
+                "status": "observed",
+                "summary_line": "Verified test lending observation",
+                "risk_policy_version": policy_version,
+                "anomaly_risk_score": 25.0,
+                "anomaly_risk_coverage_ratio": 1.0,
+                "anomaly_risk_confidence": "observed",
+                "net_short_component_status": "not_collected",
+            }
+        ],
+        "short_pressure": [
+            {
+                "code": first_code,
+                "name": f"Test {first_code}",
+                "short_trade_qty": 100,
+                "short_trade_ratio": 4.0,
+                "short_trade_ratio_5d": 3.5,
+                "short_trade_ratio_20d": 3.0,
+                "status": "observed",
+                "summary_line": "Verified test short-sale observation",
+                "risk_policy_version": policy_version,
+                "anomaly_risk_score": 25.0,
+                "anomaly_risk_coverage_ratio": 1.0,
+                "anomaly_risk_confidence": "observed",
+                "net_short_component_status": "not_collected",
+            }
+        ],
+        "risk_pressure": [risk_row(code) for code in active_codes],
+    }
+    scoring = {
+        "snapshot": {
+            **snapshot,
+            "scoring_row_count": len(active_codes),
+            "loan_collected_count": len(active_codes),
+        },
+        "rows": [
+            {
+                "code": code,
+                "name": f"Test {code}",
+                "risk_policy_version": policy_version,
+                "short_component_status": "observed",
+                "loan_component_status": "observed",
+                "net_short_component_status": "not_collected",
+                "short_trade_ratio": 4.0,
+                "short_trade_ratio_5d": 3.5,
+                "short_trade_ratio_20d": 3.0,
+                "net_short_balance_ratio": None,
+                "net_short_balance_change_5d_pct": None,
+                "net_short_as_of_date": None,
+                "loan_change_5d_pct": 5.0,
+                "anomaly_risk_score": 25.0,
+                "anomaly_risk_coverage_ratio": 1.0,
+                "anomaly_risk_confidence": "observed",
+                "history": [],
+            }
+            for code in active_codes
+        ],
+    }
+    return public, scoring
+
+
+def _write_ready_pipeline(
+    root: Path,
+    now: datetime,
+    *,
+    event: str = "morning",
+    active_codes: list[str] | None = None,
+) -> None:
+    codes = list(active_codes or ["000001"])
     stages = {
         name: {"exit_code": 0}
         for name in (
@@ -66,38 +185,27 @@ def _write_ready_pipeline(root: Path, now: datetime, *, event: str = "morning") 
     scan_path = root / "cache" / "latest_scan.json"
     scan_path.parent.mkdir(parents=True, exist_ok=True)
     scan_path.write_text(
-        json.dumps({"scanned_at": now.isoformat(), "items": [{"code": "000001"}]}),
-        encoding="utf-8",
-    )
-    snapshot = {
-        "as_of_date": now.date().isoformat(),
-        "collected_at": now.isoformat(),
-        "calculation_version": "kiwoom-rest-anomaly-v2",
-        "snapshot_id": "test-snapshot",
-        "universe_fingerprint": "a7fda0b61e2047f0f1057d1f5f064c272fd5d490961c531f4df64b0dd354683a",
-        "universe_count": 1,
-        "scoring_row_count": 1,
-    }
-    (root / "cache" / "public_anomaly_summary.json").write_text(
         json.dumps(
             {
-                "snapshot": snapshot,
-                "risk_pressure": [
-                    {"code": "000001", "risk_policy_version": "short-loan-composite-risk-v2"}
-                ],
+                "scanned_at": now.isoformat(),
+                "items": [{"code": code} for code in codes],
             }
         ),
+        encoding="utf-8",
+    )
+    canonical_path = root / "public-web" / "public" / "data" / "scan-snapshot.json"
+    canonical_path.parent.mkdir(parents=True, exist_ok=True)
+    canonical_path.write_text(
+        json.dumps({"rows": [{"code": code} for code in reversed(codes)]}),
+        encoding="utf-8",
+    )
+    public_anomaly, scoring_anomaly = _valid_v2_anomaly_artifacts(codes, now)
+    (root / "cache" / "public_anomaly_summary.json").write_text(
+        json.dumps(public_anomaly),
         encoding="utf-8",
     )
     (root / "cache" / "anomaly_scoring_latest.json").write_text(
-        json.dumps(
-            {
-                "snapshot": snapshot,
-                "rows": [
-                    {"code": "000001", "risk_policy_version": "short-loan-composite-risk-v2"}
-                ],
-            }
-        ),
+        json.dumps(scoring_anomaly),
         encoding="utf-8",
     )
 
@@ -606,6 +714,83 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
 
             self.assertFalse(ready)
             self.assertIn("anomaly scoring snapshot is missing", reason)
+
+    def test_pipeline_gate_rejects_same_count_different_canonical_membership(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 7, 20, 8, 40, tzinfo=KST)
+            _write_ready_pipeline(
+                root,
+                now,
+                active_codes=["000001", "000002", "000003"],
+            )
+            canonical_path = (
+                root / "public-web" / "public" / "data" / "scan-snapshot.json"
+            )
+            canonical_path.write_text(
+                json.dumps(
+                    {
+                        "rows": [
+                            {"code": "000001"},
+                            {"code": "000002"},
+                            {"code": "000004"},
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            ready, reason, _ = scheduler_module._pipeline_success(
+                root / "tmp" / "linux_pipeline_morning.last.json",
+                root / "cache" / "latest_scan.json",
+                now=now,
+                max_age_minutes=240,
+            )
+
+            self.assertFalse(ready)
+            self.assertIn("exact active tradable-core membership", reason)
+
+    def test_pipeline_gate_rejects_corrupt_v2_anomaly_schema(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 7, 20, 8, 40, tzinfo=KST)
+            _write_ready_pipeline(root, now)
+            summary_path = root / "cache" / "public_anomaly_summary.json"
+            summary = json.loads(summary_path.read_text(encoding="utf-8"))
+            summary["risk_pressure"][0].pop("short_component_status")
+            summary_path.write_text(json.dumps(summary), encoding="utf-8")
+
+            ready, reason, _ = scheduler_module._pipeline_success(
+                root / "tmp" / "linux_pipeline_morning.last.json",
+                root / "cache" / "latest_scan.json",
+                now=now,
+                max_age_minutes=240,
+            )
+
+            self.assertFalse(ready)
+            self.assertIn("anomaly artifact schema validation failed", reason)
+            self.assertIn("short_component_status", reason)
+
+    def test_pipeline_gate_rejects_corrupt_private_scoring_schema(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 7, 20, 8, 40, tzinfo=KST)
+            _write_ready_pipeline(root, now)
+            scoring_path = root / "cache" / "anomaly_scoring_latest.json"
+            scoring = json.loads(scoring_path.read_text(encoding="utf-8"))
+            scoring["rows"][0]["history"] = "not-a-list"
+            scoring_path.write_text(json.dumps(scoring), encoding="utf-8")
+
+            ready, reason, _ = scheduler_module._pipeline_success(
+                root / "tmp" / "linux_pipeline_morning.last.json",
+                root / "cache" / "latest_scan.json",
+                now=now,
+                max_age_minutes=240,
+            )
+
+            self.assertFalse(ready)
+            self.assertIn("anomaly artifact schema validation failed", reason)
+            self.assertIn("history must be a list", reason)
 
     def test_autotrade_stays_blocked_without_explicit_live_confirmation(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

@@ -101,13 +101,9 @@ Code and explicit user-approved decisions win when a document disagrees.
 - Lending contributes only when observed short flow confirms pressure.
 - Reported net short balance is excluded until a verified collection path
   exists.
-- The public research/simulation UI exposes a browser-local candidate profile:
-  maximum deduction (0..10), short-flow/lending mix (sums to 100), today and
-  5-session short-flow weights (20-session share is derived), and a shared
-  conversion-range sensitivity. It updates read-only displayed risk where raw
-  components exist and requests the same candidate profile from the dynamic
-  simulation API. A static historical fallback displays the profile but does
-  not recompute its fixed result.
+- The public and operator UI expose only the integrated maximum deduction
+  (0..10). Short-flow/lending mix, window weights, and conversion ranges remain
+  internal research parameters and are not user controls.
 - These candidate controls do not alter the approved runtime profile, broker
   configuration, or order authority. The checked-in/default live scoring
   contract remains 50/30/20, 85/15, and maximum deduction 10 until separately

@@ -2,7 +2,7 @@
 
 Last updated: 2026-08-01 KST
 
-status: `automatic_premarket_fallback_fail_closed_needs_evidence`
+status: `automatic_premarket_fallback_fail_closed_aws_auth_blocked`
 
 ## Operating Meaning
 
@@ -34,9 +34,11 @@ The config and builder emit `mode=automatic`, `shadow_only=false`, and
 one complete checked-in fallback. WebShell now loads that profile, activates it
 when stopped, stages it at the cycle boundary when running, and uses its
 short-term score weights, score internals, anomaly parameters, minimum score,
-minimum RR, and WAIT tolerance. The current 2026-07-31 artifact is
-`fallback_applied`, not an evidence-approved profile. Parameter application
-still reports `orders_authorized=false` and does not grant broker authority.
+minimum RR, and WAIT tolerance. The locally validated fallback artifact is
+`fallback_applied`, not an evidence-approved profile. The AWS private scheduler
+has not yet generated the new-format active profile because broker
+authentication is blocked. Parameter application still reports
+`orders_authorized=false` and does not grant broker authority.
 
 ## Current Automatic Authority And Remaining Evidence Gap
 
@@ -91,7 +93,7 @@ that cannot be exercised because the stored replay lacks their raw inputs.
 | Parent | Values actually sampled by the current harness |
 |---|---|
 | Short RS | gap/upside 40..85 by 5, similarity=`100-gap`, cap 80/90/100; trend is not sampled because it is a no-op |
-| Short pattern | eight weights 5..30 by 5 with sum 100, positive adjustment 0..15, negative adjustment -25..0, range scale 0.8/1.0/1.2 |
+| Short pattern | eight weights 5..30 by 5 with sum 100, positive adjustment generated as 0/2/.../14, negative adjustment -25..0, range scale 0.8/1.0/1.2 |
 | Short quality | four weights 10..40 by 5 with sum 100, range scale 0.8/1.0/1.2 |
 | Short final | RS 30..70, pattern 15..50, quality 10..30 by 5 with sum 100 |
 | Short trade | score 50..70, RR 1.3..2.2, WAIT 0..1%, positions 4..12, new BUY/day 1..8, new BUY/cycle 1..4 |
@@ -103,6 +105,40 @@ This is a bounded coordinate-plus-interaction sample, not every mathematical
 combination. The checked-in defaults are always included. Allocation anchors,
 the market-strength 40/30/30 formula, EMA/change/hold stability values, and the
 60-session ramp are applied daily but are not current harness search axes.
+
+## How A Weight Is Chosen
+
+The search has two separate jobs. Weekly research looks for a robust score and
+trade profile; daily preparation controls how much of the account may be
+deployed. Daily market strength does not refit RS, pattern, quality, or anomaly
+coefficients.
+
+| Stage | What happens | What is deliberately not done |
+|---|---|---|
+| 1. Fixed research baseline | Next-session open entry, rank then TOP 3, a 40 bps short-term cost proxy, stop or target 1, then at most one-session close are held constant | Position sizing, cash, pending orders, concurrent positions, trailing exits, target 2, and partial exits are not reproduced by the current adapter |
+| 2. Candidate generation | Checked-in defaults, one-coordinate mutations, and deterministic multi-parameter interactions are generated within the configured domains | The harness does not enumerate every mathematical combination or claim a global optimum |
+| 3. Time split | Each profile is evaluated on chronological training, validation, and unseen test windows | Test-period results are not used to fit the same fold |
+| 4. Robust fold selection | Profiles within 2% or 0.25 objective points of the best validation result enter the near-best set; the winner maximizes the weaker of training/validation, then minimizes their gap | The single highest validation return is not automatically selected |
+| 5. Cross-fold consensus | The most frequently selected exact profile is re-run on every fold's unseen test segment and compared with the checked-in baseline | Similar-looking profiles are not blended into a new untested profile |
+| 6. Atomic promotion | Both short and long lanes must pass at least five folds, 60% consensus, positive OOS and baseline deltas, drawdown, raw-input, provenance, effectiveness, and long benchmark gates | One successful lane cannot be partially promoted; failure applies the whole checked-in fallback |
+| 7. Daily allocation | Current net equity and smoothed 0-100 market strength interpolate exposure, short/long share, and daily/5/20-session BUY limits | The target is not mandatory spend and never forces a BUY or SELL |
+
+The short objective is net return after the configured cost proxy minus
+drawdown, inactivity, and target-tracking penalties. The long objective also
+uses benchmark excess return and turnover. Fold consensus is a separate
+stability gate. The previously unused `instability_penalty` setting was removed
+rather than presenting a no-op as an active parameter. This is a robust bounded
+research search, not “find the largest historical profit and deploy it.”
+
+### Search, fixed, and daily values
+
+| Class | Values |
+|---|---|
+| Weekly searched | short RS/pattern/quality internals and outer weights; anomaly internals and maximum deduction; minimum score/RR/WAIT and activity limits; long score internals/outer weights and portfolio thresholds/caps |
+| Fixed during comparison | simplified next-open/stop/target-1/one-session-close outcome contract, TOP 3, cost assumptions, direct-SELL prohibition, broker/order gates |
+| Daily recalculated | evidence/profile freshness, account net equity, market strength, EMA/change/hold stability, exposure gap, and daily/5/20-session remaining BUY capacity |
+| Configured but not searched today | allocation curve anchors, market-strength 40/30/30 weights, 20/40/60/80 ramp candidates; runtime uses the checked-in curve and 60-session ramp |
+| UI-adjustable | integrated anomaly maximum deduction 0-10 only; internal short-flow/lending weights and conversion ranges remain hidden research values |
 
 ## Weekly And Daily Cadence
 
@@ -121,15 +157,15 @@ future research, the current harness does not enumerate or evaluate those
 values. Selection uses training/validation/test walk-forward folds, and the
 exact consensus profile is re-evaluated on every unseen test segment.
 
-The goal is not the single highest historical return. Candidates within the
-configured near-best validation tolerance are compared by unseen net return,
-drawdown, fold stability, activity, turnover, costs/slippage proxy, no-trade
-sessions, benchmark excess return, and target-exposure error. A missing fold,
-insufficient activity, unstable result, or dead parameter prevents promotion.
-The short research contract keeps next-tradable-price entry, rank-then-TOP-3,
-equal-risk sizing, and the existing stop/trailing/target exit policy fixed so
-the score comparison has one baseline trade rule. It is not yet a complete
-cash, pending-order, fill, and position-lifecycle account replay.
+The goal is not the single highest historical return. Candidate choice uses
+training and validation only: a near-best validation set is narrowed by the
+weaker training/validation objective and their gap. The unseen test segment is
+evaluated only after that fold's profile is selected. A missing fold,
+insufficient activity, unstable result, or dead/non-material parameter prevents
+promotion. The current short adapter keeps next-session open entry,
+rank-then-TOP-3, stop/target-1 and maximum one-session close fixed. It does not
+replay position sizing, trailing/partial exits, target 2, cash, pending orders,
+fills, or concurrent position lifecycle.
 
 ### Daily premarket selection
 
@@ -142,7 +178,8 @@ profile and therefore uses the complete checked-in fallback. It:
 2. checks market-data, account-equity, position-snapshot, and profile freshness
 3. derives continuous market strength
 4. applies a five-session EMA, 2.5 percentage-point daily target change cap,
-   and three-session profile hold
+   and a three-session minimum hold for the displayed regime label (not the
+   weekly score profile)
 5. scales target amounts from current net equity
 6. writes the full parameter set atomically
 
@@ -218,21 +255,24 @@ SELL path can be enabled.
 
 ## Current Evidence
 
-The canonical 2026-07-31 harness used
+The latest real 2026-08-01 harness used
 `cache/public_shortterm_simulation_base.json` and the final config fingerprint
-`6f7b10ee981bb7c1034f6093f4bb96a0afb0e7de0f5d13a38c54de65c30b37a9`:
+`9242ebf14a6cdc94f2627c85f9b4ba1bd4d4cec61bdcff3436296dd4a0554fa9`:
 
-- 429 short and 368 long candidate profiles, including deterministic
+- 429 short and 396 long candidate profiles, including deterministic
   interaction samples; this is bounded sampling, not a global optimum proof
-- 17,821 short observations derived from only 71 currently bullish symbols in
-  that run; 946 was that snapshot's dynamic active count, not a fixed target,
-  and this is not a complete point-in-time account replay
-- seven short folds, three with enough unseen-test evidence, consensus 0.333333
-- the exact consensus profile's OOS objective mean was -35.016362
-- zero long-term observations and therefore zero long-term folds; 68 long-term
+- 237,214 short observations across the complete available replay base; the
+  active membership happened to contain 946 symbols for this run, but the
+  count is derived dynamically and is not a target
+- seven short folds, six with enough unseen-test evidence, consensus 0.166667
+- exact-consensus average OOS net return -19.72955%, latest fold -51.4336%,
+  and worst drawdown -51.4336%
+- zero long-term observations and therefore zero long-term folds; 72 long-term
   parameter paths were untested
-- complete quality inputs, but zero complete raw RS, pattern, point-in-time
-  anomaly, and WAIT-distance inputs; 49 short parameter paths were dead
+- raw coverage: RS 0, pattern 121,310, quality 231,314, point-in-time anomaly
+  0, WAIT distance 0; 13 short parameter paths were dead
+- bounded price outcomes existed for 228,458 observations, but cash, pending
+  orders, concurrent positions, and trailing state were not replayed
 - promotion status `rejected`, `live_apply_allowed=false`; both lanes therefore
   use the checked-in fallback automatically
 
@@ -242,18 +282,28 @@ of maximum or near-maximum profit.
 
 ## AWS Runtime Evidence At 2026-08-01 Inspection
 
-The direct AWS inspection found `public-api`, `trading-api`, and
-`trading-scheduler` healthy, while `morning-pipeline` was unhealthy. The old
-public-pipeline health contract incorrectly inherited private autotrade health
-ownership even though embedded trading events were disabled. The broker probe
-also returned an invalid-JSON/account-auth-not-ready failure. Therefore the
-08:20 preparation and automatic real-trading sequence are not yet proven on the
-deployed host.
+- Source `649da532` was fast-forwarded onto the AWS checkout after preserving
+  the 1,903 generated public-data changes in
+  `predeploy-generated-data-2026-08-01-649da532`.
+- New `public-api` and `morning-pipeline` images are healthy. The current active
+  scan and common-universe membership both contain 946 symbols with the same
+  SHA-256 fingerprint; 946 is the observed result, not a configured limit.
+- The final public-scope audit still failed because private authentication,
+  live synchronization, and execution-commit identity were not ready.
+- A full v2 anomaly collection stopped at OAuth before any symbol request. The
+  official token endpoint returned HTTP 200 with `Content-Type: text/html` and
+  a zero-byte body instead of the documented JSON token response.
+- New private `trading-api` and `trading-scheduler` images were not activated.
+  No new-format `cache/active_trading_parameter_profile.json` exists on AWS.
+  The old scheduler heartbeat is not proof of the new automatic profile path.
+- `linux_autotrade.paused`, the durable BUY brake, and the API new-BUY pause
+  remain engaged. Current-session submitted orders were zero at the audit.
 
-The health-ownership and anomaly-policy corrections described by the current
-work remain local until redeployment and post-deploy scenario verification.
-Do not treat a healthy scheduler heartbeat, a stored profile, or this document
-as evidence that broker authentication, order submission, or fills succeeded.
+The private deployment may continue only after OAuth returns valid JSON, the
+dynamic full-universe public/private v2 artifacts match, the current-session
+automatic profile validates, and the paused full deploy audit passes. A stored
+profile, healthy heartbeat, or checked-out source commit alone is not proof of
+automatic trading or a fill.
 
 ## Promotion And Rollback
 

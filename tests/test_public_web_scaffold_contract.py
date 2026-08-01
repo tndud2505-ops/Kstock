@@ -261,8 +261,14 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
 
         deploy_env_example = (ROOT / "public_pages.deploy.env.example").read_text(encoding="utf-8")
         self.assertIn("KIWOM_PUBLIC_PAGES_REFRESH_STATIC_SNAPSHOTS=0", deploy_env_example)
-        self.assertIn("KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS=900", deploy_env_example)
+        self.assertIn("KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS=0", deploy_env_example)
+        self.assertNotIn("KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS=900", deploy_env_example)
         self.assertIn("KIWOM_PUBLIC_PAGES_STATIC_ONLY=1", deploy_env_example)
+        deployment_env_example = (
+            ROOT / "deployment" / "public_pages.deploy.env.example"
+        ).read_text(encoding="utf-8")
+        self.assertIn("KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS=0", deployment_env_example)
+        self.assertNotIn("KIWOM_PUBLIC_PAGES_MIN_SCAN_ROWS=900", deployment_env_example)
 
     def test_public_web_api_layer_does_not_depend_on_internal_control_clients(self) -> None:
         expected_files = [

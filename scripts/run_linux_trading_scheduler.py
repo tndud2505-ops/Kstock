@@ -27,6 +27,7 @@ from domains.strategy_parameters.promotion_policy import (
     write_json_atomic,
 )
 from domains.strategy_parameters.runtime_profile import (
+    build_checked_in_runtime_profile,
     build_runtime_profile_from_harness,
     config_fingerprint,
     validate_runtime_profile,
@@ -535,21 +536,59 @@ class LinuxTradingScheduler:
             refresh_mode=refresh_mode,
         )
 
+    def _prepare_safe_same_session_catchup_profile(
+        self,
+        now: datetime,
+    ) -> dict[str, Any]:
+        """Apply the complete fallback without delaying a late engine start."""
+
+        config = load_premarket_parameter_config()
+        refresh_mode = "same_session_safe_fallback"
+        profile = build_checked_in_runtime_profile(
+            config=config,
+            session_date=now.date(),
+            generated_at=now,
+            fallback_reasons=["premarket_event_missed_safe_fallback"],
+        )
+        profile["parameter_refresh_mode"] = refresh_mode
+        profile["weekly_search_date"] = now.date().isoformat()
+        write_runtime_profile_atomic(
+            profile,
+            path=self.active_profile_path,
+        )
+        return self._profile_preparation_summary(
+            report={
+                "status": "needs_evidence",
+                "scheduler_simulation_status": "skipped_missed_window",
+                "scheduler_weekly_search_date": now.date().isoformat(),
+                "scheduler_inputs": self._current_scheduler_inputs(),
+            },
+            profile=profile,
+            reused=False,
+            refresh_mode=refresh_mode,
+        )
+
     def _premarket_weights_tick(self, now: datetime) -> None:
         if not base._truthy(os.environ.get("KIWOM_LINUX_AUTOTRADE_ENABLED")):
             return
         current_minute = _minutes_now(now)
+        premarket_minute = _clock_minutes(self.args.premarket_weights_at)
+        autotrade_start_minute = _clock_minutes(self.args.autotrade_start_at)
         if not (
-            _clock_minutes(self.args.premarket_weights_at)
+            premarket_minute
             <= current_minute
-            < _clock_minutes(self.args.autotrade_start_at)
+            < _clock_minutes(self.args.autotrade_start_window_end)
         ):
             return
         marker = self._marker("premarket_weights", now)
         if marker.is_file() or not self._retry_due("premarket_weights", now):
             return
         try:
-            profile_preparation = self._prepare_premarket_runtime_profile(now)
+            profile_preparation = (
+                self._prepare_safe_same_session_catchup_profile(now)
+                if current_minute >= autotrade_start_minute
+                else self._prepare_premarket_runtime_profile(now)
+            )
             payload = base._response_data(
                 base._http_json(
                     "POST",
@@ -558,11 +597,25 @@ class LinuxTradingScheduler:
                     timeout_seconds=float(self.args.weights_timeout_seconds),
                 )
             )
-            ok = bool(payload.get("ok")) and str(payload.get("status") or "") == "ready"
+            api_status = str(payload.get("status") or "")
+            ok = bool(payload.get("ok")) and api_status == "ready"
+            prepared_fingerprint = str(
+                profile_preparation["profile_fingerprint"]
+            )
+            consumer_fingerprint = str(
+                payload.get("runtime_parameter_profile_fingerprint")
+                or payload.get("profile_fingerprint")
+                or ""
+            )
+            if ok and consumer_fingerprint != prepared_fingerprint:
+                raise RuntimeError(
+                    "trading API consumer profile fingerprint does not match "
+                    "the prepared runtime profile"
+                )
             result = {
                 "ok": ok,
                 "at": now.isoformat(timespec="seconds"),
-                "status": payload.get("status"),
+                "status": api_status,
                 "response": payload,
                 "automatic_simulation_status": profile_preparation[
                     "simulation_status"
@@ -571,6 +624,9 @@ class LinuxTradingScheduler:
                 "profile_fingerprint": profile_preparation[
                     "profile_fingerprint"
                 ],
+                "consumer_profile_fingerprint": (
+                    consumer_fingerprint or None
+                ),
                 "fallback_used": profile_preparation["fallback_used"],
                 "fallback_reasons": profile_preparation["fallback_reasons"],
                 "parameter_refresh_mode": profile_preparation[

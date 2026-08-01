@@ -290,9 +290,10 @@ def test_effectiveness_audit_observes_pattern_parameter_through_raw_path() -> No
         {
             "parameter_path": (
                 "shortterm.scoring.pattern.component_weights.slope20"
-            ),
-            "status": "effective",
-            "candidate_profile_count": 1,
+                ),
+                "status": "effective",
+                "effect_level": "score_changed",
+                "candidate_profile_count": 1,
             "distinct_result_count": 1,
         }
     ]

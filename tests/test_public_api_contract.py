@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import sys
+import tempfile
 import unittest
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
@@ -249,12 +251,22 @@ class PublicApiContractTest(unittest.TestCase):
         ):
             captured["max_window"] = max_window
             captured["anomaly_history_by_code"] = anomaly_history_by_code
+            identity = module._public_simulation_membership_identity(snapshot_rows)
             return {
                 "schema_version": 3,
                 "max_window": max_window,
                 "symbol_meta": [{"code": "005930", "name": "Samsung", "group_key": "semiconductor", "rs_score": 50.0}],
-                "replays": [],
-                "meta": {"universe_count": 1},
+                "replays": [
+                    {
+                        "code": "005930",
+                        "name": "Samsung",
+                        "rows": [{"date": "20260731"}],
+                    }
+                ],
+                "meta": {
+                    "universe_count": 1,
+                    "membership_fingerprint": identity["fingerprint"],
+                },
             }
 
         def fake_summarize(base_payload, **kwargs):
@@ -375,13 +387,23 @@ class PublicApiContractTest(unittest.TestCase):
                     ],
                 },
             ],
-            "meta": {"private_token": "must-not-leak"},
+            "meta": {
+                "private_token": "must-not-leak",
+                "universe_count": 2,
+                "membership_fingerprint": module._public_simulation_membership_identity(
+                    [{"code": "005930"}, {"code": "000660"}]
+                )["fingerprint"],
+            },
         }
+        membership_identity = module._public_simulation_membership_identity(
+            [{"code": "005930"}, {"code": "000660"}]
+        )
 
         projected = module._serialize_public_shortterm_simulation_base(
             payload,
             scanned_at="2025-07-01T18:00:00+09:00",
             source_meta=source_meta,
+            membership_identity=membership_identity,
         )
 
         self.assertEqual(
@@ -403,6 +425,76 @@ class PublicApiContractTest(unittest.TestCase):
         self.assertEqual(len(projected["symbol_meta"]), projected["meta"]["included_row_count"])
         self.assertEqual(len(projected["replays"]), projected["meta"]["included_row_count"])
         self.assertEqual(projected["meta"]["included_bullish_count"], 1)
+
+    def test_public_simulation_base_rejects_same_count_different_membership(
+        self,
+    ) -> None:
+        spec = spec_from_file_location(
+            "kiwom_public_api_contract_simulation_membership",
+            PUBLIC_API_PATH,
+        )
+        self.assertIsNotNone(spec)
+        assert spec is not None
+        self.assertIsNotNone(spec.loader)
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        expected = module._public_simulation_membership_identity(
+            [{"code": "000001"}, {"code": "000002"}, {"code": "000003"}]
+        )
+        stale = module._public_simulation_membership_identity(
+            [{"code": "000001"}, {"code": "000002"}, {"code": "000004"}]
+        )
+        payload = {
+            "symbol_meta": [
+                {"code": code}
+                for code in stale["codes"]
+            ],
+            "replays": [
+                {"code": code, "rows": [{"date": "20260731"}]}
+                for code in stale["codes"]
+            ],
+            "meta": {
+                "universe_count": stale["count"],
+                "membership_fingerprint": stale["fingerprint"],
+            },
+        }
+
+        self.assertFalse(
+            module._public_simulation_base_matches_membership(payload, expected)
+        )
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            cache_path = Path(temp_dir) / "simulation-base.json"
+            cached_payload = {
+                "schema_version": 4,
+                "max_window": "1y",
+                **payload,
+                "meta": {
+                    **payload["meta"],
+                    "simulation_filter_version": 5,
+                    "snapshot_scanned_at": "2026-07-31T18:00:00+09:00",
+                    "included_row_count": 3,
+                    "included_bullish_count": 1,
+                    "raw_row_count": 3,
+                },
+            }
+            cache_path.write_text(json.dumps(cached_payload), encoding="utf-8")
+            module._PUBLIC_SHORTTERM_SIMULATION_BASE_PATH = cache_path
+
+            loaded = module._load_static_public_shortterm_simulation_base(
+                "2026-07-31T18:00:00+09:00",
+                source_meta={
+                    "included_row_count": 3,
+                    "included_bullish_count": 1,
+                    "raw_row_count": 3,
+                },
+                membership_identity=expected,
+                required_window="1m",
+            )
+
+            self.assertIsNone(loaded)
 
     def test_public_longterm_summary_is_sanitized(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_longterm_summary", PUBLIC_API_PATH)
