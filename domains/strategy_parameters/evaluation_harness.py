@@ -6,7 +6,7 @@ import math
 from collections import Counter, defaultdict
 from copy import deepcopy
 from statistics import mean, pstdev
-from typing import Any, Callable, Iterable
+from typing import Any, Callable, Iterable, Mapping
 
 
 ProfileEvaluator = Callable[[list[dict[str, Any]], dict[str, Any]], dict[str, Any]]
@@ -57,6 +57,359 @@ def _cumulative_return_pct(returns_pct: Iterable[float]) -> float:
     for item in returns_pct:
         equity *= 1.0 + float(item) / 100.0
     return round((equity - 1.0) * 100.0, 4)
+
+
+def _unavailable_account_replay_evidence() -> dict[str, Any]:
+    return {
+        "status": "unavailable",
+        "completeness": False,
+        "blockers": ["account_replay_evidence_unavailable"],
+        "initial_equity": None,
+        "ending_equity": None,
+        "net_return_pct": None,
+        "max_drawdown_pct": None,
+        "account_pnl_evaluable": False,
+    }
+
+
+def _account_replay_evidence(
+    evidence: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    if evidence is None:
+        return _unavailable_account_replay_evidence()
+    if not isinstance(evidence, Mapping):
+        result = _unavailable_account_replay_evidence()
+        result.update(
+            {
+                "status": "incomplete",
+                "blockers": ["account_replay_evidence_must_be_mapping"],
+            }
+        )
+        return result
+
+    replay_result: Any = evidence.get("replay_result")
+    if replay_result is None and isinstance(evidence.get("replay_input"), Mapping):
+        try:
+            from domains.strategy_parameters.account_ledger_replay import (
+                AccountLedgerReplayPolicy,
+                replay_account_ledger,
+            )
+
+            replay_input = dict(evidence["replay_input"])
+            raw_policy = replay_input.get("policy")
+            if isinstance(raw_policy, Mapping):
+                replay_input["policy"] = AccountLedgerReplayPolicy(**dict(raw_policy))
+            replay_result = replay_account_ledger(**replay_input)
+        except (KeyError, TypeError, ValueError) as exc:
+            result = _unavailable_account_replay_evidence()
+            result.update(
+                {
+                    "status": "incomplete",
+                    "blockers": [
+                        f"account_replay_execution_failed:{type(exc).__name__}"
+                    ],
+                }
+            )
+            return result
+    if replay_result is None and "completeness" in evidence:
+        replay_result = evidence
+    if not isinstance(replay_result, Mapping):
+        result = _unavailable_account_replay_evidence()
+        result.update(
+            {
+                "status": "incomplete",
+                "blockers": ["account_replay_result_missing"],
+            }
+        )
+        return result
+
+    blockers = [str(item) for item in list(replay_result.get("blockers") or []) if str(item)]
+    if replay_result.get("completeness") is not True:
+        blockers.insert(0, "account_replay_incomplete")
+
+    initial_equity = _number(
+        evidence.get("initial_equity", replay_result.get("initial_cash")),
+        math.nan,
+    )
+    ending_equity = _number(replay_result.get("ending_equity"), math.nan)
+    if not math.isfinite(initial_equity) or initial_equity <= 0.0:
+        blockers.append("account_replay_initial_equity_missing_or_nonpositive")
+    if not math.isfinite(ending_equity) or ending_equity < 0.0:
+        blockers.append("account_replay_ending_equity_missing_or_negative")
+
+    raw_curve = evidence.get("equity_curve", replay_result.get("equity_curve"))
+    curve: list[float] = []
+    if isinstance(raw_curve, list):
+        for index, item in enumerate(raw_curve):
+            raw_value = item.get("equity") if isinstance(item, Mapping) else item
+            parsed = _number(raw_value, math.nan)
+            if not math.isfinite(parsed) or parsed < 0.0:
+                blockers.append(f"account_replay_equity_curve_invalid:{index}")
+                continue
+            curve.append(parsed)
+    else:
+        blockers.append("account_replay_equity_curve_unavailable")
+    processed_sessions = max(0, int(_number(replay_result.get("processed_session_count"), 0)))
+    if not curve:
+        blockers.append("account_replay_equity_curve_empty")
+    if processed_sessions <= 0:
+        blockers.append("account_replay_processed_session_count_missing")
+    if curve and processed_sessions and len(curve) != processed_sessions:
+        blockers.append("account_replay_equity_curve_session_count_mismatch")
+    if curve and math.isfinite(ending_equity) and not math.isclose(
+        curve[-1], ending_equity, rel_tol=1e-9, abs_tol=1e-6
+    ):
+        blockers.append("account_replay_equity_curve_ending_equity_mismatch")
+
+    blockers = sorted(set(blockers))
+    complete = not blockers
+    net_return_pct = (
+        round((ending_equity / initial_equity - 1.0) * 100.0, 6)
+        if complete
+        else None
+    )
+    max_drawdown_pct = None
+    if complete:
+        peak = initial_equity
+        worst = 0.0
+        for equity in curve:
+            peak = max(peak, equity)
+            if peak > 0.0:
+                worst = min(worst, (equity / peak - 1.0) * 100.0)
+        max_drawdown_pct = round(worst, 6)
+    return {
+        "status": "complete" if complete else "incomplete",
+        "completeness": complete,
+        "blockers": blockers,
+        "initial_equity": round(initial_equity, 6) if math.isfinite(initial_equity) else None,
+        "ending_equity": round(ending_equity, 6) if math.isfinite(ending_equity) else None,
+        "net_return_pct": net_return_pct,
+        "max_drawdown_pct": max_drawdown_pct,
+        "position_count": replay_result.get("position_count"),
+        "pending_buy_count": replay_result.get("pending_buy_count"),
+        "account_pnl_evaluable": complete,
+    }
+
+
+def _optimizer_coverage_evidence(
+    evidence: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    if evidence is None:
+        return {
+            "status": "unavailable",
+            "completeness": False,
+            "blockers": ["optimizer_coverage_evidence_unavailable"],
+            "bounded_candidate_count": None,
+            "evaluated_candidate_count": None,
+            "coverage_ratio": None,
+            "observed_regret": None,
+            "maximum_allowed_regret": None,
+            "independent_holdout_observation_count": None,
+        }
+    if not isinstance(evidence, Mapping):
+        return {
+            "status": "incomplete",
+            "completeness": False,
+            "blockers": ["optimizer_coverage_evidence_must_be_mapping"],
+        }
+
+    blockers: list[str] = []
+    raw_bounded_count = _number(evidence.get("bounded_candidate_count"), math.nan)
+    raw_evaluated_count = _number(evidence.get("evaluated_candidate_count"), math.nan)
+    bounded_count = (
+        int(raw_bounded_count)
+        if math.isfinite(raw_bounded_count) and raw_bounded_count.is_integer()
+        else 0
+    )
+    evaluated_count = (
+        int(raw_evaluated_count)
+        if math.isfinite(raw_evaluated_count) and raw_evaluated_count.is_integer()
+        else 0
+    )
+    if evidence.get("search_space_bounded") is not True:
+        blockers.append("optimizer_search_space_not_proven_bounded")
+    if bounded_count <= 0:
+        blockers.append("optimizer_bounded_candidate_count_missing")
+    if evaluated_count <= 0 or evaluated_count != bounded_count:
+        blockers.append("optimizer_bounded_search_coverage_incomplete")
+    coverage_ratio = (
+        evaluated_count / bounded_count
+        if bounded_count > 0
+        else None
+    )
+
+    best_objective = _number(evidence.get("best_observed_objective"), math.nan)
+    selected_objective = _number(evidence.get("selected_objective"), math.nan)
+    maximum_allowed_regret = _number(
+        evidence.get("maximum_allowed_regret"), math.nan
+    )
+    observed_regret = None
+    if not math.isfinite(best_objective) or not math.isfinite(selected_objective):
+        blockers.append("optimizer_regret_objectives_missing")
+    else:
+        if selected_objective > best_objective + 1e-12:
+            blockers.append("optimizer_selected_objective_exceeds_best_observed")
+        observed_regret = max(0.0, best_objective - selected_objective)
+    system_maximum_allowed_regret = (
+        max(0.25, abs(best_objective) * 0.02)
+        if math.isfinite(best_objective)
+        else None
+    )
+    if not math.isfinite(maximum_allowed_regret) or maximum_allowed_regret < 0.0:
+        blockers.append("optimizer_maximum_allowed_regret_missing")
+    elif (
+        system_maximum_allowed_regret is not None
+        and maximum_allowed_regret > system_maximum_allowed_regret + 1e-12
+    ):
+        blockers.append("optimizer_claimed_regret_bound_too_wide")
+    elif observed_regret is not None and observed_regret > maximum_allowed_regret + 1e-12:
+        blockers.append("optimizer_observed_regret_exceeds_bound")
+
+    raw_holdout_count = _number(
+        evidence.get("independent_holdout_observation_count"), math.nan
+    )
+    holdout_count = (
+        int(raw_holdout_count)
+        if math.isfinite(raw_holdout_count) and raw_holdout_count.is_integer()
+        else 0
+    )
+    selected_fingerprint = str(evidence.get("selected_profile_fingerprint") or "")
+    holdout_fingerprint = str(evidence.get("holdout_profile_fingerprint") or "")
+    if evidence.get("holdout_is_independent") is not True:
+        blockers.append("optimizer_holdout_independence_not_proven")
+    if evidence.get("independent_holdout_passed") is not True:
+        blockers.append("optimizer_independent_holdout_not_passed")
+    if holdout_count <= 0:
+        blockers.append("optimizer_independent_holdout_evidence_missing")
+    if (
+        not selected_fingerprint
+        or not holdout_fingerprint
+        or selected_fingerprint != holdout_fingerprint
+    ):
+        blockers.append("optimizer_holdout_profile_identity_mismatch")
+    holdout_selected = _number(evidence.get("holdout_selected_objective"), math.nan)
+    holdout_baseline = _number(evidence.get("holdout_baseline_objective"), math.nan)
+    minimum_holdout_delta = _number(evidence.get("minimum_holdout_delta"), math.nan)
+    holdout_delta = None
+    if not math.isfinite(holdout_selected) or not math.isfinite(holdout_baseline):
+        blockers.append("optimizer_holdout_objectives_missing")
+    else:
+        holdout_delta = holdout_selected - holdout_baseline
+    if not math.isfinite(minimum_holdout_delta) or minimum_holdout_delta < 0.0:
+        blockers.append("optimizer_minimum_holdout_delta_missing")
+    elif holdout_delta is not None and holdout_delta < minimum_holdout_delta - 1e-12:
+        blockers.append("optimizer_holdout_delta_below_requirement")
+
+    blockers = sorted(set(blockers))
+    complete = not blockers
+    return {
+        "status": "complete" if complete else "incomplete",
+        "completeness": complete,
+        "blockers": blockers,
+        "bounded_candidate_count": bounded_count or None,
+        "evaluated_candidate_count": evaluated_count or None,
+        "coverage_ratio": round(coverage_ratio, 6) if coverage_ratio is not None else None,
+        "observed_regret": round(observed_regret, 6) if observed_regret is not None else None,
+        "maximum_allowed_regret": (
+            round(maximum_allowed_regret, 6)
+            if math.isfinite(maximum_allowed_regret)
+            else None
+        ),
+        "system_maximum_allowed_regret": (
+            round(system_maximum_allowed_regret, 6)
+            if system_maximum_allowed_regret is not None
+            else None
+        ),
+        "independent_holdout_observation_count": holdout_count or None,
+        "holdout_objective_delta": (
+            round(holdout_delta, 6) if holdout_delta is not None else None
+        ),
+        "minimum_holdout_delta": (
+            round(minimum_holdout_delta, 6)
+            if math.isfinite(minimum_holdout_delta)
+            else None
+        ),
+        "selected_profile_fingerprint": selected_fingerprint or None,
+        "holdout_profile_fingerprint": holdout_fingerprint or None,
+    }
+
+
+def _near_maximum_profit_claim(
+    results: Iterable[Mapping[str, Any]],
+    *,
+    optimizer_coverage_evidence: Mapping[str, Any] | None = None,
+    expected_profile_fingerprint: str | None = None,
+) -> dict[str, Any]:
+    evidence_rows = [
+        row.get("account_replay_evidence")
+        if isinstance(row.get("account_replay_evidence"), Mapping)
+        else _unavailable_account_replay_evidence()
+        for row in results
+    ]
+    blockers = sorted(
+        {
+            str(blocker)
+            for evidence in evidence_rows
+            for blocker in list(evidence.get("blockers") or [])
+            if str(blocker)
+        }
+    )
+    optimizer_evidence = _optimizer_coverage_evidence(optimizer_coverage_evidence)
+    if (
+        expected_profile_fingerprint
+        and optimizer_evidence.get("selected_profile_fingerprint")
+        != expected_profile_fingerprint
+    ):
+        optimizer_evidence = {
+            **optimizer_evidence,
+            "status": "incomplete",
+            "completeness": False,
+            "blockers": sorted(
+                {
+                    *list(optimizer_evidence.get("blockers") or []),
+                    "optimizer_selected_profile_identity_mismatch",
+                }
+            ),
+        }
+    blockers.extend(str(item) for item in optimizer_evidence.get("blockers") or [])
+
+    def has_claim_metrics(evidence: Mapping[str, Any]) -> bool:
+        return all(
+            math.isfinite(_number(evidence.get(field), math.nan))
+            for field in ("initial_equity", "ending_equity", "net_return_pct", "max_drawdown_pct")
+        )
+
+    if any(
+        evidence.get("completeness") is True and not has_claim_metrics(evidence)
+        for evidence in evidence_rows
+    ):
+        blockers.append("account_replay_claim_metrics_missing")
+    eligible = bool(evidence_rows) and all(
+        evidence.get("completeness") is True
+        and evidence.get("account_pnl_evaluable") is True
+        and has_claim_metrics(evidence)
+        for evidence in evidence_rows
+    ) and optimizer_evidence.get("completeness") is True
+    if any(evidence.get("completeness") is not True for evidence in evidence_rows) and not blockers:
+        blockers.append("account_replay_incomplete")
+    if not evidence_rows:
+        blockers.append("account_replay_evaluated_fold_evidence_unavailable")
+    return {
+        "status": "eligible" if eligible else "blocked",
+        "eligible": eligible,
+        "claim_scope": "bounded_evaluated_search_only",
+        "required_evidence": [
+            "complete_account_ledger_replay",
+            "complete_bounded_optimizer_coverage_and_regret",
+            "independent_holdout",
+        ],
+        "evaluated_result_count": len(evidence_rows),
+        "complete_result_count": sum(
+            1 for evidence in evidence_rows if evidence.get("completeness") is True
+        ),
+        "optimizer_coverage_evidence": optimizer_evidence,
+        "blockers": sorted(set(blockers)),
+    }
 
 
 def _objective(
@@ -240,6 +593,8 @@ def _shortterm_outcome_evidence(
 def evaluate_shortterm_profile(
     observations: list[dict[str, Any]],
     profile: dict[str, Any],
+    *,
+    account_replay_evidence: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     weights = _normalized_weights(
         profile.get("outer_weights"),
@@ -384,6 +739,24 @@ def evaluate_shortterm_profile(
             0.25,
         ),
     )
+    trade_level_objective = objective
+    account_diagnostic = _account_replay_evidence(account_replay_evidence)
+    account_objective_enabled = bool(profile.get("use_account_replay_objective", False))
+    account_objective_value = None
+    account_objective_status = "diagnostic_only"
+    if account_objective_enabled:
+        if account_diagnostic.get("completeness") is True:
+            account_objective_value = round(
+                _number(account_diagnostic.get("net_return_pct"))
+                - abs(_number(account_diagnostic.get("max_drawdown_pct")))
+                * _number(profile.get("maximum_drawdown_penalty"), 1.0),
+                6,
+            )
+            objective = account_objective_value
+            account_objective_status = "applied"
+        else:
+            objective = -1e12
+            account_objective_status = "blocked_incomplete_evidence"
     return {
         "profile_id": str(profile.get("profile_id") or "unnamed"),
         "objective": objective,
@@ -406,6 +779,13 @@ def evaluate_shortterm_profile(
             for row in selected
         ],
         "cost_bps": round(cost_pct * 100.0, 4),
+        "trade_level_objective": trade_level_objective,
+        "account_objective": {
+            "enabled": account_objective_enabled,
+            "status": account_objective_status,
+            "value": account_objective_value,
+        },
+        "account_replay_evidence": account_diagnostic,
         "outcome_evidence": _shortterm_outcome_evidence(observations),
         "limits": {
             "top_k": top_k,
@@ -519,6 +899,8 @@ def _longterm_component_scores(
 def evaluate_longterm_profile(
     observations: list[dict[str, Any]],
     profile: dict[str, Any],
+    *,
+    account_replay_evidence: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     weights = _normalized_weights(
         profile.get("outer_weights"),
@@ -773,6 +1155,24 @@ def evaluate_longterm_profile(
         * _number(profile.get("target_tracking_penalty"), 0.25),
         6,
     )
+    trade_level_objective = objective
+    account_diagnostic = _account_replay_evidence(account_replay_evidence)
+    account_objective_enabled = bool(profile.get("use_account_replay_objective", False))
+    account_objective_value = None
+    account_objective_status = "diagnostic_only"
+    if account_objective_enabled:
+        if account_diagnostic.get("completeness") is True:
+            account_objective_value = round(
+                _number(account_diagnostic.get("net_return_pct"))
+                - abs(_number(account_diagnostic.get("max_drawdown_pct")))
+                * _number(profile.get("maximum_drawdown_penalty"), 1.0),
+                6,
+            )
+            objective = account_objective_value
+            account_objective_status = "applied"
+        else:
+            objective = -1e12
+            account_objective_status = "blocked_incomplete_evidence"
     return {
         "profile_id": str(profile.get("profile_id") or "unnamed"),
         "objective": objective,
@@ -790,6 +1190,13 @@ def evaluate_longterm_profile(
         "minimum_horizon_evidence_count": minimum_horizon_evidence_count,
         "snapshot_count": len(grouped),
         "cost_bps": round(cost_pct * 100.0, 4),
+        "trade_level_objective": trade_level_objective,
+        "account_objective": {
+            "enabled": account_objective_enabled,
+            "status": account_objective_status,
+            "value": account_objective_value,
+        },
+        "account_replay_evidence": account_diagnostic,
         "action_counts": dict(action_counts),
         "selected_total_scores": selected_scores,
         "anomaly_parameter_evidence": {
@@ -875,6 +1282,7 @@ def run_walk_forward_search(
     test_sessions: int,
     minimum_folds: int = 3,
     minimum_evidence_count: int = 1,
+    optimizer_coverage_evidence: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     baseline_profile = next(
         (
@@ -1053,6 +1461,15 @@ def run_walk_forward_search(
                         "maximin_training_validation_then_stability"
                     ),
                 },
+                "near_maximum_profit_claim": _near_maximum_profit_claim(
+                    [
+                        selection_evidence["training"],
+                        selection_evidence["validation"],
+                        test_result,
+                    ],
+                    optimizer_coverage_evidence=optimizer_coverage_evidence,
+                    expected_profile_fingerprint=_profile_fingerprint(selected_profile),
+                ),
                 "paired_test_objective_delta": (
                     round(
                         _number(test_result.get("objective"))
@@ -1117,6 +1534,42 @@ def run_walk_forward_search(
         for row in evaluated
         if isinstance(row.get("consensus_test"), dict)
     ]
+    claim_results: list[Mapping[str, Any]] = []
+    for row in evaluated:
+        for key in ("training", "validation", "test", "consensus_test"):
+            result = row.get(key)
+            if isinstance(result, Mapping):
+                claim_results.append(result)
+    near_maximum_profit_claim = _near_maximum_profit_claim(
+        claim_results,
+        optimizer_coverage_evidence=optimizer_coverage_evidence,
+        expected_profile_fingerprint=(
+            _profile_fingerprint(consensus_profile)
+            if consensus_profile is not None
+            else None
+        ),
+    )
+    account_rows = [
+        result.get("account_replay_evidence")
+        if isinstance(result.get("account_replay_evidence"), Mapping)
+        else _unavailable_account_replay_evidence()
+        for result in claim_results
+    ]
+    account_replay_status = (
+        "complete"
+        if account_rows and all(row.get("account_pnl_evaluable") is True for row in account_rows)
+        else "unavailable"
+        if not account_rows or all(row.get("status") == "unavailable" for row in account_rows)
+        else "incomplete"
+    )
+    account_blockers = sorted(
+        {
+            str(blocker)
+            for row in account_rows
+            for blocker in list(row.get("blockers") or [])
+            if str(blocker)
+        }
+    )
     return {
         "status": status,
         "selected_profile_id": selected_profile_id,
@@ -1178,6 +1631,15 @@ def run_walk_forward_search(
             else 0.0
         ),
         "out_of_sample_metrics_profile": "consensus_profile",
+        "account_replay_evidence": {
+            "status": account_replay_status,
+            "evaluated_result_count": len(claim_results),
+            "complete_result_count": sum(
+                1 for row in account_rows if row.get("account_pnl_evaluable") is True
+            ),
+            "blockers": account_blockers,
+        },
+        "near_maximum_profit_claim": near_maximum_profit_claim,
         "selected_profile_counts": dict(selected_ids),
         "folds": results,
     }
@@ -1188,11 +1650,34 @@ def evaluate_combined_metrics(
     longterm_result: dict[str, Any],
     *,
     shortterm_weight: float = 0.5,
+    optimizer_coverage_evidence: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     short_weight = max(0.0, min(1.0, float(shortterm_weight)))
     long_weight = 1.0 - short_weight
     short_objective = _number(shortterm_result.get("objective"))
     long_objective = _number(longterm_result.get("objective"))
+    combined_profile_identity = {
+        "shortterm_profile_id": str(shortterm_result.get("profile_id") or "unnamed"),
+        "longterm_profile_id": str(longterm_result.get("profile_id") or "unnamed"),
+        "shortterm_weight": round(short_weight, 6),
+        "longterm_weight": round(long_weight, 6),
+    }
+    combined_profile_fingerprint = _profile_fingerprint(combined_profile_identity)
+    claim = _near_maximum_profit_claim(
+        [shortterm_result, longterm_result],
+        optimizer_coverage_evidence=optimizer_coverage_evidence,
+        expected_profile_fingerprint=combined_profile_fingerprint,
+    )
+    short_account = (
+        shortterm_result.get("account_replay_evidence")
+        if isinstance(shortterm_result.get("account_replay_evidence"), Mapping)
+        else _unavailable_account_replay_evidence()
+    )
+    long_account = (
+        longterm_result.get("account_replay_evidence")
+        if isinstance(longterm_result.get("account_replay_evidence"), Mapping)
+        else _unavailable_account_replay_evidence()
+    )
     return {
         "combined_objective": round(
             short_objective * short_weight + long_objective * long_weight,
@@ -1202,6 +1687,21 @@ def evaluate_combined_metrics(
         "longterm_weight": round(long_weight, 6),
         "shortterm_objective": short_objective,
         "longterm_objective": long_objective,
+        "combined_profile_fingerprint": combined_profile_fingerprint,
+        "account_replay_evidence": {
+            "status": (
+                "complete"
+                if short_account.get("account_pnl_evaluable") is True
+                and long_account.get("account_pnl_evaluable") is True
+                else "unavailable"
+                if short_account.get("status") == "unavailable"
+                and long_account.get("status") == "unavailable"
+                else "incomplete"
+            ),
+            "shortterm": short_account,
+            "longterm": long_account,
+        },
+        "near_maximum_profit_claim": claim,
         "verdict": (
             "usable_for_profile_comparison"
             if shortterm_result and longterm_result

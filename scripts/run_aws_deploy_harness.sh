@@ -115,13 +115,42 @@ fi
 
 pause_path="$PROJECT_ROOT/tmp/linux_autotrade.paused"
 stage_only_pause_marker_path="$PROJECT_ROOT/tmp/linux_autotrade.paused.stage-only-owned"
+staged_activation_service_source="$PROJECT_ROOT/deployment/systemd/kstock-staged-activation.service"
+staged_activation_timer_source="$PROJECT_ROOT/deployment/systemd/kstock-staged-activation.timer"
 transient_pause_marker_path="$PROJECT_ROOT/tmp/linux_autotrade.paused.deploy-owned"
 activation_receipt_path="$PROJECT_ROOT/tmp/staged_activation.receipt.json"
+activation_guard_path="$PROJECT_ROOT/tmp/staged_activation.in-progress.json"
 durable_buy_brake_path="$PROJECT_ROOT/tmp/live_new_buys.paused"
 authority_env_path="$PROJECT_ROOT/kiwoom.rest.execution.allowlist.env"
 pause_was_present=0
 stage_owned_pause_at_start=0
 stage_only_submitted_before=0
+
+rollback_staged_activation_timer_install() {
+  sudo systemctl disable --now kstock-staged-activation.timer >/dev/null 2>&1 || true
+  sudo rm -f -- \
+    /etc/systemd/system/kstock-staged-activation.service \
+    /etc/systemd/system/kstock-staged-activation.timer
+  sudo systemctl daemon-reload
+  sudo systemctl reset-failed kstock-staged-activation.service \
+    kstock-staged-activation.timer >/dev/null 2>&1 || true
+}
+
+install_staged_activation_timer() {
+  [[ -f "$staged_activation_service_source" ]]
+  [[ -f "$staged_activation_timer_source" ]]
+  if ! sudo install -m 644 "$staged_activation_service_source" \
+      /etc/systemd/system/kstock-staged-activation.service \
+    || ! sudo install -m 644 "$staged_activation_timer_source" \
+      /etc/systemd/system/kstock-staged-activation.timer \
+    || ! sudo systemctl daemon-reload \
+    || ! sudo systemctl enable --now kstock-staged-activation.timer \
+    || ! systemctl is-enabled --quiet kstock-staged-activation.timer \
+    || ! systemctl is-active --quiet kstock-staged-activation.timer; then
+    rollback_staged_activation_timer_install
+    return 1
+  fi
+}
 deploy_succeeded=0
 new_buys_pause_engaged=0
 backup_path=""
@@ -131,6 +160,7 @@ rollback_needed=0
 rollback_succeeded=0
 activation_trading_container_id=""
 activation_scheduler_container_id=""
+activation_guard_armed=0
 
 engage_file_brake() {
   local target="$1"
@@ -265,6 +295,75 @@ write_current_activation_receipt() {
     --commit "$deployed_commit" \
     --trading-container-id "$trading_id" \
     --scheduler-container-id "$scheduler_id"
+}
+
+arm_activation_guard() {
+  python3 - "$activation_guard_path" "$deployed_commit" \
+    "$activation_trading_container_id" "$activation_scheduler_container_id" <<'PY'
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+path = Path(sys.argv[1])
+payload = {
+    "version": "kstock-staged-activation-guard-v1",
+    "state": "activating",
+    "commit": sys.argv[2],
+    "trading_api_container_id": sys.argv[3],
+    "trading_scheduler_container_id": sys.argv[4],
+}
+path.parent.mkdir(parents=True, exist_ok=True)
+descriptor, temporary_name = tempfile.mkstemp(
+    prefix=f".{path.name}.", dir=path.parent, text=True
+)
+temporary_path = Path(temporary_name)
+try:
+    with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
+        json.dump(payload, handle, ensure_ascii=True, sort_keys=True)
+        handle.write("\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+    temporary_path.chmod(0o600)
+    os.replace(temporary_path, path)
+    directory_fd = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
+finally:
+    temporary_path.unlink(missing_ok=True)
+PY
+  activation_guard_armed=1
+}
+
+clear_activation_guard() {
+  rm -f -- "$activation_guard_path"
+  activation_guard_armed=0
+}
+
+verify_activation_brakes_released() {
+  local trading_id="$1"
+  [[ ! -e "$durable_buy_brake_path" \
+    && ! -e "$pause_path" \
+    && ! -e "$stage_only_pause_marker_path" ]] || return 1
+  docker exec -i "$trading_id" python - <<'PY'
+import json
+import urllib.request
+
+def read(url):
+    with urllib.request.urlopen(url, timeout=30) as response:
+        envelope = json.loads(response.read().decode("utf-8"))
+    return envelope.get("data", envelope) if isinstance(envelope, dict) else {}
+
+state = read("http://127.0.0.1:8200/api/autotrade/state")
+gateway = read("http://127.0.0.1:8200/api/gateway/status")
+if state.get("new_buys_paused") is not False:
+    raise SystemExit("activation receipt exists but API BUY pause is still engaged")
+if gateway.get("durable_buy_brake_engaged") is not False:
+    raise SystemExit("activation receipt exists but durable BUY brake is still engaged")
+PY
 }
 
 private_container_ids_unchanged() {
@@ -600,6 +699,12 @@ cleanup() {
   if [[ "$exit_code" -ne 0 && "$private_scope" -eq 1 ]]; then
     set +e
     engage_file_brake "$durable_buy_brake_path" >>"$LOG_PATH" 2>&1
+    if [[ "$activate_staged" -eq 1 ]] \
+      && { [[ "$activation_guard_armed" -eq 1 ]] \
+        || [[ -e "$activation_guard_path" ]]; }; then
+      claim_stage_only_pause >>"$LOG_PATH" 2>&1
+      rm -f -- "$activation_receipt_path"
+    fi
     engage_file_brake "$pause_path" >>"$LOG_PATH" 2>&1
     set_current_new_buys_pause true aws_deploy_failure >>"$LOG_PATH" 2>&1
     if [[ "$rollback_needed" -eq 1 && "$rollback_ready" -eq 1 ]]; then
@@ -612,6 +717,7 @@ cleanup() {
   exit "$exit_code"
 }
 trap cleanup EXIT
+trap 'exit 130' HUP INT TERM
 
 if [[ "$activate_staged" -eq 1 ]]; then
   if ! read -r activation_trading_container_id activation_scheduler_container_id \
@@ -619,18 +725,37 @@ if [[ "$activate_staged" -eq 1 ]]; then
     echo "deploy=failed phase=activate-staged-container-identity-missing safety=fail-closed" >&2
     exit 1
   fi
+  if [[ -e "$activation_guard_path" ]]; then
+    activation_guard_armed=1
+    engage_file_brake "$durable_buy_brake_path"
+    claim_stage_only_pause
+    engage_file_brake "$pause_path"
+    set_current_new_buys_pause true aws_activate_staged_recovery \
+      "$activation_trading_container_id" >>"$LOG_PATH" 2>&1
+    rm -f -- "$activation_receipt_path"
+    echo "activation_guard=recovered action=full-revalidation brakes=retained" \
+      >>"$LOG_PATH"
+  fi
   if [[ -f "$activation_receipt_path" ]]; then
-    if ! activation_receipt_matches_current \
+    if activation_receipt_matches_current \
         "$activation_trading_container_id" "$activation_scheduler_container_id" \
-      || ! verify_current_private_identity \
+      && verify_current_private_identity \
         "$activation_trading_container_id" "$activation_scheduler_container_id" \
-        >>"$LOG_PATH" 2>&1; then
+        >>"$LOG_PATH" 2>&1 \
+      && verify_activation_brakes_released \
+        "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
+      deploy_succeeded=1
+      echo "deploy=${MODE} scope=${SCOPE} result=already-activated action=no-op brakes=verified-released log=$LOG_PATH"
+      exit 0
+    fi
+    if pause_owned_by_stage_only; then
+      rm -f -- "$activation_receipt_path"
+      echo "activation_receipt=stale action=full-revalidation brakes=retained" \
+        >>"$LOG_PATH"
+    else
       echo "deploy=failed phase=activate-staged-receipt-mismatch safety=fail-closed" >&2
       exit 1
     fi
-    deploy_succeeded=1
-    echo "deploy=${MODE} scope=${SCOPE} result=already-activated action=no-op brakes=unchanged log=$LOG_PATH"
-    exit 0
   fi
   if ! pause_owned_by_stage_only; then
     echo "deploy=failed phase=activate-staged-provenance-missing safety=brakes-retained" >&2
@@ -789,6 +914,10 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
       echo "deploy=failed phase=verify-stage-only log=$LOG_PATH" >&2
       exit 1
     fi
+    if ! install_staged_activation_timer >>"$LOG_PATH" 2>&1; then
+      echo "deploy=failed phase=install-staged-activation-timer log=$LOG_PATH" >&2
+      exit 1
+    fi
     rm -f -- "$PROJECT_ROOT/tmp/private_runtime_rollback.required"
     deploy_succeeded=1
     echo "deploy=${MODE} scope=${SCOPE} result=staged orders_submitted=0 engine_active=false brakes=retained backup=$backup_path log=$LOG_PATH"
@@ -872,11 +1001,12 @@ PY
     echo "deploy=failed phase=activate-staged-container-identity-changed safety=brakes-retained" >&2
     exit 1
   fi
-  set_current_new_buys_pause false aws_deploy_verified \
-    "$activation_trading_container_id" \
-    >>"$LOG_PATH" 2>&1
-  new_buys_pause_engaged=0
-  sleep 35
+  if [[ "$activate_staged" -eq 0 ]]; then
+    set_current_new_buys_pause false aws_deploy_verified \
+      >>"$LOG_PATH" 2>&1
+    new_buys_pause_engaged=0
+    sleep 35
+  fi
 fi
 
 audit_args=(audit)
@@ -891,6 +1021,9 @@ if [[ "$private_scope" -eq 1 ]]; then
       "$activation_trading_container_id" "$activation_scheduler_container_id"; then
     echo "deploy=failed phase=activate-staged-container-identity-changed safety=brakes-retained" >&2
     exit 1
+  fi
+  if [[ "$activate_staged" -eq 1 ]]; then
+    arm_activation_guard >>"$LOG_PATH" 2>&1
   fi
   sudo rm -- "$durable_buy_brake_path"
   durable_check_prefix=(docker compose exec -T trading-api)
@@ -930,6 +1063,17 @@ if payload.get("durable_buy_brake_engaged") is not False:
     write_current_activation_receipt \
       "$activation_trading_container_id" "$activation_scheduler_container_id" \
       >>"$LOG_PATH" 2>&1
+    if [[ "$activate_staged" -eq 1 ]]; then
+      set_current_new_buys_pause false aws_deploy_verified \
+        "$activation_trading_container_id" >>"$LOG_PATH" 2>&1
+      new_buys_pause_engaged=0
+      if ! verify_activation_brakes_released \
+          "$activation_trading_container_id" >>"$LOG_PATH" 2>&1; then
+        echo "deploy=failed phase=verify-activation-brakes-released safety=fail-closed" >&2
+        exit 1
+      fi
+      clear_activation_guard
+    fi
   fi
 fi
 

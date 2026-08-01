@@ -99,6 +99,70 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
         self.assertFalse(regime.allow_new_buys)
         self.assertEqual(regime.max_new_buys_per_cycle, 0)
 
+    def test_runtime_zero_buy_counts_reach_execution_and_submit_no_buy(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            broker = self._RecordingBroker()
+            execution = ExecutionService(
+                position_service=PositionService(
+                    PositionStore(root / "positions.json")
+                ),
+                risk_service=RiskService(),
+                order_store=OrderStore(root / "orders.json"),
+                state_store=AutoTradeStateStore(
+                    root / "autotrade_state.json"
+                ),
+                broker_client=broker,
+            )
+            applied = execution.apply_runtime_parameters(
+                shortterm_profile={
+                    "maximum_positions": 12,
+                    "maximum_new_buys_per_day": 0,
+                    "maximum_new_buys_per_cycle": 0,
+                    "minimum_risk_reward": 1.5,
+                },
+                active_allocation_parameters=None,
+            )
+            execution.start("paper")
+            candidate = AutoTradeCandidateView(
+                code="005930",
+                name="Samsung Electronics",
+                group_key="semiconductor",
+                signal_state="BULLISH_CANDIDATE",
+                pattern_name="UP_CHANNEL",
+                total_score=70.0,
+                rs_score=70.0,
+                quality_score=70.0,
+                trade_setup="pullback",
+                execution_status="now",
+                entry_min=69_000.0,
+                entry_max=71_000.0,
+                stop_loss=67_000.0,
+                target_1=76_000.0,
+                target_2=80_000.0,
+                risk_reward_1=2.0,
+                warning_text="",
+                suggested_position_pct=5.0,
+                atr=2.0,
+                vol_ratio=1.0,
+            )
+            result = execution.evaluate_and_buy(
+                candidate=candidate,
+                available_cash=20_000_000.0,
+                account_equity=20_000_000.0,
+                current_price=70_000.0,
+                current_group_count=0,
+                actionable_candidates_count=5,
+                top_candidate_score=70.0,
+                snapshot_age_minutes=1.0,
+                now=datetime(2026, 5, 15, 10, 0, tzinfo=_KST),
+            )
+
+        self.assertEqual(applied["risk"]["maximum_new_buys_per_day"], 0)
+        self.assertEqual(applied["execution"]["maximum_new_buys_per_cycle"], 0)
+        self.assertFalse(result["ok"])
+        self.assertEqual(broker.buy_calls, [])
+
     def test_seed_15m_fast_defensive_targets_30_percent_combined_exposure(self) -> None:
         service = RiskService()
 

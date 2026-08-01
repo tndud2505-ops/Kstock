@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "profile_id": "weekly-validated-daily-selected-parameters-v3",
-  "config_fingerprint": "9242ebf14a6cdc94f2627c85f9b4ba1bd4d4cec61bdcff3436296dd4a0554fa9",
+  "config_fingerprint": "728b737ea57569beb6e6df30408c4edcae3c566fd0b381738feff36167d5aee3",
   "mode": "research_default",
   "selection": {
     "requested_profile_id": "weekly-validated-daily-selected-parameters-v3",
@@ -104,7 +104,7 @@
       "target_exposure_ratio": 0.15,
       "share_ratio": 0.35,
       "ramp_sessions": 60,
-      "daily_hard_buy_ratio": 0.01,
+      "daily_hard_buy_ratio": 0.0025,
       "rolling_20_buy_ratio": 0.04
     }
   },

@@ -20,9 +20,11 @@ passes.
 ## Independent Review Findings
 
 - Strategy edge critic: bounded coordinate plus deterministic interaction
-  search and chronological walk-forward exist. The current adapter does not
-  replay position sizing, cash, pending orders, concurrent holdings, trailing
-  exits, partial exits, or target 2, so it is not an account-PnL optimizer.
+  search and chronological walk-forward exist. An optional account-ledger
+  replay now models cash, reservations, pending and filled BUYs, concurrent
+  holdings, costs, stop, partial target 1, target 2, trailing, and maximum
+  holding exits. The canonical evidence adapter does not yet supply complete
+  ledger/equity-curve inputs, so it is still not a proven account-PnL optimizer.
 - Recommendation quality reviewer: the latest run had 429 short and 396 long
   candidates. Short evidence had six evaluated folds out of seven but only
   0.166667 exact-profile consensus and negative OOS results. Long observations
@@ -66,6 +68,35 @@ passes.
     and frozen execution-allowlist memberships and fingerprints.
 12. A same-count but different-membership simulation cache is rejected instead
     of being reused as current evidence.
+13. The daily layer keeps the weekly score profile as its anchor, tightens entry
+    score/count gates immediately on market deterioration, and relaxes only in
+    bounded daily steps. Recommendation cache identity includes the daily
+    policy and overlay fingerprints.
+14. Equity-proportional allocation subtracts conservatively valued holdings and
+    working BUY reservations from the target gap. Missing position or order
+    valuation fails closed, target/ceiling excess makes new-BUY capacity zero,
+    and no target level authorizes a forced SELL.
+15. Short-sale and lending collection now attempts every member of the active
+    dynamic universe. Successful public/private v2 pairs are archived
+    immutably before latest files are replaced. Public/private membership must
+    be unique, exactly identical, and match its recomputed fingerprint; the
+    completed three-file archive is promoted with one atomic directory rename.
+16. The evaluation harness exposes account net return and drawdown only when a
+    complete ledger and aligned equity curve exist. Ledger completeness alone
+    never permits a near-maximum claim. Eligibility is limited to the bounded
+    evaluated search and additionally requires exhaustive candidate coverage,
+    bounded regret, profile identity, and an independent passing holdout.
+17. The executable daily BUY hard cap is the minimum of the curve's policy
+    limit, target notional divided by the ramp sessions, remaining target gap,
+    and ceiling room.
+    For 20,000,000 KRW from zero exposure, strengths 25/75/100 begin at about
+    50,000/183,333/233,333 KRW rather than 200,000/600,000/800,000 KRW.
+18. Staged activation now writes a durable in-progress guard before releasing
+    brakes. Durable and scheduler brakes are released before an atomic receipt;
+    the API BUY pause is released last. Failure or termination re-engages all
+    three brakes, and a surviving guard makes the next timer perform full
+    validation again. Receipt no-op is allowed only when container identity and
+    all three released-brake states are verified.
 
 ## Current AWS State
 
@@ -85,6 +116,9 @@ passes.
   Weekly precompute is scheduled for Sunday 07:00 KST. Idempotent staged
   activation attempts are scheduled for Monday 08:30, 08:38, and 08:50 KST;
   any failed gate retains all BUY brakes.
+- The one-off collection/retry units have three-hour timeouts and the activation
+  attempts have one-hour timeouts. The next stage-only deployment also installs
+  a durable weekday activation timer so reboot cannot erase the retry schedule.
 - The inspected execution allowlist contained 946 symbols, but that value is an
   observed dynamic membership result, not a configured count or test target.
 
@@ -98,7 +132,11 @@ spending target, score target, or stored profile may bypass these gates.
 
 Final local verification before the recovery-only deployment hardening: 1,485
 Python tests and 114 subtests passed; the final recovery patch then passed 122
-focused tests and shell syntax checks. Two RS Node tests and both web
-applications' TypeScript checks also passed. The real harness still rejected promotion: 429 short profiles over
-237,214 observations produced 0.166667 consensus and -19.72955% average OOS net
-return, while 396 long profiles had zero long-term observations.
+focused tests and shell syntax checks. The new daily-overlay, gap-allocation,
+full-universe collection, immutable archive, account-ledger, and evaluation
+changes later passed a combined 238-test focused run and a final full run of
+1,533 Python tests plus 114 subtests. Two RS Node tests and both web
+applications' TypeScript checks also passed. The real harness still
+rejected promotion: 429 short profiles over 237,214 observations produced
+0.166667 consensus and -19.72955% average OOS net return, while 396 long
+profiles had zero long-term observations.

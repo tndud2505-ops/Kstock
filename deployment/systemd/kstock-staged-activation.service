@@ -1,0 +1,15 @@
+[Unit]
+Description=KSTOCK verified staged runtime activation
+After=docker.service network-online.target
+Requires=docker.service
+ConditionPathExists=|/home/ubuntu/Kstock/tmp/linux_autotrade.paused.stage-only-owned
+ConditionPathExists=|/home/ubuntu/Kstock/tmp/staged_activation.in-progress.json
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/Kstock
+Environment=HOME=/home/ubuntu
+ExecStart=/bin/bash ./scripts/run_aws_deploy_harness.sh activate-staged
+TimeoutStartSec=1h

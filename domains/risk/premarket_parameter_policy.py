@@ -131,6 +131,141 @@ def _validate_curve(value: Any) -> list[dict[str, float]]:
     return normalized
 
 
+def _payload_fingerprint(value: Any) -> str:
+    return hashlib.sha256(
+        json.dumps(
+            value,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    ).hexdigest()
+
+
+def _normalize_daily_overlay_parameters(value: Any) -> dict[str, Any]:
+    if not isinstance(value, dict) or int(value.get("schema_version") or 0) != 1:
+        raise ValueError("daily overlay parameters schema_version must be 1.")
+    shortterm = value.get("shortterm")
+    longterm = value.get("longterm")
+    if not isinstance(shortterm, dict) or not isinstance(longterm, dict):
+        raise ValueError("daily overlay shortterm and longterm groups are required.")
+
+    score = shortterm.get("minimum_total_score")
+    counts = shortterm.get("new_buy_count")
+    entry = longterm.get("entry_score")
+    if not all(isinstance(item, dict) for item in (score, counts, entry)):
+        raise ValueError("daily overlay score and count groups are required.")
+
+    neutral = _finite_number(
+        score.get("neutral_market_strength"),
+        field="daily_overlay.shortterm.minimum_total_score.neutral_market_strength",
+    )
+    absolute_min = _finite_number(
+        score.get("absolute_min"),
+        field="daily_overlay.shortterm.minimum_total_score.absolute_min",
+    )
+    absolute_max = _finite_number(
+        score.get("absolute_max"),
+        field="daily_overlay.shortterm.minimum_total_score.absolute_max",
+    )
+    score_deviation = _finite_number(
+        score.get("maximum_anchor_deviation"),
+        field="daily_overlay.shortterm.minimum_total_score.maximum_anchor_deviation",
+    )
+    score_relaxation = _finite_number(
+        score.get("maximum_daily_relaxation"),
+        field="daily_overlay.shortterm.minimum_total_score.maximum_daily_relaxation",
+    )
+    if not 0.0 < neutral < 100.0:
+        raise ValueError("daily overlay neutral market strength must be between 0 and 100.")
+    if not 50.0 <= absolute_min <= absolute_max <= 70.0:
+        raise ValueError("daily overlay short-term score bounds must stay inside 50..70.")
+    if not 0.0 <= score_deviation <= 2.0:
+        raise ValueError("daily overlay short-term anchor deviation cannot exceed 2.")
+    if not 0.0 < score_relaxation <= 1.0:
+        raise ValueError("daily overlay short-term daily relaxation cannot exceed 1.")
+
+    zero_strength = _finite_number(
+        counts.get("zero_count_market_strength"),
+        field="daily_overlay.shortterm.new_buy_count.zero_count_market_strength",
+    )
+    anchor_strength = _finite_number(
+        counts.get("anchor_market_strength"),
+        field="daily_overlay.shortterm.new_buy_count.anchor_market_strength",
+    )
+    maximum_multiplier = _finite_number(
+        counts.get("maximum_multiplier"),
+        field="daily_overlay.shortterm.new_buy_count.maximum_multiplier",
+    )
+    maximum_daily_increase = int(
+        _finite_number(
+            counts.get("maximum_daily_increase"),
+            field="daily_overlay.shortterm.new_buy_count.maximum_daily_increase",
+        )
+    )
+    if not 0.0 <= zero_strength < anchor_strength <= 100.0:
+        raise ValueError("daily overlay new-buy strength anchors are invalid.")
+    if not 1.0 <= maximum_multiplier <= 1.5:
+        raise ValueError("daily overlay new-buy multiplier must stay inside 1..1.5.")
+    if not 0 <= maximum_daily_increase <= 1:
+        raise ValueError("daily overlay new-buy daily increase cannot exceed 1.")
+
+    long_neutral = _finite_number(
+        entry.get("neutral_market_strength"),
+        field="daily_overlay.longterm.entry_score.neutral_market_strength",
+    )
+    long_deviation = _finite_number(
+        entry.get("maximum_anchor_deviation"),
+        field="daily_overlay.longterm.entry_score.maximum_anchor_deviation",
+    )
+    long_relaxation = _finite_number(
+        entry.get("maximum_daily_relaxation"),
+        field="daily_overlay.longterm.entry_score.maximum_daily_relaxation",
+    )
+    entry_fields = [str(item) for item in list(entry.get("fields") or [])]
+    protected_fields = [
+        str(item) for item in list(longterm.get("protected_fields") or [])
+    ]
+    if not 0.0 < long_neutral < 100.0:
+        raise ValueError("daily overlay long-term neutral strength is invalid.")
+    if not 0.0 <= long_deviation <= 1.0:
+        raise ValueError("daily overlay long-term anchor deviation cannot exceed 1.")
+    if not 0.0 < long_relaxation <= 0.5:
+        raise ValueError("daily overlay long-term daily relaxation cannot exceed 0.5.")
+    if entry_fields != ["minimum_score", "watch_score", "core_score", "add_score"]:
+        raise ValueError("daily overlay may change only long-term entry/add thresholds.")
+    if protected_fields != ["hold_score", "trim_score", "exit_score"]:
+        raise ValueError("daily overlay must protect long-term hold/trim/exit thresholds.")
+
+    return {
+        "schema_version": 1,
+        "shortterm": {
+            "minimum_total_score": {
+                "neutral_market_strength": round(neutral, 4),
+                "absolute_min": round(absolute_min, 4),
+                "absolute_max": round(absolute_max, 4),
+                "maximum_anchor_deviation": round(score_deviation, 4),
+                "maximum_daily_relaxation": round(score_relaxation, 4),
+            },
+            "new_buy_count": {
+                "zero_count_market_strength": round(zero_strength, 4),
+                "anchor_market_strength": round(anchor_strength, 4),
+                "maximum_multiplier": round(maximum_multiplier, 4),
+                "maximum_daily_increase": maximum_daily_increase,
+            },
+        },
+        "longterm": {
+            "entry_score": {
+                "neutral_market_strength": round(long_neutral, 4),
+                "maximum_anchor_deviation": round(long_deviation, 4),
+                "maximum_daily_relaxation": round(long_relaxation, 4),
+                "fields": entry_fields,
+            },
+            "protected_fields": protected_fields,
+        },
+    }
+
+
 def load_premarket_parameter_config_from_payload(
     payload: dict[str, Any],
 ) -> dict[str, Any]:
@@ -154,11 +289,42 @@ def load_premarket_parameter_config_from_payload(
     anomaly = normalized.get("anomaly")
     allocation = normalized.get("allocation")
     evaluation = normalized.get("evaluation")
+    daily_overlay = normalized.get("daily_overlay")
     if not all(
         isinstance(value, dict)
-        for value in (shortterm, longterm, anomaly, allocation, evaluation)
+        for value in (
+            shortterm,
+            longterm,
+            anomaly,
+            allocation,
+            evaluation,
+            daily_overlay,
+        )
     ):
-        raise ValueError("All shortterm, longterm, anomaly, allocation, and evaluation groups are required.")
+        raise ValueError(
+            "All shortterm, longterm, anomaly, allocation, daily_overlay, "
+            "and evaluation groups are required."
+        )
+
+    if int(daily_overlay.get("schema_version") or 0) != 1:
+        raise ValueError("daily_overlay.schema_version must be 1.")
+    if not isinstance(daily_overlay.get("weekly_search_enabled"), bool):
+        raise ValueError("daily overlay weekly_search_enabled must be boolean.")
+    weekly_contract = daily_overlay.get("weekly_profile_contract")
+    if not isinstance(weekly_contract, dict) or weekly_contract != {
+        "lane_field": "daily_overlay_parameters",
+        "requires_matching_lane_payloads": True,
+        "requires_validated_lane_profile_fingerprints": True,
+    }:
+        raise ValueError("daily overlay weekly profile contract is invalid.")
+    normalized["daily_overlay"]["defaults"] = (
+        _normalize_daily_overlay_parameters(
+            {
+                "schema_version": daily_overlay["schema_version"],
+                **deepcopy(daily_overlay.get("defaults") or {}),
+            }
+        )
+    )
 
     final_defaults = shortterm["scoring"]["final"]["defaults"]
     normalized["shortterm"]["scoring"]["final"]["defaults"] = (
@@ -357,6 +523,8 @@ def _allocation_with_amounts(
     ramp_sessions: int,
     config: dict[str, Any],
     target_exposure_ratio_override: float | None = None,
+    current_invested_notional_krw: float = 0.0,
+    pending_buy_notional_krw: float = 0.0,
 ) -> dict[str, Any]:
     allocation = interpolate_allocation_parameters(
         market_strength,
@@ -378,6 +546,28 @@ def _allocation_with_amounts(
     shortterm_share = allocation["shortterm_share_ratio"]
     target_krw = equity_krw * target_ratio
     ceiling_krw = equity_krw * ceiling_ratio
+    invested_krw = max(0.0, float(current_invested_notional_krw))
+    pending_buy_krw = max(0.0, float(pending_buy_notional_krw))
+    committed_exposure_krw = invested_krw + pending_buy_krw
+    target_gap_krw = max(0.0, target_krw - committed_exposure_krw)
+    ceiling_remaining_krw = max(
+        0.0,
+        ceiling_krw - committed_exposure_krw,
+    )
+    buy_room_krw = min(target_gap_krw, ceiling_remaining_krw)
+    # Keep the ramp stateless and linear from cash: recomputing from the
+    # remaining gap would shrink the allowance every session and only approach
+    # the target asymptotically instead of reaching it within ramp_sessions.
+    effective_ramp_daily_buy_cap_krw = target_krw / ramp_sessions
+    uncapped_policy_daily_hard_buy_krw = (
+        equity_krw * allocation["daily_hard_buy_ratio"]
+    )
+    daily_soft_krw = min(effective_ramp_daily_buy_cap_krw, buy_room_krw)
+    daily_hard_krw = min(
+        uncapped_policy_daily_hard_buy_krw,
+        effective_ramp_daily_buy_cap_krw,
+        buy_room_krw,
+    )
     shortterm_target_krw = target_krw * shortterm_share
     longterm_target_krw = target_krw - shortterm_target_krw
     legacy_name = _legacy_regime_name(market_strength)
@@ -399,11 +589,34 @@ def _allocation_with_amounts(
             ceiling_ratio * (1.0 - shortterm_share),
             6,
         ),
-        "daily_new_buy_soft_ratio": round(target_ratio / ramp_sessions, 6),
-        "daily_new_buy_hard_ratio": allocation["daily_hard_buy_ratio"],
+        "daily_new_buy_soft_ratio": round(daily_soft_krw / equity_krw, 6),
+        "daily_new_buy_hard_ratio": round(daily_hard_krw / equity_krw, 6),
+        "daily_hard_buy_ratio": round(daily_hard_krw / equity_krw, 6),
+        "uncapped_policy_daily_hard_buy_ratio": round(
+            allocation["daily_hard_buy_ratio"],
+            6,
+        ),
+        "effective_ramp_daily_buy_cap_ratio": round(
+            effective_ramp_daily_buy_cap_krw / equity_krw,
+            6,
+        ),
         "rolling_5_session_buy_cap_ratio": allocation["rolling_5_buy_ratio"],
         "rolling_20_session_buy_cap_ratio": allocation["rolling_20_buy_ratio"],
         "target_exposure_krw": round(target_krw, 4),
+        "current_invested_notional_krw": round(invested_krw, 4),
+        "pending_buy_notional_krw": round(pending_buy_krw, 4),
+        "committed_exposure_krw": round(committed_exposure_krw, 4),
+        "committed_exposure_ratio": round(
+            committed_exposure_krw / equity_krw,
+            6,
+        ),
+        "target_gap_krw": round(target_gap_krw, 4),
+        "target_gap_ratio": round(target_gap_krw / equity_krw, 6),
+        "ceiling_remaining_krw": round(ceiling_remaining_krw, 4),
+        "ceiling_remaining_ratio": round(
+            ceiling_remaining_krw / equity_krw,
+            6,
+        ),
         "exposure_floor_krw": round(target_krw, 4),
         "exposure_ceiling_krw": round(ceiling_krw, 4),
         "shortterm_target_krw": round(shortterm_target_krw, 4),
@@ -416,12 +629,14 @@ def _allocation_with_amounts(
             equity_krw * ceiling_ratio * (1.0 - shortterm_share),
             4,
         ),
-        "daily_new_buy_soft_krw": round(
-            equity_krw * target_ratio / ramp_sessions,
+        "daily_new_buy_soft_krw": round(daily_soft_krw, 4),
+        "daily_new_buy_hard_krw": round(daily_hard_krw, 4),
+        "uncapped_policy_daily_hard_buy_krw": round(
+            uncapped_policy_daily_hard_buy_krw,
             4,
         ),
-        "daily_new_buy_hard_krw": round(
-            equity_krw * allocation["daily_hard_buy_ratio"],
+        "effective_ramp_daily_buy_cap_krw": round(
+            effective_ramp_daily_buy_cap_krw,
             4,
         ),
         "rolling_5_session_buy_cap_krw": round(
@@ -633,6 +848,504 @@ def _resolve_runtime_profile(
     )
 
 
+def _daily_overlay_parameter_source(
+    *,
+    runtime_profile: dict[str, Any],
+    shortterm_profile: dict[str, Any],
+    longterm_profile: dict[str, Any],
+    config: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    overlay_config = config["daily_overlay"]
+    defaults = deepcopy(overlay_config["defaults"])
+    lane_field = str(
+        overlay_config["weekly_profile_contract"]["lane_field"]
+    )
+    candidates = {
+        "shortterm": shortterm_profile.get(lane_field),
+        "longterm": longterm_profile.get(lane_field),
+    }
+    candidate_present = any(
+        isinstance(item, dict) for item in candidates.values()
+    )
+    provenance = {
+        "source": "checked_in_conservative_domain",
+        "weekly_search_enabled": bool(
+            overlay_config.get("weekly_search_enabled")
+        ),
+        "weekly_profile_lane_field": lane_field,
+        "weekly_profile_candidate_present": candidate_present,
+        "validated_lane_profile_fingerprints_required": True,
+        "fallback_reasons": [],
+    }
+    if not provenance["weekly_search_enabled"]:
+        if candidate_present:
+            provenance["fallback_reasons"].append(
+                "weekly_overlay_search_not_enabled"
+            )
+        else:
+            provenance["fallback_reasons"].append(
+                "weekly_overlay_not_searched"
+            )
+        return defaults, provenance
+    if not all(isinstance(item, dict) for item in candidates.values()):
+        provenance["fallback_reasons"].append(
+            "weekly_overlay_missing_from_one_or_more_lanes"
+        )
+        return defaults, provenance
+    try:
+        normalized = {
+            lane: _normalize_daily_overlay_parameters(item)
+            for lane, item in candidates.items()
+        }
+    except (TypeError, ValueError, OverflowError):
+        provenance["fallback_reasons"].append(
+            "weekly_overlay_parameters_invalid"
+        )
+        return defaults, provenance
+    if normalized["shortterm"] != normalized["longterm"]:
+        provenance["fallback_reasons"].append(
+            "weekly_overlay_lane_payload_mismatch"
+        )
+        return defaults, provenance
+    if str(runtime_profile.get("status") or "") != "auto_validated_applied":
+        provenance["fallback_reasons"].append(
+            "weekly_overlay_runtime_profile_not_validated"
+        )
+        return defaults, provenance
+    provenance["source"] = "weekly_fingerprinted_lane_profiles"
+    provenance["fallback_reasons"] = []
+    return normalized["shortterm"], provenance
+
+
+def _daily_score_target(
+    *,
+    anchor: float,
+    market_strength: float,
+    neutral_strength: float,
+    maximum_deviation: float,
+) -> float:
+    if market_strength < neutral_strength:
+        offset = maximum_deviation * (
+            (neutral_strength - market_strength) / neutral_strength
+        )
+    else:
+        offset = -maximum_deviation * (
+            (market_strength - neutral_strength)
+            / (100.0 - neutral_strength)
+        )
+    return anchor + max(-maximum_deviation, min(maximum_deviation, offset))
+
+
+def _stabilized_relaxation(
+    *,
+    target: float,
+    previous: float | None,
+    anchor: float,
+    maximum_daily_relaxation: float,
+) -> float:
+    # Raising a threshold is defensive and applies immediately. Lowering it
+    # creates entry capacity, so it is limited relative to yesterday.
+    if target >= anchor:
+        return target
+    prior = anchor if previous is None else previous
+    return max(target, prior - maximum_daily_relaxation)
+
+
+def _previous_overlay_state(
+    previous_policy: dict[str, Any] | None,
+    *,
+    anchor_fingerprint: str,
+    parameters_fingerprint: str,
+    current_session_date: str,
+) -> tuple[dict[str, Any], bool, bool, str]:
+    if not isinstance(previous_policy, dict):
+        return {}, False, False, "previous_policy_missing"
+    previous = previous_policy.get("daily_overlay")
+    if not isinstance(previous, dict):
+        return {}, False, False, "previous_overlay_missing"
+    declared = str(previous.get("overlay_fingerprint") or "")
+    fingerprint_payload = {
+        key: deepcopy(value)
+        for key, value in previous.items()
+        if key != "overlay_fingerprint"
+    }
+    if declared != _payload_fingerprint(fingerprint_payload):
+        return {}, False, False, "previous_overlay_fingerprint_invalid"
+    if str(previous.get("anchor_fingerprint") or "") != anchor_fingerprint:
+        return {}, False, False, "previous_overlay_anchor_changed"
+    if (
+        str(previous.get("parameters_fingerprint") or "")
+        != parameters_fingerprint
+    ):
+        return {}, False, False, "previous_overlay_parameters_changed"
+    previous_session_date = str(previous.get("session_date") or "")
+    if not previous_session_date or not current_session_date:
+        return {}, False, False, "previous_overlay_session_missing"
+    if previous_session_date > current_session_date:
+        return {}, False, False, "previous_overlay_from_future_session"
+    same_session = previous_session_date == current_session_date
+    return (
+        previous,
+        True,
+        same_session,
+        (
+            "same_session_overlay_compatible"
+            if same_session
+            else "previous_session_overlay_compatible"
+        ),
+    )
+
+
+def _apply_daily_market_overlay(
+    *,
+    shortterm_profile: dict[str, Any],
+    longterm_profile: dict[str, Any],
+    runtime_profile: dict[str, Any],
+    raw_market_strength: float,
+    smoothed_market_strength: float,
+    orders_ready: bool,
+    display_reference_only: bool,
+    previous_policy: dict[str, Any] | None,
+    config: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    parameters, provenance = _daily_overlay_parameter_source(
+        runtime_profile=runtime_profile,
+        shortterm_profile=shortterm_profile,
+        longterm_profile=longterm_profile,
+        config=config,
+    )
+    parameters_fingerprint = _payload_fingerprint(parameters)
+    short_anchor = {
+        "minimum_total_score": _finite_number(
+            shortterm_profile.get("minimum_total_score"),
+            field="shortterm_profile.minimum_total_score",
+        ),
+        "maximum_positions": max(
+            0,
+            int(shortterm_profile.get("maximum_positions") or 0),
+        ),
+        "maximum_new_buys_per_day": max(
+            0,
+            int(shortterm_profile.get("maximum_new_buys_per_day") or 0),
+        ),
+        "maximum_new_buys_per_cycle": max(
+            0,
+            int(shortterm_profile.get("maximum_new_buys_per_cycle") or 0),
+        ),
+    }
+    long_entry_fields = parameters["longterm"]["entry_score"]["fields"]
+    long_protected_fields = parameters["longterm"]["protected_fields"]
+    long_anchor = {
+        field: _finite_number(
+            longterm_profile.get(field),
+            field=f"longterm_profile.{field}",
+        )
+        for field in [*long_entry_fields, *long_protected_fields]
+    }
+    anchors = {
+        "shortterm": short_anchor,
+        "longterm": long_anchor,
+    }
+    anchor_fingerprint = _payload_fingerprint(anchors)
+    current_session_date = str(runtime_profile.get("session_date") or "")
+    (
+        previous,
+        prior_compatible,
+        same_session,
+        prior_reason,
+    ) = _previous_overlay_state(
+        previous_policy,
+        anchor_fingerprint=anchor_fingerprint,
+        parameters_fingerprint=parameters_fingerprint,
+        current_session_date=current_session_date,
+    )
+    previous_short = (
+        previous.get("shortterm", {}).get("effective", {})
+        if prior_compatible
+        else {}
+    )
+    previous_long = (
+        previous.get("longterm", {}).get("effective", {})
+        if prior_compatible
+        else {}
+    )
+
+    raw_strength = max(0.0, min(100.0, float(raw_market_strength)))
+    smoothed_strength = max(
+        0.0,
+        min(100.0, float(smoothed_market_strength)),
+    )
+    # BUY relaxation follows the stabilized market signal, while a sudden
+    # deterioration is applied immediately.  Exposure targets can remain
+    # smooth, but an optimistic EMA must never delay a defensive BUY gate.
+    strength = min(raw_strength, smoothed_strength)
+    score_parameters = parameters["shortterm"]["minimum_total_score"]
+    score_anchor = short_anchor["minimum_total_score"]
+    score_lower = max(
+        float(score_parameters["absolute_min"]),
+        score_anchor - float(score_parameters["maximum_anchor_deviation"]),
+    )
+    score_upper = min(
+        float(score_parameters["absolute_max"]),
+        score_anchor + float(score_parameters["maximum_anchor_deviation"]),
+    )
+    score_target = max(
+        score_lower,
+        min(
+            score_upper,
+            _daily_score_target(
+                anchor=score_anchor,
+                market_strength=strength,
+                neutral_strength=float(
+                    score_parameters["neutral_market_strength"]
+                ),
+                maximum_deviation=float(
+                    score_parameters["maximum_anchor_deviation"]
+                ),
+            ),
+        ),
+    )
+    previous_score = (
+        _finite_number(
+            previous_short.get("minimum_total_score"),
+            field="previous_overlay.shortterm.minimum_total_score",
+        )
+        if "minimum_total_score" in previous_short
+        else None
+    )
+    effective_score = max(
+        score_lower,
+        min(
+            score_upper,
+            _stabilized_relaxation(
+                target=score_target,
+                previous=previous_score,
+                anchor=score_anchor,
+                maximum_daily_relaxation=(
+                    0.0
+                    if same_session
+                    else float(score_parameters["maximum_daily_relaxation"])
+                ),
+            ),
+        ),
+    )
+
+    count_parameters = parameters["shortterm"]["new_buy_count"]
+    zero_strength = float(count_parameters["zero_count_market_strength"])
+    anchor_strength = float(count_parameters["anchor_market_strength"])
+    maximum_multiplier = float(count_parameters["maximum_multiplier"])
+    if strength <= anchor_strength:
+        span = max(1.0, anchor_strength - zero_strength)
+        count_multiplier = max(
+            0.0,
+            min(1.0, (strength - zero_strength) / span),
+        )
+    else:
+        count_multiplier = 1.0 + (
+            (maximum_multiplier - 1.0)
+            * (strength - anchor_strength)
+            / (100.0 - anchor_strength)
+        )
+    count_multiplier = max(0.0, min(maximum_multiplier, count_multiplier))
+    target_day_count = min(
+        short_anchor["maximum_positions"],
+        int(
+            math.floor(
+                short_anchor["maximum_new_buys_per_day"]
+                * count_multiplier
+                + 1e-9
+            )
+        ),
+    )
+    target_cycle_count = min(
+        target_day_count,
+        int(
+            math.floor(
+                short_anchor["maximum_new_buys_per_cycle"]
+                * count_multiplier
+                + 1e-9
+            )
+        ),
+    )
+    previous_stabilized_short = (
+        previous.get("shortterm", {}).get("stabilized", {})
+        if prior_compatible
+        else {}
+    )
+    previous_day_count = (
+        max(
+            0,
+            int(
+                previous_stabilized_short.get("maximum_new_buys_per_day")
+                or 0
+            ),
+        )
+        if prior_compatible
+        else short_anchor["maximum_new_buys_per_day"]
+    )
+    previous_cycle_count = (
+        max(
+            0,
+            int(
+                previous_stabilized_short.get("maximum_new_buys_per_cycle")
+                or 0
+            ),
+        )
+        if prior_compatible
+        else short_anchor["maximum_new_buys_per_cycle"]
+    )
+    daily_increase = (
+        0
+        if same_session
+        else int(count_parameters["maximum_daily_increase"])
+    )
+    effective_day_count = (
+        min(target_day_count, previous_day_count + daily_increase)
+        if target_day_count > previous_day_count
+        else target_day_count
+    )
+    effective_cycle_count = (
+        min(target_cycle_count, previous_cycle_count + daily_increase)
+        if target_cycle_count > previous_cycle_count
+        else target_cycle_count
+    )
+    effective_cycle_count = min(effective_day_count, effective_cycle_count)
+    if not display_reference_only and not orders_ready:
+        effective_day_count = 0
+        effective_cycle_count = 0
+
+    effective_shortterm = deepcopy(shortterm_profile)
+    effective_shortterm["minimum_total_score"] = round(effective_score, 4)
+    effective_shortterm["maximum_new_buys_per_day"] = effective_day_count
+    effective_shortterm["maximum_new_buys_per_cycle"] = effective_cycle_count
+
+    entry_parameters = parameters["longterm"]["entry_score"]
+    long_target: dict[str, float] = {}
+    long_effective: dict[str, float] = {}
+    for field in long_entry_fields:
+        anchor = long_anchor[field]
+        target = _daily_score_target(
+            anchor=anchor,
+            market_strength=strength,
+            neutral_strength=float(
+                entry_parameters["neutral_market_strength"]
+            ),
+            maximum_deviation=float(
+                entry_parameters["maximum_anchor_deviation"]
+            ),
+        )
+        previous_value = (
+            _finite_number(
+                previous_long.get(field),
+                field=f"previous_overlay.longterm.{field}",
+            )
+            if field in previous_long
+            else None
+        )
+        effective_value = _stabilized_relaxation(
+            target=target,
+            previous=previous_value,
+            anchor=anchor,
+            maximum_daily_relaxation=(
+                0.0
+                if same_session
+                else float(entry_parameters["maximum_daily_relaxation"])
+            ),
+        )
+        long_target[field] = round(target, 4)
+        long_effective[field] = round(effective_value, 4)
+    long_effective["add_score"] = max(
+        long_effective["add_score"],
+        long_anchor["hold_score"],
+    )
+    effective_longterm = deepcopy(longterm_profile)
+    effective_longterm.update(long_effective)
+    for field in long_protected_fields:
+        effective_longterm[field] = long_anchor[field]
+
+    overlay = {
+        "schema_version": 1,
+        "status": (
+            "display_reference"
+            if display_reference_only
+            else "active"
+            if orders_ready
+            else "fail_closed"
+        ),
+        "session_date": current_session_date,
+        "market_strength_source": (
+            "raw_if_weaker_otherwise_smoothed_daily_market_strength"
+        ),
+        "market_strength": round(strength, 4),
+        "raw_market_strength": round(raw_strength, 4),
+        "smoothed_market_strength": round(smoothed_strength, 4),
+        "anchor_runtime_profile_fingerprint": runtime_profile.get(
+            "profile_fingerprint"
+        ),
+        "anchor_fingerprint": anchor_fingerprint,
+        "parameters_fingerprint": parameters_fingerprint,
+        "provenance": provenance,
+        "prior_day": {
+            "compatible": prior_compatible,
+            "same_session": same_session,
+            "reason": prior_reason,
+        },
+        "readiness": {
+            "orders_ready": orders_ready,
+            "display_reference_only": display_reference_only,
+            "buy_count_fail_closed": (
+                not display_reference_only and not orders_ready
+            ),
+        },
+        "shortterm": {
+            "anchor": short_anchor,
+            "target": {
+                "minimum_total_score": round(score_target, 4),
+                "maximum_new_buys_per_day": target_day_count,
+                "maximum_new_buys_per_cycle": target_cycle_count,
+                "count_multiplier": round(count_multiplier, 6),
+            },
+            "stabilized": {
+                "minimum_total_score": round(effective_score, 4),
+                "maximum_new_buys_per_day": (
+                    min(target_day_count, previous_day_count + daily_increase)
+                    if target_day_count > previous_day_count
+                    else target_day_count
+                ),
+                "maximum_new_buys_per_cycle": (
+                    min(target_cycle_count, previous_cycle_count + daily_increase)
+                    if target_cycle_count > previous_cycle_count
+                    else target_cycle_count
+                ),
+            },
+            "effective": {
+                "minimum_total_score": round(effective_score, 4),
+                "maximum_new_buys_per_day": effective_day_count,
+                "maximum_new_buys_per_cycle": effective_cycle_count,
+            },
+        },
+        "longterm": {
+            "anchor": long_anchor,
+            "target": long_target,
+            "effective": {
+                **long_effective,
+                **{
+                    field: long_anchor[field]
+                    for field in long_protected_fields
+                },
+            },
+            "protected_fields_unchanged": True,
+        },
+        "safety": {
+            "forced_buy_enabled": False,
+            "forced_sell_enabled": False,
+            "longterm_hold_trim_exit_changed": False,
+        },
+    }
+    overlay["overlay_fingerprint"] = _payload_fingerprint(overlay)
+    return effective_shortterm, effective_longterm, overlay
+
+
 def _shortterm_trade_parameters(profile: dict[str, Any]) -> dict[str, Any]:
     keys = (
         "minimum_total_score",
@@ -679,6 +1392,8 @@ def build_premarket_parameter_policy(
     candidate_score_weights: dict[str, Any] | None = None,
     anomaly_risk_weights: dict[str, Any] | None = None,
     account_equity_krw: float | None = None,
+    current_invested_notional_krw: float = 0.0,
+    pending_buy_notional_krw: float = 0.0,
     market_strength: float | None = None,
     selected_regime: str | None = None,
     ramp_sessions: int | None = None,
@@ -704,6 +1419,16 @@ def build_premarket_parameter_policy(
     )
     if equity <= 0.0:
         raise ValueError("account_equity_krw must be positive.")
+    invested_notional = _finite_number(
+        current_invested_notional_krw,
+        field="current_invested_notional_krw",
+    )
+    pending_buy_notional = _finite_number(
+        pending_buy_notional_krw,
+        field="pending_buy_notional_krw",
+    )
+    if invested_notional < 0.0 or pending_buy_notional < 0.0:
+        raise ValueError("allocation exposure notionals must not be negative.")
 
     default_ramp = int(resolved["allocation"]["ramp"]["default_sessions"])
     candidates = resolved["allocation"]["ramp"]["candidate_sessions"]
@@ -810,11 +1535,32 @@ def build_premarket_parameter_policy(
     effective_shortterm_profile["anomaly_parameters"] = deepcopy(
         profile_anomaly_parameters
     )
+    orders_ready = bool(
+        readiness is not None
+        and readiness_state
+        and all(readiness_state.values())
+    )
+    display_reference_only = readiness is None
+    effective_strength = float(stability["market_strength"])
+    (
+        effective_shortterm_profile,
+        longterm_profile,
+        daily_overlay,
+    ) = _apply_daily_market_overlay(
+        shortterm_profile=effective_shortterm_profile,
+        longterm_profile=longterm_profile,
+        runtime_profile=effective_runtime_profile,
+        raw_market_strength=requested_strength,
+        smoothed_market_strength=effective_strength,
+        orders_ready=orders_ready,
+        display_reference_only=display_reference_only,
+        previous_policy=previous_policy,
+        config=resolved,
+    )
     # Score/trade-profile validation and daily market allocation are separate
     # decisions. A checked-in lane profile must not freeze otherwise-ready
     # market allocation at the defensive reference strength. Explicit
     # readiness failures still fail closed below by zeroing every BUY cap.
-    effective_strength = float(stability["market_strength"])
     effective_ramp = default_ramp if fallback_used else requested_ramp
     active = _allocation_with_amounts(
         market_strength=effective_strength,
@@ -824,14 +1570,19 @@ def build_premarket_parameter_policy(
         target_exposure_ratio_override=float(
             stability["target_exposure_ratio"]
         ),
+        current_invested_notional_krw=invested_notional,
+        pending_buy_notional_krw=pending_buy_notional,
     )
     active["regime"] = str(stability["effective_regime"])
-    orders_ready = bool(
-        readiness is not None
-        and readiness_state
-        and all(readiness_state.values())
+    active["recommendation_min_score"] = float(
+        effective_shortterm_profile["minimum_total_score"]
     )
-    display_reference_only = readiness is None
+    active["maximum_new_buys_per_day"] = int(
+        effective_shortterm_profile["maximum_new_buys_per_day"]
+    )
+    active["maximum_new_buys_per_cycle"] = int(
+        effective_shortterm_profile["maximum_new_buys_per_cycle"]
+    )
     active["orders_ready"] = orders_ready
     active["display_reference_only"] = display_reference_only
     if not display_reference_only and not orders_ready:
@@ -915,6 +1666,7 @@ def build_premarket_parameter_policy(
         ),
         "shortterm_profile": effective_shortterm_profile,
         "longterm_profile": deepcopy(longterm_profile),
+        "daily_overlay": deepcopy(daily_overlay),
         "outer_weights": {
             "shortterm": deepcopy(effective_weights),
             "longterm": deepcopy(longterm_profile.get("outer_weights") or {}),
@@ -1071,6 +1823,7 @@ def build_premarket_parameter_policy(
         "regimes": compatibility_regimes,
         "active_allocation_parameters": active,
         "active_regime_parameters": active,
+        "daily_overlay": daily_overlay,
         "sell_policy": {
             "price_evidence_required": True,
             "regime_forced_sell_enabled": False,
@@ -1080,6 +1833,7 @@ def build_premarket_parameter_policy(
             "score_parameters": "automatic_runtime_profile",
             "trade_parameters": "automatic_runtime_profile",
             "continuous_allocation": "automatic_daily_market_profile",
+            "daily_entry_overlay": "checked_in_or_weekly_fingerprinted_profile",
             "anomaly_max_penalty": "runtime_profile_with_user_maximum_override",
             "live_orders": "not_authorized_by_parameter_application",
         },

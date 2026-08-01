@@ -481,17 +481,18 @@ def _bounded_runtime_shortterm_profile(
         key: str,
         *,
         fallback: int,
+        minimum: int,
         maximum: int,
     ) -> int:
         return max(
-            1,
+            minimum,
             min(
                 maximum,
                 int(
                     bounded_number(
                         key,
                         fallback=float(fallback),
-                        minimum=1.0,
+                        minimum=float(minimum),
                         maximum=float(maximum),
                     )
                 ),
@@ -522,16 +523,19 @@ def _bounded_runtime_shortterm_profile(
     shortterm["maximum_positions"] = bounded_count(
         "maximum_positions",
         fallback=12,
+        minimum=1,
         maximum=12,
     )
     shortterm["maximum_new_buys_per_day"] = bounded_count(
         "maximum_new_buys_per_day",
         fallback=8,
+        minimum=0,
         maximum=8,
     )
     shortterm["maximum_new_buys_per_cycle"] = bounded_count(
         "maximum_new_buys_per_cycle",
         fallback=4,
+        minimum=0,
         maximum=4,
     )
     return shortterm
@@ -589,6 +593,127 @@ def _runtime_parameter_context(
         "anomaly_parameters": anomaly_parameters,
         "shortterm_profile": shortterm,
         "longterm_profile": longterm,
+    }
+
+
+def _effective_premarket_runtime_context(
+    runtime_context: dict[str, Any],
+    state: dict[str, Any],
+    *,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Overlay today's applied entry policy without replacing its weekly anchor."""
+
+    policy = state.get("premarket_parameter_policy")
+    policy_status = str(
+        state.get("premarket_parameter_policy_status") or ""
+    )
+    current_session = (now or _now_kst()).astimezone(_KST).date().isoformat()
+    if (
+        not isinstance(policy, dict)
+        or policy_status not in {"ready", "fallback_ready"}
+        or str(policy.get("session_date") or "") != current_session
+    ):
+        return runtime_context
+
+    policy_id = str(policy.get("policy_id") or "")
+    overlay = policy.get("daily_overlay")
+    overlay_fingerprint = (
+        str(overlay.get("overlay_fingerprint") or "")
+        if isinstance(overlay, dict)
+        else ""
+    )
+    overlay_identity = (
+        {
+            key: deepcopy(value)
+            for key, value in overlay.items()
+            if key != "overlay_fingerprint"
+        }
+        if isinstance(overlay, dict)
+        else {}
+    )
+    calculated_overlay_fingerprint = hashlib.sha256(
+        json.dumps(
+            overlay_identity,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    ).hexdigest()
+    effective = (
+        policy.get("effective")
+        if isinstance(policy.get("effective"), dict)
+        else {}
+    )
+    if (
+        not re.fullmatch(r"[0-9a-f]{64}", policy_id)
+        or not re.fullmatch(r"[0-9a-f]{64}", overlay_fingerprint)
+        or overlay_fingerprint != calculated_overlay_fingerprint
+        or str(effective.get("runtime_profile_fingerprint") or "")
+        != str(runtime_context.get("profile_fingerprint") or "")
+    ):
+        return runtime_context
+
+    shortterm_policy = (
+        policy.get("shortterm")
+        if isinstance(policy.get("shortterm"), dict)
+        else {}
+    )
+    longterm_policy = (
+        policy.get("longterm")
+        if isinstance(policy.get("longterm"), dict)
+        else {}
+    )
+    effective_shortterm = shortterm_policy.get("effective_profile")
+    effective_longterm = longterm_policy.get("effective_profile")
+    if not isinstance(effective_shortterm, dict) or not isinstance(
+        effective_longterm,
+        dict,
+    ):
+        return runtime_context
+
+    try:
+        shortterm = _bounded_runtime_shortterm_profile(
+            effective_shortterm
+        )
+        candidate_score_weights = _normalize_candidate_score_weights(
+            shortterm.get("outer_weights")
+        )
+        anomaly_risk_weights = normalize_anomaly_risk_weights(
+            {"max_penalty": shortterm.get("max_penalty")}
+        )
+    except (TypeError, ValueError):
+        return runtime_context
+    anomaly_parameters = deepcopy(
+        shortterm.get("anomaly_parameters") or {}
+    )
+    anomaly_parameters["max_penalty"] = anomaly_risk_weights[
+        "max_penalty"
+    ]
+
+    return {
+        **runtime_context,
+        # The dated runtime profile remains the weekly authority. Daily policy
+        # provenance is additive so an overlay cannot masquerade as a newly
+        # optimized weekly profile.
+        "weekly_shortterm_profile": deepcopy(
+            runtime_context["shortterm_profile"]
+        ),
+        "weekly_longterm_profile": deepcopy(
+            runtime_context["longterm_profile"]
+        ),
+        "shortterm_profile": shortterm,
+        "longterm_profile": deepcopy(effective_longterm),
+        "candidate_score_weights": candidate_score_weights,
+        "anomaly_risk_weights": anomaly_risk_weights,
+        "anomaly_parameters": anomaly_parameters,
+        "premarket_parameter_policy_id": policy_id,
+        "premarket_parameter_policy_status": policy_status,
+        "daily_overlay_fingerprint": overlay_fingerprint,
+        "daily_overlay_provenance": deepcopy(
+            overlay.get("provenance") or {}
+        ),
+        "effective_profile_source": "premarket_parameter_policy",
     }
 
 
@@ -704,6 +829,151 @@ def _count_working_open_orders(rows: Any) -> int | None:
     if not isinstance(rows, list):
         return None
     return sum(1 for row in rows if _is_working_open_order(row))
+
+
+def _conservative_invested_notional_krw(
+    rows: Any,
+    *,
+    unknown_position_fallback_krw: float = 0.0,
+) -> float:
+    if not isinstance(rows, list):
+        return max(0.0, float(unknown_position_fallback_krw))
+    total = 0.0
+    unknown_position = False
+    for row in rows:
+        if not isinstance(row, dict):
+            unknown_position = True
+            continue
+        qty = max(0, _safe_int(row.get("qty"), 0))
+        direct_values = [
+            float(_safe_number(row.get(key), 4) or 0.0)
+            for key in (
+                "market_value",
+                "evaluation_amount",
+                "eval_amount",
+                "current_value",
+                "purchase_amount",
+            )
+        ]
+        prices = [
+            float(_safe_number(row.get(key), 4) or 0.0)
+            for key in ("current_price", "mark_price", "avg_price")
+        ]
+        estimated = max([0.0, *direct_values, qty * max([0.0, *prices])])
+        if qty > 0 and estimated <= 0.0:
+            unknown_position = True
+        total += estimated
+    if unknown_position:
+        total += max(0.0, float(unknown_position_fallback_krw))
+    return round(total, 4)
+
+
+def _conservative_pending_buy_notional_krw(
+    rows: Any,
+    *,
+    unknown_order_fallback_krw: float = 0.0,
+) -> float:
+    if not isinstance(rows, list):
+        return max(0.0, float(unknown_order_fallback_krw))
+    total = 0.0
+    unknown_working_buy = False
+    for row in rows:
+        if not isinstance(row, dict):
+            unknown_working_buy = True
+            continue
+        if not _is_working_open_order(row):
+            continue
+        side = str(row.get("action") or row.get("side") or "").strip().upper()
+        if side in {"SELL", "매도"}:
+            continue
+        if side not in {"BUY", "매수"}:
+            unknown_working_buy = True
+            continue
+        qty = max(
+            0,
+            _safe_int(
+                row.get(
+                    "remaining_qty",
+                    row.get(
+                        "unfilled_qty",
+                        row.get("qty_remaining", row.get("order_qty", row.get("qty"))),
+                    ),
+                ),
+                0,
+            ),
+        )
+        prices = [
+            float(_safe_number(row.get(key), 4) or 0.0)
+            for key in (
+                "submitted_price",
+                "limit_price",
+                "price",
+                "current_price",
+            )
+        ]
+        direct_values = [
+            float(_safe_number(row.get(key), 4) or 0.0)
+            for key in (
+                "remaining_notional",
+                "submitted_notional",
+                "order_notional",
+                "notional",
+            )
+        ]
+        estimated = max([0.0, *direct_values, qty * max([0.0, *prices])])
+        if estimated <= 0.0:
+            unknown_working_buy = True
+        total += estimated
+    if unknown_working_buy:
+        total += max(0.0, float(unknown_order_fallback_krw))
+    return round(total, 4)
+
+
+def _overlay_conservative_allocation_gap(
+    allocation: Any,
+    *,
+    account_equity_krw: float,
+    current_invested_notional_krw: float,
+    pending_buy_notional_krw: float,
+) -> dict[str, Any]:
+    result = deepcopy(allocation) if isinstance(allocation, dict) else {}
+    equity = max(0.0, float(account_equity_krw))
+    invested = max(0.0, float(current_invested_notional_krw))
+    pending = max(0.0, float(pending_buy_notional_krw))
+    committed = invested + pending
+    target = max(0.0, float(result.get("target_exposure_krw") or 0.0))
+    ceiling = max(target, float(result.get("exposure_ceiling_krw") or 0.0))
+    target_gap = max(0.0, target - committed)
+    ceiling_remaining = max(0.0, ceiling - committed)
+    ramp_sessions = max(1, int(result.get("ramp_sessions") or 1))
+    soft = min(
+        max(0.0, float(result.get("daily_new_buy_soft_krw") or 0.0)),
+        target_gap / ramp_sessions,
+        ceiling_remaining,
+    )
+    hard = min(
+        max(0.0, float(result.get("daily_new_buy_hard_krw") or 0.0)),
+        target_gap,
+        ceiling_remaining,
+    )
+    result.update(
+        {
+            "current_invested_notional_krw": round(invested, 4),
+            "pending_buy_notional_krw": round(pending, 4),
+            "committed_exposure_krw": round(committed, 4),
+            "committed_exposure_ratio": round(committed / equity, 6) if equity else 0.0,
+            "target_gap_krw": round(target_gap, 4),
+            "target_gap_ratio": round(target_gap / equity, 6) if equity else 0.0,
+            "ceiling_remaining_krw": round(ceiling_remaining, 4),
+            "ceiling_remaining_ratio": round(ceiling_remaining / equity, 6) if equity else 0.0,
+            "daily_new_buy_soft_krw": round(soft, 4),
+            "daily_new_buy_hard_krw": round(hard, 4),
+            "daily_new_buy_soft_ratio": round(soft / equity, 6) if equity else 0.0,
+            "daily_new_buy_hard_ratio": round(hard / equity, 6) if equity else 0.0,
+            "daily_hard_buy_ratio": round(hard / equity, 6) if equity else 0.0,
+        }
+    )
+    return result
 
 
 def _parse_iso_datetime(value: Any) -> datetime | None:
@@ -3486,6 +3756,10 @@ class WebShellService:
             or cached.get("anomaly_risk_weights") != anomaly_risk_weights
             or cached.get("runtime_parameter_profile_fingerprint")
             != runtime_context["profile_fingerprint"]
+            or cached.get("premarket_parameter_policy_id")
+            != runtime_context.get("premarket_parameter_policy_id")
+            or cached.get("daily_overlay_fingerprint")
+            != runtime_context.get("daily_overlay_fingerprint")
             or cached.get("anomaly_risk_scoring_version") != ANOMALY_RISK_SCORING_VERSION
             or legacy_warning_block_cache
             or missing_context_contract_cache
@@ -3569,6 +3843,18 @@ class WebShellService:
             "runtime_parameter_profile_fallback_reasons": runtime_context[
                 "fallback_reasons"
             ],
+            "premarket_parameter_policy_id": runtime_context.get(
+                "premarket_parameter_policy_id"
+            ),
+            "premarket_parameter_policy_status": runtime_context.get(
+                "premarket_parameter_policy_status"
+            ),
+            "daily_overlay_fingerprint": runtime_context.get(
+                "daily_overlay_fingerprint"
+            ),
+            "daily_overlay_provenance": runtime_context.get(
+                "daily_overlay_provenance"
+            ),
             "shortterm_parameter_profile": shortterm_profile,
             "candidate_count": len(candidates),
             "candidates": candidates,
@@ -4801,6 +5087,7 @@ class WebShellService:
         engine_state = str(
             current_state.get("engine_state") or "STOPPED"
         ).upper()
+        runtime_context: dict[str, Any] | None = None
         if isinstance(active_profile, dict):
             expected_session = (
                 str(active_profile.get("session_date") or "")
@@ -4821,11 +5108,16 @@ class WebShellService:
                     )
                     == str(validated.get("profile_fingerprint") or "")
                 ):
-                    return _runtime_parameter_context(validated)
+                    runtime_context = _runtime_parameter_context(validated)
             except (TypeError, ValueError):
                 pass
-        return _runtime_parameter_context(
-            _load_current_runtime_parameter_profile()
+        if runtime_context is None:
+            runtime_context = _runtime_parameter_context(
+                _load_current_runtime_parameter_profile()
+            )
+        return _effective_premarket_runtime_context(
+            runtime_context,
+            current_state,
         )
 
     def _runtime_parameter_consumers_current(
@@ -5602,6 +5894,27 @@ class WebShellService:
                     for row in positions
                 ),
             )
+        try:
+            order_store = getattr(self, "order_store", None)
+            if order_store is None:
+                pending_orders = [] if mode != "real" else None
+            else:
+                raw_pending_orders = order_store.list_pending(200)
+                pending_orders = (
+                    list(raw_pending_orders)
+                    if raw_pending_orders is not None
+                    else None
+                )
+        except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+            pending_orders = None
+        current_invested_notional = _conservative_invested_notional_krw(
+            positions,
+            unknown_position_fallback_krw=account_equity,
+        )
+        pending_buy_notional = _conservative_pending_buy_notional_krw(
+            pending_orders,
+            unknown_order_fallback_krw=account_equity,
+        )
         account_equity_ready = bool(account_equity > 0.0)
         if mode == "real":
             account_equity_ready = bool(
@@ -5646,6 +5959,8 @@ class WebShellService:
                     if account_equity > 0.0
                     else None
                 ),
+                current_invested_notional_krw=current_invested_notional,
+                pending_buy_notional_krw=pending_buy_notional,
                 market_strength=market_strength,
                 selected_regime=selected_regime,
                 readiness={
@@ -11255,6 +11570,16 @@ class WebShellService:
                 for pos in positions
             ),
         )
+        preview_invested_notional = _conservative_invested_notional_krw(
+            positions,
+            unknown_position_fallback_krw=preview_account_equity,
+        )
+        preview_pending_buy_notional = (
+            _conservative_pending_buy_notional_krw(
+                pending_orders,
+                unknown_order_fallback_krw=preview_account_equity,
+            )
+        )
         stored_premarket_policy = (
             state.get("premarket_parameter_policy")
             if isinstance(state.get("premarket_parameter_policy"), dict)
@@ -11271,7 +11596,32 @@ class WebShellService:
             and str(stored_premarket_policy.get("session_date") or "")
             == _now_kst().date().isoformat()
         ):
-            premarket_parameter_policy = dict(stored_premarket_policy)
+            premarket_parameter_policy = deepcopy(stored_premarket_policy)
+            refreshed_allocation = _overlay_conservative_allocation_gap(
+                premarket_parameter_policy.get(
+                    "active_allocation_parameters"
+                ),
+                account_equity_krw=preview_account_equity,
+                current_invested_notional_krw=(
+                    preview_invested_notional
+                ),
+                pending_buy_notional_krw=(
+                    preview_pending_buy_notional
+                ),
+            )
+            premarket_parameter_policy[
+                "active_allocation_parameters"
+            ] = refreshed_allocation
+            premarket_parameter_policy[
+                "active_regime_parameters"
+            ] = deepcopy(refreshed_allocation)
+            if isinstance(
+                premarket_parameter_policy.get("effective"),
+                dict,
+            ):
+                premarket_parameter_policy["effective"][
+                    "allocation"
+                ] = deepcopy(refreshed_allocation)
         else:
             try:
                 preview_runtime_context = (
@@ -11297,6 +11647,12 @@ class WebShellService:
                         preview_account_equity
                         if preview_account_equity > 0.0
                         else None
+                    ),
+                    current_invested_notional_krw=(
+                        preview_invested_notional
+                    ),
+                    pending_buy_notional_krw=(
+                        preview_pending_buy_notional
                     ),
                     market_strength=preview_market_strength,
                     selected_regime=regime_name,

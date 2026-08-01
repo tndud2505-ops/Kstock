@@ -155,10 +155,11 @@ class RiskService:
             key: str,
             *,
             fallback: int,
+            minimum: int,
             hard_ceiling: int,
         ) -> int:
             requested = int(finite(profile.get(key), fallback))
-            return max(1, min(requested, hard_ceiling))
+            return max(minimum, min(requested, hard_ceiling))
 
         self.config.minimum_risk_reward = max(
             _MINIMUM_SEARCH_RISK_REWARD,
@@ -173,16 +174,19 @@ class RiskService:
         self.config.max_open_positions = bounded_count(
             "maximum_positions",
             fallback=_HARD_MAX_OPEN_POSITIONS,
+            minimum=1,
             hard_ceiling=self._hard_max_open_positions,
         )
         self.config.max_daily_new_positions = bounded_count(
             "maximum_new_buys_per_day",
             fallback=_HARD_MAX_DAILY_NEW_POSITIONS,
+            minimum=0,
             hard_ceiling=self._hard_max_daily_new_positions,
         )
         self.config.max_new_buys_per_cycle = bounded_count(
             "maximum_new_buys_per_cycle",
             fallback=_HARD_MAX_NEW_BUYS_PER_CYCLE,
+            minimum=0,
             hard_ceiling=self._hard_max_new_buys_per_cycle,
         )
 

@@ -31,15 +31,16 @@ SUPPORTED_RISK_POLICY_VERSIONS = {
 }
 SOURCE_API_IDS = ["ka90012", "ka20068", "ka10014"]
 EXPECTED_PRODUCTION_UNIVERSE_COUNT = tradable_core_count()
-MIN_PRODUCTION_LOAN_CANDIDATE_COUNT = 200
 MIN_PUBLISHABLE_SHORT_COVERAGE_RATIO = 0.90
 
 
 @dataclass(frozen=True)
 class AnomalyCollectionPolicy:
     top_n: int = 20
-    loan_candidate_limit: int = 200
-    minimum_loan_candidate_count: int = MIN_PRODUCTION_LOAN_CANDIDATE_COUNT
+    # None means every symbol in the active common universe.  A positive limit
+    # is retained only for explicitly bounded, non-production collection runs.
+    loan_candidate_limit: int | None = None
+    minimum_loan_candidate_count: int | None = None
     expected_universe_count: int | None = EXPECTED_PRODUCTION_UNIVERSE_COUNT
     max_lookback_calendar_days: int = 10
     history_calendar_days: int = 120
@@ -48,10 +49,20 @@ class AnomalyCollectionPolicy:
     min_loan_coverage_ratio: float = 0.90
 
     def __post_init__(self) -> None:
-        if self.top_n <= 0 or self.loan_candidate_limit <= 0:
-            raise ValueError("top_n and loan_candidate_limit must be positive")
-        if not 0 < self.minimum_loan_candidate_count <= self.loan_candidate_limit:
-            raise ValueError("minimum_loan_candidate_count must be positive and no larger than loan_candidate_limit")
+        if self.top_n <= 0:
+            raise ValueError("top_n must be positive")
+        if self.loan_candidate_limit is not None and self.loan_candidate_limit <= 0:
+            raise ValueError("loan_candidate_limit must be positive when configured")
+        if self.minimum_loan_candidate_count is not None:
+            if self.minimum_loan_candidate_count <= 0:
+                raise ValueError("minimum_loan_candidate_count must be positive when configured")
+            if (
+                self.loan_candidate_limit is not None
+                and self.minimum_loan_candidate_count > self.loan_candidate_limit
+            ):
+                raise ValueError(
+                    "minimum_loan_candidate_count must be no larger than loan_candidate_limit"
+                )
         if self.expected_universe_count is not None and self.expected_universe_count <= 0:
             raise ValueError("expected_universe_count must be positive when configured")
         if self.max_lookback_calendar_days <= 0 or self.history_calendar_days < 7:
@@ -333,16 +344,24 @@ def build_rest_anomaly_summary(
         code = _normalize_code(row.get("stk_cd"))
         if code and code in symbol_by_code:
             lending_by_code[code] = dict(row)
-    if len(lending_by_code) < active_policy.minimum_loan_candidate_count:
+    if (
+        active_policy.minimum_loan_candidate_count is not None
+        and len(lending_by_code) < active_policy.minimum_loan_candidate_count
+    ):
         raise RuntimeError(
             "ka90012 candidate coverage below minimum: "
             f"collected={len(lending_by_code)} required={active_policy.minimum_loan_candidate_count}"
         )
-    loan_candidates = sorted(
-        lending_by_code.items(),
+    loan_candidates = [
+        (code, lending_by_code.get(code) or {})
+        for code in symbol_codes
+    ]
+    loan_candidates.sort(
         key=lambda item: _number(item[1].get("rmnd"), absolute=True) or 0.0,
         reverse=True,
-    )[: active_policy.loan_candidate_limit]
+    )
+    if active_policy.loan_candidate_limit is not None:
+        loan_candidates = loan_candidates[: active_policy.loan_candidate_limit]
 
     short_metrics_by_code: dict[str, dict[str, Any]] = {}
     short_history_by_code: dict[str, list[dict[str, Any]]] = {}
@@ -458,7 +477,7 @@ def build_rest_anomaly_summary(
     loan_rows: list[dict[str, Any]] = []
     loan_history_by_code: dict[str, dict[str, dict[str, Any]]] = {}
     loan_failures = 0
-    for index, (code, snapshot_row) in enumerate(loan_candidates, start=1):
+    for index, (code, _snapshot_row) in enumerate(loan_candidates, start=1):
         retries_before = _retry_total(client)
         try:
             history = client.get_lending_trend(code, start_date, as_of_compact)
@@ -514,9 +533,10 @@ def build_rest_anomaly_summary(
 
     loan_coverage_ratio = len(loan_rows) / len(loan_candidates) if loan_candidates else 0.0
     if loan_coverage_ratio < active_policy.min_loan_coverage_ratio:
+        required_count = math.ceil(len(loan_candidates) * active_policy.min_loan_coverage_ratio)
         raise RuntimeError(
             f"ka20068 coverage below threshold: collected={len(loan_rows)} candidates={len(loan_candidates)} "
-            f"required={active_policy.min_loan_coverage_ratio:.2f}"
+            f"required_ratio={active_policy.min_loan_coverage_ratio:.2f} required_count={required_count}"
         )
 
     loan_by_code = {
@@ -563,7 +583,11 @@ def build_rest_anomaly_summary(
                 "net_short_balance_change_5d_pct": None,
                 "net_short_component_status": "not_collected",
                 "loan_component_status": "observed" if loan_row else "not_collected",
-                "loan_balance": _integer(lending_snapshot_row.get("rmnd"), absolute=True),
+                "loan_balance": (
+                    loan_row.get("loan_balance")
+                    if loan_row
+                    else _integer(lending_snapshot_row.get("rmnd"), absolute=True)
+                ),
                 "loan_change_5d_pct": loan_row.get("loan_change_5d_pct"),
                 "risk_policy_version": RISK_POLICY_VERSION,
                 "status": "공매도·대차 집계" if loan_row else "공매도 집계",
@@ -672,7 +696,11 @@ def build_rest_anomaly_summary(
                 "net_short_balance_change_5d_pct": None,
                 "net_short_component_status": "not_collected",
                 "loan_component_status": "observed" if loan_row else "not_collected",
-                "loan_balance": _integer(lending_snapshot_row.get("rmnd"), absolute=True),
+                "loan_balance": (
+                    loan_row.get("loan_balance")
+                    if loan_row
+                    else _integer(lending_snapshot_row.get("rmnd"), absolute=True)
+                ),
                 "loan_change_5d_pct": loan_row.get("loan_change_5d_pct"),
                 "risk_policy_version": RISK_POLICY_VERSION,
                 "status": "공매도 미집계",

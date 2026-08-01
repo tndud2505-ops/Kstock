@@ -16,11 +16,11 @@ if str(ROOT) not in sys.path:
 from domains.anomaly.rest_snapshot_application import (
     AnomalyCollectionPolicy,
     EXPECTED_PRODUCTION_UNIVERSE_COUNT,
-    MIN_PRODUCTION_LOAN_CANDIDATE_COUNT,
     build_rest_anomaly_summary,
     write_anomaly_scoring_snapshot_atomic,
     write_anomaly_summary_atomic,
 )
+from domains.anomaly.point_in_time_archive import archive_anomaly_snapshot
 from domains.market_data.provider_factory import create_market_data_client
 from domains.universe.symbol_exclusion_policy import filter_public_rows
 from universe_kr_template import build_default_universe
@@ -30,6 +30,7 @@ KST = timezone(timedelta(hours=9))
 PRODUCTION_OUTPUT_PATH = ROOT / "cache" / "public_anomaly_summary.json"
 PUBLIC_STATIC_OUTPUT_PATH = ROOT / "public-web" / "public" / "data" / "anomaly-summary.json"
 SCORING_OUTPUT_PATH = ROOT / "cache" / "anomaly_scoring_latest.json"
+POINT_IN_TIME_ARCHIVE_ROOT = ROOT / "cache" / "anomaly_point_in_time"
 
 
 def parse_args() -> argparse.Namespace:
@@ -39,7 +40,15 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--expected-count", type=int, default=EXPECTED_PRODUCTION_UNIVERSE_COUNT)
     parser.add_argument("--limit", type=int, default=0, help="Read-only smoke-test limit; zero uses the complete universe")
     parser.add_argument("--top-n", type=int, default=20)
-    parser.add_argument("--loan-candidate-limit", type=int, default=200)
+    parser.add_argument(
+        "--loan-candidate-limit",
+        type=int,
+        default=0,
+        help=(
+            "Non-production diagnostic limit for ka20068; zero collects the complete "
+            "active common universe"
+        ),
+    )
     parser.add_argument("--min-coverage-ratio", type=float, default=0.90)
     parser.add_argument("--min-loan-coverage-ratio", type=float, default=0.90)
     parser.add_argument("--progress-every", type=int, default=100)
@@ -48,6 +57,12 @@ def parse_args() -> argparse.Namespace:
         "--diagnostics-report",
         type=Path,
         default=ROOT / "tmp" / "public_anomaly_collection.last.json",
+    )
+    parser.add_argument(
+        "--point-in-time-archive-dir",
+        type=Path,
+        default=POINT_IN_TIME_ARCHIVE_ROOT,
+        help="Immutable production archive root for the observed public/private pair",
     )
     return parser.parse_args()
 
@@ -112,8 +127,19 @@ def _redacted_error(exc: Exception, client) -> str:
 
 def main() -> int:
     args = parse_args()
+    if args.loan_candidate_limit < 0:
+        raise ValueError("--loan-candidate-limit must be zero or positive")
     output_path = _resolve_output_path(args.output, limit=args.limit)
     is_production_output = output_path == PRODUCTION_OUTPUT_PATH.resolve()
+    is_publish_output = output_path in {
+        PRODUCTION_OUTPUT_PATH.resolve(),
+        PUBLIC_STATIC_OUTPUT_PATH.resolve(),
+    }
+    if is_publish_output and args.loan_candidate_limit > 0:
+        raise RuntimeError(
+            "Production anomaly collection requires ka20068 for the complete active common universe; "
+            "--loan-candidate-limit requires an explicit non-production --output"
+        )
     if is_production_output and args.expected_count != EXPECTED_PRODUCTION_UNIVERSE_COUNT:
         raise RuntimeError(
             "Production anomaly collection requires "
@@ -143,14 +169,19 @@ def main() -> int:
                 flush=True,
             )
 
-    loan_candidate_limit = min(args.loan_candidate_limit, len(symbols))
-    minimum_loan_candidate_count = min(MIN_PRODUCTION_LOAN_CANDIDATE_COUNT, len(symbols))
+    loan_candidate_limit = (
+        min(args.loan_candidate_limit, len(symbols))
+        if args.loan_candidate_limit > 0
+        else None
+    )
+    loan_candidate_count = loan_candidate_limit or len(symbols)
     diagnostics: list[dict] = []
     scoring_snapshots: list[dict] = []
     started_at = datetime.now(KST).isoformat()
     run_id = uuid.uuid4().hex
     phase = "oauth"
     client = None
+    archive_result: dict | None = None
     _write_json_atomic(
         args.diagnostics_report,
         {
@@ -162,6 +193,8 @@ def main() -> int:
             "finished_at": None,
             "requested_end_date": args.end_date,
             "universe_count": len(symbols),
+            "loan_candidate_count": loan_candidate_count,
+            "minimum_loan_coverage_ratio": args.min_loan_coverage_ratio,
             "excluded_count": 0,
             "excluded": [],
             "retry_metrics": {"total": 0, "by_api": {}},
@@ -178,7 +211,6 @@ def main() -> int:
             policy=AnomalyCollectionPolicy(
                 top_n=args.top_n,
                 loan_candidate_limit=loan_candidate_limit,
-                minimum_loan_candidate_count=minimum_loan_candidate_count,
                 expected_universe_count=(
                     EXPECTED_PRODUCTION_UNIVERSE_COUNT if is_production_output else len(symbols)
                 ),
@@ -193,12 +225,26 @@ def main() -> int:
             rows = summary.get(section)
             if isinstance(rows, list):
                 summary[section] = filter_public_rows(rows)
-        phase = "publish"
-        output_path = write_anomaly_summary_atomic(output_path, summary)
         scoring_output_path = None
         if is_production_output:
             if len(scoring_snapshots) != 1:
                 raise RuntimeError("Production anomaly collection did not produce one scoring snapshot")
+            phase = "archive"
+            archive_result = archive_anomaly_snapshot(
+                public_payload=summary,
+                scoring_payload=scoring_snapshots[0],
+                archive_root=Path(
+                    getattr(
+                        args,
+                        "point_in_time_archive_dir",
+                        POINT_IN_TIME_ARCHIVE_ROOT,
+                    )
+                ).resolve(),
+                publication_available_at=datetime.now(KST),
+            )
+        phase = "publish"
+        output_path = write_anomaly_summary_atomic(output_path, summary)
+        if is_production_output:
             scoring_output_path = write_anomaly_scoring_snapshot_atomic(
                 SCORING_OUTPUT_PATH,
                 scoring_snapshots[0],
@@ -215,6 +261,11 @@ def main() -> int:
                 "finished_at": datetime.now(KST).isoformat(),
                 "requested_end_date": args.end_date,
                 "universe_count": len(symbols),
+                "loan_candidate_count": loan_candidate_count,
+                "minimum_loan_coverage_ratio": args.min_loan_coverage_ratio,
+                "loan_failure_count": sum(
+                    1 for item in diagnostics if item.get("api_id") == "ka20068"
+                ),
                 "excluded_count": len(diagnostics),
                 "excluded": diagnostics,
                 "retry_metrics": _retry_metrics(client),
@@ -235,6 +286,12 @@ def main() -> int:
             "requested_end_date": args.end_date,
             "as_of_date": snapshot["as_of_date"],
             "universe_count": snapshot["universe_count"],
+            "loan_candidate_count": loan_candidate_count,
+            "loan_collected_count": scoring_snapshots[0]["snapshot"]["loan_collected_count"],
+            "minimum_loan_coverage_ratio": args.min_loan_coverage_ratio,
+            "point_in_time_archive_manifest": (
+                archive_result.get("manifest_path") if archive_result else None
+            ),
             "collected_count": snapshot["collected_count"],
             "excluded_count": len(diagnostics),
             "excluded": diagnostics,
@@ -255,6 +312,9 @@ def main() -> int:
                 "short_rows": len(summary["short_pressure"]),
                 "output": str(output_path),
                 "scoring_output": str(scoring_output_path) if scoring_output_path else None,
+                "point_in_time_archive_manifest": (
+                    archive_result.get("manifest_path") if archive_result else None
+                ),
             },
             ensure_ascii=False,
         ),

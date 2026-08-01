@@ -1,0 +1,318 @@
+from __future__ import annotations
+
+from copy import deepcopy
+
+from domains.strategy_parameters.account_ledger_replay import (
+    AccountLedgerReplayPolicy,
+    replay_account_ledger,
+)
+
+
+def _policy(**overrides) -> AccountLedgerReplayPolicy:
+    values = {
+        "max_positions": 5,
+        "daily_committed_buy_cap": 500,
+        "rolling_5_session_committed_buy_cap": 600,
+        "rolling_20_session_committed_buy_cap": 1_000,
+        "buy_cost_bps": 100,
+        "sell_cost_bps": 100,
+    }
+    values.update(overrides)
+    return AccountLedgerReplayPolicy(**values)
+
+
+def _buy(order_id: str, code: str, quantity: int, limit_price: float, **overrides) -> dict:
+    row = {
+        "order_id": order_id,
+        "code": code,
+        "quantity": quantity,
+        "limit_price": limit_price,
+        "status": "pending",
+        "stop_loss": limit_price * 0.9,
+        "target_1": limit_price * 1.1,
+        "target_2": limit_price * 1.2,
+        "trailing_stop_pct": 10,
+        "max_holding_sessions": 10,
+    }
+    row.update(overrides)
+    return row
+
+
+def _position(code: str, **overrides) -> dict:
+    row = {
+        "code": code,
+        "quantity": 1,
+        "avg_price": 100,
+        "stop_loss": 90,
+        "target_1": 110,
+        "target_2": 130,
+        "trailing_stop_pct": 10,
+        "max_holding_sessions": 20,
+        "opened_on": "2026-07-01",
+        "holding_sessions": 1,
+        "highest_price": 100,
+    }
+    row.update(overrides)
+    return row
+
+
+def _bar(code: str, open_price: float, high: float, low: float, close: float) -> dict:
+    return {"code": code, "open": open_price, "high": high, "low": low, "close": close}
+
+
+def test_pending_reservation_and_committed_caps_are_stateful() -> None:
+    sessions = [
+        {
+            "date": "2026-07-01",
+            "bars": [],
+            "buy_orders": [
+                _buy("A-1", "000001", 4, 100),
+                _buy("B-1", "000002", 1, 150),
+            ],
+        },
+        {
+            "date": "2026-07-02",
+            "bars": [],
+            "pending_updates": [
+                {"order_id": "A-1", "status": "filled", "fill_price": 90},
+            ],
+            "buy_orders": [_buy("C-1", "000003", 3, 100)],
+        },
+    ]
+
+    result = replay_account_ledger(initial_cash=1_000, sessions=sessions, policy=_policy())
+
+    assert result["completeness"] is True
+    assert result["ending_cash"] == 636.4
+    assert result["reserved_cash"] == 0
+    assert result["position_count"] == 1
+    assert result["projected_position_count"] == 1
+    assert result["pending_buy_count"] == 0
+    assert result["costs"]["buy"] == 3.6
+    assert result["committed_buy_by_session"] == [
+        {"date": "2026-07-01", "amount": 400.0},
+        {"date": "2026-07-02", "amount": 0.0},
+    ]
+    assert result["sessions"][0]["reserved_cash"] == 404.0
+    assert result["sessions"][0]["available_cash"] == 596.0
+    assert [event["reason"] for event in result["events"] if event["event"] == "buy_blocked"] == [
+        "daily_committed_buy_cap",
+        "rolling_5_session_committed_buy_cap",
+    ]
+
+
+def test_twenty_session_cap_uses_prior_zero_sessions_and_does_not_manufacture_room() -> None:
+    prior = [
+        {"date": "2026-06-15", "amount": 400},
+        {"date": "2026-06-16", "amount": 0},
+        {"date": "2026-06-17", "amount": 0},
+        {"date": "2026-06-18", "amount": 0},
+        {"date": "2026-06-19", "amount": 0},
+        {"date": "2026-06-22", "amount": 0},
+        {"date": "2026-06-23", "amount": 400},
+        {"date": "2026-06-24", "amount": 0},
+        {"date": "2026-06-25", "amount": 0},
+        {"date": "2026-06-26", "amount": 0},
+        {"date": "2026-06-29", "amount": 0},
+        {"date": "2026-06-30", "amount": 0},
+    ]
+    sessions = [
+        {
+            "date": "2026-07-01",
+            "bars": [],
+            "buy_orders": [_buy("A-1", "000001", 1, 250)],
+        }
+    ]
+
+    result = replay_account_ledger(
+        initial_cash=1_000,
+        sessions=sessions,
+        policy=_policy(),
+        prior_committed_buys=prior,
+    )
+
+    assert result["completeness"] is True
+    assert result["pending_buy_count"] == 0
+    blocked = next(event for event in result["events"] if event["event"] == "buy_blocked")
+    assert blocked["reason"] == "rolling_20_session_committed_buy_cap"
+    assert result["sessions"][0]["committed_buy"]["rolling_5_sessions"] == 0
+    assert result["sessions"][0]["committed_buy"]["rolling_20_sessions"] == 800
+
+
+def test_initial_pending_buy_reserves_cash_and_cancel_does_not_restore_committed_cap() -> None:
+    initial_pending = [
+        {
+            **_buy("A-1", "000001", 2, 100),
+            "submitted_on": "2026-07-01",
+        }
+    ]
+    sessions = [
+        {
+            "date": "2026-07-02",
+            "bars": [],
+            "pending_updates": [{"order_id": "A-1", "status": "cancelled"}],
+            "buy_orders": [_buy("B-1", "000002", 5, 100)],
+        }
+    ]
+
+    result = replay_account_ledger(
+        initial_cash=1_000,
+        sessions=sessions,
+        policy=_policy(),
+        initial_pending_buys=initial_pending,
+    )
+
+    assert result["completeness"] is True
+    assert result["ending_cash"] == 1_000
+    assert result["reserved_cash"] == 0
+    assert result["pending_buy_count"] == 0
+    assert result["committed_buy_by_session"] == [
+        {"date": "2026-07-01", "amount": 200.0},
+        {"date": "2026-07-02", "amount": 0.0},
+    ]
+    assert [event["event"] for event in result["events"]] == ["buy_cancel", "buy_blocked"]
+    assert result["events"][-1]["reason"] == "rolling_5_session_committed_buy_cap"
+
+
+def test_stop_targets_trailing_and_max_hold_apply_costs_deterministically() -> None:
+    positions = [
+        _position("000001", quantity=2),
+        _position("000002", quantity=4),
+        _position("000003"),
+        _position("000004", partial_taken=True, highest_price=120),
+        _position("000005", max_holding_sessions=3, holding_sessions=2),
+    ]
+    sessions = [
+        {
+            "date": "2026-07-02",
+            "bars": [
+                _bar("000001", 100, 105, 89, 95),
+                _bar("000002", 100, 111, 99, 108),
+                _bar("000003", 100, 131, 99, 128),
+                _bar("000004", 110, 112, 107, 109),
+                _bar("000005", 100, 106, 99, 105),
+            ],
+        }
+    ]
+
+    result = replay_account_ledger(
+        initial_cash=0,
+        sessions=sessions,
+        policy=_policy(max_positions=10),
+        initial_positions=positions,
+    )
+
+    assert result["completeness"] is True
+    assert result["ending_cash"] == 735.57
+    assert result["realized_pnl"] == 35.57
+    assert result["costs"] == {"buy": 0.0, "sell": 7.43, "total": 7.43}
+    assert result["position_count"] == 1
+    assert result["positions"][0]["code"] == "000002"
+    assert result["positions"][0]["quantity"] == 2
+    assert result["positions"][0]["partial_taken"] is True
+    assert result["ending_equity"] == 951.57
+    assert [event["reason"] for event in result["events"]] == [
+        "stop_loss",
+        "target_1",
+        "target_2",
+        "trailing_stop",
+        "max_holding_sessions",
+    ]
+
+
+def test_stop_has_priority_when_daily_bar_also_crosses_targets() -> None:
+    result = replay_account_ledger(
+        initial_cash=0,
+        sessions=[
+            {
+                "date": "2026-07-02",
+                "bars": [_bar("000001", 100, 140, 80, 120)],
+            }
+        ],
+        policy=_policy(),
+        initial_positions=[_position("000001")],
+    )
+
+    assert result["completeness"] is True
+    assert result["events"][0]["reason"] == "stop_loss"
+    assert result["events"][0]["price"] == 90
+
+
+def test_gap_below_stop_uses_open_instead_of_optimistic_stop_price() -> None:
+    result = replay_account_ledger(
+        initial_cash=0,
+        sessions=[
+            {
+                "date": "2026-07-02",
+                "bars": [_bar("000001", 80, 85, 70, 75)],
+            }
+        ],
+        policy=_policy(),
+        initial_positions=[_position("000001")],
+    )
+
+    assert result["completeness"] is True
+    assert result["events"][0]["reason"] == "stop_loss"
+    assert result["events"][0]["price"] == 80
+
+
+def test_incomplete_inputs_return_false_and_explicit_blockers() -> None:
+    missing_bar = replay_account_ledger(
+        initial_cash=1_000,
+        sessions=[{"date": "2026-07-02", "bars": []}],
+        policy=_policy(),
+        initial_positions=[_position("000001")],
+    )
+    missing_plan = replay_account_ledger(
+        initial_cash=1_000,
+        sessions=[
+            {
+                "date": "2026-07-02",
+                "bars": [],
+                "buy_orders": [
+                    {key: value for key, value in _buy("A-1", "000001", 1, 100).items() if key != "target_2"}
+                ],
+            }
+        ],
+        policy=_policy(),
+    )
+
+    assert missing_bar["completeness"] is False
+    assert missing_bar["blockers"] == ["2026-07-02:missing_bar_for_open_position:000001"]
+    assert missing_plan["completeness"] is False
+    assert any("target_2" in blocker for blocker in missing_plan["blockers"])
+
+    non_iterable = replay_account_ledger(
+        initial_cash=1_000,
+        sessions=None,
+        policy=_policy(),
+    )
+    assert non_iterable["completeness"] is False
+    assert non_iterable["blockers"] == ["sessions:must_be_iterable"]
+
+
+def test_same_inputs_produce_exact_same_ledger() -> None:
+    sessions = [
+        {
+            "date": "2026-07-01",
+            "bars": [],
+            "buy_orders": [
+                _buy("B-1", "000002", 1, 100),
+                _buy("A-1", "000001", 1, 100),
+            ],
+        }
+    ]
+
+    first = replay_account_ledger(
+        initial_cash=1_000,
+        sessions=deepcopy(sessions),
+        policy=_policy(),
+    )
+    second = replay_account_ledger(
+        initial_cash=1_000,
+        sessions=deepcopy(sessions),
+        policy=_policy(),
+    )
+
+    assert first == second
+    assert [event["order_id"] for event in first["events"]] == ["A-1", "B-1"]

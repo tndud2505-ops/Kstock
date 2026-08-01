@@ -138,6 +138,20 @@ class _OneMissingShortRowClient(_FakeAnomalyClient):
         return rows
 
 
+class _OneMissingLendingRowClient(_OneMissingShortRowClient):
+    def __init__(self) -> None:
+        self.lending_calls: list[str] = []
+
+    def get_short_sale_trend(self, code: str, start_date: str, end_date: str) -> list[dict]:
+        return _FakeAnomalyClient.get_short_sale_trend(self, code, start_date, end_date)
+
+    def get_lending_trend(self, code: str, start_date: str, end_date: str) -> list[dict]:
+        self.lending_calls.append(code)
+        if code == "000009":
+            raise RuntimeError("lending history unavailable")
+        return super().get_lending_trend(code, start_date, end_date)
+
+
 def _policy(expected_count: int, **overrides) -> AnomalyCollectionPolicy:
     values = {
         "top_n": 10,
@@ -314,6 +328,69 @@ class RestAnomalySummaryTest(unittest.TestCase):
         self.assertNotIn("history", missing)
         validate_anomaly_summary(summary, expected_universe_count=10)
 
+    def test_default_lending_history_attempts_every_dynamic_universe_symbol(self) -> None:
+        symbols = [
+            SymbolMeta(code=f"{index:06d}", name=f"Test {index}", market="KOSPI")
+            for index in range(10)
+        ]
+        diagnostics: list[dict] = []
+        scoring_snapshots: list[dict] = []
+        client = _OneMissingLendingRowClient()
+
+        summary = build_rest_anomaly_summary(
+            client,
+            symbols,
+            end_date="20260715",
+            policy=AnomalyCollectionPolicy(
+                top_n=1,
+                expected_universe_count=len(symbols),
+                min_loan_coverage_ratio=0.90,
+            ),
+            diagnostic_callback=diagnostics.append,
+            scoring_snapshot_callback=scoring_snapshots.append,
+        )
+
+        self.assertEqual(set(client.lending_calls), {f"{index:06d}" for index in range(10)})
+        self.assertEqual(len(client.lending_calls), 10)
+        self.assertEqual(scoring_snapshots[0]["snapshot"]["loan_collected_count"], 9)
+        missing = next(row for row in summary["risk_pressure"] if row["code"] == "000009")
+        self.assertEqual(missing["loan_component_status"], "not_collected")
+        self.assertIsNone(missing["loan_change_5d_pct"])
+        self.assertEqual(
+            [item["api_id"] for item in diagnostics if item["code"] == "000009"],
+            ["ka20068"],
+        )
+
+    def test_default_lending_history_keeps_publish_minimum_coverage(self) -> None:
+        class _TwoMissingLendingRowsClient(_OneMissingLendingRowClient):
+            def get_lending_trend(self, code: str, start_date: str, end_date: str) -> list[dict]:
+                self.lending_calls.append(code)
+                if code in {"000008", "000009"}:
+                    raise RuntimeError("lending history unavailable")
+                return _FakeAnomalyClient.get_lending_trend(self, code, start_date, end_date)
+
+        symbols = [
+            SymbolMeta(code=f"{index:06d}", name=f"Test {index}", market="KOSPI")
+            for index in range(10)
+        ]
+        client = _TwoMissingLendingRowsClient()
+
+        with self.assertRaisesRegex(
+            RuntimeError,
+            r"ka20068 coverage below threshold: collected=8 candidates=10 required_ratio=0.90 required_count=9",
+        ):
+            build_rest_anomaly_summary(
+                client,
+                symbols,
+                end_date="20260715",
+                policy=AnomalyCollectionPolicy(
+                    expected_universe_count=len(symbols),
+                    min_loan_coverage_ratio=0.90,
+                ),
+            )
+
+        self.assertEqual(len(client.lending_calls), 10)
+
     def test_missing_core_short_metric_fails_closed(self) -> None:
         symbols = [SymbolMeta(code="000000", name="테스트0", market="KOSPI")]
         diagnostics: list[dict] = []
@@ -441,6 +518,20 @@ class RestAnomalySummaryTest(unittest.TestCase):
             anomaly_refresh._resolve_output_path(smoke_output, limit=1),
             smoke_output.resolve(),
         )
+
+    def test_production_output_rejects_explicit_lending_candidate_limit(self) -> None:
+        args = SimpleNamespace(
+            output=None,
+            limit=0,
+            expected_count=anomaly_refresh.EXPECTED_PRODUCTION_UNIVERSE_COUNT,
+            loan_candidate_limit=1,
+        )
+
+        with mock.patch.object(anomaly_refresh, "parse_args", return_value=args), self.assertRaisesRegex(
+            RuntimeError,
+            "complete active common universe",
+        ):
+            anomaly_refresh.main()
 
     def test_login_failure_replaces_stale_success_diagnostics(self) -> None:
         class _LoginFailureClient:

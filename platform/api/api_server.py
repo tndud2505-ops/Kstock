@@ -118,6 +118,12 @@ _LONGTERM_SHARED_GROUPS_PATH = Path("cache/longterm_shared_groups.json")
 _LONGTERM_THEME_MAP_PATH = Path("cache/longterm_theme_map.json")
 _LONGTERM_THEME_AUDIT_PATH = Path("output/longterm_theme_audit.json")
 _DAILY_CACHE_DIR = Path("cache/daily")
+_DAILY_LONGTERM_ENTRY_FIELDS = (
+    "minimum_score",
+    "watch_score",
+    "core_score",
+    "add_score",
+)
 _REFRESH_DAILY_SCRIPT = _ROOT / "scripts" / "refresh_daily_cache.py"
 _VENV_PYTHON = _ROOT / ".venv" / "Scripts" / "python.exe"
 _UNIVERSE_STALE_GRACE_MINUTES = 15
@@ -499,6 +505,25 @@ def _longterm_engine_allocation_policy() -> dict[str, Any] | None:
         or active.get("display_reference_only") is True
     ):
         return None
+    effective = (
+        policy.get("effective")
+        if isinstance(policy.get("effective"), dict)
+        else {}
+    )
+    effective_longterm = (
+        effective.get("longterm_profile")
+        if isinstance(effective.get("longterm_profile"), dict)
+        else {}
+    )
+    daily_longterm_entry_parameters: dict[str, float] = {}
+    try:
+        for field in _DAILY_LONGTERM_ENTRY_FIELDS:
+            value = float(effective_longterm[field])
+            if not math.isfinite(value):
+                raise ValueError(field)
+            daily_longterm_entry_parameters[field] = value
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
     return {
         "active_allocation_parameters": dict(active),
         "orders_ready": True,
@@ -506,16 +531,9 @@ def _longterm_engine_allocation_policy() -> dict[str, Any] | None:
         "policy_status": policy_status,
         "runtime_consumers_current": True,
         "policy_id": policy.get("policy_id"),
+        "daily_longterm_entry_parameters": daily_longterm_entry_parameters,
         "longterm_profile_id": (
-            ((policy.get("effective") or {}).get("longterm_profile") or {}).get(
-                "profile_id"
-            )
-            if isinstance(policy.get("effective"), dict)
-            and isinstance(
-                (policy.get("effective") or {}).get("longterm_profile"),
-                dict,
-            )
-            else None
+            effective_longterm.get("profile_id")
         ),
         "source": (
             "checked_in_premarket_fallback"
@@ -524,11 +542,9 @@ def _longterm_engine_allocation_policy() -> dict[str, Any] | None:
         ),
         "fallback_used": bool(policy.get("fallback_used")),
         "runtime_profile_fingerprint": (
-            (policy.get("effective") or {}).get(
+            effective.get(
                 "runtime_profile_fingerprint"
             )
-            if isinstance(policy.get("effective"), dict)
-            else None
         ),
     }
 
@@ -1362,6 +1378,85 @@ def _build_scan_rows() -> list[tuple[MainRowData, Any]]:
     return rows
 
 
+def _longterm_profile_with_current_daily_entry_overlay(
+    weekly_profile: dict[str, Any],
+    *,
+    runtime_profile: dict[str, Any],
+    longterm_lane: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    metadata: dict[str, Any] = {
+        "applied": False,
+        "policy_id": None,
+        "fields": [],
+        "weekly_profile_id": (
+            longterm_lane.get("profile_id")
+            or weekly_profile.get("profile_id")
+        ),
+        "reason": "current_daily_policy_unavailable",
+    }
+    if _research_only_api_mode():
+        metadata["reason"] = "research_only_api_has_no_daily_trade_policy"
+        return dict(weekly_profile), metadata
+    try:
+        current_policy = _longterm_engine_allocation_policy()
+    except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+        current_policy = None
+    if not isinstance(current_policy, dict):
+        return dict(weekly_profile), metadata
+
+    policy_profile_id = str(
+        current_policy.get("longterm_profile_id") or ""
+    ).strip()
+    weekly_profile_id = str(metadata["weekly_profile_id"] or "").strip()
+    if (
+        policy_profile_id
+        and weekly_profile_id
+        and policy_profile_id != weekly_profile_id
+    ):
+        metadata["reason"] = "daily_policy_longterm_profile_mismatch"
+        return dict(weekly_profile), metadata
+    if str(current_policy.get("runtime_profile_fingerprint") or "") != str(
+        runtime_profile.get("profile_fingerprint") or ""
+    ):
+        metadata["reason"] = "daily_policy_runtime_profile_mismatch"
+        return dict(weekly_profile), metadata
+
+    entry_parameters = current_policy.get(
+        "daily_longterm_entry_parameters"
+    )
+    if not isinstance(entry_parameters, dict):
+        metadata["reason"] = "daily_policy_entry_parameters_missing"
+        return dict(weekly_profile), metadata
+
+    effective = dict(weekly_profile)
+    try:
+        for field in _DAILY_LONGTERM_ENTRY_FIELDS:
+            value = float(entry_parameters[field])
+            if not math.isfinite(value):
+                raise ValueError(field)
+            effective[field] = value
+        # Validate cross-field entry/add relationships after applying only the
+        # permitted daily fields. Weekly hold/trim/exit values remain intact.
+        longterm_portfolio_profile_from_parameters(effective)
+    except (KeyError, TypeError, ValueError, OverflowError):
+        metadata["reason"] = "daily_policy_entry_parameters_invalid"
+        return dict(weekly_profile), metadata
+
+    metadata.update(
+        {
+            "applied": True,
+            "policy_id": current_policy.get("policy_id"),
+            "fields": list(_DAILY_LONGTERM_ENTRY_FIELDS),
+            "effective_parameters": {
+                field: effective[field]
+                for field in _DAILY_LONGTERM_ENTRY_FIELDS
+            },
+            "reason": "current_daily_entry_overlay_applied",
+        }
+    )
+    return effective, metadata
+
+
 def _build_longterm_service() -> LongTermResearchService:
     session_date = datetime.now(_KST).date()
     try:
@@ -1369,12 +1464,8 @@ def _build_longterm_service() -> LongTermResearchService:
             expected_session_date=session_date,
         )
         longterm_profile = lane_profile(runtime_profile, "longterm")
-        score_profile = longterm_score_profile_from_parameters(
-            longterm_profile
-        )
-        portfolio_profile = longterm_portfolio_profile_from_parameters(
-            longterm_profile
-        )
+        longterm_score_profile_from_parameters(longterm_profile)
+        longterm_portfolio_profile_from_parameters(longterm_profile)
     except (TypeError, ValueError, OverflowError):
         runtime_profile = build_checked_in_runtime_profile(
             session_date=session_date,
@@ -1383,12 +1474,6 @@ def _build_longterm_service() -> LongTermResearchService:
             ],
         )
         longterm_profile = lane_profile(runtime_profile, "longterm")
-        score_profile = longterm_score_profile_from_parameters(
-            longterm_profile
-        )
-        portfolio_profile = longterm_portfolio_profile_from_parameters(
-            longterm_profile
-        )
     longterm_lane = (
         (runtime_profile.get("lanes") or {}).get("longterm")
         if isinstance(runtime_profile.get("lanes"), dict)
@@ -1396,6 +1481,20 @@ def _build_longterm_service() -> LongTermResearchService:
     )
     longterm_lane = (
         longterm_lane if isinstance(longterm_lane, dict) else {}
+    )
+    (
+        effective_longterm_profile,
+        daily_entry_overlay,
+    ) = _longterm_profile_with_current_daily_entry_overlay(
+        longterm_profile,
+        runtime_profile=runtime_profile,
+        longterm_lane=longterm_lane,
+    )
+    score_profile = longterm_score_profile_from_parameters(
+        effective_longterm_profile
+    )
+    portfolio_profile = longterm_portfolio_profile_from_parameters(
+        effective_longterm_profile
     )
     return LongTermResearchService(
         daily_cache_dir=_DAILY_CACHE_DIR,
@@ -1419,6 +1518,7 @@ def _build_longterm_service() -> LongTermResearchService:
             "fallback_reasons": list(
                 runtime_profile.get("fallback_reasons") or []
             ),
+            "daily_entry_overlay": daily_entry_overlay,
         },
     )
 

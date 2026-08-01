@@ -109,15 +109,14 @@ class ExecutionService:
             shortterm_profile=shortterm_profile,
             active_allocation_parameters=active_allocation_parameters,
         )
+        runtime_cycle_limit = risk_result.get(
+            "maximum_new_buys_per_cycle"
+        )
+        if runtime_cycle_limit is None:
+            runtime_cycle_limit = self._hard_max_new_buys_per_cycle
         self.config.max_new_buys_per_cycle = min(
             self._hard_max_new_buys_per_cycle,
-            max(
-                1,
-                int(
-                    risk_result.get("maximum_new_buys_per_cycle")
-                    or self._hard_max_new_buys_per_cycle
-                ),
-            ),
+            max(0, int(runtime_cycle_limit)),
         )
         return {
             "applied": True,

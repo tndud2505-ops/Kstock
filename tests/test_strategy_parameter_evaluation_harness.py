@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import hashlib
+import json
+
 from domains.strategy_parameters.evaluation_harness import (
     build_walk_forward_folds,
     evaluate_combined_metrics,
@@ -43,6 +46,39 @@ def _short_row(
     }
 
 
+def _fingerprint(profile: dict) -> str:
+    return hashlib.sha256(
+        json.dumps(
+            profile,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    ).hexdigest()
+
+
+def _optimizer_proof(profile: dict, **overrides) -> dict:
+    fingerprint = _fingerprint(profile)
+    evidence = {
+        "search_space_bounded": True,
+        "bounded_candidate_count": 100,
+        "evaluated_candidate_count": 100,
+        "best_observed_objective": 10.0,
+        "selected_objective": 9.9,
+        "maximum_allowed_regret": 0.2,
+        "holdout_is_independent": True,
+        "independent_holdout_passed": True,
+        "independent_holdout_observation_count": 30,
+        "holdout_selected_objective": 2.0,
+        "holdout_baseline_objective": 1.0,
+        "minimum_holdout_delta": 0.0,
+        "selected_profile_fingerprint": fingerprint,
+        "holdout_profile_fingerprint": fingerprint,
+    }
+    evidence.update(overrides)
+    return evidence
+
+
 def test_shortterm_evaluation_applies_now_rr_cost_and_no_trade_metrics() -> None:
     rows = [
         _short_row("2026-01-01", "A", rs=80, pattern=70, quality=60, result=2),
@@ -83,6 +119,109 @@ def test_shortterm_evaluation_applies_now_rr_cost_and_no_trade_metrics() -> None
     assert result["no_trade_sessions"] == 1
     assert result["average_trade_return_pct"] == 1.6
     assert result["cost_bps"] == 40
+    assert result["account_replay_evidence"]["status"] == "unavailable"
+    assert result["account_replay_evidence"]["account_pnl_evaluable"] is False
+    assert result["account_objective"]["status"] == "diagnostic_only"
+
+
+def test_shortterm_optional_account_replay_exposes_equity_return_drawdown_and_objective() -> None:
+    replay_evidence = {
+        "replay_input": {
+            "initial_cash": 1_000,
+            "sessions": [
+                {
+                    "date": "2026-01-01",
+                    "bars": [],
+                    "buy_orders": [
+                        {
+                            "order_id": "A-1",
+                            "code": "A",
+                            "quantity": 1,
+                            "limit_price": 100,
+                            "fill_price": 100,
+                            "status": "filled",
+                            "stop_loss": 90,
+                            "target_1": 110,
+                            "target_2": 120,
+                            "trailing_stop_pct": 10,
+                            "max_holding_sessions": 10,
+                        }
+                    ],
+                },
+                {
+                    "date": "2026-01-02",
+                    "bars": [
+                        {"code": "A", "open": 100, "high": 115, "low": 95, "close": 110}
+                    ],
+                },
+            ],
+            "policy": {
+                "max_positions": 2,
+                "daily_committed_buy_cap": 500,
+                "rolling_5_session_committed_buy_cap": 1_000,
+                "rolling_20_session_committed_buy_cap": 2_000,
+                "buy_cost_bps": 0,
+                "sell_cost_bps": 0,
+            },
+        },
+        "equity_curve": [1_000, 1_010],
+    }
+    result = evaluate_shortterm_profile(
+        [_short_row("2026-01-01", "A", rs=80, pattern=70, quality=60, result=2)],
+        {
+            "profile_id": "account-aware",
+            "minimum_total_score": 0,
+            "top_k": 1,
+            "round_trip_cost_bps": 0,
+            "inactivity_penalty": 0,
+            "use_account_replay_objective": True,
+        },
+        account_replay_evidence=replay_evidence,
+    )
+
+    account = result["account_replay_evidence"]
+    assert account["status"] == "complete"
+    assert account["ending_equity"] == 1_010
+    assert account["net_return_pct"] == 1.0
+    assert account["max_drawdown_pct"] == 0.0
+    assert account["account_pnl_evaluable"] is True
+    assert "near_maximum_profit_claim_eligible" not in account
+    assert result["trade_level_objective"] == 2.0
+    assert result["account_objective"] == {
+        "enabled": True,
+        "status": "applied",
+        "value": 1.0,
+    }
+    assert result["objective"] == 1.0
+
+
+def test_account_objective_fails_closed_when_replay_or_equity_curve_is_incomplete() -> None:
+    result = evaluate_shortterm_profile(
+        [_short_row("2026-01-01", "A", rs=80, pattern=70, quality=60, result=2)],
+        {
+            "profile_id": "account-required",
+            "minimum_total_score": 0,
+            "top_k": 1,
+            "round_trip_cost_bps": 0,
+            "inactivity_penalty": 0,
+            "use_account_replay_objective": True,
+        },
+        account_replay_evidence={
+            "replay_result": {
+                "completeness": True,
+                "blockers": [],
+                "initial_cash": 1_000,
+                "ending_equity": 1_050,
+                "processed_session_count": 1,
+            }
+        },
+    )
+
+    assert result["trade_level_objective"] == 2.0
+    assert result["objective"] == -1e12
+    assert result["account_objective"]["status"] == "blocked_incomplete_evidence"
+    assert result["account_replay_evidence"]["status"] == "incomplete"
+    assert "account_replay_equity_curve_unavailable" in result["account_replay_evidence"]["blockers"]
 
 
 def test_shortterm_harness_consumes_inner_score_and_anomaly_parameters() -> None:
@@ -512,6 +651,137 @@ def test_walk_forward_uses_training_confirmed_profile_within_near_best_band() ->
     assert fold["selected_profile_id"] == "stable-near-best"
     assert fold["selection_policy"]["mode"] == "robust_near_best"
     assert fold["selection_policy"]["near_best_candidate_count"] == 2
+    assert result["account_replay_evidence"]["status"] == "unavailable"
+    assert result["near_maximum_profit_claim"]["eligible"] is False
+
+
+def test_complete_account_replay_alone_does_not_allow_near_maximum_profit_claim() -> None:
+    observations = [
+        {"session": "2026-01-01", "phase": "training"},
+        {"session": "2026-01-02", "phase": "validation"},
+        {"session": "2026-01-03", "phase": "test"},
+    ]
+    complete_account = {
+        "status": "complete",
+        "completeness": True,
+        "blockers": [],
+        "initial_equity": 1_000,
+        "ending_equity": 1_010,
+        "net_return_pct": 1.0,
+        "max_drawdown_pct": 0.0,
+        "account_pnl_evaluable": True,
+    }
+
+    def evaluator(rows: list[dict], profile: dict) -> dict:
+        return {
+            "objective": 1.0,
+            "trade_count": 1,
+            "account_replay_evidence": complete_account,
+        }
+
+    result = run_walk_forward_search(
+        observations=observations,
+        profiles=[{"profile_id": "complete", "mutation_paths": []}],
+        evaluator=evaluator,
+        training_sessions=1,
+        validation_sessions=1,
+        test_sessions=1,
+        minimum_folds=1,
+    )
+
+    assert result["status"] == "validated"
+    assert result["account_replay_evidence"]["status"] == "complete"
+    assert result["near_maximum_profit_claim"]["eligible"] is False
+    assert "optimizer_coverage_evidence_unavailable" in result["near_maximum_profit_claim"]["blockers"]
+    assert result["folds"][0]["near_maximum_profit_claim"]["eligible"] is False
+
+
+def test_walk_forward_near_maximum_profit_claim_requires_optimizer_and_holdout_proof() -> None:
+    observations = [
+        {"session": "2026-01-01"},
+        {"session": "2026-01-02"},
+        {"session": "2026-01-03"},
+    ]
+    profile = {"profile_id": "complete", "mutation_paths": []}
+    complete_account = {
+        "status": "complete",
+        "completeness": True,
+        "blockers": [],
+        "initial_equity": 1_000,
+        "ending_equity": 1_010,
+        "net_return_pct": 1.0,
+        "max_drawdown_pct": 0.0,
+        "account_pnl_evaluable": True,
+    }
+
+    def evaluator(rows: list[dict], current_profile: dict) -> dict:
+        return {
+            "objective": 1.0,
+            "trade_count": 1,
+            "account_replay_evidence": complete_account,
+        }
+
+    result = run_walk_forward_search(
+        observations=observations,
+        profiles=[profile],
+        evaluator=evaluator,
+        training_sessions=1,
+        validation_sessions=1,
+        test_sessions=1,
+        minimum_folds=1,
+        optimizer_coverage_evidence=_optimizer_proof(profile),
+    )
+
+    assert result["near_maximum_profit_claim"]["eligible"] is True
+    assert result["near_maximum_profit_claim"]["claim_scope"] == "bounded_evaluated_search_only"
+    assert result["near_maximum_profit_claim"]["optimizer_coverage_evidence"]["coverage_ratio"] == 1.0
+
+
+def test_optimizer_claim_blocks_partial_search_excess_regret_and_nonindependent_holdout() -> None:
+    observations = [
+        {"session": "2026-01-01"},
+        {"session": "2026-01-02"},
+        {"session": "2026-01-03"},
+    ]
+    profile = {"profile_id": "complete", "mutation_paths": []}
+    complete_account = {
+        "status": "complete",
+        "completeness": True,
+        "blockers": [],
+        "initial_equity": 1_000,
+        "ending_equity": 1_010,
+        "net_return_pct": 1.0,
+        "max_drawdown_pct": 0.0,
+        "account_pnl_evaluable": True,
+    }
+
+    def evaluator(rows: list[dict], current_profile: dict) -> dict:
+        return {"objective": 1.0, "trade_count": 1, "account_replay_evidence": complete_account}
+
+    result = run_walk_forward_search(
+        observations=observations,
+        profiles=[profile],
+        evaluator=evaluator,
+        training_sessions=1,
+        validation_sessions=1,
+        test_sessions=1,
+        minimum_folds=1,
+        optimizer_coverage_evidence=_optimizer_proof(
+            profile,
+            evaluated_candidate_count=80,
+            selected_objective=8.0,
+            holdout_is_independent=False,
+            selected_profile_fingerprint="f" * 64,
+            holdout_profile_fingerprint="f" * 64,
+        ),
+    )
+
+    blockers = result["near_maximum_profit_claim"]["blockers"]
+    assert result["near_maximum_profit_claim"]["eligible"] is False
+    assert "optimizer_bounded_search_coverage_incomplete" in blockers
+    assert "optimizer_observed_regret_exceeds_bound" in blockers
+    assert "optimizer_holdout_independence_not_proven" in blockers
+    assert "optimizer_selected_profile_identity_mismatch" in blockers
 
 
 def test_walk_forward_rejects_fold_with_insufficient_unseen_test_evidence() -> None:
@@ -966,3 +1236,46 @@ def test_combined_metrics_preserve_short_and_long_evidence() -> None:
 
     assert result["combined_objective"] == 3.2
     assert result["verdict"] == "usable_for_profile_comparison"
+    assert result["account_replay_evidence"]["status"] == "unavailable"
+    assert result["near_maximum_profit_claim"]["eligible"] is False
+
+
+def test_combined_near_maximum_profit_claim_requires_both_complete_ledgers() -> None:
+    complete = {
+        "status": "complete",
+        "completeness": True,
+        "blockers": [],
+        "initial_equity": 1_000,
+        "ending_equity": 1_010,
+        "net_return_pct": 1.0,
+        "max_drawdown_pct": 0.0,
+        "account_pnl_evaluable": True,
+    }
+    incomplete = {
+        "status": "incomplete",
+        "completeness": False,
+        "blockers": ["missing_longterm_positions"],
+        "account_pnl_evaluable": False,
+    }
+
+    blocked = evaluate_combined_metrics(
+        {"objective": 4, "account_replay_evidence": complete},
+        {"objective": 2, "account_replay_evidence": incomplete},
+    )
+    eligible = evaluate_combined_metrics(
+        {"objective": 4, "account_replay_evidence": complete},
+        {"objective": 2, "account_replay_evidence": complete},
+        optimizer_coverage_evidence=_optimizer_proof(
+            {
+                "shortterm_profile_id": "unnamed",
+                "longterm_profile_id": "unnamed",
+                "shortterm_weight": 0.5,
+                "longterm_weight": 0.5,
+            }
+        ),
+    )
+
+    assert blocked["near_maximum_profit_claim"]["eligible"] is False
+    assert "missing_longterm_positions" in blocked["near_maximum_profit_claim"]["blockers"]
+    assert eligible["account_replay_evidence"]["status"] == "complete"
+    assert eligible["near_maximum_profit_claim"]["eligible"] is True

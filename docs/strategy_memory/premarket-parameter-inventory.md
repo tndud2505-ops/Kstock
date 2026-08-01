@@ -165,10 +165,13 @@ training and validation only: a near-best validation set is narrowed by the
 weaker training/validation objective and their gap. The unseen test segment is
 evaluated only after that fold's profile is selected. A missing fold,
 insufficient activity, unstable result, or dead/non-material parameter prevents
-promotion. The current short adapter keeps next-session open entry,
-rank-then-TOP-3, stop/target-1 and maximum one-session close fixed. It does not
-replay position sizing, trailing/partial exits, target 2, cash, pending orders,
-fills, or concurrent position lifecycle.
+promotion. The legacy short adapter keeps next-session open entry,
+rank-then-TOP-3, stop/target-1 and maximum one-session close fixed. A new
+optional account-ledger adapter can replay cash, reservations, accepted and
+pending BUYs, concurrent positions, costs, stop, target-1 partial exit,
+target-2, trailing exit, and maximum holding time. The canonical historical
+evidence adapter does not yet populate that ledger, so the latest promotion
+result remains account-evidence incomplete.
 
 ### Daily premarket selection
 
@@ -183,8 +186,12 @@ profile and therefore uses the complete checked-in fallback. It:
 4. applies a five-session EMA, 2.5 percentage-point daily target change cap,
    and a three-session minimum hold for the displayed regime label (not the
    weekly score profile)
-5. scales target amounts from current net equity
-6. writes the full parameter set atomically
+5. tightens score and BUY-count gates immediately when raw market strength
+   deteriorates, but relaxes them only through stabilized daily steps
+6. subtracts current holdings and working BUY reservations from the
+   equity-proportional target before calculating gradual new-BUY capacity
+7. writes the full parameter set atomically and invalidates recommendation
+   cache identity when the daily policy or overlay fingerprint changes
 
 If runtime-profile input is missing, stale, corrupt, or non-promotable, the
 complete checked-in defensive profile is used. A readiness failure zeroes BUY
@@ -208,15 +215,33 @@ portfolio destinations, not mandatory spend. The default ramp is 60 trading
 sessions. The 20/40/60/80 candidate list is reserved configuration metadata,
 not an active search axis in the current harness.
 
-At the same equity, the total daily hard cap is 200,000 / 600,000 / 800,000 KRW
-at strengths 25 / 75 / 100. After the short-term share, the short-term caps are
-70,000 / 330,000 / 480,000 KRW. Actual BUY may be lower or zero. Therefore the
-current curve keeps weak-market total cap under 300,000 near strength 25, but it
-does not make 700,000 KRW a good-day minimum; that total hard ceiling is reached
-only near the top of the strength range.
+At the same equity, the curve's uncapped policy limits are 200,000 / 600,000 /
+800,000 KRW at strengths 25 / 75 / 100. They are not the executable daily
+limits. From zero exposure, the effective 60-session ramp caps are 50,000 /
+about 183,333 / about 233,333 KRW, respectively. Holdings and working BUY
+reservations are subtracted first;
+the executable cap is the minimum of the policy limit, target divided by ramp
+sessions, remaining target gap, and ceiling room. The target-gap term closes
+the final partial session without
+overshoot. Actual BUY may therefore be lower or zero. A strong market raises
+the multi-month destination instead of requiring 700,000 KRW of purchases in a
+day. With constant equity and market strength, the stateless ramp can reach the
+target from cash within 60 trading sessions instead of asymptotically slowing.
 
 Existing holdings above a target or ceiling stop new-BUY capacity. Market
 strength, target exposure, and anomaly data never force a SELL.
+
+The production collector requests both short-sale and lending history for every
+member of the active dynamic common universe. Failed symbols remain explicitly
+missing and production publication requires at least 90% coverage for each
+component. A successful production pair is first stored in an immutable
+point-in-time archive with publication time, snapshot ID, membership
+fingerprint, and public/private content hashes. Before publication, both
+payloads must contain the exact same unique six-digit membership and match the
+recomputed fingerprint. All archive files are completed in one sibling
+temporary directory and promoted with one atomic directory rename.
+Provider-supplied historical rows remain marked as unverified point-in-time
+history.
 
 ## Short-Sale And Lending Contract
 
@@ -274,8 +299,10 @@ The latest real 2026-08-01 harness used
   parameter paths were untested
 - raw coverage: RS 0, pattern 121,310, quality 231,314, point-in-time anomaly
   0, WAIT distance 0; 13 short parameter paths were dead
-- bounded price outcomes existed for 228,458 observations, but cash, pending
-  orders, concurrent positions, and trailing state were not replayed
+- bounded price outcomes existed for 228,458 observations; the account replay
+  engine is now implemented, but that canonical run has not supplied its
+  required cash, pending-order, concurrent-position, fill, and equity-curve
+  evidence
 - promotion status `rejected`, `live_apply_allowed=false`; both lanes therefore
   use the checked-in fallback automatically
 
@@ -333,6 +360,9 @@ commit alone is not proof of automatic trading or a fill.
 - Staged activation is scheduled for 2026-08-03 at 08:30, 08:38, and 08:50 KST.
   The first successful run writes an idempotent receipt; later runs become
   verified no-ops. Any failed evidence gate retains every BUY brake.
+- Stage-only deployment installs a durable weekday activation timer with the
+  same three attempts, so a host reboot does not erase future staged
+  activation. It intentionally has no late catch-up after the trading window.
 - The active common-universe size observed during staging was 946, but the
   membership and fingerprint are derived dynamically and no count is fixed.
 

@@ -72,6 +72,7 @@ _PRIMARY_SUITE_STEMS = {
         "test_trade_plan_logic",
     },
     "contract": {
+        "test_anomaly_point_in_time_archive",
         "test_anomaly_snapshot_builder",
         "test_api_server_proxy_contract",
         "test_api_server_runtime_signature",
@@ -145,6 +146,7 @@ _PRIMARY_SUITE_STEMS = {
         "test_summarize_linux_kstock_audit",
     },
     "tooling": {
+        "test_account_ledger_replay",
         "test_code_graph_index",
         "test_encoding_guard",
         "test_review_longterm_strategy_status",

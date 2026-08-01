@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import threading
 import sys
 from copy import deepcopy
@@ -382,10 +384,312 @@ def test_running_engine_stages_then_applies_both_lanes_at_cycle_boundary(
         profile["profile_fingerprint"]
     )
     consumer_call = service.execution_service.calls[-1]
-    assert consumer_call["shortterm_profile"]["minimum_total_score"] == 54.0
+    policy = applied_state["premarket_parameter_policy"]
+    assert (
+        applied_state["active_shortterm_parameter_profile"][
+            "minimum_total_score"
+        ]
+        == 54.0
+    )
+    assert consumer_call["shortterm_profile"] == (
+        policy["shortterm"]["effective_profile"]
+    )
+    assert consumer_call["shortterm_profile"]["minimum_total_score"] == 53.8
     assert (
         consumer_call["active_allocation_parameters"]["orders_ready"]
         is True
+    )
+
+
+def test_current_session_daily_policy_overlays_consumers_but_keeps_weekly_anchor(
+    tmp_path: Path,
+) -> None:
+    service = _service()
+    profile = _runtime_profile(
+        shortterm_updates={"minimum_total_score": 54.0}
+    )
+    profile_path = tmp_path / "active.json"
+    write_runtime_profile_atomic(profile, path=profile_path)
+
+    with patch.object(
+        web_shell_service,
+        "_ACTIVE_RUNTIME_PARAMETER_PROFILE_PATH",
+        profile_path,
+    ):
+        result = service.optimize_candidate_weights_before_market()
+
+    state = service.state_store.load()
+    policy = state["premarket_parameter_policy"]
+    context = service._runtime_context_for_consumers(state)
+
+    assert result["ok"] is True
+    assert context["runtime_profile"] == profile
+    assert context["profile_fingerprint"] == profile["profile_fingerprint"]
+    assert context["candidate_score_source"] == (
+        web_shell_service._runtime_parameter_context(profile)[
+            "candidate_score_source"
+        ]
+    )
+    assert context["weekly_shortterm_profile"] == lane_profile(
+        profile,
+        "shortterm",
+    )
+    assert context["weekly_longterm_profile"] == lane_profile(
+        profile,
+        "longterm",
+    )
+    assert context["shortterm_profile"] == (
+        policy["shortterm"]["effective_profile"]
+    )
+    assert context["longterm_profile"] == (
+        policy["longterm"]["effective_profile"]
+    )
+    assert context["premarket_parameter_policy_id"] == policy["policy_id"]
+    assert context["daily_overlay_fingerprint"] == (
+        policy["daily_overlay"]["overlay_fingerprint"]
+    )
+    assert context["daily_overlay_provenance"] == (
+        policy["daily_overlay"]["provenance"]
+    )
+
+    stale_state = deepcopy(state)
+    stale_state["premarket_parameter_policy"]["session_date"] = (
+        web_shell_service._now_kst().date() - timedelta(days=1)
+    ).isoformat()
+    stale_context = service._runtime_context_for_consumers(stale_state)
+    assert "premarket_parameter_policy_id" not in stale_context
+    assert stale_context["shortterm_profile"] == lane_profile(
+        profile,
+        "shortterm",
+    )
+
+
+def test_premarket_finalization_uses_positions_and_working_buy_notional(
+    tmp_path: Path,
+) -> None:
+    service = _service()
+    service.position_service = SimpleNamespace(
+        list_positions=lambda: [
+            {
+                "code": "005930",
+                "qty": 10,
+                "avg_price": 90_000,
+                "current_price": 100_000,
+            }
+        ]
+    )
+    service.order_store = SimpleNamespace(
+        list_pending=lambda _limit: [
+            {
+                "action": "BUY",
+                "status": "SUBMITTED",
+                "remaining_qty": 2,
+                "submitted_price": 110_000,
+            },
+            {
+                "action": "SELL",
+                "status": "SUBMITTED",
+                "remaining_qty": 3,
+                "submitted_price": 120_000,
+            },
+        ]
+    )
+    profile_path = tmp_path / "active.json"
+    write_runtime_profile_atomic(_runtime_profile(), path=profile_path)
+
+    with patch.object(
+        web_shell_service,
+        "_ACTIVE_RUNTIME_PARAMETER_PROFILE_PATH",
+        profile_path,
+    ):
+        result = service.optimize_candidate_weights_before_market()
+
+    assert result["ok"] is True
+    allocation = service.execution_service.calls[-1][
+        "active_allocation_parameters"
+    ]
+    assert allocation["current_invested_notional_krw"] == 1_000_000.0
+    assert allocation["pending_buy_notional_krw"] == 220_000.0
+    assert allocation["committed_exposure_krw"] == 1_220_000.0
+    assert allocation["target_gap_krw"] >= 0.0
+    assert allocation["orders_ready"] is True
+
+
+def test_unknown_working_buy_notional_fails_conservatively_to_equity() -> None:
+    value = web_shell_service._conservative_pending_buy_notional_krw(
+        [
+            {
+                "action": "BUY",
+                "status": "SUBMITTED",
+                "remaining_qty": 1,
+            }
+        ],
+        unknown_order_fallback_krw=20_000_000,
+    )
+
+    assert value == 20_000_000.0
+
+
+def test_failed_pending_lookup_and_unvalued_position_fail_conservatively() -> None:
+    assert web_shell_service._conservative_pending_buy_notional_krw(
+        None,
+        unknown_order_fallback_krw=20_000_000,
+    ) == 20_000_000.0
+    assert web_shell_service._conservative_invested_notional_krw(
+        [{"code": "005930", "qty": 10}],
+        unknown_position_fallback_krw=20_000_000,
+    ) == 20_000_000.0
+    assert web_shell_service._conservative_invested_notional_krw(
+        ["malformed"],
+        unknown_position_fallback_krw=20_000_000,
+    ) == 20_000_000.0
+    assert web_shell_service._conservative_pending_buy_notional_krw(
+        [{"status": "SUBMITTED", "remaining_qty": 1}, "malformed"],
+        unknown_order_fallback_krw=20_000_000,
+    ) == 20_000_000.0
+
+
+def test_runtime_shortterm_profile_preserves_zero_buy_count_brakes() -> None:
+    bounded = web_shell_service._bounded_runtime_shortterm_profile(
+        {
+            "maximum_positions": 0,
+            "maximum_new_buys_per_day": 0,
+            "maximum_new_buys_per_cycle": 0,
+        }
+    )
+
+    assert bounded["maximum_positions"] == 1
+    assert bounded["maximum_new_buys_per_day"] == 0
+    assert bounded["maximum_new_buys_per_cycle"] == 0
+
+
+def test_premarket_finalization_treats_none_pending_snapshot_as_unknown(
+    tmp_path: Path,
+) -> None:
+    service = _service()
+    service.order_store = SimpleNamespace(list_pending=lambda _limit: None)
+    profile_path = tmp_path / "active.json"
+    write_runtime_profile_atomic(_runtime_profile(), path=profile_path)
+
+    with patch.object(
+        web_shell_service,
+        "_ACTIVE_RUNTIME_PARAMETER_PROFILE_PATH",
+        profile_path,
+    ):
+        result = service.optimize_candidate_weights_before_market()
+
+    assert result["ok"] is True
+    allocation = service.execution_service.calls[-1][
+        "active_allocation_parameters"
+    ]
+    assert allocation["pending_buy_notional_krw"] == 20_000_000.0
+    assert allocation["target_gap_krw"] == 0.0
+    assert allocation["daily_new_buy_soft_krw"] == 0.0
+    assert allocation["daily_new_buy_hard_krw"] == 0.0
+
+
+def test_stored_preview_allocation_is_recapped_for_current_committed_exposure() -> None:
+    refreshed = web_shell_service._overlay_conservative_allocation_gap(
+        {
+            "target_exposure_krw": 3_000_000,
+            "exposure_ceiling_krw": 4_000_000,
+            "ramp_sessions": 60,
+            "daily_new_buy_soft_krw": 50_000,
+            "daily_new_buy_hard_krw": 800_000,
+        },
+        account_equity_krw=20_000_000,
+        current_invested_notional_krw=2_900_000,
+        pending_buy_notional_krw=80_000,
+    )
+
+    assert refreshed["committed_exposure_krw"] == 2_980_000.0
+    assert refreshed["target_gap_krw"] == 20_000.0
+    assert refreshed["daily_new_buy_soft_krw"] == pytest.approx(333.3333)
+    assert refreshed["daily_new_buy_hard_krw"] == 20_000.0
+
+
+def test_candidate_cache_refreshes_when_daily_policy_identity_changes(
+    tmp_path: Path,
+) -> None:
+    service = _service()
+    profile = _runtime_profile(
+        shortterm_updates={"minimum_total_score": 54.0}
+    )
+    profile_path = tmp_path / "active.json"
+    write_runtime_profile_atomic(profile, path=profile_path)
+    service._active_runtime_snapshot_path = lambda: Path("test.json")
+    service._snapshot_source_kind = lambda _path: "default"
+    calls = 0
+
+    def _rows(**_kwargs):
+        nonlocal calls
+        calls += 1
+        return [_candidate(code="000001", rs_score=70.0, pattern_score=70.0)]
+
+    with (
+        patch.object(
+            web_shell_service,
+            "_ACTIVE_RUNTIME_PARAMETER_PROFILE_PATH",
+            profile_path,
+        ),
+        patch.object(
+            web_shell_service,
+            "get_snapshot_meta",
+            return_value={
+                "scanned_at": web_shell_service._now_iso(),
+                "signal_counts": {"BULLISH_CANDIDATE": 1},
+            },
+        ),
+        patch.object(
+            web_shell_service,
+            "get_top_recommendations",
+            side_effect=_rows,
+        ),
+    ):
+        service.optimize_candidate_weights_before_market()
+        first = service._load_candidate_snapshot(force=True)
+        state = service.state_store.load()
+        second_policy = deepcopy(state["premarket_parameter_policy"])
+        second_policy["policy_id"] = hashlib.sha256(
+            b"second-daily-policy"
+        ).hexdigest()
+        second_policy["shortterm"]["effective_profile"][
+            "minimum_total_score"
+        ] += 0.5
+        second_policy["effective"]["shortterm_profile"] = deepcopy(
+            second_policy["shortterm"]["effective_profile"]
+        )
+        overlay_without_fingerprint = {
+            key: deepcopy(value)
+            for key, value in second_policy["daily_overlay"].items()
+            if key != "overlay_fingerprint"
+        }
+        overlay_without_fingerprint["status"] = "ready_recalculated"
+        second_policy["daily_overlay"] = overlay_without_fingerprint
+        second_policy["daily_overlay"]["overlay_fingerprint"] = (
+            hashlib.sha256(
+                json.dumps(
+                    overlay_without_fingerprint,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+            ).hexdigest()
+        )
+        state["premarket_parameter_policy"] = second_policy
+        service.state_store.save(state)
+
+        second = service._load_candidate_snapshot(force=False)
+
+    assert calls == 2
+    assert first["premarket_parameter_policy_id"] != (
+        second["premarket_parameter_policy_id"]
+    )
+    assert first["daily_overlay_fingerprint"] != (
+        second["daily_overlay_fingerprint"]
+    )
+    assert second["candidates"][0]["minimum_total_score"] == (
+        first["candidates"][0]["minimum_total_score"] + 0.5
     )
 
 

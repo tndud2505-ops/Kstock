@@ -1,0 +1,15 @@
+[Unit]
+Description=Retry KSTOCK staged activation before Korean market open
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 08:30:00 Asia/Seoul
+OnCalendar=Mon..Fri *-*-* 08:38:00 Asia/Seoul
+OnCalendar=Mon..Fri *-*-* 08:50:00 Asia/Seoul
+AccuracySec=1s
+RandomizedDelaySec=0
+Persistent=false
+Unit=kstock-staged-activation.service
+
+[Install]
+WantedBy=timers.target
+

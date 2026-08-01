@@ -1,18 +1,21 @@
 {
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
   "last_completed_review_date": "2026-08-01",
-  "last_run_status": "aws_stage_verified_automatic_activation_scheduled_needs_evidence",
+  "last_run_status": "daily_overlay_gap_allocation_and_full_anomaly_collection_ready_for_aws_stage_needs_evidence",
   "review_run_count": 22,
   "current_contract": {
     "universe": "public_scan_common_equity_v1; active count is derived from the current reference; all score, research, trading-candidate, and simulation lanes use the same start membership; the 2,000-symbol archive is restoration-only",
     "premarket": "The expensive all-lane search is precomputed automatically on Sunday at 07:00 KST. The 08:20 market-start path only applies a reusable weekly result or immediately applies the complete checked-in fallback when the cache is missing, stale, or evidence-mismatched. It never blocks market start with the multi-minute search and parameter application grants no order authority.",
     "anomaly": "short-loan-composite-risk-v2; live fallback uses short windows 50/30/20 and short-flow/lending 85/15; loan needs short-flow confirmation; net short excluded. Public and operator UI expose only the integrated maximum deduction; internal mix, window weights, and conversion ranges remain research parameters. The public table starts from the full dynamic common universe.",
-    "allocation": "WebShell forwards effective short-term/allocation parameters through ExecutionService to RiskService without authorizing orders. Current-session readiness and consumer application are required; otherwise all short/long BUY caps are zero. Targets and ramps never force a BUY or SELL.",
+    "allocation": "The weekly profile is the scoring anchor. A fingerprinted daily overlay tightens entry thresholds/counts immediately in worsening markets and relaxes only in bounded daily steps. Equity-proportional BUY capacity subtracts conservatively valued holdings and working BUY reservations from target/ceiling gaps. Current-session readiness and consumer application are required; targets and ramps never force a BUY or SELL.",
     "longterm": "09:01-09:10 broker-live-opt-in current-price limit BUY with 103% reference guard and account-proportional daily/5/20-session caps. Missing premarket policy blocks BUY. Long-term SELL requires an explicit price trigger, which has no production producer yet, so HOLD_NO_ADD remains the safe result.",
-    "live_trust": "recommendation and research scores are not orders; broker, account, price, working-order, risk, authority, idempotency, and reconciliation gates remain mandatory"
+    "live_trust": "recommendation and research scores are not orders; broker, account, price, working-order, risk, authority, idempotency, and reconciliation gates remain mandatory. Staged activation uses a durable in-progress guard, atomic receipt, API pause as the final release, and fail-closed retry after interruption."
   },
-  "active_review_task": "Build point-in-time common-universe score/anomaly evidence and an account-ledger simulator that replays fills, stops, targets, trailing exits, cash, reservations, positions, rolling budgets, and allocation ramp before allowing a non-default automatic profile.",
+  "active_review_task": "Collect the first full dynamic-universe public/private anomaly v2 pair and immutable publication archive on AWS, run Sunday weekly precompute, and prove Monday current-session daily overlay/account-gap activation without releasing BUY brakes on any failed gate.",
   "completed_review_tasks": [
+    "Made AWS staged activation interruption-safe with a durable guard, atomic receipt, API BUY pause released last, fail-closed brake restoration, retryable systemd conditions, rename-claimed pause ownership, and timer-install rollback.",
+    "Implemented a fingerprinted daily score/count overlay, recommendation-cache consumption, gap-aware equity-proportional allocation, conservative missing-valuation handling, complete dynamic-universe lending collection, and immutable paired anomaly publication archives.",
+    "Added a deterministic research account ledger and optional evaluation objective for cash, reservations, pending/fills, concurrent positions, costs, stop, partial target 1, target 2, trailing, max holding, and rolling committed-BUY caps; ledger completeness alone never permits a near-maximum-profit claim without exhaustive bounded-search and independent-holdout evidence.",
     "Staged commit 49e76dfe on all four healthy AWS services behind three verified BUY brakes, with zero new orders, and scheduled post-maintenance collection, weekly precompute, and idempotent Monday activation attempts.",
     "Removed the remaining fixed 900-row deployment examples and enforced exact canonical/runtime/anomaly/simulation/execution-allowlist membership parity, including same-count membership mismatch rejection.",
     "Rejected incomplete, ambiguous, and overflowing anomaly subprofiles before promotion and converted invalid stored or harness profiles to the complete checked-in fallback.",
@@ -25,12 +28,12 @@
   ],
   "failed_review_tasks": [
     "Parameter promotion is blocked: 237,214 short observations produced six evaluated folds out of seven, but exact-profile consensus is 0.166667, average OOS net return is -19.72955%, the latest/worst drawdown is -51.4336%, raw RS/anomaly/WAIT inputs are incomplete, and long-term observations are zero.",
-    "Maximum or near-maximum profit is not established: the current bounded 429/396-profile search is not a global optimizer and does not replay account position sizing, fills, trailing/partial exits, cash, reservations, concurrent positions, or rolling budgets."
+    "Maximum or near-maximum profit is not established: the current bounded 429/396-profile search is not a global optimizer, and the canonical historical evidence adapter has not yet supplied the implemented account ledger with complete cash, fills, positions, reservations, and aligned equity curves."
   ],
   "open_hypotheses": [
     "The continuous market-strength curve and 20/40/60/80-session ramps may reduce no-trade periods only if account-ledger walk-forward evidence shows no worse drawdown or forced activity.",
     "The simplified short-sale/lending composite may improve ranking only after point-in-time publication, full-universe lending, leakage, and net-of-cost checks.",
-    "The 700,000 KRW value is only a fixed-fallback soft target; the 20m continuous curve reaches that total hard ceiling only near maximum strength, and thresholds must never be lowered to manufacture spend.",
+    "The 700,000 KRW value is only an inactive fixed-fallback soft target. For 20m and zero exposure, the active curve's strength-100 executable 60-session ramp cap is near 233,333 KRW, with only the final partial session reduced by the remaining gap; thresholds must never be lowered to manufacture spend.",
     "Preclose current-price rerank requires next-session outcome evidence before its predictive edge can be promoted.",
     "CTX and live-group weakening should remain defensive brakes until skipped-trade and loss evidence proves additional value."
   ],
@@ -42,7 +45,7 @@
     "Keep non-fallback promotion blocked until complete point-in-time evidence and account-ledger nested walk-forward/holdout results pass every gate.",
     "Retain semantic lane, configured-domain, cross-field, current-session, all-lane, and exact-consensus validation; none grants order authority.",
     "Collect complete raw short-term score and point-in-time anomaly inputs for at least five walk-forward folds across the point-in-time common core.",
-    "Build long-term 1/3/6-month benchmark outcomes and account-ledger combined-exposure replay.",
+    "Build long-term 1/3/6-month benchmark outcomes and populate the implemented account-ledger adapter with point-in-time combined-exposure evidence.",
     "For the next non-empty long-term plan, verify current-price limit BUY, 103% guard, current policy-derived daily/5/20-session caps, idempotency, and journal reconciliation without inferring a fill from submission."
   ],
   "pending_cleanup_paths": [],
@@ -50,7 +53,7 @@
   "recent_run_ledger": [
     {
       "date": "2026-08-01",
-      "summary": "Staged source 49e76dfe on all four healthy AWS services with the engine stopped, three BUY brakes retained, and zero new orders. Post-maintenance collection, Sunday precompute, and idempotent Monday activation are scheduled; activation still requires every evidence gate.",
+      "summary": "Staged source 49e76dfe on all four healthy AWS services with the engine stopped, three BUY brakes retained, and zero new orders. Local follow-up added daily entry overlays, gap-aware allocation, full-universe lending collection, immutable anomaly archives, and account-ledger evaluation; AWS evidence is still pending.",
       "review_path": "docs/strategy_reviews/2026-08-01-automatic-premarket-aws-verification.md"
     },
     {
@@ -71,11 +74,11 @@
   ],
   "daily_project_history": {
     "path": "docs/daily_history/2026-08-01.md",
-    "last_entry": "Staged 49e76dfe across all AWS services with zero new orders and three BUY brakes; automatic collection, weekly precompute, and gated Monday activation are scheduled."
+    "last_entry": "Added daily score/count overlays, gap-aware equity-proportional BUY allocation, full dynamic-universe lending collection, immutable anomaly archives, and account-ledger evaluation while retaining all AWS BUY brakes pending scheduled evidence."
   },
   "critic_verification": {
     "last_task_answered": "Automatically simulate and set short/long score and trade parameters before market without a manual parameter approval switch.",
-    "last_critique": "The automatic framework is fail-closed, but maximum or near-maximum profit is unproven: exact-consensus OOS is negative, raw inputs and long outcomes are missing, and the adapter does not replay the real account lifecycle."
+    "last_critique": "The automatic framework is fail-closed and now has an account-ledger replay foundation, but maximum or near-maximum profit is unproven: exact-consensus OOS is negative, raw inputs and long outcomes are missing, and the canonical evidence adapter has not populated a complete account lifecycle."
   },
   "last_review_path": "docs/strategy_reviews/2026-08-01-automatic-premarket-aws-verification.md",
   "last_memory_update_date": "2026-08-01",

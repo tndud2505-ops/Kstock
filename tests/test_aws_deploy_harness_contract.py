@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import os
 import unittest
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from scripts.deploy_pause_provenance import (
     activation_receipt_matches,
@@ -64,6 +66,39 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertIn('SCOPE="private"', content)
         self.assertIn('if [[ "$stage_only" -eq 0 ]]; then', content)
         self.assertIn("verify_stage_only_runtime", content)
+
+    def test_stage_only_installs_durable_premarket_activation_timer(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        stage_success = content.split('if [[ "$stage_only" -eq 1 ]]; then', 2)[2]
+        verify_index = stage_success.index("verify_stage_only_runtime")
+        timer_index = stage_success.index("install_staged_activation_timer")
+        success_index = stage_success.index("result=staged")
+        self.assertLess(verify_index, timer_index)
+        self.assertLess(timer_index, success_index)
+        self.assertIn("systemctl enable --now kstock-staged-activation.timer", content)
+
+        service = (
+            ROOT / "deployment" / "systemd" / "kstock-staged-activation.service"
+        ).read_text(encoding="utf-8")
+        timer = (
+            ROOT / "deployment" / "systemd" / "kstock-staged-activation.timer"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            "ConditionPathExists=|/home/ubuntu/Kstock/tmp/linux_autotrade.paused.stage-only-owned",
+            service,
+        )
+        self.assertIn(
+            "ConditionPathExists=|/home/ubuntu/Kstock/tmp/staged_activation.in-progress.json",
+            service,
+        )
+        self.assertIn("TimeoutStartSec=1h", service)
+        self.assertIn("User=ubuntu", service)
+        self.assertIn("Persistent=false", timer)
+        self.assertIn("08:30:00 Asia/Seoul", timer)
+        self.assertIn("08:38:00 Asia/Seoul", timer)
+        self.assertIn("08:50:00 Asia/Seoul", timer)
         self.assertIn('orders_submitted=0', content)
         self.assertIn('engine_active=false', content)
         self.assertIn('brakes=retained', content)
@@ -162,14 +197,24 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertIn("verify_stage_only_runtime 0", activate_body)
         self.assertIn("today_real_trade_check.py", activate_body)
         self.assertIn("activate-staged-provenance-missing", activate_body)
-        self.assertIn("result=already-activated action=no-op brakes=unchanged", activate_body)
-        self.assertLess(
-            activate_body.index("activation_receipt_matches_current"),
-            activate_body.index('engage_file_brake "$durable_buy_brake_path"'),
+        self.assertIn(
+            "result=already-activated action=no-op brakes=verified-released",
+            activate_body,
         )
+        self.assertIn("verify_activation_brakes_released", activate_body)
+        receipt_check = activate_body.index("activation_receipt_matches_current")
         self.assertLess(
-            activate_body.index("pause_owned_by_stage_only"),
-            activate_body.index('engage_file_brake "$durable_buy_brake_path"'),
+            receipt_check,
+            activate_body.index(
+                'engage_file_brake "$durable_buy_brake_path"', receipt_check
+            ),
+        )
+        provenance_check = activate_body.index("if ! pause_owned_by_stage_only")
+        self.assertLess(
+            provenance_check,
+            activate_body.index(
+                'engage_file_brake "$durable_buy_brake_path"', provenance_check
+            ),
         )
         self.assertIn(
             "activation_trading_container_id activation_scheduler_container_id",
@@ -204,17 +249,43 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"
         )
+        activation_release = content.index("arm_activation_guard >>")
+        durable_release = content.index(
+            'sudo rm -- "$durable_buy_brake_path"', activation_release
+        )
+        scheduler_release = content.index(
+            "release_stage_owned_pause >>", durable_release
+        )
+        receipt_write = content.index(
+            "write_current_activation_receipt", scheduler_release
+        )
+        api_release = content.index(
+            "set_current_new_buys_pause false aws_deploy_verified", receipt_write
+        )
+        guard_clear = content.index("clear_activation_guard", api_release)
 
-        self.assertLess(
-            content.index("set_current_new_buys_pause false aws_deploy_verified"),
-            content.index('sudo rm -- "$durable_buy_brake_path"'),
-        )
-        self.assertLess(
-            content.index('sudo rm -- "$durable_buy_brake_path"'),
-            content.index("release_stage_owned_pause >>"),
-        )
+        self.assertLess(activation_release, durable_release)
+        self.assertLess(durable_release, scheduler_release)
+        self.assertLess(scheduler_release, receipt_write)
+        self.assertLess(receipt_write, api_release)
+        self.assertLess(api_release, guard_clear)
         self.assertIn('if pause_owned_by_stage_only; then', content)
         self.assertIn('if ! pause_owned_by_stage_only; then', content)
+
+    def test_activation_interruption_relocks_and_retries_full_validation(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        cleanup_body = content.split("cleanup() {", 1)[1].split(
+            "\n}\ntrap cleanup EXIT", 1
+        )[0]
+
+        self.assertIn("staged_activation.in-progress.json", content)
+        self.assertIn("activation_guard=recovered action=full-revalidation", content)
+        self.assertIn('rm -f -- "$activation_receipt_path"', cleanup_body)
+        self.assertIn("claim_stage_only_pause", cleanup_body)
+        self.assertIn("set_current_new_buys_pause true aws_deploy_failure", cleanup_body)
+        self.assertIn("trap 'exit 130' HUP INT TERM", content)
 
     def test_normal_private_pause_release_rechecks_exact_ownership(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
@@ -275,6 +346,61 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
             self.assertEqual(result, "released")
             self.assertFalse(pause_path.exists())
             self.assertFalse(marker_path.exists())
+
+    def test_pause_replacement_during_atomic_claim_is_never_deleted(self) -> None:
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            pause_path = root / "linux_autotrade.paused"
+            marker_path = root / "linux_autotrade.paused.stage-only-owned"
+            token = "kstock-stage-only-pause-v1:abc:20260803T083000Z\n"
+            pause_path.write_text(token, encoding="utf-8")
+            marker_path.write_text(token, encoding="utf-8")
+            real_rename = os.rename
+            replaced = False
+
+            def replace_before_claim(source, destination):
+                nonlocal replaced
+                if Path(source) == pause_path and not replaced:
+                    pause_path.write_text("operator-manual-pause\n", encoding="utf-8")
+                    replaced = True
+                return real_rename(source, destination)
+
+            with patch(
+                "scripts.deploy_pause_provenance.os.rename",
+                side_effect=replace_before_claim,
+            ):
+                result = release_owned_pause(
+                    pause_path=pause_path,
+                    marker_path=marker_path,
+                    prefix="kstock-stage-only-pause-v1:",
+                )
+
+            self.assertEqual(result, "manual-retained")
+            self.assertEqual(
+                pause_path.read_text(encoding="utf-8"),
+                "operator-manual-pause\n",
+            )
+            self.assertTrue(marker_path.is_file())
+
+    def test_timer_partial_install_has_explicit_rollback(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        rollback_body = content.split(
+            "rollback_staged_activation_timer_install() {", 1
+        )[1].split("\n}", 1)[0]
+        install_body = content.split("install_staged_activation_timer() {", 1)[
+            1
+        ].split("\n}", 1)[0]
+
+        self.assertIn(
+            "systemctl disable --now kstock-staged-activation.timer",
+            rollback_body,
+        )
+        self.assertIn("kstock-staged-activation.service", rollback_body)
+        self.assertIn("kstock-staged-activation.timer", rollback_body)
+        self.assertIn("systemctl daemon-reload", rollback_body)
+        self.assertIn("rollback_staged_activation_timer_install", install_body)
 
     def test_activation_failure_retains_all_brakes_and_stage_rollback_skips_account(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(

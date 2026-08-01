@@ -5,6 +5,7 @@ import json
 import os
 import stat
 import tempfile
+import uuid
 from pathlib import Path
 
 
@@ -31,23 +32,50 @@ def pause_is_owned(*, pause_path: Path, marker_path: Path, prefix: str) -> bool:
 def release_owned_pause(
     *, pause_path: Path, marker_path: Path, prefix: str
 ) -> str:
-    if not pause_is_owned(
-        pause_path=pause_path,
-        marker_path=marker_path,
-        prefix=prefix,
-    ):
+    marker_token = _first_line(marker_path)
+    if not marker_token or not marker_token.startswith(prefix):
         return "manual-retained"
-    # Re-read immediately before unlink so an operator edit/replacement after
-    # the first ownership check converts this into a retained manual pause.
-    if not pause_is_owned(
-        pause_path=pause_path,
-        marker_path=marker_path,
-        prefix=prefix,
-    ):
+
+    nonce = f"{os.getpid()}.{uuid.uuid4().hex}"
+    claimed_marker = marker_path.with_name(f".{marker_path.name}.claim.{nonce}")
+    claimed_pause = pause_path.with_name(f".{pause_path.name}.claim.{nonce}")
+
+    def restore_claim(claimed: Path, original: Path) -> None:
+        if not claimed.exists():
+            return
+        try:
+            os.link(claimed, original, follow_symlinks=False)
+            claimed.unlink()
+        except FileExistsError:
+            # A new operator-owned path won the race. Preserve both artifacts;
+            # never replace or unlink the newer manual brake.
+            retained = claimed.with_name(f"{claimed.name}.manual-retained")
+            os.replace(claimed, retained)
+
+    try:
+        # Rename claims the exact path entry atomically. Any replacement made
+        # before the rename is inspected as the claimed file; any replacement
+        # made afterwards remains untouched at the live pause pathname.
+        os.rename(marker_path, claimed_marker)
+        if _first_line(claimed_marker) != marker_token:
+            restore_claim(claimed_marker, marker_path)
+            return "manual-retained"
+        try:
+            os.rename(pause_path, claimed_pause)
+        except FileNotFoundError:
+            restore_claim(claimed_marker, marker_path)
+            return "manual-retained"
+        if _first_line(claimed_pause) != marker_token:
+            restore_claim(claimed_pause, pause_path)
+            restore_claim(claimed_marker, marker_path)
+            return "manual-retained"
+        claimed_pause.unlink()
+        claimed_marker.unlink()
+        return "released"
+    except (FileNotFoundError, OSError):
+        restore_claim(claimed_pause, pause_path)
+        restore_claim(claimed_marker, marker_path)
         return "manual-retained"
-    pause_path.unlink()
-    marker_path.unlink(missing_ok=True)
-    return "released"
 
 
 def activation_receipt_matches(

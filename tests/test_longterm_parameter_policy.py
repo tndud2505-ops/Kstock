@@ -794,6 +794,10 @@ def test_api_builder_loads_current_session_longterm_lane() -> None:
         api_server,
         "load_runtime_profile",
         side_effect=fake_load_runtime_profile,
+    ), patch.object(
+        api_server,
+        "_longterm_engine_allocation_policy",
+        return_value=None,
     ):
         service = api_server._build_longterm_service()
 
@@ -808,6 +812,104 @@ def test_api_builder_loads_current_session_longterm_lane() -> None:
     assert service.runtime_profile_metadata["source"] == (
         "auto_validated_walk_forward"
     )
+    assert service.runtime_profile_metadata["daily_entry_overlay"][
+        "applied"
+    ] is False
+
+
+def test_api_builder_applies_only_current_daily_longterm_entry_thresholds() -> None:
+    target = (
+        Path(__file__).resolve().parents[1]
+        / "platform"
+        / "api"
+        / "api_server.py"
+    )
+    spec = importlib.util.spec_from_file_location(
+        "longterm_daily_overlay_api_server",
+        target,
+    )
+    assert spec is not None and spec.loader is not None
+    api_server = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(api_server)
+
+    weekly_lane = {
+        "profile_id": "runtime-longterm",
+        "watch_score": 58.0,
+        "core_score": 72.0,
+        "add_score": 68.0,
+        "hold_score": 55.0,
+        "trim_score": 48.0,
+        "exit_score": 40.0,
+    }
+    runtime = {
+        "status": "auto_validated_applied",
+        "profile_fingerprint": "runtime-fingerprint",
+        "fallback_used": False,
+        "fallback_reasons": [],
+        "lanes": {
+            "longterm": {
+                "source": "auto_validated_walk_forward",
+                "profile_id": "runtime-longterm",
+                "profile_fingerprint": "weekly-lane-fingerprint",
+                "profile": weekly_lane,
+            }
+        },
+    }
+    current_policy = {
+        "policy_id": "daily-policy-id",
+        "runtime_profile_fingerprint": "runtime-fingerprint",
+        "longterm_profile_id": "runtime-longterm",
+        "daily_longterm_entry_parameters": {
+            "minimum_score": 57.5,
+            "watch_score": 57.5,
+            "core_score": 71.5,
+            "add_score": 67.5,
+        },
+    }
+
+    with patch.object(
+        api_server,
+        "load_runtime_profile",
+        return_value=runtime,
+    ), patch.object(
+        api_server,
+        "_research_only_api_mode",
+        return_value=False,
+    ), patch.object(
+        api_server,
+        "_longterm_engine_allocation_policy",
+        return_value=current_policy,
+    ):
+        service = api_server._build_longterm_service()
+
+    assert service.portfolio_profile.watch_score == 57.5
+    assert service.portfolio_profile.core_score == 71.5
+    assert service.portfolio_profile.add_score == 67.5
+    assert service.portfolio_profile.hold_score == 55.0
+    assert service.portfolio_profile.trim_score == 48.0
+    assert service.portfolio_profile.exit_score == 40.0
+    metadata = service.runtime_profile_metadata
+    assert metadata["source"] == "auto_validated_walk_forward"
+    assert metadata["profile_id"] == "runtime-longterm"
+    assert metadata["profile_fingerprint"] == "weekly-lane-fingerprint"
+    assert metadata["daily_entry_overlay"] == {
+        "applied": True,
+        "policy_id": "daily-policy-id",
+        "fields": [
+            "minimum_score",
+            "watch_score",
+            "core_score",
+            "add_score",
+        ],
+        "weekly_profile_id": "runtime-longterm",
+        "reason": "current_daily_entry_overlay_applied",
+        "effective_parameters": {
+            "minimum_score": 57.5,
+            "watch_score": 57.5,
+            "core_score": 71.5,
+            "add_score": 67.5,
+        },
+    }
 
 
 def test_api_builder_falls_back_when_longterm_lane_values_are_invalid() -> None:
@@ -848,6 +950,10 @@ def test_api_builder_falls_back_when_longterm_lane_values_are_invalid() -> None:
         api_server,
         "load_runtime_profile",
         return_value=runtime,
+    ), patch.object(
+        api_server,
+        "_longterm_engine_allocation_policy",
+        return_value=None,
     ):
         service = api_server._build_longterm_service()
 
@@ -893,7 +999,13 @@ def test_longterm_allocation_provider_requires_current_live_consumer_state() -> 
             "orders_ready": True,
             "active_allocation_parameters": active,
             "effective": {
-                "longterm_profile": {"profile_id": "long-current"},
+                "longterm_profile": {
+                    "profile_id": "long-current",
+                    "minimum_score": 57.5,
+                    "watch_score": 57.5,
+                    "core_score": 71.5,
+                    "add_score": 67.5,
+                },
                 "runtime_profile_fingerprint": "runtime-current",
             },
         },
@@ -926,6 +1038,12 @@ def test_longterm_allocation_provider_requires_current_live_consumer_state() -> 
     assert policy["live_applied"] is True
     assert policy["runtime_consumers_current"] is True
     assert policy["active_allocation_parameters"] == active
+    assert policy["daily_longterm_entry_parameters"] == {
+        "minimum_score": 57.5,
+        "watch_score": 57.5,
+        "core_score": 71.5,
+        "add_score": 67.5,
+    }
 
     invalid_states = {
         "display_preview": {

@@ -109,6 +109,24 @@ need post-market review evidence.
     selection. The history is currently `derived_unverified_scored`, not
     point-in-time publication-verified, so it remains descriptive and
     `promotion_eligible=false`.
+  - Production collection attempts short-sale and lending history for every
+    active common-universe member. Missing symbols remain explicit and each
+    component must meet its 90% publication threshold. A successful
+    public/private pair is archived immutably with publication time, exact
+    membership fingerprint, snapshot ID, and content hashes before latest
+    artifacts are replaced.
+  - The weekly profile remains the scoring anchor. A current-session daily
+    overlay adjusts entry score and new-BUY counts, applies market
+    deterioration immediately, and relaxes only in bounded daily steps. Its
+    policy and overlay fingerprints are part of recommendation cache identity.
+  - Equity-proportional allocation subtracts current holdings and working BUY
+    reservations from target and ceiling gaps. Missing valuations fail closed;
+    target excess blocks new BUY but never forces a SELL.
+  - A research-only account ledger now replays cash, reservations, pending and
+    filled BUYs, concurrent positions, costs, stop, partial target 1, target 2,
+    trailing, maximum holding, and rolling committed-BUY caps. The canonical
+    evidence adapter has not yet populated it, so near-maximum-profit claims
+    remain blocked.
 - Not confirmed:
   - Unbiased performance after historical constituent changes, delistings,
     fees, tax, slippage, and opening gaps.

@@ -6,10 +6,12 @@ from pathlib import Path
 import pytest
 
 from domains.risk.premarket_parameter_policy import (
+    _daily_overlay_parameter_source,
     build_premarket_parameter_policy,
     derive_market_strength,
     interpolate_allocation_parameters,
     load_premarket_parameter_config,
+    load_premarket_parameter_config_from_payload,
     stabilize_market_strength,
 )
 from domains.strategy_parameters.runtime_profile import (
@@ -21,12 +23,12 @@ from domains.strategy_parameters.runtime_profile import (
 )
 
 
-def _validated_runtime_profile() -> dict:
+def _validated_runtime_profile(session_date: str = "2026-07-31") -> dict:
     config = load_premarket_parameter_config()
     checked_in = build_checked_in_runtime_profile(
         config=config,
-        session_date="2026-07-31",
-        generated_at="2026-07-31T08:10:00+09:00",
+        session_date=session_date,
+        generated_at=f"{session_date}T08:10:00+09:00",
     )
     shortterm = lane_profile(checked_in, "shortterm")
     longterm = lane_profile(checked_in, "longterm")
@@ -75,8 +77,8 @@ def _validated_runtime_profile() -> dict:
             }
         },
         config=config,
-        session_date="2026-07-31",
-        generated_at="2026-07-31T08:15:00+09:00",
+        session_date=session_date,
+        generated_at=f"{session_date}T08:15:00+09:00",
     )
 
 
@@ -121,6 +123,133 @@ def test_checked_in_fallback_uses_continuous_equity_scaled_targets() -> None:
         market_strength=25,
     )
     assert scaled["active_allocation_parameters"]["target_exposure_krw"] == 4_500_000.0
+
+
+def test_active_allocation_caps_daily_buys_by_positive_target_gap() -> None:
+    policy = build_premarket_parameter_policy(
+        account_equity_krw=20_000_000,
+        market_strength=25,
+        current_invested_notional_krw=2_900_000,
+        pending_buy_notional_krw=80_000,
+        session_date="2026-07-31",
+    )
+
+    active = policy["active_allocation_parameters"]
+    assert active["current_invested_notional_krw"] == 2_900_000.0
+    assert active["pending_buy_notional_krw"] == 80_000.0
+    assert active["committed_exposure_krw"] == 2_980_000.0
+    assert active["target_gap_krw"] == 20_000.0
+    assert active["ceiling_remaining_krw"] == 1_020_000.0
+    assert active["effective_ramp_daily_buy_cap_krw"] == 50_000.0
+    assert active["daily_new_buy_soft_krw"] == 20_000.0
+    assert active["daily_new_buy_hard_krw"] == 20_000.0
+    assert active["forced_sell_to_target"] is False
+
+
+def test_at_or_above_target_blocks_new_buy_caps_without_forcing_sell() -> None:
+    policy = build_premarket_parameter_policy(
+        account_equity_krw=20_000_000,
+        market_strength=25,
+        current_invested_notional_krw=3_100_000,
+        session_date="2026-07-31",
+    )
+
+    active = policy["active_allocation_parameters"]
+    assert active["target_gap_krw"] == 0.0
+    assert active["daily_new_buy_soft_krw"] == 0.0
+    assert active["daily_new_buy_hard_krw"] == 0.0
+    assert active["forced_sell_to_target"] is False
+
+
+def test_good_market_hard_cap_cannot_outrun_validated_sixty_session_ramp() -> None:
+    policy = build_premarket_parameter_policy(
+        account_equity_krw=20_000_000,
+        market_strength=100,
+        ramp_sessions=60,
+        readiness={
+            "profile_fresh": True,
+            "market_data_fresh": True,
+            "account_equity_ready": True,
+            "position_snapshot_ready": True,
+        },
+        session_date="2026-07-31",
+    )
+
+    active = policy["active_allocation_parameters"]
+    expected_ramp_cap = active["target_exposure_krw"] / 60
+    assert active["ramp_sessions"] == 60
+    assert active["target_exposure_krw"] == 14_000_000.0
+    assert active["uncapped_policy_daily_hard_buy_krw"] == 800_000.0
+    assert active["effective_ramp_daily_buy_cap_krw"] == pytest.approx(
+        expected_ramp_cap
+    )
+    assert active["daily_new_buy_hard_krw"] == pytest.approx(
+        expected_ramp_cap
+    )
+    assert active["daily_new_buy_hard_krw"] < active[
+        "uncapped_policy_daily_hard_buy_krw"
+    ]
+
+    excess = build_premarket_parameter_policy(
+        account_equity_krw=20_000_000,
+        market_strength=100,
+        ramp_sessions=60,
+        current_invested_notional_krw=14_000_001,
+        readiness={
+            "profile_fresh": True,
+            "market_data_fresh": True,
+            "account_equity_ready": True,
+            "position_snapshot_ready": True,
+        },
+        session_date="2026-07-31",
+    )["active_allocation_parameters"]
+    assert excess["target_gap_krw"] == 0.0
+    assert excess["effective_ramp_daily_buy_cap_krw"] == pytest.approx(
+        expected_ramp_cap
+    )
+    assert excess["daily_new_buy_hard_krw"] == 0.0
+    assert excess["forced_sell_to_target"] is False
+
+
+def test_fixed_strength_ramp_reaches_target_within_configured_sessions() -> None:
+    committed_krw = 0.0
+    target_krw = 14_000_000.0
+
+    for _ in range(60):
+        active = build_premarket_parameter_policy(
+            account_equity_krw=20_000_000,
+            market_strength=100,
+            ramp_sessions=60,
+            current_invested_notional_krw=committed_krw,
+            readiness={
+                "profile_fresh": True,
+                "market_data_fresh": True,
+                "account_equity_ready": True,
+                "position_snapshot_ready": True,
+            },
+            session_date="2026-07-31",
+        )["active_allocation_parameters"]
+        committed_krw += active["daily_new_buy_hard_krw"]
+
+    assert committed_krw == pytest.approx(target_krw, abs=0.01)
+    assert active["effective_ramp_daily_buy_cap_krw"] == pytest.approx(
+        target_krw / 60
+    )
+
+
+def test_allocation_exposure_inputs_default_to_zero_and_reject_negative() -> None:
+    active = build_premarket_parameter_policy(
+        account_equity_krw=20_000_000,
+        market_strength=25,
+    )["active_allocation_parameters"]
+    assert active["current_invested_notional_krw"] == 0.0
+    assert active["pending_buy_notional_krw"] == 0.0
+    assert active["committed_exposure_krw"] == 0.0
+
+    with pytest.raises(ValueError, match="must not be negative"):
+        build_premarket_parameter_policy(
+            current_invested_notional_krw=-1,
+        )
 
 
 def test_market_strength_and_allocation_interpolate_instead_of_using_fixed_regimes() -> None:
@@ -227,8 +356,8 @@ def test_valid_same_session_runtime_profile_applies_full_profiles() -> None:
         "quality": 15.0,
     }
     effective = policy["effective"]
-    assert effective["shortterm_profile"]["minimum_total_score"] == 54
-    assert effective["longterm_profile"]["watch_score"] == 56
+    assert effective["shortterm_profile"]["minimum_total_score"] == 53
+    assert effective["longterm_profile"]["watch_score"] == 55.5
     assert effective["outer_weights"]["shortterm"]["rs"] == 55.0
     assert effective["anomaly_parameters"]["max_penalty"] == 7.0
     assert effective["anomaly_parameters"]["composite_weights"] == {
@@ -238,7 +367,7 @@ def test_valid_same_session_runtime_profile_applies_full_profiles() -> None:
     assert effective["trade_parameters"]["shortterm"][
         "wait_now_tolerance_pct"
     ] == 0.0
-    assert effective["trade_parameters"]["longterm"]["minimum_score"] == 58
+    assert effective["trade_parameters"]["longterm"]["minimum_score"] == 57.5
     assert "manual_live_approval_required" not in policy
 
 
@@ -313,6 +442,256 @@ def test_market_strength_stability_uses_ema_change_cap_and_profile_hold() -> Non
         next_policy["active_allocation_parameters"]["target_exposure_krw"]
         == 3_500_000.0
     )
+
+
+def test_daily_overlay_relaxes_gradually_but_tightens_immediately() -> None:
+    ready = {
+        "profile_fresh": True,
+        "market_data_fresh": True,
+        "account_equity_ready": True,
+        "position_snapshot_ready": True,
+    }
+    first_runtime_profile = _validated_runtime_profile("2026-07-31")
+    first_good = build_premarket_parameter_policy(
+        runtime_profile=first_runtime_profile,
+        market_strength=100,
+        readiness=ready,
+        session_date="2026-07-31",
+    )
+    repeated_same_session = build_premarket_parameter_policy(
+        runtime_profile=first_runtime_profile,
+        market_strength=100,
+        readiness=ready,
+        previous_policy=first_good,
+        session_date="2026-07-31",
+    )
+    second_runtime_profile = _validated_runtime_profile("2026-08-01")
+    second_good = build_premarket_parameter_policy(
+        runtime_profile=second_runtime_profile,
+        market_strength=100,
+        readiness=ready,
+        previous_policy=repeated_same_session,
+        session_date="2026-08-01",
+    )
+    weak = build_premarket_parameter_policy(
+        runtime_profile=second_runtime_profile,
+        market_strength=0,
+        readiness=ready,
+        previous_policy=second_good,
+        session_date="2026-08-01",
+    )
+
+    assert first_good["daily_overlay"]["shortterm"]["effective"] == {
+        "minimum_total_score": 53.0,
+        "maximum_new_buys_per_day": 9,
+        "maximum_new_buys_per_cycle": 5,
+    }
+    assert repeated_same_session["daily_overlay"]["prior_day"] == {
+        "compatible": True,
+        "same_session": True,
+        "reason": "same_session_overlay_compatible",
+    }
+    assert repeated_same_session["effective"]["shortterm_profile"][
+        "minimum_total_score"
+    ] == 53.0
+    assert repeated_same_session["effective"]["shortterm_profile"][
+        "maximum_new_buys_per_day"
+    ] == 9
+    assert second_good["daily_overlay"]["prior_day"]["compatible"] is True
+    assert second_good["daily_overlay"]["prior_day"]["same_session"] is False
+    assert second_good["effective"]["shortterm_profile"][
+        "minimum_total_score"
+    ] == 52.0
+    assert second_good["effective"]["shortterm_profile"][
+        "maximum_new_buys_per_day"
+    ] == 10
+    assert weak["effective"]["shortterm_profile"][
+        "minimum_total_score"
+    ] == 56.0
+    assert weak["effective"]["shortterm_profile"][
+        "maximum_new_buys_per_day"
+    ] == 0
+    assert weak["daily_overlay"]["raw_market_strength"] == 0.0
+    assert weak["daily_overlay"]["smoothed_market_strength"] > 0.0
+    assert weak["daily_overlay"]["market_strength"] == 0.0
+
+
+def test_daily_overlay_uses_smoothed_strength_when_market_improves() -> None:
+    ready = {
+        "profile_fresh": True,
+        "market_data_fresh": True,
+        "account_equity_ready": True,
+        "position_snapshot_ready": True,
+    }
+    weak = build_premarket_parameter_policy(
+        runtime_profile=_validated_runtime_profile("2026-07-31"),
+        market_strength=0,
+        readiness=ready,
+        session_date="2026-07-31",
+    )
+    improving = build_premarket_parameter_policy(
+        runtime_profile=_validated_runtime_profile("2026-08-01"),
+        market_strength=100,
+        readiness=ready,
+        previous_policy=weak,
+        session_date="2026-08-01",
+    )
+
+    overlay = improving["daily_overlay"]
+    assert overlay["raw_market_strength"] == 100.0
+    assert overlay["smoothed_market_strength"] < 100.0
+    assert overlay["market_strength"] == overlay["smoothed_market_strength"]
+    assert overlay["market_strength_source"] == (
+        "raw_if_weaker_otherwise_smoothed_daily_market_strength"
+    )
+
+
+def test_daily_overlay_fail_closes_buy_counts_and_caps() -> None:
+    policy = build_premarket_parameter_policy(
+        runtime_profile=_validated_runtime_profile(),
+        market_strength=100,
+        readiness={
+            "profile_fresh": True,
+            "market_data_fresh": False,
+            "account_equity_ready": True,
+            "position_snapshot_ready": True,
+        },
+        session_date="2026-07-31",
+    )
+
+    assert policy["daily_overlay"]["status"] == "fail_closed"
+    assert policy["daily_overlay"]["readiness"][
+        "buy_count_fail_closed"
+    ] is True
+    assert policy["effective"]["shortterm_profile"][
+        "maximum_new_buys_per_day"
+    ] == 0
+    assert policy["effective"]["shortterm_profile"][
+        "maximum_new_buys_per_cycle"
+    ] == 0
+    assert policy["active_allocation_parameters"][
+        "daily_new_buy_hard_krw"
+    ] == 0.0
+    assert policy["active_allocation_parameters"][
+        "rolling_20_session_buy_cap_krw"
+    ] == 0.0
+
+    recovered = build_premarket_parameter_policy(
+        runtime_profile=None,
+        market_strength=100,
+        readiness={
+            "profile_fresh": True,
+            "market_data_fresh": True,
+            "account_equity_ready": True,
+            "position_snapshot_ready": True,
+        },
+        previous_policy=build_premarket_parameter_policy(
+            runtime_profile=None,
+            market_strength=100,
+            readiness={
+                "profile_fresh": True,
+                "market_data_fresh": False,
+                "account_equity_ready": True,
+                "position_snapshot_ready": True,
+            },
+            session_date="2026-07-31",
+        ),
+        session_date="2026-07-31",
+    )
+    assert recovered["daily_overlay"]["prior_day"]["same_session"] is True
+    assert recovered["effective"]["shortterm_profile"][
+        "maximum_new_buys_per_day"
+    ] == 9
+
+
+def test_daily_overlay_changes_only_longterm_entry_and_add_thresholds() -> None:
+    ready = {
+        "profile_fresh": True,
+        "market_data_fresh": True,
+        "account_equity_ready": True,
+        "position_snapshot_ready": True,
+    }
+    policy = build_premarket_parameter_policy(
+        runtime_profile=_validated_runtime_profile(),
+        market_strength=100,
+        readiness=ready,
+        session_date="2026-07-31",
+    )
+    anchor = policy["daily_overlay"]["longterm"]["anchor"]
+    effective = policy["effective"]["longterm_profile"]
+
+    assert effective["watch_score"] == anchor["watch_score"] - 0.5
+    assert effective["core_score"] == anchor["core_score"] - 0.5
+    assert effective["add_score"] == anchor["add_score"] - 0.5
+    assert effective["hold_score"] == anchor["hold_score"]
+    assert effective["trim_score"] == anchor["trim_score"]
+    assert effective["exit_score"] == anchor["exit_score"]
+    assert policy["daily_overlay"]["safety"] == {
+        "forced_buy_enabled": False,
+        "forced_sell_enabled": False,
+        "longterm_hold_trim_exit_changed": False,
+    }
+
+
+def test_daily_overlay_is_fingerprinted_into_effective_policy() -> None:
+    first = build_premarket_parameter_policy(
+        market_strength=25,
+        session_date="2026-07-31",
+    )
+    second = build_premarket_parameter_policy(
+        market_strength=75,
+        session_date="2026-07-31",
+    )
+
+    assert len(first["daily_overlay"]["overlay_fingerprint"]) == 64
+    assert first["effective"]["daily_overlay"] == first["daily_overlay"]
+    assert first["policy_id"] != second["policy_id"]
+    assert first["daily_overlay"]["provenance"]["source"] == (
+        "checked_in_conservative_domain"
+    )
+
+
+@pytest.mark.parametrize(
+    ("anchor", "strength", "expected"),
+    ((50, 100, 50.0), (70, 0, 70.0)),
+)
+def test_daily_overlay_shortterm_score_stays_inside_absolute_50_70(
+    anchor: int,
+    strength: int,
+    expected: float,
+) -> None:
+    config = load_premarket_parameter_config()
+    config["shortterm"]["trade"]["defaults"]["minimum_total_score"] = anchor
+
+    policy = build_premarket_parameter_policy(
+        market_strength=strength,
+        session_date="2026-07-31",
+        config=config,
+    )
+
+    assert policy["effective"]["shortterm_profile"][
+        "minimum_total_score"
+    ] == expected
+
+
+def test_weekly_fingerprinted_overlay_schema_has_a_future_consumer() -> None:
+    config = load_premarket_parameter_config()
+    config["daily_overlay"]["weekly_search_enabled"] = True
+    config = load_premarket_parameter_config_from_payload(config)
+    parameters = config["daily_overlay"]["defaults"]
+    shortterm = {"daily_overlay_parameters": parameters}
+    longterm = {"daily_overlay_parameters": parameters}
+
+    resolved, provenance = _daily_overlay_parameter_source(
+        runtime_profile={"status": "auto_validated_applied"},
+        shortterm_profile=shortterm,
+        longterm_profile=longterm,
+        config=config,
+    )
+
+    assert resolved == parameters
+    assert provenance["source"] == "weekly_fingerprinted_lane_profiles"
+    assert provenance["fallback_reasons"] == []
 
 
 def test_all_scoring_and_trading_parameter_groups_are_present() -> None:
