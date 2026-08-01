@@ -535,13 +535,13 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
             1
         ].split("\n}", 1)[0]
 
-        extraction = "sed -n 's/^KIWOM_REST_TRADING_COMMIT_HASH=//p'"
+        extraction = "sed -n 's/^KIWOOM_REST_TRADING_COMMIT_HASH=//p'"
         self.assertIn(extraction, private_preflight)
         self.assertIn("| head -n 1", private_preflight)
         self.assertIn(extraction, capture_body)
         self.assertIn("| head -n 1", capture_body)
         self.assertNotIn(
-            "awk -F= '$1 == \"KIWOM_REST_TRADING_COMMIT_HASH\"",
+            "awk -F= '$1 == \"KIWOOM_REST_TRADING_COMMIT_HASH\"",
             content,
         )
 

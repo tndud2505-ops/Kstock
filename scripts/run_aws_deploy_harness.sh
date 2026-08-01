@@ -93,7 +93,7 @@ fi
 
 if [[ "$private_scope" -eq 1 ]]; then
   configured_commit="$(
-    sed -n 's/^KIWOM_REST_TRADING_COMMIT_HASH=//p' \
+    sed -n 's/^KIWOOM_REST_TRADING_COMMIT_HASH=//p' \
       "$PROJECT_ROOT/kiwoom.rest.execution.env" | head -n 1
   )"
   deployed_commit="$(git rev-parse HEAD)"
@@ -749,7 +749,7 @@ capture_previous_private_runtime() {
   old_trading_image_id="$(docker inspect --format '{{.Image}}' "$trading_container")"
   old_scheduler_image_id="$(docker inspect --format '{{.Image}}' "$scheduler_container")"
   old_commit="$(
-    sed -n 's/^KIWOM_REST_TRADING_COMMIT_HASH=//p' \
+    sed -n 's/^KIWOOM_REST_TRADING_COMMIT_HASH=//p' \
       "$backup_path/trading-api.container.env" | head -n 1
   )"
   [[ -n "$old_trading_image_id" && -n "$old_scheduler_image_id" && -n "$old_commit" ]] || {
