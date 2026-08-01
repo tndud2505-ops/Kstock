@@ -1,7 +1,7 @@
 {
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
   "last_completed_review_date": "2026-08-01",
-  "last_run_status": "daily_overlay_gap_allocation_and_full_anomaly_collection_ready_for_aws_stage_needs_evidence",
+  "last_run_status": "dynamic_premarket_controls_deployed_stage_only_scheduled_evidence_pending",
   "review_run_count": 22,
   "current_contract": {
     "universe": "public_scan_common_equity_v1; active count is derived from the current reference; all score, research, trading-candidate, and simulation lanes use the same start membership; the 2,000-symbol archive is restoration-only",
@@ -16,7 +16,7 @@
     "Made AWS staged activation interruption-safe with a durable guard, atomic receipt, API BUY pause released last, fail-closed brake restoration, retryable systemd conditions, rename-claimed pause ownership, and timer-install rollback.",
     "Implemented a fingerprinted daily score/count overlay, recommendation-cache consumption, gap-aware equity-proportional allocation, conservative missing-valuation handling, complete dynamic-universe lending collection, and immutable paired anomaly publication archives.",
     "Added a deterministic research account ledger and optional evaluation objective for cash, reservations, pending/fills, concurrent positions, costs, stop, partial target 1, target 2, trailing, max holding, and rolling committed-BUY caps; ledger completeness alone never permits a near-maximum-profit claim without exhaustive bounded-search and independent-holdout evidence.",
-    "Staged commit 49e76dfe on all four healthy AWS services behind three verified BUY brakes, with zero new orders, and scheduled post-maintenance collection, weekly precompute, and idempotent Monday activation attempts.",
+    "Staged commit 1132d586 on all four healthy AWS services behind three verified BUY brakes, with zero new orders, and verified the durable Monday activation timer is enabled and active.",
     "Removed the remaining fixed 900-row deployment examples and enforced exact canonical/runtime/anomaly/simulation/execution-allowlist membership parity, including same-count membership mismatch rejection.",
     "Rejected incomplete, ambiguous, and overflowing anomaly subprofiles before promotion and converted invalid stored or harness profiles to the complete checked-in fallback.",
     "Removed fixed morning row-count gating, normalized long-term internal weights, enforced one cross-lane anomaly subprofile, classified label-only parameter effects as non-material, added same-session missed-premarket fallback, and required profile fingerprint parity through the API consumer.",
@@ -53,7 +53,7 @@
   "recent_run_ledger": [
     {
       "date": "2026-08-01",
-      "summary": "Staged source 49e76dfe on all four healthy AWS services with the engine stopped, three BUY brakes retained, and zero new orders. Local follow-up added daily entry overlays, gap-aware allocation, full-universe lending collection, immutable anomaly archives, and account-ledger evaluation; AWS evidence is still pending.",
+      "summary": "Staged source 1132d586 on four healthy AWS services with the engine stopped, three BUY brakes retained, and zero new orders. Daily overlays, linear gap-aware allocation, full dynamic-universe lending, immutable archives, account-ledger evaluation, and interruption-safe activation are deployed; scheduled runtime evidence is pending.",
       "review_path": "docs/strategy_reviews/2026-08-01-automatic-premarket-aws-verification.md"
     },
     {
@@ -74,7 +74,7 @@
   ],
   "daily_project_history": {
     "path": "docs/daily_history/2026-08-01.md",
-    "last_entry": "Added daily score/count overlays, gap-aware equity-proportional BUY allocation, full dynamic-universe lending collection, immutable anomaly archives, and account-ledger evaluation while retaining all AWS BUY brakes pending scheduled evidence."
+    "last_entry": "Deployed commit 1132d586 with daily score/count overlays, linear gap-aware allocation, full dynamic-universe lending, immutable archives, account-ledger evaluation, and interruption-safe staged activation while retaining all AWS BUY brakes pending scheduled evidence."
   },
   "critic_verification": {
     "last_task_answered": "Automatically simulate and set short/long score and trade parameters before market without a manual parameter approval switch.",

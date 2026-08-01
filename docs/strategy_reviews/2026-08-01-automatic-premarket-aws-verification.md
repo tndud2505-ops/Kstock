@@ -100,9 +100,11 @@ passes.
 
 ## Current AWS State
 
-- AWS source and all four service containers now run
-  `49e76dfe20b7fa7b3b57bd1a694d2de001b049ff`; public API, morning pipeline,
-  trading API, and trading scheduler are healthy.
+- AWS source is fast-forwarded to
+  `1132d58669b5355bcadf11cecd6752b33126c77c`. Trading API and scheduler were
+  verified directly on that commit; public API and morning pipeline were
+  rebuilt from the same checkout and contain the new archive/collection code.
+  All four containers are healthy.
 - Private deployment completed in `stage-only` mode. The engine is `STOPPED`,
   and the stage-owned scheduler pause, durable file BUY brake, and API BUY pause
   remain engaged. The rollback-required marker was cleared only after the
@@ -110,15 +112,21 @@ passes.
 - OAuth collection was blocked during Kiwoom's 2026-08-01 13:00-22:00 KST
   all-service maintenance window. Redirects are now classified as
   `oauth_protocol_redirect` and are never followed into an HTML success.
-- The stage submitted zero orders; the 2026-08-01 journal also contains zero
-  newly submitted orders.
+- The new stage submitted zero orders; the 2026-08-01 journal also contains
+  zero newly submitted orders. A semantic fingerprint of the deployed public
+  parameter defaults matches the checked-in artifact.
 - Post-maintenance refresh is scheduled for 22:10 KST with a 03:30 KST retry.
   Weekly precompute is scheduled for Sunday 07:00 KST. Idempotent staged
   activation attempts are scheduled for Monday 08:30, 08:38, and 08:50 KST;
   any failed gate retains all BUY brakes.
 - The one-off collection/retry units have three-hour timeouts and the activation
-  attempts have one-hour timeouts. The next stage-only deployment also installs
-  a durable weekday activation timer so reboot cannot erase the retry schedule.
+  attempts have one-hour timeouts. The durable weekday activation timer is now
+  installed, enabled, and active; its next run is Monday 08:30 KST.
+- The read-only quick-public replacement succeeded, but its final strict audit
+  returned `account_auth_not_ready`, `live_sync_stale`, and
+  `position_monitoring_not_active` during the weekend. It reported three
+  positions, zero pending orders, and zero orders today. These blockers prevent
+  staged activation rather than authorizing a BUY.
 - The inspected execution allowlist contained 946 symbols, but that value is an
   observed dynamic membership result, not a configured count or test target.
 
@@ -130,13 +138,11 @@ current-session all-lane profile with four-way fingerprint parity, account and
 working-order reconciliation, and a clean strict AWS audit. No fixed count,
 spending target, score target, or stored profile may bypass these gates.
 
-Final local verification before the recovery-only deployment hardening: 1,485
-Python tests and 114 subtests passed; the final recovery patch then passed 122
-focused tests and shell syntax checks. The new daily-overlay, gap-allocation,
-full-universe collection, immutable archive, account-ledger, and evaluation
-changes later passed a combined 238-test focused run and a final full run of
-1,533 Python tests plus 114 subtests. Two RS Node tests and both web
-applications' TypeScript checks also passed. The real harness still
+Final verification passed 1,554 Python tests plus 114 subtests, a 200-test
+focused strategy/deployment run, both web applications' TypeScript checks,
+the operator production build, and HTML validation. The public production
+bundle compiled, but route-shell publication correctly rejected stale scanner
+data. The real harness still
 rejected promotion: 429 short profiles over 237,214 observations produced
 0.166667 consensus and -19.72955% average OOS net return, while 396 long
 profiles had zero long-term observations.
