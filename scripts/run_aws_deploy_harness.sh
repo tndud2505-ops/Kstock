@@ -686,9 +686,17 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
   if [[ "$stage_only" -eq 1 ]]; then
     stage_only_submitted_before="$(submitted_order_count)"
     engage_file_brake "$durable_buy_brake_path"
-    set_current_new_buys_pause true aws_deploy_stage_only >>"$LOG_PATH" 2>&1
-    new_buys_pause_engaged=1
     claim_stage_only_pause
+    if ! pause_owned_by_stage_only; then
+      echo "deploy=failed phase=stage-only-pause-ownership safety=manual-pause-retained" >&2
+      exit 1
+    fi
+    if set_current_new_buys_pause true aws_deploy_stage_only \
+        >>"$LOG_PATH" 2>&1; then
+      new_buys_pause_engaged=1
+    else
+      echo "api_new_buy_pause=deferred_until_new_trading_api" >>"$LOG_PATH"
+    fi
     rm -f -- "$activation_receipt_path"
   fi
   capture_previous_private_runtime >>"$LOG_PATH" 2>&1

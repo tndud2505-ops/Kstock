@@ -73,6 +73,38 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         self.assertLess(stage_success, content.index("verify-automatic-premarket"))
         self.assertLess(stage_success, content.index("set_current_new_buys_pause false"))
 
+    def test_stage_recovery_defers_unavailable_old_api_only_behind_owned_file_brakes(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+        stage_body = content.split('if [[ "$stage_only" -eq 1 ]]; then', 1)[1].split(
+            '\n  fi\n  capture_previous_private_runtime', 1
+        )[0]
+
+        self.assertLess(
+            stage_body.index('engage_file_brake "$durable_buy_brake_path"'),
+            stage_body.index("claim_stage_only_pause"),
+        )
+        self.assertLess(
+            stage_body.index("claim_stage_only_pause"),
+            stage_body.index("if ! pause_owned_by_stage_only"),
+        )
+        self.assertLess(
+            stage_body.index("if ! pause_owned_by_stage_only"),
+            stage_body.index("if set_current_new_buys_pause true aws_deploy_stage_only"),
+        )
+        self.assertIn(
+            "api_new_buy_pause=deferred_until_new_trading_api",
+            stage_body,
+        )
+        post_activate = content.index(
+            "set_current_new_buys_pause true aws_deploy_postactivate"
+        )
+        self.assertLess(
+            post_activate,
+            content.index("docker compose up -d --no-build --wait trading-scheduler"),
+        )
+
     def test_stage_only_pause_provenance_never_claims_manual_pause(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"
