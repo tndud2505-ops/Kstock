@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import sys
 import tempfile
 import unittest
@@ -601,6 +602,77 @@ class PublicApiContractTest(unittest.TestCase):
 
         self.assertEqual(raised.exception.status_code, 503)
         self.assertEqual(raised.exception.error, "invalid_anomaly_history")
+
+    def test_valid_anomaly_scoring_snapshot_hashes_source_bytes_after_row_iteration(self) -> None:
+        spec = spec_from_file_location(
+            "kiwom_public_api_contract_valid_anomaly_history",
+            PUBLIC_API_PATH,
+        )
+        assert spec is not None and spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+        code = "000001"
+        universe_fingerprint = hashlib.sha256(code.encode("ascii")).hexdigest()
+        payload = {
+            "snapshot": {
+                "as_of_date": "2026-07-31",
+                "collected_at": "2026-08-02T06:11:36+09:00",
+                "source": "kiwoom_rest",
+                "source_api_ids": ["ka90012", "ka20068", "ka10014"],
+                "freshness_status": "fresh",
+                "universe_count": 1,
+                "collected_count": 1,
+                "excluded_count": 0,
+                "calculation_version": "kiwoom-rest-anomaly-v2",
+                "snapshot_id": "a" * 64,
+                "universe_fingerprint": universe_fingerprint,
+                "scoring_row_count": 1,
+                "loan_collected_count": 1,
+            },
+            "rows": [
+                {
+                    "code": code,
+                    "name": "Test",
+                    "short_component_status": "observed",
+                    "loan_component_status": "observed",
+                    "net_short_component_status": "not_collected",
+                    "risk_policy_version": "short-loan-composite-risk-v2",
+                    "short_trade_ratio": 12.0,
+                    "short_trade_ratio_5d": 10.0,
+                    "short_trade_ratio_20d": None,
+                    "net_short_balance_ratio": None,
+                    "net_short_balance_change_5d_pct": None,
+                    "net_short_as_of_date": None,
+                    "loan_change_5d_pct": None,
+                    "anomaly_risk_score": 1.0,
+                    "anomaly_risk_coverage_ratio": 0.68,
+                    "anomaly_risk_confidence": "partial",
+                    "history": [
+                        {
+                            "date": "2026-07-31",
+                            "short_trade_ratio": 12.0,
+                            "loan_change_5d_pct": None,
+                        }
+                    ],
+                }
+            ],
+        }
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "anomaly-scoring.json"
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            raw_bytes = path.read_bytes()
+            module._ANOMALY_SCORING_SNAPSHOT_PATH = path
+            module._ANOMALY_HISTORY_SOURCE_CACHE.clear()
+
+            source = module._anomaly_history_source({code})
+
+        self.assertEqual(source["row_count"], 1)
+        self.assertEqual(source["mode"], "derived_unverified_scored")
+        self.assertEqual(
+            source["artifact_fingerprint"],
+            hashlib.sha256(raw_bytes).hexdigest(),
+        )
 
     def test_public_longterm_summary_is_sanitized(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_longterm_summary", PUBLIC_API_PATH)

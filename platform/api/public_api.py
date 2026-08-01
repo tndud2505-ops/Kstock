@@ -220,7 +220,7 @@ def _anomaly_history_source(expected_codes: set[str]) -> dict[str, Any]:
         cached = _ANOMALY_HISTORY_SOURCE_CACHE.get(cache_key)
         if cached is not None:
             return cached
-        raw = _ANOMALY_SCORING_SNAPSHOT_PATH.read_bytes()
+        raw_bytes = _ANOMALY_SCORING_SNAPSHOT_PATH.read_bytes()
     except FileNotFoundError:
         _ANOMALY_HISTORY_SOURCE_CACHE.clear()
         return {
@@ -261,7 +261,7 @@ def _anomaly_history_source(expected_codes: set[str]) -> dict[str, Any]:
             "anomaly scoring snapshot changed while it was being read",
         )
     try:
-        payload = json.loads(raw.decode("utf-8-sig"))
+        payload = json.loads(raw_bytes.decode("utf-8-sig"))
         from domains.anomaly.rest_snapshot_application import (
             validate_anomaly_scoring_snapshot,
         )
@@ -285,11 +285,11 @@ def _anomaly_history_source(expected_codes: set[str]) -> dict[str, Any]:
             "invalid_anomaly_history",
             "anomaly scoring snapshot has inconsistent risk policy versions",
         )
-    for raw in payload.get("rows") or []:
-        if not isinstance(raw, dict):
+    for raw_row in payload.get("rows") or []:
+        if not isinstance(raw_row, dict):
             continue
-        code = str(raw.get("code") or "").strip()
-        history = raw.get("history")
+        code = str(raw_row.get("code") or "").strip()
+        history = raw_row.get("history")
         if code in expected_codes and isinstance(history, list) and history:
             result[code] = [item for item in history if isinstance(item, dict)]
     row_count = sum(len(rows) for rows in result.values())
@@ -317,7 +317,7 @@ def _anomaly_history_source(expected_codes: set[str]) -> dict[str, Any]:
         "scoring_version": next(iter(scoring_versions)),
         "snapshot_id": snapshot_id,
         "universe_fingerprint": universe_fingerprint,
-        "artifact_fingerprint": hashlib.sha256(raw).hexdigest(),
+        "artifact_fingerprint": hashlib.sha256(raw_bytes).hexdigest(),
     }
     _ANOMALY_HISTORY_SOURCE_CACHE.clear()
     _ANOMALY_HISTORY_SOURCE_CACHE[cache_key] = source
