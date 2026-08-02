@@ -69,6 +69,13 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         stage_verify = content[content.index("verify_stage_only_runtime()") : content.index("ensure_guarded_position_monitoring()")]
         self.assertIn("urllib.request.urlopen(url, timeout=60)", stage_verify)
 
+    def test_runtime_cleanliness_excludes_tests_omitted_from_aws_images(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertGreaterEqual(content.count('":(exclude)tests",'), 2)
+
     def test_stage_only_rebuilds_recreates_and_verifies_each_staged_runtime(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"

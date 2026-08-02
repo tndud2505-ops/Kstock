@@ -146,6 +146,7 @@ def _worktree_is_clean(root: Path) -> bool:
         ".",
         ":(exclude)docs",
         ":(exclude).workbench",
+        ":(exclude)tests",
         ":(exclude)public-web/public/data",
     ]
 

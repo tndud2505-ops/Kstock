@@ -586,7 +586,7 @@ commit = subprocess.run(
 if commit != expected_commit:
     raise SystemExit("execution commit does not match activation receipt")
 scope = [
-    ".", ":(exclude)docs", ":(exclude).workbench",
+    ".", ":(exclude)docs", ":(exclude).workbench", ":(exclude)tests",
     ":(exclude)public-web/public/data",
 ]
 tracked = subprocess.run(
@@ -711,7 +711,7 @@ commit = subprocess.run(
 if commit != expected_commit:
     raise SystemExit(f"stage-only verification failed: execution commit {commit} != {expected_commit}")
 scope = [
-    ".", ":(exclude)docs", ":(exclude).workbench",
+    ".", ":(exclude)docs", ":(exclude).workbench", ":(exclude)tests",
     ":(exclude)public-web/public/data",
 ]
 tracked = subprocess.run(

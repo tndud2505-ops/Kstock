@@ -41,8 +41,15 @@ def test_worktree_clean_check_uses_content_and_explicit_untracked_files(
     root.mkdir()
     tracked_path = root / "runtime.py"
     tracked_path.write_text("value = 1\n", encoding="utf-8")
+    test_path = root / "tests" / "test_runtime.py"
+    test_path.parent.mkdir()
+    test_path.write_text("def test_runtime():\n    assert True\n", encoding="utf-8")
     subprocess.run(["git", "init", "-q"], cwd=root, check=True)
-    subprocess.run(["git", "add", "runtime.py"], cwd=root, check=True)
+    subprocess.run(
+        ["git", "add", "runtime.py", "tests/test_runtime.py"],
+        cwd=root,
+        check=True,
+    )
     subprocess.run(
         [
             "git",
@@ -77,6 +84,10 @@ def test_worktree_clean_check_uses_content_and_explicit_untracked_files(
     docs_path = root / "docs" / "note.md"
     docs_path.parent.mkdir()
     docs_path.write_text("non-runtime\n", encoding="utf-8")
+    assert execution_factory._worktree_is_clean(root) is True
+
+    # Regression: tests are intentionally omitted from AWS runtime images.
+    test_path.unlink()
     assert execution_factory._worktree_is_clean(root) is True
 
     untracked_path = root / "runtime.local.py"

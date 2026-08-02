@@ -250,8 +250,11 @@ from byte-identical files in the saved image. Porcelain stat records are not an
 execution gate. Tracked working content is checked with `git diff --quiet`,
 staged content is checked against `HEAD`, and untracked files are listed with
 `git ls-files --others --exclude-standard`, retaining only the narrow existing
-non-runtime path exclusions. Modified, deleted, staged, and untracked runtime
-source still fails closed without treating index metadata as source changes.
+non-runtime path exclusions. `tests/` is one of those exclusions because it is
+deliberately omitted from AWS images by `.dockerignore`; it remains mandatory
+in the pre-deploy regression suite. Modified, deleted, staged, and untracked
+runtime source still fails closed without treating index metadata as source
+changes.
 
 Before any new `stage-only` runtime mutation or build, the staged-activation
 timer and service are disabled. They are installed and enabled again only after
