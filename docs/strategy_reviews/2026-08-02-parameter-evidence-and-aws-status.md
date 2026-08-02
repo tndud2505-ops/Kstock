@@ -171,7 +171,14 @@ trading-session outcomes must accumulate before long-term promotion can pass.
   transition, removed import-time prior-scan count coupling, isolated release in
   `compose.public-release.yaml`, pinned Wrangler, and rechecks the complete
   deploy bundle tree before upload and deploy retry. The final repository run
-  passed 1,716 tests, 1 skipped test, and 114 subtests in 229.57 seconds.
+  passed 1,718 tests, 1 skipped test, and 114 subtests in 227.36 seconds.
+- Final source `b1bc8c4e` is staged on four exact-source healthy services with
+  the engine stopped, all BUY brakes retained, and zero new orders. A real
+  `deploy_cached --deploy` run verified the 1,902-file source/dist receipt,
+  recorded zero external market-data calls, skipped all collection/API export
+  stages, and completed pinned-Wrangler deployment at
+  `https://6de1dc7d.kiwom-public-web.pages.dev`. The public domain retained
+  HTTP 200 and exact anomaly artifact hash parity.
 
 ## Decision
 

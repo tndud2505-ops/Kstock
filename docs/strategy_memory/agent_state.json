@@ -1,7 +1,7 @@
 {
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
   "last_completed_review_date": "2026-08-02",
-  "last_run_status": "dynamic_anomaly_v2_aws_and_cloudflare_verified_next_session_apply_pending",
+  "last_run_status": "dynamic_anomaly_v2_cache_only_release_verified_next_session_apply_pending",
   "review_run_count": 23,
   "current_contract": {
     "universe": "public_scan_common_equity_v1; the policy-filtered canonical reference feeds daily collection, the validated scan seals the active membership, and all anomaly, score, research, trading-candidate, simulation, and export lanes use that exact derived membership; the 2,000-symbol archive is restoration-only",
@@ -13,6 +13,7 @@
   },
   "active_review_task": "Prove the next KRX session's 08:20 automatic fallback/profile application and account-gap overlay while retaining every failed-gate BUY brake; accumulate benchmark-aligned long-term PIT reviews before any non-fallback long profile promotion.",
   "completed_review_tasks": [
+    "Verified the strict cache-only AWS release end to end: exact source/dist receipt and bundle-tree checks passed, external market-data calls were zero, collection and public-API export stages were skipped, and pinned Wrangler deployed without changing the stopped/braked trading runtime.",
     "Implemented a separate shared deployment-parameter search with candidate-specific sequential account replay, immutable premarket/close research journals, exact three-part promotion identity, and an internal bounded-search path that reaches live_apply_allowed only after sealed-holdout improvement and drawdown gates.",
     "Sealed the final holdout before all walk-forward development, rejected legacy promotion evidence without it, added independent full-dynamic-eligible 18:05 long-term PIT capture with strict position/rebalance context, and connected public RS defaults/status labels to the deployed profile.",
     "Deployed eebe578f with latest-completed-KRX-session anomaly dating, an exact membership/file-hash premarket receipt, Friday-to-Monday reuse of only the expensive anomaly stage, and SIGKILL/OOM-safe staged activation while retaining all three AWS BUY brakes and zero orders.",
@@ -57,7 +58,7 @@
   "recent_run_ledger": [
     {
       "date": "2026-08-02",
-      "summary": "Verified the dynamic common-universe anomaly v2 pair and immutable receipt/archive on AWS; this run observed 946 symbols without making that count a contract. Sunday weekly precompute completed as needs_evidence because long-term mature observations remain zero, so no unproven profile was promoted. Exact 1de63fdf is staged across four healthy services with engine stopped, all BUY brakes retained, and zero orders. Canonical site harness passed and Cloudflare production deployment 55335620-9f02-437d-a389-95829109cf10 served the exact v2 artifact hash. Strict cache-only release now has a standalone no-market-API Compose path, exact source/dist receipt, full deploy-tree recheck, and dynamic scan-to-active membership transition; final regression passed 1,716 tests, 1 skipped test, and 114 subtests.",
+      "summary": "Verified the dynamic common-universe anomaly v2 pair and immutable receipt/archive on AWS; this run observed 946 symbols without making that count a contract. Sunday weekly precompute completed as needs_evidence because long-term mature observations remain zero, so no unproven profile was promoted. Exact b1bc8c4e is staged across four healthy services with engine stopped, all BUY brakes retained, and zero new orders. The strict cache-only AWS release verified a 1,902-file source/dist receipt, recorded zero external market-data calls, skipped all collection/API export stages, and completed pinned-Wrangler deployment at https://6de1dc7d.kiwom-public-web.pages.dev with exact public anomaly hash parity. Final regression passed 1,718 tests, 1 skipped test, and 114 subtests.",
       "review_path": "docs/strategy_reviews/2026-08-02-parameter-evidence-and-aws-status.md"
     },
     {
@@ -83,7 +84,7 @@
   ],
   "daily_project_history": {
     "path": "docs/daily_history/2026-08-02.md",
-    "last_entry": "Verified dynamic anomaly v2 publication, weekly precompute, AWS staging, Cloudflare release, and the strict cache-only/dynamic-membership code path. Exact 1de63fdf remains staged behind all BUY brakes with zero orders; the new release path still needs AWS rehearsal and next-session 08:20 automatic application remains future evidence."
+    "last_entry": "Verified dynamic anomaly v2 publication, weekly precompute, exact-source AWS staging, and the strict cache-only Cloudflare release. Exact b1bc8c4e remains staged behind all BUY brakes with zero new orders; cache-only release recorded zero external market-data calls, while next-session 08:20 automatic application remains future evidence."
   },
   "critic_verification": {
     "last_task_answered": "Automatically simulate and set short/long score and trade parameters before market without a manual parameter approval switch.",

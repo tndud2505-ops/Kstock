@@ -14,12 +14,12 @@ disabled by default and requires its own explicit gates.
 | Active membership | PASS for the published run: 946 observed codes and fingerprint `8717408914d8d3765c8d689c8d950821bb9d2a422eafc708c8e5c266c820022a`. The contract is dynamic reference → validated scan → sealed active membership; 946 is not configured. |
 | Anomaly v2 | PASS: short-flow 903/946, lending 946/946, one full-universe risk row per active code, and exact public hash `d4161e8208dd4f2ea85f63d927626bcb83e7c918ab817538fcdaab6d6db65917`. |
 | Static parity | PASS: 946 scanner/detail/chart/manifest rows, shared membership/fingerprint, 987 route shells, and zero public quality issues. |
-| Cloudflare | PASS: production deployment `55335620-9f02-437d-a389-95829109cf10`; `kstockclock.com` and `/methodology?view=loan` returned HTTP 200 with exact anomaly hash parity. |
-| AWS safety | PASS for staged commit `1de63fdf`: four containers healthy, engine inactive, three BUY brakes retained, zero orders. Next trading-session 08:20 automatic application is still PENDING future evidence. |
+| Cloudflare | PASS: cache-only production deployment `https://6de1dc7d.kiwom-public-web.pages.dev`; `kstockclock.com` and `/methodology?view=loan` returned HTTP 200 with exact anomaly hash parity. |
+| AWS safety | PASS for staged commit `b1bc8c4e`: four containers healthy with exact OCI/embedded source identity, engine inactive, three BUY brakes retained, zero new orders. Next trading-session 08:20 automatic application is still PENDING future evidence. |
 | Parameter research | `needs_evidence`: Sunday search used 58,652 short observations, zero mature long observations, five blockers, and promoted no non-fallback profile. |
-| Strict cache-only release | IMPLEMENTED, final AWS rehearsal pending: source receipt verify → source quality → build → dist quality/receipt and full bundle tree → pinned Wrangler upload. Kiwoom/KRX/scanner/public-API export calls are forbidden. |
+| Strict cache-only release | PASS on AWS: 1,902-file source/dist receipt and full bundle tree passed through pinned Wrangler; external market-data calls were 0, fixed-IP/public-API export were disabled, and all five collection/export stages were skipped. |
 | Public boundary | PASS: private preclose score/context fields are absent from public scanner/detail JSON. Raw replay and account/order state are not published. |
-| Verification | PASS: current strict-release tree passed 1,716 tests, 1 skipped test, and 114 subtests in 229.57 seconds; Python/Bash/PowerShell/Compose/static checks also passed. |
+| Verification | PASS: current strict-release tree passed 1,718 tests, 1 skipped test, and 114 subtests in 227.36 seconds; Python/Bash/PowerShell/Compose/static checks also passed. |
 
 ## Historical 2026-07-31 runtime-profile gate
 
